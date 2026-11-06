@@ -269,3 +269,28 @@ guards and case/release identity. Hashes only protect those saved receipts;
 they do not replace the CUDA byte comparison. The historical serial-byte logs
 remain readable by this same gate. No VM hardware, request clock or baseline
 setup is changed.
+
+The C owner can load a module once with `mos_native_load`, then create a fresh
+constant bank for each launch with `mos_native_bind`. The combined `prepare`
+adapter uses that same parser and packer. `mos_native_function_offset` returns
+only an executable function defined in the module; it does not allocate a VA
+or establish ownership. Keep program, constant banks and every imported device
+function leased through the last dependent GPU release.
+
+`fault.ptx` supplies a source-built `__assertfail` implementation with the CUDA
+call ABI and a real trap. It does not return success. Compile it without opening
+a CUDA context using the existing fixture helper:
+
+```sh
+python3 serve/gpu-native/fixtures.py compile-fault OUTPUT --ptxas /absolute/path/to/ptxas
+MODELOS_NATIVE_FAULT=OUTPUT ./modelos test unit
+```
+
+The helper records the source, compiler and cubin hashes. Its extra unit case
+loads the actual function and resolves the four available production modules
+that import `__assertfail`. CPU-only addresses in that test are relocation
+fixtures, never runtime ownership claims. Missing imports, duplicate bindings,
+malformed function definitions and invalid target addresses fail. A failed
+load may have changed CPU staging bytes; publish them only on success.
+This verifies loading and ABI construction, not execution of those four kernel
+classes or recovery after a device trap. Full native Qwen remains unfinished.

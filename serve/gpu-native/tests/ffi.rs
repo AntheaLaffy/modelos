@@ -1,13 +1,303 @@
 // SPDX-License-Identifier: MIT
 use modelos_gpu_native::{
     ffi::{
+        mos_native_bind, mos_native_function_offset, mos_native_load, mos_native_module_bytes,
         mos_native_prepare, mos_native_pushbuffer, mos_native_qmd, Argument, DriverWindows,
-        Prepared,
+        Prepared, Symbol,
     },
     launch::Launch,
     Cubin,
 };
 use std::mem::MaybeUninit;
+
+#[test]
+fn resident_module_binds_new_arguments_without_reloading_program() {
+    let blob = std::fs::read("tests/open.cubin").unwrap();
+    let cubin = Cubin::parse(&blob).unwrap();
+    let name = b"native_affine";
+    let mut bytes = 0;
+    let mut offset = usize::MAX;
+    unsafe {
+        assert_eq!(
+            mos_native_module_bytes(blob.as_ptr(), blob.len(), &mut bytes),
+            0
+        );
+        assert_eq!(
+            mos_native_function_offset(
+                blob.as_ptr(),
+                blob.len(),
+                name.as_ptr(),
+                name.len(),
+                &mut offset
+            ),
+            0
+        );
+    }
+    assert_eq!(bytes, cubin.image_bytes().unwrap());
+    assert_eq!(
+        offset,
+        cubin
+            .kernel("native_affine")
+            .unwrap()
+            .program_offset()
+            .unwrap()
+    );
+    let mut image = vec![0xcc; bytes];
+    let mut combined = vec![0xdd; bytes];
+    let mut bank = [0u8; 4096];
+    let mut combined_bank = [0u8; 4096];
+    let mut values = [0x4000000u64, 1739, 37, 11];
+    let widths = [8, 4, 4, 4];
+    let windows = DriverWindows {
+        shared: 0x729400000000,
+        local: 0x729300000000,
+    };
+    let args: Vec<_> = values
+        .iter()
+        .zip(widths)
+        .map(|(v, n)| Argument {
+            data: (v as *const u64).cast(),
+            bytes: n,
+        })
+        .collect();
+    let mut prepared = MaybeUninit::<Prepared>::uninit();
+    let mut old = MaybeUninit::<Prepared>::uninit();
+    unsafe {
+        assert_eq!(
+            mos_native_load(
+                blob.as_ptr(),
+                blob.len(),
+                0x5000000,
+                image.as_mut_ptr(),
+                image.len(),
+                std::ptr::null(),
+                0
+            ),
+            0
+        );
+        assert_eq!(
+            mos_native_bind(
+                blob.as_ptr(),
+                blob.len(),
+                name.as_ptr(),
+                name.len(),
+                0x5000000,
+                0x6000000,
+                bank.as_mut_ptr(),
+                bank.len(),
+                args.as_ptr(),
+                args.len(),
+                &windows,
+                prepared.as_mut_ptr()
+            ),
+            0
+        );
+        assert_eq!(
+            mos_native_prepare(
+                blob.as_ptr(),
+                blob.len(),
+                name.as_ptr(),
+                name.len(),
+                0x5000000,
+                combined.as_mut_ptr(),
+                combined.len(),
+                0x6000000,
+                combined_bank.as_mut_ptr(),
+                combined_bank.len(),
+                args.as_ptr(),
+                args.len(),
+                &windows,
+                old.as_mut_ptr()
+            ),
+            0
+        );
+    }
+    assert_eq!(image, combined);
+    assert_eq!(bank, combined_bank);
+    let prepared = unsafe { prepared.assume_init() };
+    let old = unsafe { old.assume_init() };
+    assert_eq!(prepared.program, old.program);
+    assert_eq!(prepared.parameter_bytes, old.parameter_bytes);
+    for (new, old) in prepared.constants.iter().zip(old.constants.iter()) {
+        assert_eq!((new.address, new.bytes), (old.address, old.bytes));
+    }
+    let original = image.clone();
+    values[1] = 65;
+    let args: Vec<_> = values
+        .iter()
+        .zip(widths)
+        .map(|(v, n)| Argument {
+            data: (v as *const u64).cast(),
+            bytes: n,
+        })
+        .collect();
+    let mut updated = MaybeUninit::<Prepared>::uninit();
+    unsafe {
+        assert_eq!(
+            mos_native_bind(
+                blob.as_ptr(),
+                blob.len(),
+                name.as_ptr(),
+                name.len(),
+                0x5000000,
+                0x7000000,
+                bank.as_mut_ptr(),
+                bank.len(),
+                args.as_ptr(),
+                args.len(),
+                &windows,
+                updated.as_mut_ptr()
+            ),
+            0
+        );
+    }
+    let updated = unsafe { updated.assume_init() };
+    assert_eq!(image, original);
+    assert_eq!(updated.program, old.program);
+    assert_eq!(updated.constants[0].address, 0x7000000);
+    assert_eq!(&bank[0x388..0x38c], &65u32.to_le_bytes());
+    assert_eq!(&bank[0x348..0x350], &0x7000380u64.to_le_bytes());
+}
+
+#[test]
+fn module_queries_and_binding_validation_preserve_unpublished_outputs() {
+    let blob = std::fs::read("tests/open.cubin").unwrap();
+    let mut size = usize::MAX;
+    let mut offset = usize::MAX;
+    let mut image = vec![0x5a; Cubin::parse(&blob).unwrap().image_bytes().unwrap()];
+    let name = b"__assertfail";
+    let mut symbols = [
+        Symbol {
+            name: name.as_ptr(),
+            name_bytes: name.len(),
+            address: 0x4000000,
+        },
+        Symbol {
+            name: name.as_ptr(),
+            name_bytes: name.len(),
+            address: 0x5000000,
+        },
+    ];
+    unsafe {
+        assert_ne!(mos_native_module_bytes(blob.as_ptr(), 32, &mut size), 0);
+        assert_eq!(size, usize::MAX);
+        assert_eq!(
+            mos_native_function_offset(
+                blob.as_ptr(),
+                blob.len(),
+                name.as_ptr(),
+                name.len(),
+                &mut offset
+            ),
+            -2
+        );
+        assert_eq!(offset, usize::MAX);
+        for (base, binding, count) in [
+            (0, std::ptr::null(), 0),
+            (0x5000001, std::ptr::null(), 0),
+            (1 << 57, std::ptr::null(), 0),
+            (0x5000000, symbols.as_ptr(), 2),
+            (0x5000000, std::ptr::null(), 1),
+            (0x5000000, symbols.as_ptr(), 65),
+        ] {
+            assert_ne!(
+                mos_native_load(
+                    blob.as_ptr(),
+                    blob.len(),
+                    base,
+                    image.as_mut_ptr(),
+                    image.len(),
+                    binding,
+                    count
+                ),
+                0
+            );
+            assert!(image.iter().all(|b| *b == 0x5a));
+        }
+        for address in [0, 1, 1 << 57] {
+            symbols[0].address = address;
+            assert_ne!(
+                mos_native_load(
+                    blob.as_ptr(),
+                    blob.len(),
+                    0x5000000,
+                    image.as_mut_ptr(),
+                    image.len(),
+                    symbols.as_ptr(),
+                    1
+                ),
+                0
+            );
+            assert!(image.iter().all(|b| *b == 0x5a));
+        }
+    }
+}
+
+#[test]
+fn source_compiled_fault_library_resolves_actual_production_imports() {
+    // An explicit build artifact enables this extra check; portable CI still
+    // exercises the residency and rejection cases above without CUDA tools.
+    let Ok(root) = std::env::var("MODELOS_NATIVE_FAULT") else {
+        return;
+    };
+    let fault = std::fs::read(std::path::Path::new(&root).join("fault.cubin")).unwrap();
+    let c = Cubin::parse(&fault).unwrap();
+    let offset = c.function_offset("__assertfail").unwrap();
+    let mut image = vec![0; c.image_bytes().unwrap()];
+    c.load(&mut image, 0x5000000).unwrap();
+    assert!(offset < image.len());
+    let symbol = Symbol {
+        name: b"__assertfail".as_ptr(),
+        name_bytes: 12,
+        address: 0x5000000 + offset as u64,
+    };
+    let mut inputs = Vec::new();
+    let corpus = std::env::var("MODELOS_NATIVE_CUBINS")
+        .unwrap_or_else(|_| "/workspaces/kernels/20261103T040556Z-compose-batch".into());
+    if std::path::Path::new(&corpus).is_dir() {
+        for name in [
+            "module-203-43.cubin",
+            "module-203-39.cubin",
+            "module-203-31.cubin",
+            "module-203-32.cubin",
+        ] {
+            inputs.push(std::fs::read(std::path::Path::new(&corpus).join(name)).unwrap());
+        }
+    }
+    for input in inputs {
+        let c = Cubin::parse(&input).unwrap();
+        let mut image = vec![0; c.image_bytes().unwrap()];
+        assert_eq!(
+            unsafe {
+                mos_native_load(
+                    input.as_ptr(),
+                    input.len(),
+                    0x6000000,
+                    image.as_mut_ptr(),
+                    image.len(),
+                    std::ptr::null(),
+                    0,
+                )
+            },
+            -95
+        );
+        assert_eq!(
+            unsafe {
+                mos_native_load(
+                    input.as_ptr(),
+                    input.len(),
+                    0x6000000,
+                    image.as_mut_ptr(),
+                    image.len(),
+                    &symbol,
+                    1,
+                )
+            },
+            0
+        );
+        assert!(image.windows(8).any(|w| w == symbol.address.to_le_bytes()));
+    }
+}
 #[test]
 fn c_owner_bridge_uses_compiler_offsets_and_channel_windows() {
     let blob = std::fs::read("tests/open.cubin").unwrap();
@@ -126,6 +416,9 @@ fn c_header_layout_matches_rust_abi() {
         std::mem::size_of::<modelos_gpu_native::copy::CounterCopy>(),
         std::mem::size_of::<modelos_gpu_native::copy::CopyLaunch>(),
         std::mem::offset_of!(modelos_gpu_native::copy::CopyLaunch,bytes));
+    let source = source + &format!(
+        "_Static_assert(sizeof(struct mos_native_symbol)=={},\"symbol\");\n_Static_assert(offsetof(struct mos_native_symbol,address)=={},\"symbol_address\");\n",
+        std::mem::size_of::<Symbol>(), std::mem::offset_of!(Symbol,address));
     let mut child = Command::new("cc")
         .args([
             "-std=c11",

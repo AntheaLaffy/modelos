@@ -111,11 +111,229 @@ unsafe fn output<'a>(p: *mut u8, n: usize) -> Result<&'a mut [u8]> {
     }
     Ok(unsafe { slice::from_raw_parts_mut(p, n) })
 }
+fn program_range(c: Cubin<'_>, base: u64) -> Result<()> {
+    if base == 0
+        || base & 4095 != 0
+        || base
+            .checked_add(c.image_bytes()? as u64)
+            .is_none_or(|end| end > 1 << 57)
+    {
+        return Err(Error::Bounds);
+    }
+    Ok(())
+}
+// The private implementation mirrors the public C binder's argument list.
+#[allow(clippy::too_many_arguments)]
+unsafe fn pack(
+    c: Cubin<'_>,
+    k: Kernel<'_>,
+    program_va: u64,
+    constant_va: u64,
+    constant0: *mut u8,
+    constant_capacity: usize,
+    args: *const Argument,
+    argc: usize,
+    windows: *const DriverWindows,
+    prepared: *mut Prepared,
+) -> Result<()> {
+    if (argc != 0 && args.is_null())
+        || windows.is_null()
+        || prepared.is_null()
+        || argc > isize::MAX as usize / core::mem::size_of::<Argument>()
+        || constant_va & 63 != 0
+        || constant_va >= 1 << 57
+    {
+        return Err(Error::Invalid);
+    }
+    program_range(c, program_va)?;
+    let args = if argc == 0 {
+        &[]
+    } else {
+        unsafe { slice::from_raw_parts(args, argc) }
+    };
+    let bank = unsafe { output(constant0, constant_capacity)? };
+    let constant0_bytes = k.arguments_with(bank, args.len(), |i| {
+        let a = args.get(i).ok_or(Error::Arguments)?;
+        unsafe { input(a.data, a.bytes) }
+    })?;
+    if constant0_bytes < 0x380 {
+        return Err(Error::Invalid);
+    }
+    let parameter_begin = constant_va
+        .checked_add(k.parameter_base as u64)
+        .ok_or(Error::Bounds)?;
+    let parameter_end = parameter_begin
+        .checked_add(k.parameter_bytes as u64)
+        .ok_or(Error::Bounds)?;
+    if parameter_end >= 1 << 57 {
+        return Err(Error::Bounds);
+    }
+    bank[0x348..0x350].copy_from_slice(&parameter_begin.to_le_bytes());
+    bank[0x350..0x358].copy_from_slice(&parameter_end.to_le_bytes());
+    bank[0x358..0x360].fill(0); // witnessed flat global-memory descriptor
+    let windows = unsafe { &*windows };
+    bank[0x2f0..0x2f8].copy_from_slice(&windows.shared.to_le_bytes());
+    bank[0x2f8..0x300].copy_from_slice(&windows.local.to_le_bytes());
+    bank[0x37c..0x380].copy_from_slice(&0xfffdc0u32.to_le_bytes());
+    let out = describe(c, k, program_va, constant_va)?;
+    if out.constant0_bytes != constant0_bytes {
+        return Err(Error::Invalid);
+    }
+    unsafe { ptr::write(prepared, out) };
+    Ok(())
+}
+
+#[repr(C)]
+pub struct Symbol {
+    pub name: *const u8,
+    pub name_bytes: usize,
+    pub address: u64,
+}
+unsafe fn symbols<'a>(p: *const Symbol, count: usize) -> Result<&'a [Symbol]> {
+    if count == 0 {
+        return Ok(&[]);
+    }
+    if p.is_null() || count > 64 {
+        return Err(Error::Invalid);
+    }
+    let values = unsafe { slice::from_raw_parts(p, count) };
+    for (i, value) in values.iter().enumerate() {
+        if value.name_bytes == 0
+            || value.name_bytes > 4096
+            || value.address == 0
+            || value.address & 15 != 0
+            || value.address >= 1 << 57
+        {
+            return Err(Error::Invalid);
+        }
+        let name = unsafe { input(value.name, value.name_bytes)? };
+        core::str::from_utf8(name).map_err(|_| Error::Invalid)?;
+        for other in &values[..i] {
+            if name == unsafe { input(other.name, other.name_bytes)? } {
+                return Err(Error::Invalid);
+            }
+        }
+    }
+    Ok(values)
+}
+
 /// # Safety
-/// All pointers describe valid, disjoint caller-owned regions for this call.
-/// args/windows/prepared have their declared alignment. Cubin and argument
-/// bytes remain immutable; no GPU observes output until return is zero and
-/// the owner publishes its writes. Keep the corresponding GPU objects leased.
+/// Immutable valid cubin bytes; bytes points to aligned writable size_t.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_module_bytes(
+    cubin: *const u8,
+    cubin_bytes: usize,
+    bytes: *mut usize,
+) -> i32 {
+    status((|| {
+        if bytes.is_null() {
+            return Err(Error::Invalid);
+        }
+        let count = Cubin::parse(unsafe { input(cubin, cubin_bytes)? })?.image_bytes()?;
+        unsafe { ptr::write(bytes, count) };
+        Ok(())
+    })())
+}
+/// # Safety
+/// Inputs are immutable valid regions; offset is aligned writable storage.
+/// Returns a module-relative function offset, not an already-owned GPU VA.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_function_offset(
+    cubin: *const u8,
+    cubin_bytes: usize,
+    name: *const u8,
+    name_bytes: usize,
+    offset: *mut usize,
+) -> i32 {
+    status((|| {
+        if offset.is_null() {
+            return Err(Error::Invalid);
+        }
+        let c = Cubin::parse(unsafe { input(cubin, cubin_bytes)? })?;
+        let name = core::str::from_utf8(unsafe { input(name, name_bytes)? })
+            .map_err(|_| Error::Invalid)?;
+        let value = c.function_offset(name)?;
+        unsafe { ptr::write(offset, value) };
+        Ok(())
+    })())
+}
+/// Load a module ONCE; every subsequent launch binds fresh arguments below.
+/// # Safety
+/// Inputs/output are valid disjoint regions. Every external address names a
+/// real owner-loaded device function, whose mapping remains leased through
+/// ALL dependent launches. A guessed address or success stub is not admitted
+/// by this contract. Partial staging writes on error must never be published.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_load(
+    cubin: *const u8,
+    cubin_bytes: usize,
+    program_va: u64,
+    image: *mut u8,
+    image_capacity: usize,
+    bindings: *const Symbol,
+    count: usize,
+) -> i32 {
+    status((|| {
+        let c = Cubin::parse(unsafe { input(cubin, cubin_bytes)? })?;
+        program_range(c, program_va)?;
+        let bindings = unsafe { symbols(bindings, count)? };
+        c.load_with(
+            unsafe { output(image, image_capacity)? },
+            program_va,
+            |name| {
+                bindings.iter().find_map(|s| {
+                    let bytes = unsafe { input(s.name, s.name_bytes).ok()? };
+                    (bytes == name.as_bytes()).then_some(s.address)
+                })
+            },
+        )
+    })())
+}
+/// Bind live arguments to an already owner-loaded module; no code reload.
+/// # Safety
+/// Inputs/output are valid and disjoint with declared alignment. The module
+/// and external functions remain mapped at their original VAs, under leases.
+/// Publish the bank only on success, then retain it through the actual fence.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_bind(
+    cubin: *const u8,
+    cubin_bytes: usize,
+    name: *const u8,
+    name_bytes: usize,
+    program_va: u64,
+    constant_va: u64,
+    constant0: *mut u8,
+    constant_capacity: usize,
+    args: *const Argument,
+    argc: usize,
+    windows: *const DriverWindows,
+    prepared: *mut Prepared,
+) -> i32 {
+    status((|| {
+        let c = Cubin::parse(unsafe { input(cubin, cubin_bytes)? })?;
+        let name = core::str::from_utf8(unsafe { input(name, name_bytes)? })
+            .map_err(|_| Error::Invalid)?;
+        let k = c.kernel(name)?;
+        unsafe {
+            pack(
+                c,
+                k,
+                program_va,
+                constant_va,
+                constant0,
+                constant_capacity,
+                args,
+                argc,
+                windows,
+                prepared,
+            )
+        }
+    })())
+}
+/// Convenience adapter over the SAME loader/binder for simple components.
+/// # Safety
+/// All pointers describe valid, disjoint caller-owned regions. Data remains
+/// immutable; GPU objects stay leased. No output is published before success.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_prepare(
     cubin: *const u8,
@@ -134,57 +352,26 @@ pub unsafe extern "C" fn mos_native_prepare(
     prepared: *mut Prepared,
 ) -> i32 {
     status((|| {
-        if (argc != 0 && args.is_null())
-            || windows.is_null()
-            || prepared.is_null()
-            || argc > isize::MAX as usize / core::mem::size_of::<Argument>()
-            || constant_va & 63 != 0
-            || constant_va >= 1 << 57
-        {
-            return Err(Error::Invalid);
-        }
-        let data = unsafe { input(cubin, cubin_bytes)? };
+        let c = Cubin::parse(unsafe { input(cubin, cubin_bytes)? })?;
         let name = core::str::from_utf8(unsafe { input(name, name_bytes)? })
             .map_err(|_| Error::Invalid)?;
-        let c = Cubin::parse(data)?;
         let k = c.kernel(name)?;
-        let image = unsafe { output(image, image_capacity)? };
-        c.load(image, program_va)?;
-        let args = if argc == 0 {
-            &[]
-        } else {
-            unsafe { slice::from_raw_parts(args, argc) }
-        };
-        let bank = unsafe { output(constant0, constant_capacity)? };
-        let constant0_bytes = k.arguments_with(bank, args.len(), |i| {
-            let a = args.get(i).ok_or(Error::Arguments)?;
-            unsafe { input(a.data, a.bytes) }
-        })?;
-        if constant0_bytes < 0x380 {
-            return Err(Error::Invalid);
+        program_range(c, program_va)?;
+        c.load(unsafe { output(image, image_capacity)? }, program_va)?;
+        unsafe {
+            pack(
+                c,
+                k,
+                program_va,
+                constant_va,
+                constant0,
+                constant_capacity,
+                args,
+                argc,
+                windows,
+                prepared,
+            )
         }
-        let parameter_begin = constant_va
-            .checked_add(k.parameter_base as u64)
-            .ok_or(Error::Bounds)?;
-        let parameter_end = parameter_begin
-            .checked_add(k.parameter_bytes as u64)
-            .ok_or(Error::Bounds)?;
-        if parameter_end >= 1 << 57 {
-            return Err(Error::Bounds);
-        }
-        bank[0x348..0x350].copy_from_slice(&parameter_begin.to_le_bytes());
-        bank[0x350..0x358].copy_from_slice(&parameter_end.to_le_bytes());
-        bank[0x358..0x360].fill(0); // witnessed flat global-memory descriptor
-        let windows = unsafe { &*windows };
-        bank[0x2f0..0x2f8].copy_from_slice(&windows.shared.to_le_bytes());
-        bank[0x2f8..0x300].copy_from_slice(&windows.local.to_le_bytes());
-        bank[0x37c..0x380].copy_from_slice(&0xfffdc0u32.to_le_bytes());
-        let out = describe(c, k, program_va, constant_va)?;
-        if out.constant0_bytes != constant0_bytes {
-            return Err(Error::Invalid);
-        }
-        unsafe { ptr::write(prepared, out) };
-        Ok(())
     })())
 }
 /// # Safety

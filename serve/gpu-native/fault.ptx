@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: MIT
+// ModelOS's device assertion terminates execution with a real GPU trap.
+// It never returns a fabricated success value. The owner must quarantine a
+// launch that faults or cannot reach its release; recovery is a separate Op.
+// Match CUDA's __assertfail call ABI even though trap needs no argument loads.
+.version 8.8
+.target sm_120
+.address_size 64
+
+.visible .func __assertfail(
+    .param .b64 message,
+    .param .b64 file,
+    .param .b32 line,
+    .param .b64 function,
+    .param .b64 char_size
+)
+{
+    trap;
+    ret;
+}
+

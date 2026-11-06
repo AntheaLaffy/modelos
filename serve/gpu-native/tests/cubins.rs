@@ -2,6 +2,43 @@
 use modelos_gpu_native::{Cubin, Error};
 use std::path::Path;
 #[test]
+fn function_lookup_rejects_data_and_out_of_section_definitions() {
+    let original = std::fs::read("tests/open.cubin").unwrap();
+    let c = Cubin::parse(&original).unwrap();
+    let text = c.kernel("native_affine").unwrap().text;
+    let table = c.find(".symtab").unwrap();
+    let strings = c.section(table.link).unwrap().data().unwrap();
+    let symbol = table
+        .data()
+        .unwrap()
+        .chunks_exact(24)
+        .position(|s| {
+            let at = u32::from_le_bytes(s[..4].try_into().unwrap()) as usize;
+            strings[at..].starts_with(b"native_affine\0")
+        })
+        .unwrap();
+    let headers = u64::from_le_bytes(original[40..48].try_into().unwrap()) as usize;
+    let table_start = u64::from_le_bytes(
+        original[headers + table.index * 64 + 24..][..8]
+            .try_into()
+            .unwrap(),
+    ) as usize;
+    let at = table_start + symbol * 24;
+    for (field, value) in [
+        (4, vec![0x11]),
+        (6, 0xfff1u16.to_le_bytes().to_vec()),
+        (8, (text.size as u64).to_le_bytes().to_vec()),
+        (8, 1u64.to_le_bytes().to_vec()),
+    ] {
+        let mut blob = original.clone();
+        blob[at + field..at + field + value.len()].copy_from_slice(&value);
+        assert!(Cubin::parse(&blob)
+            .unwrap()
+            .function_offset("native_affine")
+            .is_err());
+    }
+}
+#[test]
 fn captured_sm120_modules() {
     // Local qualified builder exports; no closed binaries enter the repository.
     // Portable CI exercises the open PTX fixture via MODELOS_NATIVE_CUBINS.

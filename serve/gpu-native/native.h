@@ -5,6 +5,7 @@
  * caller-owned CPU staging memory. Publish to owned GPU mappings only after a
  * zero return; failed preparation may have modified staging bytes. */
 struct mos_native_argument { const u8 *data; size_t bytes; };
+struct mos_native_symbol { const u8 *name; size_t name_bytes; u64 address; };
 struct mos_native_windows { u64 shared, local; };
 struct mos_native_bank { u64 address; u32 bytes; };
 struct mos_native_prepared {
@@ -41,6 +42,19 @@ struct mos_native_channel {
 };
 int mos_native_requirements(const u8 *, size_t, const u8 *, size_t,
                             struct mos_native_prepared *);
+/* Module residency is independent of launch arguments. Offsets name defined
+ * executable functions in that same module, never guessed GPU addresses. */
+int mos_native_module_bytes(const u8 *, size_t, size_t *);
+int mos_native_function_offset(const u8 *, size_t, const u8 *, size_t, size_t *);
+/* External bindings name actual owner-loaded functions with leases retained
+ * through every dependent launch. Unresolved imports, duplicate bindings
+ * and invalid target addresses fail. Stage bytes may be partial on error; do not publish them. */
+int mos_native_load(const u8 *, size_t, u64 program_va, u8 *, size_t,
+                    const struct mos_native_symbol *, size_t);
+int mos_native_bind(const u8 *, size_t, const u8 *, size_t, u64 program_va,
+                    u64 constant_va, u8 *constant0, size_t constant_capacity,
+                    const struct mos_native_argument *, size_t,
+                    const struct mos_native_windows *, struct mos_native_prepared *);
 /* Requires the platform's exclusive lease and actual GPU completion fences
  * for every earlier submission. Does not infer idleness from USERD GPGet.
  * After init only one Op may be pending; its actual release restores credit. */
@@ -50,8 +64,8 @@ int mos_native_post(struct mos_native_channel *, u64 push, u32 words,
 int mos_native_poll(struct mos_native_channel *, u64 ticket);
 u32 mos_native_put(const struct mos_native_channel *);
 /* Pointers must be valid and disjoint. Objects and mappings remain leased
- * through the last GPU release. __assertfail-dependent modules need the Rust
- * load_with entry instead of this simple two-kernel preparation path. */
+ * through the last GPU release. Modules with external imports must use
+ * mos_native_load with explicit bindings, then mos_native_bind. */
 int mos_native_prepare(const u8 *cubin, size_t cubin_bytes,
                        const u8 *name, size_t name_bytes,
                        u64 program_va, u8 *image, size_t image_capacity,

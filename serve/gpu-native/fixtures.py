@@ -483,9 +483,37 @@ def compile_metadata(directory, source, max_sequences):
     return result
 
 
+def compile_fault(directory, ptxas):
+    """Build ModelOS's real device trap function without a GPU or capture."""
+    import subprocess
+
+    source = Path(__file__).with_name("fault.ptx").resolve()
+    ptxas = ptxas.resolve(strict=True)
+    source_hash, compiler_hash = digest(source), digest(ptxas)
+    directory.mkdir(parents=True, exist_ok=True)
+    receipt = directory / "fault.json"
+    receipt.unlink(missing_ok=True)
+    binary = directory / "fault.cubin"
+    binary.unlink(missing_ok=True)
+    command = [str(ptxas), "--gpu-name", "sm_120", "--compile-only",
+               str(source), "-o", str(binary)]
+    subprocess.run(command, check=True)
+    if digest(source) != source_hash or digest(ptxas) != compiler_hash:
+        binary.unlink(missing_ok=True)
+        raise ValueError("fault source/compiler changed during compilation")
+    result = dict(
+        pass_=True, boundary="offline trap-function compilation; no GPU execution or recovery gate",
+        source=str(source), source_sha256=source_hash,
+        compiler=str(ptxas), compiler_sha256=compiler_hash,
+        cubin_sha256=digest(binary), symbol="__assertfail", command=command,
+    )
+    receipt.write_text(json.dumps(result, indent=2) + "\n")
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["prepare", "cuda-oracle", "header", "compile-metadata"])
+    parser.add_argument("action", choices=["prepare", "cuda-oracle", "header", "compile-metadata", "compile-fault"])
     parser.add_argument("directory", type=Path)
     parser.add_argument("--module", type=Path)
     parser.add_argument("--schedule", type=Path)
@@ -495,8 +523,13 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--source", type=Path)
     parser.add_argument("--max-sequences", type=int, default=64)
+    parser.add_argument("--ptxas", type=Path)
     args = parser.parse_args()
-    if args.action == "compile-metadata":
+    if args.action == "compile-fault":
+        if not args.ptxas:
+            parser.error("compile-fault requires an explicit --ptxas")
+        print(json.dumps(compile_fault(args.directory, args.ptxas)))
+    elif args.action == "compile-metadata":
         if not args.source:
             parser.error("compile-metadata requires the engine metadata.py --source")
         print(json.dumps(compile_metadata(args.directory, args.source, args.max_sequences), default=str))

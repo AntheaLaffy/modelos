@@ -241,6 +241,48 @@ impl<'a> Cubin<'a> {
             u64at(s, 8)?,
         ))
     }
+    /// Resolve a defined function within this module's loaded image. This is
+    /// an offset, not a GPU mapping or a claim that a caller owns that VA.
+    /// Undefined, data, absolute and ambiguous symbols are not call targets.
+    pub fn function_offset(self, name: &str) -> Result<usize> {
+        let mut found = None;
+        for i in 0..self.count {
+            let table = self.section(i)?;
+            if table.kind != 2 {
+                continue;
+            }
+            if table.entry_size != 24 || table.size % 24 != 0 {
+                return Err(Error::Invalid);
+            }
+            for j in 0..table.size / 24 {
+                let (symbol, section, value) = self.symbol(table, j)?;
+                if symbol != name || section == 0 {
+                    continue;
+                }
+                let info = bytes(table.data()?, j * 24, 24)?[4];
+                if info & 15 != 2 || section >= self.count {
+                    return Err(Error::Unsupported);
+                }
+                let text = self.section(section)?;
+                if !text.loaded()
+                    || text.flags & 4 == 0
+                    || value >= text.size as u64
+                    || value & 15 != 0
+                {
+                    return Err(Error::Invalid);
+                }
+                if found.is_some() {
+                    return Err(Error::Invalid);
+                }
+                found = Some(
+                    self.section_offset(section)?
+                        .checked_add(value as usize)
+                        .ok_or(Error::Bounds)?,
+                );
+            }
+        }
+        found.ok_or(Error::Missing)
+    }
     pub fn kernel(self, name: &str) -> Result<Kernel<'a>> {
         let mut text = None;
         let mut info = &[][..];
