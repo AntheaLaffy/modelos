@@ -593,6 +593,7 @@ pub mod launch;
 
 pub mod extend;
 pub mod gemm;
+pub mod gemv;
 pub mod helpers;
 pub mod model;
 pub mod tensor;
