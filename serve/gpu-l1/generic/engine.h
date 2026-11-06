@@ -13,14 +13,10 @@ static const struct generic_program *generic_resident_program;
 /* One recorded CUDA whole-graph publication. Its immutable bytes stay at the
  * captured VAs; only bytes observed changing after execution are reset. */
 static u64 generic_prepare(const struct generic_program *p) {
-    if (!generic_use_resident(p)) {
-        generic_index_cache_valid = false;
+    if (!generic_use_resident(p))
         return 0;
-    }
     u64 start = state_profile.enabled ? ktime_get_ns() : 0;
     if (generic_resident_program != p) {
-        /* Restoring recorded host inputs invalidates their publication cache. */
-        generic_index_cache_valid = false;
         for (unsigned n = 0; n < p->count; n++) {
             const struct state_submission *submission =
                 &state_submissions[generic_first + p->first + n];
@@ -136,6 +132,19 @@ static int generic_write(const struct generic_slot *s, const NvU64 *values, unsi
         return -EINVAL;
     return 0;
 }
+/* A program's resident flag describes command pages, not whether its KV
+ * input is overwritten. Invalidate from actual host restore ranges instead. */
+static void generic_indices_written(unsigned allocation, NvU64 offset, NvU64 bytes) {
+    if (!generic_index_cache_valid || !bytes)
+        return;
+    const struct generic_slot *s = &generic_index_program->inputs[GENERIC_INDICES];
+    if (allocation != s->allocation)
+        return;
+    NvU64 extent = (NvU64)s->elements * s->width;
+    if ((offset >= s->offset && offset - s->offset < extent) ||
+        (offset < s->offset && s->offset - offset < bytes))
+        generic_index_cache_valid = false;
+}
 /* The captured attention ABI uses compact indptr differences as row lengths.
  * A shifted row must be republished. An unchanged row keeps its device prefix
  * and only appends the new suffix; bank/prefix/program changes invalidate it. */
@@ -194,7 +203,7 @@ static int generic_publish_indices(const struct generic_program *p, unsigned cou
         generic_index_rows[row] = next;
     }
     generic_index_program = p;
-    generic_index_cache_valid = generic_use_resident(p);
+    generic_index_cache_valid = true;
     return 0;
 }
 static void generic_table_write(unsigned owner, unsigned position, unsigned count) {

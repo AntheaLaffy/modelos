@@ -41,8 +41,9 @@ Current paths, build inputs and qualification limits are in
 
 KV metadata publication retains the bank index lists and tracks each device
 row's bank, borrowed prefix, offset and valid length. Stable rows append only
-new indices. Row movement, prefix/bank changes, program selection or restoration
-of captured inputs invalidates reuse. Both 32-bit and 64-bit bindings preserve
+new indices. Row movement, prefix/bank changes or program selection invalidates reuse.
+Actual recorded host writes invalidate the cache when they overlap its input
+binding. Command-page residency is independent of KV input lifetime. Both 32-bit and 64-bit bindings preserve
 the original compact indptr ABI; a shifted compact row must still be uploaded.
 No new GPU kernel or attention ABI is introduced by this optimization.
 

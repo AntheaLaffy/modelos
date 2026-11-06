@@ -151,9 +151,11 @@ static void state_prepare_counters(void *source) {
     }
     wmb();
 }
+static void generic_indices_written(unsigned allocation, NvU64 offset, NvU64 bytes);
 /* Recorded CPU-visible pages also contain GPU-written progress fields.
  * Those fields keep live ownership until the next program boundary. */
 static void state_copy_host_chunk(void *source, const struct state_chunk *p) {
+    generic_indices_written(p->allocation, p->offset, p->bytes);
     NvU64 begin = p->offset, end = p->offset + p->bytes;
     for (unsigned i = 0; i < ARRAY_SIZE(state_counter_resets); i++) {
         const struct state_chunk *counter = &state_counter_resets[i];
