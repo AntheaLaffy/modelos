@@ -356,6 +356,12 @@ def oracle_script(root, data, config):
             "--manifest",tool["manifest"],"--sha256",tool["sha256"]]))
     if config.get("linear_check"):
         tool=config["linear_check"]
+        from serve.eval.baselines import command as baseline_command
+        _, cuda_environment = baseline_command("sglang-stock", data, cache, Path(__file__).parents[2])
+        # Reuse the accepted toolchain paths for original attention's JIT.
+        # No baseline command or flags are changed; only this component runs.
+        commands.append("export " + shlex.join([key+"="+cuda_environment[key]
+            for key in ("CUDA_HOME", "PATH", "LD_LIBRARY_PATH")]))
         commands.append(shlex.join(["/workspaces/venvs/perf-sglang/bin/python",
             str(Path(__file__).with_name("linear_check.py")),"run",str(data/"linear-check"),
             "--manifest",tool["manifest"],"--sha256",tool["sha256"]]))
@@ -393,7 +399,7 @@ def oracle(job, config):
         with Path("/workspaces/gpu.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             with launch(stock.payload(root), root, profile="small", lock_held=True) as vm:
-                deadline = time.monotonic() + (600 if worker_config else 90)
+                deadline = time.monotonic() + (600 if worker_config or config.get("linear_check") else 90)
                 while True:
                     log = (root / "eval-boot.log").read_text(errors="replace")
                     ready = "The server is fired up and ready to roll!" if worker_config else "PERF_JOB_EXIT=0"

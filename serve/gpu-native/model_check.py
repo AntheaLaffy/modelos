@@ -62,7 +62,15 @@ def stage(library, forward, last):
     return records
 
 
-def run(directory, output):
+def attention_layer(prefill, role, linears):
+    if role != (14 if prefill else 7):
+        return None
+    if not 1 <= linears <= 109 or linears % 4 != 1:
+        raise ValueError("Attention is not at its production layer boundary")
+    return linears // 4
+
+
+def run(directory, output, attention="source"):
     import torch
 
     directory, output = Path(directory), Path(output)
@@ -86,6 +94,14 @@ def run(directory, output):
     anchor = torch.empty((1,), device="cuda")
     torch.cuda.synchronize()
     api, functions, keep = binding.load_cuda(directory, set(binding.ROLES))
+    original_attention = None
+    if attention == "flashinfer":
+        original_attention = importlib.import_module(
+            "serve.gpu-native.flashinfer_check"
+        ).Attention()
+        (output / "attention-identity.json").write_text(
+            json.dumps(original_attention.identity, indent=2) + "\n"
+        )
     library = c.CDLL(str(directory / "forward.so"))
     layout = manifest["layout"]
     # Preserve the actual owner's contiguous weight/rotary offsets. Transfer
@@ -186,6 +202,7 @@ def run(directory, output):
 
     observed = []
     traces = []
+    differences = []
     for step in range(128):
         prefill = step == 0
         position = 0 if prefill else 127 + step
@@ -201,6 +218,9 @@ def run(directory, output):
             write("indices", list(range(1, position + 2)))
         meta_views["counter_zero"].zero_()
         torch.cuda.synchronize()
+        if original_attention:
+            original_attention.plan(prefill, position, rows)
+            torch.cuda.synchronize()
         operations = stage(library, f, [rows - 1])
         linear = 0
         for ordinal, op in enumerate(operations):
@@ -221,6 +241,42 @@ def run(directory, output):
             binding.launch_cuda(api, functions, op)
             if not op.kind and op.role in binding.LINEAR_ROLES:
                 linear += 1
+            layer = attention_layer(prefill, op.role, linear) if not op.kind else None
+            if original_attention and layer is not None:
+                packed = (
+                    scratch[scratch_offsets["qkv"] : scratch_offsets["qkv"] + rows * 8192]
+                    .view(torch.bfloat16)
+                    .view(rows, 4096)
+                )
+                actual = (
+                    scratch[
+                        scratch_offsets["attention"] : scratch_offsets["attention"] + rows * 4096
+                    ]
+                    .view(torch.bfloat16)
+                    .view(rows, 2048)
+                )
+                replacement = original_attention.run(packed, kv[layer])
+                torch.cuda.synchronize()
+                different = (actual.view(torch.int16) != replacement.view(torch.int16)).sum().item()
+                differences.append(
+                    dict(
+                        step=step,
+                        layer=layer,
+                        elements=rows * 2048,
+                        mismatches=different,
+                        max_absolute_difference=(actual.float() - replacement.float())
+                        .abs()
+                        .max()
+                        .item(),
+                    )
+                )
+                if step < 19:
+                    for name, value in [("source", actual), ("original", replacement)]:
+                        (
+                            output / f"step-{step:03}-layer-{layer:02}-attention-{name}.bin"
+                        ).write_bytes(value[-1].view(torch.uint8).cpu().numpy().tobytes())
+                actual.copy_(replacement)
+                torch.cuda.synchronize()
             # A parallel split-K linear is complete only after its reduction.
             is_down = (
                 linear <= 112
@@ -278,6 +334,8 @@ def run(directory, output):
             (i for i, (a, b) in enumerate(zip(observed, expected)) if a != b), None
         ),
         same_as_native=(observed == native["output_ids"][0]) if native else None,
+        attention_mode=attention,
+        attention_differences=differences,
         traces=traces,
         boundary="untimed source forward under stock CUDA; retained B1 128/128 tokens only; no OS/text/performance qualification",
     )

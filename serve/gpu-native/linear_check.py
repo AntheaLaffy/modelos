@@ -73,12 +73,13 @@ def sources():
         base / "examples/forward-fixture.rs",
         base / "linear_check.py",
         base / "model_check.py",
+        base / "flashinfer_check.py",
         *sorted((base / "src").glob("*.rs")),
     ]
     return {str(p.relative_to(ROOT)): digest(p) for p in paths}
 
 
-def prepare(output, programs, model=None, reference=None, native=None):
+def prepare(output, programs, model=None, reference=None, native=None, attention="source"):
     output, programs = Path(output), Path(programs)
     output.mkdir(exist_ok=False)
     pins = sources()
@@ -132,6 +133,7 @@ def prepare(output, programs, model=None, reference=None, native=None):
         sources=pins,
         files={name: digest(output / name) for name in files},
         boundary="host compilation of production forward; no CUDA execution or model pass",
+        attention=attention,
     )
     (output / "check.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
@@ -145,6 +147,7 @@ def admit(config):
     if (
         meta.get("format") != "modelos-source-linear-check-v1"
         or meta.get("sources") != sources()
+        or meta.get("attention", "source") not in ("source", "flashinfer")
         or set(meta.get("files", {}))
         not in (
             {"forward.so", "programs.json", "programs.bin"},
@@ -455,11 +458,13 @@ def run(config, output):
     import torch
     import torch.nn.functional as functional
 
-    directory, _ = admit(config)
+    directory, tool = admit(config)
     if (directory / "model.bin").exists():
         import importlib
 
-        result = importlib.import_module("serve.gpu-native.model_check").run(directory, output)
+        result = importlib.import_module("serve.gpu-native.model_check").run(
+            directory, output, attention=tool.get("attention", "source")
+        )
         admit(config)
         return result
     output = Path(output)
@@ -558,10 +563,11 @@ if __name__ == "__main__":
     parser.add_argument("--model", type=Path)
     parser.add_argument("--reference", type=Path)
     parser.add_argument("--native", type=Path)
+    parser.add_argument("--attention", choices=["source", "flashinfer"], default="source")
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--sha256")
     args = parser.parse_args()
     if args.operation == "prepare":
-        prepare(args.output, args.programs, args.model, args.reference, args.native)
+        prepare(args.output, args.programs, args.model, args.reference, args.native, args.attention)
     else:
         run(dict(manifest=str(args.manifest), sha256=args.sha256), args.output)

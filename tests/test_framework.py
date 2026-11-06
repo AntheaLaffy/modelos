@@ -209,6 +209,13 @@ class FrameworkReview(unittest.TestCase):
         bad=dict(case,output_ids=[-1]*128)
         with self.assertRaises(ValueError):
             module.choose_case([bad])
+        for phase,role in [(True,14),(False,7)]:
+            for layer in range(28):
+                self.assertEqual(module.attention_layer(phase,role,layer*4+1),layer)
+            self.assertIsNone(module.attention_layer(phase,6,1))
+            for count in (0,2,4,113):
+                with self.assertRaises(ValueError):
+                    module.attention_layer(phase,role,count)
 
     def test_direct_cuda_fixture_imports_only_its_source_root_from_an_unrelated_cwd(self):
         root=Path(__file__).resolve().parents[1]

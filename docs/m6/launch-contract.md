@@ -466,6 +466,15 @@ The fixture calls the production Rust forward builder through its actual C
 ABI. This verifies those factories and binaries under CUDA; it does not
 qualify the OS launch path or the complete native model.
 
+The complete source B1 128/128 forward also produces identical 128-token
+trajectories under stock CUDA and ModelOS. Both first differ from the retained
+original-worker reference at index 18. A bounded CUDA-only diagnostic compares
+the existing attention outputs with the original worker's FlashInfer wrappers
+before substituting those outputs into the same source forward. It records
+wrapper source identities and per-layer differences. The hypothesis still
+needs measurement; no oracle, baseline command or serving kernel is changed
+by that diagnostic.
+
 The enlarged provider has executed after actual allocation of its 512 MiB
 scratch, KV and local-storage objects. The full native exact gate still fails
 on the retained B1 128/128 case. Neither component success nor the CUDA
