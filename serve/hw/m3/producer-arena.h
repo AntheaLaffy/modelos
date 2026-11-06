@@ -4,7 +4,9 @@
 #include "placement.h"
 static NV_STATUS m3_reserve_owner_arena(struct l1_context *c) {
     const u64 bytes = 64ULL << 20, alignment = 2ULL << 20;
-    const u64 va = 0x600000000000ULL;
+    /* SEND_PCAS_A and GPFIFO root addresses must fit the inherited40-bit
+     * transport. Reserve this interval through RM, never truncate a high VA. */
+    const u64 va = 0x4000000000ULL;
     NV_MEMORY_ALLOCATION_PARAMS physical = {0}, virtual = {0};
     NvHandle fb_handle = 0, va_handle = 0;
     NvHandle vas = c->resources[L1_VA].value;
@@ -52,7 +54,8 @@ static NV_STATUS m3_reserve_owner_arena(struct l1_context *c) {
             virtual.offset, virtual.size, va_handle, vas);
     if (status != NV_OK)
         return status;
-    if (!va_handle || virtual.offset != va || virtual.size != bytes)
+    if (!va_handle || virtual.offset != va || virtual.size != bytes ||
+        virtual.offset >= (1ULL << 40) || bytes > (1ULL << 40) - virtual.offset)
         return NV_ERR_INVALID_ADDRESS;
     struct m3_owner_placement placement = {M3_OWNER_PLACEMENT_VERSION,
                                            physical.offset,
