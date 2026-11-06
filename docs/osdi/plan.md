@@ -109,7 +109,7 @@ One figure or table per evaluation question, each from section 2's definitions.
 
 If M6 stalls, phases 2 and 3 go ahead on captured programs and the paper says which. All work and evaluation stay in KVM guests on g485; no real-NIC or bare-metal runs (quote 129). Training (Job) stays design-only in this paper. After the merge, lanes work on the one tree in disjoint paths; `perfaudit` runs daily and reviewers run again after each phase.
 
-**Feature list, in order (quote 130).** One Codex, the continuous Workspace lane, carries this list to the end, then turns to optimization. Each item passes its own tests before the next.
+**Feature list, in order (quote 130).** `trim`, the continuous Workspace lane, carries the critical path, items 1, 2, 3, 6, 9 and 11, then turns to optimization. Items that can be built without waiting for item 1 run at the same time on local Codex lanes (quote 133: "能并行的就让本地的 codex 去并行"): 4 `idle`, 5 `uefi`, 7 `train`, 8 `bringup` and 10 `mgmt`. `train` builds the backward and optimizer Steps now and joins the native forward when item 1 passes. Every lane commits to the same `main` in small tested commits and uses the GPU only through the one queue. Each item passes its own tests before it counts as done.
 
 | Order | Feature | Done means |
 |---|---|---|
