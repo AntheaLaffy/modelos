@@ -171,7 +171,7 @@ int role_gpu_image_load(void) {
             m3_boot_begin = role_va(s->physical);
             m3_boot_end = m3_boot_begin + s->bytes;
         } else if (s->kind == 5) {
-            rc = offload_cold_object_probe(disk, s->sector * 512, role_va(s->physical));
+            rc = offload_ple_probe(disk, s->sector * 512, role_va(s->physical), s->bytes);
             if (rc)
                 goto out;
         } else {

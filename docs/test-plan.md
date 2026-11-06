@@ -28,7 +28,9 @@ prefix; there is no implicit private-prefix dependency.
 
 The same image also runs Step CPU Ops through the role mailbox, at one and two
 workers, and compares 102400 layer-47 production expert output bytes against
-the retained Linux-object oracle. This component gate is not full offload serving.
+the retained Linux-object oracle. Production PLE hashing then resolves 16 real
+cold rows into disk Move Steps and IQ4_NL CPU decode Ops; the resulting 10240
+bytes match the independent retained source-engine inputs. This component gate is not full offload serving.
 
 `cpu --loss 5` adds the old 5% netem loss check and requires observed drops.
 The six rejection cases use the current MOSGPU01 header: header CRC, payload
@@ -143,6 +145,7 @@ built or fetched on a hosted runner:
 | Captured model/program payload and its qualification manifest | Path named by `/workspaces/hw/m3/generic64-boot-build-done.json` |
 | Tokenizer and compiled text AOT | `/workspaces/models/qwen3-0.6b/hf/tokenizer.json` and components named by `/workspaces/hw/m3/http-components.json` |
 | Retained offload CPU component inputs and independent output oracle | `/workspaces/build/core-step/role-expert/{image.raw,strata-tier-data.h,strata-dispatch-data.h,expert-fixture.json}` |
+| Retained PLE routing/raw/output oracle | `/workspaces/build/core-step/role-ple/{image.raw,ple-fixture.json,ple-input.bin}` |
 | Production CPU source inputs | `/workspaces/build/core-strata/source` and its pinned llama.cpp/musl dependencies, verified by `strata-dispatch-build.py` |
 | Prepared host toolchain layout | `/workspaces/serve/toolchain/usr` and `/workspaces/trim/toolchain/usr` |
 

@@ -42,13 +42,56 @@ def prepare(repo, output):
         or zlib.crc32(payload[expected_offset:]) != metadata["crc"]
     ):
         raise ValueError("Invalid retained expert output oracle")
+    ple_source = Path("/workspaces/build/core-step/role-ple")
+    ple_metadata = json.loads((ple_source / "ple-fixture.json").read_text())
+    with (ple_source / "image.raw").open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != ple_metadata["disk_sha256"]:
+            raise ValueError("Corrupt retained PLE Image")
+        stream.seek(0)
+        ple_header = stream.read(512)
+        _, size, sector, crc, kind = struct.unpack_from("<QQQII", ple_header, 96)
+        if kind != 3 or size != 12288:
+            raise ValueError("Unexpected retained PLE payload")
+        stream.seek(sector * 512)
+        ple = stream.read(size)
+    if len(ple) != size or zlib.crc32(ple) != crc or ple[:8] != b"MOSPLE1\0":
+        raise ValueError("Invalid retained PLE payload")
+    rows, raw_bytes, decoded_bytes, raw_crc, decoded_crc, raw_at, expected_at = struct.unpack_from(
+        "<7I", ple, 8
+    )
+    if (
+        rows != 16
+        or raw_bytes != 1440
+        or decoded_bytes != 10240
+        or raw_at != 512
+        or expected_at != 2048
+        or zlib.crc32(ple[raw_at : raw_at + raw_bytes]) != raw_crc
+        or zlib.crc32(ple[expected_at:]) != decoded_crc
+        or hashlib.sha256(ple[expected_at:]).hexdigest() != ple_metadata["decoded_sha256"]
+    ):
+        raise ValueError("Invalid retained PLE oracle")
+    inputs = (ple_source / "ple-input.bin").read_bytes()
+    if len(inputs) != 12 or len(ple_metadata["rows"]) != 16:
+        raise ValueError("Unexpected PLE routing inputs")
+    previous_a, previous_b, token = struct.unpack("<3i", inputs)
+    header = f"#define MOS_OFFLOAD_PLE_OFFSET {len(payload)}ULL\n#define MOS_OFFLOAD_PLE_BYTES {len(ple)}ULL\n"
+    header += f"static const int mos_offload_ple_previous[2]={{{previous_a},{previous_b}}};\n"
+    header += f"static const int mos_offload_ple_tokens[1]={{{token}}};\n"
+    header += (
+        "static const unsigned mos_offload_ple_rows[16]={"
+        + ",".join(map(str, ple_metadata["rows"]))
+        + "};\n"
+    )
+    (output / "offload-fixtures.h").write_text(header)
+    payload += ple
     (output / "expert.bin").write_bytes(payload)
     for name in ("strata-tier-data.h", "strata-dispatch-data.h"):
         shutil.copyfile(source / name, output / name)
     subprocess.run(["python3", str(repo / "serve/core/strata-dispatch-build.py")], check=True)
+    subprocess.run(["python3", str(repo / "serve/core/strata-ple-build.py")], check=True)
     objects = [
         Path("/workspaces/build/core-strata") / path
-        for path in ("cpu-dispatch/dispatch.o", "cpu-production/production.o")
+        for path in ("cpu-dispatch/dispatch.o", "cpu-production/production.o", "cpu-ple/ple.o")
     ]
     private = []
     for path in objects:
@@ -59,7 +102,16 @@ def prepare(repo, output):
         output / "expert.bin",
         private,
         dict(
-            boundary=metadata["boundary"],
+            boundary=metadata["boundary"]
+            + "; real PLE hash/cold-row Move/decode component; no full offload token gate",
+            ple=dict(
+                boundary=ple_metadata["boundary"],
+                source_window=ple_metadata["source_window"],
+                source_disk_sha256=ple_metadata["disk_sha256"],
+                input_sha256=hashlib.sha256(inputs).hexdigest(),
+                decoded_sha256=ple_metadata["decoded_sha256"],
+                rows=ple_metadata["rows"],
+            ),
             source_capture="/workspaces/build/core-strata/runs/20261105T043105Z-matrix",
             payload_sha256=hashlib.sha256(payload).hexdigest(),
             source_headers={

@@ -286,6 +286,8 @@ def guest(root, side, cold=False):
                     assert log.count("ROLE_GPU_DISK_MOVE slot=") == 3
                     assert "ROLE_COLD_OBJECT_MOVE_PASS bytes=90 exact=1 unaligned=1" in log
                     assert "ROLE_IMAGE_STEP_PASS move_ops=1 cpu_ops=1" in log
+                    assert "ROLE_PLE_STEP_PASS rows=16 decoded_bytes=10240 source_exact=1" in log
+                    assert "ROLE_PLE_DISK_FENCE logical_bytes=1440 transport_bytes=" in log
                     assert log.count("ROLE_AP parked") == 7
                     for core in range(1, 8):
                         for role_id in [0, 1]:
