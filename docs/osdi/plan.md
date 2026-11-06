@@ -109,6 +109,18 @@ One figure or table per evaluation question, each from section 2's definitions.
 
 If M6 is not done by 11-12, phases 2 and 3 go ahead on captured programs and the paper says which. Bare metal needs the operator's word before any reboot of g485; ask by 11-15 if phases 1 and 2 are on time. Training (Job) stays design-only in this paper. After the merge, lanes work on the one tree in disjoint paths; `perfaudit` runs daily and reviewers run again after each phase.
 
+**Schedule from 2026-11-06 (quote 117).** Dates are targets; each phase ends on its exit test, not on the date.
+
+| Phase | Target | Work | Exit test |
+|---|---|---|---|
+| 0. Finish the merge | 11-07 | Merged image at or better than the old image at every plan shape and at resume; system review findings fixed; old variants deleted; trace replay in the shared generator | One image on `main`, all suites pass, new `docs/conformance.md` row |
+| 1. M6, the OS launches GPU kernels | 11-12 | Cubin loading, launch descriptors, push buffers, semaphores, copy engine; Qwen at any batch size and prompt length. Alongside, on the same tree: owner idle sleep, prefix cache and short-output prefill, which rank highest in `docs/osdi/workload.md` | Exact gates with no captured whole programs at run time |
+| 2. M5, every device under one engine | 11-18 | Offload with CPU Ops on worker cores and placement following load; parking and activation as Steps with retained and restoring states; Qwen3-8B | Offload and many models pass their gates on the one image |
+| 3. Scenes on real traces | 11-24 freeze | Many models against vLLM sleep, SGLang and CRIU; offload against Strata; small-model serving against SGLang, vLLM and TensorRT-LLM; cold start. Quiet host | Every plan table filled once from the one image |
+| 4. Final runs and abstract | 12-01 | Two passes, then the abstract | Tables frozen, setup reported to the operator (quote 93) |
+
+If M6 is not done by 11-12, phases 2 and 3 go ahead on captured programs and the paper says which. Bare metal needs the operator's word before any reboot of g485; ask by 11-15 if phases 1 and 2 are on time. Training (Job) stays design-only in this paper. After the merge, lanes work on the one tree in disjoint paths; `perfaudit` runs daily and reviewers run again after each phase.
+
 **Now: merge into one (quotes 105 and 106).** Every lane stopped on 2026-11-05 at 20:47 UTC and handed over its branches. One lane merges: one image with RM-free bring-up, the owner loop with HTTP and tokenizer, polled TCP, model-object memory and changeable core roles; then one test framework and one runner, with the superseded variants removed. From 22:45 UTC two lanes share the merge on the same tree, in disjoint paths (quote 110): `trim` merges the system and owns the build, `repo` merges the test framework, CI and engineering. Until that merge passes, no other development runs. Afterwards every milestone continues on that one system only.
 
 **First the system design (quotes 98 and 99).** Milestones M1 to M5 are in the Target OS section of the design.
