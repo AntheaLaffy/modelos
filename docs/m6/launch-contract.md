@@ -175,7 +175,8 @@ Poll the actual payload with an acquire fence before reading results.
 Captured cache policy bytes differ (e.g. 0x0f versus 0xcf at bits 479:472).
 CUDA's dependent/latch invalidations are part of that choice, not dead bits.
 The conservative native builder invalidates data, instruction and constants,
-uses CWD SYS membar and a SYS-membar completion release; this policy has
+uses CWD L1_SYSMEMBAR (value 1) and a SYS-membar completion release; the
+captured value 3 means L1_MEMBAR, not SYS scope. This policy has
 **unit coverage only**, not hardware qualification yet. Method 0x21c supports
 instruction bit 0, data bit 4, constant bit 12; 0x1698 is the NO_WFI form.
 Neither NO_WFI nor descriptor publication substitutes for a dependency fence.

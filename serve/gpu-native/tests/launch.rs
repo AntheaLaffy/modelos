@@ -38,6 +38,10 @@ fn new_geometry_and_full_width_addresses() {
     assert_eq!(field(&q, 480, 57), l.release_address);
     assert_eq!(field(&q, 336, 16), 0);
     assert_eq!(field(&q, 544, 32), 73);
+    // NVIDIA clcec0qmd.h: CWD L1_SYSMEMBAR=1, L1_MEMBAR=3.
+    // Native inputs can be owner RAM, so the serial path requires SYS scope.
+    assert_eq!(field(&q, 624, 2), 1);
+    assert_eq!(field(&q, 291, 1), 1); // release FE_SYSMEMBAR
     assert_eq!(pushbuffer(0xabcdef00).unwrap()[5], 0xabcdef);
     l.constants[0].address += 1;
     assert!(qmd(&l).is_err());
