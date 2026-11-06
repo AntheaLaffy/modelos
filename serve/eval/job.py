@@ -354,97 +354,102 @@ def run(job):
     try:
         with (BASE / "queue.lock").open("a") as queue:
             fcntl.flock(queue, fcntl.LOCK_EX)
-            if digest(inputs["build"]["disk"]) != inputs["disk_sha256"]:
-                raise RuntimeError("Frozen job disk changed")
-            for name, pin in [
-                ("oracle.json", "oracle_sha256"),
-                ("libmodelos_gate.so", "library_sha256"),
-                ("loadgen", "loadgen_sha256"),
-            ]:
-                if digest(job / name) != inputs[pin]:
-                    raise RuntimeError("Frozen job input changed: " + name)
-            if digest(job / "bzImage") != inputs["build"]["kernel_sha256"]:
-                raise RuntimeError("Frozen kernel changed")
-            if inputs.get("capabilities"):
-                verify(inputs["capabilities"])
-            if inputs.get("offload_oracle"):
-                from serve.offload.oracle import execute as source_oracle
+            if suite == "producer":
+                from serve.eval.producer import execute
 
-                r["offload_oracle"] = source_oracle(job, inputs["offload_oracle"])
-            if suite == "perf":
-                from serve.eval.perf import execute
-
-                r["measurements"] = execute(job, inputs)
+                r["native_producer"] = execute(job, inputs["native_producer"])
             else:
-                for side in ["cpu"] if suite == "cpu" else ["cpu", "modelos"]:
-                    if side == "modelos" and inputs.get("native_kernel"):
-                        import importlib
+                if digest(inputs["build"]["disk"]) != inputs["disk_sha256"]:
+                    raise RuntimeError("Frozen job disk changed")
+                for name, pin in [
+                    ("oracle.json", "oracle_sha256"),
+                    ("libmodelos_gate.so", "library_sha256"),
+                    ("loadgen", "loadgen_sha256"),
+                ]:
+                    if digest(job / name) != inputs[pin]:
+                        raise RuntimeError("Frozen job input changed: " + name)
+                if digest(job / "bzImage") != inputs["build"]["kernel_sha256"]:
+                    raise RuntimeError("Frozen kernel changed")
+                if inputs.get("capabilities"):
+                    verify(inputs["capabilities"])
+                if inputs.get("offload_oracle"):
+                    from serve.offload.oracle import execute as source_oracle
 
-                        native = importlib.import_module("serve.gpu-native.gpu")
-                        r["native_kernel"] = dict(
-                            oracle=native.oracle(job, inputs["native_kernel"]),
-                            modelos=dict(status="pending", boundary="native fixture gate")
-                            if inputs["build"].get("native_gpu")
-                            else dict(
-                                status="not_run",
-                                reason="build does not contain native_gpu fixtures",
-                            ),
-                        )
-                    root = job / side
-                    command = [
-                        sys.executable,
-                        str(Path(__file__).resolve()),
-                        "guest",
-                        str(root),
-                        "--side",
-                        side,
-                    ]
-                    if side != "cpu":
-                        command = ["flock", "--no-fork", "/workspaces/gpu.lock", *command]
-                    with subprocess.Popen(command) as child:
-                        try:
-                            code = child.wait()
-                        except BaseException:
-                            child.terminate()
-                            child.wait(timeout=10)
-                            raise
-                    row = json.loads((root / "done.json").read_text())
-                    r["guests"].append(row)
-                    if code or not row["pass_"]:
-                        if side != "cpu" and row.get("vendor_after") != "0xffff":
-                            from serve.eval.health import health, HealthSetupError
+                    r["offload_oracle"] = source_oracle(job, inputs["offload_oracle"])
+                if suite == "perf":
+                    from serve.eval.perf import execute
 
-                            try:
-                                r["health"] = health(job)
-                            except HealthSetupError as error:
-                                r["health_not_run"] = str(error)
-                            except Exception as error:
-                                r["health_error"] = repr(error)
-                                STOP.write_text(
-                                    "ModelOS stock CUDA health failed; last guest "
-                                    + str(root)
-                                    + "\n"
-                                )
-                        raise RuntimeError(row.get("error", "guest failed"))
-                    if row.get("vendor_after") == "0xffff":
-                        raise RuntimeError("Real vendor ffff")
-                    if side == "modelos":
-                        save(job / "first-pass.json", row)
-                        if inputs.get("native_kernel") and inputs["build"].get("native_gpu"):
-                            r["native_kernel"]["modelos"] = native.compare(
-                                (root / "eval-boot.log").read_text(errors="replace"),
-                                inputs["native_kernel"],
-                                r["native_kernel"]["oracle"],
-                                output_dir=root,
+                    r["measurements"] = execute(job, inputs)
+                else:
+                    for side in ["cpu"] if suite == "cpu" else ["cpu", "modelos"]:
+                        if side == "modelos" and inputs.get("native_kernel"):
+                            import importlib
+
+                            native = importlib.import_module("serve.gpu-native.gpu")
+                            r["native_kernel"] = dict(
+                                oracle=native.oracle(job, inputs["native_kernel"]),
+                                modelos=dict(status="pending", boundary="native fixture gate")
+                                if inputs["build"].get("native_gpu")
+                                else dict(
+                                    status="not_run",
+                                    reason="build does not contain native_gpu fixtures",
+                                ),
                             )
-                if suite == "cpu":
-                    from tests.image import negative_images
+                        root = job / side
+                        command = [
+                            sys.executable,
+                            str(Path(__file__).resolve()),
+                            "guest",
+                            str(root),
+                            "--side",
+                            side,
+                        ]
+                        if side != "cpu":
+                            command = ["flock", "--no-fork", "/workspaces/gpu.lock", *command]
+                        with subprocess.Popen(command) as child:
+                            try:
+                                code = child.wait()
+                            except BaseException:
+                                child.terminate()
+                                child.wait(timeout=10)
+                                raise
+                        row = json.loads((root / "done.json").read_text())
+                        r["guests"].append(row)
+                        if code or not row["pass_"]:
+                            if side != "cpu" and row.get("vendor_after") != "0xffff":
+                                from serve.eval.health import health, HealthSetupError
 
-                    r["negative_images"] = negative_images(
-                        job,
-                        Path(inputs["build"].get("raw_disk", inputs["build"]["disk"])),
-                        nvme=inputs.get("nvme", False),
-                    )
+                                try:
+                                    r["health"] = health(job)
+                                except HealthSetupError as error:
+                                    r["health_not_run"] = str(error)
+                                except Exception as error:
+                                    r["health_error"] = repr(error)
+                                    STOP.write_text(
+                                        "ModelOS stock CUDA health failed; last guest "
+                                        + str(root)
+                                        + "\n"
+                                    )
+                            raise RuntimeError(row.get("error", "guest failed"))
+                        if row.get("vendor_after") == "0xffff":
+                            raise RuntimeError("Real vendor ffff")
+                        if side == "modelos":
+                            save(job / "first-pass.json", row)
+                            if inputs.get("native_kernel") and inputs["build"].get("native_gpu"):
+                                r["native_kernel"]["modelos"] = native.compare(
+                                    (root / "eval-boot.log").read_text(errors="replace"),
+                                    inputs["native_kernel"],
+                                    r["native_kernel"]["oracle"],
+                                    output_dir=root,
+                                )
+                    if suite == "cpu":
+                        from tests.image import negative_images
+
+                        r["negative_images"] = negative_images(
+                            job,
+                            Path(inputs["build"].get("raw_disk", inputs["build"]["disk"])),
+                            nvme=inputs.get("nvme", False),
+                        )
             r["pass_"] = True
     except BaseException as error:
         r["error"] = repr(error)
@@ -461,6 +466,74 @@ def run(job):
     return 0 if r["pass_"] else 1
 
 
+def enqueue(job, inputs, wait, commit):
+    inputs["framework_commit"] = commit
+    save(job / "inputs.json", inputs)
+    source = job / "source"
+    names = [
+        "serve/eval/" + name
+        for name in [
+            "job.py",
+            "guest.py",
+            "gates.py",
+            "result.py",
+            "cold.py",
+            "health.py",
+            "perf.py",
+            "perf_client.py",
+            "boundary.py",
+            "stock.py",
+            "process.py",
+            "artifacts.py",
+            "replay.py",
+        ]
+    ] + [
+        "tests/__init__.py",
+        "tests/cpu.py",
+        "tests/image.py",
+        "tests/owner.py",
+        "tests/test_boundary.py",
+    ]
+    if inputs.get("native_kernel"):
+        names += ["serve/gpu-native/gpu.py", "serve/gpu-native/fixtures.py"]
+    if inputs.get("offload_oracle"):
+        names += ["serve/offload/oracle.py", "serve/core/strata-bench.py"]
+    if inputs.get("native_producer"):
+        names += ["serve/eval/producer.py", "serve/hw/m3/compile_boot.py"]
+    for name in names:
+        dest = source / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO / name, dest)
+    inputs["source_sha256"] = {name: digest(source / name) for name in names}
+    save(job / "inputs.json", inputs)
+    env = dict(
+        os.environ,
+        MODELOS_SOURCE_COMMIT=commit,
+        MODELOS_GATE_LIBRARY=str(job / "libmodelos_gate.so"),
+    )
+    command = [sys.executable, str(source / "serve/eval/job.py"), "run", str(job)]
+    if wait:
+        code = subprocess.call(command, env=env, cwd=source)
+        print(job / "done.json", flush=True)
+        return code
+    with (job / "job.log").open("wb") as log:
+        child = subprocess.Popen(
+            command,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+            env=env,
+            cwd=source,
+        )
+    save(
+        job / "queued.json",
+        dict(pid=child.pid, marker=str(job / "done.json"), source_commit=commit),
+    )
+    print(job / "done.json", flush=True)
+    return 0
+
+
 def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, uefi=False, nvme=False):
     if (uefi or nvme) and suite != "cpu":
         raise ValueError("Firmware/storage qualification is CPU-only")
@@ -475,6 +548,8 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, uefi
         suite,
         boundary="CPU protocol fixture"
         if suite == "cpu"
+        else "paired offline native context input producer"
+        if suite == "producer"
         else "complete text HTTP/SSE TCP; server tokenizer and detokenizer",
     )
     frozen = None
@@ -486,6 +561,21 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, uefi
             require_disk_headroom()
             if STOP.exists():
                 raise ValueError("existing GPU recovery marker blocks new submission snapshots")
+        if suite == "producer":
+            if config is None:
+                raise ValueError("Native producer requires a pinned input manifest")
+            from serve.eval.producer import freeze
+
+            DISK_BASE.mkdir(parents=True, exist_ok=True)
+            owned_storage = Path(tempfile.mkdtemp(prefix="submission-", dir=DISK_BASE))
+            save(owned_storage / "owner.json", {"job": str(job)})
+            inputs = dict(
+                suite=suite,
+                boundary="paired offline native context input producer",
+                owned_storage=str(owned_storage),
+                native_producer=freeze(json.loads(config.read_text()), owned_storage),
+            )
+            return enqueue(job, inputs, wait, r["repo_commit"])
         build_dir = build_dir.resolve()
         build = json.loads((build_dir / "build-done.json").read_text())
         if not build["pass_"]:
@@ -563,69 +653,7 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, uefi
                 inputs["native_kernel"] = native.freeze(native_config, owned_storage)
             if capabilities or (native_config is None and offload_config is None):
                 inputs["capabilities"] = freeze_capabilities(capabilities, owned_storage, job)
-        inputs["framework_commit"] = r["repo_commit"]
-        save(job / "inputs.json", inputs)
-        source = job / "source"
-        names = [
-            "serve/eval/" + name
-            for name in [
-                "job.py",
-                "guest.py",
-                "gates.py",
-                "result.py",
-                "cold.py",
-                "health.py",
-                "perf.py",
-                "perf_client.py",
-                "boundary.py",
-                "stock.py",
-                "process.py",
-                "artifacts.py",
-                "replay.py",
-            ]
-        ] + [
-            "tests/__init__.py",
-            "tests/cpu.py",
-            "tests/image.py",
-            "tests/owner.py",
-            "tests/test_boundary.py",
-        ]
-        if inputs.get("native_kernel"):
-            names += ["serve/gpu-native/gpu.py", "serve/gpu-native/fixtures.py"]
-        if inputs.get("offload_oracle"):
-            names += ["serve/offload/oracle.py", "serve/core/strata-bench.py"]
-        for name in names:
-            dest = source / name
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(REPO / name, dest)
-        inputs["source_sha256"] = {name: digest(source / name) for name in names}
-        save(job / "inputs.json", inputs)
-        env = dict(
-            os.environ,
-            MODELOS_SOURCE_COMMIT=r["repo_commit"],
-            MODELOS_GATE_LIBRARY=str(job / "libmodelos_gate.so"),
-        )
-        command = [sys.executable, str(source / "serve/eval/job.py"), "run", str(job)]
-        if wait:
-            code = subprocess.call(command, env=env, cwd=source)
-            print(job / "done.json", flush=True)
-            return code
-        with (job / "job.log").open("wb") as log:
-            child = subprocess.Popen(
-                command,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL,
-                start_new_session=True,
-                env=env,
-                cwd=source,
-            )
-        save(
-            job / "queued.json",
-            dict(pid=child.pid, marker=str(job / "done.json"), source_commit=r["repo_commit"]),
-        )
-        print(job / "done.json", flush=True)
-        return 0
+        return enqueue(job, inputs, wait, r["repo_commit"])
     except BaseException as error:
         r["error"] = repr(error)
         if owned_storage is not None:

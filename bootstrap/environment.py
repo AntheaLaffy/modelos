@@ -348,6 +348,14 @@ def main():
         action="store_true",
         help="Verify/restore inputs without installing packages",
     )
+    mode.add_argument(
+        "--capture-producer",
+        type=Path,
+        help="Build and queue paired offline native GPU input production under DIR",
+    )
+    parser.add_argument("--firmware-dir", type=Path, help="Local extracted capture firmware root")
+    parser.add_argument("--ptxas", type=Path, help="Explicit local SM120 PTX assembler")
+    parser.add_argument("--wait", action="store_true", help="Wait for a queued producer check")
     parser.add_argument(
         "--nvidia-installer", type=Path, help="Local licensed 615.78.08 .run; extract only"
     )
@@ -359,6 +367,16 @@ def main():
     )
     args = parser.parse_args()
     try:
+        if args.capture_producer:
+            if not args.firmware_dir or not args.ptxas:
+                raise ValueError("--capture-producer requires --firmware-dir and --ptxas")
+            from bootstrap.capture import prepare
+            from serve.eval.job import submit
+
+            manifest = prepare(args.capture_producer, args.firmware_dir, args.ptxas)
+            return submit(Path("auto"), "producer", args.wait, config=manifest)
+        if args.firmware_dir or args.ptxas or args.wait:
+            raise ValueError("Producer arguments require --capture-producer")
         if (args.nvidia_installer or args.cublas_dir) and not args.gpu:
             raise ValueError("Firmware/cuBLAS preparation requires --gpu")
         if args.unit and args.cuda_headers_dir:

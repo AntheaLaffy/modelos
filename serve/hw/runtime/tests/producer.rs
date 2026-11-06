@@ -40,17 +40,15 @@ typedef uint64_t u64; typedef uint32_t NvHandle; typedef int NV_STATUS;
 #define L1_VA 0
 #define pr_info(...) do {} while (0)
 typedef struct { u64 owner,type,flags,attr,size,alignment,offset,hVASpace; int numaNode; } NV_MEMORY_ALLOCATION_PARAMS;
-struct l1_context { NvHandle client,device; struct { NvHandle value; } resources[1]; };
-static struct { unsigned cls,parent; } state_resources[]={{0xcec0,7}};
 static unsigned calls,records,mode;
 static unsigned char record[128];
 static void l2_record(unsigned kind,u64 address,const void *data,unsigned bytes) {
  assert(kind==41 && address==0 && bytes<=sizeof(record));
  records++; memcpy(record,data,bytes);
 }
-static NV_STATUS l1_alloc(struct l1_context *c,NvHandle parent,NvHandle *handle,unsigned cls,void *p,unsigned bytes) {
+static NV_STATUS allocate(void *context,NvHandle parent,NvHandle *handle,unsigned cls,void *p,unsigned bytes) {
  NV_MEMORY_ALLOCATION_PARAMS *a=p;
- assert(c->client==1 && parent==2 && bytes==sizeof(*a)); calls++;
+ assert(context==(void *)0x1234 && parent==2 && bytes==sizeof(*a)); calls++;
  assert(a->owner==1 && a->alignment==(2ULL<<20) && a->numaNode==-1);
  if(calls==1) {
   assert(cls==0x40 && a->size==(2ULL<<30));
@@ -75,8 +73,10 @@ static NV_STATUS l1_alloc(struct l1_context *c,NvHandle parent,NvHandle *handle,
  return NV_OK;
 }
 #include "PRODUCER_HEADER"
+#include "native-context.h"
+_Static_assert(sizeof(struct m3_native_context)==272,"record42 ABI");
 int main(void) {
- struct l1_context c={.client=1,.device=2,.resources={{3}}};
+ struct m3_owner_allocator c={1,2,3,7,(void *)0x1234,allocate};
  for(mode=0;mode<=10;mode++) {
   calls=records=0; memset(record,0,sizeof(record));
   int rc=m3_reserve_owner_arena(&c);
@@ -87,9 +87,9 @@ int main(void) {
   assert(p.va==0x4000000000ULL && p.va_bytes==(32ULL<<30));
   assert(p.physical_handle==11 && p.virtual_handle==12 && p.channel==7);
  }
- mode=0; c.resources[0].value=0; calls=records=0;
+ mode=0; c.vas=0; calls=records=0;
  assert(m3_reserve_owner_arena(&c)==NV_ERR_INVALID_OBJECT_HANDLE && !calls && !records);
- c.resources[0].value=3; state_resources[0].parent=0;
+ c.vas=3; c.channel=0;
  assert(m3_reserve_owner_arena(&c)==NV_ERR_INVALID_OBJECT_HANDLE && !calls && !records);
  return 0;
 }
@@ -110,6 +110,8 @@ int main(void) {
             "-I"
         ])
         .arg(&root)
+        .arg("-I")
+        .arg(header.parent().unwrap())
         .arg(root.join("test.c"))
         .arg("-o")
         .arg(&binary)

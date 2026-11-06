@@ -17,6 +17,207 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_capture_bootstrap_cleans_failed_owned_build_and_invalidates_manifest(self):
+        from bootstrap import capture
+
+        def git(arguments, **_kwargs):
+            if arguments[1] == "status":
+                return ""
+            if arguments[1] == "rev-parse":
+                return "1" * 40
+            if arguments[1] == "show":
+                if arguments[2].endswith(":serve/sources.env"):
+                    return b"LINUX_URL=https://example.invalid/linux\nLINUX_COMMIT=" + b"2" * 40
+                if arguments[2].endswith(":bootstrap/pins.json"):
+                    return json.dumps(dict(nvidia=dict(commit="3" * 40))).encode()
+            raise AssertionError(arguments)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "producer.json").write_text("old manifest")
+            with (
+                patch.object(capture.subprocess, "check_output", side_effect=git),
+                patch.object(capture.subprocess, "run") as command,
+                patch.object(capture, "source_tree") as source,
+            ):
+                with self.assertRaisesRegex(ValueError, "Missing local extracted firmware"):
+                    capture.build(root, root / "missing-firmware", root / "ptxas")
+            command.assert_not_called()
+            source.assert_not_called()
+            self.assertFalse((root / "working").exists())
+            self.assertFalse((root / "producer.json").exists())
+            receipt = json.loads((root / "build-done.json").read_text())
+            self.assertFalse(receipt["pass_"])
+            self.assertTrue(receipt["transient_build_removed"])
+
+    def test_producer_uses_existing_queue_without_a_serving_image_and_cleans_inputs(self):
+        from serve.eval import producer
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            base, storage = root / "jobs", root / "snapshots"
+            base.mkdir()
+            kernel = root / "kernel"
+            kernel.write_bytes(b"pinned producer kernel")
+            config = root / "producer.json"
+            config.write_text(
+                json.dumps(
+                    dict(
+                        format="modelos-native-producer-v1",
+                        kernel=str(kernel),
+                        kernel_sha256=artifacts.digest(kernel),
+                        provenance={name: "1" * 40 for name in ("modelos", "linux", "nvidia")},
+                    )
+                )
+            )
+            output = base / "producer"
+            with (
+                patch.object(job, "BASE", base),
+                patch.object(job, "DISK_BASE", storage),
+                patch.object(job, "STOP", root / "no-stop"),
+                patch.object(job, "require_disk_headroom"),
+                patch.object(job.subprocess, "call", return_value=0),
+            ):
+                self.assertEqual(
+                    job.submit(
+                        output, "producer", wait=True, build_dir=root / "missing", config=config
+                    ),
+                    0,
+                )
+            inputs = json.loads((output / "inputs.json").read_text())
+            self.assertNotIn("build", inputs)
+            self.assertIn("serve/eval/producer.py", inputs["source_sha256"])
+            self.assertIn("serve/hw/m3/compile_boot.py", inputs["source_sha256"])
+            frozen = Path(inputs["native_producer"]["kernel"])
+            kernel.write_bytes(b"changed after queue admission")
+            self.assertEqual(frozen.read_bytes(), b"pinned producer kernel")
+            with (
+                patch.object(job, "BASE", base),
+                patch("signal.signal"),
+                patch.object(producer, "execute", return_value=dict(pass_=True)) as execute,
+            ):
+                self.assertEqual(job.run(output), 0)
+            execute.assert_called_once()
+            self.assertFalse(Path(inputs["owned_storage"]).exists())
+            self.assertTrue(json.loads((output / "done.json").read_text())["pass_"])
+
+    def test_producer_parser_failure_checks_vendor_but_does_not_invent_a_gpu_fault(self):
+        from serve.eval import producer
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            stop = root / "stop"
+            with (
+                patch.object(producer, "capture", return_value=dict(tape="unused")),
+                patch.object(producer, "vendor", return_value=0x10DE),
+                patch.object(producer, "compile", side_effect=ValueError("different captures")),
+                patch.object(producer, "STOP", stop),
+                patch.object(health, "health") as check,
+            ):
+                with self.assertRaisesRegex(ValueError, "different captures"):
+                    producer.execute(root, dict(provenance={}))
+            check.assert_not_called()
+            self.assertFalse(stop.exists())
+            result = json.loads((root / "native-producer/done.json").read_text())
+            self.assertEqual(result["stage"], "compile")
+            self.assertFalse(result["pass_"])
+
+    def test_native_context_needs_paired_real_allocation_and_channel_records(self):
+        import struct
+        from serve.hw.m3 import compile_boot
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            left, right = root / "left", root / "right"
+            pages = [0x400000000 + i * 4096 for i in range(16)]
+            values = [
+                1,
+                1,
+                2,
+                3,
+                4,
+                7,
+                0xCEC0,
+                9,
+                0x40000000,
+                65536,
+                *pages,
+                0,
+                1024,
+                8192,
+                0x40010000,
+                4096,
+                0x400010000,
+                0x380000000000,
+                65536,
+            ]
+            self.assertEqual(len(values), 34)
+            owner = [
+                (0, struct.pack("<8Q", 1, 0x100000000, 2 << 30, 0x4000000000, 32 << 30, 11, 12, 7))
+            ]
+
+            def write(path, actual, allocated=True):
+                rows = []
+                if allocated:
+                    rows.append((pages[0], 13, struct.pack("<4Q", 17 * 4096, 4096, 2, 0)))
+                rows.append((0xFFFF000000000000, 6, struct.pack("<2Q", 65536, values[32])))
+                rows.append((0, 42, struct.pack("<34Q", *actual)))
+                path.write_bytes(
+                    b"".join(
+                        compile_boot.H.pack(i, 0, a, k, len(d)) + d
+                        for i, (a, k, d) in enumerate(rows, 1)
+                    )
+                )
+
+            write(left, values)
+            write(right, values)
+            context = compile_boot.native_context(left, right, owner, True)
+            self.assertEqual(context["arena_pages"], pages)
+            self.assertEqual((context["channel"], context["fifo_entries"]), (7, 1024))
+            for peer, owners, full in [
+                (None, owner, True),
+                (right, [], True),
+                (right, owner, False),
+            ]:
+                with self.assertRaises(ValueError):
+                    compile_boot.native_context(left, peer, owners, full)
+            for field, bad in [
+                (0, 2),
+                (1, 0),
+                (5, 8),
+                (6, 0xCFC0),
+                (7, 1 << 32),
+                (8, 1 << 40),
+                (9, 4096),
+                (10, 0x900000000),
+                (11, pages[0]),
+                (26, 4096),
+                (27, 512),
+                (28, 4096),
+                (29, 0),
+                (30, 8192),
+                (31, pages[0]),
+                (32, 0),
+                (33, 4096),
+            ]:
+                broken = list(values)
+                broken[field] = bad
+                write(left, broken)
+                write(right, broken)
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    compile_boot.native_context(left, right, owner, True)
+            write(left, values, allocated=False)
+            write(right, values, allocated=False)
+            with self.assertRaises(ValueError):
+                compile_boot.native_context(left, right, owner, True)
+            write(left, values)
+            write(right, values)
+            changed = list(values)
+            changed[7] += 1
+            write(right, changed)
+            with self.assertRaises(ValueError):
+                compile_boot.native_context(left, right, owner, True)
+
     def test_model_image_keeps_storage_aliases_and_strided_view_bounds(self):
         from types import SimpleNamespace
         from serve.image.model import describe, tensor_view

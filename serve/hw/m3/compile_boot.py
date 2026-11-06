@@ -40,6 +40,104 @@ def records(path):
             yield s, t, a, k, d
 
 
+def native_context(tape, peer, owners, full):
+    """Admit only a paired, explicitly owned idle native channel handoff."""
+    contexts = [(a, d) for _, _, a, k, d in records(tape) if k == 42]
+    other = [(a, d) for _, _, a, k, d in records(peer) if k == 42] if peer else []
+    if not contexts:
+        if other:
+            raise ValueError("Unpaired native context")
+        return None
+    if not full or not peer or contexts != other or len(contexts) != 1:
+        raise ValueError("Native context requires one equal record in full paired captures")
+    address, data = contexts[0]
+    if address or len(data) != 34 * 8 or len(owners) != 1:
+        raise ValueError("Invalid native context/owner record")
+    values = struct.unpack("<34Q", data)
+    version, client, device, subdevice, vas, channel, compute, token = values[:8]
+    arena_va, arena_bytes = values[8:10]
+    pages = values[10:26]
+    (
+        fifo_offset,
+        entries,
+        userd_offset,
+        error_va,
+        error_bytes,
+        error_pa,
+        doorbell,
+        doorbell_bytes,
+    ) = values[26:]
+    owner_channel = struct.unpack("<8Q", owners[0][1])[7]
+    if (
+        version != 1
+        or any(not 0 < v <= 0xFFFFFFFF for v in (client, device, subdevice, vas, channel))
+        or compute != 0xCEC0
+        or token > 0xFFFFFFFF
+        or channel != owner_channel
+        or arena_bytes != 65536
+        or arena_va & 4095
+        or not 0 < arena_va < (1 << 40)
+        or arena_va + arena_bytes > (1 << 40)
+        or fifo_offset != 0
+        or entries != 1024
+        or userd_offset != 8192
+        or error_va != arena_va + arena_bytes
+        or error_bytes != 4096
+        or doorbell_bytes != 65536
+        or doorbell & 4095
+        or not doorbell
+    ):
+        raise ValueError("Unsupported native channel identity or geometry")
+    # These CPU-visible pages must actually belong to a recorder allocation,
+    # not merely fall in a reserved interval or resemble a free physical hole.
+    allocations = [
+        (a, struct.unpack("<4Q", d)[0])
+        for _, _, a, k, d in records(tape)
+        if k == 13 and len(d) == 32
+    ]
+    for page in (*pages, error_pa):
+        if (
+            not page
+            or page & 4095
+            or not any(a <= page and page + 4096 <= a + size for a, size in allocations)
+        ):
+            raise ValueError("Native CPU page has no producer allocation")
+    if len(set((*pages, error_pa))) != 17:
+        raise ValueError("Aliased native queue/error pages")
+    if pages[1] != pages[0] + 4096:
+        raise ValueError("Native FIFO CPU alias is not contiguous")
+    mappings = [
+        struct.unpack("<2Q", d) for _, _, _, k, d in records(tape) if k == 6 and len(d) == 16
+    ]
+    if not any(
+        physical <= doorbell and doorbell + doorbell_bytes <= physical + size
+        for size, physical in mappings
+    ):
+        raise ValueError("Native doorbell has no recorded CPU mapping")
+    return dict(
+        version=version,
+        client=client,
+        device=device,
+        subdevice=subdevice,
+        vas=vas,
+        channel=channel,
+        compute_class=compute,
+        token=token,
+        arena_va=arena_va,
+        arena_bytes=arena_bytes,
+        arena_pages=list(pages),
+        fifo_offset=fifo_offset,
+        fifo_entries=entries,
+        userd_offset=userd_offset,
+        error_va=error_va,
+        error_bytes=error_bytes,
+        error_physical=error_pa,
+        doorbell_physical=doorbell,
+        doorbell_bytes=doorbell_bytes,
+        boundary="paired offline RM allocations; idle channel, no kernel launch",
+    )
+
+
 def compile(
     tape, out, full=False, peer=None, skip_3d=False, literal_reads=False, fault_capture=False
 ):
@@ -101,6 +199,7 @@ def compile(
         )
     elif peer:
         assert not any(k == 41 for s, t, a, k, d in records(peer)), "Unpaired owner placement"
+    native = native_context(tape, peer, owners, full)
     snapshots = [(a, d) for s, t, a, k, d in records(tape) if k == 22]
     peer_snapshots = [(a, d) for s, t, a, k, d in records(peer) if k == 22] if peer else []
     assert len(snapshots) == len(peer_snapshots)
@@ -217,6 +316,8 @@ def compile(
                 booted = True
             if k == 11 and d == b"ready-to-submit" and full:
                 flush()
+                if native and model_root is None:
+                    raise ValueError("Native context has no recorded model page-table root")
                 if model_root is not None:
                     op(27, model_root[0], model_root[1])
                 op(28)
@@ -390,6 +491,7 @@ def compile(
         ignored_unmap_observation_bytes=ignored_unmap_bytes,
         literal_mmio_reads=literal_reads,
         fault_capture=fault_capture,
+        native_context=native,
         input_sha256=hashlib.sha256(tape.read_bytes()).hexdigest(),
         operations=ops,
         op_counts=stats,
