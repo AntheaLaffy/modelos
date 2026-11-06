@@ -19,6 +19,7 @@ pinned comparator. Later candidates require their own gates. No final SLO,
 throughput or causal OS speedup claim is established.
 
 ```sh
+./modelos bootstrap
 ./modelos build
 ./modelos test unit
 ./modelos test cpu
@@ -26,8 +27,9 @@ throughput or causal OS speedup claim is established.
 ./modelos test perf
 ```
 
-The current build needs prepared local capture assets and the pinned Linux
-source. It produces a kernel plus one disk Image; see
+The current full bootstrap/build still needs prepared local capture assets and the pinned Linux
+source. [Environment inputs and bootstrap](docs/environment.md) lists the pinned public unit setup,
+verified cache and remaining clean-machine blockers. It produces a kernel plus one disk Image; see
 [getting started](docs/getting-started.md) for inputs and exact paths. Tests use
 the shared launcher and GPU reservation. Only `unit` needs no VM. CPU fixture
 qualification does not require a GPU; GPU execution currently targets the

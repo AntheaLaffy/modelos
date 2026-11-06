@@ -1,4 +1,13 @@
-# Historical bootstrap
+# Environment bootstrap
+
+The current entry point is `./modelos bootstrap`; see
+[environment.md](../docs/environment.md) for exact inputs, commands and the
+remaining full-image blockers. `--unit` prepares a pinned public Ubuntu 24.04
+unit environment. `--gpu` extracts explicitly supplied licensed inputs and
+checks the GPU reservation after hash verification. The full-image path can
+restore verified retained inputs, but is not clean-machine CPU qualification.
+
+## Historical bootstrap
 
 The old isolated-rootfs bootstrap built a different ModelOS service and is
 retired. Its sources and former instructions are preserved in
