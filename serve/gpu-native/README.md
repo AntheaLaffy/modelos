@@ -319,3 +319,13 @@ sizing and binding follow the MIT Mesa implementation at
 Capacity and lifetime checks precede submission; an unsupported declaration
 cannot silently use bring-up's local storage. Full native token/text and paired
 performance qualification remain required.
+
+
+Prefill linears now use the four ordinary cuBLAS CUTLASS TensorOp entries
+(QKV, attention output, gate/up and down), retaining WMMA for decode and the
+selected-row language head. The source 440-byte factory constructs each live
+row extent, tile grid, iterator strides and alpha1/beta0 scalar epilogue; it
+accepts no launch records. All 112 original prefill calls match byte for byte,
+and the four ELF entries load, rebind and pass QMD resource admission at a new
+row count. Those CPU checks are ABI evidence only; the complete native model
+still requires the strict retained and uncaptured-shape GPU gates.

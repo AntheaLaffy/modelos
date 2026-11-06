@@ -8,7 +8,7 @@
 #include "native-image.h"
 #include "native-forward.h"
 #include "native-image-data.h"
-#define SOURCE_KERNELS 15U
+#define SOURCE_KERNELS 19U
 #define SOURCE_FRAMES 512U
 #define SOURCE_FRAME_BYTES 4096U
 #define SOURCE_COMMAND_BYTES 65536U
@@ -35,7 +35,8 @@ static struct {
     u64 times[16];
 } source_model;
 static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm","rope","kv_store",
-    "attention1","attention2","add_rms_norm","silu","splitk","metadata","argmax","cast","prefill_attention"};
+    "attention1","attention2","add_rms_norm","silu","splitk","metadata","argmax","cast","prefill_attention",
+    "prefill_qkv_gemm","prefill_output_gemm","prefill_gate_up_gemm","prefill_down_gemm"};
 static int source_wait_map(u64 ticket) {
     u64 end=role_now_ns()+5ULL*1000000000;
     for (;;) {int rc=mos_role_gpu_poll(ticket);if(rc<0)return rc;if(rc==1)return 0;
@@ -283,7 +284,7 @@ static int source_load(void) {
     SOURCE_META(uneven,4096);SOURCE_META(tokens,64*8);SOURCE_META(counter_zero,64*4);SOURCE_META(qo,65*8);
 #undef SOURCE_META
     source_model.used[0]=true;source_model.live=true;
-    pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=15 layers=28 rm_linked=0 captured_graph=0\n",weight_bytes);
+    pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=19 layers=28 rm_linked=0 captured_graph=0\n",weight_bytes);
     return 0;
 }
 static int source_reserve(const struct mos_work *w,const u32 *prompt) {

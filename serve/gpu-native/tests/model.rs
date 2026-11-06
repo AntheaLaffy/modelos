@@ -71,7 +71,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
     for (rows, outputs, splits) in [(1, 1, 1), (5, 5, 8), (65, 5, 8), (513, 1, 8), (8192, 64, 1)] {
         let f = forward(rows, outputs, splits);
         let last: Vec<_> = (0..outputs).map(|i| (i + 1) * rows / outputs - 1).collect();
-        let mut seen = [0u32; 15];
+        let mut seen = [0u32; 19];
         let mut copies = 0;
         let mut linear = 0;
         f.build(&last, |op| {
@@ -93,7 +93,11 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                             linear += 1;
                             assert_eq!(
                                 word(k.parameters, 0),
-                                if linear == 113 { outputs } else { rows }
+                                if f.phase == 0 || linear == 113 {
+                                    outputs
+                                } else {
+                                    rows
+                                }
                             );
                         }
                         Role::Argmax => {
@@ -130,7 +134,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
             [
                 1,
                 1,
-                113,
+                if f.phase == 0 { 1 } else { 113 },
                 28,
                 28,
                 28,
@@ -138,10 +142,14 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                 if f.phase == 1 { 28 } else { 0 },
                 56,
                 28,
-                if splits > 1 { 28 } else { 0 },
+                if f.phase == 1 && splits > 1 { 28 } else { 0 },
                 f.phase,
                 1,
                 1,
+                if f.phase == 0 { 28 } else { 0 },
+                if f.phase == 0 { 28 } else { 0 },
+                if f.phase == 0 { 28 } else { 0 },
+                if f.phase == 0 { 28 } else { 0 },
                 if f.phase == 0 { 28 } else { 0 }
             ]
         );

@@ -8,6 +8,7 @@ use crate::{
     gemm::WmmaGemm,
     helpers::{Helper, ADD_RMS_NORM, KV_STORE, QK_NORM, RMS_NORM, ROPE, SILU_MUL},
     tensor::{TensorKernel, ARGMAX, CAST_LOGITS, EMBEDDING},
+    tensor_gemm::{Kind, TensorGemm},
     Error, Result,
 };
 
@@ -29,6 +30,10 @@ pub enum Role {
     Argmax,
     Cast,
     Prefill,
+    PrefillQkv,
+    PrefillOutput,
+    PrefillGateUp,
+    PrefillDown,
 }
 impl Role {
     pub fn name(self) -> &'static str {
@@ -48,6 +53,10 @@ impl Role {
             Self::Argmax => "argmax",
             Self::Cast => "cast",
             Self::Prefill => "prefill_attention",
+            Self::PrefillQkv => "prefill_qkv_gemm",
+            Self::PrefillOutput => "prefill_output_gemm",
+            Self::PrefillGateUp => "prefill_gate_up_gemm",
+            Self::PrefillDown => "prefill_down_gemm",
         }
     }
 }
@@ -173,6 +182,7 @@ fn helper(
     )
 }
 fn gemm(
+    phase: u32,
     rows: u32,
     n: u32,
     k: u32,
@@ -183,6 +193,24 @@ fn gemm(
     partial: u64,
     sink: &mut impl FnMut(Op<'_>) -> Result<()>,
 ) -> Result<()> {
+    if phase == 0 && n != 151936 {
+        let (kind, role) = match (n, k) {
+            (4096, 1024) => (Kind::Qkv, Role::PrefillQkv),
+            (1024, 2048) => (Kind::Output, Role::PrefillOutput),
+            (6144, 1024) => (Kind::GateUp, Role::PrefillGateUp),
+            (1024, 3072) => (Kind::Down, Role::PrefillDown),
+            _ => return Err(Error::Unsupported),
+        };
+        let p = TensorGemm {
+            kind,
+            rows,
+            input,
+            weight,
+            output,
+        }
+        .build()?;
+        return emit(role, &p.parameters, p.grid, p.block, p.dynamic_shared, sink);
+    }
     let g = WmmaGemm {
         rows,
         columns: n,
@@ -288,6 +316,7 @@ impl Forward {
                 )?;
             }
             gemm(
+                f.phase,
                 f.rows,
                 4096,
                 1024,
@@ -380,6 +409,7 @@ impl Forward {
                 }
             }
             gemm(
+                f.phase,
                 f.rows,
                 1024,
                 2048,
@@ -399,6 +429,7 @@ impl Forward {
                 &mut sink,
             )?;
             gemm(
+                f.phase,
                 f.rows,
                 6144,
                 1024,
@@ -418,6 +449,7 @@ impl Forward {
                 &mut sink,
             )?;
             gemm(
+                f.phase,
                 f.rows,
                 1024,
                 3072,
@@ -458,7 +490,7 @@ impl Forward {
             })?;
         }
         gemm(
-            f.outputs, 151936, 1024, 1, f.selected, f.head, f.logits, f.partial, &mut sink,
+            f.phase, f.outputs, 151936, 1024, 1, f.selected, f.head, f.logits, f.partial, &mut sink,
         )?;
         let cast = TensorKernel {
             kind: CAST_LOGITS,

@@ -596,3 +596,4 @@ pub mod gemm;
 pub mod helpers;
 pub mod model;
 pub mod tensor;
+pub mod tensor_gemm;

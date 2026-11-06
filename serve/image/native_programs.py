@@ -98,6 +98,30 @@ PRODUCTION = [
         "_fwd_kernel",
         "68c894d3ec1b674c7bc3b408084f6716334c26d7e4297dadb68f4a8cc2624d56",
     ),
+    (
+        "prefill_qkv_gemm",
+        "module-203-36.cubin",
+        "_ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4_tn_align8EEvNT_6ParamsE",
+        "1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6",
+    ),
+    (
+        "prefill_output_gemm",
+        "module-203-36.cubin",
+        "_ZN7cutlass7Kernel2I67cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_32x10_tn_align8EEvNT_6ParamsE",
+        "1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6",
+    ),
+    (
+        "prefill_gate_up_gemm",
+        "module-203-36.cubin",
+        "_ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8EEvNT_6ParamsE",
+        "1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6",
+    ),
+    (
+        "prefill_down_gemm",
+        "module-203-36.cubin",
+        "_ZN7cutlass7Kernel2I66cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_64x6_tn_align8EEvNT_6ParamsE",
+        "1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6",
+    ),
 ]
 
 

@@ -90,5 +90,5 @@ fn native_catalogue_entries_load_with_only_the_real_assertion_import() {
         .unwrap();
         count += 1;
     }
-    assert_eq!(count, 16);
+    assert_eq!(count, 20);
 }
