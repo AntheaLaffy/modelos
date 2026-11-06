@@ -21,12 +21,13 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
         core::hint::spin_loop();
     }
 }
-fn mapped(
+fn mapped<const T: usize>(
     mut pending: PendingMap<u64>,
+    tables: &mut PageTables<T>,
     hw: &mut KernelHardware,
 ) -> Result<modelos_gpu_memory::Mapping, Error> {
     for _ in 0..1000000 {
-        match pending.finish(hw) {
+        match pending.finish(tables, hw) {
             Ok(m) => return Ok(m),
             Err((Error::Busy, p)) => pending = p,
             Err((e, _)) => return Err(e),
@@ -34,13 +35,14 @@ fn mapped(
     }
     Err(Error::Uncertain)
 }
-fn unmapped(
+fn unmapped<const T: usize>(
     mut pending: PendingUnmap<u64>,
+    tables: &mut PageTables<T>,
     memory: &mut ObjectMemory<24, 48>,
     hw: &mut KernelHardware,
 ) -> Result<(), Error> {
     for _ in 0..1000000 {
-        match pending.finish(memory, hw) {
+        match pending.finish(memory, tables, hw) {
             Ok(()) => return Ok(()),
             Err((Error::Busy, p)) => pending = p,
             Err((e, _)) => return Err(e),
@@ -86,7 +88,7 @@ unsafe fn run(root: u64, pool: u64) -> Result<(), Error> {
     if memory.free(a) != Err(Error::Busy) {
         return Err(Error::Invalid);
     }
-    let binding = mapped(pending, &mut hw)?;
+    let binding = mapped(pending, &mut tables, &mut hw)?;
     check(root, 0x4000000, old.address)?;
     check(root, 0x4001000, old.address + 4096)?;
     hw.write(old, 0x1020304050607080)?;
@@ -97,18 +99,23 @@ unsafe fn run(root: u64, pool: u64) -> Result<(), Error> {
     let pending = tables
         .unmap(memory, &mut hw, binding, &q)
         .map_err(|(e, _)| e)?;
-    unmapped(pending, memory, &mut hw)?;
+    unmapped(pending, &mut tables, memory, &mut hw)?;
     memory.free(a)?;
     let second = memory.get(b)?.location;
     if second == old {
         return Err(Error::Invalid);
     }
-    let binding = mapped(tables.map(memory, &mut hw, b, 0x4000000, &q)?, &mut hw)?;
+    let binding = mapped(
+        tables.map(memory, &mut hw, b, 0x4000000, &q)?,
+        &mut tables,
+        &mut hw,
+    )?;
     check(root, 0x4000000, second.address)?;
     unmapped(
         tables
             .unmap(memory, &mut hw, binding, &q)
             .map_err(|(e, _)| e)?,
+        &mut tables,
         memory,
         &mut hw,
     )?;
@@ -117,6 +124,7 @@ unsafe fn run(root: u64, pool: u64) -> Result<(), Error> {
     let physical = memory.get(program)?.location.address;
     let binding = mapped(
         tables.map(memory, &mut hw, program, 0x4000000, &q)?,
+        &mut tables,
         &mut hw,
     )?;
     check(root, 0x4000000, physical)?;
@@ -129,6 +137,7 @@ unsafe fn run(root: u64, pool: u64) -> Result<(), Error> {
         tables
             .unmap(memory, &mut hw, binding, &q)
             .map_err(|(e, _)| e)?,
+        &mut tables,
         memory,
         &mut hw,
     )?;

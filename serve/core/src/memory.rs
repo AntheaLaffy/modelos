@@ -291,6 +291,11 @@ pub struct Lease {
     id: ObjectId,
     version: u64,
 }
+impl Lease {
+    pub fn object(&self) -> ObjectId {
+        self.id
+    }
+}
 /// Copy/rebind is done by core/hw, not this metadata layer. A plan keeps BOTH
 /// ranges owned until copying and GPU mapping updates are fenced. It is not Copy.
 #[derive(Debug)]

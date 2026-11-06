@@ -210,7 +210,7 @@ pub unsafe extern "C" fn mos_role_gpu_poll(ticket: u64) -> i32 {
         return -116;
     };
     let result = match core::mem::replace(&mut s.state, State::Empty) {
-        State::Mapping(p) => match p.finish(&mut o.hw) {
+        State::Mapping(p) => match p.finish(&mut o.tables, &mut o.hw) {
             Ok(mapping) => {
                 s.state = State::Live(mapping);
                 return 1;
@@ -220,7 +220,7 @@ pub unsafe extern "C" fn mos_role_gpu_poll(ticket: u64) -> i32 {
                 e
             }
         },
-        State::Unmapping(p) => match p.finish(memory(), &mut o.hw) {
+        State::Unmapping(p) => match p.finish(memory(), &mut o.tables, &mut o.hw) {
             Ok(()) => return 1,
             Err((e, p)) => {
                 s.state = State::Unmapping(p);
