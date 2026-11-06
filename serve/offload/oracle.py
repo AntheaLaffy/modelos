@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import time
 
-from serve.eval.artifacts import tree_digest
+from serve.eval.artifacts import tree_digest, snapshot_file, snapshot_tree
 from serve.eval.guest import launch, vendor, STOP, SetupError
 from serve.eval.result import digest, save
 
@@ -27,7 +27,7 @@ BOUNDARY = (
 )
 
 
-def prepare(output, disk):
+def prepare(output, disk, *, immutable_disk=False):
     """Package existing inputs without changing the model or baseline setup."""
     output.mkdir(parents=True, exist_ok=False)
     state = Path("/workspaces/build/core-strata")
@@ -74,7 +74,8 @@ def prepare(output, disk):
     # The immutable bundle contains only the runtime, not another model pack.
     # The existing submission snapshot is the only temporary disk copy.
     return dict(
-        bundle=str(output), sha256=tree_digest(output), disk=str(disk), disk_sha256=digest(disk)
+        bundle=str(output), sha256=tree_digest(output), disk=str(disk), disk_sha256=digest(disk),
+        immutable_disk=immutable_disk,
     )
 
 
@@ -82,24 +83,16 @@ def freeze(config, storage):
     source, disk = Path(config["bundle"]).resolve(), Path(config["disk"]).resolve()
     if not source.is_dir() or tree_digest(source) != config["sha256"]:
         raise ValueError("Missing or changed offload source runtime bundle")
-    if not disk.is_relative_to("/var/tmp/modelos-disk-tier") or not disk.is_file():
-        raise ValueError("Offload source timing disk must stay on local NVMe")
+    if not disk.is_relative_to("/workspaces") or not disk.is_file():
+        raise ValueError("Offload source timing disk must stay on the local Workspace volume")
     target, frozen_disk = storage / "offload-runtime", storage / "offload-pack.raw"
-    subprocess.run(["cp", "-a", "--reflink=auto", "--", str(source), str(target)], check=True)
+    snapshot_tree(source, target)
     if tree_digest(target) != config["sha256"]:
         raise ValueError("Offload source runtime changed while freezing")
-    before = disk.stat()
-    subprocess.run(
-        ["cp", "--reflink=auto", "--sparse=always", "--", str(disk), str(frozen_disk)], check=True
-    )
-    after = disk.stat()
-    if (before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
-        after.st_ino,
-        after.st_size,
-        after.st_mtime_ns,
-        after.st_ctime_ns,
-    ) or digest(frozen_disk) != config["disk_sha256"]:
-        raise ValueError("Offload source disk changed while freezing")
+    immutable = config.get("immutable_disk", disk.name == config["disk_sha256"] + ".raw")
+    if type(immutable) is not bool:
+        raise ValueError("immutable_disk must be a producer boolean")
+    snapshot_file(disk, frozen_disk, config["disk_sha256"], immutable=immutable)
     return dict(
         bundle=str(target),
         sha256=config["sha256"],
@@ -199,6 +192,8 @@ def execute(job, config):
         validate_reference(row)
         if not (root / "COMPLETE").is_file():
             raise ValueError("Original worker did not drain and close")
+        if tree_digest(bundle) != config["sha256"] or digest(disk) != config["disk_sha256"]:
+            raise ValueError("Offload source inputs changed during execution")
         result.update(
             pass_=True,
             reference=str(root / "oracle-128.json"),
@@ -249,8 +244,9 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--disk", type=Path, required=True)
     parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--immutable-disk", action="store_true", help="Promise no host writes to this pinned model pack")
     args = parser.parse_args(argv)
-    config = dict(offload_oracle=prepare(args.output.resolve(), args.disk.resolve()))
+    config = dict(offload_oracle=prepare(args.output.resolve(), args.disk.resolve(), immutable_disk=args.immutable_disk))
     # Configuration is an input, not a result envelope: save() adds an end
     # timestamp, which the GPU suite would interpret as another capability.
     temporary = args.config.with_suffix(args.config.suffix + ".next")

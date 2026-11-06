@@ -17,6 +17,49 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_immutable_snapshot_references_bytes_without_copy_or_source_chmod(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source"
+            source.write_bytes(b"producer-owned immutable bytes")
+            mode = source.stat().st_mode
+            store = root / "submission"
+            store.mkdir()
+            owner = root / "job"
+            (store / "owner.json").write_text(json.dumps(dict(job=str(owner))))
+            target = store / "large-input"
+            pin = result.digest(source)
+            with patch.object(artifacts, "COPY_LIMIT", 1):
+                artifacts.snapshot_file(source, target, pin, immutable=True)
+            self.assertEqual(source.stat().st_ino, target.stat().st_ino)
+            self.assertEqual(source.stat().st_mode, mode)
+            artifacts.verify(dict(artifacts=[dict(path=str(target), sha256=pin)]))
+            source.write_bytes(b"producer broke immutable contract")
+            with self.assertRaises(ValueError):
+                artifacts.verify(dict(artifacts=[dict(path=str(target), sha256=pin)]))
+            exclusive = (store / "owner.json").stat().st_blocks * 512
+            receipt = artifacts.cleanup(store, owner)
+            self.assertEqual(receipt["exclusive_allocated_bytes"], exclusive)
+            self.assertTrue(source.exists())
+            self.assertEqual(source.stat().st_nlink, 1)
+
+    def test_large_mutable_snapshot_refuses_a_physical_copy_fallback(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source, target = root / "source", root / "target"
+            source.write_bytes(b"mutable input")
+            with (
+                patch.object(artifacts, "COPY_LIMIT", 1),
+                patch.object(
+                    artifacts.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)
+                ) as copy,
+            ):
+                with self.assertRaisesRegex(ValueError, "Large mutable input"):
+                    artifacts.snapshot_file(source, target, result.digest(source))
+                self.assertIn("--reflink=always", copy.call_args.args[0])
+            self.assertFalse(target.exists())
+            self.assertEqual(source.read_bytes(), b"mutable input")
+
     def test_live_relocation_gate_requires_both_objects_directions_and_fences(self):
         import importlib
         check = importlib.import_module("serve.gpu-native.gpu").relocation_summary
@@ -1375,7 +1418,7 @@ class FrameworkReview(unittest.TestCase):
                 patch.dict(os.environ, {"MODELOS_SOURCE_COMMIT": "a" * 40}),
                 patch.object(job, "BASE", base),
                 patch.object(job, "DISK_BASE", disks),
-                patch.object(job.subprocess, "run", side_effect=RuntimeError("copy failure")),
+                patch.object(job, "snapshot_file", side_effect=RuntimeError("copy failure")),
             ):
                 self.assertEqual(job.submit(base / "b/same", "cpu", build_dir=build), 1)
             self.assertTrue(foreign.exists())

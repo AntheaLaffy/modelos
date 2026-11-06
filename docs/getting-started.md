@@ -103,3 +103,16 @@ image remain independent producer/control inputs. Public acquisition of all
 local bootstrap/fixture bytes is still required for a clean-machine build;
 CPU acceptance remains a local pre-push requirement until those inputs are
 available to hosted CI.
+
+Submission snapshots reference content-addressed canonical raw inputs by hardlink.
+For an existing pinned immutable perf file/tree, its `artifacts` entry may declare
+`"immutable": true`; this promises that the producer will not modify the source
+inode while queued or running. Guests receive read-only input devices/shares,
+source permissions are preserved, and hashes are checked again after execution.
+Small mutable inputs retain independent copies. Files of1GiB or more require
+an immutable declaration/content-addressed raw name or a real reflink; the runner
+rejects a physical-copy fallback. Offload reference preparation offers the same
+producer promise as `--immutable-disk`, using a pack on the Workspace NVMe volume.
+Every terminal job removes only its own submission directory. Cleanup receipts
+separate logical bytes removed from exclusive allocated blocks, so deleting a
+hardlink is never reported as freeing the original model's data blocks.

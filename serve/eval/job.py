@@ -21,7 +21,7 @@ from serve.eval.gates import Oracle
 from serve.eval.cold import evict
 from serve.eval.result import record, save
 from serve.eval.process import run_client
-from serve.eval.artifacts import freeze_perf, freeze_capabilities, cleanup, verify
+from serve.eval.artifacts import freeze_perf, freeze_capabilities, cleanup, verify, snapshot_file
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -96,10 +96,22 @@ def request(host, case, outputs=None, observed_path=None):
             events[i] += 1
         end = time.monotonic_ns()
         if observed_path is not None:
-            save(observed_path, dict(input_length=case["input_length"], batch=batch, output=budget,
-                output_ids=tokens, output_text=text, expected_ids=ids, expected_text=expected_text,
-                events=events, terminal=terminal, done=done,
-                boundary="complete raw native-model response; exact gate below remains mandatory"))
+            save(
+                observed_path,
+                dict(
+                    input_length=case["input_length"],
+                    batch=batch,
+                    output=budget,
+                    output_ids=tokens,
+                    output_text=text,
+                    expected_ids=ids,
+                    expected_text=expected_text,
+                    events=events,
+                    terminal=terminal,
+                    done=done,
+                    boundary="complete raw native-model response; exact gate below remains mandatory",
+                ),
+            )
         assert done and all(terminal), "HTTP stream ended without full terminal completion"
         for i in range(batch):
             ORACLE.check(ids[i], expected_text[i], tokens[i], text[i], outputs is None)
@@ -285,8 +297,12 @@ def guest(root, side, cold=False, *, cold_full_text=False):
                 if not cpu:
                     assert "M3_BOOT_PROTOCOL_PASS" in log
                     if boot["build"].get("source_native"):
-                        assert "M3_NATIVE_CONTEXT_INHERIT" in log and "M6_NATIVE_MODEL_LOADED" in log
-                        assert "MODEL_GPU_BUCKET" not in log and "M3_GENERIC_SERVICE_READY" not in log
+                        assert (
+                            "M3_NATIVE_CONTEXT_INHERIT" in log and "M6_NATIVE_MODEL_LOADED" in log
+                        )
+                        assert (
+                            "MODEL_GPU_BUCKET" not in log and "M3_GENERIC_SERVICE_READY" not in log
+                        )
                         if not cold:
                             assert "M6_NATIVE_STEP_POST phase=0 rows=8192 requests=64" in log
                             assert "M6_NATIVE_STEP_POST phase=1 rows=64 requests=64" in log
@@ -338,7 +354,8 @@ def guest(root, side, cold=False, *, cold_full_text=False):
 
                 native = importlib.import_module("serve.gpu-native.gpu")
                 r["relocation"] = native.relocation_summary(
-                    (root / "eval-boot.log").read_text(errors="replace"), full=not cold)
+                    (root / "eval-boot.log").read_text(errors="replace"), full=not cold
+                )
             if not cpu and role and boot.get("native_kernel"):
                 import importlib
 
@@ -422,8 +439,10 @@ def run(job):
                                 )
                                 if inputs["native_kernel"]["context"].get("paired_control"):
                                     r["native_kernel"]["paired_control"] = native.paired_control(
-                                        job, inputs["native_kernel"], r["native_kernel"]["oracle"],
-                                        r["native_kernel"]["fresh_context"]
+                                        job,
+                                        inputs["native_kernel"],
+                                        r["native_kernel"]["oracle"],
+                                        r["native_kernel"]["fresh_context"],
                                     )
                         root = job / side
                         command = [
@@ -480,6 +499,11 @@ def run(job):
                             Path(inputs["build"].get("raw_disk", inputs["build"]["disk"])),
                             nvme=inputs.get("nvme", False),
                         )
+                if digest(inputs["build"]["disk"]) != inputs["disk_sha256"]:
+                    raise RuntimeError("Job disk changed during execution")
+                for key in ("perf", "capabilities"):
+                    if inputs.get(key):
+                        verify(inputs[key])
             r["pass_"] = True
     except BaseException as error:
         r["error"] = repr(error)
@@ -525,10 +549,16 @@ def enqueue(job, inputs, wait, commit):
         "tests/test_boundary.py",
     ]
     if inputs.get("native_kernel"):
-        names += ["serve/gpu-native/gpu.py", "serve/gpu-native/fixtures.py",
-                  "serve/gpu-native/model_oracle.py", "serve/gpu-native/matmul_inventory.py",
-                  "serve/image/native_numerics.py",
-                  "serve/kernels/capture.c", "serve/kernels/capture-elf.h", "serve/eval/baselines.py"]
+        names += [
+            "serve/gpu-native/gpu.py",
+            "serve/gpu-native/fixtures.py",
+            "serve/gpu-native/model_oracle.py",
+            "serve/gpu-native/matmul_inventory.py",
+            "serve/image/native_numerics.py",
+            "serve/kernels/capture.c",
+            "serve/kernels/capture-elf.h",
+            "serve/eval/baselines.py",
+        ]
         if inputs["native_kernel"].get("attention_inventory"):
             names += ["serve/gpu-native/attention_inventory.py"]
         if inputs["native_kernel"].get("linear_check"):
@@ -629,22 +659,13 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, uefi
             shutil.copyfile(source, job / name)
             (job / name).chmod(0o755)
         disk = Path(build["disk"]).resolve()
-        before = disk.stat()
         storage_root = DISK_BASE
         storage_root.mkdir(parents=True, exist_ok=True)
         owned_storage = Path(tempfile.mkdtemp(prefix="submission-", dir=storage_root))
         save(owned_storage / "owner.json", {"job": str(job)})
         frozen = owned_storage / "image.raw"
-        subprocess.run(
-            ["cp", "--reflink=auto", "--sparse=always", "--", str(disk), str(frozen)], check=True
-        )
-        after = disk.stat()
-        if (before.st_ino, before.st_size, before.st_mtime_ns) != (
-            after.st_ino,
-            after.st_size,
-            after.st_mtime_ns,
-        ):
-            raise RuntimeError("Build disk changed during snapshot; retry after build")
+        disk_pin = build.get("disk_sha256") or digest(disk)
+        snapshot_file(disk, frozen, disk_pin, immutable=disk.name == disk_pin + ".raw")
         frozen_sha = digest(frozen)
         if build.get("disk_sha256") and frozen_sha != build["disk_sha256"]:
             raise ValueError("Built disk hash changed")

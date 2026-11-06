@@ -47,3 +47,11 @@ The shared launcher retains the offload CPU/RAM/NIC/disk policy. Submission pins
 and privately snapshots both the runtime bundle and original raw pack, then the
 existing job cleanup removes large disposable snapshots. The original pack and
 global Strata job script are never written. Only the job's result share is writable.
+
+The local timing pack now belongs under `/workspaces`, not the evicted pod's
+`/var/tmp`. Reference preparation accepts `--immutable-disk` as an explicit
+producer promise of no host writes while queued/running. The existing unified
+queue then hardlinks the SHA-pinned pack into its owned submission directory,
+uses it read-only and rechecks its hash after execution. It never copies100GiB
+as a fallback on a filesystem without reflink. Mutable inputs remain separate;
+large mutable inputs require a real reflink or fail before a physical copy.

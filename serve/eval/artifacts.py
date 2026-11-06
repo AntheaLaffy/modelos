@@ -10,6 +10,59 @@ import uuid
 
 from serve.eval.result import digest
 
+COPY_LIMIT = 1 << 30
+
+
+def snapshot_file(source, target, pin, *, immutable=False):
+    """Reference declared immutable inputs; never silently copy a large file.
+
+    immutable is a producer promise: no host writer may modify this inode.
+    Consumers remain read-only and must recheck pins after execution too. Small
+    mutable files keep independent copies, preserving their snapshot semantics.
+    """
+    source, target = Path(source).resolve(), Path(target)
+    if type(immutable) is not bool:
+        raise ValueError("immutable must be a producer boolean")
+    before = source.stat()
+    if not source.is_file() or digest(source) != pin:
+        raise ValueError("Missing or changed snapshot input: " + str(source))
+    if target.exists() or target.is_symlink():
+        raise ValueError("Snapshot target already exists: " + str(target))
+    try:
+        if immutable:
+            os.link(source, target)
+        elif before.st_size >= COPY_LIMIT:
+            result = subprocess.run(
+                ["cp", "--reflink=always", "--", str(source), str(target)],
+                capture_output=True,
+            )
+            if result.returncode:
+                raise ValueError(
+                    "Large mutable input needs reflink or a producer-declared immutable artifact: "
+                    + str(source)
+                )
+            shutil.copymode(source, target)
+        else:
+            shutil.copy2(source, target)
+        after = source.stat()
+
+        def fields(value):
+            return value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns
+
+        if fields(before) != fields(after) or digest(target) != pin:
+            raise ValueError("Snapshot input changed while referencing: " + str(source))
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+    return str(target)
+
+
+def snapshot_tree(source, target, *, immutable=False):
+    def member(src, dst):
+        return snapshot_file(src, dst, digest(src), immutable=immutable)
+
+    shutil.copytree(source, target, symlinks=True, copy_function=member)
+
 
 def tree_digest(root):
     import hashlib
@@ -37,12 +90,16 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
     prerequisite. Broad /workspaces shares cannot be frozen safely.
     """
     config = dict(config)
-    pins = {}
+    pins, immutable_inputs = {}, set()
     for item in config.get("artifacts", []):
         path = Path(item["path"])
         if not path.is_absolute() or ".." in path.parts:
             raise ValueError("Artifact paths must be absolute: " + str(path))
         pins[str(path)] = item["sha256"]
+        if type(item.get("immutable", False)) is not bool:
+            raise ValueError("immutable must be a producer boolean")
+        if item.get("immutable"):
+            immutable_inputs.add(str(path))
     receipts = []
     frozen = {}
 
@@ -61,20 +118,23 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
         if fingerprint(path) != pins[key]:
             raise ValueError("Input changed before submission: " + key)
         target = storage / ("input-" + uuid.uuid4().hex)
+        immutable = key in immutable_inputs or (not directory and path.name == pins[key] + ".raw")
         if directory:
-            subprocess.run(
-                ["cp", "-a", "--reflink=auto", "--sparse=always", "--", key, str(target)],
-                check=True,
-            )
+            snapshot_tree(path, target, immutable=immutable)
         else:
-            subprocess.run(
-                ["cp", "--reflink=auto", "--sparse=always", "--", key, str(target)], check=True
-            )
-            shutil.copymode(path, target)
+            snapshot_file(path, target, pins[key], immutable=immutable)
         if fingerprint(target) != pins[key]:
             raise ValueError("Input changed while freezing: " + key)
         frozen[key] = str(target)
-        receipts.append(dict(source=key, path=str(target), sha256=pins[key], directory=directory))
+        receipts.append(
+            dict(
+                source=key,
+                path=str(target),
+                sha256=pins[key],
+                directory=directory,
+                immutable=immutable,
+            )
+        )
         return str(target)
 
     for key in [
@@ -177,12 +237,25 @@ def cleanup(storage, job):
     owner = storage / "owner.json"
     if not owner.is_file() or json.loads(owner.read_text()).get("job") != str(job):
         raise ValueError("Refusing cleanup of storage not owned by this submission")
-    size = sum(p.stat().st_size for p in storage.rglob("*") if p.is_file() and not p.is_symlink())
+    size, inodes = 0, {}
+    for path in storage.rglob("*"):
+        if not path.is_file() or path.is_symlink():
+            continue
+        stat = path.stat()
+        size += stat.st_size
+        key = stat.st_dev, stat.st_ino
+        count, _ = inodes.get(key, (0, stat))
+        inodes[key] = count + 1, stat
+    exclusive = sum(
+        stat.st_blocks * 512 for count, stat in inodes.values() if count == stat.st_nlink
+    )
     shutil.rmtree(storage)
     return dict(
         storage=str(storage),
         job=str(job),
         bytes=size,
+        logical_bytes_removed=size,
+        exclusive_allocated_bytes=exclusive,
         reason="completed submission snapshots removed; original pins retained",
     )
 
