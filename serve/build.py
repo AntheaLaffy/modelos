@@ -24,6 +24,13 @@ p.add_argument("--code-only", action="store_true")
 p.add_argument("--linux-source", type=Path, default=os.environ.get("MODELOS_LINUX_SOURCE"))
 a = p.parse_args()
 OUT = a.out.resolve()
+OUT.mkdir(parents=True, exist_ok=True)
+# Serialize the output independently of the selected source cache. Invalidate
+# only after admission: a waiting builder must not erase another build's receipt
+# and later leave that predecessor's success visible during its own failure.
+output_lock = (OUT / ".build.lock").open("a")
+fcntl.flock(output_lock, fcntl.LOCK_EX)
+(OUT / "build-done.json").unlink(missing_ok=True)
 
 DATA = OUT / "init/modelos_role"
 GPU = DATA / "gpu"
@@ -40,7 +47,6 @@ os.environ["PATH"] = (
 os.environ["BISON_PKGDATADIR"] = "/workspaces/trim/toolchain/usr/share/bison"
 os.environ["HOSTCFLAGS"] = "-I" + str(tc / "include")
 os.environ["HOSTLDFLAGS"] = "-L" + str(tc / "lib/x86_64-linux-gnu")
-(OUT / "build-done.json").unlink(missing_ok=True)
 M3 = Path("/workspaces/hw/m3")
 
 
@@ -217,7 +223,8 @@ oracle_provenance = dict(
     diagnostic=True,
 )
 
-(OUT / "build-done.json").write_text(
+receipt = OUT / "build-done.json.next"
+receipt.write_text(
     json.dumps(
         dict(
             pass_=True,
@@ -236,3 +243,4 @@ oracle_provenance = dict(
     )
     + "\n"
 )
+receipt.replace(OUT / "build-done.json")
