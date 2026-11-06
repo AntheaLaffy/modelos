@@ -59,6 +59,59 @@ class FrameworkReview(unittest.TestCase):
             with self.assertRaises(ValueError):
                 oracle.freeze(config, root / "other")
 
+    def test_source_oracle_producer_config_enters_canonical_submission(self):
+        from serve.offload import oracle
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            bundle = root / "bundle"
+            bundle.mkdir()
+            (bundle / "worker").write_bytes(b"original-worker")
+            disk = root / "pack.raw"
+            disk.write_bytes(b"original-pack")
+            manifest = dict(
+                bundle=str(bundle),
+                sha256=artifacts.tree_digest(bundle),
+                disk=str(disk),
+                disk_sha256=result.digest(disk),
+            )
+            config = root / "source.json"
+            with patch.object(oracle, "prepare", return_value=manifest):
+                oracle.main(["--output", str(bundle), "--disk", str(disk), "--config", str(config)])
+            self.assertEqual(json.loads(config.read_text()), dict(offload_oracle=manifest))
+            build = root / "build"
+            (build / "client").mkdir(parents=True)
+            for name in ["kernel", "oracle", "disk", "client/loadgen", "client/libmodelos_gate.so"]:
+                (build / name).write_bytes(b"fixture")
+            (build / "build-done.json").write_text(
+                json.dumps(
+                    dict(
+                        pass_=True,
+                        kernel=str(build / "kernel"),
+                        kernel_sha256=result.digest(build / "kernel"),
+                        oracle=str(build / "oracle"),
+                        disk=str(build / "disk"),
+                    )
+                )
+            )
+            base = root / "jobs"
+            output = base / "source"
+            # Actual producer configuration, canonical submission, input copies
+            # and frozen source dispatch; only the VM child is not launched.
+            with (
+                patch.object(job, "BASE", base),
+                patch.object(job, "DISK_BASE", root / "owned"),
+                patch.object(Path, "is_relative_to", return_value=True),
+                patch.object(job.subprocess, "call", return_value=0),
+            ):
+                self.assertEqual(
+                    job.submit(output, "gpu", wait=True, build_dir=build, config=config), 0
+                )
+            inputs = json.loads((output / "inputs.json").read_text())
+            self.assertNotIn("capabilities", inputs)
+            self.assertIn("serve/offload/oracle.py", inputs["source_sha256"])
+            self.assertEqual(Path(inputs["offload_oracle"]["disk"]).read_bytes(), b"original-pack")
+
     def test_native_protocol(self):
         def stream(reason="length", coalesced=False, done=True, changed=False):
             rows = []

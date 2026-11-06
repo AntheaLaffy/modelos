@@ -238,12 +238,21 @@ def execute(job, config):
     return result
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Package existing offload oracle inputs; no VM launch"
     )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--disk", type=Path, required=True)
     parser.add_argument("--config", type=Path, required=True)
-    args = parser.parse_args()
-    save(args.config, dict(offload_oracle=prepare(args.output.resolve(), args.disk.resolve())))
+    args = parser.parse_args(argv)
+    config = dict(offload_oracle=prepare(args.output.resolve(), args.disk.resolve()))
+    # Configuration is an input, not a result envelope: save() adds an end
+    # timestamp, which the GPU suite would interpret as another capability.
+    temporary = args.config.with_suffix(args.config.suffix + ".next")
+    temporary.write_text(json.dumps(config, indent=2) + "\n")
+    temporary.replace(args.config)
+
+
+if __name__ == "__main__":
+    main()
