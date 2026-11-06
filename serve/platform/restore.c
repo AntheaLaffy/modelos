@@ -13,6 +13,25 @@ typedef int NV_STATUS;
 #define NV_ERR_INVALID_OBJECT_HANDLE (-ENOENT)
 #define NV_ERR_NO_MEMORY (-ENOMEM)
 #define NV_ERR_NOT_SUPPORTED (-EOPNOTSUPP)
+/* This translation unit copies only captured allocation contents (WB host
+ * memory or WC BAR memory), never register banks. Keep narrow/unaligned ends
+ * on the architecture IO helper and use qwords for the aligned memory body.
+ * Existing publication fences still order these writes before GPU submission.
+ */
+static void state_copy_to_memory(volatile void __iomem *to, const void *from, size_t bytes) {
+    size_t head = min_t(size_t, -(unsigned long)to & 7, bytes);
+    if (head) {
+        memcpy_toio(to, from, head);
+        to = (char __iomem *)to + head;
+        from = (const char *)from + head;
+        bytes -= head;
+    }
+    size_t words = bytes / 8;
+    asm volatile("rep movsq" : "+D"(to), "+S"(from), "+c"(words) :: "memory");
+    if (bytes & 7)
+        memcpy_toio(to, from, bytes & 7);
+}
+#define memcpy_toio state_copy_to_memory
 struct l1_context {
     void *doorbell;
 };
