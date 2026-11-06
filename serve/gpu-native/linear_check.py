@@ -12,8 +12,13 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+# The stock guest executes this file directly from its init directory, rather
+# than importing it with `python -m` from the checkout. Resolve sibling modules
+# only through this job's frozen source root.
+sys.path.insert(0, str(ROOT))
 ROLES = (
     "embedding",
     "rms_norm",

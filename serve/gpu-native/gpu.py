@@ -475,6 +475,11 @@ def oracle(job, config):
         raise
     finally:
         shutil.rmtree(root / "worker-cache", ignore_errors=True)
+        # Failed arithmetic/setup checks retain their console, receipts and
+        # tensors too, but not another reproducible stock-driver input tree.
+        # The VM and any health witness have exited before reaching this point.
+        (root / "init.cpio.gz").unlink(missing_ok=True)
+        shutil.rmtree(root / "init-root", ignore_errors=True)
 
 
 def collect(vm):

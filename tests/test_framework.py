@@ -210,6 +210,47 @@ class FrameworkReview(unittest.TestCase):
         with self.assertRaises(ValueError):
             module.choose_case([bad])
 
+    def test_direct_cuda_fixture_imports_only_its_source_root_from_an_unrelated_cwd(self):
+        root=Path(__file__).resolve().parents[1]
+        script=root/"serve/gpu-native/linear_check.py"
+        code=("import runpy,importlib;runpy.run_path("+repr(str(script))+",run_name='fixture');"
+              "m=importlib.import_module('serve.gpu-native.model_check');"
+              "assert str(m.binding.ROOT)=="+repr(str(root)))
+        with tempfile.TemporaryDirectory() as temporary:
+            subprocess.run([sys.executable,"-I","-c",code],cwd=temporary,check=True)
+
+    def test_failed_native_oracle_retains_results_but_removes_reproducible_stock_inputs(self):
+        import importlib
+        module=importlib.import_module("serve.gpu-native.gpu")
+        guest=importlib.import_module("serve.eval.guest")
+        with tempfile.TemporaryDirectory() as temporary:
+            base=Path(temporary);source=base/"input";source.mkdir()
+            target=base/"job";target.mkdir()
+            def prepare(root):
+                (root/"init-root").mkdir()
+                (root/"init-root/driver").write_bytes(b"reproducible input")
+                (root/"init.cpio.gz").write_bytes(b"reproducible archive")
+                (root/"observed.bin").write_bytes(b"retain evidence")
+                (root/"eval-boot.log").write_text("retain console")
+            original=Path.open
+            with tempfile.TemporaryFile(mode="w+") as lock:
+                def open_path(path,*args,**kw):
+                    return lock if str(path)=="/workspaces/gpu.lock" else original(path,*args,**kw)
+                with patch.object(module.Path,"open",open_path),patch.object(module.fcntl,"flock"),\
+                     patch.object(module.stock,"prepare",side_effect=prepare),\
+                     patch.object(module.stock,"payload",return_value=[]),\
+                     patch.object(module,"launch",side_effect=RuntimeError("fixture failure")),\
+                     patch.object(guest,"vendor",return_value=0x10de),\
+                     patch.object(health,"health",return_value=dict(pass_=True)):
+                    with self.assertRaises(RuntimeError):
+                        module.oracle(target,dict(bundle=str(source),sha256=module.tree_digest(source)))
+            root=target/"native-cuda"
+            self.assertFalse((root/"init-root").exists())
+            self.assertFalse((root/"init.cpio.gz").exists())
+            self.assertEqual((root/"observed.bin").read_bytes(),b"retain evidence")
+            self.assertEqual((root/"eval-boot.log").read_text(),"retain console")
+            self.assertFalse(json.loads((root/"done.json").read_text())["pass_"])
+
     def test_native_weight_layout_validates_hf_sources_without_a_graph_or_gpu_addresses(self):
         import copy
         import struct
