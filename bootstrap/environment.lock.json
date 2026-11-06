@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "source_commit": "543a609",
+  "source_commit": "543a609ba4bcb6f664f8be8e4f1e1f6a13ac677b",
   "inputs": [
     {
       "path": "/workspaces/serve/toolchain",
@@ -8,8 +8,7 @@
       "sha256": "33951da9c9fe1375173389d48c704ceceaf077d08a3f0ec8f7b06945499e7205",
       "kind": "tree",
       "provenance": "Extracted Debian packages; package versions were not retained with the prefix. WABT 1.0.36 and LLVM 19.",
-      "recipe": "packages",
-      "file_count": 923
+      "recipe": "packages"
     },
     {
       "path": "/workspaces/trim/toolchain",
@@ -17,8 +16,7 @@
       "sha256": "f113b0da2679849b020841e00b12c7dadaa64e27f7ffe7c35664c6b9654376d7",
       "kind": "tree",
       "provenance": "Extracted flex/bison toolchain; package versions not retained.",
-      "recipe": "packages",
-      "file_count": 304
+      "recipe": "packages"
     },
     {
       "path": "/workspaces/hw/m3/generic64-boot-build/init/modelos_m3_boot/state-data.h",
@@ -149,7 +147,6 @@
       "kind": "tree",
       "provenance": "https://github.com/sergqwer/strata-nvfp4 @ 586dc5e4611bee21b695098921807b71bb4785b3; excludes unread .update metadata",
       "recipe": "strata",
-      "file_count": 4491,
       "source": {
         "kind": "git",
         "url": "https://github.com/sergqwer/strata-nvfp4.git",
@@ -163,7 +160,6 @@
       "kind": "tree",
       "provenance": "https://github.com/ggml-org/llama.cpp @ 3cf03257f219afbe7334045ff7c6a06ac68c627d",
       "recipe": "llama",
-      "file_count": 3608,
       "source": {
         "kind": "tar",
         "url": "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/3cf03257f219afbe7334045ff7c6a06ac68c627d",
@@ -179,7 +175,6 @@
       "kind": "tree",
       "provenance": "https://musl.libc.org/releases/musl-1.2.5.tar.gz",
       "recipe": "musl",
-      "file_count": 2697,
       "source": {
         "kind": "tar",
         "url": "https://musl.libc.org/releases/musl-1.2.5.tar.gz",
@@ -194,8 +189,7 @@
       "sha256": "fb76324b8ae4b6cbd7473456e004b6dc0b07481f31603ac5c1d2e3b633574f3b",
       "kind": "tree",
       "provenance": "Installed CUDA 13 header set; source package metadata not retained with this directory. Licensed local extraction.",
-      "recipe": "licensed",
-      "file_count": 1835
+      "recipe": "licensed"
     },
     {
       "path": "/workspaces/downloads/NVIDIA-Linux-x86_64-615.78.08.run",
@@ -211,7 +205,8 @@
       "sha256": "f48300ca7bed6850d1d97061d1969e8fad660e01f5f6a9e8b2d5821e52fadfdf",
       "kind": "tree",
       "recipe": "packages",
-      "provenance": "Debian libjson-c-dev 0.18+ds-1 extracted prefix; set JSON_C_PREFIX to this path. Canonical build rebuilds the generator from Git."
+      "provenance": "Debian libjson-c-dev 0.18+ds-1 extracted prefix; set JSON_C_PREFIX to this path. Canonical build rebuilds the generator from Git.",
+      "environment": "JSON_C_PREFIX"
     },
     {
       "path": "/workspaces/venvs/perf-sglang",
@@ -268,6 +263,43 @@
       "kind": "file",
       "provenance": "Local cuBLAS 13.1.1.3 from licensed distribution; never download or redistribute implicitly.",
       "recipe": "cublas"
+    },
+    {
+      "path": "/var/tmp/modelos-sources/linux",
+      "bytes": 1539497952,
+      "sha256": "6f0e487ac39ce4a46d523238933fccb7276e0fd6706ad1fc1e8e12ec83c47b25",
+      "kind": "tree",
+      "recipe": "linux",
+      "provenance": "Canonical clean Linux-derived source, serve/sources.env @ 6636bb5077ca2b252a60ce62a24ed4c8064e8af6",
+      "source": {
+        "kind": "git",
+        "url": "https://github.com/yunwei37/linux.git",
+        "commit": "6636bb5077ca2b252a60ce62a24ed4c8064e8af6"
+      }
+    },
+    {
+      "path": "/workspaces/build/core-step/role-ple/ple-fixture.json",
+      "bytes": 534,
+      "sha256": "4386cb93e86509890ad77904dfcdc66fa7154c9d52028d6d354269c641e76f70",
+      "kind": "file",
+      "recipe": "capture",
+      "provenance": "Retained cold PLE routing/packed-row/decoded oracle, required by offload:3e60bb98. Exact producer unavailable in canonical bootstrap."
+    },
+    {
+      "path": "/workspaces/build/core-step/role-ple/image.raw",
+      "bytes": 11437056,
+      "sha256": "3d3f8adf0ad54a4469eb62a620d96499a92d44f9c42e5905700ff4c3639d0bef",
+      "kind": "file",
+      "recipe": "capture",
+      "provenance": "Retained cold PLE routing/packed-row/decoded oracle, required by offload:3e60bb98. Exact producer unavailable in canonical bootstrap."
+    },
+    {
+      "path": "/workspaces/build/core-step/role-ple/ple-input.bin",
+      "bytes": 12,
+      "sha256": "27a94466dc08092a6d908717d6d9d98cfae0f8c5fb8cfe4bfa139453c0f60a28",
+      "kind": "file",
+      "recipe": "capture",
+      "provenance": "Retained cold PLE routing/packed-row/decoded oracle, required by offload:3e60bb98. Exact producer unavailable in canonical bootstrap."
     }
   ],
   "rust_channel": {
@@ -425,6 +457,11 @@
         "path": "/var/tmp/modelos-env/cpu.trace",
         "sha256": "b09fd5adda6e16ccbe8a134981345795c1a9a0dac0ef7bc5c919f3e5da2062b0",
         "bytes": 2009150
+      },
+      {
+        "path": "/var/tmp/modelos-env/build-current.trace",
+        "bytes": 51208722,
+        "sha256": "378de66428d19d541620aa0e0229107fc9c9506dd3c99058325427d6d0cb1201"
       }
     ],
     "successful_workspace_reads": [
@@ -433,11 +470,17 @@
       "/workspaces/build/core-step/role-expert/image.raw",
       "/workspaces/build/core-step/role-expert/strata-dispatch-data.h",
       "/workspaces/build/core-step/role-expert/strata-tier-data.h",
+      "/workspaces/build/core-step/role-ple/image.raw",
+      "/workspaces/build/core-step/role-ple/ple-fixture.json",
+      "/workspaces/build/core-step/role-ple/ple-input.bin",
       "/workspaces/build/core-strata/cpu-dispatch/dispatch-runtime.o",
       "/workspaces/build/core-strata/cpu-dispatch/dispatch.o",
       "/workspaces/build/core-strata/cpu-dispatch/production-dispatch.cpp",
       "/workspaces/build/core-strata/cpu-dispatch/production-dispatch.o",
       "/workspaces/build/core-strata/cpu-dispatch/production-row-pool.hpp",
+      "/workspaces/build/core-strata/cpu-ple/bridge.cpp",
+      "/workspaces/build/core-strata/cpu-ple/bridge.o",
+      "/workspaces/build/core-strata/cpu-ple/ple.o",
       "/workspaces/build/core-strata/cpu-production/bridge.o",
       "/workspaces/build/core-strata/cpu-production/ggml-x86.o",
       "/workspaces/build/core-strata/cpu-production/musl/obj/src/math/__math_oflowf.o",
@@ -533,6 +576,9 @@
       "/workspaces/build/core-strata/dependencies/musl-1.2.5/src/unistd",
       "/workspaces/build/core-strata/dependencies/musl-1.2.5/tools",
       "/workspaces/build/core-strata/source/.git/HEAD",
+      "/workspaces/build/core-strata/source/include/strata/artifact/dequant.hpp",
+      "/workspaces/build/core-strata/source/include/strata/artifact/gguf_reader.hpp",
+      "/workspaces/build/core-strata/source/include/strata/artifact/gguf_split.hpp",
       "/workspaces/build/core-strata/source/include/strata/artifact/model_family.hpp",
       "/workspaces/build/core-strata/source/include/strata/core/exchange_storage.hpp",
       "/workspaces/build/core-strata/source/include/strata/core/expert_cache.hpp",
@@ -555,30 +601,46 @@
       "/workspaces/build/core-strata/source/include/strata/kernels/cpu/pool.hpp",
       "/workspaces/build/core-strata/source/include/strata/kernels/cpu/pool_plan.hpp",
       "/workspaces/build/core-strata/source/include/strata/kernels/elementwise.hpp",
+      "/workspaces/build/core-strata/source/include/strata/kernels/f16_bits.hpp",
+      "/workspaces/build/core-strata/source/include/strata/kernels/ngram.hpp",
+      "/workspaces/build/core-strata/source/include/strata/kernels/qsa.hpp",
       "/workspaces/build/core-strata/source/include/strata/kernels/quantize_act.hpp",
       "/workspaces/build/core-strata/source/include/strata/kernels/s2_expert_grouped.hpp",
+      "/workspaces/build/core-strata/source/include/strata/ngram/ple_reader.hpp",
       "/workspaces/build/core-strata/source/include/strata/platform/aux_cpus.hpp",
+      "/workspaces/build/core-strata/source/include/strata/platform/direct_file.hpp",
       "/workspaces/build/core-strata/source/include/strata/platform/memory.hpp",
       "/workspaces/build/core-strata/source/src/core/expert_source.cpp",
+      "/workspaces/build/core-strata/source/src/core/verify.cpp",
       "/workspaces/build/core-strata/source/src/kernels/cpu/iq_avx2.cpp",
       "/workspaces/build/core-strata/source/src/kernels/cpu/iq_avx2_rows.inl",
       "/workspaces/build/core-strata/source/src/kernels/cpu/nvfp4_avx2.cpp",
       "/workspaces/build/core-strata/source/src/kernels/cpu/pool.cpp",
       "/workspaces/build/core-strata/source/src/kernels/cpu/q2_avx2.cpp",
       "/workspaces/build/core-strata/source/src/kernels/cpu/q2_avx2_rows.inl",
+      "/workspaces/build/core-strata/source/src/kernels/cuda/qsa.cu",
+      "/workspaces/build/core-strata/source/src/kernels/ngram.cpp",
       "/workspaces/build/core-strata/source/third_party/ggml/ggml-common.h",
       "/workspaces/build/core-strata/tmp/GMfifo1649851",
       "/workspaces/build/core-strata/tmp/GMfifo1671961",
+      "/workspaces/build/core-strata/tmp/GMfifo1713994",
       "/workspaces/build/core-strata/tmp/cc1CyrLj.s",
       "/workspaces/build/core-strata/tmp/cc7OhR9p.s",
+      "/workspaces/build/core-strata/tmp/cc8tfKih.s",
+      "/workspaces/build/core-strata/tmp/ccIH40of.s",
       "/workspaces/build/core-strata/tmp/ccJYoGq9.s",
+      "/workspaces/build/core-strata/tmp/ccNIOGFj.s",
+      "/workspaces/build/core-strata/tmp/ccNwkIin.s",
       "/workspaces/build/core-strata/tmp/ccPYivza.s",
       "/workspaces/build/core-strata/tmp/ccSRb02L.s",
       "/workspaces/build/core-strata/tmp/ccdX7a7d.s",
+      "/workspaces/build/core-strata/tmp/ccflyrBM.s",
+      "/workspaces/build/core-strata/tmp/cchAS8cs.s",
       "/workspaces/build/core-strata/tmp/cchYZr30.s",
       "/workspaces/build/core-strata/tmp/cci8zzOb.s",
       "/workspaces/build/core-strata/tmp/cck53XYs.s",
       "/workspaces/build/core-strata/tmp/cckjXz9V.s",
+      "/workspaces/build/core-strata/tmp/ccmRH7K5.s",
       "/workspaces/build/core-strata/tmp/ccugH6Pb.s",
       "/workspaces/build/core-strata/tmp/ccwS7b1f.s",
       "/workspaces/build/perf/cuda/nvidia/cu13/include/builtin_types.h",
@@ -813,6 +875,116 @@
       "build": "/var/tmp/modelos-env/build/build-done.json",
       "unit": "/var/tmp/modelos-env/unit/result.json",
       "cpu": "/workspaces/modelos/jobs/env-inventory-cpu/done.json"
-    }
-  }
+    },
+    "isolated": {
+      "base": {
+        "path": "/var/tmp/modelos-env/cold/base.tar.gz",
+        "bytes": 29983772,
+        "sha256": "6bc2cde3930ad088b3bb46fa45279e96d25bc3810f209850ecbe4722711874f9"
+      },
+      "isolation": "private mount/PID namespace; exec chroot is PID 1; no host /workspaces mounted; initial /workspaces and /proc/1/root/workspaces absent",
+      "source_base": "9adbae8c91fa1e7bc6160cbe89fa8721d510ec91",
+      "source_overlays": [
+        {
+          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/modelos",
+          "bytes": 676,
+          "sha256": "238ba6be46f457356894e332f158584276b8250f58ff3172b71ef47a781a4f98",
+          "archive": "/var/tmp/modelos-env/cold-final/overlay-archive/238ba6be46f457356894e332f158584276b8250f58ff3172b71ef47a781a4f98"
+        },
+        {
+          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/bootstrap/environment.py",
+          "bytes": 14435,
+          "sha256": "64ca9e778023589bb1ee9ff911c258e87add187415eea6ab469d75f626a21300",
+          "archive": "/var/tmp/modelos-env/cold-final/overlay-archive/64ca9e778023589bb1ee9ff911c258e87add187415eea6ab469d75f626a21300"
+        },
+        {
+          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/bootstrap/environment.lock.json",
+          "bytes": 47904,
+          "sha256": "b2b4c651dac5793b5326c7fc86e1b5cb3f2dcf20337d5f4a960b1c20fdc342e9",
+          "archive": "/var/tmp/modelos-env/cold-final/overlay-archive/b2b4c651dac5793b5326c7fc86e1b5cb3f2dcf20337d5f4a960b1c20fdc342e9"
+        },
+        {
+          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/bootstrap/ubuntu-unit.lock.json",
+          "bytes": 40741,
+          "sha256": "4068cac248913803a78d019c43242eb249c2e7542b0f1bdd5fabf1f7e8325670",
+          "archive": "/var/tmp/modelos-env/cold-final/overlay-archive/4068cac248913803a78d019c43242eb249c2e7542b0f1bdd5fabf1f7e8325670"
+        }
+      ],
+      "unit": {
+        "path": "/var/tmp/modelos-env/cold-final/rootfs/var/tmp/unit-final/result.json",
+        "bytes": 792,
+        "sha256": "ddb5e64a0e4588394300da60b18e92a877838485aaefc9bb46190fe4c55cf2e8"
+      },
+      "unit_pass": true,
+      "full_bootstrap": {
+        "path": "/var/tmp/modelos-env/cold-final/rootfs/var/tmp/full-bootstrap-final.log",
+        "bytes": 13714,
+        "sha256": "96d0f40479686560110cfb0e6c954811571505bcd3edcd9670f5fbbc4de4f150"
+      },
+      "full_bootstrap_returncode": 1,
+      "missing_input_groups": 16,
+      "cpu": "not_run; full bootstrap has no canonical image inputs"
+    },
+    "gpu_preparation": {
+      "result": {
+        "path": "/var/tmp/modelos-env/gpu-check.done.json",
+        "bytes": 17,
+        "sha256": "d6b22a705027a9799738f0041a33a44909d18dca700d01c8d86efc41cfefbf95"
+      },
+      "log": {
+        "path": "/var/tmp/modelos-env/gpu-check.log",
+        "bytes": 1520,
+        "sha256": "848b1c51da879653a62a9e9fa871b99572c8c9d3ef99b71bc916513726efe86c"
+      },
+      "pass_": true,
+      "boundary": "Local installer extraction, existing licensed CUDA/cuBLAS hashes and one GPU PCI vendor read under shared flock; no inference. Working-tree implementation before 4a6fd51; exact script digest not retained."
+    },
+    "cache_selfcheck": {
+      "path": "/var/tmp/modelos-env/selfcheck.log",
+      "bytes": 140,
+      "sha256": "b8e76b442fd73ec8775bcb0af4efbb9a1c618519f081a28a34f8cb58e4901a24"
+    },
+    "isolated_current": {
+      "unit": {
+        "path": "/var/tmp/modelos-env/cold-final/rootfs/var/tmp/unit-current/result.json",
+        "bytes": 794,
+        "sha256": "9000bb1b410a4097e26d3c4c3fc204a69a0edb83137115fd4fabb0917b3ab897"
+      },
+      "unit_pass": true,
+      "bootstrap_check": {
+        "path": "/var/tmp/modelos-env/cold-final/rootfs/var/tmp/bootstrap-current.log",
+        "bytes": 2871,
+        "sha256": "a55dcaaa54f003a5e4a0daeaacd12f85a14b0fc1cacf3ff0b8186d3520fa981e"
+      },
+      "bootstrap_returncode": 1,
+      "missing_input_groups": 19,
+      "source_overlays": [
+        {
+          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/modelos",
+          "bytes": 676,
+          "sha256": "238ba6be46f457356894e332f158584276b8250f58ff3172b71ef47a781a4f98"
+        },
+        {
+          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/bootstrap/environment.py",
+          "bytes": 14758,
+          "sha256": "70cacd0af0ff29f4b3bc191b92cfc4a3d9e4fad990507c0db8cfa92580eb149a"
+        },
+        {
+          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/bootstrap/environment.lock.json",
+          "bytes": 52487,
+          "sha256": "5f64be9f856adf1f2693f93d8b1f05bfe9da3d43fa7f3395c004ba8e653e007d"
+        },
+        {
+          "path": "/var/tmp/modelos-env/cold-final/rootfs/src/bootstrap/ubuntu-unit.lock.json",
+          "bytes": 40741,
+          "sha256": "4068cac248913803a78d019c43242eb249c2e7542b0f1bdd5fabf1f7e8325670"
+        }
+      ],
+      "boundary": "Rebased source including cold PLE, public dependencies retained from the same initially fresh isolated root; host Workspace absent; full image/CPU remain blocked"
+    },
+    "current_build": "/var/tmp/modelos-env/build/build-done.json"
+  },
+  "additional_input_source_commits": [
+    "3e60bb98"
+  ]
 }

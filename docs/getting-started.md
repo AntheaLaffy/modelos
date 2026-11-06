@@ -7,7 +7,7 @@ bootstrap and image CLIs are historical and do not qualify this image.
 Public unit dependencies can be prepared with `./modelos bootstrap --unit` in a
 fresh Ubuntu 24.04 root container with Python 3. Full `./modelos bootstrap`
 acquires public source inputs and verifies/restores the canonical hash cache;
-missing capture products remain explicit blockers. See the complete
+missing capture products remain explicit blockers. See the
 [environment inventory and qualification](environment.md).
 
 ## Host and local inputs

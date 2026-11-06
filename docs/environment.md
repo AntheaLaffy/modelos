@@ -13,7 +13,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 ./modelos test cpu --wait
 ```
 
-`--unit` installs 144 exact Debian-package archives (119,023,860 bytes), each checked against [ubuntu-unit.lock.json](../bootstrap/ubuntu-unit.lock.json), with apt source/index access disabled during installation. Rust 1.98.1 uses the SHA-checked rustup installer and pinned release-manifest digest. Cargo registry checksums come from the repository lockfiles; dependency-free manifests without a committed lock are fetched offline. The load generator is compiled from `serve/eval/loadgen/main.cc` and `serve/eval/gate.cc`; an old compiled executable is not an input.
+`--unit` installs 144 exact Debian-package archives (119,023,860 bytes), each checked against [ubuntu-unit.lock.json](../bootstrap/ubuntu-unit.lock.json), with apt source/index access disabled during installation. Rust 1.98.1 uses the SHA-checked rustup installer, pinned release-manifest digest and individually SHA-checked component archives, supplied through rustup's verified download cache. Cargo registry checksums come from the repository lockfiles; dependency-free manifests without a committed lock are fetched offline. The load generator is compiled from `serve/eval/loadgen/main.cc` and `serve/eval/gate.cc`; an old compiled executable is not an input.
 
 Canonical inputs are indexed in [environment.lock.json](../bootstrap/environment.lock.json). `MODELOS_DOWNLOAD_CACHE` defaults to `/var/tmp/modelos-downloads`. Existing verified files/directories are indexed by SHA-256 with symlinks, without copying multi-GB inputs. Missing data can be restored from a verified hash cache; changed destinations are rejected. Public tokenizer/model files have a fixed Hugging Face revision and SHA; Strata uses a pinned Git commit plus tree SHA; llama.cpp and musl use SHA-checked release archives whose extracted trees were compared with the retained trees. Unknown-size downloads and individual downloads over 10 GB are rejected when the cache resolves under `/workspaces`. Licensed NVIDIA bytes are never downloaded implicitly or committed.
 
@@ -25,6 +25,7 @@ For a tree, SHA-256 is over compact sorted JSON entries `{path,size,sha256}` for
 
 | Path | Bytes | SHA-256 (tree where applicable) | Provenance / acquisition |
 |---|---:|---|---|
+| `/var/tmp/modelos-sources/linux` | 1,539,497,952 | `6f0e487ac39ce4a46d523238933fccb7276e0fd6706ad1fc1e8e12ec83c47b25` | Canonical clean Linux-derived source, serve/sources.env @ 6636bb5077ca2b252a60ce62a24ed4c8064e8af6 |
 | `/workspaces/serve/toolchain` | 720,454,445 | `33951da9c9fe1375173389d48c704ceceaf077d08a3f0ec8f7b06945499e7205` | Extracted Debian packages; package versions were not retained with the prefix. WABT 1.0.36 and LLVM 19. |
 | `/workspaces/trim/toolchain` | 5,095,428 | `f113b0da2679849b020841e00b12c7dadaa64e27f7ffe7c35664c6b9654376d7` | Extracted flex/bison toolchain; package versions not retained. |
 | `/workspaces/hw/m3/generic64-boot-build/init/modelos_m3_boot/state-data.h` | 269,465 | `c0809bd0f2ac03b234ec1951f2bf746834adb2e02c70a73a45709d63390f28ec` | Retained M3 B64 initialization/capture pair. See serve/hw/m3 and the build manifest. No published byte-identical asset URL. |
@@ -55,6 +56,9 @@ For a tree, SHA-256 is over compact sorted JSON entries `{path,size,sha256}` for
 | `/workspaces/build/perf/root/usr/lib/firmware/nvidia/615.78.08/gsp_tu10x.bin` | 22,901,632 | `0c6124c11d59900a05ab5461e5fc7087fc6687a1badead49a7eeca6ed13eeb3b` | Extract locally from NVIDIA 615.78.08 installer, licensed bytes excluded from Git. |
 | `/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13/lib/libcublas.so.13` | 54,177,976 | `25cde432108543626df85d887c730bf2cab96803ca16f9654e4abc8d2b45833e` | Local cuBLAS 13.1.1.3 from licensed distribution; never download or redistribute implicitly. |
 | `/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13/lib/libcublasLt.so.13` | 541,607,888 | `1489aeb75d55ee55782798343ac66f57771d561cc1fe1e0491568deefa0e6515` | Local cuBLAS 13.1.1.3 from licensed distribution; never download or redistribute implicitly. |
+| `/workspaces/build/core-step/role-ple/ple-fixture.json` | 534 | `4386cb93e86509890ad77904dfcdc66fa7154c9d52028d6d354269c641e76f70` | Retained cold PLE routing/packed-row/decoded oracle, required by offload:3e60bb98. Exact producer unavailable in canonical bootstrap. |
+| `/workspaces/build/core-step/role-ple/image.raw` | 11,437,056 | `3d3f8adf0ad54a4469eb62a620d96499a92d44f9c42e5905700ff4c3639d0bef` | Retained cold PLE routing/packed-row/decoded oracle, required by offload:3e60bb98. Exact producer unavailable in canonical bootstrap. |
+| `/workspaces/build/core-step/role-ple/ple-input.bin` | 12 | `27a94466dc08092a6d908717d6d9d98cfae0f8c5fb8cfe4bfa139453c0f60a28` | Retained cold PLE routing/packed-row/decoded oracle, required by offload:3e60bb98. Exact producer unavailable in canonical bootstrap. |
 
 Build directly reads the M3 headers, identity, two tape files, typed plan, manifest, model/program payload, tokenizer, retained text oracle, Strata fixture/header files, Strata/ggml/musl sources, CUDA headers and toolchain files. `serve/image/text.py` compiles tokenizer AOT from Git; it does **not** read the old frozen AOT object listed in the historical M3 receipt. The Qwen safetensors, NVIDIA installer/firmware and cuBLAS are capture/stock-control producer inputs rather than direct canonical-build inputs. LLVM/WABT/OVMF are covered by the toolchain tree. `JSON_C_PREFIX=/workspaces/serve/loadgen-tools/root/usr` was required on this host for json-c; a fresh unit bootstrap installs the pinned public json-c development package instead.
 
@@ -83,16 +87,19 @@ Observed host executables (Debian 13.6 Workspace; their shared libraries, header
 ```sh
 ./modelos bootstrap --gpu \
   --nvidia-installer /path/to/NVIDIA-Linux-x86_64-615.78.08.run \
-  --cublas-dir /path/to/locally-licensed/cu13/lib
+  --cublas-dir /path/to/locally-licensed/cu13/lib \
+  --cuda-headers-dir /path/to/locally-licensed/cu13/include
 ```
+
+For a CPU-only build, `./modelos bootstrap --cuda-headers-dir /path/to/locally-licensed/cu13/include` can prepare the dispatcher's CUDA headers without probing a GPU.
 
 This validates the installer SHA, extracts it to temporary local storage without installing a driver, checks the extracted firmware and supplied cuBLAS against their SHA-256, and verifies canonical GPU inputs. All downloads, extraction and hashing finish before the shared `/workspaces/gpu.lock` reservation. Under that reservation it only reads the PCI vendor ID once and immediately releases the lock. This is a preparation/device check, not an inference or recapture qualification. GPU/VM execution continues through `./modelos test gpu|perf` and its single runner.
 
 ## Remaining clean-machine and CI blockers
 
 1. M3 headers/identity/tapes/plan/manifest and the 2,876,921,392-byte memory payload have no public byte-identical artifact URL or complete repository-only producer. Existing producer scripts still reach into other prepared source/image trees. The payload combines model data and licensed programs; publishing it as an ordinary Git/release asset is not an acceptable substitute.
-2. The Strata layer-47 image, routing headers and expected-output oracle are retained capture products. The production source is public/pinned, but the exact fixture producer and input capture are not.
-3. The two extracted toolchain prefixes lack the original complete archive/version manifest. Their observed content is hash-locked, but the old prefix is only restorable from a supplied cache. CUDA header extraction is likewise a licensed local prerequisite. A new public toolchain needs a build/CPU gate before replacing these pinned prefixes.
+2. The Strata layer-47 image, routing headers and expected-output oracle, plus the three cold-PLE inputs added by `3e60bb98` during this lane, are retained capture products. The production source is public/pinned, but the exact fixture producer and input capture are not.
+3. The two extracted build toolchain prefixes lack the original complete archive/version manifest. Their observed content is hash-locked, but the old prefix is only restorable from a supplied cache. CUDA header extraction is likewise a licensed local prerequisite. A new public toolchain needs a build/CPU gate before replacing these pinned prefixes.
 4. Optional SGLang/vLLM/TensorRT-LLM environments and stock boot roots need complete wheel/archive hashes and local licensed extraction recipes for their accepted manifests. A version list alone cannot qualify them.
 5. The current build hardcodes prepared `/workspaces` locations and CPU affinity 20–23. The VM launcher hardcodes eight vCPUs, host CPUs 0–7/20–23, KVM, tap/vhost access and `/workspaces` job paths. A small GitHub-hosted runner cannot meet that frozen contract. These kernel/build/launcher changes belong to their owners; this lane does not weaken them to obtain green CI.
 
@@ -105,6 +112,12 @@ Hosted CPU CI remains disabled until **both** full-image public/local-licensed a
 | Workspace canonical build | PASS: `/var/tmp/modelos-env/build/build-done.json` |
 | Workspace unit | PASS: `/var/tmp/modelos-env/unit/result.json` |
 | Workspace CPU | PASS: `/workspaces/modelos/jobs/env-inventory-cpu/done.json`; 1024 exact fixture IDs, TCP traffic, seven negative-image cases, eight halted NMI cores |
-| Fresh Ubuntu unit bootstrap | Pending final receipt under `/var/tmp/modelos-env/cold` |
-| Fresh full bootstrap/build/CPU | Blocked by the canonical inputs above; no host Workspace is mounted in the isolated root |
-| GPU bootstrap | Pending `/var/tmp/modelos-env/gpu-check.done.json`; no inference claim |
+| Fresh Ubuntu unit bootstrap | PASS: `/var/tmp/modelos-env/cold-final/rootfs/var/tmp/unit-final/result.json`; independent OS root, public downloads only, no host Workspace |
+| Fresh full bootstrap/build/CPU | At the earlier source boundary, full bootstrap exits 1 with exactly 16 missing input groups; pinned Linux/Strata/llama.cpp/musl/tokenizer were acquired and verified. Build/CPU not run because full bootstrap is blocked. Raw log: `/var/tmp/modelos-env/cold-final/rootfs/var/tmp/full-bootstrap-final.log` |
+| GPU bootstrap | PASS: `/var/tmp/modelos-env/gpu-check.done.json`; local licensed extraction/hash verification and one PCI check under shared flock; no inference claim |
+
+The cold-PLE update from `3e60bb98` was incorporated after that first isolation proof. On the rebased source, isolated unit passed again (`/var/tmp/modelos-env/cold-final/rootfs/var/tmp/unit-current/result.json`), and the updated input checker reported **19** missing groups (`/var/tmp/modelos-env/cold-final/rootfs/var/tmp/bootstrap-current.log`). The three additional inputs are independently pinned in the inventory above.
+
+The lock includes SHA-256 for these receipts and the isolated source overlays. The isolated source base is pre-rebase `9adbae8` (public parent `2a916e4c`); CLI/bootstrap files were overlaid explicitly, and their hashes preserve that distinction. The GPU preparation probe used the working implementation before pre-rebase `4a6fd51`; its exact script digest was not retained, so this is not an exact-final-commit GPU qualification. Current CUDA-header handling was separately checked against the real local header tree. Cache download, corruption rejection, restoration, foreign-destination preservation and licensed-tree relocation passed focused self-checks. Repository lint/format passed. No kernel or build internals were changed.
+
+The rebased canonical build also passed (`/var/tmp/modelos-env/build-current.done.json`); its actual read trace includes all three PLE inputs. The complete collected trace set contains 405 successful absolute Workspace read paths across both source boundaries.

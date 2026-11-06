@@ -33,7 +33,7 @@ def fetch(url, sha, size=None):
     CACHE.mkdir(parents=True, exist_ok=True)
     target = CACHE / sha
     if target.exists():
-        if sha256(target) != sha:
+        if sha256(target) != sha or (size is not None and target.stat().st_size != size):
             raise ValueError("Corrupt cache entry: " + str(target))
         return target
     # The default cache is local ephemeral storage, never the almost-full PVC.
@@ -99,8 +99,18 @@ def install_unit():
     executable = CACHE / "rustup-init"
     if not executable.exists():
         executable.symlink_to(installer)
-    channel = json.loads((ROOT / "bootstrap/environment.lock.json").read_text())["rust_channel"]
+    release = json.loads((ROOT / "bootstrap/environment.lock.json").read_text())
+    channel = release["rust_channel"]
     fetch(channel["url"], channel["sha256"], channel["bytes"])
+    downloads = Path(os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup"))) / "downloads"
+    downloads.mkdir(parents=True, exist_ok=True)
+    for component in release["rust_components"]:
+        archive = fetch(component["url"], component["sha256"])
+        cached = downloads / component["sha256"]
+        if cached.exists() and sha256(cached) != component["sha256"]:
+            raise ValueError("Corrupt rustup cache entry: " + str(cached))
+        if not cached.exists():
+            cached.symlink_to(archive)
     run(
         executable,
         "-y",
@@ -190,7 +200,17 @@ def acquire(item, destination):
 def verify_inputs(gpu=False):
     lock = json.loads((ROOT / "bootstrap/environment.lock.json").read_text())
     missing = []
+    linux = next((item for item in lock["inputs"] if item["recipe"] == "linux"), None)
+    if linux and not Path(linux["path"]).exists():
+        path = Path(linux["path"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with (path.parent / ("." + path.name + "-build.lock")).open("a") as reservation:
+            fcntl.flock(reservation, fcntl.LOCK_EX)
+            if not path.exists():
+                acquire(linux, path)
     for item in lock["inputs"]:
+        if item.get("environment") and os.environ.get(item["environment"]) != item["path"]:
+            continue
         if item["recipe"] in {"weights", "firmware", "cublas", "perf-environment"} and not gpu:
             continue
         if item["recipe"] == "licensed" and item["path"].endswith(".run") and not gpu:
@@ -267,6 +287,8 @@ def retain(item, source):
             shutil.copytree(source, destination, symlinks=True)
         else:
             shutil.copyfile(source, destination)
+        if fingerprint(destination) != (item["bytes"], item["sha256"]):
+            raise ValueError("Relocated licensed input failed verification: " + str(destination))
 
 
 def main():
@@ -279,7 +301,7 @@ def main():
     mode.add_argument(
         "--check",
         action="store_true",
-        help="Check existing canonical inputs without installing packages",
+        help="Verify/restore inputs without installing packages",
     )
     parser.add_argument(
         "--nvidia-installer", type=Path, help="Local licensed 615.78.08 .run; extract only"
@@ -292,8 +314,10 @@ def main():
     )
     args = parser.parse_args()
     try:
-        if (args.nvidia_installer or args.cublas_dir or args.cuda_headers_dir) and not args.gpu:
-            raise ValueError("Licensed extraction requires --gpu")
+        if (args.nvidia_installer or args.cublas_dir) and not args.gpu:
+            raise ValueError("Firmware/cuBLAS preparation requires --gpu")
+        if args.unit and args.cuda_headers_dir:
+            raise ValueError("CUDA headers apply to full or GPU bootstrap")
         if args.unit:
             install_unit()
         else:
