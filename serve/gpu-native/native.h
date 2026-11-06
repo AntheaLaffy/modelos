@@ -102,6 +102,21 @@ struct mos_native_helper_launch {
  * resolution. No GPU qualification is implied by argument construction. */
 int mos_native_helper_parameters(const struct mos_native_helper *,
                                  struct mos_native_helper_launch *);
+/* Qwen Triton grouped decode attention: Q16/KV8/head128/MAX_SPLITS8,
+ * PAGE_SIZE1, no sink/score modifier/forced splits. Splits and indptr are
+ * live device buffers; owner validates row lengths/indices and extents.
+ * Do not reuse MAX_NUM_SEQ4 metadata code for B5; metadata is a separate
+ * build-side source specialization and must cover all rows. */
+struct mos_native_attention {
+    u32 rows, reserved;
+    u64 qkv, k, v, indptr, indices, mid, lse, splits, uneven, output;
+};
+struct mos_native_attention_launch {
+    u8 data[168];
+    u32 ranges[29][2], count, grid[3], block[3], dynamic_shared;
+};
+int mos_native_attention_parameters(const struct mos_native_attention *, u32 stage,
+                                    struct mos_native_attention_launch *);
 /* Acceptance fixture: caller must have activated the declared placement and
  * fenced the captured provider. Failure retains objects/channel until reset;
  * do not continue serving after a nonzero return. Build includes fixture.c and

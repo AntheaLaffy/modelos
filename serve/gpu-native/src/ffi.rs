@@ -357,3 +357,25 @@ pub unsafe extern "C" fn mos_native_splitk_parameters(
         Ok(())
     })())
 }
+
+/// # Safety
+/// config/out are valid aligned/disjoint objects, out writable. Stage1/2 must
+/// use the documented matching Qwen Triton specialization. Failed calls leave
+/// out unchanged. Data buffers/fences remain the owner responsibility.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_attention_parameters(
+    config: *const crate::attention::DecodeAttention,
+    stage: u32,
+    out: *mut crate::attention::AttentionLaunch,
+) -> i32 {
+    status((|| {
+        if config.is_null() || out.is_null() {
+            return Err(Error::Invalid);
+        }
+        let launch = unsafe { &*config }.build(stage)?;
+        unsafe {
+            ptr::write(out, launch);
+        }
+        Ok(())
+    })())
+}

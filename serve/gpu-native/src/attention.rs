@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: MIT
+//! Qwen BF16 Triton grouped decode attention, PAGE_SIZE=1, 16 Q/8 KV
+//! heads, head128, MAX_KV_SPLITS=8, no sink/score modifier/forced splits.
+//! Both stages index the batch from CTAID.X, not a captured batch constant.
+use crate::{Error, Result};
+#[repr(C)]
+pub struct DecodeAttention {
+    pub rows: u32,
+    pub reserved: u32,
+    pub qkv: u64,
+    pub k: u64,
+    pub v: u64,
+    pub indptr: u64,
+    pub indices: u64,
+    pub mid: u64,
+    pub lse: u64,
+    pub splits: u64,
+    pub uneven: u64,
+    pub output: u64,
+}
+#[repr(C)]
+pub struct AttentionLaunch {
+    pub data: [u8; 168],
+    pub ranges: [[u32; 2]; 29],
+    pub count: u32,
+    pub grid: [u32; 3],
+    pub block: [u32; 3],
+    pub dynamic_shared: u32,
+}
+impl AttentionLaunch {
+    pub fn argument(&self, index: usize) -> Result<&[u8]> {
+        if index >= self.count as usize {
+            return Err(Error::Arguments);
+        }
+        let [at, len] = *self.ranges.get(index).ok_or(Error::Arguments)?;
+        self.data
+            .get(at as usize..at.checked_add(len).ok_or(Error::Bounds)? as usize)
+            .ok_or(Error::Bounds)
+    }
+    fn word(&mut self, at: usize, v: u32) {
+        self.data[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    fn wide(&mut self, at: usize, v: u64) {
+        self.data[at..at + 8].copy_from_slice(&v.to_le_bytes());
+    }
+}
+impl DecodeAttention {
+    /// Caller owns complete extents, indptr/indices and initialized KV. Every
+    /// row has positive sequence length and 1<=splits[row]<=8, as generated
+    /// by the same engine metadata kernel. Stage2 follows stage1's GPU fence.
+    pub fn build(&self, stage: u32) -> Result<AttentionLaunch> {
+        if stage != 1 && stage != 2 {
+            return Err(Error::Unsupported);
+        }
+        if self.rows == 0 || self.rows > i32::MAX as u32 || self.reserved != 0 {
+            return Err(Error::Invalid);
+        }
+        let bindings = [
+            self.qkv,
+            self.k,
+            self.v,
+            self.indptr,
+            self.indices,
+            self.mid,
+            self.lse,
+            self.splits,
+            self.uneven,
+            self.output,
+        ];
+        let alignments = [16, 16, 16, 4, 8, 16, 4, 4, 4, 16];
+        for (i, (&p, &a)) in bindings.iter().zip(alignments.iter()).enumerate() {
+            let needed = if stage == 1 {
+                i != 9
+            } else {
+                matches!(i, 3 | 5 | 6 | 7 | 9)
+            };
+            if needed && (p == 0 || p >= 1 << 57 || p & (a - 1) != 0) {
+                return Err(Error::Invalid);
+            }
+        }
+        let mut l = AttentionLaunch {
+            data: [0; 168],
+            ranges: [[0; 2]; 29],
+            count: 0,
+            grid: [
+                self.rows,
+                if stage == 1 { 8 } else { 16 },
+                if stage == 1 { 8 } else { 1 },
+            ],
+            block: [128, 1, 1],
+            dynamic_shared: if stage == 1 { 21504 } else { 0 },
+        };
+        if stage == 1 {
+            l.count = 29;
+            for (i, at) in [0, 8, 16].into_iter().enumerate() {
+                l.ranges[i] = [at, 8];
+            }
+            l.ranges[3] = [24, 4];
+            for i in 4..=8 {
+                l.ranges[i] = [32 + (i as u32 - 4) * 8, 8];
+            }
+            for i in 9..=25 {
+                l.ranges[i] = [72 + (i as u32 - 9) * 4, 4];
+            }
+            for i in 26..=28 {
+                l.ranges[i] = [144 + (i as u32 - 26) * 8, 8];
+            }
+            for (at, p) in [
+                (0, self.qkv),
+                (8, self.k),
+                (16, self.v),
+                (32, self.indptr),
+                (40, self.indices),
+                (48, self.mid),
+                (56, self.lse),
+                (64, self.splits),
+                (144, self.uneven),
+            ] {
+                l.wide(at, p);
+            }
+            l.word(24, 0x3db5_04f3); // float32(1/sqrt(128)), model attention scale
+                                     // Strides in elements, not bytes. Page strides are unused at
+                                     // PAGE_SIZE1 but initialized as in the source's contiguous views.
+            for (i, v) in [
+                4096,
+                128,
+                1024,
+                128,
+                1024,
+                128,
+                1024,
+                1024,
+                1024,
+                1024,
+                16 * 8 * 128,
+                8 * 128,
+                128,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                l.word(72 + 4 * i, v);
+            }
+            // Disabled score modifier/forced-split arguments stay zero.
+        } else {
+            l.count = 13;
+            l.ranges[..13].copy_from_slice(&[
+                [0, 8],
+                [8, 8],
+                [16, 8],
+                [24, 4],
+                [32, 8],
+                [40, 8],
+                [48, 4],
+                [52, 4],
+                [56, 4],
+                [60, 4],
+                [64, 4],
+                [72, 8],
+                [80, 8],
+            ]);
+            for (at, p) in [
+                (0, self.mid),
+                (8, self.lse),
+                (16, self.output),
+                (32, self.indptr),
+                (40, self.splits),
+            ] {
+                l.wide(at, p);
+            }
+            l.word(24, 1.0f32.to_bits()); // v_scale
+            for (i, v) in [16 * 8 * 128, 8 * 128, 128, 16 * 128, 128]
+                .into_iter()
+                .enumerate()
+            {
+                l.word(48 + 4 * i, v);
+            }
+        }
+        Ok(l)
+    }
+}

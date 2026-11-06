@@ -160,7 +160,7 @@ or an occupancy query. The owner may later bound those grids for occupancy.
 These are ABI unit checks, **not GPU/full-Step qualification**. The original
 KV-store binary has an `__assertfail` relocation; its safe resolver or an open
 source replacement remains necessary before that entry can use the C loader.
-Embedding, attention metadata/stage1/prefill and sampling
+Embedding, attention metadata/prefill and sampling
 still need native Step integration and their respective gates. The build
 owner must retain `mos_native_helper_parameters` in the partial-link roots
 before a C consumer calls it. GPU qualification is currently held by the
@@ -181,3 +181,20 @@ Unit checks compare 28 production reductions with only the two disabled
 scalar pointers normalized, plus new row counts and nontrivial actual split
 rounding. Hardware execution and exact model gates remain pending; retain
 `mos_native_splitk_parameters` in the canonical partial-link roots to call it.
+
+
+`attention.rs` / `mos_native_attention_parameters` construct both compiled
+Triton grouped-decode stages from live bindings and batch extent. The selected
+Qwen specialization is PAGE_SIZE1, 16 Q heads, 8 KV heads, head128, up to8 KV
+splits, no forced splits/sink/score modifier. Stage1 reads packed QKV with4096
+elements per token; stage2 outputs2048 BF16 elements per token. Intermediate
+FP32 tensors have16x8x128 elements per row, plus16x8 LSE values. The source
+`sglang/kernels/ops/attention/decode_attention.py` derives batch indices from
+program_id0; batch is not a constexpr in these two entries. A B5 launch builds
+fresh grid[5,8,8]/[5,16,1], arguments and QMDs with the existing loader.
+The unit corpus checks all168 staging bytes and .nv.info argument ranges of
+56 production stages. This remains an ABI check; only the previously qualified
+standalone B3 stage2 has run natively. The metadata kernel's MAX_NUM_SEQ *is*
+constexpr: its B4 variant cannot be used for B5. Compile the same engine source
+with a sufficient MAX_NUM_SEQ on the build side, independently of capture.
+Canonical linking needs `mos_native_attention_parameters` retained.
