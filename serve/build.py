@@ -13,6 +13,7 @@ from pathlib import Path
 from serve.image.aliases import generate as generate_aliases
 from serve.image.disk import prepare as prepare_disk
 from serve.image.source import source_tree, source_identity
+from serve.image.text import prepare as prepare_text
 from tools.host_client import build as build_client
 
 os.sched_setaffinity(0, {20, 21, 22, 23})
@@ -146,11 +147,10 @@ run(
         "RANDOMIZE_MEMORY",
     ]
 )
-# The same published tokenizer AOT, latest polled stack and object memory.
-components = json.loads((M3 / "http-components.json").read_text())
-text = components["components"]["text-aot.bin"]
-assert digest(text["path"]) == text["sha256"]
-shutil.copyfile(text["path"], DATA / "text-aot.o")
+# Compile the actual checked-out text sources and bind their digest to the
+# receipt. The old external http-components.json object is historical only.
+text_object, text_provenance = prepare_text(REPO, OUT / "text-component")
+shutil.copyfile(text_object, DATA / "text-aot.o")
 run(["bash", REPO / "kernel/role/build-runtime.sh", OUT / "role-runtime"])
 shutil.copyfile(OUT / "role-runtime/role-runtime.o", DATA / "role-runtime.o")
 run(["bash", REPO / "serve/net/build.sh", OUT / "net-runtime"])
@@ -239,6 +239,7 @@ receipt.write_text(
             gate_library=str(OUT / "client/libmodelos_gate.so"),
             repo=identity["commit"],
             source_identity=identity,
+            text_component=text_provenance,
             linux=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=SRC, text=True).strip(),
         ),
         indent=2,
