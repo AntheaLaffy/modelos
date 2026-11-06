@@ -59,3 +59,9 @@ Each 2-MiB leaf needs one directory walk per pass; zeroing a fresh table is one
 posted writes are flushed before MMU invalidation. This reduces transaction
 count without changing the supported 4-KiB PTE format or activating production
 placement without the reserved-pool manifest described above.
+
+CPU/GPU shared RAM uses SYS_COH with VER3 PCF1, regular read/write atomic
+uncached GPU access. SYS_COH with cached PCF0 alone is insufficient when a CPU
+rewrites backing previously cached by the GPU. VRAM objects keep cached PCF0.
+The exact two-kernel reuse gate checks this publication boundary; a completed
+MMU invalidate and work release do not by themselves invalidate old data lines.

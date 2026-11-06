@@ -19,7 +19,9 @@ int mos_role_ram_alloc(u32 kind, u64 bytes, u64 alignment, struct mos_object_id 
 int mos_role_object_free(struct mos_object_id id);
 int mos_role_object_location(struct mos_object_id id, u64 *physical, u64 *bytes, u32 *tier);
 int mos_role_memory_contains(u64 physical, u64 bytes);
-/* RAM backing maps SYS_COH; VRAM backing maps VID. Fence every Op using the
+/* Shared RAM backing maps SYS_COH with VER3 PCF uncached GPU access: CPU
+ * writes to reused host backing must not read stale GPU L2 lines. VRAM maps
+ * cached VID. Fence every Op using the
  * affected VA before map/unmap. No reuse until poll
  * returns 1. Map/unmap post return 0; poll 0=pending,1=complete,<0=errno.
  * Errors retain ownership; there is no unsafe rollback after partial writes. */

@@ -400,16 +400,18 @@ impl<const TABLES: usize> PageTables<TABLES> {
                     .slot(memory, hw, va + off, false)?
                     .ok_or(Error::Invalid)?;
                 let count = leaf_count(va + off, object.bytes - off);
-                // PTE VID aperture0 differs from PDE VID aperture1.
+                // PTE VID aperture0 differs from PDE VID aperture1. Host
+                // objects are CPU/GPU shared: SYS_COH alone does not evict old
+                // GPU L2 lines when the CPU rewrites reused backing. VER3 PCF
+                // 1 (bits7:3) is REGULAR_RW_ATOMIC_UNCACHED_ACE. VRAM remains
+                // cached; no CPU cache-maintenance protocol is needed there.
                 for (i, entry) in entries[..count].iter_mut().enumerate() {
-                    let data_aperture = if object.location.tier == Tier::Ram {
-                        2
+                    let policy = if object.location.tier == Tier::Ram {
+                        (2 << 1) | (1 << 3)
                     } else {
                         0
                     };
-                    *entry = (object.location.address + off + i as u64 * PAGE)
-                        | 1
-                        | (data_aperture << 1);
+                    *entry = (object.location.address + off + i as u64 * PAGE) | 1 | policy;
                 }
                 hw.write_entries(slot, &entries[..count])?;
                 off += count as u64 * PAGE;
