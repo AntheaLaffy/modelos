@@ -8,7 +8,7 @@ use modelos_core::{
 };
 const WORKERS: usize = 18;
 const TASKS: usize = 96;
-type Task = unsafe extern "C" fn(*mut c_void, u32) -> i32;
+pub(super) type Task = unsafe extern "C" fn(*mut c_void, u32) -> i32;
 extern "C" {
     fn role_reconfigure(cpu: u32, role: u32, boundary: u64) -> i32;
     fn role_cpu_post(
@@ -21,7 +21,7 @@ extern "C" {
     fn role_next_boundary() -> u64;
     static role_cpus: u32;
 }
-struct Native;
+pub(super) struct Native;
 // Safety: runtime.c publishes/dones with Release/Acquire and gives one AP the
 // descriptor. Its error leaves our slots retained and this port quarantined.
 unsafe impl Roles for Native {
@@ -60,7 +60,7 @@ fn errno(error: Error) -> i32 {
         _ => -117,
     }
 }
-unsafe extern "C" fn kernel(program: u64, args: u64, first: u32, count: u32) -> i32 {
+pub(super) unsafe extern "C" fn kernel(program: u64, args: u64, first: u32, count: u32) -> i32 {
     if count != 1 {
         return -22;
     }

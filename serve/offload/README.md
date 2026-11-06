@@ -20,6 +20,12 @@ these different-sized phases are functional diagnostics, not a speedup pair.
 in the original M4 ObjectMemory. Both tiers remain reserved through DMA; only
 the Step fence publishes the RAM placement. Aligned objects use the negotiated
 bulk descriptor size, while unaligned cold slices use bounded bounce staging.
+The expert activation graph chains its disk Move to a coordinator CPU Op;
+its unchanged production dispatcher builds child CPU row Steps on other cores.
+The owner keeps polling, and RAM placement commits after both Ops fence.
+The continuation verifies the payload CRC before expert arithmetic; a corrupted
+expert payload is a CPU rejection case. Read time ends at the actual Move
+completion, with continuation time reported separately.
 CPU acceptance checks an actual 90-byte unaligned disk Move, byte equality,
 fenced port rebinding and recovery of the scratch RAM. GPU-absent boots retain
 unloaded GPU objects on disk with their RAM destinations reserved.

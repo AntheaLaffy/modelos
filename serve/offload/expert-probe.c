@@ -98,3 +98,13 @@ static int offload_cold_object_probe(struct mos_strata_disk *disk,u64 source,con
  pr_info("ROLE_COLD_OBJECT_MOVE_PASS bytes=90 exact=1 unaligned=1 shared_object_memory=1 freed=1\n");
  return 0;
 }
+
+static u32 crc32(const void *,u64);
+struct offload_expert_activation {const void *payload;u64 bytes;u32 expected_crc;};
+static int offload_expert_activation_task(void *context,mos_u32 first)
+{
+ struct offload_expert_activation *activation=context;
+ if(first)return -EINVAL;
+ if(crc32(activation->payload,activation->bytes)!=activation->expected_crc)return -EIO;
+ return offload_expert_probe(activation->payload,activation->bytes);
+}

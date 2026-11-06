@@ -1,4 +1,4 @@
-"""The six former kernel/test-role-image.py rejection cases, using MOSGPU01."""
+"""MOSGPU01 rejection cases, including expert integrity before CPU execution."""
 
 import struct
 import time
@@ -12,7 +12,15 @@ def negative_images(job, disk):
         original = stream.read(512)
     assert original[:8] == b"MOSGPU01", "Negative tests require the canonical image format"
     results = []
-    for case in ["header-crc", "payload-crc", "overlap", "outside-ram", "outside-map", "no-disk"]:
+    for case in [
+        "header-crc",
+        "payload-crc",
+        "expert-crc",
+        "overlap",
+        "outside-ram",
+        "outside-map",
+        "no-disk",
+    ]:
         data = bytearray(original)
         root = job / ("reject-" + case)
         root.mkdir()
@@ -30,20 +38,34 @@ def negative_images(job, disk):
             with bad.open("wb") as output:
                 output.write(data)
                 output.truncate(disk.stat().st_size)
-                if case == "payload-crc":
-                    size, sector = struct.unpack_from("<QQ", original, 40)
+                if case in ["payload-crc", "expert-crc"]:
+                    segments = [
+                        struct.unpack_from("<IIQQQII", original, 24 + 40 * i)
+                        for i in range(struct.unpack_from("<I", original, 16)[0])
+                    ]
+                    selected = [
+                        row
+                        for row in segments
+                        if row[0] in ([1] if case == "payload-crc" else [1, 2, 5])
+                    ]
+                    corrupt = next(
+                        row for row in selected if row[0] == (1 if case == "payload-crc" else 5)
+                    )
                     with disk.open("rb") as source:
-                        source.seek(sector * 512)
-                        output.seek(sector * 512)
-                        remaining = size
-                        while remaining:
-                            block = source.read(min(remaining, 1 << 20))
-                            if not block:
-                                raise RuntimeError("Truncated image segment")
-                            output.write(block)
-                            remaining -= len(block)
-                        source.seek(sector * 512)
-                        output.seek(sector * 512)
+                        for row in selected:
+                            size, sector = row[3:5]
+                            source.seek(sector * 512)
+                            output.seek(sector * 512)
+                            remaining = size
+                            while remaining:
+                                block = source.read(min(remaining, 1 << 20))
+                                if not block:
+                                    raise RuntimeError("Truncated image segment")
+                                output.write(block)
+                                remaining -= len(block)
+                        at = corrupt[4] * 512 + (513 if case == "expert-crc" else 0)
+                        source.seek(at)
+                        output.seek(at)
                         output.write(bytes([source.read(1)[0] ^ 1]))
             with launch(
                 ["qemu-system-x86_64", "-kernel", str(job / "bzImage"), "-append", "nokaslr"],
@@ -69,6 +91,9 @@ def negative_images(job, disk):
                 else:
                     raise TimeoutError(log[-2000:])
                 assert "SERVE_READY" not in log
+                if case == "expert-crc":
+                    assert "ROLE_EXPERT_PHASE" not in log
+                    assert "ROLE_CPU_EXPERT_PASS" not in log
                 results.append(dict(case=case, rejected_before_text=True))
         finally:
             bad.unlink(missing_ok=True)

@@ -131,16 +131,23 @@ int role_gpu_image_load(void) {
         struct segment *s = &image.segment[i];
         if (!role_has_gpu && (s->kind == 3 || s->kind == 4))
             continue;
-        u64 begin = role_now_ns();
-        rc = mos_offload_image_load(i);
+        u64 begin = role_now_ns(), read_end;
+        if (s->kind == 5) {
+            struct offload_expert_activation activation = {role_va(s->physical), s->bytes, s->crc32};
+            rc = mos_offload_image_load_cpu(i, offload_expert_activation_task, &activation, &read_end);
+        } else {
+            rc = mos_offload_image_load(i);
+            read_end = role_now_ns();
+        }
         if (rc)
             goto out;
-        u64 read_end = role_now_ns();
-        if (crc32(role_va(s->physical), s->bytes) != s->crc32) {
+        u64 load_end = role_now_ns();
+        /* The CPU continuation verified its payload before any expert math. */
+        if (s->kind != 5 && crc32(role_va(s->physical), s->bytes) != s->crc32) {
             rc = -EIO;
             goto out;
         }
-        u64 crc_end = role_now_ns();
+        u64 crc_end = s->kind == 5 ? load_end : role_now_ns();
         if (s->kind == 2) {
             const u32 *v = role_va(s->physical);
             if (s->bytes < 8 || v[0] > 2048 || v[1] > 2048 ||
@@ -164,9 +171,7 @@ int role_gpu_image_load(void) {
             m3_boot_begin = role_va(s->physical);
             m3_boot_end = m3_boot_begin + s->bytes;
         } else if (s->kind == 5) {
-            rc = offload_expert_probe(role_va(s->physical), s->bytes);
-            if (!rc)
-                rc = offload_cold_object_probe(disk, s->sector * 512, role_va(s->physical));
+            rc = offload_cold_object_probe(disk, s->sector * 512, role_va(s->physical));
             if (rc)
                 goto out;
         } else {
@@ -174,9 +179,12 @@ int role_gpu_image_load(void) {
             goto out;
         }
         pr_info("ROLE_GPU_DISK_MOVE slot=%u shared_object_memory=1 step=1\n", i);
+        if (s->kind == 5)
+            pr_info("ROLE_IMAGE_STEP_PASS move_ops=1 cpu_ops=1 shared_object_memory=1\n");
         pr_info("ROLE_GPU_DISK kind=%u bytes=%llu elapsed_ns=%llu read_ns=%llu crc_ns=%llu "
-                "crc32=pass\n",
-                s->kind, s->bytes, crc_end - begin, read_end - begin, crc_end - read_end);
+                "crc32=pass continuation_ns=%llu\n",
+                s->kind, s->bytes, crc_end - begin, read_end - begin, crc_end - load_end,
+                s->kind == 5 ? load_end - read_end : 0);
     }
     rc = role_tokenizer_bytes && role_fixture_inputs && (!role_has_gpu || m3_boot_begin)
              ? 0

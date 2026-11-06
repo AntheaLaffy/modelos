@@ -25,7 +25,6 @@ A present symbol is certain. An absent symbol means **gone or inlined under LTO*
 | 2026-11-06 one-system-text-contexts | 4988589 | 0 | 4868917 | 17449 | 30120 | 0 | 211 | 3661 | 0 | 2073 | 45887 | 20271 |
 | 2026-11-06 one-system-pte-ranges | 4990173 | 0 | 4868917 | 17449 | 30120 | 0 | 211 | 3661 | 0 | 2073 | 47419 | 20323 |
 | 2026-11-06 one-system-kv-reuse | 4990957 | 0 | 4868917 | 17497 | 30120 | 0 | 211 | 3661 | 0 | 2073 | 48138 | 20340 |
-
 | 2026-11-06 m5-mailbox-cpu | 5310125 | 0 | 4870378 | 42008 | 30120 | 0 | 211 | 4291 | 0 | 2073 | 338788 | 22256 |
 
 | Symbol | native-2026-11-05 | role-boot | static-text | disk-image | dynamic-roles | dynamic-tcp-ram | one-system-first-gpu | one-system-runtime-api | one-system-fresh | one-system-reviewed-source | one-system-worker-source | one-system-wc-source | one-system-disk-source | one-system-crc-source | one-system-drain-source | one-system-json-source  one-system-text-contexts  one-system-pte-ranges  one-system-kv-reuse |
