@@ -22,7 +22,7 @@ def prepare(kernel, output, image=None):
         raise ValueError('Expected the one EFI-stub bzImage')
     if output.exists() or output.is_symlink():
         raise ValueError('Refuse to overwrite: ' + str(output))
-    if not output.resolve().is_relative_to('/var/tmp/modelos-disk-tier'):
+    if not output.resolve().is_relative_to('/workspaces/modelos'):
         raise ValueError('Boot artifacts belong on the local disk tier')
     payload_sectors = (Path(image).stat().st_size + 511) // 512 if image else 0
     sectors = IMAGE_START + payload_sectors + 2048

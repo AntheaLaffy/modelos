@@ -2,7 +2,7 @@
 
 `disk.py` puts the **existing** EFI-stub bzImage at
 `EFI/BOOT/BOOTX64.EFI` on a GPT/FAT32 ESP. It uses `dosfstools` and `mtools`,
-works only on a new file in `/var/tmp/modelos-disk-tier`, and never writes a
+works only on a new file under `/workspaces/modelos` on local NVMe, and never writes a
 host disk or EFI variable. `--image` adds the canonical MOSGPU01 payload as a
 separate GPT partition with type `c8f9d9b5-1323-4b19-a3a8-4d4f53494d47`.
 Its segment sectors remain relative to that partition. Primary and backup GPT

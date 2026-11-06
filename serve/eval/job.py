@@ -434,7 +434,11 @@ def run(job):
                 if suite == "cpu":
                     from tests.image import negative_images
 
-                    r["negative_images"] = negative_images(job, Path(inputs["build"].get("raw_disk", inputs["build"]["disk"])), nvme=inputs.get("nvme", False))
+                    r["negative_images"] = negative_images(
+                        job,
+                        Path(inputs["build"].get("raw_disk", inputs["build"]["disk"])),
+                        nvme=inputs.get("nvme", False),
+                    )
             r["pass_"] = True
     except BaseException as error:
         r["error"] = repr(error)
@@ -512,6 +516,7 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, uefi
         build = dict(build, disk=str(frozen), source_disk=str(disk), kernel=str(job / "bzImage"))
         if uefi:
             from serve.boot.disk import prepare
+
             boot_disk = prepare(job / "bzImage", owned_storage / "uefi.raw", frozen)
             build = dict(build, raw_disk=str(frozen), disk=str(boot_disk))
             frozen_sha = digest(boot_disk)

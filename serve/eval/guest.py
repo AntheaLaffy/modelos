@@ -184,8 +184,10 @@ class Guest:
         if self.cpu_only and self.disk and not self.disk.is_file():
             raise SetupError("CPU Image disk must exist")
         if self.disk and (
-            not any(self.disk.is_relative_to(root) for root in
-                    ["/workspaces/modelos", "/workspaces/models"])
+            not any(
+                self.disk.is_relative_to(root)
+                for root in ["/workspaces/modelos", "/workspaces/models"]
+            )
             or not self.disk.is_file()
         ):
             raise SetupError(
@@ -194,9 +196,12 @@ class Guest:
         self.firmware_disk = Path(firmware_disk).resolve() if firmware_disk else None
         self.nvme = nvme
         if self.firmware_disk:
-            if any(k in ('-kernel', '-initrd', '-append', '-device') for k in self.payload[::2]):
+            if any(k in ("-kernel", "-initrd", "-append", "-device") for k in self.payload[::2]):
                 raise SetupError("Firmware disk boot cannot use injected boot payloads")
-            if not self.firmware_disk.is_relative_to('/var/tmp/modelos-disk-tier') or not self.firmware_disk.is_file():
+            if (
+                not self.firmware_disk.is_relative_to("/workspaces/modelos")
+                or not self.firmware_disk.is_file()
+            ):
                 raise SetupError("Firmware disk must be a local disk-tier artifact")
         self.profile = profile
         self.vcpus = PROFILES[profile]
@@ -391,11 +396,17 @@ class Guest:
                 end = self.command.index("-drive", start + 6)
                 del self.command[start:end]
             if self.nvme and self.disk:
-                i = self.command.index("virtio-blk-pci,drive=eval-disk,iothread=eval-disk-io,num-queues=4,queue-size=1024")
+                i = self.command.index(
+                    "virtio-blk-pci,drive=eval-disk,iothread=eval-disk-io,num-queues=4,queue-size=1024"
+                )
                 self.command[i] = "nvme,drive=eval-disk,serial=modelos-image,bootindex=1"
             if self.firmware_disk and self.firmware_disk != self.disk:
-                self.command += ["-drive", f"if=none,id=efi-boot,format=raw,readonly=on,file={self.firmware_disk}",
-                                 "-device", "nvme,drive=efi-boot,serial=modelos-efi,bootindex=1"]
+                self.command += [
+                    "-drive",
+                    f"if=none,id=efi-boot,format=raw,readonly=on,file={self.firmware_disk}",
+                    "-device",
+                    "nvme,drive=efi-boot,serial=modelos-efi,bootindex=1",
+                ]
             if self.firmware_disk:
                 self.record.update(boot="UEFI NVMe ESP", firmware_disk=str(self.firmware_disk))
             if not self.cpu_only:

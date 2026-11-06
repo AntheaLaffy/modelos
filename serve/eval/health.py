@@ -127,8 +127,9 @@ PY
         raise HealthSetupError("Missing pinned stock health inputs: " + repr(error)) from error
     with open("/workspaces/gpu.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        with launch(qemu(root), root, profile="small", lock_held=True,
-                    recovery_health=recovery) as vm:
+        with launch(
+            qemu(root), root, profile="small", lock_held=True, recovery_health=recovery
+        ) as vm:
             deadline = time.monotonic() + 90
             while not (root / "health.json").exists():
                 if vm.poll() is not None or time.monotonic() > deadline:

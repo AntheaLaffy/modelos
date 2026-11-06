@@ -25,8 +25,12 @@ def main():
     parser.add_argument("--config", type=Path, help="Perf manifest; see docs/test-plan.md")
     parser.add_argument("--wait", action="store_true", help="Foreground execution for CI")
     parser.add_argument("--loss", type=float, default=0, help="CPU TCP netem loss percentage")
-    parser.add_argument("--uefi", action="store_true", help="CPU: boot the same image from a NVMe ESP")
-    parser.add_argument("--nvme", action="store_true", help="CPU: read the Image through the polled NVMe driver")
+    parser.add_argument(
+        "--uefi", action="store_true", help="CPU: boot the same image from a NVMe ESP"
+    )
+    parser.add_argument(
+        "--nvme", action="store_true", help="CPU: read the Image through the polled NVMe driver"
+    )
     args = parser.parse_args()
     if (args.uefi or args.nvme) and args.suite != "cpu":
         parser.error("Firmware/storage qualification is CPU-only")
@@ -69,9 +73,20 @@ def main():
                 check=True,
             )
         ring_test = output / "rtl8126-ring"
-        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                        "-fsanitize=address,undefined", str(ROOT / "tests/rtl8126-ring.c"),
-                        "-o", str(ring_test)], check=True)
+        subprocess.run(
+            [
+                "cc",
+                "-std=c11",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-fsanitize=address,undefined",
+                str(ROOT / "tests/rtl8126-ring.c"),
+                "-o",
+                str(ring_test),
+            ],
+            check=True,
+        )
         subprocess.run([str(ring_test)], check=True)
         build(output / "client")
         subprocess.run(
