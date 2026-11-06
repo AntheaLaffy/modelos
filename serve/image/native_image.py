@@ -11,7 +11,7 @@ from pathlib import Path
 import struct
 
 from serve.image.native_model import digest, groups, read_json
-from serve.image.native_programs import PRODUCTION
+from serve.image.native_programs import PRODUCTION, FLASHINFER
 from serve.image.native_rotary import admit as admit_rotary
 
 HEADER = struct.Struct("<8sII7Q32s32s32sII")
@@ -86,9 +86,11 @@ def layout(weights, programs):
     tensors.append(dict(tensors[0], name="lm_head.weight"))
     names = [r["role"] for r in programs["programs"]]
     expected_programs = {role: entry for role, _, entry, _ in PRODUCTION}
-    expected_programs.update(
-        metadata="get_num_kv_splits_triton", assertfail="__assertfail"
-    )
+    expected_programs.update(metadata="get_num_kv_splits_triton", assertfail="__assertfail")
+    # Retained compiler inputs remain readable for control reconstruction;
+    # the current serving owner requires every FI role before activation.
+    if any(name.startswith("fi_") for name in names):
+        expected_programs.update({role: entry for role, (entry, _) in FLASHINFER.items()})
     if len(names) != len(expected_programs) or set(names) != set(expected_programs):
         raise ValueError("Missing or duplicate native kernel class")
     rope_offset, rope_bytes = align(PAGE + weight_bytes), 40960 * 128 * 4
@@ -98,12 +100,12 @@ def layout(weights, programs):
         if row["entry"] != expected_programs[row["role"]] or row["offset"] % PAGE:
             raise ValueError("Native program symbol or alignment differs")
         lo, hi = extent(row, program_bytes)
-        span=(lo,hi)
+        span = (lo, hi)
         if span in modules:
-            if not row.get("sha256") or row["sha256"]!=modules[span]:
+            if not row.get("sha256") or row["sha256"] != modules[span]:
                 raise ValueError("Native program alias has different ELF identity")
         else:
-            modules[span]=row.get("sha256")
+            modules[span] = row.get("sha256")
             ranges.append(span)
         kernels.append(dict(row, offset=program_offset + lo))
     ranges.sort()
@@ -237,7 +239,8 @@ def prepare(weights_dir, programs_dir, output, rotary=None):
             layout=image,
             checkpoint=weights["checkpoint"],
             rotary_source="original SGLang source construction under CUDA; exact model gate required"
-                if rotary_input is not None else "CPU float32 source construction; model exact gate unqualified",
+            if rotary_input is not None
+            else "CPU float32 source construction; model exact gate unqualified",
             rope_sha256=rope_digest,
             input_sha256=dict(
                 weights=digest(weights_dir / "weights.json"),
@@ -272,7 +275,16 @@ def emit_header(manifest, output):
     cores = manifest.get("rotary_producer", {}).get("device_cores", 1)
     if type(cores) is not int or not 1 <= cores <= 65535:
         raise ValueError("Invalid native producer device resource count")
+    attention = {r["role"]: r for r in image["programs"] if r["role"].startswith("fi_")}
+    occupancy = []
+    for role in ("fi_decode", "fi_reduce"):
+        value = attention.get(role, {}).get("occupancy", 0)
+        if type(value) is not int or not 0 <= value <= 32:
+            raise ValueError("Invalid original attention resource admission")
+        occupancy.append(value)
     lines = [
+        "#define MOS_NATIVE_FI_DECODE_BLOCKS " + str(occupancy[0]) + "U",
+        "#define MOS_NATIVE_FI_MERGE_BLOCKS " + str(occupancy[1]) + "U",
         "/* Native ModelImage input descriptors; owner chooses all GPU storage. */",
         "#define MOS_NATIVE_IMAGE_BYTES " + str(image["bytes"]) + "ULL",
         "#define MOS_NATIVE_DEVICE_CORES " + str(cores) + "U",

@@ -63,7 +63,7 @@ def stage(library, forward, last):
 
 
 def attention_layer(prefill, role, linears):
-    if role != (14 if prefill else 7):
+    if role not in ((14, 30) if prefill else (7, 35)):
         return None
     if not 1 <= linears <= 109 or linears % 4 != 1:
         raise ValueError("Attention is not at its production layer boundary")
@@ -125,6 +125,8 @@ def run(directory, output, attention="source"):
     f.max_sequences = ROWS
     f.metadata_shared = 16
     f.device_cores = manifest["rotary_producer"]["device_cores"]
+    f.flashinfer.decode_blocks_per_sm = 9
+    f.flashinfer.merge_blocks_per_sm = 10
     f.down_splits = 8
     f.epsilon_bits = 0x358637BD
     for field, name in [
@@ -164,12 +166,18 @@ def run(directory, output, attention="source"):
         ("logits", 64 * 151936 * 2),
         ("logits_f32", 64 * 151936 * 4),
         ("counters", 4096),
+        ("flashinfer.prefix_output", ROWS * 4096),
+        ("flashinfer.new_lse", ROWS * 16 * 4),
+        ("flashinfer.prefix_lse", ROWS * 16 * 4),
     ]:
         size = align(size)
         if cursor + size > scratch.numel():
             raise ValueError("Diagnostic scratch exceeds production arena")
         scratch_offsets[field] = cursor
-        setattr(f, field, scratch.data_ptr() + cursor)
+        if field.startswith("flashinfer."):
+            setattr(f.flashinfer, field.split(".")[1], scratch.data_ptr() + cursor)
+        else:
+            setattr(f, field, scratch.data_ptr() + cursor)
         cursor += size
     cursor = 0
     meta_views = {}
@@ -185,11 +193,19 @@ def run(directory, output, attention="source"):
         ("tokens", 64, torch.int64, 8),
         ("counter_zero", 1024, torch.int32, 4),
         ("qo", 65, torch.int64, 8),
+        ("flashinfer.integer", 65536, torch.uint8, 1),
+        ("flashinfer.prefix_integer", 65536, torch.uint8, 1),
+        ("flashinfer.qo", 65, torch.int32, 4),
+        ("flashinfer.indices", 64 * SEQUENCE, torch.int32, 4),
+        ("flashinfer.last", 64, torch.int32, 4),
     ]:
         if cursor + count * size > metadata.numel():
             raise ValueError("Diagnostic metadata exceeds production arena")
         meta_views[field] = metadata[cursor : cursor + count * size].view(dtype)
-        setattr(f, field, metadata.data_ptr() + cursor)
+        if field.startswith("flashinfer."):
+            setattr(f.flashinfer, field.split(".")[1], metadata.data_ptr() + cursor)
+        else:
+            setattr(f, field, metadata.data_ptr() + cursor)
         cursor += align(count * size)
 
     def write(field, values):
@@ -208,6 +224,7 @@ def run(directory, output, attention="source"):
         position = 0 if prefill else 127 + step
         rows = 128 if prefill else 1
         f.rows, f.outputs, f.phase, f.max_extend = rows, 1, int(not prefill), rows
+        f.flashinfer.kv_lengths[0] = 0 if prefill else position + 1
         write("ids", prompt if prefill else [observed[-1]])
         write("positions", list(range(128)) if prefill else [position])
         write("slots", list(range(1, 129)) if prefill else [position + 1])
@@ -216,6 +233,7 @@ def run(directory, output, attention="source"):
         write("indptr", [0, 0] if prefill else [0, position + 1])
         if not prefill:
             write("indices", list(range(1, position + 2)))
+            write("flashinfer.indices", list(range(1, position + 2)))
         meta_views["counter_zero"].zero_()
         torch.cuda.synchronize()
         if original_attention:
@@ -224,7 +242,7 @@ def run(directory, output, attention="source"):
         operations = stage(library, f, [rows - 1])
         linear = 0
         for ordinal, op in enumerate(operations):
-            label = "copy" if op.kind else binding.ROLES[op.role]
+            label = ("write" if op.kind == 2 else "copy") if op.kind else binding.ROLES[op.role]
             (output / "current.json").write_text(
                 json.dumps(
                     dict(

@@ -3,8 +3,7 @@
 //! placement and causal metadata, never captured launches or an Image DAG.
 //! The owner stages the emitted Ops and publishes only after build succeeds.
 use crate::{
-    attention::{DecodeAttention, Metadata},
-    extend::ExtendAttention,
+    flashinfer_forward::{AttentionStep, Prepared},
     gemm::{WmmaGemm, WmmaVariant},
     gemv::Gemv,
     helpers::{Helper, ADD_RMS_NORM, KV_STORE, QK_NORM, RMS_NORM, ROPE, SILU_MUL},
@@ -44,10 +43,28 @@ pub enum Role {
     Tensor128x64K32,
     Tensor64x128K64,
     Tensor128x256K32,
+    FiRagged16,
+    FiRagged64,
+    FiRagged128,
+    FiPaged16,
+    FiPaged64,
+    FiPaged128,
+    FiDecode,
+    FiReduce,
+    FiMerge,
 }
 impl Role {
     pub fn name(self) -> &'static str {
         match self {
+            Self::FiRagged16 => "fi_ragged16",
+            Self::FiRagged64 => "fi_ragged64",
+            Self::FiRagged128 => "fi_ragged128",
+            Self::FiPaged16 => "fi_paged16",
+            Self::FiPaged64 => "fi_paged64",
+            Self::FiPaged128 => "fi_paged128",
+            Self::FiDecode => "fi_decode",
+            Self::FiReduce => "fi_reduce",
+            Self::FiMerge => "fi_merge",
             Self::Embedding => "embedding",
             Self::Rms => "rms_norm",
             Self::Gemm => "gemm",
@@ -135,6 +152,7 @@ pub struct Forward {
     pub counter_zero: u64,
     pub qo: u64,
     pub layers: [Layer; 28],
+    pub flashinfer: AttentionStep,
 }
 /// CUDA launch payload has by-value ABI padding initialized by the source
 /// factories. The consumer checks its length against the admitted ELF entry.
@@ -146,6 +164,10 @@ pub struct Kernel<'a> {
     pub shared: u32,
 }
 pub enum Op<'a> {
+    Write {
+        destination: u64,
+        bytes: &'a [u8],
+    },
     Kernel(Kernel<'a>),
     Copy {
         source: u64,
@@ -467,26 +489,7 @@ impl Forward {
             e.dynamic_shared,
             &mut sink,
         )?;
-        if f.phase == 1 {
-            let meta = Metadata {
-                rows: f.rows,
-                max_sequences: f.max_sequences,
-                device_cores: f.device_cores,
-                reserved: 0,
-                splits: f.splits,
-                lengths: f.lengths,
-                uneven: f.uneven,
-            }
-            .parameters()?;
-            emit(
-                Role::Metadata,
-                &meta,
-                [1, 1, 1],
-                [128, 1, 1],
-                f.metadata_shared,
-                &mut sink,
-            )?;
-        }
+        let attention = Prepared::build(f, last_rows, &mut sink)?;
         for (i, l) in f.layers.iter().enumerate() {
             if i == 0 {
                 helper(
@@ -543,63 +546,7 @@ impl Forward {
                 f,
                 &mut sink,
             )?;
-            if f.phase == 0 {
-                let a = ExtendAttention {
-                    rows: f.rows,
-                    requests: f.outputs,
-                    max_extend: f.max_extend,
-                    new_kv_stride: 4096,
-                    q: f.qkv,
-                    new_k: f.qkv.checked_add(4096).ok_or(Error::Bounds)?,
-                    new_v: f.qkv.checked_add(6144).ok_or(Error::Bounds)?,
-                    output: f.attention,
-                    k: l.k,
-                    v: l.v,
-                    qo: f.qo,
-                    indptr: f.indptr,
-                    indices: f.indices,
-                }
-                .build()?;
-                emit(
-                    Role::Prefill,
-                    &a.parameters,
-                    a.grid,
-                    [256, 1, 1],
-                    65536,
-                    &mut sink,
-                )?;
-            } else {
-                let a = DecodeAttention {
-                    rows: f.rows,
-                    reserved: 0,
-                    qkv: f.qkv,
-                    k: l.k,
-                    v: l.v,
-                    indptr: f.indptr,
-                    indices: f.indices,
-                    mid: f.mid,
-                    lse: f.lse,
-                    splits: f.splits,
-                    uneven: f.uneven,
-                    output: f.attention,
-                };
-                for (stage, role) in [(1, Role::Attention1), (2, Role::Attention2)] {
-                    let p = a.build(stage)?;
-                    let bytes = p.ranges[..p.count as usize]
-                        .iter()
-                        .map(|r| (r[0] + r[1]) as usize)
-                        .max()
-                        .ok_or(Error::Arguments)?;
-                    emit(
-                        role,
-                        &p.data[..bytes],
-                        p.grid,
-                        p.block,
-                        p.dynamic_shared,
-                        &mut sink,
-                    )?;
-                }
-            }
+            attention.layer(f, l, &mut sink)?;
             gemm(
                 f,
                 f.rows,

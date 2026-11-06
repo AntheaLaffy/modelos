@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use modelos_gpu_native::{model::*, Cubin, Error};
+use modelos_gpu_native::{flashinfer_forward::AttentionStep, model::*, Cubin, Error};
 fn forward(rows: u32, outputs: u32, splits: u32) -> Forward {
     let mut p = 0x4200000000;
     let mut next = || {
@@ -46,6 +46,19 @@ fn forward(rows: u32, outputs: u32, splits: u32) -> Forward {
         counters: next(),
         counter_zero: next(),
         qo: next(),
+        flashinfer: AttentionStep {
+            kv_lengths: [if rows == outputs { 129 } else { 0 }; 64],
+            decode_blocks_per_sm: 9,
+            merge_blocks_per_sm: 10,
+            integer: next(),
+            prefix_integer: next(),
+            qo: next(),
+            indices: next(),
+            last: next(),
+            prefix_output: next(),
+            new_lse: next(),
+            prefix_lse: next(),
+        },
         layers: core::array::from_fn(|_| Layer {
             input_norm: next(),
             qkv_weight: next(),
@@ -71,7 +84,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
     for (rows, outputs, splits) in [(1, 1, 1), (5, 5, 8), (65, 5, 8), (513, 1, 8), (8192, 64, 1)] {
         let f = forward(rows, outputs, splits);
         let last: Vec<_> = (0..outputs).map(|i| (i + 1) * rows / outputs - 1).collect();
-        let mut seen = [0u32; 28];
+        let mut seen = [0u32; 37];
         let mut copies = 0;
         let mut linears = 0;
         let mut resets = 0;
@@ -88,8 +101,8 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                             | Role::Wmma32K128
                             | Role::Wmma32K64
                             | Role::Wmma16OneStage
-                    ) || k.role as u32 >= Role::PrefillQkv as u32
-                        && k.role != Role::Prefill;
+                    ) || (Role::PrefillQkv as u32..=Role::Tensor128x256K32 as u32)
+                        .contains(&(k.role as u32));
                     if linear {
                         linears += 1;
                         let expected_rows = if linears == 113 { outputs } else { rows };
@@ -117,6 +130,9 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                         }
                         _ => {}
                     }
+                }
+                Op::Write { destination, bytes } => {
+                    assert!(destination != 0 && !bytes.is_empty() && bytes.len() <= 1024);
                 }
                 Op::Copy {
                     source,
@@ -146,19 +162,17 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
         assert_eq!(seen[Role::Kv as usize], 28);
         assert_eq!(seen[Role::AddRms as usize], 56);
         assert_eq!(seen[Role::Silu as usize], 28);
-        assert_eq!(seen[Role::Metadata as usize], f.phase);
+        assert_eq!(seen[Role::Metadata as usize], 0);
+        assert_eq!(seen[Role::Prefill as usize], 0);
+        assert_eq!(seen[Role::Attention1 as usize], 0);
         assert_eq!(
-            seen[Role::Prefill as usize],
-            if f.phase == 0 { 28 } else { 0 }
-        );
-        assert_eq!(
-            seen[Role::Attention1 as usize],
+            seen[Role::FiDecode as usize],
             if f.phase == 1 { 28 } else { 0 }
         );
-        assert_eq!(
-            seen[Role::Attention2 as usize],
-            if f.phase == 1 { 28 } else { 0 }
-        );
+        let ragged = seen[Role::FiRagged16 as usize]
+            + seen[Role::FiRagged64 as usize]
+            + seen[Role::FiRagged128 as usize];
+        assert_eq!(ragged, if f.phase == 0 { 28 } else { 0 });
         assert_eq!(
             seen[Role::SplitK as usize],
             match rows {
@@ -198,7 +212,7 @@ fn changed_placement_is_used_and_failed_round_stops_emission() {
         }),
         Err(Error::Busy)
     );
-    assert_eq!(calls, 4);
+    assert_eq!(calls, 6);
     let mut visited = false;
     assert_eq!(
         f.build(&[0, 1, 2, 3, 5], |_| {
@@ -409,4 +423,74 @@ fn serial_library_branch_requires_a_real_zero_source_and_semaphore_binding() {
         Err(Error::Invalid)
     );
     assert!(!seen_serial);
+}
+
+#[test]
+fn mixed_prefix_step_stages_live_metadata_and_merges_both_original_attentions() {
+    let mut f = forward(387, 3, 8);
+    f.flashinfer.kv_lengths[..3].copy_from_slice(&[0, 129, 64]);
+    let mut writes = std::collections::BTreeMap::new();
+    let mut kernels = Vec::new();
+    let mut copies = 0;
+    f.build(&[128, 257, 386], |op| {
+        match op {
+            Op::Write { destination, bytes } => {
+                assert!(writes.insert(destination, bytes.to_vec()).is_none());
+            }
+            Op::Kernel(k) => {
+                kernels.push((k.role, k.parameters.to_vec()));
+            }
+            Op::Copy { .. } => {
+                copies += 1;
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let qo = writes.get(&f.flashinfer.qo).unwrap();
+    assert_eq!(
+        qo.chunks_exact(4)
+            .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+            .collect::<Vec<_>>(),
+        [0, 129, 258, 387]
+    );
+    assert_eq!(
+        writes.get(&f.flashinfer.last).unwrap(),
+        &[1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
+    );
+    for (role, count) in [
+        (Role::FiRagged128, 28),
+        (Role::FiPaged128, 28),
+        (Role::FiReduce, 56),
+        (Role::FiMerge, 28),
+        (Role::FiDecode, 0),
+    ] {
+        assert_eq!(kernels.iter().filter(|(r, _)| *r == role).count(), count);
+    }
+    for (_, args) in kernels.iter().filter(|(r, _)| *r == Role::FiMerge) {
+        assert_eq!(wide(args, 0), f.attention);
+        assert_eq!(wide(args, 8), f.flashinfer.new_lse);
+        assert_eq!(wide(args, 16), f.flashinfer.prefix_output);
+        assert_eq!(wide(args, 24), f.flashinfer.prefix_lse);
+        assert_eq!(wide(args, 32), f.attention);
+    }
+    assert!(
+        kernels.len() + copies <= 512,
+        "single native channel staging capacity exceeded"
+    );
+    // The two attentions each use distinct integer plans, while their
+    // floating partials are ordered through reduction before they are reused.
+    assert!(writes.contains_key(&f.flashinfer.integer));
+    assert!(writes.contains_key(&f.flashinfer.prefix_integer));
+    f.flashinfer.integer = 0;
+    let mut writes_after_rejection = 0;
+    assert!(f
+        .build(&[128, 257, 386], |op| {
+            if matches!(op, Op::Write { .. }) {
+                writes_after_rejection += 1;
+            }
+            Ok(())
+        })
+        .is_err());
+    assert_eq!(writes_after_rejection, 0);
 }

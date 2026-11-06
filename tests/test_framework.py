@@ -141,6 +141,7 @@ class FrameworkReview(unittest.TestCase):
             (root / "native-image-data.h").write_text(
                 "#define MOS_NATIVE_IMAGE_BYTES 4096ULL\n"
                 "#define MOS_NATIVE_DEVICE_CORES 170U\n"
+                "#define MOS_NATIVE_FI_DECODE_BLOCKS 9U\n#define MOS_NATIVE_FI_MERGE_BLOCKS 10U\n"
                 "static const struct mos_native_tensor_source native_tensor_sources[1];\n"
                 "static const struct mos_native_program_source native_program_sources[1];\n"
                 "static const u8 native_expected_header[176];\n")

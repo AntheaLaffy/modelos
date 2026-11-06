@@ -122,31 +122,121 @@ PRODUCTION = [
         "_ZN7cutlass7Kernel2I66cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_64x6_tn_align8EEvNT_6ParamsE",
         "1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6",
     ),
-    ("gemv","gemv.cubin","_ZN8internal5gemvx6kernelIii13__nv_bfloat16S2_S2_fLb0ELb1ELb1ELb0ELi6ELb0E18cublasGemvParamsExIi30cublasGemvTensorStridedBatchedIKS2_ES6_S4_IS2_EfEEENSt9enable_ifIXntT5_EvE4typeET11_","dc4d0f9a9a0ed68a6d9bd2e7abc19d7a8cf6de5609bcc71d0f56aaa7b9343b75"),
-    ("gemm_w32_k128","module-203-44.cubin","_ZN7cutlass7Kernel2I68cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_128x2_tn_align8EEvNT_6ParamsE","6bdc5d10d01e5a6a75c5916d42f881d9b04ae720fe89c3481b73f44838aa1148"),
-    ("gemm_w32_k64","module-203-44.cubin","_ZN7cutlass7Kernel2I67cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_64x2_tn_align8EEvNT_6ParamsE","6bdc5d10d01e5a6a75c5916d42f881d9b04ae720fe89c3481b73f44838aa1148"),
-    ("gemm_w16_stage1","module-203-44.cubin","_ZN7cutlass7Kernel2I68cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x1_tn_align8EEvNT_6ParamsE","6bdc5d10d01e5a6a75c5916d42f881d9b04ae720fe89c3481b73f44838aa1148"),
-    ("gemm_t64_k32_s6","module-203-36.cubin","_ZN7cutlass7Kernel2I66cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_32x6_tn_align8EEvNT_6ParamsE","1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6"),
-    ("gemm_t128x64_k64","module-203-36.cubin","_ZN7cutlass7Kernel2I67cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8EEvNT_6ParamsE","1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6"),
-    ("gemm_t128x64_k32","module-203-36.cubin","_ZN7cutlass7Kernel2I67cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_32x6_tn_align8EEvNT_6ParamsE","1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6"),
-    ("gemm_t64x128_k64","module-203-36.cubin","_ZN7cutlass7Kernel2I67cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x128_64x3_tn_align8EEvNT_6ParamsE","1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6"),
-    ("gemm_t128x256_k32","module-203-36.cubin","_ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_tn_align8EEvNT_6ParamsE","1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6"),
+    (
+        "gemv",
+        "gemv.cubin",
+        "_ZN8internal5gemvx6kernelIii13__nv_bfloat16S2_S2_fLb0ELb1ELb1ELb0ELi6ELb0E18cublasGemvParamsExIi30cublasGemvTensorStridedBatchedIKS2_ES6_S4_IS2_EfEEENSt9enable_ifIXntT5_EvE4typeET11_",
+        "dc4d0f9a9a0ed68a6d9bd2e7abc19d7a8cf6de5609bcc71d0f56aaa7b9343b75",
+    ),
+    (
+        "gemm_w32_k128",
+        "module-203-44.cubin",
+        "_ZN7cutlass7Kernel2I68cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_128x2_tn_align8EEvNT_6ParamsE",
+        "6bdc5d10d01e5a6a75c5916d42f881d9b04ae720fe89c3481b73f44838aa1148",
+    ),
+    (
+        "gemm_w32_k64",
+        "module-203-44.cubin",
+        "_ZN7cutlass7Kernel2I67cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_64x2_tn_align8EEvNT_6ParamsE",
+        "6bdc5d10d01e5a6a75c5916d42f881d9b04ae720fe89c3481b73f44838aa1148",
+    ),
+    (
+        "gemm_w16_stage1",
+        "module-203-44.cubin",
+        "_ZN7cutlass7Kernel2I68cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x1_tn_align8EEvNT_6ParamsE",
+        "6bdc5d10d01e5a6a75c5916d42f881d9b04ae720fe89c3481b73f44838aa1148",
+    ),
+    (
+        "gemm_t64_k32_s6",
+        "module-203-36.cubin",
+        "_ZN7cutlass7Kernel2I66cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_32x6_tn_align8EEvNT_6ParamsE",
+        "1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6",
+    ),
+    (
+        "gemm_t128x64_k64",
+        "module-203-36.cubin",
+        "_ZN7cutlass7Kernel2I67cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8EEvNT_6ParamsE",
+        "1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6",
+    ),
+    (
+        "gemm_t128x64_k32",
+        "module-203-36.cubin",
+        "_ZN7cutlass7Kernel2I67cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_32x6_tn_align8EEvNT_6ParamsE",
+        "1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6",
+    ),
+    (
+        "gemm_t64x128_k64",
+        "module-203-36.cubin",
+        "_ZN7cutlass7Kernel2I67cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x128_64x3_tn_align8EEvNT_6ParamsE",
+        "1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6",
+    ),
+    (
+        "gemm_t128x256_k32",
+        "module-203-36.cubin",
+        "_ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_tn_align8EEvNT_6ParamsE",
+        "1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6",
+    ),
 ]
+
+
+# Original FlashInfer0.7.2 SM120 BF16 Qwen kernel/compiler identities.
+FLASHINFER = {
+    "fi_ragged16": (
+        "_ZN10flashinfer35BatchPrefillWithRaggedKVCacheKernelINS_12KernelTraitsILNS_8MaskModeE1ELj16ELj1ELj1ELj8ELj8ELj1ELj4ELNS_15PosEncodingModeE0E13__nv_bfloat16S4_S4_fiNS_16DefaultAttentionILb0ELb0ELb0ELb0EEELb1EEE12RaggedParamsEEvT0_",
+        "c6494cc780e667d04dd464f5be1f6e546ed823216374fdf912943d12219620fb",
+    ),
+    "fi_ragged64": (
+        "_ZN10flashinfer35BatchPrefillWithRaggedKVCacheKernelINS_12KernelTraitsILNS_8MaskModeE1ELj64ELj1ELj4ELj8ELj8ELj4ELj1ELNS_15PosEncodingModeE0E13__nv_bfloat16S4_S4_fiNS_16DefaultAttentionILb0ELb0ELb0ELb0EEELb1EEE12RaggedParamsEEvT0_",
+        "c6494cc780e667d04dd464f5be1f6e546ed823216374fdf912943d12219620fb",
+    ),
+    "fi_ragged128": (
+        "_ZN10flashinfer35BatchPrefillWithRaggedKVCacheKernelINS_12KernelTraitsILNS_8MaskModeE1ELj128ELj2ELj2ELj8ELj8ELj4ELj1ELNS_15PosEncodingModeE0E13__nv_bfloat16S4_S4_fiNS_16DefaultAttentionILb0ELb0ELb0ELb0EEELb1EEE12RaggedParamsEEvT0_",
+        "c6494cc780e667d04dd464f5be1f6e546ed823216374fdf912943d12219620fb",
+    ),
+    "fi_paged16": (
+        "_ZN10flashinfer34BatchPrefillWithPagedKVCacheKernelILb1ENS_12KernelTraitsILNS_8MaskModeE0ELj16ELj1ELj1ELj8ELj8ELj1ELj4ELNS_15PosEncodingModeE0E13__nv_bfloat16S4_S4_fiNS_16DefaultAttentionILb0ELb0ELb0ELb0EEELb1EEE11PagedParamsEEvT1_",
+        "1ab99b40213b12848f21e39dfdf9c3ef33e769f37f96d4373d577edf421f4365",
+    ),
+    "fi_paged64": (
+        "_ZN10flashinfer34BatchPrefillWithPagedKVCacheKernelILb1ENS_12KernelTraitsILNS_8MaskModeE0ELj64ELj1ELj4ELj8ELj8ELj4ELj1ELNS_15PosEncodingModeE0E13__nv_bfloat16S4_S4_fiNS_16DefaultAttentionILb0ELb0ELb0ELb0EEELb1EEE11PagedParamsEEvT1_",
+        "1ab99b40213b12848f21e39dfdf9c3ef33e769f37f96d4373d577edf421f4365",
+    ),
+    "fi_paged128": (
+        "_ZN10flashinfer34BatchPrefillWithPagedKVCacheKernelILb1ENS_12KernelTraitsILNS_8MaskModeE0ELj128ELj2ELj2ELj8ELj8ELj4ELj1ELNS_15PosEncodingModeE0E13__nv_bfloat16S4_S4_fiNS_16DefaultAttentionILb0ELb0ELb0ELb0EEELb1EEE11PagedParamsEEvT1_",
+        "1ab99b40213b12848f21e39dfdf9c3ef33e769f37f96d4373d577edf421f4365",
+    ),
+    "fi_decode": (
+        "_ZN10flashinfer33BatchDecodeWithPagedKVCacheKernelILNS_15PosEncodingModeE0ELj2ELj1ELj8ELj16ELj2ELj4ENS_16DefaultAttentionILb0ELb0ELb0ELb0EEE6ParamsEEvT7_",
+        "4df81cb0f85a9ad881c7f71e96d89f3902d7ea8e4ca42c54b2b8e9d41a2ca001",
+    ),
+    "fi_reduce": (
+        "_ZN10flashinfer41PersistentVariableLengthMergeStatesKernelILj8ELj16ELj8ELj4E13__nv_bfloat16S1_iEEvPT3_PfPT5_PT4_S4_jPjj",
+        "1ab99b40213b12848f21e39dfdf9c3ef33e769f37f96d4373d577edf421f4365",
+    ),
+    "fi_merge": (
+        "_ZN10flashinfer16MergeStateKernelILj8E13__nv_bfloat16S1_EEvPT0_PfS3_S4_PT1_S4_jj",
+        "40374649ea0fdb735600c41f4d44495d5a2202580135b7150dbd52f42bf85ead",
+    ),
+}
 
 
 def collect(production, metadata, fault, gemv=None):
     if gemv is None:
         raise ValueError("Missing source GEMV producer input")
-    gemv=Path(gemv)
-    g=read_json((gemv/"gemv.json").read_bytes())
-    expected_gemv=next(r for r in PRODUCTION if r[0]=="gemv")
-    if (g.get("format")!="modelos-source-gemv-v1" or g.get("pass_") is not True
-        or g.get("entry")!=expected_gemv[2] or g.get("cubin_sha256")!=expected_gemv[3]):
+    gemv = Path(gemv)
+    g = read_json((gemv / "gemv.json").read_bytes())
+    expected_gemv = next(r for r in PRODUCTION if r[0] == "gemv")
+    if (
+        g.get("format") != "modelos-source-gemv-v1"
+        or g.get("pass_") is not True
+        or g.get("entry") != expected_gemv[2]
+        or g.get("cubin_sha256") != expected_gemv[3]
+    ):
         raise ValueError("Different original GEMV input")
     entries = [
         dict(
             role=role,
-            path=(gemv if role=="gemv" else Path(production)) / file,
+            path=(gemv if role == "gemv" else Path(production)) / file,
             entry=entry,
             sha256=sha,
             provenance="pinned production kernel; no captured parameters",
@@ -204,6 +294,74 @@ def collect(production, metadata, fault, gemv=None):
     return entries
 
 
+def attention_entries(directory):
+    """Admit original compiler images/resources, never launch/plan templates."""
+    directory = Path(directory)
+    receipt = directory / "inventory.json"
+    inventory = read_json(receipt.read_bytes())
+    if (
+        inventory.get("format") != "modelos-source-attention-inventory-v1"
+        or inventory.get("pass_") is not True
+        or inventory["workload"].get("flashinfer") != "0.7.2"
+    ):
+        raise ValueError("Unqualified original attention producer")
+    profiles = {}
+    profile_path = directory / "driver-layouts.jsonl"
+    if digest(profile_path) != inventory["files"][profile_path.name]:
+        raise ValueError("Changed attention resources")
+    for line in profile_path.read_text().splitlines():
+        row = read_json(line.encode())
+        name = row["name"]
+        if name in profiles and any(
+            profiles[name][k] != row[k]
+            for k in (
+                "layout",
+                "registers",
+                "shared",
+                "max_active_blocks_per_sm",
+                "threads",
+                "dynamic_shared",
+                "local_bytes",
+            )
+        ):
+            raise ValueError("Conflicting attention resource admission")
+        profiles[name] = row
+    entries = []
+    for role, (entry, sha) in FLASHINFER.items():
+        if not any(launch["name"] == entry for launch in inventory["launches"]):
+            raise ValueError("Missing original attention kernel: " + role)
+        row = profiles[entry]
+        if (
+            row["local_bytes"] != 0
+            or row["shared"] != 0
+            or row["threads"] != (256 if role == "fi_merge" else 128)
+            or type(row["max_active_blocks_per_sm"]) is not int
+            or not 1 <= row["max_active_blocks_per_sm"] <= 32
+        ):
+            raise ValueError("Unsupported original attention resources: " + role)
+        candidates = [
+            directory / name
+            for name, pin in inventory["files"].items()
+            if name.endswith(".cubin") and pin == sha
+        ]
+        if not candidates or digest(candidates[0]) != sha:
+            raise ValueError("Changed original attention compiler image: " + role)
+        entries.append(
+            dict(
+                role=role,
+                path=candidates[0],
+                entry=entry,
+                sha256=sha,
+                occupancy=row["max_active_blocks_per_sm"],
+                dynamic_shared=row["dynamic_shared"],
+                provenance=dict(
+                    compiler="original FlashInfer0.7.2 CUDA13 SM120", input_sha256=digest(receipt)
+                ),
+            )
+        )
+    return entries
+
+
 def pack(entries, output):
     """Stream one owned input pack. It has no addresses or launch descriptors."""
     if not entries or len(entries) > 64 or len({r["role"] for r in entries}) != len(entries):
@@ -226,14 +384,18 @@ def pack(entries, output):
     partial = output / "programs.bin.next"
     objects = []
     try:
-        shared={}
+        shared = {}
         with partial.open("xb") as payload:
             for row in entries:
                 if row["sha256"] in shared:
-                    offset,size=shared[row["sha256"]]
-                    if digest(row["path"])!=row["sha256"]:
+                    offset, size = shared[row["sha256"]]
+                    if digest(row["path"]) != row["sha256"]:
                         raise ValueError("Aliased cubin changed during packing")
-                    objects.append(dict({k:v for k,v in row.items() if k!="path"},offset=offset,bytes=size))
+                    objects.append(
+                        dict(
+                            {k: v for k, v in row.items() if k != "path"}, offset=offset, bytes=size
+                        )
+                    )
                     continue
                 offset = (payload.tell() + 4095) & ~4095
                 payload.write(bytes(offset - payload.tell()))
@@ -245,7 +407,7 @@ def pack(entries, output):
                         size += len(data)
                 if observed.hexdigest() != row["sha256"]:
                     raise ValueError("Native cubin changed during packing")
-                shared[row["sha256"]]=(offset,size)
+                shared[row["sha256"]] = (offset, size)
                 objects.append(
                     dict({k: v for k, v in row.items() if k != "path"}, offset=offset, bytes=size)
                 )

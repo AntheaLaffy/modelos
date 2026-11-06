@@ -593,6 +593,7 @@ pub mod launch;
 
 pub mod extend;
 pub mod flashinfer;
+pub mod flashinfer_forward;
 pub mod flashinfer_plan;
 pub mod gemm;
 pub mod gemv;

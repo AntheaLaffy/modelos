@@ -907,7 +907,7 @@ pub unsafe extern "C" fn mos_native_acquire_pushbuffer(
 }
 
 /// One private staging record emitted by the source model forward builder.
-/// kind0=kernel (role names in model::Role),kind1=CAB5 copy. No post occurs.
+/// kind0=kernel, kind1=CAB5 copy, kind2=bounded owner metadata write. No post occurs.
 #[repr(C)]
 pub struct ModelOp {
     pub kind: u32,
@@ -959,6 +959,15 @@ pub unsafe extern "C" fn mos_native_model_forward(
             parameters: [0; 1064],
         };
         match op {
+            crate::model::Op::Write { destination, bytes } => {
+                if bytes.is_empty() || bytes.len() > record.parameters.len() {
+                    return Err(Error::Bounds);
+                }
+                record.kind = 2;
+                record.destination = destination;
+                record.copy_bytes = bytes.len() as u32;
+                record.parameters[..bytes.len()].copy_from_slice(bytes);
+            }
             crate::model::Op::Kernel(k) => {
                 record.role = k.role as u32;
                 record.grid = k.grid;

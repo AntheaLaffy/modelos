@@ -8,7 +8,7 @@
 #include "native-image.h"
 #include "native-forward.h"
 #include "native-image-data.h"
-#define SOURCE_KERNELS 28U
+#define SOURCE_KERNELS 37U
 #define SOURCE_FRAMES 512U
 #define SOURCE_FRAME_BYTES 4096U
 #define SOURCE_COMMAND_BYTES 65536U
@@ -38,7 +38,8 @@ static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm"
     "attention1","attention2","add_rms_norm","silu","splitk","metadata","argmax","cast","prefill_attention",
     "prefill_qkv_gemm","prefill_output_gemm","prefill_gate_up_gemm","prefill_down_gemm",
     "gemv","gemm_w32_k128","gemm_w32_k64","gemm_w16_stage1","gemm_t64_k32_s6",
-    "gemm_t128x64_k64","gemm_t128x64_k32","gemm_t64x128_k64","gemm_t128x256_k32"};
+    "gemm_t128x64_k64","gemm_t128x64_k32","gemm_t64x128_k64","gemm_t128x256_k32",
+    "fi_ragged16","fi_ragged64","fi_ragged128","fi_paged16","fi_paged64","fi_paged128","fi_decode","fi_reduce","fi_merge"};
 static int source_wait_map(u64 ticket) {
     u64 end=role_now_ns()+5ULL*1000000000;
     for (;;) {int rc=mos_role_gpu_poll(ticket);if(rc<0)return rc;if(rc==1)return 0;
@@ -74,6 +75,15 @@ static int source_reset_stream(void) {
     source_model.frames_used=source_model.words=source_model.ops=source_model.release=0;return 0;
 }
 static int source_emit(void *unused,const struct mos_native_model_op *op) {
+    if(op->kind==2) {
+        u64 va=op->destination;
+        if(source_model.pending || !source_model.metadata.mapped || !op->copy_bytes ||
+           op->copy_bytes>sizeof(op->parameters) || va&3 || va<source_model.metadata.va ||
+           va-source_model.metadata.va>source_model.metadata.bytes ||
+           op->copy_bytes>source_model.metadata.bytes-(va-source_model.metadata.va))return -EINVAL;
+        memcpy(role_va(source_model.metadata.physical+va-source_model.metadata.va),op->parameters,op->copy_bytes);
+        return 0;
+    }
     u32 *push=source_commands();unsigned cursor=source_model.words;
     if(source_model.ops>=SOURCE_FRAMES || cursor+30>SOURCE_COMMAND_BYTES/4)return -ENOSPC;
     if(source_model.ops) {
@@ -279,6 +289,8 @@ static int source_load(void) {
      * source8192-row prefill chunk inside the declared4GiB arena. */
     SOURCE_BUFFER(mid,64ULL*16*8*128*4);SOURCE_BUFFER(lse,64ULL*16*8*4);
     SOURCE_BUFFER(partial,(u64)SOURCE_ROWS*1024*8*2);SOURCE_BUFFER(selected,64*2048);
+    SOURCE_BUFFER(flashinfer.prefix_output,(u64)SOURCE_ROWS*4096);
+    SOURCE_BUFFER(flashinfer.new_lse,(u64)SOURCE_ROWS*16*4);SOURCE_BUFFER(flashinfer.prefix_lse,(u64)SOURCE_ROWS*16*4);
     SOURCE_BUFFER(logits,64*151936*2);SOURCE_BUFFER(logits_f32,64*151936*4);SOURCE_BUFFER(counters,4096);
     pr_info("M6_NATIVE_MODEL_CAPACITY rows=%u scratch_used=%llu scratch_owned=%llu kv_owned=%llu local_owned=%llu\n",
         SOURCE_ROWS,cursor,source_model.scratch.bytes,source_model.kv.bytes,source_model.local.bytes);
@@ -288,10 +300,14 @@ static int source_load(void) {
     SOURCE_META(ids,SOURCE_ROWS*8);SOURCE_META(positions,SOURCE_ROWS*8);SOURCE_META(slots,SOURCE_ROWS*8);
     SOURCE_META(lengths,SOURCE_ROWS*4);SOURCE_META(indptr,(SOURCE_ROWS+1)*4);
     SOURCE_META(indices,(u64)SOURCE_ROWS*SOURCE_SEQUENCE*8);SOURCE_META(splits,SOURCE_ROWS*4);
+    SOURCE_META(flashinfer.integer,65536);SOURCE_META(flashinfer.prefix_integer,65536);
+    SOURCE_META(flashinfer.qo,65*4);SOURCE_META(flashinfer.indices,64*SOURCE_SEQUENCE*4);SOURCE_META(flashinfer.last,64*4);
     SOURCE_META(uneven,4096);SOURCE_META(tokens,64*8);SOURCE_META(counter_zero,64*4);SOURCE_META(qo,65*8);
 #undef SOURCE_META
+    f->flashinfer.decode_blocks_per_sm=MOS_NATIVE_FI_DECODE_BLOCKS;
+    f->flashinfer.merge_blocks_per_sm=MOS_NATIVE_FI_MERGE_BLOCKS;
     source_model.used[0]=true;source_model.live=true;
-    pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=28 layers=28 rm_linked=0 captured_graph=0\n",weight_bytes);
+    pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=37 layers=28 rm_linked=0 captured_graph=0\n",weight_bytes);
     return 0;
 }
 static int source_reserve(const struct mos_work *w,const u32 *prompt) {
@@ -337,16 +353,18 @@ static int source_submit(u32 phase,u32 count,const struct mos_work *w) {
     u64 *ids=source_meta_cpu(f->ids),*positions=source_meta_cpu(f->positions),*slots=source_meta_cpu(f->slots);
     u64 *indices=source_meta_cpu(f->indices);u32 *lengths=source_meta_cpu(f->lengths),*indptr=source_meta_cpu(f->indptr);
     u64 *qo=source_meta_cpu(f->qo);qo[0]=0;
+    u32 *fi_indices=source_meta_cpu(f->flashinfer.indices);
     unsigned row=0,index=0;indptr[0]=0;
     f->max_extend=0;
     for(unsigned i=0;i<count;i++) {
         unsigned owner=w[i].handle.slot;
+        f->flashinfer.kv_lengths[i]=phase?source_model.ends[i]:w[i].position;
         f->max_extend=max_t(u32,f->max_extend,source_model.ends[i]-w[i].position);
         if(!phase) {
             for(unsigned t=0;t<w[i].position;t++) {
                 u32 slot=source_model.slot[owner][t];if(!slot)return -EINVAL;
                 if(index>=SOURCE_ROWS*SOURCE_SEQUENCE)return -ENOSPC;
-                indices[index++]=slot;
+                if(index>=64*SOURCE_SEQUENCE)return -ENOSPC;fi_indices[index]=slot;indices[index++]=slot;
             }
             indptr[i+1]=index;
         }
@@ -362,7 +380,7 @@ static int source_submit(u32 phase,u32 count,const struct mos_work *w) {
                 for(unsigned t=0;t<=p;t++) {
                     u32 slot=source_model.slot[owner][t];if(!slot)return -EINVAL;
                     if(index>=SOURCE_ROWS*SOURCE_SEQUENCE)return -ENOSPC;
-                    indices[index++]=slot;
+                    if(index>=64*SOURCE_SEQUENCE)return -ENOSPC;fi_indices[index]=slot;indices[index++]=slot;
                 }
                 indptr[row+1]=index;
             }

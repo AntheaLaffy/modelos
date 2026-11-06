@@ -48,6 +48,15 @@ ROLES = (
     "gemm_t128x64_k32",
     "gemm_t64x128_k64",
     "gemm_t128x256_k32",
+    "fi_ragged16",
+    "fi_ragged64",
+    "fi_ragged128",
+    "fi_paged16",
+    "fi_paged64",
+    "fi_paged128",
+    "fi_decode",
+    "fi_reduce",
+    "fi_merge",
 )
 LINEAR_ROLES = {2, *range(15, 28)}
 ROWS = (1, 3, 5, 16, 64, 65, 128, 129, 325, 387, 513, 1024, 8192)
@@ -208,6 +217,26 @@ class Layer(c.Structure):
     ]
 
 
+class AttentionStep(c.Structure):
+    _fields_ = [
+        ("kv_lengths", c.c_uint32 * 64),
+        ("decode_blocks_per_sm", c.c_uint32),
+        ("merge_blocks_per_sm", c.c_uint32),
+    ] + [
+        (name, c.c_uint64)
+        for name in (
+            "integer",
+            "prefix_integer",
+            "qo",
+            "indices",
+            "last",
+            "prefix_output",
+            "new_lse",
+            "prefix_lse",
+        )
+    ]
+
+
 class Forward(c.Structure):
     _fields_ = (
         [
@@ -259,7 +288,7 @@ class Forward(c.Structure):
                 "qo",
             )
         ]
-        + [("layers", Layer * 28)]
+        + [("layers", Layer * 28), ("flashinfer", AttentionStep)]
     )
 
 
@@ -293,7 +322,7 @@ def linear_ops(library, kind, m, x, weight, output, partial, counters, zero):
         if t is c.c_uint64:
             setattr(f, name, zero)
     f.rows = m
-    f.outputs = m if kind == 4 else 1
+    f.outputs = m if kind == 4 else (m + 1023) // 1024
     f.phase = int(f.rows == f.outputs)
     f.max_extend = m
     f.down_splits = 8
@@ -302,6 +331,13 @@ def linear_ops(library, kind, m, x, weight, output, partial, counters, zero):
     f.metadata_shared = 16
     f.epsilon_bits = 0x358637BD
     f.kv_slots = 32769
+    f.flashinfer.decode_blocks_per_sm = 9
+    f.flashinfer.merge_blocks_per_sm = 10
+    for name, t in AttentionStep._fields_:
+        if t is c.c_uint64:
+            setattr(f.flashinfer, name, zero)
+    for i in range(f.outputs):
+        f.flashinfer.kv_lengths[i] = 1 if f.phase else 0
     f.partial = partial
     f.counters = counters
     f.counter_zero = zero
@@ -351,7 +387,7 @@ def linear_ops(library, kind, m, x, weight, output, partial, counters, zero):
             pending = []
         return 0
 
-    last = (c.c_uint32 * f.outputs)(*range(m - f.outputs, m))
+    last = (c.c_uint32 * f.outputs)(*[(i + 1) * m // f.outputs - 1 for i in range(f.outputs)])
     build = library.modelos_fixture_forward
     build.argtypes = [c.POINTER(Forward), c.POINTER(c.c_uint32), c.c_size_t, c.c_void_p, CALLBACK]
     build.restype = c.c_int
@@ -417,6 +453,17 @@ def load_cuda(directory, roles):
 
 
 def launch_cuda(api, functions, op):
+    if op.kind == 2:
+        if not 0 < op.copy_bytes <= len(op.parameters):
+            raise ValueError("Invalid source metadata write")
+        api(
+            "cuMemcpyHtoD_v2",
+            [c.c_uint64, c.c_void_p, c.c_size_t],
+            op.destination,
+            c.cast(op.parameters, c.c_void_p),
+            op.copy_bytes,
+        )
+        return
     if op.kind == 1:
         api(
             "cuMemcpyDtoD_v2",

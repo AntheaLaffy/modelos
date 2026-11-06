@@ -294,6 +294,13 @@ for file in p.glob('module-*.cubin'):
         let cubin = Cubin::parse(&blob).unwrap();
         if let Ok(kernel) = cubin.kernel(name) {
             assert_eq!(kernel.local_bytes, 0);
+            let mut image = vec![0; cubin.image_bytes().unwrap()];
+            cubin
+                .load_with(&mut image, 0x4200000000, |symbol| {
+                    assert_eq!(symbol, "__assertfail");
+                    Some(0x4300000000)
+                })
+                .unwrap();
             admitted.insert(name.to_string());
         }
     }
