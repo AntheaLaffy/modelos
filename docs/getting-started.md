@@ -24,8 +24,10 @@ The current prepared integration uses:
   and build manifest under `/workspaces/hw/m3`, and the original immutable
   model payload named by that manifest. No opaque GPU bytes are committed.
 - Tokenizer `/workspaces/models/qwen3-0.6b/hf/tokenizer.json`, independent
-  text/ID oracle `/workspaces/hw/eval-image/text-reference.json`, and the
-  tokenizer AOT named by `/workspaces/hw/m3/http-components.json`.
+  text/ID oracle `/workspaces/hw/eval-image/text-reference.json`, and the pinned
+  Rust/WABT/native compiler inputs. The build compiles `serve/cpu-text` from
+  current sources and records source/tool/object digests; it does not copy a
+  frozen AOT object from another lane.
 
 Canonical asset packaging and portable source acquisition remain integration
 work. A missing asset is a build error; do not substitute another lane's latest
@@ -68,3 +70,9 @@ is registered. Before M5 all measurements are diagnostic;
 [the current diagnostic boundaries](proposals/one-system-merge.md) before
 interpreting a number. Baseline SGLang/vLLM/TensorRT-LLM/Strata harnesses remain
 stock-Linux controls, not alternate ModelOS images.
+
+Historical production, engine and native-image launchers now live under
+`experiments/pre-one-system/`; use the shared test/perf commands above for new
+runs. Frozen stock-Linux baseline workers and their preparation settings stay
+unchanged. Rebuilding the pinned old GPU comparator requires its recorded
+original revision and prepared inputs; the archive preserves that source.

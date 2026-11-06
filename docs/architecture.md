@@ -74,8 +74,19 @@ relocation, the combined B24/B48 and prefix/chunk asset, and multi-model/offload
 activation are not thereby qualified. See the bounded
 [merge evidence](proposals/one-system-merge.md) and
 [conformance report](conformance.md). These are diagnostics before M5; the new
-image currently has worse warm HTTP latency than the frozen GPU comparator.
+qualified PTE revision (`d0a0d4d`) has no slower median at the four required
+HTTP shapes (fifty requests each) or resume to first token (five alternating
+cold starts each) than the pinned comparator. This is a measured diagnostic,
+not a final scene table or a causal attribution to its dormant PTE interface.
 
 Stock-Linux SGLang, vLLM, TensorRT-LLM and Strata harnesses remain baselines.
 Historical ModelOS service variants are being removed or moved to
 [experiments](../experiments/README.md); they are not alternative product builds.
+
+The single compiled text program uses separate encoder and owner execution
+storage. A CPU worker prepares token rows without allocating Request IDs;
+the owner validates and adopts the complete batch after its CPU fence. Existing
+stream events and request retirement can proceed during encoding. Initial
+placement reserves two512-MiB linear regions and two4-MiB table regions; each
+Wasm instance retains its own call-depth guard. This is one Image/Instance,
+not a second service image or Linux task.

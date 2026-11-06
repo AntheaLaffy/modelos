@@ -30,24 +30,30 @@ Q1–Q6 acceptance.
 | One direct map, object allocation instead of buddy/SLUB/vmap | implemented and measured | Linux role map, `serve/core/src/memory.rs` | Object allocator tests, above-4-GiB RAM probe and fenced 137-byte CPU moves. GPU hardware PTE granularity is private to its adapter. |
 | Changeable CPU roles and FPU enabled once | implemented and measured | Role mailbox/IPI API, `worker.rs` | Worker changes role at completed Step boundaries, copies and releases an object, then sleeps. Full load-adaptive M5 policy is unfinished. |
 | Object allocation, moves and freeing in RAM/VRAM | partial | `memory.rs`, `kernel/role/runtime.rs`, `gpu.rs` | Common allocator tests; real RAM moves. Production GPU inherited allocations are not yet registered as a relocatable object population. |
-| Runtime GPU page-table writer | implemented | `serve/hw/runtime`, `kernel/role/gpu.rs`, `platform/objects.h` | Underlying standalone cubin mapping/rebinding and three Rust tests. Owner API is retained in the image; production reserved VRAM/VA arena and live Qwen moves remain open. |
+| Runtime GPU page-table writer | implemented | `serve/hw/runtime`, `kernel/role/gpu.rs`, `platform/objects.h` | Underlying standalone cubin mapping/rebinding, four Rust tests and twenty-one actual-API host geometries. Owner API is retained in the image; production reserved VRAM/VA arena and live Qwen moves remain open. |
 | RM-free GPU bring-up and GSP path | implemented and measured | `serve/hw/m3/boot.c`, canonical restore adapter | Fresh bring-up: 254 sends / 270 checked replies, followed by complete Qwen text gates. GSP firmware stays; host RM is not linked. |
-| Polled NIC, TCP stack, no Linux socket path | implemented and measured | Linux role NIC, `serve/net`, owner `mos_net_flush` | Combined GPU and CPU exact HTTP/SSE gates over tap/vhost-net. Latest framework still needs the former loss/reconnect checks. |
+| Polled NIC, TCP stack, no Linux socket path | implemented and measured | Linux role NIC, `serve/net`, owner `mos_net_flush` | Combined GPU and CPU exact HTTP/SSE gates over tap/vhost-net. The full CPU suite includes 5% packet loss, reconnect/stream checks and malformed/absent Image cases. |
 | HTTP/tokenizer/decoder in owner loop | implemented and measured | `http-owner.c`, `serve/platform/text.c`, `serve/cpu-text` AOT | Independent final-text and output-ID gates; CPU arithmetic is a recorded fixture when GPU absent. No external serving gateway. |
 | Image read from disk, no QEMU loader | implemented and measured | `serve/platform/image.c`, `serve/core/strata-storage.c` | Combined image reads tokenizer, original GPU payload and bring-up tape through polled virtio-blk. Frozen comparator still uses its original loader. |
 | Exceptions/NMI print and halt | implemented and measured | Role IDT/IST | CPU suite NMI prints and halts all eight cores. No Linux panic stub is used as a replacement for a removed service. |
 | Stable device ownership, memory fences and cancellation | partial | Core leases/Step fences, GPU MMU API | Existing unit/standalone hardware witnesses; no comprehensive arbitrary-GPU-fault recovery or hostile isolation. |
 | Image activation, parking and restoration | partial | Initial disk load; historical multi-model work archived | Initial activation works. Multiple live models and load-driven replacement must return through this engine at M5. |
 | Strata CPU/GPU/move Ops and offload | partial | `step.rs`, `strata-dispatch-role`, production math/capture tools | Component byte-parity and worker-role witnesses; no full-model Step-engine exact 128-output qualification. Old native image is not a supported variant. |
-| One Linux branch, pin, build, image | partial | `serve/sources.env`, `./modelos build`, `serve/build.py` | One combined image qualified; portable asset packaging and removal of all legacy paths are still in progress. |
-| One test framework and GPU runner | partial | `./modelos test unit/cpu/gpu/perf`, shared launcher | Repo lane owns consolidation and CI. Existing unit and combined CPU/GPU suite pass; perf still needs canonical compiled-generator implementation. |
+| One Linux branch, pin, build, image | partial | `serve/sources.env`, `./modelos build`, `serve/build.py` | One combined image qualified; source-built text is in the dependency graph. Parallel production/engine/native/perf launchers are archived; portable assets and remaining retirement audit are incomplete. |
+| One test framework and GPU runner | partial | `./modelos test unit/cpu/gpu/perf`, shared launcher | Repo lane owns consolidation and CI. Unit, full CPU and exact GPU suites pass; the shared perf adapter uses the compiled generator and recorded-arrival replay. The complete scene matrix is not run; CPU remains a required local pre-push gate pending portable assets. |
 | Conformance and source attribution | implemented and measured | `kernel/conformance.py`, `docs/conformance.md` | Exclusive symbol heuristics reconcile executable bytes; absent symbols can be inlined. Reports do not gate. |
 | Stock-Linux baselines | implemented and measured | Retained SGLang/vLLM/TensorRT-LLM/Strata harnesses | Frozen setups and tuning unchanged; their earlier results do not become new-image final tables. |
-| Complete request, pair and cold diagnostic | implemented and measured | Shared launcher and oracle | Two requests per required shape, 16,644 exact IDs/text per GPU side; five cold runs per side. Boundary and source hashes in the merge report. |
-| Final SLO/goodput, causal OS gain and plan scenes | partial | Existing profiling and baseline infrastructure | No final table or OS-exclusive gain established. New image currently loses warm HTTP latency to the frozen comparator. |
+| Complete request, pair and cold diagnostic | implemented and measured | Shared launcher and oracle | Canonical gate checks 16,644 IDs/text; latest qualified PTE pair adds fifty default complete requests per shape, separate profiles and five alternating cold runs per side. Boundary and source hashes in the merge report. |
+| Final SLO/goodput, causal OS gain and plan scenes | partial | Existing profiling and baseline infrastructure | No final table or OS-exclusive gain established. Latest qualified PTE pair has no slower medians at the four required warm shapes or resume; no final table or causal OS-exclusive gain established. |
 | Generality, training, bare metal and other GPUs | designed only | Current target is Qwen BF16 / RTX 5090 KVM/VFIO | CPU fixture is not cross-device model generality; no Spark/GB10/bare-metal qualification. |
 
 The exact first-image pair and cold boundaries are in
 [one-system merge evidence](proposals/one-system-merge.md). Raw logs and run data
 stay outside Git. Later source changes require rebuilding and requalification;
 merging a handoff does not transfer its old image's qualification automatically.
+
+Latest qualified performance boundary: source `d0a0d4d`, kernel `98d35fec`,
+Linux `6636bb507`; full results and identities are in the merge report and
+conformance. The later KV-index candidate passed correctness but its first
+reuse mechanism check failed (zero reused bytes); that candidate has no paired
+performance qualification yet. It does not replace the qualified row above.
