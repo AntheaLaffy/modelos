@@ -38,3 +38,12 @@ This qualifies CPU and disk components only. Full-model GPU/CPU/disk Steps, the 
 128/128 C1 pair, hot-expert GPU mapping, and second-model activation still need
 their own gates on this image. The existing archived native offload remains
 the control until that pair passes.
+
+`oracle.py` packages the existing stock Linux/Strata runtime and joins the
+canonical `gpu --config` adapter as `offload_oracle`. It acquires the independent
+original-worker 128/128 C1 token/text reference before the same-image regression;
+it is untimed source-reference acquisition, not another baseline or VM runner.
+The shared launcher retains the offload CPU/RAM/NIC/disk policy. Submission pins
+and privately snapshots both the runtime bundle and original raw pack, then the
+existing job cleanup removes large disposable snapshots. The original pack and
+global Strata job script are never written. Only the job's result share is writable.
