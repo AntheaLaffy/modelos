@@ -466,9 +466,30 @@ int m3_generic_start(struct pci_dev *gpu) {
         return -ENOMEM;
     pr_info("M3_GENERIC_BEGIN allocations=%zu channels=%zu rm_linked=0 token_gate=0\n",
             ARRAY_SIZE(state_memory), ARRAY_SIZE(state_channels));
-    // Recreate the application contents after the captured bring-up,including
-    // fresh empty queues. Firmware/context inputs were replayed in order.
-    rc = state_copy_snapshot(source, false);
+    /* Queue memory belongs to the freshly initialized bring-up channels, not
+     * the application snapshot. The latter contains old GPPut publications
+     * even for channels not used by setup. Never publish those stale entries.
+     * Inherit only an observed empty queue, and retain its hardware cursors.
+     */
+    for (unsigned i = 0; i < ARRAY_SIZE(state_channels); i++) {
+        const struct state_channel *q = &state_channels[i];
+        if (!q->entries || q->userd_allocation >= ARRAY_SIZE(state_memory) ||
+            q->userd_offset > state_memory[q->userd_allocation].bytes ||
+            0x90 > state_memory[q->userd_allocation].bytes - q->userd_offset)
+            return -EINVAL;
+        const char __iomem *userd =
+            (const char __iomem *)state_memory[q->userd_allocation].cpu + q->userd_offset;
+        u32 get = readl(userd + 0x88), put = readl(userd + 0x8c);
+        if (get >= q->entries || put >= q->entries || get != put) {
+            pr_err("M3_CHANNEL_NOT_IDLE channel=%u get=%u put=%u\n", q->old_handle,
+                   get, put);
+            return -EBUSY;
+        }
+        state_put[i] = put;
+    }
+    pr_info("M3_CHANNEL_INHERIT channels=%zu empty=1 snapshot_queues=0\n",
+            ARRAY_SIZE(state_channels));
+    rc = state_copy_snapshot(source, true);
     if (rc)
         return rc;
     rc = generic_attach(&c, source);
