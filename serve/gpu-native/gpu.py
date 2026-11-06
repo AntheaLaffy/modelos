@@ -376,7 +376,10 @@ def compare_bytes(log, manifest, oracle_result, tag, bytes_tag, output_dir=None)
     if "M6_NATIVE_RESULT " in log:
         if output_dir is None:
             raise AssertionError("Native RAM output receipt directory missing")
-        kind = 2 if tag == "M6_NATIVE_WMMA" else 1
+        kinds = {"M6_NATIVE_STAGE2": 1, "M6_NATIVE_WMMA": 2, "M6_NATIVE_ARGMAX": 4}
+        if tag not in kinds:
+            raise AssertionError("Unknown native output kind")
+        kind = kinds[tag]
         descriptors = re.findall(
             rf"M6_NATIVE_RESULT kind={kind} physical=([0-9a-f]+) bytes=(\d+) retained_ram=1", log
         )

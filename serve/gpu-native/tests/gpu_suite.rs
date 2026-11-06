@@ -87,6 +87,23 @@ with tempfile.TemporaryDirectory() as temporary:
   try:m.compare(log+extra+argmax,dict(bundle=str(root)),reference)
   except AssertionError:pass
   else:raise AssertionError('missing independent CPU argmax gate accepted')
+  reference['argmax']['cpu_exact']=True
+  # Distinct RAM receipts must resolve to the matching case, even when all
+  # payload lengths coincide. Attention bytes cannot stand in for sampling.
+  (root/'native-output-1.bin').write_bytes(data)
+  receipt=json.loads((root/'native-output.json').read_text())
+  receipt['outputs']['1']['sha256']=hashlib.sha256(data).hexdigest()
+  argdata=b'\xa5\xa5\x99\x88\x77\x66\xa5\xa5'
+  (root/'arg-reference').write_bytes(argdata[2:6])
+  (root/'native-output-4.bin').write_bytes(argdata)
+  receipt['outputs']['4']=dict(file='native-output-4.bin',physical=0x300000,bytes=8,
+                             sha256=hashlib.sha256(argdata).hexdigest())
+  (root/'native-output.json').write_text(json.dumps(receipt))
+  reference['argmax']['output']=str(root/'arg-reference')
+  arglog=('M6_NATIVE_ARGMAX_BEGIN bytes=8 cubin='+('c'*64)+'\n'
+          +'M6_NATIVE_RESULT kind=4 physical=300000 bytes=8 retained_ram=1\n'
+          +'M6_NATIVE_ARGMAX_END release=77 expected=77\n')
+  assert m.compare(ram+arglog,dict(bundle=str(root)),reference,output_dir=root)['argmax']['exact_bytes']==4
 
 "#;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
