@@ -99,6 +99,18 @@ int role_gpu_image_wait(void) {
     }
     return prefetch_result;
 }
+int role_gpu_image_acquire(struct mos_object_id *object, u64 *bytes) {
+    if (!object || !bytes || prefetch_slot < 0)
+        return -EINVAL;
+    int rc = role_gpu_image_wait();
+    if (rc) return rc;
+    rc = mos_offload_image_acquire(prefetch_slot, object);
+    if (!rc) *bytes = image.segment[prefetch_slot].bytes;
+    return rc;
+}
+int role_gpu_image_put(void) {
+    return prefetch_slot < 0 ? -EINVAL : mos_offload_image_put(prefetch_slot);
+}
 int role_gpu_image_load(void) {
     static_assert(sizeof(image) == 512);
     for (unsigned i = 0; i < 256; i++) {

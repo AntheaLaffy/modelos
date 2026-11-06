@@ -7,8 +7,8 @@ pub const EMBEDDING: u32 = 0;
 pub const CAST_LOGITS: u32 = 1;
 pub const ARGMAX: u32 = 2;
 pub const VOCAB: u32 = 151936;
-/// ModelOS's source-defined BF16 row reduction. Unlike the retained PyTorch
-/// specialization, it requires no local stack, partial workspace or counters.
+/// ModelOS's source-defined BF16 row reduction. It needs no partial workspace,
+/// reset counters, local stack or imported device function.
 #[repr(C)]
 pub struct Bf16Argmax {
     pub input: u64,

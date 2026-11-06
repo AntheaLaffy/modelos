@@ -345,4 +345,23 @@ It selects the first maximum index, including first-NaN and signed-zero ties,
 directly from BF16 rows, with no device runtime, local stack or reset counters.
 The B9 full-vocabulary fixture requires agreement with independent scalar CPU
 indices and stock CUDA execution, plus complete native bytes and guards. This
-sampling gate remains pending hardware execution.
+sampling gate passes at source `740df637`: nine exact int64 indices (72 bytes)
+match the independent CPU reference and stock CUDA, including ties, first NaN,
+infinities and signed zero, through both the fresh-context input and retained
+context. The same kernel also passes the retained-model 16644-ID/text check.
+The complete source-defined Qwen Step remains unqualified.
+
+The semantic ModelImage input contains named checkpoint tensors, source-built
+rotary coefficients and the kernel ELF catalogue. Its header and descriptors
+contain input offsets and shapes only. Neither GPU addresses nor captured
+parameter blocks, QMDs or a Step graph appear in that interface. The runtime
+loader remains responsible for ELF admission, relocation and resource bounds.
+CPU checks cover all input bytes and the wire/header ABI. Rotary construction
+uses float32 source arithmetic and host scalar cos/sin; CUDA low-bit equivalence
+and complete native-model token gates remain unqualified.
+
+An Image acquire holds a real versioned ObjectMemory pin after its disk/CPU
+Move fences. A temporary GPU mapping can retire while the source stays pinned
+for ELF/tensor users. Free and rebind remain Busy until the serialized model
+owner returns the Image after all users finish; disk unbind does not release
+that model lifetime.

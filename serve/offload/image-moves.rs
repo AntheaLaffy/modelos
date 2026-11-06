@@ -6,12 +6,13 @@ use core::{cell::UnsafeCell, ffi::c_void, ptr::addr_of_mut};
 use modelos_core::{
     disk::{DiskDevice, RoleBlockQueue},
     mailbox::{MailboxDevice, Slot},
-    memory::{Kind, Location, Move, ObjectId, Range, Tier},
+    memory::{Kind, Lease, Location, Move, ObjectId, Range, Tier},
     step::{Device, Node, Op, Rows, Status, Step},
 };
 const OBJECTS: usize = 8;
 static mut PLANS: [Option<Move>; OBJECTS] = [const { None }; OBJECTS];
 static mut RESIDENT: [Option<ObjectId>; OBJECTS] = [None; OBJECTS];
+static mut BORROWED: [Option<Lease>; OBJECTS] = [const { None }; OBJECTS];
 struct Active {
     slot: usize,
     step: Step<'static, 2>,
@@ -366,6 +367,53 @@ pub unsafe extern "C" fn mos_offload_image_location(
         }
         _ => -16,
     }
+}
+
+/// Borrow a fenced Image for an owner-held model lifetime. This is a real pin
+/// in the same ObjectMemory, retained even after its temporary GPU mapping is
+/// unmapped. The serialized owner must return it after all CPU/ELF/GPU users.
+#[no_mangle]
+pub unsafe extern "C" fn mos_offload_image_acquire(slot: u32, output: *mut ObjectId) -> i32 {
+    if POISONED || slot as usize >= OBJECTS || output.is_null() {
+        return -22;
+    }
+    let i = slot as usize;
+    if (*addr_of_mut!(BORROWED))[i].is_some() {
+        return -16;
+    }
+    let Some(id) = (*addr_of_mut!(RESIDENT))[i] else {
+        return -16;
+    };
+    let memory = super::memory();
+    if !matches!(memory.get(id), Ok(o) if o.location.tier == Tier::Ram) {
+        return -16;
+    }
+    match memory.pin(id) {
+        Ok(lease) => {
+            (*addr_of_mut!(BORROWED))[i] = Some(lease);
+            output.write(id);
+            0
+        }
+        Err(_) => -16,
+    }
+}
+
+/// # Safety
+/// The same owner has fenced all users of the acquired Image. It must not
+/// retain raw ELF/tensor input pointers beyond this return. A duplicate put
+/// fails; no generation or placement version can be released twice.
+#[no_mangle]
+pub unsafe extern "C" fn mos_offload_image_put(slot: u32) -> i32 {
+    if POISONED || slot as usize >= OBJECTS {
+        return -22;
+    }
+    let Some(lease) = (*addr_of_mut!(BORROWED))[slot as usize].take() else {
+        return -116;
+    };
+    if super::memory().unpin(lease).is_err() {
+        role_runtime_fault();
+    }
+    0
 }
 
 /// Release only a resident, fenced object. Image payloads stay resident; a

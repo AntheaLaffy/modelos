@@ -117,6 +117,14 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
             .unwrap();
         assert_eq!(mos_offload_image_bind(1usize as *mut c_void), 0);
         assert_eq!(mos_offload_image_reserve(0, 0x1000, 0x2000, 1536), 0);
+        let mut object = modelos_core::memory::ObjectId {
+            namespace: 99,
+            slot: 99,
+            generation: 99,
+        };
+        let sentinel = object;
+        assert_eq!(mos_offload_image_acquire(0, &mut object), -16);
+        assert_eq!(object, sentinel);
         let (mut address, mut bytes) = (0, 0);
         assert_eq!(mos_offload_image_location(0, &mut address, &mut bytes), -16);
         assert_eq!(mos_offload_image_post(0), 0);
@@ -135,6 +143,18 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         assert_eq!(mos_offload_image_poll(), 1);
         assert_eq!(mos_offload_image_location(0, &mut address, &mut bytes), 0);
         assert_eq!((address, bytes), (0x2000, 1536));
+        assert_eq!(mos_offload_image_acquire(0, &mut object), 0);
+        assert_eq!(memory().get(object).unwrap().location.address, address);
+        assert_eq!(mos_offload_image_acquire(0, &mut object), -16);
+        assert_eq!(mos_offload_image_release(0), -16);
+        assert!(matches!(
+            memory().begin_move(object, Tier::Ram, 64),
+            Err(modelos_core::memory::Error::Busy)
+        ));
+        assert_eq!(mos_offload_image_unbind(), 0);
+        assert_eq!(mos_offload_image_put(0), 0);
+        assert_eq!(mos_offload_image_put(0), -116);
+        assert_eq!(mos_offload_image_bind(1usize as *mut c_void), 0);
         let copied = COPIED;
         assert_eq!(copied, 1536);
         assert_eq!(mos_offload_image_release(0), 0);

@@ -21,6 +21,12 @@ int mos_offload_image_load_cpu(mos_u32,int (*)(void *,mos_u32),void *,mos_u64 *c
 /* Reserved destination for dependent Ops only, before placement publication. */
 int mos_offload_image_target(mos_u32,mos_u64 *address,mos_u64 *bytes);
 int mos_offload_image_location(mos_u32,mos_u64 *address,mos_u64 *bytes);
+struct mos_object_id;
+/* One model owner per Image slot. acquire pins the resident object after the
+ * Move fences; put requires every CPU/ELF/GPU user fenced. Disk unbind does
+ * not end this lifetime. Failed acquisition leaves the output unchanged. */
+int mos_offload_image_acquire(mos_u32,struct mos_object_id *);
+int mos_offload_image_put(mos_u32);
 int mos_offload_image_release(mos_u32);
 int mos_offload_image_unbind(void);
 #endif
