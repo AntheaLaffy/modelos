@@ -11,6 +11,8 @@ import struct
 import subprocess
 from pathlib import Path
 from serve.offload.prepare import prepare as prepare_offload
+from serve.image.aliases import generate as generate_aliases
+from serve.boot.firmware import prepare as prepare_nic_firmware
 from serve.image.disk import prepare as prepare_disk
 from serve.image.source import source_tree
 from serve.eval.result import source_identity
@@ -191,6 +193,7 @@ run(
 )
 # Compile the actual checked-out text sources and bind their digest to the
 # receipt. The old external http-components.json object is historical only.
+nic_firmware = prepare_nic_firmware(DATA / "rtl8126-firmware-data.h")
 text_object, text_provenance = prepare_text(REPO, OUT / "text-component")
 shutil.copyfile(text_object, DATA / "text-aot.o")
 run(["bash", REPO / "kernel/role/build-runtime.sh", OUT / "role-runtime"])
@@ -300,6 +303,7 @@ receipt.write_text(
             placement_component=placement,
             native_gpu=True,
             native_kernel=native,
+            nic_firmware=nic_firmware,
             linux=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=SRC, text=True).strip(),
         ),
         indent=2,

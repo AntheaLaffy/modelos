@@ -10,6 +10,10 @@ socket. Never spin on a full write without polling and advancing other slots.
 The owner releases its Request/text slot only after copying terminal SSE into
 TCP or cancelling on disconnect. TCP retains its own copy through retransmits.
 
+The same image also contains a polled [RTL8126A port](RTL8126.md) for
+`10ec:8126`, selected at boot behind the same NIC interface. It is compiled
+and ring-unit-tested, **not hardware-tested**. QEMU retains virtio.
+
 The implementation uses upstream smoltcp, with default features, `std` and
 `alloc` disabled. ARP, IPv4 and TCP are supplied by that library. NIC bring-up
 and DMA rings live in the Linux fork, independently of `CONFIG_NET`, virtio-net,
