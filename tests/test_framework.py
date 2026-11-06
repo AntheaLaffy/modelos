@@ -17,6 +17,34 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_native_original_worker_oracle_requires_complete_batch_and_immutable_model(self):
+        import importlib
+        import copy
+        module = importlib.import_module("serve.gpu-native.model_oracle")
+        case = dict(batch=1,input_length=65,outputs=2,text=["hello"],input_ids=[[1]*65])
+        response = [dict(text=" world",output_ids=[10,11],meta_info=dict(completion_tokens=2,prompt_tokens=65,finish_reason=dict(type="length")))]
+        self.assertEqual(module.parse_batch(case,response)["output_ids"],[[10,11]])
+        for bad in [[],[dict(response[0],output_ids=[10])],
+                    [dict(response[0],meta_info=dict(response[0]["meta_info"],prompt_tokens=64))]]:
+            with self.assertRaises(ValueError): module.parse_batch(case,bad)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            model,storage = root/"model",root/"storage"
+            model.mkdir();storage.mkdir()
+            files = {}
+            for name in ["config.json","model.safetensors","tokenizer.json","tokenizer_config.json"]:
+                (model/name).write_bytes(name.encode())
+                files[name]=module.digest(model/name)
+            source=dict(format="modelos-native-uncaptured-inputs-v1",cases=[case],model=dict(directory=str(model),files=files))
+            manifest=root/"input.json";manifest.write_text(json.dumps(source))
+            frozen=module.freeze(dict(manifest=str(manifest),sha256=module.digest(manifest)),storage)
+            self.assertEqual(module.verify(frozen),[case])
+            self.assertEqual((storage/"native-model-worker/model.safetensors").stat().st_ino,(model/"model.safetensors").stat().st_ino)
+            (model/"model.safetensors").write_bytes(b"changed")
+            with self.assertRaises(ValueError): module.verify(frozen)
+            invalid=copy.deepcopy(source);invalid["cases"][0]["input_ids"][0].pop()
+            with self.assertRaises(ValueError): module.validate(invalid)
+
     def test_native_owner_admission_and_fenced_request_lifetimes(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

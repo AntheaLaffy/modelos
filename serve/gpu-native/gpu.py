@@ -36,6 +36,10 @@ def freeze(config, storage):
     if tree_digest(target) != pin:
         raise ValueError("Native fixture changed during submission snapshot")
     result = dict(bundle=str(target), sha256=pin)
+    if config.get("rotary_oracle") is not None:
+        if type(config["rotary_oracle"]) is not bool:
+            raise ValueError("Invalid source rotary producer selection")
+        result["rotary_oracle"] = config["rotary_oracle"]
     if config.get("context"):
         result["context"] = freeze_context(config["context"], storage)
     return result
@@ -260,7 +264,13 @@ def replay(job, config, oracle_result):
                         if len(cases) != 8:
                             raise AssertionError("Incomplete native model exact corpus")
                         with client_affinity():
-                            result["model_cases"] = [controller.request(vm.host, case) for case in cases]
+                            result["model_cases"] = []
+                            for case_index, case in enumerate(cases):
+                                try:
+                                    result["model_cases"].append(controller.request(vm.host, case,
+                                        observed=root / f"model-case-{case_index}-observed.json"))
+                                except Exception as error:
+                                    raise RuntimeError(f"Native model case {case_index} failed: {error!r}") from error
                         result["native_model_exact_tokens"] = sum(case["tokens"] for case in result["model_cases"])
                         result["native_model_exact_text"] = True
                         result["boundary"] = "native source forward vs retained original-worker exact corpus; uncaptured gates pending"
@@ -313,11 +323,12 @@ def oracle(job, config):
     script = Path(__file__).with_name("fixtures.py")
     # This is the accepted stock OS payload. No baseline CPU/RAM/NIC setup is
     # selected here; the shared launcher applies the existing small profile.
+    commands = [shlex.join(["/usr/bin/python3", str(script), "cuda-oracle", str(data)])]
+    if config.get("rotary_oracle"):
+        commands.append(shlex.join(["/workspaces/venvs/perf-sglang/bin/python",
+            str(Path(__file__).with_name("model_oracle.py")), "--rotary-output", str(data / "rotary")]))
     (root / "guest.sh").write_text(
-        "set -eu\nexport LD_LIBRARY_PATH=/usr/lib\n"
-        + shlex.join(["/usr/bin/python3", str(script), "cuda-oracle", str(data)])
-        + "\n"
-    )
+        "set -eu\nexport LD_LIBRARY_PATH=/usr/lib\n" + "\n".join(commands) + "\n")
     stock.prepare(root)
     try:
         with Path("/workspaces/gpu.lock").open("a") as lock:
@@ -348,6 +359,12 @@ def oracle(job, config):
             w["output"] = str(path)
         result["output"] = str(data / "cuda-output.bin")
         result["fixture"] = str(data / "fixture.json")
+        if config.get("rotary_oracle"):
+            rotary = json.loads((data / "rotary/rotary.json").read_text())
+            if (not rotary.get("pass_") or rotary.get("format") != "modelos-source-cuda-rotary-v1"
+                or fixture_module().digest(data / "rotary/rotary.bin") != rotary["payload"]["sha256"]):
+                raise AssertionError("Source CUDA rotary input production failed")
+            result["rotary"] = dict(rotary, directory=str(data / "rotary"))
         save(root / "done.json", result)
         # The stock input is reproducible; keep the actual console/bytes and
         # shared-launcher record, not another compressed driver copy.

@@ -407,3 +407,14 @@ Host tests exercise causal indices, failed staging with no post, exhausted KV,
 Busy retirement and commit after an explicit completion. They use mock GPU
 methods and do not qualify arithmetic. Complete native-model token/text gates,
 uncaptured shapes and the finished-item performance pair remain pending.
+
+The first complete source-forward attempt at `b2f75a5e` executes all thirteen
+roles and uploads 1213403136 weight/rotary bytes, but fails the retained B64
+exact-token gate. Stock CUDA health subsequently passes. This is not a native
+model pass. The original `compose.py` explicitly constructs RotaryEmbedding
+under the CUDA default-device context and warns that CPU sin/cos changes the
+BF16 trajectory. The input producer therefore gains an optional execution of
+that original source construction in the existing stock-oracle guest. It
+records source/compiler/runtime identity and every coefficient byte, with no
+launch, QMD or address capture. Its output still needs input verification and
+a new complete-forward check before any cause or fix is considered measured.

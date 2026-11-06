@@ -36,7 +36,7 @@ def digest(p):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def request(host, case, outputs=None):
+def request(host, case, outputs=None, observed=None):
     batch = case["batch"]
     budget = outputs or case["outputs"]
     texts = case["text"] if isinstance(case["text"], list) else [case["text"]]
@@ -94,6 +94,11 @@ def request(host, case, outputs=None):
             text[i] = row.get("text", "")
             events[i] += 1
         end = time.monotonic_ns()
+        if observed is not None:
+            save(observed, dict(input_length=case["input_length"], batch=batch, output=budget,
+                output_ids=tokens, output_text=text, expected_ids=ids, expected_text=expected_text,
+                events=events, terminal=terminal, done=done,
+                boundary="complete raw native-model response; exact gate below remains mandatory"))
         assert done and all(terminal), "HTTP stream ended without full terminal completion"
         for i in range(batch):
             ORACLE.check(ids[i], expected_text[i], tokens[i], text[i], outputs is None)
