@@ -403,3 +403,15 @@ is2512 bytes: the former reserved word is attention_maximum; ModelOp remains1128
 bytes. Generic kind2 bounded RAM writes retain their ownership checks. Native
 retained/unseen-shape exact gates and the finished-item performance pair remain
 required; CUDA diagnostic success does not qualify M6.
+
+At446d289c the native OS passes the complete retained16644-ID/final-text
+corpus and243 additional exact IDs/text from B5P65O17, B1P513O3, B3P129O9
+and the independent B1P128O128 worker check. The uncaptured worker and native
+ModelImage share the pinned Triton/split2 numerical identity. Every kernel
+class is launched from source-built Ops on the inherited idle channel; no
+captured whole program is consumed. This is feature/correctness evidence,
+not final performance. The queued suite also supports an explicit
+context.paired_control boolean: two warm requests per retained shape and one
+cold first-token request per image, using the fixed control, shared queue,
+launcher and exact predicate. It reports the native boot component-test cost
+within the cold boundary and does not claim parity or final-table qualification.

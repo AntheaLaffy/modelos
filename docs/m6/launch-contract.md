@@ -500,3 +500,18 @@ Forward returns to2512 bytes, with attention_maximum replacing its reserved
 word; ModelOp remains1128 bytes. Independent FlashInfer component learning
 factories and their tests remain. Native retained and uncaptured exact
 token/text gates and a finished-item pair are still required.
+
+The complete native gate at446d289c passes all16644 retained IDs/final text and
+all243 additional IDs/final text at the explicit uncaptured batch/length cases
+B5P65O17, B1P513O3 and B3P129O9, plus the independent B1P128O128 original-worker
+check. The actual GPU vendor remains10de. The corresponding source forward
+under CUDA also matches all8192 B64 retained reference IDs without attention
+replacement. This qualifies native execution of the complete source Step on
+these cases. It does not establish performance parity or finish the whole goal.
+
+An optional paired_control field on the same queued native-context input adds
+the fixed control's eight exact warm requests and one cold first-token request
+on each image. Both cold inputs use the existing eviction helper and launcher;
+native cold includes the one image's boot component checks. Every shape must
+have two exact warm responses and both cold responses must be exact. These
+small-sample comparisons are diagnostics before M5, not final paper tables.

@@ -405,6 +405,11 @@ def run(job):
                                 r["native_kernel"]["fresh_context"] = native.replay(
                                     job, inputs["native_kernel"], r["native_kernel"]["oracle"]
                                 )
+                                if inputs["native_kernel"]["context"].get("paired_control"):
+                                    r["native_kernel"]["paired_control"] = native.paired_control(
+                                        job, inputs["native_kernel"], r["native_kernel"]["oracle"],
+                                        r["native_kernel"]["fresh_context"]
+                                    )
                         root = job / side
                         command = [
                             sys.executable,

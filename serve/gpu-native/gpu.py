@@ -150,6 +150,9 @@ def freeze_context(config, storage):
     ):
         raise ValueError("Require an intact hash-named native context disk")
     model = meta.get("model")
+    paired = config.get("paired_control", False)
+    if type(paired) is not bool or paired and model is None:
+        raise ValueError("A native control pair requires a semantic model input")
     if model is not None:
         if model.get("numerical") is not None:
             from serve.image.native_numerics import validate as validate_numerics
@@ -197,25 +200,30 @@ def freeze_context(config, storage):
         producer_receipt_sha256=meta["producer_receipt_sha256"],
         plan_sha256=meta["plan_sha256"],
         model=model,
+        paired_control=paired,
     )
 
 
-def replay(job, config, oracle_result):
-    """Same kernel, loader and VM profile; strict component gates only."""
+def replay(job, config, oracle_result, cold=False):
+    """Same kernel, loader and VM profile; component and source-model gates."""
     context = config["context"]
     disk = Path(context["disk"])
     if fixture_module().digest(disk) != context["sha256"]:
         raise ValueError("Frozen native context disk changed")
-    root = job / "native-context"
+    root = job / ("native-cold" if cold else "native-context")
     root.mkdir()
     result = dict(
         pass_=False,
         diagnostic=True,
         full_native_step=False,
+        cold=cold,
         boundary="same-kernel fresh idle-context replay and native component execution",
     )
     started = False
     try:
+        if cold:
+            from serve.eval.cold import evict
+            result["cold_files"] = [evict(path) for path in (job / "bzImage", disk)]
         with Path("/workspaces/gpu.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             with launch(
@@ -290,16 +298,18 @@ def replay(job, config, oracle_result):
                             raise AssertionError("Incomplete native model exact corpus")
                         with client_affinity():
                             result["model_cases"] = []
-                            for case_index, case in enumerate(cases):
+                            for case_index, case in enumerate(cases[:1] if cold else cases):
                                 try:
-                                    result["model_cases"].append(controller.request(vm.host, case,
+                                    result["model_cases"].append(controller.request(vm.host, case, 1 if cold else None,
                                         observed_path=root / f"model-case-{case_index}-observed.json"))
                                 except Exception as error:
                                     raise RuntimeError(f"Native model case {case_index} failed: {error!r}") from error
                         result["native_model_exact_tokens"] = sum(case["tokens"] for case in result["model_cases"])
                         result["native_model_exact_text"] = True
+                        first = result["model_cases"][0]["first_token_monotonic_ns"]
+                        result["resume_to_first_token_s"] = (first - vm.record["guest_resume_monotonic_ns"]) / 1e9
                         result["boundary"] = "native source forward vs retained original-worker exact corpus; uncaptured gates pending"
-                        if config.get("model_oracle"):
+                        if config.get("model_oracle") and not cold:
                             original = oracle_result.get("model", {})
                             if not original.get("pass_") or not original.get("cases"):
                                 raise AssertionError("Uncaptured original-worker outputs missing")
@@ -349,6 +359,77 @@ def replay(job, config, oracle_result):
         raise
     finally:
         save(root / "done.json", result)
+
+
+def pair_summary(native, control, native_cold, control_cold):
+    """A complete shape/restore diagnostic pair, not a parity or SLO claim."""
+    if not all(row.get("pass_") is True for row in (native, control, native_cold, control_cold)):
+        raise ValueError("Incomplete native/control pair")
+    expected = {(1, 128, 128), (64, 128, 128), (1, 64, 1), (1, 512, 1)}
+    rows = []
+    native_rows, control_rows = native.get("model_cases", []), control.get("cases", [])
+    if len(native_rows) != 8 or len(control_rows) != 8:
+        raise ValueError("Incomplete paired warm corpus")
+    shapes = []
+    for a, b in zip(native_rows, control_rows):
+        shape = tuple(a[k] for k in ("batch", "input", "output"))
+        if shape != tuple(b[k] for k in ("batch", "input", "output")):
+            raise ValueError("Different paired warm inputs")
+        for row in (a, b):
+            if (row.get("exact_tokens") is not True or row.get("exact_text") is not True
+                or row.get("tokens") != shape[0] * shape[2]):
+                raise ValueError("Non-exact paired warm response")
+        shapes.append(shape)
+        rows.append(dict(batch=shape[0], input=shape[1], output=shape[2],
+                         native_complete_ms=a["complete_ms"], control_complete_ms=b["complete_ms"]))
+    if set(shapes) != expected or any(shapes.count(shape) != 2 for shape in expected):
+        raise ValueError("Missing paired plan shape")
+    for item, key in [(native_cold, "model_cases"), (control_cold, "cases")]:
+        cases = item.get(key, [])
+        if (len(cases) != 1 or cases[0].get("tokens") != 1
+            or cases[0].get("exact_tokens") is not True or cases[0].get("exact_text") is not True
+            or item.get("cold") is not True or item.get("resume_to_first_token_s", 0) <= 0):
+            raise ValueError("Missing exact cold first-token pair")
+    return dict(pass_=True, diagnostic=True, warm_pairs=rows, samples_per_shape=2, cold_pairs=1,
+                native_resume_to_first_token_s=native_cold["resume_to_first_token_s"],
+                control_resume_to_first_token_s=control_cold["resume_to_first_token_s"],
+                boundary="same-session four-shape exact pair, two warm requests per shape and one cold first-token per image; includes native boot component checks; not final tables or performance parity")
+
+
+def paired_control(job, config, oracle_result, native_result):
+    """Use the existing control guest inside the same queued suite."""
+    from serve.eval import job as controller
+    from serve.eval.guest import vendor, STOP
+    result = dict(pass_=False, diagnostic=True)
+    try:
+        pins = {name: fixture_module().digest(controller.CURRENT / name)
+                for name in ("bzImage", "memory.bin", "binding.json", "text-reference.json")}
+        def control(name, cold):
+            with Path("/workspaces/gpu.lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                row = controller.guest(job / name, "current", cold=cold)
+            if not row.get("pass_"):
+                if vendor() != 0xFFFF:
+                    from serve.eval.health import health, HealthSetupError
+                    try:
+                        result["health"] = health(job)
+                    except HealthSetupError as error:
+                        result["health_not_run"] = str(error)
+                    except Exception as error:
+                        result["health_error"] = repr(error)
+                        STOP.write_text("Stock health failed after native/control pair; last guest " + str(job / name) + "\n")
+                raise RuntimeError("Fixed control pair failed: " + str(job / name))
+            return row
+        warm = control("native-control-warm", False)
+        cold_native = replay(job, config, oracle_result, cold=True)
+        cold_control = control("native-control-cold", True)
+        if pins != {name: fixture_module().digest(controller.CURRENT / name) for name in pins}:
+            raise ValueError("Pinned control changed during native pair")
+        result.update(pair_summary(native_result, warm, cold_native, cold_control))
+        result["control_sha256"] = pins
+        return result
+    finally:
+        save(job / "native-pair.json", result)
 
 
 def oracle_script(root, data, config):
