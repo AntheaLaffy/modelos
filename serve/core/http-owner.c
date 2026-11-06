@@ -217,6 +217,13 @@ static int parse_header(unsigned index) {
                                     i ? "," : "", text[i]);
             scnprintf(json + length, sizeof(json) - length, "]}");
             response(index, json);
+        } else if (!strncmp(head, "GET /v1/models ", 15)) {
+            response(index,
+                     role_has_gpu
+                         ? "{\"object\":\"list\",\"data\":[{\"id\":\"Qwen3-0.6B\",\"object\":"
+                           "\"model\",\"owned_by\":\"modelos\"}]}"
+                         : "{\"object\":\"list\",\"data\":[{\"id\":\"checked-CPU-fixture\","
+                           "\"object\":\"model\",\"owned_by\":\"modelos\"}]}");
         } else if (!strncmp(head, "POST /flush_cache ", 18)) {
             if (mos_prefix_flush())
                 return -EBUSY;
