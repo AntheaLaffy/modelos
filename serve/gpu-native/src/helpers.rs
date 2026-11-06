@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: MIT
+//! Source-defined BF16 Qwen helper ABIs. No captured parameter images.
+//! Hidden=1024, Q/KV heads=16/8, head=128, MLP=3072 are kernel
+//! specializations; row counts and object bindings are live owner inputs.
+use crate::{Error, Result};
+
+pub const RMS_NORM: u32 = 0;
+pub const ADD_RMS_NORM: u32 = 1;
+pub const QK_NORM: u32 = 2;
+pub const ROPE: u32 = 3;
+pub const KV_STORE: u32 = 4;
+pub const SILU_MUL: u32 = 5;
+
+/// Binding order:
+/// RMS: input, weight, output; ADD_RMS: hidden, residual, weight;
+/// QK: packed QKV, Q weight, K weight; ROPE: QKV, cos/sin, positions(i64);
+/// KV: QKV, K cache, V cache, slots(i64); SiLU: gate/up, output.
+/// KV bound is the owner's cache-slot count, including reserved sink slot0.
+/// Rows is the actual token extent, including flattened prefill tokens.
+#[repr(C)]
+pub struct Helper {
+    pub kind: u32,
+    pub rows: u32,
+    pub bindings: [u64; 5],
+    pub kv_slots: u64,
+    pub epsilon_bits: u32,
+    pub reserved: u32,
+}
+/// Each range identifies one argument to the SAME cubin loader. Padding starts
+/// zero; ranges preserve .nv.info's by-value argument boundaries.
+#[repr(C)]
+pub struct HelperLaunch {
+    pub data: [u8; 104],
+    pub ranges: [[u32; 2]; 5],
+    pub count: u32,
+    pub grid: [u32; 3],
+    pub block: [u32; 3],
+    pub dynamic_shared: u32,
+}
+impl HelperLaunch {
+    pub fn argument(&self, index: usize) -> Result<&[u8]> {
+        if index >= self.count as usize {
+            return Err(Error::Arguments);
+        }
+        let [start, size] = *self.ranges.get(index).ok_or(Error::Arguments)?;
+        self.data
+            .get(start as usize..start.checked_add(size).ok_or(Error::Bounds)? as usize)
+            .ok_or(Error::Bounds)
+    }
+    fn word(&mut self, at: usize, value: u32) {
+        self.data[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    fn wide(&mut self, at: usize, value: u64) {
+        self.data[at..at + 8].copy_from_slice(&value.to_le_bytes());
+    }
+}
+fn pointer(address: u64, alignment: u64) -> Result<()> {
+    if address == 0 || address >= 1 << 57 || address & (alignment - 1) != 0 {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+impl Helper {
+    pub fn build(&self) -> Result<HelperLaunch> {
+        let r = self.rows;
+        // QK/RoPE source uses u32 num_heads*num_tokens, activation uses
+        // u32 row*192 vector indexing; constrain arithmetic, not batch buckets.
+        if r == 0 || r > u32::MAX / 192 || self.reserved != 0 {
+            return Err(Error::Invalid);
+        }
+        if self.kind > SILU_MUL {
+            return Err(Error::Unsupported);
+        }
+        let n = if self.kind == KV_STORE {
+            4
+        } else if self.kind == SILU_MUL {
+            2
+        } else {
+            3
+        };
+        for (i, &p) in self.bindings[..n].iter().enumerate() {
+            let alignment = match (self.kind, i) {
+                (RMS_NORM, 0 | 2) | (ADD_RMS_NORM, 0 | 1) => 128,
+                (ROPE, 2) | (KV_STORE, 3) => 8,
+                // Blackwell activation uses 32-byte vector loads/stores.
+                (SILU_MUL, _) => 32,
+                _ => 16,
+            };
+            pointer(p, alignment)?;
+        }
+        if self.kind <= QK_NORM {
+            let eps = f32::from_bits(self.epsilon_bits);
+            if !eps.is_finite() || eps <= 0.0 {
+                return Err(Error::Invalid);
+            }
+        }
+        let [a, b, c, d, _] = self.bindings;
+        let mut l = HelperLaunch {
+            data: [0; 104],
+            ranges: [[0; 2]; 5],
+            count: 1,
+            grid: [r, 1, 1],
+            block: [128, 1, 1],
+            dynamic_shared: 0,
+        };
+        match self.kind {
+            RMS_NORM | ADD_RMS_NORM => {
+                l.count = 5;
+                l.ranges = if self.kind == RMS_NORM {
+                    [[0, 16], [16, 8], [24, 16], [40, 8], [48, 4]]
+                } else {
+                    [[0, 16], [16, 16], [32, 8], [40, 8], [48, 4]]
+                };
+                l.wide(0, a);
+                l.wide(8, r as u64);
+                l.wide(16, b);
+                if self.kind == RMS_NORM {
+                    l.wide(24, c);
+                    l.wide(32, r as u64);
+                    l.dynamic_shared = 8208;
+                } else {
+                    l.wide(24, r as u64);
+                    l.wide(32, c);
+                    l.dynamic_shared = 16400;
+                }
+                l.wide(40, r as u64);
+                l.word(48, self.epsilon_bits);
+            }
+            QK_NORM => {
+                l.ranges[0] = [0, 72];
+                l.grid[0] = 3 * r;
+                // k is pre-offset by -Q_heads*head_dim in engine source.
+                l.wide(0, a);
+                l.wide(8, a);
+                l.wide(16, 4096);
+                l.wide(24, 4096);
+                l.word(32, 16);
+                l.word(36, 8);
+                l.word(40, self.epsilon_bits);
+                l.wide(48, b);
+                l.wide(56, c);
+                l.word(64, r);
+            }
+            ROPE => {
+                l.ranges[0] = [0, 72];
+                l.grid[0] = 3 * r;
+                l.wide(0, a);
+                l.wide(8, a);
+                l.wide(16, b);
+                l.wide(24, c);
+                l.wide(32, 8192);
+                l.wide(40, 8192);
+                l.wide(48, 256);
+                l.word(56, 16);
+                l.word(60, 8);
+                l.word(64, r);
+            }
+            KV_STORE => {
+                if self.kv_slots < 2 || self.kv_slots > i64::MAX as u64 {
+                    return Err(Error::Invalid);
+                }
+                // Adding packed Q/K offsets must retain a valid global VA.
+                let v = a.checked_add(6144).ok_or(Error::Bounds)?;
+                if v >= 1 << 57 {
+                    return Err(Error::Bounds);
+                }
+                l.ranges[0] = [0, 104];
+                l.block = [32, 4, 1];
+                l.wide(0, a + 4096);
+                l.wide(8, v);
+                l.wide(16, b);
+                l.wide(24, c);
+                l.wide(32, d);
+                l.wide(40, 8192);
+                l.wide(48, 8192);
+                l.wide(56, 2048);
+                l.wide(64, 2048);
+                l.wide(72, 1);
+                l.word(80, r);
+                l.wide(88, self.kv_slots);
+                // reserved_skip_index=0; kernel asserts 0<=slot<kv_slots.
+            }
+            SILU_MUL => {
+                l.ranges[0] = [0, 64];
+                l.block = [256, 1, 1];
+                // 3072 BF16 values, 32-byte vectors: 192 workers/token.
+                l.grid[0] = ((r as u64 * 192 + 255) / 256) as u32;
+                l.wide(0, a);
+                l.wide(8, b);
+                l.word(16, 3072);
+                l.word(20, r);
+                l.word(32, 1); // expert_step, disabled expert/sorted filtering
+            }
+            _ => return Err(Error::Unsupported),
+        }
+        Ok(l)
+    }
+}

@@ -102,6 +102,25 @@ fn c_header_layout_matches_rust_abi() {
     };
     let source=format!("#include <stdint.h>\n#include <stddef.h>\ntypedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;\n#include \"native.h\"\n_Static_assert(sizeof(struct mos_native_prepared)=={},\"prepared\");\n_Static_assert(sizeof(struct mos_native_launch)=={},\"launch\");\n_Static_assert(offsetof(struct mos_native_prepared,constants)=={},\"banks\");\n_Static_assert(offsetof(struct mos_native_launch,release_address)=={},\"release\");\n",std::mem::size_of::<Prepared>(),std::mem::size_of::<Launch>(),std::mem::offset_of!(Prepared,constants),std::mem::offset_of!(Launch,release_address));
     let source = source + &format!("_Static_assert(sizeof(struct mos_native_channel_aliases)=={},\"aliases\");\n_Static_assert(sizeof(struct mos_native_channel)=={},\"channel\");\n",std::mem::size_of::<modelos_gpu_native::channel::Aliases>(),std::mem::size_of::<modelos_gpu_native::channel::Channel>());
+    let source = source
+        + &format!(
+            "_Static_assert(sizeof(struct mos_native_wmma)=={},\"wmma\");\n",
+            std::mem::size_of::<modelos_gpu_native::gemm::WmmaGemm>()
+        );
+    let source = source + &format!(
+        "_Static_assert(sizeof(struct mos_native_helper)=={},\"helper\");\n_Static_assert(sizeof(struct mos_native_helper_launch)=={},\"helper_launch\");\n_Static_assert(offsetof(struct mos_native_helper_launch,grid)=={},\"helper_grid\");\n",
+        std::mem::size_of::<modelos_gpu_native::helpers::Helper>(),
+        std::mem::size_of::<modelos_gpu_native::helpers::HelperLaunch>(),
+        std::mem::offset_of!(modelos_gpu_native::helpers::HelperLaunch,grid));
+    let source = source + &format!(
+        "_Static_assert(sizeof(struct mos_native_attention)=={},\"attention\");\n_Static_assert(sizeof(struct mos_native_attention_launch)=={},\"attention_launch\");\n_Static_assert(sizeof(struct mos_native_metadata)=={},\"metadata\");\n",
+        std::mem::size_of::<modelos_gpu_native::attention::DecodeAttention>(),
+        std::mem::size_of::<modelos_gpu_native::attention::AttentionLaunch>(),
+        std::mem::size_of::<modelos_gpu_native::attention::Metadata>());
+    let source=source+&format!(
+        "_Static_assert(sizeof(struct mos_native_tensor)=={},\"tensor\");\n_Static_assert(sizeof(struct mos_native_tensor_launch)=={},\"tensor_launch\");\n",
+        std::mem::size_of::<modelos_gpu_native::tensor::TensorKernel>(),
+        std::mem::size_of::<modelos_gpu_native::tensor::TensorLaunch>());
     let mut child = Command::new("cc")
         .args([
             "-std=c11",

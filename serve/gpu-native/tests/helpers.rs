@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: MIT
+use modelos_gpu_native::{ffi::mos_native_helper_parameters, helpers::*, Error};
+fn config(kind: u32, rows: u32) -> Helper {
+    Helper {
+        kind,
+        rows,
+        bindings: [0x4000000, 0x5000000, 0x6000000, 0x7000000, 0],
+        kv_slots: 2048 * 5 + 1,
+        epsilon_bits: 1e-6f32.to_bits(),
+        reserved: 0,
+    }
+}
+fn wide(p: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(p[at..at + 8].try_into().unwrap())
+}
+fn word(p: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(p[at..at + 4].try_into().unwrap())
+}
+#[test]
+fn uncaptured_rows_keep_argument_boundaries_and_real_work_geometry() {
+    for rows in [1, 5, 65, 513] {
+        for kind in RMS_NORM..=SILU_MUL {
+            let c = config(kind, rows);
+            let l = c.build().unwrap();
+            match kind {
+                RMS_NORM | ADD_RMS_NORM => {
+                    assert_eq!(l.count, 5);
+                    assert_eq!(wide(l.argument(0).unwrap(), 8), rows as u64);
+                    assert_eq!(wide(l.argument(3).unwrap(), 0), rows as u64);
+                    assert_eq!(l.argument(4).unwrap(), 1e-6f32.to_le_bytes());
+                    assert_eq!(
+                        l.dynamic_shared,
+                        if kind == RMS_NORM { 8208 } else { 16400 }
+                    );
+                }
+                QK_NORM | ROPE => {
+                    assert_eq!(l.grid, [3 * rows, 1, 1]);
+                    assert_eq!(word(&l.data, 64), rows);
+                    assert_eq!(wide(&l.data, 8), c.bindings[0]);
+                }
+                KV_STORE => {
+                    assert_eq!(l.block, [32, 4, 1]);
+                    assert_eq!(wide(&l.data, 0), c.bindings[0] + 4096);
+                    assert_eq!(wide(&l.data, 8), c.bindings[0] + 6144);
+                    assert_eq!(wide(&l.data, 88), 10241);
+                    assert_eq!(wide(&l.data, 96), 0);
+                    assert_eq!(word(&l.data, 80), rows);
+                }
+                SILU_MUL => {
+                    assert_eq!(l.grid, [(rows * 192 + 255) / 256, 1, 1]);
+                    assert_eq!(word(&l.data, 20), rows);
+                    assert_eq!(l.block, [256, 1, 1]);
+                }
+                _ => unreachable!(),
+            }
+            assert_eq!(l.argument(l.count as usize), Err(Error::Arguments));
+        }
+    }
+}
+#[test]
+fn invalid_bindings_and_failed_c_calls_do_not_publish_partial_launches() {
+    for kind in RMS_NORM..=SILU_MUL {
+        let mut c = config(kind, 5);
+        c.bindings[0] += 2;
+        assert!(c.build().is_err());
+        c = config(kind, 5);
+        c.rows = 0;
+        assert!(c.build().is_err());
+        c = config(kind, 5);
+        c.rows = u32::MAX;
+        assert!(c.build().is_err());
+    }
+    let mut c = config(KV_STORE, 5);
+    c.kv_slots = 0;
+    assert!(c.build().is_err());
+    let mut c = config(RMS_NORM, 5);
+    c.epsilon_bits = f32::NAN.to_bits();
+    assert!(c.build().is_err());
+    let mut out = config(ROPE, 5).build().unwrap();
+    let original = out.data;
+    assert_eq!(unsafe { mos_native_helper_parameters(&c, &mut out) }, -22);
+    assert_eq!(out.data, original);
+    c = config(QK_NORM, 5);
+    assert_eq!(unsafe { mos_native_helper_parameters(&c, &mut out) }, 0);
+    assert_eq!(out.grid, [15, 1, 1]);
+}
+#[test]
+fn all_production_helper_calls_match_source_fields_and_compiler_argument_ranges() {
+    let path = "/workspaces/kernels/20261103T040556Z-compose-batch/schedule.json";
+    if !std::path::Path::new(path).exists() {
+        eprintln!("SKIP external helper CUDA corpus absent; portable ABI checks still run");
+        return;
+    }
+    // Decode independent CUDA records into semantic bindings. Only C++ padding
+    // is cleared, never a scalar, iterator increment, or pointer field.
+    let script = r#"import json,struct,sys
+for n in json.load(open(sys.argv[1]))['nodes']:
+ e=n['entry'];args=n['parameters'];p=bytearray(max(a['offset']+a['size'] for a in args))
+ for a in args:p[a['offset']:a['offset']+a['size']]=bytes.fromhex(a['hex'])
+ q=lambda at:struct.unpack_from('<Q',p,at)[0]
+ w=lambda at:struct.unpack_from('<I',p,at)[0]
+ if 'RMSNormKernel_object' in e and 'fused_add' not in e:kind=0;row=q(40);bindings=[q(0),q(16),q(24),0,0];eps=w(48);slots=0
+ elif 'fused_add_rmsnorm' in e:kind=1;row=q(40);bindings=[q(0),q(16),q(32),0,0];eps=w(48);slots=0
+ elif 'fused_qknorm_half_warp' in e:kind=2;row=w(64);bindings=[q(0),q(48),q(56),0,0];eps=w(40);slots=0;p[44:48]=bytes(4);p[68:72]=bytes(4)
+ elif 'fused_rope_kernel' in e:kind=3;row=w(64);bindings=[q(0),q(16),q(24),0,0];eps=0;slots=0;p[68:72]=bytes(4)
+ elif 'store_kvcache_kernel' in e:kind=4;row=w(80);bindings=[q(0)-4096,q(16),q(24),q(32),0];eps=0;slots=q(88);p[84:88]=bytes(4)
+ elif 'act_and_mul_kernel' in e:kind=5;row=w(20);bindings=[q(0),q(8),0,0,0];eps=0;slots=0
+ else:continue
+ print(kind,row,*bindings,slots,eps,len(args),*[x for a in args for x in (a['offset'],a['size'])],p.hex())
+"#;
+    let o = std::process::Command::new("python3")
+        .args(["-c", script, path])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let mut counts = [0; 6];
+    for line in std::str::from_utf8(&o.stdout).unwrap().lines() {
+        let f: Vec<_> = line.split_whitespace().collect();
+        let v: Vec<u64> = f[..10].iter().map(|s| s.parse().unwrap()).collect();
+        let c = Helper {
+            kind: v[0] as u32,
+            rows: v[1] as u32,
+            bindings: v[2..7].try_into().unwrap(),
+            kv_slots: v[7],
+            epsilon_bits: v[8] as u32,
+            reserved: 0,
+        };
+        let l = c.build().unwrap();
+        assert_eq!(l.count, v[9] as u32);
+        let raw = f.last().unwrap().as_bytes();
+        let bytes: Vec<u8> = raw
+            .chunks_exact(2)
+            .map(|v| u8::from_str_radix(std::str::from_utf8(v).unwrap(), 16).unwrap())
+            .collect();
+        for i in 0..l.count as usize {
+            let at: usize = f[10 + 2 * i].parse().unwrap();
+            let len: usize = f[11 + 2 * i].parse().unwrap();
+            assert_eq!(l.ranges[i], [at as u32, len as u32]);
+            assert_eq!(
+                l.argument(i).unwrap(),
+                &bytes[at..at + len],
+                "kind{} call{}",
+                c.kind,
+                counts[c.kind as usize]
+            );
+        }
+        counts[c.kind as usize] += 1;
+    }
+    assert_eq!(counts, [1, 56, 28, 28, 28, 28]);
+}

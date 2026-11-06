@@ -542,6 +542,11 @@ impl<'a> Kernel<'a> {
     }
 }
 
+pub mod attention;
 pub mod channel;
 pub mod ffi;
 pub mod launch;
+
+pub mod gemm;
+pub mod helpers;
+pub mod tensor;

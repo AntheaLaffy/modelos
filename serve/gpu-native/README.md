@@ -120,3 +120,127 @@ after the producer-owned placement has been activated. Paired producer ownership
 canonical compilation, full CPU acceptance, native affine and attention equality
 have passed. These two kernel gates do not qualify an arbitrary-shape native
 Qwen inference provider; host unit success alone is not a GPU result.
+
+
+`gemm::WmmaGemm` constructs the witnessed cuBLAS CUTLASS WMMA 16x16x128
+TN/align8 360-byte Params from live dimensions and tensor addresses. It computes
+iterator strides, tiled geometry and split-K workspace sizes, rather than
+copying a captured Params blob. `mos_native_wmma_parameters` exposes the same
+builder to the owner. Unit coverage compares all 360 bytes and launch grids against 113 independent
+production CUDA records. The epilogue uses a neutral QNaN FMAX threshold and
+BF16 infinity bound; scalar/gather pointers are initialized to null. The ABI is specific to this entry, not arbitrary
+cuBLAS algorithms. Split-K reduction remains a separate launch.
+
+`fixtures.py prepare --wmma-module MODULE` additionally prepares a fresh B5
+WMMA case for the existing one-image GPU suite. Its exact integer-scaled dot
+products give an independent CPU oracle; stock CUDA runs the same cubin with
+freshly constructed arguments. The ModelOS fixture obtains its Params from the
+Rust owner API, then checks actual bytes, input integrity, guards and release.
+This new class gate must pass before it counts as hardware-qualified; its
+presence does not provide a complete native Qwen Step.
+
+
+`helpers.rs` builds six Qwen BF16 helper argument sets from live rows and
+owner bindings: RMSNorm, fused residual RMSNorm, QKNorm, RoPE, KV store and
+SiLU gate multiplication. `mos_native_helper_parameters` returns by-value
+argument ranges for the existing cubin loader, launch geometry and dynamic
+shared memory; it neither posts nor acquires a second channel. The C binding
+order is in `native.h`. TensorPtr row extents are rebuilt for every call.
+
+The engine-source layouts are `sglang/kernels/jit/csrc/elementwise/`
+`qknorm.cuh`, `rope.cuh`, `kvcache.cuh`, and `activation.cuh`; the norm DSL
+TensorPtr boundaries are independently checked against compiler metadata in
+the production loader corpus. The helper unit corpus checks all semantic
+bytes of 169 production calls (1/56/28/28/28/28); only C++ struct padding is
+normalized. Portable cases exercise B5 and 65/513 flattened prefill rows.
+Blackwell SiLU uses 32-byte vectors, 192 workers per row and 256-thread CTAs;
+QK/RoPE persistent work loops permit launch grids without a captured bucket
+or an occupancy query. The owner may later bound those grids for occupancy.
+
+These are ABI unit checks, **not GPU/full-Step qualification**. The original
+KV-store binary has an `__assertfail` relocation; its safe resolver or an open
+source replacement remains necessary before that entry can use the C loader.
+Embedding, attention metadata/prefill and sampling
+still need native Step integration and their respective gates. The build
+owner must retain `mos_native_helper_parameters` in the partial-link roots
+before a C consumer calls it. All hardware gates use the single GPU suite and runner.
+
+
+`WmmaGemm::reduction()` / `mos_native_splitk_parameters` build the cuBLASLt
+BF16 split-K reduction (32x16 threads) from the companion WMMA configuration.
+The source pointer is final output and the WMMA output pointer is partial
+workspace; actual partitions follow rounded K tiles, including when they are
+fewer than requested. Argument0 is 60 bytes, arguments1..20 are 8 bytes at
+64..216. The CUDA scalar pointers are cleared: SASS at entry offsets0x80..0xe0
+loads through them only when parameter44 selects device-scalar mode. Our
+parameter44 is zero, with inline alpha1/beta0. CTAID.X/Y and TID.X/Y index
+columns/rows respectively; parameter36 advances BF16 partial matrices.
+The constructor enforces the binary's signed32 partial-index bounds.
+Unit checks compare 28 production reductions with only the two disabled
+scalar pointers normalized, plus new row counts and nontrivial actual split
+rounding. Hardware execution and exact model gates remain pending; retain
+`mos_native_splitk_parameters` in the canonical partial-link roots to call it.
+
+
+`attention.rs` / `mos_native_attention_parameters` construct both compiled
+Triton grouped-decode stages from live bindings and batch extent. The selected
+Qwen specialization is PAGE_SIZE1, 16 Q heads, 8 KV heads, head128, up to8 KV
+splits, no forced splits/sink/score modifier. Stage1 reads packed QKV with4096
+elements per token; stage2 outputs2048 BF16 elements per token. Intermediate
+FP32 tensors have16x8x128 elements per row, plus16x8 LSE values. The source
+`sglang/kernels/ops/attention/decode_attention.py` derives batch indices from
+program_id0; batch is not a constexpr in these two entries. A B5 launch builds
+fresh grid[5,8,8]/[5,16,1], arguments and QMDs with the existing loader.
+The unit corpus checks all168 staging bytes and .nv.info argument ranges of
+56 production stages. This remains an ABI check; only the previously qualified
+standalone B3 stage2 has run natively. The metadata kernel's MAX_NUM_SEQ *is*
+constexpr: its B4 variant cannot be used for B5. Compile the same engine source
+with a sufficient MAX_NUM_SEQ on the build side, independently of capture.
+Canonical linking needs `mos_native_attention_parameters` retained.
+
+
+The existing build helper now supports source-only attention metadata:
+
+```sh
+/path/to/triton-python serve/gpu-native/fixtures.py compile-metadata OUT \
+  --source /path/to/sglang/kernels/ops/attention/metadata.py --max-sequences 64
+```
+
+It records the engine source hash, SM120 cubin hash, constexpr capacity,
+compiler and dynamic shared requirement. It uses an explicit compiler target,
+without initializing CUDA, running a guest or capturing a program. The same
+MAX_NUM_SEQ64 binary handles any live batch1..64 through masked engine-source
+loads; compile a larger capacity if the owner's admitted batch exceeds it.
+`Metadata::parameters` / `mos_native_metadata_parameters` pack this program's
+live lengths/splits/uneven bindings and hardware core count. Capacity is
+checked against rows, and both compiler scratch pointers are zero. The owner
+must pair capacity with the selected program receipt and apply its shared
+requirement: the newly compiled MAX_NUM_SEQ64 variant requires8B, unlike the
+old captured small variant. Unit loads this source-compiled cubin and packs B5
+through the existing loader. This proves loading/ABI only; metadata GPU/output
+and full-Step exact gates are still required. Retain the metadata C export
+in canonical partial-link roots before integration.
+
+
+`tensor.rs` constructs the existing PyTorch BF16 index-select embedding,
+BF16-to-FP32 logits copy and FP32 `ArgMaxOps<float>` kernels. Their ABIs are
+from `ATen/cuda/detail/{TensorInfo,OffsetCalculator,IntegerDivider}.cuh`,
+`ATen/native/cuda/Reduce.cuh` and `SharedReduceOps.h`. Index-select uses live
+indices TensorInfo size, reduced matrix size1x1024, vocabulary151936, and
+uint32 offsets. Casting supplies explicit c10 BF16/Float types and sizes.
+Argmax builds both fast integer dividers and the full ReduceConfig, including
+actual device core/thread limits, block geometry, split-CTA workspace and
+semaphores. It retains Torch's first-maximum/first-NaN behavior through the
+same production kernel. Empty C++ functors, unused dimensions, stack bytes
+and struct padding are zero, never copied from capture. Unit compares every
+defined field and launch geometry with the three production calls, and checks
+fresh B1/B5/B64 configurations. This is ABI evidence, not output equivalence.
+
+`mos_native_tensor_parameters` returns argument ranges, launch geometry and
+scratch extents. Argmax semaphores must start at zero; GPU release fences
+protect partials and output. The canonical build must retain this export.
+The uint32 TensorIterator variant rejects signed32 byte-offset overflow;
+a different index-width program is needed beyond that bound. Original module
+external symbols still require an actual device fault handler. The old small
+copy's sampling-counter bookkeeping, prefill attention and full Step execution
+remain unimplemented here; no whole-Qwen native gate is claimed.

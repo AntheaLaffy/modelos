@@ -288,3 +288,136 @@ pub unsafe extern "C" fn mos_native_poll(
 pub unsafe extern "C" fn mos_native_put(channel: *const crate::channel::Channel) -> u32 {
     unsafe { (&*channel).put() }
 }
+
+/// Build the witnessed cuBLAS WMMA TN/align8 ABI from live dimensions/pointers.
+/// # Safety
+/// config is valid/aligned; params(360B), grid(3u32) and workspace_bytes are
+/// writable, aligned where typed, and disjoint from each other/config.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_wmma_parameters(
+    config: *const crate::gemm::WmmaGemm,
+    params: *mut u8,
+    grid: *mut u32,
+    workspace_bytes: *mut u64,
+) -> i32 {
+    status((|| {
+        if config.is_null() || params.is_null() || grid.is_null() || workspace_bytes.is_null() {
+            return Err(Error::Invalid);
+        }
+        let launch = unsafe { &*config }.build()?;
+        unsafe {
+            ptr::copy_nonoverlapping(launch.parameters.as_ptr(), params, launch.parameters.len());
+            ptr::copy_nonoverlapping(launch.grid.as_ptr(), grid, 3);
+            ptr::write(workspace_bytes, launch.workspace_bytes);
+        }
+        Ok(())
+    })())
+}
+
+/// Build live Qwen helper arguments. Caller selects the matching compiled entry.
+/// # Safety
+/// config/out are valid aligned disjoint objects; out is writable. A failed
+/// call leaves out unchanged. This does not publish or launch GPU work.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_helper_parameters(
+    config: *const crate::helpers::Helper,
+    out: *mut crate::helpers::HelperLaunch,
+) -> i32 {
+    status((|| {
+        if config.is_null() || out.is_null() {
+            return Err(Error::Invalid);
+        }
+        let launch = unsafe { &*config }.build()?;
+        unsafe {
+            ptr::write(out, launch);
+        }
+        Ok(())
+    })())
+}
+
+/// # Safety
+/// config, params(224 bytes), grid(3 words) are valid aligned/disjoint regions.
+/// Config is the preceding split-K WMMA; its source is the final output,
+/// output the partial workspace. Failed calls leave both outputs unchanged.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_splitk_parameters(
+    config: *const crate::gemm::WmmaGemm,
+    params: *mut u8,
+    grid: *mut u32,
+) -> i32 {
+    status((|| {
+        if config.is_null() || params.is_null() || grid.is_null() {
+            return Err(Error::Invalid);
+        }
+        let launch = unsafe { &*config }.reduction()?;
+        unsafe {
+            ptr::copy_nonoverlapping(launch.parameters.as_ptr(), params, 224);
+            ptr::copy_nonoverlapping(launch.grid.as_ptr(), grid, 3);
+        }
+        Ok(())
+    })())
+}
+
+/// # Safety
+/// config/out are valid aligned/disjoint objects, out writable. Stage1/2 must
+/// use the documented matching Qwen Triton specialization. Failed calls leave
+/// out unchanged. Data buffers/fences remain the owner responsibility.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_attention_parameters(
+    config: *const crate::attention::DecodeAttention,
+    stage: u32,
+    out: *mut crate::attention::AttentionLaunch,
+) -> i32 {
+    status((|| {
+        if config.is_null() || out.is_null() {
+            return Err(Error::Invalid);
+        }
+        let launch = unsafe { &*config }.build(stage)?;
+        unsafe {
+            ptr::write(out, launch);
+        }
+        Ok(())
+    })())
+}
+
+/// # Safety
+/// config and params(64B) are valid aligned/disjoint objects. The selected
+/// engine-source metadata program must have the declared MAX_NUM_SEQ capacity;
+/// its compiler receipt supplies dynamic shared, rather than a shape guess.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_metadata_parameters(
+    config: *const crate::attention::Metadata,
+    params: *mut u8,
+) -> i32 {
+    status((|| {
+        if config.is_null() || params.is_null() {
+            return Err(Error::Invalid);
+        }
+        let data = unsafe { &*config }.parameters()?;
+        unsafe {
+            ptr::copy_nonoverlapping(data.as_ptr(), params, 64);
+        }
+        Ok(())
+    })())
+}
+
+/// # Safety
+/// config/out are valid aligned/disjoint objects. Caller owns complete buffer
+/// extents, initializes any required semaphore buffer to zero, and retains
+/// workspace/mappings until the actual GPU release. Failed output is unchanged.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_tensor_parameters(
+    config: *const crate::tensor::TensorKernel,
+    out: *mut crate::tensor::TensorLaunch,
+) -> i32 {
+    status((|| {
+        if config.is_null() || out.is_null() {
+            return Err(Error::Invalid);
+        }
+        let launch = unsafe { &*config }.build()?;
+        unsafe {
+            ptr::write(out, launch);
+        }
+        Ok(())
+    })())
+}

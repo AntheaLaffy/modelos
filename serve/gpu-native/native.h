@@ -63,6 +63,86 @@ int mos_native_prepare(const u8 *cubin, size_t cubin_bytes,
 int mos_native_qmd(const struct mos_native_launch *, u32 qmd[96],
                    u8 *constant0, size_t constant0_bytes);
 int mos_native_pushbuffer(u64 qmd_address, u32 push[8]);
+/* Witnessed cuBLAS CUTLASS WMMA 16x16x128 TN/align8, alpha=1/beta=0.
+ * Splits>1 writes BF16 partial matrices; reduction is a separate launch. */
+struct mos_native_wmma {
+    u32 rows, columns, inner, splits;
+    u64 input, weight, source, output;
+};
+#define MOS_NATIVE_WMMA_PARAMETER_BYTES 360
+#define MOS_NATIVE_WMMA_DYNAMIC_SHARED 16896
+int mos_native_wmma_parameters(const struct mos_native_wmma *, u8 params[360],
+                               u32 grid[3], u64 *workspace_bytes);
+/* Reduction after a split-K WMMA fence. Same config: source=final output,
+ * output=partial workspace. Actual partitions come from K/splits, not the
+ * requested split count. Arguments are [0,60] then twenty u64 at64..216;
+ * launch block32x16x1. Host scalar mode has no CUDA stack dependencies. */
+#define MOS_NATIVE_SPLITK_PARAMETER_BYTES 224
+int mos_native_splitk_parameters(const struct mos_native_wmma *, u8 params[224],
+                                 u32 grid[3]);
+/* Source-defined Qwen BF16 helpers, hidden1024/head128/MLP3072.
+ * Binding order: RMS(input,weight,out), ADD_RMS(hidden,residual,weight),
+ * QK(qkv,q_weight,k_weight), ROPE(qkv,cos_sin,positions_i64),
+ * KV(qkv,k_cache,v_cache,slots_i64), SILU(gate_up,out). */
+enum mos_native_helper_kind {
+    MOS_NATIVE_RMS=0, MOS_NATIVE_ADD_RMS=1, MOS_NATIVE_QK=2,
+    MOS_NATIVE_ROPE=3, MOS_NATIVE_KV=4, MOS_NATIVE_SILU=5
+};
+struct mos_native_helper {
+    u32 kind, rows;
+    u64 bindings[5], kv_slots;
+    u32 epsilon_bits, reserved;
+};
+struct mos_native_helper_launch {
+    u8 data[104];
+    u32 ranges[5][2], count, grid[3], block[3], dynamic_shared;
+};
+/* Each range supplies one mos_native_argument to the existing loader.
+ * KV slots must be in bounds; original KV cubin still needs __assertfail
+ * resolution. No GPU qualification is implied by argument construction. */
+int mos_native_helper_parameters(const struct mos_native_helper *,
+                                 struct mos_native_helper_launch *);
+/* Qwen Triton grouped decode attention: Q16/KV8/head128/MAX_SPLITS8,
+ * PAGE_SIZE1, no sink/score modifier/forced splits. Splits and indptr are
+ * live device buffers; owner validates row lengths/indices and extents.
+ * Do not reuse MAX_NUM_SEQ4 metadata code for B5; metadata is a separate
+ * build-side source specialization and must cover all rows. */
+struct mos_native_attention {
+    u32 rows, reserved;
+    u64 qkv, k, v, indptr, indices, mid, lse, splits, uneven, output;
+};
+struct mos_native_attention_launch {
+    u8 data[168];
+    u32 ranges[29][2], count, grid[3], block[3], dynamic_shared;
+};
+int mos_native_attention_parameters(const struct mos_native_attention *, u32 stage,
+                                    struct mos_native_attention_launch *);
+/* Same engine metadata source, compiled with num_group1 and a sufficient
+ * power-of-two MAX_NUM_SEQ. Grid1/block128; dynamic shared comes from the
+ * compiler receipt (MAX_NUM_SEQ64 currently needs8B), never assume old0B.
+ * By-value ranges: 0:8,8:8,16:4,20:4,24:4,28:4,32:4,40:8,48:8,56:8. */
+struct mos_native_metadata {
+    u32 rows, max_sequences, device_cores, reserved;
+    u64 splits, lengths, uneven;
+};
+int mos_native_metadata_parameters(const struct mos_native_metadata *, u8 params[64]);
+/* Source-defined Torch helper specializations: BF16 embedding(V151936,D1024),
+ * BF16 logits -> FP32, FP32 ArgMaxOps<float> -> first-index i64.
+ * Argmax follows ReduceConfig's device cores/thread-limit policy and reports
+ * partial/semaphore extents; initialize semaphores to zero before launch.
+ * TensorIterator uint32 variant requires signed32 byte offsets. */
+enum mos_native_tensor_kind { MOS_NATIVE_EMBEDDING=0, MOS_NATIVE_CAST=1, MOS_NATIVE_ARGMAX=2 };
+struct mos_native_tensor {
+    u32 kind, rows, device_cores, max_threads_per_sm;
+    u64 input, output, weight, workspace, semaphores;
+};
+struct mos_native_tensor_launch {
+    u8 data[1064];
+    u32 ranges[7][2], count, grid[3], block[3], dynamic_shared;
+    u64 workspace_bytes, semaphore_bytes;
+};
+int mos_native_tensor_parameters(const struct mos_native_tensor *,
+                                 struct mos_native_tensor_launch *);
 /* Acceptance fixture: caller must have activated the declared placement and
  * fenced the captured provider. Failure retains objects/channel until reset;
  * do not continue serving after a nonzero return. Build includes fixture.c and
