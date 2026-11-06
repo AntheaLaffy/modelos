@@ -175,3 +175,61 @@ GPU-clock post-to-observed-fence intervals, text counters and helper handoff
 intervals. Default serving leaves timing disabled. These overlapping wall/CPU
 intervals must not be summed as an exclusive causal decomposition. Boot logs
 separately report disk-read and CRC time without changing disk bytes or checks.
+
+## Source-built text, review fixes and compatible CRC (2026-11-06)
+
+Kernel `a9c27c960fddad233f3d1e26cf6edb48c06b8cb9e2ff68ef1259da09c91be2ce`,
+Linux41b22d4d0, sourcee11f2ee. Text AOT is now compiled from canonical sources
+and its source/tool/object hashes are in build-done.json. The disk remains
+37f76718. The same image passed the complete CPU suite including5% netem and
+six bad/absent disks, and both GPU sides passed16644 exact IDs and final texts.
+The reviewer source witnesses and test scope are recorded in handoff/reviews.md.
+New eight-vCPU acceptance does not qualify alternate CPU topologies/features
+or production Qwen object/PTE relocation.
+
+Two sequential complete HTTP/SSE requests per shape; medians in milliseconds:
+
+| Shape | New complete | Control complete |
+|---|---:|---:|
+| 128/128 B1 | 174.119 | 173.831 |
+| 128/128 B64 | 356.427 | 358.454 |
+| 64/1 B1 | 3.313 | 2.251 |
+| 512/1 B1 | 6.042 | 5.167 |
+
+Five alternating per-file mincore-cold starts per side: QEMU spawn to first
+token medians11.665067914/37.778140926s new/control; guest resume medians
+8.340750604/5.907336777s. First token IDs matched. The new payload is read
+after guest resume; the control's QEMU loader runs before it. Both boundaries
+are retained, with no final-table or causal OS speedup claim. Raw evidence:
+`/workspaces/modelos/jobs/merge-review-gpu-r1/pair-done.json`.
+
+For2876921392B of payload, the new five-cold-run boot-stage medians are
+2.387181977s read and0.986697251s CRC. Before slicing-by-eight, two observed
+CRC intervals were3.798/3.727s; all36 actual-source length/alignment probes
+match zlib's IEEE checksum. This measures CRC work separately and does not
+attribute all cold-start change to it. Remaining short-request overhead is
+measured synchronous worker role commands; cold resume remains above control.
+
+## Per-request component observations before the review bundle
+
+`merge-profile-r1/profile-r2-done.json` passed both full exact sides on the
+previous9c226a72 image, after the synthetic Step work was excluded. Instrumentation
+was opt-in; the intervals below overlap and have different clock boundaries.
+B1 decode GPU-clock post-to-observed-fence averages were about1.318/1.320ms
+per Step new/control. New helper role-command wall time was1.02–1.23ms per
+admission, while mailbox-post-to-entry was4–86us and completion-to-owner
+observation about0.5–1us. The helper encodes admission text; detokenization
+runs on the owner. This points to synchronous role transitions/serial traces
+for the remaining short-request gap, not per-token helper wake or GPU arithmetic.
+
+For the two B1 requests, new owner active-round totals were165.267/164.791ms;
+TCP/NIC poll23.952/29.628ms, send14.462/12.783ms, event/detokenization
+13.721/12.865ms, and flush21.884/28.094ms. Much of this polling runs while
+the GPU works: these totals must not be added to GPU time. Actual tokenizer
+intervals were1.494/0.363ms; the second reflects warmed algorithm caches.
+The old control's gateway measured3.966/2.634ms task CPU time, including
+1.221/1.150ms TCP and0.407/0.414ms detokenizer CPU. Its separate core
+CPU accounting includes synchronous GPU waiting and is not an exclusive split.
+Old compiled-generator QEMU+same-Tgid-vhost aggregate CPU costs are void per
+the repo review; none of the request latencies or per-vCPU idle counters above
+are relabelled as those cost measurements.
