@@ -17,6 +17,8 @@ with tempfile.TemporaryDirectory() as t:
  for r in m['programs']:
   assert r['offset']%4096==0 and data[r['offset']:r['offset']+r['bytes']]==source.read_bytes()
   assert 'path' not in r and 'va' not in r and 'qmd' not in r
+ assert m['programs'][0]['offset']==m['programs'][1]['offset']
+ assert len(data)==source.stat().st_size
  assert len(m['programs'])==2 and m['payload']['sha256']==hashlib.sha256(data).hexdigest()
  for i,bad in enumerate([[],[entries[0],entries[0]],[dict(entries[0],entry='bad\x00name')],
                          [dict(entries[0],sha256='0'*64)]]):
@@ -90,5 +92,5 @@ fn native_catalogue_entries_load_with_only_the_real_assertion_import() {
         .unwrap();
         count += 1;
     }
-    assert_eq!(count, 20);
+    assert_eq!(count, 29);
 }

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! Fresh cuBLAS CUTLASS tensor-op arguments for the four Qwen prefill linears.
-//! These are ordinary production binaries, not ModelOS arithmetic kernels.
-//! UniversalParamsBase, pitch-linear access iterator and output iterator
-//! constructors define every shape/stride field. No captured launch is input.
+//! Source CUTLASS tensor-op Params for ordinary cuBLAS BF16 linears.
+//! UniversalParamsBase and iterator constructors define every live field.
 use crate::{Error, Result};
 #[repr(u32)]
 #[derive(Clone, Copy)]
@@ -12,6 +10,18 @@ pub enum Kind {
     GateUp,
     Down,
 }
+#[derive(Clone, Copy)]
+pub enum Variant {
+    Tile128x128K32FourStage,
+    Tile256x128K32ThreeStage,
+    Tile64x64K32TenStage,
+    Tile64x64K64SixStage,
+    Tile64x64K32SixStage,
+    Tile128x64K64ThreeStage,
+    Tile128x64K32SixStage,
+    Tile64x128K64ThreeStage,
+    Tile128x256K32ThreeStage,
+}
 #[repr(C)]
 pub struct TensorGemm {
     pub kind: Kind,
@@ -20,27 +30,66 @@ pub struct TensorGemm {
     pub weight: u64,
     pub output: u64,
 }
+pub struct TensorMatrix {
+    pub variant: Variant,
+    pub rows: u32,
+    pub columns: u32,
+    pub inner: u32,
+    pub splits: u32,
+    pub input: u64,
+    pub weight: u64,
+    pub source: u64,
+    pub output: u64,
+    /// Nonzero selects serial split-K into output, with owner-zeroed GPU
+    /// semaphores. Zero selects the ordinary parallel partials/reduction.
+    pub semaphore: u64,
+}
 pub struct TensorLaunch {
     pub parameters: [u8; 440],
     pub grid: [u32; 3],
     pub block: [u32; 3],
     pub dynamic_shared: u32,
+    pub workspace_bytes: u64,
+    pub semaphore_bytes: u64,
 }
-fn word(p: &mut [u8; 440], at: usize, value: u32) {
-    p[at..at + 4].copy_from_slice(&value.to_le_bytes());
+fn word(p: &mut [u8; 440], at: usize, v: u32) {
+    p[at..at + 4].copy_from_slice(&v.to_le_bytes());
 }
-fn wide(p: &mut [u8; 440], at: usize, value: i64) {
-    p[at..at + 8].copy_from_slice(&value.to_le_bytes());
+fn wide(p: &mut [u8; 440], at: usize, v: i64) {
+    p[at..at + 8].copy_from_slice(&v.to_le_bytes());
 }
 impl TensorGemm {
-    /// BF16 row-major input times row-major weight transposed, alpha1/beta0.
-    /// No split-K or device scalar/gather modes. Current-row and weight object
-    /// extents must be validated/pinned by the owner before publishing Ops.
     pub fn build(&self) -> Result<TensorLaunch> {
-        let (n, k, tm, tn, tk, iter_a, iter_b, increments, threads, shared) = match self.kind {
-            Kind::Qkv => (
-                4096u32,
-                1024u32,
+        let (n, k, variant) = match self.kind {
+            Kind::Qkv => (4096, 1024, Variant::Tile128x128K32FourStage),
+            Kind::Output => (1024, 2048, Variant::Tile64x64K32TenStage),
+            Kind::GateUp => (6144, 1024, Variant::Tile256x128K32ThreeStage),
+            Kind::Down => (1024, 3072, Variant::Tile64x64K64SixStage),
+        };
+        TensorMatrix {
+            variant,
+            rows: self.rows,
+            columns: n,
+            inner: k,
+            splits: 1,
+            input: self.input,
+            weight: self.weight,
+            source: self.output,
+            output: self.output,
+            semaphore: 0,
+        }
+        .build()
+    }
+}
+impl TensorMatrix {
+    /// BF16 X times W-transpose, alpha1/beta0. Split-K writes BF16 partials;
+    /// run the matching source reduction after its GPU fence. The owner holds
+    /// every complete input/output/workspace extent through the final release.
+    pub fn build(&self) -> Result<TensorLaunch> {
+        // Name dimensions are cuBLAS N x M. Entries use CUTLASS row-major A,
+        // column-major B, eight-element accesses and source output thread maps.
+        let (tn, tm, tk, step_a, step_b, epi, threads, shared) = match self.variant {
+            Variant::Tile128x128K32FourStage => (
                 128u32,
                 128u32,
                 32u32,
@@ -50,9 +99,17 @@ impl TensorGemm {
                 128,
                 65536,
             ),
-            Kind::Output => (
-                1024,
-                2048,
+            Variant::Tile256x128K32ThreeStage => (
+                256,
+                128,
+                32,
+                16,
+                48,
+                [2, 4, 2, 2, 16, 128, 256, 32],
+                256,
+                73728,
+            ),
+            Variant::Tile64x64K32TenStage => (
                 64,
                 64,
                 32,
@@ -62,21 +119,7 @@ impl TensorGemm {
                 128,
                 81920,
             ),
-            Kind::GateUp => (
-                6144,
-                1024,
-                128,
-                256,
-                32,
-                16,
-                48,
-                [2, 4, 2, 2, 16, 128, 256, 32],
-                256,
-                73728,
-            ),
-            Kind::Down => (
-                1024,
-                3072,
+            Variant::Tile64x64K64SixStage => (
                 64,
                 64,
                 64,
@@ -86,18 +129,78 @@ impl TensorGemm {
                 128,
                 98304,
             ),
+            Variant::Tile64x64K32SixStage => (
+                64,
+                64,
+                32,
+                16,
+                16,
+                [2, 8, 2, 2, 16, 64, 128, 32],
+                128,
+                49152,
+            ),
+            Variant::Tile128x64K64ThreeStage => (
+                128,
+                64,
+                64,
+                24,
+                56,
+                [2, 4, -2, -2, 16, 64, 128, 32],
+                128,
+                73728,
+            ),
+            Variant::Tile128x64K32SixStage => (
+                128,
+                64,
+                32,
+                16,
+                48,
+                [2, 4, -2, -2, 16, 64, 128, 32],
+                128,
+                73728,
+            ),
+            Variant::Tile64x128K64ThreeStage => (
+                64,
+                128,
+                64,
+                56,
+                24,
+                [2, 8, 2, 2, 16, 128, 256, 32],
+                128,
+                73728,
+            ),
+            Variant::Tile128x256K32ThreeStage => (
+                128,
+                256,
+                32,
+                48,
+                16,
+                [2, 4, -2, -2, 16, 384, 512, 64],
+                256,
+                73728,
+            ),
         };
-        if self.rows == 0 || self.rows > i32::MAX as u32 / n {
+        let (m, n, k, splits) = (self.rows, self.columns, self.inner, self.splits);
+        if m == 0
+            || n < 96
+            || n % 16 != 0
+            || k == 0
+            || k % 64 != 0
+            || splits == 0
+            || splits > 65535
+            || u64::from(m) * u64::from(n) > i32::MAX as u64
+            || u64::from(m) * u64::from(k) > i32::MAX as u64
+            || u64::from(n) * u64::from(k) > i32::MAX as u64
+        {
             return Err(Error::Invalid);
         }
-        for address in [self.input, self.weight, self.output] {
-            if address == 0 || address & 15 != 0 || address >= 1 << 57 {
+        for p in [self.input, self.weight, self.source, self.output] {
+            if p == 0 || p & 15 != 0 || p >= 1 << 57 {
                 return Err(Error::Invalid);
             }
         }
-        let tiled_m = self.rows.div_ceil(tm);
+        let tiled_m = m.div_ceil(tm);
         let tiled_n = n.div_ceil(tn);
-        // CUTLASS GemmIdentityThreadblockSwizzle<8>::get_log_tile.
         let log = if tiled_n >= 6 {
             3
         } else if tiled_n >= 3 {
@@ -107,43 +210,61 @@ impl TensorGemm {
         } else {
             0
         };
-        let tile = 1 << log;
+        let swizzle = 1 << log;
+        let k_size = (u64::from(k).div_ceil(u64::from(splits)) + 63) & !63;
+        let tiled_k = u64::from(k).div_ceil(k_size);
+        let serial = self.semaphore != 0;
+        if serial && (splits <= 1 || self.semaphore & 3 != 0 || self.semaphore >= 1 << 57) {
+            return Err(Error::Invalid);
+        }
+        let stride = if splits > 1 && !serial {
+            u64::from(m) * u64::from(n)
+        } else {
+            0
+        };
+        if tiled_n.div_ceil(swizzle) > 65535
+            || tiled_k > 65535
+            || stride * tiled_k > i32::MAX as u64
+        {
+            return Err(Error::Bounds);
+        }
         let mut p = [0u8; 440];
-        for (at, value) in [
-            (0, self.rows),
+        for (at, v) in [
+            (0, m),
             (4, n),
             (8, k),
             (12, tiled_m),
             (16, tiled_n),
-            (20, 1),
+            (20, tiled_k as u32),
             (24, log),
-            (32, 1),
-            (36, k),
+            (28, u32::from(splits > 1 && !serial)),
+            (32, splits),
+            (36, k_size as u32),
         ] {
-            word(&mut p, at, value);
+            word(&mut p, at, v);
         }
-        // Universal mode=kGemm, one K partition. Workspace/semaphore/batch
-        // strides and every unused scalar/gather pointer remain zero.
-        for (base, iterations) in [(56, iter_a), (88, iter_b)] {
-            for (off, value) in [
+        wide(&mut p, 40, stride as i64);
+        wide(&mut p, 48, self.semaphore as i64);
+        for (base, steps) in [(56, step_a), (88, step_b)] {
+            for (off, v) in [
                 (0, i64::from(k)),
                 (8, i64::from(k) * if tk == 32 { 16 } else { 8 }),
-                (16, 2 * i64::from(tk) - iterations * i64::from(k)),
+                (16, 2 * i64::from(tk) - steps * i64::from(k)),
                 (24, 2 * i64::from(tk)),
             ] {
-                wide(&mut p, base + off, value);
+                wide(&mut p, base + off, v);
             }
         }
         for base in [120, 184] {
-            for (i, multiple) in increments.into_iter().enumerate() {
+            for (i, multiple) in epi.into_iter().enumerate() {
                 wide(&mut p, base + 8 * i, multiple * i64::from(n));
             }
         }
-        // The cuBLAS extended epilogue carries host-mode alpha and a neutral
-        // BF16 QNaN activation bound. A zero bound would introduce a ReLU.
+        // Neutral (no-ReLU) BF16 QNaN bound, scalar host alpha1/beta0. All
+        // inactive device scalar/batch/gather modes and pointers stay zero.
         word(&mut p, 312, 1f32.to_bits());
         word(&mut p, 336, 0x7fff);
-        for (i, address) in [self.input, self.weight, self.output, self.output]
+        for (i, address) in [self.input, self.weight, self.source, self.output]
             .into_iter()
             .enumerate()
         {
@@ -151,9 +272,15 @@ impl TensorGemm {
         }
         Ok(TensorLaunch {
             parameters: p,
-            grid: [tiled_m * tile, tiled_n.div_ceil(tile), 1],
+            grid: [tiled_m * swizzle, tiled_n.div_ceil(swizzle), tiled_k as u32],
             block: [threads, 1, 1],
             dynamic_shared: shared,
+            workspace_bytes: stride * tiled_k * 2,
+            semaphore_bytes: if serial {
+                u64::from(tiled_m) * u64::from(tiled_n) * 4
+            } else {
+                0
+            },
         })
     }
 }

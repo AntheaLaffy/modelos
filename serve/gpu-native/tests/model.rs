@@ -71,15 +71,35 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
     for (rows, outputs, splits) in [(1, 1, 1), (5, 5, 8), (65, 5, 8), (513, 1, 8), (8192, 64, 1)] {
         let f = forward(rows, outputs, splits);
         let last: Vec<_> = (0..outputs).map(|i| (i + 1) * rows / outputs - 1).collect();
-        let mut seen = [0u32; 19];
+        let mut seen = [0u32; 28];
         let mut copies = 0;
-        let mut linear = 0;
+        let mut linears = 0;
+        let mut resets = 0;
         f.build(&last, |op| {
             match op {
                 Op::Kernel(k) => {
                     seen[k.role as usize] += 1;
                     assert!(!k.grid.contains(&0));
                     assert!(!k.block.contains(&0));
+                    let linear = matches!(
+                        k.role,
+                        Role::Gemm
+                            | Role::Gemv
+                            | Role::Wmma32K128
+                            | Role::Wmma32K64
+                            | Role::Wmma16OneStage
+                    ) || k.role as u32 >= Role::PrefillQkv as u32
+                        && k.role != Role::Prefill;
+                    if linear {
+                        linears += 1;
+                        let expected_rows = if linears == 113 { outputs } else { rows };
+                        if k.role == Role::Gemv {
+                            assert_eq!(expected_rows, 1);
+                            assert_eq!(k.block.iter().product::<u32>(), 64);
+                        } else {
+                            assert_eq!(word(k.parameters, 0), expected_rows);
+                        }
+                    }
                     match k.role {
                         Role::Embedding => {
                             assert_eq!(wide(k.parameters, 0), f.residual);
@@ -88,18 +108,6 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                         Role::Metadata => {
                             assert_eq!(wide(k.parameters, 0), f.splits);
                             assert_eq!(k.shared, 16);
-                        }
-                        Role::Gemm => {
-                            assert_eq!(k.block, [32, 1, 1]);
-                            linear += 1;
-                            assert_eq!(
-                                word(k.parameters, 0),
-                                if f.phase == 0 || linear == 113 {
-                                    outputs
-                                } else {
-                                    rows
-                                }
-                            );
                         }
                         Role::Argmax => {
                             assert_eq!(wide(k.parameters, 1000), f.logits_f32);
@@ -115,46 +123,59 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                     bytes,
                 } => {
                     if bytes != 2048 {
-                        assert_eq!(source, f.counter_zero);
-                        assert_eq!(destination, f.counters);
-                        assert_eq!(bytes, outputs * 4);
-                        assert_eq!(outputs, 1);
-                        return Ok(());
+                        assert_eq!((source, destination), (f.counter_zero, f.counters));
+                        assert_eq!(bytes, if rows == 8192 { 1024 } else { outputs * 4 });
+                        resets += 1;
+                    } else {
+                        assert_eq!(source, f.hidden + u64::from(last[copies]) * 2048);
+                        assert_eq!(destination, f.selected + copies as u64 * 2048);
+                        copies += 1;
                     }
-                    assert_eq!(source, f.hidden + last[copies] as u64 * 2048);
-                    assert_eq!(destination, f.selected + copies as u64 * 2048);
-                    assert_eq!(bytes, 2048);
-                    copies += 1;
                 }
-            };
+            }
             Ok(())
         })
         .unwrap();
-        assert_eq!(
-            seen,
-            [
-                1,
-                1,
-                if f.phase == 0 { 1 } else { 113 },
-                28,
-                28,
-                28,
-                if f.phase == 1 { 28 } else { 0 },
-                if f.phase == 1 { 28 } else { 0 },
-                56,
-                28,
-                if f.phase == 1 && splits > 1 { 28 } else { 0 },
-                f.phase,
-                1,
-                1,
-                if f.phase == 0 { 28 } else { 0 },
-                if f.phase == 0 { 28 } else { 0 },
-                if f.phase == 0 { 28 } else { 0 },
-                if f.phase == 0 { 28 } else { 0 },
-                if f.phase == 0 { 28 } else { 0 }
-            ]
-        );
+        assert_eq!(linears, 113);
         assert_eq!(copies, outputs as usize);
+        assert_eq!(seen[Role::Embedding as usize], 1);
+        assert_eq!(seen[Role::Rms as usize], 1);
+        assert_eq!(seen[Role::Qk as usize], 28);
+        assert_eq!(seen[Role::Rope as usize], 28);
+        assert_eq!(seen[Role::Kv as usize], 28);
+        assert_eq!(seen[Role::AddRms as usize], 56);
+        assert_eq!(seen[Role::Silu as usize], 28);
+        assert_eq!(seen[Role::Metadata as usize], f.phase);
+        assert_eq!(
+            seen[Role::Prefill as usize],
+            if f.phase == 0 { 28 } else { 0 }
+        );
+        assert_eq!(
+            seen[Role::Attention1 as usize],
+            if f.phase == 1 { 28 } else { 0 }
+        );
+        assert_eq!(
+            seen[Role::Attention2 as usize],
+            if f.phase == 1 { 28 } else { 0 }
+        );
+        assert_eq!(
+            seen[Role::SplitK as usize],
+            match rows {
+                5 => 28,
+                65 => 56,
+                _ => 0,
+            }
+        );
+        assert_eq!(
+            resets,
+            if rows == 8192 {
+                28
+            } else if outputs == 1 {
+                1
+            } else {
+                0
+            }
+        );
     }
 }
 #[test]
@@ -367,4 +388,24 @@ fn forward_c_abi_and_callback_failure_do_not_publish_partial_work() {
         );
         assert_eq!(count, 1);
     }
+}
+
+#[test]
+fn serial_library_branch_requires_a_real_zero_source_and_semaphore_binding() {
+    let mut f = forward(8192, 64, 8);
+    f.counters = 0;
+    let last: Vec<_> = (0..64).map(|i| (i + 1) * 128 - 1).collect();
+    let mut seen_serial = false;
+    assert_eq!(
+        f.build(&last, |op| {
+            if let Op::Kernel(k) = op {
+                if k.role == Role::Tensor128x256K32 {
+                    seen_serial = true;
+                }
+            }
+            Ok(())
+        }),
+        Err(Error::Invalid)
+    );
+    assert!(!seen_serial);
 }

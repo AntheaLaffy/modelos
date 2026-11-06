@@ -93,12 +93,18 @@ def layout(weights, programs):
         raise ValueError("Missing or duplicate native kernel class")
     rope_offset, rope_bytes = align(PAGE + weight_bytes), 40960 * 128 * 4
     program_offset = align(rope_offset + rope_bytes)
-    kernels, ranges = [], []
+    kernels, ranges, modules = [], [], {}
     for row in programs["programs"]:
         if row["entry"] != expected_programs[row["role"]] or row["offset"] % PAGE:
             raise ValueError("Native program symbol or alignment differs")
         lo, hi = extent(row, program_bytes)
-        ranges.append((lo, hi))
+        span=(lo,hi)
+        if span in modules:
+            if not row.get("sha256") or row["sha256"]!=modules[span]:
+                raise ValueError("Native program alias has different ELF identity")
+        else:
+            modules[span]=row.get("sha256")
+            ranges.append(span)
         kernels.append(dict(row, offset=program_offset + lo))
     ranges.sort()
     if (

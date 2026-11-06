@@ -122,14 +122,31 @@ PRODUCTION = [
         "_ZN7cutlass7Kernel2I66cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_64x6_tn_align8EEvNT_6ParamsE",
         "1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6",
     ),
+    ("gemv","gemv.cubin","_ZN8internal5gemvx6kernelIii13__nv_bfloat16S2_S2_fLb0ELb1ELb1ELb0ELi6ELb0E18cublasGemvParamsExIi30cublasGemvTensorStridedBatchedIKS2_ES6_S4_IS2_EfEEENSt9enable_ifIXntT5_EvE4typeET11_","dc4d0f9a9a0ed68a6d9bd2e7abc19d7a8cf6de5609bcc71d0f56aaa7b9343b75"),
+    ("gemm_w32_k128","module-203-44.cubin","_ZN7cutlass7Kernel2I68cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_128x2_tn_align8EEvNT_6ParamsE","6bdc5d10d01e5a6a75c5916d42f881d9b04ae720fe89c3481b73f44838aa1148"),
+    ("gemm_w32_k64","module-203-44.cubin","_ZN7cutlass7Kernel2I67cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_64x2_tn_align8EEvNT_6ParamsE","6bdc5d10d01e5a6a75c5916d42f881d9b04ae720fe89c3481b73f44838aa1148"),
+    ("gemm_w16_stage1","module-203-44.cubin","_ZN7cutlass7Kernel2I68cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x1_tn_align8EEvNT_6ParamsE","6bdc5d10d01e5a6a75c5916d42f881d9b04ae720fe89c3481b73f44838aa1148"),
+    ("gemm_t64_k32_s6","module-203-36.cubin","_ZN7cutlass7Kernel2I66cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x64_32x6_tn_align8EEvNT_6ParamsE","1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6"),
+    ("gemm_t128x64_k64","module-203-36.cubin","_ZN7cutlass7Kernel2I67cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8EEvNT_6ParamsE","1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6"),
+    ("gemm_t128x64_k32","module-203-36.cubin","_ZN7cutlass7Kernel2I67cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_32x6_tn_align8EEvNT_6ParamsE","1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6"),
+    ("gemm_t64x128_k64","module-203-36.cubin","_ZN7cutlass7Kernel2I67cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x128_64x3_tn_align8EEvNT_6ParamsE","1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6"),
+    ("gemm_t128x256_k32","module-203-36.cubin","_ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_tn_align8EEvNT_6ParamsE","1c54dc88b4166bc8c73c55acdedfa9b8634caea3bd41c5735b433374564394a6"),
 ]
 
 
-def collect(production, metadata, fault):
+def collect(production, metadata, fault, gemv=None):
+    if gemv is None:
+        raise ValueError("Missing source GEMV producer input")
+    gemv=Path(gemv)
+    g=read_json((gemv/"gemv.json").read_bytes())
+    expected_gemv=next(r for r in PRODUCTION if r[0]=="gemv")
+    if (g.get("format")!="modelos-source-gemv-v1" or g.get("pass_") is not True
+        or g.get("entry")!=expected_gemv[2] or g.get("cubin_sha256")!=expected_gemv[3]):
+        raise ValueError("Different original GEMV input")
     entries = [
         dict(
             role=role,
-            path=Path(production) / file,
+            path=(gemv if role=="gemv" else Path(production)) / file,
             entry=entry,
             sha256=sha,
             provenance="pinned production kernel; no captured parameters",
@@ -209,8 +226,15 @@ def pack(entries, output):
     partial = output / "programs.bin.next"
     objects = []
     try:
+        shared={}
         with partial.open("xb") as payload:
             for row in entries:
+                if row["sha256"] in shared:
+                    offset,size=shared[row["sha256"]]
+                    if digest(row["path"])!=row["sha256"]:
+                        raise ValueError("Aliased cubin changed during packing")
+                    objects.append(dict({k:v for k,v in row.items() if k!="path"},offset=offset,bytes=size))
+                    continue
                 offset = (payload.tell() + 4095) & ~4095
                 payload.write(bytes(offset - payload.tell()))
                 observed, size = hashlib.sha256(), 0
@@ -221,6 +245,7 @@ def pack(entries, output):
                         size += len(data)
                 if observed.hexdigest() != row["sha256"]:
                     raise ValueError("Native cubin changed during packing")
+                shared[row["sha256"]]=(offset,size)
                 objects.append(
                     dict({k: v for k, v in row.items() if k != "path"}, offset=offset, bytes=size)
                 )
@@ -242,5 +267,5 @@ def pack(entries, output):
         raise
 
 
-def prepare(production, metadata, argmax, fault, output):
-    return pack(collect(production, metadata, argmax, fault), output)
+def prepare(production, metadata, fault, output, *, gemv):
+    return pack(collect(production, metadata, fault, gemv), output)

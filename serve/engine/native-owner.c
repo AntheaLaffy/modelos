@@ -8,11 +8,11 @@
 #include "native-image.h"
 #include "native-forward.h"
 #include "native-image-data.h"
-#define SOURCE_KERNELS 19U
+#define SOURCE_KERNELS 28U
 #define SOURCE_FRAMES 512U
 #define SOURCE_FRAME_BYTES 4096U
 #define SOURCE_COMMAND_BYTES 65536U
-#define SOURCE_ROWS 1024U
+#define SOURCE_ROWS 8192U
 #define SOURCE_KV_SLOTS 16385U
 #define SOURCE_SEQUENCE 1152U
 struct source_object {struct mos_object_id id;u64 physical,bytes,va,map;u32 tier;bool allocated,mapped;};
@@ -36,7 +36,9 @@ static struct {
 } source_model;
 static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm","rope","kv_store",
     "attention1","attention2","add_rms_norm","silu","splitk","metadata","argmax","cast","prefill_attention",
-    "prefill_qkv_gemm","prefill_output_gemm","prefill_gate_up_gemm","prefill_down_gemm"};
+    "prefill_qkv_gemm","prefill_output_gemm","prefill_gate_up_gemm","prefill_down_gemm",
+    "gemv","gemm_w32_k128","gemm_w32_k64","gemm_w16_stage1","gemm_t64_k32_s6",
+    "gemm_t128x64_k64","gemm_t128x64_k32","gemm_t64x128_k64","gemm_t128x256_k32"};
 static int source_wait_map(u64 ticket) {
     u64 end=role_now_ns()+5ULL*1000000000;
     for (;;) {int rc=mos_role_gpu_poll(ticket);if(rc<0)return rc;if(rc==1)return 0;
@@ -242,7 +244,7 @@ static int source_load(void) {
     source_model.next_va=temporary;
     pr_info("M6_NATIVE_MODEL_UPLOAD_PASS bytes=%llu release=%u\n",weight_bytes,*source_signal());
     rc=source_alloc(&source_model.kv,1,1,(u64)28*2*SOURCE_KV_SLOTS*2048);if(rc)return rc;
-    rc=source_alloc(&source_model.scratch,1,0,192ULL<<20);if(rc)return rc;
+    rc=source_alloc(&source_model.scratch,1,0,512ULL<<20);if(rc)return rc;
     /* Upstream extend attention spills32B/lane. Reserve a complete arena for
      * 512 TPC slots * 2 SM * 64 warps * 32 lanes, before accepting any launch.
      * This is a safe capacity ceiling, not a physical SM/topology claim. */
@@ -272,9 +274,14 @@ static int source_load(void) {
     SOURCE_BUFFER(residual,(u64)SOURCE_ROWS*2048);SOURCE_BUFFER(hidden,(u64)SOURCE_ROWS*2048);
     SOURCE_BUFFER(qkv,(u64)SOURCE_ROWS*8192);SOURCE_BUFFER(attention,(u64)SOURCE_ROWS*4096);
     SOURCE_BUFFER(gate_up,(u64)SOURCE_ROWS*12288);SOURCE_BUFFER(activation,(u64)SOURCE_ROWS*6144);
-    SOURCE_BUFFER(mid,(u64)SOURCE_ROWS*16*8*128*4);SOURCE_BUFFER(lse,(u64)SOURCE_ROWS*16*8*4);
+    /* Decode has at most64 Request rows; prefill uses extend attention and
+     * does not allocate decode partials per new token. This leaves the
+     * source8192-row prefill chunk inside the declared4GiB arena. */
+    SOURCE_BUFFER(mid,64ULL*16*8*128*4);SOURCE_BUFFER(lse,64ULL*16*8*4);
     SOURCE_BUFFER(partial,(u64)SOURCE_ROWS*1024*8*2);SOURCE_BUFFER(selected,64*2048);
     SOURCE_BUFFER(logits,64*151936*2);SOURCE_BUFFER(logits_f32,64*151936*4);SOURCE_BUFFER(counters,4096);
+    pr_info("M6_NATIVE_MODEL_CAPACITY rows=%u scratch_used=%llu scratch_owned=%llu kv_owned=%llu local_owned=%llu\n",
+        SOURCE_ROWS,cursor,source_model.scratch.bytes,source_model.kv.bytes,source_model.local.bytes);
 #undef SOURCE_BUFFER
     cursor=0;
 #define SOURCE_META(field,bytes) do {f->field=source_meta(&cursor,bytes);if(!f->field)return -ENOSPC;} while(0)
@@ -284,7 +291,7 @@ static int source_load(void) {
     SOURCE_META(uneven,4096);SOURCE_META(tokens,64*8);SOURCE_META(counter_zero,64*4);SOURCE_META(qo,65*8);
 #undef SOURCE_META
     source_model.used[0]=true;source_model.live=true;
-    pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=19 layers=28 rm_linked=0 captured_graph=0\n",weight_bytes);
+    pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=28 layers=28 rm_linked=0 captured_graph=0\n",weight_bytes);
     return 0;
 }
 static int source_reserve(const struct mos_work *w,const u32 *prompt) {
@@ -367,7 +374,7 @@ static int source_submit(u32 phase,u32 count,const struct mos_work *w) {
     f->rows=rows;f->outputs=count;f->phase=phase;
     /* Reused upstream multi-CTA argmax counters are inputs, not completion
      * fences. Never clear them while a preceding Step can still write them. */
-    memset(source_meta_cpu(f->counter_zero),0,count*4);
+    memset(source_meta_cpu(f->counter_zero),0,4096);
     rc=mos_native_model_forward(f,source_model.last,count,NULL,source_emit);
     if(rc) {source_model.ops=0;return rc;}
     memcpy(source_model.work,w,count*sizeof(*w));source_model.count=count;

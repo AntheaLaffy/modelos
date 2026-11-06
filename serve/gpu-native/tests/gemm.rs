@@ -31,7 +31,7 @@ fn new_batch_and_split_workspace_follow_the_source_abi() {
     assert_eq!(i64at(p, 136), -14 * 1024);
     assert_eq!(i64at(p, 160), 0);
     assert_eq!(u32at(p, 256), 0x7fc0_0000); // neutral FMAX, not a ReLU threshold
-    assert_eq!(u32at(p, 260), 0x7f80);
+    assert_eq!(u32at(p, 260), 0); // C++ alignment padding
     assert_eq!(&p[264..280], &[0; 16]);
     assert_eq!(&p[312..], &[0; 48]);
     g.rows = 65;
@@ -69,7 +69,7 @@ fn production_wmma_calls_match_independent_cuda_records() {
     let script = r#"import json,struct,sys
 for n in json.load(open(sys.argv[1]))['nodes']:
  if 'cutlass_80_wmma' not in n['entry']:continue
- p=bytes.fromhex(n['parameters'][0]['hex'])
+ p=bytearray.fromhex(n['parameters'][0]['hex']);p[260:264]=bytes(4) # alignment padding
  print(' '.join(map(str,[*struct.unpack_from('<III',p),struct.unpack_from('<I',p,32)[0],*struct.unpack_from('<4Q',p,280),*n['grid'],*n['block']])),p.hex())
 "#;
     let output = std::process::Command::new("python3")

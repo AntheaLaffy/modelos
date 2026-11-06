@@ -5,10 +5,11 @@
 use crate::{
     attention::{DecodeAttention, Metadata},
     extend::ExtendAttention,
-    gemm::WmmaGemm,
+    gemm::{WmmaGemm, WmmaVariant},
+    gemv::Gemv,
     helpers::{Helper, ADD_RMS_NORM, KV_STORE, QK_NORM, RMS_NORM, ROPE, SILU_MUL},
     tensor::{TensorKernel, ARGMAX, CAST_LOGITS, EMBEDDING},
-    tensor_gemm::{Kind, TensorGemm},
+    tensor_gemm::{TensorMatrix, Variant},
     Error, Result,
 };
 
@@ -34,6 +35,15 @@ pub enum Role {
     PrefillOutput,
     PrefillGateUp,
     PrefillDown,
+    Gemv,
+    Wmma32K128,
+    Wmma32K64,
+    Wmma16OneStage,
+    Tensor64K32SixStage,
+    Tensor128x64K64,
+    Tensor128x64K32,
+    Tensor64x128K64,
+    Tensor128x256K32,
 }
 impl Role {
     pub fn name(self) -> &'static str {
@@ -57,6 +67,15 @@ impl Role {
             Self::PrefillOutput => "prefill_output_gemm",
             Self::PrefillGateUp => "prefill_gate_up_gemm",
             Self::PrefillDown => "prefill_down_gemm",
+            Self::Gemv => "gemv",
+            Self::Wmma32K128 => "gemm_w32_k128",
+            Self::Wmma32K64 => "gemm_w32_k64",
+            Self::Wmma16OneStage => "gemm_w16_stage1",
+            Self::Tensor64K32SixStage => "gemm_t64_k32_s6",
+            Self::Tensor128x64K64 => "gemm_t128x64_k64",
+            Self::Tensor128x64K32 => "gemm_t128x64_k32",
+            Self::Tensor64x128K64 => "gemm_t64x128_k64",
+            Self::Tensor128x256K32 => "gemm_t128x256_k32",
         }
     }
 }
@@ -181,35 +200,148 @@ fn helper(
         sink,
     )
 }
+/// Per-matmul library dispatch, independent of Requests, phase or a model
+/// graph. The owner rebuilds every Step from live rows/bindings. These choices
+/// match ordinary cuBLAS's admitted Qwen linears; unprofiled extents use a
+/// valid generic WMMA fallback, and still require the model's exact gate.
+pub fn linear_recipe(m: u32, n: u32, k: u32, down_hint: u32) -> Result<(Role, u32, bool)> {
+    use Role::*;
+    let kind = match (n, k) {
+        (4096, 1024) => 0,
+        (1024, 2048) => 1,
+        (6144, 1024) => 2,
+        (1024, 3072) => 3,
+        (151936, 1024) => 4,
+        _ => return Err(Error::Unsupported),
+    };
+    if m == 0 {
+        return Err(Error::Invalid);
+    }
+    if m == 1 {
+        return Ok((Gemv, 1, false));
+    }
+    if m <= 16 {
+        let splits = if kind == 3 {
+            if m == 3 {
+                9
+            } else if m <= 5 {
+                16
+            } else {
+                1
+            }
+        } else {
+            1
+        };
+        return Ok((
+            if kind == 4 && m == 16 {
+                Wmma16OneStage
+            } else {
+                Gemm
+            },
+            splits,
+            false,
+        ));
+    }
+    let choices = match m {
+        64 => [
+            (Wmma32K128, 1),
+            (PrefillOutput, 5),
+            (Tensor64K32SixStage, 1),
+            (Tensor64K32SixStage, 8),
+            (Tensor128x64K64, 1),
+        ],
+        65 => [
+            (Wmma32K64, 1),
+            (Wmma32K64, 8),
+            (Wmma32K128, 1),
+            (Wmma32K64, 8),
+            (Gemm, 1),
+        ],
+        128 => [
+            (Tensor64K32SixStage, 1),
+            (PrefillDown, 5),
+            (Tensor128x64K64, 1),
+            (PrefillDown, 5),
+            (Gemm, 1),
+        ],
+        129 => [
+            (Wmma32K128, 1),
+            (Wmma32K128, 1),
+            (Tensor128x64K64, 1),
+            (Tensor128x64K32, 7),
+            (Gemm, 1),
+        ],
+        325 => [
+            (PrefillQkv, 1),
+            (Tensor128x64K64, 3),
+            (PrefillQkv, 1),
+            (Tensor64x128K64, 3),
+            (Gemm, 1),
+        ],
+        387 => [
+            (PrefillQkv, 1),
+            (Tensor128x64K64, 3),
+            (Tensor128x64K64, 1),
+            (Tensor128x64K32, 3),
+            (Gemm, 1),
+        ],
+        512 | 513 => [
+            (PrefillQkv, 1),
+            (PrefillOutput, 1),
+            (PrefillGateUp, 1),
+            (PrefillDown, 1),
+            (Gemm, 1),
+        ],
+        1024 => [
+            (PrefillGateUp, 1),
+            (Tensor128x64K64, 1),
+            (PrefillQkv, 1),
+            (Tensor64x128K64, 1),
+            (Gemm, 1),
+        ],
+        8192 => [
+            (PrefillGateUp, 1),
+            (Tensor128x64K64, 1),
+            (PrefillGateUp, 1),
+            (Tensor128x256K32, 3),
+            (Gemm, 1),
+        ],
+        _ => [
+            (Gemm, 1),
+            (Gemm, 1),
+            (Gemm, 1),
+            (Gemm, down_hint),
+            (Gemm, 1),
+        ],
+    };
+    let (role, splits) = choices[kind];
+    Ok((role, splits, m == 8192 && kind == 3))
+}
 fn gemm(
-    phase: u32,
+    f: &Forward,
     rows: u32,
     n: u32,
     k: u32,
-    splits: u32,
+    down_hint: u32,
     input: u64,
     weight: u64,
     output: u64,
     partial: u64,
     sink: &mut impl FnMut(Op<'_>) -> Result<()>,
 ) -> Result<()> {
-    if phase == 0 && n != 151936 {
-        let (kind, role) = match (n, k) {
-            (4096, 1024) => (Kind::Qkv, Role::PrefillQkv),
-            (1024, 2048) => (Kind::Output, Role::PrefillOutput),
-            (6144, 1024) => (Kind::GateUp, Role::PrefillGateUp),
-            (1024, 3072) => (Kind::Down, Role::PrefillDown),
-            _ => return Err(Error::Unsupported),
-        };
-        let p = TensorGemm {
-            kind,
-            rows,
+    let (role, splits, serial) = linear_recipe(rows, n, k, down_hint)?;
+    if role == Role::Gemv {
+        let l = Gemv {
+            columns: n,
+            inner: k,
+            lanes: if n == 151936 { 8 } else { 16 },
+            reserved: 0,
             input,
             weight,
             output,
         }
         .build()?;
-        return emit(role, &p.parameters, p.grid, p.block, p.dynamic_shared, sink);
+        return emit(role, &l.parameters, l.grid, l.block, l.dynamic_shared, sink);
     }
     let g = WmmaGemm {
         rows,
@@ -219,16 +351,76 @@ fn gemm(
         input,
         weight,
         source: output,
-        output: if splits > 1 { partial } else { output },
+        output: if splits > 1 && !serial {
+            partial
+        } else {
+            output
+        },
     };
-    let p = g.build()?;
-    emit(Role::Gemm, &p.parameters, p.grid, p.block, 16896, sink)?;
-    if splits > 1 {
+    let wmma = match role {
+        Role::Gemm => Some(WmmaVariant::Tile16K128TwoStage),
+        Role::Wmma32K128 => Some(WmmaVariant::Tile32K128TwoStage),
+        Role::Wmma32K64 => Some(WmmaVariant::Tile32K64TwoStage),
+        Role::Wmma16OneStage => Some(WmmaVariant::Tile16K128OneStage),
+        _ => None,
+    };
+    if let Some(variant) = wmma {
+        let p = g.build_variant(variant)?;
+        emit(role, &p.parameters, p.grid, p.block, p.dynamic_shared, sink)?;
+    } else {
+        let variant = match role {
+            Role::PrefillQkv => Variant::Tile128x128K32FourStage,
+            Role::PrefillOutput => Variant::Tile64x64K32TenStage,
+            Role::PrefillGateUp => Variant::Tile256x128K32ThreeStage,
+            Role::PrefillDown => Variant::Tile64x64K64SixStage,
+            Role::Tensor64K32SixStage => Variant::Tile64x64K32SixStage,
+            Role::Tensor128x64K64 => Variant::Tile128x64K64ThreeStage,
+            Role::Tensor128x64K32 => Variant::Tile128x64K32SixStage,
+            Role::Tensor64x128K64 => Variant::Tile64x128K64ThreeStage,
+            Role::Tensor128x256K32 => Variant::Tile128x256K32ThreeStage,
+            _ => return Err(Error::Unsupported),
+        };
+        if serial
+            && (f.counters == 0
+                || f.counter_zero == 0
+                || (f.counters | f.counter_zero) & 3 != 0
+                || f.counters >= 1 << 57
+                || f.counter_zero >= 1 << 57)
+        {
+            return Err(Error::Invalid);
+        }
+        let p = TensorMatrix {
+            variant,
+            rows,
+            columns: n,
+            inner: k,
+            splits,
+            input,
+            weight,
+            source: output,
+            output: g.output,
+            semaphore: if serial { f.counters } else { 0 },
+        }
+        .build()?;
+        if p.semaphore_bytes > 0 {
+            if p.semaphore_bytes > 4096 {
+                return Err(Error::Bounds);
+            }
+            sink(Op::Copy {
+                source: f.counter_zero,
+                destination: f.counters,
+                bytes: p.semaphore_bytes as u32,
+            })?;
+        }
+        emit(role, &p.parameters, p.grid, p.block, p.dynamic_shared, sink)?;
+    }
+    if splits > 1 && !serial {
         let p = g.reduction()?;
         emit(Role::SplitK, &p.parameters, p.grid, [32, 16, 1], 0, sink)?;
     }
     Ok(())
 }
+
 impl Forward {
     /// `last_rows` is the current owner-selected final token row for each
     /// Request that finishes prefill, or each decode row. KV indptr/indices
@@ -316,7 +508,7 @@ impl Forward {
                 )?;
             }
             gemm(
-                f.phase,
+                f,
                 f.rows,
                 4096,
                 1024,
@@ -409,7 +601,7 @@ impl Forward {
                 }
             }
             gemm(
-                f.phase,
+                f,
                 f.rows,
                 1024,
                 2048,
@@ -429,7 +621,7 @@ impl Forward {
                 &mut sink,
             )?;
             gemm(
-                f.phase,
+                f,
                 f.rows,
                 6144,
                 1024,
@@ -449,7 +641,7 @@ impl Forward {
                 &mut sink,
             )?;
             gemm(
-                f.phase,
+                f,
                 f.rows,
                 1024,
                 3072,
@@ -490,7 +682,7 @@ impl Forward {
             })?;
         }
         gemm(
-            f.phase, f.outputs, 151936, 1024, 1, f.selected, f.head, f.logits, f.partial, &mut sink,
+            f, f.outputs, 151936, 1024, 1, f.selected, f.head, f.logits, f.partial, &mut sink,
         )?;
         let cast = TensorKernel {
             kind: CAST_LOGITS,

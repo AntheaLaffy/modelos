@@ -6,6 +6,13 @@ use crate::{Error, Result};
 
 pub const WMMA_PARAMETER_BYTES: usize = 360;
 pub const WMMA_DYNAMIC_SHARED: u32 = 16896;
+#[derive(Clone, Copy)]
+pub enum WmmaVariant {
+    Tile16K128TwoStage,
+    Tile32K128TwoStage,
+    Tile32K64TwoStage,
+    Tile16K128OneStage,
+}
 #[repr(C)]
 pub struct WmmaGemm {
     pub rows: u32,
@@ -24,6 +31,7 @@ pub struct WmmaLaunch {
     /// would execute the same warp tile and race its shared staging/output.
     pub block: [u32; 3],
     pub workspace_bytes: u64,
+    pub dynamic_shared: u32,
 }
 fn word(p: &mut [u8; 360], at: usize, value: u32) {
     p[at..at + 4].copy_from_slice(&value.to_le_bytes());
@@ -38,6 +46,52 @@ impl WmmaGemm {
     /// Splits>1 writes BF16 partial matrices; run the matching reduction after
     /// its work fence. The owner must supply that workspace as output.
     pub fn build(&self) -> Result<WmmaLaunch> {
+        self.build_variant(WmmaVariant::Tile16K128TwoStage)
+    }
+    pub fn build_variant(&self, variant: WmmaVariant) -> Result<WmmaLaunch> {
+        let (tile_m, tile_n, tile_k, delta, steps, epilogue, threads, dynamic_shared) =
+            match variant {
+                WmmaVariant::Tile16K128TwoStage => (
+                    16,
+                    16,
+                    128,
+                    4i64,
+                    28i64,
+                    [2i64, 16, -14, -14, 32, 0, 32, 32],
+                    32,
+                    16896,
+                ),
+                WmmaVariant::Tile32K128TwoStage => (
+                    32,
+                    32,
+                    128,
+                    16,
+                    48,
+                    [2, 8, -6, -6, 32, 32, 64, 64],
+                    128,
+                    33792,
+                ),
+                WmmaVariant::Tile32K64TwoStage => (
+                    32,
+                    32,
+                    64,
+                    32,
+                    32,
+                    [2, 8, -6, -6, 32, 32, 64, 64],
+                    128,
+                    17408,
+                ),
+                WmmaVariant::Tile16K128OneStage => (
+                    16,
+                    16,
+                    128,
+                    4,
+                    28,
+                    [2, 16, -14, -14, 32, 0, 32, 32],
+                    32,
+                    8704,
+                ),
+            };
         let (m, n, k, splits) = (self.rows, self.columns, self.inner, self.splits);
         if m == 0
             || m > i32::MAX as u32
@@ -57,10 +111,20 @@ impl WmmaGemm {
                 return Err(Error::Invalid);
             }
         }
-        let tiled_m = (m + 15) / 16;
-        let tiled_n = n / 16;
-        let grid_x = tiled_m.checked_mul(8).ok_or(Error::Bounds)?;
-        let grid_y = (tiled_n + 7) / 8;
+        let tiled_m = m.div_ceil(tile_m);
+        let tiled_n = n.div_ceil(tile_n);
+        let log = if tiled_n >= 6 {
+            3
+        } else if tiled_n >= 3 {
+            2
+        } else if tiled_n >= 2 {
+            1
+        } else {
+            0
+        };
+        let swizzle = 1 << log;
+        let grid_x = tiled_m.checked_mul(swizzle).ok_or(Error::Bounds)?;
+        let grid_y = tiled_n.div_ceil(swizzle);
         if grid_x > i32::MAX as u32 || grid_y > 65535 {
             return Err(Error::Bounds);
         }
@@ -79,7 +143,7 @@ impl WmmaGemm {
             (12, tiled_m),
             (16, tiled_n),
             (20, tiled_k as u32),
-            (24, 3),
+            (24, log),
             (28, u32::from(splits > 1)),
             (32, splits),
             (36, k_size as u32),
@@ -90,31 +154,27 @@ impl WmmaGemm {
         // Both A(row-major) and B(column-major) advance along contiguous K.
         for base in [56, 88] {
             wide(&mut p, base, k as u64);
-            wide(&mut p, base + 8, 4 * k as u64);
-            wide(&mut p, base + 16, (256i64 - 28 * k as i64) as u64);
-            wide(&mut p, base + 24, 256);
+            wide(&mut p, base + 8, (delta * k as i64) as u64);
+            wide(
+                &mut p,
+                base + 16,
+                (2 * tile_k as i64 - steps * k as i64) as u64,
+            );
+            wide(&mut p, base + 24, 2 * tile_k as u64);
         }
         // Epilogue row/group/cluster increments, in bytes of BF16 output.
         for base in [120, 184] {
-            for (off, multiple) in [
-                (0, 2i64),
-                (8, 16),
-                (16, -14),
-                (24, -14),
-                (32, 32),
-                (48, 32),
-                (56, 32),
-            ] {
-                wide(&mut p, base + off, (multiple * n as i64) as u64);
+            for (i, multiple) in epilogue.into_iter().enumerate() {
+                wide(&mut p, base + i * 8, (multiple * n as i64) as u64);
             }
         }
         word(&mut p, 248, 1.0f32.to_bits());
         // The cuBLAS epilogue applies FMAX(value, threshold): QNaN is its
         // neutral (no-ReLU) threshold. Zero would clamp negative products.
         word(&mut p, 256, 0x7fc0_0000);
-        word(&mut p, 260, 0x7f80); // witnessed BF16 +infinity bound
-                                   // Host scalar mode: beta and all scalar/gather/batch pointers
-                                   // are initialized to zero, never inherited from CUDA stack bytes.
+        // p260..264 is C++ alignment padding before the alpha_ptr at264,
+        // not a BF16 bound. Leave it zero rather than import host stack bytes.
+        // Host scalar mode leaves beta and inactive scalar/gather pointers0.
         for (at, address) in [
             (280, self.input),
             (288, self.weight),
@@ -126,8 +186,9 @@ impl WmmaGemm {
         Ok(WmmaLaunch {
             parameters: p,
             grid: [grid_x, grid_y, tiled_k as u32],
-            block: [32, 1, 1],
+            block: [threads, 1, 1],
             workspace_bytes,
+            dynamic_shared,
         })
     }
 }

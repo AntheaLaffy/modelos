@@ -343,3 +343,30 @@ ABIs; a name match alone is insufficient. The committed hook caps saved modules 
 or more than 3 GiB of output. Inputs are hardlinked and rehashed; submission
 cleanup retains only results/receipts. This is an offline kernel/ABI learning
 producer, with no model state dump, native arithmetic pass or timed result.
+
+
+The source library now admits the 15 ordinary cuBLAS math classes observed by
+the complete CUDA producer phase: GEMV, four WMMA variants, nine TensorOp
+variants and split-K reduction. Source constructors rebuild every semantic
+parameter and launch dimension; comparisons normalize only proven C++
+alignment padding and inactive device scalar pointers. WMMA offset260 is
+padding before its64-bit scalar pointer, rather than a numeric bound. The
+TensorOp BF16 bound at336 is16bits; its next pointer begins at344.
+
+Per-matmul dispatch uses the current M/N/K and placement rather than a captured
+model program. The matched Qwen library choices include parallel split-K with
+BF16 partials and a reduction, and serial split-K with explicitly owned,
+zeroed VRAM semaphores. Every reset, launch and reduction is an Op with GPU
+release/acquire dependencies. Unprofiled extents retain a valid generic WMMA
+fallback and remain subject to exact model qualification.
+
+The owner admits up to8192 new-token rows while keeping decode-only partials
+bounded by64 live Requests. Its512MiB scratch and64MiB local arena remain
+inside the producer-declared4GiB VRAM pool alongside weights and KV; allocation
+and PTE checks still reject insufficient capacity. This is capacity admission,
+not a measured model pass. Identical ELF modules occupy one hash-identified
+span in the semantic program pack, even when several entries use that module.
+Only exact same-hash/same-extent aliases are accepted; partial overlap fails.
+The small GEMV ELF input is admitted from the qualified CUDA inventory phase;
+no captured addresses or launch records enter the Image. Complete native
+retained/unseen-shape exact gates and the final pair remain pending.

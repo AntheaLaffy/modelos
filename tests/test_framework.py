@@ -244,7 +244,18 @@ class FrameworkReview(unittest.TestCase):
         program_meta = dict(format="modelos-native-programs-v1",payload=dict(bytes=(len(names)-1)*4096+64),
                             programs=[dict(role=role,entry=entry,offset=i*4096,bytes=64) for i,(role,entry) in enumerate(names)])
         image = image_layout(weight_meta,program_meta)
-        self.assertEqual((HEADER.size,len(image["tensors"]),len(image["programs"])),(176,228,20))
+        self.assertEqual((HEADER.size,len(image["tensors"]),len(image["programs"])),(176,228,29))
+        # Distinct entry symbols can share exactly one identical ELF module.
+        alias=copy.deepcopy(program_meta)
+        alias["programs"][0]["sha256"]="1"*64
+        alias["programs"][1].update(offset=0,sha256="1"*64)
+        shared=image_layout(weight_meta,alias)
+        self.assertEqual(shared["programs"][0]["offset"],shared["programs"][1]["offset"])
+        alias["programs"][1]["sha256"]="2"*64
+        with self.assertRaises(ValueError):image_layout(weight_meta,alias)
+        overlap=copy.deepcopy(program_meta)
+        overlap["programs"][0]["bytes"]=4097
+        with self.assertRaises(ValueError):image_layout(weight_meta,overlap)
         self.assertEqual(image["bytes"] % 4096, 0)
         self.assertLess(image["bytes"] - image["programs_offset"] - image["programs_bytes"], 4096)
         self.assertEqual(image["tensors"][-1]["shape"],[40960,128])
@@ -257,7 +268,7 @@ class FrameworkReview(unittest.TestCase):
                 '_Static_assert(sizeof(struct mos_native_model_header)==176,"header");\n'
                 'int main(void){return native_tensor_sources[0].offset!=4096 || '
                 'sizeof(native_tensor_sources)/sizeof(native_tensor_sources[0])!=228 || '
-                'sizeof(native_program_sources)/sizeof(native_program_sources[0])!=20;}\n')
+                'sizeof(native_program_sources)/sizeof(native_program_sources[0])!=29;}\n')
             subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-I",str(Path(__file__).resolve().parents[1]),
                             str(root/"check.c"),"-o",str(root/"check")],check=True)
             subprocess.run([str(root/"check")],check=True)

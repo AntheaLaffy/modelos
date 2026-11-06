@@ -12,7 +12,7 @@
     "sha256": "a7c270829924c7b0d37bbf9522c32d2c47438e9130268ad6362ff138da76eb47"
   },
   "native_model": {
-    "directory": "/workspaces/modelos/assets/qwen3-0.6b-native-image-r6",
-    "manifest_sha256": "8a715e306fe1b3a42e9bb0cd67521f2bfae00f5d0e2633cbaabf826ad6eb7afd"
+    "directory": "/workspaces/modelos/assets/qwen3-0.6b-native-image-r7",
+    "manifest_sha256": "ada45ea1592aca61cc03f8518e656bcd46067f724489b3a8cebfefb374132b1e"
   }
 }
