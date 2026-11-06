@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from serve.eval.guest import launch, vendor, STOP, client_affinity
+from serve.eval.guest import launch, vendor, STOP, client_affinity, require_disk_headroom
 from serve.eval.gates import Oracle
 from serve.eval.cold import evict
 from serve.eval.result import record, save
@@ -25,8 +25,8 @@ from serve.eval.artifacts import freeze_perf, freeze_capabilities, cleanup, veri
 REPO = Path(__file__).resolve().parents[2]
 
 BASE = Path("/workspaces/modelos/jobs")
-BUILD = Path("/var/tmp/modelos-build")
-DISK_BASE = Path("/var/tmp/modelos-disk-tier/jobs")
+BUILD = Path("/workspaces/modelos/build")
+DISK_BASE = Path("/workspaces/modelos/snapshots")
 CURRENT = Path("/workspaces/hw/eval-image")
 ORACLE = None
 
@@ -472,6 +472,10 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, uefi
     try:
         if r.get("setup_error"):
             raise ValueError(r["setup_error"])
+        if suite != "cpu":
+            require_disk_headroom()
+            if STOP.exists():
+                raise ValueError("existing GPU recovery marker blocks new submission snapshots")
         build_dir = build_dir.resolve()
         build = json.loads((build_dir / "build-done.json").read_text())
         if not build["pass_"]:

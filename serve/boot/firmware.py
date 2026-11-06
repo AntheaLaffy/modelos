@@ -12,7 +12,7 @@ PINS = {
 }
 
 
-def prepare(output, cache=Path('/var/tmp/modelos-firmware/rtl8126')):
+def prepare(output, cache=Path('/workspaces/modelos/firmware/rtl8126')):
     cache.mkdir(parents=True, exist_ok=True)
     text = ['/* Generated from linux-firmware tag 20251021; see LICENSE.r8169. */']
     for name, expected in PINS.items():

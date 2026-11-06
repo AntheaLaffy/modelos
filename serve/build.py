@@ -24,7 +24,7 @@ os.sched_setaffinity(0, {20, 21, 22, 23})
 REPO = Path(__file__).resolve().parents[1]
 HERE = REPO / "serve/platform"
 p = argparse.ArgumentParser()
-p.add_argument("--out", type=Path, default=Path("/var/tmp/modelos-build"))
+p.add_argument("--out", type=Path, default=Path("/workspaces/modelos/build"))
 p.add_argument("--code-only", action="store_true")
 p.add_argument("--linux-source", type=Path, default=os.environ.get("MODELOS_LINUX_SOURCE"))
 a = p.parse_args()
@@ -80,12 +80,12 @@ if tree_digest(Path(native["bundle"])) != native["sha256"]:
     raise ValueError("Changed native kernel input bundle")
 # The source cache is shared by system and CI builds. Hold this through the
 # complete build so another builder cannot update HEAD under an active make.
-source_path = Path(a.linux_source or "/var/tmp/modelos-sources/linux").resolve()
+source_path = Path(a.linux_source or "/workspaces/modelos/sources/linux").resolve()
 source_path.parent.mkdir(parents=True, exist_ok=True)
 source_lock = (source_path.parent / ("." + source_path.name + "-build.lock")).open("a")
 fcntl.flock(source_lock, fcntl.LOCK_EX)
 SRC = source_tree(
-    a.linux_source or Path("/var/tmp/modelos-sources/linux"),
+    a.linux_source or Path("/workspaces/modelos/sources/linux"),
     pins,
     explicit=a.linux_source is not None,
 )
@@ -169,7 +169,7 @@ arenas = [
     (0x400000000, 2 << 30, 4),
 ]
 image, disk_sha = prepare_disk(
-    OUT, Path("/var/tmp/modelos-disk-tier/images"), segments, arenas, a.code_only
+    OUT, Path("/workspaces/modelos/images"), segments, arenas, a.code_only
 )
 shutil.copyfile(REPO / "kernel/modelos.config", OUT / ".config")
 run(

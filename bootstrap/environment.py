@@ -20,7 +20,7 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 PINS = json.loads((ROOT / "bootstrap/pins.json").read_text())
-CACHE = Path(os.environ.get("MODELOS_DOWNLOAD_CACHE", "/var/tmp/modelos-downloads"))
+CACHE = Path(os.environ.get("MODELOS_DOWNLOAD_CACHE", "/workspaces/modelos/cache"))
 LIMIT = 10_000_000_000
 
 
@@ -36,7 +36,7 @@ def fetch(url, sha, size=None):
         if sha256(target) != sha or (size is not None and target.stat().st_size != size):
             raise ValueError("Corrupt cache entry: " + str(target))
         return target
-    # The default cache is local ephemeral storage, never the almost-full PVC.
+    # The Workspace is local NVMe; keep large build/cache files out of pod scratch.
     if CACHE.resolve().is_relative_to("/workspaces") and (size is None or size > LIMIT):
         raise ValueError("Downloads >10 GB or of unknown size cannot use /workspaces")
     with tempfile.NamedTemporaryFile(dir=CACHE, delete=False) as output:
@@ -166,7 +166,7 @@ def install_unit():
     sys.path.insert(0, str(ROOT))
     from tools.host_client import build
 
-    build(Path("/var/tmp/modelos-bootstrap/client"))
+    build(Path("/workspaces/modelos/bootstrap/client"))
     print("Public unit environment ready; PATH=$HOME/.cargo/bin:$PATH", flush=True)
 
 

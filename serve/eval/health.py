@@ -19,7 +19,7 @@ BASE = Path("/workspaces/modelos/jobs")
 ROOT = Path("/workspaces/build/perf/root")
 INIT = Path("/workspaces/serve/generic-stock/init-root")
 KERNEL = "/workspaces/serve/toolchain/boot/vmlinuz-6.12.113+deb13-amd64"
-DISK = "/var/tmp/modelos-disk-tier/pack-ud-q3_k_xl-38bb39ee.raw"
+DISK = "/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw"
 
 
 def initrd(run, script, modules, driver=False, network=None):
@@ -100,7 +100,7 @@ def qemu(run, memory=2048):
     ]
 
 
-def health(job):
+def health(job, *, recovery=False):
     # Another short stock guest after VFIO reset; no existing guest is resumed.
     root = job / "health"
     root.mkdir()
@@ -127,7 +127,8 @@ PY
         raise HealthSetupError("Missing pinned stock health inputs: " + repr(error)) from error
     with open("/workspaces/gpu.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        with launch(qemu(root), root, profile="small", lock_held=True) as vm:
+        with launch(qemu(root), root, profile="small", lock_held=True,
+                    recovery_health=recovery) as vm:
             deadline = time.monotonic() + 90
             while not (root / "health.json").exists():
                 if vm.poll() is not None or time.monotonic() > deadline:

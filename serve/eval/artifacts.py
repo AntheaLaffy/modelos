@@ -172,25 +172,18 @@ def verify(config):
             raise ValueError("Frozen input changed: " + artifact["path"])
 
 
-def cleanup(storage, job, limit=10 * (1 << 30)):
+def cleanup(storage, job):
     storage = Path(storage)
     owner = storage / "owner.json"
     if not owner.is_file() or json.loads(owner.read_text()).get("job") != str(job):
         raise ValueError("Refusing cleanup of storage not owned by this submission")
     size = sum(p.stat().st_size for p in storage.rglob("*") if p.is_file() and not p.is_symlink())
-    if size <= limit:
-        return None
-    for item in storage.iterdir():
-        if item.name == "owner.json":
-            continue
-        if item.is_dir() and not item.is_symlink():
-            shutil.rmtree(item)
-        else:
-            item.unlink()
+    shutil.rmtree(storage)
     return dict(
         storage=str(storage),
+        job=str(job),
         bytes=size,
-        reason="large owned snapshots removed; original pins retained",
+        reason="completed submission snapshots removed; original pins retained",
     )
 
 

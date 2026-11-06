@@ -25,13 +25,19 @@ from pathlib import Path
 HOST_CPUS = set(range(20, 24))
 PROFILES = {"small": 8, "offload": 20, "cpu-only": 8}
 DEVICES = ("0000:02:00.0", "0000:02:00.1", "0000:00:0d.0", "0000:00:0d.2")
-DEFAULT_DISK = Path("/var/tmp/modelos-disk-tier/pack-iq3_s-ed59f920.raw")
+DEFAULT_DISK = Path("/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw")
 FIRMWARE = Path("/workspaces/serve/toolchain/usr/share/OVMF")
 STOP = Path("/workspaces/logs/gpu-serve/GPU_NEEDS_HOST_REBOOT")
 
 
 class SetupError(RuntimeError):
     pass
+
+
+def require_disk_headroom():
+    disk = shutil.disk_usage("/")
+    if disk.free < disk.total * 0.20:
+        raise SetupError("GPU jobs require at least 20% free on g485's root disk")
 
 
 def vendor():
@@ -147,6 +153,7 @@ class Guest:
         no_disk=False,
         firmware_disk=None,
         nvme=False,
+        recovery_health=False,
     ):
         if profile not in PROFILES:
             raise SetupError("Unknown guest profile")
@@ -155,6 +162,7 @@ class Guest:
             raise SetupError("Role guest RAM must be 1 to 128 GiB")
         self.role_memory_mib = role_memory_mib
         self.gpu = bool(gpu and not self.cpu_only)
+        self.recovery_health = recovery_health
         self.host = str(ipaddress.IPv4Address(guest_host or "10.0.2.15"))
         self.tap_host = str(ipaddress.IPv4Interface(tap_host or "10.0.2.2/24"))
         if ipaddress.IPv4Address(self.host) not in ipaddress.IPv4Interface(self.tap_host).network:
@@ -176,10 +184,12 @@ class Guest:
         if self.cpu_only and self.disk and not self.disk.is_file():
             raise SetupError("CPU Image disk must exist")
         if self.disk and (
-            not self.disk.is_relative_to("/var/tmp/modelos-disk-tier") or not self.disk.is_file()
+            not any(self.disk.is_relative_to(root) for root in
+                    ["/workspaces/modelos", "/workspaces/models"])
+            or not self.disk.is_file()
         ):
             raise SetupError(
-                "Timing disk must be an existing raw image on local NVMe, not /workspaces"
+                "Timing disk must be an existing raw image on the local Workspace NVMe"
             )
         self.firmware_disk = Path(firmware_disk).resolve() if firmware_disk else None
         self.nvme = nvme
@@ -318,10 +328,13 @@ class Guest:
             if self.gpu and not self.cpu_only and not self.lock_held:
                 self.guard = open("/workspaces/gpu.lock", "a")
                 fcntl.flock(self.guard, fcntl.LOCK_EX)
-            if self.gpu and not self.cpu_only and (STOP.exists() or vendor() != 0x10DE):
-                raise SetupError(
-                    "GPU stop condition; real PCI vendor invalid or shared recovery marker"
-                )
+            if self.gpu and not self.cpu_only:
+                require_disk_headroom()
+                if vendor() != 0x10DE or (STOP.exists() and not self.recovery_health):
+                    raise SetupError(
+                        "GPU stop condition; real PCI vendor invalid or shared recovery marker"
+                    )
+                self.record["recovery_health"] = self.recovery_health
             if (
                 os.environ.get("MODELOS_EVAL_FINAL") == "1"
                 and float(Path("/proc/loadavg").read_text().split()[0]) >= 0.5
@@ -563,6 +576,7 @@ def launch(
     no_disk=False,
     firmware_disk=None,
     nvme=False,
+    recovery_health=False,
 ):
     return Guest(
         command,
@@ -577,4 +591,5 @@ def launch(
         no_disk=no_disk,
         firmware_disk=firmware_disk,
         nvme=nvme,
+        recovery_health=recovery_health,
     ).start()

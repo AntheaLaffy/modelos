@@ -24,7 +24,7 @@ while IFS= read -r modelos_variable; do
     unset "$modelos_variable"
 done < <(git rev-parse --local-env-vars)
 cd "$modelos_root"
-modelos_build=${MODELOS_PRE_PUSH_BUILD:-/var/tmp/modelos-pre-push}
+modelos_build=${MODELOS_PRE_PUSH_BUILD:-/workspaces/modelos/build}
 ./modelos test unit
 ./modelos build --out "$modelos_build"
 ./modelos test cpu --build "$modelos_build" --wait

@@ -21,7 +21,7 @@ def main():
     parser.add_argument(
         "--output", type=Path, help="Unit output or VM job under /workspaces/modelos/jobs"
     )
-    parser.add_argument("--build", type=Path, default=Path("/var/tmp/modelos-build"))
+    parser.add_argument("--build", type=Path, default=Path("/workspaces/modelos/build"))
     parser.add_argument("--config", type=Path, help="Perf manifest; see docs/test-plan.md")
     parser.add_argument("--wait", action="store_true", help="Foreground execution for CI")
     parser.add_argument("--loss", type=float, default=0, help="CPU TCP netem loss percentage")
@@ -43,7 +43,7 @@ def main():
             uefi=args.uefi,
             nvme=args.nvme or args.uefi,
         )
-    base = Path(tempfile.gettempdir()) / "modelos-results"
+    base = Path("/workspaces/modelos/results")
     base.mkdir(exist_ok=True)
     output = args.output or Path(tempfile.mkdtemp(prefix="unit-", dir=base))
     output.mkdir(parents=True, exist_ok=True)

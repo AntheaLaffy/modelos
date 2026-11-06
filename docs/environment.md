@@ -121,3 +121,20 @@ The cold-PLE update from `3e60bb98` was incorporated after that first isolation 
 The lock includes SHA-256 for these receipts and the isolated source overlays. The isolated source base is pre-rebase `9adbae8` (public parent `2a916e4c`); CLI/bootstrap files were overlaid explicitly, and their hashes preserve that distinction. The GPU preparation probe used the working implementation before pre-rebase `4a6fd51`; its exact script digest was not retained, so this is not an exact-final-commit GPU qualification. Current CUDA-header handling was separately checked against the real local header tree. Cache download, corruption rejection, restoration, foreign-destination preservation and licensed-tree relocation passed focused self-checks. Repository lint/format passed. No kernel or build internals were changed.
 
 The rebased canonical build also passed (`/var/tmp/modelos-env/build-current.done.json`); its actual read trace includes all three PLE inputs. The complete collected trace set contains 405 successful absolute Workspace read paths across both source boundaries.
+
+## Workspace recovery and local outputs (2026-11-06)
+
+The Workspace volume is now on g485 NVMe. The pod eviction erased its
+`/var/tmp`, including older receipts at paths in the historical audit above.
+Those paths do not prove a surviving artifact. Canonical builds now use
+`/workspaces/modelos/build`, immutable image disks use `modelos/images`, and
+submission snapshots use `modelos/snapshots` under `/workspaces`. The runner
+removes every completed submission snapshot, regardless of size, and retains
+its input hashes and cleanup receipt with the job result. GPU submission and
+launch require at least 20% free on the host root filesystem.
+
+The frozen QEMU remains 10.2.1, rebuilt from the pinned source after eviction;
+the pod's Debian QEMU 10.0.13 is not used. A dedicated stock CUDA recovery check
+may run while a recovery marker exists; normal jobs remain blocked. Only a
+successful health witness authorizes clearing that marker. This recovery does
+not qualify the complete clean-machine environment or full native Qwen Step.

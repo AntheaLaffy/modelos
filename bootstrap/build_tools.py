@@ -15,7 +15,7 @@ def prepare():
         "public_build_sources"
     ]["qemu"]
     provenance = dict(packages_sha256=sha256(packages), source=spec, recipe_sha256=sha256(__file__))
-    state = Path("/var/tmp/modelos-bootstrap")
+    state = Path("/workspaces/modelos/bootstrap")
     state.mkdir(parents=True, exist_ok=True)
     binary = Path("/usr/local/bin/qemu-system-x86_64")
     receipt = state / "qemu.json"

@@ -17,6 +17,24 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_completed_small_snapshot_is_retired_without_touching_results(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            store, job_dir = root / "snapshot", root / "job"
+            store.mkdir()
+            job_dir.mkdir()
+            (store / "owner.json").write_text(json.dumps(dict(job=str(job_dir))))
+            (store / "input.raw").write_bytes(b"input smaller than the old 10 GiB threshold")
+            (job_dir / "done.json").write_text('{"pass_":true}')
+            with self.assertRaisesRegex(ValueError, "not owned"):
+                artifacts.cleanup(store, root / "foreign")
+            self.assertTrue((store / "input.raw").exists())
+            receipt = artifacts.cleanup(store, job_dir)
+            self.assertGreater(receipt["bytes"], 0)
+            self.assertFalse(store.exists())
+            self.assertEqual(receipt["job"], str(job_dir))
+            self.assertEqual((job_dir / "done.json").read_text(), '{"pass_":true}')
+
     def test_offload_source_reference_and_snapshot(self):
         from serve.offload import oracle
 

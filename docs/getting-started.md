@@ -54,7 +54,7 @@ RM is absent from the resulting service image.
 ## Build and tests
 
 ```sh
-./modelos build --out /var/tmp/modelos-build
+./modelos build --out /workspaces/modelos/build
 ./modelos test unit
 ./modelos test cpu --wait
 ./modelos test gpu
@@ -63,8 +63,8 @@ RM is absent from the resulting service image.
 
 A successful build writes `build-done.json` in the output directory with kernel,
 kernel SHA-256, disk, repository commit and Linux commit. The kernel is
-`/var/tmp/modelos-build/arch/x86/boot/bzImage`; its paired disk is
-`/var/tmp/modelos-disk-tier/images/<sha256>.raw`, named in the manifest. Build output `image.raw` is a symlink,
+`/workspaces/modelos/build/arch/x86/boot/bzImage`; its paired disk is
+`/workspaces/modelos/images/<sha256>.raw`, named in the manifest. Build output `image.raw` is a symlink,
 not another copy. Disk contents are loaded by the polled virtio-blk reader;
 never add QEMU loader devices for the ModelOS image. `--code-only` currently
 reuses the existing disk only after segment, placement, arena and disk hashes
