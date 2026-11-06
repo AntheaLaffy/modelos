@@ -161,12 +161,20 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--traces", type=Path, default=HERE)
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument(
+        "--source-time",
+        action="store_true",
+        help="Use original trace seconds, not dilated replay offsets",
+    )
     a = p.parse_args()
     result = {}
     for path in sorted(a.traces.glob("*.jsonl")):
         if path.name == "smoke.jsonl":
             continue
         rows = [json.loads(line) for line in path.open() if line.strip()]
+        if a.source_time:
+            origin = rows[0]["source_arrival_s"]
+            rows = [dict(r, arrival_ns=round((r["source_arrival_s"] - origin) * 1e9)) for r in rows]
         result[path.stem] = analyze(rows)
     a.output.write_text(
         json.dumps(

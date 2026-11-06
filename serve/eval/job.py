@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import time
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -18,11 +19,14 @@ from serve.eval.guest import launch, vendor, STOP, client_affinity
 from serve.eval.gates import Oracle
 from serve.eval.cold import evict
 from serve.eval.result import record, save
+from serve.eval.process import run_client
+from serve.eval.artifacts import freeze_perf, freeze_capabilities, cleanup, verify
 
 REPO = Path(__file__).resolve().parents[2]
 
 BASE = Path("/workspaces/modelos/jobs")
 BUILD = Path("/var/tmp/modelos-build")
+DISK_BASE = Path("/var/tmp/modelos-disk-tier/jobs")
 CURRENT = Path("/workspaces/hw/eval-image")
 ORACLE = None
 
@@ -249,9 +253,8 @@ def guest(root, side, cold=False):
                         launcher=str(vm.run_dir / "launcher.json"),
                     ),
                 )
-                subprocess.run(
+                run_client(
                     [settings["python"], str(REPO / "tests/owner.py"), str(capability_dir)],
-                    check=True,
                     timeout=settings.get("timeout_s", 600),
                 )
                 r["capabilities"] = json.loads((capability_dir / "done.json").read_text())
@@ -337,6 +340,17 @@ def run(job):
             fcntl.flock(queue, fcntl.LOCK_EX)
             if digest(inputs["build"]["disk"]) != inputs["disk_sha256"]:
                 raise RuntimeError("Frozen job disk changed")
+            for name, pin in [
+                ("oracle.json", "oracle_sha256"),
+                ("libmodelos_gate.so", "library_sha256"),
+                ("loadgen", "loadgen_sha256"),
+            ]:
+                if digest(job / name) != inputs[pin]:
+                    raise RuntimeError("Frozen job input changed: " + name)
+            if digest(job / "bzImage") != inputs["build"]["kernel_sha256"]:
+                raise RuntimeError("Frozen kernel changed")
+            if inputs.get("capabilities"):
+                verify(inputs["capabilities"])
             if suite == "perf":
                 from serve.eval.perf import execute
 
@@ -391,18 +405,11 @@ def run(job):
     except BaseException as error:
         r["error"] = repr(error)
     finally:
-        frozen = Path(inputs["build"]["disk"])
-        if (
-            frozen.is_relative_to("/var/tmp/modelos-disk-tier/jobs")
-            and frozen.is_file()
-            and frozen.stat().st_size > 10 * (1 << 30)
-        ):
-            r["cleanup"] = dict(
-                disk=str(frozen),
-                bytes=frozen.stat().st_size,
-                reason="job disk exceeds 10 GiB; regenerate from pinned source_disk",
-            )
-            frozen.unlink()
+        if inputs.get("owned_storage"):
+            try:
+                r["cleanup"] = cleanup(inputs["owned_storage"], job)
+            except Exception as error:
+                r.update(pass_=False, cleanup_error=repr(error))
         save(job / "done.json", r)
     return 0 if r["pass_"] else 1
 
@@ -422,7 +429,10 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
         else "complete text HTTP/SSE TCP; server tokenizer and detokenizer",
     )
     frozen = None
+    owned_storage = None
     try:
+        if r.get("setup_error"):
+            raise ValueError(r["setup_error"])
         build_dir = build_dir.resolve()
         build = json.loads((build_dir / "build-done.json").read_text())
         if not build["pass_"]:
@@ -438,8 +448,11 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
             (job / name).chmod(0o755)
         disk = Path(build["disk"]).resolve()
         before = disk.stat()
-        frozen = Path("/var/tmp/modelos-disk-tier/jobs") / job.name / "image.raw"
-        frozen.parent.mkdir(parents=True)
+        storage_root = DISK_BASE
+        storage_root.mkdir(parents=True, exist_ok=True)
+        owned_storage = Path(tempfile.mkdtemp(prefix="submission-", dir=storage_root))
+        save(owned_storage / "owner.json", {"job": str(job)})
+        frozen = owned_storage / "image.raw"
         subprocess.run(
             ["cp", "--reflink=auto", "--sparse=always", "--", str(disk), str(frozen)], check=True
         )
@@ -462,19 +475,18 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
             library_sha256=digest(job / "libmodelos_gate.so"),
             loadgen_sha256=digest(job / "loadgen"),
             boundary=r["boundary"],
+            owned_storage=str(owned_storage),
             loss=loss,
             oracle_provenance=build.get("oracle_provenance"),
         )
         if suite == "perf":
             if config is None:
                 raise ValueError("perf requires --config MANIFEST; see docs/test-plan.md")
-            inputs["perf"] = json.loads(config.read_text())
+            inputs["perf"] = freeze_perf(json.loads(config.read_text()), owned_storage, job)
         if suite == "gpu" and config is not None:
-            inputs["capabilities"] = json.loads(config.read_text())
-            if inputs["capabilities"].get("open_config"):
-                original_config = Path(inputs["capabilities"]["open_config"])
-                shutil.copyfile(original_config, job / "capability-open-config.json")
-                inputs["capabilities"]["open_config"] = str(job / "capability-open-config.json")
+            inputs["capabilities"] = freeze_capabilities(
+                json.loads(config.read_text()), owned_storage, job
+            )
         inputs["framework_commit"] = r["repo_commit"]
         save(job / "inputs.json", inputs)
         source = job / "source"
@@ -491,6 +503,8 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
                 "perf_client.py",
                 "boundary.py",
                 "stock.py",
+                "process.py",
+                "artifacts.py",
             ]
         ] + [
             "tests/__init__.py",
@@ -533,13 +547,11 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
         return 0
     except BaseException as error:
         r["error"] = repr(error)
-        if frozen is not None and frozen.is_file() and frozen.stat().st_size > 10 * (1 << 30):
-            r["cleanup"] = dict(
-                disk=str(frozen),
-                bytes=frozen.stat().st_size,
-                reason="large snapshot preparation failed",
-            )
-            frozen.unlink()
+        if owned_storage is not None:
+            try:
+                r["cleanup"] = cleanup(owned_storage, job)
+            except Exception as cleanup_error:
+                r["cleanup_error"] = repr(cleanup_error)
         save(job / "done.json", r)
         print(job / "done.json", flush=True)
         return 1

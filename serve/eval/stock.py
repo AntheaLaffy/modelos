@@ -10,18 +10,17 @@ import shutil
 import subprocess
 
 
+INIT = Path("/workspaces/serve/generic-stock/init-root")
+MODULES = Path("/workspaces/build/perf/root/usr/lib/modules")
+
+
 def prepare(job):
     root = job / "init-root"
-    shutil.copytree(
-        "/workspaces/serve/generic-stock/init-root", root, symlinks=True, copy_function=os.link
-    )
+    shutil.copytree(INIT, root, symlinks=True, copy_function=os.link)
     for name in ["failover", "net_failover", "virtio_net"]:
+        (root / (name + ".ko")).unlink(missing_ok=True)
         (root / (name + ".ko")).write_bytes(
-            lzma.decompress(
-                next(
-                    Path("/workspaces/build/perf/root/usr/lib/modules").rglob(name + ".ko.xz")
-                ).read_bytes()
-            )
+            lzma.decompress(next(MODULES.rglob(name + ".ko.xz")).read_bytes())
         )
     script = (
         (root / "init")

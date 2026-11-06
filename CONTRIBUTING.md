@@ -63,9 +63,10 @@ and archived harnesses retain their historical formatting. Keep style-only
 changes in separate commits. Do not add tests merely to verify reversible cleanup. Core and hardware-memory
 Clippy checks pass with `-D warnings`; do not reintroduce the old blanket exceptions.
 
-All GPU gates and benchmarks enter through `./modelos test gpu|perf`, one queue
-under `/workspaces/modelos/jobs`, and `flock /workspaces/gpu.lock`. There are no
-per-lane runners. Each job freezes its inputs and source and writes `done.json`
+New GPU gates and benchmarks enter through `./modelos test gpu|perf`, one queue
+under `/workspaces/modelos/jobs`, and `flock /workspaces/gpu.lock`. Legacy system runners outside this framework remain to be retired by their
+system owner; see review rev-eng #11 and docs/handoff/tests.md. They are not
+qualified entry points for new work. Each job freezes its inputs and source and writes `done.json`
 on success or failure. Lanes wait through their `.wait` end marker and the waker.
 Short/failed streams never count as goodput; original-worker references are per
 engine. Label fixtures and incomplete migrations diagnostic. Do not remove a

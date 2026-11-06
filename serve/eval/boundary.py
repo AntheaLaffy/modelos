@@ -67,6 +67,79 @@ class Detokenizer:
             self.accounting["detokenize_ns"] += time.thread_time_ns() - start
 
 
+def parse_stream(lines, streams, output_len, backend, token_ids=True):
+    """Validate completion and per-token SSE before any numerical credit."""
+    outputs = [[] for _ in range(streams)]
+    texts = ["" for _ in range(streams)]
+    counts = [0] * streams
+    finished = set()
+    done = False
+
+    def require(ok, message):
+        if not ok:
+            raise AssertionError(message)
+
+    def update(index, count, reason):
+        require(0 <= index < streams, "Unexpected stream index")
+        previous = counts[index]
+        require(
+            type(count) is int and previous <= count <= output_len,
+            "Invalid or regressing completion count",
+        )
+        require(count - previous <= 1, "Coalesced token SSE")
+        counts[index] = count
+        if reason is not None:
+            reason = reason.get("type") if isinstance(reason, dict) else reason
+            require(reason in ("length", "stop"), "Aborted HTTP stream")
+            require(count == output_len, "Short terminal stream")
+            finished.add(index)
+
+    for line in lines:
+        if isinstance(line, str):
+            line = line.encode()
+        if not line.startswith(b"data:"):
+            continue
+        require(not done, "Data after terminal DONE")
+        payload = line[5:].strip()
+        if payload == b"[DONE]":
+            done = True
+            continue
+        data = json.loads(payload)
+        require("error" not in data, "HTTP stream error")
+        if backend == "vllm":
+            for choice in data.get("choices", []):
+                index = choice["index"]
+                require(0 <= index < streams, "Unexpected stream index")
+                texts[index] += choice.get("text", "")
+                if choice.get("token_ids") is not None:
+                    outputs[index].extend(choice["token_ids"])
+                    count = len(outputs[index])
+                else:
+                    count = (data.get("usage") or {}).get("completion_tokens", counts[index])
+                update(index, count, choice.get("finish_reason"))
+        else:
+            index = data["index"]
+            require(0 <= index < streams, "Unexpected stream index")
+            count = data["meta_info"]["completion_tokens"]
+            tokens = data.get("output_ids", [])
+            before = outputs[index]
+            if len(tokens) == count:
+                require(tokens[: len(before)] == before, "Cumulative token prefix changed")
+                outputs[index] = tokens
+            else:
+                require(len(before) + len(tokens) == count, "Token/count mismatch")
+                outputs[index].extend(tokens)
+            texts[index] = data.get("text", texts[index])
+            update(index, count, data["meta_info"].get("finish_reason"))
+    require(
+        done and len(finished) == streams and counts == [output_len] * streams,
+        "Incomplete/short HTTP stream or missing DONE",
+    )
+    available = all(len(tokens) == output_len for tokens in outputs)
+    require(not token_ids or available, "Missing response token IDs")
+    return outputs, texts, counts, available
+
+
 def measure(
     url,
     cases,
@@ -130,6 +203,7 @@ def measure(
             accounting["before"] = accounting["begin"]()
         response = original_post(endpoint, *args, **kwargs)
         if generation:
+            response.raise_for_status()
             original_lines = response.iter_lines
 
             def lines(*a, **kw):
@@ -168,51 +242,9 @@ def measure(
         requests.post = original_post
         harness._flush_cache_with_retry = original_flush
         harness.get_cache_tokens_from_metrics = original_metrics
-    outputs = [[] for _ in cases]
-    output_texts = [""] * len(cases)
-    counts = [0] * len(cases)
-    finished = set()
-    for line in received:
-        if isinstance(line, str):
-            line = line.encode()
-        if not line.startswith(b"data:") or line[5:].strip() == b"[DONE]":
-            continue
-        data = json.loads(line[5:].strip())
-        assert "error" not in data, data
-        if backend == "vllm":
-            for choice in data.get("choices", []):
-                index = choice["index"]
-                assert 0 <= index < len(cases), index
-                output_texts[index] += choice.get("text", "")
-                if choice.get("token_ids") is not None:
-                    outputs[index].extend(choice["token_ids"])
-                    counts[index] = len(outputs[index])
-                elif (data.get("usage") or {}).get("completion_tokens") is not None:
-                    counts[index] = max(counts[index], data["usage"]["completion_tokens"])
-                if choice.get("finish_reason") is not None:
-                    assert choice["finish_reason"] in ("length", "stop"), choice
-                    finished.add(index)
-        else:
-            index = data["index"]
-            tokens = data.get("output_ids", [])
-            count = data["meta_info"]["completion_tokens"]
-            counts[index] = count
-            if data.get("text") is not None:
-                output_texts[index] = data["text"]
-            if len(tokens) == count:
-                outputs[index] = tokens
-            elif len(outputs[index]) < count:
-                outputs[index].extend(tokens)
-            if data["meta_info"].get("finish_reason") is not None:
-                finished.add(index)
-    assert len(finished) == len(cases) and counts == [output_len] * len(cases), (
-        "incomplete/short HTTP stream",
-        finished,
-        counts,
+    outputs, output_texts, counts, available = parse_stream(
+        received, len(cases), output_len, backend, token_ids
     )
-    available = all(len(tokens) == output_len for tokens in outputs)
-    if token_ids:
-        assert available, ("missing response token IDs", list(map(len, outputs)))
     matches = []
     gate = ExactGate()
     for case, tokens, text in zip(cases, outputs, output_texts):
@@ -225,6 +257,9 @@ def measure(
             assert matched, ("exact HTTP token/text gate", case.get("case_id"), tokens, text)
     row = vars(measured).copy()
     row.update(
+        protocol_completed=True,
+        per_token_sse_qualified=True,
+        complete_streams=len(cases),
         token_ids_available=available,
         completion_token_counts=counts,
         exact_streams=sum(matches),

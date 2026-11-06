@@ -87,3 +87,10 @@ The commit/configuration records distinguish framework source from system-image
 source and retain input/source hashes. Pre-M5 runs stay **diagnostic** and do not
 populate final plan tables. A failed gate remains a failed observation even if
 a subsequent stock CUDA health guest passes. Hosted unit/lint and required local CPU acceptance are separate receipts.
+
+CPU-accounting correction (rev-eng #9): version 2 counts each process Tgid once.
+Earlier explicit-PID costs that summed QEMU plus its CLONE_THREAD vhost TIDs are
+**void for CPU cost**. Preserve their raw records; exact-token/text gates and
+latencies are separate observations. Cgroup `usage_usec` accounting is unaffected.
+Any new CPU-cost pair must use version 2 on both systems; no GPU speedup is inferred
+from the host-only regression fixture.

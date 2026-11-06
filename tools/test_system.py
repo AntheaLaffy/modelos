@@ -47,13 +47,15 @@ def main():
         configuration={"manifests": ["serve/core", "serve/hw/runtime"]},
     )
     try:
+        if result.get("setup_error"):
+            raise ValueError(result["setup_error"])
         env = dict(os.environ, CARGO_TARGET_DIR=str(output / "cargo"))
         for manifest in result["configuration"]["manifests"]:
             subprocess.run(
                 [
                     "cargo",
                     "test",
-                    "--locked",
+                    "--offline",
                     "--manifest-path",
                     str(ROOT / manifest / "Cargo.toml"),
                 ],
@@ -70,6 +72,9 @@ def main():
                 str(output / "protocol"),
             ],
             check=True,
+        )
+        subprocess.run(
+            [sys.executable, "-m", "unittest", "tests.test_framework"], cwd=ROOT, check=True
         )
         result["pass_"] = True
     except BaseException as error:

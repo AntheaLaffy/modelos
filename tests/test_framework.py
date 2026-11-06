@@ -1,0 +1,269 @@
+"""Non-GPU regressions from rev-eng: real parsers, files and subprocess trees."""
+
+import json
+import lzma
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
+
+from serve.eval import artifacts, boundary, gates, health, job, perf, result, stock
+from serve.eval.process import client_group
+
+
+class FrameworkReview(unittest.TestCase):
+    def test_native_protocol(self):
+        def stream(reason="length", coalesced=False, done=True, changed=False):
+            rows = []
+            for n in [3] if coalesced else [1, 2, 3]:
+                tokens = list(range(n))
+                if changed and n == 3:
+                    tokens[0] = 9
+                rows.append(
+                    b"data: "
+                    + json.dumps(
+                        dict(
+                            index=0,
+                            text="x" * n,
+                            output_ids=tokens,
+                            meta_info=dict(
+                                completion_tokens=n,
+                                finish_reason={"type": reason} if n == 3 else None,
+                            ),
+                        )
+                    ).encode()
+                )
+            return rows + ([b"data: [DONE]"] if done else [])
+
+        self.assertEqual(boundary.parse_stream(stream(), 1, 3, "sglang")[0], [[0, 1, 2]])
+        for invalid in [
+            stream(reason="abort"),
+            stream(coalesced=True),
+            stream(done=False),
+            stream(changed=True),
+        ]:
+            with self.subTest(stream=invalid), self.assertRaises(AssertionError):
+                boundary.parse_stream(invalid, 1, 3, "sglang")
+
+    def test_owner_trace_does_not_trust_exit_status(self):
+        good = dict(
+            requests=2,
+            complete=2,
+            exact_streams=2,
+            failed_or_short=0,
+            mismatched_complete_streams=0,
+            exact_gate_unavailable=0,
+            dispatch_qualified=True,
+            per_token_sse_qualified=True,
+        )
+        gates.require_owner_trace(good)
+        for key, value in [
+            ("complete", 0),
+            ("exact_streams", 0),
+            ("dispatch_qualified", False),
+            ("per_token_sse_qualified", False),
+        ]:
+            with self.subTest(key=key), self.assertRaises(AssertionError):
+                gates.require_owner_trace(dict(good, **{key: value}))
+
+    def test_real_canonical_readiness(self):
+        paths = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                paths.append(self.path)
+                body = json.dumps(
+                    {"internal_states": []} if self.path == "/server_info" else {}
+                ).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            base = f"http://127.0.0.1:{server.server_port}"
+            self.assertEqual(
+                perf.served_model(base, dict(engine="modelos", served_model="pinned")), "pinned"
+            )
+            self.assertEqual(paths, ["/server_info"])
+            with self.assertRaises(ValueError):
+                perf.served_model(base, dict(engine="modelos"))
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
+
+    def test_foreign_large_disk_survives_failed_submission(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            base = root / "jobs"
+            base.mkdir()
+            (base / "b").mkdir()
+            disks = root / "disks"
+            foreign = disks / "same/image.raw"
+            foreign.parent.mkdir(parents=True)
+            with foreign.open("wb") as out:
+                out.truncate(11 * (1 << 30))
+            build = root / "build"
+            (build / "client").mkdir(parents=True)
+            for name in ["kernel", "oracle", "disk", "client/loadgen", "client/libmodelos_gate.so"]:
+                (build / name).write_text("fixture")
+            (build / "build-done.json").write_text(
+                json.dumps(
+                    dict(
+                        pass_=True,
+                        kernel=str(build / "kernel"),
+                        kernel_sha256=result.digest(build / "kernel"),
+                        oracle=str(build / "oracle"),
+                        disk=str(build / "disk"),
+                    )
+                )
+            )
+            with (
+                patch.dict(os.environ, {"MODELOS_SOURCE_COMMIT": "a" * 40}),
+                patch.object(job, "BASE", base),
+                patch.object(job, "DISK_BASE", disks),
+                patch.object(job.subprocess, "run", side_effect=RuntimeError("copy failure")),
+            ):
+                self.assertEqual(job.submit(base / "b/same", "cpu", build_dir=build), 1)
+            self.assertTrue(foreign.exists())
+            self.assertEqual(foreign.stat().st_size, 11 * (1 << 30))
+
+    def test_stock_and_health_do_not_write_shared_hardlinks(self):
+        for adapter in ["stock", "health"]:
+            with self.subTest(adapter=adapter), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                original = root / "original"
+                original.mkdir()
+                modules = root / "modules"
+                modules.mkdir()
+                (original / "init").write_text(
+                    "ip link set lo up\ninsmod /drm.ko\necho PERF_DRIVER_READY\n"
+                )
+                for name in ["failover", "net_failover", "virtio_net"]:
+                    (original / (name + ".ko")).write_bytes(b"shared")
+                    (modules / (name + ".ko.xz")).write_bytes(lzma.compress(b"new"))
+                output = root / "job"
+                output.mkdir()
+                if adapter == "stock":
+                    with (
+                        patch.object(stock, "INIT", original),
+                        patch.object(stock, "MODULES", modules),
+                        patch.object(stock.subprocess, "run"),
+                    ):
+                        stock.prepare(output)
+                else:
+                    module_root = root / "os/usr/lib/modules"
+                    module_root.mkdir(parents=True)
+                    for path in modules.iterdir():
+                        (module_root / path.name).write_bytes(path.read_bytes())
+                    with (
+                        patch.object(health, "INIT", original),
+                        patch.object(health, "ROOT", root / "os"),
+                        patch.object(health.subprocess, "run"),
+                    ):
+                        health.initrd(output, "true", ["failover", "net_failover", "virtio_net"])
+                for name in ["failover", "net_failover", "virtio_net"]:
+                    self.assertEqual((original / (name + ".ko")).read_bytes(), b"shared")
+                    self.assertEqual((output / "init-root" / (name + ".ko")).read_bytes(), b"new")
+
+    def test_export_identity_and_missing_identity_envelope(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {}, clear=True):
+            root = Path(temp)
+            (root / "EXPORT-MANIFEST.json").write_text(json.dumps(dict(commit="a" * 40)))
+            self.assertEqual(
+                result.source_identity(root), dict(commit="a" * 40, source="export-manifest")
+            )
+            with patch.object(
+                result, "source_identity", side_effect=ValueError("missing identity")
+            ):
+                row = result.record("unit")
+            result.save(root / "result.json", row)
+            self.assertFalse(row["pass_"])
+            self.assertIn("setup_error", json.loads((root / "result.json").read_text()))
+
+    def test_frozen_inputs_and_coverage(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            store = root / "store"
+            store.mkdir()
+            env = root / "environment"
+            (env / "bin").mkdir(parents=True)
+            python = env / "bin/python"
+            python.write_text("interpreter fixture")
+            corpus = root / "corpus"
+            corpus.write_text("original")
+            disk = root / "disk"
+            disk.write_text("original disk")
+            kernel = root / "kernel"
+            kernel.write_text("original kernel")
+            config = dict(
+                corpus=str(corpus),
+                disk=str(disk),
+                client_environment=str(env),
+                python=str(python),
+                payload=["qemu", "-kernel", str(kernel)],
+            )
+            with self.assertRaisesRegex(ValueError, "pin"):
+                artifacts.freeze_perf(dict(config, artifacts=[]), store, root / "job")
+            config["artifacts"] = [
+                dict(path=str(p), sha256=result.digest(p)) for p in [corpus, disk, kernel, python]
+            ]
+            config["artifacts"].append(dict(path=str(env), sha256=artifacts.tree_digest(env)))
+            frozen = artifacts.freeze_perf(config, store, root / "job")
+            corpus.write_text("changed")
+            disk.write_text("changed")
+            kernel.write_text("changed")
+            artifacts.verify(frozen)
+            self.assertEqual(Path(frozen["corpus"]).read_text(), "original")
+            self.assertEqual(Path(frozen["disk"]).read_text(), "original disk")
+            self.assertEqual(Path(frozen["payload"][2]).read_text(), "original kernel")
+
+    def test_client_group_reaps_orphaned_generator(self):
+        with tempfile.TemporaryDirectory() as temp:
+            marker = Path(temp) / "pid"
+            script = "import subprocess,sys,time; p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(120)']);open(sys.argv[1],'w').write(str(p.pid));time.sleep(120)"
+            with client_group([sys.executable, "-c", script, str(marker)]):
+                import time
+
+                deadline = time.monotonic() + 5
+                while not marker.exists() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                pid = int(marker.read_text())
+            self.assertFalse(Path(f"/proc/{pid}").exists())
+
+    def test_compiled_tgid_accounting_pair(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for pid, group, ticks in [(100, 100, 54), (101, 100, 52), (200, 200, 7)]:
+                folder = root / str(pid)
+                folder.mkdir()
+                (folder / "status").write_text(f"Tgid:\t{group}\n")
+                fields = ["S"] + ["0"] * 10 + [str(ticks), "0"]
+                (folder / "stat").write_text(f"{pid} (fixture worker) " + " ".join(fields))
+            header = Path(__file__).resolve().parents[1] / "serve/eval/loadgen/cpu.h"
+            source = root / "counter.cc"
+            binary = root / "counter"
+            source.write_text(
+                '#include "'
+                + str(header)
+                + '"\n#include <iostream>\nint main(int n,char**v){(void)n;std::cout<<modelos_process_cpu({100,101,200},v[1])*sysconf(_SC_CLK_TCK);}'
+            )
+            subprocess.run(["c++", "-std=c++17", str(source), "-o", str(binary)], check=True)
+            actual = float(subprocess.check_output([str(binary), str(root)], text=True))
+            self.assertEqual(actual, 61)  # old counter: 54+52+7=113; corrected: 54+7.
+
+
+if __name__ == "__main__":
+    unittest.main()

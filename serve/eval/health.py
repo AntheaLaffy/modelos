@@ -30,6 +30,7 @@ def initrd(run, script, modules, driver=False, network=None):
     )
     for name in modules:
         src = next((ROOT / "usr/lib/modules").rglob(name + ".ko.xz"))
+        (root / (name + ".ko")).unlink(missing_ok=True)
         (root / (name + ".ko")).write_bytes(lzma.decompress(src.read_bytes()))
     init = (root / "init").read_text()
     init = init[: init.index("insmod /drm.ko")]

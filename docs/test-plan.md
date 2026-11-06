@@ -37,7 +37,8 @@ The launcher is instrumented to reject any GPU PCI access during CPU checks.
 VM jobs live only in `/workspaces/modelos/jobs/NAME/`. `--output` chooses NAME;
 otherwise a unique name is assigned. Submission freezes the kernel, oracle,
 compiled client, gate library, controller source and a separate read-only raw
-disk under `/var/tmp/modelos-disk-tier/jobs/NAME/`. Changing a builder's global
+disk under a unique `/var/tmp/modelos-disk-tier/jobs/submission-*/` directory
+with an owning-job receipt. Changing a builder's global
 disk cannot change a queued job. Inputs carry hashes and the build's source pin;
 a frozen source snapshot prevents another checkout update changing the runner.
 
@@ -183,3 +184,33 @@ worker script, prepares the original stock initrd with `stock.py`, and supplies
 the same boot payload to the shared launcher. An explicit accepted local raw
 `disk` is required. This port preserves the old preparation body and changes no
 baseline flags, tuning or VM setup; it performs no new flag search.
+
+
+## Review hardening (rev-eng)
+
+Perf manifests now require `served_model` for ModelOS readiness, plus a pinned
+`client_environment` tree and interpreter file pin. All corpus/reference/script,
+disk and boot-file inputs need explicit hashes. External virtfs shares must be
+compact pinned read-only bundles; writable shares are limited to the job itself.
+Broad `/workspaces` shares are rejected. Files and bundles are frozen into uniquely
+owned local storage and the manifest is rewritten to those copies. Host OS/runtime
+libraries remain part of the frozen host setup. An unsupported legacy bundle is
+a preparation error, not permission to borrow mutable inputs while queued.
+
+Closed gates reject abort, short, changed-prefix, coalesced-token and missing-DONE
+streams before exact equality. Owner capability traces additionally require every
+offered request to complete exactly and pass dispatch/SSE qualification. Paper
+open-loop mismatch reporting still uses the shared plan policy. Process groups
+and subreaper ownership terminate and reap benchmark descendants before teardown.
+
+CPU accounting version 2 deduplicates Tgid: QEMU's group includes CLONE_THREAD
+vhost workers. Earlier explicit-PID CPU costs that added those same-group workers
+are void; cgroup-based counters and numerical/latency observations are distinct.
+Use the same version on both sides of any new cost pair. The host counter fixture
+checks both group-only and separate-vhost accounting; it is not a GPU measurement.
+
+One-system migration is not complete merely because the new framework exists:
+rev-eng #11 identified surviving production/engine/perf execution paths outside
+repo's owned directories. Their system owner must retire them while preserving
+the pinned regression-control artifact and its rebuilding sources. Until then,
+only the unified suites are covered by this document's queue/gate guarantees.

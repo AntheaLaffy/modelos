@@ -135,7 +135,13 @@ try:
             output_tokens=output_len,
             latency_s=measured["latency"],
             output_tokens_per_second=batch * output_len / measured["latency"],
-            qualified=measured["exact_streams"] == batch,
+            qualified=(
+                measured["exact_streams"] == batch
+                and measured["protocol_completed"]
+                and measured["per_token_sse_qualified"]
+            ),
+            protocol_completed=measured["protocol_completed"],
+            per_token_sse_qualified=measured["per_token_sse_qualified"],
             token_gate=f"{matching_tokens}/{batch * output_len}"
             if token_ids
             else f"{measured['exact_streams']}/{batch} exact final texts",
@@ -151,6 +157,8 @@ try:
                     requests=batch,
                     complete=batch,
                     mismatched_complete_streams=batch - measured["exact_streams"],
+                    protocol_completed=measured["protocol_completed"],
+                    per_token_sse_qualified=measured["per_token_sse_qualified"],
                 ),
                 engine,
                 batch=batch,
