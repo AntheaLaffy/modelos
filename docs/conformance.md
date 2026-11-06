@@ -14,22 +14,23 @@ A present symbol is certain. An absent symbol means **gone or inlined under LTO*
 | 2026-11-05 dynamic-tcp-ram | 4996222 | 0 | 4927646 | 8420 | 29961 | 0 | 0 | 2629 | 0 | 1705 | 7514 | 18347 |
 | 2026-11-05 one-system-first-gpu | 5029677 | 0 | 4927294 | 11503 | 29970 | 0 | 110 | 2629 | 0 | 1782 | 36944 | 19445 |
 | 2026-11-05 one-system-runtime-api | 5036701 | 0 | 4927294 | 15370 | 29970 | 0 | 110 | 3675 | 0 | 1782 | 38751 | 19749 |
+| 2026-11-06 one-system-fresh | 5036701 | 0 | 4927294 | 15370 | 29970 | 0 | 110 | 3675 | 0 | 1782 | 38751 | 19749 |
 
-| Symbol | native-2026-11-05 | role-boot | static-text | disk-image | dynamic-roles | dynamic-tcp-ram one-system-first-gpu one-system-runtime-api |
-|---|---|---|---|---|---|---|---|---|
-| `__schedule` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) gone or inlined (LTO) gone or inlined (LTO) |
-| `pick_next_task_fair` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) gone or inlined (LTO) gone or inlined (LTO) |
-| `copy_process` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) gone or inlined (LTO) gone or inlined (LTO) |
-| `kthread_create_on_node` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) gone or inlined (LTO) gone or inlined (LTO) |
-| `queue_work_on` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) gone or inlined (LTO) gone or inlined (LTO) |
-| `__do_softirq` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) gone or inlined (LTO) gone or inlined (LTO) |
-| `rcu_core` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) gone or inlined (LTO) gone or inlined (LTO) |
-| `hrtimer_interrupt` | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) gone or inlined (LTO) gone or inlined (LTO) |
-| `kmem_cache_alloc_noprof` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) gone or inlined (LTO) gone or inlined (LTO) |
-| `__alloc_pages_noprof` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) gone or inlined (LTO) gone or inlined (LTO) |
-| `vmap` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) gone or inlined (LTO) gone or inlined (LTO) |
-| `tcp_v4_rcv` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) gone or inlined (LTO) gone or inlined (LTO) |
-| `net_rx_action` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) gone or inlined (LTO) gone or inlined (LTO) |
+| Symbol | native-2026-11-05 | role-boot | static-text | disk-image | dynamic-roles | dynamic-tcp-ram | one-system-first-gpu | one-system-runtime-api | one-system-fresh |
+|---|---|---|---|---|---|---|---|---|---|
+| `__schedule` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `pick_next_task_fair` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `copy_process` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `kthread_create_on_node` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `queue_work_on` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `__do_softirq` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `rcu_core` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `hrtimer_interrupt` | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `kmem_cache_alloc_noprof` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `__alloc_pages_noprof` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `vmap` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `tcp_v4_rcv` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
+| `net_rx_action` | present | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) | gone or inlined (LTO) |
 
 Image identities:
 
@@ -45,3 +46,5 @@ Image identities:
 The 110 bytes attributed to timers in this row are the custom GPU boot polling helper `timer`, not a Linux timer or tick. Name-based subsystem totals are approximate; all 13 listed Linux symbols are absent (gone or inlined with LTO). The linked RM bucket is zero.
 
 - one-system-runtime-api: `/var/tmp/modelos-build/vmlinux`; SHA-256 `6e218bc3e1c4bae99fe6cb2f4a559f3dc3a09f31399f7c66cf9a8022fc4840d1`; Linux `63cb67e76c65b92935d6e9a92b8b9d2f295dc12b`; bzImage `811ce03a4d7bf536dfc27e3cedf8eda424ad775f9d5ec8a8cb8849aaf36e2c8f`. Includes retained public runtime object/PTE APIs and canonical restore source. Same-image CPU fixture plus both GPU exact-token/text sides passed; mapping API retention is not qualification of live Qwen object migration.
+
+- one-system-fresh: `/var/tmp/modelos-build-fresh/vmlinux`; SHA-256 `62fd45727adae6184bd874c797dc9591fc2081400ce46962e85fadcb04093bb7`; Linux `35784ffc31c36e5cdf53fa3188736c7f82ee19c6`; bzImage `9b5670ab5215f0dc27e3197e89ab9f9e9d1dbb14633fc0f596adbbaaa382b819`. Empty-output build, same immutable disk and post-retirement source. `merge-gpu-final-r1` passed CPU1024 exact IDs/text plus280 compiled streams and GPU16644 exact IDs/final text across four required shapes; eight vCPU counters were zero in the sampled idle second. This is a pre-M5 correctness diagnostic, not a latency-regression fix or production object-migration qualification. The timer110B caveat above still applies.

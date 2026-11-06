@@ -95,3 +95,26 @@ Coordinator quotes 108–110 now govern: ModelOS boots directly with early boot
 code retained from the Linux source. M6 replaces captured whole-program shape
 selection with native launch construction after this merge and before M5;
 none of these replay results claim that future implementation.
+
+## Fresh-output / retired-source correctness check (2026-11-06)
+
+Linux35784ffc adds the missing EFI libstub dependency for an empty output.
+Fresh kernel `9b5670ab5215f0dc27e3197e89ab9f9e9d1dbb14633fc0f596adbbaaa382b819`
+uses the same immutable disk37f76718. Shared short suite
+`/workspaces/modelos/jobs/merge-gpu-final-r1/done.json` passed: CPU1024 direct
+exact IDs/text plus280 exact compiled streams; GPU16644 exact IDs/final text
+over the four required complete HTTP/SSE shapes. Eight idle vCPU host-tick
+counters were zero in the sampled second; CPU NMI printed/halted eight cores.
+GPU QEMU-to-first-token22.405177506s and resume-to-first-token11.185864379s
+are single warm-file boot observations, not mincore-cold medians. No comparator
+was rerun in this short correctness suite; the paired/cold rows above retain
+their original image identities.
+
+Coordinator's regression request takes priority over further retirement. Code
+review found the role RAM memcpy is a byte loop, plus a synchronous synthetic
+137-byte move/role cycle on each GPU Step, and only one queued event is drained
+per network poll/flush. These are suspects, not measured causes. The first
+isolated candidate changes only RAM memcpy to ERMS; MMIO copies, synthetic
+work and event/helper policy remain unchanged so its effect can be measured.
+The frozen comparator and all inputs required to rebuild it must be retained
+until the new service matches it.
