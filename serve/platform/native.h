@@ -14,7 +14,9 @@ struct mos_native_aliases {
 };
 /* Owner only, after all captured work is fenced. The inherited channel must
  * be idle; captured submissions are rejected while this exclusive lease lives.
- * Acquisition changes no producer cursor. It returns a generation-bearing
+ * Acquisition checks the per-channel completion ledger against every posted
+ * tail and live GPPut. USERD GPGet writeback is not a work-completion fence.
+ * It changes no producer cursor. It returns a generation-bearing
  * handoff lease; this is distinct from the native Op's completion ticket. */
 int m3_native_channel_acquire(struct mos_native_aliases *aliases, u64 *lease);
 /* Return only after every native Op/release is complete. Adopt the native

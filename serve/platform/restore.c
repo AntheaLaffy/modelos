@@ -146,6 +146,9 @@ static NV_STATUS state_copy_snapshot(void *source, bool keep_queues) {
 }
 #if STATE_HAS_SUBMISSIONS
 static NvU32 state_put[ARRAY_SIZE(state_channels)];
+/* A USERD fetch cursor is not a work-completion fence and need not be freshly
+ * written back. Record completion of the exact published tail instead. */
+static NvU32 state_fenced[ARRAY_SIZE(state_channels)];
 static bool native_channel_held;
 static u32 native_channel_index;
 static u64 native_channel_lease, next_native_lease;
@@ -183,6 +186,7 @@ struct state_pending {
     const struct state_submission *submission;
     void __iomem *completion;
     NvU64 deadline, gpu_start;
+    NvU32 channel, put;
 };
 static NV_STATUS state_submit_prepared(struct l1_context *c, void *source,
                                        const struct state_submission *s, bool copy_payload,
@@ -243,6 +247,8 @@ static NV_STATUS state_submit_prepared(struct l1_context *c, void *source,
     pending->completion = completion;
     pending->gpu_start = gpu_start;
     pending->deadline = ktime_get_ns() + 5ULL * NSEC_PER_SEC;
+    pending->channel = channel;
+    pending->put = state_put[channel];
     return NV_OK;
 }
 /* A single observation, with the same recorded completion fence as replay.
@@ -280,6 +286,7 @@ static NV_STATUS state_poll_prepared(struct state_pending *pending, bool *done) 
             timestamp - pending->gpu_start > 5ULL * NSEC_PER_SEC)
             state_profile.valid = false;
     }
+    state_fenced[pending->channel] = pending->put;
     *done = true;
     return NV_OK;
 }
@@ -338,6 +345,9 @@ int m3_native_channel_acquire(struct mos_native_aliases *aliases, u64 *lease) {
     int rc = m3_gpu_placement(&placement);
     if (rc)
         return rc;
+    for (unsigned i = 0; i < ARRAY_SIZE(state_channels); i++)
+        if (state_put[i] != state_fenced[i])
+            return -EBUSY;
     unsigned channel;
     for (channel = 0; channel < ARRAY_SIZE(state_channels); channel++)
         if (state_channels[channel].old_handle == placement.channel)
@@ -356,8 +366,8 @@ int m3_native_channel_acquire(struct mos_native_aliases *aliases, u64 *lease) {
         (void __iomem *)((char __iomem *)state_memory[q->userd_allocation].cpu +
                          q->userd_offset);
     u32 get = readl((char __iomem *)userd + 0x88), put = readl((char __iomem *)userd + 0x8c);
-    if (get >= q->entries || put >= q->entries || get != put ||
-        put != state_put[channel] % q->entries) {
+    if (get >= q->entries || put >= q->entries ||
+        put != state_fenced[channel] % q->entries) {
         if (!reported) {
             pr_warn("M3_NATIVE_BUSY channel=%u get=%u put=%u owner_put=%u entries=%u\n",
                     q->old_handle, get, put, state_put[channel], q->entries);
@@ -392,10 +402,10 @@ int m3_native_channel_release(u64 lease, u32 put) {
     u32 __iomem *userd =
         (void __iomem *)((char __iomem *)state_memory[q->userd_allocation].cpu +
                          q->userd_offset);
-    if (put >= q->entries || readl((char __iomem *)userd + 0x88) != put ||
-        readl((char __iomem *)userd + 0x8c) != put)
+    if (put >= q->entries || readl((char __iomem *)userd + 0x8c) != put)
         return -EBUSY;
     state_put[native_channel_index] = put;
+    state_fenced[native_channel_index] = put;
     wmb();
     native_channel_held = false;
     return 0;
@@ -499,6 +509,7 @@ int m3_generic_start(struct pci_dev *gpu) {
             return -EBUSY;
         }
         state_put[i] = put;
+        state_fenced[i] = put;
     }
     pr_info("M3_CHANNEL_INHERIT channels=%zu empty=1 snapshot_queues=0\n",
             ARRAY_SIZE(state_channels));
