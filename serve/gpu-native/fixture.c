@@ -211,7 +211,10 @@ static int fixture_run(void) {
     static_assert(sizeof(inherited) == sizeof(struct mos_native_channel_aliases));
     struct mos_native_channel_aliases aliases;
     memcpy(&aliases, &inherited, sizeof(aliases));
-    rc = mos_native_channel_init(&run.channel, &aliases);
+    /* acquire proved every earlier submission fenced and ledger PUT agrees
+     * with this stable live producer cursor while the exclusive lease lives. */
+    u32 completed_put = READ_ONCE(inherited.userd[0x8c / 4]);
+    rc = mos_native_channel_init_fenced(&run.channel, &aliases, completed_put);
     if (rc) return rc;
     for (unsigned i = 0; i < ARRAY_SIZE(native_cases); i++) {
         rc = run_case(&run, &native_cases[i]);
