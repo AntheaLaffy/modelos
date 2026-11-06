@@ -38,12 +38,14 @@ static void generic_update(const struct generic_program *p, unsigned n) {
     if (!generic_use_resident(p))
         return;
     u64 start = state_profile.enabled ? ktime_get_ns() : 0;
-    const struct state_submission *submission = &state_submissions[generic_first + p->first + n];
+    const struct state_submission *submission =
+        &state_submissions[generic_first + p->first + n];
     for (unsigned i = 0; i < p->patches; i++) {
         const struct generic_patch *patch = &generic_patches[p->patch_first + i];
         if (patch->submission != n)
             continue;
-        const struct state_chunk *original = &state_stream_chunks[submission->first + patch->write];
+        const struct state_chunk *original =
+            &state_stream_chunks[submission->first + patch->write];
         if (state_queue_allocation(original->allocation))
             continue;
         struct state_chunk chunk = *original;
@@ -125,8 +127,8 @@ static void generic_table_write(unsigned owner, unsigned position, unsigned coun
                      4ULL * ((owner + 1) * GENERIC_TABLE_STRIDE + position),
                  generic_i32, count * 4);
 }
-static const struct generic_program *generic_choose(unsigned phase, unsigned count, unsigned length,
-                                                    unsigned prefix) {
+static const struct generic_program *generic_choose(unsigned phase, unsigned count,
+                                                    unsigned length, unsigned prefix) {
     const struct generic_program *best = NULL;
     for (unsigned i = 0; i < ARRAY_SIZE(generic_programs); i++) {
         const struct generic_program *p = &generic_programs[i];
@@ -150,13 +152,25 @@ static unsigned generic_chunk(unsigned position, unsigned remaining, unsigned up
     return best;
 }
 static bool generic_can_finish(unsigned position, unsigned total) {
-    while (position < total) {
-        unsigned n = generic_chunk(position, total - position, GENERIC_DEFAULT_QUANTUM);
-        if (!n)
-            return false;
-        position += n;
+    if (position > total || total > GENERIC_MAX_PROMPT)
+        return false;
+    u8 reachable[GENERIC_MAX_PROMPT + 1] = {};
+    reachable[total] = 1;
+    for (unsigned at = total; at > position;) {
+        at--;
+        for (unsigned i = 0; i < ARRAY_SIZE(generic_programs); i++) {
+            const struct generic_program *p = &generic_programs[i];
+            if (p->phase || p->prefix != at || !p->batch)
+                continue;
+            unsigned length = p->tokens / p->batch;
+            if (length && length <= GENERIC_DEFAULT_QUANTUM && length <= total - at &&
+                reachable[at + length]) {
+                reachable[at] = 1;
+                break;
+            }
+        }
     }
-    return true;
+    return reachable[position];
 }
 static unsigned generic_usable_chunk(unsigned position, unsigned remaining, unsigned upper) {
     unsigned n = generic_chunk(position, remaining, upper);
@@ -176,7 +190,8 @@ int mos_engine_prefill_quantum(u32 requested, u32 count, const struct mos_work *
     for (unsigned i = 0; i < count;) {
         if (work[i].position >= work[i].count)
             return -EINVAL;
-        unsigned remaining = work[i].count - work[i].position, length = min(remaining, chosen);
+        unsigned remaining = work[i].count - work[i].position,
+                 length = min(remaining, chosen);
         if (generic_choose(0, 1, length, work[i].position) &&
             generic_can_finish(work[i].position + length, work[i].count)) {
             i++;
@@ -206,7 +221,8 @@ static int generic_start_submission(void) {
                                              !generic_use_resident(p), &generic_step.fence);
     return status == NV_OK ? 0 : -EIO;
 }
-static int generic_begin_program(unsigned phase, unsigned count, const struct mos_work *work) {
+static int generic_begin_program(unsigned phase, unsigned count,
+                                 const struct mos_work *work) {
     unsigned length = phase ? 0 : min(work[0].count - work[0].position, generic_quantum),
              cursor = 0;
     const struct generic_program *p =
@@ -223,7 +239,8 @@ static int generic_begin_program(unsigned phase, unsigned count, const struct mo
                  seq = phase ? position + 1 : position + length;
         if (seq > GENERIC_SEQUENCE ||
             (!phase && live &&
-             (position != p->prefix || min(work[row].count - position, generic_quantum) != length)))
+             (position != p->prefix ||
+              min(work[row].count - position, generic_quantum) != length)))
             return -EINVAL;
         generic_lengths[row] = seq;
         generic_rows[row] = live ? owner + 1 : 0;
@@ -260,10 +277,10 @@ static int generic_begin_program(unsigned phase, unsigned count, const struct mo
     generic_offsets[p->batch] = phase ? cursor : p->tokens;
     generic_kv_offsets[p->batch] = cursor;
     unsigned n = phase ? p->batch : p->tokens;
-#define WRITE(role, data, amount)                                                                  \
-    do {                                                                                           \
-        if (generic_write(&p->inputs[role], data, amount))                                         \
-            return -EINVAL;                                                                        \
+#define WRITE(role, data, amount)                                                            \
+    do {                                                                                     \
+        if (generic_write(&p->inputs[role], data, amount))                                   \
+            return -EINVAL;                                                                  \
     } while (0)
     WRITE(GENERIC_IDS, generic_values, n);
     WRITE(GENERIC_POSITIONS, generic_positions, n);
@@ -332,10 +349,10 @@ static int generic_poll_program(u32 *out) {
     bool done = false;
     NV_STATUS status = state_poll_prepared(&generic_step.fence, &done);
     if (status != NV_OK) {
-        pr_err(
-            "GENERIC_PROGRAM_FENCE phase=%u prefix=%u tokens=%u batch=%u submission=%u status=%x\n",
-            generic_step.phase, generic_step.program->prefix, generic_step.program->tokens,
-            generic_step.count, generic_step.submission, status);
+        pr_err("GENERIC_PROGRAM_FENCE phase=%u prefix=%u tokens=%u batch=%u submission=%u "
+               "status=%x\n",
+               generic_step.phase, generic_step.program->prefix, generic_step.program->tokens,
+               generic_step.count, generic_step.submission, status);
         return -EIO;
     }
     if (!done)
@@ -365,7 +382,8 @@ static int generic_poll_program(u32 *out) {
             generic_account[9]++;
         }
     }
-    if (generic_accounting && generic_account[1] + generic_account[2] == 1 && !generic_account[9])
+    if (generic_accounting && generic_account[1] + generic_account[2] == 1 &&
+        !generic_account[9])
         pr_info("IMAGE_PROFILE_TIMER_INVALID first=%llu last=%llu mapped=%u\n",
                 state_profile.first_gpu, state_profile.last_gpu, !!state_profile.timer);
     u64 output_start = generic_accounting ? ktime_get_ns() : 0;
@@ -397,8 +415,8 @@ int mos_engine_prefix_start(void) {
     if (generic_prefix_tokens >= GENERIC_MAX_PROMPT || generic_prefix_tokens > 1024 ||
         !generic_can_finish(generic_prefix_tokens, GENERIC_MAX_PROMPT))
         return -EINVAL;
-    return mos_prefix_layout(generic_prefix_enabled, generic_prefix_tokens, GENERIC_MAX_PROMPT,
-                             1ULL << 20, 1ULL << 27);
+    return mos_prefix_layout(generic_prefix_enabled, generic_prefix_tokens,
+                             GENERIC_MAX_PROMPT, 1ULL << 20, 1ULL << 27);
 }
 int mos_engine_profile(u32 op, u64 *out) {
     if (op <= 1) {
@@ -420,7 +438,8 @@ int mos_engine_profile(u32 op, u64 *out) {
 int mos_engine_reserve(const struct mos_work *w, const u32 *prompt) {
     unsigned owner = w->handle.slot;
     if (owner >= GENERIC_SLOTS || generic_owner[owner] ||
-        (generic_cache_reserved && owner == generic_cache_slot) || w->count > GENERIC_MAX_PROMPT)
+        (generic_cache_reserved && owner == generic_cache_slot) ||
+        w->count > GENERIC_MAX_PROMPT)
         return -EINVAL;
     if (!generic_can_finish(0, w->count))
         return -EINVAL;
@@ -568,8 +587,8 @@ int mos_engine_unload(void) {
     smp_store_release(&generic_ready, false);
     memunmap(generic_payload);
     generic_payload = NULL;
-    pr_info("GENERIC_ACCOUNT prefill_ns=%llu decode_ns=%llu no_libcuda=1\n", generic_prefill_ns,
-            generic_decode_ns);
+    pr_info("GENERIC_ACCOUNT prefill_ns=%llu decode_ns=%llu no_libcuda=1\n",
+            generic_prefill_ns, generic_decode_ns);
     for (unsigned phase = 0; phase < 2; phase++)
         for (unsigned b = 1; b <= GENERIC_SLOTS; b++)
             if (generic_calls[phase][b])
@@ -587,7 +606,8 @@ static NV_STATUS generic_attach(struct l1_context *c, void *source) {
     NV_STATUS s = state_copy_snapshot(source, true);
     if (s != NV_OK)
         return s;
-    while (generic_first < ARRAY_SIZE(state_submissions) && state_submissions[generic_first].setup)
+    while (generic_first < ARRAY_SIZE(state_submissions) &&
+           state_submissions[generic_first].setup)
         generic_first++;
     generic_context = *c;
     generic_payload = memremap(0x100000000ULL, STATE_IMAGE_BYTES, MEMREMAP_WB);
