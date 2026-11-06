@@ -268,3 +268,12 @@ records `diagnostic=true`, `qualified=false`, `dispatch_qualified=false` and no
 SLO qualification. Observed dispatch error is retained, never promoted from this
 smoke. The Azure input is `serve/eval/traces/smoke.jsonl`; this check is not a
 performance result or a new baseline.
+
+Azure path validation: `repo-azure-replay-smoke-r2/done.json`, framework 1ef78f9,
+stock SGLang 0.5.23/Qwen3-0.6B BF16, frozen smoke input SHA-256
+`57e000e722123718cab6cae0aa84b41b79cd44f9715850877bf48318f4c88be4`.
+All four recorded requests completed (59 output tokens), 3/4 exact token/text
+streams and one mismatch retained, per-token SSE passed; final vendor 0x10de.
+This passes only the operational smoke: qualified=false and no performance,
+SLO or dispatch qualification. R1 is void because oracle preparation failed
+before timed replay. Metadata links both runs in `results/index.jsonl`.

@@ -146,7 +146,7 @@ Quote 115 replay support now uses the same compiled generator and perf runner.
 Recorded arrivals/ties, arbitrary lengths, logical model routing, prefix text and
 independent untimed references are supported. Replay/tokenizer/client inputs are
 pinned and snapshotted; raw rows log the original and scaled offsets. The default
-fixed-shape matrix remains. See docs/test-plan.md; Azure GPU smoke is pending.
+fixed-shape matrix remains. See docs/test-plan.md; Azure GPU path smoke passed at 1ef78f9 (details below).
 
 ## Review validation published by repo
 
@@ -163,3 +163,26 @@ supports frozen jobs and serializable missing-identity failures. On landing the
 build fix, consolidate on that resolver (or preserve these cases in the build
 resolver), and snapshot its module with the queued framework source. Do not
 remove either resolver without covering Git, export and frozen-job unit cases.
+
+## Quote 115 completed: Azure recorded-arrival smoke
+
+`repo-azure-replay-smoke-r2/done.json` passed on the pinned stock SGLang 0.5.23
+worker via the shared queue, GPU flock and guest.py. The compiled generator
+replayed 4808/10, 3180/8, 110/27 and 7433/14 at offsets 0, 16185953, 30563134
+and 43790474 ns, logical model qwen3-0.6b, without Python dispatch or bucketing.
+All four completed with per-token SSE; 3/4 exact token/text streams, one mismatch
+retained under the shared open-loop policy. Vendor after exit was 0x10de.
+This is only a diagnostic path check: qualified=false, no performance/SLO or
+small-sample dispatch qualification, no full matrix and no baseline changes.
+
+The initial r1 failed before timed replay because streaming oracle preparation
+used the timed token/count parser. Fix 1ef78f9 uses complete untimed non-streaming
+B1 original-worker responses and retains the timed stream gates. Host unit checks
+reject abort/short/missing-ID oracles. Both jobs automatically removed their own
+large snapshots and retained raw logs/hashes; r1 is indexed as void/superseded.
+The workload request is marked done; calibration and many-model activation remain
+future scenes, not silently mapped onto one worker.
+
+As of main1386439/92fac18, trim's build now uses the common source_identity helper
+and compiles the text component from its current sources. The earlier private-fix
+notes above are historical. Preserve the pinned control and its rebuilding sources.
