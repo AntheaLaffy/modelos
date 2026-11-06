@@ -19,6 +19,7 @@ from serve.eval.process import client_group
 class FrameworkReview(unittest.TestCase):
     def test_native_weight_layout_validates_hf_sources_without_a_graph_or_gpu_addresses(self):
         import copy
+        import struct
         from serve.image.native_model import layout, read_json
 
         config = dict(
@@ -101,6 +102,44 @@ class FrameworkReview(unittest.TestCase):
         for invalid in ['{"a":1,"a":2}', '{"a":NaN}']:
             with self.assertRaises(ValueError):
                 read_json(invalid)
+
+        from serve.image.native_image import layout as image_layout, rotary_rows, HEADER, emit_header
+        from serve.image.native_programs import PRODUCTION
+        weight_meta = dict(format="modelos-native-weights-v1", configuration=dict(config,max_position_embeddings=40960),
+                           payload=dict(bytes=size),objects=objects)
+        names = [(role,entry) for role,_,entry,_ in PRODUCTION]
+        names += [("metadata","get_num_kv_splits_triton"),("argmax","modelos_argmax_bf16"),("assertfail","__assertfail")]
+        program_meta = dict(format="modelos-native-programs-v1",payload=dict(bytes=(len(names)-1)*4096+64),
+                            programs=[dict(role=role,entry=entry,offset=i*4096,bytes=64) for i,(role,entry) in enumerate(names)])
+        image = image_layout(weight_meta,program_meta)
+        self.assertEqual((HEADER.size,len(image["tensors"]),len(image["programs"])),(176,228,14))
+        self.assertEqual(image["tensors"][-1]["shape"],[40960,128])
+        self.assertEqual(next(rotary_rows()),struct.pack("<128f",*([1.0]*64+[0.0]*64)))
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            emit_header(dict(layout=image),root/"data.h")
+            (root/"check.c").write_text('#include <stdint.h>\ntypedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;\n'
+                '#include "serve/engine/native-image.h"\n#include "data.h"\n'
+                '_Static_assert(sizeof(struct mos_native_model_header)==176,"header");\n'
+                'int main(void){return native_tensor_sources[0].offset!=4096 || '
+                'sizeof(native_tensor_sources)/sizeof(native_tensor_sources[0])!=228 || '
+                'sizeof(native_program_sources)/sizeof(native_program_sources[0])!=14;}\n')
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-I",str(Path(__file__).resolve().parents[1]),
+                            str(root/"check.c"),"-o",str(root/"check")],check=True)
+            subprocess.run([str(root/"check")],check=True)
+        for row in image["tensors"]+image["programs"]:
+            self.assertNotIn("va",row)
+            self.assertLessEqual(row["offset"]+row["bytes"],image["bytes"])
+        bad=copy.deepcopy(weight_meta)
+        bad["objects"]["lm_head.weight"]["alias_of"]="model.norm.weight"
+        with self.assertRaises(ValueError): image_layout(bad,program_meta)
+        bad=copy.deepcopy(weight_meta)
+        bad["objects"]["model.norm.weight"]["offset"]=0
+        with self.assertRaises(ValueError): image_layout(bad,program_meta)
+        bad=copy.deepcopy(program_meta);bad["programs"][1]["offset"]=0
+        with self.assertRaises(ValueError): image_layout(weight_meta,bad)
+        bad=copy.deepcopy(program_meta);bad["programs"][-1]=dict(bad["programs"][0])
+        with self.assertRaises(ValueError): image_layout(weight_meta,bad)
 
     def test_native_weight_copy_preserves_source_bytes_and_rejects_truncation(self):
         import hashlib
