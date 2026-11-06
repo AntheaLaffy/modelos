@@ -71,45 +71,73 @@ def freeze(config, storage):
     return result
 
 
+def driver_layout(driver, function, device=0):
+    """CUDA13 launch APIs accept either CUfunction or CUkernel handles.
+
+    Select the matching metadata API from its real result; never treat an
+    invalid handle as the end of a valid compiler parameter list.
+    """
+    import ctypes as c
+    params = None
+    errors = []
+    for prefix in ("cuFunc", "cuKernel"):
+        query = getattr(driver, prefix + "GetParamInfo")
+        query.argtypes = [c.c_void_p, c.c_size_t, c.POINTER(c.c_size_t), c.POINTER(c.c_size_t)]
+        query.restype = c.c_int
+        offset, size = c.c_size_t(), c.c_size_t()
+        status = query(function, 0, c.byref(offset), c.byref(size))
+        if status != 0:
+            errors.append((prefix, status))
+            continue
+        params = [offset.value, size.value]
+        for ordinal in range(1, 257):
+            offset, size = c.c_size_t(), c.c_size_t()
+            status = query(function, ordinal, c.byref(offset), c.byref(size))
+            if status == 1:  # CUDA_ERROR_INVALID_VALUE ends a valid list.
+                break
+            if status != 0 or ordinal == 256:
+                raise ValueError(f"{prefix} parameter {ordinal}: CUDA status {status}")
+            params.extend([offset.value, size.value])
+        attr = getattr(driver, prefix + "GetAttribute")
+        attr.argtypes = [c.POINTER(c.c_int), c.c_int, c.c_void_p]
+        if prefix == "cuKernel":
+            attr.argtypes.append(c.c_int)
+        attr.restype = c.c_int
+        registers, shared = c.c_int(), c.c_int()
+        extra = [device] if prefix == "cuKernel" else []
+        statuses = [attr(c.byref(registers), 4, function, *extra),
+                    attr(c.byref(shared), 1, function, *extra)]
+        if any(statuses):
+            raise ValueError(f"{prefix} attributes: CUDA statuses {statuses}")
+        return params, registers.value, shared.value, prefix
+    raise ValueError(f"Driver handle {function:#x} parameter APIs failed: {errors}")
+
+
 def bind_observed_functions(output, bound):
     """Query the real driver only after a warm CUDA call/synchronize returned.
 
-    CUDA APIs must never run from CUPTI callbacks. This uses the actual
-    CUfunction to disambiguate identical entry names in different modules.
+    CUDA APIs must never run from CUPTI callbacks. The actual launch handle
+    disambiguates identical entry names in different modules.
     """
     import ctypes as c
-    driver=c.CDLL("libcuda.so.1")
-    hook=c.CDLL(os.environ["LD_PRELOAD"])
-    query=driver.cuFuncGetParamInfo
-    query.argtypes=[c.c_void_p,c.c_size_t,c.POINTER(c.c_size_t),c.POINTER(c.c_size_t)]
-    query.restype=c.c_int
-    attr=driver.cuFuncGetAttribute
-    attr.argtypes=[c.POINTER(c.c_int),c.c_int,c.c_void_p]
-    attr.restype=c.c_int
-    bind=hook.modelos_bind_function_layout
-    bind.argtypes=[c.c_void_p,c.c_char_p,c.c_int,c.c_int,c.POINTER(c.c_uint),c.c_uint]
-    bind.restype=c.c_int
+    driver = c.CDLL("libcuda.so.1")
+    hook = c.CDLL(os.environ["LD_PRELOAD"])
+    bind = hook.modelos_bind_function_layout
+    bind.argtypes = [c.c_void_p, c.c_char_p, c.c_int, c.c_int, c.POINTER(c.c_uint), c.c_uint]
+    bind.restype = c.c_int
     for file in Path(output).glob("cupti-*.jsonl"):
         for line in file.read_text().splitlines():
-            record=json.loads(line)
-            if record["event"]!="launch" or record["phase"]!="warm" or record["function"] in bound:
+            record = json.loads(line)
+            if record["event"] != "launch" or record["phase"] != "warm" or record["function"] in bound:
                 continue
-            function=record["function"]
-            layout=[]
-            for ordinal in range(257):
-                offset,size=c.c_size_t(),c.c_size_t()
-                status=query(function,ordinal,c.byref(offset),c.byref(size))
-                if status==1:  # CUDA_ERROR_INVALID_VALUE ends ordinal list.
-                    break
-                if status!=0 or ordinal==256:
-                    raise ValueError("Driver argument query failed")
-                layout.extend([offset.value,size.value])
-            registers,shared=c.c_int(),c.c_int()
-            if not layout or attr(c.byref(registers),4,function) or attr(c.byref(shared),1,function):
-                raise ValueError("Driver function metadata unavailable")
-            if bind(function,record["name"].encode(),registers.value,shared.value,
-                    (c.c_uint*len(layout))(*layout),len(layout)//2):
+            function = record["function"]
+            layout, registers, shared, api = driver_layout(driver, function)
+            if bind(function, record["name"].encode(), registers, shared,
+                    (c.c_uint * len(layout))(*layout), len(layout) // 2):
                 raise ValueError("Actual driver parameter binding rejected")
+            with (Path(output) / "driver-layouts.jsonl").open("a") as stream:
+                stream.write(json.dumps(dict(function=function, name=record["name"],
+                    layout=layout, registers=registers, shared=shared, api=api)) + "\n")
             bound.add(function)
 
 

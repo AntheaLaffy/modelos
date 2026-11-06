@@ -109,3 +109,40 @@ int main(void) {
         .success());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn cuda_library_kernel_handles_use_the_matching_metadata_api() {
+    let code = r#"
+import ctypes as c,importlib
+m=importlib.import_module('serve.gpu-native.matmul_inventory')
+class Fn:
+ def __init__(self,body):self.body=body
+ def __call__(self,*args):return self.body(*args)
+class Driver:pass
+d=Driver()
+d.cuFuncGetParamInfo=Fn(lambda *args:400)
+def kernel_param(handle,index,offset,size):
+ assert handle==0x12345678
+ if index: return 1
+ c.cast(offset,c.POINTER(c.c_size_t))[0]=0
+ c.cast(size,c.POINTER(c.c_size_t))[0]=152
+ return 0
+def attr(output,kind,handle,device):
+ assert device==0 and handle==0x12345678
+ c.cast(output,c.POINTER(c.c_int))[0]={4:164,1:1024}[kind]
+ return 0
+d.cuKernelGetParamInfo=Fn(kernel_param);d.cuKernelGetAttribute=Fn(attr)
+assert m.driver_layout(d,0x12345678)==([0,152],164,1024,'cuKernel')
+d.cuKernelGetParamInfo=Fn(lambda *args:400)
+try:m.driver_layout(d,0x12345678)
+except ValueError as e:assert '400' in str(e) and 'cuKernel' in str(e)
+else:raise AssertionError('invalid handles accepted as a complete empty layout')
+"#;
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    assert!(std::process::Command::new("python3")
+        .args(["-c", code])
+        .current_dir(repo)
+        .status()
+        .unwrap()
+        .success());
+}
