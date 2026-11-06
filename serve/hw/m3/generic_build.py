@@ -66,8 +66,10 @@ def main():
   # the existing generic provider, with its existing production setup packets.
   p=target/'image-restore.h';s=p.read_text();anchor=' if(status==NV_OK)status=generic_attach(c,source);';assert s.count(anchor)==1
   s=s.replace('#include "generic-engine.h"','#include "generic-engine.h"\n#include "generic_capture.h"')
-  s=s.replace(anchor,' if(status==NV_OK){m3_generic_capture(c);status=generic_attach(c,source);}')
-  p.write_text(s);shutil.copyfile(HERE/'generic_capture.h',target/'generic_capture.h')
+  s=s.replace(anchor,' if(status==NV_OK){status=m3_generic_capture(c);if(status==NV_OK)status=generic_attach(c,source);}')
+  p.write_text(s)
+  for header in ['generic_capture.h','producer-arena.h','placement.h']:
+   shutil.copyfile(HERE/header,target/header)
   p=SRC/'init/modelos_l1/probe.c';s=p.read_text();anchor='    status=NV_OK;\n#ifdef CONFIG_MODELOS_L1_TCP';assert s.count(anchor)==1
   s=s.replace(anchor,'    pr_info("M3_GENERIC_CAPTURE_PASS rm_linked=1 token_gate=0\\n");\n    for(;;)schedule_timeout_uninterruptible(HZ);\n'+anchor);p.write_text(s)
   # TCP is unnecessary for this bring-up diagnostic. Keeping it off also

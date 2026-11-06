@@ -2,12 +2,15 @@
 /* Producer-only handoff metadata. Never infer free VRAM from BAR aliases. */
 #include <linux/vmalloc.h>
 #include <linux/modelos_m3.h>
+#include "producer-arena.h"
 static u64 m3_generic_physical(void *p)
 {
  return is_vmalloc_addr(p)?((u64)vmalloc_to_pfn(p)<<PAGE_SHIFT)|offset_in_page(p):virt_to_phys(p);
 }
-static void m3_generic_capture(struct l1_context *c)
+static NV_STATUS m3_generic_capture(struct l1_context *c)
 {
+ NV_STATUS owner_status=m3_reserve_owner_arena(c);
+ if(owner_status!=NV_OK)return owner_status;
  /* CPU aliases can span noncontiguous device or SYS pages. Record runs rather
   * than assuming a large ioremap means contiguous physical backing. */
  for(unsigned i=0;i<ARRAY_SIZE(state_memory);i++){
@@ -31,4 +34,5 @@ static void m3_generic_capture(struct l1_context *c)
  l2_record(11,0,"ready-to-submit",15);
  l2_counts_dump();
  pr_info("M3_GENERIC_LAYOUT allocations=%zu resources=%zu rm_linked=1 no_token_gate=1\n",ARRAY_SIZE(state_memory),ARRAY_SIZE(state_resources));
+ return NV_OK;
 }
