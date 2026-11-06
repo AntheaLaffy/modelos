@@ -5,6 +5,10 @@
  * caller-owned CPU staging memory. Publish to owned GPU mappings only after a
  * zero return; failed preparation may have modified staging bytes. */
 struct mos_native_argument { const u8 *data; size_t bytes; };
+/* CAB5 copy uses mapped virtual extents. Keep all bindings and the exclusive
+ * channel lease through actual GPU release; aliases must not overlap. */
+struct mos_native_dma { u64 source, destination, release; u32 bytes, value; };
+int mos_native_dma_pushbuffer(const struct mos_native_dma *, u32 *words17);
 struct mos_native_symbol { const u8 *name; size_t name_bytes; u64 address; };
 struct mos_native_windows { u64 shared, local; };
 struct mos_native_bank { u64 address; u32 bytes; };

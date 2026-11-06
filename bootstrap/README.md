@@ -18,3 +18,14 @@ Use `./modelos build` and `./modelos test`; see `docs/getting-started.md` for
 the current prepared inputs and `docs/test-plan.md` for validation. Portable
 asset packaging remains incomplete; the historical bootstrap is not evidence
 that the merged image builds on a clean host from no licensed/model inputs.
+
+The native input producer is built from the pinned ModelOS/Linux/NVIDIA source
+lines with `./modelos bootstrap --capture-producer OUT --firmware-dir FW
+--ptxas PTXAS`. It then enters the same job queue for two idle-context captures.
+Context ABI 2 requires an actual owned VRAM/VA extent, compute and CAB5 objects,
+and the recorded CPU mapping of the returned doorbell. Its paired plan is an
+input artifact: capture success is neither replay nor native inference success.
+Temporary source/build storage is removed on both success and failure.
+
+The service build interface remains `./modelos build --out DIR`; the kernel is
+`DIR/arch/x86/boot/bzImage` and its paths/hashes are in `DIR/build-done.json`.

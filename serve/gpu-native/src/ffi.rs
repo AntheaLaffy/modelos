@@ -629,3 +629,22 @@ pub unsafe extern "C" fn mos_native_copy_parameters(
         Ok(())
     })())
 }
+
+/// # Safety
+/// config is aligned/readable and disjoint from 17 writable words at out.
+/// All bound objects remain mapped and exclusively owned until GPU completion.
+/// Failure leaves out unchanged. This does not post work or establish leases.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_dma_pushbuffer(
+    config: *const crate::dma::DmaCopy,
+    out: *mut u32,
+) -> i32 {
+    status((|| {
+        if config.is_null() || out.is_null() {
+            return Err(Error::Invalid);
+        }
+        let words = unsafe { &*config }.build()?;
+        unsafe { ptr::copy_nonoverlapping(words.as_ptr(), out, words.len()) };
+        Ok(())
+    })())
+}

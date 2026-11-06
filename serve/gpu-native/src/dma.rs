@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: MIT
+//! CAB5 virtual-address linear copy on the inherited idle channel.
+//! Register fields follow NVIDIA clc8b5.h/clcab5.h; subchannel 4 follows
+//! cla06fsubch.h. Like UVM's CE path, a separate SYS-flushing semaphore
+//! release follows the non-pipelined transfer. Never use physical CE writes.
+use crate::{Error, Result};
+
+#[repr(C)]
+pub struct DmaCopy {
+    pub source: u64,
+    pub destination: u64,
+    pub release: u64,
+    pub bytes: u32,
+    pub value: u32,
+}
+
+fn interval(address: u64, bytes: u64) -> Result<(u64, u64)> {
+    let end = address.checked_add(bytes).ok_or(Error::Bounds)?;
+    if address == 0 || end > 1 << 57 {
+        return Err(Error::Bounds);
+    }
+    Ok((address, end))
+}
+fn overlap(a: (u64, u64), b: (u64, u64)) -> bool {
+    a.0 < b.1 && b.0 < a.1
+}
+fn method(offset: u32, count: u32) -> u32 {
+    0x20000000 | (count << 16) | (4 << 13) | (offset / 4)
+}
+
+impl DmaCopy {
+    /// Caller retains both mapped extents, command storage and the exclusive
+    /// channel lease through the real GPU release, including timeout/error.
+    /// Virtual non-overlap cannot detect physical aliases: the owner must
+    /// exclude those too. This only builds words; it submits no GPU work.
+    /// Transfers larger than u32::MAX need separately fenced bounded chunks.
+    pub fn build(&self) -> Result<[u32; 17]> {
+        if self.bytes == 0 || self.release & 3 != 0 {
+            return Err(Error::Invalid);
+        }
+        let source = interval(self.source, self.bytes as u64)?;
+        let destination = interval(self.destination, self.bytes as u64)?;
+        let release = interval(self.release, 4)?;
+        if overlap(source, destination) || overlap(release, source) || overlap(release, destination)
+        {
+            return Err(Error::Invalid);
+        }
+        let disable_plc = 1 << 26;
+        Ok([
+            method(0, 1),
+            0xcab5,
+            method(0x400, 4),
+            (self.source >> 32) as u32,
+            self.source as u32,
+            (self.destination >> 32) as u32,
+            self.destination as u32,
+            method(0x418, 1),
+            self.bytes,
+            // Non-pipelined, pitch to pitch, virtual to virtual, no remap.
+            method(0x300, 1),
+            disable_plc | 2 | (1 << 7) | (1 << 8),
+            method(0x240, 3),
+            (self.release >> 32) as u32,
+            self.release as u32,
+            self.value,
+            // No data transfer, one-word semaphore, SYS flush before release.
+            method(0x300, 1),
+            disable_plc | (1 << 2) | (1 << 3),
+        ])
+    }
+}

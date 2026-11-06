@@ -587,6 +587,7 @@ impl<'a> Kernel<'a> {
 pub mod attention;
 pub mod channel;
 pub mod copy;
+pub mod dma;
 pub mod ffi;
 pub mod launch;
 
