@@ -75,6 +75,14 @@ int mos_strata_disk_open(const char *name,struct mos_strata_disk **result)
  role_out(d->io+18,7);d->open=true;*result=d;
  role_puts("STRATA_BLOCK polled static-ring sectors=");role_hex(d->capacity);role_puts(" queue=");role_hex(d->size);role_puts(" max_read=");role_hex(d->read_limit);role_puts("\n");return 0;
 }
+u64 mos_strata_disk_bytes(struct mos_strata_disk *d)
+{
+ return d==&role_disk&&d->open&&d->capacity<=~0UL/512?d->capacity*512:0;
+}
+u32 mos_strata_disk_read_limit(struct mos_strata_disk *d)
+{
+ return d==&role_disk&&d->open?d->read_limit:0;
+}
 /* Single owner, one accepted read. A used-ring entry is the DMA fence. */
 int mos_strata_disk_post(struct mos_strata_disk *d,u64 cookie,u64 sector,void *destination,size_t bytes)
 {
@@ -119,7 +127,7 @@ int mos_strata_object_read_post(struct mos_strata_disk *d,u64 cookie,u64 source,
     bytes>d->capacity*512-source)return -22;
  u32 shift=source&511;bool copy=shift||(bytes&511)||(destination&511);
  u32 dma_bytes=copy?(shift+bytes+511)&~511U:bytes;
- if(bytes>65024||dma_bytes>sizeof(role_object_bounce))return -22;
+ if(copy&&(bytes>65024||dma_bytes>sizeof(role_object_bounce)))return -22;
  int ret=mos_strata_disk_post(d,cookie,source>>9,copy?role_object_bounce:role_va(destination),dma_bytes);
  if(ret)return ret;
  d->object_copy=copy;d->object_destination=destination;d->object_bytes=bytes;d->object_shift=shift;

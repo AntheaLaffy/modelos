@@ -16,7 +16,15 @@ live under `/workspaces/build/core-step/role-expert`; no weights enter Git.
 `expert-probe.c` reports each row phase's selected worker count and wall time;
 these different-sized phases are functional diagnostics, not a speedup pair.
 
-This qualifies a CPU component only. Full-model GPU/CPU/disk Steps, the exact
+`image-moves.rs` now activates payload objects through DiskDevice Move Steps
+in the original M4 ObjectMemory. Both tiers remain reserved through DMA; only
+the Step fence publishes the RAM placement. Aligned objects use the negotiated
+bulk descriptor size, while unaligned cold slices use bounded bounce staging.
+CPU acceptance checks an actual 90-byte unaligned disk Move, byte equality,
+fenced port rebinding and recovery of the scratch RAM. GPU-absent boots retain
+unloaded GPU objects on disk with their RAM destinations reserved.
+
+This qualifies CPU and disk components only. Full-model GPU/CPU/disk Steps, the exact
 128/128 C1 pair, hot-expert GPU mapping, and second-model activation still need
 their own gates on this image. The existing archived native offload remains
 the control until that pair passes.

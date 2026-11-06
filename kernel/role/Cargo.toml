@@ -7,7 +7,7 @@ license = "MIT"
 path = "runtime.rs"
 crate-type = ["staticlib"]
 [dependencies]
-modelos-core = { path = "../../serve/core" }
+modelos-core = { path = "../../serve/core", features = ["role-block"] }
 modelos-gpu-memory = { path = "../../serve/hw/runtime", features = ["kernel"] }
 [profile.release]
 opt-level = 2
