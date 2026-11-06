@@ -118,3 +118,30 @@ isolated candidate changes only RAM memcpy to ERMS; MMIO copies, synthetic
 work and event/helper policy remain unchanged so its effect can be measured.
 The frozen comparator and all inputs required to rebuild it must be retained
 until the new service matches it.
+
+## Isolated RAM-copy candidate (2026-11-06)
+
+Linux `631fdd289338685aa256da6fbcc706267bbf2362` changes only the
+role RAM byte-loop memcpy to ERMS rep movsb; architecture MMIO remains
+separate rep movsl. Kernel `ac7b2aad6f2c3cadaede737da8f9ed63e2783d340e529bba6945e3d0fa0ceeb4`.
+Shared-runner evidence `/workspaces/modelos/jobs/merge-erms-r1` includes
+CPU preflight, new GPU and the frozen control through its side=current worker.
+Each GPU side passed16644 exact output IDs and final text. The following
+medians are two sequential complete HTTP/SSE requests per shape, milliseconds:
+
+| Input/output, batch | ERMS complete | Control complete | ERMS TPOT | Control TPOT |
+|---|---:|---:|---:|---:|
+| 128/128, B1 | 363.263 | 173.978 | 2.792 | 1.322 |
+| 128/128, B64 | 549.938 | 358.772 | 3.848 | 2.402 |
+| 64/1, B1 | 4.767 | 2.273 | n/a | n/a |
+| 512/1, B1 | 7.675 | 5.232 | n/a | n/a |
+
+Guest resume to first token11.250600684/5.936959017s new/control; QEMU
+spawn17.020787654/13.979890639s. These are single warm-file observations,
+not cold medians. RAM ERMS alone does not remove the regression; no causal
+boot or warm benefit is established by this pair. Real PCI vendor10de after
+both exits. The next isolated change excludes the synthetic137-byte CPU
+move and role-cycle diagnostic from real GPU Step completions, while the
+same image retains it for the no-GPU fixture and mandatory CPU acceptance.
+Text helper code runs tokenization at admission only; detokenization runs
+on the owner, so a per-token helper wake must not be assumed from the source.

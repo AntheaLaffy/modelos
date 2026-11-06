@@ -329,7 +329,10 @@ static int poll_step(void) {
         return n;
     if (was_flight && !mos_in_flight()) {
         finished_ns = ktime_get_ns();
-        role_step_boundary();
+        /* The absent-device fixture exercises changing worker roles and
+         * object moves. Real model Steps contain only their own posted Ops. */
+        if (!role_has_gpu)
+            role_step_boundary();
     }
     /* A failed fence observation proves the full Step was not complete when
      * this poll began. Together with the next post return this bounds the
