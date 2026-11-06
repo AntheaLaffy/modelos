@@ -7,7 +7,7 @@ import zlib
 from serve.eval.guest import launch
 
 
-def negative_images(job, disk):
+def negative_images(job, disk, nvme=False):
     with disk.open("rb") as stream:
         original = stream.read(512)
     assert original[:8] == b"MOSGPU01", "Negative tests require the canonical image format"
@@ -52,6 +52,7 @@ def negative_images(job, disk):
                 gpu=False,
                 timing_disk=bad,
                 no_disk=case == "no-disk",
+                nvme=nvme,
             ) as vm:
                 assert vm.guard is None and not vm.gpu
                 if case == "no-disk":

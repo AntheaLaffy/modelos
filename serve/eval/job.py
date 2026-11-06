@@ -173,13 +173,16 @@ def guest(root, side, cold=False):
             launcher.vendor = forbidden_vendor
         if cold:
             r["cold_files"] = [evict(p) for p in files]
+        boot = json.loads((job / "inputs.json").read_text())
         with launch(
-            command,
+            ["qemu-system-x86_64"] if boot.get("uefi") else command,
             root,
             profile="cpu-only" if cpu else "small",
             timing_disk=disk,
             lock_held=True,
             gpu=not cpu,
+            firmware_disk=disk if boot.get("uefi") else None,
+            nvme=boot.get("nvme", False),
         ) as vm:
             boot_started = time.monotonic()
             deadline = boot_started + 90
@@ -400,7 +403,7 @@ def run(job):
                 if suite == "cpu":
                     from tests.image import negative_images
 
-                    r["negative_images"] = negative_images(job, Path(inputs["build"]["disk"]))
+                    r["negative_images"] = negative_images(job, Path(inputs["build"].get("raw_disk", inputs["build"]["disk"])), nvme=inputs.get("nvme", False))
             r["pass_"] = True
     except BaseException as error:
         r["error"] = repr(error)
@@ -414,7 +417,9 @@ def run(job):
     return 0 if r["pass_"] else 1
 
 
-def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
+def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, uefi=False, nvme=False):
+    if (uefi or nvme) and suite != "cpu":
+        raise ValueError("Firmware/storage qualification is CPU-only")
     if not 0 <= loss <= 100:
         raise ValueError("loss must be a percentage")
     BASE.mkdir(parents=True, exist_ok=True)
@@ -467,7 +472,14 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
         if build.get("disk_sha256") and frozen_sha != build["disk_sha256"]:
             raise ValueError("Built disk hash changed")
         build = dict(build, disk=str(frozen), source_disk=str(disk), kernel=str(job / "bzImage"))
+        if uefi:
+            from serve.boot.disk import prepare
+            boot_disk = prepare(job / "bzImage", owned_storage / "uefi.raw", frozen)
+            build = dict(build, raw_disk=str(frozen), disk=str(boot_disk))
+            frozen_sha = digest(boot_disk)
         inputs = dict(
+            uefi=uefi,
+            nvme=nvme or uefi,
             suite=suite,
             build=build,
             disk_sha256=frozen_sha,
