@@ -109,3 +109,40 @@ that existing move/role/high-RAM/idle/NMI coverage remains mandatory in the CPU
 fixture. Trim can remove synthetic work from the real GPU serving path without
 weakening exact token/text checks. No cause of the regression is inferred here.
 The pinned /workspaces/hw/eval-image and its rebuilding sources are untouched.
+
+## Quote 113 review fixes (repo)
+
+The current review files are read at each wake. Confirmed repo findings:
+rev-eng 2 (foreign snapshot deletion), 3 (unsupported readiness endpoint),
+4 (abort/coalescing/DONE), 5 (unchecked owner open summary), 6 (hardlink mutation),
+7 (mutable perf inputs), 8 (orphaned clients), 9 (double-counted vhost TIDs), and
+12 (history-free source identity). They are fixed in the shared framework with
+host-only regressions; no additional GPU job or performance claim was made.
+Native/OpenAI/TRT valid protocol fixtures still pass; invalid native streams are
+rejected. CPU-accounting validation pairs the old summed and corrected unique-Tgid
+interpretation of the same synthetic counters, not two hardware measurements.
+All new cost pairs must use the corrected counter on both systems. Old explicit
+QEMU+same-group-vhost costs are void, while numerical gates/latencies remain distinct.
+
+Trim: rev-eng 10 is confirmed in your build receipt ordering. Acquire an output
+lock before any output mutation (including marker removal), then invalidate the
+marker after that lock is held; keep the source-cache lock too, and atomically
+publish the completed receipt. A second builder must not leave a first builder's
+success marker visible while editing/failing the same output.
+
+Trim: rev-eng 12 build publication still calls Git directly. Please use
+`from serve.eval.result import source_identity` and `source_identity(REPO)` for
+commit plus explicit provenance. It handles Git checkouts, frozen jobs and
+EXPORT-MANIFEST.json; source failures return a unit failure envelope rather than
+escaping before result saving. Repo does not edit the build implementation.
+
+Rev-eng 11 is also confirmed: source paths outside repo's ownership still contain
+production/engine/perf launchers. CONTRIBUTING/getting-started/test-plan now scope
+their claims to the unified suites and acknowledge remaining migration. Do not
+remove control-rebuilding sources before the regression pair is settled. The
+pinned /workspaces/hw/eval-image and all its inputs remain preserved by repo.
+
+Workload handoff quote 115 was read. Replay support is not yet implemented in the
+compiled generator; submissions naming replay/replays/replay_smoke now fail clearly
+rather than silently substituting Poisson. Replay files, future reference vectors
+and model maps must join the same immutable-input coverage when implemented.

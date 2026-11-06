@@ -55,7 +55,7 @@ match. A stale or corrupt disk is rejected; there is no independent image/profil
 The CPU suite boots the same kernel/disk without passthrough, then checks
 complete text HTTP/SSE over TCP against a recorded fixture. It does not execute
 model arithmetic. The GPU suite checks independent token IDs and final text.
-All guests use `serve/eval/guest.py`; every GPU guest holds
+The unified test suites use `serve/eval/guest.py`; every GPU guest holds
 `/workspaces/gpu.lock`. CPU absence tests never probe or reserve the GPU. VM
 suites print `/workspaces/modelos/jobs/NAME/done.json`, the success/failure
 marker. Use `--wait` for foreground CPU CI. Raw per-run logs stay outside Git.
