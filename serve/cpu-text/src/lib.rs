@@ -209,7 +209,7 @@ pub unsafe extern "C" fn mos_text_profile(op: u32, output: *mut u64) {
 /// `body` must be readable for `bytes` bytes; `output` must be writable for
 /// `capacity` bytes and must not overlap the body. Calls are serialized.
 #[no_mangle]
-pub unsafe extern "C" fn mos_text_http_open(
+pub unsafe extern "C" fn mos_text_http_prepare(
     body: *const u8,
     bytes: usize,
     output: *mut u8,
@@ -305,16 +305,6 @@ pub unsafe extern "C" fn mos_text_http_open(
     if encoded.iter().any(|e| e.is_empty() || e.len() > 1024) {
         return -7;
     }
-    let mut requests = REQUESTS.lock().unwrap();
-    let slots: Vec<usize> = requests
-        .iter()
-        .enumerate()
-        .filter_map(|(i, value)| value.is_none().then_some(i))
-        .take(encoded.len())
-        .collect();
-    if slots.len() != encoded.len() {
-        return -7;
-    }
     let words = 4 + encoded.iter().map(|e| 3 + e.len()).sum::<usize>();
     if words * 4 > capacity {
         return -5;
@@ -328,13 +318,88 @@ pub unsafe extern "C" fn mos_text_http_open(
     ] {
         wire.extend_from_slice(&word.to_le_bytes());
     }
-    for (index, (encoding, slot)) in encoded.iter().zip(slots).enumerate() {
-        for word in [slot as u32 + 1, encoding.len() as u32, budget as u32] {
+    // No Request IDs or decoder state belong to the encoder. The owner
+    // validates and adopts these rows only after the CPU Op's completion.
+    for encoding in &encoded {
+        for word in [0, encoding.len() as u32, budget as u32] {
             wire.extend_from_slice(&word.to_le_bytes());
         }
         for word in encoding {
             wire.extend_from_slice(&word.to_le_bytes());
         }
+    }
+    std::ptr::copy_nonoverlapping(wire.as_ptr(), output, wire.len());
+    account(2, start);
+    wire.len() as i32
+}
+
+/// # Safety
+/// `wire` must be writable for `bytes` bytes during this serialized owner call.
+/// It contains the fenced result of `mos_text_http_prepare`, not live IDs.
+#[no_mangle]
+pub unsafe extern "C" fn mos_text_http_adopt(wire: *mut u8, bytes: usize) -> i32 {
+    let start = clock();
+    let tokenizer = match TOKENIZER.get() {
+        Some(value) => value,
+        None => return -2,
+    };
+    if bytes < 16 || !bytes.is_multiple_of(4) {
+        return -1;
+    }
+    let wire = std::slice::from_raw_parts_mut(wire, bytes);
+    let words = bytes / 4;
+    let word =
+        |at: usize| u32::from_le_bytes(wire[at * 4..at * 4 + 4].try_into().unwrap()) as usize;
+    let count = word(3);
+    if word(0) != 0x31534f4d || word(1) != 9 || word(2) != bytes - 16 || !(1..=64).contains(&count)
+    {
+        return -1;
+    }
+    let mut rows = [(0, 0); 64];
+    let mut at = 4;
+    for row in rows.iter_mut().take(count) {
+        if words - at < 3 {
+            return -1;
+        }
+        let tokens = word(at + 1);
+        let budget = word(at + 2);
+        if word(at) != 0
+            || !(1..=1024).contains(&tokens)
+            || !(1..=128).contains(&budget)
+            || tokens > words - at - 3
+        {
+            return -1;
+        }
+        let end = at + 3 + tokens;
+        if (at + 3..end).any(|i| word(i) >= 151936) {
+            return -7;
+        }
+        *row = (at, budget);
+        at = end;
+    }
+    if at != words {
+        return -1;
+    }
+    let mut requests = REQUESTS.lock().unwrap();
+    let mut slots = [0; 64];
+    let mut found = 0;
+    for (slot, request) in requests.iter().enumerate() {
+        if request.is_none() {
+            slots[found] = slot;
+            found += 1;
+            if found == count {
+                break;
+            }
+        }
+    }
+    if found != count {
+        return -7;
+    }
+    // Preflight every row and all ID credit before changing either the wire
+    // or the owner table. A second adoption rejects the now-nonzero row IDs.
+    for (index, &(at, budget)) in rows.iter().take(count).enumerate() {
+        let slot = slots[index];
+        wire[at * 4..at * 4 + 4].copy_from_slice(&(slot as u32 + 1).to_le_bytes());
         requests[slot] = Some(Request {
             stream: tokenizer.decode_stream(true),
             ids: Vec::new(),
@@ -343,9 +408,8 @@ pub unsafe extern "C" fn mos_text_http_open(
             budget,
         });
     }
-    std::ptr::copy_nonoverlapping(wire.as_ptr(), output, wire.len());
     account(2, start);
-    wire.len() as i32
+    bytes as i32
 }
 #[derive(Serialize)]
 struct SseFinish {

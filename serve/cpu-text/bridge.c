@@ -48,7 +48,8 @@ int mos_text_http_open(const void *body,size_t bytes,void *wire,size_t capacity)
 {
  if(!initialized||bytes>INPUT_BYTES)return -1;
  memcpy(module.w2c_memory.data+input,body,bytes);
- int result=(int32_t)w2c_mos__text_mos_text_http_open(&module,input,bytes,wire_buffer,capacity<(1U<<20)?capacity:1U<<20);
+ int result=(int32_t)w2c_mos__text_mos_text_http_prepare(&module,input,bytes,wire_buffer,capacity<(1U<<20)?capacity:1U<<20);
+ if(result>=0)result=(int32_t)w2c_mos__text_mos_text_http_adopt(&module,wire_buffer,result);
  if(result>=0)memcpy(wire,module.w2c_memory.data+wire_buffer,result);
  return result;
 }
