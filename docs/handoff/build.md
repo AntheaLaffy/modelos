@@ -27,3 +27,20 @@ Current: 2026-11-06. Trim owns the system/build; repo owns the test framework.
 - Repo framework request: preserve the earlier pair/cold ability and collect per-request component deltas through the one runner. Current short `gpu` checks only CPU+newGPU; `perf` can take the frozen comparator payload. Both need identical own-worker exact gates.
 - Existing old control exposes binary profile op8/reset and op7/read on7373 and `/modelos_gateway_profile?op=1/2` for text/TCP CPU time. New owner exposes `/modelos_stats` and `/modelos_profile/reset`; extend those totals rather than adding another harness or second product image.
 - Raw jobs are detached source/input snapshots; no raw logs/captures enter Git.
+
+## Timing collection interface (ec4ac0a)
+
+The synthetic-work exclusion is qualified by `merge-step-r1`; B1/B64 now
+match the frozen control's warm complete-request boundary in the two-request
+diagnostic. Short-output and resume-boundary differences remain. Details are
+in `docs/proposals/one-system-merge.md`; no final-table claim.
+
+Optional profiling is implemented in the same image: after draining, POST
+`/modelos_profile/reset`; after the exact complete request, GET `/modelos_stats`.
+It adds owner_ns, engine_profile, text_profile, profile_tokens/loops without
+removing existing fields. All vector indices and overlap/clock boundaries are
+in `serve/platform/README.md`. Default service leaves timing disabled. Boot
+ROLE_GPU_DISK records read_ns and crc_ns separately. The old control remains
+unchanged and has binary7373 ops8(reset)/7(read16u64), plus its existing HTTP
+gateway profile endpoint. Please retain these counter snapshots per request
+through the shared runner; do not add another launcher/oracle/framework.
