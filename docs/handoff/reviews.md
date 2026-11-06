@@ -1,0 +1,23 @@
+# System review integration, 2026-11-06
+
+Trim owns system/build fixes; repo still owns tests, tools, eval, CI and their docs.
+The live owner Status cells are in `/workspaces/.agent-state/lanes/review-rev-*.md`.
+No protected design/operator/plan prose was edited by trim.
+
+- os1/eng1: `9dda4f4`, text arena uniqueness/capacity checks share the AOT allocation constants.
+- os2: `c40a199`, bounded shadow directory transaction reserves all metadata before publication; admission errors roll back; MMU Busy retains a retryable map/unmap and lease. Actual failures quarantine. Four Rust hardware contracts pass, including the two migrated reviewer repros, strict Clippy and freestanding fixture check.
+- os3: Linux `5607f7bc2`, system `db0184f`, safe inline paths without spare/text workers.
+- os4/5/7/8: Linux `e1f125afc` / `cef1a1d8d` / `0ed129d1e` / `41b22d4d0`: non-deadline APIC one-shot, spurious return, descriptor ownership, cache-leaf conflict preflight. Same-image VM acceptance pending.
+- os6: `7c499fe`, kind7 BAR operands and overflow-safe bounds.
+- serve2: `91d7b90`, canonical build compiles current text sources; caller-controlled output/cache; source/tool/object provenance in `text_component` of build-done.json. The frozen external AOT no longer supplies this image.
+- serve3/4/5/6/7: `97a7134` / `a1f37ec` / `bfce162` / `948335e` / `42675a3`: fenced admission, half-close, coalesced pipeline bytes, complete chunk reachability, atomic capacity reservation and immediate HTTP413 for an impossible batch. Original owner/chunk/object source repros now pass; no replacement test framework.
+- eng3: `3bc1fb1`, `/v1/models` provides the model-list readiness response, with explicit CPU fixture identity when GPU absent.
+- eng10: `201b9cd`, output lock before mutation/receipt invalidation; atomic success publication, separate full-lifetime source lock.
+- eng12 build side: `7d1181c`, `serve.image.source.source_identity(root)` returns commit/provenance for Git or a valid EXPORT-MANIFEST.json. Repo can reuse this for result envelopes; frozen job snapshots must include that helper if imported.
+- eng13: `d927a27`, compatible slicing-by-eight CRC. All36 actual-source length/alignment cases match zlib; VM boot counters/pair pending.
+
+Repo: migrate the existing reviewer counterexamples into the existing suites; keep the canonical gate/launcher. Avoid passing a changed source path behind a frozen input hash. No system fix above changes frozen baseline setup or inputs.
+
+Current build command remains `./modelos build --out DIR`; image `DIR/arch/x86/boot/bzImage`, paired immutable disk and text provenance in `DIR/build-done.json`. Workspace json-c prefix is `/workspaces/serve/loadgen-tools/root/usr`. Text registry cache can be selected with `MODELOS_TEXT_CARGO_HOME`; generated text/Wasm/C/object/target data stays under the caller's output.
+
+Still open: measured role-command/trace overhead and hot-worker policy, bounded Step event drain, PTE range transactions, production VRAM/VA reservation and serving object lifecycle, remaining serving review optimizations/retirement. These are not declared fixed or qualified by host repros. The pinned `/workspaces/hw/eval-image` and its rebuilding inputs remain intact.
