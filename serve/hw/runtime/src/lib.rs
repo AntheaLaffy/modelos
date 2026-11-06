@@ -344,7 +344,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
     ) -> Result<PendingMap<H::Fence>, Error> {
         let object = memory.get(id)?;
         self.check(va, object.bytes)?;
-        if object.location.tier != Tier::Vram
+        if object.location.tier == Tier::Disk
             || object.location.address & (PAGE - 1) != 0
             || object
                 .location
@@ -402,7 +402,14 @@ impl<const TABLES: usize> PageTables<TABLES> {
                 let count = leaf_count(va + off, object.bytes - off);
                 // PTE VID aperture0 differs from PDE VID aperture1.
                 for (i, entry) in entries[..count].iter_mut().enumerate() {
-                    *entry = (object.location.address + off + i as u64 * PAGE) | 1;
+                    let data_aperture = if object.location.tier == Tier::Ram {
+                        2
+                    } else {
+                        0
+                    };
+                    *entry = (object.location.address + off + i as u64 * PAGE)
+                        | 1
+                        | (data_aperture << 1);
                 }
                 hw.write_entries(slot, &entries[..count])?;
                 off += count as u64 * PAGE;

@@ -36,6 +36,16 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
   copies_left=[(a,d)for s,t,a,k,d in records(tape)if k==38]
   copies_right=[(a,d)for s,t,a,k,d in records(peer)if k==38]
   assert copies_left==copies_right,'Untyped varying physical memory copy operations'
+ owners=[(a,d)for s,t,a,k,d in records(tape)if k==41]
+ if owners:
+  assert len(owners)==1 and owners[0][0]==0 and len(owners[0][1])==64,'Invalid owner placement record'
+  version,physical,size,va,va_size,fb_handle,va_handle,channel=struct.unpack('<8Q',owners[0][1])
+  assert version==1 and fb_handle and va_handle and channel,'Missing producer ownership identity'
+  assert size and not(physical&4095 or size&4095) and physical<(32<<30) and size<=(32<<30)-physical,'Invalid FB reservation'
+  assert va_size and not(va&4095 or va_size&4095) and va<(1<<57) and va_size<=(1<<57)-va,'Invalid VA reservation'
+  assert peer and owners==[(a,d)for s,t,a,k,d in records(peer)if k==41],'Owner placement differs between producer captures'
+ elif peer:
+  assert not any(k==41 for s,t,a,k,d in records(peer)),'Unpaired owner placement'
  snapshots=[(a,d)for s,t,a,k,d in records(tape)if k==22]
  peer_snapshots=[(a,d)for s,t,a,k,d in records(peer)if k==22]if peer else[]
  assert len(snapshots)==len(peer_snapshots)
@@ -98,7 +108,7 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
     flush()
     if model_root is not None:op(27,model_root[0],model_root[1])
     op(28 if generic else 8);break
-   if k in (4,5,7,15,16,17,18,20,22,26,28,29,32,33,34,37,38,1,9,2,10):flush()
+   if k in (4,5,7,15,16,17,18,20,22,26,28,29,32,33,34,37,38,41,1,9,2,10):flush()
    if k==4:
     v,=struct.unpack('<I',d)
     if full and transport and a in{0x110c00,0x110c04,0x110c80,0x110c84}:continue
@@ -136,6 +146,8 @@ def compile(tape,out,full=False,peer=None,skip_3d=False,literal_reads=False,faul
     op(10,a,0,d);transport=True
    elif k==17:
     bdf,width,value=struct.unpack('<3Q',d);op(11,a,width,struct.pack('<QQ',bdf,value))
+   elif k==41:
+    if full:op(29,0,0,d)
    elif k==18:op(12,a,0,d)
    elif k==26:op(18,a,0,d)
    elif k==28:

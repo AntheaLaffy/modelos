@@ -1,4 +1,7 @@
 #include "platform.h"
+#include "native.h"
+#include "objects.h"
+#include "../hw/m3/runtime.h"
 // SPDX-License-Identifier: MIT
 // Canonical CPU restore/submission adapter. GPU bytes stay in generated data headers.
 typedef u32 NvU32;
@@ -143,6 +146,10 @@ static NV_STATUS state_copy_snapshot(void *source, bool keep_queues) {
 }
 #if STATE_HAS_SUBMISSIONS
 static NvU32 state_put[ARRAY_SIZE(state_channels)];
+static bool native_channel_held;
+static u32 native_channel_index;
+static u64 native_channel_lease, next_native_lease;
+bool m3_native_channel_in_use(void) { return native_channel_held; }
 static void state_prepare_counters(void *source) {
     for (unsigned i = 0; i < ARRAY_SIZE(state_counter_resets); i++) {
         const struct state_chunk *p = &state_counter_resets[i];
@@ -180,6 +187,8 @@ struct state_pending {
 static NV_STATUS state_submit_prepared(struct l1_context *c, void *source,
                                        const struct state_submission *s, bool copy_payload,
                                        struct state_pending *pending) {
+    if (native_channel_held)
+        return -EBUSY;
     u64 profile_start = state_profile.enabled ? ktime_get_ns() : 0, gpu_start = 0;
     unsigned channel;
     NvU32 token = 0;
@@ -313,6 +322,100 @@ static bool m3_bar_range(struct pci_dev *gpu, u64 pa, u64 bytes) {
     }
     return false;
 }
+int m3_native_channel_acquire(struct mos_native_aliases *aliases, u64 *lease) {
+    struct m3_owner_placement placement;
+    if (!aliases || !lease)
+        return -EINVAL;
+    if (!generic_ready || native_channel_held || generic_task_active)
+        return -EBUSY;
+    int rc = m3_gpu_placement(&placement);
+    if (rc)
+        return rc;
+    unsigned channel;
+    for (channel = 0; channel < ARRAY_SIZE(state_channels); channel++)
+        if (state_channels[channel].old_handle == placement.channel)
+            break;
+    if (channel == ARRAY_SIZE(state_channels))
+        return -EINVAL;
+    const struct state_channel *q = &state_channels[channel];
+    if (!q->entries || q->fifo_allocation >= ARRAY_SIZE(state_memory) ||
+        q->userd_allocation >= ARRAY_SIZE(state_memory) ||
+        q->fifo_offset > state_memory[q->fifo_allocation].bytes ||
+        (u64)q->entries * 8 > state_memory[q->fifo_allocation].bytes - q->fifo_offset ||
+        q->userd_offset > state_memory[q->userd_allocation].bytes ||
+        0x90 > state_memory[q->userd_allocation].bytes - q->userd_offset)
+        return -EINVAL;
+    u32 __iomem *userd =
+        (void __iomem *)((char __iomem *)state_memory[q->userd_allocation].cpu +
+                         q->userd_offset);
+    u32 get = readl((char __iomem *)userd + 0x88), put = readl((char __iomem *)userd + 0x8c);
+    if (get >= q->entries || put >= q->entries || get != put ||
+        put != state_put[channel] % q->entries)
+        return -EBUSY;
+    u32 token = 0;
+    for (unsigned i = 0; i < ARRAY_SIZE(state_resources); i++)
+        if (state_resources[i].old_handle == q->old_handle)
+            token = state_tokens[i];
+    if (!token || !generic_context.doorbell || next_native_lease == ~0ULL)
+        return -EINVAL;
+    *aliases = (struct mos_native_aliases){
+        .fifo = (void *)((char __iomem *)state_memory[q->fifo_allocation].cpu + q->fifo_offset),
+        .entries = q->entries,
+        .userd = (void *)userd,
+        .userd_bytes = state_memory[q->userd_allocation].bytes - q->userd_offset,
+        .doorbell = generic_context.doorbell,
+        .doorbell_bytes = 65536,
+        .token = token};
+    native_channel_index = channel;
+    native_channel_lease = ++next_native_lease;
+    native_channel_held = true;
+    *lease = native_channel_lease;
+    return 0;
+}
+int m3_native_channel_release(u64 lease, u32 put) {
+    if (!native_channel_held || lease != native_channel_lease)
+        return -ESTALE;
+    const struct state_channel *q = &state_channels[native_channel_index];
+    u32 __iomem *userd =
+        (void __iomem *)((char __iomem *)state_memory[q->userd_allocation].cpu +
+                         q->userd_offset);
+    if (put >= q->entries || readl((char __iomem *)userd + 0x88) != put ||
+        readl((char __iomem *)userd + 0x8c) != put)
+        return -EBUSY;
+    state_put[native_channel_index] = put;
+    wmb();
+    native_channel_held = false;
+    return 0;
+}
+static int state_start_object_owner(void) {
+    struct m3_owner_placement placement;
+    int rc = m3_gpu_placement(&placement);
+    if (rc == -ENODEV) {
+        pr_info("M3_OWNER_PLACEMENT absent=1 dynamic_vram=0\n");
+        return 0;
+    }
+    if (rc)
+        return rc;
+    bool channel_found = false;
+    for (unsigned i = 0; i < ARRAY_SIZE(state_channels); i++)
+        if (state_channels[i].old_handle == placement.channel)
+            channel_found = true;
+    if (!channel_found)
+        return -EINVAL;
+    u64 root;
+    u32 tier;
+    rc = m3_gpu_root(&root, &tier);
+    if (!rc)
+        rc = mos_role_memory_add_vram(placement.vram, placement.vram_bytes);
+    if (!rc)
+        rc = mos_role_gpu_init(root, tier, placement.va, placement.va_bytes);
+    if (!rc)
+        pr_info("M3_OWNER_PLACEMENT active=1 vram=%llx bytes=%llu va=%llx va_bytes=%llu "
+                "channel=%llx\n",
+                placement.vram, placement.vram_bytes, placement.va, placement.va_bytes,
+                placement.channel);
+    return rc;
+}
 int m3_generic_start(struct pci_dev *gpu) {
     struct l1_context c = {0};
     void *source;
@@ -369,6 +472,9 @@ int m3_generic_start(struct pci_dev *gpu) {
     if (rc)
         return rc;
     rc = generic_attach(&c, source);
+    if (rc)
+        return rc;
+    rc = state_start_object_owner();
     if (rc)
         return rc;
     pr_info("M3_GENERIC_SERVICE_READY rm_linked=0 boot_request_fixture=0\n");

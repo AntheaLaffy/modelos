@@ -116,6 +116,37 @@ pub unsafe extern "C" fn mos_role_vram_alloc(
     }
 }
 
+/// Allocate an owner-held host object, including coherent native GPU outputs.
+/// # Safety
+/// Serialize all accesses with the Instance owner. `out` must be writable;
+/// retain the object and any GPU mapping until every using Op is fenced.
+#[no_mangle]
+pub unsafe extern "C" fn mos_role_ram_alloc(
+    kind: u32,
+    bytes: u64,
+    alignment: u64,
+    out: *mut ObjectId,
+) -> i32 {
+    if out.is_null() {
+        return -22;
+    }
+    let kind = match kind {
+        0 => Kind::Tensor,
+        1 => Kind::KvBlock,
+        2 => Kind::Expert,
+        3 => Kind::Gradient,
+        4 => Kind::Program,
+        _ => return -22,
+    };
+    match memory().allocate(kind, Tier::Ram, bytes, alignment) {
+        Ok(id) => {
+            out.write(id);
+            0
+        }
+        Err(e) => code(e),
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn mos_role_object_free(id: ObjectId) -> i32 {
     match memory().free(id) {

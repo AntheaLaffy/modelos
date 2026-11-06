@@ -22,6 +22,8 @@ static bool gpu_ready;
 static u64 model_root;
 static u32 model_root_tier;
 static bool have_model_root;
+static struct m3_owner_placement owner_placement;
+static bool have_owner_placement;
 static struct pci_dev *runtime_gpu;
 static u32 next_rpc_sequence;
 static u64 next_mmu_fence, completed_mmu_fence;
@@ -42,6 +44,14 @@ int m3_gpu_root(u64 *root, u32 *tier) {
         return -EINVAL;
     *root = model_root;
     *tier = model_root_tier;
+    return 0;
+}
+int m3_gpu_placement(struct m3_owner_placement *placement) {
+    if (!gpu_ready || !have_owner_placement)
+        return -ENODEV;
+    if (!placement)
+        return -EINVAL;
+    *placement = owner_placement;
     return 0;
 }
 static int table_read(u64 physical, u32 aperture, u64 *value) {
@@ -987,6 +997,22 @@ int m3_role_boot(void) {
             model_root_tier = op.value;
             have_model_root = true;
             pr_info("M3_BOOT_MODEL_PDB root=%llx tier=%u\n", model_root, model_root_tier);
+        } else if (op.kind == 29) {
+            if (have_owner_placement || op.bytes != sizeof(owner_placement)) {
+                rc = -EINVAL;
+                break;
+            }
+            memcpy(&owner_placement, p, sizeof(owner_placement));
+            const struct m3_owner_placement *m = &owner_placement;
+            if (m->version != M3_OWNER_PLACEMENT_VERSION || !m->physical_handle ||
+                !m->virtual_handle || !m->channel || !m->vram_bytes || !m->va_bytes ||
+                ((m->vram | m->vram_bytes | m->va | m->va_bytes) & 4095) ||
+                m->vram >= (32ULL << 30) || m->vram_bytes > (32ULL << 30) - m->vram ||
+                m->va >= (1ULL << 57) || m->va_bytes > (1ULL << 57) - m->va) {
+                rc = -EINVAL;
+                break;
+            }
+            have_owner_placement = true;
         } else if (op.kind == 28) {
             pr_info("M3_BOOT_PROTOCOL_PASS sends=%u replies=%u rm_linked=0 cubin_checked=0\n",
                     sends, replies);

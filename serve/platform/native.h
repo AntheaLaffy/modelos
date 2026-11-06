@@ -1,0 +1,24 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef MODELOS_NATIVE_CHANNEL_H
+#define MODELOS_NATIVE_CHANNEL_H
+#include <linux/types.h>
+/* repr(C) counterpart of gpu-native::channel::Aliases on x86-64. */
+struct mos_native_aliases {
+    u64 *fifo;
+    u32 entries;
+    u32 *userd;
+    size_t userd_bytes;
+    u32 *doorbell;
+    size_t doorbell_bytes;
+    u32 token;
+};
+/* Owner only, after all captured work is fenced. The inherited channel must
+ * be idle; captured submissions are rejected while this exclusive lease lives.
+ * Acquisition changes no producer cursor. It returns a generation-bearing
+ * handoff lease; this is distinct from the native Op's completion ticket. */
+int m3_native_channel_acquire(struct mos_native_aliases *aliases, u64 *lease);
+/* Return only after every native Op/release is complete. Adopt the native
+ * producer's ring index before allowing captured work to resume. Busy/error
+ * retains exclusive ownership; neither a timeout nor a stale lease frees it. */
+int m3_native_channel_release(u64 lease, u32 put);
+#endif

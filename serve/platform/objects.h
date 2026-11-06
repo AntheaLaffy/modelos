@@ -15,10 +15,12 @@ int mos_role_memory_add_vram(u64 physical, u64 bytes);
 int mos_role_gpu_init(u64 root, u32 tier, u64 va, u64 bytes);
 /* kind 0=tensor,1=KV,2=expert,3=gradient,4=program; object-sized allocation. */
 int mos_role_vram_alloc(u32 kind, u64 bytes, u64 alignment, struct mos_object_id *id);
+int mos_role_ram_alloc(u32 kind, u64 bytes, u64 alignment, struct mos_object_id *id);
 int mos_role_object_free(struct mos_object_id id);
 int mos_role_object_location(struct mos_object_id id, u64 *physical, u64 *bytes, u32 *tier);
 int mos_role_memory_contains(u64 physical, u64 bytes);
-/* Fence every Op using the affected VA before map/unmap. No reuse until poll
+/* RAM backing maps SYS_COH; VRAM backing maps VID. Fence every Op using the
+ * affected VA before map/unmap. No reuse until poll
  * returns 1. Map/unmap post return 0; poll 0=pending,1=complete,<0=errno.
  * Errors retain ownership; there is no unsafe rollback after partial writes. */
 int mos_role_gpu_map(struct mos_object_id id, u64 va, u64 *ticket);

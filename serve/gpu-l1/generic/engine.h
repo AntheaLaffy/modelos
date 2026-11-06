@@ -7,6 +7,8 @@ static struct l1_context generic_context;
 static void *generic_payload;
 static bool generic_ready, generic_index_cache_valid;
 int mos_engine_async(void) { return 1; }
+/* Offline resource-only producers have no native channel borrower. */
+extern bool m3_native_channel_in_use(void) __attribute__((weak));
 static bool generic_use_resident(const struct generic_program *p) { return p->resident; }
 static unsigned generic_first;
 static const struct generic_program *generic_resident_program;
@@ -558,6 +560,8 @@ static int generic_begin_group(void) {
     return generic_begin_program(generic_task_phase, n, work);
 }
 int mos_engine_submit(u32 phase, u32 count, const struct mos_work *work) {
+    if (m3_native_channel_in_use && m3_native_channel_in_use())
+        return -EBUSY;
     if (generic_task_active)
         return -EBUSY;
     if (!count || count > GENERIC_BATCH || phase > 1)
