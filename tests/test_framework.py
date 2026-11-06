@@ -17,6 +17,22 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_native_owner_admission_and_fenced_request_lifetimes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "linux").mkdir()
+            (root / "linux/types.h").write_text("#include <stdint.h>\ntypedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;\n")
+            (root / "native-image-data.h").write_text(
+                "#define MOS_NATIVE_IMAGE_BYTES 4096ULL\n"
+                "static const struct mos_native_tensor_source native_tensor_sources[1];\n"
+                "static const struct mos_native_program_source native_program_sources[1];\n"
+                "static const u8 native_expected_header[176];\n")
+            repo = Path(__file__).resolve().parents[1]
+            subprocess.run(["cc", "-std=gnu11", "-O1", "-g", "-ffunction-sections", "-fdata-sections",
+                            "-Wl,--gc-sections", "-fsanitize=address,undefined", "-I", str(root), "-I", str(repo),
+                            str(repo / "tests/native-owner.c"), "-o", str(root / "check")], check=True)
+            subprocess.run([str(root / "check")], check=True)
+
     def test_native_weight_layout_validates_hf_sources_without_a_graph_or_gpu_addresses(self):
         import copy
         import struct
@@ -113,6 +129,8 @@ class FrameworkReview(unittest.TestCase):
                             programs=[dict(role=role,entry=entry,offset=i*4096,bytes=64) for i,(role,entry) in enumerate(names)])
         image = image_layout(weight_meta,program_meta)
         self.assertEqual((HEADER.size,len(image["tensors"]),len(image["programs"])),(176,228,14))
+        self.assertEqual(image["bytes"] % 4096, 0)
+        self.assertLess(image["bytes"] - image["programs_offset"] - image["programs_bytes"], 4096)
         self.assertEqual(image["tensors"][-1]["shape"],[40960,128])
         self.assertEqual(next(rotary_rows()),struct.pack("<128f",*([1.0]*64+[0.0]*64)))
         with tempfile.TemporaryDirectory() as temporary:

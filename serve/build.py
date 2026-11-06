@@ -11,10 +11,10 @@ import struct
 import subprocess
 from pathlib import Path
 from serve.offload.prepare import prepare as prepare_offload
-from serve.image.aliases import generate as generate_aliases
 from serve.boot.firmware import prepare as prepare_nic_firmware
 from serve.image.disk import prepare as prepare_disk
 from serve.image.source import source_tree
+from serve.image.native_image import emit_header as emit_native_header
 from serve.eval.result import source_identity
 from serve.image.text import prepare as prepare_text
 from serve.eval.artifacts import tree_digest
@@ -76,6 +76,18 @@ for name, sha in placement["files"].items():
     if digest(placement_dir / name) != sha:
         raise ValueError("Changed placement input: " + name)
 native = image_inputs["native_kernel"]
+model = image_inputs["native_model"]
+model_dir = Path(model["directory"])
+if digest(model_dir / "image.json") != model["manifest_sha256"]:
+    raise ValueError("Changed native ModelImage manifest")
+model_manifest = json.loads((model_dir / "image.json").read_text())
+if digest(model_dir / model_manifest["payload"]["file"]) != model_manifest["payload"]["sha256"]:
+    raise ValueError("Changed native ModelImage payload")
+emit_native_header(model_manifest, GPU / "native-image-data.h")
+with (model_dir / model_manifest["payload"]["file"]).open("rb") as stream:
+    model_header = stream.read(176)
+with (GPU / "native-image-data.h").open("a") as stream:
+    stream.write("static const u8 native_expected_header[176]={" + ",".join(map(str, model_header)) + "};\n")
 if tree_digest(Path(native["bundle"])) != native["sha256"]:
     raise ValueError("Changed native kernel input bundle")
 # The source cache is shared by system and CI builds. Hold this through the
@@ -304,6 +316,7 @@ receipt.write_text(
             placement_component=placement,
             native_gpu=True,
             native_kernel=native,
+            native_model=model,
             nic_firmware=nic_firmware,
             linux=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=SRC, text=True).strip(),
         ),

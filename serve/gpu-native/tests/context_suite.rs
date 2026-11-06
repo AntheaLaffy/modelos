@@ -45,6 +45,27 @@ with tempfile.TemporaryDirectory() as temp:
   except ValueError:pass
   else:raise AssertionError('changed/unowned context admitted')
   assert not target.exists() and disk.is_file()
+ # A model flag cannot upgrade the 8-byte component placeholder. Its exact
+ # logical payload extent and all bytes must be present in the pinned disk.
+ original_disk=disk
+ payload=b'MOSNAT01'+bytes(8184)
+ header=bytearray(512);header[:8]=b'MOSGPU01';struct.pack_into('<I',header,16,1)
+ struct.pack_into('<IIQQQII',header,24,3,0,0x100000000,len(payload),1,0,0)
+ data=bytes(header)+payload
+ disk=root/(hashlib.sha256(data).hexdigest()+'.raw');disk.write_bytes(data)
+ model=dict(format='modelos-native-image-v1',bytes=len(payload),sha256=hashlib.sha256(payload).hexdigest(),manifest_sha256='0'*64)
+ def model_settings(row):
+  cfg=settings(good);meta=json.loads(manifest.read_text());meta['model']=row;manifest.write_text(json.dumps(meta))
+  return dict(manifest=str(manifest),sha256=digest(manifest))
+ frozen=m.freeze_context(model_settings(model),storage)
+ assert frozen['model']==model
+ target.unlink()
+ for bad in [dict(model,bytes=4096),dict(model,sha256='1'*64),dict(model,manifest_sha256='bad')]:
+  try:m.freeze_context(model_settings(bad),storage)
+  except ValueError:pass
+  else:raise AssertionError('unbacked native model admitted')
+  assert not target.exists()
+ disk=original_disk
  config=settings(good);disk.write_bytes(b'changed')
  try:m.freeze_context(config,storage)
  except ValueError:pass

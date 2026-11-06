@@ -10,5 +10,9 @@
   "native_kernel": {
     "bundle": "/workspaces/modelos/assets/native-kernels-r1",
     "sha256": "a7c270829924c7b0d37bbf9522c32d2c47438e9130268ad6362ff138da76eb47"
+  },
+  "native_model": {
+    "directory": "/workspaces/modelos/assets/qwen3-0.6b-native-image-r2",
+    "manifest_sha256": "bccee162860bc1dbdfd7d4fd1f62ef19f4192532905404c486ad503f522b4240"
   }
 }

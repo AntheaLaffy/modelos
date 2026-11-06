@@ -122,7 +122,7 @@ def layout(weights, programs):
         rope_bytes=rope_bytes,
         programs_offset=program_offset,
         programs_bytes=program_bytes,
-        bytes=program_offset + program_bytes,
+        bytes=align(program_offset + program_bytes),
         tensors=tensors,
         programs=kernels,
     )
@@ -187,8 +187,11 @@ def prepare(weights_dir, programs_dir, output):
                 raise ValueError("Rotary cache extent mismatch")
             stream.write(bytes(image["programs_offset"] - stream.tell()))
             copy_checked(inputs[1], stream, programs["payload"]["sha256"])
-            if stream.tell() != image["bytes"]:
-                raise ValueError("Native model image extent mismatch")
+            if stream.tell() != image["programs_offset"] + image["programs_bytes"]:
+                raise ValueError("Native model program extent mismatch")
+            # Own the complete last GPU page rather than mapping bytes beyond
+            # the disk/CPU object's admitted extent. Padding is real input.
+            stream.write(bytes(image["bytes"] - stream.tell()))
             stream.seek(0)
             stream.write(
                 HEADER.pack(

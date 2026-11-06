@@ -385,3 +385,25 @@ emitted parameter block to the real ELF entry and construct its QMD, including
 uncaptured B5, 65/513-row and 8192-row inputs. This checks composition and ABI
 only: causal prefill arithmetic, complete-model outputs and performance still
 require the native engine integration and exact GPU gates.
+
+The source provider is integrated behind the same `mos_engine_*` owner ABI.
+Its input is a separately hash-pinned semantic payload on the same MOSGPU01
+loader and frozen VM profile. The default retained-model input and control
+artifact remain unchanged. A fresh-context input with no semantic payload
+still stops after the component boundary. A semantic payload must match the
+header admitted by this kernel build; its last GPU page is real disk-owned
+padding, rather than a mapping beyond the Image object.
+
+The provider loads the real fault function and thirteen kernel roles once,
+keeps their admitted templates, copies weights/rotary data with CAB5, and
+allocates KV and scratch through the shared object allocator and PTE writer.
+A round stages all QMDs/parameters and GPU waits before publishing one post.
+KV slots follow live Requests and retire only after the actual final release.
+The current bounded configuration admits 1024 token rows per Step, 64 Requests
+and 16384 usable KV slots; attention uses one logical scheduling unit, not an
+assertion about the GPU's physical SM count. These are resource limits, not
+captured batch or prompt families. Prefix reuse is not enabled by this provider.
+Host tests exercise causal indices, failed staging with no post, exhausted KV,
+Busy retirement and commit after an explicit completion. They use mock GPU
+methods and do not qualify arithmetic. Complete native-model token/text gates,
+uncaptured shapes and the finished-item performance pair remain pending.

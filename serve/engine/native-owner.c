@@ -1,0 +1,370 @@
+/* SPDX-License-Identifier: MIT */
+/* One source-defined provider behind core/engine.c. All device storage comes
+ * from the same ObjectMemory/PTE writer and actual producer-owned arena. */
+#include "../platform/objects.h"
+#include "../platform/native.h"
+#include "../hw/m3/runtime.h"
+#include "../gpu-native/native.h"
+#include "native-image.h"
+#include "native-forward.h"
+#include "native-image-data.h"
+#define SOURCE_FRAMES 512U
+#define SOURCE_FRAME_BYTES 4096U
+#define SOURCE_COMMAND_BYTES 65536U
+#define SOURCE_ROWS 1024U
+#define SOURCE_KV_SLOTS 16385U
+#define SOURCE_SEQUENCE 1152U
+struct source_object {struct mos_object_id id;u64 physical,bytes,va,map;u32 tier;bool allocated,mapped;};
+struct source_program {struct source_object object;struct mos_native_prepared entry;u8 bank[2048];bool ready;};
+static struct {
+    bool live,pending,image_held,context;
+    struct m3_owner_placement placement;
+    struct mos_native_windows windows;
+    struct mos_native_channel channel;
+    u64 lease,next_va,ticket;
+    struct source_object weights,kv,scratch,frames,metadata,image;
+    struct source_program program[14];
+    struct mos_native_forward forward;
+    unsigned frames_used,words,ops,quantum,count;
+    u32 release;
+    u32 last[64],owners[64],positions[64],prompt[64][1024],slot[64][SOURCE_SEQUENCE];
+    struct mos_work work[64];u32 ends[64];
+    bool used[SOURCE_KV_SLOTS];
+    u64 times[16];
+} source_model;
+static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm","rope","kv_store",
+    "attention1","attention2","add_rms_norm","silu","splitk","metadata","argmax"};
+static int source_wait_map(u64 ticket) {
+    u64 end=role_now_ns()+5ULL*1000000000;
+    for (;;) {int rc=mos_role_gpu_poll(ticket);if(rc<0)return rc;if(rc==1)return 0;
+        if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();}
+}
+static int source_map(struct source_object *o,u64 va) {
+    if(o->mapped || o->bytes&4095 || o->physical&4095 || va<source_model.placement.va || va-source_model.placement.va>source_model.placement.va_bytes ||
+       o->bytes>source_model.placement.va_bytes-(va-source_model.placement.va))return -EINVAL;
+    int rc=mos_role_gpu_map(o->id,va,&o->map);if(rc)return rc;
+    o->mapped=true;o->va=va;return source_wait_map(o->map);
+}
+static int source_alloc(struct source_object *o,u32 tier,u32 kind,u64 bytes) {
+    if(o->allocated || !bytes || bytes>~0ULL-4095)return -EINVAL;
+    bytes=ALIGN(bytes,4096);
+    int rc=tier?mos_role_vram_alloc(kind,bytes,4096,&o->id):mos_role_ram_alloc(kind,bytes,4096,&o->id);
+    if(rc)return rc;o->allocated=true;
+    rc=mos_role_object_location(o->id,&o->physical,&o->bytes,&o->tier);if(rc)return rc;
+    if(o->tier!=tier || o->bytes<bytes)return -EINVAL;
+    if(tier && (o->physical<source_model.placement.vram ||
+       o->physical-source_model.placement.vram>source_model.placement.vram_bytes ||
+       o->bytes>source_model.placement.vram_bytes-(o->physical-source_model.placement.vram)))return -EINVAL;
+    rc=source_map(o,source_model.next_va);if(rc)return rc;
+    source_model.next_va+=o->bytes;
+    if(!tier)memset(role_va(o->physical),0,o->bytes);
+    return 0;
+}
+static u8 *source_frame(unsigned index) {return role_va(source_model.frames.physical+(u64)index*SOURCE_FRAME_BYTES);}
+static u32 *source_commands(void) {return (void *)source_frame(SOURCE_FRAMES);}
+static u64 source_signal_va(void) {return source_model.frames.va+(u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES;}
+static u32 *source_signal(void) {return role_va(source_model.frames.physical+(u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES);}
+static int source_reset_stream(void) {
+    if(source_model.pending)return -EBUSY;
+    source_model.frames_used=source_model.words=source_model.ops=source_model.release=0;return 0;
+}
+static int source_emit(void *unused,const struct mos_native_model_op *op) {
+    u32 *push=source_commands();unsigned cursor=source_model.words;
+    if(source_model.ops>=SOURCE_FRAMES || cursor+23>SOURCE_COMMAND_BYTES/4)return -ENOSPC;
+    if(source_model.ops) {
+        int rc=mos_native_acquire_pushbuffer(source_signal_va(),source_model.release,push+cursor);
+        if(rc)return rc;cursor+=6;
+    }
+    if(source_model.release==~0U)return -EOVERFLOW;
+    u32 release=source_model.release+1;int rc;
+    if(op->kind==1) {
+        struct mos_native_dma d={op->source,op->destination,source_signal_va(),op->copy_bytes,release};
+        rc=mos_native_dma_pushbuffer(&d,push+cursor);if(rc)return rc;cursor+=17;
+    } else if(op->kind==0) {
+        if(op->role>=ARRAY_SIZE(source_roles) || source_model.frames_used==SOURCE_FRAMES)return -EINVAL;
+        struct source_program *program=&source_model.program[op->role];
+        if(!program->ready || op->parameter_bytes!=program->entry.parameter_bytes ||
+           program->entry.constant0_bytes>2048)return -EINVAL;
+        unsigned frame=source_model.frames_used;
+        u8 *bank=source_frame(frame);u64 bank_va=source_model.frames.va+(u64)frame*SOURCE_FRAME_BYTES;
+        memcpy(bank,program->bank,program->entry.constant0_bytes);
+        struct mos_native_prepared p;
+        rc=mos_native_rebind(&program->entry,bank_va,bank,2048,op->parameters,op->parameter_bytes,&source_model.windows,&p);
+        if(rc)return rc;
+        struct mos_native_launch l={.program=p.program,.code_bytes=p.code_bytes,.registers=p.registers,
+            .shared_bytes=max_t(u32,1024,p.shared_section_bytes)+op->shared,.local_bytes=p.local_bytes,
+            .release_address=source_signal_va(),.release_value=release};
+        memcpy(l.constants,p.constants,sizeof(l.constants));memcpy(l.grid,op->grid,sizeof(l.grid));memcpy(l.block,op->block,sizeof(l.block));
+        rc=mos_native_qmd(&l,(u32 *)(bank+2048),bank,2048);if(rc)return rc;
+        rc=mos_native_pushbuffer_with_windows(bank_va+2048,&source_model.windows,push+cursor);if(rc)return rc;
+        cursor+=14;source_model.frames_used++;
+    } else return -EINVAL;
+    source_model.words=cursor;source_model.ops++;source_model.release=release;return 0;
+}
+static int source_post(void) {
+    if(!source_model.ops || source_model.pending)return -EINVAL;
+    wmb();
+    int rc=mos_native_post(&source_model.channel,source_model.frames.va+(u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES,
+        source_model.words,source_signal(),source_model.release,&source_model.ticket);
+    if(!rc)source_model.pending=true;return rc;
+}
+static int source_poll_stream(void) {
+    if(!source_model.pending)return -EINVAL;
+    int rc=mos_native_poll(&source_model.channel,source_model.ticket);
+    if(rc==1)source_model.pending=false;
+    return rc;
+}
+static int source_copy_sync(u64 from,u64 to,u32 bytes) {
+    int rc=source_reset_stream();if(rc)return rc;
+    struct mos_native_model_op op={.kind=1,.source=from,.destination=to,.copy_bytes=bytes};
+    rc=source_emit(NULL,&op);if(rc)return rc;rc=source_post();if(rc)return rc;
+    u64 end=role_now_ns()+10ULL*1000000000;
+    while((rc=source_poll_stream())==0) {if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();}
+    return rc==1?0:rc;
+}
+static int source_image_acquire(void) {
+    if(source_model.image_held)return 0;
+    u64 bytes;int rc=role_gpu_image_acquire(&source_model.image.id,&bytes);if(rc)return rc;
+    source_model.image_held=true;
+    struct source_object *o=&source_model.image;
+    rc=mos_role_object_location(o->id,&o->physical,&o->bytes,&o->tier);if(rc)return rc;
+    if(o->tier || o->bytes<bytes)return -EINVAL;
+    /* The byte count is logical input size, distinct from the rounded object. */
+    if(bytes!=MOS_NATIVE_IMAGE_BYTES || bytes<sizeof(struct mos_native_model_header))return -EINVAL;
+    const struct mos_native_model_header *h=role_va(o->physical);
+    if(memcmp(h,native_expected_header,sizeof(native_expected_header)) || memcmp(h->magic,"MOSNAT01",8) || h->version!=1 || h->header_bytes!=4096 ||
+       h->bytes!=bytes || h->weights_offset!=4096 || h->tensors!=ARRAY_SIZE(native_tensor_sources) ||
+       h->programs!=ARRAY_SIZE(native_program_sources) || h->programs_offset>bytes ||
+       h->programs_bytes>bytes-h->programs_offset || bytes-h->programs_offset-h->programs_bytes>=4096 || h->rope_offset<h->weights_offset ||
+       h->rope_offset-h->weights_offset<h->weights_bytes || h->rope_offset>h->programs_offset ||
+       h->rope_bytes>h->programs_offset-h->rope_offset)return -EINVAL;
+    return 0;
+}
+/* The component input remains deliberately unable to enter model serving. */
+static int source_image_present(void) {
+    struct mos_object_id id;u64 bytes,physical,capacity;u32 tier;
+    int rc=role_gpu_image_acquire(&id,&bytes);if(rc)return rc;
+    rc=mos_role_object_location(id,&physical,&capacity,&tier);
+    int present=!rc && !tier && bytes>=8 && capacity>=bytes && !memcmp(role_va(physical),"MOSNAT01",8);
+    int put=role_gpu_image_put();return rc?rc:put?put:present;
+}
+static int source_program_load(unsigned index,const struct mos_native_program_source *input,u64 fault) {
+    if(input->offset>MOS_NATIVE_IMAGE_BYTES || input->bytes>MOS_NATIVE_IMAGE_BYTES-input->offset)return -EINVAL;
+    const u8 *elf=role_va(source_model.image.physical+input->offset);size_t bytes;
+    int rc=mos_native_module_bytes(elf,input->bytes,&bytes);if(rc)return rc;
+    struct source_program *p=&source_model.program[index];
+    rc=source_alloc(&p->object,0,4,bytes);if(rc)return rc;
+    const struct mos_native_symbol symbol={(const u8 *)"__assertfail",12,fault};
+    rc=mos_native_load(elf,input->bytes,p->object.va,role_va(p->object.physical),p->object.bytes,
+        fault?&symbol:NULL,fault?1:0);if(rc)return rc;
+    if(input->function_only) {p->ready=true;return 0;}
+    rc=mos_native_entry_template(elf,input->bytes,(const u8 *)input->entry,strlen(input->entry),p->object.va,
+        source_model.frames.va,p->bank,sizeof(p->bank),&source_model.windows,&p->entry);
+    if(!rc)p->ready=true;return rc;
+}
+static u64 source_tensor(const char *name) {
+    for(unsigned i=0;i<ARRAY_SIZE(native_tensor_sources);i++) {
+        const struct mos_native_tensor_source *s=&native_tensor_sources[i];
+        if(strcmp(s->name,name))continue;
+        if(s->offset<4096 || s->offset-4096>source_model.weights.bytes ||
+           s->bytes>source_model.weights.bytes-(s->offset-4096))return 0;
+        return source_model.weights.va+s->offset-4096;
+    }
+    return 0;
+}
+static u64 source_scratch(u64 *cursor,u64 bytes) {
+    bytes=ALIGN(bytes,4096);
+    if(*cursor>source_model.scratch.bytes || bytes>source_model.scratch.bytes-*cursor)return 0;
+    u64 va=source_model.scratch.va+*cursor;*cursor+=bytes;return va;
+}
+static u64 source_meta(u64 *cursor,u64 bytes) {
+    bytes=ALIGN(bytes,4096);
+    if(*cursor>source_model.metadata.bytes || bytes>source_model.metadata.bytes-*cursor)return 0;
+    u64 va=source_model.metadata.va+*cursor;*cursor+=bytes;return va;
+}
+static void *source_meta_cpu(u64 va) {
+    return role_va(source_model.metadata.physical+va-source_model.metadata.va);
+}
+static int source_load(void) {
+    if(source_model.live)return 0;
+    struct m3_native_context context;int rc=m3_gpu_native_context(&context);if(rc)return rc;
+    rc=source_image_acquire();if(rc)return rc;
+    rc=m3_gpu_placement(&source_model.placement);if(rc)return rc;
+    if(source_model.placement.version!=M3_OWNER_PLACEMENT_VERSION ||
+       source_model.placement.va&((1ULL<<32)-1) || source_model.placement.va_bytes<=8ULL<<30 ||
+       source_model.placement.va>=1ULL<<40)return -EINVAL;
+    source_model.windows=(struct mos_native_windows){source_model.placement.va+(4ULL<<30),source_model.placement.va};
+    source_model.next_va=source_model.placement.va+(8ULL<<30);
+    struct mos_native_aliases inherited;rc=m3_native_channel_acquire(&inherited,&source_model.lease);if(rc)return rc;
+    struct mos_native_channel_aliases aliases;static_assert(sizeof(inherited)==sizeof(aliases));memcpy(&aliases,&inherited,sizeof(aliases));
+    rc=mos_native_channel_init(&source_model.channel,&aliases);if(rc)return rc;
+    rc=source_alloc(&source_model.frames,0,4,(u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES+4096);if(rc)return rc;
+    const struct mos_native_program_source *fault=NULL;
+    for(unsigned i=0;i<ARRAY_SIZE(native_program_sources);i++)if(!strcmp(native_program_sources[i].role,"assertfail"))fault=&native_program_sources[i];
+    if(!fault || !fault->function_only)return -EINVAL;
+    rc=source_program_load(13,fault,0);if(rc)return rc;
+    size_t offset;const u8 *elf=role_va(source_model.image.physical+fault->offset);
+    rc=mos_native_function_offset(elf,fault->bytes,(const u8 *)"__assertfail",12,&offset);if(rc)return rc;
+    u64 fault_va=source_model.program[13].object.va+offset;
+    for(unsigned i=0;i<ARRAY_SIZE(source_roles);i++) {
+        const struct mos_native_program_source *input=NULL;
+        for(unsigned j=0;j<ARRAY_SIZE(native_program_sources);j++)
+            if(!strcmp(native_program_sources[j].role,source_roles[i]))input=&native_program_sources[j];
+        if(!input || input->function_only)return -EINVAL;
+        rc=source_program_load(i,input,fault_va);
+        if(rc){pr_err("M6_NATIVE_MODEL_INPUT_FAIL role=%s status=%d\n",input->role,rc);return rc;}
+        pr_info("M6_NATIVE_MODEL_PROGRAM role=%s bytes=%llu parameter_bytes=%u\n",input->role,source_model.program[i].object.bytes,source_model.program[i].entry.parameter_bytes);
+        if(i==MOS_NATIVE_METADATA_ROLE && (input->max_sequences< SOURCE_ROWS || input->dynamic_shared!=16))return -EINVAL;
+    }
+    const struct mos_native_model_header *header=role_va(source_model.image.physical);
+    u64 weight_bytes=header->programs_offset-header->weights_offset;
+    if(weight_bytes>~0U)return -EINVAL;
+    rc=source_alloc(&source_model.weights,1,0,weight_bytes);if(rc)return rc;
+    rc=source_alloc(&source_model.metadata,0,0,(u64)SOURCE_ROWS*(SOURCE_SEQUENCE*8+128)+65536);if(rc)return rc;
+    /* Reuse this retired temporary VA for the live KV/scratch below. The PTE
+     * writer retains empty private tables; monotonically burning new VAs can
+     * otherwise consume its bounded directory despite little live storage. */
+    u64 temporary=ALIGN(source_model.next_va,2ULL<<20);
+    rc=source_map(&source_model.image,temporary);if(rc)return rc;
+    pr_info("M6_NATIVE_MODEL_UPLOAD bytes=%llu source=%llx destination=%llx\n",weight_bytes,temporary+header->weights_offset,source_model.weights.va);
+    rc=source_copy_sync(temporary+header->weights_offset,source_model.weights.va,weight_bytes);if(rc)return rc;
+    rc=mos_role_gpu_unmap(source_model.image.map);if(rc)return rc;
+    rc=source_wait_map(source_model.image.map);if(rc)return rc;source_model.image.mapped=false;
+    source_model.next_va=temporary;
+    pr_info("M6_NATIVE_MODEL_UPLOAD_PASS bytes=%llu release=%u\n",weight_bytes,*source_signal());
+    rc=source_alloc(&source_model.kv,1,1,(u64)28*2*SOURCE_KV_SLOTS*2048);if(rc)return rc;
+    rc=source_alloc(&source_model.scratch,1,0,192ULL<<20);if(rc)return rc;
+    struct mos_native_forward *f=&source_model.forward;
+    f->kv_slots=SOURCE_KV_SLOTS;f->max_sequences=8192;f->metadata_shared=16;
+    /* One logical attention scheduling unit; this is an owner policy budget,
+     * not a claim about the physical SM count. Placement/shape can change it. */
+    f->device_cores=1;f->down_splits=8;f->epsilon_bits=0x358637bd;
+    f->embedding=source_tensor("model.embed_tokens.weight");f->head=source_tensor("lm_head.weight");
+    f->rope=source_tensor("rotary.cos_sin");f->final_norm=source_tensor("model.norm.weight");
+    if(!f->embedding || !f->head || !f->rope || !f->final_norm)return -EINVAL;
+    for(unsigned i=0;i<28;i++) {
+        struct mos_native_layer *l=&f->layers[i];char name[96];
+#define SOURCE_WEIGHT(field,suffix) do {snprintf(name,sizeof(name),"model.layers.%u." suffix,i);l->field=source_tensor(name);if(!l->field)return -EINVAL;} while(0)
+        SOURCE_WEIGHT(input_norm,"input_layernorm.weight");SOURCE_WEIGHT(qkv_weight,"self_attn.qkv_proj.weight");
+        SOURCE_WEIGHT(q_norm,"self_attn.q_norm.weight");SOURCE_WEIGHT(k_norm,"self_attn.k_norm.weight");
+        SOURCE_WEIGHT(output_weight,"self_attn.o_proj.weight");SOURCE_WEIGHT(post_norm,"post_attention_layernorm.weight");
+        SOURCE_WEIGHT(gate_up_weight,"mlp.gate_up_proj.weight");SOURCE_WEIGHT(down_weight,"mlp.down_proj.weight");
+#undef SOURCE_WEIGHT
+        l->k=source_model.kv.va+(u64)i*2*SOURCE_KV_SLOTS*2048;l->v=l->k+(u64)SOURCE_KV_SLOTS*2048;
+    }
+    u64 cursor=0;
+#define SOURCE_BUFFER(field,bytes) do {f->field=source_scratch(&cursor,bytes);if(!f->field)return -ENOSPC;} while(0)
+    SOURCE_BUFFER(residual,(u64)SOURCE_ROWS*2048);SOURCE_BUFFER(hidden,(u64)SOURCE_ROWS*2048);
+    SOURCE_BUFFER(qkv,(u64)SOURCE_ROWS*8192);SOURCE_BUFFER(attention,(u64)SOURCE_ROWS*4096);
+    SOURCE_BUFFER(gate_up,(u64)SOURCE_ROWS*12288);SOURCE_BUFFER(activation,(u64)SOURCE_ROWS*6144);
+    SOURCE_BUFFER(mid,(u64)SOURCE_ROWS*16*8*128*4);SOURCE_BUFFER(lse,(u64)SOURCE_ROWS*16*8*4);
+    SOURCE_BUFFER(partial,(u64)SOURCE_ROWS*1024*8*2);SOURCE_BUFFER(selected,64*2048);
+    SOURCE_BUFFER(logits,64*151936*2);
+#undef SOURCE_BUFFER
+    cursor=0;
+#define SOURCE_META(field,bytes) do {f->field=source_meta(&cursor,bytes);if(!f->field)return -ENOSPC;} while(0)
+    SOURCE_META(ids,SOURCE_ROWS*8);SOURCE_META(positions,SOURCE_ROWS*8);SOURCE_META(slots,SOURCE_ROWS*8);
+    SOURCE_META(lengths,SOURCE_ROWS*4);SOURCE_META(indptr,(SOURCE_ROWS+1)*4);
+    SOURCE_META(indices,(u64)SOURCE_ROWS*SOURCE_SEQUENCE*8);SOURCE_META(splits,SOURCE_ROWS*4);
+    SOURCE_META(uneven,4096);SOURCE_META(tokens,64*8);
+#undef SOURCE_META
+    source_model.used[0]=true;source_model.live=true;
+    pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=13 layers=28 rm_linked=0 captured_graph=0\n",weight_bytes);
+    return 0;
+}
+static int source_reserve(const struct mos_work *w,const u32 *prompt) {
+    unsigned owner=w->handle.slot;
+    if(!source_model.live || owner>=64 || !w->request || source_model.owners[owner] ||
+       !w->count || w->count>1024 || !prompt)return -EINVAL;
+    for(unsigned i=0;i<w->count;i++)if(prompt[i]>=151936)return -EINVAL;
+    memcpy(source_model.prompt[owner],prompt,w->count*4);source_model.owners[owner]=w->request;
+    source_model.positions[owner]=0;return 0;
+}
+static int source_release(const struct mos_work *w) {
+    unsigned owner=w->handle.slot;
+    if(owner>=64 || source_model.owners[owner]!=w->request)return -EINVAL;
+    if(source_model.pending)return -EBUSY;
+    for(unsigned i=0;i<SOURCE_SEQUENCE;i++) {
+        u32 slot=source_model.slot[owner][i];
+        if(slot) {if(slot>=SOURCE_KV_SLOTS || !source_model.used[slot])return -EINVAL;
+            source_model.used[slot]=false;source_model.slot[owner][i]=0;}
+    }
+    source_model.owners[owner]=source_model.positions[owner]=0;return 0;
+}
+static int source_prefill_quantum(u32 requested,u32 count,const struct mos_work *w) {
+    if(!requested || !count || count>64 || source_model.pending)return -EINVAL;
+    for(unsigned i=0;i<count;i++)if(w[i].position>=w[i].count)return -EINVAL;
+    source_model.quantum=min_t(u32,requested,SOURCE_ROWS/count);return source_model.quantum;
+}
+static int source_submit(u32 phase,u32 count,const struct mos_work *w) {
+    if(!source_model.live || source_model.pending)return -EBUSY;
+    if(!w || !count || count>64 || phase>1 || (!phase && !source_model.quantum))return -EINVAL;
+    struct mos_native_forward *f=&source_model.forward;unsigned rows=0;bool seen[64]={0};
+    for(unsigned i=0;i<count;i++) {
+        unsigned owner=w[i].handle.slot;
+        if(owner>=64 || seen[owner] || source_model.owners[owner]!=w[i].request ||
+           w[i].position!=source_model.positions[owner] || w[i].position>=SOURCE_SEQUENCE ||
+           (!phase && w[i].position>=w[i].count) || (phase && (w[i].position<w[i].count || w[i].token>=151936)))return -EINVAL;
+        seen[owner]=true;
+        unsigned length=phase?1:min(w[i].count-w[i].position,source_model.quantum);
+        if(length>SOURCE_ROWS-rows || length>SOURCE_SEQUENCE-w[i].position)return -ENOSPC;
+        rows+=length;source_model.last[i]=rows-1;source_model.ends[i]=w[i].position+length;
+    }
+    u64 *ids=source_meta_cpu(f->ids),*positions=source_meta_cpu(f->positions),*slots=source_meta_cpu(f->slots);
+    u64 *indices=source_meta_cpu(f->indices);u32 *lengths=source_meta_cpu(f->lengths),*indptr=source_meta_cpu(f->indptr);
+    unsigned row=0,index=0;indptr[0]=0;
+    for(unsigned i=0;i<count;i++) {
+        unsigned owner=w[i].handle.slot;
+        for(unsigned p=w[i].position;p<source_model.ends[i];p++) {
+            if(!source_model.slot[owner][p]) {
+                unsigned slot=1;while(slot<SOURCE_KV_SLOTS && source_model.used[slot])slot++;
+                if(slot==SOURCE_KV_SLOTS)return -ENOSPC;
+                source_model.slot[owner][p]=slot;source_model.used[slot]=true;
+            }
+            ids[row]=phase?w[i].token:source_model.prompt[owner][p];positions[row]=p;
+            slots[row]=source_model.slot[owner][p];lengths[row]=p+1;
+            for(unsigned t=0;t<=p;t++) {
+                u32 slot=source_model.slot[owner][t];if(!slot)return -EINVAL;
+                if(index>=SOURCE_ROWS*SOURCE_SEQUENCE)return -ENOSPC;
+                indices[index++]=slot;
+            }
+            indptr[++row]=index;
+        }
+    }
+    int rc=source_reset_stream();if(rc)return rc;
+    f->rows=rows;f->outputs=count;
+    rc=mos_native_model_forward(f,source_model.last,count,NULL,source_emit);
+    if(rc) {source_model.ops=0;return rc;}
+    memcpy(source_model.work,w,count*sizeof(*w));source_model.count=count;
+    source_model.times[0]=role_now_ns();rc=source_post();
+    if(!rc)pr_info("M6_NATIVE_STEP_POST phase=%u rows=%u requests=%u kernels=%u ops=%u words=%u release=%u\n",
+        phase,rows,count,source_model.frames_used,source_model.ops,source_model.words,source_model.release);
+    return rc;
+}
+static int source_poll(u32 *out) {
+    int rc=source_poll_stream();if(rc!=1)return rc;
+    u64 *tokens=source_meta_cpu(source_model.forward.tokens);
+    for(unsigned i=0;i<source_model.count;i++)if(tokens[i]>=151936)return -EIO;
+    for(unsigned i=0;i<source_model.count;i++) {
+        out[i]=tokens[i];unsigned owner=source_model.work[i].handle.slot;source_model.positions[owner]=source_model.ends[i];
+    }
+    source_model.times[1]+=role_now_ns()-source_model.times[0];source_model.times[2]++;
+    return 1;
+}
+static int source_retire_object(struct source_object *o) {
+    if(o->mapped) {int rc=mos_role_gpu_unmap(o->map);if(rc)return rc;
+        rc=source_wait_map(o->map);if(rc)return rc;o->mapped=false;}
+    if(o->allocated) {int rc=mos_role_object_free(o->id);if(rc)return rc;o->allocated=false;}
+    return 0;
+}
+static int source_unload(void) {
+    if(source_model.pending)return -EBUSY;
+    for(unsigned i=0;i<64;i++)if(source_model.owners[i])return -EBUSY;
+    int rc=m3_native_channel_release(source_model.lease,mos_native_put(&source_model.channel));if(rc)return rc;
+    struct source_object *objects[]={&source_model.scratch,&source_model.kv,&source_model.metadata,&source_model.weights};
+    for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_retire_object(objects[i]);if(rc)return rc;}
+    for(unsigned i=14;i;i--){rc=source_retire_object(&source_model.program[i-1].object);if(rc)return rc;}
+    rc=source_retire_object(&source_model.frames);if(rc)return rc;
+    if(source_model.image_held){rc=role_gpu_image_put();if(rc)return rc;}
+    memset(&source_model,0,sizeof(source_model));return 0;
+}

@@ -132,6 +132,34 @@ def freeze_context(config, storage):
         or digest(disk) != meta["disk_sha256"]
     ):
         raise ValueError("Require an intact hash-named native context disk")
+    model = meta.get("model")
+    if model is not None:
+        if (model.get("format") != "modelos-native-image-v1" or type(model.get("bytes")) is not int
+            or not 4096 < model["bytes"] < 2 << 30
+            or not re.fullmatch(r"[0-9a-f]{64}", model.get("sha256", ""))
+            or not re.fullmatch(r"[0-9a-f]{64}", model.get("manifest_sha256", ""))):
+            raise ValueError("Invalid native model input descriptor")
+        with disk.open("rb") as stream:
+            header = stream.read(512)
+            if header[:8] != b"MOSGPU01":
+                raise ValueError("Unsupported native model disk")
+            count = struct.unpack_from("<I", header, 16)[0]
+            if not 1 <= count <= 8:
+                raise ValueError("Invalid native model segment count")
+            payloads = [struct.unpack_from("<IIQQQII", header, 24 + i * 40) for i in range(count)]
+            payloads = [row for row in payloads if row[0] == 3]
+            if len(payloads) != 1 or payloads[0][3] != model["bytes"]:
+                raise ValueError("Native model segment extent mismatch")
+            stream.seek(payloads[0][4] * 512)
+            sha, remaining = hashlib.sha256(), model["bytes"]
+            while remaining:
+                data = stream.read(min(remaining, 1 << 20))
+                if not data:
+                    raise ValueError("Truncated native model segment")
+                sha.update(data)
+                remaining -= len(data)
+            if sha.hexdigest() != model["sha256"]:
+                raise ValueError("Native model segment hash mismatch")
     target = storage / "native-context.raw"
     os.link(disk, target)
     return dict(
@@ -139,6 +167,7 @@ def freeze_context(config, storage):
         sha256=meta["disk_sha256"],
         producer_receipt_sha256=meta["producer_receipt_sha256"],
         plan_sha256=meta["plan_sha256"],
+        model=model,
     )
 
 
@@ -208,6 +237,35 @@ def replay(job, config, oracle_result):
                 if data != expected:
                     raise AssertionError("Copy-engine full byte/guard gate failed")
                 result["dma_exact_bytes"] = len(data)
+                if context.get("model"):
+                    deadline = time.monotonic() + 90
+                    while "SERVE_READY port=8000" not in log:
+                        log = (root / "eval-boot.log").read_text(errors="replace")
+                        if any(marker in log for marker in ("ROLE_RUNTIME_ERROR", "ROLE_EXCEPTION", "ROLE_GPU_OWNER_ERROR")):
+                            raise RuntimeError("Native model initialization fault: " + log[-4000:])
+                        if vm.poll() is not None or time.monotonic() > deadline:
+                            raise RuntimeError("Native model readiness timeout: " + log[-4000:])
+                        time.sleep(0.01)
+                    if "M6_NATIVE_MODEL_LOADED " not in log or "MODEL_GPU_BUCKET " in log:
+                        raise AssertionError("Native model provider identity missing or captured execution observed")
+                    from serve.eval import job as controller
+                    from serve.eval.gates import Oracle
+                    from serve.eval.guest import client_affinity
+                    previous = controller.ORACLE
+                    controller.ORACLE = Oracle(job / "oracle.json", job / "libmodelos_gate.so")
+                    try:
+                        cases = [case for case in controller.ORACLE.cases
+                                 if (case.get("batch"), case.get("input_length"), case.get("outputs"))
+                                 in [(1,128,128),(64,128,128),(1,64,1),(1,512,1)]]
+                        if len(cases) != 8:
+                            raise AssertionError("Incomplete native model exact corpus")
+                        with client_affinity():
+                            result["model_cases"] = [controller.request(vm.host, case) for case in cases]
+                        result["native_model_exact_tokens"] = sum(case["tokens"] for case in result["model_cases"])
+                        result["native_model_exact_text"] = True
+                        result["boundary"] = "native source forward vs retained original-worker exact corpus; uncaptured gates pending"
+                    finally:
+                        controller.ORACLE = previous
         if fixture_module().digest(disk) != context["sha256"]:
             raise ValueError("Native context disk changed during replay")
         from serve.eval.guest import vendor

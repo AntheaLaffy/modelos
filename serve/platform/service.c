@@ -32,7 +32,9 @@ void __noreturn role_service(void) {
         /* A component check cannot silently fall through to the old captured
          * model. The source-defined whole-model engine is the next integration. */
         pr_info("ROLE_NATIVE_COMPONENTS_READY full_step=0\n");
-        role_panic("ROLE_NATIVE_MODEL_ENGINE_REQUIRED\n");
+        int present=mos_native_model_input_present();
+        if(present<0)role_panic("ROLE_NATIVE_MODEL_INPUT_ERROR %d\n",present);
+        if(!present)role_panic("ROLE_NATIVE_MODEL_ENGINE_REQUIRED\n");
     }
     end = role_now_ns();
     pr_info("ROLE_STARTUP phase=native_acceptance elapsed_ns=%llu total_ns=%llu\n", end-stage, end-start);
