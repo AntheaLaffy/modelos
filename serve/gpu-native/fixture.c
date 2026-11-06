@@ -77,6 +77,23 @@ static bool native_guard(const u8 *data, size_t bytes) {
     for (size_t i = 0; i < bytes; i++) if (data[i] != 0xa5) return false;
     return true;
 }
+static int check_inputs(const struct native_run *r, const struct native_case *c,
+                        unsigned first_input, const char *phase) {
+    for (unsigned i = 0; i < c->input_count; i++) {
+        const struct native_object *o = &r->object[first_input + i];
+        const u8 *actual = role_va(o->physical), *expected = c->inputs[i].data;
+        for (size_t at = 0; at < c->inputs[i].bytes; at++) {
+            if (actual[at] == expected[at]) continue;
+            pr_err("M6_NATIVE_INPUT_MISMATCH phase=%s buffer=%u byte=%zu actual=%u expected=%u "
+                   "physical=%llx va=%llx\n", phase, i, at, actual[at], expected[at],
+                   o->physical, o->va);
+            return -EIO;
+        }
+    }
+    if (c->input_count)
+        pr_info("M6_NATIVE_INPUTS_EXACT phase=%s inputs=%u\n", phase, c->input_count);
+    return 0;
+}
 static int run_case(struct native_run *r, const struct native_case *c) {
     struct mos_native_prepared p;
     int rc = mos_native_requirements(c->cubin, c->cubin_bytes, (const u8 *)c->entry,
@@ -147,6 +164,13 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     rc = upload(constant, bank, bank_bytes); if (rc) return rc;
     rc = upload(descriptor, (const u8 *)qmd, 4096); if (rc) return rc;
     rc = upload(commands, (const u8 *)push, 4096); if (rc) return rc;
+    for (unsigned i = 0; i < r->count; i++) {
+        const struct native_object *o = &r->object[i];
+        pr_info("M6_NATIVE_OBJECT entry=%s index=%u tier=%u physical=%llx bytes=%llu va=%llx\n",
+                c->entry, i, o->tier, o->physical, o->bytes, o->va);
+    }
+    rc = check_inputs(r, c, first_input, "before"); if (rc) return rc;
+    if (!native_guard(role_va(output->physical), output->bytes)) return -EIO;
     u64 ticket;
     u32 *release = role_va(signal->physical);
     pr_info("M6_NATIVE_POST entry=%s program=%llx qmd=%llx push=%llx owner_vram=1 rm_linked=0\n",
@@ -159,6 +183,7 @@ static int run_case(struct native_run *r, const struct native_case *c) {
         role_pause();
     }
     if (rc != 1) return rc;
+    rc = check_inputs(r, c, first_input, "after"); if (rc) return rc;
     const u8 *data = role_va(output->physical);
     if (!native_guard(data, c->guard) || !native_guard(data + c->guard + c->output_bytes,
         output->bytes - c->guard - c->output_bytes)) return -EIO;
