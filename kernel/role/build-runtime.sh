@@ -23,7 +23,8 @@ roots+=(mos_native_requirements mos_native_prepare mos_native_qmd mos_native_pus
         mos_native_wmma_parameters mos_native_splitk_parameters mos_native_helper_parameters
         mos_native_attention_parameters mos_native_metadata_parameters mos_native_tensor_parameters
         mos_native_copy_parameters mos_native_dma_pushbuffer mos_native_pushbuffer_with_windows
-        mos_native_argmax_parameters mos_native_acquire_pushbuffer)
+        mos_native_argmax_parameters mos_native_acquire_pushbuffer
+        mos_native_qmd_with_local mos_native_local_pushbuffer)
 flags=()
 for root in "${roots[@]}"; do flags+=(-u "$root"); done
 ${LD_LLD:-/workspaces/serve/toolchain/usr/lib/llvm-19/bin/ld.lld} -r --gc-sections "${flags[@]}" "$out/target/x86_64-unknown-none/release/libmodelos_role_runtime.a" -o "$out/role-runtime.o"
