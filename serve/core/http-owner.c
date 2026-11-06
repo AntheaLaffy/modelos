@@ -48,6 +48,7 @@ static struct owner_connection clients[OWNER_CONNECTIONS];
 static struct mos_event completed[OWNER_BATCH];
 static struct mos_submission submissions[OWNER_BATCH];
 static unsigned receive_cursor, event_cursor, write_cursor;
+static unsigned admission_cursor;
 static u64 next_session;
 static u64 cancellations;
 static u64 max_busy_poll_ns, max_encode_ns, max_busy_encode_ns, max_event_ns,
@@ -620,6 +621,19 @@ static void receive_one(void) {
         return;
     }
 }
+static void admit_boundary(void) {
+    if (mos_in_flight())
+        return;
+    unsigned budget = 4;
+    for (unsigned k = 0; k < OWNER_CONNECTIONS && budget; k++) {
+        unsigned index = admission_cursor++ % OWNER_CONNECTIONS;
+        if (clients[index].used && clients[index].phase == ADMIT) {
+            budget--;
+            if (admit(index) < 0)
+                lose_connection(index);
+        }
+    }
+}
 int modelos_serve_prepare(void) {
     int status = mos_init(0);
     if (!status && mos_engine_prefix_start)
@@ -654,9 +668,7 @@ int modelos_serve_worker(unsigned int cpu) {
         u64 loop_start = component_timers ? ktime_get_ns() : 0;
         int polled = poll_step();
         u64 stage_start = profile_since(CORE_POLL, loop_start);
-        int posted = post_step();
-        stage_start = profile_since(CORE_POST, stage_start);
-        if (polled < 0 || posted < 0)
+        if (polled < 0)
             panic("owner GPU Step failed; buffers quarantined");
         poll_text();
         profile_since(TEXT_POLL, stage_start);
@@ -684,13 +696,19 @@ int modelos_serve_worker(unsigned int cpu) {
             clients[index].deadline = ktime_get_ns() + 30ULL * NSEC_PER_SEC;
         }
         stage_start = component_timers ? ktime_get_ns() : 0;
+        receive_one();
+        admit_boundary();
+        profile_since(RECEIVE, stage_start);
+        stage_start = component_timers ? ktime_get_ns() : 0;
+        if (post_step() < 0)
+            panic("owner GPU Step failed; buffers quarantined");
+        profile_since(CORE_POST, stage_start);
+        stage_start = component_timers ? ktime_get_ns() : 0;
         send_one();
         stage_start = profile_since(SEND, stage_start);
         if (event_one() < 0)
             panic("owner detokenizer");
         stage_start = profile_since(EVENT, stage_start);
-        receive_one();
-        stage_start = profile_since(RECEIVE, stage_start);
         mos_net_flush(ktime_get_ns());
         profile_since(FLUSH, stage_start);
         bool quiet = !mos_in_flight() && text_connection < 0;

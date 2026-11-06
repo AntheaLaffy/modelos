@@ -566,10 +566,6 @@ impl<E: Engine> Instance<E> {
         self.accounting
     }
     pub fn admit(&mut self, a: Admission, prompt: &[u32]) -> Result<Handle> {
-        // Prefix restore may submit GPU copies; defer it to a fenced boundary.
-        if self.flight.is_some() && self.prefix.is_some() {
-            return Err(Error::State);
-        }
         if self.state != InstanceState::Ready {
             return Err(Error::State);
         }
@@ -619,11 +615,6 @@ impl<E: Engine> Instance<E> {
             .map(|offset| (self.admission_cursor + offset) % limit)
             .find(|i| self.requests[*i].is_none() && self.generations[*i] < u32::MAX)
             .ok_or(Error::Capacity)?;
-        self.generations[slot] += 1; // never wrap a stale capability back into validity
-        let handle = Handle {
-            slot: slot as u32,
-            generation: self.generations[slot],
-        };
         let prefix = if a.sharing_scope != 0
             && self
                 .prefix
@@ -645,6 +636,16 @@ impl<E: Engine> Instance<E> {
                 .prefix
                 .as_ref()
                 .is_some_and(|c| c.enabled && c.key == prefix);
+        // Only a hit restores GPU-visible state. Misses and disabled caches
+        // reserve disjoint Request storage while an older Step runs.
+        if prefix_hit && self.flight.is_some() {
+            return Err(Error::State);
+        }
+        self.generations[slot] += 1; // never wrap a stale capability back into validity
+        let handle = Handle {
+            slot: slot as u32,
+            generation: self.generations[slot],
+        };
         let start = if prefix_hit {
             self.prefix.as_ref().unwrap().tokens
         } else {
