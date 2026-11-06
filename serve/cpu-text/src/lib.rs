@@ -1,5 +1,7 @@
 //! C/Wasm entrypoints for the same Hugging Face tokenizer used by SGLang.
 //! The host serializes calls; no tokenizer algorithm or vocabulary is authored.
+use serde::Serialize;
+use std::io::{Cursor, Write};
 use std::sync::{Mutex, OnceLock};
 use tokenizers::{
     decoders::DecoderWrapper, models::ModelWrapper, normalizers::NormalizerWrapper,
@@ -51,10 +53,15 @@ pub extern "C" fn mos_text_alloc(bytes: usize) -> *mut u8 {
     std::mem::forget(buffer);
     pointer
 }
+/// # Safety
+/// `pointer` must be a live allocation from `mos_text_alloc(bytes)` and must
+/// not be used or freed again after this call.
 #[no_mangle]
 pub unsafe extern "C" fn mos_text_free(pointer: *mut u8, bytes: usize) {
     drop(Vec::from_raw_parts(pointer, 0, bytes));
 }
+/// # Safety
+/// `json` must remain readable for `bytes` bytes for this serialized call.
 #[no_mangle]
 pub unsafe extern "C" fn mos_text_init(json: *const u8, bytes: usize, slots: usize) -> i32 {
     if slots == 0 || slots > 128 {
@@ -71,6 +78,9 @@ pub unsafe extern "C" fn mos_text_init(json: *const u8, bytes: usize, slots: usi
     REQUESTS.lock().unwrap().resize_with(slots, || None);
     0
 }
+/// # Safety
+/// `text` must be readable for `bytes` bytes; `output` must be writable for
+/// `capacity` aligned u32 values and must not overlap the input.
 #[no_mangle]
 pub unsafe extern "C" fn mos_text_encode(
     text: *const u8,
@@ -117,6 +127,8 @@ pub extern "C" fn mos_text_reset(slot: usize) -> i32 {
     });
     0
 }
+/// # Safety
+/// `output` must be writable for `capacity` bytes during this serialized call.
 #[no_mangle]
 pub unsafe extern "C" fn mos_text_step(
     slot: usize,
@@ -180,6 +192,8 @@ fn account(component: usize, begin: u64) {
         PROFILE.lock().unwrap()[component] += clock().saturating_sub(begin);
     }
 }
+/// # Safety
+/// `output` must be writable and aligned for four u64 values.
 #[no_mangle]
 pub unsafe extern "C" fn mos_text_profile(op: u32, output: *mut u64) {
     if op == 1 {
@@ -191,6 +205,9 @@ pub unsafe extern "C" fn mos_text_profile(op: u32, output: *mut u64) {
     }
     std::ptr::copy_nonoverlapping(PROFILE.lock().unwrap().as_ptr(), output, 4);
 }
+/// # Safety
+/// `body` must be readable for `bytes` bytes; `output` must be writable for
+/// `capacity` bytes and must not overlap the body. Calls are serialized.
 #[no_mangle]
 pub unsafe extern "C" fn mos_text_http_open(
     body: *const u8,
@@ -330,6 +347,30 @@ pub unsafe extern "C" fn mos_text_http_open(
     account(2, start);
     wire.len() as i32
 }
+#[derive(Serialize)]
+struct SseFinish {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    length: Option<usize>,
+    #[serde(rename = "type")]
+    kind: &'static str,
+}
+
+#[derive(Serialize)]
+struct SseMeta {
+    completion_tokens: usize,
+    finish_reason: Option<SseFinish>,
+}
+
+#[derive(Serialize)]
+struct SseEvent<'a> {
+    index: usize,
+    meta_info: SseMeta,
+    output_ids: &'a [u32],
+    text: &'a str,
+}
+
+/// # Safety
+/// `output` must be writable for `capacity` bytes during this serialized call.
 #[no_mangle]
 pub unsafe extern "C" fn mos_text_http_event(
     id: u32,
@@ -373,17 +414,36 @@ pub unsafe extern "C" fn mos_text_http_event(
         return -6;
     }
     let start = clock();
-    let data = serde_json::json!({"index":request.index,"output_ids":request.ids,"text":request.text,"meta_info":{"completion_tokens":request.ids.len(),"finish_reason":if op==17 { if value==0 {serde_json::json!({"type":"length","length":request.ids.len()})}else{serde_json::json!({"type":"abort"})} }else{serde_json::Value::Null}}});
-    let json = match serde_json::to_vec(&data) {
-        Ok(value) => value,
-        Err(_) => return -6,
+    let finish_reason = if op == 17 {
+        Some(SseFinish {
+            length: (value == 0).then_some(request.ids.len()),
+            kind: if value == 0 { "length" } else { "abort" },
+        })
+    } else {
+        None
     };
-    if json.len() + 8 > capacity {
+    let data = SseEvent {
+        index: request.index,
+        meta_info: SseMeta {
+            completion_tokens: request.ids.len(),
+            finish_reason,
+        },
+        output_ids: &request.ids,
+        text: &request.text,
+    };
+    if capacity < 8 {
         return -5;
     }
-    std::ptr::copy_nonoverlapping(b"data: ".as_ptr(), output, 6);
-    std::ptr::copy_nonoverlapping(json.as_ptr(), output.add(6), json.len());
-    std::ptr::copy_nonoverlapping(b"\n\n".as_ptr(), output.add(6 + json.len()), 2);
+    // Serialize borrowed state straight into the bridge's reusable buffer.
+    // Cursor over a slice cannot grow it or allocate a second JSON buffer.
+    let mut writer = Cursor::new(std::slice::from_raw_parts_mut(output, capacity));
+    if writer.write_all(b"data: ").is_err()
+        || serde_json::to_writer(&mut writer, &data).is_err()
+        || writer.write_all(b"\n\n").is_err()
+    {
+        return -5;
+    }
+    let bytes = writer.position() as i32;
     // The HTTP owner still has to publish this terminal event and run cleanup.
     // Releasing here lets another owner reuse the ID before the old owner's
     // drop call, which would erase the new request. Only http_drop releases it.
@@ -391,7 +451,7 @@ pub unsafe extern "C" fn mos_text_http_event(
         PROFILE.lock().unwrap()[3] += 1;
     }
     account(2, start);
-    (json.len() + 8) as i32
+    bytes
 }
 #[no_mangle]
 pub extern "C" fn mos_text_http_drop(id: u32) {
