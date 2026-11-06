@@ -43,7 +43,7 @@ static void *__va(u64 p) { assert(mos_role_memory_contains(p,4096)); return ram+
 static int m3_bar_range(struct pci_dev *p,u64 a,u64 n) { return p && a==0x80000000 && n==65536; }
 static void *ioremap(u64 p,u64 n) { assert(p==0x80000000 && n==65536); return doorbell; }
 static int m3_gpu_placement(struct m3_owner_placement *p) { p->channel=0x123; return 0; }
-static int state_start_object_owner(void) { owner_calls++; return owner_rc; }
+static int start_object_owner(void) { owner_calls++; return owner_rc; }
 "#;
     let main = r#"
 static struct m3_native_context valid(void) {
