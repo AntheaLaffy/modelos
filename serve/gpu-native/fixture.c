@@ -66,7 +66,13 @@ static int allocate(struct native_run *r, bool vram, u32 kind, u64 bytes,
     return rc;
 }
 static int upload(const struct native_object *o, const u8 *data, size_t bytes) {
-    if (o->tier != 1 || bytes > o->bytes || bytes & 7) return -EINVAL;
+    if (bytes > o->bytes || bytes & 7) return -EINVAL;
+    if (o->tier == 0) {
+        memcpy(role_va(o->physical), data, bytes);
+        wmb();
+        return 0;
+    }
+    if (o->tier != 1) return -EINVAL;
     for (size_t at = 0; at < bytes; at += 4096) {
         u32 words = min_t(size_t, bytes - at, 4096) / 8;
         int rc = m3_gpu_write_words(o->physical + at, 1, (const u64 *)(data + at), words);
@@ -96,6 +102,7 @@ static int check_inputs(const struct native_run *r, const struct native_case *c,
     return 0;
 }
 static int run_case(struct native_run *r, const struct native_case *c) {
+    u64 start = role_now_ns(), allocated, packed, uploaded, executed;
     struct mos_native_prepared p;
     int rc = mos_native_requirements(c->cubin, c->cubin_bytes, (const u8 *)c->entry,
                                      strlen(c->entry), &p);
@@ -113,10 +120,13 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     u32 *qmd = (void *)(bank + bank_bytes), *push = (void *)((u8 *)qmd + 4096);
     memset(stage, 0, stage_bytes);
     struct native_object *program, *constant, *descriptor, *commands, *signal;
-    rc = allocate(r, true, 4, image_bytes, &program); if (rc) return rc;
-    rc = allocate(r, true, 4, bank_bytes, &constant); if (rc) return rc;
-    rc = allocate(r, true, 4, 4096, &descriptor); if (rc) return rc;
-    rc = allocate(r, true, 4, 4096, &commands); if (rc) return rc;
+    /* Same admitted SYS_COH object mappings as inputs. Keep affine code in
+     * VRAM to exercise both tiers; larger kernels exercise executable RAM.
+     * No guessed BAR alias or unowned VA is introduced for faster uploads. */
+    rc = allocate(r, c->kind == 0, 4, image_bytes, &program); if (rc) return rc;
+    rc = allocate(r, false, 4, bank_bytes, &constant); if (rc) return rc;
+    rc = allocate(r, false, 4, 4096, &descriptor); if (rc) return rc;
+    rc = allocate(r, false, 4, 4096, &commands); if (rc) return rc;
     rc = allocate(r, false, 0, 4096, &signal); if (rc) return rc;
     unsigned first_input = r->count;
     for (unsigned i = 0; i < c->input_count; i++) {
@@ -128,6 +138,7 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     struct native_object *output;
     rc = allocate(r, false, 0, c->guard * 2 + c->output_bytes, &output); if (rc) return rc;
     memset(role_va(output->physical), 0xa5, output->bytes);
+    allocated = role_now_ns();
     if (c->argc > M6_FIXTURE_MAX_ARGS) return -EINVAL;
     u64 values[M6_FIXTURE_MAX_ARGS];
     struct mos_native_argument arguments[M6_FIXTURE_MAX_ARGS];
@@ -177,10 +188,12 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     memcpy(launch.block, c->block, sizeof(launch.block));
     rc = mos_native_qmd(&launch, qmd, bank, bank_bytes); if (rc) return rc;
     rc = mos_native_pushbuffer(descriptor->va, push); if (rc) return rc;
+    packed = role_now_ns();
     rc = upload(program, stage, image_bytes); if (rc) return rc;
     rc = upload(constant, bank, bank_bytes); if (rc) return rc;
     rc = upload(descriptor, (const u8 *)qmd, 4096); if (rc) return rc;
     rc = upload(commands, (const u8 *)push, 4096); if (rc) return rc;
+    uploaded = role_now_ns();
     for (unsigned i = 0; i < r->count; i++) {
         const struct native_object *o = &r->object[i];
         pr_info("M6_NATIVE_OBJECT entry=%s index=%u tier=%u physical=%llx bytes=%llu va=%llx\n",
@@ -190,8 +203,9 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     if (!native_guard(role_va(output->physical), output->bytes)) return -EIO;
     u64 ticket;
     u32 *release = role_va(signal->physical);
-    pr_info("M6_NATIVE_POST entry=%s program=%llx qmd=%llx push=%llx owner_vram=1 rm_linked=0\n",
-            c->entry, p.program, descriptor->va, commands->va);
+    pr_info("M6_NATIVE_POST entry=%s program=%llx qmd=%llx push=%llx program_tier=%u "
+            "command_tier=0 rm_linked=0\n", c->entry, p.program, descriptor->va,
+            commands->va, program->tier);
     rc = mos_native_post(&r->channel, commands->va, 8, release, launch.release_value, &ticket);
     if (rc) return rc;
     u64 end = role_now_ns() + 5ULL * 1000000000;
@@ -200,6 +214,7 @@ static int run_case(struct native_run *r, const struct native_case *c) {
         role_pause();
     }
     if (rc != 1) return rc;
+    executed = role_now_ns();
     rc = check_inputs(r, c, first_input, "after"); if (rc) return rc;
     const u8 *data = role_va(output->physical);
     if (!native_guard(data, c->guard) || !native_guard(data + c->guard + c->output_bytes,
@@ -235,7 +250,12 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     }
     r->count = 0;
     r->next_va = r->placement.va;
-    return mos_role_object_free(stage_id);
+    rc = mos_role_object_free(stage_id);
+    pr_info("M6_NATIVE_TIME kind=%u allocate_ns=%llu pack_ns=%llu upload_ns=%llu "
+            "execute_ns=%llu verify_retire_ns=%llu total_ns=%llu program_tier=%u\n",
+            c->kind, allocated-start, packed-allocated, uploaded-packed, executed-uploaded,
+            role_now_ns()-executed, role_now_ns()-start, c->kind == 0 ? 1 : 0);
+    return rc;
 }
 static int fixture_run(void) {
     struct native_run run = {0};
