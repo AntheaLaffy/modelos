@@ -126,6 +126,23 @@ struct mos_native_metadata {
     u64 splits, lengths, uneven;
 };
 int mos_native_metadata_parameters(const struct mos_native_metadata *, u8 params[64]);
+/* Source-defined Torch helper specializations: BF16 embedding(V151936,D1024),
+ * BF16 logits -> FP32, FP32 ArgMaxOps<float> -> first-index i64.
+ * Argmax follows ReduceConfig's device cores/thread-limit policy and reports
+ * partial/semaphore extents; initialize semaphores to zero before launch.
+ * TensorIterator uint32 variant requires signed32 byte offsets. */
+enum mos_native_tensor_kind { MOS_NATIVE_EMBEDDING=0, MOS_NATIVE_CAST=1, MOS_NATIVE_ARGMAX=2 };
+struct mos_native_tensor {
+    u32 kind, rows, device_cores, max_threads_per_sm;
+    u64 input, output, weight, workspace, semaphores;
+};
+struct mos_native_tensor_launch {
+    u8 data[1064];
+    u32 ranges[7][2], count, grid[3], block[3], dynamic_shared;
+    u64 workspace_bytes, semaphore_bytes;
+};
+int mos_native_tensor_parameters(const struct mos_native_tensor *,
+                                 struct mos_native_tensor_launch *);
 /* Acceptance fixture: caller must have activated the declared placement and
  * fenced the captured provider. Failure retains objects/channel until reset;
  * do not continue serving after a nonzero return. Build includes fixture.c and

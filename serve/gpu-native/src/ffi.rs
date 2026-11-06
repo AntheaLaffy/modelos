@@ -400,3 +400,24 @@ pub unsafe extern "C" fn mos_native_metadata_parameters(
         Ok(())
     })())
 }
+
+/// # Safety
+/// config/out are valid aligned/disjoint objects. Caller owns complete buffer
+/// extents, initializes any required semaphore buffer to zero, and retains
+/// workspace/mappings until the actual GPU release. Failed output is unchanged.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_tensor_parameters(
+    config: *const crate::tensor::TensorKernel,
+    out: *mut crate::tensor::TensorLaunch,
+) -> i32 {
+    status((|| {
+        if config.is_null() || out.is_null() {
+            return Err(Error::Invalid);
+        }
+        let launch = unsafe { &*config }.build()?;
+        unsafe {
+            ptr::write(out, launch);
+        }
+        Ok(())
+    })())
+}

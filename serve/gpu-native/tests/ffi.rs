@@ -117,6 +117,10 @@ fn c_header_layout_matches_rust_abi() {
         std::mem::size_of::<modelos_gpu_native::attention::DecodeAttention>(),
         std::mem::size_of::<modelos_gpu_native::attention::AttentionLaunch>(),
         std::mem::size_of::<modelos_gpu_native::attention::Metadata>());
+    let source=source+&format!(
+        "_Static_assert(sizeof(struct mos_native_tensor)=={},\"tensor\");\n_Static_assert(sizeof(struct mos_native_tensor_launch)=={},\"tensor_launch\");\n",
+        std::mem::size_of::<modelos_gpu_native::tensor::TensorKernel>(),
+        std::mem::size_of::<modelos_gpu_native::tensor::TensorLaunch>());
     let mut child = Command::new("cc")
         .args([
             "-std=c11",

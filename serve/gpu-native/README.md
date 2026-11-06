@@ -163,8 +163,7 @@ source replacement remains necessary before that entry can use the C loader.
 Embedding, attention metadata/prefill and sampling
 still need native Step integration and their respective gates. The build
 owner must retain `mos_native_helper_parameters` in the partial-link roots
-before a C consumer calls it. GPU qualification is currently held by the
-shared failed-health stop marker; no new runner bypasses that boundary.
+before a C consumer calls it. All hardware gates use the single GPU suite and runner.
 
 
 `WmmaGemm::reduction()` / `mos_native_splitk_parameters` build the cuBLASLt
@@ -221,3 +220,27 @@ old captured small variant. Unit loads this source-compiled cubin and packs B5
 through the existing loader. This proves loading/ABI only; metadata GPU/output
 and full-Step exact gates are still required. Retain the metadata C export
 in canonical partial-link roots before integration.
+
+
+`tensor.rs` constructs the existing PyTorch BF16 index-select embedding,
+BF16-to-FP32 logits copy and FP32 `ArgMaxOps<float>` kernels. Their ABIs are
+from `ATen/cuda/detail/{TensorInfo,OffsetCalculator,IntegerDivider}.cuh`,
+`ATen/native/cuda/Reduce.cuh` and `SharedReduceOps.h`. Index-select uses live
+indices TensorInfo size, reduced matrix size1x1024, vocabulary151936, and
+uint32 offsets. Casting supplies explicit c10 BF16/Float types and sizes.
+Argmax builds both fast integer dividers and the full ReduceConfig, including
+actual device core/thread limits, block geometry, split-CTA workspace and
+semaphores. It retains Torch's first-maximum/first-NaN behavior through the
+same production kernel. Empty C++ functors, unused dimensions, stack bytes
+and struct padding are zero, never copied from capture. Unit compares every
+defined field and launch geometry with the three production calls, and checks
+fresh B1/B5/B64 configurations. This is ABI evidence, not output equivalence.
+
+`mos_native_tensor_parameters` returns argument ranges, launch geometry and
+scratch extents. Argmax semaphores must start at zero; GPU release fences
+protect partials and output. The canonical build must retain this export.
+The uint32 TensorIterator variant rejects signed32 byte-offset overflow;
+a different index-width program is needed beyond that bound. Original module
+external symbols still require an actual device fault handler. The old small
+copy's sampling-counter bookkeeping, prefill attention and full Step execution
+remain unimplemented here; no whole-Qwen native gate is claimed.

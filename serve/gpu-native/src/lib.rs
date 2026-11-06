@@ -549,3 +549,4 @@ pub mod launch;
 
 pub mod gemm;
 pub mod helpers;
+pub mod tensor;
