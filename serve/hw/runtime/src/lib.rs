@@ -18,6 +18,29 @@ pub trait Hardware {
     type Fence;
     fn read(&mut self, at: Location) -> Result<u64, Error>;
     fn write(&mut self, at: Location, value: u64) -> Result<(), Error>;
+    /// Contiguous PTEs, bounded by one leaf. Implementations may hold a
+    /// device aperture for the whole range; flush publishes the update.
+    fn read_entries(&mut self, at: Location, values: &mut [u64]) -> Result<(), Error> {
+        for (i, value) in values.iter_mut().enumerate() {
+            *value = self.read(Location {
+                address: at.address + i as u64 * 8,
+                ..at
+            })?;
+        }
+        Ok(())
+    }
+    fn write_entries(&mut self, at: Location, values: &[u64]) -> Result<(), Error> {
+        for (i, value) in values.iter().enumerate() {
+            self.write(
+                Location {
+                    address: at.address + i as u64 * 8,
+                    ..at
+                },
+                *value,
+            )?;
+        }
+        Ok(())
+    }
     fn flush(&mut self) -> Result<(), Error>;
     fn invalidate(&mut self, root: Location) -> Result<Self::Fence, Error>;
     fn completed(&mut self, fence: &Self::Fence) -> Result<bool, Error>;
@@ -72,6 +95,28 @@ impl<H: Hardware, const N: usize> Hardware for Prepared<'_, H, N> {
         }
         self.hw.read(p)
     }
+    fn read_entries(&mut self, p: Location, values: &mut [u64]) -> Result<(), Error> {
+        let bytes = values.len() as u64 * 8;
+        if self
+            .tables
+            .iter()
+            .flatten()
+            .any(|t| t.tier == p.tier && p.address >= t.address && p.address - t.address < PAGE)
+            || self.links.iter().flatten().any(|(at, _)| {
+                at.tier == p.tier && at.address >= p.address && at.address - p.address < bytes
+            })
+        {
+            for (i, v) in values.iter_mut().enumerate() {
+                *v = self.read(Location {
+                    address: p.address + i as u64 * 8,
+                    ..p
+                })?;
+            }
+            Ok(())
+        } else {
+            self.hw.read_entries(p, values)
+        }
+    }
     fn write(&mut self, p: Location, value: u64) -> Result<(), Error> {
         let free = self
             .links
@@ -124,6 +169,11 @@ fn aperture(tier: Tier) -> Result<u64, Error> {
         Tier::Ram => Ok(2),
         Tier::Disk => Err(Error::Invalid),
     }
+}
+// A directory walk is reused for every consecutive entry in this 2MiB
+// leaf. The 4KiB hardware granule stays private to this driver.
+fn leaf_count(va: u64, bytes: u64) -> usize {
+    core::cmp::min((bytes / PAGE) as usize, 512 - ((va / PAGE) & 511) as usize)
 }
 fn at(tier: Tier, address: u64) -> Location {
     Location { tier, address }
@@ -313,13 +363,18 @@ impl<const TABLES: usize> PageTables<TABLES> {
             links: [None; TABLES],
         };
         let check = (|| {
-            for off in (0..object.bytes).step_by(PAGE as usize) {
+            let mut off = 0;
+            let mut entries = [0; 512];
+            while off < object.bytes {
                 let slot = self
                     .slot(memory, &mut prepared, va + off, true)?
                     .ok_or(Error::Invalid)?;
-                if prepared.read(slot)? != 0 {
+                let count = leaf_count(va + off, object.bytes - off);
+                prepared.read_entries(slot, &mut entries[..count])?;
+                if entries[..count].iter().any(|v| *v != 0) {
                     return Err(Error::Busy);
                 }
+                off += count as u64 * PAGE;
             }
             Ok(())
         })();
@@ -338,14 +393,19 @@ impl<const TABLES: usize> PageTables<TABLES> {
         }
         let published = prepared.publish();
         let result = published.and_then(|()| {
-            for off in (0..object.bytes).step_by(PAGE as usize) {
+            let mut off = 0;
+            let mut entries = [0; 512];
+            while off < object.bytes {
                 let slot = self
                     .slot(memory, hw, va + off, false)?
                     .ok_or(Error::Invalid)?;
-                // VER3: PITCH,regular RW/atomic,cached ACE,VID aperture,valid.
-                // PTE VID aperture is0;PDE VID aperture is1. Do not reuse
-                // the directory encoding here (PTE aperture1 means PEER).
-                hw.write(slot, (object.location.address + off) | 1)?;
+                let count = leaf_count(va + off, object.bytes - off);
+                // PTE VID aperture0 differs from PDE VID aperture1.
+                for (i, entry) in entries[..count].iter_mut().enumerate() {
+                    *entry = (object.location.address + off + i as u64 * PAGE) | 1;
+                }
+                hw.write_entries(slot, &entries[..count])?;
+                off += count as u64 * PAGE;
             }
             hw.flush()?;
             match hw.invalidate(self.root) {
@@ -387,11 +447,15 @@ impl<const TABLES: usize> PageTables<TABLES> {
             return Err((e, mapping));
         }
         let result = (|| {
-            for off in (0..mapping.bytes).step_by(PAGE as usize) {
+            let mut off = 0;
+            let zeros = [0; 512];
+            while off < mapping.bytes {
                 let slot = self
                     .slot(memory, hw, mapping.va + off, false)?
                     .ok_or(Error::Invalid)?;
-                hw.write(slot, 0)?;
+                let count = leaf_count(mapping.va + off, mapping.bytes - off);
+                hw.write_entries(slot, &zeros[..count])?;
+                off += count as u64 * PAGE;
             }
             hw.flush()?;
             match hw.invalidate(self.root) {

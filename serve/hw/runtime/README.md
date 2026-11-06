@@ -47,3 +47,11 @@ captured model mappings. These exported calls are compiled into the role image;
 this does not extend the standalone cubin qualification to live Qwen KV moves.
 The production Image still needs an explicit reserved VRAM arena from its
 capture/placement manifest before the owner can activate that path.
+
+Contiguous leaf updates use bounded range transfers through one PRAMIN window
+selection per 64-KiB segment, restoring the prior selector before returning.
+Each 2-MiB leaf needs one directory walk per pass; zeroing a fresh table is one
+4-KiB transfer. Metadata preflight and rollback still precede publication;
+posted writes are flushed before MMU invalidation. This reduces transaction
+count without changing the supported 4-KiB PTE format or activating production
+placement without the reserved-pool manifest described above.

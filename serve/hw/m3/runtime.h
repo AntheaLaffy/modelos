@@ -7,6 +7,9 @@
  * No allocator, RM symbol, task, sleep or lock is used by the runtime calls. */
 int m3_gpu_read_u64(u64 address, u32 tier, u64 *value);
 int m3_gpu_write_u64(u64 address, u32 tier, u64 value);
+/* Bounded contiguous table transfer; selector restored before return. */
+int m3_gpu_read_words(u64 address, u32 tier, u64 *values, u32 count);
+int m3_gpu_write_words(u64 address, u32 tier, const u64 *values, u32 count);
 int m3_gpu_flush(void);
 int m3_gpu_root(u64 *root, u32 *tier);
 int m3_gpu_invalidate_post(u64 root, u32 tier, u64 *fence);

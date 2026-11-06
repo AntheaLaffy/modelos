@@ -324,6 +324,49 @@ int m3_gpu_write_u64(u64 address, u32 tier, u64 value) {
     wmb();
     return 0;
 }
+int m3_gpu_read_words(u64 address, u32 tier, u64 *values, u32 count) {
+    u32 bytes = count * 8;
+    if (!gpu_ready || !values || address & 7 || tier > 1 || count > 512)
+        return -EINVAL;
+    if (!tier) {
+        if (!arena(address, bytes))
+            return -EINVAL;
+        memcpy(values, __va(address), bytes);
+        return 0;
+    }
+    if (address >= (32ULL << 30) || bytes > (32ULL << 30) - address)
+        return -EINVAL;
+    u32 saved = readl(bar + 0x10fd40), cursor = 0;
+    while (cursor < count) {
+        u64 pa = address + cursor * 8;
+        u32 n = min_t(u32, count - cursor, (65536 - (pa & 65535)) / 8);
+        writel(pa >> 16, bar + 0x10fd40);
+        readl(bar + 0x10fd40);
+        for (u32 i = 0; i < n; i++) {
+            u32 offset = (pa & 65535) + i * 8;
+            u32 lo = readl(bar + 0x700000 + offset);
+            u32 hi = readl(bar + 0x700004 + offset);
+            values[cursor + i] = ((u64)hi << 32) | lo;
+        }
+        cursor += n;
+    }
+    writel(saved, bar + 0x10fd40);
+    readl(bar + 0x10fd40);
+    return 0;
+}
+int m3_gpu_write_words(u64 address, u32 tier, const u64 *values, u32 count) {
+    u32 bytes = count * 8;
+    if (!gpu_ready || !values || address & 7 || tier > 1 || count > 512)
+        return -EINVAL;
+    if (tier)
+        return vram_write(address, (const u8 *)values, bytes);
+    if (!arena(address, bytes))
+        return -EINVAL;
+    memcpy(__va(address), values, bytes);
+    clflush_cache_range(__va(address), bytes);
+    wmb();
+    return 0;
+}
 int m3_gpu_flush(void) {
     if (!gpu_ready)
         return -ENODEV;

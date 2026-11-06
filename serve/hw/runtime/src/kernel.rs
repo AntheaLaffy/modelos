@@ -4,6 +4,8 @@ use super::{Error, Hardware, Location, Tier};
 extern "C" {
     fn m3_gpu_read_u64(address: u64, tier: u32, value: *mut u64) -> i32;
     fn m3_gpu_write_u64(address: u64, tier: u32, value: u64) -> i32;
+    fn m3_gpu_read_words(address: u64, tier: u32, values: *mut u64, count: u32) -> i32;
+    fn m3_gpu_write_words(address: u64, tier: u32, values: *const u64, count: u32) -> i32;
     fn m3_gpu_flush() -> i32;
     fn m3_gpu_invalidate_post(root: u64, tier: u32, fence: *mut u64) -> i32;
     fn m3_gpu_invalidate_poll(fence: u64) -> i32;
@@ -41,6 +43,35 @@ impl Hardware for KernelHardware {
             return Err(Error::Invalid);
         }
         result(unsafe { m3_gpu_write_u64(at.address, at.tier as u32, value) })
+    }
+    fn read_entries(&mut self, at: Location, values: &mut [u64]) -> Result<(), Error> {
+        if at.tier == Tier::Disk || values.len() > 512 {
+            return Err(Error::Invalid);
+        }
+        result(unsafe {
+            m3_gpu_read_words(
+                at.address,
+                at.tier as u32,
+                values.as_mut_ptr(),
+                values.len() as u32,
+            )
+        })
+    }
+    fn write_entries(&mut self, at: Location, values: &[u64]) -> Result<(), Error> {
+        if at.tier == Tier::Disk || values.len() > 512 {
+            return Err(Error::Invalid);
+        }
+        result(unsafe {
+            m3_gpu_write_words(
+                at.address,
+                at.tier as u32,
+                values.as_ptr(),
+                values.len() as u32,
+            )
+        })
+    }
+    fn zero_table(&mut self, at: Location) -> Result<(), Error> {
+        self.write_entries(at, &[0; 512])
     }
     fn flush(&mut self) -> Result<(), Error> {
         result(unsafe { m3_gpu_flush() })
