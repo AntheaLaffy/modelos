@@ -526,13 +526,22 @@ static int state_start_object_owner(void) {
             channel_found = true;
     if (!channel_found)
         return -EINVAL;
+    /* Generic local/shared windows each consume 4 GiB of the actually owned
+     * VA interval. Keep them outside every globally mapped model object. */
+    u64 global_va = placement.va, global_bytes = placement.va_bytes;
+    if (native_context_ready) {
+        if ((global_va & ((1ULL << 32) - 1)) || global_bytes <= (8ULL << 30))
+            return -EINVAL;
+        global_va += 8ULL << 30;
+        global_bytes -= 8ULL << 30;
+    }
     u64 root;
     u32 tier;
     rc = m3_gpu_root(&root, &tier);
     if (!rc)
         rc = mos_role_memory_add_vram(placement.vram, placement.vram_bytes);
     if (!rc)
-        rc = mos_role_gpu_init(root, tier, placement.va, placement.va_bytes);
+        rc = mos_role_gpu_init(root, tier, global_va, global_bytes);
     if (!rc)
         pr_info("M3_OWNER_PLACEMENT active=1 vram=%llx bytes=%llu va=%llx va_bytes=%llu "
                 "channel=%llx\n",

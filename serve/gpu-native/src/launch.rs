@@ -157,6 +157,35 @@ pub fn pushbuffer(qmd_address: u64) -> Result<[u32; 8]> {
     ])
 }
 
+/// Initialize generic address-space windows on a fresh compute context before
+/// the same root launch. Each window occupies a distinct owner-reserved 4-GiB
+/// VA interval; neither may alias globally mapped objects. These are virtual
+/// address-space windows, not claims that shared/local physical RAM exists.
+pub fn pushbuffer_with_windows(qmd_address: u64, local: u64, shared: u64) -> Result<[u32; 14]> {
+    let root = pushbuffer(qmd_address)?;
+    if local == 0
+        || shared == 0
+        || local == shared
+        || (local | shared) & ((1u64 << 32) - 1) != 0
+        || local >= 1 << 49
+        || shared >= 1 << 49
+    {
+        return Err(Error::Invalid);
+    }
+    let mut push = [0; 14];
+    push[..2].copy_from_slice(&root[..2]);
+    push[2..8].copy_from_slice(&[
+        0x20022000 | (0x7b0 / 4),
+        (local >> 32) as u32,
+        local as u32,
+        0x20022000 | (0x2a0 / 4),
+        (shared >> 32) as u32,
+        shared as u32,
+    ]);
+    push[8..].copy_from_slice(&root[2..]);
+    Ok(push)
+}
+
 /// CUDA-13 builtins load blockDim at 0x360 and gridDim at 0x370, independently
 /// of QMD geometry. Keep both descriptions consistent for native .cu kernels.
 pub fn constant_geometry(bank: &mut [u8], config: &Launch) -> Result<()> {

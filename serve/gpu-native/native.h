@@ -81,6 +81,8 @@ int mos_native_prepare(const u8 *cubin, size_t cubin_bytes,
 int mos_native_qmd(const struct mos_native_launch *, u32 qmd[96],
                    u8 *constant0, size_t constant0_bytes);
 int mos_native_pushbuffer(u64 qmd_address, u32 push[8]);
+int mos_native_pushbuffer_with_windows(u64 qmd_address,
+                                      const struct mos_native_windows *, u32 push[14]);
 /* Witnessed cuBLAS CUTLASS WMMA 16x16x128 TN/align8, alpha=1/beta=0.
  * Splits>1 writes BF16 partial matrices; reduction is a separate launch. */
 struct mos_native_wmma {

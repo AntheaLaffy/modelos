@@ -51,3 +51,40 @@ fn new_geometry_and_full_width_addresses() {
     assert!(pushbuffer(1 << 40).is_err());
     assert!(pushbuffer(7).is_err());
 }
+
+#[test]
+fn fresh_window_setup_precedes_the_identical_root_launch() {
+    use modelos_gpu_native::{
+        ffi::{mos_native_pushbuffer_with_windows, DriverWindows},
+        launch::pushbuffer_with_windows,
+    };
+    let local = 0x4000000000;
+    let shared = local + (1 << 32);
+    let root = pushbuffer(0x4200003000).unwrap();
+    let push = pushbuffer_with_windows(0x4200003000, local, shared).unwrap();
+    assert_eq!(&push[..2], &root[..2]);
+    assert_eq!(&push[8..], &root[2..]);
+    for (offset, address, slice) in [(0x7b0, local, &push[2..5]), (0x2a0, shared, &push[5..8])] {
+        assert_eq!(slice[0] >> 29, 1);
+        assert_eq!((slice[0] >> 16) & 0x1fff, 2);
+        assert_eq!((slice[0] >> 13) & 7, 1);
+        assert_eq!((slice[0] & 0x1fff) * 4, offset);
+        assert_eq!((u64::from(slice[1]) << 32) | u64::from(slice[2]), address);
+    }
+    for (local, shared) in [
+        (0, shared),
+        (local, local),
+        (local + 4096, shared),
+        (local, 1 << 49),
+    ] {
+        let windows = DriverWindows { local, shared };
+        let mut out = [0xa5a5a5a5; 14];
+        unsafe {
+            assert_ne!(
+                mos_native_pushbuffer_with_windows(0x4200003000, &windows, out.as_mut_ptr()),
+                0
+            )
+        };
+        assert_eq!(out, [0xa5a5a5a5; 14]);
+    }
+}

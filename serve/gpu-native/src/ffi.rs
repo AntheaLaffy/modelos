@@ -648,3 +648,24 @@ pub unsafe extern "C" fn mos_native_dma_pushbuffer(
         Ok(())
     })())
 }
+
+/// # Safety
+/// windows is readable/aligned, push points to 14 disjoint writable words.
+/// Both 4-GiB windows are reserved and excluded from global object mappings.
+/// This prepares words only. Failure leaves push unchanged.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_pushbuffer_with_windows(
+    qmd_address: u64,
+    windows: *const DriverWindows,
+    push: *mut u32,
+) -> i32 {
+    status((|| {
+        if windows.is_null() || push.is_null() {
+            return Err(Error::Invalid);
+        }
+        let windows = unsafe { &*windows };
+        let words = launch::pushbuffer_with_windows(qmd_address, windows.local, windows.shared)?;
+        unsafe { ptr::copy_nonoverlapping(words.as_ptr(), push, words.len()) };
+        Ok(())
+    })())
+}

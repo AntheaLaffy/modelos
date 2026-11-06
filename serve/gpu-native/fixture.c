@@ -26,7 +26,8 @@ struct native_object {
 struct native_run {
     struct m3_owner_placement placement;
     struct mos_native_channel channel;
-    u64 lease, next_va;
+    u64 lease, next_va, va_begin;
+    struct mos_native_windows windows;
     struct native_object object[M6_FIXTURE_MAX_OBJECTS];
     unsigned count;
 };
@@ -98,7 +99,7 @@ static int retire(struct native_run *r) {
         rc = mos_role_object_free(o->id); if (rc) return rc;
     }
     r->count = 0;
-    r->next_va = r->placement.va;
+    r->next_va = r->va_begin;
     return 0;
 }
 static int dma_case(struct native_run *r) {
@@ -171,6 +172,26 @@ static int check_inputs(const struct native_run *r, const struct native_case *c,
         pr_info("M6_NATIVE_INPUTS_EXACT phase=%s inputs=%u\n", phase, c->input_count);
     return 0;
 }
+static void native_failure_status(const struct native_run *r) {
+    struct m3_native_context n;
+    if (m3_gpu_native_context(&n)) return;
+    const u32 *error = role_va(n.error_physical);
+    const u32 *userd = role_va(n.arena_pages[n.userd_offset / 4096]);
+    const u64 *fifo = role_va(n.arena_pages[0]);
+    pr_info("M6_NATIVE_CHANNEL_STATUS put=%u get_observation=%u fifo0=%llx "
+            "notifier=%08x:%08x:%08x:%08x\n", READ_ONCE(userd[0x8c/4]),
+            READ_ONCE(userd[0x88/4]), READ_ONCE(fifo[0]),
+            READ_ONCE(error[0]), READ_ONCE(error[1]), READ_ONCE(error[2]), READ_ONCE(error[3]));
+    u64 root; u32 tier;
+    if (m3_gpu_root(&root, &tier)) return;
+    for (unsigned i = 0; i < r->count; i++) {
+        const struct native_object *o = &r->object[i];
+        u64 pa = 0; u32 target = 0;
+        int rc = m3_gpu_translate(root, tier, o->va, &pa, &target);
+        pr_info("M6_NATIVE_TRANSLATION index=%u status=%d physical=%llx tier=%u "
+                "expected=%llx expected_tier=%u\n", i, rc, pa, target, o->physical, o->tier);
+    }
+}
 static int run_case(struct native_run *r, const struct native_case *c) {
     u64 start = role_now_ns(), allocated, packed, uploaded, executed;
     struct mos_native_prepared p;
@@ -242,10 +263,9 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     }
     /* Selected entries read only bank0's flat descriptor and leave R1 unused;
      * no shared/local window from a foreign context is guessed here. */
-    const struct mos_native_windows windows = {0};
     rc = mos_native_prepare(c->cubin, c->cubin_bytes, (const u8 *)c->entry, strlen(c->entry),
                              program->va, stage, image_bytes, constant->va, bank, bank_bytes,
-                             arguments, c->argc, &windows, &p);
+                             arguments, c->argc, &r->windows, &p);
     if (rc) return rc;
     struct mos_native_launch launch = {
         .program = p.program, .code_bytes = p.code_bytes, .registers = p.registers,
@@ -257,7 +277,10 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     memcpy(launch.grid, c->grid, sizeof(launch.grid));
     memcpy(launch.block, c->block, sizeof(launch.block));
     rc = mos_native_qmd(&launch, qmd, bank, bank_bytes); if (rc) return rc;
-    rc = mos_native_pushbuffer(descriptor->va, push); if (rc) return rc;
+    u32 push_words = r->windows.local ? 14 : 8;
+    rc = r->windows.local ? mos_native_pushbuffer_with_windows(descriptor->va, &r->windows, push)
+                         : mos_native_pushbuffer(descriptor->va, push);
+    if (rc) return rc;
     packed = role_now_ns();
     rc = upload(program, stage, image_bytes); if (rc) return rc;
     rc = upload(constant, bank, bank_bytes); if (rc) return rc;
@@ -276,11 +299,11 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     pr_info("M6_NATIVE_POST entry=%s program=%llx qmd=%llx push=%llx program_tier=%u "
             "command_tier=0 rm_linked=0\n", c->entry, p.program, descriptor->va,
             commands->va, program->tier);
-    rc = mos_native_post(&r->channel, commands->va, 8, release, launch.release_value, &ticket);
+    rc = mos_native_post(&r->channel, commands->va, push_words, release, launch.release_value, &ticket);
     if (rc) return rc;
     u64 end = role_now_ns() + 5ULL * 1000000000;
     while ((rc = mos_native_poll(&r->channel, ticket)) == 0) {
-        if (role_now_ns() >= end) return -ETIMEDOUT;
+        if (role_now_ns() >= end) { native_failure_status(r); return -ETIMEDOUT; }
         role_pause();
     }
     if (rc != 1) return rc;
@@ -331,7 +354,17 @@ static int fixture_run(void) {
     if (rc) return rc;
     if (run.placement.version != M3_OWNER_PLACEMENT_VERSION ||
         run.placement.va >= (1ULL << 40)) return -EOPNOTSUPP;
-    run.next_va = run.placement.va;
+    run.va_begin = run.placement.va;
+    struct m3_native_context fresh;
+    rc = m3_gpu_native_context(&fresh);
+    if (!rc) {
+        if ((run.placement.va & ((1ULL << 32) - 1)) || run.placement.va_bytes <= (8ULL << 30))
+            return -EINVAL;
+        run.windows.local = run.placement.va;
+        run.windows.shared = run.placement.va + (4ULL << 30);
+        run.va_begin += 8ULL << 30;
+    } else if (rc != -ENODEV) return rc;
+    run.next_va = run.va_begin;
     struct mos_native_aliases inherited;
     u64 acquire_end = role_now_ns() + 5ULL * 1000000000;
     do {

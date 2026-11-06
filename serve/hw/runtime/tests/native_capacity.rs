@@ -44,13 +44,18 @@ fn owner_capacity_maps_a_full_weight_pack_and_preserves_fenced_retirement() {
         memory.add_range(Tier::Ram, Range { address: 18 << 30, bytes: 2 << 30 }).unwrap();
         memory.add_range(Tier::Vram, Range { address: 4 << 30, bytes: 4 << 30 }).unwrap();
         let root = Location { tier: Tier::Vram, address: 0x100000 };
-        let base = 0x4000000000;
-        let mut tables = PageTables::<{capacity::TABLES}>::new(root, Range { address: base, bytes: 32 << 30 }).unwrap();
+        // Exclude the actual reservation's first 8 GiB for generic windows.
+        let base = 0x4200000000;
+        let mut tables = PageTables::<{capacity::TABLES}>::new(root, Range { address: base, bytes: 24 << 30 }).unwrap();
         let bytes = (1_192_429_568u64 + 4095) & !4095;
         let object = memory.allocate(Kind::Tensor, Tier::Ram, bytes, 4096).unwrap();
         let backing = memory.get(object).unwrap().location.address;
         let mut hw = Device::default();
         let quiescent = unsafe { Quiescent::after_work_fence() };
+        let allocated = memory.stats(Tier::Vram).allocated_bytes;
+        assert!(tables.map(&mut memory, &mut hw, object, base - 4096, &quiescent).is_err());
+        assert_eq!(memory.stats(Tier::Vram).allocated_bytes, allocated);
+        assert!(hw.words.is_empty());
         let pending = tables.map(&mut memory, &mut hw, object, base, &quiescent).ok().unwrap();
         assert_eq!(memory.free(object), Err(Error::Busy));
         let (error, pending) = pending.finish(&mut tables, &mut hw).err().unwrap();
