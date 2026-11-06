@@ -34,7 +34,7 @@ struct owner_connection {
     u64 session, deadline;
     unsigned have, length, body_have, count, live, ended, tx_have, tx_sent, tx_terminal,
         pipeline_have;
-    bool tx_final;
+    bool tx_final, read_eof;
     unsigned ids[OWNER_BATCH];
     struct mos_handle handles[OWNER_BATCH];
     char header[HEAD_BYTES + 1], body[BODY_BYTES];
@@ -476,8 +476,15 @@ static int post_step(void) {
 static void restart_client(unsigned index) {
     struct owner_connection *c = &clients[index];
     unsigned pending = c->pipeline_have;
+    bool eof = c->read_eof;
+    if (eof && !pending) {
+        mos_net_close(index);
+        clear_client(c);
+        return;
+    }
     clear_client(c);
     c->used = true;
+    c->read_eof = eof;
     c->have = pending;
     if (++next_session == 0)
         panic("owner session exhausted");
@@ -565,13 +572,15 @@ static void receive_one(void) {
         }
         if (c->phase == STREAM) {
             int status = -EAGAIN;
-            if (c->pipeline_have < HEAD_BYTES) {
+            if (!c->read_eof && c->pipeline_have < HEAD_BYTES) {
                 status = mos_net_read(index, c->header + c->pipeline_have,
                                       min(HEAD_BYTES - c->pipeline_have, 4096U));
                 if (status > 0)
                     c->pipeline_have += status;
             }
-            if (status == 0 || (status < 0 && status != -EAGAIN))
+            if (status == 0)
+                c->read_eof = true;
+            else if (status < 0 && status != -EAGAIN)
                 lose_connection(index);
             if (c->used && c->ended == c->count && !c->tx_have) {
                 static const char done[] = "e\r\ndata: [DONE]\n\n\r\n0\r\n\r\n";
