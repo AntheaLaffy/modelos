@@ -51,8 +51,13 @@ evidence or rewrite history.
 Use Rust 1.98.1 and the root rustfmt/Clippy settings. Run `./modelos test unit`
 before publishing; changes to boot/transport additionally require
 `./modelos build` then `./modelos test cpu --wait` on the same image. CI uses
-hosted Ubuntu for unit/lint and a dedicated KVM runner for CPU HTTP/TCP. A queued
-CPU CI job is not a passing check. See [the current test plan](docs/test-plan.md).
+GitHub-hosted Ubuntu for unit/lint. CPU is a required local pre-push gate until
+the same full image can be built/fetched without private Workspace assets.
+Use `git -c core.hooksPath="$PWD/tools/git-hooks" push origin HEAD:main` in the
+prepared Workspace; it runs unit, the canonical build and CPU acceptance.
+No persistent/shared Git configuration is changed. Do not register a self-hosted
+runner or request a GitHub token: those account actions belong to the operator.
+See [the current test plan](docs/test-plan.md) for the missing inputs.
 Python lint/format covers tools and the migrated framework; immutable evidence
 and archived harnesses retain their historical formatting. Keep style-only
 changes in separate commits. Do not add tests merely to verify reversible cleanup. Core and hardware-memory
