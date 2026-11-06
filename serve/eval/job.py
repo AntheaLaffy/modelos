@@ -274,9 +274,8 @@ def guest(root, side, cold=False):
                     if not cold:
                         for phase in [0, 1]:
                             assert f"MODEL_GPU_BUCKET phase={phase} batch=64 requests=64" in log
-                if not cold:
-                    assert "ROLE_OBJECT_MOVE_PASS" in log
                 if cpu:
+                    assert "ROLE_OBJECT_MOVE_PASS" in log
                     assert "ROLE_HIGH_RAM_OBJECT_PASS" in log
                     assert log.count("ROLE_AP parked") == 7
                     for core in range(1, 8):
