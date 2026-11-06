@@ -13,7 +13,8 @@ struct native_case {
     const char *entry, *sha;
     u32 grid[3], block[3], shared;
     const struct native_input *inputs; u32 input_count;
-    const struct native_argument *args; u32 argc, guard, output_bytes, attention;
+    const struct native_argument *args; u32 argc, guard, output_bytes, kind;
+    const u32 *wmma_shape;
 };
 #include "native-fixture-data.h"
 
@@ -130,7 +131,23 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     if (c->argc > M6_FIXTURE_MAX_ARGS) return -EINVAL;
     u64 values[M6_FIXTURE_MAX_ARGS];
     struct mos_native_argument arguments[M6_FIXTURE_MAX_ARGS];
-    for (unsigned i = 0; i < c->argc; i++) {
+    u8 wmma_params[MOS_NATIVE_WMMA_PARAMETER_BYTES];
+    if (c->wmma_shape) {
+        if (c->argc != 1 || c->input_count != 2) return -EINVAL;
+        struct mos_native_wmma gemm = {
+            .rows = c->wmma_shape[0], .columns = c->wmma_shape[1],
+            .inner = c->wmma_shape[2], .splits = c->wmma_shape[3],
+            .input = r->object[first_input].va,
+            .weight = r->object[first_input + 1].va,
+            .source = output->va + c->guard, .output = output->va + c->guard,
+        };
+        u32 grid[3]; u64 workspace;
+        rc = mos_native_wmma_parameters(&gemm, wmma_params, grid, &workspace);
+        if (rc) return rc;
+        if (workspace || grid[0] != c->grid[0] || grid[1] != c->grid[1] || grid[2] != c->grid[2])
+            return -EINVAL;
+        arguments[0] = (struct mos_native_argument){wmma_params, sizeof(wmma_params)};
+    } else for (unsigned i = 0; i < c->argc; i++) {
         const struct native_argument *a = &c->args[i];
         if (a->buffer < 0) values[i] = a->value;
         else {
@@ -142,8 +159,8 @@ static int run_case(struct native_run *r, const struct native_case *c) {
         if (a->bytes != 4 && a->bytes != 8) return -EINVAL;
         arguments[i] = (struct mos_native_argument){(const u8 *)&values[i], a->bytes};
     }
-    /* Neither selected entry reads the shared/local window words; no foreign
-     * context window is guessed. Both also leave the initialized R1 unused. */
+    /* Selected entries read only bank0's flat descriptor and leave R1 unused;
+     * no shared/local window from a foreign context is guessed here. */
     const struct mos_native_windows windows = {0};
     rc = mos_native_prepare(c->cubin, c->cubin_bytes, (const u8 *)c->entry, strlen(c->entry),
                              program->va, stage, image_bytes, constant->va, bank, bank_bytes,
@@ -153,7 +170,7 @@ static int run_case(struct native_run *r, const struct native_case *c) {
         .program = p.program, .code_bytes = p.code_bytes, .registers = p.registers,
         .shared_bytes = max_t(u32, 1024, p.shared_section_bytes) + c->shared,
         .local_bytes = p.local_bytes, .release_address = signal->va,
-        .release_value = c->attention ? 74 : 73,
+        .release_value = 73 + c->kind,
     };
     memcpy(launch.constants, p.constants, sizeof(launch.constants));
     memcpy(launch.grid, c->grid, sizeof(launch.grid));
@@ -187,13 +204,15 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     const u8 *data = role_va(output->physical);
     if (!native_guard(data, c->guard) || !native_guard(data + c->guard + c->output_bytes,
         output->bytes - c->guard - c->output_bytes)) return -EIO;
-    if (!c->attention) {
+    if (!c->kind) {
         const u32 *words = (const u32 *)(data + c->guard);
         for (unsigned i = 0; i < 1739; i++) if (words[i] != 37 * i + 11) return -EIO;
         pr_info("M6_NATIVE_AFFINE_PASS words=1739 matched=1739 guards=1 release=%u\n", *release);
     } else {
         unsigned total = c->guard * 2 + c->output_bytes;
-        pr_info("M6_NATIVE_STAGE2_BEGIN bytes=%u cubin=%s\n", total, c->sha);
+        const char *tag = c->wmma_shape ? "M6_NATIVE_WMMA" : "M6_NATIVE_STAGE2";
+        const char *bytes_tag = c->wmma_shape ? "M6_NATIVE_WMMA_BYTES" : "M6_NATIVE_BYTES";
+        pr_info("%s_BEGIN bytes=%u cubin=%s\n", tag, total, c->sha);
         const char *digits = "0123456789abcdef";
         for (unsigned at = 0; at < total; at += 128) {
             char hex[257]; unsigned bytes = min_t(unsigned, 128, total - at);
@@ -202,9 +221,9 @@ static int run_case(struct native_run *r, const struct native_case *c) {
                 hex[2 * i + 1] = digits[data[at + i] & 15];
             }
             hex[bytes * 2] = 0;
-            pr_info("M6_NATIVE_BYTES offset=%u hex=%s\n", at, hex);
+            pr_info("%s offset=%u hex=%s\n", bytes_tag, at, hex);
         }
-        pr_info("M6_NATIVE_STAGE2_END release=%u expected=%u\n", *release, launch.release_value);
+        pr_info("%s_END release=%u expected=%u\n", tag, *release, launch.release_value);
     }
     /* Every Op has completed. Retire mappings only through their MMU fences;
      * any error above retains all storage/leases until device-reset recovery. */

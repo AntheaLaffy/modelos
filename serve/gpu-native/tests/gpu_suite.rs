@@ -22,6 +22,20 @@ with tempfile.TemporaryDirectory() as temporary:
    try:m.compare(log,dict(bundle=str(root)),dict(output=str(root/'expected')))
    except AssertionError:pass
    else:raise AssertionError('invalid byte/release evidence accepted')
+  manifest['wmma']=dict(manifest,cubin_sha256='b'*64,shape=[5,256,1024])
+  reference=dict(output=str(root/'expected'),wmma=dict(output=str(root/'expected'),cpu_exact=True))
+  log=prefix+chunk+suffix
+  try:m.compare(log,dict(bundle=str(root)),reference)
+  except AssertionError:pass
+  else:raise AssertionError('required WMMA case omitted')
+  extra=('M6_NATIVE_WMMA_BEGIN bytes=8 cubin='+('b'*64)+'\n'
+         +'M6_NATIVE_WMMA_BYTES offset=0 hex='+data.hex()+'\n'
+         +'M6_NATIVE_WMMA_END release=3 expected=3\n')
+  assert m.compare(log+extra,dict(bundle=str(root)),reference)['wmma']['exact_bytes']==4
+  try:m.compare(log+extra.replace('release=3','release=2'),dict(bundle=str(root)),reference)
+  except AssertionError:pass
+  else:raise AssertionError('unfenced WMMA accepted')
+
 "#;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()

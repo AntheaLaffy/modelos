@@ -70,6 +70,13 @@ def oracle(job, config):
             raise AssertionError("CUDA oracle did not pass")
         if fixture_module().digest(data / "cuda-output.bin") != result["output_sha256"]:
             raise AssertionError("CUDA output changed")
+        if "wmma" in result:
+            w = result["wmma"]
+            if not w["pass_"] or not w["guards_exact"] or not w["cpu_exact"]:
+                raise AssertionError("WMMA CUDA/CPU oracle did not pass")
+            if fixture_module().digest(data / "cuda-wmma-output.bin") != w["output_sha256"]:
+                raise AssertionError("CUDA WMMA output changed")
+            w["output"] = str(data / "cuda-wmma-output.bin")
         result["output"] = str(data / "cuda-output.bin")
         result["fixture"] = str(data / "fixture.json")
         save(root / "done.json", result)
@@ -100,42 +107,51 @@ def oracle(job, config):
         raise
 
 
-def compare(log, config, oracle_result):
-    """Require exact native bytes and real release/guard markers, not a hash."""
-    manifest = fixture_module().validate(Path(config["bundle"]))
-    m = re.search(r"M6_NATIVE_AFFINE_PASS words=(\d+) matched=(\d+) guards=1 release=(\d+)", log)
-    if not m or int(m[1]) != 1739 or int(m[2]) != 1739 or not int(m[3]):
-        raise AssertionError("Native affine exact-output/release gate missing")
-    begin = re.search(r"M6_NATIVE_STAGE2_BEGIN bytes=(\d+) cubin=([0-9a-f]{64})", log)
+def compare_bytes(log, manifest, oracle_result, tag, bytes_tag):
+    """One required case, with separate byte/release identity and no omissions."""
+    begin = re.findall(tag + r"_BEGIN bytes=(\d+) cubin=([0-9a-f]{64})", log)
     expected_size = manifest["buffers"]["output"]["bytes"]
-    if not begin or int(begin[1]) != expected_size or begin[2] != manifest["cubin_sha256"]:
-        raise AssertionError("Native stage-2 identity or output extent differs")
+    if (len(begin) != 1 or int(begin[0][0]) != expected_size
+            or begin[0][1] != manifest["cubin_sha256"]):
+        raise AssertionError("Native case identity or output extent differs: " + tag)
     output = bytearray(expected_size)
     seen = bytearray(expected_size)
-    for offset, hexdata in re.findall(r"M6_NATIVE_BYTES offset=(\d+) hex=([0-9a-f]+)", log):
+    for offset, hexdata in re.findall(bytes_tag + r" offset=(\d+) hex=([0-9a-f]+)", log):
         at, chunk = int(offset), bytes.fromhex(hexdata)
         end = at + len(chunk)
         if not chunk or end > expected_size or any(seen[at:end]):
             raise AssertionError("Native output overlaps or exceeds its extent")
         output[at:end], seen[at:end] = chunk, b"\x01" * len(chunk)
     if not all(seen):
-        raise AssertionError("Native output bytes are missing")
-    end = re.search(r"M6_NATIVE_STAGE2_END release=(\d+) expected=(\d+)", log)
-    if not end or not int(end[1]) or end[1] != end[2]:
-        raise AssertionError("Native stage-2 GPU release is incomplete")
+        raise AssertionError("Native output bytes are missing: " + tag)
+    end = re.findall(tag + r"_END release=(\d+) expected=(\d+)", log)
+    if len(end) != 1 or not int(end[0][0]) or end[0][0] != end[0][1]:
+        raise AssertionError("Native GPU release is incomplete: " + tag)
     p = manifest["output_payload"]
     lo, hi = p["offset"], p["offset"] + p["bytes"]
     sentinel = bytes([p["guard_byte"]])
     if output[:lo] != sentinel * lo or output[hi:] != sentinel * (len(output) - hi):
-        raise AssertionError("Native output guard differs")
+        raise AssertionError("Native output guard differs: " + tag)
     expected = Path(oracle_result["output"]).read_bytes()
     if len(expected) != p["bytes"] or output[lo:hi] != expected:
-        raise AssertionError("Native attention bytes differ from the same cubin under CUDA")
-    return dict(
-        pass_=True,
-        status="passed",
-        exact_bytes=p["bytes"],
-        guards_exact=True,
-        grid=manifest["grid"],
-        boundary="native GPU vs identical production cubin on stock CUDA",
-    )
+        raise AssertionError("Native bytes differ from the same cubin under CUDA: " + tag)
+    return dict(pass_=True, status="passed", exact_bytes=p["bytes"], guards_exact=True,
+                grid=manifest["grid"], boundary="native GPU vs identical production cubin on stock CUDA")
+
+
+def compare(log, config, oracle_result):
+    """Every case present in the immutable build input must pass exactly."""
+    manifest = fixture_module().validate(Path(config["bundle"]))
+    m = re.search(r"M6_NATIVE_AFFINE_PASS words=(\d+) matched=(\d+) guards=1 release=(\d+)", log)
+    if not m or int(m[1]) != 1739 or int(m[2]) != 1739 or not int(m[3]):
+        raise AssertionError("Native affine exact-output/release gate missing")
+    result = compare_bytes(log, manifest, oracle_result, "M6_NATIVE_STAGE2", "M6_NATIVE_BYTES")
+    if "wmma" in manifest:
+        expected = oracle_result["wmma"]
+        if not expected.get("cpu_exact"):
+            raise AssertionError("WMMA independent CPU oracle missing")
+        result["wmma"] = compare_bytes(log, manifest["wmma"], expected,
+                                       "M6_NATIVE_WMMA", "M6_NATIVE_WMMA_BYTES")
+        result["wmma"]["shape"] = manifest["wmma"]["shape"]
+        result["wmma"]["cpu_exact"] = True
+    return result

@@ -120,3 +120,21 @@ after the producer-owned placement has been activated. Paired producer ownership
 canonical compilation, full CPU acceptance, native affine and attention equality
 have passed. These two kernel gates do not qualify an arbitrary-shape native
 Qwen inference provider; host unit success alone is not a GPU result.
+
+
+`gemm::WmmaGemm` constructs the witnessed cuBLAS CUTLASS WMMA 16x16x128
+TN/align8 360-byte Params from live dimensions and tensor addresses. It computes
+iterator strides, tiled geometry and split-K workspace sizes, rather than
+copying a captured Params blob. `mos_native_wmma_parameters` exposes the same
+builder to the owner. Unit coverage compares all active fields and launch grids
+against 113 independent production CUDA records; unused CUDA scalar-pointer
+bytes are initialized to zero. The ABI is specific to this entry, not arbitrary
+cuBLAS algorithms. Split-K reduction remains a separate launch.
+
+`fixtures.py prepare --wmma-module MODULE` additionally prepares a fresh B5
+WMMA case for the existing one-image GPU suite. Its exact integer-scaled dot
+products give an independent CPU oracle; stock CUDA runs the same cubin with
+freshly constructed arguments. The ModelOS fixture obtains its Params from the
+Rust owner API, then checks actual bytes, input integrity, guards and release.
+This new class gate must pass before it counts as hardware-qualified; its
+presence does not provide a complete native Qwen Step.
