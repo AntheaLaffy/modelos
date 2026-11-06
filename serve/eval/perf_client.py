@@ -81,7 +81,8 @@ try:
     ]:
         assert len(pools.get(shape, [])) >= batch, ("Missing exact-length corpus", shape, batch)
         input_len, output_len = map(int, shape.split("/"))
-        group = pools[shape][:batch]
+        group = [c for c in pools[shape] if c.get("batch", batch) == batch][:batch]
+        assert len(group) == batch, ("Missing batch-specific original-worker corpus", shape, batch)
         if engine == "modelos":
             expected = []
             for c in group:
