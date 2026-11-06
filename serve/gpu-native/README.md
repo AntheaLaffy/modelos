@@ -61,9 +61,11 @@ exports. When that external directory is absent, the test explicitly skips
 that local corpus; the open cubin and invalid-input tests still run. This
 local corpus gate is not a hardware result.
 
-GPU steps 3/4 remain pending the explicit owned arena and channel integration
-in the one production Image; see the contract's hardware dependency. No second
-VM runner, build profile or standalone GPU fixture is introduced.
+GPU steps 3/4 remain pending native execution. The producer-reserved arena and
+exclusive channel interface are now linked into the one production Image;
+initial hardware attempts stop at channel acquisition before posting an Op.
+See the contract's hardware acceptance section for the qualified boundaries.
+No second VM runner, build profile or standalone GPU fixture is introduced.
 
 `fixtures.py prepare` builds fresh stage-2 attention inputs from the pinned
 production cubin/schedule and rejects a grid already in the supplied capture
@@ -107,5 +109,6 @@ The canonical build supplies the platform/object/placement headers and creates
 its input header with `fixtures.py header BUNDLE --affine tests/open.cubin
 --output BUILD/native-fixture-data.h`. This contains cubins and fresh tensors,
 not captured commands or QMDs. The engine calls `mos_native_fixture_run` only
-after the producer-owned placement has been activated. Producer qualification
-and this integration remain pending; host unit success is not its GPU gate.
+after the producer-owned placement has been activated. Paired producer ownership,
+canonical compilation and full CPU acceptance have passed. Native submission
+and output equality remain unqualified; host unit success is not the GPU gate.
