@@ -25,7 +25,10 @@ static struct {
 static u32 crc_table[8][256];
 static u32 crc32(const void *p, u64 bytes) {
     const u8 *s = p;
-    u32 c = ~0U;
+    u32 c;
+    if (role_crc32_accelerated(p, bytes, &c))
+        return c;
+    c = ~0U;
     /* IEEE CRC32, slicing by eight. Preserve the disk format and check every
      * byte while breaking the former multi-GiB serial byte dependency. */
     while (bytes >= 8) {
