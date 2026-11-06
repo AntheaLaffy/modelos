@@ -19,28 +19,39 @@ from serve.eval.process import client_group
 class FrameworkReview(unittest.TestCase):
     def test_offload_runtime_mountpoint_and_reuse_preserve_immutable_source(self):
         from serve.offload import oracle
+
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             state, source = root / "state", root / "root"
             source.mkdir()
             (source / "worker").write_bytes(b"shared runtime")
-            for directory in ("source", "image/opt/strata/terminal/python",
-                              "image/opt/strata/components/engine/" + oracle.ENGINE,
-                              "tools/boot", "init"):
+            for directory in (
+                "source",
+                "image/opt/strata/terminal/python",
+                "image/opt/strata/components/engine/" + oracle.ENGINE,
+                "tools/boot",
+                "init",
+            ):
                 (state / directory).mkdir(parents=True, exist_ok=True)
             (state / "tools/boot/vmlinuz-6.12.113+deb13-amd64").write_bytes(b"kernel")
-            original = ("mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose workspace /sysroot/workspaces || poweroff -f\n"
-                        "chroot /sysroot /bin/bash /workspaces/build/core-strata/job.sh\n")
+            original = (
+                "mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose workspace /sysroot/workspaces || poweroff -f\n"
+                "chroot /sysroot /bin/bash /workspaces/build/core-strata/job.sh\n"
+            )
             (state / "init/init").write_text(original)
             model = root / "model-config.json"
-            model.write_text('{}')
+            model.write_text("{}")
             disk = root / "disk"
             disk.write_bytes(b"immutable pack")
-            remap = {"/workspaces/build/core-strata": state,
-                     "/workspaces/build/perf/root": source,
-                     "/workspaces/models/strata-resident/iq3_s/model-config.json": model}
+            remap = {
+                "/workspaces/build/core-strata": state,
+                "/workspaces/build/perf/root": source,
+                "/workspaces/models/strata-resident/iq3_s/model-config.json": model,
+            }
+
             def path(value):
                 return remap.get(str(value), Path(value))
+
             def archive(command, **kwargs):
                 init, output = Path(command[-2]), Path(command[-1])
                 self.assertTrue((output.parent / "root/out").is_dir())
@@ -48,14 +59,22 @@ class FrameworkReview(unittest.TestCase):
                 self.assertIn("cache=loose,ro workspace", script)
                 self.assertIn("offloadout /sysroot/out", script)
                 output.write_bytes(script.encode())
-            with patch.object(oracle, "Path", side_effect=path), patch.object(oracle.subprocess, "run", side_effect=archive):
+
+            with (
+                patch.object(oracle, "Path", side_effect=path),
+                patch.object(oracle.subprocess, "run", side_effect=archive),
+            ):
                 first = oracle.prepare(root / "r1", disk, immutable_disk=True)
                 second = oracle.prepare(root / "r2", disk, immutable_disk=True, runtime=first)
             self.assertEqual(artifacts.tree_digest(root / "r1"), first["sha256"])
             self.assertEqual((state / "init/init").read_text(), original)
-            self.assertEqual((root / "r1/root/worker").stat().st_ino, (root / "r2/root/worker").stat().st_ino)
+            self.assertEqual(
+                (root / "r1/root/worker").stat().st_ino, (root / "r2/root/worker").stat().st_ino
+            )
             for name in ("model-config.json", "init.cpio.gz"):
-                self.assertNotEqual((root / "r1" / name).stat().st_ino, (root / "r2" / name).stat().st_ino)
+                self.assertNotEqual(
+                    (root / "r1" / name).stat().st_ino, (root / "r2" / name).stat().st_ino
+                )
             self.assertTrue(second["immutable_runtime"])
             foreign = root / "foreign"
             foreign.mkdir()
@@ -63,7 +82,10 @@ class FrameworkReview(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 oracle.prepare(foreign, disk)
             self.assertTrue((foreign / "keep").exists())
-            with patch.object(oracle, "Path", side_effect=path), patch.object(oracle.subprocess, "run", side_effect=RuntimeError("archive failed")):
+            with (
+                patch.object(oracle, "Path", side_effect=path),
+                patch.object(oracle.subprocess, "run", side_effect=RuntimeError("archive failed")),
+            ):
                 with self.assertRaises(RuntimeError):
                     oracle.prepare(root / "failed", disk, runtime=first)
             self.assertFalse((root / "failed").exists())
@@ -114,284 +136,466 @@ class FrameworkReview(unittest.TestCase):
 
     def test_live_relocation_gate_requires_both_objects_directions_and_fences(self):
         import importlib
+
         check = importlib.import_module("serve.gpu-native.gpu").relocation_summary
         header = "M6_NATIVE_MODEL_CAPACITY rows=8192 kv_owned=16384 local_owned=4096\nM6_NATIVE_MODEL_UPLOAD bytes=8192 source=1 destination=2\n"
         rows = []
-        for index, (name, tier) in enumerate((("kv", 0), ("weights", 0), ("kv", 1), ("weights", 1))):
+        for index, (name, tier) in enumerate(
+            (("kv", 0), ("weights", 0), ("kv", 1), ("weights", 1))
+        ):
             size, va = (16384, "4200000000") if name == "kv" else (8192, "4300000000")
-            rows.append(f"M2_NATIVE_RELOCATE_PASS object={name} tier={tier} bytes={size} ticket={index+1} sampled_bytes=8192 guard_bytes=4096 copy_fenced=1 mmu_fenced=1 stable_va={va} elapsed_ns=100\n")
+            rows.append(
+                f"M2_NATIVE_RELOCATE_PASS object={name} tier={tier} bytes={size} ticket={index + 1} sampled_bytes=8192 guard_bytes=4096 copy_fenced=1 mmu_fenced=1 stable_va={va} elapsed_ns=100\n"
+            )
         self.assertEqual(len(check(header + "".join(rows))["records"]), 4)
         self.assertTrue(check(header + "".join(rows[:2]), full=False)["pass_"])
         changed_va = list(rows)
         changed_va[-1] = changed_va[-1].replace("stable_va=4300000000", "stable_va=4400000000")
-        for bad in (rows[:2], rows[:3], [row.replace("copy_fenced=1", "copy_fenced=0") for row in rows],
-                    [row.replace("ticket=4", "ticket=1") for row in rows],
-                    [row.replace("tier=1 bytes=16384", "tier=1 bytes=8192") for row in rows],
-                    changed_va):
+        for bad in (
+            rows[:2],
+            rows[:3],
+            [row.replace("copy_fenced=1", "copy_fenced=0") for row in rows],
+            [row.replace("ticket=4", "ticket=1") for row in rows],
+            [row.replace("tier=1 bytes=16384", "tier=1 bytes=8192") for row in rows],
+            changed_va,
+        ):
             with self.assertRaises(AssertionError):
                 check(header + "".join(bad))
 
     def test_native_worker_script_uses_the_actual_baseline_command_return_contract(self):
         import importlib
-        module=importlib.import_module("serve.gpu-native.gpu")
-        adapter=importlib.import_module("serve.gpu-native.model_oracle")
+
+        module = importlib.import_module("serve.gpu-native.gpu")
+        adapter = importlib.import_module("serve.gpu-native.model_oracle")
         from serve.eval.baselines import command
+
         with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary)
-            frozen=dict(model="/owned/model",manifest="fixture",sha256="0"*64,files={})
-            with patch.object(adapter,"verify",return_value=[]):
-                config,actual=module.oracle_script(root,root/"data",dict(model_oracle=frozen))
-            argv,environment=command("sglang-stock",frozen["model"],root/"worker-cache",Path(module.__file__).parents[2])
-            self.assertIs(config,frozen)
-            self.assertEqual(actual["argv"],argv)
-            self.assertEqual(actual["environment"],environment)
-            self.assertIsInstance(actual["argv"],list)
-            self.assertIsInstance(actual["environment"],dict)
-            self.assertIn("exec env ",(root/"guest.sh").read_text())
+            root = Path(temporary)
+            frozen = dict(model="/owned/model", manifest="fixture", sha256="0" * 64, files={})
+            with patch.object(adapter, "verify", return_value=[]):
+                config, actual = module.oracle_script(
+                    root, root / "data", dict(model_oracle=frozen)
+                )
+            argv, environment = command(
+                "sglang-stock",
+                frozen["model"],
+                root / "worker-cache",
+                Path(module.__file__).parents[2],
+            )
+            self.assertIs(config, frozen)
+            self.assertEqual(actual["argv"], argv)
+            self.assertEqual(actual["environment"], environment)
+            self.assertIsInstance(actual["argv"], list)
+            self.assertIsInstance(actual["environment"], dict)
+            self.assertIn("exec env ", (root / "guest.sh").read_text())
 
     def test_rotary_only_guest_has_owned_writable_torch_and_home_caches(self):
         import importlib
-        module=importlib.import_module("serve.gpu-native.gpu")
+
+        module = importlib.import_module("serve.gpu-native.gpu")
         with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary)
-            config,command=module.oracle_script(root,root/"data",dict(rotary_oracle=True))
-            self.assertIsNone(config);self.assertIsNone(command)
-            script=(root/"guest.sh").read_text()
-            for name,directory in [("HOME","home"),("TMPDIR","tmp"),("TRITON_CACHE_DIR","triton"),("TORCHINDUCTOR_CACHE_DIR","inductor")]:
-                self.assertIn(name+"="+str(root/"worker-cache"/directory),script)
-                self.assertTrue((root/"worker-cache"/directory).is_dir())
-            self.assertIn("model_oracle.py",script)
-            self.assertIn("--rotary-output",script)
-            self.assertIn("PYTHONDONTWRITEBYTECODE=1",script)
+            root = Path(temporary)
+            config, command = module.oracle_script(root, root / "data", dict(rotary_oracle=True))
+            self.assertIsNone(config)
+            self.assertIsNone(command)
+            script = (root / "guest.sh").read_text()
+            for name, directory in [
+                ("HOME", "home"),
+                ("TMPDIR", "tmp"),
+                ("TRITON_CACHE_DIR", "triton"),
+                ("TORCHINDUCTOR_CACHE_DIR", "inductor"),
+            ]:
+                self.assertIn(name + "=" + str(root / "worker-cache" / directory), script)
+                self.assertTrue((root / "worker-cache" / directory).is_dir())
+            self.assertIn("model_oracle.py", script)
+            self.assertIn("--rotary-output", script)
+            self.assertIn("PYTHONDONTWRITEBYTECODE=1", script)
 
     def test_native_source_oracle_dependencies_are_in_the_frozen_job(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary)
-            inputs=dict(native_kernel=dict(rotary_oracle=True))
-            with patch.object(job.subprocess,"call",return_value=0):
-                self.assertEqual(job.enqueue(root,inputs,True,"fixture"),0)
-            frozen=json.loads((root/"inputs.json").read_text())
-            for name in ["serve/gpu-native/model_oracle.py","serve/eval/baselines.py"]:
-                self.assertIn(name,frozen["source_sha256"])
-                self.assertEqual(job.digest(root/"source"/name),frozen["source_sha256"][name])
+            root = Path(temporary)
+            inputs = dict(native_kernel=dict(rotary_oracle=True))
+            with patch.object(job.subprocess, "call", return_value=0):
+                self.assertEqual(job.enqueue(root, inputs, True, "fixture"), 0)
+            frozen = json.loads((root / "inputs.json").read_text())
+            for name in ["serve/gpu-native/model_oracle.py", "serve/eval/baselines.py"]:
+                self.assertIn(name, frozen["source_sha256"])
+                self.assertEqual(job.digest(root / "source" / name), frozen["source_sha256"][name])
 
     def test_source_cuda_rotary_input_requires_exact_recipe_extent_and_bytes(self):
         from serve.image import native_rotary
         import copy
+
         with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary)
-            payload=root/"rotary.bin"
-            with payload.open("wb") as stream: stream.truncate(native_rotary.BYTES)
-            meta=dict(format="modelos-source-cuda-rotary-v1",pass_=True,
-                configuration=native_rotary.CONFIGURATION,dtype="F32",shape=[40960,128],
-                source_sha256="0"*64,sglang="0.5.23",torch="fixture",cuda="fixture",device_cores=170,
-                payload=dict(file="rotary.bin",bytes=native_rotary.BYTES,sha256=native_rotary.digest(payload)))
-            manifest=root/"rotary.json";manifest.write_text(json.dumps(meta))
-            self.assertEqual(native_rotary.admit(root)[0],payload)
-            for change in [dict(dtype="BF16"),dict(device_cores=0),dict(pass_=False),dict(source_sha256="bad")]:
-                manifest.write_text(json.dumps(dict(meta,**change)))
-                with self.assertRaises(ValueError): native_rotary.admit(root)
-            invalid=copy.deepcopy(meta);invalid["configuration"]["base"]=10000
-            manifest.write_text(json.dumps(invalid))
-            with self.assertRaises(ValueError): native_rotary.admit(root)
+            root = Path(temporary)
+            payload = root / "rotary.bin"
+            with payload.open("wb") as stream:
+                stream.truncate(native_rotary.BYTES)
+            meta = dict(
+                format="modelos-source-cuda-rotary-v1",
+                pass_=True,
+                configuration=native_rotary.CONFIGURATION,
+                dtype="F32",
+                shape=[40960, 128],
+                source_sha256="0" * 64,
+                sglang="0.5.23",
+                torch="fixture",
+                cuda="fixture",
+                device_cores=170,
+                payload=dict(
+                    file="rotary.bin",
+                    bytes=native_rotary.BYTES,
+                    sha256=native_rotary.digest(payload),
+                ),
+            )
+            manifest = root / "rotary.json"
             manifest.write_text(json.dumps(meta))
-            with payload.open("r+b") as stream:stream.write(b"changed")
-            with self.assertRaises(ValueError): native_rotary.admit(root)
+            self.assertEqual(native_rotary.admit(root)[0], payload)
+            for change in [
+                dict(dtype="BF16"),
+                dict(device_cores=0),
+                dict(pass_=False),
+                dict(source_sha256="bad"),
+            ]:
+                manifest.write_text(json.dumps(dict(meta, **change)))
+                with self.assertRaises(ValueError):
+                    native_rotary.admit(root)
+            invalid = copy.deepcopy(meta)
+            invalid["configuration"]["base"] = 10000
+            manifest.write_text(json.dumps(invalid))
+            with self.assertRaises(ValueError):
+                native_rotary.admit(root)
+            manifest.write_text(json.dumps(meta))
+            with payload.open("r+b") as stream:
+                stream.write(b"changed")
+            with self.assertRaises(ValueError):
+                native_rotary.admit(root)
 
     def test_optional_native_response_receipt_does_not_shadow_stream_token_ids(self):
         from unittest.mock import Mock
-        case=dict(batch=1,input_length=65,outputs=2,text="hello",output_ids=[10,11],output_text="world")
+
+        case = dict(
+            batch=1,
+            input_length=65,
+            outputs=2,
+            text="hello",
+            output_ids=[10, 11],
+            output_text="world",
+        )
         with tempfile.TemporaryDirectory() as temporary:
-            path=Path(temporary)/"observed.json"
-            for observed in [None,path]:
-                connection=Mock()
-                response=connection.getresponse.return_value
-                response.status=200
-                response.readline.side_effect=[
+            path = Path(temporary) / "observed.json"
+            for observed in [None, path]:
+                connection = Mock()
+                response = connection.getresponse.return_value
+                response.status = 200
+                response.readline.side_effect = [
                     b'data: {"output_ids":[10],"text":"wor"}\n',
                     b'data: {"output_ids":[10,11],"text":"world","meta_info":{"finish_reason":{"type":"length"}}}\n',
-                    b'data: [DONE]\n']
-                gate=Mock()
-                with patch.object(job.http.client,"HTTPConnection",return_value=connection),patch.object(job,"ORACLE",gate):
-                    result=job.request("fixture",case,observed_path=observed)
-                self.assertEqual(result["tokens"],2)
-                gate.check.assert_called_once_with([10,11],"world",[10,11],"world",True)
+                    b"data: [DONE]\n",
+                ]
+                gate = Mock()
+                with (
+                    patch.object(job.http.client, "HTTPConnection", return_value=connection),
+                    patch.object(job, "ORACLE", gate),
+                ):
+                    result = job.request("fixture", case, observed_path=observed)
+                self.assertEqual(result["tokens"], 2)
+                gate.check.assert_called_once_with([10, 11], "world", [10, 11], "world", True)
                 if observed is not None:
-                    self.assertEqual(json.loads(path.read_text())["output_ids"],[[10,11]])
+                    self.assertEqual(json.loads(path.read_text())["output_ids"], [[10, 11]])
 
     def test_native_original_worker_oracle_requires_complete_batch_and_immutable_model(self):
         import importlib
         import copy
+
         module = importlib.import_module("serve.gpu-native.model_oracle")
-        case = dict(batch=1,input_length=65,outputs=2,text=["hello"],input_ids=[[1]*65])
-        response = [dict(text=" world",output_ids=[10,11],meta_info=dict(completion_tokens=2,prompt_tokens=65,finish_reason=dict(type="length")))]
-        self.assertEqual(module.parse_batch(case,response)["output_ids"],[[10,11]])
-        for bad in [[],[dict(response[0],output_ids=[10])],
-                    [dict(response[0],meta_info=dict(response[0]["meta_info"],prompt_tokens=64))]]:
-            with self.assertRaises(ValueError): module.parse_batch(case,bad)
+        case = dict(batch=1, input_length=65, outputs=2, text=["hello"], input_ids=[[1] * 65])
+        response = [
+            dict(
+                text=" world",
+                output_ids=[10, 11],
+                meta_info=dict(
+                    completion_tokens=2, prompt_tokens=65, finish_reason=dict(type="length")
+                ),
+            )
+        ]
+        self.assertEqual(module.parse_batch(case, response)["output_ids"], [[10, 11]])
+        for bad in [
+            [],
+            [dict(response[0], output_ids=[10])],
+            [dict(response[0], meta_info=dict(response[0]["meta_info"], prompt_tokens=64))],
+        ]:
+            with self.assertRaises(ValueError):
+                module.parse_batch(case, bad)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            model,storage = root/"model",root/"storage"
-            model.mkdir();storage.mkdir()
+            model, storage = root / "model", root / "storage"
+            model.mkdir()
+            storage.mkdir()
             files = {}
-            for name in ["config.json","model.safetensors","tokenizer.json","tokenizer_config.json"]:
-                (model/name).write_bytes(name.encode())
-                files[name]=module.digest(model/name)
-            source=dict(format="modelos-native-uncaptured-inputs-v1",cases=[case],model=dict(directory=str(model),files=files))
-            manifest=root/"input.json";manifest.write_text(json.dumps(source))
-            frozen=module.freeze(dict(manifest=str(manifest),sha256=module.digest(manifest)),storage)
-            self.assertEqual(module.verify(frozen),[case])
-            self.assertEqual((storage/"native-model-worker/model.safetensors").stat().st_ino,(model/"model.safetensors").stat().st_ino)
-            (model/"model.safetensors").write_bytes(b"changed")
-            with self.assertRaises(ValueError): module.verify(frozen)
-            invalid=copy.deepcopy(source);invalid["cases"][0]["input_ids"][0].pop()
-            with self.assertRaises(ValueError): module.validate(invalid)
+            for name in [
+                "config.json",
+                "model.safetensors",
+                "tokenizer.json",
+                "tokenizer_config.json",
+            ]:
+                (model / name).write_bytes(name.encode())
+                files[name] = module.digest(model / name)
+            source = dict(
+                format="modelos-native-uncaptured-inputs-v1",
+                cases=[case],
+                model=dict(directory=str(model), files=files),
+            )
+            manifest = root / "input.json"
+            manifest.write_text(json.dumps(source))
+            frozen = module.freeze(
+                dict(manifest=str(manifest), sha256=module.digest(manifest)), storage
+            )
+            self.assertEqual(module.verify(frozen), [case])
+            self.assertEqual(
+                (storage / "native-model-worker/model.safetensors").stat().st_ino,
+                (model / "model.safetensors").stat().st_ino,
+            )
+            (model / "model.safetensors").write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                module.verify(frozen)
+            invalid = copy.deepcopy(source)
+            invalid["cases"][0]["input_ids"][0].pop()
+            with self.assertRaises(ValueError):
+                module.validate(invalid)
 
     def test_native_owner_admission_and_fenced_request_lifetimes(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "linux").mkdir()
-            (root / "linux/types.h").write_text("#include <stdint.h>\ntypedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;\n")
+            (root / "linux/types.h").write_text(
+                "#include <stdint.h>\ntypedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;\n"
+            )
             (root / "native-image-data.h").write_text(
                 "#define MOS_NATIVE_IMAGE_BYTES 4096ULL\n"
                 "#define MOS_NATIVE_DEVICE_CORES 170U\n"
                 "#define MOS_NATIVE_ATTENTION_MAXIMUM 2U\n"
                 "static const struct mos_native_tensor_source native_tensor_sources[1];\n"
                 "static const struct mos_native_program_source native_program_sources[1];\n"
-                "static const u8 native_expected_header[216];\n")
+                "static const u8 native_expected_header[216];\n"
+            )
             repo = Path(__file__).resolve().parents[1]
-            subprocess.run(["cc", "-std=gnu11", "-O1", "-g", "-ffunction-sections", "-fdata-sections",
-                            "-Wl,--gc-sections", "-fsanitize=address,undefined", "-I", str(root), "-I", str(repo),
-                            str(repo / "tests/native-owner.c"), "-o", str(root / "check")], check=True)
+            subprocess.run(
+                [
+                    "cc",
+                    "-std=gnu11",
+                    "-O1",
+                    "-g",
+                    "-ffunction-sections",
+                    "-fdata-sections",
+                    "-Wl,--gc-sections",
+                    "-fsanitize=address,undefined",
+                    "-I",
+                    str(root),
+                    "-I",
+                    str(repo),
+                    str(repo / "tests/native-owner.c"),
+                    "-o",
+                    str(root / "check"),
+                ],
+                check=True,
+            )
             subprocess.run([str(root / "check")], check=True)
 
     def test_linear_fixture_uses_the_actual_forward_abi_and_staging(self):
         import ctypes
         import importlib
-        module=importlib.import_module("serve.gpu-native.linear_check")
+
+        module = importlib.import_module("serve.gpu-native.linear_check")
         with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary)
-            (root/"abi.c").write_text(
-                '#include <stdint.h>\n#include <stddef.h>\n#include <stdio.h>\n'
-                'typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n'
+            root = Path(temporary)
+            (root / "abi.c").write_text(
+                "#include <stdint.h>\n#include <stddef.h>\n#include <stdio.h>\n"
+                "typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n"
                 '#include "serve/engine/native-forward.h"\n'
                 'int main(void){printf("%zu %zu %zu %zu",sizeof(struct mos_native_forward),'
-                'sizeof(struct mos_native_model_op),offsetof(struct mos_native_forward,layers),'
-                'offsetof(struct mos_native_model_op,parameters));}\n')
-            repo=Path(__file__).resolve().parents[1]
-            subprocess.run(["cc","-std=c11","-I",str(repo),str(root/"abi.c"),"-o",str(root/"abi")],check=True)
-            actual=list(map(int,subprocess.check_output([str(root/"abi")]).split()))
-            self.assertEqual(actual,[ctypes.sizeof(module.Forward),ctypes.sizeof(module.Op),
-                                     module.Forward.layers.offset,module.Op.parameters.offset])
-        fixture=os.environ.get("MODELOS_NATIVE_LINEAR_CHECK")
+                "sizeof(struct mos_native_model_op),offsetof(struct mos_native_forward,layers),"
+                "offsetof(struct mos_native_model_op,parameters));}\n"
+            )
+            repo = Path(__file__).resolve().parents[1]
+            subprocess.run(
+                ["cc", "-std=c11", "-I", str(repo), str(root / "abi.c"), "-o", str(root / "abi")],
+                check=True,
+            )
+            actual = list(map(int, subprocess.check_output([str(root / "abi")]).split()))
+            self.assertEqual(
+                actual,
+                [
+                    ctypes.sizeof(module.Forward),
+                    ctypes.sizeof(module.Op),
+                    module.Forward.layers.offset,
+                    module.Op.parameters.offset,
+                ],
+            )
+        fixture = os.environ.get("MODELOS_NATIVE_LINEAR_CHECK")
         if not fixture:
             return
-        receipt=Path(fixture)/"check.json"
-        config=dict(manifest=str(receipt),sha256=module.digest(receipt))
+        receipt = Path(fixture) / "check.json"
+        config = dict(manifest=str(receipt), sha256=module.digest(receipt))
         module.admit(config)
         with tempfile.TemporaryDirectory(dir=Path(fixture).parent) as temporary:
-            frozen=module.freeze(config,Path(temporary))
-            target,_=module.admit(frozen)
-            self.assertEqual((target/"programs.bin").stat().st_ino,
-                             (Path(fixture)/"programs.bin").stat().st_ino)
-            (target/"check.json").write_text("changed")
+            frozen = module.freeze(config, Path(temporary))
+            target, _ = module.admit(frozen)
+            self.assertEqual(
+                (target / "programs.bin").stat().st_ino,
+                (Path(fixture) / "programs.bin").stat().st_ino,
+            )
+            (target / "check.json").write_text("changed")
             with self.assertRaises(ValueError):
                 module.admit(frozen)
-        library=ctypes.CDLL(str(Path(fixture)/"forward.so"))
-        expected={"qkv":4096,"output":1024,"gate_up":6144,"down":1024,"head":151936}
-        for kind,(name,n,k) in enumerate(module.LINEARS):
-            self.assertEqual(n,expected[name])
-            for rows in ((1,3,5,16,64) if kind==4 else module.ROWS):
-                ops=module.linear_ops(library,kind,rows,0x4200000000,0x4300000000,
-                    0x4400000000,0x4500000000,0x4600000000,0x4700000000)
-                self.assertGreater(len(ops),0)
-                self.assertTrue(all(op.kind==1 or op.role in module.LINEAR_ROLES|{10} for op in ops))
-                if rows==8192 and name=="down":
-                    self.assertEqual((ops[0].kind,ops[0].copy_bytes),(1,1024))
+        library = ctypes.CDLL(str(Path(fixture) / "forward.so"))
+        expected = {"qkv": 4096, "output": 1024, "gate_up": 6144, "down": 1024, "head": 151936}
+        for kind, (name, n, k) in enumerate(module.LINEARS):
+            self.assertEqual(n, expected[name])
+            for rows in (1, 3, 5, 16, 64) if kind == 4 else module.ROWS:
+                ops = module.linear_ops(
+                    library,
+                    kind,
+                    rows,
+                    0x4200000000,
+                    0x4300000000,
+                    0x4400000000,
+                    0x4500000000,
+                    0x4600000000,
+                    0x4700000000,
+                )
+                self.assertGreater(len(ops), 0)
+                self.assertTrue(
+                    all(op.kind == 1 or op.role in module.LINEAR_ROLES | {10} for op in ops)
+                )
+                if rows == 8192 and name == "down":
+                    self.assertEqual((ops[0].kind, ops[0].copy_bytes), (1, 1024))
 
     def test_source_forward_diagnostic_requires_a_complete_independent_case(self):
         import copy
         import importlib
-        module=importlib.import_module("serve.gpu-native.model_check")
-        case=dict(batch=1,input_length=128,outputs=128,input_ids=list(range(128)),output_ids=list(range(128,256)))
-        self.assertEqual(module.choose_case([case]),(case["input_ids"],case["output_ids"]))
-        nested=dict(case,input_ids=[case["input_ids"]],output_ids=[case["output_ids"]])
-        self.assertEqual(module.choose_case(dict(cases=[nested])),module.choose_case([case]))
-        for name in ("input_ids","output_ids"):
-            bad=copy.deepcopy(case);bad[name].pop()
+
+        module = importlib.import_module("serve.gpu-native.model_check")
+        case = dict(
+            batch=1,
+            input_length=128,
+            outputs=128,
+            input_ids=list(range(128)),
+            output_ids=list(range(128, 256)),
+        )
+        self.assertEqual(module.choose_case([case]), (case["input_ids"], case["output_ids"]))
+        nested = dict(case, input_ids=[case["input_ids"]], output_ids=[case["output_ids"]])
+        self.assertEqual(module.choose_case(dict(cases=[nested])), module.choose_case([case]))
+        for name in ("input_ids", "output_ids"):
+            bad = copy.deepcopy(case)
+            bad[name].pop()
             with self.assertRaises(ValueError):
                 module.choose_case([bad])
-        bad=dict(case,output_ids=[-1]*128)
+        bad = dict(case, output_ids=[-1] * 128)
         with self.assertRaises(ValueError):
             module.choose_case([bad])
-        for phase,role in [(True,14),(False,7)]:
+        for phase, role in [(True, 14), (False, 7)]:
             for layer in range(28):
-                self.assertEqual(module.attention_layer(phase,role,layer*4+1),layer)
-            self.assertIsNone(module.attention_layer(phase,6,1))
-            for count in (0,2,4,113):
+                self.assertEqual(module.attention_layer(phase, role, layer * 4 + 1), layer)
+            self.assertIsNone(module.attention_layer(phase, 6, 1))
+            for count in (0, 2, 4, 113):
                 with self.assertRaises(ValueError):
-                    module.attention_layer(phase,role,count)
+                    module.attention_layer(phase, role, count)
 
     def test_direct_cuda_fixture_imports_only_its_source_root_from_an_unrelated_cwd(self):
-        root=Path(__file__).resolve().parents[1]
-        script=root/"serve/gpu-native/linear_check.py"
-        code=("import runpy,importlib;runpy.run_path("+repr(str(script))+",run_name='fixture');"
-              "m=importlib.import_module('serve.gpu-native.model_check');"
-              "assert str(m.binding.ROOT)=="+repr(str(root)))
+        root = Path(__file__).resolve().parents[1]
+        script = root / "serve/gpu-native/linear_check.py"
+        code = (
+            "import runpy,importlib;runpy.run_path(" + repr(str(script)) + ",run_name='fixture');"
+            "m=importlib.import_module('serve.gpu-native.model_check');"
+            "assert str(m.binding.ROOT)==" + repr(str(root))
+        )
         with tempfile.TemporaryDirectory() as temporary:
-            subprocess.run([sys.executable,"-I","-c",code],cwd=temporary,check=True)
-            other=root/"serve/gpu-native/attention_inventory.py"
-            subprocess.run([sys.executable,"-I",str(other),"--help"],cwd=temporary,check=True,stdout=subprocess.DEVNULL)
+            subprocess.run([sys.executable, "-I", "-c", code], cwd=temporary, check=True)
+            other = root / "serve/gpu-native/attention_inventory.py"
+            subprocess.run(
+                [sys.executable, "-I", str(other), "--help"],
+                cwd=temporary,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
 
     def test_attention_inventory_requires_every_case_and_complete_argument_metadata(self):
         import importlib
-        module=importlib.import_module("serve.gpu-native.attention_inventory")
+
+        module = importlib.import_module("serve.gpu-native.attention_inventory")
         with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary)
-            records=[dict(event="launch",phase=module.label(case),name="flashinfer::fixture",
-                parameters=[dict(offset=0,size=8,hex="00"*8)]) for case in module.CASES]
-            raw=root/"cupti-fixture.jsonl"
-            raw.write_text("".join(json.dumps(r)+"\n" for r in records))
-            workload=dict(pass_=True,records=[dict(label=module.label(c),plans={}) for c in module.CASES])
-            (root/"workload.json").write_text(json.dumps(workload))
+            root = Path(temporary)
+            records = [
+                dict(
+                    event="launch",
+                    phase=module.label(case),
+                    name="flashinfer::fixture",
+                    parameters=[dict(offset=0, size=8, hex="00" * 8)],
+                )
+                for case in module.CASES
+            ]
+            raw = root / "cupti-fixture.jsonl"
+            raw.write_text("".join(json.dumps(r) + "\n" for r in records))
+            workload = dict(
+                pass_=True, records=[dict(label=module.label(c), plans={}) for c in module.CASES]
+            )
+            (root / "workload.json").write_text(json.dumps(workload))
             self.assertTrue(module.summarize(root)["pass_"])
-            raw.write_text("".join(json.dumps(r)+"\n" for r in records[:-1]))
-            with self.assertRaises(ValueError):module.summarize(root)
-            records[0]["parameters"][0]["hex"]="00"
-            raw.write_text("".join(json.dumps(r)+"\n" for r in records))
-            with self.assertRaises(ValueError):module.summarize(root)
+            raw.write_text("".join(json.dumps(r) + "\n" for r in records[:-1]))
+            with self.assertRaises(ValueError):
+                module.summarize(root)
+            records[0]["parameters"][0]["hex"] = "00"
+            raw.write_text("".join(json.dumps(r) + "\n" for r in records))
+            with self.assertRaises(ValueError):
+                module.summarize(root)
 
     def test_failed_native_oracle_retains_results_but_removes_reproducible_stock_inputs(self):
         import importlib
-        module=importlib.import_module("serve.gpu-native.gpu")
-        guest=importlib.import_module("serve.eval.guest")
+
+        module = importlib.import_module("serve.gpu-native.gpu")
+        guest = importlib.import_module("serve.eval.guest")
         with tempfile.TemporaryDirectory() as temporary:
-            base=Path(temporary);source=base/"input";source.mkdir()
-            target=base/"job";target.mkdir()
+            base = Path(temporary)
+            source = base / "input"
+            source.mkdir()
+            target = base / "job"
+            target.mkdir()
+
             def prepare(root):
-                (root/"init-root").mkdir()
-                (root/"init-root/driver").write_bytes(b"reproducible input")
-                (root/"init.cpio.gz").write_bytes(b"reproducible archive")
-                (root/"observed.bin").write_bytes(b"retain evidence")
-                (root/"eval-boot.log").write_text("retain console")
-            original=Path.open
+                (root / "init-root").mkdir()
+                (root / "init-root/driver").write_bytes(b"reproducible input")
+                (root / "init.cpio.gz").write_bytes(b"reproducible archive")
+                (root / "observed.bin").write_bytes(b"retain evidence")
+                (root / "eval-boot.log").write_text("retain console")
+
+            original = Path.open
             with tempfile.TemporaryFile(mode="w+") as lock:
-                def open_path(path,*args,**kw):
-                    return lock if str(path)=="/workspaces/gpu.lock" else original(path,*args,**kw)
-                with patch.object(module.Path,"open",open_path),patch.object(module.fcntl,"flock"),\
-                     patch.object(module.stock,"prepare",side_effect=prepare),\
-                     patch.object(module.stock,"payload",return_value=[]),\
-                     patch.object(module,"launch",side_effect=RuntimeError("fixture failure")),\
-                     patch.object(guest,"vendor",return_value=0x10de),\
-                     patch.object(health,"health",return_value=dict(pass_=True)):
+
+                def open_path(path, *args, **kw):
+                    return (
+                        lock if str(path) == "/workspaces/gpu.lock" else original(path, *args, **kw)
+                    )
+
+                with (
+                    patch.object(module.Path, "open", open_path),
+                    patch.object(module.fcntl, "flock"),
+                    patch.object(module.stock, "prepare", side_effect=prepare),
+                    patch.object(module.stock, "payload", return_value=[]),
+                    patch.object(module, "launch", side_effect=RuntimeError("fixture failure")),
+                    patch.object(guest, "vendor", return_value=0x10DE),
+                    patch.object(health, "health", return_value=dict(pass_=True)),
+                ):
                     with self.assertRaises(RuntimeError):
-                        module.oracle(target,dict(bundle=str(source),sha256=module.tree_digest(source)))
-            root=target/"native-cuda"
-            self.assertFalse((root/"init-root").exists())
-            self.assertFalse((root/"init.cpio.gz").exists())
-            self.assertEqual((root/"observed.bin").read_bytes(),b"retain evidence")
-            self.assertEqual((root/"eval-boot.log").read_text(),"retain console")
-            self.assertFalse(json.loads((root/"done.json").read_text())["pass_"])
+                        module.oracle(
+                            target, dict(bundle=str(source), sha256=module.tree_digest(source))
+                        )
+            root = target / "native-cuda"
+            self.assertFalse((root / "init-root").exists())
+            self.assertFalse((root / "init.cpio.gz").exists())
+            self.assertEqual((root / "observed.bin").read_bytes(), b"retain evidence")
+            self.assertEqual((root / "eval-boot.log").read_text(), "retain console")
+            self.assertFalse(json.loads((root / "done.json").read_text())["pass_"])
 
     def test_native_weight_layout_validates_hf_sources_without_a_graph_or_gpu_addresses(self):
         import copy
@@ -479,62 +683,118 @@ class FrameworkReview(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read_json(invalid)
 
-        from serve.image.native_image import layout as image_layout, rotary_rows, HEADER, emit_header
+        from serve.image.native_image import (
+            layout as image_layout,
+            rotary_rows,
+            HEADER,
+            emit_header,
+        )
         from serve.image.native_numerics import from_command
-        numerical=from_command(json.dumps(["worker","--attention-backend","triton","--triton-attention-num-kv-splits","2"]))
+
+        numerical = from_command(
+            json.dumps(
+                ["worker", "--attention-backend", "triton", "--triton-attention-num-kv-splits", "2"]
+            )
+        )
         from serve.image.native_programs import PRODUCTION
-        weight_meta = dict(format="modelos-native-weights-v1", configuration=dict(config,max_position_embeddings=40960),
-                           payload=dict(bytes=size),objects=objects)
-        names = [(role,entry) for role,_,entry,_ in PRODUCTION]
-        names += [("metadata","get_num_kv_splits_triton"),("assertfail","__assertfail")]
-        program_meta = dict(format="modelos-native-programs-v1",payload=dict(bytes=(len(names)-1)*4096+64),
-                            programs=[dict(role=role,entry=entry,offset=i*4096,bytes=64) for i,(role,entry) in enumerate(names)])
-        image = image_layout(weight_meta,program_meta)
-        self.assertEqual((HEADER.size,len(image["tensors"]),len(image["programs"])),(216,228,29))
+
+        weight_meta = dict(
+            format="modelos-native-weights-v1",
+            configuration=dict(config, max_position_embeddings=40960),
+            payload=dict(bytes=size),
+            objects=objects,
+        )
+        names = [(role, entry) for role, _, entry, _ in PRODUCTION]
+        names += [("metadata", "get_num_kv_splits_triton"), ("assertfail", "__assertfail")]
+        program_meta = dict(
+            format="modelos-native-programs-v1",
+            payload=dict(bytes=(len(names) - 1) * 4096 + 64),
+            programs=[
+                dict(role=role, entry=entry, offset=i * 4096, bytes=64)
+                for i, (role, entry) in enumerate(names)
+            ],
+        )
+        image = image_layout(weight_meta, program_meta)
+        self.assertEqual(
+            (HEADER.size, len(image["tensors"]), len(image["programs"])), (216, 228, 29)
+        )
         # Distinct entry symbols can share exactly one identical ELF module.
-        alias=copy.deepcopy(program_meta)
-        alias["programs"][0]["sha256"]="1"*64
-        alias["programs"][1].update(offset=0,sha256="1"*64)
-        shared=image_layout(weight_meta,alias)
-        self.assertEqual(shared["programs"][0]["offset"],shared["programs"][1]["offset"])
-        alias["programs"][1]["sha256"]="2"*64
-        with self.assertRaises(ValueError):image_layout(weight_meta,alias)
-        overlap=copy.deepcopy(program_meta)
-        overlap["programs"][0]["bytes"]=4097
-        with self.assertRaises(ValueError):image_layout(weight_meta,overlap)
+        alias = copy.deepcopy(program_meta)
+        alias["programs"][0]["sha256"] = "1" * 64
+        alias["programs"][1].update(offset=0, sha256="1" * 64)
+        shared = image_layout(weight_meta, alias)
+        self.assertEqual(shared["programs"][0]["offset"], shared["programs"][1]["offset"])
+        alias["programs"][1]["sha256"] = "2" * 64
+        with self.assertRaises(ValueError):
+            image_layout(weight_meta, alias)
+        overlap = copy.deepcopy(program_meta)
+        overlap["programs"][0]["bytes"] = 4097
+        with self.assertRaises(ValueError):
+            image_layout(weight_meta, overlap)
         self.assertEqual(image["bytes"] % 4096, 0)
         self.assertLess(image["bytes"] - image["programs_offset"] - image["programs_bytes"], 4096)
-        self.assertEqual(image["tensors"][-1]["shape"],[40960,128])
-        self.assertEqual(next(rotary_rows()),struct.pack("<128f",*([1.0]*64+[0.0]*64)))
+        self.assertEqual(image["tensors"][-1]["shape"], [40960, 128])
+        self.assertEqual(next(rotary_rows()), struct.pack("<128f", *([1.0] * 64 + [0.0] * 64)))
         with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary)
-            emit_header(dict(layout=image,numerical=numerical,rotary_producer=dict(device_cores=170)),root/"data.h")
-            (root/"check.c").write_text('#include <stdint.h>\ntypedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;\n'
+            root = Path(temporary)
+            emit_header(
+                dict(layout=image, numerical=numerical, rotary_producer=dict(device_cores=170)),
+                root / "data.h",
+            )
+            (root / "check.c").write_text(
+                "#include <stdint.h>\ntypedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;\n"
                 '#include "serve/engine/native-image.h"\n#include "data.h"\n'
                 '_Static_assert(sizeof(struct mos_native_model_header)==216,"header");\n'
                 '_Static_assert(MOS_NATIVE_DEVICE_CORES==170,"producer resources");\n'
-                'int main(void){return native_tensor_sources[0].offset!=4096 || '
-                'sizeof(native_tensor_sources)/sizeof(native_tensor_sources[0])!=228 || '
-                'sizeof(native_program_sources)/sizeof(native_program_sources[0])!=29;}\n')
-            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-I",str(Path(__file__).resolve().parents[1]),
-                            str(root/"check.c"),"-o",str(root/"check")],check=True)
-            subprocess.run([str(root/"check")],check=True)
+                "int main(void){return native_tensor_sources[0].offset!=4096 || "
+                "sizeof(native_tensor_sources)/sizeof(native_tensor_sources[0])!=228 || "
+                "sizeof(native_program_sources)/sizeof(native_program_sources[0])!=29;}\n"
+            )
+            subprocess.run(
+                [
+                    "cc",
+                    "-std=c11",
+                    "-Wall",
+                    "-Wextra",
+                    "-Werror",
+                    "-I",
+                    str(Path(__file__).resolve().parents[1]),
+                    str(root / "check.c"),
+                    "-o",
+                    str(root / "check"),
+                ],
+                check=True,
+            )
+            subprocess.run([str(root / "check")], check=True)
             for cores in [0, -1, 65536, True, "170"]:
                 with self.assertRaises(ValueError):
-                    emit_header(dict(layout=image,numerical=numerical,rotary_producer=dict(device_cores=cores)),root/"data.h")
-        for row in image["tensors"]+image["programs"]:
-            self.assertNotIn("va",row)
-            self.assertLessEqual(row["offset"]+row["bytes"],image["bytes"])
-        bad=copy.deepcopy(weight_meta)
-        bad["objects"]["lm_head.weight"]["alias_of"]="model.norm.weight"
-        with self.assertRaises(ValueError): image_layout(bad,program_meta)
-        bad=copy.deepcopy(weight_meta)
-        bad["objects"]["model.norm.weight"]["offset"]=0
-        with self.assertRaises(ValueError): image_layout(bad,program_meta)
-        bad=copy.deepcopy(program_meta);bad["programs"][1]["offset"]=0
-        with self.assertRaises(ValueError): image_layout(weight_meta,bad)
-        bad=copy.deepcopy(program_meta);bad["programs"][-1]=dict(bad["programs"][0])
-        with self.assertRaises(ValueError): image_layout(weight_meta,bad)
+                    emit_header(
+                        dict(
+                            layout=image,
+                            numerical=numerical,
+                            rotary_producer=dict(device_cores=cores),
+                        ),
+                        root / "data.h",
+                    )
+        for row in image["tensors"] + image["programs"]:
+            self.assertNotIn("va", row)
+            self.assertLessEqual(row["offset"] + row["bytes"], image["bytes"])
+        bad = copy.deepcopy(weight_meta)
+        bad["objects"]["lm_head.weight"]["alias_of"] = "model.norm.weight"
+        with self.assertRaises(ValueError):
+            image_layout(bad, program_meta)
+        bad = copy.deepcopy(weight_meta)
+        bad["objects"]["model.norm.weight"]["offset"] = 0
+        with self.assertRaises(ValueError):
+            image_layout(bad, program_meta)
+        bad = copy.deepcopy(program_meta)
+        bad["programs"][1]["offset"] = 0
+        with self.assertRaises(ValueError):
+            image_layout(weight_meta, bad)
+        bad = copy.deepcopy(program_meta)
+        bad["programs"][-1] = dict(bad["programs"][0])
+        with self.assertRaises(ValueError):
+            image_layout(weight_meta, bad)
 
     def test_native_weight_copy_preserves_source_bytes_and_rejects_truncation(self):
         import hashlib
