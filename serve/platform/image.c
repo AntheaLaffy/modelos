@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
+#include "kernel-memory.h"
 #include "platform.h"
 #include "strata-storage.h"
-#include "kernel-memory.h"
 u64 role_linear_phys, role_table_phys, role_tokenizer_phys, role_tokenizer_bytes;
 const u32 *role_fixture_input, *role_fixture_output;
 unsigned role_fixture_inputs, role_fixture_outputs;
@@ -22,12 +22,23 @@ static struct {
     struct arena arena[6];
     u8 pad[24];
 } __packed __aligned(512) image;
-static u32 crc_table[256];
+static u32 crc_table[8][256];
 static u32 crc32(const void *p, u64 bytes) {
     const u8 *s = p;
     u32 c = ~0U;
+    /* IEEE CRC32, slicing by eight. Preserve the disk format and check every
+     * byte while breaking the former multi-GiB serial byte dependency. */
+    while (bytes >= 8) {
+        u32 a = get_unaligned_le32(s) ^ c, b = get_unaligned_le32(s + 4);
+        c = crc_table[7][a & 255] ^ crc_table[6][(a >> 8) & 255] ^
+            crc_table[5][(a >> 16) & 255] ^ crc_table[4][a >> 24] ^ crc_table[3][b & 255] ^
+            crc_table[2][(b >> 8) & 255] ^ crc_table[1][(b >> 16) & 255] ^
+            crc_table[0][b >> 24];
+        s += 8;
+        bytes -= 8;
+    }
     while (bytes--)
-        c = crc_table[(c ^ *s++) & 255] ^ (c >> 8);
+        c = crc_table[0][(c ^ *s++) & 255] ^ (c >> 8);
     return ~c;
 }
 static struct {
@@ -51,7 +62,14 @@ int role_gpu_image_load(void) {
         u32 c = i;
         for (unsigned b = 0; b < 8; b++)
             c = (c >> 1) ^ (0xedb88320U & -(c & 1));
-        crc_table[i] = c;
+        crc_table[0][i] = c;
+    }
+    for (unsigned i = 0; i < 256; i++) {
+        u32 c = crc_table[0][i];
+        for (unsigned lane = 1; lane < 8; lane++) {
+            c = crc_table[0][c & 255] ^ (c >> 8);
+            crc_table[lane][i] = c;
+        }
     }
     struct mos_strata_disk *disk;
     int rc = mos_strata_disk_open("vda", &disk);
