@@ -541,3 +541,11 @@ addresses; serving arguments, mappings and Steps remain owner-built. A default
 GPU acceptance must identify native Steps and reject captured-bucket markers.
 Canonical promotion requires its own complete build/CPU/GPU validation; the
 earlier native-context measurements alone do not qualify that promotion.
+
+Canonical promotion is qualified at source `6d8b4d98`: full unit/build/CPU
+and the default GPU image gate pass, alongside16644 retained and243
+uncaptured exact IDs and final texts. The complete source-native Step is now
+the default serving mechanism. The shared-launcher N=2/shape warm and N=1/side
+cold comparison reports a performance regression; see `../conformance.md`.
+This correctness exit does not qualify load-driven GPU relocation, every
+Cartesian combination of the admission envelope, M5 or final performance.
