@@ -17,6 +17,206 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_snapshot_gap_restore_matches_full_zero_and_ordered_overwrites(self):
+        import ctypes
+        import random
+
+        repo = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temp:
+            library = Path(temp) / "gaps.so"
+            source = (
+                "#include <stdint.h>\ntypedef uint64_t u64;\n"
+                "struct state_chunk {unsigned allocation;u64 offset,source,bytes;};\n"
+                '#include "serve/gpu-l1/generic/snapshot.h"\n'
+                "u64 next(unsigned a,u64 c,u64 n,const struct state_chunk *p,unsigned k,u64 *v)"
+                "{return mos_snapshot_gap_end(a,c,n,p,k,v);}\n"
+            )
+            subprocess.run(
+                [
+                    "cc",
+                    "-shared",
+                    "-fPIC",
+                    "-Wall",
+                    "-Wextra",
+                    "-Werror",
+                    "-x",
+                    "c",
+                    "-I",
+                    str(repo),
+                    "-o",
+                    str(library),
+                    "-",
+                ],
+                input=source,
+                text=True,
+                check=True,
+            )
+
+            class Chunk(ctypes.Structure):
+                _fields_ = [
+                    ("allocation", ctypes.c_uint),
+                    ("offset", ctypes.c_uint64),
+                    ("source", ctypes.c_uint64),
+                    ("bytes", ctypes.c_uint64),
+                ]
+
+            gap = ctypes.CDLL(str(library)).next
+            gap.argtypes = [
+                ctypes.c_uint,
+                ctypes.c_uint64,
+                ctypes.c_uint64,
+                ctypes.POINTER(Chunk),
+                ctypes.c_uint,
+                ctypes.POINTER(ctypes.c_uint64),
+            ]
+            gap.restype = ctypes.c_uint64
+            randomizer = random.Random(1739)
+            for trial in range(128):
+                n = randomizer.randint(1, 1024)
+                chunks = []
+                for _ in range(trial % 32):
+                    offset = randomizer.randrange(n)
+                    chunks.append(
+                        Chunk(
+                            randomizer.randrange(2), offset, 0, randomizer.randrange(n - offset + 1)
+                        )
+                    )
+                entries = (Chunk * len(chunks))(*chunks)
+                actual, expected = bytearray([0xA5] * n), bytearray(n)
+                cursor, zeroed = 0, set()
+                while cursor < n:
+                    covered = ctypes.c_uint64()
+                    end = gap(0, cursor, n, entries, len(chunks), ctypes.byref(covered))
+                    if covered.value > cursor:
+                        self.assertLessEqual(covered.value, n)
+                        cursor = covered.value
+                    else:
+                        self.assertGreater(end, cursor)
+                        self.assertLessEqual(end, n)
+                        actual[cursor:end] = bytes(end - cursor)
+                        zeroed.update(range(cursor, end))
+                        cursor = end
+                written = set()
+                for i, c in enumerate(chunks):
+                    if c.allocation != 0:
+                        continue
+                    data = bytes([i + 1]) * c.bytes
+                    actual[c.offset : c.offset + c.bytes] = data
+                    expected[c.offset : c.offset + c.bytes] = data
+                    written.update(range(c.offset, c.offset + c.bytes))
+                self.assertEqual(actual, expected)
+                self.assertEqual(zeroed, set(range(n)) - written)
+
+    def test_register_setup_requires_no_model_reads_and_rejects_launches(self):
+        import ctypes
+        import re
+        import struct
+
+        repo = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temp:
+            library = Path(temp) / "setup.so"
+            source = (
+                "#include <stdint.h>\n#include <stdbool.h>\n"
+                "typedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;\n"
+                '#include "serve/gpu-l1/generic/setup.h"\n'
+                "bool check(const u8 *p,u64 n,bool *b){return mos_setup_registers(p,n,b);}\n"
+            )
+            subprocess.run(
+                [
+                    "cc",
+                    "-shared",
+                    "-fPIC",
+                    "-Wall",
+                    "-Wextra",
+                    "-Werror",
+                    "-x",
+                    "c",
+                    "-I",
+                    str(repo),
+                    "-o",
+                    str(library),
+                    "-",
+                ],
+                input=source,
+                text=True,
+                check=True,
+            )
+            check = ctypes.CDLL(str(library)).check
+            check.argtypes = [ctypes.c_char_p, ctypes.c_uint64, ctypes.POINTER(ctypes.c_bool)]
+            check.restype = ctypes.c_bool
+
+            def packet(method, values, kind=1, sub=1):
+                return struct.pack(
+                    "<" + "I" * (len(values) + 1),
+                    kind << 29 | len(values) << 16 | sub << 13 | method // 4,
+                    *values,
+                )
+
+            bind = packet(0, [0xCEC0])
+            for data in [
+                bind + packet(0x288, [0x10050]),
+                bind + packet(0x118, [0xDEAD, 0x2B4], kind=3),
+                bind + packet(0x1B00, [0, 0x1000, 7, 0]),
+            ]:
+                self.assertTrue(check(data, len(data), ctypes.byref(ctypes.c_bool())))
+            for data in [
+                packet(0x288, [0x10050]),
+                bind + packet(0x2B4, [1]),
+                bind + packet(0x3800, [0]),
+                bind + packet(0x1B0C, [1]),
+                bind + packet(0x288, [1], sub=4),
+                bind + b"\0",
+                bind + packet(0x288, [1])[:-4],
+            ]:
+                self.assertFalse(check(data, len(data), ctypes.byref(ctypes.c_bool())))
+            # Optional original Image corpus: inspect the actual GPFIFO-reachable
+            # command bytes independently of the C wrapper's range walk.
+            header = Path(
+                "/workspaces/hw/m3/generic64-boot-build/init/modelos_m3_boot/state-data.h"
+            )
+            payload = Path("/workspaces/serve/dma-account-r6/image/memory.bin")
+            if not header.exists() or not payload.exists():
+                return
+            text = header.read_text()
+
+            def table(name):
+                body = re.search(
+                    r"static const struct [^{;]+ " + name + r"\[\]\s*=\s*\{(.*?)\};", text, re.S
+                )[1]
+                return [
+                    [int(v.strip().removesuffix("ULL"), 0) for v in row.split(",")]
+                    for row in re.findall(r"\{([^{}]+)\}", body)
+                ]
+
+            chunks, mappings = table("state_stream_chunks"), table("state_mappings")
+            bound, count = {}, 0
+            with payload.open("rb") as stream:
+                for s in table("state_submissions"):
+                    if not s[9]:
+                        continue
+                    state = bound.setdefault(s[0], ctypes.c_bool())
+                    for n in range(s[4]):
+                        stream.seek(s[3] + 8 * n)
+                        entry = struct.unpack("<Q", stream.read(8))[0]
+                        va, size = entry & ((1 << 40) - 4), (entry >> 42) * 4
+                        allocation, offset, _ = next(
+                            (a, o + va - v, b)
+                            for a, v, b, o in mappings
+                            if v <= va and va + size <= v + b
+                        )
+                        chunk = next(
+                            c
+                            for c in chunks[s[1] : s[1] + s[2]]
+                            if c[0] == allocation
+                            and c[1] <= offset
+                            and offset + size <= c[1] + c[3]
+                        )
+                        stream.seek(chunk[2] + offset - chunk[1])
+                        data = stream.read(size)
+                        self.assertTrue(check(data, size, ctypes.byref(state)))
+                        count += 1
+            self.assertEqual(count, 11)
+
     def test_pre_push_preserves_historical_archive_tags_and_checks_main(self):
         hook = Path(__file__).resolve().parents[1] / "tools/git-hooks"
         with tempfile.TemporaryDirectory() as temp:

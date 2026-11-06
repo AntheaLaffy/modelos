@@ -116,16 +116,34 @@ static bool state_queue_allocation(unsigned allocation) {
             return true;
     return false;
 }
+#include "../gpu-l1/generic/snapshot.h"
 static NV_STATUS state_copy_snapshot(void *source, bool keep_queues) {
     u64 start = role_now_ns(), zero_bytes = 0, copy_bytes = 0;
+    for (unsigned i = 0; i < ARRAY_SIZE(state_chunks); i++) {
+        const struct state_chunk *p = &state_chunks[i];
+        if (p->allocation >= ARRAY_SIZE(state_memory) ||
+            p->offset > state_memory[p->allocation].bytes ||
+            p->bytes > state_memory[p->allocation].bytes-p->offset)
+            return NV_ERR_INVALID_ARGUMENT;
+    }
     for (unsigned i = 0; i < ARRAY_SIZE(state_allocations); i++) {
         if (keep_queues && state_queue_allocation(i))
             continue;
-        zero_bytes += state_memory[i].bytes;
-        for (NvU64 off = 0; off < state_memory[i].bytes; off += 0x10000) {
-            memset_io((char __iomem *)state_memory[i].cpu + off, 0,
-                      min_t(NvU64, 0x10000, state_memory[i].bytes - off));
-            cond_resched();
+        for (u64 cursor = 0; cursor < state_memory[i].bytes;) {
+            u64 covered;
+            u64 next = mos_snapshot_gap_end(i, cursor, state_memory[i].bytes,
+                                           state_chunks, ARRAY_SIZE(state_chunks), &covered);
+            if (covered > cursor) {
+                cursor = covered;
+                continue;
+            }
+            zero_bytes += next-cursor;
+            while (cursor < next) {
+                u64 n = min_t(u64, 0x10000, next-cursor);
+                memset_io((char __iomem *)state_memory[i].cpu+cursor, 0, n);
+                cursor += n;
+                cond_resched();
+            }
         }
         pr_info("IMAGE_ZERO_DONE allocation=%u\n", i);
     }
@@ -153,6 +171,64 @@ static NvU32 state_put[ARRAY_SIZE(state_channels)];
 /* A USERD fetch cursor is not a work-completion fence and need not be freshly
  * written back. Record completion of the exact published tail instead. */
 static NvU32 state_fenced[ARRAY_SIZE(state_channels)];
+#include "../gpu-l1/generic/setup.h"
+/* Check the exact GPFIFO-reachable bytes, not an unrelated stream chunk.
+ * Setup publications copy these command bytes and their release words before
+ * posting. With register-only work proven, generic_attach can perform the
+ * sole complete snapshot restore AFTER the setup fences. */
+static bool state_setup_register_only(const u8 *source) {
+    bool bound[ARRAY_SIZE(state_channels)] = {0};
+    for (unsigned i = 0; i < ARRAY_SIZE(state_submissions); i++) {
+        const struct state_submission *s = &state_submissions[i];
+        if (!s->setup)
+            continue;
+        unsigned channel;
+        for (channel = 0; channel < ARRAY_SIZE(state_channels); channel++)
+            if (state_channels[channel].old_handle == s->channel)
+                break;
+        if (channel == ARRAY_SIZE(state_channels) || !s->entries ||
+            s->entries_source > STATE_IMAGE_BYTES ||
+            (u64)s->entries * 8 > STATE_IMAGE_BYTES-s->entries_source ||
+            s->first > ARRAY_SIZE(state_stream_chunks) ||
+            s->chunks > ARRAY_SIZE(state_stream_chunks)-s->first)
+            return false;
+        for (unsigned n = 0; n < s->entries; n++) {
+            u64 entry = get_unaligned_le64(source+s->entries_source+(u64)n*8);
+            u64 va = entry & ((1ULL << 40)-4), bytes = (entry >> 42)*4;
+            bool covered = false;
+            if (!bytes || entry & 3)
+                return false;
+            for (unsigned m = 0; m < ARRAY_SIZE(state_mappings); m++) {
+                const struct state_mapping *mapping = &state_mappings[m];
+                if (va < mapping->va || va-mapping->va > mapping->bytes ||
+                    bytes > mapping->bytes-(va-mapping->va))
+                    continue;
+                u64 offset = mapping->offset + va-mapping->va;
+                if (offset < mapping->offset)
+                    return false;
+                for (unsigned c = 0; c < s->chunks; c++) {
+                    const struct state_chunk *chunk = &state_stream_chunks[s->first+c];
+                    if (chunk->allocation != mapping->allocation || offset < chunk->offset ||
+                        offset-chunk->offset > chunk->bytes ||
+                        bytes > chunk->bytes-(offset-chunk->offset))
+                        continue;
+                    u64 from = chunk->source + offset-chunk->offset;
+                    if (from < chunk->source || from > STATE_IMAGE_BYTES ||
+                        bytes > STATE_IMAGE_BYTES-from ||
+                        !mos_setup_registers(source+from, bytes, &bound[channel]))
+                        return false;
+                    covered = true;
+                    break;
+                }
+                if (covered)
+                    break;
+            }
+            if (!covered)
+                return false;
+        }
+    }
+    return true;
+}
 static bool native_channel_held;
 static u32 native_channel_index;
 static u64 native_channel_lease, next_native_lease;
@@ -527,9 +603,14 @@ int m3_generic_start(struct pci_dev *gpu) {
     end = role_now_ns();
     pr_info("ROLE_RESTORE phase=aliases elapsed_ns=%llu\n", end-stage);
     stage = end;
-    rc = state_copy_snapshot(source, true);
-    if (rc)
-        return rc;
+    bool register_setup = state_setup_register_only(source);
+    if (!register_setup) {
+        rc = state_copy_snapshot(source, true);
+        if (rc)
+            return rc;
+    }
+    pr_info("ROLE_RESTORE_SETUP register_only=%u initial_snapshot_deferred=%u\n",
+            register_setup, register_setup);
     end = role_now_ns();
     pr_info("ROLE_RESTORE phase=payload_restore elapsed_ns=%llu\n", end-stage);
     stage = end;
