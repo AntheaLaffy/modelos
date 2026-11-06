@@ -17,6 +17,107 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_native_weight_layout_validates_hf_sources_without_a_graph_or_gpu_addresses(self):
+        import copy
+        from serve.image.native_model import layout, read_json
+
+        config = dict(
+            hidden_size=1024,
+            intermediate_size=3072,
+            num_hidden_layers=28,
+            num_attention_heads=16,
+            num_key_value_heads=8,
+            head_dim=128,
+            vocab_size=151936,
+            tie_word_embeddings=True,
+            rms_norm_eps=1e-6,
+            rope_theta=1000000,
+            torch_dtype="bfloat16",
+            hidden_act="silu",
+            model_type="qwen3",
+            attention_bias=False,
+            use_sliding_window=False,
+        )
+        shapes = {
+            "lm_head.weight": [151936, 1024],
+            "model.embed_tokens.weight": [151936, 1024],
+            "model.norm.weight": [1024],
+        }
+        # Independent HF checkpoint vocabulary, not the target packed layout.
+        source_shapes = {
+            "input_layernorm.weight": [1024],
+            "post_attention_layernorm.weight": [1024],
+            "self_attn.q_norm.weight": [128],
+            "self_attn.k_norm.weight": [128],
+            "self_attn.q_proj.weight": [2048, 1024],
+            "self_attn.k_proj.weight": [1024, 1024],
+            "self_attn.v_proj.weight": [1024, 1024],
+            "self_attn.o_proj.weight": [1024, 2048],
+            "mlp.gate_proj.weight": [3072, 1024],
+            "mlp.up_proj.weight": [3072, 1024],
+            "mlp.down_proj.weight": [1024, 3072],
+        }
+        for layer in range(28):
+            shapes.update(
+                {f"model.layers.{layer}.{name}": dims for name, dims in source_shapes.items()}
+            )
+        tensors, end = {}, 0
+        for name, shape in shapes.items():
+            size = 2
+            for dimension in shape:
+                size *= dimension
+            tensors[name] = dict(dtype="BF16", shape=shape, data_offsets=[end, end + size])
+            end += size
+        self.assertEqual((len(tensors), end), (311, 1503264768))
+        objects, size = layout(config, tensors, end)
+        self.assertEqual((len(objects), size), (227, 1192429568))
+        self.assertEqual(objects["lm_head.weight"]["alias_of"], "model.embed_tokens.weight")
+        qkv = objects["model.layers.4.self_attn.qkv_proj.weight"]
+        self.assertEqual(qkv["shape"], [4096, 1024])
+        self.assertEqual(
+            [x["name"] for x in qkv["sources"]],
+            [f"model.layers.4.self_attn.{kind}_proj.weight" for kind in ("q", "k", "v")],
+        )
+        for obj in objects.values():
+            self.assertNotIn("va", obj)
+            if "offset" in obj:
+                self.assertEqual(obj["offset"] % 4096, 0)
+        for change in [
+            dict(hidden_size=True),
+            dict(hidden_act="gelu"),
+            dict(rope_scaling={}),
+            dict(tie_word_embeddings=False),
+            dict(use_sliding_window=True),
+        ]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                layout(dict(config, **change), tensors, end)
+        for field, value in [("dtype", "F32"), ("shape", [1024]), ("data_offsets", [0, 311164928])]:
+            broken = copy.deepcopy(tensors)
+            broken["model.embed_tokens.weight"][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                layout(config, broken, end)
+        with self.assertRaises(ValueError):
+            layout(config, tensors, end + 2)
+        for invalid in ['{"a":1,"a":2}', '{"a":NaN}']:
+            with self.assertRaises(ValueError):
+                read_json(invalid)
+
+    def test_native_weight_copy_preserves_source_bytes_and_rejects_truncation(self):
+        import hashlib
+        import io
+        from serve.image.native_model import copy_ranges
+
+        source = io.BytesIO(bytes(range(32)))
+        output = io.BytesIO()
+        chunks = [dict(offset=8, bytes=8), dict(offset=0, bytes=4)]
+        expected = bytes(range(8, 16)) + bytes(range(4))
+        self.assertEqual(
+            copy_ranges(source, output, 0, chunks), hashlib.sha256(expected).hexdigest()
+        )
+        self.assertEqual(output.getvalue(), expected)
+        with self.assertRaisesRegex(ValueError, "truncated"):
+            copy_ranges(io.BytesIO(b"short"), io.BytesIO(), 0, chunks)
+
     def test_capture_bootstrap_cleans_failed_owned_build_and_invalidates_manifest(self):
         from bootstrap import capture
 
