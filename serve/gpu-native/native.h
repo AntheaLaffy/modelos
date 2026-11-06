@@ -143,6 +143,18 @@ struct mos_native_tensor_launch {
 };
 int mos_native_tensor_parameters(const struct mos_native_tensor *,
                                  struct mos_native_tensor_launch *);
+/* Selected _small_copy_kernel int64 contiguous field0 specialization.
+ * Own rows*8 bytes in BOTH tensors, even if argmax uses only rows*4 bytes.
+ * The source must contain the intended reset data before posting. This is
+ * ordinary GPU work, with the same input/output leases and release fence. */
+struct mos_native_copy { u64 source, destination; u32 rows, reserved; };
+struct mos_native_copy_launch {
+    u8 data[112];
+    u32 ranges[20][2], count, grid[3], block[3], dynamic_shared;
+    u64 bytes;
+};
+int mos_native_copy_parameters(const struct mos_native_copy *,
+                               struct mos_native_copy_launch *);
 /* Acceptance fixture: caller must have activated the declared placement and
  * fenced the captured provider. Failure retains objects/channel until reset;
  * do not continue serving after a nonzero return. Build includes fixture.c and

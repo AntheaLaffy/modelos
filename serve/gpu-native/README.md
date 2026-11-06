@@ -241,6 +241,18 @@ scratch extents. Argmax semaphores must start at zero; GPU release fences
 protect partials and output. The canonical build must retain this export.
 The uint32 TensorIterator variant rejects signed32 byte-offset overflow;
 a different index-width program is needed beyond that bound. Original module
-external symbols still require an actual device fault handler. The old small
-copy's sampling-counter bookkeeping, prefill attention and full Step execution
-remain unimplemented here; no whole-Qwen native gate is claimed.
+external symbols still require an actual device fault handler. Prefill attention
+and full Step execution remain unimplemented here; no whole-Qwen native gate is
+claimed.
+
+`copy.rs` constructs the selected SGLang `_small_copy_kernel` counter reset
+from live contiguous int64 source/destination tensors and row count. It launches
+only field0 of the three-field specialization, with 256 elements per grid-y
+tile, explicit masked tails, and no captured parameter bytes. The owner must
+reserve **eight bytes per row** in both objects, even though argmax consumes
+four-byte semaphores; the reset must fence before argmax starts. The source
+must already contain the intended values. Exact argument/geometry checks cover
+the remaining production call and fresh sizes through8192, bringing decode ABI
+coverage to15 entries/371 calls. These are CPU checks, not a full native Step
+or a GPU qualification of the copy entry. Retain `mos_native_copy_parameters`
+in the canonical partial-link roots when connecting the native Step.

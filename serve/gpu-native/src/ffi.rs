@@ -421,3 +421,24 @@ pub unsafe extern "C" fn mos_native_tensor_parameters(
         Ok(())
     })())
 }
+
+/// # Safety
+/// config/out are valid aligned disjoint objects, out writable. Both tensor
+/// bindings cover rows*8 bytes and remain owned until the actual GPU fence.
+/// This prepares only the selected int64 counter-copy specialization; source
+/// bytes must already contain the intended reset values. Failure leaves out
+/// unchanged, and this call neither publishes nor launches any GPU work.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_copy_parameters(
+    config: *const crate::copy::CounterCopy,
+    out: *mut crate::copy::CopyLaunch,
+) -> i32 {
+    status((|| {
+        if config.is_null() || out.is_null() {
+            return Err(Error::Invalid);
+        }
+        let launch = unsafe { &*config }.build()?;
+        unsafe { ptr::write(out, launch) };
+        Ok(())
+    })())
+}
