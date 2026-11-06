@@ -313,3 +313,24 @@ pub unsafe extern "C" fn mos_native_wmma_parameters(
         Ok(())
     })())
 }
+
+/// Build live Qwen helper arguments. Caller selects the matching compiled entry.
+/// # Safety
+/// config/out are valid aligned disjoint objects; out is writable. A failed
+/// call leaves out unchanged. This does not publish or launch GPU work.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_helper_parameters(
+    config: *const crate::helpers::Helper,
+    out: *mut crate::helpers::HelperLaunch,
+) -> i32 {
+    status((|| {
+        if config.is_null() || out.is_null() {
+            return Err(Error::Invalid);
+        }
+        let launch = unsafe { &*config }.build()?;
+        unsafe {
+            ptr::write(out, launch);
+        }
+        Ok(())
+    })())
+}

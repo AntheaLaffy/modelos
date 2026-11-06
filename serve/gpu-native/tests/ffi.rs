@@ -107,6 +107,11 @@ fn c_header_layout_matches_rust_abi() {
             "_Static_assert(sizeof(struct mos_native_wmma)=={},\"wmma\");\n",
             std::mem::size_of::<modelos_gpu_native::gemm::WmmaGemm>()
         );
+    let source = source + &format!(
+        "_Static_assert(sizeof(struct mos_native_helper)=={},\"helper\");\n_Static_assert(sizeof(struct mos_native_helper_launch)=={},\"helper_launch\");\n_Static_assert(offsetof(struct mos_native_helper_launch,grid)=={},\"helper_grid\");\n",
+        std::mem::size_of::<modelos_gpu_native::helpers::Helper>(),
+        std::mem::size_of::<modelos_gpu_native::helpers::HelperLaunch>(),
+        std::mem::offset_of!(modelos_gpu_native::helpers::HelperLaunch,grid));
     let mut child = Command::new("cc")
         .args([
             "-std=c11",

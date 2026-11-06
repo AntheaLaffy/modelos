@@ -73,6 +73,28 @@ struct mos_native_wmma {
 #define MOS_NATIVE_WMMA_DYNAMIC_SHARED 16896
 int mos_native_wmma_parameters(const struct mos_native_wmma *, u8 params[360],
                                u32 grid[3], u64 *workspace_bytes);
+/* Source-defined Qwen BF16 helpers, hidden1024/head128/MLP3072.
+ * Binding order: RMS(input,weight,out), ADD_RMS(hidden,residual,weight),
+ * QK(qkv,q_weight,k_weight), ROPE(qkv,cos_sin,positions_i64),
+ * KV(qkv,k_cache,v_cache,slots_i64), SILU(gate_up,out). */
+enum mos_native_helper_kind {
+    MOS_NATIVE_RMS=0, MOS_NATIVE_ADD_RMS=1, MOS_NATIVE_QK=2,
+    MOS_NATIVE_ROPE=3, MOS_NATIVE_KV=4, MOS_NATIVE_SILU=5
+};
+struct mos_native_helper {
+    u32 kind, rows;
+    u64 bindings[5], kv_slots;
+    u32 epsilon_bits, reserved;
+};
+struct mos_native_helper_launch {
+    u8 data[104];
+    u32 ranges[5][2], count, grid[3], block[3], dynamic_shared;
+};
+/* Each range supplies one mos_native_argument to the existing loader.
+ * KV slots must be in bounds; original KV cubin still needs __assertfail
+ * resolution. No GPU qualification is implied by argument construction. */
+int mos_native_helper_parameters(const struct mos_native_helper *,
+                                 struct mos_native_helper_launch *);
 /* Acceptance fixture: caller must have activated the declared placement and
  * fenced the captured provider. Failure retains objects/channel until reset;
  * do not continue serving after a nonzero return. Build includes fixture.c and

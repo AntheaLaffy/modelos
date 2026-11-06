@@ -138,3 +138,30 @@ freshly constructed arguments. The ModelOS fixture obtains its Params from the
 Rust owner API, then checks actual bytes, input integrity, guards and release.
 This new class gate must pass before it counts as hardware-qualified; its
 presence does not provide a complete native Qwen Step.
+
+
+`helpers.rs` builds six Qwen BF16 helper argument sets from live rows and
+owner bindings: RMSNorm, fused residual RMSNorm, QKNorm, RoPE, KV store and
+SiLU gate multiplication. `mos_native_helper_parameters` returns by-value
+argument ranges for the existing cubin loader, launch geometry and dynamic
+shared memory; it neither posts nor acquires a second channel. The C binding
+order is in `native.h`. TensorPtr row extents are rebuilt for every call.
+
+The engine-source layouts are `sglang/kernels/jit/csrc/elementwise/`
+`qknorm.cuh`, `rope.cuh`, `kvcache.cuh`, and `activation.cuh`; the norm DSL
+TensorPtr boundaries are independently checked against compiler metadata in
+the production loader corpus. The helper unit corpus checks all semantic
+bytes of 169 production calls (1/56/28/28/28/28); only C++ struct padding is
+normalized. Portable cases exercise B5 and 65/513 flattened prefill rows.
+Blackwell SiLU uses 32-byte vectors, 192 workers per row and 256-thread CTAs;
+QK/RoPE persistent work loops permit launch grids without a captured bucket
+or an occupancy query. The owner may later bound those grids for occupancy.
+
+These are ABI unit checks, **not GPU/full-Step qualification**. The original
+KV-store binary has an `__assertfail` relocation; its safe resolver or an open
+source replacement remains necessary before that entry can use the C loader.
+Embedding, attention metadata/stage1/prefill, split-K reduction and sampling
+still need native Step integration and their respective gates. The build
+owner must retain `mos_native_helper_parameters` in the partial-link roots
+before a C consumer calls it. GPU qualification is currently held by the
+shared failed-health stop marker; no new runner bypasses that boundary.
