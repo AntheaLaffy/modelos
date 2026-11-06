@@ -505,6 +505,7 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
                 "stock.py",
                 "process.py",
                 "artifacts.py",
+                "replay.py",
             ]
         ] + [
             "tests/__init__.py",

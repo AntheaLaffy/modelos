@@ -24,7 +24,7 @@ prefix; there is no implicit private-prefix dependency.
 | `unit` | Rust core objects, memory, Step, cancellation/fences and rings; GPU memory/PTE host tests; Python split TCP/SSE, cumulative/delta IDs, wrong/short streams and TRT final text | No VM. Synthetic HTTP fixtures are not model results. Unit affinity is explicitly diagnostic |
 | `cpu` | Eight full exact HTTP streams, compiled 30-second TCP trace, checked response vectors, object moves, changeable roles, high-RAM object, parked workers, idle ticks, eight-core NMI halt; six malformed/no-disk boots | The **same** kernel and disk, GPU absent. Recorded CPU response fixture, not model arithmetic |
 | `gpu` | CPU acceptance (including move/role probes) before a short GPU guest; Qwen BF16 complete token and text equality at 128/128 B1 and B64, 64/1 and 512/1, two vectors each | Own original-worker references; no implicit baseline or cold-start series |
-| `perf` | Upstream SGLang `one_batch_server` closed client and compiled Poisson generator, original-worker vectors, both exact/non-exact goodput, dispatch and SSE qualification | Plan-shaped diagnostic until feature parity, interleaving, quiet host and all repeat/sample conditions pass |
+| `perf` | Upstream SGLang `one_batch_server` closed client and compiled Poisson/recorded-arrival generator, original-worker vectors, both exact/non-exact goodput, dispatch and SSE qualification | Plan-shaped diagnostic until feature parity, interleaving, quiet host and all repeat/sample conditions pass |
 
 `cpu --loss 5` adds the old 5% netem loss check and requires observed drops.
 The six rejection cases use the current MOSGPU01 header: header CRC, payload
@@ -214,3 +214,54 @@ rev-eng #11 identified surviving production/engine/perf execution paths outside
 repo's owned directories. Their system owner must retire them while preserving
 the pinned regression-control artifact and its rebuilding sources. Until then,
 only the unified suites are covered by this document's queue/gate guarantees.
+
+## Recorded workload replay (quote 115)
+
+Use the same `./modelos test perf --build DIR --config MANIFEST` and queued job
+runner. Select `replay: "/absolute/trace.jsonl"` or `replays: ["/absolute/a.jsonl",
+"/absolute/b.jsonl"]`. Without either, the fixed-shape plan matrix is unchanged.
+Replay does not substitute Poisson, shuffle rows, resample prompts or bucket
+shapes. Every row supplies `case_id`, nondecreasing integer `arrival_ns` (ties
+allowed), `input_tokens`, `output_tokens`, consistent `shape`, materialized `text`,
+`model_id`, and engine-keyed `references`. Prefix metadata stays in the frozen
+input; the actual text is sent over HTTP. Raw rows retain case/model identity,
+prefix group, original arrival and scheduled offset. The recorded offset is
+relative to the compiled generator's monotonic origin; optional positive
+`replay_time_scale` multiplies **all** offsets uniformly (default 1).
+
+Add the replay files, `tokenizer_file` (production tokenizer JSON), client
+runtime, and other consumed inputs to `artifacts`. Submission snapshots all of
+them and verifies hashes before execution. Tokenization and original-worker
+reference preparation happen before the timed replay. Every arbitrary-length
+row gets its own original-worker reference without selecting responses; ModelOS
+requires those independent references already in the pinned file. Reference
+vectors and their hashes stay in the local job. Text must tokenize to exactly
+the row's input length. Generation uses the row's output budget, greedy sampling,
+ignore-EOS and per-token SSE through the existing compiled generator and gate.
+
+A single logical `model_id` may use the activated worker. Multiple identities
+require `model_map: {"logical-id": {"url": "http://HOST:PORT/generate", "model":
+"served-name"}}` (OpenAI uses `/v1/completions`). All instances must already be
+activated by the declared guest script; the adapter does not invent or activate
+weights. Missing routes or routes collapsing identities onto one worker fail.
+For native SGLang, distinct identities need distinct endpoint URLs; OpenAI can
+also route by distinct served model names. Preparing and measuring use the same
+explicit map. Do not use a many-model trace with one implicitly shared worker.
+
+Each full replay is warmed once, then measured three times. Cache is flushed at
+run boundaries and left enabled throughout each replay, preserving within-trace
+prefix reuse. TRT retains its frozen block-reuse-disabled setup. Arbitrary replay
+rows stay separate from fixed-shape plan rows. Dispatch P99.9 still measures
+scheduled arrival to compiled I/O-owner dispatch, and must be below 100 us.
+Completeness, exact/non-exact policy and per-token SSE qualification still apply.
+The replay arrival window ends one nanosecond after the final scheduled arrival;
+response drain remains in the CPU accounting boundary. Small traces do not earn
+P99.9 latency or final-table claims.
+
+For a short path check, set `replay_smoke: 4` (allowed 1–8). It selects only the
+first rows, skips the entire fixed-shape matrix, prepares independent references,
+warms once and replays once. It requires complete/exact/per-token responses but
+records `diagnostic=true`, `qualified=false`, `dispatch_qualified=false` and no
+SLO qualification. Observed dispatch error is retained, never promoted from this
+smoke. The Azure input is `serve/eval/traces/smoke.jsonl`; this check is not a
+performance result or a new baseline.

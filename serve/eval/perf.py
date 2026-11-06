@@ -88,18 +88,15 @@ def guest(job):
     child = None
     try:
         verify(cfg)
-        for key in [
-            "engine",
-            "python",
-            "corpus",
-            "long_corpus",
-            "open_rates",
-            "open_duration",
-            "oracle_provenance",
-        ]:
+        keys = ["engine", "python", "oracle_provenance"]
+        if not (cfg.get("replay") or cfg.get("replays")):
+            keys += ["corpus", "long_corpus", "open_rates", "open_duration"]
+        for key in keys:
             if key not in cfg:
                 raise ValueError("Missing perf manifest field: " + key)
-        if cfg["engine"] == "modelos" and not cfg.get("reference_corpus"):
+        if cfg["engine"] == "modelos" and not (
+            cfg.get("reference_corpus") or cfg.get("replay") or cfg.get("replays")
+        ):
             raise ValueError("ModelOS perf requires own original-worker reference_corpus")
         config = dict(cfg, open_repeats=3, closed_repeats=5)
         config.setdefault("open_shapes", ["128/128", "mixed"])
