@@ -1,8 +1,8 @@
 {
   "placement": {
-    "directory": "/workspaces/modelos/assets/qwen3-0.6b-owner-v1",
+    "directory": "/workspaces/modelos/assets/qwen3-0.6b-owner-v2",
     "files": {
-      "plan.bin": "b973245b8abf269b1039c5a58abe97829fef2acc37effa85e34d17e514fcbd7f",
+      "plan.bin": "0a49cc8c07fb1816786d1c36bf0ea90fd8a8c1532a0d1571bf9fefc1bbf0563e",
       "bringup-aliases.h": "4ddc9d0860bd5cf6c5d0cc799d1673fac1d5af3c93e2fe5843c5419994d43d56",
       "owner.json": "ea20fcea35ccee1b0515c2188c1868447fe07d8039e9d4f05643cb575169f6aa"
     }

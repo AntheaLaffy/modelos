@@ -17,6 +17,37 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_bringup_observations_do_not_become_historical_pending_waits(self):
+        import struct
+        from serve.hw.m3 import compile_boot
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tape, plan = root / "tape", root / "plan"
+            samples = [
+                (0xB81010, 0),
+                (0xB81010, 0x8008000),
+                (0x10FD40, 0),
+                (0x10FD40, 0x7F5E0),
+                (0xB830B0, 0x80000000),
+                (0xB830B0, 0),
+            ]
+            with tape.open("wb") as stream:
+                for i, (address, value) in enumerate(samples, 1):
+                    stream.write(compile_boot.H.pack(i, 0, address, 3, 4))
+                    stream.write(struct.pack("<I", value))
+                stream.write(compile_boot.H.pack(7, 0, 0, 2, 32))
+                stream.write(bytes(32))
+            compile_boot.compile(tape, plan, literal_reads=True)
+            operations = []
+            with plan.open("rb") as stream:
+                while header := stream.read(compile_boot.OPERATION.size):
+                    kind, size, address, value = compile_boot.OPERATION.unpack(header)
+                    stream.read(size)
+                    operations.append((kind, address, value))
+            self.assertEqual([(a, v) for k, a, v in operations if k == 2], [(0xB830B0, 0)])
+            self.assertEqual([a for k, a, v in operations if k == 17], [a for a, v in samples])
+
     def test_completed_small_snapshot_is_retired_without_touching_results(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

@@ -3,8 +3,9 @@
 
 Full bring-up ends at the ready-to-submit handoff and enters the owner runtime;
 there is no separate integer-cubin profile. Partial FSP output remains an
-offline protocol diagnostic. Firmware stays local. Read-only intervals become
-final-value polls; secure/system timer values are never replayed as old time.
+offline protocol diagnostic. Firmware stays local. Repeated status reads become
+final-value polls; interrupt observations and aperture readbacks stay reads.
+Secure/system timer values are never replayed as old time.
 """
 
 import argparse
@@ -17,6 +18,14 @@ from pathlib import Path
 H = struct.Struct("<QQQII")
 OPERATION = struct.Struct("<IIQQ")
 TIMERS = {0x118F54, 0x118F58, 0x9400, 0x9410, 0xBB0080, 0xBB0084}
+
+
+def observation_register(address):
+    # GB100 dev_vm.h: CPU_INTR_LEAF(i) is an asynchronous pending bitmap,
+    # not a completion counter. intr_cpu_tu102.c reads it to choose handlers.
+    # kern_bus_gb100.c: BAR0_WINDOW is the PRAMIN aperture selector; its
+    # readback orders MMIO, rather than waiting for a historical selector.
+    return address == 0x10FD40 or (0xB81000 <= address < 0xB81040 and address % 4 == 0)
 
 
 def records(path):
@@ -165,6 +174,10 @@ def compile(
 
         def flush():
             for a, (v, count) in reads.items():
+                if observation_register(a):
+                    if not literal_reads:
+                        op(17, a)
+                    continue
                 # RM's kbifEnableNoSnoop_GB100 uses PCI config cycles, outside the MMIO
                 # hooks. NV_EP_PCFGM aliases that config here. Restore the missing typed
                 # operation, then retain its observed verification; do not skip the poll.

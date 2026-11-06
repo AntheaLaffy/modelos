@@ -587,3 +587,18 @@ component level. It does not implement full native Qwen, arbitrary-shape Step
 composition, live KV/expert relocation, the full offload128-output oracle/pair
 or many-model activation. Qwen still uses captured programs. Those full M6/M5
 exit tests and final scenes remain required; none is inferred from this pair.
+
+Bring-up observation correction (2026-11-06): repeated read aggregation had
+inferred exact-value waits for GB100's CPU interrupt leaf4 and PRAMIN aperture
+selector. `dev_vm.h` defines the first as an asynchronous pending bitmap;
+`intr_cpu_tu102.c` uses it to select handlers, and `kern_bus_gb100.c` defines
+the second as an aperture selector/readback. A pending bit disappearing is not
+a failed MMU completion. Two repeated cold-boot failures reached leaf4 with
+`0x08000000` instead of historical `0x08008000`; stock CUDA health passed after
+the now-local-NVMe failure. The compiler now retains these as observations.
+The canonical derived plan removes only those two inferred polls, preserving
+all literal reads, writes, GSP messages, placement and actual MMU-trigger fences.
+Its parent remains pinned as historical evidence. The raw producer captures
+were lost with the pod scratch; the checked derivation is from the surviving
+hash-pinned typed plan, not a claim to have repeated capture. New full-image
+CPU/GPU and cold-start validation are required before qualification.
