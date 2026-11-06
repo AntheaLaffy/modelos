@@ -14,7 +14,10 @@ static NV_STATUS m3_reserve_owner_arena(const struct m3_owner_allocator *c) {
      * command storage. These are independent RM allocations: RAM-backed
      * objects also need VA, without consuming this physical VRAM pool.
      * Never enlarge a recorded placement without making these real calls. */
-    const u64 physical_bytes = 2ULL << 30, virtual_bytes = 32ULL << 30;
+    /* Native BF16 weights plus active 128/128 B64 KV need more than 2 GiB.
+     * Ask RM for the complete 4-GiB pool; allocation failure is not permission
+     * to treat adjacent VRAM as free or to enlarge an old placement record. */
+    const u64 physical_bytes = 4ULL << 30, virtual_bytes = 32ULL << 30;
     const u64 alignment = 2ULL << 20;
     /* SEND_PCAS_A and GPFIFO root addresses must fit the inherited40-bit
      * transport. Reserve this interval through RM, never truncate a high VA. */

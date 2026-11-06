@@ -51,7 +51,7 @@ static NV_STATUS allocate(void *context,NvHandle parent,NvHandle *handle,unsigne
  assert(context==(void *)0x1234 && parent==2 && bytes==sizeof(*a)); calls++;
  assert(a->owner==1 && a->alignment==(2ULL<<20) && a->numaNode==-1);
  if(calls==1) {
-  assert(cls==0x40 && a->size==(2ULL<<30));
+  assert(cls==0x40 && a->size==(4ULL<<30));
   assert(a->flags==(NVOS32_ALLOC_FLAGS_ALIGNMENT_FORCE|NVOS32_ALLOC_FLAGS_NO_SCANOUT));
   if(mode==1)return 99;
   *handle=11; a->offset=4ULL<<30;
@@ -83,7 +83,7 @@ int main(void) {
   if(mode) { assert(rc && !records); continue; }
   assert(!rc && records==1 && calls==2);
   struct m3_owner_placement p; memcpy(&p,record,sizeof(p));
-  assert(p.version==1 && p.vram==(4ULL<<30) && p.vram_bytes==(2ULL<<30));
+  assert(p.version==1 && p.vram==(4ULL<<30) && p.vram_bytes==(4ULL<<30));
   assert(p.va==0x4000000000ULL && p.va_bytes==(32ULL<<30));
   assert(p.physical_handle==11 && p.virtual_handle==12 && p.channel==7);
  }
