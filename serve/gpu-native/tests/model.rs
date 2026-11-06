@@ -107,6 +107,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                         }
                         Role::Metadata => {
                             assert_eq!(wide(k.parameters, 0), f.splits);
+                            assert_eq!(word(k.parameters, 32), f.device_cores);
                             assert_eq!(k.shared, 16);
                         }
                         Role::Argmax => {

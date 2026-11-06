@@ -266,9 +266,16 @@ def prepare(weights_dir, programs_dir, output, rotary=None):
 def emit_header(manifest, output):
     """Emit checked input descriptors, without ELF offsets or device layout."""
     image = manifest["layout"]
+    # The CUDA producer records the actual device resource count. Passing a
+    # made-up one-unit budget to SGLang's metadata kernel changes KV splitting
+    # and therefore the floating-point reduction, not just launch occupancy.
+    cores = manifest.get("rotary_producer", {}).get("device_cores", 1)
+    if type(cores) is not int or not 1 <= cores <= 65535:
+        raise ValueError("Invalid native producer device resource count")
     lines = [
         "/* Native ModelImage input descriptors; owner chooses all GPU storage. */",
         "#define MOS_NATIVE_IMAGE_BYTES " + str(image["bytes"]) + "ULL",
+        "#define MOS_NATIVE_DEVICE_CORES " + str(cores) + "U",
         "static const struct mos_native_tensor_source native_tensor_sources[]={",
     ]
     for row in image["tensors"]:

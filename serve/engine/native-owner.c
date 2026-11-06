@@ -253,9 +253,9 @@ static int source_load(void) {
     source_model.local_storage=(struct mos_native_local){source_model.local.va,source_model.local.bytes,32,512};
     struct mos_native_forward *f=&source_model.forward;
     f->kv_slots=SOURCE_KV_SLOTS;f->max_sequences=8192;f->metadata_shared=16;
-    /* One logical attention scheduling unit; this is an owner policy budget,
-     * not a claim about the physical SM count. Placement/shape can change it. */
-    f->device_cores=1;f->down_splits=8;f->epsilon_bits=0x358637bd;
+    /* Keep SGLang's live split policy on the producer's checked device
+     * resources. A one-unit substitute changes the numerical reduction. */
+    f->device_cores=MOS_NATIVE_DEVICE_CORES;f->down_splits=8;f->epsilon_bits=0x358637bd;
     f->embedding=source_tensor("model.embed_tokens.weight");f->head=source_tensor("lm_head.weight");
     f->rope=source_tensor("rotary.cos_sin");f->final_norm=source_tensor("model.norm.weight");
     if(!f->embedding || !f->head || !f->rope || !f->final_norm)return -EINVAL;

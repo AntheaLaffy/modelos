@@ -140,6 +140,7 @@ class FrameworkReview(unittest.TestCase):
             (root / "linux/types.h").write_text("#include <stdint.h>\ntypedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;\n")
             (root / "native-image-data.h").write_text(
                 "#define MOS_NATIVE_IMAGE_BYTES 4096ULL\n"
+                "#define MOS_NATIVE_DEVICE_CORES 170U\n"
                 "static const struct mos_native_tensor_source native_tensor_sources[1];\n"
                 "static const struct mos_native_program_source native_program_sources[1];\n"
                 "static const u8 native_expected_header[176];\n")
@@ -262,16 +263,20 @@ class FrameworkReview(unittest.TestCase):
         self.assertEqual(next(rotary_rows()),struct.pack("<128f",*([1.0]*64+[0.0]*64)))
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary)
-            emit_header(dict(layout=image),root/"data.h")
+            emit_header(dict(layout=image,rotary_producer=dict(device_cores=170)),root/"data.h")
             (root/"check.c").write_text('#include <stdint.h>\ntypedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;\n'
                 '#include "serve/engine/native-image.h"\n#include "data.h"\n'
                 '_Static_assert(sizeof(struct mos_native_model_header)==176,"header");\n'
+                '_Static_assert(MOS_NATIVE_DEVICE_CORES==170,"producer resources");\n'
                 'int main(void){return native_tensor_sources[0].offset!=4096 || '
                 'sizeof(native_tensor_sources)/sizeof(native_tensor_sources[0])!=228 || '
                 'sizeof(native_program_sources)/sizeof(native_program_sources[0])!=29;}\n')
             subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-I",str(Path(__file__).resolve().parents[1]),
                             str(root/"check.c"),"-o",str(root/"check")],check=True)
             subprocess.run([str(root/"check")],check=True)
+            for cores in [0, -1, 65536, True, "170"]:
+                with self.assertRaises(ValueError):
+                    emit_header(dict(layout=image,rotary_producer=dict(device_cores=cores)),root/"data.h")
         for row in image["tensors"]+image["programs"]:
             self.assertNotIn("va",row)
             self.assertLessEqual(row["offset"]+row["bytes"],image["bytes"])
