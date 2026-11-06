@@ -107,7 +107,25 @@ One figure or table per evaluation question, each from section 2's definitions.
 | 3. Scenes on real traces | Many models against vLLM sleep, SGLang and CRIU; offload against Strata; small-model serving against SGLang, vLLM and TensorRT-LLM; cold start. Quiet host | Every plan table filled once from the one image |
 | 4. Final runs and abstract | Two passes, then the abstract | Tables frozen, setup reported to the operator (quote 93) |
 
-If M6 stalls, phases 2 and 3 go ahead on captured programs and the paper says which. Bare metal needs the operator's word before any reboot of g485; ask when phases 1 and 2 have passed. Training (Job) stays design-only in this paper. After the merge, lanes work on the one tree in disjoint paths; `perfaudit` runs daily and reviewers run again after each phase.
+If M6 stalls, phases 2 and 3 go ahead on captured programs and the paper says which. All work and evaluation stay in KVM guests on g485; no real-NIC or bare-metal runs (quote 129). Training (Job) stays design-only in this paper. After the merge, lanes work on the one tree in disjoint paths; `perfaudit` runs daily and reviewers run again after each phase.
+
+**Feature list, in order (quote 130).** One Codex, the continuous Workspace lane, carries this list to the end, then turns to optimization. Each item passes its own tests before the next.
+
+| Order | Feature | Done means |
+|---|---|---|
+| 1 | M6: the full native Step | Every kernel class launched by the OS, decode and prefill at uncaptured batch sizes and lengths, exact gates |
+| 2 | Placement changes with load on the GPU | KV and weights move between VRAM and RAM while serving, through the page-table writer, with exact gates |
+| 3 | M5: offload and many models on one engine | Offload with CPU Ops and load-driven placement; parking and activation as Steps with retained and restoring states |
+| 4 | Owner sleeps when idle | One wake path; idle CPU near zero; first token after idle measured |
+| 5 | UEFI boot from NVMe | The `bare/boot` branch merged; the one image boots that way in QEMU |
+| 6 | Recovery after a GPU fault or reset | Detect, quarantine, reset, replay bring-up, restore Instances, fail or resume Requests; tested by injected faults |
+| 7 | Training (Job) | LoRA forward, backward and optimizer Steps on Qwen3-0.6B, gradients as model objects, a checked loss curve against PyTorch |
+| 8 | Understanding bring-up, not only replaying it | Each replayed operation named and explained, so a change of GPU or firmware is a known edit |
+| 9 | More than one GPU or machine | One owner per device and Steps across devices; tested with what KVM on g485 allows, for example two guests over TCP |
+| 10 | Management and observability | Stats, drain, load and unload of models through one control interface |
+| 11 | Multi-tenant isolation | Last, since quote 41 set isolation aside; the design's isolation contract, enforced and tested |
+
+**One codebase (quote 131).** Only `main` of `yunwei37/modelos` and `modelos/v6.18.57` of `yunwei37/linux` carry work. The NVIDIA fork is used only on the build machine for capture. Every change lands there in small tested commits. No long-lived branches, copies, second images or second build and test paths. The local lanes `m6`, `m5` and `env` stopped on 2026-11-06 and handed over; their branches, the `handoff/*` branches and `bare/boot` are merged and then deleted. A commit cited by a document gets a tag before its branch goes. The goal of the one Codex is the text in `docs/osdi/goal.md`.
 
 **Now: merge into one (quotes 105 and 106).** Every lane stopped on 2026-11-05 at 20:47 UTC and handed over its branches. One lane merges: one image with RM-free bring-up, the owner loop with HTTP and tokenizer, polled TCP, model-object memory and changeable core roles; then one test framework and one runner, with the superseded variants removed. From 22:45 UTC two lanes share the merge on the same tree, in disjoint paths (quote 110): `trim` merges the system and owns the build, `repo` merges the test framework, CI and engineering. Until that merge passes, no other development runs. Afterwards every milestone continues on that one system only.
 

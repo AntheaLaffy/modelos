@@ -359,6 +359,10 @@ def run(job):
                 raise RuntimeError("Frozen kernel changed")
             if inputs.get("capabilities"):
                 verify(inputs["capabilities"])
+            if inputs.get("offload_oracle"):
+                from serve.offload.oracle import execute as source_oracle
+
+                r["offload_oracle"] = source_oracle(job, inputs["offload_oracle"])
             if suite == "perf":
                 from serve.eval.perf import execute
 
@@ -515,13 +519,22 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
             inputs["perf"] = freeze_perf(json.loads(config.read_text()), owned_storage, job)
         if suite == "gpu" and config is not None:
             capabilities = json.loads(config.read_text())
+            offload_config = capabilities.pop("offload_oracle", None)
+            if offload_config is not None:
+                if STOP.exists():
+                    raise RuntimeError(
+                        "Offload source oracle deferred: existing GPU recovery marker " + str(STOP)
+                    )
+                from serve.offload.oracle import freeze as freeze_source_oracle
+
+                inputs["offload_oracle"] = freeze_source_oracle(offload_config, owned_storage)
             native_config = capabilities.pop("native_kernel", None)
             if native_config is not None:
                 import importlib
 
                 native = importlib.import_module("serve.gpu-native.gpu")
                 inputs["native_kernel"] = native.freeze(native_config, owned_storage)
-            if capabilities or native_config is None:
+            if capabilities or (native_config is None and offload_config is None):
                 inputs["capabilities"] = freeze_capabilities(capabilities, owned_storage, job)
         inputs["framework_commit"] = r["repo_commit"]
         save(job / "inputs.json", inputs)
@@ -552,6 +565,8 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
         ]
         if inputs.get("native_kernel"):
             names += ["serve/gpu-native/gpu.py", "serve/gpu-native/fixtures.py"]
+        if inputs.get("offload_oracle"):
+            names += ["serve/offload/oracle.py", "serve/core/strata-bench.py"]
         for name in names:
             dest = source / name
             dest.parent.mkdir(parents=True, exist_ok=True)
