@@ -856,3 +856,92 @@ pub unsafe extern "C" fn mos_native_acquire_pushbuffer(
         Ok(())
     })())
 }
+
+/// One private staging record emitted by the source model forward builder.
+/// kind0=kernel (role names in model::Role),kind1=CAB5 copy. No post occurs.
+#[repr(C)]
+pub struct ModelOp {
+    pub kind: u32,
+    pub role: u32,
+    pub grid: [u32; 3],
+    pub block: [u32; 3],
+    pub shared: u32,
+    pub parameter_bytes: u32,
+    pub source: u64,
+    pub destination: u64,
+    pub copy_bytes: u32,
+    pub reserved: u32,
+    pub parameters: [u8; 1064],
+}
+/// # Safety
+/// forward/last_rows are owner-held current-round inputs; emit synchronously
+/// copies the borrowed record into unpublished owner staging. All referenced
+/// complete object extents and causal indices are validated by that owner.
+/// On ANY error discard the staged round: never post a partial forward graph.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_model_forward(
+    forward: *const crate::model::Forward,
+    last_rows: *const u32,
+    outputs: usize,
+    context: *mut core::ffi::c_void,
+    emit: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const ModelOp) -> i32>,
+) -> i32 {
+    if forward.is_null() || last_rows.is_null() || emit.is_none() {
+        return -22;
+    }
+    let f = unsafe { &*forward };
+    if outputs != f.outputs as usize || outputs > 64 {
+        return -22;
+    }
+    let rows = unsafe { core::slice::from_raw_parts(last_rows, outputs) };
+    let mut rejected = 0;
+    let rc = status(f.build(rows, |op| {
+        let mut record = ModelOp {
+            kind: 0,
+            role: 0,
+            grid: [0; 3],
+            block: [0; 3],
+            shared: 0,
+            parameter_bytes: 0,
+            source: 0,
+            destination: 0,
+            copy_bytes: 0,
+            reserved: 0,
+            parameters: [0; 1064],
+        };
+        match op {
+            crate::model::Op::Kernel(k) => {
+                record.role = k.role as u32;
+                record.grid = k.grid;
+                record.block = k.block;
+                record.shared = k.shared;
+                if k.parameters.len() > record.parameters.len() {
+                    return Err(Error::Bounds);
+                }
+                record.parameter_bytes = k.parameters.len() as u32;
+                record.parameters[..k.parameters.len()].copy_from_slice(k.parameters);
+            }
+            crate::model::Op::Copy {
+                source,
+                destination,
+                bytes,
+            } => {
+                record.kind = 1;
+                record.source = source;
+                record.destination = destination;
+                record.copy_bytes = bytes;
+            }
+        }
+        rejected = unsafe { emit.unwrap()(context, &record) };
+        if rejected == 0 {
+            Ok(())
+        } else {
+            Err(Error::Busy)
+        }
+    }));
+    if rejected != 0 {
+        rejected
+    } else {
+        rc
+    }
+}

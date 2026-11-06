@@ -372,5 +372,16 @@ address; CPU checks compare every byte with a fresh ELF bind for all thirteen
 kernel roles. The host semaphore acquire builder orders an earlier real GPU
 release before a dependent compute or copy Op. The fresh-context component
 gate submits affine output in VRAM, an acquire and a CAB5 readback as one
-stream, and accepts only its final release and exact guarded bytes. This stream
-extension awaits hardware qualification; it is not a full native model Step.
+stream, and accepts only its final release and exact guarded bytes. Source `758038bb` passes this single-post stream gate: 1739 exact affine
+words with guards, an actual GPU acquire and copy release, followed by all
+component and retained-model gates. It is not a full native model Step.
+
+The source forward builder composes each round from current row counts,
+owner-held weight/KV/scratch bindings and causal metadata. It emits embedding,
+metadata, all 28 layers, final normalization, per-Request final-row copies,
+logits and BF16 sampling. Split-K reduction follows the requested current
+geometry. No captured launch sequence is an input. CPU checks bind every
+emitted parameter block to the real ELF entry and construct its QMD, including
+uncaptured B5, 65/513-row and 8192-row inputs. This checks composition and ABI
+only: causal prefill arithmetic, complete-model outputs and performance still
+require the native engine integration and exact GPU gates.
