@@ -17,8 +17,8 @@ launch for the inherited compute channel. The owner posts it through the one
 channel transport and polls the release; this crate does not infer ownership
 or ring an arbitrary doorbell. Local/stack allocation and advanced graph/PDL,
 TMA and CE composition still require the native hardware gate and integration.
-The affine hardware gate qualifies the simple serial path; production
-attention byte equality and a complete native Qwen Step remain unqualified.
+The affine and production attention stage-2 hardware gates qualify the simple
+serial path. A complete native Qwen Step remains unfinished.
 
 `channel::Channel::inherit_fenced` takes exclusive ownership of the initialized
 FIFO/USERD/doorbell aliases only after actual GPU fences prove all preceding
@@ -65,12 +65,13 @@ exports. When that external directory is absent, the test explicitly skips
 that local corpus; the open cubin and invalid-input tests still run. This
 local corpus gate is not a hardware result.
 
-GPU step 3 passes: the uncaptured source-built affine kernel produces all
-1,739 expected words with exact guards and a real GPU release, using owner VRAM
-and the inherited channel in the one Image. Step 4 runs the production attention
-kernel at the new B3 shape, but exact comparison fails on its first 128 BF16
-elements; the other 6,016 match CUDA. The full suite therefore remains failed.
-See the contract's hardware acceptance section for source pins and boundaries.
+GPU steps 3 and 4 pass in the one Image: the uncaptured source-built affine
+kernel produces all 1,739 expected words, and the production attention stage-2
+kernel at the new B3 shape matches all 12,288 CUDA output bytes. Both have exact
+guards and actual GPU releases, using owner VRAM and the inherited channel.
+The same image passes the full unit/build/CPU/GPU suites and Qwen regression.
+See the contract's hardware acceptance section for source pins, shared-RAM cache
+policy and boundaries. Full Qwen serving still uses captured whole programs.
 No second VM runner, build profile or standalone GPU fixture is introduced.
 
 `fixtures.py prepare` builds fresh stage-2 attention inputs from the pinned
@@ -116,6 +117,6 @@ its input header with `fixtures.py header BUNDLE --affine tests/open.cubin
 --output BUILD/native-fixture-data.h`. This contains cubins and fresh tensors,
 not captured commands or QMDs. The engine calls `mos_native_fixture_run` only
 after the producer-owned placement has been activated. Paired producer ownership,
-canonical compilation, full CPU acceptance and native affine equality have
-passed. Production attention equality remains unqualified; host unit success
-is not the GPU gate.
+canonical compilation, full CPU acceptance, native affine and attention equality
+have passed. These two kernel gates do not qualify an arbitrary-shape native
+Qwen inference provider; host unit success alone is not a GPU result.

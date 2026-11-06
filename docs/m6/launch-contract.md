@@ -4,7 +4,8 @@ This is the native module's contract with the owner. Capture supplies evidence
 about the hardware and the production ABI. A native launch receives a cubin,
 arguments, placement and geometry; it does not receive a recorded pushbuffer,
 QMD template or whole-program image. Bring-up remains the qualified M3 replay.
-The existing serving path remains captured until the native GPU gates pass.
+The two native kernel gates below pass. The existing full Qwen serving path
+still uses captured programs; replacing its complete Step is separate work.
 
 ## Evidence and its limits
 
@@ -43,7 +44,8 @@ bytes, banks 0/1/4/7, cache policy 0x0f, CWD membar 3 and dependent-QMD0 set.
 It also resolves 280 prefill `_fwd_kernel` descriptors, including grid 1x16x1,
 block 256x1x1, 255 registers and 66,560 shared bytes. The later stage-2
 specialization has no exact code-location match in this image; it remains
-covered by the independent cubin/CUDA metadata checks, not a native launch.
+covered by independent cubin/CUDA metadata checks and the subsequent native
+B3 equality gate below, rather than that earlier image's code-location join.
 
 ## Compute channel and QMD
 
@@ -189,7 +191,8 @@ CUDA's dependent/latch invalidations are part of that choice, not dead bits.
 The conservative native builder invalidates data, instruction and constants,
 uses CWD L1_SYSMEMBAR (value 1) and a SYS-membar completion release; the
 captured value 3 means L1_MEMBAR, not SYS scope. This policy passes the native
-affine hardware gate below; production attention equality remains unqualified. Method 0x21c supports
+affine and production stage-2 hardware gates below. Other kernel classes and
+advanced execution modes remain unqualified. Method 0x21c supports
 instruction bit 0, data bit 4, constant bit 12; 0x1698 is the NO_WFI form.
 Neither NO_WFI nor descriptor publication substitutes for a dependency fence.
 
@@ -205,11 +208,27 @@ completion, host FIFO completion and completion of a dependent kernel chain.
 
 | Kernel class | What the owner must supply at run time |
 |---|---|
-| Triton attention | Select/compile valid constexpr specializations; build Q/K/V, KV-index and split metadata for arbitrary lengths; pack the witnessed mixed-width arguments; dynamic shared and stage-1/2 dependencies. Finish remaining specialization joins and qualify new shapes. |
+| Triton attention | Stage-2 B3 equality is qualified below. Stage 1 and prefill remain native gaps: select/compile valid constexpr specializations; build Q/K/V, KV-index and split metadata for arbitrary lengths; pack mixed-width arguments; supply dynamic shared and stage dependencies, then qualify new shapes. |
 | Engine CUDA helpers | Construct the actual embedding, QK norm, RoPE, KV-store and activation structs; set grids from live rows/heads; honor PDL `griddepcontrol` dependencies. QK norm's 72-byte struct includes pointer, stride, head-count, epsilon, weight and token fields defined in the upstream source. |
 | RMSNorm/CUTLASS DSL | Preserve tensor-map/layout and extra constants, dynamic shared, barriers and compiler specialization assumptions; test BF16 bytes against the identical compiled entry on stock CUDA. |
 | cuBLAS calling convention | Separate item: cubin loading is insufficient. The observed GEMM takes a 360-byte CUTLASS Params struct; split-K reduction has a 60-byte leading struct plus many pointers/scalars. Learn dimensions, strides, tiles, alpha/beta, workspace/counters and epilogue fields per selected algorithm, with relocation/global constants and all reduction launches. A captured struct for one shape is not an arbitrary-shape ABI. Closed binaries remain local. |
-| Sampling / copies / Step | Torch iterator/reduction structs or open compatible compiled entries; complete reductions and copies; explicit per-Op releases and cross-channel acquires; retain every Program, tensor and KV mapping until its last fence. |
+| Sampling / copies / Step | Torch iterator/reduction structs or open compatible compiled entries; native CE copies and reductions; explicit per-Op releases and cross-channel acquires; retain every Program, tensor and KV mapping until its last fence. |
+
+The engine still needs a run-time kernel catalogue and per-Step argument builders,
+using current batch membership, lengths, routing and placement. The existing C
+exports supply parsing, packing, QMD construction and serial submission; the
+acceptance fixture is not an inference provider. Driver banks, barrier counts,
+stack/local allocation, device symbols (`__assertfail`), PDL/TMA and CE must be
+qualified where a selected entry uses them. A captured Params blob or bucket
+cannot stand in for those builders.
+
+CPU/GPU shared data also needs a publication contract beyond shader-cache flags.
+The native owner currently maps SYS_COH RAM with VER3 PCF 1
+(`REGULAR_RW_ATOMIC_UNCACHED_ACE`); owner VRAM stays cached with PCF 0. This avoids
+GPU L2 retaining old values when CPU code rewrites reused host backing. CWD and
+release membars, shader invalidations and MMU fences are distinct operations;
+none alone establishes every other form of coherence. GPU-resident tensor
+pipelines remain a separate qualification from this shared-host fixture.
 
 ## Hardware acceptance and current evidence
 
@@ -257,14 +276,32 @@ GPU release 73 pass. Program, constants, QMD and pushbuffer are newly allocated
 and mapped owner VRAM. Mapping retirement and channel return complete before
 ordinary Qwen serving, whose existing HTTP/SSE gate also passes.
 
-Native step 4 executes the identical production attention cubin at grid 3x16x1;
-guards and actual release 74 pass. Its byte-exact CUDA comparison **fails**:
-the first 128 of 6,144 BF16 elements are `0x0001`, while the other 6,016 match
-exactly. This localized mismatch remains under investigation; numerical
-acceptance is not relaxed. The complete GPU-suite result is therefore failed,
-and neither production native equality nor a complete native Qwen Step is
-claimed. `trim-native-gpu-r5/done.json` records these boundaries. Unit passes,
-ownership witnesses and CUDA oracles remain distinct from native execution.
+Native step 4 passes in the one image at integration source `83fe6269`, kernel
+SHA256 `674e23de973854c22b9a81a50554b6bdce33a48fc48f7c23fcbd0b5a504ce992`.
+The production `_fwd_kernel_stage2` cubin is unchanged at SHA256
+`49903a4167aed40a380ed9a4d06ff9472e5ce8389e96aa2c763283f5df49c84f`.
+Its grid 3x16x1, block 128x1x1, lengths 65/137/257 and split counts 1/3/8 were
+not captured. All 12,288 output bytes match the same cubin under stock CUDA,
+with output SHA256
+`b247636762dc29eedcfd7efc5be16343cb0f40cbf9422525cf831db495ddd4b6`.
+All four input buffers remain exact before submission and after release 74;
+output guards pass. Affine equality also passes again in this image.
+
+The preceding cached-host attempt differed only in the first 128 BF16 elements,
+all `0x0001`. The successful run deliberately retains VA/backing reuse: affine
+output page 2 and stage-2 mid input page 1 are both VA `0x4000007000`, physical
+`0x107000`. Owner fix `931b126` changes shared RAM's GPU cache policy to PCF 1;
+the exact gate, cubin, geometry and data remain unchanged. Shader invalidations
+alone had not prevented this stale-data case. No numerical tolerance or fresh-VA
+workaround is used.
+
+The complete unit/build/CPU (5% loss) and GPU pipeline passes at that same source
+in `trim-native-owner-r6/done.json`. The GPU suite's
+`trim-native-gpu-r6/done.json` records both the native comparison and the existing
+Qwen 16,644-ID/final-text gate. These are diagnostic acceptance results under the
+plan, not throughput or full-native-Qwen claims. Ordinary Qwen still uses its
+captured whole programs; the class-by-class work above remains necessary for a
+complete native Step at arbitrary batch size and prompt length.
 
 The fixture allocates Program/CB/QMD/push objects from owned VRAM and maps
 coherent RAM Objects for inputs, output and the release word. It publishes only
