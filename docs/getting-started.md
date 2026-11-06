@@ -61,8 +61,9 @@ suites print `/workspaces/modelos/jobs/NAME/done.json`, the success/failure
 marker. Use `--wait` for foreground CPU CI. Raw per-run logs stay outside Git.
 
 The unified suites and CI use the [test plan](test-plan.md): hosted unit checks,
-a dedicated KVM CPU runner, and explicit manifests for GPU capabilities or perf.
-A queued CI job is not a pass. Before M5 all measurements are diagnostic;
+a required local CPU pre-push gate, and explicit manifests for GPU capabilities
+or perf. CPU inputs still require the prepared Workspace; no self-hosted runner
+is registered. Before M5 all measurements are diagnostic;
 `perf` is not evidence of a qualified final plan table. Read
 [the current diagnostic boundaries](proposals/one-system-merge.md) before
 interpreting a number. Baseline SGLang/vLLM/TensorRT-LLM/Strata harnesses remain

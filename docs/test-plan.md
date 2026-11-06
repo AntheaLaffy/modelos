@@ -23,7 +23,7 @@ prefix; there is no implicit private-prefix dependency.
 |---|---|---|
 | `unit` | Rust core objects, memory, Step, cancellation/fences and rings; GPU memory/PTE host tests; Python split TCP/SSE, cumulative/delta IDs, wrong/short streams and TRT final text | No VM. Synthetic HTTP fixtures are not model results. Unit affinity is explicitly diagnostic |
 | `cpu` | Eight full exact HTTP streams, compiled 30-second TCP trace, checked response vectors, object moves, changeable roles, high-RAM object, parked workers, idle ticks, eight-core NMI halt; six malformed/no-disk boots | The **same** kernel and disk, GPU absent. Recorded CPU response fixture, not model arithmetic |
-| `gpu` | CPU acceptance before a short GPU guest; Qwen BF16 complete token and text equality at 128/128 B1 and B64, 64/1 and 512/1, two vectors each | Own original-worker references; no implicit baseline or cold-start series |
+| `gpu` | CPU acceptance (including move/role probes) before a short GPU guest; Qwen BF16 complete token and text equality at 128/128 B1 and B64, 64/1 and 512/1, two vectors each | Own original-worker references; no implicit baseline or cold-start series |
 | `perf` | Upstream SGLang `one_batch_server` closed client and compiled Poisson generator, original-worker vectors, both exact/non-exact goodput, dispatch and SSE qualification | Plan-shaped diagnostic until feature parity, interleaving, quiet host and all repeat/sample conditions pass |
 
 `cpu --loss 5` adds the old 5% netem loss check and requires observed drops.
@@ -118,17 +118,44 @@ still require interleaved systems, corpus/input pins, model/engine versions,
 quiet-host receipts and the plan's sample counts. No GPU performance job is
 part of CI or an implicit `gpu` validation.
 
-## CI and runner placement
+## CI and the required local pre-push check
 
-Every push schedules `unit` on hosted Ubuntu and `cpu` on a dedicated
-`self-hosted, linux, x64, modelos-cpu` runner. Pull requests run hosted unit/lint;
-privileged self-hosted execution is reserved for trusted pushes. CPU requires
-KVM, writable `/dev/kvm`, `/dev/vhost-net`, `/dev/net/tun`, tap administration,
-CPUs 0–23, 32 GiB guest RAM plus host headroom (48 GiB free recommended), QEMU,
-OVMF, pinned build sources and locally supplied licensed assets. Ordinary hosted
-Ubuntu runners do not satisfy this contract. There is no TCG fallback or green
-skip. Register an ephemeral CPU runner in a GPU-free g485 window or an equivalent
-24-CPU/64-GiB KVM guest; until registered the CPU CI job is queued, not passed.
+Every push and pull request runs `unit` and lint on GitHub-hosted Ubuntu.
+Hosted Linux KVM can be enabled with a udev access rule; KVM availability is
+not the reason CPU CI is deferred. **No self-hosted runner is registered**:
+GitHub tokens and runner registration are account actions reserved for the operator.
+
+The current CPU test boots the **same complete image** as GPU serving. Its
+canonical build still needs private Workspace inputs that cannot currently be
+built or fetched on a hosted runner:
+
+| Missing portable input | Current source |
+|---|---|
+| Qualified bring-up capture used to generate aliases | `/workspaces/hw/m3-generic64-capture-r3` |
+| State/family headers and typed bring-up plan | `/workspaces/hw/m3/generic64-boot-build/init/modelos_m3_boot/{state-data.h,family-data.h}` and `/workspaces/hw/m3/generic64-boot-plan.bin` |
+| Captured model/program payload and its qualification manifest | Path named by `/workspaces/hw/m3/generic64-boot-build-done.json` |
+| Tokenizer and compiled text AOT | `/workspaces/models/qwen3-0.6b/hf/tokenizer.json` and components named by `/workspaces/hw/m3/http-components.json` |
+| Prepared host toolchain layout | `/workspaces/serve/toolchain/usr` and `/workspaces/trim/toolchain/usr` |
+
+Linux source and Rust dependencies have public pins. The qualified capture/AOT
+bundle does not yet have a public reproducible build/fetch path; firmware and
+extracted cuBLAS also have locally supplied licensing requirements. No private
+artifact is uploaded to make CI green. A smaller CPU-specific image or changed
+CPU/RAM/network profile would violate the one-image/frozen-setup contract.
+
+Until that input gap is closed, **CPU is a required local pre-push check** in
+the prepared Workspace, with KVM, tap/vhost, CPUs 0–23 and the unchanged 32-GiB
+guest. Use the tracked hook without changing another worktree's Git settings:
+
+```sh
+git -c core.hooksPath="$PWD/tools/git-hooks" push origin HEAD:main
+```
+
+The hook runs `./modelos test unit`, `./modelos build`, then
+`./modelos test cpu --wait`. `MODELOS_PRE_PUSH_BUILD` optionally selects its
+build directory; `JSON_C_PREFIX` remains an explicit host dependency override.
+Commit the intended clean tree first. It starts no GPU job and registers no
+runner. A local CPU receipt is not reported as a hosted CI result.
 
 ## Migrated owner capability checks
 

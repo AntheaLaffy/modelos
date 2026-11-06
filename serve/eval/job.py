@@ -274,9 +274,8 @@ def guest(root, side, cold=False):
                     if not cold:
                         for phase in [0, 1]:
                             assert f"MODEL_GPU_BUCKET phase={phase} batch=64 requests=64" in log
-                if not cold:
-                    assert "ROLE_OBJECT_MOVE_PASS" in log
                 if cpu:
+                    assert "ROLE_OBJECT_MOVE_PASS" in log
                     assert "ROLE_HIGH_RAM_OBJECT_PASS" in log
                     assert log.count("ROLE_AP parked") == 7
                     for core in range(1, 8):
@@ -422,6 +421,7 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
         if suite == "cpu"
         else "complete text HTTP/SSE TCP; server tokenizer and detokenizer",
     )
+    frozen = None
     try:
         build_dir = build_dir.resolve()
         build = json.loads((build_dir / "build-done.json").read_text())
@@ -512,7 +512,7 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
         )
         command = [sys.executable, str(source / "serve/eval/job.py"), "run", str(job)]
         if wait:
-            code = subprocess.call(command, env=env)
+            code = subprocess.call(command, env=env, cwd=source)
             print(job / "done.json", flush=True)
             return code
         with (job / "job.log").open("wb") as log:
@@ -523,6 +523,7 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
                 stdin=subprocess.DEVNULL,
                 start_new_session=True,
                 env=env,
+                cwd=source,
             )
         save(
             job / "queued.json",
@@ -532,6 +533,13 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
         return 0
     except BaseException as error:
         r["error"] = repr(error)
+        if frozen is not None and frozen.is_file() and frozen.stat().st_size > 10 * (1 << 30):
+            r["cleanup"] = dict(
+                disk=str(frozen),
+                bytes=frozen.stat().st_size,
+                reason="large snapshot preparation failed",
+            )
+            frozen.unlink()
         save(job / "done.json", r)
         print(job / "done.json", flush=True)
         return 1

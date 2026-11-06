@@ -86,4 +86,4 @@ raw responses, console logs, disks and per-run evidence stay outside Git.
 The commit/configuration records distinguish framework source from system-image
 source and retain input/source hashes. Pre-M5 runs stay **diagnostic** and do not
 populate final plan tables. A failed gate remains a failed observation even if
-a subsequent stock CUDA health guest passes. Hosted CI queuing is not a CPU pass.
+a subsequent stock CUDA health guest passes. Hosted unit/lint and required local CPU acceptance are separate receipts.

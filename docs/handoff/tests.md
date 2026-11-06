@@ -77,12 +77,35 @@ It executes no tests. No protected link was edited by repo. System-owned
 serve/hw/EVAL.md and KV-FORK.md also need their old controller citations pointed
 at experiments/testing and current instructions at docs/test-plan.md.
 
-## CI placement
+## Hosted CI and required local CPU gate (coordinator correction)
 
-Every push schedules hosted unit/lint and `self-hosted,linux,x64,modelos-cpu`
-CPU CI; untrusted pull requests use hosted checks. CPU needs KVM, tap/vhost,
-CPUs 0–23, 32 GiB guest RAM plus headroom and locally supplied licensed assets.
-Proposed placement: an ephemeral runner during a GPU-free g485 window or an
-equivalent 24-CPU/64-GiB KVM host. No TCG fallback or green skip. A runner not yet
-registered leaves CPU CI queued, not passed. Local CPU acceptance is recorded
-separately from a GitHub CI run.
+No runner is registered, and no GitHub token is requested or used. GitHub-hosted
+Linux can expose KVM with the udev access rule; the blocker is the canonical
+image's private inputs, not KVM availability. Public Linux/Rust pins are fetched,
+but bring-up capture, state/family headers, typed boot plan, captured model/program
+payload, qualification manifests and tokenizer AOT still come from Workspace-only
+paths. The prepared toolchain layout is also not acquired portably. See the exact
+paths in docs/test-plan.md. The same full image includes locally supplied licensed
+firmware/cuBLAS material; repo neither uploads that bundle nor makes a smaller
+CPU-only image or changes the frozen CPU/RAM/network profile.
+
+Hosted CI runs unit/lint. Until the input bundle has a public/reproducible path,
+CPU is a required local pre-push gate. The tracked tools/git-hooks/pre-push calls
+only ./modelos test unit, ./modelos build and ./modelos test cpu --wait. Invoke Git
+with per-command core.hooksPath, so no shared repository/worktree configuration
+or account settings change. The hook clears hook-local Git environment before
+the builder accesses the separate pinned Linux source repository.
+
+## Completed new-image GPU validation
+
+repo-publish-gpu-r2/done.json passed on fresh kernel 4bc6f85b, Linux 35784ffc:
+CPU preflight and all 16644 GPU output tokens plus final text matched the own-worker
+oracle, four required complete HTTP/SSE/TCP shapes, real vendor 0x10de after exit.
+This is a pre-M5 correctness diagnostic, not evidence against the observed latency
+regression. No extra GPU job is queued for this CI policy change.
+
+The GPU gate no longer requires the synthetic ROLE_OBJECT_MOVE_PASS marker;
+that existing move/role/high-RAM/idle/NMI coverage remains mandatory in the CPU
+fixture. Trim can remove synthetic work from the real GPU serving path without
+weakening exact token/text checks. No cause of the regression is inferred here.
+The pinned /workspaces/hw/eval-image and its rebuilding sources are untouched.
