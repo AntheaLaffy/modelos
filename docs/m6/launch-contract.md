@@ -471,9 +471,12 @@ trajectories under stock CUDA and ModelOS. Both first differ from the retained
 original-worker reference at index 18. A bounded CUDA-only diagnostic compares
 the existing attention outputs with the original worker's FlashInfer wrappers
 before substituting those outputs into the same source forward. It records
-wrapper source identities and per-layer differences. The hypothesis still
-needs measurement; no oracle, baseline command or serving kernel is changed
-by that diagnostic.
+wrapper source identities and per-layer differences. In this B1 case,
+substituting only the original attention restores all 128 reference tokens.
+All 3584 layer/round attention comparisons differ at some BF16 elements. This
+establishes the numerical-composition cause for that case; original attention
+and its live CPU plans still need integration into the one serving image.
+The diagnostic changes no oracle, baseline command or serving kernel.
 
 The enlarged provider has executed after actual allocation of its 512 MiB
 scratch, KV and local-storage objects. The full native exact gate still fails

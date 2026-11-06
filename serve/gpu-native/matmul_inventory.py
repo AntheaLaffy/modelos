@@ -113,13 +113,14 @@ def driver_layout(driver, function, device=0):
     raise ValueError(f"Driver handle {function:#x} parameter APIs failed: {errors}")
 
 
-def bind_observed_functions(output, bound):
+def bind_observed_functions(output, bound, name_contains=None, occupancy=False):
     """Query the real driver only after a warm CUDA call/synchronize returned.
 
     CUDA APIs must never run from CUPTI callbacks. The actual launch handle
     disambiguates identical entry names in different modules.
     """
     import ctypes as c
+
     driver = c.CDLL("libcuda.so.1")
     hook = c.CDLL(os.environ["LD_PRELOAD"])
     bind = hook.modelos_bind_function_layout
@@ -128,16 +129,74 @@ def bind_observed_functions(output, bound):
     for file in Path(output).glob("cupti-*.jsonl"):
         for line in file.read_text().splitlines():
             record = json.loads(line)
-            if record["event"] != "launch" or record["phase"] != "warm" or record["function"] in bound:
+            if (
+                record["event"] != "launch"
+                or record["phase"] != "warm"
+                or record["function"] in bound
+            ):
+                continue
+            if name_contains is not None and name_contains not in record["name"]:
                 continue
             function = record["function"]
             layout, registers, shared, api = driver_layout(driver, function)
-            if bind(function, record["name"].encode(), registers, shared,
-                    (c.c_uint * len(layout))(*layout), len(layout) // 2):
+            resource = {}
+            if occupancy:
+                actual = c.c_void_p(function)
+                if api == "cuKernel":
+                    actual = c.c_void_p()
+                    resolve = driver.cuKernelGetFunction
+                    resolve.argtypes = [c.POINTER(c.c_void_p), c.c_void_p]
+                    resolve.restype = c.c_int
+                    status = resolve(c.byref(actual), function)
+                    if status:
+                        raise ValueError(f"Kernel function resolution: CUDA status {status}")
+                blocks = c.c_int()
+                query = driver.cuOccupancyMaxActiveBlocksPerMultiprocessor
+                query.argtypes = [c.POINTER(c.c_int), c.c_void_p, c.c_int, c.c_size_t]
+                query.restype = c.c_int
+                threads = record["block"][0] * record["block"][1] * record["block"][2]
+                status = query(c.byref(blocks), actual, threads, record["dynamic_shared"])
+                if status or blocks.value < 1:
+                    raise ValueError(
+                        f"Kernel occupancy: CUDA status {status},blocks={blocks.value}"
+                    )
+                resource = dict(
+                    max_active_blocks_per_sm=blocks.value,
+                    threads=threads,
+                    dynamic_shared=record["dynamic_shared"],
+                )
+                local = c.c_int()
+                attribute = driver.cuFuncGetAttribute
+                attribute.argtypes = [c.POINTER(c.c_int), c.c_int, c.c_void_p]
+                attribute.restype = c.c_int
+                status = attribute(c.byref(local), 3, actual)
+                if status:
+                    raise ValueError(f"Kernel local bytes: CUDA status {status}")
+                resource["local_bytes"] = local.value
+            if bind(
+                function,
+                record["name"].encode(),
+                registers,
+                shared,
+                (c.c_uint * len(layout))(*layout),
+                len(layout) // 2,
+            ):
                 raise ValueError("Actual driver parameter binding rejected")
             with (Path(output) / "driver-layouts.jsonl").open("a") as stream:
-                stream.write(json.dumps(dict(function=function, name=record["name"],
-                    layout=layout, registers=registers, shared=shared, api=api)) + "\n")
+                stream.write(
+                    json.dumps(
+                        dict(
+                            function=function,
+                            name=record["name"],
+                            layout=layout,
+                            registers=registers,
+                            shared=shared,
+                            api=api,
+                            **resource,
+                        )
+                    )
+                    + "\n"
+                )
             bound.add(function)
 
 

@@ -225,6 +225,26 @@ class FrameworkReview(unittest.TestCase):
               "assert str(m.binding.ROOT)=="+repr(str(root)))
         with tempfile.TemporaryDirectory() as temporary:
             subprocess.run([sys.executable,"-I","-c",code],cwd=temporary,check=True)
+            other=root/"serve/gpu-native/attention_inventory.py"
+            subprocess.run([sys.executable,"-I",str(other),"--help"],cwd=temporary,check=True,stdout=subprocess.DEVNULL)
+
+    def test_attention_inventory_requires_every_case_and_complete_argument_metadata(self):
+        import importlib
+        module=importlib.import_module("serve.gpu-native.attention_inventory")
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            records=[dict(event="launch",phase=module.label(case),name="flashinfer::fixture",
+                parameters=[dict(offset=0,size=8,hex="00"*8)]) for case in module.CASES]
+            raw=root/"cupti-fixture.jsonl"
+            raw.write_text("".join(json.dumps(r)+"\n" for r in records))
+            workload=dict(pass_=True,records=[dict(label=module.label(c),plans={}) for c in module.CASES])
+            (root/"workload.json").write_text(json.dumps(workload))
+            self.assertTrue(module.summarize(root)["pass_"])
+            raw.write_text("".join(json.dumps(r)+"\n" for r in records[:-1]))
+            with self.assertRaises(ValueError):module.summarize(root)
+            records[0]["parameters"][0]["hex"]="00"
+            raw.write_text("".join(json.dumps(r)+"\n" for r in records))
+            with self.assertRaises(ValueError):module.summarize(root)
 
     def test_failed_native_oracle_retains_results_but_removes_reproducible_stock_inputs(self):
         import importlib

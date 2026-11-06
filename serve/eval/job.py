@@ -508,6 +508,8 @@ def enqueue(job, inputs, wait, commit):
         names += ["serve/gpu-native/gpu.py", "serve/gpu-native/fixtures.py",
                   "serve/gpu-native/model_oracle.py", "serve/gpu-native/matmul_inventory.py",
                   "serve/kernels/capture.c", "serve/kernels/capture-elf.h", "serve/eval/baselines.py"]
+        if inputs["native_kernel"].get("attention_inventory"):
+            names += ["serve/gpu-native/attention_inventory.py"]
         if inputs["native_kernel"].get("linear_check"):
             # The component's compiled binding records every actual Rust
             # builder source, and checks those identities in the stock guest.

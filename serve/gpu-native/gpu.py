@@ -38,6 +38,8 @@ def freeze(config, storage):
     result = dict(bundle=str(target), sha256=pin)
     if config.get("matmul_inventory"):
         result["matmul_inventory"] = importlib.import_module("serve.gpu-native.matmul_inventory").freeze(config["matmul_inventory"],storage)
+    if config.get("attention_inventory"):
+        result["attention_inventory"] = importlib.import_module("serve.gpu-native.attention_inventory").freeze(config["attention_inventory"],storage)
     if config.get("linear_check"):
         result["linear_check"] = importlib.import_module("serve.gpu-native.linear_check").freeze(config["linear_check"],storage)
     if config.get("rotary_oracle") is not None:
@@ -354,6 +356,15 @@ def oracle_script(root, data, config):
         commands.append(shlex.join(["/workspaces/venvs/perf-sglang/bin/python",
             str(Path(__file__).with_name("matmul_inventory.py")),"produce",str(data/"matmul-inventory"),
             "--manifest",tool["manifest"],"--sha256",tool["sha256"]]))
+    if config.get("attention_inventory"):
+        tool=config["attention_inventory"]
+        from serve.eval.baselines import command as baseline_command
+        _, cuda_environment = baseline_command("sglang-stock", data, cache, Path(__file__).parents[2])
+        commands.append("export " + shlex.join([key+"="+cuda_environment[key]
+            for key in ("CUDA_HOME", "PATH", "LD_LIBRARY_PATH")]))
+        commands.append(shlex.join(["/workspaces/venvs/perf-sglang/bin/python",
+            str(Path(__file__).with_name("attention_inventory.py")),"produce",str(data/"attention-inventory"),
+            "--manifest",tool["manifest"],"--sha256",tool["sha256"]]))
     if config.get("linear_check"):
         tool=config["linear_check"]
         from serve.eval.baselines import command as baseline_command
@@ -399,7 +410,7 @@ def oracle(job, config):
         with Path("/workspaces/gpu.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             with launch(stock.payload(root), root, profile="small", lock_held=True) as vm:
-                deadline = time.monotonic() + (600 if worker_config or config.get("linear_check") else 90)
+                deadline = time.monotonic() + (600 if worker_config or config.get("linear_check") or config.get("attention_inventory") else 90)
                 while True:
                     log = (root / "eval-boot.log").read_text(errors="replace")
                     ready = "The server is fired up and ready to roll!" if worker_config else "PERF_JOB_EXIT=0"
@@ -428,6 +439,14 @@ def oracle(job, config):
             if check.get("pass_") is not True:
                 raise AssertionError("Source linear component arithmetic failed")
             result["linear_check"] = check
+        if config.get("attention_inventory"):
+            inventory=json.loads((data/"attention-inventory/inventory.json").read_text())
+            if inventory.get("pass_") is not True:
+                raise AssertionError("Original attention inventory failed")
+            result["attention_inventory"] = dict(cases=len(inventory["workload"]["records"]),
+                launches=len(inventory["launches"]),bytes=inventory["bytes"],
+                receipt_sha256=fixture_module().digest(data/"attention-inventory/inventory.json"),
+                boundary=inventory["boundary"])
         if fixture_module().digest(data / "cuda-output.bin") != result["output_sha256"]:
             raise AssertionError("CUDA output changed")
         for kind in ("wmma", "argmax"):
