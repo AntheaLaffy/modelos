@@ -399,3 +399,34 @@ are neither128 flushes exactly nor the total NIC notifications: regular polls
 also publish. Default shape medians above precede all profiling clock activation.
 Evidence: merge-drain-cpu-r1 and merge-drain-gpu-r1 under the shared job directory;
 raw measure-*-requests.jsonl records all40 default and4 profile samples per side.
+
+
+## Borrowed SSE serializer (rev-serve-10)
+
+Source34b8eb9, Linux6636bb507, kernel8dec75f6, textAOT0eeed46d compiles typed
+borrowed IDs/text directly through a slice-backed Cursor into the existing
+bridge buffer. It removes intermediate JSON Value/Vec ownership, retaining
+cumulative snapshots, JSON escaping, null/length/abort terminal fields and
+explicit Request drop. No dependency version changed; serde1.0.229 was already
+locked transitively. Offline check, strict Clippy and formatting pass.
+
+Full CPU loss/negative-image and canonical GPU gates pass. Same shared symmetric
+measurement protocol as the preceding drain candidate:40 default requests then
+4 separately profiled requests per side,91542 exact IDs/final texts each.
+Default median complete HTTP/SSE latency (ten requests per shape), milliseconds:
+
+| Shape | New | Control |
+|---|---:|---:|
+| 128/128 B1 | 169.792 | 171.117 |
+| 128/128 B64 | 351.167 | 355.103 |
+| 64/1 B1 | 2.000 | 2.142 |
+| 512/1 B1 | 4.824 | 4.931 |
+
+Separately profiled B64 text envelope time is10.574575ms versus17.216824ms in
+the preceding drain candidate; GPU work overlaps this component, so this is
+not an equal wall-throughput gain. B64 has8256 events and320 explicit flushes,
+including control/input/backpressure; normal polls also publish to the NIC.
+No cold number is transferred to this changed AOT binary. Encoder and events
+still share one serialized instance; rev-serve-11 remains open. Evidence stays
+in merge-json-cpu-r1/merge-json-gpu-r1 under the shared job directory. All counts
+and medians are pre-M5 diagnostics, with no final performance/SLO claim.
