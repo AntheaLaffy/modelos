@@ -164,7 +164,7 @@ for n in json.load(open(sys.argv[1]))['nodes']:
     let mut count = 0;
     for line in std::str::from_utf8(&output.stdout).unwrap().lines() {
         let f: Vec<_> = line.split_whitespace().collect();
-        let v: Vec<u64> = f[..11].iter().map(|s| s.parse().unwrap()).collect();
+        let v: Vec<u64> = f[..14].iter().map(|s| s.parse().unwrap()).collect();
         let g = WmmaGemm {
             rows: v[0] as u32,
             columns: v[1] as u32,
@@ -177,7 +177,8 @@ for n in json.load(open(sys.argv[1]))['nodes']:
         };
         let l = g.reduction().unwrap();
         assert_eq!(l.grid, [v[8] as u32, v[9] as u32, v[10] as u32]);
-        let expected: Vec<u8> = f[11]
+        assert_eq!([v[11], v[12], v[13]], [32, 16, 1]);
+        let expected: Vec<u8> = f[14]
             .as_bytes()
             .chunks_exact(2)
             .map(|s| u8::from_str_radix(std::str::from_utf8(s).unwrap(), 16).unwrap())
