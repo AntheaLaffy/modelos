@@ -228,8 +228,7 @@ pub unsafe extern "C" fn mos_native_pushbuffer(qmd_address: u64, push: *mut u32)
 /// out and aliases are valid/aligned and disjoint. The caller holds the
 /// platform's exclusive channel lease after actual GPU fences for ALL earlier
 /// submissions, and preserves every mapping lifetime. USERD cursors alone do
-/// not prove completion. This legacy entry additionally checks GPGet=GPPut;
-/// use channel_init_fenced for the Blackwell owner ledger handoff.
+/// not prove completion; no GPGet writeback is assumed.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_channel_init(
     out: *mut crate::channel::Channel,
@@ -239,27 +238,7 @@ pub unsafe extern "C" fn mos_native_channel_init(
         if out.is_null() || aliases.is_null() {
             return Err(Error::Invalid);
         }
-        let channel = unsafe { crate::channel::Channel::inherit(ptr::read(aliases)) }?;
-        unsafe { ptr::write(out, channel) };
-        Ok(())
-    })())
-}
-/// # Safety
-/// Same pointer/ownership/fence preconditions as channel_init. expected_put is
-/// backed by the platform owner's completed-submission ledger. No USERD GPGet
-/// read or write is performed; a changed GPPut rejects this handoff.
-#[no_mangle]
-pub unsafe extern "C" fn mos_native_channel_init_fenced(
-    out: *mut crate::channel::Channel,
-    aliases: *const crate::channel::Aliases,
-    expected_put: u32,
-) -> i32 {
-    status((|| {
-        if out.is_null() || aliases.is_null() {
-            return Err(Error::Invalid);
-        }
-        let channel =
-            unsafe { crate::channel::Channel::inherit_fenced(ptr::read(aliases), expected_put) }?;
+        let channel = unsafe { crate::channel::Channel::inherit_fenced(ptr::read(aliases)) }?;
         unsafe { ptr::write(out, channel) };
         Ok(())
     })())

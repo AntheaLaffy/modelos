@@ -28,7 +28,14 @@ pub struct Channel {
     value: u32,
 }
 impl Channel {
-    fn validate(a: &Aliases) -> Result<()> {
+    /// # Safety
+    /// Bring-up and every previously submitted Op have completed through actual
+    /// GPU completion/release fences. The caller holds an exclusive owner lease
+    /// and these correctly attributed mappings for this Channel's lifetime.
+    /// Reading a producer/consumer cursor is not proof of this precondition.
+    /// Blackwell does not publish GPGet at USERD+0x88. The owner must not submit
+    /// elsewhere until this channel's last release completes and it is returned.
+    pub unsafe fn inherit_fenced(a: Aliases) -> Result<Self> {
         if a.fifo.is_null()
             || a.userd.is_null()
             || a.doorbell.is_null()
@@ -42,40 +49,9 @@ impl Channel {
         {
             return Err(Error::Invalid);
         }
-        Ok(())
-    }
-    /// Legacy handoff with an additional GPGet equality check, for mappings
-    /// whose USERD GPGet writeback is actually supported. Not the Blackwell path.
-    /// # Safety
-    /// Same actual GPU fence/exclusive mapping preconditions as inherit_fenced;
-    /// cursor equality alone does not prove preceding work is complete.
-    pub unsafe fn inherit(a: Aliases) -> Result<Self> {
-        Self::validate(&a)?;
-        let get = unsafe { read_volatile(a.userd.add(0x88 / 4)) };
         let put = unsafe { read_volatile(a.userd.add(0x8c / 4)) };
-        if get >= a.entries || put >= a.entries {
+        if put >= a.entries {
             return Err(Error::Invalid);
-        }
-        if get != put {
-            return Err(Error::Busy);
-        }
-        unsafe { Self::inherit_fenced(a, put) }
-    }
-    /// # Safety
-    /// Bring-up and every previously submitted Op have completed through actual
-    /// GPU completion/release fences. expected_put is the owner ledger's fenced
-    /// producer cursor, not merely an unfenced observation of GPPut. The caller
-    /// holds an exclusive owner lease and these correctly attributed mappings.
-    /// Blackwell does not publish GPGet at USERD+0x88. The owner must not submit
-    /// elsewhere until this channel's last release completes and it is returned.
-    pub unsafe fn inherit_fenced(a: Aliases, expected_put: u32) -> Result<Self> {
-        Self::validate(&a)?;
-        let put = unsafe { read_volatile(a.userd.add(0x8c / 4)) };
-        if put >= a.entries || expected_put >= a.entries {
-            return Err(Error::Invalid);
-        }
-        if put != expected_put {
-            return Err(Error::Busy);
         }
         fence(Ordering::Acquire);
         Ok(Self {

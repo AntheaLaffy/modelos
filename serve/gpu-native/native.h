@@ -41,14 +41,10 @@ struct mos_native_channel {
 };
 int mos_native_requirements(const u8 *, size_t, const u8 *, size_t,
                             struct mos_native_prepared *);
-/* Both constructors require the platform's exclusive lease and actual GPU
- * completion fences for every earlier submission. The legacy init also checks
- * USERD GPGet=GPPut, for hardware where that writeback is qualified.
- * Blackwell uses init_fenced: expected_put comes from the owner's fenced ledger;
- * live GPPut must match. Only the pending Op's actual release restores credit. */
+/* Requires the platform's exclusive lease and actual GPU completion fences
+ * for every earlier submission. Does not infer idleness from USERD GPGet.
+ * After init only one Op may be pending; its actual release restores credit. */
 int mos_native_channel_init(struct mos_native_channel *, const struct mos_native_channel_aliases *);
-int mos_native_channel_init_fenced(struct mos_native_channel *,
-                                  const struct mos_native_channel_aliases *, u32 expected_put);
 int mos_native_post(struct mos_native_channel *, u64 push, u32 words,
                     u32 *release, u32 value, u64 *ticket);
 int mos_native_poll(struct mos_native_channel *, u64 ticket);

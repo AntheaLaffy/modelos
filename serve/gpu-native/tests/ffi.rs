@@ -129,8 +129,8 @@ fn c_channel_exports_use_the_same_completion_state() {
     use modelos_gpu_native::{
         channel::{Aliases, Channel},
         ffi::{
-            mos_native_channel_init, mos_native_channel_init_fenced, mos_native_poll,
-            mos_native_post, mos_native_put, mos_native_requirements,
+            mos_native_channel_init, mos_native_poll, mos_native_post, mos_native_put,
+            mos_native_requirements,
         },
     };
     let blob = std::fs::read("tests/open.cubin").unwrap();
@@ -163,17 +163,8 @@ fn c_channel_exports_use_the_same_completion_state() {
         token: 5,
     };
     let mut state = MaybeUninit::<Channel>::uninit();
-    userd[0x8c / 4] = 4;
     assert_eq!(
         unsafe { mos_native_channel_init(state.as_mut_ptr(), &aliases) },
-        -11
-    );
-    assert_eq!(
-        unsafe { mos_native_channel_init_fenced(state.as_mut_ptr(), &aliases, 3) },
-        -11
-    );
-    assert_eq!(
-        unsafe { mos_native_channel_init_fenced(state.as_mut_ptr(), &aliases, 4) },
         0
     );
     let mut state = unsafe { state.assume_init() };
@@ -184,7 +175,7 @@ fn c_channel_exports_use_the_same_completion_state() {
         0
     );
     assert_eq!(unsafe { mos_native_poll(&mut state, ticket) }, 0);
-    assert_eq!(unsafe { mos_native_put(&state) }, 5);
+    assert_eq!(unsafe { mos_native_put(&state) }, 1);
     release = 73;
     std::hint::black_box(&mut release);
     assert_eq!(unsafe { mos_native_poll(&mut state, ticket) }, 1);

@@ -166,12 +166,9 @@ actual completion credit. Blackwell `gb100/dev_ram.h` publishes RAMFC GPGet
 observes USERD+0x88 staying zero after four completed setup submissions while
 GPPut and owner PUT both reach four; it is not a qualified progress word.
 
-`Channel::inherit_fenced(aliases, expected_put)` therefore requires the exclusive
-platform lease, the ledger's completed producer cursor, and
+`Channel::inherit_fenced` therefore requires the exclusive platform lease and
 actual GPU completion fences for **all** previous submissions. It inherits the
-range-checked current GPPut only when it matches that cursor, without
-reading/writing USERD+0x88. The C entry is `mos_native_channel_init_fenced`;
-the legacy init retains its extra GPGet equality check for qualified mappings. The native path
+range-checked current GPPut without reading/writing USERD+0x88. The native path
 keeps at most one Op in flight; only its GPU-written release permits the next
 post, so each preceding FIFO entry is consumed before reuse, including wrap.
 The platform must establish these fence preconditions before handing off and
