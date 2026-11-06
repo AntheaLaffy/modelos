@@ -17,6 +17,27 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_optional_native_response_receipt_does_not_shadow_stream_token_ids(self):
+        from unittest.mock import Mock
+        case=dict(batch=1,input_length=65,outputs=2,text="hello",output_ids=[10,11],output_text="world")
+        with tempfile.TemporaryDirectory() as temporary:
+            path=Path(temporary)/"observed.json"
+            for observed in [None,path]:
+                connection=Mock()
+                response=connection.getresponse.return_value
+                response.status=200
+                response.readline.side_effect=[
+                    b'data: {"output_ids":[10],"text":"wor"}\n',
+                    b'data: {"output_ids":[10,11],"text":"world","meta_info":{"finish_reason":{"type":"length"}}}\n',
+                    b'data: [DONE]\n']
+                gate=Mock()
+                with patch.object(job.http.client,"HTTPConnection",return_value=connection),patch.object(job,"ORACLE",gate):
+                    result=job.request("fixture",case,observed_path=observed)
+                self.assertEqual(result["tokens"],2)
+                gate.check.assert_called_once_with([10,11],"world",[10,11],"world",True)
+                if observed is not None:
+                    self.assertEqual(json.loads(path.read_text())["output_ids"],[[10,11]])
+
     def test_native_original_worker_oracle_requires_complete_batch_and_immutable_model(self):
         import importlib
         import copy

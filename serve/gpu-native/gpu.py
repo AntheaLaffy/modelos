@@ -268,7 +268,7 @@ def replay(job, config, oracle_result):
                             for case_index, case in enumerate(cases):
                                 try:
                                     result["model_cases"].append(controller.request(vm.host, case,
-                                        observed=root / f"model-case-{case_index}-observed.json"))
+                                        observed_path=root / f"model-case-{case_index}-observed.json"))
                                 except Exception as error:
                                     raise RuntimeError(f"Native model case {case_index} failed: {error!r}") from error
                         result["native_model_exact_tokens"] = sum(case["tokens"] for case in result["model_cases"])
