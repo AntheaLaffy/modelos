@@ -92,3 +92,14 @@ Historical production, engine and native-image launchers now live under
 runs. Frozen stock-Linux baseline workers and their preparation settings stay
 unchanged. Rebuilding the pinned old GPU comparator requires its recorded
 original revision and prepared inputs; the archive preserves that source.
+
+The canonical native build takes the semantic model/kernel manifest and the
+paired bootstrap manifest pinned in `serve/image/inputs.json`. The bootstrap
+input is prepared by `serve/image/native_boot.py` from a successful existing
+producer receipt; the build rechecks both recordings and compiles the idle
+channel/arena handoff. No captured serving program or generated capture-state
+header is linked into the consumer. Capture tools and the pinned comparison
+image remain independent producer/control inputs. Public acquisition of all
+local bootstrap/fixture bytes is still required for a clean-machine build;
+CPU acceptance remains a local pre-push requirement until those inputs are
+available to hosted CI.

@@ -29,8 +29,8 @@ void __noreturn role_service(void) {
         role_panic("ROLE_GPU_NATIVE_ERROR %d\n", rc);
     struct m3_native_context native;
     if (role_has_gpu && !m3_gpu_native_context(&native)) {
-        /* A component check cannot silently fall through to the old captured
-         * model. The source-defined whole-model engine is the next integration. */
+        /* Component-only inputs must never enter serving. The canonical Image
+         * contains semantic inputs for the source-defined whole-model engine. */
         pr_info("ROLE_NATIVE_COMPONENTS_READY full_step=0\n");
         int present=mos_native_model_input_present();
         if(present<0)role_panic("ROLE_NATIVE_MODEL_INPUT_ERROR %d\n",present);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble the qualified M3 B64 program with the M4 role platform privately."""
+"""Build the one source-native ModelOS image and its semantic model input."""
 
 import argparse
 import fcntl
@@ -14,7 +14,8 @@ from serve.offload.prepare import prepare as prepare_offload
 from serve.boot.firmware import prepare as prepare_nic_firmware
 from serve.image.disk import prepare as prepare_disk
 from serve.image.source import source_tree
-from serve.image.native_image import emit_header as emit_native_header, HEADER as NATIVE_HEADER
+from serve.image.native_image import emit_header as emit_native_header, emit_core as emit_native_core, HEADER as NATIVE_HEADER
+from serve.image.native_boot import prepare as prepare_native_boot
 from serve.eval.result import source_identity
 from serve.image.text import prepare as prepare_text
 from serve.eval.artifacts import tree_digest
@@ -52,7 +53,6 @@ os.environ["PATH"] = (
 os.environ["BISON_PKGDATADIR"] = "/workspaces/trim/toolchain/usr/share/bison"
 os.environ["HOSTCFLAGS"] = "-I" + str(tc / "include")
 os.environ["HOSTLDFLAGS"] = "-L" + str(tc / "lib/x86_64-linux-gnu")
-M3 = Path("/workspaces/hw/m3")
 
 
 def run(cmd, **kw):
@@ -70,11 +70,8 @@ pins = dict(
     if line and not line.startswith("#")
 )
 image_inputs = json.loads((REPO / "serve/image/inputs.json").read_text())
-placement = image_inputs["placement"]
-placement_dir = Path(placement["directory"])
-for name, sha in placement["files"].items():
-    if digest(placement_dir / name) != sha:
-        raise ValueError("Changed placement input: " + name)
+native_boot = image_inputs["native_boot"]
+boot_plan, boot_report = prepare_native_boot(native_boot, OUT / "native-boot")
 native = image_inputs["native_kernel"]
 model = image_inputs["native_model"]
 model_dir = Path(model["directory"])
@@ -101,14 +98,10 @@ SRC = source_tree(
     pins,
     explicit=a.linux_source is not None,
 )
-# Data headers are immutable local artifacts; CPU adapter sources are canonical.
-source = M3 / "generic64-boot-build/init/modelos_m3_boot"
-for n in ["state-data.h", "family-data.h"]:
-    shutil.copyfile(source / n, GPU / n)
-shutil.copyfile(placement_dir / "bringup-aliases.h", GPU / "bringup-aliases.h")
-(GPU / "generic-engine.h").write_text(
-    '#include "' + str(REPO / "serve/gpu-l1/generic/engine.h") + '"\n'
-)
+# Serving has only the source-native provider. Old capture headers remain in
+# their producer/control trees, rather than entering the consumer build.
+for obsolete in ["state-data.h", "family-data.h", "bringup-aliases.h", "generic-engine.h"]:
+    (GPU / obsolete).unlink(missing_ok=True)
 (GPU / "core.h").write_text((REPO / "serve/core/core.h").read_text())
 (GPU / "production.c").write_text('#include "' + str(HERE / "restore.c") + '"\n')
 for name, path in [
@@ -142,7 +135,7 @@ shutil.copyfile(REPO / "serve/hw/m3/native-context.h", GPU / "native-context.h")
 core = GPU / "core"
 (core / "freestanding").mkdir(parents=True, exist_ok=True)
 # Compile the canonical Rust source. Identity is the sole generated source.
-shutil.copyfile(M3 / "generic64-core/image.rs", GPU / "image.rs")
+emit_native_core(model_manifest, model_header, boot_report["owner"]["vram_bytes"], GPU / "image.rs")
 offload_payload, offload_objects, offload_provenance = prepare_offload(REPO, GPU / "offload")
 (GPU / "image.c").write_text(
     '#include "'
@@ -155,10 +148,7 @@ offload_payload, offload_objects, offload_provenance = prepare_offload(REPO, GPU
     + str(HERE / "image.c")
     + '"\n'
 )
-# No captured artifact or new GPU kernel is committed. Disk has tokenizer,
-# original program/weights payload, and M3 typed bring-up tape.
-built = json.loads((M3 / "generic64-boot-build-done.json").read_text())
-assert built["pass_"]
+# The disk contains tokenizer, semantic weights/programs and bootstrap only.
 reference = json.loads(Path("/workspaces/hw/eval-image/text-reference.json").read_text())[0]
 inputs = reference["input_ids"]
 outputs = reference["output_ids"]
@@ -169,8 +159,8 @@ outputs = reference["output_ids"]
 segments = [
     (1, 0x300000000, Path("/workspaces/models/qwen3-0.6b/hf/tokenizer.json")),
     (2, 0x9800000, OUT / "fixture.bin"),
-    (3, 0x100000000, Path(built["payload"])),
-    (4, 0x200000000, placement_dir / "plan.bin"),
+    (3, 0x100000000, model_dir / model_manifest["payload"]["file"]),
+    (4, 0x200000000, boot_plan),
     (5, 0x600000000, offload_payload),
 ]
 arenas = [
@@ -313,8 +303,10 @@ receipt.write_text(
             source_identity=identity,
             text_component=text_provenance,
             offload_component=offload_provenance,
-            placement_component=placement,
+            placement_component=boot_report,
+            native_boot=native_boot,
             native_gpu=True,
+            source_native=True,
             native_kernel=native,
             native_model=model,
             nic_firmware=nic_firmware,

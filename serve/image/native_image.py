@@ -310,3 +310,28 @@ def emit_header(manifest, output):
         )
     lines.append("};")
     Path(output).write_text("\n".join(lines) + "\n")
+
+
+def emit_core(manifest, header, device_bytes, output):
+    """Bind core identity/accounting to semantic inputs and the owned pool.
+
+    The native provider preallocates its KV/scratch pool on activation, so
+    requests do not charge another fictitious fixed VRAM allocation per slot.
+    Actual storage and aggregate KV-slot admission remain owner responsibilities.
+    """
+    numerical = validate_numerics(manifest.get("numerical"))
+    values = HEADER.unpack(header)
+    if (values[0:3] != (b"MOSNAT01", 2, PAGE) or values[15:17] != (1, numerical["max_kv_splits"])
+        or values[17] != bytes.fromhex(numerical["configuration_sha256"])):
+        raise ValueError("Different semantic input header")
+    minimum = manifest["layout"]["weights_bytes"] + manifest["layout"]["rope_bytes"]
+    minimum += 28 * 2 * 16385 * 2048 + (512 + 64 + 16) * (1 << 20)
+    if type(device_bytes) is not int or not minimum <= device_bytes <= 32 << 30 or device_bytes % PAGE:
+        raise ValueError("Native owned VRAM pool cannot admit model capacities")
+    identity = "const IMAGE_ID:Identity=Identity{weights:" + str(list(values[10]))
+    identity += ",code:" + str(list(values[12])) + ",layout:2,platform:120,adapter:3};\n"
+    bounds = ("const IMAGE_BOUNDS:Envelope=Envelope{host:24<<30,device:" + str(device_bytes)
+              + ",weights_host:4<<30,weights_device:" + str(device_bytes)
+              + ",request_host:1<<20,request_device:0,max_prompt:1024,max_output:128,"
+                "max_sequence:1152,vocab:151936,max_batch:64,prefill_quantum:1024};\n")
+    Path(output).write_text(identity + bounds)

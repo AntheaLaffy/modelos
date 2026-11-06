@@ -521,3 +521,23 @@ text are checked; timing still ends at the first token. Truncating the expected
 128-token text to a one-token request is not accepted as a text gate. Warm
 control receipts may be reused only with matching host boot ID, frozen control
 file hashes and exact corpus hash; changed or incomplete receipts are rejected.
+
+Canonical build promotion: the default MOSGPU01 disk now contains the semantic
+ModelImage and the independently paired idle-channel bootstrap. It has the
+same hash as the qualified native input disk. Serving has one source-native
+provider; the captured provider and generated state/family/alias tables are
+removed from the consumer build. The fixed control and capture/rebuild helpers
+remain preserved as comparison/producer inputs. Core identity comes from the
+semantic weight/program hashes. The producer-owned VRAM pool is charged once
+for activation's preallocated KV/scratch storage, rather than charging a second
+fixed VRAM allocation for every Request. ObjectMemory remains authoritative
+for real storage, and the provider still bounds aggregate live KV slots.
+
+`serve/image/native_boot.py` promotes successful paired producer records into
+hash-identified immutable local input files, then revalidates and recompiles
+them for the build. The tracked input catalogue pins the asset manifest and
+compiled plan, rather than a run directory. Only bootstrap uses recorded
+addresses; serving arguments, mappings and Steps remain owner-built. A default
+GPU acceptance must identify native Steps and reject captured-bucket markers.
+Canonical promotion requires its own complete build/CPU/GPU validation; the
+earlier native-context measurements alone do not qualify that promotion.

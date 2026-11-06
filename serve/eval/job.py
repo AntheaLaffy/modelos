@@ -283,10 +283,19 @@ def guest(root, side, cold=False, *, cold_full_text=False):
             if role:
                 log = (root / "eval-boot.log").read_text(errors="replace")
                 if not cpu:
-                    assert "M3_BOOT_PROTOCOL_PASS" in log and "M3_GENERIC_SERVICE_READY" in log
-                    if not cold:
-                        for phase in [0, 1]:
-                            assert f"MODEL_GPU_BUCKET phase={phase} batch=64 requests=64" in log
+                    assert "M3_BOOT_PROTOCOL_PASS" in log
+                    if boot["build"].get("source_native"):
+                        assert "M3_NATIVE_CONTEXT_INHERIT" in log and "M6_NATIVE_MODEL_LOADED" in log
+                        assert "MODEL_GPU_BUCKET" not in log and "M3_GENERIC_SERVICE_READY" not in log
+                        if not cold:
+                            assert "M6_NATIVE_STEP_POST phase=0 rows=8192 requests=64" in log
+                            assert "M6_NATIVE_STEP_POST phase=1 rows=64 requests=64" in log
+                        r["source_native"] = True
+                    else:
+                        assert "M3_GENERIC_SERVICE_READY" in log
+                        if not cold:
+                            for phase in [0, 1]:
+                                assert f"MODEL_GPU_BUCKET phase={phase} batch=64 requests=64" in log
                 if cpu:
                     assert "ROLE_OBJECT_MOVE_PASS" in log
                     assert "ROLE_HIGH_RAM_OBJECT_PASS" in log

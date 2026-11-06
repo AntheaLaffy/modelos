@@ -1,12 +1,4 @@
 {
-  "placement": {
-    "directory": "/workspaces/modelos/assets/qwen3-0.6b-owner-v2",
-    "files": {
-      "plan.bin": "0a49cc8c07fb1816786d1c36bf0ea90fd8a8c1532a0d1571bf9fefc1bbf0563e",
-      "bringup-aliases.h": "4ddc9d0860bd5cf6c5d0cc799d1673fac1d5af3c93e2fe5843c5419994d43d56",
-      "owner.json": "ea20fcea35ccee1b0515c2188c1868447fe07d8039e9d4f05643cb575169f6aa"
-    }
-  },
   "native_kernel": {
     "bundle": "/workspaces/modelos/assets/native-kernels-r1",
     "sha256": "a7c270829924c7b0d37bbf9522c32d2c47438e9130268ad6362ff138da76eb47"
@@ -14,5 +6,10 @@
   "native_model": {
     "directory": "/workspaces/modelos/assets/qwen3-0.6b-native-image-r9",
     "manifest_sha256": "9e0c7f77e6e0d87187d5d91d696ac1b2760415b409d38d8037a1a5c90ed84173"
+  },
+  "native_boot": {
+    "directory": "/workspaces/modelos/assets/native-bootstrap-r1",
+    "manifest_sha256": "96e038e1ec35f60b1ba5e1c912cf2e363794b0bdd43b4c7321110aff23817cfc",
+    "plan_sha256": "d1b236bfb12df79825f67db671a657ec33c7864c7615f76e2a11279a9ac8d1fd"
   }
 }
