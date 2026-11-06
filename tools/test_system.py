@@ -73,6 +73,9 @@ def main():
             ],
             check=True,
         )
+        subprocess.run(
+            [sys.executable, "-m", "unittest", "tests.test_framework"], cwd=ROOT, check=True
+        )
         result["pass_"] = True
     except BaseException as error:
         result["error"] = repr(error)

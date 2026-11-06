@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from serve.eval.boundary import measure
 
 short = False
+native_failure = None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -36,7 +37,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         trt = body.get("detokenize", False)
         count = 2 if short else 3
-        for step in range(count):
+        for step in [count - 1] if native and native_failure == "coalesced" else range(count):
             for index in range(2):
                 if native:
                     data = dict(
@@ -45,7 +46,11 @@ class Handler(BaseHTTPRequestHandler):
                         output_ids=[10 + index] * (step + 1),
                         meta_info=dict(
                             completion_tokens=step + 1,
-                            finish_reason={"type": "length"} if step == count - 1 else None,
+                            finish_reason={
+                                "type": "abort" if native_failure == "abort" else "length"
+                            }
+                            if step == count - 1
+                            else None,
                         ),
                     )
                 else:
@@ -56,7 +61,8 @@ class Handler(BaseHTTPRequestHandler):
                         c["token_ids"] = [10 + index]
                     data = dict(choices=[c], usage=dict(completion_tokens=step + 1))
                 self.wfile.write(("data: " + json.dumps(data) + "\n\n").encode())
-        self.wfile.write(b"data: [DONE]\n\n")
+        if native_failure != "missing-done":
+            self.wfile.write(b"data: [DONE]\n\n")
         self.wfile.flush()
         self.close_connection = True
 
@@ -94,6 +100,23 @@ if __name__ == "__main__":
             assert row["exact_streams"] == 2
             assert row["exact_gate"] == ("token_ids_and_text" if token_ids else "final_text")
             print(name, "CPU HTTP text, full stream, gate PASS")
+        for mode in ["abort", "coalesced", "missing-done"]:
+            native_failure = mode
+            try:
+                measure(
+                    f"http://127.0.0.1:{server.server_port}",
+                    cases,
+                    1,
+                    3,
+                    Path(sys.argv[1]),
+                    mode,
+                    strict_gate=False,
+                )
+            except (AssertionError, ValueError, RuntimeError):
+                print(mode, "native stream correctly rejected")
+            else:
+                raise AssertionError("Invalid native stream credited: " + mode)
+        native_failure = None
         short = True
         try:
             measure(
