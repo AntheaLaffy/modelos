@@ -8,7 +8,6 @@
 #include "objects.h"
 #include "runtime.h"
 extern const u8 *m3_boot_begin, *m3_boot_end;
-extern int m3_execute_cubin(struct pci_dev *, const u64 *);
 extern int m3_generic_start(struct pci_dev *);
 struct operation {
     u32 kind, bytes;
@@ -24,13 +23,9 @@ static u32 model_root_tier;
 static bool have_model_root;
 static struct m3_owner_placement owner_placement;
 static bool have_owner_placement;
-static struct pci_dev *runtime_gpu;
 static u32 next_rpc_sequence;
 static u64 next_mmu_fence, completed_mmu_fence;
 static u8 frame[65536];
-static u64 resources[24];
-static bool have_resources;
-static bool cubin_checked;
 static bool fault_capture;
 static bool root_diverged;
 #define M3_FAULT_PHYSICAL 0x47f000000ULL
@@ -153,11 +148,8 @@ static void fault_walk(void) {
     u64 va = ((u64)readl(bar + 0xb83084) << 32) | (readl(bar + 0xb83080) & ~4095U);
     u32 ia = (ilo >> 10) & 3;
     ia = ia ? ia : 1;
-    if (!(info & BIT(31))) {
-        if (!have_resources)
-            return;
-        pr_err("M3_BOOT_BAR_WALK latched_valid=0 diagnostic_only=1\n");
-    }
+    if (!(info & BIT(31)))
+        return;
     for (unsigned root = 0; root < 2; root++) {
         u64 raw, pa;
         u32 aperture;
@@ -472,34 +464,6 @@ int m3_gpu_translate(u64 root, u32 tier, u64 va, u64 *physical, u32 *target_tier
     }
     return -EINVAL;
 }
-#ifdef CONFIG_MODELOS_M3_RUNTIME_OBJECTS
-extern int m3_runtime_objects(u64, u64);
-extern int m3_run_relocated_cubin(struct pci_dev *, const u64 *, u64, u64, u64);
-int m3_gpu_cubin_at(u64 va, u64 physical, u64 bytes) {
-    if (!gpu_ready || !runtime_gpu || !have_resources)
-        return -ENODEV;
-    return m3_run_relocated_cubin(runtime_gpu, resources, va, physical, bytes);
-}
-static int runtime_objects_probe(void) {
-    u64 root = model_root, first, last;
-    u32 tier = model_root_tier, ap1, ap2;
-    int rc;
-    if (!have_resources || !have_model_root || resources[1] != 0x200000)
-        return -EINVAL;
-    rc = m3_gpu_translate(root, tier, resources[0], &first, &ap1);
-    if (rc)
-        return rc;
-    rc = m3_gpu_translate(root, tier, resources[0] + resources[1] - 1, &last, &ap2);
-    if (rc)
-        return rc;
-    if (tier != 1 || ap1 != 1 || ap2 != 1 || last - first != resources[1] - 1)
-        return -EINVAL;
-    pr_info("M3_RUNTIME_OBJECTS_BEGIN root=%llx pool=%llx bytes=1048576\n", root, first + 0x100000);
-    rc = m3_runtime_objects(root, first + 0x100000);
-    pr_info("M3_RUNTIME_OBJECTS_END status=%d mappings=3 page_size=4096 rm_linked=0\n", rc);
-    return rc;
-}
-#endif
 int m3_gsp_post(u32 type, const u8 *payload, u32 bytes, u32 *sequence) {
     u32 slots, tail;
     if (!gpu_ready || !payload || !sequence || (type != 0x25 && type != 0x26) || bytes < 32 ||
@@ -557,58 +521,6 @@ int m3_gsp_poll(u32 *type, u8 *payload, u32 capacity, u32 *bytes) {
     dma_wmb();
     writel(rx_cursor, bar + 0x110c84);
     return 0;
-}
-static int runtime_probe(void) {
-    u8 request[272] = {0}, response[4096];
-    u32 sequence, type, bytes, events = 0;
-    u64 fence, deadline, root;
-    int rc;
-    root = ((u64)readl(bar + 0xb830a4) << 40) | ((u64)(readl(bar + 0xb830a0) >> 4) << 12);
-    rc = m3_gpu_invalidate_post(root, (readl(bar + 0xb830a0) & 2) ? 0 : 1, &fence);
-    if (rc)
-        return rc;
-    deadline = ktime_get_ns() + NSEC_PER_SEC;
-    do {
-        rc = m3_gpu_invalidate_poll(fence);
-        if (rc)
-            break;
-        cpu_relax();
-    } while (ktime_get_ns() < deadline);
-    if (rc != 1)
-        return rc < 0 ? rc : -ETIMEDOUT;
-    /* Read-only GET_PCI_BAR_INFO on the already live internal client/subdevice. */
-    put_unaligned_le32(0x03000000, request);
-    put_unaligned_le32(0x43505256, request + 4);
-    put_unaligned_le32(sizeof(request), request + 8);
-    put_unaligned_le32(0x4c, request + 12);
-    put_unaligned_le32(~0U, request + 16);
-    put_unaligned_le32(~0U, request + 20);
-    put_unaligned_le32(0xc2000006, request + 32);
-    put_unaligned_le32(0xabcd2080, request + 36);
-    put_unaligned_le32(0x20801803, request + 40);
-    put_unaligned_le32(200, request + 48);
-    rc = m3_gsp_post(0x25, request, sizeof(request), &sequence);
-    if (rc)
-        return rc;
-    deadline = ktime_get_ns() + NSEC_PER_SEC;
-    do {
-        rc = m3_gsp_poll(&type, response, sizeof(response), &bytes);
-        if (rc == -EAGAIN) {
-            cpu_relax();
-            continue;
-        }
-        if (rc)
-            return rc;
-        if (type == 0x25 && bytes >= 32 && get_unaligned_le32(response + 24) == sequence) {
-            if (get_unaligned_le32(response + 12) != 0x4c || get_unaligned_le32(response + 16) != 0)
-                return -EIO;
-            pr_info("M3_RUNTIME_API_PASS mmu_fence=%llu gsp_sequence=%u events=%u rm_linked=0\n",
-                    fence, sequence, events);
-            return 0;
-        }
-        events++;
-    } while (ktime_get_ns() < deadline);
-    return -ETIMEDOUT;
 }
 static int poll32(u32 off, u32 want, u64 index) {
     u64 deadline = ktime_get_ns() + 3ULL * NSEC_PER_SEC;
@@ -733,7 +645,6 @@ int m3_role_boot(void) {
     for_each_pci_dev(gpu) if (gpu->vendor == 0x10de && gpu->device == 0x2b85) break;
     if (!gpu)
         goto out;
-    runtime_gpu = gpu;
     rc = pci_enable_device(gpu);
     if (rc)
         goto out;
@@ -815,16 +726,6 @@ int m3_role_boot(void) {
                 rc = -EIO;
                 break;
             }
-        } else if (op.kind == 8) {
-            pr_info("M3_BOOT_PROTOCOL_PASS sends=%u replies=%u rm_linked=0 cubin_checked=0\n",
-                    sends, replies);
-            gpu_ready = true;
-            if (have_resources) {
-                rc = m3_execute_cubin(gpu, resources);
-                if (rc)
-                    break;
-                cubin_checked = true;
-            }
         } else if (op.kind == 9) {
             /* Frozen QEMU topology exposes this GPU as conventional PCI: walking
              * its guest capability list finds no PCIe cap. RM uses the published
@@ -863,13 +764,6 @@ int m3_role_boot(void) {
                 rc = -EINVAL;
             if (rc)
                 break;
-        } else if (op.kind == 12) {
-            if (op.bytes != sizeof(resources)) {
-                rc = -EINVAL;
-                break;
-            }
-            memcpy(resources, p, sizeof(resources));
-            have_resources = true;
         } else if (op.kind == 13) {
             rc = restore_store(gpu, op.address, p, op.bytes);
             if (rc)
@@ -979,19 +873,6 @@ int m3_role_boot(void) {
             rc = physical_copy(op.address, p, op.bytes);
             if (rc)
                 break;
-        } else if (op.kind == 25) {
-            rc = runtime_probe();
-            if (rc)
-                break;
-        } else if (op.kind == 26) {
-#ifdef CONFIG_MODELOS_M3_RUNTIME_OBJECTS
-            rc = runtime_objects_probe();
-            if (rc)
-                break;
-#else
-            rc = -EINVAL;
-            break;
-#endif
         } else if (op.kind == 27) {
             model_root = op.address;
             model_root_tier = op.value;
@@ -1055,7 +936,7 @@ out:
         fault_walk();
     }
     pr_info("M3_BOOT_END status=%d operations=%llu sends=%u replies=%u irq_events=%d rm_linked=0 "
-            "checkpoint_a=%u\n",
-            rc, index, sends, replies, irq_events, cubin_checked);
+            "rm_free_service=1\n",
+            rc, index, sends, replies, irq_events);
     return rc;
 }

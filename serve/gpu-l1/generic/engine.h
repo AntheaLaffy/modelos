@@ -98,7 +98,7 @@ static NvU64 generic_extends[GENERIC_SLOTS], generic_prefixes[GENERIC_SLOTS],
     generic_kv_offsets[GENERIC_SLOTS + 1];
 static NvU32 generic_i32[GENERIC_SLOTS * GENERIC_SEQUENCE];
 static unsigned char generic_u8[GENERIC_SLOTS];
-static u64 generic_prefill_ns, generic_decode_ns, generic_calls[2][GENERIC_SLOTS + 1];
+static u64 generic_calls[2][GENERIC_SLOTS + 1];
 static bool generic_accounting;
 static u64 generic_account[16];
 
@@ -449,14 +449,9 @@ static int generic_poll_program(u32 *out) {
     unsigned phase = generic_step.phase, count = generic_step.count;
     u64 start = generic_step.start, prepared = generic_step.prepared,
         gpu_start = generic_step.gpu_start;
-    u64 elapsed = ktime_get_ns() - start + prepared;
     generic_calls[phase][p->batch]++;
     if (generic_calls[phase][p->batch] == 1)
         pr_info("MODEL_GPU_BUCKET phase=%u batch=%u requests=%u\n", phase, p->batch, count);
-    if (phase)
-        generic_decode_ns += elapsed;
-    else
-        generic_prefill_ns += elapsed;
     if (generic_accounting) {
         u64 gpu_end = state_gpu_time(&generic_context);
         generic_account[1 + phase]++;
@@ -676,17 +671,10 @@ int mos_engine_unload(void) {
     for (unsigned i = 0; i < GENERIC_SLOTS; i++)
         if (generic_owner[i])
             return -EBUSY;
-    smp_store_release(&generic_ready, false);
-    memunmap(generic_payload);
-    generic_payload = NULL;
-    pr_info("GENERIC_ACCOUNT prefill_ns=%llu decode_ns=%llu no_libcuda=1\n", generic_prefill_ns,
-            generic_decode_ns);
-    for (unsigned phase = 0; phase < 2; phase++)
-        for (unsigned b = 1; b <= GENERIC_SLOTS; b++)
-            if (generic_calls[phase][b])
-                pr_info("GENERIC_BUCKET phase=%u batch=%u calls=%llu\n", phase, b,
-                        generic_calls[phase][b]);
-    return modelos_l1_release_held();
+    /* Captured Image resources remain pinned until reset; full object-based
+     * parking/retirement is M5 work. Reject before mutating live state rather
+     * than calling the removed RM-held-resource release path after unmapping. */
+    return -EOPNOTSUPP;
 }
 static NV_STATUS generic_attach(struct l1_context *c, void *source) {
     for (unsigned i = 0; i < ARRAY_SIZE(state_submissions); i++)

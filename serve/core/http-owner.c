@@ -694,7 +694,6 @@ int modelos_serve_prepare(void) {
     }
     return status;
 }
-int modelos_serve_network(void *unused) { return 0; }
 int modelos_serve_worker(unsigned int cpu) {
 
     if (cpu)

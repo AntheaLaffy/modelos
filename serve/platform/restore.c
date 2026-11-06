@@ -38,8 +38,6 @@ static void state_copy_to_memory(volatile void __iomem *to, const void *from, si
 struct l1_context {
     void *doorbell;
 };
-int modelos_l1_release_held(void) { return -EOPNOTSUPP; }
-int m3_execute_cubin(struct pci_dev *gpu, const u64 *r) { return -EOPNOTSUPP; }
 struct state_allocation {
     NvU32 cls, client, device, old_memory;
     unsigned char params[128];
