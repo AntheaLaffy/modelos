@@ -565,6 +565,62 @@ impl<E: Engine> Instance<E> {
     pub fn accounting(&self) -> Accounting {
         self.accounting
     }
+    fn usable_request_slots(&self) -> usize {
+        self.request_slots
+            - usize::from(
+                self.prefix
+                    .as_ref()
+                    .is_some_and(|c| c.host != 0 || c.device != 0),
+            )
+    }
+    /// Maximum atomic HTTP batch for this Image, including prefix charges.
+    pub fn admission_capacity(&self) -> usize {
+        let b = self.image.bounds;
+        let (host, device) = self
+            .prefix
+            .as_ref()
+            .map(|c| (c.host, c.device))
+            .unwrap_or((0, 0));
+        self.usable_request_slots()
+            .min(b.max_batch)
+            .min(
+                b.host
+                    .saturating_sub(b.weights_host)
+                    .saturating_sub(host)
+                    .checked_div(b.request_host)
+                    .unwrap_or(SLOTS as u64) as usize,
+            )
+            .min(
+                b.device
+                    .saturating_sub(b.weights_device)
+                    .saturating_sub(device)
+                    .checked_div(b.request_device)
+                    .unwrap_or(SLOTS as u64) as usize,
+            )
+    }
+    /// Reserve an entire admission transaction before any engine side effects.
+    pub fn available_admissions(&self) -> usize {
+        if self.state != InstanceState::Ready {
+            return 0;
+        }
+        let b = self.image.bounds;
+        let free = (0..self.usable_request_slots())
+            .filter(|&i| self.requests[i].is_none() && self.generations[i] < u32::MAX)
+            .count();
+        free.min(self.admission_capacity())
+            .min(
+                b.host
+                    .saturating_sub(self.accounting.host)
+                    .checked_div(b.request_host)
+                    .unwrap_or(SLOTS as u64) as usize,
+            )
+            .min(
+                b.device
+                    .saturating_sub(self.accounting.device)
+                    .checked_div(b.request_device)
+                    .unwrap_or(SLOTS as u64) as usize,
+            )
+    }
     pub fn admit(&mut self, a: Admission, prompt: &[u32]) -> Result<Handle> {
         if self.state != InstanceState::Ready {
             return Err(Error::State);
@@ -605,12 +661,7 @@ impl<E: Engine> Instance<E> {
         if host > b.host || device > b.device {
             return Err(Error::Capacity);
         }
-        let limit = self.request_slots
-            - usize::from(
-                self.prefix
-                    .as_ref()
-                    .is_some_and(|c| c.host != 0 || c.device != 0),
-            );
+        let limit = self.usable_request_slots();
         let slot = (0..limit)
             .map(|offset| (self.admission_cursor + offset) % limit)
             .find(|i| self.requests[*i].is_none() && self.generations[*i] < u32::MAX)

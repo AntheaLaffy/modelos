@@ -349,6 +349,23 @@ static int parse_body(unsigned index) {
 }
 static int admit(unsigned index) {
     struct owner_connection *c = &clients[index];
+    if (c->count > mos_admission_capacity()) {
+        for (unsigned j = 0; j < c->count; j++) {
+            drop_pending[c->ids[j] - 1] = true;
+            text_cleanup = true;
+        }
+        static const char body[] = "{\"error\":\"batch exceeds model admission capacity\"}";
+        c->tx_have =
+            scnprintf(c->tx, sizeof(c->tx),
+                      "HTTP/1.1 413 Content Too Large\r\nContent-Type: application/json\r\n"
+                      "Content-Length: %zu\r\nConnection: close\r\n\r\n%s",
+                      sizeof(body) - 1, body);
+        c->tx_sent = 0;
+        c->phase = RESPONSE;
+        c->tx_final = c->read_eof = true;
+        c->count = c->pipeline_have = 0;
+        return 1;
+    }
     unsigned at = 4;
     for (unsigned j = 0; j < c->count; j++) {
         u32 *w = c->wire + at;

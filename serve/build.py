@@ -174,7 +174,7 @@ run(
     ],
     env=env,
 )
-roots = "mos_init mos_admit mos_admit_batch mos_advance mos_submit mos_poll mos_in_flight mos_step_budget mos_ready_work mos_cancel mos_ack mos_stats mos_stop mos_prefix_configure mos_prefix_layout mos_prefix_flush mos_prefix_stats".split()
+roots = "mos_init mos_admit mos_admit_batch mos_admission_capacity mos_advance mos_submit mos_poll mos_in_flight mos_step_budget mos_ready_work mos_cancel mos_ack mos_stats mos_stop mos_prefix_configure mos_prefix_layout mos_prefix_flush mos_prefix_stats".split()
 run(
     [
         "ld.lld",

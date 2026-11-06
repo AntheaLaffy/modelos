@@ -152,6 +152,10 @@ pub struct Submission {
 /// requests keep running between transactions; a single HTTP batch is admitted
 /// before the next GPU advance, matching the reference engine's batch envelope.
 #[no_mangle]
+pub unsafe extern "C" fn mos_admission_capacity() -> u32 {
+    service().admission_capacity() as u32
+}
+#[no_mangle]
 pub unsafe extern "C" fn mos_admit_batch(
     session: u64,
     count: u32,
@@ -162,6 +166,8 @@ pub unsafe extern "C" fn mos_admit_batch(
     if count == 0 || count as usize > SLOTS || count as usize > IMAGE_BOUNDS.max_batch {
         return -22;
     }
+    if count as usize > service().admission_capacity() { return -90; }
+    if count as usize > service().available_admissions() { return -28; }
     for index in 0..count as usize {
         let item = &*submissions.add(index);
         let status = mos_admit(

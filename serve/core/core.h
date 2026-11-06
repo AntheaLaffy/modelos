@@ -35,6 +35,7 @@ int mos_init(u32 round_robin);
 int mos_admit(u64 session,u32 id,const u32 *prompt,u32 count,u32 budget,u64 now,struct mos_handle *h);
 struct mos_submission {const u32 *prompt;u32 id,count,budget;};
 int mos_admit_batch(u64 session,u32 count,const struct mos_submission *items,u64 now,struct mos_handle *handles);
+u32 mos_admission_capacity(void);
 int mos_advance(struct mos_event *event);
 int mos_submit(void);
 int mos_in_flight(void);
