@@ -125,7 +125,7 @@ If M6 stalls, phases 2 and 3 go ahead on captured programs and the paper says wh
 | 10 | Management and observability | Stats, drain, load and unload of models through one control interface |
 | 11 | Multi-tenant isolation | Last, since quote 41 set isolation aside; the design's isolation contract, enforced and tested |
 
-Local lanes working on items 1 and 3 hand their results to this lane and stop when their piece passes.
+**One codebase (quote 131).** Only `main` of `yunwei37/modelos` and `modelos/v6.18.57` of `yunwei37/linux` carry work. The NVIDIA fork is used only on the build machine for capture. Every change lands there in small tested commits. No long-lived branches, copies, second images or second build and test paths. The local lanes `m6`, `m5` and `env` stopped on 2026-11-06 and handed over; their branches, the `handoff/*` branches and `bare/boot` are merged and then deleted. A commit cited by a document gets a tag before its branch goes. The goal of the one Codex is the text in `docs/osdi/goal.md`.
 
 **Now: merge into one (quotes 105 and 106).** Every lane stopped on 2026-11-05 at 20:47 UTC and handed over its branches. One lane merges: one image with RM-free bring-up, the owner loop with HTTP and tokenizer, polled TCP, model-object memory and changeable core roles; then one test framework and one runner, with the superseded variants removed. From 22:45 UTC two lanes share the merge on the same tree, in disjoint paths (quote 110): `trim` merges the system and owns the build, `repo` merges the test framework, CI and engineering. Until that merge passes, no other development runs. Afterwards every milestone continues on that one system only.
 
