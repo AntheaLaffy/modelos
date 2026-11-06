@@ -168,6 +168,15 @@ impl Plan {
             float_bytes: 0,
         }
     }
+    pub fn is_decode(&self) -> bool {
+        self.decode
+    }
+    pub fn requests(&self) -> u32 {
+        self.count as u32
+    }
+    pub fn rows(&self) -> u32 {
+        self.queries[..self.count].iter().sum()
+    }
     pub fn info(&self) -> &[u64] {
         &self.info[..if self.decode { 10 } else { 15 }]
     }
