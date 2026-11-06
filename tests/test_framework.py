@@ -194,6 +194,22 @@ class FrameworkReview(unittest.TestCase):
                 if rows==8192 and name=="down":
                     self.assertEqual((ops[0].kind,ops[0].copy_bytes),(1,1024))
 
+    def test_source_forward_diagnostic_requires_a_complete_independent_case(self):
+        import copy
+        import importlib
+        module=importlib.import_module("serve.gpu-native.model_check")
+        case=dict(batch=1,input_length=128,outputs=128,input_ids=list(range(128)),output_ids=list(range(128,256)))
+        self.assertEqual(module.choose_case([case]),(case["input_ids"],case["output_ids"]))
+        nested=dict(case,input_ids=[case["input_ids"]],output_ids=[case["output_ids"]])
+        self.assertEqual(module.choose_case(dict(cases=[nested])),module.choose_case([case]))
+        for name in ("input_ids","output_ids"):
+            bad=copy.deepcopy(case);bad[name].pop()
+            with self.assertRaises(ValueError):
+                module.choose_case([bad])
+        bad=dict(case,output_ids=[-1]*128)
+        with self.assertRaises(ValueError):
+            module.choose_case([bad])
+
     def test_native_weight_layout_validates_hf_sources_without_a_graph_or_gpu_addresses(self):
         import copy
         import struct

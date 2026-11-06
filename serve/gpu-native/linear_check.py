@@ -67,12 +67,13 @@ def sources():
         base / "Cargo.lock",
         base / "examples/forward-fixture.rs",
         base / "linear_check.py",
+        base / "model_check.py",
         *sorted((base / "src").glob("*.rs")),
     ]
     return {str(p.relative_to(ROOT)): digest(p) for p in paths}
 
 
-def prepare(output, programs):
+def prepare(output, programs, model=None, reference=None, native=None):
     output, programs = Path(output), Path(programs)
     output.mkdir(exist_ok=False)
     pins = sources()
@@ -103,12 +104,28 @@ def prepare(output, programs):
         raise ValueError("Changed program input")
     os.link(payload, output / "programs.bin")
     (output / "programs.json").write_bytes((programs / "programs.json").read_bytes())
+    files = ["forward.so", "programs.json", "programs.bin"]
+    if model is not None:
+        model = Path(model)
+        info = json.loads((model / "image.json").read_text())
+        blob = model / info["payload"]["file"]
+        if (
+            blob.parent != model
+            or blob.stat().st_size != info["payload"]["bytes"]
+            or digest(blob) != info["payload"]["sha256"]
+        ):
+            raise ValueError("Changed semantic model input")
+        os.link(blob, output / "model.bin")
+        (output / "model.json").write_bytes((model / "image.json").read_bytes())
+        (output / "reference.json").write_bytes(Path(reference).read_bytes())
+        files += ["model.bin", "model.json", "reference.json"]
+        if native is not None:
+            (output / "native-output.json").write_bytes(Path(native).read_bytes())
+            files.append("native-output.json")
     result = dict(
         format="modelos-source-linear-check-v1",
         sources=pins,
-        files={
-            name: digest(output / name) for name in ("forward.so", "programs.json", "programs.bin")
-        },
+        files={name: digest(output / name) for name in files},
         boundary="host compilation of production forward; no CUDA execution or model pass",
     )
     (output / "check.json").write_text(json.dumps(result, indent=2) + "\n")
@@ -123,7 +140,27 @@ def admit(config):
     if (
         meta.get("format") != "modelos-source-linear-check-v1"
         or meta.get("sources") != sources()
-        or set(meta.get("files", {})) != {"forward.so", "programs.json", "programs.bin"}
+        or set(meta.get("files", {}))
+        not in (
+            {"forward.so", "programs.json", "programs.bin"},
+            {
+                "forward.so",
+                "programs.json",
+                "programs.bin",
+                "model.bin",
+                "model.json",
+                "reference.json",
+            },
+            {
+                "forward.so",
+                "programs.json",
+                "programs.bin",
+                "model.bin",
+                "model.json",
+                "reference.json",
+                "native-output.json",
+            },
+        )
     ):
         raise ValueError("Different production forward source")
     for name, pin in meta["files"].items():
@@ -318,17 +355,10 @@ def linear_ops(library, kind, m, x, weight, output, partial, counters, zero):
     return [op for op in records if not (op.kind == 1 and op.copy_bytes == 2048)]
 
 
-def run(config, output):
-    import torch
-    import torch.nn.functional as functional
-
-    directory, _ = admit(config)
-    output = Path(output)
-    output.mkdir(exist_ok=False)
+def load_cuda(directory, roles):
     meta = json.loads((directory / "programs.json").read_text())
     data = (directory / "programs.bin").read_bytes()
     driver = c.CDLL("libcuda.so.1")
-    library = c.CDLL(str(directory / "forward.so"))
 
     def api(name, types, *args):
         fn = getattr(driver, name)
@@ -338,16 +368,11 @@ def run(config, output):
         if code:
             raise RuntimeError(f"{name}: CUDA status {code}")
 
-    torch.manual_seed(41)
-    torch.cuda.init()
-    torch.cuda.set_device(0)
-    anchor = torch.empty((1,), device="cuda")
-    torch.cuda.synchronize()
     functions = {}
     modules = {}
     buffers = []
     for row in meta["programs"]:
-        if row["role"] not in {ROLES[i] for i in LINEAR_ROLES | {10}}:
+        if row["role"] not in roles:
             continue
         key = (row["offset"], row["bytes"])
         if key not in modules:
@@ -380,6 +405,67 @@ def run(config, output):
                 raise ValueError(f"CUDA parameter layout: {code}")
             ranges.append((at.value, n.value))
         functions[row["role"]] = (function, ranges)
+    return api, functions, (modules, buffers)
+
+
+def launch_cuda(api, functions, op):
+    if op.kind == 1:
+        api(
+            "cuMemcpyDtoD_v2",
+            [c.c_uint64, c.c_uint64, c.c_size_t],
+            op.destination,
+            op.source,
+            op.copy_bytes,
+        )
+        return
+    function, ranges = functions[ROLES[op.role]]
+    if max(a + b for a, b in ranges) != op.parameter_bytes:
+        raise ValueError("Source ABI extent differs")
+    if op.shared:
+        api("cuFuncSetAttribute", [c.c_void_p, c.c_int, c.c_int], function, 8, op.shared)
+    packed = bytes(op.parameters)
+    args = [c.create_string_buffer(packed[a : a + b]) for a, b in ranges]
+    argv = (c.c_void_p * len(args))(*[c.cast(a, c.c_void_p) for a in args])
+    api(
+        "cuLaunchKernel",
+        [
+            c.c_void_p,
+            *([c.c_uint] * 7),
+            c.c_void_p,
+            c.POINTER(c.c_void_p),
+            c.POINTER(c.c_void_p),
+        ],
+        function,
+        *op.grid,
+        *op.block,
+        op.shared,
+        None,
+        argv,
+        None,
+    )
+    api("cuCtxSynchronize", [])
+
+
+def run(config, output):
+    import torch
+    import torch.nn.functional as functional
+
+    directory, _ = admit(config)
+    if (directory / "model.bin").exists():
+        import importlib
+
+        result = importlib.import_module("serve.gpu-native.model_check").run(directory, output)
+        admit(config)
+        return result
+    output = Path(output)
+    output.mkdir(exist_ok=False)
+    torch.manual_seed(41)
+    torch.cuda.init()
+    torch.cuda.set_device(0)
+    anchor = torch.empty((1,), device="cuda")
+    torch.cuda.synchronize()
+    library = c.CDLL(str(directory / "forward.so"))
+    api, functions, keep = load_cuda(directory, {ROLES[i] for i in LINEAR_ROLES | {10}})
     results = []
     for kind, (name, n, k) in enumerate(LINEARS):
         weight = torch.randn((n, k), device="cuda", dtype=torch.bfloat16)
@@ -416,43 +502,7 @@ def run(config, output):
                     )
                     + "\n"
                 )
-                if op.kind == 1:
-                    api(
-                        "cuMemcpyDtoD_v2",
-                        [c.c_uint64, c.c_uint64, c.c_size_t],
-                        op.destination,
-                        op.source,
-                        op.copy_bytes,
-                    )
-                    continue
-                function, ranges = functions[ROLES[op.role]]
-                if max(a + b for a, b in ranges) != op.parameter_bytes:
-                    raise ValueError("Source ABI extent differs")
-                if op.shared:
-                    api(
-                        "cuFuncSetAttribute", [c.c_void_p, c.c_int, c.c_int], function, 8, op.shared
-                    )
-                packed = bytes(op.parameters)
-                args = [c.create_string_buffer(packed[a : a + b]) for a, b in ranges]
-                argv = (c.c_void_p * len(args))(*[c.cast(a, c.c_void_p) for a in args])
-                api(
-                    "cuLaunchKernel",
-                    [
-                        c.c_void_p,
-                        *([c.c_uint] * 7),
-                        c.c_void_p,
-                        c.POINTER(c.c_void_p),
-                        c.POINTER(c.c_void_p),
-                    ],
-                    function,
-                    *op.grid,
-                    *op.block,
-                    op.shared,
-                    None,
-                    argv,
-                    None,
-                )
-                api("cuCtxSynchronize", [])
+                launch_cuda(api, functions, op)
             different = actual.view(torch.int16) != expected.view(torch.int16)
             mismatches = different.sum().item()
             item = dict(
@@ -481,7 +531,7 @@ def run(config, output):
             del x, expected, actual, partial, counters, zero
         del weight
     admit(config)
-    del anchor
+    del anchor, keep
     result = dict(
         pass_=len(results) == 57 and all(r["mismatches"] == 0 for r in results),
         cases=results,
@@ -500,10 +550,13 @@ if __name__ == "__main__":
     parser.add_argument("operation", choices=["prepare", "run"])
     parser.add_argument("output", type=Path)
     parser.add_argument("--programs", type=Path)
+    parser.add_argument("--model", type=Path)
+    parser.add_argument("--reference", type=Path)
+    parser.add_argument("--native", type=Path)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--sha256")
     args = parser.parse_args()
     if args.operation == "prepare":
-        prepare(args.output, args.programs)
+        prepare(args.output, args.programs, args.model, args.reference, args.native)
     else:
         run(dict(manifest=str(args.manifest), sha256=args.sha256), args.output)

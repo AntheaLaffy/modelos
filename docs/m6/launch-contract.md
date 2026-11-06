@@ -459,6 +459,13 @@ checks cover calling conventions and selection, rather than full-model
 arithmetic. Identical ELF modules share one immutable input extent, while
 each live binding retains separate parameters and constant banks.
 
+The source factories also pass an isolated arithmetic check under stock CUDA:
+all 57 shapes and 146871680 BF16 output elements match ordinary Torch linear
+calls bit for bit, including GEMV, WMMA, TensorOp and parallel/serial split-K.
+The fixture calls the production Rust forward builder through its actual C
+ABI. This verifies those factories and binaries under CUDA; it does not
+qualify the OS launch path or the complete native model.
+
 The enlarged provider has executed after actual allocation of its 512 MiB
 scratch, KV and local-storage objects. The full native exact gate still fails
 on the retained B1 128/128 case. Neither component success nor the CUDA
