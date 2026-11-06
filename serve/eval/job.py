@@ -141,7 +141,7 @@ def ticks(vm):
     return out
 
 
-def guest(root, side, cold=False, *, cold_full_text=False):
+def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
     global ORACLE
     root.mkdir()
     job = root.parent
@@ -153,6 +153,7 @@ def guest(root, side, cold=False, *, cold_full_text=False):
         suite,
         side=side,
         cold=cold,
+        boot_adapter=boot_adapter,
         boundary="complete text HTTP/SSE; CPU absent-device fixture only"
         if cpu
         else "Qwen3-0.6B BF16 text HTTP/SSE; original SGLang programs",
@@ -192,15 +193,24 @@ def guest(root, side, cold=False, *, cold_full_text=False):
         if cold:
             r["cold_files"] = [evict(p) for p in files]
         boot = json.loads((job / "inputs.json").read_text())
+        firmware_disk = disk if boot.get("uefi") else None
+        timing_disk, nvme = disk, boot.get("nvme", False)
+        if boot_adapter:
+            if not cpu or not boot.get("uefi"):
+                raise ValueError("The separate boot-device fixture is CPU/UEFI-only")
+            timing_disk = root / "timing-pack.raw"
+            timing_disk.write_bytes(bytes(4096))
+            timing_pin = digest(timing_disk)
+            nvme = False
         with launch(
             ["qemu-system-x86_64"] if boot.get("uefi") else command,
             root,
             profile="cpu-only" if cpu else "small",
-            timing_disk=disk,
+            timing_disk=timing_disk,
             lock_held=True,
             gpu=not cpu,
-            firmware_disk=disk if boot.get("uefi") else None,
-            nvme=boot.get("nvme", False),
+            firmware_disk=firmware_disk,
+            nvme=nvme,
         ) as vm:
             boot_started = time.monotonic()
             deadline = boot_started + 90
@@ -355,6 +365,20 @@ def guest(root, side, cold=False, *, cold_full_text=False):
                         raise RuntimeError("NMI print/halt failed")
                     r["nmi_print_halt_cores"] = 8
             r["matched_tokens"] = sum(c["tokens"] for c in r["cases"])
+            if boot_adapter:
+                if (
+                    "ROLE_IMAGE_BOOT_ADAPTER timing_preserved=1 metadata=nvme" not in log
+                    or vm.disk == vm.firmware_disk
+                    or digest(timing_disk) != timing_pin
+                ):
+                    raise AssertionError("Separate metadata/timing device selection failed")
+                r["boot_adapter_input"] = dict(
+                    timing_disk=str(timing_disk),
+                    timing_sha256=timing_pin,
+                    timing_bytes=4096,
+                    firmware_disk=str(firmware_disk),
+                    boundary="same-image CPU fixture; separate readonly virtio timing input and NVMe metadata/EFI adapter; no model arithmetic",
+                )
             if not cpu and role and boot["build"].get("gpu_relocation"):
                 import importlib
 
@@ -425,7 +449,14 @@ def run(job):
 
                     r["measurements"] = execute(job, inputs)
                 else:
-                    for side in ["cpu"] if suite == "cpu" else ["cpu", "modelos"]:
+                    sides = (
+                        [("cpu", "cpu", False)]
+                        if suite == "cpu"
+                        else [("cpu", "cpu", False), ("modelos", "modelos", False)]
+                    )
+                    if suite == "cpu" and inputs.get("uefi"):
+                        sides.append(("cpu", "cpu-boot-adapter", True))
+                    for side, label, boot_adapter in sides:
                         if side == "modelos" and inputs.get("native_kernel"):
                             import importlib
 
@@ -450,7 +481,7 @@ def run(job):
                                         r["native_kernel"]["oracle"],
                                         r["native_kernel"]["fresh_context"],
                                     )
-                        root = job / side
+                        root = job / label
                         command = [
                             sys.executable,
                             str(Path(__file__).resolve()),
@@ -459,6 +490,8 @@ def run(job):
                             "--side",
                             side,
                         ]
+                        if boot_adapter:
+                            command.append("--boot-adapter")
                         if side != "cpu":
                             command = ["flock", "--no-fork", "/workspaces/gpu.lock", *command]
                         with subprocess.Popen(command) as child:
@@ -738,7 +771,8 @@ if __name__ == "__main__":
     p.add_argument("job", type=Path)
     p.add_argument("--side", choices=["modelos", "current", "cpu"])
     p.add_argument("--cold", action="store_true")
+    p.add_argument("--boot-adapter", action="store_true")
     a = p.parse_args()
     if a.action == "run":
         raise SystemExit(run(a.job))
-    raise SystemExit(0 if guest(a.job, a.side, a.cold)["pass_"] else 1)
+    raise SystemExit(0 if guest(a.job, a.side, a.cold, boot_adapter=a.boot_adapter)["pass_"] else 1)

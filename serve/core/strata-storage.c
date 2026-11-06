@@ -42,11 +42,23 @@ static int blk_reset(struct mos_strata_disk *disk)
  while(role_in(disk->io+18)){if(role_tsc()>deadline)return -5;role_pause();}
  disk->open=false;disk->busy=false;disk->batch.pending=0;return 0;
 }
+static int blk_open_boot(struct mos_strata_disk **result)
+{
+ memset(&role_disk,0,sizeof(role_disk));
+ int rc=role_nvme_open(&role_disk);
+ if(rc){if(role_nvme_reset())role_halt();memset(&role_disk,0,sizeof(role_disk));return rc;}
+ *result=&role_disk;return 0;
+}
 int mos_strata_disk_open(const char *name,struct mos_strata_disk **result)
 {
  unsigned bdf;u32 bar=0;
- if(!name||!result||strncmp(name,"vda",4))return -22;
+ if(!name||!result)return -22;
+ bool boot=!strcmp(name,"boot");
+ if(!boot&&strncmp(name,"vda",4))return -22;
  if(role_disk.open)return -16;
+ /* A separate boot-device adapter never substitutes for the timing device.
+  * Both use this same serialized port, after the preceding read fences. */
+ if(boot)return blk_open_boot(result);
  for(bdf=0;bdf<65536;bdf++){
   if(blk_pci_read(bdf,0)==0x10011af4){
    bar=blk_pci_read(bdf,16);
@@ -54,12 +66,7 @@ int mos_strata_disk_open(const char *name,struct mos_strata_disk **result)
    blk_pci_write(bdf,4,(blk_pci_read(bdf,4)&0xffff)|5);break;
   }
  }
- if(!bar){
-  memset(&role_disk,0,sizeof(role_disk));
-  int rc=role_nvme_open(&role_disk);
-  if(rc){if(role_nvme_reset())role_halt();memset(&role_disk,0,sizeof(role_disk));return rc;}
-  *result=&role_disk;return 0;
- }
+ if(!bar)return blk_open_boot(result);
  struct mos_strata_disk *d=&role_disk;memset(d,0,sizeof(*d));d->io=bar&~3U;
  if(blk_reset(d))return -5;
  role_out(d->io+18,1);role_out(d->io+18,3);

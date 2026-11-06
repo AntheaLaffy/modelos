@@ -111,6 +111,24 @@ int role_gpu_image_acquire(struct mos_object_id *object, u64 *bytes) {
 int role_gpu_image_put(void) {
     return prefetch_slot < 0 ? -EINVAL : mos_offload_image_put(prefetch_slot);
 }
+/* An additional boot-device adapter may carry the canonical metadata while
+ * vda remains the immutable model timing pack. Common single-disk boots do
+ * no extra PCI scan. CRC/geometry failures on a recognized Image still reject
+ * that Image; only an unrecognized first medium selects the boot adapter. */
+static int image_open(struct mos_strata_disk **result) {
+    struct mos_strata_disk *disk;
+    int rc=mos_strata_disk_open("vda",&disk);if(rc)return rc;
+    rc=mos_strata_disk_read(disk,0,&image,512);
+    if(rc){mos_strata_disk_close(disk);return rc;}
+    if(memcmp(image.magic,"MOSGPU01",8)) {
+        mos_strata_disk_close(disk);
+        rc=mos_strata_disk_open("boot",&disk);if(rc)return rc;
+        rc=mos_strata_disk_read(disk,0,&image,512);
+        if(rc){mos_strata_disk_close(disk);return rc;}
+        pr_info("ROLE_IMAGE_BOOT_ADAPTER timing_preserved=1 metadata=nvme\n");
+    }
+    *result=disk;return 0;
+}
 int role_gpu_image_load(void) {
     static_assert(sizeof(image) == 512);
     for (unsigned i = 0; i < 256; i++) {
@@ -127,12 +145,9 @@ int role_gpu_image_load(void) {
         }
     }
     struct mos_strata_disk *disk;
-    int rc = mos_strata_disk_open("vda", &disk);
+    int rc = image_open(&disk);
     if (rc)
         return rc;
-    rc = mos_strata_disk_read(disk, 0, &image, 512);
-    if (rc)
-        goto out;
     u32 crc = image.crc32;
     image.crc32 = 0;
     if (memcmp(image.magic, "MOSGPU01", 8) || image.version != 1 || image.segments != 5 ||

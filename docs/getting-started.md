@@ -116,3 +116,10 @@ producer promise as `--immutable-disk`, using a pack on the Workspace NVMe volum
 Every terminal job removes only its own submission directory. Cleanup receipts
 separate logical bytes removed from exclusive allocated blocks, so deleting a
 hardlink is never reported as freeing the original model's data blocks.
+
+`./modelos test cpu --uefi` also checks the same kernel with a separate read-only
+virtio timing input and the existing NVMe boot/metadata adapter. The Image loader
+uses that adapter when the first medium has no MOSGPU01 signature; a recognized
+Image with bad CRC/geometry still fails. The probe repeats full CPU fixture
+acceptance and verifies that the timing bytes stay unchanged. This is an input
+selection diagnostic, not model arithmetic or another performance setup.
