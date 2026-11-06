@@ -8,7 +8,7 @@
     }
   },
   "native_kernel": {
-    "bundle": "/workspaces/m6/attention-stage2-b3-r1",
-    "sha256": "1bd15e77f2dacc69cf4fd6fefb9d0dd35f2c70adcad798aa7001a38cb0be2d27"
+    "bundle": "/workspaces/m6/wmma-b5-r1",
+    "sha256": "e3192d0e379969a5f4a6454b95f8b316c4e035f8b7b602dba0dc74459732aac5"
   }
 }
