@@ -36,3 +36,13 @@ Please include replay files and references in the job's immutable input pins.
 The smoke must use the single runner, `guest.py`, and its existing outer
 `flock /workspaces/gpu.lock`. Workload will queue exactly one job and write its
 `done.json` path into `/workspaces/.agent-state/lanes/workload.wait`.
+
+
+Prepared inputs (2026-11-06): `serve/eval/traces/manifest.json` pins seven
+replays (2739 requests) and a four-request `smoke.jsonl`. All exact input lengths,
+prefix block identity and offsets pass CPU preprocessing checks; independent
+Strata tokenization also checks the MoE rows. Outputs are still empty references.
+`smoke.jsonl` has arbitrary 4808/10-style Azure shapes, so the existing four-shape
+Poisson client cannot execute it. No GPU job has been queued while this input is
+unsupported; workload.wait must contain a real runner completion path only.
+The workload report records GPU smoke and capacity calibration as pending.
