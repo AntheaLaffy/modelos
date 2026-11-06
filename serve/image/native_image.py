@@ -12,6 +12,7 @@ import struct
 
 from serve.image.native_model import digest, groups, read_json
 from serve.image.native_programs import PRODUCTION
+from serve.image.native_rotary import admit as admit_rotary
 
 HEADER = struct.Struct("<8sII7Q32s32s32sII")
 PAGE = 4096
@@ -157,11 +158,12 @@ def rotary_rows():
         )
 
 
-def prepare(weights_dir, programs_dir, output):
+def prepare(weights_dir, programs_dir, output, rotary=None):
     weights_dir, programs_dir, output = map(Path, (weights_dir, programs_dir, output))
     weights = read_json((weights_dir / "weights.json").read_bytes())
     programs = read_json((programs_dir / "programs.json").read_bytes())
     image = layout(weights, programs)
+    rotary_input = admit_rotary(rotary) if rotary is not None else None
     inputs = []
     for directory, source in [(weights_dir, weights), (programs_dir, programs)]:
         path = directory / source["payload"]["file"]
@@ -180,9 +182,15 @@ def prepare(weights_dir, programs_dir, output):
             stream.write(bytes(PAGE))
             copy_checked(inputs[0], stream, weights["payload"]["sha256"])
             stream.write(bytes(image["rope_offset"] - stream.tell()))
-            for data in rotary_rows():
-                stream.write(data)
-                rope_sha.update(data)
+            if rotary_input is not None:
+                path, metadata, _ = rotary_input
+                copy_checked(path, stream, metadata["payload"]["sha256"])
+                rope_digest = metadata["payload"]["sha256"]
+            else:
+                for data in rotary_rows():
+                    stream.write(data)
+                    rope_sha.update(data)
+                rope_digest = rope_sha.hexdigest()
             if stream.tell() != image["rope_offset"] + image["rope_bytes"]:
                 raise ValueError("Rotary cache extent mismatch")
             stream.write(bytes(image["programs_offset"] - stream.tell()))
@@ -211,7 +219,7 @@ def prepare(weights_dir, programs_dir, output):
                         )
                     ],
                     bytes.fromhex(weights["payload"]["sha256"]),
-                    rope_sha.digest(),
+                    bytes.fromhex(rope_digest),
                     bytes.fromhex(programs["payload"]["sha256"]),
                     len(image["tensors"]),
                     len(image["programs"]),
@@ -222,8 +230,9 @@ def prepare(weights_dir, programs_dir, output):
             configuration=weights["configuration"],
             layout=image,
             checkpoint=weights["checkpoint"],
-            rotary_source="CPU float32 source construction; model exact gate unqualified",
-            rope_sha256=rope_sha.hexdigest(),
+            rotary_source="original SGLang source construction under CUDA; exact model gate required"
+                if rotary_input is not None else "CPU float32 source construction; model exact gate unqualified",
+            rope_sha256=rope_digest,
             input_sha256=dict(
                 weights=digest(weights_dir / "weights.json"),
                 programs=digest(programs_dir / "programs.json"),
@@ -231,6 +240,13 @@ def prepare(weights_dir, programs_dir, output):
             payload=dict(file="image.bin", bytes=image["bytes"], sha256=digest(partial)),
             boundary="semantic model/kernel inputs; no GPU layout, graph, launch or inference qualification",
         )
+        if rotary_input is not None:
+            _, metadata, pin = rotary_input
+            # Recheck source receipt/bytes after streaming; a changed producer
+            # input cannot be promoted by a successful preflight alone.
+            if admit_rotary(rotary)[2] != pin:
+                raise ValueError("CUDA rotary receipt changed during preparation")
+            manifest["rotary_producer"] = dict(metadata, manifest_sha256=pin)
         partial.replace(output / "image.bin")
         (output / "image.json").write_text(json.dumps(manifest, indent=2) + "\n")
         return manifest

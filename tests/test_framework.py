@@ -17,6 +17,29 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_source_cuda_rotary_input_requires_exact_recipe_extent_and_bytes(self):
+        from serve.image import native_rotary
+        import copy
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            payload=root/"rotary.bin"
+            with payload.open("wb") as stream: stream.truncate(native_rotary.BYTES)
+            meta=dict(format="modelos-source-cuda-rotary-v1",pass_=True,
+                configuration=native_rotary.CONFIGURATION,dtype="F32",shape=[40960,128],
+                source_sha256="0"*64,sglang="0.5.23",torch="fixture",cuda="fixture",device_cores=170,
+                payload=dict(file="rotary.bin",bytes=native_rotary.BYTES,sha256=native_rotary.digest(payload)))
+            manifest=root/"rotary.json";manifest.write_text(json.dumps(meta))
+            self.assertEqual(native_rotary.admit(root)[0],payload)
+            for change in [dict(dtype="BF16"),dict(device_cores=0),dict(pass_=False),dict(source_sha256="bad")]:
+                manifest.write_text(json.dumps(dict(meta,**change)))
+                with self.assertRaises(ValueError): native_rotary.admit(root)
+            invalid=copy.deepcopy(meta);invalid["configuration"]["base"]=10000
+            manifest.write_text(json.dumps(invalid))
+            with self.assertRaises(ValueError): native_rotary.admit(root)
+            manifest.write_text(json.dumps(meta))
+            with payload.open("r+b") as stream:stream.write(b"changed")
+            with self.assertRaises(ValueError): native_rotary.admit(root)
+
     def test_optional_native_response_receipt_does_not_shadow_stream_token_ids(self):
         from unittest.mock import Mock
         case=dict(batch=1,input_length=65,outputs=2,text="hello",output_ids=[10,11],output_text="world")
