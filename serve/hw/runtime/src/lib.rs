@@ -96,26 +96,33 @@ impl<H: Hardware, const N: usize> Hardware for Prepared<'_, H, N> {
         self.hw.read(p)
     }
     fn read_entries(&mut self, p: Location, values: &mut [u64]) -> Result<(), Error> {
+        if values.len() > 512 || p.address & 7 != 0 {
+            return Err(Error::Invalid);
+        }
         let bytes = values.len() as u64 * 8;
+        if bytes > PAGE - (p.address & (PAGE - 1)) {
+            return Err(Error::Invalid);
+        }
         if self
             .tables
             .iter()
             .flatten()
             .any(|t| t.tier == p.tier && p.address >= t.address && p.address - t.address < PAGE)
-            || self.links.iter().flatten().any(|(at, _)| {
-                at.tier == p.tier && at.address >= p.address && at.address - p.address < bytes
-            })
         {
-            for (i, v) in values.iter_mut().enumerate() {
-                *v = self.read(Location {
-                    address: p.address + i as u64 * 8,
-                    ..p
-                })?;
-            }
-            Ok(())
+            // Unpublished tables are logically zero. Do not rescan the entire
+            // shadow transaction for every PTE in a checkpoint-sized mapping.
+            values.fill(0);
         } else {
-            self.hw.read_entries(p, values)
+            self.hw.read_entries(p, values)?;
         }
+        // Parent pointers staged inside the queried range override either
+        // backing. This preserves the same topology as individual read().
+        for (at, value) in self.links.iter().flatten() {
+            if at.tier == p.tier && at.address >= p.address && at.address - p.address < bytes {
+                values[((at.address - p.address) / 8) as usize] = *value;
+            }
+        }
+        Ok(())
     }
     fn write(&mut self, p: Location, value: u64) -> Result<(), Error> {
         let free = self

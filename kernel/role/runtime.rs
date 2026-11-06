@@ -2,6 +2,7 @@
 //! Freestanding profile adapter; the object memory implementation stays in core.
 #![no_std]
 extern crate modelos_gpu_native;
+mod capacity;
 mod gpu;
 #[path = "../../serve/offload/native.rs"]
 mod offload;
@@ -16,9 +17,10 @@ extern "C" {
 fn panic(_: &core::panic::PanicInfo) -> ! {
     unsafe { role_runtime_fault() }
 }
-static mut MEMORY: ObjectMemory<128, 512> = ObjectMemory::new(0x4d4f53);
+type ModelMemory = ObjectMemory<{ capacity::OBJECTS }, { capacity::RANGES }>;
+static mut MEMORY: ModelMemory = ObjectMemory::new(0x4d4f53);
 static mut DEMO: Option<Move> = None;
-unsafe fn memory() -> &'static mut ObjectMemory<128, 512> {
+unsafe fn memory() -> &'static mut ModelMemory {
     &mut *addr_of_mut!(MEMORY)
 }
 #[no_mangle]

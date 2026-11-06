@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Single-owner C binding to the canonical VRAM allocator and PTE writer.
 //! All object storage is the same ObjectMemory used by CPU and move Ops.
-use super::memory;
+use super::{capacity, memory};
 use core::ptr::addr_of_mut;
 use modelos_core::memory::{Error, Kind, Location, ObjectId, Range, Tier};
 use modelos_gpu_memory::{
@@ -19,10 +19,10 @@ struct Slot {
     state: State,
 }
 struct Owner {
-    tables: PageTables<64>,
+    tables: PageTables<{ capacity::TABLES }>,
     hw: KernelHardware,
     next: u64,
-    slots: [Slot; 32],
+    slots: [Slot; capacity::MAPPINGS],
 }
 static mut OWNER: Option<Owner> = None;
 
@@ -80,7 +80,7 @@ pub unsafe extern "C" fn mos_role_gpu_init(root: u64, tier: u32, va: u64, bytes:
                 ticket: 0,
                 state: State::Empty,
             }
-        }; 32],
+        }; capacity::MAPPINGS],
     }));
     0
 }
