@@ -1,0 +1,364 @@
+// SPDX-License-Identifier: MIT
+//! Read-only model-object extents on one admitted backing device. Logical
+//! object addresses may span several physical extents; no filesystem, heap,
+//! allocation or second Move implementation lives in this transport adapter.
+use super::BlockQueue;
+use crate::{step::Posted, Error, Result};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub struct Extent {
+    pub logical: u64,
+    pub physical: u64,
+    pub bytes: u64,
+}
+struct Read {
+    source: u64,
+    destination: u64,
+    remaining: u32,
+    flight: bool,
+}
+pub struct ExtentQueue<'a, Q> {
+    queue: Q,
+    extents: &'a [Extent],
+    active: Option<Read>,
+    quarantined: bool,
+}
+impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
+    /// The Image owns the immutable extent table through all reads. Capacity
+    /// comes from the actual selected device, not a guessed pack/filesystem
+    /// size. Physical overlap is valid for immutable shared source bytes;
+    /// logical intervals must be ordered and disjoint. Gaps remain invalid.
+    pub fn new(queue: Q, extents: &'a [Extent], capacity: u64) -> Result<Self> {
+        if extents.is_empty() || extents.len() > 8192 || capacity == 0 {
+            return Err(Error::Invalid);
+        }
+        let mut end = 0;
+        for extent in extents {
+            if extent.bytes == 0 || extent.logical < end {
+                return Err(Error::Invalid);
+            }
+            end = extent
+                .logical
+                .checked_add(extent.bytes)
+                .ok_or(Error::Invalid)?;
+            if extent
+                .physical
+                .checked_add(extent.bytes)
+                .is_none_or(|end| end > capacity)
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(Self {
+            queue,
+            extents,
+            active: None,
+            quarantined: false,
+        })
+    }
+    fn slice(&self, source: u64, bytes: u32) -> Result<(u64, u32)> {
+        let index = self
+            .extents
+            .partition_point(|extent| extent.logical <= source);
+        let extent = self
+            .extents
+            .get(index.checked_sub(1).ok_or(Error::Invalid)?)
+            .ok_or(Error::Invalid)?;
+        let offset = source - extent.logical;
+        if offset >= extent.bytes {
+            return Err(Error::Invalid);
+        }
+        let bytes = (bytes as u64).min(extent.bytes - offset) as u32;
+        Ok((extent.physical + offset, bytes))
+    }
+    fn post_slice(&mut self) -> Result<Posted> {
+        let read = self.active.as_ref().ok_or(Error::Invalid)?;
+        let (source, bytes) = self.slice(read.source, read.remaining)?;
+        match self.queue.post(source, read.destination, bytes) {
+            Ok(Posted::Accepted) => {
+                let read = self.active.as_mut().unwrap();
+                read.source += bytes as u64;
+                read.destination += bytes as u64;
+                read.remaining -= bytes;
+                read.flight = true;
+                Ok(Posted::Accepted)
+            }
+            Ok(Posted::Busy) => Ok(Posted::Busy),
+            Err(_) => {
+                // A failed post is not a completed read. Keep the descriptor
+                // and the caller's Move reservation until reset recovery.
+                self.quarantined = true;
+                Err(Error::Quarantined)
+            }
+        }
+    }
+}
+impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
+    fn validate(&self, source: u64, bytes: u64) -> Result<()> {
+        if self.quarantined {
+            return Err(Error::Quarantined);
+        }
+        if bytes == 0 {
+            return Err(Error::Invalid);
+        }
+        source.checked_add(bytes).ok_or(Error::Invalid)?;
+        let (mut at, mut remaining) = (source, bytes);
+        while remaining != 0 {
+            let (_, count) = self.slice(at, remaining.min(u32::MAX as u64) as u32)?;
+            at += count as u64;
+            remaining -= count as u64;
+        }
+        Ok(())
+    }
+    fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
+        if self.quarantined {
+            return Err(Error::Quarantined);
+        }
+        if self.active.is_some() {
+            return Ok(Posted::Busy);
+        }
+        if bytes == 0 || destination.checked_add(bytes as u64).is_none() {
+            return Err(Error::Invalid);
+        }
+        // Validate the entire logical interval before the first DMA. A gap
+        // cannot turn into a partially executed successful object read.
+        self.validate(source, bytes as u64)?;
+        self.active = Some(Read {
+            source,
+            destination,
+            remaining: bytes,
+            flight: false,
+        });
+        match self.post_slice() {
+            Ok(Posted::Busy) => {
+                self.active = None;
+                Ok(Posted::Busy)
+            }
+            result => result,
+        }
+    }
+    fn poll(&mut self) -> Result<Option<Result<()>>> {
+        if self.quarantined {
+            return Err(Error::Quarantined);
+        }
+        let Some(read) = self.active.as_ref() else {
+            return Ok(None);
+        };
+        if read.flight {
+            match self.queue.poll() {
+                Ok(None) => return Ok(None),
+                Ok(Some(Ok(()))) => self.active.as_mut().unwrap().flight = false,
+                Ok(Some(Err(error))) => {
+                    self.active = None;
+                    return Ok(Some(Err(error)));
+                }
+                Err(_) => {
+                    self.quarantined = true;
+                    return Err(Error::Quarantined);
+                }
+            }
+        }
+        if self.active.as_ref().unwrap().remaining == 0 {
+            self.active = None;
+            return Ok(Some(Ok(())));
+        }
+        self.post_slice()?;
+        Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        disk::DiskDevice,
+        memory::{Kind, ObjectMemory, Range, Tier},
+        step::{Device, Op, Ticket},
+    };
+    struct Queue {
+        posts: [(u64, u64, u32); 4],
+        count: usize,
+        ready: bool,
+        busy: bool,
+        pending: bool,
+        post_error: bool,
+        poll_error: bool,
+        failed_read: bool,
+    }
+    impl Queue {
+        fn new() -> Self {
+            Self {
+                posts: [(0, 0, 0); 4],
+                count: 0,
+                ready: false,
+                busy: false,
+                pending: false,
+                post_error: false,
+                poll_error: false,
+                failed_read: false,
+            }
+        }
+    }
+    impl BlockQueue for Queue {
+        fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
+            assert!(!self.pending);
+            if self.post_error {
+                return Err(Error::Engine);
+            }
+            if self.busy {
+                return Ok(Posted::Busy);
+            }
+            self.posts[self.count] = (source, destination, bytes);
+            self.count += 1;
+            self.pending = true;
+            Ok(Posted::Accepted)
+        }
+        fn poll(&mut self) -> Result<Option<Result<()>>> {
+            assert!(self.pending);
+            if self.poll_error {
+                return Err(Error::Engine);
+            }
+            if !self.ready {
+                return Ok(None);
+            }
+            self.pending = false;
+            self.ready = false;
+            Ok(Some(if self.failed_read {
+                Err(Error::Engine)
+            } else {
+                Ok(())
+            }))
+        }
+    }
+    const BASE: u64 = 1 << 48;
+    const EXTENTS: [Extent; 2] = [
+        Extent {
+            logical: BASE,
+            physical: 8192,
+            bytes: 512,
+        },
+        Extent {
+            logical: BASE + 512,
+            physical: 2048,
+            bytes: 1024,
+        },
+    ];
+    #[test]
+    fn one_object_step_splits_noncontiguous_extents_and_commits_after_all_fences() {
+        let mut memory = ObjectMemory::<4, 4>::new(31);
+        memory
+            .add_range(
+                Tier::Disk,
+                Range {
+                    address: BASE,
+                    bytes: 1536,
+                },
+            )
+            .unwrap();
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 4096,
+                    bytes: 1536,
+                },
+            )
+            .unwrap();
+        let id = memory.allocate(Kind::Expert, Tier::Disk, 1536, 1).unwrap();
+        let movement = memory.begin_move(id, Tier::Ram, 1).unwrap();
+        let foreign = [Extent {
+            logical: 0,
+            physical: 0,
+            bytes: 1536,
+        }];
+        let queue = ExtentQueue::new(Queue::new(), &foreign, 16384).unwrap();
+        let mut wrong_device = DiskDevice::new(queue, 1536).unwrap();
+        assert_eq!(
+            wrong_device.post(
+                Ticket { step: 1, op: 0 },
+                &Op::Move { plan: &movement },
+                &[]
+            ),
+            Err(Error::Invalid)
+        );
+        assert!(wrong_device.active.is_none());
+        assert!(!wrong_device.queue.quarantined);
+        assert_eq!(wrong_device.queue.queue.count, 0);
+        let queue = ExtentQueue::new(Queue::new(), &EXTENTS, 16384).unwrap();
+        let mut device = DiskDevice::new(queue, 1536).unwrap();
+        let ticket = Ticket { step: 1, op: 0 };
+        assert_eq!(
+            device.post(ticket, &Op::Move { plan: &movement }, &[]),
+            Ok(Posted::Accepted)
+        );
+        assert!(device.poll().unwrap().is_none());
+        assert_eq!(device.queue.queue.posts[0], (8192, 4096, 512));
+        assert!(device.poll().unwrap().is_none());
+        device.queue.queue.ready = true;
+        device.queue.queue.busy = true;
+        assert!(device.poll().unwrap().is_none());
+        assert_eq!(device.queue.queue.count, 1);
+        assert_eq!(memory.get(id).unwrap().location.tier, Tier::Disk);
+        device.queue.queue.busy = false;
+        assert!(device.poll().unwrap().is_none());
+        assert_eq!(device.queue.queue.posts[1], (2048, 4608, 1024));
+        device.queue.queue.ready = true;
+        let result = device.poll().unwrap().unwrap();
+        assert_eq!(result.ticket, ticket);
+        assert_eq!(result.result, Ok(()));
+        assert_eq!(memory.free(id), Err(crate::memory::Error::Busy));
+        memory.commit_move(movement).unwrap();
+        assert_eq!(memory.get(id).unwrap().location.tier, Tier::Ram);
+    }
+    #[test]
+    fn bounds_and_missing_extent_reject_before_any_dma() {
+        let overlap = [
+            EXTENTS[0],
+            Extent {
+                logical: BASE + 256,
+                ..EXTENTS[1]
+            },
+        ];
+        assert!(ExtentQueue::new(Queue::new(), &overlap, 16384).is_err());
+        assert!(ExtentQueue::new(Queue::new(), &EXTENTS, 8500).is_err());
+        let gap = [
+            EXTENTS[0],
+            Extent {
+                logical: BASE + 1024,
+                ..EXTENTS[1]
+            },
+        ];
+        let mut queue = ExtentQueue::new(Queue::new(), &gap, 16384).unwrap();
+        for (source, bytes) in [
+            (BASE - 1, 2),
+            (BASE + 400, 200),
+            (BASE + 1900, 200),
+            (u64::MAX, 2),
+        ] {
+            assert_eq!(queue.post(source, 4096, bytes), Err(Error::Invalid));
+            assert_eq!(queue.queue.count, 0);
+        }
+        assert_eq!(queue.post(BASE, u64::MAX, 2), Err(Error::Invalid));
+        assert_eq!(queue.queue.count, 0);
+    }
+    #[test]
+    fn uncertain_transport_retains_state_but_a_fenced_read_error_is_distinct() {
+        let mut queue = ExtentQueue::new(Queue::new(), &EXTENTS, 16384).unwrap();
+        assert_eq!(queue.post(BASE, 4096, 512), Ok(Posted::Accepted));
+        queue.queue.poll_error = true;
+        assert_eq!(queue.poll(), Err(Error::Quarantined));
+        assert!(queue.active.is_some());
+        assert_eq!(queue.post(BASE, 4096, 512), Err(Error::Quarantined));
+        let mut queue = ExtentQueue::new(Queue::new(), &EXTENTS, 16384).unwrap();
+        queue.queue.post_error = true;
+        assert_eq!(queue.post(BASE, 4096, 512), Err(Error::Quarantined));
+        assert!(queue.active.is_some());
+        let mut queue = ExtentQueue::new(Queue::new(), &EXTENTS, 16384).unwrap();
+        assert_eq!(queue.post(BASE, 4096, 512), Ok(Posted::Accepted));
+        queue.queue.ready = true;
+        queue.queue.failed_read = true;
+        assert_eq!(queue.poll(), Ok(Some(Err(Error::Engine))));
+        assert!(queue.active.is_none());
+    }
+}

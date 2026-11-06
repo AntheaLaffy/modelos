@@ -55,3 +55,16 @@ queue then hardlinks the SHA-pinned pack into its owned submission directory,
 uses it read-only and rechecks its hash after execution. It never copies100GiB
 as a fallback on a filesystem without reflink. Mutable inputs remain separate;
 large mutable inputs require a real reflink or fail before a physical copy.
+
+Model-object disk reads now have a source-extent transport under the same
+DiskDevice/Move Step. It translates admitted logical object intervals into
+bounded physical reads on one selected device, including noncontiguous extents.
+The complete object is checked for gaps, overflow and foreign source domains
+before accepting the Step. Extent boundaries preserve the data completion;
+backpressure keeps the descriptor, and an uncertain transport retains ownership.
+The existing Image bridge uses an explicitly capacity-bounded identity extent,
+so these checks are on the canonical boot/read path. Host tests cover a real
+ObjectMemory Move through two noncontiguous extents, wrong-device rejection
+before DMA, retained state and distinct fenced versus uncertain errors. This
+is transport/component progress; the original pack's semantic model catalog,
+extra boot-device selection and full offload forward remain unqualified.

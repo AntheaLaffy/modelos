@@ -7,6 +7,9 @@ use crate::{
     step::{Completion, Device, Op, Posted, Ticket},
 };
 use crate::{Error, Result, Work};
+#[path = "disk_extents.rs"]
+mod extents;
+pub use extents::{Extent, ExtentQueue};
 
 #[cfg(feature = "role-block")]
 mod role {
@@ -97,6 +100,9 @@ pub use role::RoleBlockQueue;
 /// Byte addresses in the disk/RAM tiers, not files or sectors. A transport
 /// handles its alignment/bounce rules without writing outside the object.
 pub trait BlockQueue {
+    /// Validate the complete logical object before accepting a Move ticket.
+    /// A transport's source namespace is independent of chunk geometry.
+    fn validate(&self, _source: u64, _bytes: u64) -> Result<()> { Ok(()) }
     fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted>;
     /// Outer error: ownership uncertain. Inner error: read failed but fenced.
     fn poll(&mut self) -> Result<Option<Result<()>>>;
@@ -159,6 +165,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
         {
             return Err(Error::Invalid);
         }
+        self.queue.validate(object.location.address, object.bytes)?;
         self.active = Some(Read {
             ticket,
             source: object.location.address,

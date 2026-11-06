@@ -47,14 +47,16 @@ static mut READY: bool = false;
 static mut FAIL: bool = false;
 static mut COPIED: u64 = 0;
 #[no_mangle]
-pub unsafe extern "C" fn mos_strata_disk_bytes(_: *mut c_void) -> u64 {
+pub extern "C" fn mos_strata_disk_bytes(_: *mut c_void) -> u64 {
     16384
 }
 #[no_mangle]
-pub unsafe extern "C" fn mos_strata_disk_read_limit(_: *mut c_void) -> u32 {
+pub extern "C" fn mos_strata_disk_read_limit(_: *mut c_void) -> u32 {
     512
 }
 #[no_mangle]
+/// # Safety
+/// Only the serialized test owner may access the mock completion state.
 pub unsafe extern "C" fn mos_strata_object_read_post(
     _: *mut c_void,
     cookie: u64,
@@ -67,6 +69,8 @@ pub unsafe extern "C" fn mos_strata_object_read_post(
     0
 }
 #[no_mangle]
+/// # Safety
+/// Serialize the mock state and supply a writable Used output record.
 pub unsafe extern "C" fn mos_strata_object_read_poll(_: *mut c_void, out: *mut Used) -> i32 {
     if !READY {
         return 0;
@@ -115,7 +119,7 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
                 },
             )
             .unwrap();
-        assert_eq!(mos_offload_image_bind(1usize as *mut c_void), 0);
+        assert_eq!(mos_offload_image_bind(core::ptr::dangling_mut()), 0);
         assert_eq!(mos_offload_image_reserve(0, 0x1000, 0x2000, 1536), 0);
         let mut object = modelos_core::memory::ObjectId {
             namespace: 99,
@@ -154,7 +158,7 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         assert_eq!(mos_offload_image_unbind(), 0);
         assert_eq!(mos_offload_image_put(0), 0);
         assert_eq!(mos_offload_image_put(0), -116);
-        assert_eq!(mos_offload_image_bind(1usize as *mut c_void), 0);
+        assert_eq!(mos_offload_image_bind(core::ptr::dangling_mut()), 0);
         let copied = COPIED;
         assert_eq!(copied, 1536);
         assert_eq!(mos_offload_image_release(0), 0);

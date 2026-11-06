@@ -4,7 +4,7 @@
 use super::offload::{kernel, Native, Task};
 use core::{cell::UnsafeCell, ffi::c_void, ptr::addr_of_mut};
 use modelos_core::{
-    disk::{DiskDevice, RoleBlockQueue},
+    disk::{DiskDevice, Extent, ExtentQueue, RoleBlockQueue},
     mailbox::{MailboxDevice, Slot},
     memory::{Kind, Lease, Location, Move, ObjectId, Range, Tier},
     step::{Device, Node, Op, Rows, Status, Step},
@@ -16,7 +16,7 @@ static mut BORROWED: [Option<Lease>; OBJECTS] = [const { None }; OBJECTS];
 struct Active {
     slot: usize,
     step: Step<'static, 2>,
-    disk: DiskDevice<RoleBlockQueue>,
+    disk: DiskDevice<ExtentQueue<'static, RoleBlockQueue>>,
     coordinator: MailboxDevice<'static, Native, 1>,
     cpu: bool,
     copy_fence_ns: *mut u64,
@@ -25,6 +25,10 @@ static mut ACTIVE: Option<Active> = None;
 static mut DISK: *mut c_void = core::ptr::null_mut();
 static mut LIMIT: u32 = 0;
 static mut CAPACITY: u64 = 0;
+// The currently bound bootstrap medium is an explicitly bounded identity
+// extent. A semantic model view can later supply a noncontiguous table through
+// the same transport, without another Move implementation or raw-disk reader.
+static mut SOURCE: [Extent; 1] = [Extent { logical: 0, physical: 0, bytes: 0 }];
 static mut LAST: u64 = 0;
 static mut POISONED: bool = false;
 static mut COORDINATOR: [UnsafeCell<Slot>; 1] = [UnsafeCell::new(Slot::new(kernel))];
@@ -68,6 +72,7 @@ pub unsafe extern "C" fn mos_offload_image_bind(disk: *mut c_void) -> i32 {
     }
     DISK = disk;
     LIMIT = limit;
+    *addr_of_mut!(SOURCE) = [Extent { logical: 0, physical: 0, bytes }];
     0
 }
 
@@ -180,6 +185,10 @@ unsafe fn start(slot: u32, cpu: Option<(Task, *mut c_void)>, copy_fence_ns: *mut
         LIMIT.saturating_sub(511).min(65024)
     };
     let queue = match RoleBlockQueue::from_raw(DISK) {
+        Ok(q) => q,
+        Err(_) => return -22,
+    };
+    let queue = match ExtentQueue::new(queue, &*addr_of_mut!(SOURCE), CAPACITY) {
         Ok(q) => q,
         Err(_) => return -22,
     };
@@ -296,9 +305,10 @@ pub unsafe extern "C" fn mos_offload_image_poll() -> i32 {
             _ => return 0,
         }
     };
-    let active = (*addr_of_mut!(ACTIVE)).take().unwrap();
-    let i = active.slot;
-    drop(active);
+    let i = {
+        let active = (*addr_of_mut!(ACTIVE)).take().unwrap();
+        active.slot
+    }; // End every graph/queue borrow before changing the Move reservation.
     let rc = finish(i, result);
     if rc == 0 {
         1
