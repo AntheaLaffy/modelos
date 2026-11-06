@@ -4,6 +4,12 @@ The only product build is `./modelos build`. The current integration needs the
 prepared inputs below; it is not yet a clean-machine GPU bootstrap. The old
 bootstrap and image CLIs are historical and do not qualify this image.
 
+Public unit dependencies can be prepared with `./modelos bootstrap --unit` in a
+fresh Ubuntu 24.04 root container with Python 3. Full `./modelos bootstrap`
+acquires public source inputs and verifies/restores the canonical hash cache;
+missing capture products remain explicit blockers. See the complete
+[environment inventory and qualification](environment.md).
+
 ## Host and local inputs
 
 Use Linux x86-64 with Rust 1.98.1 plus rust-src, the x86_64-unknown-none target,

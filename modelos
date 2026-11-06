@@ -8,10 +8,15 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("command", choices=["build", "test"])
+parser.add_argument("command", choices=["bootstrap", "build", "test"])
 parser.add_argument("arguments", nargs=argparse.REMAINDER)
 args = parser.parse_args()
 sys.path.insert(0, str(ROOT))
-script = ROOT / ("serve/build.py" if args.command == "build" else "tools/test_system.py")
+scripts = {
+    "bootstrap": "bootstrap/environment.py",
+    "build": "serve/build.py",
+    "test": "tools/test_system.py",
+}
+script = ROOT / scripts[args.command]
 sys.argv = [str(script), *args.arguments]
 runpy.run_path(str(script), run_name="__main__")

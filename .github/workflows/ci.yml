@@ -26,7 +26,9 @@ jobs:
       - run: cargo fmt --manifest-path serve/core/Cargo.toml -- --check
       - run: cargo clippy --manifest-path serve/core/Cargo.toml --all-targets -- -D warnings
   # CPU boot is a required local pre-push gate until the same canonical image
-  # can be built from public/pinned inputs. No self-hosted runner is registered.
+  # can be built from public/pinned inputs and the frozen affinity/KVM contract
+  # is supported. See docs/environment.md for exact capture/toolchain/runner
+  # blockers. No self-hosted runner is registered.
   python-tools:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
