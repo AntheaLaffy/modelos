@@ -59,20 +59,24 @@ int mos_owner_text_post_open(const void *in, size_t bytes, void *out, size_t cap
         return -EBUSY;
     u64 begin = profiling ? role_now_ns() : 0;
     boundary = role_next_boundary();
-    if (role_reconfigure(1, ROLE_CPU, boundary))
+    if (role_cpus > 1 && role_reconfigure(1, ROLE_CPU, boundary))
         return -EBUSY;
     call = (struct text_call){.in = in, .out = out, .bytes = bytes, .capacity = capacity};
     if (profiling) {
         accounting[4] += role_now_ns() - begin;
         call.posted = role_now_ns();
     }
-    int rc = role_cpu_post(1, encode, &call, boundary);
+    int rc = 0;
+    if (role_cpus > 1)
+        rc = role_cpu_post(1, encode, &call, boundary);
+    else
+        encode(&call);
     if (!rc)
         pending = true;
     return rc;
 }
 bool mos_owner_text_poll_open(int *result) {
-    if (!pending || !role_cpu_done(1))
+    if (!pending || (role_cpus > 1 && !role_cpu_done(1)))
         return false;
     *result = call.result;
     pending = false;
@@ -83,7 +87,7 @@ bool mos_owner_text_poll_open(int *result) {
         accounting[2] += call.finished - call.entered;
         accounting[3] += begin - call.finished;
     }
-    if (role_reconfigure(1, ROLE_IDLE, boundary))
+    if (role_cpus > 1 && role_reconfigure(1, ROLE_IDLE, boundary))
         role_panic("ROLE_TEXT_IDLE\n");
     if (profiling)
         accounting[4] += role_now_ns() - begin;
