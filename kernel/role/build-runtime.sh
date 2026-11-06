@@ -20,3 +20,7 @@ roots+=(mos_native_requirements mos_native_prepare mos_native_qmd mos_native_pus
 flags=()
 for root in "${roots[@]}"; do flags+=(-u "$root"); done
 ${LD_LLD:-/workspaces/serve/toolchain/usr/lib/llvm-19/bin/ld.lld} -r --gc-sections "${flags[@]}" "$out/target/x86_64-unknown-none/release/libmodelos_role_runtime.a" -o "$out/role-runtime.o"
+# Rust implementation symbols are private to this partial link. In particular,
+# independently linked core/net archives may retain the same compiler-builtins
+# helper. Keep the default-visibility C ABI global without exporting helpers.
+${LLVM_OBJCOPY:-/workspaces/serve/toolchain/usr/bin/llvm-objcopy-19} --localize-hidden "$out/role-runtime.o"
