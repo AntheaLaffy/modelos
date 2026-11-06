@@ -17,6 +17,48 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_offload_source_reference_and_snapshot(self):
+        from serve.offload import oracle
+
+        good = dict(
+            text="prompt",
+            input_ids=list(range(128)),
+            output_ids=list(range(128)),
+            output_text="output",
+        )
+        oracle.validate_reference(good)
+        for field, value in [
+            ("output_ids", [1] * 127),
+            ("input_ids", [True] * 128),
+            ("output_text", None),
+        ]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                oracle.validate_reference(dict(good, **{field: value}))
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "bundle"
+            source.mkdir()
+            (source / "worker").write_bytes(b"original-worker")
+            disk = root / "pack.raw"
+            disk.write_bytes(b"original-pack")
+            storage = root / "owned"
+            storage.mkdir()
+            config = dict(
+                bundle=str(source),
+                sha256=artifacts.tree_digest(source),
+                disk=str(disk),
+                disk_sha256=result.digest(disk),
+            )
+            # Patch the approved path check only; exercise real copies/hashes.
+            with patch.object(Path, "is_relative_to", return_value=True):
+                frozen = oracle.freeze(config, storage)
+            disk.write_bytes(b"changed-pack")
+            (source / "worker").write_bytes(b"changed-worker")
+            self.assertEqual(Path(frozen["disk"]).read_bytes(), b"original-pack")
+            self.assertEqual((Path(frozen["bundle"]) / "worker").read_bytes(), b"original-worker")
+            with self.assertRaises(ValueError):
+                oracle.freeze(config, root / "other")
+
     def test_native_protocol(self):
         def stream(reason="length", coalesced=False, done=True, changed=False):
             rows = []
