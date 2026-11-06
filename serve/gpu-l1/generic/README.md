@@ -38,3 +38,14 @@ Current paths, build inputs and qualification limits are in
 [getting started](../../../docs/getting-started.md),
 [architecture](../../../docs/architecture.md) and
 [the merge report](../../../docs/proposals/one-system-merge.md).
+
+KV metadata publication retains the bank index lists and tracks each device
+row's bank, borrowed prefix, offset and valid length. Stable rows append only
+new indices. Row movement, prefix/bank changes, program selection or restoration
+of captured inputs invalidates reuse. Both 32-bit and 64-bit bindings preserve
+the original compact indptr ABI; a shifted compact row must still be uploaded.
+No new GPU kernel or attention ABI is introduced by this optimization.
+
+Optional engine profile version4 keeps words0..9 and14..15 at their preceding
+boundaries; words10/11 count index bytes written/reused and12 counts copy ranges.
+They are work counters, not an exclusive wall-time split or GPU-time saving.

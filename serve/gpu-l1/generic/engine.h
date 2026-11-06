@@ -5,7 +5,7 @@
 #include "family-data.h"
 static struct l1_context generic_context;
 static void *generic_payload;
-static bool generic_ready;
+static bool generic_ready, generic_index_cache_valid;
 int mos_engine_async(void) { return 1; }
 static bool generic_use_resident(const struct generic_program *p) { return p->resident; }
 static unsigned generic_first;
@@ -13,10 +13,14 @@ static const struct generic_program *generic_resident_program;
 /* One recorded CUDA whole-graph publication. Its immutable bytes stay at the
  * captured VAs; only bytes observed changing after execution are reset. */
 static u64 generic_prepare(const struct generic_program *p) {
-    if (!generic_use_resident(p))
+    if (!generic_use_resident(p)) {
+        generic_index_cache_valid = false;
         return 0;
+    }
     u64 start = state_profile.enabled ? ktime_get_ns() : 0;
     if (generic_resident_program != p) {
+        /* Restoring recorded host inputs invalidates their publication cache. */
+        generic_index_cache_valid = false;
         for (unsigned n = 0; n < p->count; n++) {
             const struct state_submission *submission =
                 &state_submissions[generic_first + p->first + n];
@@ -81,7 +85,17 @@ static unsigned generic_quantum = GENERIC_DEFAULT_QUANTUM;
 static NvU64 generic_values[GENERIC_MAX_TOKENS], generic_positions[GENERIC_MAX_TOKENS],
     generic_caches[GENERIC_MAX_TOKENS];
 static NvU64 generic_lengths[GENERIC_SLOTS], generic_rows[GENERIC_SLOTS],
-    generic_offsets[GENERIC_SLOTS + 1], generic_indices[GENERIC_SLOTS * GENERIC_SEQUENCE];
+    generic_offsets[GENERIC_SLOTS + 1];
+/* Reusable index lists follow logical KV banks. Prefix publication changes
+ * which list a Request borrows, not its entries. No per-Step full rebuild. */
+static NvU64 generic_bank_indices[GENERIC_SLOTS][GENERIC_SEQUENCE];
+static const NvU64 generic_zero_indices[GENERIC_SEQUENCE];
+struct generic_index_row {
+    unsigned offset, count, bank, prefix_bank, prefix;
+    bool live;
+};
+static struct generic_index_row generic_index_rows[GENERIC_SLOTS];
+static const struct generic_program *generic_index_program;
 static NvU64 generic_extends[GENERIC_SLOTS], generic_prefixes[GENERIC_SLOTS],
     generic_kv_offsets[GENERIC_SLOTS + 1];
 static NvU32 generic_i32[GENERIC_SLOTS * GENERIC_SEQUENCE];
@@ -120,6 +134,67 @@ static int generic_write(const struct generic_slot *s, const NvU64 *values, unsi
         generic_copy(generic_pointer(s), generic_u8, count);
     } else
         return -EINVAL;
+    return 0;
+}
+/* The captured attention ABI uses compact indptr differences as row lengths.
+ * A shifted row must be republished. An unchanged row keeps its device prefix
+ * and only appends the new suffix; bank/prefix/program changes invalidate it. */
+static int generic_publish_indices(const struct generic_program *p, unsigned count,
+                                   const struct mos_work *work, const NvU64 *offsets) {
+    const struct generic_slot *s = &p->inputs[GENERIC_INDICES];
+    if (!s->width)
+        return 0;
+    if ((s->width != 4 && s->width != 8) || offsets[p->batch] > s->elements)
+        return -EINVAL;
+    bool cached = generic_index_cache_valid && generic_index_program == p;
+    generic_index_cache_valid = false;
+    for (unsigned row = 0; row < p->batch; row++) {
+        bool live = row < count;
+        unsigned owner = live ? work[row].handle.slot : 0;
+        struct generic_index_row next = {
+            .offset = offsets[row],
+            .count = offsets[row + 1] - offsets[row],
+            .bank = live ? generic_banks[owner] : 0,
+            .prefix_bank = live && generic_borrowed[owner] ? generic_cache_bank : 0,
+            .prefix = live && generic_borrowed[owner] ? generic_cache_tokens : 0,
+            .live = live};
+        if (offsets[row + 1] < offsets[row] || next.count > GENERIC_SEQUENCE ||
+            next.bank >= GENERIC_SLOTS || next.prefix_bank >= GENERIC_SLOTS)
+            return -EINVAL;
+        const struct generic_index_row *previous = &generic_index_rows[row];
+        unsigned kept = cached && previous->offset == next.offset &&
+                                previous->bank == next.bank &&
+                                previous->prefix_bank == next.prefix_bank &&
+                                previous->prefix == next.prefix && previous->live == next.live
+                            ? min(previous->count, next.count)
+                            : 0;
+        if (generic_accounting)
+            generic_account[11] += kept * s->width;
+        for (unsigned at = kept; at < next.count;) {
+            unsigned end = at < next.prefix ? min(next.count, next.prefix) : next.count;
+            const NvU64 *values =
+                !live ? generic_zero_indices + at
+                      : generic_bank_indices[at < next.prefix ? next.prefix_bank : next.bank] +
+                            at;
+            const void *source = values;
+            if (s->width == 4) {
+                for (unsigned i = 0; i < end - at; i++)
+                    generic_i32[i] = values[i];
+                source = generic_i32;
+            }
+            unsigned bytes = (end - at) * s->width;
+            generic_copy((char __iomem *)generic_pointer(s) + (next.offset + at) * s->width,
+                         source, bytes);
+            if (generic_accounting) {
+                generic_account[10] += bytes;
+                generic_account[12]++;
+            }
+            at = end;
+        }
+        generic_index_rows[row] = next;
+    }
+    generic_index_program = p;
+    generic_index_cache_valid = generic_use_resident(p);
     return 0;
 }
 static void generic_table_write(unsigned owner, unsigned position, unsigned count) {
@@ -190,8 +265,7 @@ int mos_engine_prefill_quantum(u32 requested, u32 count, const struct mos_work *
     for (unsigned i = 0; i < count;) {
         if (work[i].position >= work[i].count)
             return -EINVAL;
-        unsigned remaining = work[i].count - work[i].position,
-                 length = min(remaining, chosen);
+        unsigned remaining = work[i].count - work[i].position, length = min(remaining, chosen);
         if (generic_choose(0, 1, length, work[i].position) &&
             generic_can_finish(work[i].position + length, work[i].count)) {
             i++;
@@ -221,8 +295,7 @@ static int generic_start_submission(void) {
                                              !generic_use_resident(p), &generic_step.fence);
     return status == NV_OK ? 0 : -EIO;
 }
-static int generic_begin_program(unsigned phase, unsigned count,
-                                 const struct mos_work *work) {
+static int generic_begin_program(unsigned phase, unsigned count, const struct mos_work *work) {
     unsigned length = phase ? 0 : min(work[0].count - work[0].position, generic_quantum),
              cursor = 0;
     const struct generic_program *p =
@@ -249,8 +322,7 @@ static int generic_begin_program(unsigned phase, unsigned count,
             generic_positions[row] = position;
             generic_caches[row] = live ? generic_kv(owner, position) : 0;
             generic_offsets[row] = cursor;
-            for (unsigned t = 0; t < seq; t++)
-                generic_indices[cursor++] = live ? generic_kv(owner, t) : 0;
+            cursor += seq;
             if (live) {
                 generic_i32[0] = generic_caches[row];
                 generic_table_write(owner, position, 1);
@@ -259,8 +331,7 @@ static int generic_begin_program(unsigned phase, unsigned count,
             generic_extends[row] = length;
             generic_prefixes[row] = position;
             generic_kv_offsets[row] = cursor;
-            for (unsigned t = 0; t < position; t++)
-                generic_indices[cursor++] = live ? generic_kv(owner, t) : 0;
+            cursor += position;
             for (unsigned t = 0; t < length; t++) {
                 unsigned at = row * length + t;
                 generic_values[at] = live ? generic_prompts[owner][position + t] : 0;
@@ -277,10 +348,10 @@ static int generic_begin_program(unsigned phase, unsigned count,
     generic_offsets[p->batch] = phase ? cursor : p->tokens;
     generic_kv_offsets[p->batch] = cursor;
     unsigned n = phase ? p->batch : p->tokens;
-#define WRITE(role, data, amount)                                                            \
-    do {                                                                                     \
-        if (generic_write(&p->inputs[role], data, amount))                                   \
-            return -EINVAL;                                                                  \
+#define WRITE(role, data, amount)                                                              \
+    do {                                                                                       \
+        if (generic_write(&p->inputs[role], data, amount))                                     \
+            return -EINVAL;                                                                    \
     } while (0)
     WRITE(GENERIC_IDS, generic_values, n);
     WRITE(GENERIC_POSITIONS, generic_positions, n);
@@ -289,7 +360,8 @@ static int generic_begin_program(unsigned phase, unsigned count,
     WRITE(GENERIC_REQUESTS, generic_rows, p->batch);
     if (phase) {
         WRITE(GENERIC_INDPTR, generic_offsets, p->batch + 1);
-        WRITE(GENERIC_INDICES, generic_indices, cursor);
+        if (generic_publish_indices(p, count, work, generic_offsets))
+            return -EINVAL;
         unsigned minimum = UINT_MAX, maximum = 0;
         for (unsigned row = 0; row < p->batch; row++) {
             minimum = min(minimum, (unsigned)generic_lengths[row]);
@@ -314,7 +386,8 @@ static int generic_begin_program(unsigned phase, unsigned count,
         WRITE(GENERIC_QO, generic_offsets, p->batch + 1);
         WRITE(GENERIC_PREFIX_LENGTHS, generic_prefixes, p->batch);
         WRITE(GENERIC_INDPTR, generic_kv_offsets, p->batch + 1);
-        WRITE(GENERIC_INDICES, generic_indices, cursor);
+        if (generic_publish_indices(p, count, work, generic_kv_offsets))
+            return -EINVAL;
     }
 #undef WRITE
     wmb();
@@ -403,8 +476,12 @@ static int generic_poll_program(u32 *out) {
 int mos_engine_load(void) {
     if (!modelos_l1_serving())
         return -ENODEV;
-    for (unsigned i = 0; i < GENERIC_SLOTS; i++)
+    generic_index_cache_valid = false;
+    for (unsigned i = 0; i < GENERIC_SLOTS; i++) {
         generic_banks[i] = i;
+        for (unsigned t = 0; t < GENERIC_SEQUENCE; t++)
+            generic_bank_indices[i][t] = (NvU64)i * GENERIC_SEQUENCE + t + 1;
+    }
     return 0;
 }
 int mos_engine_prefix_start(void) {
@@ -415,8 +492,8 @@ int mos_engine_prefix_start(void) {
     if (generic_prefix_tokens >= GENERIC_MAX_PROMPT || generic_prefix_tokens > 1024 ||
         !generic_can_finish(generic_prefix_tokens, GENERIC_MAX_PROMPT))
         return -EINVAL;
-    return mos_prefix_layout(generic_prefix_enabled, generic_prefix_tokens,
-                             GENERIC_MAX_PROMPT, 1ULL << 20, 1ULL << 27);
+    return mos_prefix_layout(generic_prefix_enabled, generic_prefix_tokens, GENERIC_MAX_PROMPT,
+                             1ULL << 20, 1ULL << 27);
 }
 int mos_engine_profile(u32 op, u64 *out) {
     if (op <= 1) {
@@ -429,7 +506,9 @@ int mos_engine_profile(u32 op, u64 *out) {
         }
     }
     if (out) {
-        generic_account[0] = 3;
+        /* v4:10 index bytes written,11 reused bytes,12 copy ranges.
+         * The first ten words and GPU-duration words14/15 retain v3 meanings. */
+        generic_account[0] = 4;
         generic_account[7] = state_profile.launch_ns;
         memcpy(out, generic_account, sizeof(generic_account));
     }
@@ -587,8 +666,8 @@ int mos_engine_unload(void) {
     smp_store_release(&generic_ready, false);
     memunmap(generic_payload);
     generic_payload = NULL;
-    pr_info("GENERIC_ACCOUNT prefill_ns=%llu decode_ns=%llu no_libcuda=1\n",
-            generic_prefill_ns, generic_decode_ns);
+    pr_info("GENERIC_ACCOUNT prefill_ns=%llu decode_ns=%llu no_libcuda=1\n", generic_prefill_ns,
+            generic_decode_ns);
     for (unsigned phase = 0; phase < 2; phase++)
         for (unsigned b = 1; b <= GENERIC_SLOTS; b++)
             if (generic_calls[phase][b])
