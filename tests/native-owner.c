@@ -62,6 +62,9 @@ int main(void) {
     uint32_t *indptr=source_meta_cpu(f->indptr);uint64_t *indices=source_meta_cpu(f->indices);
     assert(indptr[0]==0 && indptr[1]==1 && indptr[2]==3 && indptr[3]==6);
     assert(indices[0]==source_model.slot[0][0] && indices[5]==source_model.slot[0][2]);
+    struct mos_work other={.handle={.slot=1},.request=9,.count=3};
+    assert(source_reserve(&other,prompt)==0);
+    assert(source_release(&other)==0); /* Unrelated GPU work owns no slot here. */
     assert(source_release(&w)==-EBUSY);assert(source_submit(0,1,&w)==-EBUSY);
     assert(source_poll(out)==0 && source_model.positions[0]==0);
     completion=1;*(uint64_t *)source_meta_cpu(f->tokens)=123;

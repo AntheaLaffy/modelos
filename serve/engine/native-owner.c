@@ -283,7 +283,9 @@ static int source_reserve(const struct mos_work *w,const u32 *prompt) {
 static int source_release(const struct mos_work *w) {
     unsigned owner=w->handle.slot;
     if(owner>=64 || source_model.owners[owner]!=w->request)return -EINVAL;
-    if(source_model.pending)return -EBUSY;
+    if(source_model.pending)
+        for(unsigned i=0;i<source_model.count;i++)
+            if(source_model.work[i].handle.slot==owner)return -EBUSY;
     for(unsigned i=0;i<SOURCE_SEQUENCE;i++) {
         u32 slot=source_model.slot[owner][i];
         if(slot) {if(slot>=SOURCE_KV_SLOTS || !source_model.used[slot])return -EINVAL;
