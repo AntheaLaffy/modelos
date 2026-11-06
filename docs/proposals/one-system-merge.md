@@ -323,3 +323,33 @@ final performance/SLO inference follows. Eight sampled idle vCPU counters are
 zero; vendor10de after exits. Evidence: merge-disk-cpu-r1/merge-disk-gpu-r1 in
 the shared job directory. Next optimize compatible IEEE CRC while retaining
 fallback/verification, then re-pair before retiring control/rebuild sources.
+
+
+## Checked IEEE PCLMUL pair
+
+Sourceb21b0f8 and Linux6636bb507 reuse the existing SSE polynomial fold and
+its generated IEEE constants. Kernel2e6d17a8 checks PCLMULQDQ, SSSE3 and SSE4.1;
+short buffers or unsupported CPUs retain slicing-by-eight. The role core owns
+its enabled FPU without Linux task/FPU switching. All36 migrated host CRC
+geometries match zlib, using the actual Image caller and built assembly.
+Full CPU loss/negative-image acceptance and both16644-ID/final-text GPU sides
+pass. Two complete sequential HTTP/SSE requests per shape, median milliseconds:
+
+| Shape | New complete | Control complete |
+|---|---:|---:|
+| 128/128 B1 | 173.127 | 173.840 |
+| 128/128 B64 | 355.681 | 358.985 |
+| 64/1 B1 | 2.139 | 2.165 |
+| 512/1 B1 | 5.248 | 5.122 |
+
+Five alternating per-file-cold128/1 B1 starts, first ID exact: QEMU spawn to
+first-token medians8.658723942/39.370435862s new/control; guest resume to first
+token5.347515864/5.781880305s. New2876921392-byte payload: read0.428387294s,
+CRC0.102118408s, each a five-run median. The previous larger-read candidate
+had CRC0.986610593s. The measured resume regression is now removed in this
+pair, without dropping verification or moving work before the resume boundary.
+512/1 remains0.126ms slower in the two-request warm pair; it does not prove
+complete request parity or a final performance/SLO result. Continue the bounded
+owner event/send drain and once-per-Step flush before retiring control sources.
+Eight sampled idle vCPU counters are zero; vendor10de after exits. Raw evidence
+remains in merge-crc-cpu-r1/merge-crc-gpu-r1 under the shared job directory.
