@@ -27,18 +27,41 @@ BOUNDARY = (
 )
 
 
-def prepare(output, disk, *, immutable_disk=False):
+def prepare(output, disk, *, immutable_disk=False, runtime=None):
     """Package existing inputs without changing the model or baseline setup."""
+    # Claim this path atomically before validation/copying; cleanup must never
+    # remove another concurrent producer's existing output directory.
     output.mkdir(parents=True, exist_ok=False)
+    try:
+        return _prepare(output, disk, immutable_disk=immutable_disk, runtime=runtime)
+    except BaseException:
+        if output.exists():
+            shutil.rmtree(output)
+        raise
+
+
+def _prepare(output, disk, *, immutable_disk, runtime):
     state = Path("/workspaces/build/core-strata")
-    shutil.copytree(Path("/workspaces/build/perf/root"), output / "root", symlinks=True)
-    for path in [
-        Path("source"),
-        Path("image/opt/strata/terminal/python"),
-        Path("image/opt/strata/components/engine") / ENGINE,
-    ]:
-        shutil.copytree(state / path, output / "state" / path, symlinks=True)
-    shutil.copy2(state / "tools/boot/vmlinuz-6.12.113+deb13-amd64", output / "kernel")
+    if runtime is not None:
+        previous = Path(runtime["bundle"])
+        if tree_digest(previous) != runtime["sha256"]:
+            raise ValueError("Changed reusable runtime")
+        snapshot_tree(previous, output, immutable=True, existing=True)
+    else:
+        shutil.copytree(Path("/workspaces/build/perf/root"), output / "root", symlinks=True)
+        for path in [
+            Path("source"),
+            Path("image/opt/strata/terminal/python"),
+            Path("image/opt/strata/components/engine") / ENGINE,
+        ]:
+            shutil.copytree(state / path, output / "state" / path, symlinks=True)
+        shutil.copy2(state / "tools/boot/vmlinuz-6.12.113+deb13-amd64", output / "kernel")
+    # This root is exported read-only. Mount targets must exist BEFORE boot;
+    # guest mkdir cannot create them on the immutable 9p root filesystem.
+    (output / "root/out").mkdir(exist_ok=True)
+    # Reused files are hardlinks. Replace private metadata/archive names before
+    # writing them so the original immutable runtime is never modified.
+    (output / "model-config.json").unlink(missing_ok=True)
     shutil.copy2(
         "/workspaces/models/strata-resident/iq3_s/model-config.json",
         output / "model-config.json",
@@ -59,6 +82,7 @@ def prepare(output, disk, *, immutable_disk=False):
         "chroot /sysroot /bin/bash /out/guest.sh",
     )
     (init / "init").write_text(script)
+    (output / "init.cpio.gz").unlink(missing_ok=True)
     subprocess.run(
         [
             "bash",
@@ -249,8 +273,10 @@ def main(argv=None):
     parser.add_argument("--disk", type=Path, required=True)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--immutable-disk", action="store_true", help="Promise no host writes to this pinned model pack")
+    parser.add_argument("--runtime-config", type=Path, help="Reuse an immutable runtime from a prior producer configuration")
     args = parser.parse_args(argv)
-    config = dict(offload_oracle=prepare(args.output.resolve(), args.disk.resolve(), immutable_disk=args.immutable_disk))
+    previous = json.loads(args.runtime_config.read_text())["offload_oracle"] if args.runtime_config else None
+    config = dict(offload_oracle=prepare(args.output.resolve(), args.disk.resolve(), immutable_disk=args.immutable_disk, runtime=previous))
     # Configuration is an input, not a result envelope: save() adds an end
     # timestamp, which the GPU suite would interpret as another capability.
     temporary = args.config.with_suffix(args.config.suffix + ".next")

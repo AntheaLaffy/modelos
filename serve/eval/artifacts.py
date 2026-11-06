@@ -57,11 +57,11 @@ def snapshot_file(source, target, pin, *, immutable=False):
     return str(target)
 
 
-def snapshot_tree(source, target, *, immutable=False):
+def snapshot_tree(source, target, *, immutable=False, existing=False):
     def member(src, dst):
         return snapshot_file(src, dst, digest(src), immutable=immutable)
 
-    shutil.copytree(source, target, symlinks=True, copy_function=member)
+    shutil.copytree(source, target, symlinks=True, copy_function=member, dirs_exist_ok=existing)
 
 
 def tree_digest(root):

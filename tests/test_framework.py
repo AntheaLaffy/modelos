@@ -17,6 +17,58 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_offload_runtime_mountpoint_and_reuse_preserve_immutable_source(self):
+        from serve.offload import oracle
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            state, source = root / "state", root / "root"
+            source.mkdir()
+            (source / "worker").write_bytes(b"shared runtime")
+            for directory in ("source", "image/opt/strata/terminal/python",
+                              "image/opt/strata/components/engine/" + oracle.ENGINE,
+                              "tools/boot", "init"):
+                (state / directory).mkdir(parents=True, exist_ok=True)
+            (state / "tools/boot/vmlinuz-6.12.113+deb13-amd64").write_bytes(b"kernel")
+            original = ("mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose workspace /sysroot/workspaces || poweroff -f\n"
+                        "chroot /sysroot /bin/bash /workspaces/build/core-strata/job.sh\n")
+            (state / "init/init").write_text(original)
+            model = root / "model-config.json"
+            model.write_text('{}')
+            disk = root / "disk"
+            disk.write_bytes(b"immutable pack")
+            remap = {"/workspaces/build/core-strata": state,
+                     "/workspaces/build/perf/root": source,
+                     "/workspaces/models/strata-resident/iq3_s/model-config.json": model}
+            def path(value):
+                return remap.get(str(value), Path(value))
+            def archive(command, **kwargs):
+                init, output = Path(command[-2]), Path(command[-1])
+                self.assertTrue((output.parent / "root/out").is_dir())
+                script = (init / "init").read_text()
+                self.assertIn("cache=loose,ro workspace", script)
+                self.assertIn("offloadout /sysroot/out", script)
+                output.write_bytes(script.encode())
+            with patch.object(oracle, "Path", side_effect=path), patch.object(oracle.subprocess, "run", side_effect=archive):
+                first = oracle.prepare(root / "r1", disk, immutable_disk=True)
+                second = oracle.prepare(root / "r2", disk, immutable_disk=True, runtime=first)
+            self.assertEqual(artifacts.tree_digest(root / "r1"), first["sha256"])
+            self.assertEqual((state / "init/init").read_text(), original)
+            self.assertEqual((root / "r1/root/worker").stat().st_ino, (root / "r2/root/worker").stat().st_ino)
+            for name in ("model-config.json", "init.cpio.gz"):
+                self.assertNotEqual((root / "r1" / name).stat().st_ino, (root / "r2" / name).stat().st_ino)
+            self.assertTrue(second["immutable_runtime"])
+            foreign = root / "foreign"
+            foreign.mkdir()
+            (foreign / "keep").write_text("other producer")
+            with self.assertRaises(FileExistsError):
+                oracle.prepare(foreign, disk)
+            self.assertTrue((foreign / "keep").exists())
+            with patch.object(oracle, "Path", side_effect=path), patch.object(oracle.subprocess, "run", side_effect=RuntimeError("archive failed")):
+                with self.assertRaises(RuntimeError):
+                    oracle.prepare(root / "failed", disk, runtime=first)
+            self.assertFalse((root / "failed").exists())
+            self.assertEqual(artifacts.tree_digest(root / "r1"), first["sha256"])
+
     def test_immutable_snapshot_references_bytes_without_copy_or_source_chmod(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
