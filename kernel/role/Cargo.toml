@@ -9,6 +9,7 @@ crate-type = ["staticlib"]
 [dependencies]
 modelos-core = { path = "../../serve/core", features = ["role-block"] }
 modelos-gpu-memory = { path = "../../serve/hw/runtime", features = ["kernel"] }
+modelos-gpu-native = { path = "../../serve/gpu-native" }
 [profile.release]
 opt-level = 2
 panic = "abort"

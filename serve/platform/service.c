@@ -2,6 +2,7 @@
 #include "platform.h"
 int modelos_serve_prepare(void);
 int modelos_serve_worker(unsigned);
+int mos_native_fixture_run(void);
 bool role_has_gpu;
 void __noreturn role_service(void) {
     for (u32 bdf = 0; bdf < 65536; bdf++)
@@ -16,6 +17,8 @@ void __noreturn role_service(void) {
     rc = role_has_gpu ? m3_role_boot() : 0;
     if (rc)
         role_panic("ROLE_GPU_BOOT_ERROR %d\n", rc);
+    if (role_has_gpu && (rc = mos_native_fixture_run()))
+        role_panic("ROLE_GPU_NATIVE_ERROR %d\n", rc);
     rc = modelos_serve_prepare();
     if (rc)
         role_panic("ROLE_GPU_OWNER_ERROR %d\n", rc);

@@ -19,10 +19,20 @@ The current prepared integration uses:
   `MODELOS_LINUX_SOURCE`; an explicit checkout must be clean and match the pin.
 - Toolchain roots `/workspaces/serve/toolchain/usr` and
   `/workspaces/trim/toolchain/usr`; these are integration inputs, not portable defaults.
-- Qualified bring-up pair `/workspaces/hw/m3-generic64-capture-r3`, generated
-  state/family headers under `/workspaces/hw/m3/generic64-boot-build`, its plan
-  and build manifest under `/workspaces/hw/m3`, and the original immutable
-  model payload named by that manifest. No opaque GPU bytes are committed.
+- Generated state/family headers under `/workspaces/hw/m3/generic64-boot-build`
+  and the original immutable model payload named by its build manifest.
+  `serve/image/inputs.json` pins the paired bring-up plan, CPU aliases and
+  producer-owned placement under `/workspaces/modelos/assets/qwen3-0.6b-owner-v1`.
+  The producer explicitly reserves 64 MiB of VRAM and 64 MiB of VA at 256 GiB;
+  neither range is inferred from unused addresses. The original control's
+  assets and rebuilding source remain pinned separately.
+- The same input manifest pins the native acceptance bundle at
+  `/workspaces/m6/attention-stage2-b3-r1`; the open CUDA fixture is in
+  `serve/gpu-native/tests/`. The build links the native loader and generates
+  fixture data for this same image. Native checks run before HTTP when a GPU
+  exists; failure retains mappings/channel ownership and stops that guest.
+  A `native_gpu` receipt flag describes linked capability, not a passing test.
+  No captured GPU bytes or per-run evidence are committed.
 - Tokenizer `/workspaces/models/qwen3-0.6b/hf/tokenizer.json`, independent
   text/ID oracle `/workspaces/hw/eval-image/text-reference.json`, and the pinned
   Rust/WABT/native compiler inputs. The build compiles `serve/cpu-text` from

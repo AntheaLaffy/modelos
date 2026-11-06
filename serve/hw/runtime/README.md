@@ -45,8 +45,12 @@ supply an Image-reserved virtual interval and register only a producer-owned
 physical VRAM arena. No free pool is inferred from the BAR or from gaps in
 captured model mappings. These exported calls are compiled into the role image;
 this does not extend the standalone cubin qualification to live Qwen KV moves.
-The production Image still needs an explicit reserved VRAM arena from its
-capture/placement manifest before the owner can activate that path.
+The production input manifest now pins a paired producer declaration of a
+64-MiB physical VRAM allocation and a disjoint 64-MiB VA reservation below
+1 TiB. The typed plan activates this owner after bring-up. Native checks use
+that table and MMU fences, with coherent RAM objects for inputs and releases.
+This integration is awaiting its GPU execution gate; the producer's two
+matching ownership records alone do not qualify execution or live Qwen moves.
 
 Contiguous leaf updates use bounded range transfers through one PRAMIN window
 selection per 64-KiB segment, restoring the prior selector before returning.

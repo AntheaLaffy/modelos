@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Freestanding profile adapter; the object memory implementation stays in core.
 #![no_std]
+extern crate modelos_gpu_native;
 mod gpu;
 #[path = "../../serve/offload/native.rs"]
 mod offload;

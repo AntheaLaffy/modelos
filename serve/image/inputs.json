@@ -1,0 +1,14 @@
+{
+  "placement": {
+    "directory": "/workspaces/modelos/assets/qwen3-0.6b-owner-v1",
+    "files": {
+      "plan.bin": "b973245b8abf269b1039c5a58abe97829fef2acc37effa85e34d17e514fcbd7f",
+      "bringup-aliases.h": "4ddc9d0860bd5cf6c5d0cc799d1673fac1d5af3c93e2fe5843c5419994d43d56",
+      "owner.json": "ea20fcea35ccee1b0515c2188c1868447fe07d8039e9d4f05643cb575169f6aa"
+    }
+  },
+  "native_kernel": {
+    "bundle": "/workspaces/m6/attention-stage2-b3-r1",
+    "sha256": "1bd15e77f2dacc69cf4fd6fefb9d0dd35f2c70adcad798aa7001a38cb0be2d27"
+  }
+}

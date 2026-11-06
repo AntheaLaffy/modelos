@@ -11,11 +11,11 @@ import struct
 import subprocess
 from pathlib import Path
 from serve.offload.prepare import prepare as prepare_offload
-from serve.image.aliases import generate as generate_aliases
 from serve.image.disk import prepare as prepare_disk
 from serve.image.source import source_tree
 from serve.eval.result import source_identity
 from serve.image.text import prepare as prepare_text
+from serve.eval.artifacts import tree_digest
 from tools.host_client import build as build_client
 
 os.sched_setaffinity(0, {20, 21, 22, 23})
@@ -67,6 +67,15 @@ pins = dict(
     for line in (REPO / "serve/sources.env").read_text().splitlines()
     if line and not line.startswith("#")
 )
+image_inputs = json.loads((REPO / "serve/image/inputs.json").read_text())
+placement = image_inputs["placement"]
+placement_dir = Path(placement["directory"])
+for name, sha in placement["files"].items():
+    if digest(placement_dir / name) != sha:
+        raise ValueError("Changed placement input: " + name)
+native = image_inputs["native_kernel"]
+if tree_digest(Path(native["bundle"])) != native["sha256"]:
+    raise ValueError("Changed native kernel input bundle")
 # The source cache is shared by system and CI builds. Hold this through the
 # complete build so another builder cannot update HEAD under an active make.
 source_path = Path(a.linux_source or "/var/tmp/modelos-sources/linux").resolve()
@@ -82,7 +91,7 @@ SRC = source_tree(
 source = M3 / "generic64-boot-build/init/modelos_m3_boot"
 for n in ["state-data.h", "family-data.h"]:
     shutil.copyfile(source / n, GPU / n)
-generate_aliases(Path("/workspaces/hw/m3-generic64-capture-r3"), GPU / "bringup-aliases.h")
+shutil.copyfile(placement_dir / "bringup-aliases.h", GPU / "bringup-aliases.h")
 (GPU / "generic-engine.h").write_text(
     '#include "' + str(REPO / "serve/gpu-l1/generic/engine.h") + '"\n'
 )
@@ -97,6 +106,25 @@ for name, path in [
     ("engine", REPO / "serve/core/engine.c"),
 ]:
     (GPU / (name + ".c")).write_text('#include "' + str(path) + '"\n')
+# Native acceptance uses the same provider, object table and exclusive channel
+# handoff, before the HTTP owner starts. No second image or launch path.
+with (GPU / "service.c").open("a") as stream:
+    # The retained early-boot headers define Linux's scope-cleanup guard macro;
+    # this freestanding fixture has its own ordinary output-guard function.
+    stream.write("#undef guard\n")
+    stream.write('#include "' + str(REPO / "serve/gpu-native/fixture.c") + '"\n')
+run(
+    [
+        "python3",
+        REPO / "serve/gpu-native/fixtures.py",
+        "header",
+        native["bundle"],
+        "--affine",
+        REPO / "serve/gpu-native/tests/open.cubin",
+        "--output",
+        GPU / "native-fixture-data.h",
+    ]
+)
 shutil.copyfile(REPO / "serve/hw/m3/runtime.h", GPU / "runtime.h")
 # Qualified generic bridge; current object/Step implementation and GPU Op.
 core = GPU / "core"
@@ -105,8 +133,12 @@ core = GPU / "core"
 shutil.copyfile(M3 / "generic64-core/image.rs", GPU / "image.rs")
 offload_payload, offload_objects, offload_provenance = prepare_offload(REPO, GPU / "offload")
 (GPU / "image.c").write_text(
-    '#include "' + str(REPO / "serve/offload/expert-probe.c") + '"\n'
-    + '#include "' + str(HERE / "image.c") + '"\n'
+    '#include "'
+    + str(REPO / "serve/offload/expert-probe.c")
+    + '"\n'
+    + '#include "'
+    + str(HERE / "image.c")
+    + '"\n'
 )
 # No captured artifact or new GPU kernel is committed. Disk has tokenizer,
 # original program/weights payload, and M3 typed bring-up tape.
@@ -123,7 +155,7 @@ segments = [
     (1, 0x300000000, Path("/workspaces/models/qwen3-0.6b/hf/tokenizer.json")),
     (2, 0x9800000, OUT / "fixture.bin"),
     (3, 0x100000000, Path(built["payload"])),
-    (4, 0x200000000, M3 / "generic64-boot-plan.bin"),
+    (4, 0x200000000, placement_dir / "plan.bin"),
     (5, 0x600000000, offload_payload),
 ]
 arenas = [
@@ -261,6 +293,9 @@ receipt.write_text(
             source_identity=identity,
             text_component=text_provenance,
             offload_component=offload_provenance,
+            placement_component=placement,
+            native_gpu=True,
+            native_kernel=native,
             linux=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=SRC, text=True).strip(),
         ),
         indent=2,
