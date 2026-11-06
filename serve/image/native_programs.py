@@ -1,0 +1,208 @@
+"""Immutable native kernel inputs; the OS chooses every launch and placement.
+
+Production modules are pinned kernel binaries, without captured arguments,
+QMDs or a model graph. Runtime ELF loading still validates the actual entries.
+"""
+
+import hashlib
+import json
+from pathlib import Path
+
+from serve.image.native_model import digest, read_json
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# Common CUDA/SGLang kernel identities from the frozen production toolchain.
+PRODUCTION = [
+    (
+        "embedding",
+        "module-203-43.cubin",
+        "_ZN2at6native44_GLOBAL__N__b23ef953_11_Indexing_cu_89862edb21indexSelectSmallIndexIN3c108BFloat16EljLi2ELi2ELin2EEEvNS_4cuda6detail10TensorInfoIT_T1_EENS7_IKS8_S9_EENS7_IKT0_S9_EEiiS9_l",
+        "bf022e58edf389b1e8cc1aa3d9097712a959fb62dd562eac974b100d0ae270d6",
+    ),
+    (
+        "rms_norm",
+        "module-203-34.cubin",
+        "kernel_cutlass_kernel_flashinfernormkernelsrmsnormRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign16o10241_tensorptrbf16gmemalign128oi64102410241___T_0",
+        "22a702f2aaa497a6962cea9e336c5b53fe4b28ceb45735f3f50a244227d74be2",
+    ),
+    (
+        "gemm",
+        "module-203-44.cubin",
+        "_ZN7cutlass7Kernel2I68cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8EEvNT_6ParamsE",
+        "6bdc5d10d01e5a6a75c5916d42f881d9b04ae720fe89c3481b73f44838aa1148",
+    ),
+    (
+        "qk_norm",
+        "module-203-37.cubin",
+        "_ZN6sglang22fused_qknorm_half_warpILb1E13__nv_bfloat16EEvNS_12QKNormParamsE",
+        "26b620d2083c4db31ed69c171a5eefea459ef46b3533c5f14894d6b09a17604c",
+    ),
+    (
+        "rope",
+        "module-203-38.cubin",
+        "_ZN6sglang17fused_rope_kernelILb1ELl128ELb1E13__nv_bfloat16S1_lLj16EEEvNS_15FusedRopeParamsE",
+        "98d7e3a2a56c4f2b2f6f4bfbaf2df74ea817f35fb168acb478ce4e85129a336b",
+    ),
+    (
+        "kv_store",
+        "module-203-39.cubin",
+        "_ZN6sglang20store_kvcache_kernelILl2048ELl2048ELj128ELb1ElEEvNS_18StoreKVCacheParamsE",
+        "0bbbed583c5d101cc984a6097ac8c029d8215743e60a77627c92bea4edc913d3",
+    ),
+    (
+        "attention1",
+        "module-203-49.cubin",
+        "_fwd_grouped_kernel_stage1",
+        "42a5e0f3da5c0cdf9878603be7bc36ec1d227b7673146a38c7806d20ac6c66db",
+    ),
+    (
+        "attention2",
+        "module-203-50.cubin",
+        "_fwd_kernel_stage2",
+        "49903a4167aed40a380ed9a4d06ff9472e5ce8389e96aa2c763283f5df49c84f",
+    ),
+    (
+        "add_rms_norm",
+        "module-203-41.cubin",
+        "kernel_cutlass_kernel_flashinfernormkernelsfused_add_rmsnormFusedAddRMSNormKernel_object_at__tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gmemalign128oi64102410241_tensorptrbf16gme_0",
+        "71b65da4629a83461e17227f7b7b0e6be88d1fe788b31a9152bd778ca742e37f",
+    ),
+    (
+        "silu",
+        "module-203-42.cubin",
+        "_ZN6sglang18act_and_mul_kernelI13__nv_bfloat16LNS_14ActivationKindE0ELb1ELb0ELb0ELb0ELb0ELb0EEEvNS_16ActivationParamsE",
+        "4b066432c7a0802eac84bd5edab5c1ee572271f2486cc60f62c1741f62ccb0f9",
+    ),
+    (
+        "splitk",
+        "module-203-51.cubin",
+        "_ZN8cublasLt19splitKreduce_kernelILi32ELi16Ei13__nv_bfloat16S1_fS1_Lb0ES1_S1_S1_Lb1ELb0ELb0ELb0EEEvNS_18cublasSplitKParamsIT4_EEPKT2_PKT8_PT7_PT3_PKS3_SG_PKT9_S7_PSH_PvlPS3_PiSM_SM_SG_SG_SG_SG_SG_",
+        "cb7ede34ccb3a384d2b82284a93f0521b746ef3b0a9e05e76ec5ed5eefe72bb7",
+    ),
+]
+
+
+def collect(production, metadata, argmax, fault):
+    entries = [
+        dict(
+            role=role,
+            path=Path(production) / file,
+            entry=entry,
+            sha256=sha,
+            provenance="pinned production kernel; no captured parameters",
+        )
+        for role, file, entry, sha in PRODUCTION
+    ]
+    for role, directory, name in [
+        ("metadata", metadata, "metadata"),
+        ("argmax", argmax, "argmax"),
+        ("assertfail", fault, "fault"),
+    ]:
+        directory = Path(directory)
+        receipt = read_json((directory / (name + ".json")).read_bytes())
+        if not receipt.get("pass_"):
+            raise ValueError("Unsuccessful native program compilation: " + role)
+        entry = receipt.get("entry", receipt.get("symbol"))
+        expected = dict(
+            metadata="get_num_kv_splits_triton",
+            argmax="modelos_argmax_bf16",
+            assertfail="__assertfail",
+        )[role]
+        if entry != expected:
+            raise ValueError("Unexpected native program symbol: " + role)
+        extra = {}
+        if role == "metadata":
+            constants = receipt["constants"]
+            maximum = constants["MAX_NUM_SEQ"]
+            if (
+                type(maximum) is not int
+                or not 1 <= maximum <= 8192
+                or maximum & (maximum - 1)
+                or constants.get("num_group") != 1
+                or receipt["block"] != [128, 1, 1]
+                or receipt["grid"] != [1, 1, 1]
+                or receipt["source_sha256"]
+                != "8aa5db57763f5ecfb01a05beba74791d0bf3921952c789d8a8432abf25c231ca"
+            ):
+                raise ValueError("Unsupported engine metadata specialization")
+            extra = dict(max_sequences=maximum, dynamic_shared=receipt["dynamic_shared"])
+        else:
+            source = (
+                ROOT / "serve/gpu-native" / ("argmax.ptx.S" if role == "argmax" else "fault.ptx")
+            )
+            if digest(source) != receipt["source_sha256"]:
+                raise ValueError("Compiled native program source changed: " + role)
+        entries.append(
+            dict(
+                role=role,
+                path=directory / (name + ".cubin"),
+                entry=entry,
+                sha256=receipt["cubin_sha256"],
+                provenance=dict(
+                    receipt_sha256=digest(directory / (name + ".json")),
+                    source_sha256=receipt["source_sha256"],
+                ),
+                **extra,
+            )
+        )
+    return entries
+
+
+def pack(entries, output):
+    """Stream one owned input pack. It has no addresses or launch descriptors."""
+    if not entries or len(entries) > 64 or len({r["role"] for r in entries}) != len(entries):
+        raise ValueError("Empty, duplicate or oversized native program catalogue")
+    for row in entries:
+        if (
+            not isinstance(row["entry"], str)
+            or not 0 < len(row["entry"].encode()) <= 4096
+            or "\0" in row["entry"]
+        ):
+            raise ValueError("Invalid native entry symbol")
+        path = Path(row["path"])
+        if not 0 < path.stat().st_size <= 128 << 20 or digest(path) != row["sha256"]:
+            raise ValueError("Missing or changed native cubin: " + row["role"])
+        with path.open("rb") as stream:
+            if stream.read(4) != b"\x7fELF":
+                raise ValueError("Native program is not an ELF input")
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=False)
+    partial = output / "programs.bin.next"
+    objects = []
+    try:
+        with partial.open("xb") as payload:
+            for row in entries:
+                offset = (payload.tell() + 4095) & ~4095
+                payload.write(bytes(offset - payload.tell()))
+                observed, size = hashlib.sha256(), 0
+                with Path(row["path"]).open("rb") as stream:
+                    while data := stream.read(1 << 20):
+                        payload.write(data)
+                        observed.update(data)
+                        size += len(data)
+                if observed.hexdigest() != row["sha256"]:
+                    raise ValueError("Native cubin changed during packing")
+                objects.append(
+                    dict({k: v for k, v in row.items() if k != "path"}, offset=offset, bytes=size)
+                )
+        binary = output / "programs.bin"
+        sha, size = digest(partial), partial.stat().st_size
+        partial.replace(binary)
+        manifest = dict(
+            format="modelos-native-programs-v1",
+            programs=objects,
+            payload=dict(file=binary.name, bytes=size, sha256=sha),
+            boundary="immutable ELF inputs; runtime owns loading, launches, placement and fences",
+        )
+        (output / "programs.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        return manifest
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        (output / "programs.bin").unlink(missing_ok=True)
+        (output / "programs.json").unlink(missing_ok=True)
+        raise
+
+
+def prepare(production, metadata, argmax, fault, output):
+    return pack(collect(production, metadata, argmax, fault), output)
