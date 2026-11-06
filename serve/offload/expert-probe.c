@@ -84,21 +84,6 @@ int mos_strata_cxa_guard_acquire(unsigned long long *guard)
 void mos_strata_cxa_guard_release(unsigned long long *guard){__atomic_store_n(guard,1,__ATOMIC_RELEASE);}
 void mos_strata_cxa_guard_abort(unsigned long long *guard){__atomic_store_n(guard,0,__ATOMIC_RELEASE);}
 
-/* Actual unaligned object transport, checked against the just-verified bulk
- * Image bytes. This is byte-copy acceptance, not a PLE decoder/token gate. */
-static int offload_cold_object_probe(struct mos_strata_disk *disk,u64 source,const void *bulk)
-{
- u64 before=mos_role_memory_free_bytes(),address,bytes;
- /* Return/reborrow the fenced port without recreating its ObjectMemory. */
- if(mos_offload_image_unbind()||mos_offload_image_bind(disk)||
-    mos_offload_image_reserve(7,source+513,0,90)||mos_offload_image_load(7)||
-    mos_offload_image_location(7,&address,&bytes))return -EIO;
- if(bytes!=90||memcmp(role_va(address),(const char *)bulk+513,90))return -EILSEQ;
- if(mos_offload_image_release(7)||mos_role_memory_free_bytes()!=before)return -EIO;
- pr_info("ROLE_COLD_OBJECT_MOVE_PASS bytes=90 exact=1 unaligned=1 shared_object_memory=1 freed=1\n");
- return 0;
-}
-
 static u32 crc32(const void *,u64);
 struct offload_expert_activation {const void *payload;u64 bytes;u32 expected_crc;};
 static int offload_expert_activation_task(void *context,mos_u32 first)

@@ -26,7 +26,11 @@ The owner keeps polling, and RAM placement commits after both Ops fence.
 The continuation verifies the payload CRC before expert arithmetic; a corrupted
 expert payload is a CPU rejection case. Read time ends at the actual Move
 completion, with continuation time reported separately.
-CPU acceptance checks an actual 90-byte unaligned disk Move, byte equality,
+The production PLE hash resolves 16 real cold source rows into 90-byte Move→CPU
+decode Steps; 10240 decoded bytes must match retained source-engine inputs.
+`ple-probe.c` uses an admitted bounded row manifest for this component; it does
+not replace the full model pack or its complete extent map.
+CPU acceptance checks actual unaligned disk Moves, byte equality,
 fenced port rebinding and recovery of the scratch RAM. GPU-absent boots retain
 unloaded GPU objects on disk with their RAM destinations reserved.
 

@@ -331,3 +331,22 @@ pub unsafe extern "C" fn mos_offload_image_unbind() -> i32 {
     DISK = core::ptr::null_mut();
     0
 }
+
+/// Owner-only view for a dependent CPU Op's arguments. It is reserved storage,
+/// not a published RAM placement. Retain the plan through the entire Step.
+#[no_mangle]
+pub unsafe extern "C" fn mos_offload_image_target(
+    slot: u32,
+    address: *mut u64,
+    bytes: *mut u64,
+) -> i32 {
+    if POISONED || slot as usize >= OBJECTS || address.is_null() || bytes.is_null() {
+        return -22;
+    }
+    let Some(plan) = (*addr_of_mut!(PLANS))[slot as usize].as_ref() else {
+        return -16;
+    };
+    address.write(plan.destination().address);
+    bytes.write(plan.object().bytes);
+    0
+}

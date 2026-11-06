@@ -105,8 +105,15 @@ core = GPU / "core"
 shutil.copyfile(M3 / "generic64-core/image.rs", GPU / "image.rs")
 offload_payload, offload_objects, offload_provenance = prepare_offload(REPO, GPU / "offload")
 (GPU / "image.c").write_text(
-    '#include "' + str(REPO / "serve/offload/expert-probe.c") + '"\n'
-    + '#include "' + str(HERE / "image.c") + '"\n'
+    '#include "'
+    + str(REPO / "serve/offload/expert-probe.c")
+    + '"\n'
+    + '#include "'
+    + str(REPO / "serve/offload/ple-probe.c")
+    + '"\n'
+    + '#include "'
+    + str(HERE / "image.c")
+    + '"\n'
 )
 # No captured artifact or new GPU kernel is committed. Disk has tokenizer,
 # original program/weights payload, and M3 typed bring-up tape.
@@ -201,6 +208,10 @@ run(
         "mos_strata_dispatch_destroy",
         "-u",
         "mos_strata_dispatch_phase_rows",
+        "-u",
+        "mos_strata_ple_rows",
+        "-u",
+        "mos_strata_ple_decode_iq4",
         "-o",
         DATA / "core-runtime.o",
     ]
