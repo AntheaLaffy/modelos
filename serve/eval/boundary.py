@@ -282,3 +282,63 @@ def measure(
         else len(cases) / measured.latency,
     )
     return row, outputs if available else [None] * len(cases)
+
+
+def original_worker(url, case, *, backend, model_name, token_ids=True, timeout=120):
+    """Untimed B1 final-output oracle; SSE cadence belongs to the timed replay.
+
+    Use the engine's own normal non-streaming API. Never reconstruct response
+    tokens from text or reuse an output from the timed replay as its reference.
+    """
+    import urllib.request
+
+    budget = case["output_tokens"]
+    body = dict(stream=False)
+    if backend == "sglang":
+        body.update(
+            text=case["text"],
+            sampling_params=dict(temperature=0, max_new_tokens=budget, ignore_eos=True),
+        )
+        endpoint = "/generate"
+    else:
+        body.update(
+            model=model_name, prompt=case["text"], temperature=0, max_tokens=budget, ignore_eos=True
+        )
+        if token_ids:
+            body["return_token_ids"] = True
+        else:
+            body["detokenize"] = True
+        endpoint = "/v1/completions"
+    request = urllib.request.Request(
+        url + endpoint, json.dumps(body).encode(), {"Content-Type": "application/json"}
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(request, timeout=timeout) as response:
+        data = json.load(response)
+    if backend == "sglang":
+        meta = data["meta_info"]
+        count, reason = meta["completion_tokens"], meta["finish_reason"]
+        text, tokens = data["text"], data.get("output_ids")
+    else:
+        choice = data["choices"][0]
+        count, reason = data["usage"]["completion_tokens"], choice["finish_reason"]
+        text, tokens = choice["text"], choice.get("token_ids")
+    if isinstance(reason, dict):
+        reason = reason.get("type")
+    if reason not in ("length", "stop") or count != budget or not isinstance(text, str):
+        raise ValueError("Incomplete/aborted original-worker response: " + case["case_id"])
+    if token_ids and (
+        not isinstance(tokens, list)
+        or len(tokens) != budget
+        or any(type(token) is not int for token in tokens)
+    ):
+        raise ValueError("Missing original-worker token IDs: " + case["case_id"])
+    ref = dict(
+        output_text=text,
+        original_worker_batch=1,
+        reference_boundary="untimed non-streaming original worker; full output budget",
+        gate="token_ids_and_text" if token_ids else "final_text",
+    )
+    if token_ids:
+        ref["output_ids"] = tokens
+    return ref

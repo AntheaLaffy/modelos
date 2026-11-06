@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 
+from serve.eval.boundary import original_worker
 from serve.eval.gates import policy
 from serve.eval.result import digest, save
 
@@ -40,7 +41,7 @@ def routes(cases, config, base, served_model):
     return result
 
 
-def run(job, config, activation, *, measure, harness):
+def run(job, config, activation, *, harness):
     from tokenizers import Tokenizer
 
     engine = config["engine"]
@@ -83,26 +84,15 @@ def run(job, config, activation, *, measure, harness):
                     if not ref:
                         raise ValueError("ModelOS replay needs pinned original-worker references")
                 else:
-                    row, outputs = measure(
+                    flush()
+                    ref = original_worker(
                         target["url"].rsplit("/", 1)[0],
-                        [case],
-                        case["input_tokens"],
-                        case["output_tokens"],
-                        job / "replay-reference-harness.jsonl",
-                        "untimed-original-worker",
+                        case,
                         backend=backend,
                         model_name=target["model"],
                         token_ids=token_ids,
-                        strict_gate=False,
-                        cache_policy="flush" if token_ids else "block-reuse-disabled",
+                        timeout=config.get("request_timeout_ms", 120000) / 1000,
                     )
-                    ref = dict(
-                        output_text=row["output_texts"][0],
-                        original_worker_batch=1,
-                        gate="token_ids_and_text" if token_ids else "final_text",
-                    )
-                    if token_ids:
-                        ref["output_ids"] = outputs[0]
                 recorded = dict(case, references={engine: ref})
                 recorded.pop("input_ids")
                 out.write(json.dumps(recorded, separators=(",", ":")) + "\n")

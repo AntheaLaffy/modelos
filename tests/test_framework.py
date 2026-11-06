@@ -71,6 +71,69 @@ class FrameworkReview(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(AssertionError):
                 gates.require_owner_trace(dict(good, **{key: value}))
 
+    def test_untimed_original_worker_requires_final_complete_output(self):
+        replies = []
+        seen = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                seen.append(body)
+                data = json.dumps(replies.pop(0)).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        case = dict(case_id="oracle", text="prompt", output_tokens=3)
+        native = dict(
+            text="final",
+            output_ids=[8, 9, 10],
+            meta_info=dict(completion_tokens=3, finish_reason=dict(type="length")),
+        )
+        try:
+            base = f"http://127.0.0.1:{server.server_port}"
+            replies.append(native)
+            ref = boundary.original_worker(base, case, backend="sglang", model_name="worker")
+            self.assertEqual(ref["output_ids"], [8, 9, 10])
+            self.assertEqual(ref["output_text"], "final")
+            self.assertFalse(seen[-1]["stream"])
+            self.assertEqual(seen[-1]["text"], "prompt")
+            self.assertTrue(seen[-1]["sampling_params"]["ignore_eos"])
+            for tokens in (True, False):
+                replies.append(
+                    dict(
+                        choices=[dict(text="final", token_ids=[8, 9, 10], finish_reason="length")],
+                        usage=dict(completion_tokens=3),
+                    )
+                )
+                ref = boundary.original_worker(
+                    base, case, backend="vllm", model_name="worker", token_ids=tokens
+                )
+                self.assertEqual("output_ids" in ref, tokens)
+                self.assertFalse(seen[-1]["stream"])
+                self.assertEqual(seen[-1]["prompt"], "prompt")
+            for bad in [
+                dict(native, output_ids=[8]),
+                dict(
+                    native, meta_info=dict(completion_tokens=2, finish_reason=dict(type="length"))
+                ),
+                dict(native, meta_info=dict(completion_tokens=3, finish_reason=dict(type="abort"))),
+            ]:
+                replies.append(bad)
+                with self.assertRaises(ValueError):
+                    boundary.original_worker(base, case, backend="sglang", model_name="worker")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
+
     def test_real_canonical_readiness(self):
         paths = []
 

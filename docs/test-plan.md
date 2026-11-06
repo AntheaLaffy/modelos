@@ -233,7 +233,9 @@ Add the replay files, `tokenizer_file` (production tokenizer JSON), client
 runtime, and other consumed inputs to `artifacts`. Submission snapshots all of
 them and verifies hashes before execution. Tokenization and original-worker
 reference preparation happen before the timed replay. Every arbitrary-length
-row gets its own original-worker reference without selecting responses; ModelOS
+row gets its own untimed non-streaming B1 original-worker reference, requiring
+full output count, successful completion and actual response IDs/text, without
+selecting responses or imposing timed SSE cadence on oracle preparation; ModelOS
 requires those independent references already in the pinned file. Reference
 vectors and their hashes stay in the local job. Text must tokenize to exactly
 the row's input length. Generation uses the row's output budget, greedy sampling,
