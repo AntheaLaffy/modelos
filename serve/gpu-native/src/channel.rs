@@ -29,10 +29,13 @@ pub struct Channel {
 }
 impl Channel {
     /// # Safety
-    /// Bring-up has completed and all channel work is fenced. The caller owns
-    /// these correctly attributed CPU mappings for this Channel's lifetime.
-    /// No captured engine, other core or driver may submit to the channel.
-    pub unsafe fn inherit(a: Aliases) -> Result<Self> {
+    /// Bring-up and every previously submitted Op have completed through actual
+    /// GPU completion/release fences. The caller holds an exclusive owner lease
+    /// and these correctly attributed mappings for this Channel's lifetime.
+    /// Reading a producer/consumer cursor is not proof of this precondition.
+    /// Blackwell does not publish GPGet at USERD+0x88. The owner must not submit
+    /// elsewhere until this channel's last release completes and it is returned.
+    pub unsafe fn inherit_fenced(a: Aliases) -> Result<Self> {
         if a.fifo.is_null()
             || a.userd.is_null()
             || a.doorbell.is_null()
@@ -46,14 +49,11 @@ impl Channel {
         {
             return Err(Error::Invalid);
         }
-        let get = unsafe { read_volatile(a.userd.add(0x88 / 4)) };
         let put = unsafe { read_volatile(a.userd.add(0x8c / 4)) };
-        if get >= a.entries || put >= a.entries {
+        if put >= a.entries {
             return Err(Error::Invalid);
         }
-        if get != put {
-            return Err(Error::Busy);
-        }
+        fence(Ordering::Acquire);
         Ok(Self {
             aliases: a,
             put,
@@ -96,18 +96,15 @@ impl Channel {
         {
             return Err(Error::Invalid);
         }
-        let get = unsafe { read_volatile(self.aliases.userd.add(0x88 / 4)) };
-        if get >= self.aliases.entries {
-            return Err(Error::Invalid);
-        }
         let put = if self.put + 1 == self.aliases.entries {
             0
         } else {
             self.put + 1
         };
-        if put == get {
-            return Err(Error::Busy);
-        }
+        // Inheritance proves all earlier entries consumed. Thereafter the
+        // single in-flight Op's real GPU release returns all FIFO credit; no
+        // entry can be overwritten while pending_ticket is nonzero. This also
+        // works across wrap with stale/absent USERD GPGet writeback.
         let ticket = self.next;
         self.next = self.next.checked_add(1).ok_or(Error::Bounds)?;
         // Reused release words must not already look complete. This channel

@@ -226,7 +226,9 @@ pub unsafe extern "C" fn mos_native_pushbuffer(qmd_address: u64, push: *mut u32)
 
 /// # Safety
 /// out and aliases are valid/aligned and disjoint. The caller holds the
-/// platform's exclusive channel lease and preserves every mapping lifetime.
+/// platform's exclusive channel lease after actual GPU fences for ALL earlier
+/// submissions, and preserves every mapping lifetime. USERD cursors alone do
+/// not prove completion; no GPGet writeback is assumed.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_channel_init(
     out: *mut crate::channel::Channel,
@@ -236,7 +238,7 @@ pub unsafe extern "C" fn mos_native_channel_init(
         if out.is_null() || aliases.is_null() {
             return Err(Error::Invalid);
         }
-        let channel = unsafe { crate::channel::Channel::inherit(ptr::read(aliases)) }?;
+        let channel = unsafe { crate::channel::Channel::inherit_fenced(ptr::read(aliases)) }?;
         unsafe { ptr::write(out, channel) };
         Ok(())
     })())

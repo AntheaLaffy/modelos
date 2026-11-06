@@ -19,10 +19,13 @@ or ring an arbitrary doorbell. Local/stack allocation and advanced graph/PDL,
 TMA and CE composition still require the native hardware gate and integration.
 The new QMD policy is not hardware-qualified.
 
-`channel::Channel` takes exclusive ownership of the initialized FIFO/USERD/
-doorbell aliases after a work fence. It posts one native Op, rejects a full
-ring, and polls the QMD's SYS-membar release word. GPGet is submission credit,
-not completion. Retain Program/data/mapping leases through a pending Op,
+`channel::Channel::inherit_fenced` takes exclusive ownership of the initialized
+FIFO/USERD/doorbell aliases only after actual GPU fences prove all preceding
+work complete. It posts one native Op and polls the QMD's SYS-membar release
+word. The single in-flight Op prevents ring overwrite; only its real release
+returns credit. Blackwell's public header has RAMFC GPGet and USERD GPPut, but
+no USERD GPGet; the observed USERD+0x88 stays zero through completed setup.
+Neither that word nor any cursor is used as a completion substitute. Retain Program/data/mapping leases through a pending Op,
 including after a timeout. The C owner can use `native.h` and the exported
 `mos_native_prepare`, `mos_native_qmd` and `mos_native_pushbuffer` functions.
 These call the same parser/packer/builder. Preparation fills driver windows

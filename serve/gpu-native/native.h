@@ -41,6 +41,9 @@ struct mos_native_channel {
 };
 int mos_native_requirements(const u8 *, size_t, const u8 *, size_t,
                             struct mos_native_prepared *);
+/* Requires the platform's exclusive lease and actual GPU completion fences
+ * for every earlier submission. Does not infer idleness from USERD GPGet.
+ * After init only one Op may be pending; its actual release restores credit. */
 int mos_native_channel_init(struct mos_native_channel *, const struct mos_native_channel_aliases *);
 int mos_native_post(struct mos_native_channel *, u64 push, u32 words,
                     u32 *release, u32 value, u64 *ticket);
