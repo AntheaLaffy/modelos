@@ -59,7 +59,7 @@ try:
     if cfg.get("replay") or cfg.get("replays"):
         from serve.eval.replay import run
 
-        result = run(job, cfg, activation, measure=measure, harness=harness)
+        result = run(job, cfg, activation, harness=harness)
         save(job / "client-done.json", result)
         raise SystemExit(0 if result["pass_"] else 1)
     pools = {}
