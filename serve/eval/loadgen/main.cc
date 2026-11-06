@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Plan v2 open-loop client. libcurl owns HTTP/chunking; json-c owns SSE JSON.
+#include "cpu.h"
 #include <curl/curl.h>
 #include "../gate.h"
 #include <json-c/json.h>
@@ -43,9 +44,7 @@ static double self_cpu(){rusage r;getrusage(RUSAGE_SELF,&r);return r.ru_utime.tv
 static double target_cpu(const std::string&path,const std::vector<int>&pids){
  if(!path.empty()){std::ifstream f(path);std::string key;double value;while(f>>key>>value)if(key=="usage_usec")return value/1e6;throw std::runtime_error("Missing usage_usec: "+path);}
  if(pids.empty())return NAN;
- double ticks=0;
- for(int pid:std::set<int>(pids.begin(),pids.end())){std::ifstream f("/proc/"+std::to_string(pid)+"/stat");std::string line;require(bool(std::getline(f,line)),"Guest CPU counter vanished");auto end=line.rfind(')');require(end!=std::string::npos,"Malformed proc stat");std::istringstream fields(line.substr(end+2));std::string field;for(int i=0;i<=12;i++){require(bool(fields>>field),"Short proc stat");if(i==11||i==12)ticks+=std::stoull(field);}}
- return ticks/sysconf(_SC_CLK_TCK);
+ return modelos_process_cpu(pids);
 }
 static std::vector<int> ids(J a){std::vector<int> v;if(a&&json_object_is_type(a,json_type_array))for(size_t i=0;i<json_object_array_length(a);i++)v.push_back(integer(json_object_array_get_idx(a,i)));return v;}
 struct Case{std::string id,shape,text,reference_text;std::vector<int> reference;bool has_reference=false,text_gate=false;unsigned budget;};
@@ -140,7 +139,7 @@ static J summarize(const std::vector<std::unique_ptr<Request>>&rs,double seconds
  add(out,"producer_p999_us",quantile(producer,.999));add(out,"owner_queue_p999_us",quantile(owner_queue,.999));add(out,"add_handle_p999_us",quantile(add_handle,.999));
  for(auto spec:std::vector<std::pair<const char*,std::vector<double>*>>{{"ttft",&ttft},{"tpot",&tpot_values},{"complete_latency",&latency}}){std::string name=spec.first;add(out,(name+"_p50_ms").c_str(),quantile(*spec.second,.5));add(out,(name+"_p99_ms").c_str(),quantile(*spec.second,.99));if(rs.size()>=20000&&spec.second->size()>=20000)add(out,(name+"_p999_ms").c_str(),quantile(*spec.second,.999));}
  for(int i=0;i<2;i++){J v=json_object_new_object();add(v,"goodput_rps_without_exact",slo[i]/seconds);add(v,"goodput_rps_with_exact",unavailable?NAN:slo_exact[i]/seconds);add(v,"fraction_slo_without_exact",double(slo[i])/rs.size());add(v,"fraction_slo_with_exact",unavailable?NAN:double(slo_exact[i])/rs.size());flag(v,"rate_meets_99pct_without_exact",slo[i]>=.99*rs.size());json_object_object_add(v,"rate_meets_99pct_with_exact",unavailable?nullptr:json_object_new_boolean(slo_exact[i]>=.99*rs.size()));json_object_object_add(out,i?"server_slo":"interactive_slo",v);}
- add(out,"guest_host_cpu_seconds",cpu);add(out,"guest_host_cpu_seconds_per_1000_output_tokens",tokens?cpu*1000/tokens:NAN);add(out,"generator_cpu_seconds",client_cpu);add(out,"cpu_boundary","cgroup usage_usec or explicit shared-launcher QEMU process plus vhost process utime+stime; entire arrival window plus response drain; excludes generator; null without target counters");return out;
+ add(out,"guest_host_cpu_seconds",cpu);add(out,"guest_host_cpu_seconds_per_1000_output_tokens",tokens?cpu*1000/tokens:NAN);add(out,"generator_cpu_seconds",client_cpu);number(out,"cpu_accounting_version",2);add(out,"cpu_boundary","accounting-v2: cgroup usage_usec or unique Tgid thread-group utime+stime; entire arrival window plus response drain; excludes generator; null without target counters");return out;
 }
 int main(int argc,char**argv){try{
  require(argc==2,"usage: loadgen CONFIG.json");std::ifstream input(argv[1]);require(bool(input),"Config missing");std::string buf((std::istreambuf_iterator<char>(input)),{});J cfg=parse(buf);
