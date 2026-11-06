@@ -189,3 +189,43 @@ fn offline_max64_engine_cubin_loads_and_accepts_the_fresh_b5_parameters() {
         &p
     );
 }
+
+#[test]
+fn metadata_abi_matches_the_production_call_at_a_larger_compiled_capacity() {
+    let path = "/workspaces/kernels/20261103T040556Z-compose-batch/schedule.json";
+    if !std::path::Path::new(path).exists() {
+        eprintln!("SKIP external metadata CUDA record absent");
+        return;
+    }
+    let script = r#"import json,sys
+for n in json.load(open(sys.argv[1]))['nodes']:
+ if n['entry']!='get_num_kv_splits_triton':continue
+ p=bytearray(64)
+ for a in n['parameters']:p[a['offset']:a['offset']+a['size']]=bytes.fromhex(a['hex'])
+ print(p.hex())
+"#;
+    let o = std::process::Command::new("python3")
+        .args(["-c", script, path])
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    let raw = std::str::from_utf8(&o.stdout).unwrap().trim().as_bytes();
+    assert_eq!(raw.len(), 128);
+    let expected: Vec<u8> = raw
+        .chunks_exact(2)
+        .map(|b| u8::from_str_radix(std::str::from_utf8(b).unwrap(), 16).unwrap())
+        .collect();
+    let q = |at| u64::from_le_bytes(expected[at..at + 8].try_into().unwrap());
+    let p = Metadata {
+        rows: word(&expected, 16),
+        max_sequences: 64,
+        device_cores: word(&expected, 32),
+        reserved: 0,
+        splits: q(0),
+        lengths: q(8),
+        uneven: q(40),
+    }
+    .parameters()
+    .unwrap();
+    assert_eq!(p.as_slice(), expected.as_slice());
+}
