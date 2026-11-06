@@ -44,7 +44,7 @@ def main():
     result = record(
         "unit",
         boundary="Rust contracts and Python HTTP/SSE parser checks; no VM",
-        configuration={"manifests": ["serve/core", "serve/hw/runtime"]},
+        configuration={"manifests": ["serve/core", "serve/hw/runtime", "serve/gpu-native"]},
     )
     try:
         if result.get("setup_error"):

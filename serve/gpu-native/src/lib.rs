@@ -1,0 +1,522 @@
+// SPDX-License-Identifier: MIT
+//! Allocation-free SM120 cubin loading. The owner supplies mapped Program storage.
+//! `shared_section_bytes` preserves the ELF size; CUDA 13 SM120 includes a
+//! 1024-byte reserved prefix, excluded from `static_shared` and CUDA attributes.
+#![no_std]
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    Invalid,
+    Bounds,
+    Unsupported,
+    Missing,
+    Arguments,
+}
+type Result<T> = core::result::Result<T, Error>;
+fn bytes(b: &[u8], o: usize, n: usize) -> Result<&[u8]> {
+    b.get(o..o.checked_add(n).ok_or(Error::Bounds)?)
+        .ok_or(Error::Bounds)
+}
+fn u16at(b: &[u8], o: usize) -> Result<u16> {
+    Ok(u16::from_le_bytes(bytes(b, o, 2)?.try_into().unwrap()))
+}
+fn u32at(b: &[u8], o: usize) -> Result<u32> {
+    Ok(u32::from_le_bytes(bytes(b, o, 4)?.try_into().unwrap()))
+}
+fn u64at(b: &[u8], o: usize) -> Result<u64> {
+    Ok(u64::from_le_bytes(bytes(b, o, 8)?.try_into().unwrap()))
+}
+fn usizeat(b: &[u8], o: usize) -> Result<usize> {
+    usize::try_from(u64at(b, o)?).map_err(|_| Error::Bounds)
+}
+fn align(n: usize, a: usize) -> Result<usize> {
+    if !a.is_power_of_two() {
+        return Err(Error::Invalid);
+    }
+    Ok(n.checked_add(a - 1).ok_or(Error::Bounds)? & !(a - 1))
+}
+fn string(b: &[u8], at: usize) -> Result<&str> {
+    let tail = b.get(at..).ok_or(Error::Bounds)?;
+    let end = tail.iter().position(|&c| c == 0).ok_or(Error::Invalid)?;
+    core::str::from_utf8(&tail[..end]).map_err(|_| Error::Invalid)
+}
+#[derive(Clone, Copy)]
+pub struct Cubin<'a> {
+    blob: &'a [u8],
+    headers: usize,
+    count: usize,
+    names: usize,
+}
+#[derive(Clone, Copy)]
+pub struct Section<'a> {
+    pub index: usize,
+    pub name: &'a str,
+    pub kind: u32,
+    pub flags: u64,
+    pub size: usize,
+    pub alignment: usize,
+    pub link: usize,
+    pub info: u32,
+    offset: usize,
+    entry_size: usize,
+    blob: &'a [u8],
+}
+impl<'a> Section<'a> {
+    pub fn data(self) -> Result<&'a [u8]> {
+        if self.kind == 8 {
+            Ok(&[])
+        } else {
+            bytes(self.blob, self.offset, self.size)
+        }
+    }
+    fn loaded(self) -> bool {
+        self.flags & 2 != 0 && !self.name.starts_with(".nv.shared")
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Parameter {
+    pub ordinal: u16,
+    pub offset: u16,
+    pub bytes: u16,
+}
+#[derive(Clone, Copy)]
+pub struct Kernel<'a> {
+    cubin: Cubin<'a>,
+    pub name: &'a str,
+    pub text: Section<'a>,
+    pub entry_offset: usize,
+    pub registers: u32,
+    pub static_shared: usize,
+    pub shared_section_bytes: usize,
+    pub local_bytes: u32,
+    pub parameter_symbol: u32,
+    pub parameter_base: u16,
+    pub parameter_bytes: u16,
+    info: &'a [u8],
+}
+struct Attributes<'a> {
+    rest: &'a [u8],
+}
+impl<'a> Iterator for Attributes<'a> {
+    type Item = Result<(u8, u16, &'a [u8])>;
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.rest.is_empty() {
+            return None;
+        }
+        let parse = || -> Result<_> {
+            let form = *self.rest.first().ok_or(Error::Bounds)?;
+            let kind = *self.rest.get(1).ok_or(Error::Bounds)?;
+            if !(1..=4).contains(&form) {
+                return Err(Error::Unsupported);
+            }
+            let value = u16at(self.rest, 2)?;
+            let n = if form == 4 { value as usize } else { 0 };
+            Ok((kind, value, bytes(self.rest, 4, n)?, 4 + n))
+        };
+        match parse() {
+            Ok((k, v, d, n)) => {
+                self.rest = &self.rest[n..];
+                Some(Ok((k, v, d)))
+            }
+            Err(e) => {
+                self.rest = &[];
+                Some(Err(e))
+            }
+        }
+    }
+}
+impl<'a> Cubin<'a> {
+    pub fn parse(blob: &'a [u8]) -> Result<Self> {
+        if bytes(blob, 0, 7)? != b"\x7fELF\x02\x01\x01"
+            || u16at(blob, 18)? != 190
+            || u32at(blob, 20)? != 1
+        {
+            return Err(Error::Unsupported);
+        }
+        if ![1, 2].contains(&u16at(blob, 16)?)
+            || (u32at(blob, 48)? >> 8) & 255 != 120
+            || u16at(blob, 58)? != 64
+        {
+            return Err(Error::Unsupported);
+        }
+        let s = Self {
+            blob,
+            headers: usizeat(blob, 40)?,
+            count: u16at(blob, 60)? as usize,
+            names: u16at(blob, 62)? as usize,
+        };
+        if s.count == 0 || s.names >= s.count {
+            return Err(Error::Unsupported);
+        }
+        bytes(
+            blob,
+            s.headers,
+            s.count.checked_mul(64).ok_or(Error::Bounds)?,
+        )?;
+        for i in 0..s.count {
+            let sec = s.section(i)?;
+            sec.data()?;
+        }
+        Ok(s)
+    }
+    pub fn section_count(self) -> usize {
+        self.count
+    }
+    pub fn section(self, index: usize) -> Result<Section<'a>> {
+        if index >= self.count {
+            return Err(Error::Bounds);
+        }
+        let h = bytes(self.blob, self.headers + index * 64, 64)?;
+        let nh = bytes(self.blob, self.headers + self.names * 64, 64)?;
+        let names = bytes(self.blob, usizeat(nh, 24)?, usizeat(nh, 32)?)?;
+        let alignment = usizeat(h, 48)?.max(1);
+        if !alignment.is_power_of_two() {
+            return Err(Error::Invalid);
+        }
+        Ok(Section {
+            index,
+            name: string(names, u32at(h, 0)? as usize)?,
+            kind: u32at(h, 4)?,
+            flags: u64at(h, 8)?,
+            offset: usizeat(h, 24)?,
+            size: usizeat(h, 32)?,
+            link: u32at(h, 40)? as usize,
+            info: u32at(h, 44)?,
+            alignment,
+            entry_size: usizeat(h, 56)?,
+            blob: self.blob,
+        })
+    }
+    pub fn find(self, name: &str) -> Result<Section<'a>> {
+        for i in 0..self.count {
+            let s = self.section(i)?;
+            if s.name == name {
+                return Ok(s);
+            }
+        }
+        Err(Error::Missing)
+    }
+    /// Deterministic placement, preserving every allocated section and alignment.
+    /// The returned size includes a zero prefetch guard page.
+    pub fn image_bytes(self) -> Result<usize> {
+        let mut end = 0;
+        for i in 0..self.count {
+            let s = self.section(i)?;
+            if s.loaded() {
+                end = align(end, s.alignment.max(128))?
+                    .checked_add(s.size)
+                    .ok_or(Error::Bounds)?;
+            }
+        }
+        align(end, 4096)?.checked_add(4096).ok_or(Error::Bounds)
+    }
+    pub fn section_offset(self, index: usize) -> Result<usize> {
+        let mut end = 0;
+        for i in 0..self.count {
+            let s = self.section(i)?;
+            if !s.loaded() {
+                continue;
+            }
+            let at = align(end, s.alignment.max(128))?;
+            if i == index {
+                return Ok(at);
+            }
+            end = at.checked_add(s.size).ok_or(Error::Bounds)?;
+        }
+        Err(Error::Unsupported)
+    }
+    fn symbol(self, table: Section<'a>, index: usize) -> Result<(&'a str, usize, u64)> {
+        if table.kind != 2 || table.entry_size != 24 {
+            return Err(Error::Invalid);
+        }
+        let s = bytes(
+            table.data()?,
+            index.checked_mul(24).ok_or(Error::Bounds)?,
+            24,
+        )?;
+        Ok((
+            string(self.section(table.link)?.data()?, u32at(s, 0)? as usize)?,
+            u16at(s, 6)? as usize,
+            u64at(s, 8)?,
+        ))
+    }
+    pub fn kernel(self, name: &str) -> Result<Kernel<'a>> {
+        let mut text = None;
+        let mut info = &[][..];
+        let mut shared = 0;
+        for i in 0..self.count {
+            let s = self.section(i)?;
+            if s.name.strip_prefix(".text.") == Some(name) {
+                text = Some(s);
+            }
+            if s.name.strip_prefix(".nv.info.") == Some(name) {
+                info = s.data()?;
+            }
+            if s.name.strip_prefix(".nv.shared.") == Some(name) {
+                shared = s.size;
+            }
+        }
+        let text = text.ok_or(Error::Missing)?;
+        let mut entry = None;
+        for i in 0..self.count {
+            let t = self.section(i)?;
+            if t.kind != 2 {
+                continue;
+            }
+            if t.entry_size != 24 || t.size % 24 != 0 {
+                return Err(Error::Invalid);
+            }
+            for j in 0..t.size / 24 {
+                let (n, section, value) = self.symbol(t, j)?;
+                if n == name && section == text.index {
+                    entry = Some((t.index, j, value));
+                }
+            }
+        }
+        let (symbol_table, symbol, value) = entry.ok_or(Error::Missing)?;
+        if value >= text.size as u64 || value & 15 != 0 {
+            return Err(Error::Invalid);
+        }
+        let mut k = Kernel {
+            cubin: self,
+            name: text.name.strip_prefix(".text.").ok_or(Error::Invalid)?,
+            text,
+            entry_offset: value as usize,
+            registers: 0,
+            static_shared: shared.saturating_sub(1024),
+            shared_section_bytes: shared,
+            local_bytes: 0,
+            parameter_symbol: 0,
+            parameter_base: 0,
+            parameter_bytes: 0,
+            info,
+        };
+        for a in (Attributes { rest: info }) {
+            let (kind, v, d) = a?;
+            match kind {
+                0x0a => {
+                    if d.len() != 8 {
+                        return Err(Error::Invalid);
+                    }
+                    k.parameter_symbol = u32at(d, 0)?;
+                    k.parameter_base = u16at(d, 4)?;
+                    k.parameter_bytes = u16at(d, 6)?;
+                }
+                0x19 => {
+                    if !d.is_empty() {
+                        return Err(Error::Unsupported);
+                    }
+                    if k.parameter_bytes != 0 && k.parameter_bytes != v {
+                        return Err(Error::Invalid);
+                    }
+                    k.parameter_bytes = v;
+                }
+                _ => {}
+            }
+        }
+        if let Ok(global) = self.find(".nv.info") {
+            if global.link != symbol_table {
+                return Err(Error::Unsupported);
+            }
+            for a in (Attributes {
+                rest: global.data()?,
+            }) {
+                let (kind, _, d) = a?;
+                if [0x2f, 0x11, 0x12].contains(&kind) {
+                    if d.len() != 8 {
+                        return Err(Error::Invalid);
+                    }
+                    if u32at(d, 0)? as usize == symbol {
+                        let n = u32at(d, 4)?;
+                        match kind {
+                            0x2f => k.registers = n,
+                            _ => k.local_bytes = k.local_bytes.max(n),
+                        }
+                    }
+                }
+            }
+        }
+        if k.registers == 0 || k.registers > 255 {
+            return Err(Error::Unsupported);
+        }
+        let mut count = 0;
+        for p in k.parameters() {
+            let p = p?;
+            count += 1;
+            if p.offset as u32 + p.bytes as u32 > k.parameter_bytes as u32 {
+                return Err(Error::Invalid);
+            }
+        }
+        for ordinal in 0..count {
+            if k.parameters()
+                .filter_map(core::result::Result::ok)
+                .filter(|p| p.ordinal as usize == ordinal)
+                .count()
+                != 1
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        let bank = k.constant(0)?;
+        let (_, bank_section, _) =
+            self.symbol(self.section(symbol_table)?, k.parameter_symbol as usize)?;
+        if bank_section != bank.index
+            || k.parameter_base as usize + k.parameter_bytes as usize > bank.size
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(k)
+    }
+    /// Load at a caller-owned GPU VA. Resolve internal CUDA64 and CUDA32_LO/HI
+    /// relocations; undefined/external symbols and other relocation types fail.
+    pub fn load(self, out: &mut [u8], gpu_base: u64) -> Result<()> {
+        let n = self.image_bytes()?;
+        if out.len() < n || gpu_base & 4095 != 0 || gpu_base.checked_add(n as u64).is_none() {
+            return Err(Error::Bounds);
+        }
+        out[..n].fill(0);
+        for i in 0..self.count {
+            let s = self.section(i)?;
+            if !s.loaded() || s.kind == 8 {
+                continue;
+            }
+            let at = self.section_offset(i)?;
+            out[at..at + s.size].copy_from_slice(s.data()?);
+        }
+        for i in 0..self.count {
+            let r = self.section(i)?;
+            if ![4, 9].contains(&r.kind) || r.size == 0 {
+                continue;
+            }
+            let target = self.section(r.info as usize)?;
+            if !target.loaded() {
+                continue;
+            }
+            let width = if r.kind == 4 { 24 } else { 16 };
+            if r.entry_size != width || r.size % width != 0 {
+                return Err(Error::Invalid);
+            }
+            let table = self.section(r.link)?;
+            for rel in r.data()?.chunks_exact(width) {
+                let offset = usizeat(rel, 0)?;
+                let info = u64at(rel, 8)?;
+                let kind = info as u32;
+                let (_, section, value) = self.symbol(table, (info >> 32) as usize)?;
+                let symbol = if section == 0xfff1 {
+                    value
+                } else {
+                    let s = self.section(section)?;
+                    if section == 0 || value > s.size as u64 {
+                        return Err(Error::Unsupported);
+                    }
+                    gpu_base
+                        .checked_add(self.section_offset(section)? as u64)
+                        .and_then(|a| a.checked_add(value))
+                        .ok_or(Error::Bounds)?
+                };
+                let (delta, size) = match kind {
+                    2 => (0, 8),
+                    0x38 | 0x39 => (4, 4),
+                    _ => return Err(Error::Unsupported),
+                };
+                if offset.checked_add(delta + size).ok_or(Error::Bounds)? > target.size {
+                    return Err(Error::Bounds);
+                }
+                let at = self.section_offset(target.index)? + offset + delta;
+                let addend = if r.kind == 4 {
+                    u64at(rel, 16)?
+                } else if size == 8 {
+                    u64at(out, at)?
+                } else {
+                    return Err(Error::Unsupported);
+                };
+                let result = symbol.wrapping_add(addend);
+                if size == 8 {
+                    out[at..at + 8].copy_from_slice(&result.to_le_bytes());
+                } else {
+                    let v = if kind == 0x39 {
+                        (result >> 32) as u32
+                    } else {
+                        result as u32
+                    };
+                    out[at..at + 4].copy_from_slice(&v.to_le_bytes());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+impl<'a> Kernel<'a> {
+    pub fn parameters(self) -> impl Iterator<Item = Result<Parameter>> + 'a {
+        Attributes { rest: self.info }.filter_map(|a| match a {
+            Ok((0x17, _, d)) => Some((|| {
+                if d.len() != 12 {
+                    return Err(Error::Invalid);
+                }
+                let size = u32at(d, 8)? >> 18;
+                if size == 0 || size > u16::MAX as u32 {
+                    return Err(Error::Unsupported);
+                }
+                Ok(Parameter {
+                    ordinal: u16at(d, 4)?,
+                    offset: u16at(d, 6)?,
+                    bytes: size as u16,
+                })
+            })()),
+            Err(e) => Some(Err(e)),
+            _ => None,
+        })
+    }
+    pub fn constant(self, bank: usize) -> Result<Section<'a>> {
+        for i in 0..self.cubin.count {
+            let s = self.cubin.section(i)?;
+            if let Some(tail) = s.name.strip_prefix(".nv.constant") {
+                let mut parts = tail.splitn(2, '.');
+                if parts.next().and_then(|n| n.parse::<usize>().ok()) == Some(bank) {
+                    match parts.next() {
+                        None => return Ok(s),
+                        Some(name) if name == self.name => return Ok(s),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        Err(Error::Missing)
+    }
+    pub fn program_offset(self) -> Result<usize> {
+        self.cubin
+            .section_offset(self.text.index)?
+            .checked_add(self.entry_offset)
+            .ok_or(Error::Bounds)
+    }
+    /// Keep the compiler's constant bytes; write each supplied argument at its
+    /// .nv.info offset, preserving padding instead of guessing pointer widths.
+    pub fn arguments(self, out: &mut [u8], args: &[&[u8]]) -> Result<usize> {
+        let cb = self.constant(0)?;
+        let n = cb
+            .size
+            .max(self.parameter_base as usize + self.parameter_bytes as usize);
+        if out.len() < n {
+            return Err(Error::Bounds);
+        }
+        out[..n].fill(0);
+        out[..cb.size].copy_from_slice(cb.data()?);
+        let mut count = 0;
+        for p in self.parameters() {
+            let p = p?;
+            let value = args.get(p.ordinal as usize).ok_or(Error::Arguments)?;
+            if value.len() != p.bytes as usize {
+                return Err(Error::Arguments);
+            }
+            let at = self.parameter_base as usize + p.offset as usize;
+            out[at..at + value.len()].copy_from_slice(value);
+            count += 1;
+        }
+        if count != args.len() {
+            return Err(Error::Arguments);
+        }
+        Ok(n)
+    }
+}
+
+pub mod launch;

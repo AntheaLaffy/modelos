@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: MIT
+//! Blackwell compute-B QMD v5.0, generated from launch arguments, not replayed.
+use crate::{Error, Result};
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+pub struct ConstantBank {
+    pub address: u64,
+    pub bytes: u32,
+}
+#[repr(C)]
+pub struct Launch {
+    pub program: u64,
+    pub code_bytes: u32,
+    pub registers: u32,
+    /// Includes the SM120 reserved prefix and caller-selected dynamic shared.
+    pub shared_bytes: u32,
+    pub local_bytes: u32,
+    pub grid: [u32; 3],
+    pub block: [u32; 3],
+    pub constants: [ConstantBank; 8],
+    pub release_address: u64,
+    pub release_value: u32,
+}
+fn set(q: &mut [u32; 96], hi: usize, lo: usize, value: u64) -> Result<()> {
+    if hi - lo < 63 && value >> (hi - lo + 1) != 0 {
+        return Err(Error::Bounds);
+    }
+    for bit in lo..=hi {
+        q[bit / 32] = (q[bit / 32] & !(1 << (bit % 32)))
+            | ((((value >> (bit - lo)) & 1) as u32) << (bit % 32));
+    }
+    Ok(())
+}
+pub fn qmd(launch: &Launch) -> Result<[u32; 96]> {
+    let l = launch;
+    if l.program & 127 != 0
+        || l.program >= 1 << 57
+        || l.code_bytes == 0
+        || l.registers == 0
+        || l.registers > 255
+        || l.local_bytes != 0
+    {
+        return Err(Error::Unsupported);
+    }
+    let threads = l
+        .block
+        .iter()
+        .try_fold(1u32, |a, &v| a.checked_mul(v))
+        .ok_or(Error::Bounds)?;
+    // 256 registers/warp and four warps per allocation unit, 64K registers/SM.
+    let warp_registers = (l.registers * 32 + 255) & !255;
+    let max_threads = (65536 / warp_registers / 4) * 4 * 32;
+    if threads == 0
+        || threads > 1024
+        || threads > max_threads
+        || l.block[0] > 1024
+        || l.block[1] > 1024
+        || l.block[2] > 64
+        || l.grid.contains(&0)
+        || l.grid[0] > 0x7fffffff
+        || l.grid[1] > 65535
+        || l.grid[2] > 65535
+        || l.release_address & 3 != 0
+        || l.release_address == 0
+        || l.release_address >= 1 << 57
+    {
+        return Err(Error::Invalid);
+    }
+    let shared = l
+        .shared_bytes
+        .max(1024)
+        .checked_add(127)
+        .ok_or(Error::Bounds)?
+        & !127;
+    let config = [32, 64, 100]
+        .into_iter()
+        .find(|&kb| shared <= kb * 1024)
+        .ok_or(Error::Unsupported)?
+        / 4
+        + 1;
+    let mut q = [0; 96];
+    for (hi, lo, value) in [
+        (149, 144, 63),
+        (153, 151, 2),
+        (455, 448, 0xa4),
+        (456, 456, 1),
+        (457, 457, 1),
+        (471, 468, 5),
+        (477, 472, 63),
+        (625, 624, 3),
+        (1141, 1137, 1),
+        (1162, 1152, (shared >> 7) as u64),
+        (1168, 1163, config as u64),
+        (1174, 1169, 26),
+        (1180, 1175, config as u64),
+        (1136, 1128, l.registers as u64),
+        (1085, 1077, (l.code_bytes >> 8).min(511) as u64),
+        (1055, 1024, (l.program >> 4) as u32 as u64),
+        (1076, 1056, l.program >> 36),
+        (1919, 1888, (l.program >> 8) as u32 as u64),
+        (1936, 1920, l.program >> 40),
+        (1279, 1248, l.grid[0] as u64),
+        (1295, 1280, l.grid[1] as u64),
+        (1327, 1312, l.grid[2] as u64),
+        (1103, 1088, l.block[0] as u64),
+        (1119, 1104, l.block[1] as u64),
+        (1127, 1120, l.block[2] as u64),
+        (288, 288, 1),
+        (290, 289, 1),
+        (291, 291, 1),
+        (511, 480, l.release_address as u32 as u64),
+        (536, 512, l.release_address >> 32),
+        (575, 544, l.release_value as u64),
+    ] {
+        set(&mut q, hi, lo, value)?;
+    }
+    for (i, bank) in l.constants.iter().enumerate() {
+        if bank.bytes == 0 {
+            continue;
+        }
+        if bank.address & 63 != 0 || bank.address >= 1 << 57 || bank.bytes > 131056 {
+            return Err(Error::Invalid);
+        }
+        let size = (bank.bytes + 15) >> 4;
+        set(
+            &mut q,
+            1375 + i * 64,
+            1344 + i * 64,
+            (bank.address >> 6) as u32 as u64,
+        )?;
+        set(&mut q, 1394 + i * 64, 1376 + i * 64, bank.address >> 38)?;
+        set(&mut q, 1407 + i * 64, 1395 + i * 64, size as u64)?;
+        set(&mut q, 1856 + i * 4, 1856 + i * 4, 1)?;
+        set(&mut q, 1859 + i * 4, 1859 + i * 4, 1)?;
+    }
+    if l.constants[0].bytes < 0x380 {
+        return Err(Error::Invalid);
+    }
+    Ok(q)
+}
+/// A root launch on an already initialized compute subchannel 1. Owner must
+/// publish Program/CB/QMD writes before this pushbuffer, then GPPut, then ring
+/// the inherited channel token. QMD address is a 32-bit count of 256-byte units.
+pub fn pushbuffer(qmd_address: u64) -> Result<[u32; 8]> {
+    if qmd_address & 255 != 0 || qmd_address >= 1 << 40 {
+        return Err(Error::Invalid);
+    }
+    Ok([
+        0x20012000,
+        0xcec0,
+        0x20012000 | (0x21c / 4),
+        0x1011,
+        0x20012000 | (0x2b4 / 4),
+        (qmd_address >> 8) as u32,
+        0x20012000 | (0x2c0 / 4),
+        9,
+    ])
+}
