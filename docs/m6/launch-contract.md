@@ -1,0 +1,219 @@
+# M6 launch contract: RTX 5090 / SM120
+
+This is the native module's contract with the owner. Capture supplies evidence
+about the hardware and the production ABI. A native launch receives a cubin,
+arguments, placement and geometry; it does not receive a recorded pushbuffer,
+QMD template or whole-program image. Bring-up remains the qualified M3 replay.
+The existing serving path remains captured until the native GPU gates pass.
+
+## Evidence and its limits
+
+Read against main `53ac2a3`. Local, uncommitted evidence:
+
+- `/workspaces/serve/image-mega-pair-r1/capture/image.json`, SHA256
+  `8637b27e03aa658d389053de7e5c1b1e09bc45baf2a8a4bae81e9ba5248b7090`;
+  `streams.json`, SHA256
+  `eb33b2e36a564cb939317e4bac8fdc39d0ab6c749fc7fdd8f0544d92aff1db85`.
+  Raw recording resolves to `/workspaces/serve/linux-pair-r1/events-230.bin`.
+- `/workspaces/kernels/20261103T040556Z-compose-batch/schedule.json` and its
+  `module-203-*.cubin`: actual stock-CUDA function attributes, parameter sizes
+  and offsets, and production launch arguments. `tests/production.tsv` retains
+  metadata for its 15 distinct production entries, with module SHA256 pins;
+  none of these closed/module binaries is committed.
+- `/workspaces/m6/launch-evidence.json` and `contract-probe.py` retain the local
+  extraction. Its first pass found 8,623 v5.0 descriptors, including dispatcher
+  and null descriptors, from inline publications and final-snapshot dependency
+  walks. This is **not** a count of executed kernels or a complete reconstruction
+  of transient descriptors at every publication. Full-text matching against
+  304 existing module exports identified 37 distinct code locations and 5,778
+  descriptors. Fourteen code locations remain unresolved (including a null
+  program); no execution or symbol identity is inferred for them.
+- Field definitions: NVIDIA's local `clcec0.h` and `clcec0qmd.h` under
+  `/workspaces/gpu/vendor/`, and `nv_615.py` under
+  `/workspaces/src/tinygrad-reference/`. The recorder readers are the current
+  `serve/gpu-l1/{decode,normalize}.py` and `serve/kernels/image-{state,stream}.py`.
+
+The Triton attention entries are independently witnessed in the CUDA schedule
+as `_fwd_grouped_kernel_stage1` (module 49) and `_fwd_kernel_stage2` (module 50).
+Their parameter layout is checked against the CUDA schedule. The final code
+join resolves 196 stage-1 descriptors exactly to the earlier capture's
+`/workspaces/kernels/20261102T054631Z-capture/module-230-52.cubin`: code
+0x7f9e55775100, grid 1x8x2, block 128x1x1, 84 registers, 22,528 physical shared
+bytes, banks 0/1/4/7, cache policy 0x0f, CWD membar 3 and dependent-QMD0 set.
+It also resolves 280 prefill `_fwd_kernel` descriptors, including grid 1x16x1,
+block 256x1x1, 255 registers and 66,560 shared bytes. The later stage-2
+specialization has no exact code-location match in this image; it remains
+covered by the independent cubin/CUDA metadata checks, not a native launch.
+
+## Compute channel and QMD
+
+The captured resource class is `BLACKWELL_COMPUTE_B = 0xcec0`, on compute
+subchannel 1. The channel/FIFO is class `0xc96f`; copy resources include
+`0xcab5`. A QMD v5.0 has 96 little-endian words (384 bytes), with 256-byte
+address alignment. Allocate a 512-byte slot when packing several descriptors.
+The observed SASS-version field is **0xa4**, not decimal 120.
+
+Bit ranges below are inclusive, high:low, in the little-endian QMD:
+
+| Field | Bits / interpretation |
+|---|---|
+| Version, type, SASS | major 471:468 = 5; minor 467:464 = 0; type 153:151; SASS 455:448 = 0xa4 |
+| Program | 1076:1024, address >> 4 |
+| Program prefetch | address 1936:1888, address >> 8; size 1085:1077, 256-byte units |
+| Grid | X 1279:1248, Y 1295:1280, Z 1327:1312 |
+| Block | X 1103:1088, Y 1119:1104, Z 1127:1120 |
+| Registers / barriers | registers 1136:1128; barriers 1141:1137 |
+| Shared / local | shared 1162:1152, 128-byte units; local low 1199:1184 and high 1215:1200, 16-byte units |
+| Shared configuration | min 1168:1163; max 1174:1169; target 1180:1175 |
+| Constant bank i | address (1394+64i):(1344+64i), address >> 6; size (1407+64i):(1395+64i), bytes >> 4 |
+| Constant policy i | valid 1856+4i; prefetch (1858+4i):(1857+4i); invalidate 1859+4i |
+| Cache flags | 472 header, 473 sampler, 474 texture data, 475 shader data, 476 instruction, 477 shader constant |
+| CWD memory barrier | 625:624; observed value 3 |
+| Dependent QMD i | enable 336+8i; action (339+8i):(337+8i); prefetch 340+8i; pointer (415+32i):(384+32i), address >> 8 |
+
+Actual examples from the code join: SGLang QK norm uses 40 registers, block
+128x1x1, 1,024 physical shared bytes; fused add RMSNorm uses 68 registers and
+17,536 shared bytes; a cuBLAS CUTLASS WMMA entry uses 84 registers and 34,816
+shared bytes. Their grids vary with the captured bucket. CUDA's stage-1
+Triton attention record uses 84 registers, block 128x1x1 and 21,504 *dynamic*
+shared bytes; stage 2 uses 26 registers and no dynamic shared allocation.
+These resource numbers describe these entries, not every attention/GEMM.
+
+## Cubin, constants and arguments
+
+Cubins are ELF64 little-endian, machine 190, with SM120 in flags bits 15:8.
+An entry is a function symbol in `.text.<name>`, with its section-relative
+symbol value. Preserve allocated text, constant and global sections, section
+alignment and internal relocations; debug sections are not GPU programs.
+Captured text sections are 128-byte aligned. Native placement aligns allocated
+sections to at least 128 bytes, maps the resulting Program at a 4-KiB boundary,
+and adds a zero guard page for prefetch beyond the last section.
+
+`.nv.info.<entry>` is a sequence of 4-byte headers: format, attribute and a
+16-bit immediate/size. Only format 4 has a following payload of that size.
+Relevant attributes:
+
+- `0x0a PARAM_CBANK`: constant-section symbol index, u16 parameter base,
+  u16 parameter bytes. The first word is **a symbol index**, not a bank ID.
+- `0x17 KPARAM_INFO`: 12-byte payload, u16 ordinal at +4, u16 byte offset at
+  +6, parameter size in the high 14 bits of the u32 at +8.
+- `0x19 CBANK_PARAM_SIZE`: immediate parameter bytes. Parameter offsets are
+  relative to the parameter base, not to the start of bank 0.
+- Global `.nv.info` supplies symbol-indexed `0x2f REGCOUNT`, `0x11 FRAME_SIZE`
+  and `0x12 MIN_STACK_SIZE`. A module's last REGCOUNT does not describe every
+  function; match the entry symbol.
+
+All 15 selected entries put arguments at bank 0 offset **0x380**. Copy the
+compiler's `.nv.constant0.<entry>` initializer, then write each argument at
+`parameter_base + parameter_offset`. Pointer widths, struct fields and padding
+come from the ABI; counting all arguments as u64 is incorrect. Examples: QK
+norm takes one 72-byte struct; Triton attention stage 1 has 29 parameters and
+stage 2 has 13, mixing 4/8-byte fields. Preserve `.nv.constant4` and other
+constant sections and resolve their internal references before launch.
+The loader currently handles CUDA64 and the CUDA32_LO/HI forms used by its
+relocation path; it rejects other relocations. Four selected Torch/KV modules
+also require `__assertfail`. `load_with` accepts an explicit owner-provided
+symbol binding; plain `load` rejects these modules. Unit bindings are test
+addresses only, not a GPU implementation of that device function.
+
+The driver prefix of bank 0 is also part of the contract. Blackwell's shared
+and local address windows are at offsets 0x2f0 and 0x2f8 (64-bit); offset
+0x37c contains 0xfffdc0 in the checked M3 path. They must agree with channel
+methods `SET_SHADER_SHARED_MEMORY_WINDOW_A/B` (0x2a0/0x2a4) and
+`SET_SHADER_LOCAL_MEMORY_WINDOW_A/B` (0x7b0/0x7b4). They are channel state,
+not arbitrary addresses to copy from a different capture. A further prefix
+probe of four matched production classes (`/workspaces/m6/prefix-probe.log`)
+finds parameter-start/end pointers at 0x348/0x350, a descriptor selector at
+0x358 (observed zero), blockDim u32s at 0x360/0x364/0x368, reserved zero at
+0x36c, and gridDim u32s at 0x370/0x374/0x378. Disassembly confirms that the
+fresh CUDA-13 open kernel loads blockDim.x from 0x360 and uses 0x358 for its
+global stores; setting QMD geometry alone is insufficient. The matched
+production prefix initializes R1 with 0xfffbc0 at 0x37c, differing from the
+checked M3 integer fixture's 0xfffdc0. The selected open and stage-2 entries
+do not use R1 after initialization. General stack/local-memory conventions
+remain unqualified. `mos_native_prepare` constructs parameter pointers from
+the new bank VA, and `mos_native_qmd` sets both bank and QMD geometry from the
+same launch. Its no-local-memory path uses the checked M3 initial R1 value.
+Production QMDs
+also enable driver banks 1 and 7; some entries enable bank 5. Whether each
+entry actually reads those banks requires disassembly and the native gate;
+absence of an ELF constant section does not prove a driver bank unnecessary.
+
+CUDA 13 SM120 `.nv.shared.<entry>` includes a 1,024-byte reserved prefix when
+present. The CUDA attribute excludes it: the reduction entry reports 16 bytes
+while the ELF section is 1,040 bytes. Retain the raw section size separately.
+For these exports, physical shared extent before rounding is
+`max(1024, shared_section_bytes) + dynamic_shared_bytes`. Do not add the
+prefix twice. Other toolchain conventions still require qualification.
+
+## Submission, coherence and completion
+
+Increasing method packets encode `(1<<29)|(count<<16)|(subchannel<<13)|method/4`.
+The observed compute root path is `SEND_PCAS_A` 0x2b4 = QMD address >> 8,
+then `SEND_SIGNALING_PCAS2_B` 0x2c0 = 9 (prefetch/schedule). Inline QMDs use
+0x318/0x31c and 96 words at 0x320. Existing captures have both forms.
+A native module can use the root path and construct the descriptor itself.
+That root QMD pointer and the GPFIFO push address currently have a 40-bit
+address envelope; high program/data reservations alone do not qualify this
+transport. Reject unsupported addresses rather than truncating them.
+
+The owner writes Program, constants, QMD and pushbuffer; publishes a GPFIFO
+entry `push_va | (word_count<<42) | (1<<41)` into the next inherited FIFO slot;
+executes a write fence; writes GPPut at USERD+0x8c; fences; writes the channel's
+live token at doorbell+0x90. GPFIFO capacity and GPGet must prevent overwrite.
+GPGet alone proves fetch progress, not kernel completion.
+
+Within a graph, dependent QMD pointers/actions and latch/reference-count
+fields express dependencies. They cannot be discarded while replaying an
+opaque production graph. A fresh serial native path can issue independent
+root launches, waiting on a release from each before reusing storage.
+QMD release slots use enables 288+16i, structure size (290+16i):(289+16i),
+SYS memory-barrier bit 291+16i. Slot 0 address is 536:480 and payload 607:544;
+slots 1/2 start at bits 768/896. One-word release has structure size 1.
+Poll the actual payload with an acquire fence before reading results.
+
+Captured cache policy bytes differ (e.g. 0x0f versus 0xcf at bits 479:472).
+CUDA's dependent/latch invalidations are part of that choice, not dead bits.
+The conservative native builder invalidates data, instruction and constants,
+uses CWD SYS membar and a SYS-membar completion release; this policy has
+**unit coverage only**, not hardware qualification yet. Method 0x21c supports
+instruction bit 0, data bit 4, constant bit 12; 0x1698 is the NO_WFI form.
+Neither NO_WFI nor descriptor publication substitutes for a dependency fence.
+
+Cross-channel FIFO semaphores use methods 0x5c/0x60 (address), 0x64/0x68
+(payload), 0x6c (execute). The existing reader observes acquires and requires
+matching GPU completion words. Compute completion methods at 0x1b00 through
+0x1b0c and CE semaphore 0x240/0x244/0x248 plus LAUNCH_DMA 0x300 also occur.
+The CE contract includes source/destination offsets, length/pitch and layout,
+plus SYS flush on a release. M6's first implementation must not equate CE
+completion, host FIFO completion and completion of a dependent kernel chain.
+
+## Remaining full-native Step work
+
+| Kernel class | What the owner must supply at run time |
+|---|---|
+| Triton attention | Select/compile valid constexpr specializations; build Q/K/V, KV-index and split metadata for arbitrary lengths; pack the witnessed mixed-width arguments; dynamic shared and stage-1/2 dependencies. Finish remaining specialization joins and qualify new shapes. |
+| Engine CUDA helpers | Construct the actual embedding, QK norm, RoPE, KV-store and activation structs; set grids from live rows/heads; honor PDL `griddepcontrol` dependencies. QK norm's 72-byte struct includes pointer, stride, head-count, epsilon, weight and token fields defined in the upstream source. |
+| RMSNorm/CUTLASS DSL | Preserve tensor-map/layout and extra constants, dynamic shared, barriers and compiler specialization assumptions; test BF16 bytes against the identical compiled entry on stock CUDA. |
+| cuBLAS calling convention | Separate item: cubin loading is insufficient. The observed GEMM takes a 360-byte CUTLASS Params struct; split-K reduction has a 60-byte leading struct plus many pointers/scalars. Learn dimensions, strides, tiles, alpha/beta, workspace/counters and epilogue fields per selected algorithm, with relocation/global constants and all reduction launches. A captured struct for one shape is not an arbitrary-shape ABI. Closed binaries remain local. |
+| Sampling / copies / Step | Torch iterator/reduction structs or open compatible compiled entries; complete reductions and copies; explicit per-Op releases and cross-channel acquires; retain every Program, tensor and KV mapping until its last fence. |
+
+## Hardware acceptance dependency
+
+`serve/hw/runtime/README.md` and `serve/platform/objects.h` require a
+**producer-reserved physical VRAM arena** plus an Image-reserved VA interval.
+They explicitly say the current production Image has not declared that arena.
+The standalone M3 cubin's spare 1 MiB is a different bring-up fixture, not a
+reservation in the merged Qwen Image. Free-looking BAR space, gaps between
+captured mappings and temporary overwriting of model/firmware storage are not
+valid substitutes. The native library deliberately does not guess a pool.
+
+To run steps 3/4 on the one image, its placement/bring-up producer must export
+the owned physical interval and reserved VA interval, carry them through the
+single build, and connect the inherited idle compute channel to the native
+module. Then register the arena with the existing owner allocator, allocate
+and map Program/CB/QMD/output objects, poll the MMU fence, and post native
+launches. Submit through `./modelos test gpu` and its existing runner/flock;
+use `/workspaces/.agent-state/lanes/local/m6.wait` with that job's done marker.
+Until these inputs exist, a unit pass or compiling `native_affine` is not a
+native launch pass. No GPU acceptance result is claimed here.

@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: MIT
+//! C owner's bridge to the same cubin parser/packer/QMD builder; no second loader.
+use crate::{
+    launch::{self, ConstantBank, Launch},
+    Cubin, Error, Kernel, Result,
+};
+use core::{ptr, slice};
+#[repr(C)]
+pub struct Argument {
+    pub data: *const u8,
+    pub bytes: usize,
+}
+#[repr(C)]
+pub struct DriverWindows {
+    pub shared: u64,
+    pub local: u64,
+}
+#[repr(C)]
+pub struct Prepared {
+    pub program: u64,
+    pub image_bytes: usize,
+    pub constant0_bytes: usize,
+    pub code_bytes: u32,
+    pub registers: u32,
+    pub shared_section_bytes: u32,
+    pub local_bytes: u32,
+    pub parameter_base: u32,
+    pub parameter_bytes: u32,
+    pub constants: [ConstantBank; 8],
+}
+fn describe(c: Cubin<'_>, k: Kernel<'_>, program_va: u64, constant_va: u64) -> Result<Prepared> {
+    let constant0_bytes = k.constant(0)?.size;
+    let mut constants = [ConstantBank::default(); 8];
+    constants[0] = ConstantBank {
+        address: constant_va,
+        bytes: u32::try_from(constant0_bytes).map_err(|_| Error::Bounds)?,
+    };
+    for (i, b) in constants.iter_mut().enumerate().skip(1) {
+        match k.constant(i) {
+            Ok(section) => {
+                *b = ConstantBank {
+                    address: program_va
+                        .checked_add(c.section_offset(section.index)? as u64)
+                        .ok_or(Error::Bounds)?,
+                    bytes: u32::try_from(section.size).map_err(|_| Error::Bounds)?,
+                }
+            }
+            Err(Error::Missing) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(Prepared {
+        program: program_va
+            .checked_add(k.program_offset()? as u64)
+            .ok_or(Error::Bounds)?,
+        image_bytes: c.image_bytes()?,
+        constant0_bytes,
+        code_bytes: u32::try_from(k.text.size - k.entry_offset).map_err(|_| Error::Bounds)?,
+        registers: k.registers,
+        shared_section_bytes: u32::try_from(k.shared_section_bytes).map_err(|_| Error::Bounds)?,
+        local_bytes: k.local_bytes,
+        parameter_base: k.parameter_base as u32,
+        parameter_bytes: k.parameter_bytes as u32,
+        constants,
+    })
+}
+/// Query allocation extents before allocating owner objects. Program and other
+/// constant addresses in this result are image-relative offsets, not mappings.
+/// # Safety
+/// Input/name are immutable valid regions and out is aligned, writable/disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_requirements(
+    cubin: *const u8,
+    cubin_bytes: usize,
+    name: *const u8,
+    name_bytes: usize,
+    out: *mut Prepared,
+) -> i32 {
+    status((|| {
+        if out.is_null() {
+            return Err(Error::Invalid);
+        }
+        let c = Cubin::parse(unsafe { input(cubin, cubin_bytes)? })?;
+        let name = core::str::from_utf8(unsafe { input(name, name_bytes)? })
+            .map_err(|_| Error::Invalid)?;
+        let k = c.kernel(name)?;
+        let result = describe(c, k, 0, 0)?;
+        unsafe { ptr::write(out, result) };
+        Ok(())
+    })())
+}
+fn status(result: Result<()>) -> i32 {
+    match result {
+        Ok(()) => 0,
+        Err(Error::Busy) => -11,
+        Err(Error::Unsupported) => -95,
+        Err(Error::Missing) => -2,
+        Err(Error::Bounds) => -28,
+        Err(_) => -22,
+    }
+}
+unsafe fn input<'a>(p: *const u8, n: usize) -> Result<&'a [u8]> {
+    if p.is_null() || n > isize::MAX as usize {
+        return Err(Error::Invalid);
+    }
+    Ok(unsafe { slice::from_raw_parts(p, n) })
+}
+unsafe fn output<'a>(p: *mut u8, n: usize) -> Result<&'a mut [u8]> {
+    if p.is_null() || n > isize::MAX as usize {
+        return Err(Error::Invalid);
+    }
+    Ok(unsafe { slice::from_raw_parts_mut(p, n) })
+}
+/// # Safety
+/// All pointers describe valid, disjoint caller-owned regions for this call.
+/// args/windows/prepared have their declared alignment. Cubin and argument
+/// bytes remain immutable; no GPU observes output until return is zero and
+/// the owner publishes its writes. Keep the corresponding GPU objects leased.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_prepare(
+    cubin: *const u8,
+    cubin_bytes: usize,
+    name: *const u8,
+    name_bytes: usize,
+    program_va: u64,
+    image: *mut u8,
+    image_capacity: usize,
+    constant_va: u64,
+    constant0: *mut u8,
+    constant_capacity: usize,
+    args: *const Argument,
+    argc: usize,
+    windows: *const DriverWindows,
+    prepared: *mut Prepared,
+) -> i32 {
+    status((|| {
+        if (argc != 0 && args.is_null())
+            || windows.is_null()
+            || prepared.is_null()
+            || argc > isize::MAX as usize / core::mem::size_of::<Argument>()
+            || constant_va & 63 != 0
+            || constant_va >= 1 << 57
+        {
+            return Err(Error::Invalid);
+        }
+        let data = unsafe { input(cubin, cubin_bytes)? };
+        let name = core::str::from_utf8(unsafe { input(name, name_bytes)? })
+            .map_err(|_| Error::Invalid)?;
+        let c = Cubin::parse(data)?;
+        let k = c.kernel(name)?;
+        let image = unsafe { output(image, image_capacity)? };
+        c.load(image, program_va)?;
+        let args = if argc == 0 {
+            &[]
+        } else {
+            unsafe { slice::from_raw_parts(args, argc) }
+        };
+        let bank = unsafe { output(constant0, constant_capacity)? };
+        let constant0_bytes = k.arguments_with(bank, args.len(), |i| {
+            let a = args.get(i).ok_or(Error::Arguments)?;
+            unsafe { input(a.data, a.bytes) }
+        })?;
+        if constant0_bytes < 0x380 {
+            return Err(Error::Invalid);
+        }
+        let parameter_begin = constant_va
+            .checked_add(k.parameter_base as u64)
+            .ok_or(Error::Bounds)?;
+        let parameter_end = parameter_begin
+            .checked_add(k.parameter_bytes as u64)
+            .ok_or(Error::Bounds)?;
+        if parameter_end >= 1 << 57 {
+            return Err(Error::Bounds);
+        }
+        bank[0x348..0x350].copy_from_slice(&parameter_begin.to_le_bytes());
+        bank[0x350..0x358].copy_from_slice(&parameter_end.to_le_bytes());
+        bank[0x358..0x360].fill(0); // witnessed flat global-memory descriptor
+        let windows = unsafe { &*windows };
+        bank[0x2f0..0x2f8].copy_from_slice(&windows.shared.to_le_bytes());
+        bank[0x2f8..0x300].copy_from_slice(&windows.local.to_le_bytes());
+        bank[0x37c..0x380].copy_from_slice(&0xfffdc0u32.to_le_bytes());
+        let out = describe(c, k, program_va, constant_va)?;
+        if out.constant0_bytes != constant0_bytes {
+            return Err(Error::Invalid);
+        }
+        unsafe { ptr::write(prepared, out) };
+        Ok(())
+    })())
+}
+/// # Safety
+/// launch is a valid aligned Launch pointer, qmd points to at least 96 writable
+/// u32s, constant0 is writable, and these regions do not overlap. Geometry is
+/// written to bank 0 and QMD from the same Launch. Publish both before posting.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_qmd(
+    config: *const Launch,
+    qmd: *mut u32,
+    constant0: *mut u8,
+    constant0_bytes: usize,
+) -> i32 {
+    status((|| {
+        if config.is_null() || qmd.is_null() {
+            return Err(Error::Invalid);
+        }
+        let config = unsafe { &*config };
+        let words = launch::qmd(config)?;
+        let bank = unsafe { output(constant0, constant0_bytes)? };
+        launch::constant_geometry(bank, config)?;
+        unsafe { ptr::copy_nonoverlapping(words.as_ptr(), qmd, words.len()) };
+        Ok(())
+    })())
+}
+/// # Safety
+/// push points to at least 8 writable u32s, retained through the GPU work fence.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_pushbuffer(qmd_address: u64, push: *mut u32) -> i32 {
+    status((|| {
+        if push.is_null() {
+            return Err(Error::Invalid);
+        }
+        let words = launch::pushbuffer(qmd_address)?;
+        unsafe { ptr::copy_nonoverlapping(words.as_ptr(), push, words.len()) };
+        Ok(())
+    })())
+}
+
+/// # Safety
+/// out and aliases are valid/aligned and disjoint. The caller holds the
+/// platform's exclusive channel lease and preserves every mapping lifetime.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_channel_init(
+    out: *mut crate::channel::Channel,
+    aliases: *const crate::channel::Aliases,
+) -> i32 {
+    status((|| {
+        if out.is_null() || aliases.is_null() {
+            return Err(Error::Invalid);
+        }
+        let channel = unsafe { crate::channel::Channel::inherit(ptr::read(aliases)) }?;
+        unsafe { ptr::write(out, channel) };
+        Ok(())
+    })())
+}
+/// # Safety
+/// The initialized Channel is exclusively borrowed; see Channel::post for all
+/// GPU object and release-word lease requirements. ticket is writable/aligned.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_post(
+    channel: *mut crate::channel::Channel,
+    push: u64,
+    words: u32,
+    release: *mut u32,
+    value: u32,
+    ticket: *mut u64,
+) -> i32 {
+    status((|| {
+        if channel.is_null() || ticket.is_null() {
+            return Err(Error::Invalid);
+        }
+        let posted = unsafe { (&mut *channel).post(push, words, release, value) }?;
+        unsafe { ptr::write(ticket, posted) };
+        Ok(())
+    })())
+}
+/// # Safety
+/// channel is valid, initialized, exclusively borrowed and its leases remain
+/// held. Returns 0 pending,1 complete,negative errno; timeout does not retire it.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_poll(
+    channel: *mut crate::channel::Channel,
+    ticket: u64,
+) -> i32 {
+    if channel.is_null() {
+        return -22;
+    }
+    match unsafe { (&mut *channel).poll(ticket) } {
+        Ok(false) => 0,
+        Ok(true) => 1,
+        Err(e) => status(Err(e)),
+    }
+}
+/// # Safety
+/// channel is a valid initialized Channel. Pass the result to the platform's
+/// fenced channel return; this read alone does not release the platform lease.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_put(channel: *const crate::channel::Channel) -> u32 {
+    unsafe { (&*channel).put() }
+}
