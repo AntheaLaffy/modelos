@@ -74,7 +74,7 @@ relocation, the combined B24/B48 and prefix/chunk asset, and multi-model/offload
 activation are not thereby qualified. See the bounded
 [merge evidence](proposals/one-system-merge.md) and
 [conformance report](conformance.md). These are diagnostics before M5; the new
-qualified PTE revision (`d0a0d4d`) has no slower median at the four required
+qualified KV reuse revision (`c33f97a`) has no slower median at the four required
 HTTP shapes (fifty requests each) or resume to first token (five alternating
 cold starts each) than the pinned comparator. This is a measured diagnostic,
 not a final scene table or a causal attribution to its dormant PTE interface.

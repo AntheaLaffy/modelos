@@ -502,3 +502,41 @@ QEMU spawn medians8.909521604/38.232616940s, guest resume medians
 5.591031919/5.761237090s. Text4990173B, RM0; requested Linux symbols absent
 with the LTO caveat. Production Qwen still needs a producer-reserved VRAM/VA
 arena before the shared allocator/PTE owner can perform live placement.
+
+## KV row reuse, actual write invalidation (rev-serve-9)
+
+Sourcec33f97a, Linux6636bb507, kernel
+`6bf4b19c6779ca3808e7b79a808ea83e20a005d8ba9ee4ea48a4e3318b32ca20`,
+same diska44ecf7b. The first candidate passed exact correctness but its reuse
+counter was zero: all17 programs have nonresident command pages, which says
+nothing about whether VRAM KV inputs were overwritten. It is superseded by
+actual allocation/range-overlap invalidation from the host restore path.
+
+`merge-indices-cpu-r2` full5%-loss/negative-image checks and
+`merge-indices-gpu-r2` canonical16644-ID/final-text GPU gate pass. Separate
+measurements check432615/424422 exact output IDs and final texts new/control,
+including200 default and4 profile complete requests per side plus2 existing-case
+new-side overlap requests. The profiled128/128 B1 writes2040 index bytes and
+reuses193032, versus195072 written/0 reused in the first candidate. No exclusive
+wall-time or GPU-time gain is inferred from those work counters.
+
+| Input/output, batch | New complete ms | Control complete ms |
+|---|---:|---:|
+| 128/128, B1 | 169.572046 | 170.999614 |
+| 128/128, B64 | 351.864889 | 356.561680 |
+| 64/1, B1 | 1.784993 | 1.875113 |
+| 512/1, B1 | 4.627505 | 4.814842 |
+
+Fifty default requests per shape before profiling. Five alternating mincore-cold
+starts per side, first ID exact: QEMU spawn medians11.085400292/39.413947347s;
+guest resume medians5.534772074/5.914153891s new/control. All four warm medians
+and the resume median are no slower in this diagnostic pair. Host probes check
+both index widths, prefix/membership changes and actual write invalidation;
+shifted compact rows still require publication under the captured attention ABI.
+
+The82 retired controller/native-image sources are preserved intact in
+`experiments/pre-one-system/`; the current capture hook no longer runs a second
+Linux binary-gateway service. Frozen stock-Linux workers/settings and the pinned
+control artifact remain unchanged. M6's local loader/module handoff at ee22c8b
+still needs the explicit producer-owned VRAM/VA arena and idle compute-channel
+handoff (rev-os-9); no native GPU launch is claimed by these captured-program gates.

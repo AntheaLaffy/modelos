@@ -13,7 +13,7 @@ There is **one build and one image**. The CPU-only boot uses those same bits
 without a GPU and runs a recorded fixture, not CPU LLM arithmetic. The first
 combined GPU image passes Qwen3-0.6B BF16 exact IDs and final text at 128/128 B1
 and B64, 64/1 and 512/1. Combined B24/B48, chunk/prefix assets, live Qwen object
-migration and M5 offload/multi-model integration remain unfinished. The latest qualified pair (source `d0a0d4d`, fifty complete requests per shape)
+migration and M5 offload/multi-model integration remain unfinished. The latest qualified pair (source `c33f97a`, fifty complete requests per shape)
 has no slower median at those four shapes or at resume to first token than the
 pinned comparator. Later candidates require their own gates. No final SLO,
 throughput or causal OS speedup claim is established.

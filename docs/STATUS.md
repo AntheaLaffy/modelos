@@ -43,8 +43,8 @@ Q1–Q6 acceptance.
 | One test framework and GPU runner | partial | `./modelos test unit/cpu/gpu/perf`, shared launcher | Repo lane owns consolidation and CI. Unit, full CPU and exact GPU suites pass; the shared perf adapter uses the compiled generator and recorded-arrival replay. The complete scene matrix is not run; CPU remains a required local pre-push gate pending portable assets. |
 | Conformance and source attribution | implemented and measured | `kernel/conformance.py`, `docs/conformance.md` | Exclusive symbol heuristics reconcile executable bytes; absent symbols can be inlined. Reports do not gate. |
 | Stock-Linux baselines | implemented and measured | Retained SGLang/vLLM/TensorRT-LLM/Strata harnesses | Frozen setups and tuning unchanged; their earlier results do not become new-image final tables. |
-| Complete request, pair and cold diagnostic | implemented and measured | Shared launcher and oracle | Canonical gate checks 16,644 IDs/text; latest qualified PTE pair adds fifty default complete requests per shape, separate profiles and five alternating cold runs per side. Boundary and source hashes in the merge report. |
-| Final SLO/goodput, causal OS gain and plan scenes | partial | Existing profiling and baseline infrastructure | No final table or OS-exclusive gain established. Latest qualified PTE pair has no slower medians at the four required warm shapes or resume; no final table or causal OS-exclusive gain established. |
+| Complete request, pair and cold diagnostic | implemented and measured | Shared launcher and oracle | Canonical gate checks 16,644 IDs/text; latest qualified KV reuse pair adds fifty default complete requests per shape, separate profiles and five alternating cold runs per side. Boundary and source hashes in the merge report. |
+| Final SLO/goodput, causal OS gain and plan scenes | partial | Existing profiling and baseline infrastructure | No final table or OS-exclusive gain established. Latest qualified KV reuse pair has no slower medians at the four required warm shapes or resume; no final table or causal OS-exclusive gain established. |
 | Generality, training, bare metal and other GPUs | designed only | Current target is Qwen BF16 / RTX 5090 KVM/VFIO | CPU fixture is not cross-device model generality; no Spark/GB10/bare-metal qualification. |
 
 The exact first-image pair and cold boundaries are in
@@ -52,8 +52,9 @@ The exact first-image pair and cold boundaries are in
 stay outside Git. Later source changes require rebuilding and requalification;
 merging a handoff does not transfer its old image's qualification automatically.
 
-Latest qualified performance boundary: source `d0a0d4d`, kernel `98d35fec`,
+Latest qualified performance boundary: source `c33f97a`, kernel `6bf4b19c`,
 Linux `6636bb507`; full results and identities are in the merge report and
-conformance. The later KV-index candidate passed correctness but its first
-reuse mechanism check failed (zero reused bytes); that candidate has no paired
-performance qualification yet. It does not replace the qualified row above.
+conformance. The first KV-index candidate passed correctness but failed its reuse mechanism
+check. Its actual-write-invalidation follow-up now passes full CPU/GPU gates,
+fifty requests per shape, separate mechanism counters and five cold pairs.
+Production reserved VRAM/VA ownership and native launch gates remain open.
