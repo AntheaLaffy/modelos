@@ -42,6 +42,10 @@ def freeze(config, storage):
         result["rotary_oracle"] = config["rotary_oracle"]
     if config.get("context"):
         result["context"] = freeze_context(config["context"], storage)
+    if config.get("model_oracle"):
+        if not result.get("context", {}).get("model"):
+            raise ValueError("Uncaptured model gates require a semantic model input")
+        result["model_oracle"] = importlib.import_module("serve.gpu-native.model_oracle").freeze(config["model_oracle"], storage)
     return result
 
 
@@ -274,6 +278,21 @@ def replay(job, config, oracle_result):
                         result["native_model_exact_tokens"] = sum(case["tokens"] for case in result["model_cases"])
                         result["native_model_exact_text"] = True
                         result["boundary"] = "native source forward vs retained original-worker exact corpus; uncaptured gates pending"
+                        if config.get("model_oracle"):
+                            original = oracle_result.get("model", {})
+                            if not original.get("pass_") or not original.get("cases"):
+                                raise AssertionError("Uncaptured original-worker outputs missing")
+                            result["uncaptured_cases"] = []
+                            with client_affinity():
+                                for case_index, case in enumerate(original["cases"]):
+                                    result["uncaptured_cases"].append(controller.request(vm.host, case,
+                                        observed_path=root / f"uncaptured-case-{case_index}-observed.json"))
+                            shapes = {(case["batch"], case["input_length"]) for case in original["cases"]}
+                            if (not any(batch not in (1,4,16,32,64) for batch, _ in shapes)
+                                or not any(length not in (64,128,512,1024) for _, length in shapes)):
+                                raise AssertionError("Missing explicit uncaptured batch and length gates")
+                            result["full_native_step"] = True
+                            result["boundary"] = "source-native full forward exact on retained and explicit uncaptured batch/length cases; no captured whole programs"
                     finally:
                         controller.ORACLE = previous
         if fixture_module().digest(disk) != context["sha256"]:
@@ -327,6 +346,20 @@ def oracle(job, config):
     if config.get("rotary_oracle"):
         commands.append(shlex.join(["/workspaces/venvs/perf-sglang/bin/python",
             str(Path(__file__).with_name("model_oracle.py")), "--rotary-output", str(data / "rotary")]))
+    worker_config = config.get("model_oracle")
+    worker_command = None
+    if worker_config:
+        from serve.eval.baselines import command as baseline_command
+        model_adapter = importlib.import_module("serve.gpu-native.model_oracle")
+        model_adapter.verify(worker_config)
+        cache = root / "worker-cache"
+        environment, argv = baseline_command("sglang-stock", worker_config["model"], cache, Path(__file__).parents[2])
+        for name in ("home", "tmp", "triton", "inductor"):
+            (cache / name).mkdir(parents=True, exist_ok=True)
+        worker_command = dict(environment=environment, argv=argv,
+                              boundary="unchanged stock SGLang command; untimed original-worker oracle")
+        save(root / "original-worker-command.json", worker_command)
+        commands.append("exec env " + shlex.join([key + "=" + value for key, value in environment.items()] + argv))
     (root / "guest.sh").write_text(
         "set -eu\nexport LD_LIBRARY_PATH=/usr/lib\n" + "\n".join(commands) + "\n")
     stock.prepare(root)
@@ -334,14 +367,19 @@ def oracle(job, config):
         with Path("/workspaces/gpu.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             with launch(stock.payload(root), root, profile="small", lock_held=True) as vm:
-                deadline = time.monotonic() + 90
+                deadline = time.monotonic() + (600 if worker_config else 90)
                 while True:
                     log = (root / "eval-boot.log").read_text(errors="replace")
-                    if "PERF_JOB_EXIT=0" in log:
+                    ready = "The server is fired up and ready to roll!" if worker_config else "PERF_JOB_EXIT=0"
+                    if ready in log:
                         break
                     if vm.poll() is not None or time.monotonic() > deadline:
                         raise RuntimeError("Native CUDA oracle failed: " + log[-3000:])
                     time.sleep(0.05)
+                if worker_config:
+                    from serve.eval.guest import client_affinity
+                    with client_affinity():
+                        model_adapter.query(f"http://{vm.host}:8000", worker_config, data)
         result = json.loads((data / "cuda-oracle.json").read_text())
         if not result["pass_"] or not result["guards_exact"]:
             raise AssertionError("CUDA oracle did not pass")
@@ -359,6 +397,11 @@ def oracle(job, config):
             w["output"] = str(path)
         result["output"] = str(data / "cuda-output.bin")
         result["fixture"] = str(data / "fixture.json")
+        if worker_config:
+            result["model"] = json.loads((data / "model-oracle.json").read_text())
+            result["model"]["worker_command"] = worker_command
+            if not result["model"].get("pass_"):
+                raise AssertionError("Original-worker uncaptured model oracle failed")
         if config.get("rotary_oracle"):
             rotary = json.loads((data / "rotary/rotary.json").read_text())
             if (not rotary.get("pass_") or rotary.get("format") != "modelos-source-cuda-rotary-v1"
@@ -391,6 +434,8 @@ def oracle(job, config):
                 )
         save(root / "done.json", failure)
         raise
+    finally:
+        shutil.rmtree(root / "worker-cache", ignore_errors=True)
 
 
 def collect(vm):

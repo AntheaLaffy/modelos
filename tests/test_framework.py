@@ -17,6 +17,17 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_native_source_oracle_dependencies_are_in_the_frozen_job(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            inputs=dict(native_kernel=dict(rotary_oracle=True))
+            with patch.object(job.subprocess,"call",return_value=0):
+                self.assertEqual(job.enqueue(root,inputs,True,"fixture"),0)
+            frozen=json.loads((root/"inputs.json").read_text())
+            for name in ["serve/gpu-native/model_oracle.py","serve/eval/baselines.py"]:
+                self.assertIn(name,frozen["source_sha256"])
+                self.assertEqual(job.digest(root/"source"/name),frozen["source_sha256"][name])
+
     def test_source_cuda_rotary_input_requires_exact_recipe_extent_and_bytes(self):
         from serve.image import native_rotary
         import copy
