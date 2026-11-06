@@ -22,7 +22,7 @@ prefix; there is no implicit private-prefix dependency.
 | Suite | Existing checks migrated here | Boundary |
 |---|---|---|
 | `unit` | Rust core objects, memory, Step, cancellation/fences and rings; GPU memory/PTE host tests; Python split TCP/SSE, cumulative/delta IDs, wrong/short streams and TRT final text | No VM. Synthetic HTTP fixtures are not model results. Unit affinity is explicitly diagnostic |
-| `cpu` | Eight full exact HTTP streams, compiled 30-second TCP trace, checked response vectors, object moves, changeable roles, high-RAM object, parked workers, idle ticks, eight-core NMI halt; six malformed/no-disk boots | The **same** kernel and disk, GPU absent. Recorded HTTP response fixture plus an exact layer-47 production expert component; no full-model inference |
+| `cpu` | Eight full exact HTTP streams, compiled 30-second TCP trace, checked response vectors, object moves, changeable roles, high-RAM object, parked workers, idle ticks, eight-core NMI halt; seven malformed/no-disk boots | The **same** kernel and disk, GPU absent. Recorded HTTP response fixture plus an exact layer-47 production expert component; no full-model inference |
 | `gpu` | CPU acceptance (including move/role probes) before a short GPU guest; Qwen BF16 complete token and text equality at 128/128 B1 and B64, 64/1 and 512/1, two vectors each | Own original-worker references; no implicit baseline or cold-start series |
 | `perf` | Upstream SGLang `one_batch_server` closed client and compiled Poisson/recorded-arrival generator, original-worker vectors, both exact/non-exact goodput, dispatch and SSE qualification | Plan-shaped diagnostic until feature parity, interleaving, quiet host and all repeat/sample conditions pass |
 
@@ -34,6 +34,8 @@ the retained Linux-object oracle. This component gate is not full offload servin
 The six rejection cases use the current MOSGPU01 header: header CRC, payload
 CRC, arena/segment overlap, outside RAM, outside direct map, and absent disk.
 They use sparse local files rather than copying a GPU payload per case.
+An additional corrupted expert payload must be rejected before any production
+expert arithmetic begins, including inside the disk-to-CPU activation Step.
 The launcher is instrumented to reject any GPU PCI access during CPU checks.
 
 ## Jobs and evidence

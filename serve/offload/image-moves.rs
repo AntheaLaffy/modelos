@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! Image and cold-object reads are Move Steps in the original M4 table.
 //! Only the boot/Instance owner calls this bridge, with exclusive disk access.
-use core::{ffi::c_void, ptr::addr_of_mut};
+use super::offload::{kernel, Native, Task};
+use core::{cell::UnsafeCell, ffi::c_void, ptr::addr_of_mut};
 use modelos_core::{
     disk::{DiskDevice, RoleBlockQueue},
+    mailbox::{MailboxDevice, Slot},
     memory::{Kind, Location, Move, ObjectId, Range, Tier},
-    step::{Device, Node, Op, Status, Step},
+    step::{Device, Node, Op, Rows, Status, Step},
 };
 const OBJECTS: usize = 8;
 static mut PLANS: [Option<Move>; OBJECTS] = [const { None }; OBJECTS];
@@ -15,10 +17,19 @@ static mut LIMIT: u32 = 0;
 static mut CAPACITY: u64 = 0;
 static mut LAST: u64 = 0;
 static mut POISONED: bool = false;
+static mut COORDINATOR: [UnsafeCell<Slot>; 1] = [UnsafeCell::new(Slot::new(kernel))];
 extern "C" {
     fn mos_strata_disk_bytes(disk: *mut c_void) -> u64;
     fn mos_strata_disk_read_limit(disk: *mut c_void) -> u32;
     fn role_runtime_fault() -> !;
+    fn role_next_boundary() -> u64;
+    fn role_now_ns() -> u64;
+}
+
+unsafe fn uncertain(plan: &Move) -> ! {
+    POISONED = true;
+    let _ = super::memory().quarantine(plan);
+    role_runtime_fault()
 }
 
 /// Call after the header's boot-only read has fenced, before reserving payload
@@ -111,6 +122,25 @@ pub unsafe extern "C" fn mos_offload_image_reserve(
 /// fence as later runtime Move Ops. Uncertain DMA halts with both ranges held.
 #[no_mangle]
 pub unsafe extern "C" fn mos_offload_image_load(slot: u32) -> i32 {
+    load(slot, None, core::ptr::null_mut())
+}
+
+/// The boot caller owns coordinator core1 exclusively and keeps callback/code
+/// and context through this complete Step. Expert code runs there, after the
+/// disk fence, while the owner polls. Its child row Steps use distinct cores.
+#[no_mangle]
+pub unsafe extern "C" fn mos_offload_image_load_cpu(
+    slot: u32,
+    task: Option<Task>,
+    context: *mut c_void,
+    copy_fence_ns: *mut u64,
+) -> i32 {
+    match task {
+        Some(task) if !context.is_null() => load(slot, Some((task, context)), copy_fence_ns),
+        _ => -22,
+    }
+}
+unsafe fn load(slot: u32, cpu: Option<(Task, *mut c_void)>, copy_fence_ns: *mut u64) -> i32 {
     if DISK.is_null() || POISONED || slot as usize >= OBJECTS {
         return -22;
     }
@@ -142,39 +172,86 @@ pub unsafe extern "C" fn mos_offload_image_load(slot: u32) -> i32 {
             Ok(d) => d,
             Err(_) => return -22,
         };
-        let node = Node {
-            device: 0,
-            op: Op::Move { plan },
-            after: &[],
-        };
-        let mut step = match Step::<1>::new(id, &[node], &[]) {
-            Ok(s) => s,
+        let mut coordinator = match MailboxDevice::new(Native, &*addr_of_mut!(COORDINATOR), [1]) {
+            Ok(port) => port,
             Err(_) => return -22,
         };
+        let mut step = match Step::<2>::open(id, &[]) {
+            Ok(step) => step,
+            Err(_) => return -22,
+        };
+        if step
+            .append(Node {
+                device: 0,
+                op: Op::Move { plan },
+                after: &[],
+            })
+            .is_err()
+        {
+            return -22;
+        }
+        if let Some((task, context)) = cpu {
+            if step
+                .append(Node {
+                    device: 1,
+                    op: Op::Cpu {
+                        kernel: task as usize as u64,
+                        args: context as u64,
+                        rows: Rows { first: 0, count: 1 },
+                    },
+                    after: &[0],
+                })
+                .is_err()
+            {
+                return -22;
+            }
+        }
+        if step.seal().is_err() {
+            return -22;
+        }
         loop {
             match disk.poll() {
                 Ok(Some(completion)) => {
+                    let succeeded = completion.result.is_ok();
                     if step.complete(0, completion).is_err() {
-                        POISONED = true;
-                        let _ = super::memory().quarantine(plan);
-                        role_runtime_fault();
+                        uncertain(plan);
+                    }
+                    if succeeded && !copy_fence_ns.is_null() {
+                        copy_fence_ns.write(role_now_ns());
+                    }
+                    if succeeded
+                        && cpu.is_some()
+                        && coordinator.resize(1, role_next_boundary()).is_err()
+                    {
+                        uncertain(plan);
                     }
                 }
                 Ok(None) => {}
                 Err(_) => {
-                    POISONED = true;
-                    let _ = super::memory().quarantine(plan);
-                    role_runtime_fault();
+                    uncertain(plan);
                 }
             }
-            if step.post_ready(&mut [&mut disk]).is_err() {
-                POISONED = true;
-                let _ = super::memory().quarantine(plan);
-                role_runtime_fault();
+            match coordinator.poll() {
+                Ok(Some(completion)) => {
+                    if step.complete(1, completion).is_err() {
+                        uncertain(plan);
+                    }
+                }
+                Ok(None) => {}
+                Err(_) => {
+                    uncertain(plan);
+                }
+            }
+            if step.post_ready(&mut [&mut disk, &mut coordinator]).is_err() {
+                uncertain(plan);
             }
             match step.status() {
-                Status::Complete => break true,
-                Status::Failed(_) => break false,
+                Status::Complete | Status::Failed(_) => {
+                    if coordinator.resize(0, role_next_boundary()).is_err() {
+                        uncertain(plan);
+                    }
+                    break step.status() == Status::Complete;
+                }
                 _ => core::hint::spin_loop(),
             }
         }

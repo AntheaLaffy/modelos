@@ -10,6 +10,9 @@ struct mos_strata_disk;
 int mos_offload_image_bind(struct mos_strata_disk *);
 int mos_offload_image_reserve(mos_u32,mos_u64 source,mos_u64 destination,mos_u64 bytes);
 int mos_offload_image_load(mos_u32);
+/* Boot owner retains callback/context and exclusively owns CPU1. The CPU Op
+ * depends on the disk Move; placement commits only after both fence. */
+int mos_offload_image_load_cpu(mos_u32,int (*)(void *,mos_u32),void *,mos_u64 *copy_fence_ns);
 int mos_offload_image_location(mos_u32,mos_u64 *address,mos_u64 *bytes);
 int mos_offload_image_release(mos_u32);
 int mos_offload_image_unbind(void);
