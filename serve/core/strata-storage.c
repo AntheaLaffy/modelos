@@ -8,6 +8,7 @@
 #include <linux/string.h>
 #include "strata-storage.h"
 #include "role.h"
+#include "block-ring.h"
 #define ROLE_VQ_MAX 1024
 #define ROLE_BLK_F_SIZE_MAX (1U << 1)
 #define ROLE_BLK_READ_MAX (1U << 20)
@@ -17,13 +18,14 @@ struct mos_strata_disk {
  u16 io,size,available,completed;
  u64 capacity,read_bytes,read_requests;
  bool open,busy,nvme;
- u32 posted_bytes,read_limit;u64 cookie;
+ u32 posted_bytes,read_limit,request_limit;u64 cookie;
+ struct role_block_batch batch;
  bool object_copy;u64 object_destination;u32 object_bytes,object_shift;
 };
 static struct mos_strata_disk role_disk;
 static u8 role_disk_ring[36864] __attribute__((aligned(4096)));
-static struct {u32 type,priority;u64 sector;} role_disk_request __attribute__((aligned(16)));
-static volatile u8 role_disk_status;
+static struct {u32 type,priority;u64 sector;} role_disk_request[ROLE_BLOCK_SLOTS] __attribute__((aligned(16)));
+static volatile u8 role_disk_status[ROLE_BLOCK_SLOTS];
 static u8 role_object_bounce[65536] __attribute__((aligned(512)));
 static inline u16 blk_inw(u16 port){u16 v;asm volatile("inw %1,%0":"=a"(v):"Nd"(port));return v;}
 static inline u32 blk_inl(u16 port){u32 v;asm volatile("inl %1,%0":"=a"(v):"Nd"(port));return v;}
@@ -38,7 +40,7 @@ static int blk_reset(struct mos_strata_disk *disk)
  u64 deadline=role_tsc()+role_tsc_hz;
  role_out(disk->io+18,0);
  while(role_in(disk->io+18)){if(role_tsc()>deadline)return -5;role_pause();}
- disk->open=false;disk->busy=false;return 0;
+ disk->open=false;disk->busy=false;disk->batch.pending=0;return 0;
 }
 int mos_strata_disk_open(const char *name,struct mos_strata_disk **result)
 {
@@ -74,6 +76,9 @@ int mos_strata_disk_open(const char *name,struct mos_strata_disk **result)
  blk_outl(d->io+4,negotiated);blk_outw(d->io+14,0);
  d->size=blk_inw(d->io+12);
  if(d->size<3||d->size>ROLE_VQ_MAX)return -22;
+ d->request_limit=d->read_limit;
+ unsigned slots=d->size/3;if(slots>ROLE_BLOCK_SLOTS)slots=ROLE_BLOCK_SLOTS;
+ d->read_limit=d->request_limit*slots;
  memset(role_disk_ring,0,sizeof(role_disk_ring));
  /* avail.flags=NO_INTERRUPT; used completions are consumed by this owner. */
  *(u16 *)(role_disk_ring+d->size*16)=1;
@@ -90,7 +95,8 @@ u32 mos_strata_disk_read_limit(struct mos_strata_disk *d)
 {
  return d==&role_disk&&d->open?d->read_limit:0;
 }
-/* Single owner, one accepted read. A used-ring entry is the DMA fence. */
+/* Single queue owner and one accepted model-object transfer. Each used-ring
+ * entry fences one disjoint request; all entries fence the logical transfer. */
 int mos_strata_disk_post(struct mos_strata_disk *d,u64 cookie,u64 sector,void *destination,size_t bytes)
 {
  if(d!=&role_disk||!d->open||!cookie||!bytes||bytes>d->read_limit||(bytes&511)||!destination||
@@ -102,13 +108,19 @@ int mos_strata_disk_post(struct mos_strata_disk *d,u64 cookie,u64 sector,void *d
  }
  struct role_desc *desc=(void *)role_disk_ring;
  volatile u16 *avail=(void *)(role_disk_ring+d->size*16);
- role_disk_request.type=0;role_disk_request.priority=0;role_disk_request.sector=sector;role_disk_status=255;
- desc[0]=(struct role_desc){role_pa(&role_disk_request),16,1,1};
- desc[1]=(struct role_desc){role_pa(destination),bytes,3,2};
- desc[2]=(struct role_desc){role_pa((const void *)&role_disk_status),1,2,0};
+ unsigned slots=d->size/3;if(slots>ROLE_BLOCK_SLOTS)slots=ROLE_BLOCK_SLOTS;
+ int count=role_block_begin(&d->batch,bytes,d->request_limit,slots);if(count<0)return count;
  d->busy=true;d->cookie=cookie;d->posted_bytes=bytes;
- avail[2+(d->available%d->size)]=0;
- asm volatile("sfence":::"memory");avail[1]=++d->available;
+ u32 offset=0;
+ for(unsigned i=0;i<(unsigned)count;i++){
+  unsigned head=3*i;u32 n=d->batch.bytes[i];
+  role_disk_request[i].type=0;role_disk_request[i].priority=0;role_disk_request[i].sector=sector+(offset>>9);role_disk_status[i]=255;
+  desc[head]=(struct role_desc){role_pa(&role_disk_request[i]),16,1,head+1};
+  desc[head+1]=(struct role_desc){role_pa((u8 *)destination+offset),n,3,head+2};
+  desc[head+2]=(struct role_desc){role_pa((const void *)&role_disk_status[i]),1,2,0};
+  avail[2+((u16)(d->available+i)%d->size)]=head;offset+=n;
+ }
+ asm volatile("sfence":::"memory");d->available+=count;avail[1]=d->available;
  asm volatile("mfence":::"memory");blk_outw(d->io+16,0);return 0;
 }
 int mos_strata_disk_poll(struct mos_strata_disk *d,struct mos_strata_disk_completion *out)
@@ -124,13 +136,19 @@ int mos_strata_disk_poll(struct mos_strata_disk *d,struct mos_strata_disk_comple
  u16 next=__atomic_load_n(&used[1],__ATOMIC_ACQUIRE);
  if(next==d->completed)return 0;
  /* Unknown entries retain ownership; recovery must obtain a reset fence. */
- if((u16)(next-d->completed)!=1)return -5;
- volatile struct role_used *entry=(void *)&used[2+4*(d->completed%d->size)];
- if(entry->id)return -5;
+ if((u16)(next-d->completed)>role_block_pending(&d->batch))return -5;
+ while(d->completed!=next){
+  volatile struct role_used *entry=(void *)&used[2+4*(d->completed%d->size)];
+  u32 head=entry->id;
+  if(head%3||head/3>=d->batch.requests)return -5;
+  int rc=role_block_complete(&d->batch,head,entry->bytes,role_disk_status[head/3]);
+  if(rc<0)return rc;
+  d->completed++;
+ }
+ if(d->batch.pending)return 0;
  out->cookie=d->cookie;
- out->result=role_disk_status||entry->bytes!=d->posted_bytes+1?-5:0;
- d->completed++;d->busy=false;
- if(!out->result){d->read_bytes+=d->posted_bytes;d->read_requests++;}
+ out->result=d->batch.error;d->busy=false;
+ if(!out->result){d->read_bytes+=d->posted_bytes;d->read_requests+=d->batch.requests;}
  return 1;
 }
 /* Model-object byte ranges. Unaligned rows use private staging; no sector

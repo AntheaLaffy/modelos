@@ -88,6 +88,22 @@ def main():
             check=True,
         )
         subprocess.run([str(ring_test)], check=True)
+        block_test = output / "block-ring"
+        subprocess.run(
+            [
+                "cc",
+                "-std=c11",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-fsanitize=address,undefined",
+                str(ROOT / "tests/block-ring.c"),
+                "-o",
+                str(block_test),
+            ],
+            check=True,
+        )
+        subprocess.run([str(block_test)], check=True)
         build(output / "client")
         subprocess.run(
             [
