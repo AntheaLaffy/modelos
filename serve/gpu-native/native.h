@@ -117,6 +117,15 @@ struct mos_native_attention_launch {
 };
 int mos_native_attention_parameters(const struct mos_native_attention *, u32 stage,
                                     struct mos_native_attention_launch *);
+/* Same engine metadata source, compiled with num_group1 and a sufficient
+ * power-of-two MAX_NUM_SEQ. Grid1/block128; dynamic shared comes from the
+ * compiler receipt (MAX_NUM_SEQ64 currently needs8B), never assume old0B.
+ * By-value ranges: 0:8,8:8,16:4,20:4,24:4,28:4,32:4,40:8,48:8,56:8. */
+struct mos_native_metadata {
+    u32 rows, max_sequences, device_cores, reserved;
+    u64 splits, lengths, uneven;
+};
+int mos_native_metadata_parameters(const struct mos_native_metadata *, u8 params[64]);
 /* Acceptance fixture: caller must have activated the declared placement and
  * fenced the captured provider. Failure retains objects/channel until reset;
  * do not continue serving after a nonzero return. Build includes fixture.c and

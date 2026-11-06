@@ -179,3 +179,63 @@ impl DecodeAttention {
         Ok(l)
     }
 }
+
+/// The engine metadata program is compiled once with MAX_NUM_SEQ at least
+/// rows (a power of two). That capacity is a program property, not captured
+/// shape dispatch. `num_group=1` is the build-side constexpr specialization.
+#[repr(C)]
+pub struct Metadata {
+    pub rows: u32,
+    pub max_sequences: u32,
+    pub device_cores: u32,
+    pub reserved: u32,
+    pub splits: u64,
+    pub lengths: u64,
+    pub uneven: u64,
+}
+pub const METADATA_RANGES: [[u32; 2]; 10] = [
+    [0, 8],
+    [8, 8],
+    [16, 4],
+    [20, 4],
+    [24, 4],
+    [28, 4],
+    [32, 4],
+    [40, 8],
+    [48, 8],
+    [56, 8],
+];
+impl Metadata {
+    pub fn parameters(&self) -> Result<[u8; 64]> {
+        if self.rows == 0
+            || self.rows > self.max_sequences
+            || !self.max_sequences.is_power_of_two()
+            || self.max_sequences > i32::MAX as u32
+            || self.device_cores == 0
+            || self.device_cores > i32::MAX as u32
+            || self.reserved != 0
+        {
+            return Err(Error::Invalid);
+        }
+        for p in [self.splits, self.lengths, self.uneven] {
+            if p == 0 || p >= 1 << 57 || p & 3 != 0 {
+                return Err(Error::Invalid);
+            }
+        }
+        let mut p = [0; 64];
+        for (at, v) in [(0, self.splits), (8, self.lengths), (40, self.uneven)] {
+            p[at..at + 8].copy_from_slice(&v.to_le_bytes());
+        }
+        for (at, v) in [
+            (16, self.rows),
+            (20, 16u32),
+            (24, 8),
+            (28, 8),
+            (32, self.device_cores),
+        ] {
+            p[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        // Trailing compiler global/profile scratch pointers are unused/NULL.
+        Ok(p)
+    }
+}

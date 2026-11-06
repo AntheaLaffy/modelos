@@ -379,3 +379,24 @@ pub unsafe extern "C" fn mos_native_attention_parameters(
         Ok(())
     })())
 }
+
+/// # Safety
+/// config and params(64B) are valid aligned/disjoint objects. The selected
+/// engine-source metadata program must have the declared MAX_NUM_SEQ capacity;
+/// its compiler receipt supplies dynamic shared, rather than a shape guess.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_metadata_parameters(
+    config: *const crate::attention::Metadata,
+    params: *mut u8,
+) -> i32 {
+    status((|| {
+        if config.is_null() || params.is_null() {
+            return Err(Error::Invalid);
+        }
+        let data = unsafe { &*config }.parameters()?;
+        unsafe {
+            ptr::copy_nonoverlapping(data.as_ptr(), params, 64);
+        }
+        Ok(())
+    })())
+}

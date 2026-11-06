@@ -198,3 +198,26 @@ standalone B3 stage2 has run natively. The metadata kernel's MAX_NUM_SEQ *is*
 constexpr: its B4 variant cannot be used for B5. Compile the same engine source
 with a sufficient MAX_NUM_SEQ on the build side, independently of capture.
 Canonical linking needs `mos_native_attention_parameters` retained.
+
+
+The existing build helper now supports source-only attention metadata:
+
+```sh
+/path/to/triton-python serve/gpu-native/fixtures.py compile-metadata OUT \
+  --source /path/to/sglang/kernels/ops/attention/metadata.py --max-sequences 64
+```
+
+It records the engine source hash, SM120 cubin hash, constexpr capacity,
+compiler and dynamic shared requirement. It uses an explicit compiler target,
+without initializing CUDA, running a guest or capturing a program. The same
+MAX_NUM_SEQ64 binary handles any live batch1..64 through masked engine-source
+loads; compile a larger capacity if the owner's admitted batch exceeds it.
+`Metadata::parameters` / `mos_native_metadata_parameters` pack this program's
+live lengths/splits/uneven bindings and hardware core count. Capacity is
+checked against rows, and both compiler scratch pointers are zero. The owner
+must pair capacity with the selected program receipt and apply its shared
+requirement: the newly compiled MAX_NUM_SEQ64 variant requires8B, unlike the
+old captured small variant. Unit loads this source-compiled cubin and packs B5
+through the existing loader. This proves loading/ABI only; metadata GPU/output
+and full-Step exact gates are still required. Retain the metadata C export
+in canonical partial-link roots before integration.

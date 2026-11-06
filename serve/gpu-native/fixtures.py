@@ -433,9 +433,59 @@ def emit_header(root, affine, output):
     output.write_text("\n".join(lines) + "\n")
 
 
+def compile_metadata(directory, source, max_sequences):
+    """Build the unmodified engine's metadata kernel; no CUDA driver or launch."""
+    import importlib.util
+    import sys
+
+    import triton
+    from triton.backends.compiler import GPUTarget
+    from triton.compiler import ASTSource
+
+    if max_sequences <= 0 or max_sequences & (max_sequences - 1):
+        raise ValueError("MAX_NUM_SEQ must be a positive power of two")
+    directory.mkdir(parents=True, exist_ok=True)
+    receipt = directory / "metadata.json"
+    receipt.unlink(missing_ok=True)
+    source = source.resolve()
+    source_hash = digest(source)
+    spec = importlib.util.spec_from_file_location("m6_engine_metadata_" + source_hash, source)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    signature = dict(
+        num_kv_splits_ptr="*i32", seq_lens_ptr="*i32", num_seq="i32",
+        num_group="constexpr", num_head="i32", num_kv_head="i32",
+        max_kv_splits="i32", device_core_count="i32", MAX_NUM_SEQ="constexpr",
+        uneven_batch_ptr="*i32",
+    )
+    constants = dict(num_group=1, MAX_NUM_SEQ=max_sequences)
+    compiled = triton.compile(
+        ASTSource(module.get_num_kv_splits_triton, signature=signature, constexprs=constants),
+        target=GPUTarget("cuda", 120, 32),
+        options=dict(num_warps=4, num_stages=1),
+    )
+    if digest(source) != source_hash:
+        raise ValueError("engine metadata source changed during compilation")
+    binary = compiled.asm["cubin"]
+    (directory / "metadata.cubin").write_bytes(binary)
+    result = dict(
+        pass_=True,
+        boundary="offline engine-source compilation; no CUDA context, launch or capture",
+        source=str(source), source_sha256=source_hash,
+        cubin_sha256=hashlib.sha256(binary).hexdigest(),
+        entry="get_num_kv_splits_triton", signature=signature, constants=constants,
+        grid=[1, 1, 1], block=[128, 1, 1],
+        dynamic_shared=compiled.metadata.shared,
+        metadata=compiled.metadata._asdict(), triton=triton.__version__,
+    )
+    receipt.write_text(json.dumps(result, indent=2, default=str) + "\n")
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["prepare", "cuda-oracle", "header"])
+    parser.add_argument("action", choices=["prepare", "cuda-oracle", "header", "compile-metadata"])
     parser.add_argument("directory", type=Path)
     parser.add_argument("--module", type=Path)
     parser.add_argument("--schedule", type=Path)
@@ -443,8 +493,14 @@ def main():
     parser.add_argument("--affine", type=Path)
     parser.add_argument("--wmma-module", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--source", type=Path)
+    parser.add_argument("--max-sequences", type=int, default=64)
     args = parser.parse_args()
-    if args.action == "prepare":
+    if args.action == "compile-metadata":
+        if not args.source:
+            parser.error("compile-metadata requires the engine metadata.py --source")
+        print(json.dumps(compile_metadata(args.directory, args.source, args.max_sequences), default=str))
+    elif args.action == "prepare":
         if not all([args.module, args.schedule, args.inventory]):
             parser.error("prepare requires --module, --schedule and --inventory")
         prepare(args.directory, args.module, args.schedule, args.inventory, args.wmma_module)

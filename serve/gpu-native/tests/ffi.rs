@@ -112,6 +112,11 @@ fn c_header_layout_matches_rust_abi() {
         std::mem::size_of::<modelos_gpu_native::helpers::Helper>(),
         std::mem::size_of::<modelos_gpu_native::helpers::HelperLaunch>(),
         std::mem::offset_of!(modelos_gpu_native::helpers::HelperLaunch,grid));
+    let source = source + &format!(
+        "_Static_assert(sizeof(struct mos_native_attention)=={},\"attention\");\n_Static_assert(sizeof(struct mos_native_attention_launch)=={},\"attention_launch\");\n_Static_assert(sizeof(struct mos_native_metadata)=={},\"metadata\");\n",
+        std::mem::size_of::<modelos_gpu_native::attention::DecodeAttention>(),
+        std::mem::size_of::<modelos_gpu_native::attention::AttentionLaunch>(),
+        std::mem::size_of::<modelos_gpu_native::attention::Metadata>());
     let mut child = Command::new("cc")
         .args([
             "-std=c11",

@@ -116,3 +116,76 @@ for n in s['nodes']:
     }
     assert_eq!(counts, [28, 28]);
 }
+
+#[test]
+fn metadata_requires_a_sufficient_program_capacity_and_packs_live_batch() {
+    let mut c = Metadata {
+        rows: 5,
+        max_sequences: 64,
+        device_cores: 170,
+        reserved: 0,
+        splits: 0x4000000,
+        lengths: 0x5000000,
+        uneven: 0x6000000,
+    };
+    let p = c.parameters().unwrap();
+    assert_eq!(word(&p, 16), 5);
+    assert_eq!(word(&p, 32), 170);
+    c.max_sequences = 4;
+    assert!(c.parameters().is_err());
+    c.max_sequences = 65;
+    assert!(c.parameters().is_err());
+    c.max_sequences = 64;
+    c.rows = 64;
+    assert!(c.parameters().is_ok());
+    c.rows = 65;
+    assert!(c.parameters().is_err());
+}
+#[test]
+fn offline_max64_engine_cubin_loads_and_accepts_the_fresh_b5_parameters() {
+    use modelos_gpu_native::Cubin;
+    let path = std::env::var("MODELOS_NATIVE_METADATA")
+        .unwrap_or_else(|_| "/workspaces/m6/metadata-max64-r2/metadata.cubin".into());
+    if !std::path::Path::new(&path).exists() {
+        eprintln!("SKIP offline metadata cubin absent; portable capacity checks still run");
+        return;
+    }
+    let b = std::fs::read(path).unwrap();
+    let c = Cubin::parse(&b).unwrap();
+    let k = c.kernel("get_num_kv_splits_triton").unwrap();
+    let mut ranges: Vec<_> = k
+        .parameters()
+        .map(|p| {
+            let p = p.unwrap();
+            (p.ordinal, [p.offset as u32, p.bytes as u32])
+        })
+        .collect();
+    ranges.sort_by_key(|p| p.0);
+    assert_eq!(
+        ranges.iter().map(|p| p.1).collect::<Vec<_>>(),
+        METADATA_RANGES
+    );
+    let p = Metadata {
+        rows: 5,
+        max_sequences: 64,
+        device_cores: 170,
+        reserved: 0,
+        splits: 0x4000000,
+        lengths: 0x5000000,
+        uneven: 0x6000000,
+    }
+    .parameters()
+    .unwrap();
+    let args: Vec<_> = METADATA_RANGES
+        .iter()
+        .map(|&[at, n]| &p[at as usize..(at + n) as usize])
+        .collect();
+    let mut image = vec![0; c.image_bytes().unwrap()];
+    c.load(&mut image, 0x4000000000).unwrap();
+    let mut cb = vec![0; 4096];
+    k.arguments(&mut cb, &args).unwrap();
+    assert_eq!(
+        &cb[k.parameter_base as usize..k.parameter_base as usize + 64],
+        &p
+    );
+}
