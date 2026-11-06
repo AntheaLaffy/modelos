@@ -37,8 +37,6 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
     prerequisite. Broad /workspaces shares cannot be frozen safely.
     """
     config = dict(config)
-    if any(key in config for key in ["replay", "replays", "replay_smoke"]):
-        raise ValueError("Trace replay is not implemented yet; refusing Poisson substitution")
     pins = {}
     for item in config.get("artifacts", []):
         path = Path(item["path"])
@@ -86,10 +84,22 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
         "disk",
         "server_script",
         "open_config",
+        "replay",
+        "tokenizer_file",
     ]:
         if config.get(key):
             config[key] = copy(config[key])
-    if require_corpus and not config.get("corpus"):
+    from serve.eval.replay import paths
+
+    replay_paths = paths(config)
+    if replay_paths:
+        if "replays" in config:
+            config["replays"] = [copy(path) for path in replay_paths]
+        if not config.get("tokenizer_file"):
+            raise ValueError("Replay requires a pinned tokenizer_file")
+    elif config.get("replay_smoke"):
+        raise ValueError("replay_smoke requires replay or replays")
+    if require_corpus and not replay_paths and not config.get("corpus"):
         raise ValueError("Missing perf corpus")
     environment = config.get("client_environment")
     if not environment:

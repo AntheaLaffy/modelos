@@ -142,10 +142,11 @@ their claims to the unified suites and acknowledge remaining migration. Do not
 remove control-rebuilding sources before the regression pair is settled. The
 pinned /workspaces/hw/eval-image and all its inputs remain preserved by repo.
 
-Workload handoff quote 115 was read. Replay support is not yet implemented in the
-compiled generator; submissions naming replay/replays/replay_smoke now fail clearly
-rather than silently substituting Poisson. Replay files, future reference vectors
-and model maps must join the same immutable-input coverage when implemented.
+Quote 115 replay support now uses the same compiled generator and perf runner.
+Recorded arrivals/ties, arbitrary lengths, logical model routing, prefix text and
+independent untimed references are supported. Replay/tokenizer/client inputs are
+pinned and snapshotted; raw rows log the original and scaled offsets. The default
+fixed-shape matrix remains. See docs/test-plan.md; Azure GPU smoke is pending.
 
 ## Review validation published by repo
 

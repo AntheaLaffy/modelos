@@ -35,10 +35,15 @@ async def main():
             short = text.endswith("short")
             bad = text.endswith("bad")
             trt = body.get("detokenize", False)
+            if text.startswith("replay-model-") and kind == "openai":
+                assert body["model"] == text.split()[0].removeprefix("replay-")
             assert isinstance(text, str), "Tokenization must be performed on the server boundary"
             if trt:
                 assert "return_token_ids" not in body
-            count = 127 if short else 128
+            budget = body.get("sampling_params", {}).get(
+                "max_new_tokens", body.get("max_tokens", 128)
+            )
+            count = budget - 1 if short else budget
             lines = []
             tokens = []
             for i in range(count):
@@ -155,6 +160,84 @@ async def main():
             "dispatch P999 us",
             round(result["dispatch_p999_us"], 3),
         )
+    # The same compiled generator consumes arbitrary lengths and recorded ties,
+    # repeated prefixes, per-request model routing and one uniform time scale.
+    replay = a.output / "replay.jsonl"
+    rows = []
+    for i, (arrival, length, budget) in enumerate(
+        [(0, 7, 3), (0, 12, 2), (2000000, 7, 3), (3000000, 91, 5)]
+    ):
+        model = "model-" + str(i % 2)
+        rows.append(
+            dict(
+                case_id=f"replay-{i}",
+                arrival_ns=arrival,
+                input_tokens=length,
+                output_tokens=budget,
+                shape=f"{length}/{budget}",
+                text=f"replay-{model} good",
+                model_id=model,
+                prefix_group="shared",
+                references={
+                    "vllm": dict(output_ids=list(range(10, 10 + budget)), output_text="a" * budget)
+                },
+            )
+        )
+    replay.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    config_row = dict(
+        engine="vllm",
+        protocol="openai",
+        model="unused-default",
+        url=f"http://127.0.0.1:{port}/v1/completions",
+        replay=str(replay),
+        model_map={
+            model: dict(model=model, url=f"http://127.0.0.1:{port}/v1/completions")
+            for model in ["model-0", "model-1"]
+        },
+        replay_time_scale=2,
+        output=str(a.output / "replay-summary.json"),
+        raw_output=str(a.output / "replay-raw.jsonl"),
+        diagnostic=True,
+        unit_fixture=True,
+        dispatch_cpu=min(os.sched_getaffinity(0)),
+        io_cpus=[max(os.sched_getaffinity(0))],
+        io_spin=False,
+    )
+
+    async def replay_process(config):
+        path = a.output / "replay-config.json"
+        path.write_text(json.dumps(config))
+        process = await asyncio.create_subprocess_exec(
+            str(a.binary.resolve()),
+            str(path),
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, errors = await process.communicate()
+        return process.returncode, errors.decode()
+
+    code, errors = await replay_process(config_row)
+    assert code == 0, errors
+    summary = json.loads(Path(config_row["output"]).read_text())
+    raw = [json.loads(line) for line in Path(config_row["raw_output"]).read_text().splitlines()]
+    assert summary["requests"] == summary["complete"] == summary["exact_streams"] == 4
+    assert summary["arrival_mode"] == "replay" and summary["replay_time_scale"] == 2
+    assert [r["case_id"] for r in raw] == [r["case_id"] for r in rows]
+    assert [r["due_offset_ns"] for r in raw] == [2 * r["arrival_ns"] for r in rows]
+    assert [r["model_id"] for r in raw] == [r["model_id"] for r in rows]
+    assert all(r["prefix_group"] == "shared" for r in raw)
+    code, errors = await replay_process(dict(config_row, model_map={}))
+    assert code != 0 and "Multiple logical models" in errors
+    collapsed = {
+        model: dict(model="same-worker", url=config_row["url"]) for model in ["model-0", "model-1"]
+    }
+    code, errors = await replay_process(dict(config_row, model_map=collapsed))
+    assert code != 0 and "must not collapse" in errors
+    rows[-1]["arrival_ns"] = 1
+    replay.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    code, errors = await replay_process(config_row)
+    assert code != 0 and "file order" in errors
+    print("recorded replay arbitrary lengths/ties/order/model routing PASS")
     server.close()
     await server.wait_closed()
 

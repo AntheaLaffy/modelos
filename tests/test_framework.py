@@ -208,8 +208,14 @@ class FrameworkReview(unittest.TestCase):
             disk.write_text("original disk")
             kernel = root / "kernel"
             kernel.write_text("original kernel")
+            replay = root / "replay.jsonl"
+            replay.write_text("frozen replay")
+            tokenizer = root / "tokenizer.json"
+            tokenizer.write_text("frozen tokenizer")
             config = dict(
                 corpus=str(corpus),
+                replays=[str(replay)],
+                tokenizer_file=str(tokenizer),
                 disk=str(disk),
                 client_environment=str(env),
                 python=str(python),
@@ -218,17 +224,22 @@ class FrameworkReview(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "pin"):
                 artifacts.freeze_perf(dict(config, artifacts=[]), store, root / "job")
             config["artifacts"] = [
-                dict(path=str(p), sha256=result.digest(p)) for p in [corpus, disk, kernel, python]
+                dict(path=str(p), sha256=result.digest(p))
+                for p in [corpus, disk, kernel, python, replay, tokenizer]
             ]
             config["artifacts"].append(dict(path=str(env), sha256=artifacts.tree_digest(env)))
             frozen = artifacts.freeze_perf(config, store, root / "job")
             corpus.write_text("changed")
             disk.write_text("changed")
             kernel.write_text("changed")
+            replay.write_text("changed")
+            tokenizer.write_text("changed")
             artifacts.verify(frozen)
             self.assertEqual(Path(frozen["corpus"]).read_text(), "original")
             self.assertEqual(Path(frozen["disk"]).read_text(), "original disk")
             self.assertEqual(Path(frozen["payload"][2]).read_text(), "original kernel")
+            self.assertEqual(Path(frozen["replays"][0]).read_text(), "frozen replay")
+            self.assertEqual(Path(frozen["tokenizer_file"]).read_text(), "frozen tokenizer")
 
     def test_client_group_reaps_orphaned_generator(self):
         with tempfile.TemporaryDirectory() as temp:

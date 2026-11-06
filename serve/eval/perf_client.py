@@ -56,6 +56,12 @@ try:
         strict_gate=False,
         cache_policy="flush" if token_ids else "block-reuse-disabled",
     )
+    if cfg.get("replay") or cfg.get("replays"):
+        from serve.eval.replay import run
+
+        result = run(job, cfg, activation, measure=measure, harness=harness)
+        save(job / "client-done.json", result)
+        raise SystemExit(0 if result["pass_"] else 1)
     pools = {}
     for path in [cfg["corpus"], cfg.get("long_corpus")]:
         if not path:
@@ -273,7 +279,7 @@ try:
         result["error"] = (
             "Closed exact gate or open trace qualification failed; retain mismatch/goodput rows"
         )
-except BaseException as e:
+except Exception as e:
     result.update(error=repr(e), traceback=traceback.format_exc())
 finally:
     save(job / "client-done.json", result)
