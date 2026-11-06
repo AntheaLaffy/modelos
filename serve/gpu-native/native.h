@@ -22,6 +22,30 @@ struct mos_native_launch {
     u64 release_address;
     u32 release_value;
 };
+struct mos_native_channel_aliases {
+    u64 *fifo;
+    u32 entries;
+    u32 *userd;
+    size_t userd_bytes;
+    u32 *doorbell;
+    size_t doorbell_bytes;
+    u32 token;
+};
+/* Private state: access through the functions below; no independent FIFO code. */
+struct mos_native_channel {
+    struct mos_native_channel_aliases aliases;
+    u32 put;
+    u64 next, pending_ticket;
+    u32 *release;
+    u32 value;
+};
+int mos_native_requirements(const u8 *, size_t, const u8 *, size_t,
+                            struct mos_native_prepared *);
+int mos_native_channel_init(struct mos_native_channel *, const struct mos_native_channel_aliases *);
+int mos_native_post(struct mos_native_channel *, u64 push, u32 words,
+                    u32 *release, u32 value, u64 *ticket);
+int mos_native_poll(struct mos_native_channel *, u64 ticket);
+u32 mos_native_put(const struct mos_native_channel *);
 /* Pointers must be valid and disjoint. Objects and mappings remain leased
  * through the last GPU release. __assertfail-dependent modules need the Rust
  * load_with entry instead of this simple two-kernel preparation path. */
@@ -36,4 +60,9 @@ int mos_native_prepare(const u8 *cubin, size_t cubin_bytes,
 int mos_native_qmd(const struct mos_native_launch *, u32 qmd[96],
                    u8 *constant0, size_t constant0_bytes);
 int mos_native_pushbuffer(u64 qmd_address, u32 push[8]);
+/* Acceptance fixture: caller must have activated the declared placement and
+ * fenced the captured provider. Failure retains objects/channel until reset;
+ * do not continue serving after a nonzero return. Build includes fixture.c and
+ * generates native-fixture-data.h from the pinned asset bundle. */
+int mos_native_fixture_run(void);
 #endif

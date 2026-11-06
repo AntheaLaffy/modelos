@@ -18,16 +18,14 @@ pub struct Aliases {
     pub doorbell_bytes: usize,
     pub token: u32,
 }
-struct Pending {
-    ticket: u64,
-    release: *mut u32,
-    value: u32,
-}
+#[repr(C)]
 pub struct Channel {
     aliases: Aliases,
     put: u32,
     next: u64,
-    pending: Option<Pending>,
+    pending_ticket: u64,
+    release: *mut u32,
+    value: u32,
 }
 impl Channel {
     /// # Safety
@@ -60,7 +58,9 @@ impl Channel {
             aliases: a,
             put,
             next: 1,
-            pending: None,
+            pending_ticket: 0,
+            release: core::ptr::null_mut(),
+            value: 0,
         })
     }
     /// The producer must adopt this index if the channel is handed back after
@@ -69,7 +69,7 @@ impl Channel {
         self.put
     }
     pub fn in_flight(&self) -> bool {
-        self.pending.is_some()
+        self.pending_ticket != 0
     }
     /// # Safety
     /// Program, QMD, constant, pushbuffer and output objects are mapped and
@@ -84,7 +84,7 @@ impl Channel {
         release: *mut u32,
         value: u32,
     ) -> Result<u64> {
-        if self.pending.is_some() {
+        if self.pending_ticket != 0 {
             return Err(Error::Busy);
         }
         if push & 3 != 0
@@ -127,28 +127,25 @@ impl Channel {
         }
         fence(Ordering::SeqCst);
         self.put = put;
-        self.pending = Some(Pending {
-            ticket,
-            release,
-            value,
-        });
+        self.pending_ticket = ticket;
+        self.release = release;
+        self.value = value;
         unsafe {
             write_volatile(self.aliases.doorbell.add(0x90 / 4), self.aliases.token);
         }
         Ok(ticket)
     }
     pub fn poll(&mut self, ticket: u64) -> Result<bool> {
-        let p = self.pending.as_ref().ok_or(Error::Invalid)?;
-        if p.ticket != ticket {
+        if self.pending_ticket == 0 || self.pending_ticket != ticket {
             return Err(Error::Invalid);
         }
-        if unsafe { read_volatile(p.release) } != p.value {
+        if unsafe { read_volatile(self.release) } != self.value {
             return Ok(false);
         }
         // A GPU release with SYS membar, rather than GPGet, makes results
         // visible. Acquire orders subsequent CPU reads of the completed output.
         fence(Ordering::Acquire);
-        self.pending = None;
+        self.pending_ticket = 0;
         Ok(true)
     }
 }

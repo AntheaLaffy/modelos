@@ -2,7 +2,7 @@
 //! C owner's bridge to the same cubin parser/packer/QMD builder; no second loader.
 use crate::{
     launch::{self, ConstantBank, Launch},
-    Cubin, Error, Result,
+    Cubin, Error, Kernel, Result,
 };
 use core::{ptr, slice};
 #[repr(C)]
@@ -27,6 +27,67 @@ pub struct Prepared {
     pub parameter_base: u32,
     pub parameter_bytes: u32,
     pub constants: [ConstantBank; 8],
+}
+fn describe(c: Cubin<'_>, k: Kernel<'_>, program_va: u64, constant_va: u64) -> Result<Prepared> {
+    let constant0_bytes = k.constant(0)?.size;
+    let mut constants = [ConstantBank::default(); 8];
+    constants[0] = ConstantBank {
+        address: constant_va,
+        bytes: u32::try_from(constant0_bytes).map_err(|_| Error::Bounds)?,
+    };
+    for (i, b) in constants.iter_mut().enumerate().skip(1) {
+        match k.constant(i) {
+            Ok(section) => {
+                *b = ConstantBank {
+                    address: program_va
+                        .checked_add(c.section_offset(section.index)? as u64)
+                        .ok_or(Error::Bounds)?,
+                    bytes: u32::try_from(section.size).map_err(|_| Error::Bounds)?,
+                }
+            }
+            Err(Error::Missing) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(Prepared {
+        program: program_va
+            .checked_add(k.program_offset()? as u64)
+            .ok_or(Error::Bounds)?,
+        image_bytes: c.image_bytes()?,
+        constant0_bytes,
+        code_bytes: u32::try_from(k.text.size - k.entry_offset).map_err(|_| Error::Bounds)?,
+        registers: k.registers,
+        shared_section_bytes: u32::try_from(k.shared_section_bytes).map_err(|_| Error::Bounds)?,
+        local_bytes: k.local_bytes,
+        parameter_base: k.parameter_base as u32,
+        parameter_bytes: k.parameter_bytes as u32,
+        constants,
+    })
+}
+/// Query allocation extents before allocating owner objects. Program and other
+/// constant addresses in this result are image-relative offsets, not mappings.
+/// # Safety
+/// Input/name are immutable valid regions and out is aligned, writable/disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_requirements(
+    cubin: *const u8,
+    cubin_bytes: usize,
+    name: *const u8,
+    name_bytes: usize,
+    out: *mut Prepared,
+) -> i32 {
+    status((|| {
+        if out.is_null() {
+            return Err(Error::Invalid);
+        }
+        let c = Cubin::parse(unsafe { input(cubin, cubin_bytes)? })?;
+        let name = core::str::from_utf8(unsafe { input(name, name_bytes)? })
+            .map_err(|_| Error::Invalid)?;
+        let k = c.kernel(name)?;
+        let result = describe(c, k, 0, 0)?;
+        unsafe { ptr::write(out, result) };
+        Ok(())
+    })())
 }
 fn status(result: Result<()>) -> i32 {
     match result {
@@ -118,36 +179,10 @@ pub unsafe extern "C" fn mos_native_prepare(
         bank[0x2f0..0x2f8].copy_from_slice(&windows.shared.to_le_bytes());
         bank[0x2f8..0x300].copy_from_slice(&windows.local.to_le_bytes());
         bank[0x37c..0x380].copy_from_slice(&0xfffdc0u32.to_le_bytes());
-        let mut constants = [ConstantBank::default(); 8];
-        constants[0] = ConstantBank {
-            address: constant_va,
-            bytes: u32::try_from(constant0_bytes).map_err(|_| Error::Bounds)?,
-        };
-        for (i, b) in constants.iter_mut().enumerate().skip(1) {
-            match k.constant(i) {
-                Ok(section) => {
-                    *b = ConstantBank {
-                        address: program_va + c.section_offset(section.index)? as u64,
-                        bytes: u32::try_from(section.size).map_err(|_| Error::Bounds)?,
-                    }
-                }
-                Err(Error::Missing) => {}
-                Err(e) => return Err(e),
-            }
+        let out = describe(c, k, program_va, constant_va)?;
+        if out.constant0_bytes != constant0_bytes {
+            return Err(Error::Invalid);
         }
-        let out = Prepared {
-            program: program_va + k.program_offset()? as u64,
-            image_bytes: c.image_bytes()?,
-            constant0_bytes,
-            code_bytes: u32::try_from(k.text.size - k.entry_offset).map_err(|_| Error::Bounds)?,
-            registers: k.registers,
-            shared_section_bytes: u32::try_from(k.shared_section_bytes)
-                .map_err(|_| Error::Bounds)?,
-            local_bytes: k.local_bytes,
-            parameter_base: k.parameter_base as u32,
-            parameter_bytes: k.parameter_bytes as u32,
-            constants,
-        };
         unsafe { ptr::write(prepared, out) };
         Ok(())
     })())
@@ -187,4 +222,67 @@ pub unsafe extern "C" fn mos_native_pushbuffer(qmd_address: u64, push: *mut u32)
         unsafe { ptr::copy_nonoverlapping(words.as_ptr(), push, words.len()) };
         Ok(())
     })())
+}
+
+/// # Safety
+/// out and aliases are valid/aligned and disjoint. The caller holds the
+/// platform's exclusive channel lease and preserves every mapping lifetime.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_channel_init(
+    out: *mut crate::channel::Channel,
+    aliases: *const crate::channel::Aliases,
+) -> i32 {
+    status((|| {
+        if out.is_null() || aliases.is_null() {
+            return Err(Error::Invalid);
+        }
+        let channel = unsafe { crate::channel::Channel::inherit(ptr::read(aliases)) }?;
+        unsafe { ptr::write(out, channel) };
+        Ok(())
+    })())
+}
+/// # Safety
+/// The initialized Channel is exclusively borrowed; see Channel::post for all
+/// GPU object and release-word lease requirements. ticket is writable/aligned.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_post(
+    channel: *mut crate::channel::Channel,
+    push: u64,
+    words: u32,
+    release: *mut u32,
+    value: u32,
+    ticket: *mut u64,
+) -> i32 {
+    status((|| {
+        if channel.is_null() || ticket.is_null() {
+            return Err(Error::Invalid);
+        }
+        let posted = unsafe { (&mut *channel).post(push, words, release, value) }?;
+        unsafe { ptr::write(ticket, posted) };
+        Ok(())
+    })())
+}
+/// # Safety
+/// channel is valid, initialized, exclusively borrowed and its leases remain
+/// held. Returns 0 pending,1 complete,negative errno; timeout does not retire it.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_poll(
+    channel: *mut crate::channel::Channel,
+    ticket: u64,
+) -> i32 {
+    if channel.is_null() {
+        return -22;
+    }
+    match unsafe { (&mut *channel).poll(ticket) } {
+        Ok(false) => 0,
+        Ok(true) => 1,
+        Err(e) => status(Err(e)),
+    }
+}
+/// # Safety
+/// channel is a valid initialized Channel. Pass the result to the platform's
+/// fenced channel return; this read alone does not release the platform lease.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_put(channel: *const crate::channel::Channel) -> u32 {
+    unsafe { (&*channel).put() }
 }

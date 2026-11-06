@@ -101,6 +101,7 @@ fn c_header_layout_matches_rust_abi() {
         process::{Command, Stdio},
     };
     let source=format!("#include <stdint.h>\n#include <stddef.h>\ntypedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;\n#include \"native.h\"\n_Static_assert(sizeof(struct mos_native_prepared)=={},\"prepared\");\n_Static_assert(sizeof(struct mos_native_launch)=={},\"launch\");\n_Static_assert(offsetof(struct mos_native_prepared,constants)=={},\"banks\");\n_Static_assert(offsetof(struct mos_native_launch,release_address)=={},\"release\");\n",std::mem::size_of::<Prepared>(),std::mem::size_of::<Launch>(),std::mem::offset_of!(Prepared,constants),std::mem::offset_of!(Launch,release_address));
+    let source = source + &format!("_Static_assert(sizeof(struct mos_native_channel_aliases)=={},\"aliases\");\n_Static_assert(sizeof(struct mos_native_channel)=={},\"channel\");\n",std::mem::size_of::<modelos_gpu_native::channel::Aliases>(),std::mem::size_of::<modelos_gpu_native::channel::Channel>());
     let mut child = Command::new("cc")
         .args([
             "-std=c11",
@@ -121,4 +122,62 @@ fn c_header_layout_matches_rust_abi() {
         .write_all(source.as_bytes())
         .unwrap();
     assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn c_channel_exports_use_the_same_completion_state() {
+    use modelos_gpu_native::{
+        channel::{Aliases, Channel},
+        ffi::{
+            mos_native_channel_init, mos_native_poll, mos_native_post, mos_native_put,
+            mos_native_requirements,
+        },
+    };
+    let blob = std::fs::read("tests/open.cubin").unwrap();
+    let name = b"native_affine";
+    let mut meta = MaybeUninit::<Prepared>::uninit();
+    assert_eq!(
+        unsafe {
+            mos_native_requirements(
+                blob.as_ptr(),
+                blob.len(),
+                name.as_ptr(),
+                name.len(),
+                meta.as_mut_ptr(),
+            )
+        },
+        0
+    );
+    assert_eq!(
+        unsafe { meta.assume_init() }.image_bytes,
+        Cubin::parse(&blob).unwrap().image_bytes().unwrap()
+    );
+    let (mut fifo, mut userd, mut doorbell) = ([0u64; 8], [0u32; 64], [0u32; 64]);
+    let aliases = Aliases {
+        fifo: fifo.as_mut_ptr(),
+        entries: 8,
+        userd: userd.as_mut_ptr(),
+        userd_bytes: 256,
+        doorbell: doorbell.as_mut_ptr(),
+        doorbell_bytes: 256,
+        token: 5,
+    };
+    let mut state = MaybeUninit::<Channel>::uninit();
+    assert_eq!(
+        unsafe { mos_native_channel_init(state.as_mut_ptr(), &aliases) },
+        0
+    );
+    let mut state = unsafe { state.assume_init() };
+    let mut release = 0;
+    let mut ticket = 0;
+    assert_eq!(
+        unsafe { mos_native_post(&mut state, 0x4008000, 8, &mut release, 73, &mut ticket) },
+        0
+    );
+    assert_eq!(unsafe { mos_native_poll(&mut state, ticket) }, 0);
+    assert_eq!(unsafe { mos_native_put(&state) }, 1);
+    release = 73;
+    std::hint::black_box(&mut release);
+    assert_eq!(unsafe { mos_native_poll(&mut state, ticket) }, 1);
+    assert_eq!(unsafe { mos_native_poll(&mut state, ticket) }, -22);
 }
