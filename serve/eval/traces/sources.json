@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "local_inputs": {
+    "azure-code.csv": {
+      "url": "https://raw.githubusercontent.com/Azure/AzurePublicDataset/215becdacba1ce682c7368642ce97d5a332de7a6/data/AzureLLMInferenceTrace_code.csv",
+      "sha256": "54e9a6d2a4bd06ba1e060304b900abbc74cbea53de96506e60fe5bb4f2277fb6",
+      "bytes": 320117
+    },
+    "azure-conv.csv": {
+      "url": "https://raw.githubusercontent.com/Azure/AzurePublicDataset/215becdacba1ce682c7368642ce97d5a332de7a6/data/AzureLLMInferenceTrace_conv.csv",
+      "sha256": "2f1e5b666d4e3055fdbba98598ce2ec307767b9064e03e2fa46676dbcc7d0bf8",
+      "bytes": 719188
+    },
+    "burst-first20000.csv": {
+      "url": "https://github.com/HPMLL/BurstGPT/releases/download/v2.0/BurstGPT_1.csv",
+      "sha256": "ba507298faa3cfb92d784363bcab5b6943d6ce58973220754a708b8973bc36cb",
+      "bytes": 852262,
+      "first_data_rows": 20000
+    },
+    "functions2021.rar": {
+      "url": "https://raw.githubusercontent.com/Azure/AzurePublicDataset/215becdacba1ce682c7368642ce97d5a332de7a6/data/AzureFunctionsInvocationTraceForTwoWeeksJan2021.rar",
+      "sha256": "8bb5d1c82e89e467062b6582996232df24edfebadbaf3287a8c985ca178ba92d",
+      "bytes": 18444269
+    },
+    "sharegpt-first6000.jsonl": {
+      "url": "local frozen subset of /workspaces/engine/data/ShareGPT.json",
+      "sha256": "91b72be2ba328954cfb1e073e5f35881277e97190223729971472f70da732dd5",
+      "bytes": 9097408
+    },
+    "functions2021-pool32.csv": {
+      "url": "derived from functions2021.rar; see fetch.py",
+      "sha256": "2bdcf272b6e9e102ad4c03b3114a4cf968fd35b51e57a82ea34cf03ce7cfc8e6",
+      "bytes": 214593
+    },
+    "mooncake-conversation.jsonl": {
+      "url": "https://raw.githubusercontent.com/kvcache-ai/Mooncake/552697f3e53aaf2711e2774bdb60e006a4b74fd3/FAST25-release/traces/conversation_trace.jsonl",
+      "sha256": "b8cbb061a85206d729d91cdc2981f43c9e0d99209dce588d3af5f7934408b9df",
+      "bytes": 3029533
+    },
+    "mooncake-toolagent.jsonl": {
+      "url": "https://raw.githubusercontent.com/kvcache-ai/Mooncake/552697f3e53aaf2711e2774bdb60e006a4b74fd3/FAST25-release/traces/toolagent_trace.jsonl",
+      "sha256": "48a2db1a13d3bc05e6330140c64f604ba366df20d3c9e128b5c35a01c1fa5f71",
+      "bytes": 4415857
+    },
+    "mooncake-synthetic.jsonl": {
+      "url": "https://raw.githubusercontent.com/kvcache-ai/Mooncake/552697f3e53aaf2711e2774bdb60e006a4b74fd3/FAST25-release/traces/synthetic_trace.jsonl",
+      "sha256": "bd070915a98fc0ed264d7cfef2ce746002eb3076a695ec31ba2674c0111ec131",
+      "bytes": 1136313
+    }
+  },
+  "tokenizers": {
+    "qwen3": {
+      "path": "/workspaces/models/qwen3-0.6b/hf/tokenizer.json",
+      "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+    },
+    "moe": {
+      "token_type.json": "5088c8c298fc06af8382ddb3b76c888703ac2634e82263b97eedcc2ad202738b",
+      "vocab.json": "4ba64f0332abcfb0b600b7df1537d1e836e68009d5fb7cdb77339738dc6365c4",
+      "chat_template.jinja": "12827f24b742ea4e80cdc12dbcf9622227056b9f797252a3149263d4f9aaadce",
+      "merges.txt": "4ba698529766c7a2f5052083ea10cdf2485577f5237a332ee291054eb11e3332"
+    },
+    "smollm2": {
+      "path": "/workspaces/multi/models/smollm2-135m/tokenizer.json",
+      "sha256": "9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c"
+    }
+  },
+  "sharegpt_parent": {
+    "path": "/workspaces/engine/data/ShareGPT.json",
+    "sha256": "35f0e213ce091ed9b9af2a1f0755e9d39f9ccec34ab281cd4ca60d70f6479ba4",
+    "url": "https://huggingface.co/datasets/anon8231489123/ShareGPT_Vicuna_unfiltered/resolve/main/ShareGPT_V3_unfiltered_cleaned_split.json"
+  }
+}
