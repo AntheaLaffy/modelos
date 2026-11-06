@@ -94,3 +94,163 @@ Earlier explicit-PID costs that summed QEMU plus its CLONE_THREAD vhost TIDs are
 latencies are separate observations. Cgroup `usage_usec` accounting is unaffected.
 Any new CPU-cost pair must use version 2 on both systems; no GPU speedup is inferred
 from the host-only regression fixture.
+
+## Daily audit 2026-11-06
+
+Diagnostic only; [full audit](../docs/perf/daily/2026-11-06.md). One numeric statistic per line; full source/boundary/qualification is in `index.jsonl` and the raw receipt. Current-image, frozen-control, old-image component and failed-gate observations remain separate.
+
+| Statistic | Value | Unit | Raw receipt | Qualified at stated diagnostic boundary |
+|---|---:|---|---|---|
+| `closed-main-128-128-1.median` | 170.019620011 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-128-128-1.minimum` | 169.845091994 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-128-128-1.maximum` | 178.700292978 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-control-128-128-1.median` | 171.295776992 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `closed-control-128-128-1.minimum` | 170.919541008 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `closed-control-128-128-1.maximum` | 173.665818991 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `closed-main-128-128-4.median` | 180.764130986 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-128-128-4.minimum` | 180.591939978 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-128-128-4.maximum` | 182.083296997 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-128-128-16.median` | 207.357601001 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-128-128-16.minimum` | 207.093559991 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-128-128-16.maximum` | 208.906676999 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-128-128-32.median` | 264.466740016 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-128-128-32.minimum` | 264.217824006 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-128-128-32.maximum` | 265.943017002 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-128-128-64.median` | 352.99375598 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-128-128-64.minimum` | 351.837816997 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-128-128-64.maximum` | 354.203878 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-control-128-128-64.median` | 356.826984993 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `closed-control-128-128-64.minimum` | 356.226040982 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `closed-control-128-128-64.maximum` | 360.616174992 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `closed-stock-128-128-64.median` | 372.62332 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-stock-final-b64-r1/done.json` | true |
+| `closed-stock-128-128-64.minimum` | 371.868230985 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-stock-final-b64-r1/done.json` | true |
+| `closed-stock-128-128-64.maximum` | 375.289860996 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-stock-final-b64-r1/done.json` | true |
+| `closed-main-64-1-1.median` | 2.27991800057 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-64-1-1.minimum` | 2.07791398861 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-64-1-1.maximum` | 2.70246301079 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-512-1-1.median` | 5.03184300032 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-512-1-1.minimum` | 4.92834701436 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-512-1-1.maximum` | 8.5344070103 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-1024-1-1.median` | 9.10485599888 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-1024-1-1.minimum` | 8.83171497844 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `closed-main-1024-1-1.maximum` | 9.42363598733 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `cold-before-main-qemu_to_first_token_s.median` | 12.386619767 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r2/cold-0-modelos/done.json` | true |
+| `cold-before-main-qemu_to_first_token_s.minimum` | 12.281387933 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r2/cold-0-modelos/done.json` | true |
+| `cold-before-main-qemu_to_first_token_s.maximum` | 15.50252433 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r2/cold-0-modelos/done.json` | true |
+| `cold-before-main-resume_to_first_token_s.median` | 8.426223284 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r2/cold-0-modelos/done.json` | true |
+| `cold-before-main-resume_to_first_token_s.minimum` | 8.251071329 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r2/cold-0-modelos/done.json` | true |
+| `cold-before-main-resume_to_first_token_s.maximum` | 8.577947405 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r2/cold-0-modelos/done.json` | true |
+| `cold-before-control-qemu_to_first_token_s.median` | 17.165645548 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r2/cold-0-current/done.json` | true |
+| `cold-before-control-qemu_to_first_token_s.minimum` | 16.323838938 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r2/cold-0-current/done.json` | true |
+| `cold-before-control-qemu_to_first_token_s.maximum` | 26.140302895 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r2/cold-0-current/done.json` | true |
+| `cold-before-control-resume_to_first_token_s.median` | 5.934019274 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r2/cold-0-current/done.json` | true |
+| `cold-before-control-resume_to_first_token_s.minimum` | 5.777046468 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r2/cold-0-current/done.json` | true |
+| `cold-before-control-resume_to_first_token_s.maximum` | 5.94337514 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r2/cold-0-current/done.json` | true |
+| `cold-overlap-main-qemu_to_first_token_s.median` | 11.537827248 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-after-r1/cold-0-modelos/done.json` | true |
+| `cold-overlap-main-qemu_to_first_token_s.minimum` | 10.228249745 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-after-r1/cold-0-modelos/done.json` | true |
+| `cold-overlap-main-qemu_to_first_token_s.maximum` | 16.366165359 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-after-r1/cold-0-modelos/done.json` | true |
+| `cold-overlap-main-resume_to_first_token_s.median` | 6.657859441 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-after-r1/cold-0-modelos/done.json` | true |
+| `cold-overlap-main-resume_to_first_token_s.minimum` | 6.625491631 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-after-r1/cold-0-modelos/done.json` | true |
+| `cold-overlap-main-resume_to_first_token_s.maximum` | 6.768320017 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-after-r1/cold-0-modelos/done.json` | true |
+| `cold-overlap-control-qemu_to_first_token_s.median` | 14.749421948 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-after-r1/cold-0-current/done.json` | true |
+| `cold-overlap-control-qemu_to_first_token_s.minimum` | 13.403701045 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-after-r1/cold-0-current/done.json` | true |
+| `cold-overlap-control-qemu_to_first_token_s.maximum` | 16.490907863 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-after-r1/cold-0-current/done.json` | true |
+| `cold-overlap-control-resume_to_first_token_s.median` | 5.949915247 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-after-r1/cold-0-current/done.json` | true |
+| `cold-overlap-control-resume_to_first_token_s.minimum` | 5.760061684 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-after-r1/cold-0-current/done.json` | true |
+| `cold-overlap-control-resume_to_first_token_s.maximum` | 5.990356932 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-after-r1/cold-0-current/done.json` | true |
+| `cold-final-main-qemu_to_first_token_s.median` | 12.685152711 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-final-r1/cold-0-modelos/done.json` | true |
+| `cold-final-main-qemu_to_first_token_s.minimum` | 11.382044437 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-final-r1/cold-0-modelos/done.json` | true |
+| `cold-final-main-qemu_to_first_token_s.maximum` | 14.61329793 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-final-r1/cold-0-modelos/done.json` | true |
+| `cold-final-main-resume_to_first_token_s.median` | 5.754822934 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-final-r1/cold-0-modelos/done.json` | true |
+| `cold-final-main-resume_to_first_token_s.minimum` | 5.742341329 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-final-r1/cold-0-modelos/done.json` | true |
+| `cold-final-main-resume_to_first_token_s.maximum` | 5.930827165 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-final-r1/cold-0-modelos/done.json` | true |
+| `cold-final-control-qemu_to_first_token_s.median` | 23.132133653 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-final-r1/cold-0-current/done.json` | true |
+| `cold-final-control-qemu_to_first_token_s.minimum` | 18.349775791 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-final-r1/cold-0-current/done.json` | true |
+| `cold-final-control-qemu_to_first_token_s.maximum` | 26.856462443 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-final-r1/cold-0-current/done.json` | true |
+| `cold-final-control-resume_to_first_token_s.median` | 5.915605133 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-final-r1/cold-0-current/done.json` | true |
+| `cold-final-control-resume_to_first_token_s.minimum` | 5.810111689 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-final-r1/cold-0-current/done.json` | true |
+| `cold-final-control-resume_to_first_token_s.maximum` | 5.949155966 | s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-cold-final-r1/cold-0-current/done.json` | true |
+| `open-main-ttft_p50_ms.median` | 3.062618 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-ttft_p50_ms.minimum` | 3.051887 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-ttft_p50_ms.maximum` | 3.08151 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-ttft_p99_ms.median` | 5.300296 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-ttft_p99_ms.minimum` | 5.283335 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-ttft_p99_ms.maximum` | 5.606024 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-tpot_p50_ms.median` | 1.68238111811 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-tpot_p50_ms.minimum` | 1.67502688976 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-tpot_p50_ms.maximum` | 1.69193635433 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-tpot_p99_ms.median` | 1.81074688189 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-tpot_p99_ms.minimum` | 1.80712098425 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-tpot_p99_ms.maximum` | 1.81107329921 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-dispatch_p999_us.median` | 8.888 | us | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-dispatch_p999_us.minimum` | 7.558 | us | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-dispatch_p999_us.maximum` | 10.913 | us | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-mismatch_rate_complete.median` | 0.65005192108 | fraction | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-mismatch_rate_complete.minimum` | 0.646221248631 | fraction | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-mismatch_rate_complete.maximum` | 0.65848452508 | fraction | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-guest_host_cpu_seconds_per_1000_output_tokens.median` | 0.259971985059 | CPU s/1000 completed output tokens | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-guest_host_cpu_seconds_per_1000_output_tokens.minimum` | 0.252871884735 | CPU s/1000 completed output tokens | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-guest_host_cpu_seconds_per_1000_output_tokens.maximum` | 0.26749041621 | CPU s/1000 completed output tokens | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json` | true |
+| `open-main-interactive-exact.median` | 10.7666666667 | requests/s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/client-done.json` | true |
+| `open-main-interactive-exact.minimum` | 10.6666666667 | requests/s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/client-done.json` | true |
+| `open-main-interactive-exact.maximum` | 11.2333333333 | requests/s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/client-done.json` | true |
+| `open-main-interactive-nonexact.median` | 31.2333333333 | requests/s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/client-done.json` | true |
+| `open-main-interactive-nonexact.minimum` | 30.4333333333 | requests/s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/client-done.json` | true |
+| `open-main-interactive-nonexact.maximum` | 32.1 | requests/s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/client-done.json` | true |
+| `open-control-ttft_p50_ms.median` | 3.24732 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-ttft_p50_ms.minimum` | 3.243523 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-ttft_p50_ms.maximum` | 3.28228 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-ttft_p99_ms.median` | 5.876038 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-ttft_p99_ms.minimum` | 5.546869 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-ttft_p99_ms.maximum` | 5.949895 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-tpot_p50_ms.median` | 1.69970411024 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-tpot_p50_ms.minimum` | 1.69083250394 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-tpot_p50_ms.maximum` | 1.70641738583 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-tpot_p99_ms.median` | 1.82666233858 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-tpot_p99_ms.minimum` | 1.82472364567 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-tpot_p99_ms.maximum` | 1.82759677953 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-dispatch_p999_us.median` | 10.627 | us | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-dispatch_p999_us.minimum` | 7.307 | us | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-dispatch_p999_us.maximum` | 10.728 | us | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-mismatch_rate_complete.median` | 0.653167185877 | fraction | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-mismatch_rate_complete.minimum` | 0.648411829135 | fraction | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-mismatch_rate_complete.maximum` | 0.654215581644 | fraction | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-guest_host_cpu_seconds_per_1000_output_tokens.median` | 0.306663553895 | CPU s/1000 completed output tokens | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-guest_host_cpu_seconds_per_1000_output_tokens.minimum` | 0.299763110073 | CPU s/1000 completed output tokens | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-guest_host_cpu_seconds_per_1000_output_tokens.maximum` | 0.315067086528 | CPU s/1000 completed output tokens | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/done.json` | true |
+| `open-control-interactive-exact.median` | 10.8 | requests/s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/client-done.json` | true |
+| `open-control-interactive-exact.minimum` | 10.7 | requests/s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/client-done.json` | true |
+| `open-control-interactive-exact.maximum` | 11.1333333333 | requests/s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/client-done.json` | true |
+| `open-control-interactive-nonexact.median` | 31.2333333333 | requests/s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/client-done.json` | true |
+| `open-control-interactive-nonexact.minimum` | 30.4333333333 | requests/s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/client-done.json` | true |
+| `open-control-interactive-nonexact.maximum` | 32.1 | requests/s | `/workspaces/modelos/jobs/perfaudit-2026-11-06-control-after-r1/client-done.json` | true |
+| `idle-main.median` | 20.109446 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/idle-0-samples.json` | true |
+| `idle-main.minimum` | 3.146736 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/idle-0-samples.json` | true |
+| `idle-main.maximum` | 22.680346 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/idle-0-samples.json` | true |
+| `idle-main.p99_nearest_rank` | 22.134438 | ms | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/idle-0-samples.json` | true |
+| `profile-main-B1.gpu_decode_ms_per_step` | 1.31832289764 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B1.gpu_total_ms_per_output_token` | 1.3226625 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B1.owner_active_us_per_output_token` | 1267.00782031 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B1.tcp_poll_us_per_output_token` | 272.609328125 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B1.send_us_per_output_token` | 193.162867188 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B1.receive_us_per_output_token` | 298.431070313 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B1.flush_us_per_output_token` | 2.1377421875 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B1.tokenizer_us_per_output_token` | 1.34059375 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B1.detokenizer_us_per_output_token` | 1.274234375 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B1.serialize_us_per_output_token` | 1.3947890625 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B1.handoff_us_per_output_token` | 0.863515625 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B1.index_bytes_written` | 2040 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B1.index_bytes_reused` | 193032 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B64.gpu_decode_ms_per_step` | 2.3357167874 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B64.gpu_total_ms_per_output_token` | 0.041323234375 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B64.owner_active_us_per_output_token` | 41.0594664307 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B64.tcp_poll_us_per_output_token` | 7.97774951172 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B64.send_us_per_output_token` | 5.80230834961 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B64.receive_us_per_output_token` | 8.83887573242 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B64.flush_us_per_output_token` | 0.273270751953 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B64.tokenizer_us_per_output_token` | 0.893698730469 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B64.detokenizer_us_per_output_token` | 1.06291833496 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B64.serialize_us_per_output_token` | 1.33558959961 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B64.handoff_us_per_output_token` | 0.00170434570312 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B64.index_bytes_written` | 12291576 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+| `profile-main-B64.index_bytes_reused` | 193032 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
