@@ -294,3 +294,32 @@ Git in merge-wc-cpu-r1 and merge-wc-gpu-r1 under the shared job directory.
 The next isolated candidate increases bounded disk DMA request size, retaining
 CRC verification and the existing timeout/reset ownership rule. No final scene
 or OS speedup claim is made, and control/rebuild inputs stay pinned.
+
+
+## Isolated bounded disk-read pair
+
+Source6c61ad3, Linux1f1f4ded8, kerneld1a20c73 replaces the Image's duplicate
+64KiB request loop with the shared polled reader. It negotiates SIZE_MAX and
+uses a single contiguous data descriptor capped at1MiB and the device limit;
+unaligned object slices retain their64KiB bounce storage. CRC, fence validation
+and timeout/reset ownership are preserved. The frozen device/setup is unchanged.
+Full CPU loss/negative-image acceptance and both16644-ID/final-text GPU gates
+pass. Two sequential complete HTTP/SSE requests per shape, median milliseconds:
+
+| Shape | New complete | Control complete |
+|---|---:|---:|
+| 128/128 B1 | 173.019 | 173.811 |
+| 128/128 B64 | 355.607 | 358.841 |
+| 64/1 B1 | 2.133 | 2.168 |
+| 512/1 B1 | 5.472 | 5.151 |
+
+Five alternating per-file-cold128/1 B1 starts, first ID exact: QEMU spawn to
+first-token medians9.580030581/38.755554590s new/control; guest resume to first
+token6.269632343/5.782546799s. New2876921392-byte payload read median0.427216926s,
+CRC0.986610593s; preceding WC candidate read2.394068266s with the same CRC.
+Larger bounded reads reduce the measured read phase. Resume still trails by
+about0.487s, and512/1 is slower in this two-sample pair; no completion claim or
+final performance/SLO inference follows. Eight sampled idle vCPU counters are
+zero; vendor10de after exits. Evidence: merge-disk-cpu-r1/merge-disk-gpu-r1 in
+the shared job directory. Next optimize compatible IEEE CRC while retaining
+fallback/verification, then re-pair before retiring control/rebuild sources.
