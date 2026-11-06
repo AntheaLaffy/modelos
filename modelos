@@ -2,11 +2,13 @@
 """Build and validate the single ModelOS image."""
 
 import argparse
+import os
 from pathlib import Path
 import runpy
 import sys
 
 ROOT = Path(__file__).resolve().parent
+os.environ.setdefault("CARGO_HOME", str(Path.home() / ".cargo"))
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("command", choices=["bootstrap", "build", "test"])
 parser.add_argument("arguments", nargs=argparse.REMAINDER)
