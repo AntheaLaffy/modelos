@@ -439,7 +439,9 @@ static int state_start_object_owner(void) {
 int m3_generic_start(struct pci_dev *gpu) {
     struct l1_context c = {0};
     void *source;
-    int rc;
+    int rc = role_gpu_image_wait();
+    if (rc)
+        return rc;
     static_assert(ARRAY_SIZE(m3_aliases) == ARRAY_SIZE(state_memory));
     static_assert(ARRAY_SIZE(m3_tokens) == ARRAY_SIZE(state_tokens));
     for (unsigned i = 0; i < ARRAY_SIZE(state_memory); i++) {

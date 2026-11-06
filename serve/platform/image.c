@@ -24,6 +24,9 @@ static struct {
     u8 pad[24];
 } __packed __aligned(512) image;
 static u32 crc_table[8][256];
+static struct mos_strata_disk *prefetch_disk;
+static int prefetch_slot = -1, prefetch_result;
+static u64 prefetch_begin;
 static u32 crc32(const void *p, u64 bytes) {
     const u8 *s = p;
     u32 c;
@@ -59,6 +62,42 @@ static int claim(u64 p, u64 bytes, bool resident) {
             return -EINVAL;
     claims[claim_count++] = (typeof(claims[0])){p, p + bytes};
     return resident ? mos_role_memory_import(p, bytes, 4) : 0;
+}
+/* Only the boot owner drives this Step, between GPU protocol operations.
+ * The payload is not visible to restore until its Move and CRC have fenced. */
+int role_gpu_image_progress(void) {
+    if (!prefetch_disk)
+        return prefetch_result;
+    int rc = mos_offload_image_poll();
+    if (!rc)
+        return 0;
+    u64 read_end = role_now_ns();
+    struct segment *s = &image.segment[prefetch_slot];
+    if (rc > 0 && crc32(role_va(s->physical), s->bytes) != s->crc32)
+        rc = -EIO;
+    if (rc > 0) {
+        u64 end = role_now_ns();
+        pr_info("ROLE_GPU_DISK_MOVE slot=%d shared_object_memory=1 step=1\n", prefetch_slot);
+        pr_info("ROLE_GPU_DISK kind=3 bytes=%llu elapsed_ns=%llu read_ns=%llu crc_ns=%llu "
+                "crc32=pass continuation_ns=0 overlap_gpu_boot=1\n", s->bytes,
+                end - prefetch_begin, read_end - prefetch_begin, end - read_end);
+        rc = 0;
+    }
+    prefetch_result = rc;
+    if (mos_offload_image_unbind())
+        role_panic("ROLE_IMAGE_PREFETCH_UNCERTAIN\n");
+    mos_strata_disk_close(prefetch_disk);
+    prefetch_disk = NULL;
+    return rc;
+}
+int role_gpu_image_wait(void) {
+    while (prefetch_disk) {
+        int rc = role_gpu_image_progress();
+        if (rc)
+            return rc;
+        role_pause();
+    }
+    return prefetch_result;
 }
 int role_gpu_image_load(void) {
     static_assert(sizeof(image) == 512);
@@ -131,6 +170,14 @@ int role_gpu_image_load(void) {
         struct segment *s = &image.segment[i];
         if (!role_has_gpu && (s->kind == 3 || s->kind == 4))
             continue;
+        if (s->kind == 3) {
+            if (s->physical != 0x100000000ULL) {
+                rc = -EINVAL;
+                goto out;
+            }
+            prefetch_slot = i;
+            continue;
+        }
         u64 begin = role_now_ns(), read_end;
         if (s->kind == 5) {
             struct offload_expert_activation activation = {role_va(s->physical), s->bytes, s->crc32};
@@ -162,11 +209,6 @@ int role_gpu_image_load(void) {
         } else if (s->kind == 1) {
             role_tokenizer_phys = s->physical;
             role_tokenizer_bytes = s->bytes;
-        } else if (s->kind == 3) {
-            if (s->physical != 0x100000000ULL) {
-                rc = -EINVAL;
-                goto out;
-            }
         } else if (s->kind == 4) {
             m3_boot_begin = role_va(s->physical);
             m3_boot_end = m3_boot_begin + s->bytes;
@@ -189,6 +231,18 @@ int role_gpu_image_load(void) {
     rc = role_tokenizer_bytes && role_fixture_inputs && (!role_has_gpu || m3_boot_begin)
              ? 0
              : -EINVAL;
+    if (!rc && role_has_gpu) {
+        if (prefetch_slot < 0) {
+            rc = -EINVAL;
+            goto out;
+        }
+        rc = mos_offload_image_post(prefetch_slot);
+        if (rc)
+            goto out;
+        prefetch_begin = role_now_ns();
+        prefetch_disk = disk;
+        return role_gpu_image_progress();
+    }
 out:
     mos_offload_image_unbind();
     mos_strata_disk_close(disk);

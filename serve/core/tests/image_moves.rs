@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: MIT
+#![cfg(feature = "role-block")]
+use core::{ffi::c_void, ptr::addr_of_mut};
+use modelos_core::memory::{ObjectMemory, Range, Tier};
+static mut MEMORY: ObjectMemory<128, 512> = ObjectMemory::new(123);
+unsafe fn memory() -> &'static mut ObjectMemory<128, 512> {
+    &mut *addr_of_mut!(MEMORY)
+}
+mod offload {
+    use super::*;
+    use modelos_core::{mailbox::Roles, Result};
+    pub(super) type Task = unsafe extern "C" fn(*mut c_void, u32) -> i32;
+    pub(super) struct Native;
+    unsafe impl Roles for Native {
+        fn reconfigure(&mut self, _: u32, _: bool, _: u64) -> Result<()> {
+            Ok(())
+        }
+        unsafe fn post(
+            &mut self,
+            _: u32,
+            run: unsafe extern "C" fn(*mut c_void),
+            arg: *mut c_void,
+            _: u64,
+        ) -> Result<()> {
+            run(arg);
+            Ok(())
+        }
+        fn done(&mut self, _: u32) -> Result<bool> {
+            Ok(true)
+        }
+    }
+    pub(super) unsafe extern "C" fn kernel(program: u64, args: u64, first: u32, count: u32) -> i32 {
+        assert_eq!(count, 1);
+        let task: Task = core::mem::transmute(program as usize);
+        task(args as *mut c_void, first)
+    }
+}
+#[path = "../../offload/image-moves.rs"]
+mod image_moves;
+#[repr(C)]
+pub struct Used {
+    cookie: u64,
+    result: i32,
+}
+static mut FLIGHT: Option<(u64, u32)> = None;
+static mut READY: bool = false;
+static mut FAIL: bool = false;
+static mut COPIED: u64 = 0;
+#[no_mangle]
+pub unsafe extern "C" fn mos_strata_disk_bytes(_: *mut c_void) -> u64 {
+    16384
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_strata_disk_read_limit(_: *mut c_void) -> u32 {
+    512
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_strata_object_read_post(
+    _: *mut c_void,
+    cookie: u64,
+    _: u64,
+    _: u64,
+    bytes: u32,
+) -> i32 {
+    assert!((*addr_of_mut!(FLIGHT)).is_none());
+    *addr_of_mut!(FLIGHT) = Some((cookie, bytes));
+    0
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_strata_object_read_poll(_: *mut c_void, out: *mut Used) -> i32 {
+    if !READY {
+        return 0;
+    }
+    let Some((cookie, bytes)) = (*addr_of_mut!(FLIGHT)).take() else {
+        return 0;
+    };
+    let result = if FAIL {
+        FAIL = false;
+        -5
+    } else {
+        COPIED += bytes as u64;
+        0
+    };
+    out.write(Used { cookie, result });
+    1
+}
+#[no_mangle]
+pub extern "C" fn role_next_boundary() -> u64 {
+    1
+}
+#[no_mangle]
+pub extern "C" fn role_now_ns() -> u64 {
+    1000
+}
+#[no_mangle]
+pub extern "C" fn role_runtime_fault() -> ! {
+    panic!("Unexpected uncertain DMA")
+}
+unsafe extern "C" fn dependent(arg: *mut c_void, first: u32) -> i32 {
+    assert_eq!(first, 0);
+    assert!(COPIED >= 2048);
+    *arg.cast::<u64>() += 7;
+    0
+}
+#[test]
+fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
+    use image_moves::*;
+    unsafe {
+        memory()
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 0x2000,
+                    bytes: 0x4000,
+                },
+            )
+            .unwrap();
+        assert_eq!(mos_offload_image_bind(1usize as *mut c_void), 0);
+        assert_eq!(mos_offload_image_reserve(0, 0x1000, 0x2000, 1536), 0);
+        let (mut address, mut bytes) = (0, 0);
+        assert_eq!(mos_offload_image_location(0, &mut address, &mut bytes), -16);
+        assert_eq!(mos_offload_image_post(0), 0);
+        assert_eq!(mos_offload_image_unbind(), -16);
+        assert_eq!(mos_offload_image_post(0), -16);
+        assert_eq!(mos_offload_image_reserve(1, 0x3000, 0x3000, 512), -16);
+        assert_eq!(mos_offload_image_poll(), 0);
+        assert_eq!(mos_offload_image_poll(), 0);
+        assert!((*addr_of_mut!(FLIGHT)).is_some());
+        assert_eq!(mos_offload_image_poll(), 0);
+        assert_eq!(mos_offload_image_release(0), -16);
+        assert_eq!(mos_offload_image_location(0, &mut address, &mut bytes), -16);
+        READY = true;
+        assert_eq!(mos_offload_image_poll(), 0);
+        assert_eq!(mos_offload_image_poll(), 0);
+        assert_eq!(mos_offload_image_poll(), 1);
+        assert_eq!(mos_offload_image_location(0, &mut address, &mut bytes), 0);
+        assert_eq!((address, bytes), (0x2000, 1536));
+        let copied = COPIED;
+        assert_eq!(copied, 1536);
+        assert_eq!(mos_offload_image_release(0), 0);
+        assert_eq!(memory().stats(Tier::Ram).free_bytes, 0x4000);
+        assert_eq!(mos_offload_image_reserve(1, 0x3000, 0x3000, 512), 0);
+        let (mut value, mut fence) = (0u64, 0u64);
+        assert_eq!(
+            mos_offload_image_load_cpu(1, Some(dependent), addr_of_mut!(value).cast(), &mut fence),
+            0
+        );
+        assert_eq!((value, fence), (7, 1000));
+        assert_eq!(mos_offload_image_release(1), 0);
+        assert_eq!(mos_offload_image_reserve(2, 0x3000, 0x3000, 512), 0);
+        FAIL = true;
+        assert_eq!(mos_offload_image_load(2), -5);
+        assert_eq!(mos_offload_image_location(2, &mut address, &mut bytes), -16);
+        assert_eq!(memory().stats(Tier::Ram).free_bytes, 0x4000);
+        assert_eq!(memory().stats(Tier::Disk).free_bytes, 16384);
+        assert_eq!(mos_offload_image_unbind(), 0);
+    }
+}

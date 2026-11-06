@@ -10,6 +10,11 @@ struct mos_strata_disk;
 int mos_offload_image_bind(struct mos_strata_disk *);
 int mos_offload_image_reserve(mos_u32,mos_u64 source,mos_u64 destination,mos_u64 bytes);
 int mos_offload_image_load(mos_u32);
+/* The same serialized owner can overlap device bring-up with this Move.
+ * post returns0 on admission; poll returns0 pending,1 committed,<0 failure.
+ * No other reader, reservation or unbind while the Step is active. */
+int mos_offload_image_post(mos_u32);
+int mos_offload_image_poll(void);
 /* Boot owner retains callback/context and exclusively owns CPU1. The CPU Op
  * depends on the disk Move; placement commits only after both fence. */
 int mos_offload_image_load_cpu(mos_u32,int (*)(void *,mos_u32),void *,mos_u64 *copy_fence_ns);

@@ -81,6 +81,8 @@ static int pci_write_config_byte(struct pci_dev *p, unsigned o, u8 v) {
 int role_gpu_msix(struct pci_dev *);
 int m3_role_boot(void);
 int role_gpu_image_load(void);
+int role_gpu_image_progress(void);
+int role_gpu_image_wait(void);
 int role_cpu_post(unsigned, void (*)(void *), void *, u64);
 int role_cpu_done(unsigned);
 u64 role_next_boundary(void);

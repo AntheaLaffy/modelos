@@ -290,6 +290,9 @@ static int submit_frame(const u8 *data, u32 bytes) {
         tail = readl(bar + 0x110c04);
         if (tx_cursor - tail + slots <= 63)
             break;
+        int progress = role_gpu_image_progress();
+        if (progress)
+            return progress;
         usleep_range(20, 40);
     } while (ktime_get_ns() < deadline);
     if (tx_cursor - tail + slots > 63)
@@ -303,7 +306,10 @@ static int submit_frame(const u8 *data, u32 bytes) {
     return 0;
 }
 static bool arena(u64 a, u64 n) {
-    return mos_role_memory_contains(a, n) ||
+    /* Bootstrap stores belong only to the declared producer arenas. In
+     * particular they cannot borrow the concurrently loading Image staging
+     * object. Dynamic object-table access is enabled for the runtime handoff. */
+    return (gpu_ready && mos_role_memory_contains(a, n)) ||
            (a >= M3_LOW_BASE && a - M3_LOW_BASE <= M3_LOW_SIZE &&
             n <= M3_LOW_SIZE - (a - M3_LOW_BASE)) ||
            (a >= M3_HIGH_BASE && a - M3_HIGH_BASE <= M3_HIGH_SIZE &&
@@ -529,6 +535,9 @@ static int poll32(u32 off, u32 want, u64 index) {
         got = readl(bar + off);
         if (got == want)
             return 0;
+        int progress = role_gpu_image_progress();
+        if (progress)
+            return progress;
         usleep_range(20, 40);
     } while (ktime_get_ns() < deadline);
     pr_err("M3_BOOT_POLL_FAIL op=%llu offset=%x want=%x got=%x\n", index, off, want, got);
@@ -541,6 +550,9 @@ static int invalidate_fence(u64 index) {
         value = readl(bar + 0xb830b0);
         if (!(value & 0x80000000))
             return 0;
+        int progress = role_gpu_image_progress();
+        if (progress)
+            return progress;
         usleep_range(20, 40);
     } while (ktime_get_ns() < deadline);
     pr_err("M3_BOOT_INVALIDATE_TIMEOUT op=%llu value=%x\n", index, value);
@@ -582,6 +594,9 @@ static int send_gmc(u32 type, const u8 *d, u32 n) {
         tail = readl(bar + 0x110c04);
         if (tx_cursor - tail + slots <= 63)
             break;
+        int progress = role_gpu_image_progress();
+        if (progress)
+            return progress;
         usleep_range(20, 40);
     } while (ktime_get_ns() < deadline);
     if (tx_cursor - tail + slots > 63)
@@ -603,6 +618,9 @@ static int receive(const u8 *expected, u32 n) {
         head = readl(bar + 0x110c80);
         if (head - rx_cursor >= slots && head - rx_cursor <= 63)
             break;
+        int progress = role_gpu_image_progress();
+        if (progress)
+            return progress;
         usleep_range(20, 40);
     } while (ktime_get_ns() < deadline);
     if (head - rx_cursor < slots || head - rx_cursor > 63) {
@@ -663,6 +681,11 @@ int m3_role_boot(void) {
     pr_info("M3_BOOT_BEGIN pci=%s bar0=%llx bytes=%llu rm_linked=0\n", pci_name(gpu),
             (u64)pci_resource_start(gpu, 0), (u64)(m3_boot_end - m3_boot_begin));
     while (p < m3_boot_end) {
+        if (!(index & 255)) {
+            rc = role_gpu_image_progress();
+            if (rc)
+                break;
+        }
         struct operation op;
         if (m3_boot_end - p < sizeof(op)) {
             rc = -EINVAL;

@@ -12,6 +12,15 @@ use modelos_core::{
 const OBJECTS: usize = 8;
 static mut PLANS: [Option<Move>; OBJECTS] = [const { None }; OBJECTS];
 static mut RESIDENT: [Option<ObjectId>; OBJECTS] = [None; OBJECTS];
+struct Active {
+    slot: usize,
+    step: Step<'static, 2>,
+    disk: DiskDevice<RoleBlockQueue>,
+    coordinator: MailboxDevice<'static, Native, 1>,
+    cpu: bool,
+    copy_fence_ns: *mut u64,
+}
+static mut ACTIVE: Option<Active> = None;
 static mut DISK: *mut c_void = core::ptr::null_mut();
 static mut LIMIT: u32 = 0;
 static mut CAPACITY: u64 = 0;
@@ -71,6 +80,9 @@ pub unsafe extern "C" fn mos_offload_image_reserve(
     destination: u64,
     bytes: u64,
 ) -> i32 {
+    if (*addr_of_mut!(ACTIVE)).is_some() {
+        return -16;
+    }
     if DISK.is_null() || POISONED || slot as usize >= OBJECTS || bytes == 0 {
         return -22;
     }
@@ -140,12 +152,15 @@ pub unsafe extern "C" fn mos_offload_image_load_cpu(
         _ => -22,
     }
 }
-unsafe fn load(slot: u32, cpu: Option<(Task, *mut c_void)>, copy_fence_ns: *mut u64) -> i32 {
+unsafe fn start(slot: u32, cpu: Option<(Task, *mut c_void)>, copy_fence_ns: *mut u64) -> i32 {
+    if (*addr_of_mut!(ACTIVE)).is_some() {
+        return -16;
+    }
     if DISK.is_null() || POISONED || slot as usize >= OBJECTS {
         return -22;
     }
     let i = slot as usize;
-    let plans = &mut *addr_of_mut!(PLANS);
+    let plans = &*addr_of_mut!(PLANS);
     let Some(plan) = plans[i].as_ref() else {
         return -16;
     };
@@ -163,100 +178,150 @@ unsafe fn load(slot: u32, cpu: Option<(Task, *mut c_void)>, copy_fence_ns: *mut 
     } else {
         LIMIT.saturating_sub(511).min(65024)
     };
-    let result = {
-        let queue = match RoleBlockQueue::from_raw(DISK) {
-            Ok(q) => q,
-            Err(_) => return -22,
-        };
-        let mut disk = match DiskDevice::new(queue, limit) {
-            Ok(d) => d,
-            Err(_) => return -22,
-        };
-        let mut coordinator = match MailboxDevice::new(Native, &*addr_of_mut!(COORDINATOR), [1]) {
-            Ok(port) => port,
-            Err(_) => return -22,
-        };
-        let mut step = match Step::<2>::open(id, &[]) {
-            Ok(step) => step,
-            Err(_) => return -22,
-        };
+    let queue = match RoleBlockQueue::from_raw(DISK) {
+        Ok(q) => q,
+        Err(_) => return -22,
+    };
+    let disk = match DiskDevice::new(queue, limit) {
+        Ok(d) => d,
+        Err(_) => return -22,
+    };
+    let coordinator = match MailboxDevice::new(Native, &*addr_of_mut!(COORDINATOR), [1]) {
+        Ok(port) => port,
+        Err(_) => return -22,
+    };
+    let mut step = match Step::<2>::open(id, &[]) {
+        Ok(step) => step,
+        Err(_) => return -22,
+    };
+    if step
+        .append(Node {
+            device: 0,
+            op: Op::Move { plan },
+            after: &[],
+        })
+        .is_err()
+    {
+        return -22;
+    }
+    if let Some((task, context)) = cpu {
         if step
             .append(Node {
-                device: 0,
-                op: Op::Move { plan },
-                after: &[],
+                device: 1,
+                op: Op::Cpu {
+                    kernel: task as usize as u64,
+                    args: context as u64,
+                    rows: Rows { first: 0, count: 1 },
+                },
+                after: &[0],
             })
             .is_err()
         {
             return -22;
         }
-        if let Some((task, context)) = cpu {
-            if step
-                .append(Node {
-                    device: 1,
-                    op: Op::Cpu {
-                        kernel: task as usize as u64,
-                        args: context as u64,
-                        rows: Rows { first: 0, count: 1 },
-                    },
-                    after: &[0],
-                })
-                .is_err()
-            {
-                return -22;
-            }
-        }
-        if step.seal().is_err() {
-            return -22;
-        }
-        loop {
-            match disk.poll() {
-                Ok(Some(completion)) => {
-                    let succeeded = completion.result.is_ok();
-                    if step.complete(0, completion).is_err() {
-                        uncertain(plan);
-                    }
-                    if succeeded && !copy_fence_ns.is_null() {
-                        copy_fence_ns.write(role_now_ns());
-                    }
-                    if succeeded
-                        && cpu.is_some()
-                        && coordinator.resize(1, role_next_boundary()).is_err()
-                    {
-                        uncertain(plan);
-                    }
+    }
+    if step.seal().is_err() {
+        return -22;
+    }
+    *addr_of_mut!(ACTIVE) = Some(Active {
+        slot: i,
+        step,
+        disk,
+        coordinator,
+        cpu: cpu.is_some(),
+        copy_fence_ns,
+    });
+    0
+}
+
+/// Post a Move Step without lending the queue or object table to a worker.
+/// Only the same serialized owner may poll; do not unbind until it completes.
+#[no_mangle]
+pub unsafe extern "C" fn mos_offload_image_post(slot: u32) -> i32 {
+    start(slot, None, core::ptr::null_mut())
+}
+
+/// Zero is pending, one is a committed RAM placement, negative is a fenced
+/// failure. Uncertain transport ownership halts with the Move retained.
+#[no_mangle]
+pub unsafe extern "C" fn mos_offload_image_poll() -> i32 {
+    let result = {
+        let Some(a) = (&mut *addr_of_mut!(ACTIVE)).as_mut() else {
+            return -16;
+        };
+        let plan = (*addr_of_mut!(PLANS))[a.slot].as_ref().unwrap();
+        match a.disk.poll() {
+            Ok(Some(completion)) => {
+                let succeeded = completion.result.is_ok();
+                if a.step.complete(0, completion).is_err() {
+                    uncertain(plan);
                 }
-                Ok(None) => {}
-                Err(_) => {
+                if succeeded && !a.copy_fence_ns.is_null() {
+                    a.copy_fence_ns.write(role_now_ns());
+                }
+                if succeeded && a.cpu && a.coordinator.resize(1, role_next_boundary()).is_err() {
                     uncertain(plan);
                 }
             }
-            match coordinator.poll() {
-                Ok(Some(completion)) => {
-                    if step.complete(1, completion).is_err() {
-                        uncertain(plan);
-                    }
-                }
-                Ok(None) => {}
-                Err(_) => {
-                    uncertain(plan);
-                }
-            }
-            if step.post_ready(&mut [&mut disk, &mut coordinator]).is_err() {
+            Ok(None) => {}
+            Err(_) => {
                 uncertain(plan);
             }
-            match step.status() {
-                Status::Complete | Status::Failed(_) => {
-                    if coordinator.resize(0, role_next_boundary()).is_err() {
-                        uncertain(plan);
-                    }
-                    break step.status() == Status::Complete;
+        }
+        match a.coordinator.poll() {
+            Ok(Some(completion)) => {
+                if a.step.complete(1, completion).is_err() {
+                    uncertain(plan);
                 }
-                _ => core::hint::spin_loop(),
+            }
+            Ok(None) => {}
+            Err(_) => {
+                uncertain(plan);
             }
         }
+        if a.step
+            .post_ready(&mut [&mut a.disk, &mut a.coordinator])
+            .is_err()
+        {
+            uncertain(plan);
+        }
+        match a.step.status() {
+            Status::Complete | Status::Failed(_) => {
+                if a.coordinator.resize(0, role_next_boundary()).is_err() {
+                    uncertain(plan);
+                }
+                a.step.status() == Status::Complete
+            }
+            _ => return 0,
+        }
     };
-    // Every graph/transport borrow ends before consuming the Move reservation.
+    let active = (*addr_of_mut!(ACTIVE)).take().unwrap();
+    let i = active.slot;
+    drop(active);
+    let rc = finish(i, result);
+    if rc == 0 {
+        1
+    } else {
+        rc
+    }
+}
+unsafe fn load(slot: u32, cpu: Option<(Task, *mut c_void)>, copy_fence_ns: *mut u64) -> i32 {
+    let rc = start(slot, cpu, copy_fence_ns);
+    if rc != 0 {
+        return rc;
+    }
+    loop {
+        match mos_offload_image_poll() {
+            0 => core::hint::spin_loop(),
+            1 => return 0,
+            error => return error,
+        }
+    }
+}
+
+unsafe fn finish(i: usize, result: bool) -> i32 {
+    // ACTIVE was dropped: no graph or transport still borrows this Move.
+    let plans = &mut *addr_of_mut!(PLANS);
     let plan = plans[i].take().unwrap();
     let object = plan.object().id;
     let memory = super::memory();
@@ -323,7 +388,7 @@ pub unsafe extern "C" fn mos_offload_image_release(slot: u32) -> i32 {
 
 #[no_mangle]
 pub unsafe extern "C" fn mos_offload_image_unbind() -> i32 {
-    if POISONED || DISK.is_null() {
+    if POISONED || DISK.is_null() || (*addr_of_mut!(ACTIVE)).is_some() {
         return -16;
     }
     // CPU absent-device boots deliberately leave GPU objects parked on disk

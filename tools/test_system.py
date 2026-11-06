@@ -61,6 +61,7 @@ def main():
             raise ValueError(result["setup_error"])
         env = dict(os.environ, CARGO_TARGET_DIR=str(output / "cargo"))
         for manifest in result["configuration"]["manifests"]:
+            features = ["--features", "role-block"] if manifest == "serve/core" else []
             subprocess.run(
                 [
                     "cargo",
@@ -68,6 +69,7 @@ def main():
                     "--offline",
                     "--manifest-path",
                     str(ROOT / manifest / "Cargo.toml"),
+                    *features,
                 ],
                 env=env,
                 check=True,
