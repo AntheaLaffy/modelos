@@ -15,7 +15,7 @@ import subprocess
 import time
 
 from serve.eval.artifacts import tree_digest
-from serve.eval.guest import launch, vendor, STOP
+from serve.eval.guest import launch, vendor, STOP, SetupError
 from serve.eval.result import digest, save
 
 
@@ -216,12 +216,16 @@ def execute(job, config):
         result["error"] = repr(error)
         if vendor() == 0xFFFF:
             STOP.write_text("Real vendor ffff after offload oracle; last guest " + str(root) + "\n")
+        elif STOP.exists():
+            # An existing host-recovery boundary forbids another guest. Keep
+            # its provenance intact; a prevented launch is no CUDA verdict.
+            result["health_not_run"] = "Existing GPU recovery marker: " + str(STOP)
         else:
             from serve.eval.health import health, HealthSetupError
 
             try:
                 result["health"] = health(job)
-            except HealthSetupError as setup:
+            except (HealthSetupError, SetupError) as setup:
                 result["health_not_run"] = str(setup)
             except Exception as fault:
                 result["health_error"] = repr(fault)
@@ -238,12 +242,21 @@ def execute(job, config):
     return result
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Package existing offload oracle inputs; no VM launch"
     )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--disk", type=Path, required=True)
     parser.add_argument("--config", type=Path, required=True)
-    args = parser.parse_args()
-    save(args.config, dict(offload_oracle=prepare(args.output.resolve(), args.disk.resolve())))
+    args = parser.parse_args(argv)
+    config = dict(offload_oracle=prepare(args.output.resolve(), args.disk.resolve()))
+    # Configuration is an input, not a result envelope: save() adds an end
+    # timestamp, which the GPU suite would interpret as another capability.
+    temporary = args.config.with_suffix(args.config.suffix + ".next")
+    temporary.write_text(json.dumps(config, indent=2) + "\n")
+    temporary.replace(args.config)
+
+
+if __name__ == "__main__":
+    main()

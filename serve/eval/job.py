@@ -521,6 +521,10 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
             capabilities = json.loads(config.read_text())
             offload_config = capabilities.pop("offload_oracle", None)
             if offload_config is not None:
+                if STOP.exists():
+                    raise RuntimeError(
+                        "Offload source oracle deferred: existing GPU recovery marker " + str(STOP)
+                    )
                 from serve.offload.oracle import freeze as freeze_source_oracle
 
                 inputs["offload_oracle"] = freeze_source_oracle(offload_config, owned_storage)
