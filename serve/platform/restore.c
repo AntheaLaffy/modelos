@@ -117,9 +117,11 @@ static bool state_queue_allocation(unsigned allocation) {
     return false;
 }
 static NV_STATUS state_copy_snapshot(void *source, bool keep_queues) {
+    u64 start = role_now_ns(), zero_bytes = 0, copy_bytes = 0;
     for (unsigned i = 0; i < ARRAY_SIZE(state_allocations); i++) {
         if (keep_queues && state_queue_allocation(i))
             continue;
+        zero_bytes += state_memory[i].bytes;
         for (NvU64 off = 0; off < state_memory[i].bytes; off += 0x10000) {
             memset_io((char __iomem *)state_memory[i].cpu + off, 0,
                       min_t(NvU64, 0x10000, state_memory[i].bytes - off));
@@ -127,12 +129,14 @@ static NV_STATUS state_copy_snapshot(void *source, bool keep_queues) {
         }
         pr_info("IMAGE_ZERO_DONE allocation=%u\n", i);
     }
+    u64 zero_end = role_now_ns();
     for (unsigned i = 0; i < ARRAY_SIZE(state_chunks); i++) {
         const struct state_chunk *p = &state_chunks[i];
         if (keep_queues && state_queue_allocation(p->allocation))
             continue;
         if (p->offset + p->bytes > state_memory[p->allocation].bytes)
             return NV_ERR_INVALID_ARGUMENT;
+        copy_bytes += p->bytes;
         for (NvU64 n = 0; n < p->bytes; n += 0x10000) {
             memcpy_toio((char __iomem *)state_memory[p->allocation].cpu + p->offset + n,
                         (char *)source + p->source + n, min_t(NvU64, 0x10000, p->bytes - n));
@@ -140,6 +144,8 @@ static NV_STATUS state_copy_snapshot(void *source, bool keep_queues) {
         }
     }
     wmb();
+    pr_info("ROLE_RESTORE_COPY zero_bytes=%llu zero_ns=%llu copy_bytes=%llu copy_ns=%llu\n",
+            zero_bytes, zero_end-start, copy_bytes, role_now_ns()-zero_end);
     return NV_OK;
 }
 #if STATE_HAS_SUBMISSIONS
@@ -439,9 +445,13 @@ static int state_start_object_owner(void) {
 int m3_generic_start(struct pci_dev *gpu) {
     struct l1_context c = {0};
     void *source;
+    u64 start = role_now_ns(), stage = start, end;
     int rc = role_gpu_image_wait();
     if (rc)
         return rc;
+    end = role_now_ns();
+    pr_info("ROLE_RESTORE phase=image_wait elapsed_ns=%llu\n", end-stage);
+    stage = end;
     static_assert(ARRAY_SIZE(m3_aliases) == ARRAY_SIZE(state_memory));
     static_assert(ARRAY_SIZE(m3_tokens) == ARRAY_SIZE(state_tokens));
     for (unsigned i = 0; i < ARRAY_SIZE(state_memory); i++) {
@@ -514,12 +524,20 @@ int m3_generic_start(struct pci_dev *gpu) {
     }
     pr_info("M3_CHANNEL_INHERIT channels=%zu empty=1 snapshot_queues=0\n",
             ARRAY_SIZE(state_channels));
+    end = role_now_ns();
+    pr_info("ROLE_RESTORE phase=aliases elapsed_ns=%llu\n", end-stage);
+    stage = end;
     rc = state_copy_snapshot(source, true);
     if (rc)
         return rc;
+    end = role_now_ns();
+    pr_info("ROLE_RESTORE phase=payload_restore elapsed_ns=%llu\n", end-stage);
+    stage = end;
     rc = generic_attach(&c, source);
     if (rc)
         return rc;
+    end = role_now_ns();
+    pr_info("ROLE_RESTORE phase=engine_attach elapsed_ns=%llu total_ns=%llu\n", end-stage, end-start);
     rc = state_start_object_owner();
     if (rc)
         return rc;

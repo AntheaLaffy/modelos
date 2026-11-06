@@ -5,6 +5,7 @@ int modelos_serve_worker(unsigned);
 int mos_native_fixture_run(void);
 bool role_has_gpu;
 void __noreturn role_service(void) {
+    u64 start = role_now_ns(), stage = start, end;
     for (u32 bdf = 0; bdf < 65536; bdf++)
         if (role_cfg_read(bdf, 0) == 0x2b8510deU) {
             role_has_gpu = true;
@@ -14,14 +15,25 @@ void __noreturn role_service(void) {
     int rc = role_gpu_image_load();
     if (rc)
         role_panic("ROLE_GPU_IMAGE_ERROR %d\n", rc);
+    end = role_now_ns();
+    pr_info("ROLE_STARTUP phase=image_metadata elapsed_ns=%llu total_ns=%llu\n", end-stage, end-start);
+    stage = end;
     rc = role_has_gpu ? m3_role_boot() : 0;
     if (rc)
         role_panic("ROLE_GPU_BOOT_ERROR %d\n", rc);
+    end = role_now_ns();
+    pr_info("ROLE_STARTUP phase=gpu_boot_restore elapsed_ns=%llu total_ns=%llu\n", end-stage, end-start);
+    stage = end;
     if (role_has_gpu && (rc = mos_native_fixture_run()))
         role_panic("ROLE_GPU_NATIVE_ERROR %d\n", rc);
+    end = role_now_ns();
+    pr_info("ROLE_STARTUP phase=native_acceptance elapsed_ns=%llu total_ns=%llu\n", end-stage, end-start);
+    stage = end;
     rc = modelos_serve_prepare();
     if (rc)
         role_panic("ROLE_GPU_OWNER_ERROR %d\n", rc);
+    end = role_now_ns();
+    pr_info("ROLE_STARTUP phase=text_owner elapsed_ns=%llu total_ns=%llu\n", end-stage, end-start);
     modelos_serve_worker(0);
     role_panic("ROLE_GPU_OWNER_RETURN\n");
 }
