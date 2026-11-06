@@ -24,4 +24,4 @@ Current build command remains `./modelos build --out DIR`; image `DIR/arch/x86/b
 
 Still open: bounded Step event drain, PTE range transactions, production VRAM/VA reservation and serving object lifecycle, remaining serving review optimizations/retirement. These are not declared fixed or qualified by host repros. The pinned `/workspaces/hw/eval-image` and its rebuilding inputs remain intact.
 
-Isolated WC-data copy candidate `f621405` uses aligned rep movsq for allocation memory, with architecture helpers for narrow/unaligned ends and unchanged register MMIO. Actual-source33536-range host check and canonical build passed; GPU and cold pair are pending, so this is not yet a new runtime qualification.
+Isolated WC-data copy candidate `f621405` uses aligned rep movsq for allocation memory, with architecture helpers for narrow/unaligned ends and unchanged register MMIO. Actual-source33536-range host check and canonical build passed; full CPU and both16644-ID/final-text GPU gates now pass in merge-wc-cpu-r1/merge-wc-gpu-r1, including five alternating cold starts per side. Resume8.379/5.937s new/control remains slower; no cold benefit claim.

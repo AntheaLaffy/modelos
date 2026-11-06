@@ -266,3 +266,31 @@ while helper mailbox wake was4–86us. This isolated fix removes the measured
 short-request regression. No new cold pair was run for this worker policy;
 resume remains behind control and disk/restore work must still be reduced.
 Keep the frozen control and its rebuilding sources until that boundary passes.
+
+
+## Isolated WC allocation-copy pair
+
+Source f621405, Linux1f1f4ded8, kernel e9d59317 switches only canonical
+allocation-memory copies to aligned rep movsq, preserving architecture helpers
+for narrow/unaligned ends and existing publication fences. Register MMIO and
+frozen control code are unchanged. Actual-source33536-range bounds/alignment
+checks, full CPU loss/negative-image gates and both16644-ID/final-text GPU gates
+pass. Two complete requests per shape, median milliseconds:
+
+| Shape | New complete | Control complete |
+|---|---:|---:|
+| 128/128 B1 | 172.960 | 173.429 |
+| 128/128 B64 | 355.810 | 359.260 |
+| 64/1 B1 | 2.131 | 2.093 |
+| 512/1 B1 | 5.026 | 5.230 |
+
+Five alternating per-file-cold128/1 B1 starts, first ID exact: QEMU spawn to
+first token medians12.026818551/38.641344444s new/control; guest resume to first
+token8.379382290/5.936698465s. New payload2876921392 bytes: read2.394068266s,
+CRC0.986805704s, each a five-run median. No material cold benefit is established
+by this copy change; resume still trails control. Eight idle vCPU counters are
+zero in the sampled second; vendor10de after GPU exits. Evidence stays outside
+Git in merge-wc-cpu-r1 and merge-wc-gpu-r1 under the shared job directory.
+The next isolated candidate increases bounded disk DMA request size, retaining
+CRC verification and the existing timeout/reset ownership rule. No final scene
+or OS speedup claim is made, and control/rebuild inputs stay pinned.
