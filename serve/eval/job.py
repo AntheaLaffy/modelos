@@ -280,6 +280,8 @@ def guest(root, side, cold=False):
                 if cpu:
                     assert "ROLE_OBJECT_MOVE_PASS" in log
                     assert "ROLE_HIGH_RAM_OBJECT_PASS" in log
+                    assert "ROLE_STEP_MAILBOX_PASS rows=16 workers=1,2" in log
+                    assert "ROLE_CPU_EXPERT_PASS layer=47 bytes=102400 mailbox=1" in log
                     assert log.count("ROLE_AP parked") == 7
                     for core in range(1, 8):
                         for role_id in [0, 1]:

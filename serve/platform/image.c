@@ -83,7 +83,7 @@ int role_gpu_image_load(void) {
         goto out;
     u32 crc = image.crc32;
     image.crc32 = 0;
-    if (memcmp(image.magic, "MOSGPU01", 8) || image.version != 1 || image.segments != 4 ||
+    if (memcmp(image.magic, "MOSGPU01", 8) || image.version != 1 || image.segments != 5 ||
         image.arenas != 4 || crc32(&image, 512) != crc) {
         rc = -EINVAL;
         goto out;
@@ -157,6 +157,10 @@ int role_gpu_image_load(void) {
         } else if (s->kind == 4) {
             m3_boot_begin = role_va(s->physical);
             m3_boot_end = m3_boot_begin + s->bytes;
+        } else if (s->kind == 5) {
+            rc = offload_expert_probe(role_va(s->physical), s->bytes);
+            if (rc)
+                goto out;
         } else {
             rc = -EINVAL;
             goto out;
