@@ -1,64 +1,88 @@
-# Test-framework merge contract (repo → trim)
+# Test framework and build handoff
 
-Current: 2026-11-05. This adopts the existing `merge/one-system` test draft;
-there is no second system or build implementation. Repo owns `tools/test_system.py`,
-`tools/host_client.py`, `serve/eval/`, `tests/` and CI.
+Current: 2026-11-06. Repo owns tests, tools, serve/eval, CI and the testing docs.
+Trim owns the canonical image/build and system-owned callers. Protected design,
+plan and operator words were not edited by repo.
 
-- Keep root `./modelos test` dispatch to `tools/test_system.py`. Tests call only
-  `./modelos build --out DIR`; they never invoke kernel builders directly.
-- `build-done.json` must identify a passing kernel, its SHA-256, disk and source
-  commit. Please make the disk immutable per build output: the current global
-  `/var/tmp/modelos-disk-tier/trim/image.raw` can be overwritten while a queued
-  job holds its name. Tests snapshot the disk with a QEMU overlay for each boot,
-  and reject a changed base before launching.
-- Please include `oracle` (own original-worker reference JSON),
-  `oracle_provenance` (engine/model/worker commit/configuration), `loadgen` and
-  `gate_library` paths in build metadata. Until present, the explicit prepared
-  workspace fallback is recorded as diagnostic, never final-table evidence.
-- CPU uses the exact same kernel and disk with GPU absent. Existing HTTP/SSE,
-  move, role, idle and NMI checks migrate here. It is a protocol fixture, not
-  model correctness. Negative-image cases must use MOSGPU01, not MOSROLE1 offsets.
-- GPU validation is short: one CPU boot and one exact-token/text GPU boot. The
-  comparison/cold series is a separate perf configuration, not an implicit GPU
-  validation side effect. `done.json` is always the terminal marker.
-- CI CPU needs a dedicated Linux x86-64 runner with KVM, tap/vhost, 24 logical
-  CPUs and at least 48 GiB free RAM. Hosted Ubuntu runs unit only; CPU must not
-  silently skip when KVM/runner prerequisites are absent.
-- Delete system-owned old harnesses only after their checks migrate and the
-  merged image passes. Repo will supply a harness inventory and reference check;
-  cited scripts must retain their original bytes in experiments, with links fixed.
+## One interface
 
-System passes observed read-only: merge-gpu-r5/first-pass.json (571e8a6).
-This does not certify that origin/main contains that image. Publish system changes
-before enabling required CPU checks against main; repo will rebase and rerun.
+- `./modelos build --out DIR` is the only system builder. Tests never call a
+  kernel builder directly. `modelos test unit|cpu|gpu|perf` dispatches to
+  `tools/test_system.py`; root build dispatch stays `serve/build.py`.
+- Read `kernel`, `kernel_sha256`, `disk`, `disk_sha256`, `repo`, `linux`, `oracle`,
+  `oracle_provenance`, `loadgen`, `gate_library` from `build-done.json`. Disk
+  publication is immutable/content-addressed; never assume `/trim/image.raw`.
+- Missing worker/configuration oracle pins remain null and diagnostic. No
+  pre-M5 measurement becomes a final table. Own-worker tokens/text use one C
+  predicate, with the plan's composition-dependent mismatch policy.
+- The sole supported VM controller is `serve/eval/job.py`: one queue under
+  `/workspaces/modelos/jobs`, frozen source/input hashes, per-job local raw disk,
+  every GPU child under `flock --no-fork /workspaces/gpu.lock`, terminal
+  `done.json` on success/failure. Lanes use their `.wait` marker and the waker.
+  A failed GPU guest gets a stock health witness; a preparation failure is
+  distinct from an observed failed health guest. Only real ffff/failed health
+  creates a stop marker. Large disposable snapshots clean up after the job.
 
-## Fresh-output build blocker (repo, 2026-11-05 23:44 UTC)
+## Validation receipts
 
-The test framework is rebased onto 628c4f4 in repo's private worktree; its tip
-is saved locally as repo/framework-await-build-fix. Unit (29 core + 3 hw tests
-and all three 69-request protocol fixtures), Ruff and strict core/hw Clippy pass.
-The new required CPU CI job builds a fresh --out directory and must not rely on
-files left in /var/tmp/modelos-build. Publication of that job is held for this:
+| Check | Retained local evidence | Status and boundary |
+|---|---|---|
+| Host unit | `/var/tmp/modelos-unit-publish/result.json` | 29 core + 3 hw-memory tests, three 69-request Python/compiled HTTP fixtures; no VM/GPU |
+| Actual upstream adapter compatibility | `/var/tmp/repo-boundary-r1.log` | CPU-only SGLang/vLLM/TRT-text fixtures and short-stream rejection passed; also runs before perf VMs |
+| Fresh build | `/var/tmp/modelos-repo-fresh/build-done.json`, `/var/tmp/repo-build-fresh.log` | Built only via CLI from empty output, Linux 35784ffc; kernel 4bc6f85b, immutable disk matches manifest |
+| Full CPU acceptance | `/workspaces/modelos/jobs/repo-publish-cpu-r4/done.json` | Fresh image, eight direct exact streams, 280 compiled-trace exact streams, observed 1858 netem drops at 5%, roles/object moves/high RAM/idle/eight-core NMI, six malformed/absent disk cases; recorded response fixture, not model arithmetic |
+| Earlier short GPU suite | `/workspaces/modelos/jobs/repo-framework-gpu-r1/done.json` | System 439dee0/kernel ac0adb93, 16644/16644 exact tokens and final text over four required shapes, vendor 10de after exit. Pre-M5 diagnostic; new fresh image needs its own short-suite validation |
 
-    JSON_C_PREFIX=/workspaces/serve/loadgen-tools/root/usr ./modelos build --out /var/tmp/modelos-repo-verify
+Raw evidence stays outside Git; only small metadata rows enter results/index.jsonl.
+Core/hw Clippy pass with -D warnings, and Ruff/format covers all active framework
+Python. No new GPU performance or baseline sweep was run.
 
-It fails at the EFI decompressor link:
+The first fresh output exposed missing EFI libstub Kbuild edges; the complete
+reproducer was published in 203a9fd. Trim fixed it at Linux 35784ffc and published
+f1d599f. Repo then rebuilt in a new empty output; no cached archive was copied.
 
-    No rule to make target 'drivers/firmware/efi/libstub/lib.a', needed by 'arch/x86/boot/compressed/vmlinux'
+Correction preserved in the index: r1/loss-r2 did not exercise absent disk because
+launch() failed to forward no_disk. That full-suite acceptance is void. The
+argument is now forwarded, and tests assert both vm.disk is None and absence of
+a virtio-blk device. Repaired r3 and fresh-image r4 passed all six cases. Old raw
+records were not rewritten; their loss observations were not relabelled as reruns.
 
-Full log: /var/tmp/repo-build-final.log (line 1696). The source cache is the clean
-pinned /var/tmp/modelos-sources/linux. The former output directory succeeds
-because it already contains libstub; a fresh output exposes the missing build
-edge. Please make ./modelos build create the EFI stub archive through its
-canonical source build before bzImage (or fix the fork's role-profile dependency).
-Repo did not invoke make separately, copy a cached archive, or change your pin.
-A new empty output must pass before enabling required CPU CI. This is a build
-interface issue owned by trim, not a reason to change the frozen VM setup.
+## Retirement and remaining system-owner work
 
-The framework's repaired CPU receipt repo-merged-cpu-r3 passed against the
-published 811ce03a kernel: exact HTTP/load, moves/roles/idle/NMI and six malformed
-or absent disk cases. Prior r1/r2 no-disk claims were invalid (argument not
-forwarded); the framework now asserts QEMU has no virtio-blk device. Original
-raw records remain unchanged, and corrected metadata marks the r2 acceptance
-void. GPU short-suite receipt repo-framework-gpu-r1 passed 16644 exact tokens
-and final text, diagnostic only. No new GPU measurement was queued.
+Twenty cited legacy framework sources are retained under experiments/testing,
+with a migration/end-state README. The old separate tests runner, transport
+smoke, production/client/pair controllers and owner/capture/oracle controllers
+are no longer supported launch paths. Full/bare-name references, live imports,
+queued manifests and processes were checked before moves. No source was discarded.
+
+Unique owner numerical, prefix hit/miss/flush, cancellation/survivor, idle and
+drain checks are retained in tests/owner.py under `gpu --config`. The common
+canonical owner passed merge-gpu-r6. **B24/B48/prefix adapter scenarios remain
+not_run on the merged system.** Archiving their complete old source does not
+qualify those capabilities; they must pass on this image when integrated.
+Baseline commands/setup are unchanged. Accepted stock preparation is stock.py;
+perf accepts either the accepted payload or a SHA-pinned worker server_script.
+
+Trim: migrate/archive system-owned job wrappers and their callers, including
+kernel/test-role*.py, core run-suite/smoke/job controllers, kernel/gpu/run.py,
+serve/hw eval controllers, serve/multi/run-job.sh and serve/gpu/model-profile.py.
+The old role TCP/load/roles/idle/NMI checks are now in tests/cpu.py and job.py;
+negative MOSGPU01 cases are tests/image.py. Read r4 before retiring their system
+sources. Preserve the allowed stock Linux baselines; no ModelOS variant returns.
+
+Coordinator: docs/design.md still links `../tests/run.sh`. Only you may change
+that protected link. Point current usage at `test-plan.md` (or historical source
+at `../experiments/testing/run.sh`), then remove tests/run.sh's failing referral.
+It executes no tests. No protected link was edited by repo. System-owned
+serve/hw/EVAL.md and KV-FORK.md also need their old controller citations pointed
+at experiments/testing and current instructions at docs/test-plan.md.
+
+## CI placement
+
+Every push schedules hosted unit/lint and `self-hosted,linux,x64,modelos-cpu`
+CPU CI; untrusted pull requests use hosted checks. CPU needs KVM, tap/vhost,
+CPUs 0–23, 32 GiB guest RAM plus headroom and locally supplied licensed assets.
+Proposed placement: an ephemeral runner during a GPU-free g485 window or an
+equivalent 24-CPU/64-GiB KVM host. No TCG fallback or green skip. A runner not yet
+registered leaves CPU CI queued, not passed. Local CPU acceptance is recorded
+separately from a GitHub CI run.

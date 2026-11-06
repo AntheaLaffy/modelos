@@ -1,7 +1,8 @@
-"""Build the one compiled generator and shared exact-gate library."""
+"""Build the compiled generator and its shared exact-gate library (no CUDA)."""
 
-from pathlib import Path
 import os
+from pathlib import Path
+import shlex
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -10,7 +11,26 @@ ROOT = Path(__file__).resolve().parents[1]
 def build(output):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    prefix = Path(os.environ.get("JSON_C_PREFIX", "/workspaces/serve/loadgen-tools/root/usr"))
+    prefix = os.environ.get("JSON_C_PREFIX")
+    if prefix:
+        prefix = Path(prefix)
+        flags = [
+            "-I" + str(prefix / "include"),
+            str(prefix / "lib/x86_64-linux-gnu/libjson-c.a"),
+            "-lcurl",
+        ]
+    else:
+        try:
+            flags = shlex.split(
+                subprocess.check_output(
+                    ["pkg-config", "--cflags", "--libs", "libcurl", "json-c"], text=True
+                )
+            )
+        except (FileNotFoundError, subprocess.CalledProcessError) as error:
+            raise RuntimeError(
+                "Install g++, pkg-config, libcurl4-openssl-dev and libjson-c-dev; "
+                "or set JSON_C_PREFIX to a prepared json-c prefix"
+            ) from error
     subprocess.run(
         [
             "c++",
@@ -20,11 +40,9 @@ def build(output):
             "-Wall",
             "-Wextra",
             "-pthread",
-            "-I" + str(prefix / "include"),
             str(ROOT / "serve/eval/loadgen/main.cc"),
             str(ROOT / "serve/eval/gate.cc"),
-            str(prefix / "lib/x86_64-linux-gnu/libjson-c.a"),
-            "-lcurl",
+            *flags,
             "-o",
             str(output / "loadgen"),
         ],
@@ -35,6 +53,8 @@ def build(output):
             "c++",
             "-std=c++17",
             "-O2",
+            "-Wall",
+            "-Wextra",
             "-fPIC",
             "-shared",
             str(ROOT / "serve/eval/gate.cc"),

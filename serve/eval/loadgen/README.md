@@ -5,10 +5,11 @@ Implements evaluation plan v2 section 2; it does not launch a guest or replace
 and guest host CPU counters. Client protocol work uses libcurl and json-c.
 All generated files, dependencies and raw responses live under `/workspaces`.
 
-`bash serve/eval/loadgen/build.sh` builds `/workspaces/serve/loadgen/loadgen`.
+`./modelos test unit` builds and checks the host client; `./modelos build`
+places the same client beside its image in `OUT/client/loadgen`.
 The host needs a C++17 compiler, libcurl headers/runtime, and json-c development
-files. `JSON_C_PREFIX` selects a private json-c prefix (default
-`/workspaces/serve/loadgen-tools/root/usr`); no GPU library is linked.
+files. The builder uses pkg-config by default; `JSON_C_PREFIX` optionally
+selects a locally prepared json-c prefix. No GPU library is linked.
 
 The binary takes one JSON configuration. Example for the stock production
 SGLang endpoint supplied by the shared tap launcher:
@@ -85,18 +86,14 @@ frozen server setup, bracket host CPU accounting and repeat three traces. Select
 the highest offered rate that meets the 99% SLO from those traces. There is no
 automatic flag search, guest configuration, or baseline change in this binary.
 
-`smoke.py BINARY --output /workspaces/serve/loadgen/smoke-NEW` is the one CPU
-transport milestone: real split TCP/SSE writes, cumulative and delta token IDs,
+`./modelos test unit` runs the migrated `tests/test_loadgen.py` checks:
+ real split TCP/SSE writes, cumulative and delta token IDs,
 wrong/short streams and text-only TRT. Its synthetic data are never LLM results.
 
-The diagnostic `production.py submit` runner accepts `--open-rates 32 96 192`
-and `--open-shapes 128/128 mixed`, with an independent representative warmup
-and cache flush for each shape/rate and each measured trace.
-`--best-profile large` selects the already accepted mega KV8/no-prefill-gate
-profile, suitable for high batches and open arrivals; `small` selects the
-existing KV2/prefill-gate profile. Each guest uses one fixed, recorded profile,
-not runtime tuning. These are diagnostics; final interleaving and quiet-host
-conditions remain required.
+Use `./modelos test perf --config MANIFEST.json` for plan-shaped traces through
+the single job runner. Manifest fields and qualification limits are in the
+[current test plan](../../../docs/test-plan.md). The older per-lane controllers
+remain pending retirement until their replacement's system part passes.
 
 The socket callback queues received bytes; the existing json-c SSE parser runs
 in bounded slices between dispatch checks (up to 50 us, checking arrivals after

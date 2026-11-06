@@ -1,8 +1,7 @@
-name: CPU core
+name: ModelOS tests
 
 on:
   push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -10,23 +9,43 @@ permissions:
   contents: read
 
 jobs:
-  rust-core:
+  unit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Install pinned host toolchain
-        run: rustup toolchain install 1.98.1 --profile minimal --component rustfmt --component clippy
-      - name: Build allocation-free Rust core
-        run: cargo build --manifest-path serve/core/Cargo.toml
-      - name: Existing unit tests (no GPU, model, kernel boot or network service)
-        run: cargo test --manifest-path serve/core/Cargo.toml
-      - name: Rust formatting
-        run: cargo fmt --manifest-path serve/core/Cargo.toml -- --check
-      - name: Clippy
-        # Existing host-only unused bridge method and two checked-division
-        # idioms are explicit debt; all other warnings still fail CI.
-        run: cargo clippy --manifest-path serve/core/Cargo.toml --all-targets -- -D warnings -A dead_code -A clippy::manual_checked_ops
+      - name: Host-only dependencies
+        run: sudo apt-get update && sudo apt-get install -y g++ pkg-config libcurl4-openssl-dev libjson-c-dev
+      - run: rustup toolchain install 1.98.1 --profile minimal --component rustfmt --component clippy
+      - run: ./modelos test unit --output "${{ runner.temp }}/unit"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unit-results
+          path: ${{ runner.temp }}/unit/result.json
+      - run: cargo fmt --manifest-path serve/core/Cargo.toml -- --check
+      - run: cargo clippy --manifest-path serve/core/Cargo.toml --all-targets -- -D warnings
+  cpu:
+    # The shared launcher requires KVM, tap/vhost, CPUs 0-23 and 32 GiB guest
+    # RAM. Hosted Ubuntu is too small; do not substitute TCG or skip a gate.
+    # Dedicated ephemeral runner, prepared licensed image assets, no GPU use.
+    # Pull-request code is never run with this runner's privileged credentials.
+    if: github.event_name != 'pull_request'
+    runs-on: [self-hosted, linux, x64, modelos-cpu]
+    timeout-minutes: 30
+    env:
+      MODELOS_CI_BUILD: /var/tmp/modelos-ci-build
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the same canonical image
+        run: ./modelos build --out "$MODELOS_CI_BUILD"
+      - name: CPU boot and real HTTP/TCP acceptance (GPU absent)
+        run: sudo --preserve-env=PATH ./modelos test cpu --build "$MODELOS_CI_BUILD" --wait --output "/workspaces/modelos/jobs/ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cpu-results
+          path: /workspaces/modelos/jobs/ci-${{ github.run_id }}-${{ github.run_attempt }}/**/*.json
   python-tools:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -36,5 +55,5 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install ruff==0.14.3
-      - run: python -m ruff check tools bootstrap modelos
-      - run: python -m ruff format --check tools bootstrap modelos
+      - run: python -m ruff check tools bootstrap modelos serve/eval tests
+      - run: python -m ruff format --check tools bootstrap modelos serve/eval tests

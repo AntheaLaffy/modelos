@@ -1,140 +1,549 @@
 #!/usr/bin/env python3
 """The single VM-suite controller; every guest uses the shared GPU flock."""
-import argparse,fcntl,hashlib,http.client,json,os,shutil,statistics,subprocess,sys,time
+
+import argparse
+import fcntl
+import hashlib
+import http.client
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
 from pathlib import Path
-REPO=Path(__file__).resolve().parents[2]
-sys.path.insert(0,str(REPO))
-from serve.eval.guest import launch,vendor,STOP,client_affinity
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from serve.eval.guest import launch, vendor, STOP, client_affinity
 from serve.eval.gates import Oracle
 from serve.eval.cold import evict
-from serve.eval.result import record,save
-BASE=Path('/workspaces/modelos/jobs');BUILD=Path('/var/tmp/modelos-build');CURRENT=Path('/workspaces/hw/eval-image')
-ORACLE=None
+from serve.eval.result import record, save
+
+REPO = Path(__file__).resolve().parents[2]
+
+BASE = Path("/workspaces/modelos/jobs")
+BUILD = Path("/var/tmp/modelos-build")
+CURRENT = Path("/workspaces/hw/eval-image")
+ORACLE = None
+
 
 def digest(p):
- with Path(p).open('rb')as f:return hashlib.file_digest(f,'sha256').hexdigest()
-def request(host,case,outputs=None):
- batch=case['batch'];budget=outputs or case['outputs'];texts=case['text']if isinstance(case['text'],list)else[case['text']]
- ids=case['output_ids']if isinstance(case['output_ids'][0],list)else[case['output_ids']];ids=[x[:budget]for x in ids]
- expected_text=case['output_text']if isinstance(case['output_text'],list)else[case['output_text']]
- conn=http.client.HTTPConnection(host,8000,timeout=30);start=time.monotonic_ns();first=None;done=False;tokens=[[]for _ in ids];text=[''for _ in ids];events=[0 for _ in ids]
- try:
-  conn.request('POST','/generate',json.dumps(dict(text=texts,stream=True,sampling_params=dict(temperature=0,max_new_tokens=budget,ignore_eos=True,stream_interval=1))),{'Content-Type':'application/json'})
-  response=conn.getresponse();assert response.status==200,response.status
-  while line:=response.readline():
-   if not line.startswith(b'data: '):continue
-   if line[6:].strip()==b'[DONE]':done=True;break
-   row=json.loads(line[6:]);assert 'error'not in row,row;i=row.get('index',0);assert 0<=i<batch,row
-   if first is None:first=time.monotonic_ns()
-   tokens[i]=row['output_ids'];text[i]=row.get('text','');events[i]+=1
-  end=time.monotonic_ns();assert done,'HTTP stream ended without [DONE]'
-  for i in range(batch):ORACLE.check(ids[i],expected_text[i],tokens[i],text[i],outputs is None)
-  assert min(events)>=budget,events
-  return dict(batch=batch,input=case['input_length'],output=budget,exact_tokens=True,exact_text=outputs is None,tokens=sum(map(len,tokens)),events=events,first_token_monotonic_ns=first,ttft_ms=(first-start)/1e6,complete_ms=(end-start)/1e6,tpot_ms=(end-first)/1e6/(budget-1)if budget>1 else None)
- finally:conn.close()
-def ticks(vm):
- out={}
- for row in vm.record['vcpus']:
-  f=Path(f'/proc/{vm.pid}/task/{row["tid"]}/stat').read_text().rsplit(')',1)[1].split();out[str(row['index'])]=int(f[11])+int(f[12])
- return out
+    with Path(p).open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
-def guest(root,side,cold=False):
- global ORACLE
- root.mkdir();job=root.parent;suite=json.loads((job/'inputs.json').read_text())['suite'];cpu=suite=='cpu'or side=='cpu';role=side in['modelos','cpu']
- ORACLE=Oracle(job/'oracle.json',job/'libmodelos_gate.so');r=record(suite,side=side,cold=cold,boundary='complete text HTTP/SSE; CPU absent-device fixture only'if cpu else'Qwen3-0.6B BF16 text HTTP/SSE; original SGLang programs')
- try:
-  kernel=job/'bzImage'if role else CURRENT/'bzImage'
-  if role:
-   command=['qemu-system-x86_64','-kernel',str(kernel),'-append','nokaslr'];disk=Path(json.loads((job/'inputs.json').read_text())['build']['disk']);files=[kernel,disk]
-  else:
-   payload=CURRENT/'memory.bin';asset=Path('/workspaces/models/qwen3-0.6b/hf/tokenizer.json');binding=json.loads((CURRENT/'binding.json').read_text());pa=binding.get('text_asset_phys',0x300000000)
-   command=['qemu-system-x86_64','-kernel',str(kernel),'-append',f'console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon efi=noruntime nokaslr ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off memmap={(payload.stat().st_size+4095)//4096*4}K$0x100000000 memmap={(asset.stat().st_size+4095)//4096*4}K$0x{pa:x}','-device',f'loader,file={payload},addr=0x100000000,force-raw=on','-device',f'loader,file={asset},addr=0x{pa:x},force-raw=on'];disk=None;files=[kernel,payload,asset]
-  r['kernel_sha256']=digest(kernel)
-  if cold:r['cold_files']=[evict(p)for p in files]
-  with launch(command,root,profile='cpu-only'if cpu else'small',timing_disk=disk,lock_held=True,gpu=not cpu)as vm:
-   boot_started=time.monotonic();deadline=boot_started+90
-   while True:
-    log=(root/'eval-boot.log').read_text(errors='replace')
-    if ('SERVE_READY port=8000'if role else'TEXT_GATEWAY_READY port=8000')in log:break
-    if time.monotonic()>boot_started+15 and 'boot_debug'not in r:r['boot_debug']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
-    if vm.poll()is not None or time.monotonic()>deadline:raise RuntimeError('HTTP readiness failed: '+log[-3000:])
-    if any(s in log for s in ['ROLE_RUNTIME_ERROR','ROLE_EXCEPTION','M3_BOOT_END status=-','Kernel panic','X64 Exception Type','ROLE_NO_MADT','ROLE_AP_FAILED','ROLE_GPU_IMAGE_ERROR','ROLE_GPU_BOOT_ERROR','ROLE_GPU_OWNER_ERROR']):raise RuntimeError('Boot fault: '+log[-3000:])
-    time.sleep(.01)
-   vm.verify();assert vm.record['vhost_verified'];r['qemu_start_monotonic_ns']=vm.record['qemu_start_monotonic_ns'];r['resume_monotonic_ns']=vm.record['guest_resume_monotonic_ns']
-   cases=[ORACLE.cases[0]]*8 if cpu else[x for x in ORACLE.cases if(x.get('batch'),x.get('input_length'),x.get('outputs'))in[(1,128,128),(64,128,128),(1,64,1),(1,512,1)]]
-   assert len(cases)==8
-   with client_affinity():r['cases']=[request(vm.host,cases[0],1)]if cold else[request(vm.host,c)for c in cases]
-   first=r['cases'][0]['first_token_monotonic_ns'];r['qemu_to_first_token_s']=(first-r['qemu_start_monotonic_ns'])/1e9;r['resume_to_first_token_s']=(first-r['resume_monotonic_ns'])/1e9
-   if role:
-    log=(root/'eval-boot.log').read_text(errors='replace')
-    if not cpu:
-     assert'M3_BOOT_PROTOCOL_PASS'in log and'M3_GENERIC_SERVICE_READY'in log
-     if not cold:
-      for phase in [0,1]:assert f'MODEL_GPU_BUCKET phase={phase} batch=64 requests=64'in log
-    if not cold:assert'ROLE_OBJECT_MOVE_PASS'in log
-    before=ticks(vm);time.sleep(1);after=ticks(vm);r['idle_vcpu_ticks']={c:after[c]-before[c]for c in before}
-    if cpu:
-     assert all(x==0 for c,x in r['idle_vcpu_ticks'].items()if c!='0'),r['idle_vcpu_ticks']
-     vm.qmp('inject-nmi');deadline=time.monotonic()+3
-     while time.monotonic()<deadline:
-      text=(root/'eval-boot.log').read_text(errors='replace')
-      if text.count('ROLE_EXCEPTION vector/error/rip/cr2=0x0000000000000002')==8:break
-      time.sleep(.01)
-     else:raise RuntimeError('NMI print/halt failed')
-     r['nmi_print_halt_cores']=8
-   r['matched_tokens']=sum(c['tokens']for c in r['cases']);r['pass_']=True
- except BaseException as error:r['error']=repr(error)
- finally:
-  if not cpu:
-   r['vendor_after']=hex(vendor())
-   if r['vendor_after']=='0xffff':STOP.write_text('ModelOS real vendor ffff; last guest '+str(root)+'\n')
-  save(root/'done.json',r)
- return r
+
+def request(host, case, outputs=None):
+    batch = case["batch"]
+    budget = outputs or case["outputs"]
+    texts = case["text"] if isinstance(case["text"], list) else [case["text"]]
+    ids = case["output_ids"] if isinstance(case["output_ids"][0], list) else [case["output_ids"]]
+    ids = [x[:budget] for x in ids]
+    expected_text = (
+        case["output_text"] if isinstance(case["output_text"], list) else [case["output_text"]]
+    )
+    conn = http.client.HTTPConnection(host, 8000, timeout=30)
+    start = time.monotonic_ns()
+    first = None
+    done = False
+    tokens = [[] for _ in ids]
+    text = ["" for _ in ids]
+    events = [0 for _ in ids]
+    terminal = [False for _ in ids]
+    try:
+        conn.request(
+            "POST",
+            "/generate",
+            json.dumps(
+                dict(
+                    text=texts,
+                    stream=True,
+                    sampling_params=dict(
+                        temperature=0, max_new_tokens=budget, ignore_eos=True, stream_interval=1
+                    ),
+                )
+            ),
+            {"Content-Type": "application/json"},
+        )
+        response = conn.getresponse()
+        assert response.status == 200, response.status
+        while line := response.readline():
+            if not line.startswith(b"data: "):
+                continue
+            if line[6:].strip() == b"[DONE]":
+                done = True
+                break
+            row = json.loads(line[6:])
+            assert "error" not in row, row
+            i = row.get("index", 0)
+            assert 0 <= i < batch, row
+            if first is None:
+                first = time.monotonic_ns()
+            observed = row["output_ids"]
+            assert observed[: len(tokens[i])] == tokens[i], "Stream token prefix changed"
+            assert len(tokens[i]) <= len(observed) <= len(tokens[i]) + 1, "Coalesced token SSE"
+            tokens[i] = observed
+            reason = row.get("meta_info", {}).get("finish_reason")
+            if reason is not None:
+                reason = reason.get("type") if isinstance(reason, dict) else reason
+                assert reason in ("length", "stop"), ("Aborted stream", reason)
+                terminal[i] = True
+            text[i] = row.get("text", "")
+            events[i] += 1
+        end = time.monotonic_ns()
+        assert done and all(terminal), "HTTP stream ended without full terminal completion"
+        for i in range(batch):
+            ORACLE.check(ids[i], expected_text[i], tokens[i], text[i], outputs is None)
+        assert min(events) >= budget, events
+        return dict(
+            batch=batch,
+            input=case["input_length"],
+            output=budget,
+            exact_tokens=True,
+            exact_text=outputs is None,
+            tokens=sum(map(len, tokens)),
+            events=events,
+            first_token_monotonic_ns=first,
+            ttft_ms=(first - start) / 1e6,
+            complete_ms=(end - start) / 1e6,
+            tpot_ms=(end - first) / 1e6 / (budget - 1) if budget > 1 else None,
+        )
+    finally:
+        conn.close()
+
+
+def ticks(vm):
+    out = {}
+    for row in vm.record["vcpus"]:
+        f = Path(f"/proc/{vm.pid}/task/{row['tid']}/stat").read_text().rsplit(")", 1)[1].split()
+        out[str(row["index"])] = int(f[11]) + int(f[12])
+    return out
+
+
+def guest(root, side, cold=False):
+    global ORACLE
+    root.mkdir()
+    job = root.parent
+    suite = json.loads((job / "inputs.json").read_text())["suite"]
+    cpu = suite == "cpu" or side == "cpu"
+    role = side in ["modelos", "cpu"]
+    ORACLE = Oracle(job / "oracle.json", job / "libmodelos_gate.so")
+    r = record(
+        suite,
+        side=side,
+        cold=cold,
+        boundary="complete text HTTP/SSE; CPU absent-device fixture only"
+        if cpu
+        else "Qwen3-0.6B BF16 text HTTP/SSE; original SGLang programs",
+    )
+    try:
+        kernel = job / "bzImage" if role else CURRENT / "bzImage"
+        if role:
+            command = ["qemu-system-x86_64", "-kernel", str(kernel), "-append", "nokaslr"]
+            disk = Path(json.loads((job / "inputs.json").read_text())["build"]["disk"])
+            files = [kernel, disk]
+        else:
+            payload = CURRENT / "memory.bin"
+            asset = Path("/workspaces/models/qwen3-0.6b/hf/tokenizer.json")
+            binding = json.loads((CURRENT / "binding.json").read_text())
+            pa = binding.get("text_asset_phys", 0x300000000)
+            command = [
+                "qemu-system-x86_64",
+                "-kernel",
+                str(kernel),
+                "-append",
+                f"console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon efi=noruntime nokaslr ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off memmap={(payload.stat().st_size + 4095) // 4096 * 4}K$0x100000000 memmap={(asset.stat().st_size + 4095) // 4096 * 4}K$0x{pa:x}",
+                "-device",
+                f"loader,file={payload},addr=0x100000000,force-raw=on",
+                "-device",
+                f"loader,file={asset},addr=0x{pa:x},force-raw=on",
+            ]
+            disk = None
+            files = [kernel, payload, asset]
+        r["kernel_sha256"] = digest(kernel)
+        if cpu:
+            import serve.eval.guest as launcher
+
+            def forbidden_vendor():
+                raise AssertionError("CPU suite attempted GPU PCI access")
+
+            launcher.vendor = forbidden_vendor
+        if cold:
+            r["cold_files"] = [evict(p) for p in files]
+        with launch(
+            command,
+            root,
+            profile="cpu-only" if cpu else "small",
+            timing_disk=disk,
+            lock_held=True,
+            gpu=not cpu,
+        ) as vm:
+            boot_started = time.monotonic()
+            deadline = boot_started + 90
+            while True:
+                log = (root / "eval-boot.log").read_text(errors="replace")
+                if ("SERVE_READY port=8000" if role else "TEXT_GATEWAY_READY port=8000") in log:
+                    break
+                if time.monotonic() > boot_started + 15 and "boot_debug" not in r:
+                    r["boot_debug"] = vm.qmp(
+                        "human-monitor-command", {"command-line": "info registers"}
+                    )
+                if vm.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError("HTTP readiness failed: " + log[-3000:])
+                if any(
+                    s in log
+                    for s in [
+                        "ROLE_RUNTIME_ERROR",
+                        "ROLE_EXCEPTION",
+                        "M3_BOOT_END status=-",
+                        "Kernel panic",
+                        "X64 Exception Type",
+                        "ROLE_NO_MADT",
+                        "ROLE_AP_FAILED",
+                        "ROLE_GPU_IMAGE_ERROR",
+                        "ROLE_GPU_BOOT_ERROR",
+                        "ROLE_GPU_OWNER_ERROR",
+                    ]
+                ):
+                    raise RuntimeError("Boot fault: " + log[-3000:])
+                time.sleep(0.01)
+            vm.verify()
+            assert vm.record["vhost_verified"]
+            r["qemu_start_monotonic_ns"] = vm.record["qemu_start_monotonic_ns"]
+            r["resume_monotonic_ns"] = vm.record["guest_resume_monotonic_ns"]
+            cases = (
+                [ORACLE.cases[0]] * 8
+                if cpu
+                else [
+                    x
+                    for x in ORACLE.cases
+                    if (x.get("batch"), x.get("input_length"), x.get("outputs"))
+                    in [(1, 128, 128), (64, 128, 128), (1, 64, 1), (1, 512, 1)]
+                ]
+            )
+            assert len(cases) == 8
+            with client_affinity():
+                r["cases"] = (
+                    [request(vm.host, cases[0], 1)]
+                    if cold
+                    else [request(vm.host, c) for c in cases]
+                )
+            first = r["cases"][0]["first_token_monotonic_ns"]
+            r["qemu_to_first_token_s"] = (first - r["qemu_start_monotonic_ns"]) / 1e9
+            r["resume_to_first_token_s"] = (first - r["resume_monotonic_ns"]) / 1e9
+            capabilities = json.loads((job / "inputs.json").read_text()).get("capabilities")
+            if not cpu and role and capabilities:
+                capability_dir = root / "capabilities"
+                capability_dir.mkdir()
+                settings = dict(
+                    capabilities,
+                    text_reference=str(job / "oracle.json"),
+                    gate_library=str(job / "libmodelos_gate.so"),
+                    loadgen=str(job / "loadgen"),
+                )
+                save(capability_dir / "config.json", settings)
+                save(
+                    capability_dir / "start.json",
+                    dict(
+                        base=f"http://{vm.host}:8000",
+                        qemu_pids=[vm.pid, *map(int, vm.record["vhost_threads"])],
+                        launcher=str(vm.run_dir / "launcher.json"),
+                    ),
+                )
+                subprocess.run(
+                    [settings["python"], str(REPO / "tests/owner.py"), str(capability_dir)],
+                    check=True,
+                    timeout=settings.get("timeout_s", 600),
+                )
+                r["capabilities"] = json.loads((capability_dir / "done.json").read_text())
+                if not r["capabilities"]["pass_"]:
+                    raise RuntimeError("Owner capability checks failed")
+            if cpu:
+                from tests.cpu import traffic
+
+                r["loadgen"] = traffic(
+                    vm,
+                    job,
+                    root,
+                    ORACLE.cases[0],
+                    json.loads((job / "inputs.json").read_text()).get("loss", 0),
+                )
+            if role:
+                log = (root / "eval-boot.log").read_text(errors="replace")
+                if not cpu:
+                    assert "M3_BOOT_PROTOCOL_PASS" in log and "M3_GENERIC_SERVICE_READY" in log
+                    if not cold:
+                        for phase in [0, 1]:
+                            assert f"MODEL_GPU_BUCKET phase={phase} batch=64 requests=64" in log
+                if not cold:
+                    assert "ROLE_OBJECT_MOVE_PASS" in log
+                if cpu:
+                    assert "ROLE_HIGH_RAM_OBJECT_PASS" in log
+                    assert log.count("ROLE_AP parked") == 7
+                    for core in range(1, 8):
+                        for role_id in [0, 1]:
+                            assert f"ROLE_CHANGE cpu=0x{core:016x} role=0x{role_id:016x}" in log
+                before = ticks(vm)
+                time.sleep(1)
+                after = ticks(vm)
+                r["idle_vcpu_ticks"] = {c: after[c] - before[c] for c in before}
+                if cpu:
+                    assert r["idle_vcpu_ticks"]["0"] <= 2, r["idle_vcpu_ticks"]
+                    assert all(x == 0 for c, x in r["idle_vcpu_ticks"].items() if c != "0"), r[
+                        "idle_vcpu_ticks"
+                    ]
+                    vm.qmp("inject-nmi")
+                    deadline = time.monotonic() + 3
+                    while time.monotonic() < deadline:
+                        text = (root / "eval-boot.log").read_text(errors="replace")
+                        if (
+                            text.count("ROLE_EXCEPTION vector/error/rip/cr2=0x0000000000000002")
+                            == 8
+                        ):
+                            break
+                        time.sleep(0.01)
+                    else:
+                        raise RuntimeError("NMI print/halt failed")
+                    r["nmi_print_halt_cores"] = 8
+            r["matched_tokens"] = sum(c["tokens"] for c in r["cases"])
+            r["pass_"] = True
+    except BaseException as error:
+        r["error"] = repr(error)
+    finally:
+        if not cpu:
+            try:
+                r["vendor_after"] = hex(vendor())
+                if r["vendor_after"] == "0xffff":
+                    STOP.write_text("ModelOS real vendor ffff; last guest " + str(root) + "\n")
+                    r["pass_"] = False
+            except OSError as error:
+                r.update(pass_=False, vendor_error=repr(error))
+        save(root / "done.json", r)
+    return r
+
+
+def interrupted(signum, frame):
+    raise SystemExit(f"terminated by signal {signum}")
+
 
 def run(job):
- suite=json.loads((job/'inputs.json').read_text())['suite'];r=record(suite,guests=[])
- try:
-  plan=[('modelos',False,0)]if suite=='cpu'else[('cpu',False,0),('modelos',False,0),('current',False,0)]+[(s,True,i)for i in range(5)for s in ['current','modelos']]
-  for side,cold,n in plan:
-   root=job/(f'{side}-cold-{n}'if cold else side)
-   subprocess.run(['flock','/workspaces/gpu.lock',sys.executable,str(Path(__file__).resolve()),'guest',str(root),'--side',side,*(['--cold']if cold else[])],check=True)
-   row=json.loads((root/'done.json').read_text());r['guests'].append(row)
-   if row.get('vendor_after')=='0xffff':raise RuntimeError('Real vendor ffff')
-   if not row['pass_']:
-    if suite!='cpu'and side!='cpu':
-     from serve.eval.health import health
-     try:r['health']=health(job)
-     except BaseException:STOP.write_text('ModelOS stock CUDA health failed; last guest '+str(root)+'\n');raise
-    raise RuntimeError(row.get('error','gate failed'))
-   if side=='modelos'and not cold:save(job/'first-pass.json',row)
-  if suite!='cpu':r['cold']={s:dict(qemu_median_s=statistics.median(x['qemu_to_first_token_s']for x in r['guests']if x['side']==s and x['cold']),resume_median_s=statistics.median(x['resume_to_first_token_s']for x in r['guests']if x['side']==s and x['cold']))for s in ['modelos','current']}
-  r['pass_']=True
- except BaseException as error:r['error']=repr(error)
- finally:
-  save(job/'done.json',r)
-  if not(job/'first-pass.json').exists():save(job/'first-pass.json',r)
- return r
+    import signal
 
-def submit(job,suite,wait=False):
- BASE.mkdir(parents=True,exist_ok=True)
- job=(BASE/(suite+'-'+str(time.time_ns())))if str(job)=='auto'else job.resolve();assert job.is_relative_to(BASE);job.mkdir(exist_ok=False)
- with(BASE/'queue.lock').open('a')as lock:
-  fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-  build=json.loads((BUILD/'build-done.json').read_text());assert build['pass_']
-  shutil.copyfile(build['kernel'],job/'bzImage');shutil.copyfile('/workspaces/hw/eval-image/text-reference.json',job/'oracle.json');shutil.copyfile(BUILD/'client/libmodelos_gate.so',job/'libmodelos_gate.so')
-  save(job/'inputs.json',dict(suite=suite,build=build,oracle_sha256=digest(job/'oracle.json'),repo_commit=os.environ.get('MODELOS_SOURCE_COMMIT')or subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip()))
-  source=job/'source'
-  for name in ['job.py','guest.py','gates.py','result.py','cold.py','health.py']:
-   dest=source/'serve/eval'/name;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(REPO/'serve/eval'/name,dest)
-  env=dict(os.environ,MODELOS_SOURCE_COMMIT=json.loads((job/'inputs.json').read_text())['repo_commit'])
-  if wait:
-   proc=subprocess.run([sys.executable,str(source/'serve/eval/job.py'),'run',str(job)],env=env)
-   return 0 if proc.returncode==0 and json.loads((job/'done.json').read_text())['pass_']else 1
-  with(job/'job.log').open('wb')as log:child=subprocess.Popen([sys.executable,str(source/'serve/eval/job.py'),'run',str(job)],stdout=log,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,start_new_session=True,pass_fds=(lock.fileno(),),env=env)
-  save(job/'queued.json',dict(pid=child.pid,marker=str(job/'done.json')));print(job/'done.json')
- return 0
-if __name__=='__main__':
- p=argparse.ArgumentParser();p.add_argument('action',choices=['submit','run','guest']);p.add_argument('job',type=Path);p.add_argument('--suite',choices=['cpu','gpu','perf']);p.add_argument('--side',choices=['modelos','current','cpu']);p.add_argument('--cold',action='store_true');p.add_argument('--wait',action='store_true');a=p.parse_args()
- if a.action=='submit':raise SystemExit(submit(a.job,a.suite,a.wait))
- elif a.action=='run':run(a.job)
- else:guest(a.job,a.side,a.cold)
+    for signum in [signal.SIGTERM, signal.SIGINT, signal.SIGHUP]:
+        signal.signal(signum, interrupted)
+    inputs = json.loads((job / "inputs.json").read_text())
+    suite = inputs["suite"]
+    r = record(suite, boundary=inputs["boundary"], configuration=inputs, guests=[])
+    try:
+        with (BASE / "queue.lock").open("a") as queue:
+            fcntl.flock(queue, fcntl.LOCK_EX)
+            if digest(inputs["build"]["disk"]) != inputs["disk_sha256"]:
+                raise RuntimeError("Frozen job disk changed")
+            if suite == "perf":
+                from serve.eval.perf import execute
+
+                r["measurements"] = execute(job, inputs)
+            else:
+                for side in ["cpu"] if suite == "cpu" else ["cpu", "modelos"]:
+                    root = job / side
+                    command = [
+                        sys.executable,
+                        str(Path(__file__).resolve()),
+                        "guest",
+                        str(root),
+                        "--side",
+                        side,
+                    ]
+                    if side != "cpu":
+                        command = ["flock", "--no-fork", "/workspaces/gpu.lock", *command]
+                    with subprocess.Popen(command) as child:
+                        try:
+                            code = child.wait()
+                        except BaseException:
+                            child.terminate()
+                            child.wait(timeout=10)
+                            raise
+                    row = json.loads((root / "done.json").read_text())
+                    r["guests"].append(row)
+                    if code or not row["pass_"]:
+                        if side != "cpu" and row.get("vendor_after") != "0xffff":
+                            from serve.eval.health import health, HealthSetupError
+
+                            try:
+                                r["health"] = health(job)
+                            except HealthSetupError as error:
+                                r["health_not_run"] = str(error)
+                            except Exception as error:
+                                r["health_error"] = repr(error)
+                                STOP.write_text(
+                                    "ModelOS stock CUDA health failed; last guest "
+                                    + str(root)
+                                    + "\n"
+                                )
+                        raise RuntimeError(row.get("error", "guest failed"))
+                    if row.get("vendor_after") == "0xffff":
+                        raise RuntimeError("Real vendor ffff")
+                    if side == "modelos":
+                        save(job / "first-pass.json", row)
+                if suite == "cpu":
+                    from tests.image import negative_images
+
+                    r["negative_images"] = negative_images(job, Path(inputs["build"]["disk"]))
+            r["pass_"] = True
+    except BaseException as error:
+        r["error"] = repr(error)
+    finally:
+        frozen = Path(inputs["build"]["disk"])
+        if (
+            frozen.is_relative_to("/var/tmp/modelos-disk-tier/jobs")
+            and frozen.is_file()
+            and frozen.stat().st_size > 10 * (1 << 30)
+        ):
+            r["cleanup"] = dict(
+                disk=str(frozen),
+                bytes=frozen.stat().st_size,
+                reason="job disk exceeds 10 GiB; regenerate from pinned source_disk",
+            )
+            frozen.unlink()
+        save(job / "done.json", r)
+    return 0 if r["pass_"] else 1
+
+
+def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
+    if not 0 <= loss <= 100:
+        raise ValueError("loss must be a percentage")
+    BASE.mkdir(parents=True, exist_ok=True)
+    job = (BASE / (suite + "-" + str(time.time_ns()))) if str(job) == "auto" else job.resolve()
+    if not job.is_relative_to(BASE.resolve()):
+        raise ValueError("VM jobs must be under " + str(BASE))
+    job.mkdir(exist_ok=False)
+    r = record(
+        suite,
+        boundary="CPU protocol fixture"
+        if suite == "cpu"
+        else "complete text HTTP/SSE TCP; server tokenizer and detokenizer",
+    )
+    try:
+        build_dir = build_dir.resolve()
+        build = json.loads((build_dir / "build-done.json").read_text())
+        if not build["pass_"]:
+            raise ValueError("Run ./modelos build --out DIR first")
+        shutil.copyfile(build["kernel"], job / "bzImage")
+        if digest(job / "bzImage") != build["kernel_sha256"]:
+            raise ValueError("Built kernel hash changed")
+        oracle = Path(build.get("oracle", "/workspaces/hw/eval-image/text-reference.json"))
+        shutil.copyfile(oracle, job / "oracle.json")
+        for name, key in [("libmodelos_gate.so", "gate_library"), ("loadgen", "loadgen")]:
+            source = Path(build.get(key, build_dir / "client" / name))
+            shutil.copyfile(source, job / name)
+            (job / name).chmod(0o755)
+        disk = Path(build["disk"]).resolve()
+        before = disk.stat()
+        frozen = Path("/var/tmp/modelos-disk-tier/jobs") / job.name / "image.raw"
+        frozen.parent.mkdir(parents=True)
+        subprocess.run(
+            ["cp", "--reflink=auto", "--sparse=always", "--", str(disk), str(frozen)], check=True
+        )
+        after = disk.stat()
+        if (before.st_ino, before.st_size, before.st_mtime_ns) != (
+            after.st_ino,
+            after.st_size,
+            after.st_mtime_ns,
+        ):
+            raise RuntimeError("Build disk changed during snapshot; retry after build")
+        frozen_sha = digest(frozen)
+        if build.get("disk_sha256") and frozen_sha != build["disk_sha256"]:
+            raise ValueError("Built disk hash changed")
+        build = dict(build, disk=str(frozen), source_disk=str(disk), kernel=str(job / "bzImage"))
+        inputs = dict(
+            suite=suite,
+            build=build,
+            disk_sha256=frozen_sha,
+            oracle_sha256=digest(job / "oracle.json"),
+            library_sha256=digest(job / "libmodelos_gate.so"),
+            loadgen_sha256=digest(job / "loadgen"),
+            boundary=r["boundary"],
+            loss=loss,
+            oracle_provenance=build.get("oracle_provenance"),
+        )
+        if suite == "perf":
+            if config is None:
+                raise ValueError("perf requires --config MANIFEST; see docs/test-plan.md")
+            inputs["perf"] = json.loads(config.read_text())
+        if suite == "gpu" and config is not None:
+            inputs["capabilities"] = json.loads(config.read_text())
+            if inputs["capabilities"].get("open_config"):
+                original_config = Path(inputs["capabilities"]["open_config"])
+                shutil.copyfile(original_config, job / "capability-open-config.json")
+                inputs["capabilities"]["open_config"] = str(job / "capability-open-config.json")
+        inputs["framework_commit"] = r["repo_commit"]
+        save(job / "inputs.json", inputs)
+        source = job / "source"
+        names = [
+            "serve/eval/" + name
+            for name in [
+                "job.py",
+                "guest.py",
+                "gates.py",
+                "result.py",
+                "cold.py",
+                "health.py",
+                "perf.py",
+                "perf_client.py",
+                "boundary.py",
+                "stock.py",
+            ]
+        ] + [
+            "tests/__init__.py",
+            "tests/cpu.py",
+            "tests/image.py",
+            "tests/owner.py",
+            "tests/test_boundary.py",
+        ]
+        for name in names:
+            dest = source / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO / name, dest)
+        inputs["source_sha256"] = {name: digest(source / name) for name in names}
+        save(job / "inputs.json", inputs)
+        env = dict(
+            os.environ,
+            MODELOS_SOURCE_COMMIT=r["repo_commit"],
+            MODELOS_GATE_LIBRARY=str(job / "libmodelos_gate.so"),
+        )
+        command = [sys.executable, str(source / "serve/eval/job.py"), "run", str(job)]
+        if wait:
+            code = subprocess.call(command, env=env)
+            print(job / "done.json", flush=True)
+            return code
+        with (job / "job.log").open("wb") as log:
+            child = subprocess.Popen(
+                command,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                start_new_session=True,
+                env=env,
+            )
+        save(
+            job / "queued.json",
+            dict(pid=child.pid, marker=str(job / "done.json"), source_commit=r["repo_commit"]),
+        )
+        print(job / "done.json", flush=True)
+        return 0
+    except BaseException as error:
+        r["error"] = repr(error)
+        save(job / "done.json", r)
+        print(job / "done.json", flush=True)
+        return 1
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("action", choices=["run", "guest"])
+    p.add_argument("job", type=Path)
+    p.add_argument("--side", choices=["modelos", "current", "cpu"])
+    p.add_argument("--cold", action="store_true")
+    a = p.parse_args()
+    if a.action == "run":
+        raise SystemExit(run(a.job))
+    raise SystemExit(0 if guest(a.job, a.side, a.cold)["pass_"] else 1)
