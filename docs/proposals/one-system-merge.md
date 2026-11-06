@@ -353,3 +353,49 @@ complete request parity or a final performance/SLO result. Continue the bounded
 owner event/send drain and once-per-Step flush before retiring control sources.
 Eight sampled idle vCPU counters are zero; vendor10de after exits. Raw evidence
 remains in merge-crc-cpu-r1/merge-crc-gpu-r1 under the shared job directory.
+
+
+## Bounded owner drain and symmetric warm pair
+
+Sourcec948ee6, Linux6636bb507, kernel944d1172 drains ready input in at most128
+progress actions, then posts the next GPU Step before draining at most129
+ready event/write pairs. One explicit TCP flush follows a nonempty batch or
+other progress; normal TCP polls continue ACK/timer/window/NIC work. Socket
+backpressure and larger backlogs continue on later rounds. Default profiling
+is disabled. Full CPU loss/negative/idle/NMI acceptance and the canonical GPU
+16644-ID/final-text gate pass.
+
+To resolve the two-sample short-output uncertainty, a temporary counter/sample
+adapter invokes the unchanged frozen shared job.guest/job.request/oracle. Each
+side executes40 default complete requests (five repeats of each of the eight
+original cases, ten samples per shape), all before four separately profiled
+requests. Each side checks91542 exact output IDs and final texts in44 requests;
+the shared guest's representative eight-case counter remains16644 and is not
+relabeled as the total. Default median complete HTTP/SSE latency, milliseconds:
+
+| Shape | New, n=10 | Control, n=10 |
+|---|---:|---:|
+| 128/128 B1 | 169.920 | 171.270 |
+| 128/128 B64 | 351.251 | 355.080 |
+| 64/1 B1 | 1.899 | 2.029 |
+| 512/1 B1 | 4.745 | 4.815 |
+
+All four warm medians now match or improve on control in this symmetric pair.
+These are pre-M5 diagnostics, not final SLO or OS-speedup evidence. The previous
+CRC image's five-cold resume pair5.348/5.782s retains its own binary identity;
+no cold result is transferred to this owner binary. Control and rebuilding
+inputs remain preserved through review and final integration qualification.
+
+Separate profiled B1: GPU decode clock interval167.502ms/127 Steps new versus
+167.896ms/127 control. New owner active-round wall162.543ms overlaps GPU work;
+its stages include net poll26.250ms, send17.711ms, event15.533ms and explicit
+flush0.265ms. Those intervals must not be summed as an exclusive decomposition.
+The old engine/gateway counters are CPU time with different boundaries, including
+busy GPU wait in the engine; gateway TCP1.312ms and detokenizer0.385ms therefore
+cannot be called equivalent owner-wall stages. New AOT detokenizer time0.150ms.
+B64 profiles contain8256 SSE events in316 nonempty output batches and323 explicit
+owner flushes, including request/control traffic and socket backpressure. These
+are neither128 flushes exactly nor the total NIC notifications: regular polls
+also publish. Default shape medians above precede all profiling clock activation.
+Evidence: merge-drain-cpu-r1 and merge-drain-gpu-r1 under the shared job directory;
+raw measure-*-requests.jsonl records all40 default and4 profile samples per side.
