@@ -39,6 +39,10 @@ fn b1_b5_b64_follow_source_index_and_reduce_policies() {
             assert_eq!((t + n as u64) >> shift, (n / d) as u64);
         }
     }
+    // B64 x128 prefill has8192 embedding rows but only64 output logits rows.
+    assert!(config(EMBEDDING, 8192).build().is_ok());
+    assert!(config(CAST_LOGITS, 8192).build().is_err());
+    assert!(config(EMBEDDING, 1 << 21).build().is_err());
     assert!(config(ARGMAX, 0).build().is_err());
     let mut c = config(CAST_LOGITS, 5);
     c.input += 2;

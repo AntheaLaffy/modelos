@@ -80,12 +80,22 @@ impl TensorKernel {
         if self.rows == 0 {
             return Err(Error::Invalid);
         }
-        let n = self.rows.checked_mul(VOCAB).ok_or(Error::Bounds)?;
-        // This is the uint32-indexed Torch variant. TensorIterator requires
-        // its byte offsets (not only element counts) to fit signed32.
-        if n as u64 * 4 > i32::MAX as u64 {
-            return Err(Error::Bounds);
-        }
+        // Embedding rows include all flattened prefill tokens; they do not
+        // allocate a vocab-sized logits row. Bound the selected kernel's
+        // actual tensor byte extent, rather than imposing logits geometry.
+        let n = if self.kind == EMBEDDING {
+            if self.rows as u64 * 1024 * 2 > i32::MAX as u64 {
+                return Err(Error::Bounds);
+            }
+            0
+        } else {
+            let n = self.rows.checked_mul(VOCAB).ok_or(Error::Bounds)?;
+            // TensorIterator's uint32 variant also bounds byte offsets.
+            if n as u64 * 4 > i32::MAX as u64 {
+                return Err(Error::Bounds);
+            }
+            n
+        };
         pointer(self.input, if self.kind == EMBEDDING { 8 } else { 16 })?;
         pointer(self.output, if self.kind == ARGMAX { 8 } else { 16 })?;
         let mut l = TensorLaunch {
