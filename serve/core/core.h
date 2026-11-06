@@ -15,6 +15,7 @@ struct mos_event {struct mos_handle handle;u32 request;u64 session;u32 token,seq
 struct mos_accounting {u64 live,host,device,admitted,released,peak,steps;};
 int mos_engine_load(void);
 int mos_engine_reserve(const struct mos_work *w,const u32 *prompt);
+int mos_engine_reserve_budget(const struct mos_work *w,const u32 *prompt,u32 output_budget);
 int mos_engine_batch(u32 phase,u32 count,const struct mos_work *w,u32 *out);
 int mos_engine_release(const struct mos_work *w);
 int mos_engine_unload(void);
@@ -34,6 +35,7 @@ int mos_engine_prefix(u32 op,const struct mos_work *w);
 int mos_init(u32 round_robin);
 int mos_admit(u64 session,u32 id,const u32 *prompt,u32 count,u32 budget,u64 now,struct mos_handle *h);
 struct mos_submission {const u32 *prompt;u32 id,count,budget;};
+int mos_engine_admit_check(u32 count,const struct mos_submission *items);
 int mos_admit_batch(u64 session,u32 count,const struct mos_submission *items,u64 now,struct mos_handle *handles);
 u32 mos_admission_capacity(void);
 int mos_advance(struct mos_event *event);

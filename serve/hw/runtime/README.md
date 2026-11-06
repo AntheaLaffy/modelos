@@ -93,3 +93,11 @@ and the default image gate pass through the shared GPU suite. The diagnostic
 pair shows substantial regressions under this initial policy; see
 `../../../docs/conformance.md`. Full offload and many-model M5 remain unqualified;
 no baseline setup changes.
+
+Admission reserves the exact prompt plus output budget in the shared KV slot
+ledger before a Request becomes runnable. Its release returns those credits.
+An atomic HTTP batch whose demand exceeds the entire ledger is rejected with
+413; demand that fits the pool but conflicts with live Requests is retryable.
+This avoids accepting a batch that later runs out of KV during a native Step.
+The source-forward ABI is unchanged; the owner C adapter adds budget-aware
+reservation and atomic preflight alongside the legacy reservation entry point.

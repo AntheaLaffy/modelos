@@ -32,6 +32,7 @@ static struct {
     unsigned frames_used,words,ops,quantum,count;
     u32 release;
     u32 last[64],owners[64],positions[64],prompt[64][1024],slot[64][SOURCE_SEQUENCE];
+    u32 credits[64],reserved_slots;
     struct mos_work work[64];u32 ends[64];
     bool used[SOURCE_KV_SLOTS];
     u64 times[16];
@@ -313,13 +314,29 @@ static int source_load(void) {
     pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=28 layers=28 rm_linked=0 captured_graph=0\n",weight_bytes);
     return 0;
 }
-static int source_reserve(const struct mos_work *w,const u32 *prompt) {
+static int source_admit_check(u32 count,const struct mos_submission *items) {
+    if(!source_model.live || !count || count>64 || !items)return -EINVAL;
+    u64 need=0;
+    for(unsigned i=0;i<count;i++) {
+        if(!items[i].count || items[i].count>1024 || !items[i].budget || items[i].budget>128)return -EINVAL;
+        need+=(u64)items[i].count+items[i].budget-1;
+    }
+    if(need>SOURCE_KV_SLOTS-1)return -EMSGSIZE;
+    return need>SOURCE_KV_SLOTS-1-source_model.reserved_slots?-ENOSPC:0;
+}
+static int source_reserve_budget(const struct mos_work *w,const u32 *prompt,u32 budget) {
     unsigned owner=w->handle.slot;
     if(!source_model.live || owner>=64 || !w->request || source_model.owners[owner] ||
-       !w->count || w->count>1024 || !prompt)return -EINVAL;
+       !w->count || w->count>1024 || !prompt || !budget || budget>128)return -EINVAL;
     for(unsigned i=0;i<w->count;i++)if(prompt[i]>=151936)return -EINVAL;
+    u32 need=w->count+budget-1;
+    if(need>SOURCE_KV_SLOTS-1-source_model.reserved_slots)return -ENOSPC;
+    source_model.credits[owner]=need;source_model.reserved_slots+=need;
     memcpy(source_model.prompt[owner],prompt,w->count*4);source_model.owners[owner]=w->request;
     source_model.positions[owner]=0;return 0;
+}
+static int source_reserve(const struct mos_work *w,const u32 *prompt) {
+    return source_reserve_budget(w,prompt,128);
 }
 static int source_release(const struct mos_work *w) {
     unsigned owner=w->handle.slot;
@@ -332,6 +349,8 @@ static int source_release(const struct mos_work *w) {
         if(slot) {if(slot>=SOURCE_KV_SLOTS || !source_model.used[slot])return -EINVAL;
             source_model.used[slot]=false;source_model.slot[owner][i]=0;}
     }
+    if(!source_model.credits[owner] || source_model.credits[owner]>source_model.reserved_slots)return -EINVAL;
+    source_model.reserved_slots-=source_model.credits[owner];source_model.credits[owner]=0;
     source_model.owners[owner]=source_model.positions[owner]=0;return 0;
 }
 static int source_prefill_quantum(u32 requested,u32 count,const struct mos_work *w) {
@@ -352,6 +371,7 @@ static int source_submit(u32 phase,u32 count,const struct mos_work *w) {
         unsigned length=phase?1:min(w[i].count-w[i].position,source_model.quantum);
         if(length>SOURCE_ROWS-rows || length>SOURCE_SEQUENCE-w[i].position)return -ENOSPC;
         rows+=length;source_model.last[i]=rows-1;source_model.ends[i]=w[i].position+length;
+        if(source_model.ends[i]>source_model.credits[owner])return -ENOSPC;
     }
     u64 *ids=source_meta_cpu(f->ids),*positions=source_meta_cpu(f->positions),*slots=source_meta_cpu(f->slots);
     u64 *indices=source_meta_cpu(f->indices);u32 *lengths=source_meta_cpu(f->lengths),*indptr=source_meta_cpu(f->indptr);

@@ -236,6 +236,12 @@ def guest(root, side, cold=False, *, cold_full_text=False):
             assert vm.record["vhost_verified"]
             r["qemu_start_monotonic_ns"] = vm.record["qemu_start_monotonic_ns"]
             r["resume_monotonic_ns"] = vm.record["guest_resume_monotonic_ns"]
+            if not cpu and role and not cold and boot["build"].get("gpu_admission_budget"):
+                import importlib
+
+                r["admission_rejection"] = importlib.import_module(
+                    "serve.gpu-native.gpu"
+                ).admission_check(vm, ORACLE.cases)
             cases = (
                 [ORACLE.cases[0]] * 8
                 if cpu

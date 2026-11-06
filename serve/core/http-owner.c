@@ -328,24 +328,26 @@ static int parse_body(unsigned index) {
     c->phase = TOKENIZE;
     return 0;
 }
+static int reject_admission(struct owner_connection *c) {
+    for (unsigned j = 0; j < c->count; j++) {
+        mos_owner_text_drop(c->ids[j]);
+    }
+    static const char body[] = "{\"error\":\"batch exceeds model admission capacity\"}";
+    c->tx_have =
+        scnprintf(c->tx, sizeof(c->tx),
+                  "HTTP/1.1 413 Content Too Large\r\nContent-Type: application/json\r\n"
+                  "Content-Length: %zu\r\nConnection: close\r\n\r\n%s",
+                  sizeof(body) - 1, body);
+    c->tx_sent = 0;
+    c->phase = RESPONSE;
+    c->tx_final = c->read_eof = true;
+    c->count = c->pipeline_have = 0;
+    return 1;
+}
 static int admit(unsigned index) {
     struct owner_connection *c = &clients[index];
-    if (c->count > mos_admission_capacity()) {
-        for (unsigned j = 0; j < c->count; j++) {
-            mos_owner_text_drop(c->ids[j]);
-        }
-        static const char body[] = "{\"error\":\"batch exceeds model admission capacity\"}";
-        c->tx_have =
-            scnprintf(c->tx, sizeof(c->tx),
-                      "HTTP/1.1 413 Content Too Large\r\nContent-Type: application/json\r\n"
-                      "Content-Length: %zu\r\nConnection: close\r\n\r\n%s",
-                      sizeof(body) - 1, body);
-        c->tx_sent = 0;
-        c->phase = RESPONSE;
-        c->tx_final = c->read_eof = true;
-        c->count = c->pipeline_have = 0;
-        return 1;
-    }
+    if (c->count > mos_admission_capacity())
+        return reject_admission(c);
     unsigned at = 4;
     for (unsigned j = 0; j < c->count; j++) {
         u32 *w = c->wire + at;
@@ -355,6 +357,8 @@ static int admit(unsigned index) {
     }
     int status =
         mos_admit_batch(c->session, c->count, submissions, ktime_get_ns(), c->handles);
+    if (status == -EMSGSIZE)
+        return reject_admission(c);
     if (status == -ENOSPC || status == -EBUSY)
         return 0;
     if (status)

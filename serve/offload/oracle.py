@@ -76,6 +76,7 @@ def prepare(output, disk, *, immutable_disk=False):
     return dict(
         bundle=str(output), sha256=tree_digest(output), disk=str(disk), disk_sha256=digest(disk),
         immutable_disk=immutable_disk,
+        immutable_runtime=True,
     )
 
 
@@ -86,7 +87,10 @@ def freeze(config, storage):
     if not disk.is_relative_to("/workspaces") or not disk.is_file():
         raise ValueError("Offload source timing disk must stay on the local Workspace volume")
     target, frozen_disk = storage / "offload-runtime", storage / "offload-pack.raw"
-    snapshot_tree(source, target)
+    immutable_runtime = config.get("immutable_runtime", False)
+    if type(immutable_runtime) is not bool:
+        raise ValueError("immutable_runtime must be a producer boolean")
+    snapshot_tree(source, target, immutable=immutable_runtime)
     if tree_digest(target) != config["sha256"]:
         raise ValueError("Offload source runtime changed while freezing")
     immutable = config.get("immutable_disk", disk.name == config["disk_sha256"] + ".raw")

@@ -31,6 +31,12 @@ int mos_engine_reserve(const struct mos_work *w, const u32 *prompt) {
     fixture_slots[w->handle.slot] = true;
     return 0;
 }
+int mos_engine_reserve_budget(const struct mos_work *w,const u32 *prompt,u32 budget) {
+    return role_has_gpu?source_reserve_budget(w,prompt,budget):mos_engine_reserve(w,prompt);
+}
+int mos_engine_admit_check(u32 count,const struct mos_submission *items) {
+    return role_has_gpu?source_admit_check(count,items):0;
+}
 int mos_engine_release(const struct mos_work *w) {
     if(role_has_gpu)return source_release(w);
     if (w->handle.slot >= 64 || !fixture_slots[w->handle.slot])

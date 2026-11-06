@@ -11,7 +11,7 @@ use objects::*;
 include!(env!("MODELOS_IMAGE_RS"));
 extern "C" {
     fn mos_engine_load() -> i32;
-    fn mos_engine_reserve(w: *const Work, prompt: *const u32) -> i32;
+    fn mos_engine_reserve_budget(w: *const Work, prompt: *const u32, budget: u32) -> i32;
     fn mos_engine_batch(phase: u32, count: u32, w: *const Work, out: *mut u32) -> i32;
     fn mos_engine_release(w: *const Work) -> i32;
     fn mos_engine_prefix(op: u32, w: *const Work) -> i32;
@@ -32,8 +32,11 @@ impl Engine for Gpu {
     fn load(&mut self, _: &Image) -> Result<()> {
         checked(unsafe { mos_engine_load() })
     }
-    fn reserve(&mut self, w: Work, prompt: &[u32], _: u32) -> Result<()> {
-        checked(unsafe { mos_engine_reserve(&w, prompt.as_ptr()) })
+    fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
+        match unsafe { mos_engine_reserve_budget(&w, prompt.as_ptr(), budget) } {
+            -28 => Err(Error::Capacity),
+            status => checked(status),
+        }
     }
     fn run_batch(&mut self, p: Phase, w: &[Work], out: &mut [u32]) -> Result<()> {
         // The current AlpinDale native ABI is B1. Do not pretend a loop is a GPU batch.
@@ -167,6 +170,9 @@ pub unsafe extern "C" fn mos_admit_batch(
         return -22;
     }
     if count as usize > service().admission_capacity() { return -90; }
+    extern "C" { fn mos_engine_admit_check(count: u32, items: *const Submission) -> i32; }
+    let status = mos_engine_admit_check(count, submissions);
+    if status != 0 { return status; }
     if count as usize > service().available_admissions() { return -28; }
     for index in 0..count as usize {
         let item = &*submissions.add(index);

@@ -129,6 +129,12 @@ int main(void) {
     assert(source_emit(NULL,&metadata)==-EINVAL);source_model.pending=false;
     struct mos_work w={.handle={.slot=0},.request=1,.count=3};uint32_t prompt[]={10,20,30},out[1];
     assert(source_reserve(&w,prompt)==0);assert(source_reserve(&w,prompt)==-EINVAL);
+    assert(source_model.reserved_slots==130);
+    struct mos_submission batch[64];
+    for(unsigned i=0;i<64;i++)batch[i]=(struct mos_submission){.count=512,.budget=1};
+    assert(source_admit_check(64,batch)==-EMSGSIZE); /* Never fits, not retryable overload. */
+    for(unsigned i=0;i<64;i++)batch[i]=(struct mos_submission){.count=128,.budget=128};
+    assert(source_admit_check(64,batch)==-ENOSPC); /* Fits an empty pool, existing request owns credits. */
     assert(source_prefill_quantum(64,1,&w)==64);
     forward_error=-ENOSPC;
     assert(source_submit(0,1,&w)==-ENOSPC && posts==0 && !source_model.pending);
@@ -156,6 +162,10 @@ int main(void) {
     for(unsigned i=0;i<4;i++)assert(indices[i]==source_model.slot[0][i]);
     completion=1;assert(source_poll(out)==1 && source_model.positions[0]==4);
     assert(source_release(&w)==0);
+    assert(source_model.reserved_slots==0 && source_admit_check(64,batch)==0);
+    struct mos_work short_request={.handle={.slot=2},.request=10,.count=3};
+    assert(source_reserve_budget(&short_request,prompt,1)==0 && source_model.reserved_slots==3);
+    assert(source_release(&short_request)==0 && source_model.reserved_slots==0);
     /* Chunked prefill references only previous chunks, while qo indexes new
      * rows. A later decode uses all committed prefix and the current token. */
     w.position=0;w.request=2;assert(source_reserve(&w,prompt)==0);

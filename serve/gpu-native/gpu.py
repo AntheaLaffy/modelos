@@ -214,6 +214,33 @@ def freeze_context(config, storage):
     )
 
 
+def admission_check(vm, cases):
+    """Reject an impossible atomic KV demand before any model Step is posted."""
+    import http.client
+    case = next(c for c in cases if c["batch"] == 1 and c["input_length"] == 512)
+    text = case["text"] if isinstance(case["text"], str) else case["text"][0]
+    payload = json.dumps(dict(text=[text] * 33, stream=True,
+                              sampling_params=dict(temperature=0, max_new_tokens=1, ignore_eos=True)))
+    if len(payload.encode()) >= 128 << 10:
+        raise AssertionError("Admission fixture exceeds the HTTP body envelope")
+    log = vm.run_dir / "eval-boot.log"
+    before = log.read_text(errors="replace").count("M6_NATIVE_STEP_POST ")
+    connection = http.client.HTTPConnection(vm.host, 8000, timeout=10)
+    try:
+        connection.request("POST", "/generate", payload, {"Content-Type": "application/json"})
+        response = connection.getresponse()
+        body = response.read()
+        if response.status != 413 or json.loads(body).get("error") != "batch exceeds model admission capacity":
+            raise AssertionError("Impossible KV batch was not rejected before admission")
+    finally:
+        connection.close()
+    if log.read_text(errors="replace").count("M6_NATIVE_STEP_POST ") != before:
+        raise AssertionError("An impossible atomic batch posted model work")
+    return dict(pass_=True, requests=33, input_tokens_each=512, output_budget_each=1,
+                required_slots=16896, total_slots=16384, status=413, model_steps=0,
+                boundary="actual HTTP/tokenizer atomic KV-capacity rejection; following valid requests independently exact-gated")
+
+
 def relocation_summary(log, full=True):
     """Admit sampled copy guards and every required live residency direction.
 
@@ -342,6 +369,9 @@ def replay(job, config, oracle_result, cold=False):
                                  in [(1,128,128),(64,128,128),(1,64,1),(1,512,1)]]
                         if len(cases) != 8:
                             raise AssertionError("Incomplete native model exact corpus")
+                        build = json.loads((job / "inputs.json").read_text())["build"]
+                        if build.get("gpu_admission_budget") and not cold:
+                            result["admission_rejection"] = admission_check(vm, cases)
                         with client_affinity():
                             result["model_cases"] = []
                             for case_index, case in enumerate(cases[:1] if cold else cases):
@@ -370,7 +400,6 @@ def replay(job, config, oracle_result, cold=False):
                                 raise AssertionError("Missing explicit uncaptured batch and length gates")
                             result["full_native_step"] = True
                             result["boundary"] = "source-native full forward exact on retained and explicit uncaptured batch/length cases; no captured whole programs"
-                        build = json.loads((job / "inputs.json").read_text())["build"]
                         if build.get("gpu_relocation"):
                             current = (root / "eval-boot.log").read_text(errors="replace")
                             result["relocation"] = relocation_summary(current, full=not cold)
