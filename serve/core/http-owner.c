@@ -260,10 +260,13 @@ static int parse_header(unsigned index) {
             break;
         line = e;
     }
-    if (!found || !c->length || c->length > BODY_BYTES || c->have - header > c->length)
+    if (!found || !c->length || c->length > BODY_BYTES)
         return -EINVAL;
-    c->body_have = c->have - header;
+    c->body_have = min_t(size_t, c->have - header, c->length);
     memcpy(c->body, head + header, c->body_have);
+    c->pipeline_have = c->have - header - c->body_have;
+    if (c->pipeline_have)
+        memmove(c->header, head + header + c->body_have, c->pipeline_have);
     c->phase = c->body_have == c->length ? PARSE : BODY;
     return 1;
 }
