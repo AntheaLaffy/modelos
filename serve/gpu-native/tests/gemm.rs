@@ -30,7 +30,9 @@ fn new_batch_and_split_workspace_follow_the_source_abi() {
     assert_eq!(i64at(p, 72), 256 - 28 * 3072);
     assert_eq!(i64at(p, 136), -14 * 1024);
     assert_eq!(i64at(p, 160), 0);
-    assert_eq!(&p[256..280], &[0; 24]);
+    assert_eq!(u32at(p, 256), 0x7fc0_0000); // neutral FMAX, not a ReLU threshold
+    assert_eq!(u32at(p, 260), 0x7f80);
+    assert_eq!(&p[264..280], &[0; 16]);
     assert_eq!(&p[312..], &[0; 48]);
     g.rows = 65;
     g.splits = 1;
@@ -100,8 +102,7 @@ for n in json.load(open(sys.argv[1]))['nodes']:
             .map(|b| u8::from_str_radix(std::str::from_utf8(b).unwrap(), 16).unwrap())
             .collect();
         assert_eq!(launch.grid, [v[8] as u32, v[9] as u32, v[10] as u32]);
-        assert_eq!(&launch.parameters[..256], &expected[..256]);
-        assert_eq!(&launch.parameters[280..], &expected[280..]);
+        assert_eq!(launch.parameters.as_slice(), expected.as_slice());
         count += 1;
     }
     assert_eq!(count, 113);

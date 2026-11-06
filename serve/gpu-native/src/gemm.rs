@@ -106,8 +106,12 @@ impl WmmaGemm {
             }
         }
         word(&mut p, 248, 1.0f32.to_bits());
-        // Host scalar mode: beta and all unused scalar/gather/batch pointers
-        // are initialized to zero, never inherited from CUDA stack bytes.
+        // The cuBLAS epilogue applies FMAX(value, threshold): QNaN is its
+        // neutral (no-ReLU) threshold. Zero would clamp negative products.
+        word(&mut p, 256, 0x7fc0_0000);
+        word(&mut p, 260, 0x7f80); // witnessed BF16 +infinity bound
+                                   // Host scalar mode: beta and all scalar/gather/batch pointers
+                                   // are initialized to zero, never inherited from CUDA stack bytes.
         for (at, address) in [
             (280, self.input),
             (288, self.weight),

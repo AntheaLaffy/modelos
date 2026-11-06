@@ -126,9 +126,9 @@ Qwen inference provider; host unit success alone is not a GPU result.
 TN/align8 360-byte Params from live dimensions and tensor addresses. It computes
 iterator strides, tiled geometry and split-K workspace sizes, rather than
 copying a captured Params blob. `mos_native_wmma_parameters` exposes the same
-builder to the owner. Unit coverage compares all active fields and launch grids
-against 113 independent production CUDA records; unused CUDA scalar-pointer
-bytes are initialized to zero. The ABI is specific to this entry, not arbitrary
+builder to the owner. Unit coverage compares all 360 bytes and launch grids against 113 independent
+production CUDA records. The epilogue uses a neutral QNaN FMAX threshold and
+BF16 infinity bound; scalar/gather pointers are initialized to null. The ABI is specific to this entry, not arbitrary
 cuBLAS algorithms. Split-K reduction remains a separate launch.
 
 `fixtures.py prepare --wmma-module MODULE` additionally prepares a fresh B5

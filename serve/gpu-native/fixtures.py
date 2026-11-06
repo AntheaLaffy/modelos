@@ -162,6 +162,7 @@ def wmma_arguments(shape, pointers):
     for base in (120, 184):
         struct.pack_into("<8q", p, base, *[v * n for v in (2, 16, -14, -14, 32, 0, 32, 32)])
     struct.pack_into("<f", p, 248, 1.0)
+    struct.pack_into("<II", p, 256, 0x7FC00000, 0x7F80)
     struct.pack_into("<4Q", p, 280, pointers["input"], pointers["weight"],
                      pointers["output"] + 128, pointers["output"] + 128)
     return bytes(p)
