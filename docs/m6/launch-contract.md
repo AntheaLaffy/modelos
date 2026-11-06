@@ -429,3 +429,21 @@ positions (1048576 bytes) match the original worker coefficient bytes exactly.
 This verifies the model input correction; full native-forward and uncaptured
 shape gates are still required before attributing the earlier token failure
 or qualifying M6.
+
+The serving forward now reuses PyTorch's existing BF16-to-FP32 cast and
+ArgMaxOps<float> kernel binaries, with the source TensorIterator and ReduceConfig
+parameter factories. Its fourteen kernel roles include both upstream sampling
+entries. Any multi-CTA reduction uses owner-held VRAM scratch and counters;
+CAB5 initializes the counters from fenced CPU staging before the actual kernel.
+The fixture-only BF16 sampler is still a loader diagnostic. No serving math
+kernel is hand-written. CPU checks bind every emitted parameter block to the
+actual upstream ELF, including the 1960-byte argmax constant bank, and test
+that pending work prevents staging-counter reuse. Hardware qualification of
+this serving change remains pending.
+
+With source CUDA rotary inputs, the first retained B64 round still fails the
+exact gate: 23 of 64 complete 128-token streams match. Both prior B1 streams
+(128 tokens each) match, and every B64 first token matches. Stock CUDA health
+passes. The rotary correction is therefore an input fix, not a complete
+explanation or resolution of native-model divergence. Exact gates remain
+mandatory; prefill operator composition and reduction policy need further work.

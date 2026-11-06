@@ -40,6 +40,9 @@ fn forward(rows: u32, outputs: u32, splits: u32) -> Forward {
         rope: next(),
         final_norm: next(),
         head: next(),
+        logits_f32: next(),
+        counters: next(),
+        counter_zero: next(),
         layers: core::array::from_fn(|_| Layer {
             input_norm: next(),
             qkv_weight: next(),
@@ -65,7 +68,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
     for (rows, outputs, splits) in [(1, 1, 1), (5, 5, 8), (65, 5, 8), (513, 1, 8), (8192, 64, 1)] {
         let f = forward(rows, outputs, splits);
         let last: Vec<_> = (0..outputs).map(|i| (i + 1) * rows / outputs - 1).collect();
-        let mut seen = [0u32; 13];
+        let mut seen = [0u32; 14];
         let mut copies = 0;
         let mut linear = 0;
         f.build(&last, |op| {
@@ -91,9 +94,9 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                             );
                         }
                         Role::Argmax => {
-                            assert_eq!(wide(k.parameters, 0), f.logits);
-                            assert_eq!(wide(k.parameters, 8), f.tokens);
-                            assert_eq!(word(k.parameters, 16), outputs);
+                            assert_eq!(wide(k.parameters, 1000), f.logits_f32);
+                            assert_eq!(wide(k.parameters, 1008), f.tokens);
+                            assert_eq!(word(k.parameters, 32), outputs);
                         }
                         _ => {}
                     }
@@ -103,6 +106,13 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                     destination,
                     bytes,
                 } => {
+                    if bytes != 2048 {
+                        assert_eq!(source, f.counter_zero);
+                        assert_eq!(destination, f.counters);
+                        assert_eq!(bytes, outputs * 4);
+                        assert_eq!(outputs, 1);
+                        return Ok(());
+                    }
                     assert_eq!(source, f.hidden + last[copies] as u64 * 2048);
                     assert_eq!(destination, f.selected + copies as u64 * 2048);
                     assert_eq!(bytes, 2048);
@@ -126,6 +136,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                 56,
                 28,
                 if splits > 1 { 28 } else { 0 },
+                1,
                 1,
                 1
             ]

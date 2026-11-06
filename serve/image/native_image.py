@@ -87,7 +87,7 @@ def layout(weights, programs):
     names = [r["role"] for r in programs["programs"]]
     expected_programs = {role: entry for role, _, entry, _ in PRODUCTION}
     expected_programs.update(
-        metadata="get_num_kv_splits_triton", argmax="modelos_argmax_bf16", assertfail="__assertfail"
+        metadata="get_num_kv_splits_triton", assertfail="__assertfail"
     )
     if len(names) != len(expected_programs) or set(names) != set(expected_programs):
         raise ValueError("Missing or duplicate native kernel class")

@@ -80,10 +80,22 @@ PRODUCTION = [
         "_ZN8cublasLt19splitKreduce_kernelILi32ELi16Ei13__nv_bfloat16S1_fS1_Lb0ES1_S1_S1_Lb1ELb0ELb0ELb0EEEvNS_18cublasSplitKParamsIT4_EEPKT2_PKT8_PT7_PT3_PKS3_SG_PKT9_S7_PSH_PvlPS3_PiSM_SM_SG_SG_SG_SG_SG_",
         "cb7ede34ccb3a384d2b82284a93f0521b746ef3b0a9e05e76ec5ed5eefe72bb7",
     ),
+    (
+        "cast",
+        "module-203-31.cubin",
+        "_ZN2at6native27unrolled_elementwise_kernelIZZZNS0_23direct_copy_kernel_cudaERNS_18TensorIteratorBaseEENKUlvE1_clEvENKUlvE5_clEvEUlfE_St5arrayIPcLm2EELi4E23TrivialOffsetCalculatorILi1EjESB_NS0_6memory12LoadWithCastILi1EEENSC_13StoreWithCastILi1EEEEEviT_T0_T2_T3_T4_T5_",
+        "56fb0d2b99f11b8fcdcd8e636897419a7cc1fec33a9ef3177e2d136333e2b668",
+    ),
+    (
+        "argmax",
+        "module-203-32.cubin",
+        "_ZN2at6native13reduce_kernelILi512ELi1ENS0_8ReduceOpIfNS0_9ArgMaxOpsIfEEjlLi4ELi4EEEEEvT1_",
+        "14cfcf9a79e7a415c138850f7e309d17b5c5e4944280366105236e788a7bec1f",
+    ),
 ]
 
 
-def collect(production, metadata, argmax, fault):
+def collect(production, metadata, fault):
     entries = [
         dict(
             role=role,
@@ -96,7 +108,6 @@ def collect(production, metadata, argmax, fault):
     ]
     for role, directory, name in [
         ("metadata", metadata, "metadata"),
-        ("argmax", argmax, "argmax"),
         ("assertfail", fault, "fault"),
     ]:
         directory = Path(directory)
@@ -106,7 +117,6 @@ def collect(production, metadata, argmax, fault):
         entry = receipt.get("entry", receipt.get("symbol"))
         expected = dict(
             metadata="get_num_kv_splits_triton",
-            argmax="modelos_argmax_bf16",
             assertfail="__assertfail",
         )[role]
         if entry != expected:
@@ -128,9 +138,7 @@ def collect(production, metadata, argmax, fault):
                 raise ValueError("Unsupported engine metadata specialization")
             extra = dict(max_sequences=maximum, dynamic_shared=receipt["dynamic_shared"])
         else:
-            source = (
-                ROOT / "serve/gpu-native" / ("argmax.ptx.S" if role == "argmax" else "fault.ptx")
-            )
+            source = ROOT / "serve/gpu-native/fault.ptx"
             if digest(source) != receipt["source_sha256"]:
                 raise ValueError("Compiled native program source changed: " + role)
         entries.append(

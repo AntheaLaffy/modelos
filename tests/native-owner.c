@@ -50,7 +50,7 @@ int main(void) {
     assert(source_model.metadata.physical && source_model.frames.physical);
     uint64_t cursor=source_model.metadata.va;
     f->ids=cursor;cursor+=4096;f->positions=cursor;cursor+=4096;f->slots=cursor;cursor+=4096;
-    f->lengths=cursor;cursor+=4096;f->indptr=cursor;cursor+=4096;f->indices=cursor;cursor+=4096;f->tokens=cursor;
+    f->lengths=cursor;cursor+=4096;f->indptr=cursor;cursor+=4096;f->indices=cursor;cursor+=4096;f->tokens=cursor;cursor+=4096;f->counter_zero=cursor;
     struct mos_work w={.handle={.slot=0},.request=1,.count=3};uint32_t prompt[]={10,20,30},out[1];
     assert(source_reserve(&w,prompt)==0);assert(source_reserve(&w,prompt)==-EINVAL);
     assert(source_prefill_quantum(64,1,&w)==64);
@@ -65,7 +65,9 @@ int main(void) {
     struct mos_work other={.handle={.slot=1},.request=9,.count=3};
     assert(source_reserve(&other,prompt)==0);
     assert(source_release(&other)==0); /* Unrelated GPU work owns no slot here. */
+    *(uint32_t *)source_meta_cpu(f->counter_zero)=41;
     assert(source_release(&w)==-EBUSY);assert(source_submit(0,1,&w)==-EBUSY);
+    assert(*(uint32_t *)source_meta_cpu(f->counter_zero)==41);
     assert(source_poll(out)==0 && source_model.positions[0]==0);
     completion=1;*(uint64_t *)source_meta_cpu(f->tokens)=123;
     assert(source_poll(out)==1 && out[0]==123 && source_model.positions[0]==3);

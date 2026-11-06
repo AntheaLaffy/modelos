@@ -6,7 +6,7 @@ use crate::{
     attention::{DecodeAttention, Metadata},
     gemm::WmmaGemm,
     helpers::{Helper, ADD_RMS_NORM, KV_STORE, QK_NORM, RMS_NORM, ROPE, SILU_MUL},
-    tensor::{Bf16Argmax, TensorKernel, EMBEDDING},
+    tensor::{TensorKernel, ARGMAX, CAST_LOGITS, EMBEDDING},
     Error, Result,
 };
 
@@ -26,6 +26,7 @@ pub enum Role {
     SplitK,
     Metadata,
     Argmax,
+    Cast,
 }
 impl Role {
     pub fn name(self) -> &'static str {
@@ -43,6 +44,7 @@ impl Role {
             Self::SplitK => "splitk",
             Self::Metadata => "metadata",
             Self::Argmax => "argmax",
+            Self::Cast => "cast",
         }
     }
 }
@@ -95,6 +97,9 @@ pub struct Forward {
     pub rope: u64,
     pub final_norm: u64,
     pub head: u64,
+    pub logits_f32: u64,
+    pub counters: u64,
+    pub counter_zero: u64,
     pub layers: [Layer; 28],
 }
 /// CUDA launch payload has by-value ABI padding initialized by the source
@@ -418,19 +423,72 @@ impl Forward {
         gemm(
             f.outputs, 151936, 1024, 1, f.selected, f.head, f.logits, f.partial, &mut sink,
         )?;
-        let p = Bf16Argmax {
-            input: f.logits,
-            output: f.tokens,
+        let cast = TensorKernel {
+            kind: CAST_LOGITS,
             rows: f.outputs,
-            columns: 151936,
+            device_cores: 1,
+            max_threads_per_sm: 512,
+            input: f.logits,
+            output: f.logits_f32,
+            weight: 0,
+            workspace: 0,
+            semaphores: 0,
         }
-        .parameters()?;
+        .build()?;
+        let bytes = cast.ranges[..cast.count as usize]
+            .iter()
+            .map(|r| (r[0] + r[1]) as usize)
+            .max()
+            .ok_or(Error::Arguments)?;
+        emit(
+            Role::Cast,
+            &cast.data[..bytes],
+            cast.grid,
+            cast.block,
+            cast.dynamic_shared,
+            &mut sink,
+        )?;
+        // The upstream ReduceConfig policy runs on a one-unit scheduling
+        // budget. Any cross-CTA scratch/counters are real owner-held objects;
+        // the owner stages zeros after the preceding Step fences and CAB5
+        // initializes real VRAM counters before the reduction kernel.
+        let reduce = TensorKernel {
+            kind: ARGMAX,
+            rows: f.outputs,
+            device_cores: 1,
+            max_threads_per_sm: 512,
+            input: f.logits_f32,
+            output: f.tokens,
+            weight: 0,
+            workspace: f.partial,
+            semaphores: f.counters,
+        }
+        .build()?;
+        if reduce.semaphore_bytes != 0 {
+            let bytes = u32::try_from(reduce.semaphore_bytes).map_err(|_| Error::Bounds)?;
+            let (source, destination) = (f.counter_zero, f.counters);
+            let a = source.checked_add(bytes as u64).ok_or(Error::Bounds)?;
+            let b = destination.checked_add(bytes as u64).ok_or(Error::Bounds)?;
+            if source == 0
+                || destination == 0
+                || a > 1 << 57
+                || b > 1 << 57
+                || source < b && destination < a
+            {
+                return Err(Error::Invalid);
+            }
+            sink(Op::Copy {
+                source,
+                destination,
+                bytes,
+            })?;
+        }
         emit(
             Role::Argmax,
-            &p,
-            [f.outputs, 1, 1],
-            [256, 1, 1],
-            0,
+            &reduce.data,
+            reduce.grid,
+            reduce.block,
+            reduce.dynamic_shared,
             &mut sink,
         )
     }

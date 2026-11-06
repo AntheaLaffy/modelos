@@ -8,6 +8,7 @@
 #include "native-image.h"
 #include "native-forward.h"
 #include "native-image-data.h"
+#define SOURCE_KERNELS 14U
 #define SOURCE_FRAMES 512U
 #define SOURCE_FRAME_BYTES 4096U
 #define SOURCE_COMMAND_BYTES 65536U
@@ -23,7 +24,7 @@ static struct {
     struct mos_native_channel channel;
     u64 lease,next_va,ticket;
     struct source_object weights,kv,scratch,frames,metadata,image;
-    struct source_program program[14];
+    struct source_program program[SOURCE_KERNELS+1];
     struct mos_native_forward forward;
     unsigned frames_used,words,ops,quantum,count;
     u32 release;
@@ -33,7 +34,7 @@ static struct {
     u64 times[16];
 } source_model;
 static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm","rope","kv_store",
-    "attention1","attention2","add_rms_norm","silu","splitk","metadata","argmax"};
+    "attention1","attention2","add_rms_norm","silu","splitk","metadata","argmax","cast"};
 static int source_wait_map(u64 ticket) {
     u64 end=role_now_ns()+5ULL*1000000000;
     for (;;) {int rc=mos_role_gpu_poll(ticket);if(rc<0)return rc;if(rc==1)return 0;
@@ -202,10 +203,10 @@ static int source_load(void) {
     const struct mos_native_program_source *fault=NULL;
     for(unsigned i=0;i<ARRAY_SIZE(native_program_sources);i++)if(!strcmp(native_program_sources[i].role,"assertfail"))fault=&native_program_sources[i];
     if(!fault || !fault->function_only)return -EINVAL;
-    rc=source_program_load(13,fault,0);if(rc)return rc;
+    rc=source_program_load(SOURCE_KERNELS,fault,0);if(rc)return rc;
     size_t offset;const u8 *elf=role_va(source_model.image.physical+fault->offset);
     rc=mos_native_function_offset(elf,fault->bytes,(const u8 *)"__assertfail",12,&offset);if(rc)return rc;
-    u64 fault_va=source_model.program[13].object.va+offset;
+    u64 fault_va=source_model.program[SOURCE_KERNELS].object.va+offset;
     for(unsigned i=0;i<ARRAY_SIZE(source_roles);i++) {
         const struct mos_native_program_source *input=NULL;
         for(unsigned j=0;j<ARRAY_SIZE(native_program_sources);j++)
@@ -259,17 +260,17 @@ static int source_load(void) {
     SOURCE_BUFFER(gate_up,(u64)SOURCE_ROWS*12288);SOURCE_BUFFER(activation,(u64)SOURCE_ROWS*6144);
     SOURCE_BUFFER(mid,(u64)SOURCE_ROWS*16*8*128*4);SOURCE_BUFFER(lse,(u64)SOURCE_ROWS*16*8*4);
     SOURCE_BUFFER(partial,(u64)SOURCE_ROWS*1024*8*2);SOURCE_BUFFER(selected,64*2048);
-    SOURCE_BUFFER(logits,64*151936*2);
+    SOURCE_BUFFER(logits,64*151936*2);SOURCE_BUFFER(logits_f32,64*151936*4);SOURCE_BUFFER(counters,4096);
 #undef SOURCE_BUFFER
     cursor=0;
 #define SOURCE_META(field,bytes) do {f->field=source_meta(&cursor,bytes);if(!f->field)return -ENOSPC;} while(0)
     SOURCE_META(ids,SOURCE_ROWS*8);SOURCE_META(positions,SOURCE_ROWS*8);SOURCE_META(slots,SOURCE_ROWS*8);
     SOURCE_META(lengths,SOURCE_ROWS*4);SOURCE_META(indptr,(SOURCE_ROWS+1)*4);
     SOURCE_META(indices,(u64)SOURCE_ROWS*SOURCE_SEQUENCE*8);SOURCE_META(splits,SOURCE_ROWS*4);
-    SOURCE_META(uneven,4096);SOURCE_META(tokens,64*8);
+    SOURCE_META(uneven,4096);SOURCE_META(tokens,64*8);SOURCE_META(counter_zero,64*4);
 #undef SOURCE_META
     source_model.used[0]=true;source_model.live=true;
-    pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=13 layers=28 rm_linked=0 captured_graph=0\n",weight_bytes);
+    pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=14 layers=28 rm_linked=0 captured_graph=0\n",weight_bytes);
     return 0;
 }
 static int source_reserve(const struct mos_work *w,const u32 *prompt) {
@@ -335,6 +336,9 @@ static int source_submit(u32 phase,u32 count,const struct mos_work *w) {
     }
     int rc=source_reset_stream();if(rc)return rc;
     f->rows=rows;f->outputs=count;
+    /* Reused upstream multi-CTA argmax counters are inputs, not completion
+     * fences. Never clear them while a preceding Step can still write them. */
+    memset(source_meta_cpu(f->counter_zero),0,count*4);
     rc=mos_native_model_forward(f,source_model.last,count,NULL,source_emit);
     if(rc) {source_model.ops=0;return rc;}
     memcpy(source_model.work,w,count*sizeof(*w));source_model.count=count;
@@ -365,7 +369,7 @@ static int source_unload(void) {
     int rc=m3_native_channel_release(source_model.lease,mos_native_put(&source_model.channel));if(rc)return rc;
     struct source_object *objects[]={&source_model.scratch,&source_model.kv,&source_model.metadata,&source_model.weights};
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_retire_object(objects[i]);if(rc)return rc;}
-    for(unsigned i=14;i;i--){rc=source_retire_object(&source_model.program[i-1].object);if(rc)return rc;}
+    for(unsigned i=SOURCE_KERNELS+1;i;i--){rc=source_retire_object(&source_model.program[i-1].object);if(rc)return rc;}
     rc=source_retire_object(&source_model.frames);if(rc)return rc;
     if(source_model.image_held){rc=role_gpu_image_put();if(rc)return rc;}
     memset(&source_model,0,sizeof(source_model));return 0;
