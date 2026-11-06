@@ -54,7 +54,7 @@ def capture(root, config):
         "-kernel",
         config["kernel"],
         "-append",
-        "nokaslr console=ttyS0 earlyprintk=serial,ttyS0,115200,keep panic=-1",
+        "nokaslr console=ttyS0 earlyprintk=serial,ttyS0,115200 panic=-1",
     ]
     with Path("/workspaces/gpu.lock").open("a") as reservation:
         fcntl.flock(reservation, fcntl.LOCK_EX)
