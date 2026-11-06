@@ -2,6 +2,7 @@
 #include "kernel-memory.h"
 #include "platform.h"
 #include "strata-storage.h"
+#include "../offload/moves.h"
 u64 role_linear_phys, role_table_phys, role_tokenizer_phys, role_tokenizer_bytes;
 const u32 *role_fixture_input, *role_fixture_output;
 unsigned role_fixture_inputs, role_fixture_outputs;
@@ -48,7 +49,7 @@ static struct {
     u64 start, end;
 } claims[14];
 static unsigned claim_count;
-static int claim(u64 p, u64 bytes) {
+static int claim(u64 p, u64 bytes, bool resident) {
     extern char _end[];
     if (!bytes || p < role_pa(_end) || p >= ROLE_DIRECT_LIMIT ||
         bytes > ROLE_DIRECT_LIMIT - p || !role_ram_contains(p, bytes))
@@ -57,7 +58,7 @@ static int claim(u64 p, u64 bytes) {
         if (p < claims[i].end && claims[i].start < p + bytes)
             return -EINVAL;
     claims[claim_count++] = (typeof(claims[0])){p, p + bytes};
-    return mos_role_memory_import(p, bytes, 4);
+    return resident ? mos_role_memory_import(p, bytes, 4) : 0;
 }
 int role_gpu_image_load(void) {
     static_assert(sizeof(image) == 512);
@@ -95,7 +96,7 @@ int role_gpu_image_load(void) {
             rc = -EINVAL;
             goto out;
         }
-        if (a->reserved || claim(a->physical, a->bytes)) {
+        if (a->reserved || claim(a->physical, a->bytes, true)) {
             rc = -EINVAL;
             goto out;
         }
@@ -112,10 +113,16 @@ int role_gpu_image_load(void) {
         rc = -EINVAL;
         goto out;
     }
+    rc = mos_offload_image_bind(disk);
+    if (rc)
+        goto out;
     for (unsigned i = 0; i < image.segments; i++) {
         struct segment *s = &image.segment[i];
         if (s->reserved || s->pad || s->physical & 511 || !s->sector ||
-            claim(s->physical, ALIGN(s->bytes, 512))) {
+            !s->bytes || s->bytes > ~0ULL - 511 ||
+            claim(s->physical, ALIGN(s->bytes, 512), false) ||
+            s->sector > ~0ULL / 512 ||
+            mos_offload_image_reserve(i, s->sector * 512, s->physical, ALIGN(s->bytes, 512))) {
             rc = -EINVAL;
             goto out;
         }
@@ -124,9 +131,8 @@ int role_gpu_image_load(void) {
         struct segment *s = &image.segment[i];
         if (!role_has_gpu && (s->kind == 3 || s->kind == 4))
             continue;
-        u64 rounded = ALIGN(s->bytes, 512);
         u64 begin = role_now_ns();
-        rc = mos_strata_disk_read(disk, s->sector, role_va(s->physical), rounded);
+        rc = mos_offload_image_load(i);
         if (rc)
             goto out;
         u64 read_end = role_now_ns();
@@ -159,12 +165,15 @@ int role_gpu_image_load(void) {
             m3_boot_end = m3_boot_begin + s->bytes;
         } else if (s->kind == 5) {
             rc = offload_expert_probe(role_va(s->physical), s->bytes);
+            if (!rc)
+                rc = offload_cold_object_probe(disk, s->sector * 512, role_va(s->physical));
             if (rc)
                 goto out;
         } else {
             rc = -EINVAL;
             goto out;
         }
+        pr_info("ROLE_GPU_DISK_MOVE slot=%u shared_object_memory=1 step=1\n", i);
         pr_info("ROLE_GPU_DISK kind=%u bytes=%llu elapsed_ns=%llu read_ns=%llu crc_ns=%llu "
                 "crc32=pass\n",
                 s->kind, s->bytes, crc_end - begin, read_end - begin, crc_end - read_end);
@@ -173,6 +182,7 @@ int role_gpu_image_load(void) {
              ? 0
              : -EINVAL;
 out:
+    mos_offload_image_unbind();
     mos_strata_disk_close(disk);
     return rc;
 }

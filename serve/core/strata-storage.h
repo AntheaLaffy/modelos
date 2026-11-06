@@ -9,11 +9,13 @@ struct mos_strata_io_stats {
 };
 #ifdef CONFIG_MODELOS_ROLE_BOOT
 struct mos_strata_disk_completion {u64 cookie;int result;};
+u64 mos_strata_disk_bytes(struct mos_strata_disk *);
+u32 mos_strata_disk_read_limit(struct mos_strata_disk *);
 /* No waits, allocation or IRQs. post: 0 accepted, -16 busy, negative error.
  * poll: 0 pending, 1 fenced (result may fail), negative means no known fence.
  * Each post is <=1 MiB and the negotiated device segment limit, sector aligned,
- * into contiguous admitted RAM. The unaligned object transport below keeps its
- * independent <=65024-byte slice bound and fixed 64 KiB bounce buffer.
+ * into contiguous admitted RAM. Aligned object reads use that same negotiated
+ * limit. The unaligned transport keeps its independent <=65024-byte slice bound and fixed 64 KiB bounce buffer.
  * One owner, no mixing blocking read/close while a DMA is in flight. */
 /* Byte-addressed disk -> RAM model-object transport, including bounded bounce
  * staging for unaligned rows. A completion fences the entire object slice. */
