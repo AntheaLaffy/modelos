@@ -11,11 +11,33 @@ import urllib.request
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from serve.eval.guest import launch, client_affinity, vendor, STOP
 from serve.eval.result import digest, save
+from serve.eval.artifacts import verify
+from serve.eval.process import stop_group, own_descendants
+
+
+def served_model(base, cfg):
+    """Use the canonical owner's readiness contract, not an unsupported API."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    if cfg["engine"] == "modelos":
+        model = cfg.get("served_model")
+        if not isinstance(model, str) or not model:
+            raise ValueError("ModelOS perf requires pinned served_model in the manifest")
+        with opener.open(base + "/server_info", timeout=2) as reply:
+            data = json.load(reply)
+        if not isinstance(data.get("internal_states"), list):
+            raise ValueError("Malformed ModelOS readiness response")
+        return model
+    with opener.open(base + "/v1/models", timeout=2) as reply:
+        model = json.load(reply)["data"][0]["id"]
+    if not isinstance(model, str) or not model:
+        raise ValueError("Missing baseline model identity")
+    return model
 
 
 def execute(job, inputs):
     """Take the GPU lock outside the disposable benchmark child, as for gates."""
     config = inputs["perf"]
+    verify(config)
     if config["engine"] != "modelos" and not config.get("payload"):
         import shutil
         from serve.eval.stock import prepare, payload
@@ -65,9 +87,7 @@ def guest(job):
     result = dict(pass_=False, diagnostic=True)
     child = None
     try:
-        for artifact in cfg["artifacts"]:
-            if digest(artifact["path"]) != artifact["sha256"]:
-                raise ValueError("Perf input changed: " + artifact["path"])
+        verify(cfg)
         for key in [
             "engine",
             "python",
@@ -88,11 +108,13 @@ def guest(job):
         # a missing pinned Python/engine package fails instead of hanging a VM.
         client = Path(__file__).with_name("perf_client.py")
         with (job / "client.log").open("w") as log:
+            own_descendants()
             child = subprocess.Popen(
                 [cfg["python"], str(client), str(job)],
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 env=dict(os.environ, MODELOS_GATE_LIBRARY=str(job / "libmodelos_gate.so")),
+                start_new_session=True,
             )
             deadline = time.monotonic() + 120
             while not (job / "client-ready.json").exists():
@@ -114,15 +136,13 @@ def guest(job):
                 timing_disk=disk,
                 lock_held=True,
             ) as vm:
-                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
                 base = f"http://{vm.host}:8000"
                 deadline = time.monotonic() + 600
                 while True:
                     try:
-                        with opener.open(base + "/v1/models", timeout=2) as reply:
-                            model = json.load(reply)["data"][0]["id"]
+                        model = served_model(base, cfg)
                         break
-                    except OSError:
+                    except (OSError, ValueError, KeyError, IndexError, TypeError):
                         if vm.poll() is not None or time.monotonic() > deadline:
                             raise RuntimeError(
                                 "Perf HTTP readiness failed; see guest/eval-boot.log"
@@ -150,13 +170,8 @@ def guest(job):
     except BaseException as error:
         result["error"] = repr(error)
     finally:
-        if child is not None and child.poll() is None:
-            child.terminate()
-            try:
-                child.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait()
+        if child is not None:
+            stop_group(child)
         result["vendor_after"] = hex(vendor())
         if result["vendor_after"] == "0xffff":
             STOP.write_text("ModelOS real vendor ffff; last guest " + str(job) + "\n")
