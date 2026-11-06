@@ -333,9 +333,12 @@ still requires the strict retained and uncaptured-shape GPU gates.
 
 The optional `native_kernel.matmul_inventory` input points to a hash-pinned
 `matmul_inventory.prepare` CUPTI-tool receipt. The same stock CUDA guest can
-then inventory 49 ordinary Torch BF16 linear shapes before any original-worker
+then inventory 57 ordinary Torch BF16 linear shapes before any original-worker
 oracle. Only that child process receives `LD_PRELOAD`; worker commands and
-baseline settings remain unchanged. The committed hook caps saved modules at
+baseline settings remain unchanged. Each shape is warmed and synchronized,
+then the actual CUfunction's compiler parameter ranges are queried outside
+CUPTI callbacks. This disambiguates same-named entries with different module
+ABIs; a name match alone is insufficient. The committed hook caps saved modules at
 2 GiB, and the producer rejects incomplete argument metadata, missing shapes
 or more than 3 GiB of output. Inputs are hardlinked and rehashed; submission
 cleanup retains only results/receipts. This is an offline kernel/ABI learning

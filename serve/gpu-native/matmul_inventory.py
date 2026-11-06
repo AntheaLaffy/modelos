@@ -13,7 +13,7 @@ from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-ROWS = (1, 5, 16, 64, 65, 128, 129, 325, 513, 1024, 8192)
+ROWS = (1, 3, 5, 16, 64, 65, 128, 129, 325, 387, 513, 1024, 8192)
 LINEARS = (("qkv", 4096, 1024), ("output", 1024, 2048),
            ("gate_up", 6144, 1024), ("down", 1024, 3072), ("head", 151936, 1024))
 
@@ -71,6 +71,48 @@ def freeze(config, storage):
     return result
 
 
+def bind_observed_functions(output, bound):
+    """Query the real driver only after a warm CUDA call/synchronize returned.
+
+    CUDA APIs must never run from CUPTI callbacks. This uses the actual
+    CUfunction to disambiguate identical entry names in different modules.
+    """
+    import ctypes as c
+    driver=c.CDLL("libcuda.so.1")
+    hook=c.CDLL(os.environ["LD_PRELOAD"])
+    query=driver.cuFuncGetParamInfo
+    query.argtypes=[c.c_void_p,c.c_size_t,c.POINTER(c.c_size_t),c.POINTER(c.c_size_t)]
+    query.restype=c.c_int
+    attr=driver.cuFuncGetAttribute
+    attr.argtypes=[c.POINTER(c.c_int),c.c_int,c.c_void_p]
+    attr.restype=c.c_int
+    bind=hook.modelos_bind_function_layout
+    bind.argtypes=[c.c_void_p,c.c_char_p,c.c_int,c.c_int,c.POINTER(c.c_uint),c.c_uint]
+    bind.restype=c.c_int
+    for file in Path(output).glob("cupti-*.jsonl"):
+        for line in file.read_text().splitlines():
+            record=json.loads(line)
+            if record["event"]!="launch" or record["phase"]!="warm" or record["function"] in bound:
+                continue
+            function=record["function"]
+            layout=[]
+            for ordinal in range(257):
+                offset,size=c.c_size_t(),c.c_size_t()
+                status=query(function,ordinal,c.byref(offset),c.byref(size))
+                if status==1:  # CUDA_ERROR_INVALID_VALUE ends ordinal list.
+                    break
+                if status!=0 or ordinal==256:
+                    raise ValueError("Driver argument query failed")
+                layout.extend([offset.value,size.value])
+            registers,shared=c.c_int(),c.c_int()
+            if not layout or attr(c.byref(registers),4,function) or attr(c.byref(shared),1,function):
+                raise ValueError("Driver function metadata unavailable")
+            if bind(function,record["name"].encode(),registers.value,shared.value,
+                    (c.c_uint*len(layout))(*layout),len(layout)//2):
+                raise ValueError("Actual driver parameter binding rejected")
+            bound.add(function)
+
+
 def workload(output):
     """Run original Torch linear calls. CUPTI is enabled only for this process."""
     import torch
@@ -80,6 +122,7 @@ def workload(output):
     if os.environ.get("MODELOS_KERNEL_CAPTURE") != str(output):
         raise ValueError("Missing isolated CUPTI capture destination")
     torch.manual_seed(1)
+    bound=set()
     for kind, n, k in LINEARS:
         weight = torch.randn((n, k), device="cuda", dtype=torch.bfloat16)
         # The head only receives the current Request count; never generate an
@@ -89,6 +132,11 @@ def workload(output):
             (output / "phase").write_text("input\n")
             x = torch.randn((m, k), device="cuda", dtype=torch.bfloat16)
             torch.cuda.synchronize()
+            (output / "phase").write_text("warm\n")
+            warm=functional.linear(x,weight)
+            torch.cuda.synchronize()
+            bind_observed_functions(output,bound)
+            del warm
             (output / "phase").write_text(f"{kind}:m{m}:n{n}:k{k}\n")
             y = functional.linear(x, weight)
             torch.cuda.synchronize()
@@ -128,7 +176,7 @@ def summarize(output):
             or len({p["index"] for p in params})!=len(params)):
             raise ValueError("Incomplete linear argument metadata")
     workload_result = json.loads((output / "workload.json").read_text())
-    if workload_result.get("pass_") is not True:
+    if workload_result.get("pass_") is not True or workload_result.get("shapes") != len(expected):
         raise ValueError("Original Torch workload failed")
     result = dict(format="modelos-source-matmul-inventory-v1", pass_=True,
                   boundary="offline kernel/argument inventory; no native arithmetic or model gate",

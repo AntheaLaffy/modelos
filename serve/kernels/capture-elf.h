@@ -63,6 +63,22 @@ void modelos_bind_function(void *function,const void *blob,size_t bytes,const ch
  if(k){struct function_info *f=calloc(1,sizeof(*f));f->function=function;f->info=k;f->next=function_infos;function_infos=f;}
  pthread_mutex_unlock(&lock);
 }
+/* Driver-param metadata may be bound OUTSIDE every CUDA/CUPTI callback,
+ * after a warm call has returned. Same mangled names can occur in modules
+ * with different ABIs; the actual CUfunction, not a name, is authoritative. */
+int modelos_bind_function_layout(void *function,const char *name,int registers,
+                                int shared,const unsigned *layout,unsigned count) {
+ if(!function||!name||!*name||registers<1||registers>255||shared<0||!layout||!count||count>256)return -1;
+ for(unsigned i=0;i<count;i++)if(!layout[2*i+1]||layout[2*i]>4096||layout[2*i+1]>4096-layout[2*i])return -1;
+ struct kernel_info *k=calloc(1,sizeof(*k));struct function_info *f=calloc(1,sizeof(*f));
+ if(!k||!f){free(k);free(f);return -1;}
+ k->name=strdup(name);if(!k->name){free(k);free(f);return -1;}
+ k->registers=registers;k->shared=shared;k->count=count;
+ for(unsigned i=0;i<count;i++)k->params[i]=(struct parameter){layout[2*i],layout[2*i+1]};
+ f->function=function;f->info=k;
+ pthread_mutex_lock(&lock);k->next=kernel_infos;kernel_infos=k;f->next=function_infos;function_infos=f;pthread_mutex_unlock(&lock);
+ return 0;
+}
 static struct kernel_info *find_kernel(void *function,const char *name) {
  for(struct function_info *f=function_infos;f;f=f->next)if(f->function==function)return f->info;
  struct kernel_info *found=NULL;

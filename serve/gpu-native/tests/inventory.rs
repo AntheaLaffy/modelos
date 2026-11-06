@@ -30,8 +30,8 @@ with tempfile.TemporaryDirectory() as t:
    records.append(dict(event='launch',phase=f'{kind}:m{rows}:n{n}:k{k}',parameters=[dict(index=0,offset=0,size=8,hex='00'*8)]))
  log=out/'cupti-1.jsonl'
  log.write_text('\n'.join(map(json.dumps,records)))
- (out/'workload.json').write_text(json.dumps(dict(pass_=True,shapes=49)))
- result=m.summarize(out);assert result['pass_'] and len(result['launches'])==49
+ (out/'workload.json').write_text(json.dumps(dict(pass_=True,shapes=57)))
+ result=m.summarize(out);assert result['pass_'] and len(result['launches'])==57
  (out/'inventory.json').unlink()
  log.write_text('\n'.join(map(json.dumps,records[:-1])))
  try:m.summarize(out)
@@ -50,4 +50,62 @@ with tempfile.TemporaryDirectory() as t:
         .status()
         .unwrap()
         .success());
+}
+
+#[test]
+fn actual_function_handles_disambiguate_same_named_module_entries() {
+    let code = r#"
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <assert.h>
+static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
+#include "capture-elf.h"
+int main(void) {
+ unsigned a[]={0,8},b[]={0,16,16,8},c[]={0,4,8,8,16,8};
+ assert(modelos_bind_function_layout((void*)1,"same",24,0,a,1)==0);
+ assert(modelos_bind_function_layout((void*)2,"same",42,16,b,2)==0);
+ assert(find_kernel((void*)1,"same")->count==1);
+ assert(find_kernel((void*)2,"same")->count==2);
+ assert(find_kernel((void*)3,"same")==NULL);
+ assert(modelos_bind_function_layout((void*)3,"same",30,0,c,3)==0);
+ assert(find_kernel((void*)3,"same")->params[1].offset==8);
+ assert(find_kernel((void*)3,"same")->params[2].size==8);
+ assert(modelos_bind_function_layout((void*)3,"same",30,0,c,0)!=0);
+ unsigned bad[]={4096,8};
+ assert(modelos_bind_function_layout((void*)3,"same",30,0,bad,1)!=0);
+ assert(find_kernel((void*)3,"same")->count==3);
+ return 0;
+}
+"#;
+    let dir = std::env::temp_dir().join(format!("modelos-function-schema-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let include = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../kernels");
+    let src = dir.join("check.c");
+    let binary = dir.join("check");
+    std::fs::write(&src, code).unwrap();
+    assert!(std::process::Command::new("cc")
+        .args([
+            "-std=gnu11",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-O2",
+            "-pthread",
+            "-I"
+        ])
+        .arg(include)
+        .arg(src)
+        .arg("-o")
+        .arg(&binary)
+        .status()
+        .unwrap()
+        .success());
+    assert!(std::process::Command::new(binary)
+        .status()
+        .unwrap()
+        .success());
+    std::fs::remove_dir_all(dir).unwrap();
 }
