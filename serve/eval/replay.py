@@ -145,7 +145,7 @@ def run(job, config, activation, *, measure, harness):
             )
             row["smoke_pass"] = (
                 row["complete"] == len(cases)
-                and row["exact_streams"] == len(cases)
+                and row["gate_policy"]["pass_"]
                 and row["per_token_sse_qualified"]
             )
             row["qualified"] = (

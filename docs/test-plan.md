@@ -260,7 +260,8 @@ P99.9 latency or final-table claims.
 
 For a short path check, set `replay_smoke: 4` (allowed 1–8). It selects only the
 first rows, skips the entire fixed-shape matrix, prepares independent references,
-warms once and replays once. It requires complete/exact/per-token responses but
+warms once and replays once. It requires complete/per-token responses and the shared open-loop gate policy,
+including reported exact mismatches and both goodputs, but
 records `diagnostic=true`, `qualified=false`, `dispatch_qualified=false` and no
 SLO qualification. Observed dispatch error is retained, never promoted from this
 smoke. The Azure input is `serve/eval/traces/smoke.jsonl`; this check is not a
