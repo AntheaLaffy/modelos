@@ -175,7 +175,8 @@ Poll the actual payload with an acquire fence before reading results.
 Captured cache policy bytes differ (e.g. 0x0f versus 0xcf at bits 479:472).
 CUDA's dependent/latch invalidations are part of that choice, not dead bits.
 The conservative native builder invalidates data, instruction and constants,
-uses CWD SYS membar and a SYS-membar completion release; this policy has
+uses CWD L1_SYSMEMBAR (value 1) and a SYS-membar completion release; the
+captured value 3 means L1_MEMBAR, not SYS scope. This policy has
 **unit coverage only**, not hardware qualification yet. Method 0x21c supports
 instruction bit 0, data bit 4, constant bit 12; 0x1698 is the NO_WFI form.
 Neither NO_WFI nor descriptor publication substitutes for a dependency fence.
@@ -198,22 +199,47 @@ completion, host FIFO completion and completion of a dependent kernel chain.
 | cuBLAS calling convention | Separate item: cubin loading is insufficient. The observed GEMM takes a 360-byte CUTLASS Params struct; split-K reduction has a 60-byte leading struct plus many pointers/scalars. Learn dimensions, strides, tiles, alpha/beta, workspace/counters and epilogue fields per selected algorithm, with relocation/global constants and all reduction launches. A captured struct for one shape is not an arbitrary-shape ABI. Closed binaries remain local. |
 | Sampling / copies / Step | Torch iterator/reduction structs or open compatible compiled entries; complete reductions and copies; explicit per-Op releases and cross-channel acquires; retain every Program, tensor and KV mapping until its last fence. |
 
-## Hardware acceptance dependency
+## Hardware acceptance and current evidence
 
-`serve/hw/runtime/README.md` and `serve/platform/objects.h` require a
-**producer-reserved physical VRAM arena** plus an Image-reserved VA interval.
-They explicitly say the current production Image has not declared that arena.
-The standalone M3 cubin's spare 1 MiB is a different bring-up fixture, not a
-reservation in the merged Qwen Image. Free-looking BAR space, gaps between
-captured mappings and temporary overwriting of model/firmware storage are not
-valid substitutes. The native library deliberately does not guess a pool.
+The owner contract requires a producer-reserved physical VRAM arena, a reserved
+VA interval and an exclusive, quiescent compute-channel lease. The native module
+never infers ownership from BAR gaps or overwrites a captured model allocation.
+The standalone M3 integer fixture belongs to a different bring-up.
 
-To run steps 3/4 on the one image, its placement/bring-up producer must export
-the owned physical interval and reserved VA interval, carry them through the
-single build, and connect the inherited idle compute channel to the native
-module. Then register the arena with the existing owner allocator, allocate
-and map Program/CB/QMD/output objects, poll the MMU fence, and post native
-launches. Submit through `./modelos test gpu` and its existing runner/flock;
-use `/workspaces/.agent-state/lanes/local/m6.wait` with that job's done marker.
-Until these inputs exist, a unit pass or compiling `native_affine` is not a
-native launch pass. No GPU acceptance result is claimed here.
+The merged-image producer now has a paired ownership witness:
+`/workspaces/modelos/jobs/trim-owner-producer-r2/done.json`. It explicitly retains
+64 MiB physical VRAM at `0x2f8a00000` and reserves the entire 64 MiB VA interval
+at `0x4000000000`. Both captures agree; the typed plan SHA256 is
+`b973245b8abf269b1039c5a58abe97829fef2acc37effa85e34d17e514fcbd7f`.
+The first producer attempt returned `0x600000000000`, outside the current root
+QMD/GPFIFO envelope; no address was truncated. Producer captures establish
+ownership and initialization only, not native kernel execution.
+
+M6 source `4985338` passes the full `./modelos test unit` framework at
+`/workspaces/m6/unit-native-ready/result.json`: the loader is checked against
+15 production entries and 123 parameters, alongside the open compiled cubin,
+channel, C ABI, geometry and strict byte-gate checks. The one native-linked
+image at integration source `2fa1726` also passes full CPU acceptance, including
+5% network loss and negative-image cases, in `trim-native-cpu-r1`. CPU acceptance
+does not exercise GPU mappings or launch descriptors.
+
+The stock Linux CUDA oracle for the production stage-2 cubin passes at the new
+3x16x1 grid, with 12,288 output bytes and exact guards. Output SHA256 is
+`b247636762dc29eedcfd7efc5be16343cb0f40cbf9422525cf831db495ddd4b6`;
+`/workspaces/modelos/jobs/m6-native-oracle-r1/native-cuda/data/cuda-output.bin`
+retains those bytes. This is the same compiled entry, not another implementation.
+Its reference acquisition uses the existing GPU runner, not launch capture.
+
+The first integrated GPU attempt, `trim-native-owner-r1`, activates the owner
+but fails at the initial channel lease with `-EBUSY`, before any native Op is
+posted. The subsequent stock CUDA health guest passes. Native affine and
+production-kernel equality therefore remain **unqualified**. A loaded image,
+unit pass, ownership witness or successful CUDA oracle is not a native pass.
+
+The fixture allocates Program/CB/QMD/push objects from owned VRAM and maps
+coherent RAM Objects for inputs, output and the release word. It publishes only
+after MMU fences, checks the GPU-written release before reading output, and
+retires mappings through their unmap fences before returning the final producer
+cursor. A timeout retains its storage and channel lease until reset. Submit
+acceptance through `./modelos test gpu` and its existing runner/flock; use
+`/workspaces/.agent-state/lanes/local/m6.wait` with the queued job's end marker.

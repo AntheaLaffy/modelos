@@ -73,7 +73,7 @@ static int upload(const struct native_object *o, const u8 *data, size_t bytes) {
     }
     return m3_gpu_flush();
 }
-static bool guard(const u8 *data, size_t bytes) {
+static bool native_guard(const u8 *data, size_t bytes) {
     for (size_t i = 0; i < bytes; i++) if (data[i] != 0xa5) return false;
     return true;
 }
@@ -160,7 +160,7 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     }
     if (rc != 1) return rc;
     const u8 *data = role_va(output->physical);
-    if (!guard(data, c->guard) || !guard(data + c->guard + c->output_bytes,
+    if (!native_guard(data, c->guard) || !native_guard(data + c->guard + c->output_bytes,
         output->bytes - c->guard - c->output_bytes)) return -EIO;
     if (!c->attention) {
         const u32 *words = (const u32 *)(data + c->guard);
