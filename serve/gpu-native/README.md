@@ -256,3 +256,16 @@ the remaining production call and fresh sizes through8192, bringing decode ABI
 coverage to15 entries/371 calls. These are CPU checks, not a full native Step
 or a GPU qualification of the copy entry. Retain `mos_native_copy_parameters`
 in the canonical partial-link roots when connecting the native Step.
+
+Component acceptance keeps computation, input/guard checks and real GPU releases
+before service readiness. The GPU mappings, scratch objects and channel lease
+still retire at their fences. It copies the two larger output tensors into
+small CPU-only receipt objects retained until VM exit, rather than printing all
+bytes through the serial port during startup. After timed requests and idle
+accounting, the same GPU suite reads those immutable RAM bytes using the shared
+launcher's existing QMP connection. It bounds every read to the frozen guest's
+low RAM, retains raw binary files and checks full bytes against CUDA, including
+guards and case/release identity. Hashes only protect those saved receipts;
+they do not replace the CUDA byte comparison. The historical serial-byte logs
+remain readable by this same gate. No VM hardware, request clock or baseline
+setup is changed.

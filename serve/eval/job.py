@@ -318,6 +318,11 @@ def guest(root, side, cold=False):
                         raise RuntimeError("NMI print/halt failed")
                     r["nmi_print_halt_cores"] = 8
             r["matched_tokens"] = sum(c["tokens"] for c in r["cases"])
+            if not cpu and role and boot.get("native_kernel"):
+                import importlib
+
+                native = importlib.import_module("serve.gpu-native.gpu")
+                r["native_output"] = native.collect(vm)
             r["pass_"] = True
     except BaseException as error:
         r["error"] = repr(error)
@@ -430,6 +435,7 @@ def run(job):
                                 (root / "eval-boot.log").read_text(errors="replace"),
                                 inputs["native_kernel"],
                                 r["native_kernel"]["oracle"],
+                                output_dir=root,
                             )
                 if suite == "cpu":
                     from tests.image import negative_images

@@ -30,6 +30,12 @@ struct native_run {
     struct native_object object[M6_FIXTURE_MAX_OBJECTS];
     unsigned count;
 };
+/* Diagnostic receipts are CPU-only model objects, held until this VM exits.
+ * Preserve bytes after the GPU objects have retired, so the shared launcher
+ * can read them through QMP after the timed requests instead of boot-time
+ * per-character serial output. No GPU fence or exact comparison is omitted. */
+static struct mos_object_id native_results[3];
+static bool native_result_live[3];
 static int map_wait(u64 ticket) {
     u64 end = role_now_ns() + 5ULL * 1000000000;
     for (;;) {
@@ -226,18 +232,23 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     } else {
         unsigned total = c->guard * 2 + c->output_bytes;
         const char *tag = c->wmma_shape ? "M6_NATIVE_WMMA" : "M6_NATIVE_STAGE2";
-        const char *bytes_tag = c->wmma_shape ? "M6_NATIVE_WMMA_BYTES" : "M6_NATIVE_BYTES";
         pr_info("%s_BEGIN bytes=%u cubin=%s\n", tag, total, c->sha);
-        const char *digits = "0123456789abcdef";
-        for (unsigned at = 0; at < total; at += 128) {
-            char hex[257]; unsigned bytes = min_t(unsigned, 128, total - at);
-            for (unsigned i = 0; i < bytes; i++) {
-                hex[2 * i] = digits[data[at + i] >> 4];
-                hex[2 * i + 1] = digits[data[at + i] & 15];
-            }
-            hex[bytes * 2] = 0;
-            pr_info("%s offset=%u hex=%s\n", bytes_tag, at, hex);
-        }
+        if (c->kind >= ARRAY_SIZE(native_results) || native_result_live[c->kind] || total > 65536)
+            return -EINVAL;
+        rc = mos_role_ram_alloc(0, ALIGN(total, 4096), 4096, &native_results[c->kind]);
+        if (rc) return rc;
+        u64 physical, capacity; u32 tier;
+        rc = mos_role_object_location(native_results[c->kind], &physical, &capacity, &tier);
+        if (rc) return rc;
+        /* Frozen Q35 RAM below the producer's 1-GiB boot arena, never MMIO.
+         * The host applies this same bound before issuing pmemsave. */
+        if (tier || capacity < total || physical < 0x100000 || physical >= 0x40000000 ||
+            total > 0x40000000-physical) return -EINVAL;
+        memcpy(role_va(physical), data, total);
+        wmb();
+        native_result_live[c->kind] = true;
+        pr_info("M6_NATIVE_RESULT kind=%u physical=%llx bytes=%u retained_ram=1\n",
+                c->kind, physical, total);
         pr_info("%s_END release=%u expected=%u\n", tag, *release, launch.release_value);
     }
     /* Every Op has completed. Retire mappings only through their MMU fences;

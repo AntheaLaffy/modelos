@@ -107,23 +107,99 @@ def oracle(job, config):
         raise
 
 
-def compare_bytes(log, manifest, oracle_result, tag, bytes_tag):
+def collect(vm):
+    """Read immutable, fenced receipt bytes after requests/idle accounting.
+
+    The compute outputs, mappings and channel have already retired. Only the
+    small CPU receipt objects remain. QMP reads RAM without suspending a GPU
+    holder or changing any VM/device setup; no hashes replace byte comparison.
+    """
+    log = (vm.run_dir / "eval-boot.log").read_text(errors="replace")
+    records = re.findall(
+        r"M6_NATIVE_RESULT kind=(\d+) physical=([0-9a-f]+) bytes=(\d+) retained_ram=1", log
+    )
+    if not records:
+        return None  # historical serial-byte fixtures remain readable
+    outputs = {}
+    for kind, physical, size in records:
+        kind, physical, size = int(kind), int(physical, 16), int(size)
+        if (
+            kind not in (1, 2)
+            or str(kind) in outputs
+            or not 0 < size <= 65536
+            or physical < 0x100000
+            or physical + size > 0x40000000
+        ):
+            raise AssertionError("Invalid or duplicate native receipt RAM range")
+        path = vm.run_dir / f"native-output-{kind}.bin"
+        if path.exists():
+            raise AssertionError("Native output receipt already exists")
+        reply = vm.qmp(
+            "human-monitor-command",
+            {"command-line": f"pmemsave 0x{physical:x} {size} {json.dumps(str(path))}"},
+        )
+        if reply or not path.is_file() or path.stat().st_size != size:
+            raise AssertionError("Incomplete native RAM output receipt")
+        outputs[str(kind)] = dict(
+            file=path.name, physical=physical, bytes=size, sha256=fixture_module().digest(path)
+        )
+    save(
+        vm.run_dir / "native-output.json",
+        dict(
+            format_version=1,
+            outputs=outputs,
+            boundary="Post-request QMP read of immutable CPU receipt objects; full bytes retained",
+        ),
+    )
+    return outputs
+
+
+def compare_bytes(log, manifest, oracle_result, tag, bytes_tag, output_dir=None):
     """One required case, with separate byte/release identity and no omissions."""
     begin = re.findall(tag + r"_BEGIN bytes=(\d+) cubin=([0-9a-f]{64})", log)
     expected_size = manifest["buffers"]["output"]["bytes"]
-    if (len(begin) != 1 or int(begin[0][0]) != expected_size
-            or begin[0][1] != manifest["cubin_sha256"]):
+    if (
+        len(begin) != 1
+        or int(begin[0][0]) != expected_size
+        or begin[0][1] != manifest["cubin_sha256"]
+    ):
         raise AssertionError("Native case identity or output extent differs: " + tag)
-    output = bytearray(expected_size)
-    seen = bytearray(expected_size)
-    for offset, hexdata in re.findall(bytes_tag + r" offset=(\d+) hex=([0-9a-f]+)", log):
-        at, chunk = int(offset), bytes.fromhex(hexdata)
-        end = at + len(chunk)
-        if not chunk or end > expected_size or any(seen[at:end]):
-            raise AssertionError("Native output overlaps or exceeds its extent")
-        output[at:end], seen[at:end] = chunk, b"\x01" * len(chunk)
-    if not all(seen):
-        raise AssertionError("Native output bytes are missing: " + tag)
+    if "M6_NATIVE_RESULT " in log:
+        if output_dir is None:
+            raise AssertionError("Native RAM output receipt directory missing")
+        kind = 2 if tag == "M6_NATIVE_WMMA" else 1
+        descriptors = re.findall(
+            rf"M6_NATIVE_RESULT kind={kind} physical=([0-9a-f]+) bytes=(\d+) retained_ram=1", log
+        )
+        receipt = json.loads((Path(output_dir) / "native-output.json").read_text())
+        if receipt.get("format_version") != 1:
+            raise AssertionError("Unsupported native RAM receipt")
+        record = receipt["outputs"][str(kind)]
+        if (
+            len(descriptors) != 1
+            or int(descriptors[0][0], 16) != record["physical"]
+            or int(descriptors[0][1]) != expected_size
+            or record["bytes"] != expected_size
+            or record["file"] != f"native-output-{kind}.bin"
+        ):
+            raise AssertionError("Native RAM output identity differs")
+        path = Path(output_dir) / record["file"]
+        if fixture_module().digest(path) != record["sha256"]:
+            raise AssertionError("Native RAM output receipt changed")
+        output = path.read_bytes()
+        if len(output) != expected_size:
+            raise AssertionError("Native RAM output extent differs")
+    else:
+        output = bytearray(expected_size)
+        seen = bytearray(expected_size)
+        for offset, hexdata in re.findall(bytes_tag + r" offset=(\d+) hex=([0-9a-f]+)", log):
+            at, chunk = int(offset), bytes.fromhex(hexdata)
+            end = at + len(chunk)
+            if not chunk or end > expected_size or any(seen[at:end]):
+                raise AssertionError("Native output overlaps or exceeds its extent")
+            output[at:end], seen[at:end] = chunk, b"\x01" * len(chunk)
+        if not all(seen):
+            raise AssertionError("Native output bytes are missing: " + tag)
     end = re.findall(tag + r"_END release=(\d+) expected=(\d+)", log)
     if len(end) != 1 or not int(end[0][0]) or end[0][0] != end[0][1]:
         raise AssertionError("Native GPU release is incomplete: " + tag)
@@ -135,23 +211,32 @@ def compare_bytes(log, manifest, oracle_result, tag, bytes_tag):
     expected = Path(oracle_result["output"]).read_bytes()
     if len(expected) != p["bytes"] or output[lo:hi] != expected:
         raise AssertionError("Native bytes differ from the same cubin under CUDA: " + tag)
-    return dict(pass_=True, status="passed", exact_bytes=p["bytes"], guards_exact=True,
-                grid=manifest["grid"], boundary="native GPU vs identical production cubin on stock CUDA")
+    return dict(
+        pass_=True,
+        status="passed",
+        exact_bytes=p["bytes"],
+        guards_exact=True,
+        grid=manifest["grid"],
+        boundary="native GPU vs identical production cubin on stock CUDA",
+    )
 
 
-def compare(log, config, oracle_result):
+def compare(log, config, oracle_result, output_dir=None):
     """Every case present in the immutable build input must pass exactly."""
     manifest = fixture_module().validate(Path(config["bundle"]))
     m = re.search(r"M6_NATIVE_AFFINE_PASS words=(\d+) matched=(\d+) guards=1 release=(\d+)", log)
     if not m or int(m[1]) != 1739 or int(m[2]) != 1739 or not int(m[3]):
         raise AssertionError("Native affine exact-output/release gate missing")
-    result = compare_bytes(log, manifest, oracle_result, "M6_NATIVE_STAGE2", "M6_NATIVE_BYTES")
+    result = compare_bytes(
+        log, manifest, oracle_result, "M6_NATIVE_STAGE2", "M6_NATIVE_BYTES", output_dir
+    )
     if "wmma" in manifest:
         expected = oracle_result["wmma"]
         if not expected.get("cpu_exact"):
             raise AssertionError("WMMA independent CPU oracle missing")
-        result["wmma"] = compare_bytes(log, manifest["wmma"], expected,
-                                       "M6_NATIVE_WMMA", "M6_NATIVE_WMMA_BYTES")
+        result["wmma"] = compare_bytes(
+            log, manifest["wmma"], expected, "M6_NATIVE_WMMA", "M6_NATIVE_WMMA_BYTES", output_dir
+        )
         result["wmma"]["shape"] = manifest["wmma"]["shape"]
         result["wmma"]["cpu_exact"] = True
     return result
