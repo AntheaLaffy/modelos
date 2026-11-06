@@ -2,6 +2,8 @@
 //! Freestanding profile adapter; the object memory implementation stays in core.
 #![no_std]
 mod gpu;
+#[path = "../../serve/offload/native.rs"]
+mod offload;
 use core::ptr::addr_of_mut;
 use modelos_core::memory::{Kind, Move, ObjectId, ObjectMemory, Range, Tier};
 extern "C" {
@@ -177,6 +179,9 @@ pub unsafe extern "C" fn mos_role_dma_free(address: u64) -> i32 {
 /// CPU-only qualification of E820 RAM above 4 GiB through the same object API.
 #[no_mangle]
 pub unsafe extern "C" fn mos_role_high_ram_probe(address: u64) -> i32 {
+    if offload::probe().is_err() {
+        role_runtime_fault();
+    }
     let m = memory();
     let id = match m.import(
         Kind::Tensor,

@@ -10,6 +10,7 @@ import shutil
 import struct
 import subprocess
 from pathlib import Path
+from serve.offload.prepare import prepare as prepare_offload
 from serve.image.aliases import generate as generate_aliases
 from serve.image.disk import prepare as prepare_disk
 from serve.image.source import source_tree
@@ -102,6 +103,11 @@ core = GPU / "core"
 (core / "freestanding").mkdir(parents=True, exist_ok=True)
 # Compile the canonical Rust source. Identity is the sole generated source.
 shutil.copyfile(M3 / "generic64-core/image.rs", GPU / "image.rs")
+offload_payload, offload_objects, offload_provenance = prepare_offload(REPO, GPU / "offload")
+(GPU / "image.c").write_text(
+    '#include "' + str(REPO / "serve/offload/expert-probe.c") + '"\n'
+    + '#include "' + str(HERE / "image.c") + '"\n'
+)
 # No captured artifact or new GPU kernel is committed. Disk has tokenizer,
 # original program/weights payload, and M3 typed bring-up tape.
 built = json.loads((M3 / "generic64-boot-build-done.json").read_text())
@@ -118,6 +124,7 @@ segments = [
     (2, 0x9800000, OUT / "fixture.bin"),
     (3, 0x100000000, Path(built["payload"])),
     (4, 0x200000000, M3 / "generic64-boot-plan.bin"),
+    (5, 0x600000000, offload_payload),
 ]
 arenas = [
     # Two isolated text instances, each512MiB linear +4MiB table capacity.
@@ -185,6 +192,15 @@ run(
         "--gc-sections",
         *[v for n in roots for v in ["-u", n]],
         OUT / "core-target/x86_64-unknown-none/release/libmodelos_kernel_core.a",
+        *offload_objects,
+        "-u",
+        "mos_strata_dispatch_create",
+        "-u",
+        "mos_strata_dispatch_cpu",
+        "-u",
+        "mos_strata_dispatch_destroy",
+        "-u",
+        "mos_strata_dispatch_phase_rows",
         "-o",
         DATA / "core-runtime.o",
     ]
@@ -204,6 +220,7 @@ run(
         "MODELOS_CORE_SOURCE=" + str(REPO / "serve/core"),
         "MODELOS_NET_SOURCE=" + str(REPO / "serve/net"),
         "MODELOS_ROLE_GPU_SOURCE=" + str(HERE),
+        "KCFLAGS=-I" + str(REPO / "serve/offload") + " -I" + str(GPU / "offload"),
         "-j4",
         "bzImage",
     ]
@@ -243,6 +260,7 @@ receipt.write_text(
             repo=identity["commit"],
             source_identity=identity,
             text_component=text_provenance,
+            offload_component=offload_provenance,
             linux=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=SRC, text=True).strip(),
         ),
         indent=2,

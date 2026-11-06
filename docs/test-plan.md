@@ -22,9 +22,13 @@ prefix; there is no implicit private-prefix dependency.
 | Suite | Existing checks migrated here | Boundary |
 |---|---|---|
 | `unit` | Rust core objects, memory, Step, cancellation/fences and rings; GPU memory/PTE host tests; Python split TCP/SSE, cumulative/delta IDs, wrong/short streams and TRT final text | No VM. Synthetic HTTP fixtures are not model results. Unit affinity is explicitly diagnostic |
-| `cpu` | Eight full exact HTTP streams, compiled 30-second TCP trace, checked response vectors, object moves, changeable roles, high-RAM object, parked workers, idle ticks, eight-core NMI halt; six malformed/no-disk boots | The **same** kernel and disk, GPU absent. Recorded CPU response fixture, not model arithmetic |
+| `cpu` | Eight full exact HTTP streams, compiled 30-second TCP trace, checked response vectors, object moves, changeable roles, high-RAM object, parked workers, idle ticks, eight-core NMI halt; six malformed/no-disk boots | The **same** kernel and disk, GPU absent. Recorded HTTP response fixture plus an exact layer-47 production expert component; no full-model inference |
 | `gpu` | CPU acceptance (including move/role probes) before a short GPU guest; Qwen BF16 complete token and text equality at 128/128 B1 and B64, 64/1 and 512/1, two vectors each | Own original-worker references; no implicit baseline or cold-start series |
 | `perf` | Upstream SGLang `one_batch_server` closed client and compiled Poisson/recorded-arrival generator, original-worker vectors, both exact/non-exact goodput, dispatch and SSE qualification | Plan-shaped diagnostic until feature parity, interleaving, quiet host and all repeat/sample conditions pass |
+
+The same image also runs Step CPU Ops through the role mailbox, at one and two
+workers, and compares 102400 layer-47 production expert output bytes against
+the retained Linux-object oracle. This component gate is not full offload serving.
 
 `cpu --loss 5` adds the old 5% netem loss check and requires observed drops.
 The six rejection cases use the current MOSGPU01 header: header CRC, payload
@@ -136,6 +140,8 @@ built or fetched on a hosted runner:
 | State/family headers and typed bring-up plan | `/workspaces/hw/m3/generic64-boot-build/init/modelos_m3_boot/{state-data.h,family-data.h}` and `/workspaces/hw/m3/generic64-boot-plan.bin` |
 | Captured model/program payload and its qualification manifest | Path named by `/workspaces/hw/m3/generic64-boot-build-done.json` |
 | Tokenizer and compiled text AOT | `/workspaces/models/qwen3-0.6b/hf/tokenizer.json` and components named by `/workspaces/hw/m3/http-components.json` |
+| Retained offload CPU component inputs and independent output oracle | `/workspaces/build/core-step/role-expert/{image.raw,strata-tier-data.h,strata-dispatch-data.h,expert-fixture.json}` |
+| Production CPU source inputs | `/workspaces/build/core-strata/source` and its pinned llama.cpp/musl dependencies, verified by `strata-dispatch-build.py` |
 | Prepared host toolchain layout | `/workspaces/serve/toolchain/usr` and `/workspaces/trim/toolchain/usr` |
 
 Linux source and Rust dependencies have public pins. The qualified capture/AOT

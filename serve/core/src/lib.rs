@@ -3,6 +3,8 @@
 mod objects;
 pub use objects::*;
 pub mod disk;
+#[path = "../../offload/mailbox.rs"]
+pub mod mailbox;
 pub mod memory;
 pub mod step;
 pub mod worker;

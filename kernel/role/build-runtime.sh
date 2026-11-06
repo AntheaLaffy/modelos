@@ -10,6 +10,8 @@ roots=(mos_role_high_ram_probe mos_role_dma_alloc mos_role_dma_free mos_role_ena
        mos_role_memory_add_ram mos_role_memory_import mos_role_memory_free_bytes
        mos_role_move_begin mos_role_move_finish mos_role_memory_add_vram
        mos_role_gpu_init mos_role_vram_alloc mos_role_ram_alloc mos_role_object_free mos_role_gpu_map
+       mos_offload_bind mos_offload_workers mos_offload_tasks
+       mos_offload_stop mos_offload_stopped
        mos_role_gpu_unmap mos_role_gpu_poll mos_role_memory_contains mos_role_object_location)
 flags=()
 for root in "${roots[@]}"; do flags+=(-u "$root"); done
