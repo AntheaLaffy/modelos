@@ -87,5 +87,9 @@ bytes; it does not compare the whole object on the CPU. Full workload ID/text
 and both objects' residency directions are separate GPU acceptance requirements.
 Host allocator/PTE/C-ABI tests and the actual C owner with explicit simulated
 completions pass, including stale tickets, backpressure, cancellation, corrupted
-copy samples and version/identity retention. Real serving relocation remains
-unqualified until the unified GPU suite passes; no baseline setup changes.
+copy samples and version/identity retention. Real serving relocation is qualified at `d090822c`:14 moves covering both
+objects/directions,16644 retained plus243 uncaptured exact IDs/final texts,
+and the default image gate pass through the shared GPU suite. The diagnostic
+pair shows substantial regressions under this initial policy; see
+`../../../docs/conformance.md`. Full offload and many-model M5 remain unqualified;
+no baseline setup changes.
