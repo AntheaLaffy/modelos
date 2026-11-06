@@ -329,3 +329,14 @@ accepts no launch records. All 112 original prefill calls match byte for byte,
 and the four ELF entries load, rebind and pass QMD resource admission at a new
 row count. Those CPU checks are ABI evidence only; the complete native model
 still requires the strict retained and uncaptured-shape GPU gates.
+
+
+The optional `native_kernel.matmul_inventory` input points to a hash-pinned
+`matmul_inventory.prepare` CUPTI-tool receipt. The same stock CUDA guest can
+then inventory 49 ordinary Torch BF16 linear shapes before any original-worker
+oracle. Only that child process receives `LD_PRELOAD`; worker commands and
+baseline settings remain unchanged. The committed hook caps saved modules at
+2 GiB, and the producer rejects incomplete argument metadata, missing shapes
+or more than 3 GiB of output. Inputs are hardlinked and rehashed; submission
+cleanup retains only results/receipts. This is an offline kernel/ABI learning
+producer, with no model state dump, native arithmetic pass or timed result.

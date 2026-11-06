@@ -505,7 +505,8 @@ def enqueue(job, inputs, wait, commit):
     ]
     if inputs.get("native_kernel"):
         names += ["serve/gpu-native/gpu.py", "serve/gpu-native/fixtures.py",
-                  "serve/gpu-native/model_oracle.py", "serve/eval/baselines.py"]
+                  "serve/gpu-native/model_oracle.py", "serve/gpu-native/matmul_inventory.py",
+                  "serve/kernels/capture.c", "serve/kernels/capture-elf.h", "serve/eval/baselines.py"]
     if inputs.get("offload_oracle"):
         names += ["serve/offload/oracle.py", "serve/core/strata-bench.py"]
     if inputs.get("native_producer"):

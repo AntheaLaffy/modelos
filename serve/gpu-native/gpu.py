@@ -36,6 +36,8 @@ def freeze(config, storage):
     if tree_digest(target) != pin:
         raise ValueError("Native fixture changed during submission snapshot")
     result = dict(bundle=str(target), sha256=pin)
+    if config.get("matmul_inventory"):
+        result["matmul_inventory"] = importlib.import_module("serve.gpu-native.matmul_inventory").freeze(config["matmul_inventory"],storage)
     if config.get("rotary_oracle") is not None:
         if type(config["rotary_oracle"]) is not bool:
             raise ValueError("Invalid source rotary producer selection")
@@ -345,6 +347,11 @@ def oracle_script(root, data, config):
     # This is the accepted stock OS payload. No baseline CPU/RAM/NIC setup is
     # selected here; the shared launcher applies the existing small profile.
     commands = [shlex.join(["/usr/bin/python3", str(script), "cuda-oracle", str(data)])]
+    if config.get("matmul_inventory"):
+        tool=config["matmul_inventory"]
+        commands.append(shlex.join(["/workspaces/venvs/perf-sglang/bin/python",
+            str(Path(__file__).with_name("matmul_inventory.py")),"produce",str(data/"matmul-inventory"),
+            "--manifest",tool["manifest"],"--sha256",tool["sha256"]]))
     if config.get("rotary_oracle"):
         commands.append(shlex.join(["/workspaces/venvs/perf-sglang/bin/python",
             str(Path(__file__).with_name("model_oracle.py")), "--rotary-output", str(data / "rotary")]))
@@ -395,6 +402,14 @@ def oracle(job, config):
         result = json.loads((data / "cuda-oracle.json").read_text())
         if not result["pass_"] or not result["guards_exact"]:
             raise AssertionError("CUDA oracle did not pass")
+        if config.get("matmul_inventory"):
+            inventory=json.loads((data/"matmul-inventory/inventory.json").read_text())
+            if inventory.get("pass_") is not True:
+                raise AssertionError("Matmul kernel inventory incomplete")
+            result["matmul_inventory"]={"shapes":inventory["workload"]["shapes"],
+                "launches":len(inventory["launches"]),"bytes":inventory["bytes"],
+                "receipt_sha256":fixture_module().digest(data/"matmul-inventory/inventory.json"),
+                "boundary":inventory["boundary"]}
         if fixture_module().digest(data / "cuda-output.bin") != result["output_sha256"]:
             raise AssertionError("CUDA output changed")
         for kind in ("wmma", "argmax"):
