@@ -188,8 +188,8 @@ Captured cache policy bytes differ (e.g. 0x0f versus 0xcf at bits 479:472).
 CUDA's dependent/latch invalidations are part of that choice, not dead bits.
 The conservative native builder invalidates data, instruction and constants,
 uses CWD L1_SYSMEMBAR (value 1) and a SYS-membar completion release; the
-captured value 3 means L1_MEMBAR, not SYS scope. This policy has
-**unit coverage only**, not hardware qualification yet. Method 0x21c supports
+captured value 3 means L1_MEMBAR, not SYS scope. This policy passes the native
+affine hardware gate below; production attention equality remains unqualified. Method 0x21c supports
 instruction bit 0, data bit 4, constant bit 12; 0x1698 is the NO_WFI form.
 Neither NO_WFI nor descriptor publication substitutes for a dependency fence.
 
@@ -242,11 +242,29 @@ The stock Linux CUDA oracle for the production stage-2 cubin passes at the new
 retains those bytes. This is the same compiled entry, not another implementation.
 Its reference acquisition uses the existing GPU runner, not launch capture.
 
-The first integrated GPU attempt, `trim-native-owner-r1`, activates the owner
-but fails at the initial channel lease with `-EBUSY`, before any native Op is
-posted. The subsequent stock CUDA health guest passes. Native affine and
-production-kernel equality therefore remain **unqualified**. A loaded image,
-unit pass, ownership witness or successful CUDA oracle is not a native pass.
+The first integrated attempts activate the owner but stop before posting at
+an unqualified USERD GPGet equality check. The owner now records each submitted
+tail and advances its completed tail only after the root and every graph
+completion fence. The native serial path uses the same actual release proof.
+No GPGet value is fabricated.
+
+Native step 3 passes in the one image at integration source `9efdedd5`, kernel
+SHA256 `a4253e6fd70175b839618d65db29acda29f10f0234f4da60e79395cc105fd89a`:
+`native_affine`, built from the retained open source without capturing/running
+it under CUDA, executes grid 19x1x1 and block 96x1x1 with fresh pointer/count/
+scale/bias arguments. All 1,739 words exactly equal `37*i+11`; guards and actual
+GPU release 73 pass. Program, constants, QMD and pushbuffer are newly allocated
+and mapped owner VRAM. Mapping retirement and channel return complete before
+ordinary Qwen serving, whose existing HTTP/SSE gate also passes.
+
+Native step 4 executes the identical production attention cubin at grid 3x16x1;
+guards and actual release 74 pass. Its byte-exact CUDA comparison **fails**:
+the first 128 of 6,144 BF16 elements are `0x0001`, while the other 6,016 match
+exactly. This localized mismatch remains under investigation; numerical
+acceptance is not relaxed. The complete GPU-suite result is therefore failed,
+and neither production native equality nor a complete native Qwen Step is
+claimed. `trim-native-gpu-r5/done.json` records these boundaries. Unit passes,
+ownership witnesses and CUDA oracles remain distinct from native execution.
 
 The fixture allocates Program/CB/QMD/push objects from owned VRAM and maps
 coherent RAM Objects for inputs, output and the release word. It publishes only
