@@ -38,6 +38,15 @@ not declared immutable. Capture reserves 512 MiB at 1 GiB and 2 GiB at
 unused space, including the tape window, is not reclaimed yet. These bounds
 are not measured model usage, and no RAM-capacity gain is claimed.
 
+The next native producer requests a separate 2-GiB contiguous VRAM object
+and a 32-GiB VA reservation at `0x4000000000`. Both must actually be returned
+by RM in the producer guest before record41 is emitted. A failed allocation,
+short/shifted extent or absent channel emits no ownership record. The mock-RM
+contract test checks these conditions; it does not establish GPU ownership.
+Retained 64-MiB placements and the pinned control Image stay unchanged. The
+larger placement requires fresh paired captures and replay/consumer gates;
+editing the old manifest or treating a VA hole as a reservation is forbidden.
+
 The compiler preserves actual staged MCTP pages, ordered CPU writes, physical
 GPU writes/copies, firmware boot, PCI configuration and gating polls. It types
 live timers and queue cursors. SYS-unmap and GPU-output observations are not

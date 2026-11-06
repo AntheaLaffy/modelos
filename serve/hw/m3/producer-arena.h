@@ -3,7 +3,12 @@
 #include "class/cl50a0.h"
 #include "placement.h"
 static NV_STATUS m3_reserve_owner_arena(struct l1_context *c) {
-    const u64 bytes = 64ULL << 20, alignment = 2ULL << 20;
+    /* A fresh native producer reserves capacity for weights/KV as well as
+     * command storage. These are independent RM allocations: RAM-backed
+     * objects also need VA, without consuming this physical VRAM pool.
+     * Never enlarge a recorded placement without making these real calls. */
+    const u64 physical_bytes = 2ULL << 30, virtual_bytes = 32ULL << 30;
+    const u64 alignment = 2ULL << 20;
     /* SEND_PCAS_A and GPFIFO root addresses must fit the inherited40-bit
      * transport. Reserve this interval through RM, never truncate a high VA. */
     const u64 va = 0x4000000000ULL;
@@ -24,7 +29,7 @@ static NV_STATUS m3_reserve_owner_arena(struct l1_context *c) {
     physical.flags = NVOS32_ALLOC_FLAGS_ALIGNMENT_FORCE | NVOS32_ALLOC_FLAGS_NO_SCANOUT;
     physical.attr = (NVOS32_ATTR_PHYSICALITY_CONTIGUOUS << 27) |
                     (NVOS32_ATTR_COHERENCY_WRITE_COMBINE << 29);
-    physical.size = bytes;
+    physical.size = physical_bytes;
     physical.alignment = alignment;
     physical.numaNode = -1;
     NV_STATUS status = l1_alloc(c, c->device, &fb_handle, 0x40, &physical, sizeof(physical));
@@ -32,8 +37,8 @@ static NV_STATUS m3_reserve_owner_arena(struct l1_context *c) {
             physical.offset, physical.size, physical.attr, fb_handle);
     if (status != NV_OK)
         return status;
-    if (!fb_handle || physical.size != bytes || physical.offset & (alignment - 1) ||
-        physical.offset >= (32ULL << 30) || bytes > (32ULL << 30) - physical.offset ||
+    if (!fb_handle || physical.size != physical_bytes || physical.offset & (alignment - 1) ||
+        physical.offset >= (32ULL << 30) || physical_bytes > (32ULL << 30) - physical.offset ||
         ((physical.attr >> 27) & 3) != NVOS32_ATTR_PHYSICALITY_CONTIGUOUS)
         return NV_ERR_INVALID_ARGUMENT;
     /* NV50_MEMORY_VIRTUAL actually reserves this interval in the selected VA
@@ -44,7 +49,7 @@ static NV_STATUS m3_reserve_owner_arena(struct l1_context *c) {
     virtual.flags = NVOS32_ALLOC_FLAGS_VIRTUAL | NVOS32_ALLOC_FLAGS_EXTERNALLY_MANAGED |
                     NVOS32_ALLOC_FLAGS_FIXED_ADDRESS_ALLOCATE |
                     NVOS32_ALLOC_FLAGS_ALIGNMENT_FORCE | NVOS32_ALLOC_FLAGS_FORCE_DEDICATED_PDE;
-    virtual.size = bytes;
+    virtual.size = virtual_bytes;
     virtual.alignment = alignment;
     virtual.offset = va;
     virtual.hVASpace = vas;
@@ -54,8 +59,8 @@ static NV_STATUS m3_reserve_owner_arena(struct l1_context *c) {
             virtual.offset, virtual.size, va_handle, vas);
     if (status != NV_OK)
         return status;
-    if (!va_handle || virtual.offset != va || virtual.size != bytes ||
-        virtual.offset >= (1ULL << 40) || bytes > (1ULL << 40) - virtual.offset)
+    if (!va_handle || virtual.offset != va || virtual.size != virtual_bytes ||
+        virtual.offset >= (1ULL << 40) || virtual_bytes > (1ULL << 40) - virtual.offset)
         return NV_ERR_INVALID_ADDRESS;
     struct m3_owner_placement placement = {M3_OWNER_PLACEMENT_VERSION,
                                            physical.offset,
