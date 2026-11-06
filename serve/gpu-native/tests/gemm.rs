@@ -107,3 +107,82 @@ for n in json.load(open(sys.argv[1]))['nodes']:
     }
     assert_eq!(count, 113);
 }
+
+#[test]
+fn reduction_uses_actual_partitions_and_bounds_partial_indexing() {
+    let mut g = shape();
+    g.rows = 65;
+    let r = g.reduction().unwrap();
+    assert_eq!(r.grid, [32, 5, 1]);
+    assert_eq!(u32at(&r.parameters, 12), 65);
+    assert_eq!(u32at(&r.parameters, 36), 65 * 1024);
+    assert_eq!(u32at(&r.parameters, 40), 16);
+    assert_eq!(r.argument(0).unwrap().len(), 60);
+    assert_eq!(r.argument(1).unwrap(), g.output.to_le_bytes());
+    assert_eq!(r.argument(4).unwrap(), g.source.to_le_bytes());
+    assert_eq!(r.argument(5).unwrap(), [0; 8]);
+    assert_eq!(r.argument(6).unwrap(), [0; 8]);
+    assert!(r.argument(21).is_err());
+    g.inner = 1024;
+    g.splits = 17;
+    let r = g.reduction().unwrap();
+    assert_eq!(u32at(&r.parameters, 40), 16); // requested17, actual16
+    g.rows = 1_000_000;
+    assert!(g.reduction().is_err());
+    g = shape();
+    g.splits = 1;
+    assert!(g.reduction().is_err());
+}
+#[test]
+fn production_reductions_match_live_companion_geometry_without_cuda_stack_pointers() {
+    let path = "/workspaces/kernels/20261103T040556Z-compose-batch/schedule.json";
+    if !std::path::Path::new(path).exists() {
+        eprintln!("SKIP external splitK CUDA corpus absent; portable geometry checks still run");
+        return;
+    }
+    let script = r#"import json,struct,sys
+last=None
+for n in json.load(open(sys.argv[1]))['nodes']:
+ if 'cutlass_80_wmma' in n['entry']:last=bytes.fromhex(n['parameters'][0]['hex'])
+ if 'splitKreduce' not in n['entry']:continue
+ p=bytearray(224)
+ for a in n['parameters']:p[a['offset']:a['offset']+a['size']]=bytes.fromhex(a['hex'])
+ assert struct.unpack_from('<I',p,44)[0]==0
+ p[96:112]=bytes(16) # p44=0: conditional device-scalar dereference is disabled
+ print(' '.join(map(str,[*struct.unpack_from('<III',last),struct.unpack_from('<I',last,32)[0],*struct.unpack_from('<4Q',last,280),*n['grid']])),p.hex())
+"#;
+    let output = std::process::Command::new("python3")
+        .args(["-c", script, path])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let mut count = 0;
+    for line in std::str::from_utf8(&output.stdout).unwrap().lines() {
+        let f: Vec<_> = line.split_whitespace().collect();
+        let v: Vec<u64> = f[..11].iter().map(|s| s.parse().unwrap()).collect();
+        let g = WmmaGemm {
+            rows: v[0] as u32,
+            columns: v[1] as u32,
+            inner: v[2] as u32,
+            splits: v[3] as u32,
+            input: v[4],
+            weight: v[5],
+            source: v[6],
+            output: v[7],
+        };
+        let l = g.reduction().unwrap();
+        assert_eq!(l.grid, [v[8] as u32, v[9] as u32, v[10] as u32]);
+        let expected: Vec<u8> = f[11]
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|s| u8::from_str_radix(std::str::from_utf8(s).unwrap(), 16).unwrap())
+            .collect();
+        assert_eq!(l.parameters.as_slice(), expected.as_slice());
+        count += 1;
+    }
+    assert_eq!(count, 28);
+}

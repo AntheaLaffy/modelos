@@ -160,8 +160,24 @@ or an occupancy query. The owner may later bound those grids for occupancy.
 These are ABI unit checks, **not GPU/full-Step qualification**. The original
 KV-store binary has an `__assertfail` relocation; its safe resolver or an open
 source replacement remains necessary before that entry can use the C loader.
-Embedding, attention metadata/stage1/prefill, split-K reduction and sampling
+Embedding, attention metadata/stage1/prefill and sampling
 still need native Step integration and their respective gates. The build
 owner must retain `mos_native_helper_parameters` in the partial-link roots
 before a C consumer calls it. GPU qualification is currently held by the
 shared failed-health stop marker; no new runner bypasses that boundary.
+
+
+`WmmaGemm::reduction()` / `mos_native_splitk_parameters` build the cuBLASLt
+BF16 split-K reduction (32x16 threads) from the companion WMMA configuration.
+The source pointer is final output and the WMMA output pointer is partial
+workspace; actual partitions follow rounded K tiles, including when they are
+fewer than requested. Argument0 is 60 bytes, arguments1..20 are 8 bytes at
+64..216. The CUDA scalar pointers are cleared: SASS at entry offsets0x80..0xe0
+loads through them only when parameter44 selects device-scalar mode. Our
+parameter44 is zero, with inline alpha1/beta0. CTAID.X/Y and TID.X/Y index
+columns/rows respectively; parameter36 advances BF16 partial matrices.
+The constructor enforces the binary's signed32 partial-index bounds.
+Unit checks compare 28 production reductions with only the two disabled
+scalar pointers normalized, plus new row counts and nontrivial actual split
+rounding. Hardware execution and exact model gates remain pending; retain
+`mos_native_splitk_parameters` in the canonical partial-link roots to call it.

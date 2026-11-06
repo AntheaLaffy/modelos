@@ -334,3 +334,26 @@ pub unsafe extern "C" fn mos_native_helper_parameters(
         Ok(())
     })())
 }
+
+/// # Safety
+/// config, params(224 bytes), grid(3 words) are valid aligned/disjoint regions.
+/// Config is the preceding split-K WMMA; its source is the final output,
+/// output the partial workspace. Failed calls leave both outputs unchanged.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_splitk_parameters(
+    config: *const crate::gemm::WmmaGemm,
+    params: *mut u8,
+    grid: *mut u32,
+) -> i32 {
+    status((|| {
+        if config.is_null() || params.is_null() || grid.is_null() {
+            return Err(Error::Invalid);
+        }
+        let launch = unsafe { &*config }.reduction()?;
+        unsafe {
+            ptr::copy_nonoverlapping(launch.parameters.as_ptr(), params, 224);
+            ptr::copy_nonoverlapping(launch.grid.as_ptr(), grid, 3);
+        }
+        Ok(())
+    })())
+}

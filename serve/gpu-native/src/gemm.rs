@@ -127,3 +127,73 @@ impl WmmaGemm {
         })
     }
 }
+
+/// The matching cuBLASLt BF16 split-K reduction, scalar host mode. The
+/// companion WMMA writes partials to `output`; reduction writes `source`.
+/// Its actual split count is computed from K, never copied from the request.
+pub struct SplitKLaunch {
+    pub parameters: [u8; 224],
+    pub grid: [u32; 3],
+}
+impl SplitKLaunch {
+    pub fn argument(&self, index: usize) -> Result<&[u8]> {
+        match index {
+            0 => Ok(&self.parameters[..60]),
+            1..=20 => Ok(&self.parameters[56 + 8 * index..64 + 8 * index]),
+            _ => Err(Error::Arguments),
+        }
+    }
+}
+impl WmmaGemm {
+    pub fn reduction(&self) -> Result<SplitKLaunch> {
+        let wmma = self.build()?;
+        if self.splits <= 1 {
+            return Err(Error::Unsupported);
+        }
+        let stride = self.rows as u64 * self.columns as u64;
+        let gy = (self.rows + 15) / 16;
+        // The binary indexes partials with signed 32-bit IMAD and has a
+        // 32-column x16-row block. Preserve those actual arithmetic bounds.
+        if stride * wmma.grid[2] as u64 > i32::MAX as u64 || gy > 65535 {
+            return Err(Error::Bounds);
+        }
+        let mut p = [0u8; 224];
+        for (i, v) in [
+            1.0f32.to_bits(),
+            0,
+            self.columns,
+            self.rows,
+            self.columns,
+            self.columns,
+            self.columns,
+            self.columns,
+            1,
+            stride as u32,
+            wmma.grid[2],
+            0,
+            0,
+            0,
+            1,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            p[4 * i..4 * i + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        for (at, v) in [
+            (64, self.output),
+            (72, self.source),
+            (80, self.source),
+            (88, self.source),
+        ] {
+            p[at..at + 8].copy_from_slice(&v.to_le_bytes());
+        }
+        // p44=0 selects inline alpha/beta at p0/p4. Device scalar pointers
+        // p96/p104 stay NULL, rather than keeping unused captured host-stack
+        // addresses. Optional bias/scale/aux pointers are disabled and NULL.
+        Ok(SplitKLaunch {
+            parameters: p,
+            grid: [(self.columns + 31) / 32, gy, 1],
+        })
+    }
+}

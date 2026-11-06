@@ -73,6 +73,13 @@ struct mos_native_wmma {
 #define MOS_NATIVE_WMMA_DYNAMIC_SHARED 16896
 int mos_native_wmma_parameters(const struct mos_native_wmma *, u8 params[360],
                                u32 grid[3], u64 *workspace_bytes);
+/* Reduction after a split-K WMMA fence. Same config: source=final output,
+ * output=partial workspace. Actual partitions come from K/splits, not the
+ * requested split count. Arguments are [0,60] then twenty u64 at64..216;
+ * launch block32x16x1. Host scalar mode has no CUDA stack dependencies. */
+#define MOS_NATIVE_SPLITK_PARAMETER_BYTES 224
+int mos_native_splitk_parameters(const struct mos_native_wmma *, u8 params[224],
+                                 u32 grid[3]);
 /* Source-defined Qwen BF16 helpers, hidden1024/head128/MLP3072.
  * Binding order: RMS(input,weight,out), ADD_RMS(hidden,residual,weight),
  * QK(qkv,q_weight,k_weight), ROPE(qkv,cos_sin,positions_i64),
