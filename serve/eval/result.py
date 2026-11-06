@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -17,18 +18,49 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def source_identity(root=None):
+    """One source pin for a checkout, frozen worker, or history-free export."""
+    root = Path(root or ROOT)
+    supplied = os.environ.get("MODELOS_SOURCE_COMMIT")
+    if supplied:
+        commit, kind = supplied, "frozen-job-environment"
+    elif (root / "EXPORT-MANIFEST.json").is_file():
+        manifest = json.loads((root / "EXPORT-MANIFEST.json").read_text())
+        if not isinstance(manifest, dict) or "commit" not in manifest:
+            raise ValueError("Invalid EXPORT-MANIFEST.json source identity")
+        commit = manifest["commit"]
+        kind = "export-manifest"
+    else:
+        try:
+            commit = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=root, text=True, stderr=subprocess.DEVNULL
+            ).strip()
+        except (OSError, subprocess.CalledProcessError) as error:
+            raise ValueError(
+                "Missing source identity: use a Git checkout or EXPORT-MANIFEST.json"
+            ) from error
+        kind = "git-checkout"
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("Invalid source commit in " + kind)
+    return {"commit": commit, "source": kind}
+
+
 def record(suite, **fields):
-    commit = (
-        os.environ.get("MODELOS_SOURCE_COMMIT")
-        or subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    )
-    return {
+    # Even identity/setup failures must leave a serializable failure envelope.
+    error = None
+    try:
+        identity = source_identity()
+    except (ValueError, KeyError, OSError) as failure:
+        identity = {"commit": None, "source": "unavailable"}
+        error = str(failure)
+    result = {
         "format_version": 1,
         "suite": suite,
         "pass_": False,
         "diagnostic": True,
-        "repo_commit": commit,
-        "commit": commit,
+        "repo_commit": identity["commit"],
+        "commit": identity["commit"],
+        "source_identity": identity,
         "start": time.time(),
         "date": datetime.now(timezone.utc).isoformat(),
         "command": sys.argv,
@@ -38,6 +70,9 @@ def record(suite, **fields):
         "status": "current",
         **fields,
     }
+    if error:
+        result["setup_error"] = error
+    return result
 
 
 def save(path, result):

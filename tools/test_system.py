@@ -47,6 +47,8 @@ def main():
         configuration={"manifests": ["serve/core", "serve/hw/runtime"]},
     )
     try:
+        if result.get("setup_error"):
+            raise ValueError(result["setup_error"])
         env = dict(os.environ, CARGO_TARGET_DIR=str(output / "cargo"))
         for manifest in result["configuration"]["manifests"]:
             subprocess.run(
