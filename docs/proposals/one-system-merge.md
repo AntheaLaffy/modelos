@@ -470,3 +470,35 @@ first token medians8.860588048/38.418952965s; guest resume to first token
 Eight vCPU host counters remain zero during the observed idle window. Text
 is4988589 bytes, RM0; all13 requested Linux symbols are absent with the LTO
 caveat. The pinned control and its rebuilding sources remain preserved.
+
+## Bounded PTE transfer qualification (rev-os-11)
+
+Source `d0a0d4d809d92633f1ee5be5da1ddf2ddc2ebe4f`, Linux6636bb507,
+kernel `98d35fec60acff5e1d4188c39e747648bbd6a9b421b0a1f0ff7604d6f36b7d2a`;
+same isolated-text disk a44ecf7b. Four existing Rust memory/fence tests, strict
+kernel-feature Clippy and canonical build pass. Actual C range functions in a
+host register/window model preserve the selector across a64-KiB boundary,
+reject bad bounds and zero one table in one transfer. Twenty-one actual Rust
+public-API geometries check exact map/unmap values across leaf boundaries and
+bounded directory-walk counts. These are not GPU placement qualification.
+
+`merge-pte-cpu-r1` passes full5%-loss and six negative/absent-image cases;
+`merge-pte-gpu-r1` passes the16644-ID/final-text canonical GPU gate. Extra
+measurements check432615/424422 output IDs and final texts new/control, with
+200 default complete requests,4 separately profiled requests per side, plus2
+new-side existing-case overlap requests. No new model or baseline is added.
+
+| Input/output, batch | New complete ms | Control complete ms |
+|---|---:|---:|
+| 128/128, B1 | 169.842330 | 170.990703 |
+| 128/128, B64 | 351.537071 | 355.686196 |
+| 64/1, B1 | 1.840597 | 1.898534 |
+| 512/1, B1 | 4.712197 | 4.839326 |
+
+Fifty default samples per shape precede all profiling. All four medians are
+no slower in this pair; this does not attribute a warm speedup to the dormant
+PTE path. Five alternating mincore-cold starts per side check the first ID:
+QEMU spawn medians8.909521604/38.232616940s, guest resume medians
+5.591031919/5.761237090s. Text4990173B, RM0; requested Linux symbols absent
+with the LTO caveat. Production Qwen still needs a producer-reserved VRAM/VA
+arena before the shared allocator/PTE owner can perform live placement.
