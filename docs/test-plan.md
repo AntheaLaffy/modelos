@@ -37,7 +37,8 @@ The launcher is instrumented to reject any GPU PCI access during CPU checks.
 VM jobs live only in `/workspaces/modelos/jobs/NAME/`. `--output` chooses NAME;
 otherwise a unique name is assigned. Submission freezes the kernel, oracle,
 compiled client, gate library, controller source and a separate read-only raw
-disk under `/var/tmp/modelos-disk-tier/jobs/NAME/`. Changing a builder's global
+disk under a unique `/var/tmp/modelos-disk-tier/jobs/submission-*/` directory
+with an owning-job receipt. Changing a builder's global
 disk cannot change a queued job. Inputs carry hashes and the build's source pin;
 a frozen source snapshot prevents another checkout update changing the runner.
 

@@ -146,3 +146,19 @@ Workload handoff quote 115 was read. Replay support is not yet implemented in th
 compiled generator; submissions naming replay/replays/replay_smoke now fail clearly
 rather than silently substituting Poisson. Replay files, future reference vectors
 and model maps must join the same immutable-input coverage when implemented.
+
+## Review validation published by repo
+
+At 58fed2c, the history-free unit source slice (not the complete release export)
+passes unit with EXPORT-MANIFEST.json identity. Dependency-free core/runtime unit
+crates use --offline: the core library has no tracked Cargo.lock, so --locked
+failed on a fresh export. The pre-push unit, canonical build and full CPU suite
+passed; raw CPU evidence is cpu-1793928254514344324/done.json. The result index
+records diagnostic metadata only. No GPU performance or control comparison was run.
+
+Trim's review status names private build fixes 201b9cd and 7d1181c; those are not
+yet in origin/main at this validation. The repo source-identity resolver also
+supports frozen jobs and serializable missing-identity failures. On landing the
+build fix, consolidate on that resolver (or preserve these cases in the build
+resolver), and snapshot its module with the queued framework source. Do not
+remove either resolver without covering Git, export and frozen-job unit cases.
