@@ -68,6 +68,11 @@ def main():
                 env=env,
                 check=True,
             )
+        ring_test = output / "rtl8126-ring"
+        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                        "-fsanitize=address,undefined", str(ROOT / "tests/rtl8126-ring.c"),
+                        "-o", str(ring_test)], check=True)
+        subprocess.run([str(ring_test)], check=True)
         build(output / "client")
         subprocess.run(
             [
