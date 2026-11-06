@@ -100,6 +100,7 @@ class FrameworkReview(unittest.TestCase):
             # and frozen source dispatch; only the VM child is not launched.
             with (
                 patch.object(job, "BASE", base),
+                patch.object(job, "STOP", root / "no-recovery-marker"),
                 patch.object(job, "DISK_BASE", root / "owned"),
                 patch.object(Path, "is_relative_to", return_value=True),
                 patch.object(job.subprocess, "call", return_value=0),
@@ -111,6 +112,64 @@ class FrameworkReview(unittest.TestCase):
             self.assertNotIn("capabilities", inputs)
             self.assertIn("serve/offload/oracle.py", inputs["source_sha256"])
             self.assertEqual(Path(inputs["offload_oracle"]["disk"]).read_bytes(), b"original-pack")
+            marker = root / "recovery"
+            marker.write_text("prior observed health failure")
+            with (
+                patch.object(job, "BASE", base),
+                patch.object(job, "DISK_BASE", root / "owned"),
+                patch.object(job, "STOP", marker),
+                patch.object(oracle, "freeze") as source_freeze,
+            ):
+                blocked = base / "blocked"
+                self.assertEqual(
+                    job.submit(blocked, "gpu", wait=True, build_dir=build, config=config), 1
+                )
+                source_freeze.assert_not_called()
+            failure = json.loads((blocked / "done.json").read_text())
+            self.assertIn("existing GPU recovery marker", failure["error"])
+            self.assertEqual(marker.read_text(), "prior observed health failure")
+
+    def test_offload_source_prevented_health_is_not_observed_failure(self):
+        from serve.offload import oracle
+        from serve.eval.guest import SetupError
+
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            marker = base / "recovery"
+            for existing in [True, False]:
+                root = base / str(existing)
+                root.mkdir()
+                if existing:
+                    marker.write_text("prior observed health failure")
+                else:
+                    marker.unlink()
+                config = dict(
+                    bundle=str(base), sha256="runtime", disk=str(base / "disk"), disk_sha256="disk"
+                )
+                with (
+                    patch.object(oracle, "tree_digest", return_value="runtime"),
+                    patch.object(oracle, "digest", return_value="disk"),
+                    patch.object(oracle, "STOP", marker),
+                    patch.object(oracle, "vendor", return_value=0x10DE),
+                    patch.object(
+                        oracle, "launch", side_effect=SetupError("prevented source launch")
+                    ),
+                    patch.object(
+                        health, "health", side_effect=SetupError("prevented health launch")
+                    ) as witness,
+                ):
+                    with self.assertRaises(SetupError):
+                        oracle.execute(root, config)
+                row = json.loads((root / "offload-source/done.json").read_text())
+                self.assertFalse(row["pass_"])
+                self.assertIn("health_not_run", row)
+                self.assertNotIn("health_error", row)
+                if existing:
+                    witness.assert_not_called()
+                    self.assertEqual(marker.read_text(), "prior observed health failure")
+                else:
+                    witness.assert_called_once()
+                    self.assertFalse(marker.exists())
 
     def test_native_protocol(self):
         def stream(reason="length", coalesced=False, done=True, changed=False):

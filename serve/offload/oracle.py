@@ -15,7 +15,7 @@ import subprocess
 import time
 
 from serve.eval.artifacts import tree_digest
-from serve.eval.guest import launch, vendor, STOP
+from serve.eval.guest import launch, vendor, STOP, SetupError
 from serve.eval.result import digest, save
 
 
@@ -216,12 +216,16 @@ def execute(job, config):
         result["error"] = repr(error)
         if vendor() == 0xFFFF:
             STOP.write_text("Real vendor ffff after offload oracle; last guest " + str(root) + "\n")
+        elif STOP.exists():
+            # An existing host-recovery boundary forbids another guest. Keep
+            # its provenance intact; a prevented launch is no CUDA verdict.
+            result["health_not_run"] = "Existing GPU recovery marker: " + str(STOP)
         else:
             from serve.eval.health import health, HealthSetupError
 
             try:
                 result["health"] = health(job)
-            except HealthSetupError as setup:
+            except (HealthSetupError, SetupError) as setup:
                 result["health_not_run"] = str(setup)
             except Exception as fault:
                 result["health_error"] = repr(fault)
