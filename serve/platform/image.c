@@ -123,32 +123,9 @@ int role_gpu_image_load(void) {
             continue;
         u64 rounded = ALIGN(s->bytes, 512);
         u64 begin = role_now_ns();
-        for (u64 off = 0; off < rounded;) {
-            u32 n = min_t(u64, 65536, rounded - off);
-            struct mos_strata_disk_completion done;
-            rc = mos_strata_disk_post(disk, 1, s->sector + (off >> 9),
-                                      role_va(s->physical + off), n);
-            if (rc)
-                goto out;
-            u64 deadline = role_now_ns() + 5ULL * NSEC_PER_SEC;
-            do {
-                rc = mos_strata_disk_poll(disk, &done);
-                if (rc)
-                    break;
-                if (role_now_ns() > deadline) {
-                    rc = -ETIMEDOUT;
-                    goto out;
-                }
-                role_pause();
-            } while (1);
-            if (rc < 0)
-                goto out;
-            if (done.result) {
-                rc = done.result;
-                goto out;
-            }
-            off += n;
-        }
+        rc = mos_strata_disk_read(disk, s->sector, role_va(s->physical), rounded);
+        if (rc)
+            goto out;
         u64 read_end = role_now_ns();
         if (crc32(role_va(s->physical), s->bytes) != s->crc32) {
             rc = -EIO;

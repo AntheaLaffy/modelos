@@ -11,7 +11,9 @@ struct mos_strata_io_stats {
 struct mos_strata_disk_completion {u64 cookie;int result;};
 /* No waits, allocation or IRQs. post: 0 accepted, -16 busy, negative error.
  * poll: 0 pending, 1 fenced (result may fail), negative means no known fence.
- * Each post is <=64 KiB, sector aligned, into fixed contiguous Image memory.
+ * Each post is <=1 MiB and the negotiated device segment limit, sector aligned,
+ * into contiguous admitted RAM. The unaligned object transport below keeps its
+ * independent <=65024-byte slice bound and fixed 64 KiB bounce buffer.
  * One owner, no mixing blocking read/close while a DMA is in flight. */
 /* Byte-addressed disk -> RAM model-object transport, including bounded bounce
  * staging for unaligned rows. A completion fences the entire object slice. */
@@ -20,7 +22,7 @@ int mos_strata_object_read_poll(struct mos_strata_disk *,struct mos_strata_disk_
 int mos_strata_disk_post(struct mos_strata_disk *,u64 cookie,u64 sector,void *,size_t);
 int mos_strata_disk_poll(struct mos_strata_disk *,struct mos_strata_disk_completion *);
 #endif
-/* Image owns the handle; Instance owns destination pages and completion. */
+/* Image owns the handle; Instance owns destination object ranges and completion. */
 int mos_strata_disk_open(const char *disk, struct mos_strata_disk **result);
 int mos_strata_disk_read(struct mos_strata_disk *disk, u64 sector,
 			void *destination, size_t bytes);

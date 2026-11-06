@@ -9,13 +9,15 @@
 #include "strata-storage.h"
 #include "role.h"
 #define ROLE_VQ_MAX 1024
+#define ROLE_BLK_F_SIZE_MAX (1U << 1)
+#define ROLE_BLK_READ_MAX (1U << 20)
 struct role_desc {u64 address;u32 bytes;u16 flags,next;};
 struct role_used {u32 id,bytes;};
 struct mos_strata_disk {
  u16 io,size,available,completed;
  u64 capacity,read_bytes,read_requests;
  bool open,busy;
- u32 posted_bytes;u64 cookie;
+ u32 posted_bytes,read_limit;u64 cookie;
  bool object_copy;u64 object_destination;u32 object_bytes,object_shift;
 };
 static struct mos_strata_disk role_disk;
@@ -53,7 +55,16 @@ int mos_strata_disk_open(const char *name,struct mos_strata_disk **result)
  if(blk_reset(d))return -5;
  role_out(d->io+18,1);role_out(d->io+18,3);
  /* No indirect descriptors, event-index suppression, MSI-X or IRQs. */
- blk_outl(d->io+4,0);blk_outw(d->io+14,0);
+ u32 negotiated=blk_inl(d->io)&ROLE_BLK_F_SIZE_MAX;
+ d->read_limit=ROLE_BLK_READ_MAX;
+ if(negotiated){
+  /* Legacy config begins at20 without MSI-X; size_max follows capacity.
+   * Zero means no device limit. One contiguous data descriptor is used. */
+  u32 maximum=blk_inl(d->io+28);
+  if(maximum&&maximum<d->read_limit)d->read_limit=maximum&~511U;
+  if(!d->read_limit){blk_reset(d);return -22;}
+ }
+ blk_outl(d->io+4,negotiated);blk_outw(d->io+14,0);
  d->size=blk_inw(d->io+12);
  if(d->size<3||d->size>ROLE_VQ_MAX)return -22;
  memset(role_disk_ring,0,sizeof(role_disk_ring));
@@ -62,12 +73,12 @@ int mos_strata_disk_open(const char *name,struct mos_strata_disk **result)
  blk_outl(d->io+8,role_pa(role_disk_ring)>>12);
  d->capacity=(u64)blk_inl(d->io+20)|((u64)blk_inl(d->io+24)<<32);
  role_out(d->io+18,7);d->open=true;*result=d;
- role_puts("STRATA_BLOCK polled static-ring sectors=");role_hex(d->capacity);role_puts(" queue=");role_hex(d->size);role_puts("\n");return 0;
+ role_puts("STRATA_BLOCK polled static-ring sectors=");role_hex(d->capacity);role_puts(" queue=");role_hex(d->size);role_puts(" max_read=");role_hex(d->read_limit);role_puts("\n");return 0;
 }
 /* Single owner, one accepted read. A used-ring entry is the DMA fence. */
 int mos_strata_disk_post(struct mos_strata_disk *d,u64 cookie,u64 sector,void *destination,size_t bytes)
 {
- if(d!=&role_disk||!d->open||!cookie||!bytes||bytes>65536||(bytes&511)||!destination||
+ if(d!=&role_disk||!d->open||!cookie||!bytes||bytes>d->read_limit||(bytes&511)||!destination||
     (role_pa(destination)&511)||sector>d->capacity||(bytes>>9)>d->capacity-sector)return -22;
  if(d->busy)return -16;
  struct role_desc *desc=(void *)role_disk_ring;
@@ -125,10 +136,11 @@ int mos_strata_object_read_poll(struct mos_strata_disk *d,struct mos_strata_disk
 }
 int mos_strata_disk_read(struct mos_strata_disk *d,u64 sector,void *destination,size_t bytes)
 {
- if(!bytes||(bytes&511)||!destination)return -22;
+ if(d!=&role_disk||!d->open||!bytes||(bytes&511)||!destination||
+    sector>d->capacity||(bytes>>9)>d->capacity-sector)return -22;
  size_t done=0;
  while(done<bytes){
-  unsigned n=bytes-done>4096?4096:bytes-done;
+  unsigned n=bytes-done>d->read_limit?d->read_limit:bytes-done;
   struct mos_strata_disk_completion completion;int ret;
   ret=mos_strata_disk_post(d,1,sector+(done>>9),(u8 *)destination+done,n);if(ret)return ret;
   u64 deadline=role_tsc()+role_tsc_hz*5;
