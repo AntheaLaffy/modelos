@@ -30,7 +30,7 @@ Q1–Q6 acceptance.
 | One direct map, object allocation instead of buddy/SLUB/vmap | implemented and measured | Linux role map, `serve/core/src/memory.rs` | Object allocator tests, above-4-GiB RAM probe and fenced 137-byte CPU moves. GPU hardware PTE granularity is private to its adapter. |
 | Changeable CPU roles and FPU enabled once | implemented and measured | Role mailbox/IPI API, `worker.rs` | Worker changes role at completed Step boundaries, copies and releases an object, then sleeps. Full load-adaptive M5 policy is unfinished. |
 | Object allocation, moves and freeing in RAM/VRAM | partial | `memory.rs`, `kernel/role/runtime.rs`, `gpu.rs` | Common allocator tests; real RAM moves. Production GPU inherited allocations are not yet registered as a relocatable object population. |
-| Runtime GPU page-table writer | implemented | `serve/hw/runtime`, `kernel/role/gpu.rs`, `platform/objects.h` | Underlying standalone cubin mapping/rebinding, four Rust tests and twenty-one actual-API host geometries. Producer-reserved64-MiB VRAM/low-VA owner is activated; native program and coherent-RAM mappings execute, retire and reuse backing through fences. Live Qwen KV/expert moves remain open. |
+| Runtime GPU page-table writer | implemented and measured | `serve/hw/runtime`, `kernel/role/gpu.rs`, `platform/objects.h` | Underlying standalone cubin mapping/rebinding, four Rust tests and twenty-one actual-API host geometries. Producer-reserved64-MiB VRAM/low-VA owner is activated; native program and coherent-RAM mappings execute, retire and reuse backing through fences. Live Qwen KV/expert moves remain open. |
 | Native cubin loading, QMD and channel post/poll | partial | `serve/gpu-native`, shared object/PTE owner and exclusive channel lease | Source83fe6269 passes source-compiled affine1739/1739 and uncaptured B3 production attention12288/12288 bytes against identical-cubin CUDA. Qwen itself still executes captured programs; full M6 is not complete. |
 | RM-free GPU bring-up and GSP path | implemented and measured | `serve/hw/m3/boot.c`, canonical restore adapter | Fresh bring-up: 254 sends / 270 checked replies, followed by complete Qwen text gates. GSP firmware stays; host RM is not linked. |
 | Polled NIC, TCP stack, no Linux socket path | implemented and measured | Linux role NIC, `serve/net`, owner `mos_net_flush` | Combined GPU and CPU exact HTTP/SSE gates over tap/vhost-net. The full CPU suite includes 5% packet loss, reconnect/stream checks and malformed/absent Image cases. |
@@ -58,4 +58,10 @@ Linux `6636bb507`; full results and identities are in the merge report and
 conformance. The first KV-index candidate passed correctness but failed its reuse mechanism
 check. Its actual-write-invalidation follow-up now passes full CPU/GPU gates,
 fifty requests per shape, separate mechanism counters and five cold pairs.
-Explicit reserved VRAM/VA activation and two native launch gates now pass on source83fe6269; full native Qwen, live KV/expert placement and the new performance/cold pair remain open.
+Explicit reserved VRAM/VA activation and two native launch gates now pass on source83fe6269; full native Qwen and live KV/expert placement remain open. The combined source15097b81 passes the updated warm/cold control pair, with native gates repeated on each new-image boot.
+
+Latest combined qualification is source15097b81/kernel5c65b7c6: full CPU, Qwen
+16644-ID/text and exact native-kernel gates, plus50 complete requests per shape
+and5 alternating cold starts per side. All warm/resume medians are no slower
+in that diagnostic pair. This supersedes the older performance-source note
+above only for the combined image; its raw evidence remains in its own scope.

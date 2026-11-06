@@ -540,3 +540,50 @@ Linux binary-gateway service. Frozen stock-Linux workers/settings and the pinned
 control artifact remain unchanged. M6's local loader/module handoff at ee22c8b
 still needs the explicit producer-owned VRAM/VA arena and idle compute-channel
 handoff (rev-os-9); no native GPU launch is claimed by these captured-program gates.
+
+
+## Producer-owned native objects and combined PLE image
+
+Qualified source `15097b81`, Linux6636bb507, kernel5c65b7c6 and disk67e60164
+combine the explicit64-MiB VRAM/low-VA reservation, object/PTE owner, exclusive
+completion-fenced channel handoff, native cubin/QMD submission and the existing
+mailbox/PLE CPU components. No free-looking VRAM or fake GPGet writeback is
+used. GPU release fences return serial FIFO credit. Shared SYS_COH RAM uses
+uncached VER3 PCF1 so CPU rewrites of recycled backing cannot reuse stale GPU
+L2 data; VRAM stays cached. The preceding cached-RAM candidate executed both
+kernels but failed the unchanged byte gate in the first256-byte input-reuse
+region. The corrected image passes all12288 production attention bytes against
+the identical CUDA cubin at uncaptured B3, plus source-compiled affine1739 words,
+input/guard checks and all mapping/work retirement fences.
+
+`trim-native-owner-r7` passes unit, build, full CPU5%-loss/negative-Image
+acceptance, Qwen16644 exact IDs/final texts and the two native kernels. Its
+separate shared-launcher pair retains the earlier measurement boundary:200
+default complete HTTP/SSE requests per side (50 per shape),4 separately profiled
+requests per side and2 existing-case overlap requests on the new side. All
+432615/424422 new/control IDs and final texts pass. The profiling requests are
+excluded from default medians; owner CPU stages overlap GPU execution and must
+not be added to GPU time. Raw counters remain in the job receipts.
+
+| Input/output, batch | New complete ms | Control complete ms |
+|---|---:|---:|
+|128/128, B1|169.488508|170.636189|
+|128/128, B64|351.753367|355.994320|
+|64/1, B1|1.814596|1.883374|
+|512/1, B1|4.681391|4.777484|
+
+Five alternating mincore-cold boots per side check the first ID. Resume-to-first
+token medians are5.927738527/5.934246118s new/control; QEMU-spawn medians are
+10.772631776/93.775017566s. The latter includes launch/loader and storage
+conditions during the Workspace migration, so it is not an OS-only startup
+gain. All four warm medians and resume are no slower in this pair; the small
+resume difference is not evidence of a meaningful speedup. All6 additional
+new-image boots pass the exact native comparison again. Parent-owned snapshots
+are removed when the pair ends; results, source/input hashes and the qualified
+ELF/map/receipt remain. Frozen control artifacts and baseline settings stay.
+
+This closes the disconnected VRAM-owner activation finding at a bounded
+component level. It does not implement full native Qwen, arbitrary-shape Step
+composition, live KV/expert relocation, the full offload128-output oracle/pair
+or many-model activation. Qwen still uses captured programs. Those full M6/M5
+exit tests and final scenes remain required; none is inferred from this pair.
