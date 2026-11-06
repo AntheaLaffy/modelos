@@ -17,6 +17,24 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_native_worker_script_uses_the_actual_baseline_command_return_contract(self):
+        import importlib
+        module=importlib.import_module("serve.gpu-native.gpu")
+        adapter=importlib.import_module("serve.gpu-native.model_oracle")
+        from serve.eval.baselines import command
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            frozen=dict(model="/owned/model",manifest="fixture",sha256="0"*64,files={})
+            with patch.object(adapter,"verify",return_value=[]):
+                config,actual=module.oracle_script(root,root/"data",dict(model_oracle=frozen))
+            argv,environment=command("sglang-stock",frozen["model"],root/"worker-cache",Path(module.__file__).parents[2])
+            self.assertIs(config,frozen)
+            self.assertEqual(actual["argv"],argv)
+            self.assertEqual(actual["environment"],environment)
+            self.assertIsInstance(actual["argv"],list)
+            self.assertIsInstance(actual["environment"],dict)
+            self.assertIn("exec env ",(root/"guest.sh").read_text())
+
     def test_rotary_only_guest_has_owned_writable_torch_and_home_caches(self):
         import importlib
         module=importlib.import_module("serve.gpu-native.gpu")

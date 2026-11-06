@@ -354,7 +354,7 @@ def oracle_script(root, data, config):
         from serve.eval.baselines import command as baseline_command
         model_adapter = importlib.import_module("serve.gpu-native.model_oracle")
         model_adapter.verify(worker_config)
-        environment, argv = baseline_command("sglang-stock", worker_config["model"], cache, Path(__file__).parents[2])
+        argv, environment = baseline_command("sglang-stock", worker_config["model"], cache, Path(__file__).parents[2])
         worker_command = dict(environment=environment, argv=argv,
                               boundary="unchanged stock SGLang command; untimed original-worker oracle")
         save(root / "original-worker-command.json", worker_command)
