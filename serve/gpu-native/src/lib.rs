@@ -6,6 +6,7 @@
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    Busy,
     Invalid,
     Bounds,
     Unsupported,
@@ -531,4 +532,5 @@ impl<'a> Kernel<'a> {
     }
 }
 
+pub mod channel;
 pub mod launch;

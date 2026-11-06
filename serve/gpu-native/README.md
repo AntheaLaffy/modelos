@@ -19,6 +19,15 @@ or ring an arbitrary doorbell. Local/stack allocation and advanced graph/PDL,
 TMA and CE composition still require the native hardware gate and integration.
 The new QMD policy is not hardware-qualified.
 
+`channel::Channel` takes exclusive ownership of the initialized FIFO/USERD/
+doorbell aliases after a work fence. It posts one native Op, rejects a full
+ring, and polls the QMD's SYS-membar release word. GPGet is submission credit,
+not completion. Retain Program/data/mapping leases through a pending Op,
+including after a timeout. A handoff back to the captured adapter must update
+its cached producer index from `Channel::put()` before it can post again.
+The channel tests model MMIO and GPU writes on the CPU; no hardware launch
+has been qualified by these tests.
+
 Run loader and launch-contract tests with the one framework:
 
 ```sh
