@@ -294,3 +294,28 @@ malformed function definitions and invalid target addresses fail. A failed
 load may have changed CPU staging bytes; publish them only on success.
 This verifies loading and ABI construction, not execution of those four kernel
 classes or recovery after a device trap. Full native Qwen remains unfinished.
+
+
+The source Qwen provider selects causal extend attention for prefill and the
+upstream two-stage grouped attention for decode. Its current Request query
+indptr includes only new rows; prefix indptr and slot indices include committed
+rows from earlier chunks. The extend factory is checked byte for byte against
+all 28 original compiler argument records, then against the actual ELF entry.
+This ABI check does not qualify full model arithmetic.
+
+The admitted extend binary declares 32 bytes of local memory per lane. The
+owner allocates and maps 64 MiB from the producer-declared VRAM arena and retains
+it until every local user has fenced. This budgets 512 possible TPC slots, two
+SMs per slot and 64 warps per SM; these are conservative capacity bounds, not
+observed topology. Ordinary QMD creation still rejects nonzero local memory;
+the explicit local API requires sufficient mapped backing, configures CEC0's
+local-memory base and non-throttled size, and writes the QMD v5 local size.
+CUDA R1 starts at the end of the owned LOW interval; its prologue subtracts
+the declared frame into that interval. The producer's HIGH-stack origin is
+replaced together with the QMD, rather than copied without backing.
+The method/field definitions are NVIDIA's `clc6c0.h` and `clcec0qmd.h`;
+sizing and binding follow the MIT Mesa implementation at
+[794cd9d33458](https://chromium.googlesource.com/external/gitlab.freedesktop.org/mesa/mesa/+/794cd9d334584cf034084d611a1d8ede10b6b6bc/src/nouveau/vulkan/nvk_device.c).
+Capacity and lifetime checks precede submission; an unsupported declaration
+cannot silently use bring-up's local storage. Full native token/text and paired
+performance qualification remain required.

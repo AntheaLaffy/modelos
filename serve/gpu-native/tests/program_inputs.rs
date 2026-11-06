@@ -70,7 +70,16 @@ fn native_catalogue_entries_load_with_only_the_real_assertion_import() {
             c.function_offset(fields[3]).unwrap();
         } else {
             let k = c.kernel(fields[3]).unwrap();
-            assert_eq!(k.local_bytes, 0, "unowned local storage in {}", fields[0]);
+            assert_eq!(
+                k.local_bytes,
+                if fields[0] == "prefill_attention" {
+                    32
+                } else {
+                    0
+                },
+                "local storage in {}",
+                fields[0]
+            );
             assert!(k.parameters().collect::<Result<Vec<_>, _>>().is_ok());
         }
         let mut image = vec![0; c.image_bytes().unwrap()];
@@ -81,5 +90,5 @@ fn native_catalogue_entries_load_with_only_the_real_assertion_import() {
         .unwrap();
         count += 1;
     }
-    assert_eq!(count, 15);
+    assert_eq!(count, 16);
 }

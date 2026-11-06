@@ -114,3 +114,87 @@ fn host_acquire_is_an_equal_wait_on_the_real_32bit_signal() {
         assert_eq!(p, [0xa5; 6]);
     }
 }
+
+#[test]
+fn local_storage_requires_real_capacity_before_any_qmd_publication() {
+    use modelos_gpu_native::{
+        ffi::*,
+        launch::{local_pushbuffer, qmd_with_local, LocalStorage},
+    };
+    let local = LocalStorage {
+        address: 0x4700000000,
+        bytes: 64 << 20,
+        bytes_per_thread: 32,
+        tpc_slots: 512,
+    };
+    assert_eq!(local.layout().unwrap(), (128 << 10, 64 << 20));
+    let p = local_pushbuffer(&local).unwrap();
+    // NVIDIA CEC0 methods; no inherited or guessed producer-local buffer.
+    assert_eq!(
+        p,
+        [
+            0x20022000 | (0x790 / 4),
+            0x47,
+            0,
+            0x20032000 | (0x2e4 / 4),
+            0,
+            128 << 10,
+            0x1ff
+        ]
+    );
+    let mut l = Launch {
+        program: 0x4200000000,
+        code_bytes: 640,
+        registers: 255,
+        shared_bytes: 66560,
+        local_bytes: 32,
+        grid: [5, 16, 2],
+        block: [256, 1, 1],
+        constants: [ConstantBank::default(); 8],
+        release_address: 0x4600000000,
+        release_value: 73,
+    };
+    l.constants[0] = ConstantBank {
+        address: 0x4500000000,
+        bytes: 2048,
+    };
+    assert!(qmd(&l).is_err());
+    let q = qmd_with_local(&l, &local).unwrap();
+    assert_eq!(field(&q, 1184, 16), 2);
+    assert_eq!(field(&q, 1200, 16), 0);
+    let mut bad = local;
+    bad.bytes -= 1;
+    assert!(qmd_with_local(&l, &bad).is_err());
+    let mut bad = local;
+    bad.address += 4096;
+    assert!(local_pushbuffer(&bad).is_err());
+    let mut bad = local;
+    bad.tpc_slots = 513;
+    assert!(local_pushbuffer(&bad).is_err());
+    let mut bad = local;
+    bad.bytes_per_thread = 16;
+    assert!(qmd_with_local(&l, &bad).is_err());
+    let mut q = [0xa5; 96];
+    let mut bank = [0xa5; 2048];
+    unsafe {
+        assert_ne!(
+            mos_native_qmd_with_local(&l, &bad, q.as_mut_ptr(), bank.as_mut_ptr(), bank.len()),
+            0
+        );
+    }
+    assert_eq!(q, [0xa5; 96]);
+    assert_eq!(bank, [0xa5; 2048]);
+    unsafe {
+        assert_eq!(
+            mos_native_qmd_with_local(&l, &local, q.as_mut_ptr(), bank.as_mut_ptr(), bank.len()),
+            0
+        );
+    }
+    assert_eq!(
+        u32::from_le_bytes(bank[0x37c..0x380].try_into().unwrap()),
+        32
+    );
+    assert_eq!(field(&q, 1184, 16), 2);
+    l.local_bytes = 33;
+    assert!(qmd_with_local(&l, &local).is_err());
+}

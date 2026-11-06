@@ -591,6 +591,7 @@ pub mod dma;
 pub mod ffi;
 pub mod launch;
 
+pub mod extend;
 pub mod gemm;
 pub mod helpers;
 pub mod model;

@@ -92,6 +92,12 @@ PRODUCTION = [
         "_ZN2at6native13reduce_kernelILi512ELi1ENS0_8ReduceOpIfNS0_9ArgMaxOpsIfEEjlLi4ELi4EEEEEvT1_",
         "14cfcf9a79e7a415c138850f7e309d17b5c5e4944280366105236e788a7bec1f",
     ),
+    (
+        "prefill_attention",
+        "module-203-40.cubin",
+        "_fwd_kernel",
+        "68c894d3ec1b674c7bc3b408084f6716334c26d7e4297dadb68f4a8cc2624d56",
+    ),
 ]
 
 

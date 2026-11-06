@@ -542,6 +542,55 @@ pub unsafe extern "C" fn mos_native_qmd(
         Ok(())
     })())
 }
+
+/// # Safety
+/// Same disjoint writable regions as mos_native_qmd. The caller holds an
+/// exclusive channel and local's actually allocated/mapped backing lease
+/// until the final GPU release, and binds local before publishing this QMD.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_qmd_with_local(
+    config: *const Launch,
+    local: *const launch::LocalStorage,
+    qmd: *mut u32,
+    constant0: *mut u8,
+    constant0_bytes: usize,
+) -> i32 {
+    status((|| {
+        if config.is_null() || local.is_null() || qmd.is_null() {
+            return Err(Error::Invalid);
+        }
+        let config = unsafe { &*config };
+        let words = launch::qmd_with_local(config, unsafe { &*local })?;
+        let bank = unsafe { output(constant0, constant0_bytes)? };
+        launch::constant_geometry(bank, config)?;
+        // CUDA's R1 prologue loads initial SP from c0[0x37c] then subtracts
+        // this kernel's declared frame. Place that frame in the owned LOW
+        // local interval [0, aligned bytes), rather than inherit the producer's
+        // 0xfffdc0 stack origin which requires a separate HIGH allocation.
+        let stack_top = config.local_bytes.div_ceil(16) * 16;
+        bank[0x37c..0x380].copy_from_slice(&stack_top.to_le_bytes());
+        unsafe { ptr::copy_nonoverlapping(words.as_ptr(), qmd, words.len()) };
+        Ok(())
+    })())
+}
+/// # Safety
+/// local is valid and describes actually owned mapped storage. push has seven
+/// writable u32s; caller retains local backing through its final GPU release.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_local_pushbuffer(
+    local: *const launch::LocalStorage,
+    push: *mut u32,
+) -> i32 {
+    status((|| {
+        if local.is_null() || push.is_null() {
+            return Err(Error::Invalid);
+        }
+        let words = launch::local_pushbuffer(unsafe { &*local })?;
+        unsafe { ptr::copy_nonoverlapping(words.as_ptr(), push, words.len()) };
+        Ok(())
+    })())
+}
+
 /// # Safety
 /// push points to at least 8 writable u32s, retained through the GPU work fence.
 #[no_mangle]

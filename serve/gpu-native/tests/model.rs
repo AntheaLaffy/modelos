@@ -15,6 +15,8 @@ fn forward(rows: u32, outputs: u32, splits: u32) -> Forward {
         metadata_shared: 16,
         epsilon_bits: 1e-6f32.to_bits(),
         reserved: 0,
+        phase: if rows == outputs { 1 } else { 0 },
+        max_extend: rows.div_ceil(outputs),
         kv_slots: 32769,
         ids: next(),
         positions: next(),
@@ -43,6 +45,7 @@ fn forward(rows: u32, outputs: u32, splits: u32) -> Forward {
         logits_f32: next(),
         counters: next(),
         counter_zero: next(),
+        qo: next(),
         layers: core::array::from_fn(|_| Layer {
             input_norm: next(),
             qkv_weight: next(),
@@ -68,7 +71,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
     for (rows, outputs, splits) in [(1, 1, 1), (5, 5, 8), (65, 5, 8), (513, 1, 8), (8192, 64, 1)] {
         let f = forward(rows, outputs, splits);
         let last: Vec<_> = (0..outputs).map(|i| (i + 1) * rows / outputs - 1).collect();
-        let mut seen = [0u32; 14];
+        let mut seen = [0u32; 15];
         let mut copies = 0;
         let mut linear = 0;
         f.build(&last, |op| {
@@ -131,14 +134,15 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                 28,
                 28,
                 28,
-                28,
-                28,
+                if f.phase == 1 { 28 } else { 0 },
+                if f.phase == 1 { 28 } else { 0 },
                 56,
                 28,
                 if splits > 1 { 28 } else { 0 },
+                f.phase,
                 1,
                 1,
-                1
+                if f.phase == 0 { 28 } else { 0 }
             ]
         );
         assert_eq!(copies, outputs as usize);
@@ -196,86 +200,102 @@ fn every_forward_parameter_extent_matches_the_real_admitted_entry() {
             )
         })
         .collect();
-    let f = forward(65, 5, 8);
-    f.build(&[12, 25, 38, 51, 64], |op| {
-        if let Op::Kernel(k) = op {
-            let (_, off, n, name) = entries.iter().find(|e| e.0 == k.role.name()).unwrap();
-            let elf = Cubin::parse(&data[*off..off + n]).unwrap();
-            let entry = elf.kernel(name).unwrap();
-            assert_eq!(
-                entry.parameter_bytes as usize,
-                k.parameters.len(),
-                "{}",
-                k.role.name()
-            );
-            assert_eq!(entry.local_bytes, 0);
-            // Reuse the real admitted entry and its immutable template, then
-            // construct a complete QMD for this source forward's geometry.
-            let cb = entry.constant(0).unwrap();
-            let mut bank = vec![
-                0;
-                cb.size
-                    .max(entry.parameter_base as usize + k.parameters.len())
-            ];
-            let mut p = std::mem::MaybeUninit::uninit();
-            let w = modelos_gpu_native::ffi::DriverWindows {
-                local: 0x4000000000,
-                shared: 0x4100000000,
-            };
-            unsafe {
-                use modelos_gpu_native::ffi::*;
+    for (rows, last) in [(65, [12, 25, 38, 51, 64]), (5, [0, 1, 2, 3, 4])] {
+        let f = forward(rows, 5, 8);
+        f.build(&last, |op| {
+            if let Op::Kernel(k) = op {
+                let (_, off, n, name) = entries.iter().find(|e| e.0 == k.role.name()).unwrap();
+                let elf = Cubin::parse(&data[*off..off + n]).unwrap();
+                let entry = elf.kernel(name).unwrap();
                 assert_eq!(
-                    mos_native_entry_template(
-                        data[*off..].as_ptr(),
-                        *n,
-                        name.as_ptr(),
-                        name.len(),
-                        0x4300000000,
-                        0x4400000000,
-                        bank.as_mut_ptr(),
-                        bank.len(),
-                        &w,
-                        p.as_mut_ptr()
-                    ),
-                    0
+                    entry.parameter_bytes as usize,
+                    k.parameters.len(),
+                    "{}",
+                    k.role.name()
                 );
-                let p = p.assume_init();
-                let mut rebound = p;
                 assert_eq!(
-                    mos_native_rebind(
-                        &p,
-                        0x4400000000,
-                        bank.as_mut_ptr(),
-                        bank.len(),
-                        k.parameters.as_ptr(),
-                        k.parameters.len(),
-                        &w,
-                        &mut rebound
-                    ),
-                    0
+                    entry.local_bytes,
+                    if k.role == Role::Prefill { 32 } else { 0 }
                 );
-                let l = modelos_gpu_native::launch::Launch {
-                    program: p.program,
-                    code_bytes: p.code_bytes,
-                    registers: p.registers,
-                    shared_bytes: p.shared_section_bytes.max(1024) + k.shared,
-                    local_bytes: p.local_bytes,
-                    grid: k.grid,
-                    block: k.block,
-                    constants: p.constants,
-                    release_address: 0x4500000000,
-                    release_value: 73,
+                // Reuse the real admitted entry and its immutable template, then
+                // construct a complete QMD for this source forward's geometry.
+                let cb = entry.constant(0).unwrap();
+                let mut bank = vec![
+                    0;
+                    cb.size
+                        .max(entry.parameter_base as usize + k.parameters.len())
+                ];
+                let mut p = std::mem::MaybeUninit::uninit();
+                let w = modelos_gpu_native::ffi::DriverWindows {
+                    local: 0x4000000000,
+                    shared: 0x4100000000,
                 };
-                let mut qmd = [0; 96];
-                assert_eq!(
-                    mos_native_qmd(&l, qmd.as_mut_ptr(), bank.as_mut_ptr(), bank.len()),
-                    0
-                );
+                unsafe {
+                    use modelos_gpu_native::ffi::*;
+                    assert_eq!(
+                        mos_native_entry_template(
+                            data[*off..].as_ptr(),
+                            *n,
+                            name.as_ptr(),
+                            name.len(),
+                            0x4300000000,
+                            0x4400000000,
+                            bank.as_mut_ptr(),
+                            bank.len(),
+                            &w,
+                            p.as_mut_ptr()
+                        ),
+                        0
+                    );
+                    let p = p.assume_init();
+                    let mut rebound = p;
+                    assert_eq!(
+                        mos_native_rebind(
+                            &p,
+                            0x4400000000,
+                            bank.as_mut_ptr(),
+                            bank.len(),
+                            k.parameters.as_ptr(),
+                            k.parameters.len(),
+                            &w,
+                            &mut rebound
+                        ),
+                        0
+                    );
+                    let l = modelos_gpu_native::launch::Launch {
+                        program: p.program,
+                        code_bytes: p.code_bytes,
+                        registers: p.registers,
+                        shared_bytes: p.shared_section_bytes.max(1024) + k.shared,
+                        local_bytes: p.local_bytes,
+                        grid: k.grid,
+                        block: k.block,
+                        constants: p.constants,
+                        release_address: 0x4500000000,
+                        release_value: 73,
+                    };
+                    let mut qmd = [0; 96];
+                    assert_eq!(
+                        mos_native_qmd_with_local(
+                            &l,
+                            &modelos_gpu_native::launch::LocalStorage {
+                                address: 0x4700000000,
+                                bytes: 64 << 20,
+                                bytes_per_thread: 32,
+                                tpc_slots: 512
+                            },
+                            qmd.as_mut_ptr(),
+                            bank.as_mut_ptr(),
+                            bank.len()
+                        ),
+                        0
+                    );
+                }
             }
-        }
-        Ok(())
-    })
-    .unwrap();
+            Ok(())
+        })
+        .unwrap();
+    }
 }
 
 #[test]

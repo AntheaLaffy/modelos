@@ -32,13 +32,23 @@ fn set(q: &mut [u32; 96], hi: usize, lo: usize, value: u64) -> Result<()> {
     Ok(())
 }
 pub fn qmd(launch: &Launch) -> Result<[u32; 96]> {
+    qmd_bound(launch, 0)
+}
+/// The channel owner must retain the explicit local backing and its mapping
+/// through the final release, and publish local_pushbuffer before this QMD.
+pub fn qmd_with_local(launch: &Launch, local: &LocalStorage) -> Result<[u32; 96]> {
+    local.layout()?;
+    qmd_bound(launch, local.bytes_per_thread)
+}
+fn qmd_bound(launch: &Launch, local_capacity: u32) -> Result<[u32; 96]> {
     let l = launch;
     if l.program & 127 != 0
         || l.program >= 1 << 57
         || l.code_bytes == 0
         || l.registers == 0
         || l.registers > 255
-        || l.local_bytes != 0
+        || l.local_bytes > local_capacity
+        || l.local_bytes > 0xffff0
     {
         return Err(Error::Unsupported);
     }
@@ -93,6 +103,7 @@ pub fn qmd(launch: &Launch) -> Result<[u32; 96]> {
         (1168, 1163, config as u64),
         (1174, 1169, 26),
         (1180, 1175, config as u64),
+        (1199, 1184, l.local_bytes.div_ceil(16) as u64),
         (1136, 1128, l.registers as u64),
         (1085, 1077, (l.code_bytes >> 8).min(511) as u64),
         (1055, 1024, (l.program >> 4) as u32 as u64),
@@ -217,4 +228,54 @@ pub fn constant_geometry(bank: &mut [u8], config: &Launch) -> Result<()> {
     }
     bank[0x36c..0x370].fill(0);
     Ok(())
+}
+
+/// Explicitly owned shader-local storage. Each TPC slot is budgeted for two
+/// SMs with 64 resident warps each (architectural upper bound, not a device
+/// topology claim). The owner reserves all 512 possible slots in its admitted
+/// pool; current hardware uses fewer. No producer-local allocation is reused.
+/// QMD fields: NVIDIA clcec0qmd.h LOW_SIZE_SHIFTED4 bits1199:1184.
+/// Sizing/binding follows Mesa nvk_device.c/nvk_queue.c at 794cd9d33458.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LocalStorage {
+    pub address: u64,
+    pub bytes: u64,
+    pub bytes_per_thread: u32,
+    pub tpc_slots: u32,
+}
+impl LocalStorage {
+    pub fn layout(&self) -> Result<(u32, u64)> {
+        if self.address == 0
+            || self.address & 0x1ffff != 0
+            || self.address >= 1 << 49
+            || self.bytes_per_thread == 0
+            || self.bytes_per_thread > 0xffff0
+            || self.bytes_per_thread & 15 != 0
+            || self.tpc_slots != 512
+        {
+            return Err(Error::Invalid);
+        }
+        let warp = (u64::from(self.bytes_per_thread) * 32 + 511) & !511;
+        let tpc = (warp * 64 * 2 + 0x7fff) & !0x7fff;
+        let bytes = (tpc * u64::from(self.tpc_slots) + 0x1ffff) & !0x1ffff;
+        if tpc > u32::MAX as u64 || self.bytes < bytes || self.bytes > (1 << 49) - self.address {
+            return Err(Error::Bounds);
+        }
+        Ok((tpc as u32, bytes))
+    }
+}
+/// Bind backing before dispatch on an exclusively owned, idle/fenced CEC0
+/// channel. Its owner must retain this storage through the last local user.
+pub fn local_pushbuffer(local: &LocalStorage) -> Result<[u32; 7]> {
+    let (per_tpc, _) = local.layout()?;
+    Ok([
+        0x20022000 | (0x790 / 4),
+        (local.address >> 32) as u32,
+        local.address as u32,
+        0x20032000 | (0x2e4 / 4),
+        0,
+        per_tpc,
+        0x1ff,
+    ])
 }

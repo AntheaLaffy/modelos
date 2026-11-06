@@ -7,17 +7,17 @@ struct mos_native_layer {
     u64 input_norm,qkv_weight,q_norm,k_norm,k,v,output_weight,post_norm,gate_up_weight,down_weight;
 };
 struct mos_native_forward {
-    u32 rows,outputs,down_splits,device_cores,max_sequences,metadata_shared,epsilon_bits,reserved;
+    u32 rows,outputs,down_splits,device_cores,max_sequences,metadata_shared,epsilon_bits,reserved,phase,max_extend;
     u64 kv_slots;
     u64 ids,positions,slots,lengths,indptr,indices,splits,uneven;
     u64 residual,hidden,qkv,attention,gate_up,activation,mid,lse;
-    u64 partial,selected,logits,tokens,embedding,rope,final_norm,head,logits_f32,counters,counter_zero;
+    u64 partial,selected,logits,tokens,embedding,rope,final_norm,head,logits_f32,counters,counter_zero,qo;
     struct mos_native_layer layers[28];
 };
 enum mos_native_role { MOS_NATIVE_EMBEDDING_ROLE,MOS_NATIVE_RMS_ROLE,MOS_NATIVE_GEMM_ROLE,
     MOS_NATIVE_QK_ROLE,MOS_NATIVE_ROPE_ROLE,MOS_NATIVE_KV_ROLE,MOS_NATIVE_ATTN1_ROLE,
     MOS_NATIVE_ATTN2_ROLE,MOS_NATIVE_ADD_RMS_ROLE,MOS_NATIVE_SILU_ROLE,MOS_NATIVE_SPLITK_ROLE,
-    MOS_NATIVE_METADATA_ROLE,MOS_NATIVE_ARGMAX_ROLE,MOS_NATIVE_CAST_ROLE };
+    MOS_NATIVE_METADATA_ROLE,MOS_NATIVE_ARGMAX_ROLE,MOS_NATIVE_CAST_ROLE,MOS_NATIVE_PREFILL_ROLE };
 struct mos_native_model_op {
     u32 kind,role,grid[3],block[3],shared,parameter_bytes;
     u64 source,destination;

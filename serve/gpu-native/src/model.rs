@@ -4,6 +4,7 @@
 //! The owner stages the emitted Ops and publishes only after build succeeds.
 use crate::{
     attention::{DecodeAttention, Metadata},
+    extend::ExtendAttention,
     gemm::WmmaGemm,
     helpers::{Helper, ADD_RMS_NORM, KV_STORE, QK_NORM, RMS_NORM, ROPE, SILU_MUL},
     tensor::{TensorKernel, ARGMAX, CAST_LOGITS, EMBEDDING},
@@ -27,6 +28,7 @@ pub enum Role {
     Metadata,
     Argmax,
     Cast,
+    Prefill,
 }
 impl Role {
     pub fn name(self) -> &'static str {
@@ -45,6 +47,7 @@ impl Role {
             Self::Metadata => "metadata",
             Self::Argmax => "argmax",
             Self::Cast => "cast",
+            Self::Prefill => "prefill_attention",
         }
     }
 }
@@ -72,6 +75,8 @@ pub struct Forward {
     pub metadata_shared: u32,
     pub epsilon_bits: u32,
     pub reserved: u32,
+    pub phase: u32,
+    pub max_extend: u32,
     pub kv_slots: u64,
     pub ids: u64,
     pub positions: u64,
@@ -100,6 +105,7 @@ pub struct Forward {
     pub logits_f32: u64,
     pub counters: u64,
     pub counter_zero: u64,
+    pub qo: u64,
     pub layers: [Layer; 28],
 }
 /// CUDA launch payload has by-value ABI padding initialized by the source
@@ -207,7 +213,9 @@ impl Forward {
         mut sink: impl FnMut(Op<'_>) -> Result<()>,
     ) -> Result<()> {
         let f = self;
-        if f.reserved != 0
+        if f.phase > 1
+            || f.phase == 1 && f.rows != f.outputs
+            || f.reserved != 0
             || f.rows == 0
             || f.rows > f.max_sequences
             || f.outputs == 0
@@ -239,24 +247,26 @@ impl Forward {
             e.dynamic_shared,
             &mut sink,
         )?;
-        let meta = Metadata {
-            rows: f.rows,
-            max_sequences: f.max_sequences,
-            device_cores: f.device_cores,
-            reserved: 0,
-            splits: f.splits,
-            lengths: f.lengths,
-            uneven: f.uneven,
+        if f.phase == 1 {
+            let meta = Metadata {
+                rows: f.rows,
+                max_sequences: f.max_sequences,
+                device_cores: f.device_cores,
+                reserved: 0,
+                splits: f.splits,
+                lengths: f.lengths,
+                uneven: f.uneven,
+            }
+            .parameters()?;
+            emit(
+                Role::Metadata,
+                &meta,
+                [1, 1, 1],
+                [128, 1, 1],
+                f.metadata_shared,
+                &mut sink,
+            )?;
         }
-        .parameters()?;
-        emit(
-            Role::Metadata,
-            &meta,
-            [1, 1, 1],
-            [128, 1, 1],
-            f.metadata_shared,
-            &mut sink,
-        )?;
         for (i, l) in f.layers.iter().enumerate() {
             if i == 0 {
                 helper(
@@ -312,35 +322,62 @@ impl Forward {
                 f,
                 &mut sink,
             )?;
-            let a = DecodeAttention {
-                rows: f.rows,
-                reserved: 0,
-                qkv: f.qkv,
-                k: l.k,
-                v: l.v,
-                indptr: f.indptr,
-                indices: f.indices,
-                mid: f.mid,
-                lse: f.lse,
-                splits: f.splits,
-                uneven: f.uneven,
-                output: f.attention,
-            };
-            for (stage, role) in [(1, Role::Attention1), (2, Role::Attention2)] {
-                let p = a.build(stage)?;
-                let bytes = p.ranges[..p.count as usize]
-                    .iter()
-                    .map(|r| (r[0] + r[1]) as usize)
-                    .max()
-                    .ok_or(Error::Arguments)?;
+            if f.phase == 0 {
+                let a = ExtendAttention {
+                    rows: f.rows,
+                    requests: f.outputs,
+                    max_extend: f.max_extend,
+                    new_kv_stride: 4096,
+                    q: f.qkv,
+                    new_k: f.qkv.checked_add(4096).ok_or(Error::Bounds)?,
+                    new_v: f.qkv.checked_add(6144).ok_or(Error::Bounds)?,
+                    output: f.attention,
+                    k: l.k,
+                    v: l.v,
+                    qo: f.qo,
+                    indptr: f.indptr,
+                    indices: f.indices,
+                }
+                .build()?;
                 emit(
-                    role,
-                    &p.data[..bytes],
-                    p.grid,
-                    p.block,
-                    p.dynamic_shared,
+                    Role::Prefill,
+                    &a.parameters,
+                    a.grid,
+                    [256, 1, 1],
+                    65536,
                     &mut sink,
                 )?;
+            } else {
+                let a = DecodeAttention {
+                    rows: f.rows,
+                    reserved: 0,
+                    qkv: f.qkv,
+                    k: l.k,
+                    v: l.v,
+                    indptr: f.indptr,
+                    indices: f.indices,
+                    mid: f.mid,
+                    lse: f.lse,
+                    splits: f.splits,
+                    uneven: f.uneven,
+                    output: f.attention,
+                };
+                for (stage, role) in [(1, Role::Attention1), (2, Role::Attention2)] {
+                    let p = a.build(stage)?;
+                    let bytes = p.ranges[..p.count as usize]
+                        .iter()
+                        .map(|r| (r[0] + r[1]) as usize)
+                        .max()
+                        .ok_or(Error::Arguments)?;
+                    emit(
+                        role,
+                        &p.data[..bytes],
+                        p.grid,
+                        p.block,
+                        p.dynamic_shared,
+                        &mut sink,
+                    )?;
+                }
             }
             gemm(
                 f.rows,

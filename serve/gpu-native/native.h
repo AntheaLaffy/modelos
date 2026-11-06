@@ -91,6 +91,12 @@ int mos_native_prepare(const u8 *cubin, size_t cubin_bytes,
 /* Populates bank0 blockDim/gridDim and QMD geometry from the same Launch. */
 int mos_native_qmd(const struct mos_native_launch *, u32 qmd[96],
                    u8 *constant0, size_t constant0_bytes);
+/* Real owned/mapped backing; retain through the channel's last local user.
+ * Sizing uses conservative architectural bounds, never a guessed free pool. */
+struct mos_native_local {u64 address,bytes;u32 bytes_per_thread,tpc_slots;};
+int mos_native_qmd_with_local(const struct mos_native_launch *,const struct mos_native_local *,
+                              u32 qmd[96],u8 *constant0,size_t constant0_bytes);
+int mos_native_local_pushbuffer(const struct mos_native_local *,u32 push[7]);
 int mos_native_pushbuffer(u64 qmd_address, u32 push[8]);
 int mos_native_pushbuffer_with_windows(u64 qmd_address,
                                       const struct mos_native_windows *, u32 push[14]);

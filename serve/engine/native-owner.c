@@ -8,7 +8,7 @@
 #include "native-image.h"
 #include "native-forward.h"
 #include "native-image-data.h"
-#define SOURCE_KERNELS 14U
+#define SOURCE_KERNELS 15U
 #define SOURCE_FRAMES 512U
 #define SOURCE_FRAME_BYTES 4096U
 #define SOURCE_COMMAND_BYTES 65536U
@@ -23,7 +23,8 @@ static struct {
     struct mos_native_windows windows;
     struct mos_native_channel channel;
     u64 lease,next_va,ticket;
-    struct source_object weights,kv,scratch,frames,metadata,image;
+    struct source_object weights,kv,scratch,frames,metadata,image,local;
+    struct mos_native_local local_storage;
     struct source_program program[SOURCE_KERNELS+1];
     struct mos_native_forward forward;
     unsigned frames_used,words,ops,quantum,count;
@@ -34,7 +35,7 @@ static struct {
     u64 times[16];
 } source_model;
 static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm","rope","kv_store",
-    "attention1","attention2","add_rms_norm","silu","splitk","metadata","argmax","cast"};
+    "attention1","attention2","add_rms_norm","silu","splitk","metadata","argmax","cast","prefill_attention"};
 static int source_wait_map(u64 ticket) {
     u64 end=role_now_ns()+5ULL*1000000000;
     for (;;) {int rc=mos_role_gpu_poll(ticket);if(rc<0)return rc;if(rc==1)return 0;
@@ -71,7 +72,7 @@ static int source_reset_stream(void) {
 }
 static int source_emit(void *unused,const struct mos_native_model_op *op) {
     u32 *push=source_commands();unsigned cursor=source_model.words;
-    if(source_model.ops>=SOURCE_FRAMES || cursor+23>SOURCE_COMMAND_BYTES/4)return -ENOSPC;
+    if(source_model.ops>=SOURCE_FRAMES || cursor+30>SOURCE_COMMAND_BYTES/4)return -ENOSPC;
     if(source_model.ops) {
         int rc=mos_native_acquire_pushbuffer(source_signal_va(),source_model.release,push+cursor);
         if(rc)return rc;cursor+=6;
@@ -96,7 +97,13 @@ static int source_emit(void *unused,const struct mos_native_model_op *op) {
             .shared_bytes=max_t(u32,1024,p.shared_section_bytes)+op->shared,.local_bytes=p.local_bytes,
             .release_address=source_signal_va(),.release_value=release};
         memcpy(l.constants,p.constants,sizeof(l.constants));memcpy(l.grid,op->grid,sizeof(l.grid));memcpy(l.block,op->block,sizeof(l.block));
-        rc=mos_native_qmd(&l,(u32 *)(bank+2048),bank,2048);if(rc)return rc;
+        if(l.local_bytes) {
+            if(!source_model.local.allocated || !source_model.local.mapped)return -EINVAL;
+            rc=mos_native_qmd_with_local(&l,&source_model.local_storage,(u32 *)(bank+2048),bank,2048);if(rc)return rc;
+            /* Bind the same pinned arena after earlier dependencies complete. */
+            push[cursor++]=0x20012000;push[cursor++]=0xcec0;
+            rc=mos_native_local_pushbuffer(&source_model.local_storage,push+cursor);if(rc)return rc;cursor+=7;
+        } else {rc=mos_native_qmd(&l,(u32 *)(bank+2048),bank,2048);if(rc)return rc;}
         rc=mos_native_pushbuffer_with_windows(bank_va+2048,&source_model.windows,push+cursor);if(rc)return rc;
         cursor+=14;source_model.frames_used++;
     } else return -EINVAL;
@@ -235,6 +242,12 @@ static int source_load(void) {
     pr_info("M6_NATIVE_MODEL_UPLOAD_PASS bytes=%llu release=%u\n",weight_bytes,*source_signal());
     rc=source_alloc(&source_model.kv,1,1,(u64)28*2*SOURCE_KV_SLOTS*2048);if(rc)return rc;
     rc=source_alloc(&source_model.scratch,1,0,192ULL<<20);if(rc)return rc;
+    /* Upstream extend attention spills32B/lane. Reserve a complete arena for
+     * 512 TPC slots * 2 SM * 64 warps * 32 lanes, before accepting any launch.
+     * This is a safe capacity ceiling, not a physical SM/topology claim. */
+    source_model.next_va=ALIGN(source_model.next_va,1ULL<<17);
+    rc=source_alloc(&source_model.local,1,0,64ULL<<20);if(rc)return rc;
+    source_model.local_storage=(struct mos_native_local){source_model.local.va,source_model.local.bytes,32,512};
     struct mos_native_forward *f=&source_model.forward;
     f->kv_slots=SOURCE_KV_SLOTS;f->max_sequences=8192;f->metadata_shared=16;
     /* One logical attention scheduling unit; this is an owner policy budget,
@@ -267,10 +280,10 @@ static int source_load(void) {
     SOURCE_META(ids,SOURCE_ROWS*8);SOURCE_META(positions,SOURCE_ROWS*8);SOURCE_META(slots,SOURCE_ROWS*8);
     SOURCE_META(lengths,SOURCE_ROWS*4);SOURCE_META(indptr,(SOURCE_ROWS+1)*4);
     SOURCE_META(indices,(u64)SOURCE_ROWS*SOURCE_SEQUENCE*8);SOURCE_META(splits,SOURCE_ROWS*4);
-    SOURCE_META(uneven,4096);SOURCE_META(tokens,64*8);SOURCE_META(counter_zero,64*4);
+    SOURCE_META(uneven,4096);SOURCE_META(tokens,64*8);SOURCE_META(counter_zero,64*4);SOURCE_META(qo,65*8);
 #undef SOURCE_META
     source_model.used[0]=true;source_model.live=true;
-    pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=14 layers=28 rm_linked=0 captured_graph=0\n",weight_bytes);
+    pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=15 layers=28 rm_linked=0 captured_graph=0\n",weight_bytes);
     return 0;
 }
 static int source_reserve(const struct mos_work *w,const u32 *prompt) {
@@ -315,9 +328,20 @@ static int source_submit(u32 phase,u32 count,const struct mos_work *w) {
     }
     u64 *ids=source_meta_cpu(f->ids),*positions=source_meta_cpu(f->positions),*slots=source_meta_cpu(f->slots);
     u64 *indices=source_meta_cpu(f->indices);u32 *lengths=source_meta_cpu(f->lengths),*indptr=source_meta_cpu(f->indptr);
+    u64 *qo=source_meta_cpu(f->qo);qo[0]=0;
     unsigned row=0,index=0;indptr[0]=0;
+    f->max_extend=0;
     for(unsigned i=0;i<count;i++) {
         unsigned owner=w[i].handle.slot;
+        f->max_extend=max_t(u32,f->max_extend,source_model.ends[i]-w[i].position);
+        if(!phase) {
+            for(unsigned t=0;t<w[i].position;t++) {
+                u32 slot=source_model.slot[owner][t];if(!slot)return -EINVAL;
+                if(index>=SOURCE_ROWS*SOURCE_SEQUENCE)return -ENOSPC;
+                indices[index++]=slot;
+            }
+            indptr[i+1]=index;
+        }
         for(unsigned p=w[i].position;p<source_model.ends[i];p++) {
             if(!source_model.slot[owner][p]) {
                 unsigned slot=1;while(slot<SOURCE_KV_SLOTS && source_model.used[slot])slot++;
@@ -326,16 +350,20 @@ static int source_submit(u32 phase,u32 count,const struct mos_work *w) {
             }
             ids[row]=phase?w[i].token:source_model.prompt[owner][p];positions[row]=p;
             slots[row]=source_model.slot[owner][p];lengths[row]=p+1;
-            for(unsigned t=0;t<=p;t++) {
-                u32 slot=source_model.slot[owner][t];if(!slot)return -EINVAL;
-                if(index>=SOURCE_ROWS*SOURCE_SEQUENCE)return -ENOSPC;
-                indices[index++]=slot;
+            if(phase) {
+                for(unsigned t=0;t<=p;t++) {
+                    u32 slot=source_model.slot[owner][t];if(!slot)return -EINVAL;
+                    if(index>=SOURCE_ROWS*SOURCE_SEQUENCE)return -ENOSPC;
+                    indices[index++]=slot;
+                }
+                indptr[row+1]=index;
             }
-            indptr[++row]=index;
+            row++;
         }
+        qo[i+1]=row;
     }
     int rc=source_reset_stream();if(rc)return rc;
-    f->rows=rows;f->outputs=count;
+    f->rows=rows;f->outputs=count;f->phase=phase;
     /* Reused upstream multi-CTA argmax counters are inputs, not completion
      * fences. Never clear them while a preceding Step can still write them. */
     memset(source_meta_cpu(f->counter_zero),0,count*4);
@@ -367,7 +395,7 @@ static int source_unload(void) {
     if(source_model.pending)return -EBUSY;
     for(unsigned i=0;i<64;i++)if(source_model.owners[i])return -EBUSY;
     int rc=m3_native_channel_release(source_model.lease,mos_native_put(&source_model.channel));if(rc)return rc;
-    struct source_object *objects[]={&source_model.scratch,&source_model.kv,&source_model.metadata,&source_model.weights};
+    struct source_object *objects[]={&source_model.local,&source_model.scratch,&source_model.kv,&source_model.metadata,&source_model.weights};
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_retire_object(objects[i]);if(rc)return rc;}
     for(unsigned i=SOURCE_KERNELS+1;i;i--){rc=source_retire_object(&source_model.program[i-1].object);if(rc)return rc;}
     rc=source_retire_object(&source_model.frames);if(rc)return rc;
