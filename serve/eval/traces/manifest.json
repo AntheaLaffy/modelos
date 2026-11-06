@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "traces": {
+    "azure-code": {
+      "source_rows": 8819,
+      "eligible_rows": 8819,
+      "invalid_or_over_context": 0,
+      "selected_rows": 256,
+      "selection": "first 256 eligible arrivals; no response selection",
+      "source_span_s": 204.80740094184875,
+      "time_multiplier": 0.31126804845348643,
+      "target_interval_rate_rps": 4,
+      "replay_span_s": 63.75,
+      "scaling": "uniform time dilation; provisional rate, NOT measured RTX 5090 capacity",
+      "sha256": "d511d057e6b254e62a3fc4104f676f81995b3eb872941eaa034927114c0660fb"
+    },
+    "azure-conv": {
+      "source_rows": 19366,
+      "eligible_rows": 19365,
+      "invalid_or_over_context": 1,
+      "selected_rows": 256,
+      "selection": "first 256 eligible arrivals; no response selection",
+      "source_span_s": 73.1889910697937,
+      "time_multiplier": 0.8710326384907726,
+      "target_interval_rate_rps": 4,
+      "replay_span_s": 63.75,
+      "scaling": "uniform time dilation; provisional rate, NOT measured RTX 5090 capacity",
+      "sha256": "f65950ed345f75148a931b91c1914b2d22bda2783baa41657968a7cfacaec018"
+    },
+    "burst": {
+      "source_rows": 20000,
+      "eligible_rows": 18425,
+      "invalid_or_over_context": 1575,
+      "selected_rows": 256,
+      "selection": "first 256 eligible arrivals; no response selection",
+      "source_span_s": 35082.0,
+      "time_multiplier": 0.0018171711989054217,
+      "target_interval_rate_rps": 4,
+      "replay_span_s": 63.75,
+      "scaling": "uniform time dilation; provisional rate, NOT measured RTX 5090 capacity",
+      "sha256": "1f53f415165e7e152db559170a91d8a97e70ff7bbba8120c16ca4fd1da9ca5b1"
+    },
+    "mooncake-conversation": {
+      "source_rows": 12031,
+      "eligible_rows": 6461,
+      "invalid_or_over_context": 5570,
+      "selected_rows": 256,
+      "selection": "first 256 eligible arrivals; no response selection",
+      "source_span_s": 185.999,
+      "time_multiplier": 1.3709751127694236,
+      "target_interval_rate_rps": 1,
+      "replay_span_s": 255.0,
+      "scaling": "uniform time dilation; provisional rate, NOT measured RTX 5090 capacity",
+      "sha256": "78e2e5f298fa5d81a0cd28e09ea674ed4be69e0e9d7b898308944f08d5c9d975"
+    },
+    "mooncake-toolagent": {
+      "source_rows": 23608,
+      "eligible_rows": 18326,
+      "invalid_or_over_context": 5282,
+      "selected_rows": 256,
+      "selection": "first 256 eligible arrivals; no response selection",
+      "source_span_s": 69.0,
+      "time_multiplier": 3.6956521739130435,
+      "target_interval_rate_rps": 1,
+      "replay_span_s": 255.0,
+      "scaling": "uniform time dilation; provisional rate, NOT measured RTX 5090 capacity",
+      "sha256": "22aa5033ea4a9f07274d3696d4bc3e940522523286def8c1788f15ca9f8c3b04"
+    },
+    "many-model": {
+      "source_rows": 1331,
+      "eligible_rows": 1331,
+      "invalid_or_over_context": 0,
+      "selected_rows": 1331,
+      "selection": "all selected day-1 pool arrivals",
+      "source_span_s": 86340.01490997887,
+      "time_multiplier": 0.061616852922098966,
+      "target_interval_rate_rps": 0.25,
+      "replay_span_s": 5320.0,
+      "scaling": "uniform time dilation; provisional rate, NOT measured RTX 5090 capacity",
+      "sha256": "e86ba14961d28f00270f403839c0a6e3c2a4973590ccde0b60cb9cd89d8e6445"
+    },
+    "moe": {
+      "source_rows": 19366,
+      "eligible_rows": 19365,
+      "invalid_or_over_context": 1,
+      "selected_rows": 128,
+      "selection": "first 128 eligible arrivals; no response selection",
+      "source_span_s": 46.6781439781189,
+      "time_multiplier": 10.883037685434385,
+      "target_interval_rate_rps": 0.25,
+      "replay_span_s": 508.0,
+      "scaling": "uniform time dilation; provisional rate, NOT measured RTX 5090 capacity",
+      "sha256": "f83e2552d16fe58af27e6c8a58d8b58e774017a8961dbc2a75106cedd4574277"
+    }
+  },
+  "smoke": {
+    "file": "smoke.jsonl",
+    "sha256": "57e000e722123718cab6cae0aa84b41b79cd44f9715850877bf48318f4c88be4",
+    "requests": 4
+  }
+}
