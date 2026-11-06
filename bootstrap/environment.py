@@ -62,13 +62,13 @@ def run(*command, **kwargs):
     subprocess.run(list(map(str, command)), check=True, **kwargs)
 
 
-def install_unit():
+def install_packages(name):
     if os.geteuid() != 0:
         raise ValueError("Run bootstrap inside a root-owned Ubuntu 24.04 container")
     release = Path("/etc/os-release").read_text()
     if "ID=ubuntu" not in release or 'VERSION_ID="24.04"' not in release:
         raise ValueError("Public package bootstrap requires Ubuntu 24.04; use a fresh container")
-    packages = json.loads((ROOT / "bootstrap/ubuntu-unit.lock.json").read_text())
+    packages = json.loads((ROOT / "bootstrap" / name).read_text())
     archives = []
     for package in packages:
         archive = fetch(package["url"], package["sha256"], package["bytes"])
@@ -93,6 +93,10 @@ def install_unit():
             "--no-install-recommends",
             *archives,
         )
+
+
+def install_unit():
+    install_packages("ubuntu-unit.lock.json")
     rustup = PINS["rustup"]
     installer = fetch(rustup["url"], rustup["sha256"])
     installer.chmod(0o755)
@@ -140,6 +144,24 @@ def install_unit():
             "--manifest-path",
             ROOT / manifest / "Cargo.toml",
         )
+    sysroot = Path(subprocess.check_output(["rustc", "--print", "sysroot"], text=True).strip())
+    library = sysroot / "lib/rustlib/src/rust/library"
+    expected = json.loads((ROOT / "bootstrap/environment.lock.json").read_text())[
+        "rust_std_lock_sha256"
+    ]
+    if sha256(library / "Cargo.lock") != expected:
+        raise ValueError("Rust standard-library source lock differs from the pinned release")
+    for target in ["x86_64-unknown-none", "wasm32-unknown-unknown"]:
+        run(
+            "cargo",
+            "fetch",
+            "--locked",
+            "--target",
+            target,
+            "--manifest-path",
+            library / "Cargo.toml",
+            env=dict(os.environ, RUSTC_BOOTSTRAP="1"),
+        )
     # Rebuild the generator from Git. No old compiled executable is imported.
     sys.path.insert(0, str(ROOT))
     from tools.host_client import build
@@ -183,6 +205,29 @@ def acquire(item, destination):
             run("git", "init", "-q", tree)
             run("git", "-C", tree, "fetch", "--depth=1", source["url"], source["commit"])
             run("git", "-C", tree, "checkout", "--detach", source["commit"])
+        elif source["kind"] == "debs":
+            tree.mkdir()
+            for index, package in enumerate(source["packages"]):
+                archive = fetch(package["url"], package["sha256"], package["bytes"])
+                if package.get("paths"):
+                    unpacked = Path(temporary) / str(index)
+                    run("dpkg-deb", "-x", archive, unpacked)
+                    for relative in package["paths"]:
+                        target = tree / relative
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(unpacked / relative, target)
+                else:
+                    run("dpkg-deb", "-x", archive, tree)
+            for index, overlay in enumerate(source.get("overlays", [])):
+                archive = fetch(overlay["url"], overlay["sha256"], overlay["bytes"])
+                unpacked = Path(temporary) / ("overlay-" + str(index))
+                unpacked.mkdir()
+                with tarfile.open(archive) as stream:
+                    stream.extractall(unpacked, filter="data")
+                for relative, target_path in overlay["files"].items():
+                    target = tree / target_path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(unpacked / relative, target)
         else:
             archive = fetch(source["url"], source["sha256"], source["bytes"])
             unpacked = Path(temporary) / "unpacked"
@@ -321,12 +366,11 @@ def main():
         if args.unit:
             install_unit()
         else:
-            if (
-                not args.check
-                and not args.gpu
-                and "ID=ubuntu" in Path("/etc/os-release").read_text()
-            ):
+            if not args.check and "ID=ubuntu" in Path("/etc/os-release").read_text():
                 install_unit()
+                from bootstrap.build_tools import prepare
+
+                prepare()
             if args.nvidia_installer or args.cublas_dir or args.cuda_headers_dir:
                 extract_licensed(args.nvidia_installer, args.cublas_dir, args.cuda_headers_dir)
             verify_inputs(gpu=args.gpu)

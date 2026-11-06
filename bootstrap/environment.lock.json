@@ -7,16 +7,183 @@
       "bytes": 720454445,
       "sha256": "33951da9c9fe1375173389d48c704ceceaf077d08a3f0ec8f7b06945499e7205",
       "kind": "tree",
-      "provenance": "Extracted Debian packages; package versions were not retained with the prefix. WABT 1.0.36 and LLVM 19.",
-      "recipe": "packages"
+      "provenance": "Exact Debian package versions recovered from retained changelog + binary rebuild entries; public archives and two upstream WABT helpers reproduce the observed tree SHA256.",
+      "recipe": "packages",
+      "source": {
+        "kind": "debs",
+        "packages": [
+          {
+            "name": "bc",
+            "version": "1.07.1-4",
+            "source": "bc",
+            "url": "https://deb.debian.org/debian/pool/main/b/bc/bc_1.07.1-4_amd64.deb",
+            "bytes": 103196,
+            "sha256": "d055a11f0f9c5f8fe78b31d502c01dfe46ddf9c24f753aaddadaaff95fcc75ad"
+          },
+          {
+            "name": "clang-19",
+            "version": "1:19.1.7-3+b1",
+            "source": "llvm-toolchain-19",
+            "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/clang-19_19.1.7-3+b1_amd64.deb",
+            "bytes": 116584,
+            "sha256": "bbb74458d782b7792b61b0eed92746df5e6d033778c045cf8c2b3835b7c4efc4"
+          },
+          {
+            "name": "libclang-common-19-dev",
+            "version": "1:19.1.7-3+b1",
+            "source": "llvm-toolchain-19",
+            "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/libclang-common-19-dev_19.1.7-3+b1_amd64.deb",
+            "bytes": 739932,
+            "sha256": "4018e40e2d4144fe38c45822e68cca63c1bf6c7872c3073ebb262ad4b2f9b8bc"
+          },
+          {
+            "name": "libclang-cpp19",
+            "version": "1:19.1.7-3+b1",
+            "source": "llvm-toolchain-19",
+            "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/libclang-cpp19_19.1.7-3+b1_amd64.deb",
+            "bytes": 13191148,
+            "sha256": "a7d2b6df51050834f6ea5c0d5e34869c2298b0bcdaa91eff17ba3db2cd545c47"
+          },
+          {
+            "name": "libelf-dev",
+            "version": "0.192-4",
+            "source": "elfutils",
+            "url": "https://deb.debian.org/debian/pool/main/e/elfutils/libelf-dev_0.192-4_amd64.deb",
+            "bytes": 93212,
+            "sha256": "7a67f944281523d6e3c55c1797449bab223b08665cc6ad8b51293056b65d9bd6"
+          },
+          {
+            "name": "libelf1t64",
+            "version": "0.192-4",
+            "source": "elfutils",
+            "url": "https://deb.debian.org/debian/pool/main/e/elfutils/libelf1t64_0.192-4_amd64.deb",
+            "bytes": 189408,
+            "sha256": "94497b7e17b6f574a0605b380d454e20d3f01a9c63b70c2a2263f679d30053e1"
+          },
+          {
+            "name": "libllvm19",
+            "version": "1:19.1.7-3+b1",
+            "source": "llvm-toolchain-19",
+            "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/libllvm19_19.1.7-3+b1_amd64.deb",
+            "bytes": 25978316,
+            "sha256": "db0d614d61345ca710fb73e75105f1ec6e38898fa7b3aa99fa7eb7d8b0a11d57"
+          },
+          {
+            "name": "libssl-dev",
+            "version": "3.5.7-1~deb13u3",
+            "source": "openssl",
+            "url": "https://deb.debian.org/debian/pool/main/o/openssl/libssl-dev_3.5.7-1~deb13u3_amd64.deb",
+            "bytes": 2968412,
+            "sha256": "c5f5f0383cac45209fefe85b3c3308e5ef6743663597d89bedcb96aaa06b8342"
+          },
+          {
+            "name": "lld-19",
+            "version": "1:19.1.7-3+b1",
+            "source": "llvm-toolchain-19",
+            "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/lld-19_19.1.7-3+b1_amd64.deb",
+            "bytes": 1374952,
+            "sha256": "756a805e8811d527dd2b5417f016c9342b8631fa9c1ddcd56265c13ae33bf3a4"
+          },
+          {
+            "name": "llvm-19",
+            "version": "1:19.1.7-3+b1",
+            "source": "llvm-toolchain-19",
+            "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/llvm-19_19.1.7-3+b1_amd64.deb",
+            "bytes": 16385748,
+            "sha256": "0b1b7263f4f45e261099240fdbf00fc14b42b88410fd829e041bf83ea45866cb"
+          },
+          {
+            "name": "llvm-19-linker-tools",
+            "version": "1:19.1.7-3+b1",
+            "source": "llvm-toolchain-19",
+            "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/llvm-19-linker-tools_19.1.7-3+b1_amd64.deb",
+            "bytes": 1263460,
+            "sha256": "874a0a5cde797cda3e94e9310a0a9958608f526f177637414a8ce9620c804818"
+          },
+          {
+            "name": "ovmf",
+            "version": "2025.02-8+deb13u1",
+            "source": "edk2",
+            "url": "https://deb.debian.org/debian/pool/main/e/edk2/ovmf_2025.02-8+deb13u1_all.deb",
+            "bytes": 5779964,
+            "sha256": "78e0d54df11fc77406cb7a0bc9a39e5bca6d1cbe06556b91d9a73491c52decdf"
+          },
+          {
+            "name": "wabt",
+            "version": "1.0.36+dfsg+~cs1.0.36-2",
+            "source": "wabt",
+            "url": "https://deb.debian.org/debian/pool/main/w/wabt/wabt_1.0.36+dfsg+~cs1.0.36-2_amd64.deb",
+            "bytes": 2003036,
+            "sha256": "55e41a019c5cdade5792a8a6179d4ca1139c4f42ba235c259c476918ac314de6"
+          },
+          {
+            "name": "zlib1g-dev",
+            "version": "1:1.3.dfsg+really1.3.1-1+b1",
+            "source": "zlib",
+            "url": "https://deb.debian.org/debian/pool/main/z/zlib/zlib1g-dev_1.3.dfsg+really1.3.1-1+b1_amd64.deb",
+            "bytes": 919744,
+            "sha256": "76ed5c858e1aef38b7be93acce5910e457e77bd6271471b9d05fb42e78826224"
+          },
+          {
+            "url": "https://deb.debian.org/debian/pool/main/l/linux-signed-amd64/linux-image-6.12.113+deb13-amd64_6.12.113-1_amd64.deb",
+            "sha256": "a4ad0bf9f084b199dd2b12cb8a2ed918abb442da467f40b772166a267c784a5b",
+            "bytes": 108403888,
+            "paths": [
+              "boot/vmlinuz-6.12.113+deb13-amd64"
+            ]
+          }
+        ],
+        "overlays": [
+          {
+            "url": "https://codeload.github.com/WebAssembly/wabt/tar.gz/3e826ecde1adfba5f88d10d361131405637e65a3",
+            "sha256": "c6380bbe811cf0c7aaa570ec89788027166737e700cfc440586c81929773a72e",
+            "bytes": 1292335,
+            "directory": "wabt-3e826ecde1adfba5f88d10d361131405637e65a3",
+            "commit": "3e826ecde1adfba5f88d10d361131405637e65a3",
+            "files": {
+              "wabt-3e826ecde1adfba5f88d10d361131405637e65a3/wasm2c/wasm-rt-impl-tableops.inc": "usr/share/wabt/wasm2c/wasm-rt-impl-tableops.inc",
+              "wabt-3e826ecde1adfba5f88d10d361131405637e65a3/wasm2c/wasm-rt-mem-impl-helper.inc": "usr/share/wabt/wasm2c/wasm-rt-mem-impl-helper.inc"
+            }
+          }
+        ]
+      }
     },
     {
       "path": "/workspaces/trim/toolchain",
       "bytes": 5095428,
       "sha256": "f113b0da2679849b020841e00b12c7dadaa64e27f7ffe7c35664c6b9654376d7",
       "kind": "tree",
-      "provenance": "Extracted flex/bison toolchain; package versions not retained.",
-      "recipe": "packages"
+      "provenance": "Exact Debian package versions recovered from retained changelog + binary rebuild entries; public archives and two upstream WABT helpers reproduce the observed tree SHA256.",
+      "recipe": "packages",
+      "source": {
+        "kind": "debs",
+        "packages": [
+          {
+            "name": "bison",
+            "version": "2:3.8.2+dfsg-1+b2",
+            "source": "bison",
+            "url": "https://deb.debian.org/debian/pool/main/b/bison/bison_3.8.2+dfsg-1+b2_amd64.deb",
+            "bytes": 1169636,
+            "sha256": "ce6eb1f7aad18850e32d223a68f54bcbe756d74f138c8ec5460ad9d220f4d335"
+          },
+          {
+            "name": "flex",
+            "version": "2.6.4-8.2+b4",
+            "source": "flex",
+            "url": "https://deb.debian.org/debian/pool/main/f/flex/flex_2.6.4-8.2+b4_amd64.deb",
+            "bytes": 423136,
+            "sha256": "75f963765232c356d0a2fb70e780dfa9de2425aca036ec60eefb7fc98a2c905b"
+          },
+          {
+            "name": "libfl2",
+            "version": "2.6.4-8.2+b4",
+            "source": "flex",
+            "url": "https://deb.debian.org/debian/pool/main/f/flex/libfl2_2.6.4-8.2+b4_amd64.deb",
+            "bytes": 84304,
+            "sha256": "4c6946a46df35fbf044a376f398499205d160d814806e9bec6cc7cc7cb554e77"
+          }
+        ]
+      }
     },
     {
       "path": "/workspaces/hw/m3/generic64-boot-build/init/modelos_m3_boot/state-data.h",
@@ -986,5 +1153,17 @@
   },
   "additional_input_source_commits": [
     "3e60bb98"
-  ]
+  ],
+  "public_build_sources": {
+    "qemu": {
+      "url": "https://download.qemu.org/qemu-10.2.1.tar.xz",
+      "sha256": "a3717477d8e2c84d630bfffbc20f6cd3293eb45aa1e6dac6d0cc27689991c9e1",
+      "bytes": 141075160,
+      "directory": "qemu-10.2.1",
+      "omit_paths": [
+        "qemu-10.2.1/roms/edk2/EmulatorPkg/Unix/Host/X11IncludeHack"
+      ]
+    }
+  },
+  "rust_std_lock_sha256": "d1c5dbdf53bfebd7de60f26a171819db3b28ebfd75f3fa99c3286893a5a7b7a6"
 }
