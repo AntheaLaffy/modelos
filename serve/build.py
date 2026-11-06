@@ -109,9 +109,6 @@ for name, path in [
 # Native acceptance uses the same provider, object table and exclusive channel
 # handoff, before the HTTP owner starts. No second image or launch path.
 with (GPU / "service.c").open("a") as stream:
-    # The retained early-boot headers define Linux's scope-cleanup guard macro;
-    # this freestanding fixture has its own ordinary output-guard function.
-    stream.write("#undef guard\n")
     stream.write('#include "' + str(REPO / "serve/gpu-native/fixture.c") + '"\n')
 run(
     [

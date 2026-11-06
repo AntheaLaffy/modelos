@@ -323,11 +323,18 @@ static bool m3_bar_range(struct pci_dev *gpu, u64 pa, u64 bytes) {
     return false;
 }
 int m3_native_channel_acquire(struct mos_native_aliases *aliases, u64 *lease) {
+    static bool reported;
     struct m3_owner_placement placement;
     if (!aliases || !lease)
         return -EINVAL;
-    if (!generic_ready || native_channel_held || generic_task_active)
+    if (!generic_ready || native_channel_held || generic_task_active) {
+        if (!reported) {
+            pr_warn("M3_NATIVE_BUSY ready=%u held=%u task=%u\n", generic_ready,
+                    native_channel_held, generic_task_active);
+            reported = true;
+        }
         return -EBUSY;
+    }
     int rc = m3_gpu_placement(&placement);
     if (rc)
         return rc;
@@ -350,8 +357,14 @@ int m3_native_channel_acquire(struct mos_native_aliases *aliases, u64 *lease) {
                          q->userd_offset);
     u32 get = readl((char __iomem *)userd + 0x88), put = readl((char __iomem *)userd + 0x8c);
     if (get >= q->entries || put >= q->entries || get != put ||
-        put != state_put[channel] % q->entries)
+        put != state_put[channel] % q->entries) {
+        if (!reported) {
+            pr_warn("M3_NATIVE_BUSY channel=%u get=%u put=%u owner_put=%u entries=%u\n",
+                    q->old_handle, get, put, state_put[channel], q->entries);
+            reported = true;
+        }
         return -EBUSY;
+    }
     u32 token = 0;
     for (unsigned i = 0; i < ARRAY_SIZE(state_resources); i++)
         if (state_resources[i].old_handle == q->old_handle)
