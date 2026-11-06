@@ -356,9 +356,11 @@ rotary coefficients and the kernel ELF catalogue. Its header and descriptors
 contain input offsets and shapes only. Neither GPU addresses nor captured
 parameter blocks, QMDs or a Step graph appear in that interface. The runtime
 loader remains responsible for ELF admission, relocation and resource bounds.
-CPU checks cover all input bytes and the wire/header ABI. Rotary construction
-uses float32 source arithmetic and host scalar cos/sin; CUDA low-bit equivalence
-and complete native-model token gates remain unqualified.
+CPU checks cover all input bytes and the wire/header ABI. The initial host
+scalar rotary recipe is unqualified: its low bits differ from the original
+worker. The canonical input now uses the original source construction under
+CUDA, with a checked producer receipt; complete native-model token gates
+remain unqualified.
 
 An Image acquire holds a real versioned ObjectMemory pin after its disk/CPU
 Move fences. A temporary GPU mapping can retire while the source stays pinned
@@ -418,3 +420,12 @@ that original source construction in the existing stock-oracle guest. It
 records source/compiler/runtime identity and every coefficient byte, with no
 launch, QMD or address capture. Its output still needs input verification and
 a new complete-forward check before any cause or fix is considered measured.
+
+The source rotary producer passes at `81aa2e3d`, together with the complete
+component and retained-model regression suite. Its 20971520 coefficient bytes
+come from SGLang 0.5.23 / Torch 2.14.1+cu130 source construction. The first 2048
+positions (1048576 bytes) match the original worker coefficient bytes exactly.
+`serve/image/inputs.json` now pins the ModelImage containing those coefficients.
+This verifies the model input correction; full native-forward and uncaptured
+shape gates are still required before attributing the earlier token failure
+or qualifying M6.
