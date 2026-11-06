@@ -214,6 +214,42 @@ def freeze_context(config, storage):
     )
 
 
+def relocation_summary(log, full=True):
+    """Admit sampled copy guards and every required live residency direction.
+
+    The full serving token/text checks independently gate the whole workload;
+    these records do not assert a full-object CPU byte comparison.
+    """
+    capacity = re.search(r"M6_NATIVE_MODEL_CAPACITY .*kv_owned=(\d+) ", log)
+    upload = re.search(r"M6_NATIVE_MODEL_UPLOAD bytes=(\d+) ", log)
+    if not capacity or not upload:
+        raise AssertionError("Missing source object extents for relocation")
+    expected = {"kv": int(capacity[1]), "weights": int(upload[1])}
+    expression = (r"M2_NATIVE_RELOCATE_PASS object=(kv|weights) tier=([01]) bytes=(\d+) ticket=(\d+) "
+                  r"sampled_bytes=8192 guard_bytes=(\d+) copy_fenced=1 mmu_fenced=1 "
+                  r"stable_va=([0-9a-f]+) elapsed_ns=(\d+)")
+    records, directions, addresses, previous = [], set(), {}, 0
+    lines = [line for line in log.splitlines() if line.startswith("M2_NATIVE_RELOCATE_PASS ")]
+    for line in lines:
+        row = re.fullmatch(expression, line)
+        if row is None:
+            raise AssertionError("Malformed or unfenced relocation record")
+        name, tier, size, ticket, guard, va, elapsed = row.groups()
+        tier, size, ticket, guard, va, elapsed = map(int, (tier, size, ticket, guard, int(va, 16), elapsed))
+        if (size != expected[name] or size < 8192 or guard < 4096 or ticket <= previous
+            or elapsed <= 0 or va <= 0 or va & 4095 or addresses.get(name, va) != va):
+            raise AssertionError("Changed object, stale ticket or incomplete relocation guard")
+        addresses[name], previous = va, ticket
+        directions.add((name, tier))
+        records.append(dict(object=name, tier=tier, bytes=size, ticket=ticket,
+                            sampled_bytes=8192, guard_bytes=guard, stable_va=va, elapsed_ns=elapsed))
+    required = {(name, tier) for name in expected for tier in ([0, 1] if full else [0])}
+    if not required.issubset(directions):
+        raise AssertionError("Missing live KV/weight residency direction")
+    return dict(pass_=True, records=records, directions=sorted(directions),
+                boundary="actual serving CAB5 copy and MMU fences;8192 sampled bytes/object plus guards; full workload independently ID/text gated")
+
+
 def replay(job, config, oracle_result, cold=False):
     """Same kernel, loader and VM profile; component and source-model gates."""
     context = config["context"]
@@ -334,6 +370,10 @@ def replay(job, config, oracle_result, cold=False):
                                 raise AssertionError("Missing explicit uncaptured batch and length gates")
                             result["full_native_step"] = True
                             result["boundary"] = "source-native full forward exact on retained and explicit uncaptured batch/length cases; no captured whole programs"
+                        build = json.loads((job / "inputs.json").read_text())["build"]
+                        if build.get("gpu_relocation"):
+                            current = (root / "eval-boot.log").read_text(errors="replace")
+                            result["relocation"] = relocation_summary(current, full=not cold)
                     finally:
                         controller.ORACLE = previous
         if fixture_module().digest(disk) != context["sha256"]:

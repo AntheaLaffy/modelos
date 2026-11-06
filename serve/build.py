@@ -307,6 +307,7 @@ receipt.write_text(
             native_boot=native_boot,
             native_gpu=True,
             source_native=True,
+            gpu_relocation=True,
             native_kernel=native,
             native_model=model,
             nic_firmware=nic_firmware,

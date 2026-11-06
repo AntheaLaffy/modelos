@@ -17,6 +17,25 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_live_relocation_gate_requires_both_objects_directions_and_fences(self):
+        import importlib
+        check = importlib.import_module("serve.gpu-native.gpu").relocation_summary
+        header = "M6_NATIVE_MODEL_CAPACITY rows=8192 kv_owned=16384 local_owned=4096\nM6_NATIVE_MODEL_UPLOAD bytes=8192 source=1 destination=2\n"
+        rows = []
+        for index, (name, tier) in enumerate((("kv", 0), ("weights", 0), ("kv", 1), ("weights", 1))):
+            size, va = (16384, "4200000000") if name == "kv" else (8192, "4300000000")
+            rows.append(f"M2_NATIVE_RELOCATE_PASS object={name} tier={tier} bytes={size} ticket={index+1} sampled_bytes=8192 guard_bytes=4096 copy_fenced=1 mmu_fenced=1 stable_va={va} elapsed_ns=100\n")
+        self.assertEqual(len(check(header + "".join(rows))["records"]), 4)
+        self.assertTrue(check(header + "".join(rows[:2]), full=False)["pass_"])
+        changed_va = list(rows)
+        changed_va[-1] = changed_va[-1].replace("stable_va=4300000000", "stable_va=4400000000")
+        for bad in (rows[:2], rows[:3], [row.replace("copy_fenced=1", "copy_fenced=0") for row in rows],
+                    [row.replace("ticket=4", "ticket=1") for row in rows],
+                    [row.replace("tier=1 bytes=16384", "tier=1 bytes=8192") for row in rows],
+                    changed_va):
+            with self.assertRaises(AssertionError):
+                check(header + "".join(bad))
+
     def test_native_worker_script_uses_the_actual_baseline_command_return_contract(self):
         import importlib
         module=importlib.import_module("serve.gpu-native.gpu")

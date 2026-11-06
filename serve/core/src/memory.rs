@@ -451,9 +451,12 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         Ok(())
     }
     fn movable(&self, id: ObjectId) -> Result<(usize, Object)> {
+        self.movable_with_pins(id, 0)
+    }
+    fn movable_with_pins(&self, id: ObjectId, pins: u32) -> Result<(usize, Object)> {
         let at = self.index(id)?;
         let e = self.entries[at];
-        if e.pins != 0 || e.pending.is_some() {
+        if e.pins != pins || e.pending.is_some() {
             return Err(Error::Busy);
         }
         let object = e.object.unwrap();
@@ -462,6 +465,15 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     }
     pub fn begin_move(&mut self, id: ObjectId, tier: Tier, alignment: u64) -> Result<Move> {
         let (at, object) = self.movable(id)?;
+        self.reserve_move(at, object, tier, alignment)
+    }
+    fn reserve_move(
+        &mut self,
+        at: usize,
+        object: Object,
+        tier: Tier,
+        alignment: u64,
+    ) -> Result<Move> {
         let range = self.pools[tier as usize].take(object.bytes, alignment)?;
         let destination = Location {
             tier,
@@ -476,6 +488,35 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             object,
             destination,
         })
+    }
+    /// Exchange the sole mapping lease for a move reservation, atomically.
+    /// The owner must first fence every user of that mapping. The page-table
+    /// writer retains the old mapping and this non-Copy plan until both the
+    /// data copy and replacement translations have completed. A second mapping
+    /// or work lease blocks the exchange; admission errors return the original
+    /// lease unchanged. Pending placement blocks all new pins and frees.
+    pub fn begin_move_from_lease(
+        &mut self,
+        lease: Lease,
+        tier: Tier,
+        alignment: u64,
+    ) -> core::result::Result<Move, (Error, Lease)> {
+        let (at, object) = match self.movable_with_pins(lease.id, 1) {
+            Ok(value) => value,
+            Err(error) => return Err((error, lease)),
+        };
+        if object.version != lease.version {
+            return Err((Error::Stale, lease));
+        }
+        match self.reserve_move(at, object, tier, alignment) {
+            Ok(plan) => {
+                // No callback or hardware publication occurs between reserving
+                // destination storage and consuming the unique source lease.
+                self.entries[at].pins = 0;
+                Ok(plan)
+            }
+            Err(error) => Err((error, lease)),
+        }
     }
     /// Same-tier compaction uses an explicit FREE destination, at object
     /// granularity. Core schedules its copy Op; this never moves bytes itself.
@@ -632,6 +673,47 @@ mod tests {
         assert_eq!(moved.location.tier, Tier::Vram);
         assert_eq!(moved.version, original.version + 1);
         assert_eq!(m.stats(Tier::Ram).allocated_bytes, 0);
+        m.free(id).unwrap();
+    }
+    #[test]
+    fn mapped_move_exchanges_only_the_exclusive_lease_and_retains_both_ranges() {
+        let mut m = memory();
+        let id = m.allocate(Kind::KvBlock, Tier::Vram, 73, 16).unwrap();
+        let original = m.get(id).unwrap();
+        let mapping = m.pin(id).unwrap();
+        let user = m.pin(id).unwrap();
+        let (error, mapping) = m.begin_move_from_lease(mapping, Tier::Ram, 16).unwrap_err();
+        assert_eq!(error, Error::Busy);
+        assert_eq!(m.get(id).unwrap(), original);
+        assert_eq!(m.stats(Tier::Ram).allocated_bytes, 0);
+        m.unpin(user).unwrap();
+        // Failed destination admission leaves a usable mapping lease, rather
+        // than leaking a pin or leaving an unguarded source interval.
+        let (error, mapping) = m
+            .begin_move_from_lease(mapping, Tier::Disk, 16)
+            .unwrap_err();
+        assert_eq!(error, Error::NoSpace);
+        assert_eq!(m.free(id), Err(Error::Busy));
+        let plan = m.begin_move_from_lease(mapping, Tier::Ram, 16).unwrap();
+        assert_eq!(m.stats(Tier::Vram).allocated_bytes, 73);
+        assert_eq!(m.stats(Tier::Ram).allocated_bytes, 73);
+        assert_eq!(m.get(id).unwrap(), original);
+        assert_eq!(m.pin(id).err(), Some(Error::Busy));
+        assert_eq!(m.free(id), Err(Error::Busy));
+        assert_eq!(m.begin_move(id, Tier::Ram, 16).err(), Some(Error::Busy));
+        m.quarantine(&plan).unwrap();
+        let (error, plan) = m.commit_move(plan).unwrap_err();
+        assert_eq!(error, Error::Uncertain);
+        assert_eq!(m.stats(Tier::Vram).allocated_bytes, 73);
+        assert_eq!(m.stats(Tier::Ram).allocated_bytes, 73);
+        m.resolve_fenced(plan, true).unwrap();
+        let published = m.get(id).unwrap();
+        assert_eq!(published.id, original.id);
+        assert_eq!(published.version, original.version + 1);
+        assert_eq!(published.location.tier, Tier::Ram);
+        assert_eq!(m.stats(Tier::Vram).allocated_bytes, 0);
+        let mapping = m.pin(id).unwrap();
+        m.unpin(mapping).unwrap();
         m.free(id).unwrap();
     }
     #[test]

@@ -18,12 +18,14 @@
 struct source_object {struct mos_object_id id;u64 physical,bytes,va,map;u32 tier;bool allocated,mapped;};
 struct source_program {struct source_object object;struct mos_native_prepared entry;u8 bank[2048];bool ready;};
 static struct {
-    bool live,pending,image_held,context;
+    bool live,pending,image_held,context,step_queued;
     struct m3_owner_placement placement;
     struct mos_native_windows windows;
     struct mos_native_channel channel;
     u64 lease,next_va,ticket;
-    struct source_object weights,kv,scratch,frames,metadata,image,local;
+    struct source_object weights,kv,scratch,frames,metadata,image,local,move_guard;
+    u64 move_va,move_ticket,move_bytes,move_started;
+    u32 move_stage,move_index,move_tier,wanted_tier;
     struct mos_native_local local_storage;
     struct source_program program[SOURCE_KERNELS+1];
     struct mos_native_forward forward;
@@ -46,7 +48,8 @@ static int source_wait_map(u64 ticket) {
 }
 static int source_map(struct source_object *o,u64 va) {
     if(o->mapped || o->bytes&4095 || o->physical&4095 || va<source_model.placement.va || va-source_model.placement.va>source_model.placement.va_bytes ||
-       o->bytes>source_model.placement.va_bytes-(va-source_model.placement.va))return -EINVAL;
+       o->bytes>source_model.placement.va_bytes-(va-source_model.placement.va) ||
+       (source_model.move_va && (va>source_model.move_va || o->bytes>source_model.move_va-va)))return -EINVAL;
     int rc=mos_role_gpu_map(o->id,va,&o->map);if(rc)return rc;
     o->mapped=true;o->va=va;return source_wait_map(o->map);
 }
@@ -142,6 +145,7 @@ static int source_copy_sync(u64 from,u64 to,u32 bytes) {
     while((rc=source_poll_stream())==0) {if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();}
     return rc==1?0:rc;
 }
+#include "native-relocation.c"
 static int source_image_acquire(void) {
     if(source_model.image_held)return 0;
     u64 bytes;int rc=role_gpu_image_acquire(&source_model.image.id,&bytes);if(rc)return rc;
@@ -216,6 +220,10 @@ static int source_load(void) {
        source_model.placement.va>=1ULL<<40)return -EINVAL;
     source_model.windows=(struct mos_native_windows){source_model.placement.va+(4ULL<<30),source_model.placement.va};
     source_model.next_va=source_model.placement.va+(8ULL<<30);
+    /* Keep one explicit 2-GiB interval inside the actual producer reservation
+     * for an object-sized copy alias. Ordinary allocations never enter it. */
+    if(source_model.placement.va_bytes<12ULL<<30 || source_model.placement.va_bytes&((2ULL<<20)-1))return -EINVAL;
+    source_model.move_va=source_model.placement.va+source_model.placement.va_bytes-(2ULL<<30);
     struct mos_native_aliases inherited;rc=m3_native_channel_acquire(&inherited,&source_model.lease);if(rc)return rc;
     struct mos_native_channel_aliases aliases;static_assert(sizeof(inherited)==sizeof(aliases));memcpy(&aliases,&inherited,sizeof(aliases));
     rc=mos_native_channel_init(&source_model.channel,&aliases);if(rc)return rc;
@@ -242,6 +250,7 @@ static int source_load(void) {
     if(weight_bytes>~0U)return -EINVAL;
     rc=source_alloc(&source_model.weights,1,0,weight_bytes);if(rc)return rc;
     rc=source_alloc(&source_model.metadata,0,0,(u64)SOURCE_ROWS*(SOURCE_SEQUENCE*8+128)+65536);if(rc)return rc;
+    rc=source_alloc(&source_model.move_guard,0,0,5*4096);if(rc)return rc;
     /* Reuse this retired temporary VA for the live KV/scratch below. The PTE
      * writer retains empty private tables; monotonically burning new VAs can
      * otherwise consume its bounded directory despite little live storage. */
@@ -315,7 +324,7 @@ static int source_reserve(const struct mos_work *w,const u32 *prompt) {
 static int source_release(const struct mos_work *w) {
     unsigned owner=w->handle.slot;
     if(owner>=64 || source_model.owners[owner]!=w->request)return -EINVAL;
-    if(source_model.pending)
+    if(source_model.step_queued)
         for(unsigned i=0;i<source_model.count;i++)
             if(source_model.work[i].handle.slot==owner)return -EBUSY;
     for(unsigned i=0;i<SOURCE_SEQUENCE;i++) {
@@ -326,12 +335,12 @@ static int source_release(const struct mos_work *w) {
     source_model.owners[owner]=source_model.positions[owner]=0;return 0;
 }
 static int source_prefill_quantum(u32 requested,u32 count,const struct mos_work *w) {
-    if(!requested || !count || count>64 || source_model.pending)return -EINVAL;
+    if(!requested || !count || count>64 || source_model.step_queued)return -EINVAL;
     for(unsigned i=0;i<count;i++)if(w[i].position>=w[i].count)return -EINVAL;
     source_model.quantum=min_t(u32,requested,SOURCE_ROWS/count);return source_model.quantum;
 }
 static int source_submit(u32 phase,u32 count,const struct mos_work *w) {
-    if(!source_model.live || source_model.pending)return -EBUSY;
+    if(!source_model.live || source_model.step_queued)return -EBUSY;
     if(!w || !count || count>64 || phase>1 || (!phase && !source_model.quantum))return -EINVAL;
     struct mos_native_forward *f=&source_model.forward;unsigned rows=0;bool seen[64]={0};
     for(unsigned i=0;i<count;i++) {
@@ -385,15 +394,24 @@ static int source_submit(u32 phase,u32 count,const struct mos_work *w) {
     /* Reused upstream multi-CTA argmax counters are inputs, not completion
      * fences. Never clear them while a preceding Step can still write them. */
     memset(source_meta_cpu(f->counter_zero),0,4096);
-    rc=mos_native_model_forward(f,source_model.last,count,NULL,source_emit);
-    if(rc) {source_model.ops=0;return rc;}
     memcpy(source_model.work,w,count*sizeof(*w));source_model.count=count;
-    source_model.times[0]=role_now_ns();rc=source_post();
-    if(!rc)pr_info("M6_NATIVE_STEP_POST phase=%u rows=%u requests=%u kernels=%u ops=%u words=%u release=%u\n",
-        phase,rows,count,source_model.frames_used,source_model.ops,source_model.words,source_model.release);
+    /* Current work determines residency, with one decision per Step. A sparse
+     * batch uses shared RAM; wide batches or a large prefill make both objects
+     * GPU-resident. This is an initial policy, not a tuned performance claim. */
+    source_model.wanted_tier=count>=8 || rows>=512;
+    rc=source_move_next();if(rc<0)return rc;
+    if(rc>0){source_model.step_queued=true;return 0;}
+    rc=source_compute_post();
+    if(!rc)source_model.step_queued=true;
     return rc;
 }
 static int source_poll(u32 *out) {
+    if(source_model.move_stage) {
+        int moved=source_move_poll();if(moved<=0)return moved;
+        moved=source_move_next();if(moved<0)return moved;if(moved>0)return 0;
+        moved=source_compute_post();if(moved)return moved;
+        return 0;
+    }
     int rc=source_poll_stream();if(rc!=1)return rc;
     u64 *tokens=source_meta_cpu(source_model.forward.tokens);
     for(unsigned i=0;i<source_model.count;i++)if(tokens[i]>=151936)return -EIO;
@@ -401,6 +419,7 @@ static int source_poll(u32 *out) {
         out[i]=tokens[i];unsigned owner=source_model.work[i].handle.slot;source_model.positions[owner]=source_model.ends[i];
     }
     source_model.times[1]+=role_now_ns()-source_model.times[0];source_model.times[2]++;
+    source_model.step_queued=false;
     return 1;
 }
 static int source_retire_object(struct source_object *o) {
@@ -410,10 +429,10 @@ static int source_retire_object(struct source_object *o) {
     return 0;
 }
 static int source_unload(void) {
-    if(source_model.pending)return -EBUSY;
+    if(source_model.pending || source_model.step_queued || source_model.move_stage)return -EBUSY;
     for(unsigned i=0;i<64;i++)if(source_model.owners[i])return -EBUSY;
     int rc=m3_native_channel_release(source_model.lease,mos_native_put(&source_model.channel));if(rc)return rc;
-    struct source_object *objects[]={&source_model.local,&source_model.scratch,&source_model.kv,&source_model.metadata,&source_model.weights};
+    struct source_object *objects[]={&source_model.local,&source_model.scratch,&source_model.kv,&source_model.metadata,&source_model.weights,&source_model.move_guard};
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_retire_object(objects[i]);if(rc)return rc;}
     for(unsigned i=SOURCE_KERNELS+1;i;i--){rc=source_retire_object(&source_model.program[i-1].object);if(rc)return rc;}
     rc=source_retire_object(&source_model.frames);if(rc)return rc;

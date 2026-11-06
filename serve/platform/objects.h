@@ -28,4 +28,12 @@ int mos_role_memory_contains(u64 physical, u64 bytes);
 int mos_role_gpu_map(struct mos_object_id id, u64 va, u64 *ticket);
 int mos_role_gpu_unmap(u64 ticket);
 int mos_role_gpu_poll(u64 ticket);
+/* Relocate a uniquely mapped object at a work fence. The fresh ticket replaces
+ * the old mapping ticket. Poll its temporary alias's MMU fence before reading
+ * copy operands; copy ALL bytes with an actual data fence, then commit. Poll
+ * again before using the stable VA or releasing either backing. Partial errors
+ * retain both ranges; this API cannot manufacture a DMA completion. */
+int mos_role_gpu_move_post(u64 mapping, u32 tier, u64 copy_va, u64 *ticket);
+int mos_role_gpu_move_copy(u64 ticket, u64 *source, u64 *destination, u64 *bytes);
+int mos_role_gpu_move_commit(u64 ticket);
 #endif

@@ -8,6 +8,8 @@
 use modelos_core::memory::{Error, Kind, Lease, Location, ObjectId, ObjectMemory, Range, Tier};
 #[cfg(feature = "kernel")]
 pub mod kernel;
+mod relocation;
+pub use relocation::{CopyComplete, PendingCopyDestination, PendingRelocation, Relocation};
 
 const PAGE: u64 = 4096;
 const ADDRESS: u64 = 0x000f_ffff_ffff_f000;
@@ -184,6 +186,17 @@ fn leaf_count(va: u64, bytes: u64) -> usize {
 }
 fn at(tier: Tier, address: u64) -> Location {
     Location { tier, address }
+}
+fn pte(location: Location) -> u64 {
+    // VID remains cached. CPU/GPU-shared RAM uses SYS_COH and VER3 PCF1:
+    // REGULAR_RW_ATOMIC_UNCACHED_ACE, including after a live relocation.
+    location.address
+        | 1
+        | if location.tier == Tier::Ram {
+            (2 << 1) | (1 << 3)
+        } else {
+            0
+        }
 }
 fn child(entry: u64, alignment: u64) -> Result<Location, Error> {
     let tier = match (entry >> 1) & 3 {
@@ -363,6 +376,46 @@ impl<const TABLES: usize> PageTables<TABLES> {
             return Err(Error::Invalid);
         }
         let lease = memory.pin(id)?;
+        let result = self.map_backing(memory, hw, object.location, object.bytes, va);
+        match result {
+            Ok(fence) => Ok(PendingMap {
+                mapping: Mapping {
+                    id,
+                    va,
+                    bytes: object.bytes,
+                    root: self.root,
+                    lease,
+                },
+                fence,
+            }),
+            Err(e) => {
+                // Lease intentionally remains pinned in ObjectMemory. There is
+                // no automatic Drop/unpin path after an uncertain MMIO write.
+                if !self.uncertain {
+                    memory.unpin(lease)?;
+                }
+                Err(e)
+            }
+        }
+    }
+    fn map_backing<const O: usize, const R: usize, H: Hardware>(
+        &mut self,
+        memory: &mut ObjectMemory<O, R>,
+        hw: &mut H,
+        location: Location,
+        bytes: u64,
+        va: u64,
+    ) -> Result<Option<H::Fence>, Error> {
+        self.check(va, bytes)?;
+        if location.tier == Tier::Disk
+            || location.address & (PAGE - 1) != 0
+            || location
+                .address
+                .checked_add(bytes)
+                .is_none_or(|end| end > 1 << 52)
+        {
+            return Err(Error::Invalid);
+        }
         let before = core::array::from_fn::<_, TABLES, _>(|i| self.tables[i].is_some());
         let mut prepared = Prepared::<_, TABLES> {
             hw: &mut *hw,
@@ -372,11 +425,11 @@ impl<const TABLES: usize> PageTables<TABLES> {
         let check = (|| {
             let mut off = 0;
             let mut entries = [0; 512];
-            while off < object.bytes {
+            while off < bytes {
                 let slot = self
                     .slot(memory, &mut prepared, va + off, true)?
                     .ok_or(Error::Invalid)?;
-                let count = leaf_count(va + off, object.bytes - off);
+                let count = leaf_count(va + off, bytes - off);
                 prepared.read_entries(slot, &mut entries[..count])?;
                 if entries[..count].iter().any(|v| *v != 0) {
                     return Err(Error::Busy);
@@ -395,30 +448,19 @@ impl<const TABLES: usize> PageTables<TABLES> {
                     }
                 }
             }
-            memory.unpin(lease)?;
             return Err(e);
         }
         let published = prepared.publish();
         let result = published.and_then(|()| {
             let mut off = 0;
             let mut entries = [0; 512];
-            while off < object.bytes {
+            while off < bytes {
                 let slot = self
                     .slot(memory, hw, va + off, false)?
                     .ok_or(Error::Invalid)?;
-                let count = leaf_count(va + off, object.bytes - off);
-                // PTE VID aperture0 differs from PDE VID aperture1. Host
-                // objects are CPU/GPU shared: SYS_COH alone does not evict old
-                // GPU L2 lines when the CPU rewrites reused backing. VER3 PCF
-                // 1 (bits7:3) is REGULAR_RW_ATOMIC_UNCACHED_ACE. VRAM remains
-                // cached; no CPU cache-maintenance protocol is needed there.
+                let count = leaf_count(va + off, bytes - off);
                 for (i, entry) in entries[..count].iter_mut().enumerate() {
-                    let policy = if object.location.tier == Tier::Ram {
-                        (2 << 1) | (1 << 3)
-                    } else {
-                        0
-                    };
-                    *entry = (object.location.address + off + i as u64 * PAGE) | 1 | policy;
+                    *entry = pte(at(location.tier, location.address + off + i as u64 * PAGE));
                 }
                 hw.write_entries(slot, &entries[..count])?;
                 off += count as u64 * PAGE;
@@ -430,24 +472,10 @@ impl<const TABLES: usize> PageTables<TABLES> {
                 Err(e) => Err(e),
             }
         });
-        match result {
-            Ok(fence) => Ok(PendingMap {
-                mapping: Mapping {
-                    id,
-                    va,
-                    bytes: object.bytes,
-                    root: self.root,
-                    lease,
-                },
-                fence,
-            }),
-            Err(e) => {
-                // Lease intentionally remains pinned in ObjectMemory. There is
-                // no automatic Drop/unpin path after an uncertain MMIO write.
-                self.uncertain = true;
-                Err(e)
-            }
+        if result.is_err() {
+            self.uncertain = true;
         }
+        result
     }
     pub fn unmap<const O: usize, const R: usize, H: Hardware>(
         &mut self,
@@ -824,5 +852,325 @@ mod tests {
         hw.busy = false;
         pending.finish(&mut m, &mut pt, &mut hw).ok().unwrap();
         m.free(id).unwrap();
+    }
+
+    #[test]
+    fn relocation_keeps_identity_and_both_ranges_until_copy_and_mmu_finish() {
+        let (mut m, mut pt, mut hw, q) = setup();
+        m.add_range(
+            Tier::Ram,
+            Range {
+                address: 0x300000,
+                bytes: 0x100000,
+            },
+        )
+        .unwrap();
+        let id = pt.allocate(&mut m, Kind::KvBlock, 8192, PAGE).unwrap();
+        let original = m.get(id).unwrap();
+        hw.ready = true;
+        let va = 0x41ff000; // Cross a leaf boundary, including both PTE runs.
+        let mapping = pt
+            .map(&mut m, &mut hw, id, va, &q)
+            .ok()
+            .unwrap()
+            .finish(&mut pt, &mut hw)
+            .ok()
+            .unwrap();
+        let before = m.stats(Tier::Vram).allocated_bytes;
+        let movement = pt
+            .begin_relocation(&mut m, mapping, Tier::Ram, &q)
+            .ok()
+            .unwrap();
+        let destination = movement.destination();
+        assert_eq!(movement.object(), original);
+        assert_eq!(movement.virtual_address(), va);
+        assert_eq!(m.pin(id).err(), Some(Error::Busy));
+        // Independent mock transport copies the entire payload. This tests
+        // ownership/translation sequencing, not real DMA or GPU coherence.
+        for off in (0u64..8192).step_by(8) {
+            let value = off.wrapping_mul(0x9e3779b97f4a7c15);
+            hw.words
+                .insert((Tier::Vram as u32, original.location.address + off), value);
+            hw.words
+                .insert((Tier::Ram as u32, destination.address + off), value);
+        }
+        let copied = unsafe { movement.after_copy_fence() };
+        hw.busy = true;
+        hw.ready = false;
+        let pending = copied.publish(&mut m, &mut pt, &mut hw, &q).ok().unwrap();
+        let (error, pending) = pending.finish(&mut m, &mut pt, &mut hw).err().unwrap();
+        assert_eq!(error, Error::Busy);
+        assert!(!pt.uncertain());
+        assert_eq!(m.get(id).unwrap(), original);
+        assert_eq!(m.free(id), Err(Error::Busy));
+        assert_eq!(m.stats(Tier::Vram).allocated_bytes, before);
+        assert_eq!(m.stats(Tier::Ram).allocated_bytes, 8192);
+        hw.busy = false;
+        let (error, pending) = pending.finish(&mut m, &mut pt, &mut hw).err().unwrap();
+        assert_eq!(error, Error::Busy);
+        hw.ready = true;
+        let mapping = pending.finish(&mut m, &mut pt, &mut hw).ok().unwrap();
+        assert_eq!(mapping.object(), id);
+        assert_eq!(mapping.virtual_address(), va);
+        let published = m.get(id).unwrap();
+        assert_eq!(published.location, destination);
+        assert_eq!(published.version, original.version + 1);
+        assert_eq!(m.stats(Tier::Vram).allocated_bytes, before - 8192);
+        // The original backing can be reused only now. The old GPU VA still
+        // translates to the copied RAM bytes, with the normal uncached policy.
+        let replacement = m.allocate(Kind::Tensor, Tier::Vram, 8192, PAGE).unwrap();
+        assert_eq!(m.get(replacement).unwrap().location, original.location);
+        for off in (0..8192).step_by(8) {
+            hw.words
+                .insert((Tier::Vram as u32, original.location.address + off), 0xdead);
+            let slot = pt.slot(&mut m, &mut hw, va + off, false).unwrap().unwrap();
+            let entry = hw.read(slot).unwrap();
+            assert_eq!(entry & 0xfff, 1 | (2 << 1) | (1 << 3));
+            let backing = (entry & ADDRESS) + (off & 4095);
+            assert_eq!(
+                hw.read(at(Tier::Ram, backing)).unwrap(),
+                off.wrapping_mul(0x9e3779b97f4a7c15)
+            );
+        }
+        pt.unmap(&mut m, &mut hw, mapping, &q)
+            .ok()
+            .unwrap()
+            .finish(&mut m, &mut pt, &mut hw)
+            .ok()
+            .unwrap();
+        m.free(id).unwrap();
+        m.free(replacement).unwrap();
+        assert_eq!(m.stats(Tier::Ram).allocated_bytes, 0);
+    }
+
+    #[test]
+    fn completed_copy_can_cancel_without_leaving_a_reusable_witness() {
+        let (mut m, mut pt, mut hw, q) = setup();
+        m.add_range(
+            Tier::Ram,
+            Range {
+                address: 0x300000,
+                bytes: 0x100000,
+            },
+        )
+        .unwrap();
+        hw.ready = true;
+        let mut movements = std::vec::Vec::new();
+        for i in 0..2 {
+            let id = pt.allocate(&mut m, Kind::Tensor, PAGE, PAGE).unwrap();
+            let mapping = pt
+                .map(&mut m, &mut hw, id, 0x4000000 + i * PAGE, &q)
+                .ok()
+                .unwrap()
+                .finish(&mut pt, &mut hw)
+                .ok()
+                .unwrap();
+            movements.push(
+                pt.begin_relocation(&mut m, mapping, Tier::Ram, &q)
+                    .ok()
+                    .unwrap(),
+            );
+        }
+        let a = movements.remove(0);
+        let b = movements.remove(0);
+        let before = hw.writes;
+        let id = a.object().id;
+        let copied = unsafe { a.after_copy_fence() };
+        let mapping = copied.cancel(&mut m, &pt, &q).ok().unwrap();
+        assert_eq!(hw.writes, before);
+        assert_eq!(m.get(id).unwrap().version, 1);
+        // A new reservation may reuse the same destination and object version,
+        // but the cancelled completion was consumed, so it cannot publish it.
+        let again = pt
+            .begin_relocation(&mut m, mapping, Tier::Ram, &q)
+            .ok()
+            .unwrap();
+        for movement in [again, b] {
+            let id = movement.object().id;
+            let mapping = movement.cancel(&mut m, &pt, &q).ok().unwrap();
+            assert_eq!(m.get(id).unwrap().version, 1);
+            pt.unmap(&mut m, &mut hw, mapping, &q)
+                .ok()
+                .unwrap()
+                .finish(&mut m, &mut pt, &mut hw)
+                .ok()
+                .unwrap();
+            m.free(id).unwrap();
+        }
+        assert_eq!(m.stats(Tier::Ram).allocated_bytes, 0);
+        assert!(!pt.uncertain());
+    }
+
+    #[test]
+    fn partial_relocation_publication_quarantines_both_backings() {
+        let (mut m, mut pt, mut hw, q) = setup();
+        m.add_range(
+            Tier::Ram,
+            Range {
+                address: 0x300000,
+                bytes: 0x100000,
+            },
+        )
+        .unwrap();
+        hw.ready = true;
+        let id = pt.allocate(&mut m, Kind::Tensor, 8192, PAGE).unwrap();
+        let mapping = pt
+            .map(&mut m, &mut hw, id, 0x4000000, &q)
+            .ok()
+            .unwrap()
+            .finish(&mut pt, &mut hw)
+            .ok()
+            .unwrap();
+        let original = m.get(id).unwrap();
+        let before = m.stats(Tier::Vram).allocated_bytes;
+        let movement = pt
+            .begin_relocation(&mut m, mapping, Tier::Ram, &q)
+            .ok()
+            .unwrap();
+        let copied = unsafe { movement.after_copy_fence() };
+        hw.fail = Some(hw.writes + 2);
+        let (error, movement) = copied.publish(&mut m, &mut pt, &mut hw, &q).err().unwrap();
+        assert_eq!(error, Error::Uncertain);
+        assert!(pt.uncertain());
+        assert_eq!(m.get(id).unwrap(), original);
+        assert_eq!(m.free(id), Err(Error::Busy));
+        assert_eq!(m.stats(Tier::Vram).allocated_bytes, before);
+        assert_eq!(m.stats(Tier::Ram).allocated_bytes, 8192);
+        let (error, _retained) = movement.cancel(&mut m, &pt, &q).err().unwrap();
+        assert_eq!(error, Error::Uncertain);
+        assert_eq!(m.stats(Tier::Ram).allocated_bytes, 8192);
+    }
+
+    #[test]
+    fn copy_alias_fences_before_use_and_retires_before_commit_or_cancellation() {
+        let (mut m, mut pt, mut hw, q) = setup();
+        m.add_range(
+            Tier::Ram,
+            Range {
+                address: 0x300000,
+                bytes: 0x100000,
+            },
+        )
+        .unwrap();
+        let id = pt.allocate(&mut m, Kind::Tensor, 8192, PAGE).unwrap();
+        let original = m.get(id).unwrap();
+        hw.ready = true;
+        let va = 0x41ff000;
+        let alias = 0x43ff000;
+        let mapping = pt
+            .map(&mut m, &mut hw, id, va, &q)
+            .ok()
+            .unwrap()
+            .finish(&mut pt, &mut hw)
+            .ok()
+            .unwrap();
+        let movement = pt
+            .begin_relocation(&mut m, mapping, Tier::Ram, &q)
+            .ok()
+            .unwrap();
+        let writes = hw.writes;
+        let (error, movement) = movement
+            .map_copy_destination(&mut m, &mut pt, &mut hw, va, &q)
+            .err()
+            .unwrap();
+        assert_eq!(error, Error::Busy);
+        assert_eq!(hw.writes, writes);
+        hw.ready = false;
+        let pending = movement
+            .map_copy_destination(&mut m, &mut pt, &mut hw, alias, &q)
+            .ok()
+            .unwrap();
+        let (error, pending) = pending.finish(&mut m, &mut pt, &mut hw).err().unwrap();
+        assert_eq!(error, Error::Busy);
+        assert_eq!(m.get(id).unwrap(), original);
+        assert_eq!(m.free(id), Err(Error::Busy));
+        hw.ready = true;
+        let movement = pending.finish(&mut m, &mut pt, &mut hw).ok().unwrap();
+        assert_eq!(movement.copy_destination(), Some(alias));
+        // The independent mock DMA follows the real temporary PTEs. It does
+        // not write a guessed physical destination or bypass the alias fence.
+        for offset in (0..8192).step_by(8) {
+            let value = offset ^ 0xaabbccdd;
+            hw.words.insert(
+                (Tier::Vram as u32, original.location.address + offset),
+                value,
+            );
+            let slot = pt
+                .slot(&mut m, &mut hw, alias + offset, false)
+                .unwrap()
+                .unwrap();
+            let entry = hw.read(slot).unwrap();
+            assert_eq!((entry >> 1) & 3, 2);
+            hw.words.insert(
+                (Tier::Ram as u32, (entry & ADDRESS) + (offset & 4095)),
+                value,
+            );
+        }
+        let copied = unsafe { movement.after_copy_fence() };
+        let allocated = m.stats(Tier::Vram).allocated_bytes;
+        hw.ready = false;
+        let pending = copied.publish(&mut m, &mut pt, &mut hw, &q).ok().unwrap();
+        let (error, pending) = pending.finish(&mut m, &mut pt, &mut hw).err().unwrap();
+        assert_eq!(error, Error::Busy);
+        assert_eq!(m.stats(Tier::Vram).allocated_bytes, allocated);
+        assert_eq!(m.get(id).unwrap(), original);
+        hw.ready = true;
+        let mapping = pending.finish(&mut m, &mut pt, &mut hw).ok().unwrap();
+        assert_eq!(m.get(id).unwrap().version, 2);
+        assert_eq!(m.stats(Tier::Vram).allocated_bytes, allocated - 8192);
+        for offset in [0, 4088, 4096, 8184] {
+            let slot = pt
+                .slot(&mut m, &mut hw, alias + offset, false)
+                .unwrap()
+                .unwrap();
+            assert_eq!(hw.read(slot).unwrap(), 0);
+            let slot = pt
+                .slot(&mut m, &mut hw, va + offset, false)
+                .unwrap()
+                .unwrap();
+            let entry = hw.read(slot).unwrap();
+            assert_eq!(
+                hw.read(at(Tier::Ram, (entry & ADDRESS) + (offset & 4095)))
+                    .unwrap(),
+                offset ^ 0xaabbccdd
+            );
+        }
+        // Cancelling a reverse relocation must also invalidate the temporary
+        // alias before releasing its VRAM backing, preserving the old version.
+        let movement = pt
+            .begin_relocation(&mut m, mapping, Tier::Vram, &q)
+            .ok()
+            .unwrap();
+        let movement = movement
+            .map_copy_destination(&mut m, &mut pt, &mut hw, alias, &q)
+            .ok()
+            .unwrap()
+            .finish(&mut m, &mut pt, &mut hw)
+            .ok()
+            .unwrap();
+        let (error, movement) = movement.cancel(&mut m, &pt, &q).err().unwrap();
+        assert_eq!(error, Error::Busy);
+        let allocated = m.stats(Tier::Vram).allocated_bytes;
+        hw.ready = false;
+        let pending = movement
+            .cancel_alias(&mut m, &mut pt, &mut hw, &q)
+            .ok()
+            .unwrap();
+        let (error, pending) = pending.finish(&mut m, &mut pt, &mut hw).err().unwrap();
+        assert_eq!(error, Error::Busy);
+        assert_eq!(m.stats(Tier::Vram).allocated_bytes, allocated);
+        hw.ready = true;
+        let mapping = pending.finish(&mut m, &mut pt, &mut hw).ok().unwrap();
+        assert_eq!(m.get(id).unwrap().version, 2);
+        assert_eq!(m.get(id).unwrap().location.tier, Tier::Ram);
+        assert_eq!(m.stats(Tier::Vram).allocated_bytes, allocated - 8192);
+        pt.unmap(&mut m, &mut hw, mapping, &q)
+            .ok()
+            .unwrap()
+            .finish(&mut m, &mut pt, &mut hw)
+            .ok()
+            .unwrap();
+        m.free(id).unwrap();
+        assert_eq!(m.stats(Tier::Ram).allocated_bytes, 0);
     }
 }

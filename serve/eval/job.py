@@ -333,6 +333,12 @@ def guest(root, side, cold=False, *, cold_full_text=False):
                         raise RuntimeError("NMI print/halt failed")
                     r["nmi_print_halt_cores"] = 8
             r["matched_tokens"] = sum(c["tokens"] for c in r["cases"])
+            if not cpu and role and boot["build"].get("gpu_relocation"):
+                import importlib
+
+                native = importlib.import_module("serve.gpu-native.gpu")
+                r["relocation"] = native.relocation_summary(
+                    (root / "eval-boot.log").read_text(errors="replace"), full=not cold)
             if not cpu and role and boot.get("native_kernel"):
                 import importlib
 

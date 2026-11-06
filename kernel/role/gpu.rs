@@ -5,7 +5,8 @@ use super::{capacity, memory};
 use core::ptr::addr_of_mut;
 use modelos_core::memory::{Error, Kind, Location, ObjectId, Range, Tier};
 use modelos_gpu_memory::{
-    kernel::KernelHardware, Mapping, PageTables, PendingMap, PendingUnmap, Quiescent,
+    kernel::KernelHardware, CopyComplete, Mapping, PageTables, PendingCopyDestination, PendingMap,
+    PendingRelocation, PendingUnmap, Quiescent, Relocation,
 };
 
 enum State {
@@ -13,6 +14,12 @@ enum State {
     Mapping(PendingMap<u64>),
     Live(Mapping),
     Unmapping(PendingUnmap<u64>),
+    CopyMapping(PendingCopyDestination<u64>),
+    CopyReady(Relocation),
+    Rebinding(PendingRelocation<u64>),
+    // Failed/uncertain publication retains both backing ranges and its proof.
+    MoveHeld(Relocation),
+    CopyHeld(CopyComplete),
 }
 struct Slot {
     ticket: u64,
@@ -225,6 +232,151 @@ pub unsafe extern "C" fn mos_role_gpu_unmap(ticket: u64) -> i32 {
     }
 }
 
+/// Fence all work using this mapping before beginning. Only the producer's
+/// reserved VA interval can hold the temporary copy destination. A fresh move
+/// ticket replaces the mapping ticket, preventing late completions from a
+/// preceding relocation from publishing this one.
+#[no_mangle]
+pub unsafe extern "C" fn mos_role_gpu_move_post(
+    ticket: u64,
+    tier: u32,
+    copy_va: u64,
+    next_ticket: *mut u64,
+) -> i32 {
+    if next_ticket.is_null() {
+        return -22;
+    }
+    let tier = match tier {
+        0 => Tier::Ram,
+        1 => Tier::Vram,
+        _ => return -22,
+    };
+    let o = match owner() {
+        Ok(o) => o,
+        Err(e) => return e,
+    };
+    let Some(next) = o.next.checked_add(1) else {
+        return -28;
+    };
+    let Some(slot) = o
+        .slots
+        .iter_mut()
+        .find(|s| s.ticket == ticket && !matches!(s.state, State::Empty))
+    else {
+        return -116;
+    };
+    let mapping = match core::mem::replace(&mut slot.state, State::Empty) {
+        State::Live(mapping) => mapping,
+        state => {
+            slot.state = state;
+            return -11;
+        }
+    };
+    let quiet = Quiescent::after_work_fence();
+    let movement = match o.tables.begin_relocation(memory(), mapping, tier, &quiet) {
+        Ok(movement) => movement,
+        Err((error, mapping)) => {
+            slot.state = State::Live(mapping);
+            return code(error);
+        }
+    };
+    match movement.map_copy_destination(memory(), &mut o.tables, &mut o.hw, copy_va, &quiet) {
+        Ok(pending) => {
+            slot.state = State::CopyMapping(pending);
+            slot.ticket = next;
+            o.next = next;
+            next_ticket.write(next);
+            0
+        }
+        Err((error, movement)) => {
+            // Capacity/bounds failures before publication restore the original
+            // live mapping. An uncertain alias can never release its backing.
+            slot.state = match movement.cancel(memory(), &o.tables, &quiet) {
+                Ok(mapping) => State::Live(mapping),
+                Err((_, movement)) => State::MoveHeld(movement),
+            };
+            code(error)
+        }
+    }
+}
+
+/// Available only after the temporary alias's MMU completion. No memory is
+/// released here. The caller posts an actual copy of every returned byte.
+#[no_mangle]
+pub unsafe extern "C" fn mos_role_gpu_move_copy(
+    ticket: u64,
+    source: *mut u64,
+    destination: *mut u64,
+    bytes: *mut u64,
+) -> i32 {
+    if source.is_null() || destination.is_null() || bytes.is_null() {
+        return -22;
+    }
+    let o = match owner() {
+        Ok(o) => o,
+        Err(e) => return e,
+    };
+    let Some(slot) = o
+        .slots
+        .iter()
+        .find(|s| s.ticket == ticket && !matches!(s.state, State::Empty))
+    else {
+        return -116;
+    };
+    let State::CopyReady(movement) = &slot.state else {
+        return -11;
+    };
+    let Some(alias) = movement.copy_destination() else {
+        return -5;
+    };
+    source.write(movement.virtual_address());
+    destination.write(alias);
+    bytes.write(movement.object().bytes);
+    0
+}
+
+/// # Safety
+/// The actual copy-engine semaphore for this ticket's entire byte range must
+/// be complete, with no remaining users of either VA. The PTE replacement and
+/// alias removal then share one MMU fence; poll before using the stable VA or
+/// querying the new object location. Never call this after merely posting DMA.
+#[no_mangle]
+pub unsafe extern "C" fn mos_role_gpu_move_commit(ticket: u64) -> i32 {
+    let o = match owner() {
+        Ok(o) => o,
+        Err(e) => return e,
+    };
+    let Some(slot) = o
+        .slots
+        .iter_mut()
+        .find(|s| s.ticket == ticket && !matches!(s.state, State::Empty))
+    else {
+        return -116;
+    };
+    let completed = match core::mem::replace(&mut slot.state, State::Empty) {
+        State::CopyReady(movement) => movement.after_copy_fence(),
+        state => {
+            slot.state = state;
+            return -11;
+        }
+    };
+    match completed.publish(
+        memory(),
+        &mut o.tables,
+        &mut o.hw,
+        &Quiescent::after_work_fence(),
+    ) {
+        Ok(pending) => {
+            slot.state = State::Rebinding(pending);
+            0
+        }
+        Err((error, completed)) => {
+            slot.state = State::CopyHeld(completed);
+            code(error)
+        }
+    }
+}
+
 /// 0 pending, 1 complete, negative errno. Errors retain fences and leases;
 /// freeing a still-mapped object fails through the core ownership contract.
 #[no_mangle]
@@ -258,6 +410,34 @@ pub unsafe extern "C" fn mos_role_gpu_poll(ticket: u64) -> i32 {
                 e
             }
         },
+        State::CopyMapping(p) => match p.finish(memory(), &mut o.tables, &mut o.hw) {
+            Ok(movement) => {
+                s.state = State::CopyReady(movement);
+                return 1;
+            }
+            Err((e, p)) => {
+                s.state = State::CopyMapping(p);
+                e
+            }
+        },
+        State::Rebinding(p) => match p.finish(memory(), &mut o.tables, &mut o.hw) {
+            Ok(mapping) => {
+                s.state = State::Live(mapping);
+                return 1;
+            }
+            Err((e, p)) => {
+                s.state = State::Rebinding(p);
+                e
+            }
+        },
+        State::MoveHeld(movement) => {
+            s.state = State::MoveHeld(movement);
+            Error::Uncertain
+        }
+        State::CopyHeld(completed) => {
+            s.state = State::CopyHeld(completed);
+            Error::Uncertain
+        }
         state => {
             s.state = state;
             return 1;

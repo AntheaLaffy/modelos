@@ -65,3 +65,27 @@ uncached GPU access. SYS_COH with cached PCF0 alone is insufficient when a CPU
 rewrites backing previously cached by the GPU. VRAM objects keep cached PCF0.
 The exact two-kernel reuse gate checks this publication boundary; a completed
 MMU invalidate and work release do not by themselves invalidate old data lines.
+
+The canonical source-native model now uses the paired producer's explicit4GiB
+VRAM pool and32GiB VA reservation (the64MiB component input above is historical).
+Stable-VA relocation exchanges the unique Mapping lease for a pending Move.
+An additional work lease or alias rejects admission. A temporary alias maps
+only the reserved destination backing; its MMU completion precedes the CAB5
+copy. The real copy semaphore precedes stable-VA replacement and alias removal.
+Only the replacement MMU completion commits placement/version and frees the old
+backing. Partial publication retains both allocations until reset recovery.
+CopyComplete consumes its relocation; it cannot be reused after cancellation.
+
+The kernel C ABI returns a fresh ticket for every relocation. The native owner
+retains the accepted Step while polling alias, data and replacement fences,
+then posts the same source forward at the unchanged VA. The initial policy
+uses VRAM for at least8 requests or512 prefill rows and shared RAM otherwise;
+it moves the KV and weight objects separately through a reserved2GiB alias.
+This policy is functional scaffolding, not tuned performance. Each move checks
+8192 boundary bytes through independent before/after DMA samples and4096 guard
+bytes; it does not compare the whole object on the CPU. Full workload ID/text
+and both objects' residency directions are separate GPU acceptance requirements.
+Host allocator/PTE/C-ABI tests and the actual C owner with explicit simulated
+completions pass, including stale tickets, backpressure, cancellation, corrupted
+copy samples and version/identity retention. Real serving relocation remains
+unqualified until the unified GPU suite passes; no baseline setup changes.
