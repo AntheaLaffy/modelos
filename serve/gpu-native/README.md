@@ -412,6 +412,12 @@ class is launched from source-built Ops on the inherited idle channel; no
 captured whole program is consumed. This is feature/correctness evidence,
 not final performance. The queued suite also supports an explicit
 context.paired_control boolean: two warm requests per retained shape and one
-cold first-token request per image, using the fixed control, shared queue,
+complete cold128-token stream per image, timing its first token, using the fixed control, shared queue,
 launcher and exact predicate. It reports the native boot component-test cost
 within the cold boundary and does not claim parity or final-table qualification.
+
+Cold pair requests complete the retained128-token stream so both IDs and final
+text are checked; timing still ends at the first token. Truncating the expected
+128-token text to a one-token request is not accepted as a text gate. Warm
+control receipts may be reused only with matching host boot ID, frozen control
+file hashes and exact corpus hash; changed or incomplete receipts are rejected.

@@ -510,8 +510,14 @@ replacement. This qualifies native execution of the complete source Step on
 these cases. It does not establish performance parity or finish the whole goal.
 
 An optional paired_control field on the same queued native-context input adds
-the fixed control's eight exact warm requests and one cold first-token request
-on each image. Both cold inputs use the existing eviction helper and launcher;
+the fixed control's eight exact warm requests and one complete cold128-token stream
+on each image, timing its first token. Both cold inputs use the existing eviction helper and launcher;
 native cold includes the one image's boot component checks. Every shape must
 have two exact warm responses and both cold responses must be exact. These
 small-sample comparisons are diagnostics before M5, not final paper tables.
+
+Cold pair requests complete the retained128-token stream so both IDs and final
+text are checked; timing still ends at the first token. Truncating the expected
+128-token text to a one-token request is not accepted as a text gate. Warm
+control receipts may be reused only with matching host boot ID, frozen control
+file hashes and exact corpus hash; changed or incomplete receipts are rejected.

@@ -129,7 +129,7 @@ def ticks(vm):
     return out
 
 
-def guest(root, side, cold=False):
+def guest(root, side, cold=False, *, cold_full_text=False):
     global ORACLE
     root.mkdir()
     job = root.parent
@@ -237,7 +237,7 @@ def guest(root, side, cold=False):
             assert len(cases) == 8
             with client_affinity():
                 r["cases"] = (
-                    [request(vm.host, cases[0], 1)]
+                    [request(vm.host, cases[0], None if cold_full_text else 1)]
                     if cold
                     else [request(vm.host, c) for c in cases]
                 )

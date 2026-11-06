@@ -153,6 +153,15 @@ def freeze_context(config, storage):
     paired = config.get("paired_control", False)
     if type(paired) is not bool or paired and model is None:
         raise ValueError("A native control pair requires a semantic model input")
+    control_cache = config.get("control_warm")
+    if control_cache is not None:
+        path = Path(control_cache["manifest"])
+        data = path.read_bytes()
+        if not paired or len(data) > 1 << 20 or hashlib.sha256(data).hexdigest() != control_cache["sha256"]:
+            raise ValueError("Missing or changed native control cache")
+        cache_target = storage / "native-control-warm.json"
+        cache_target.write_bytes(data)
+        control_cache = dict(manifest=str(cache_target), sha256=control_cache["sha256"])
     if model is not None:
         if model.get("numerical") is not None:
             from serve.image.native_numerics import validate as validate_numerics
@@ -201,6 +210,7 @@ def freeze_context(config, storage):
         plan_sha256=meta["plan_sha256"],
         model=model,
         paired_control=paired,
+        control_warm=control_cache,
     )
 
 
@@ -300,7 +310,7 @@ def replay(job, config, oracle_result, cold=False):
                             result["model_cases"] = []
                             for case_index, case in enumerate(cases[:1] if cold else cases):
                                 try:
-                                    result["model_cases"].append(controller.request(vm.host, case, 1 if cold else None,
+                                    result["model_cases"].append(controller.request(vm.host, case,
                                         observed_path=root / f"model-case-{case_index}-observed.json"))
                                 except Exception as error:
                                     raise RuntimeError(f"Native model case {case_index} failed: {error!r}") from error
@@ -386,14 +396,29 @@ def pair_summary(native, control, native_cold, control_cold):
         raise ValueError("Missing paired plan shape")
     for item, key in [(native_cold, "model_cases"), (control_cold, "cases")]:
         cases = item.get(key, [])
-        if (len(cases) != 1 or cases[0].get("tokens") != 1
+        if (len(cases) != 1 or cases[0].get("tokens") != 128
+            or tuple(cases[0].get(k) for k in ("batch", "input", "output")) != (1, 128, 128)
             or cases[0].get("exact_tokens") is not True or cases[0].get("exact_text") is not True
             or item.get("cold") is not True or item.get("resume_to_first_token_s", 0) <= 0):
             raise ValueError("Missing exact cold first-token pair")
     return dict(pass_=True, diagnostic=True, warm_pairs=rows, samples_per_shape=2, cold_pairs=1,
                 native_resume_to_first_token_s=native_cold["resume_to_first_token_s"],
                 control_resume_to_first_token_s=control_cold["resume_to_first_token_s"],
-                boundary="same-session four-shape exact pair, two warm requests per shape and one cold first-token per image; includes native boot component checks; not final tables or performance parity")
+                boundary="same-session four-shape exact pair, two warm requests per shape and first-token timing of one complete exact cold 128-token stream per image; includes native boot component checks; not final tables or performance parity")
+
+
+def cached_control(config, pins, oracle_sha256):
+    path = Path(config["manifest"])
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != config["sha256"]:
+        raise ValueError("Changed fixed-control cache")
+    cache = json.loads(data)
+    if (cache.get("format") != "modelos-native-control-cache-v1"
+        or cache.get("host_boot_id") != Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        or cache.get("control_sha256") != pins or cache.get("oracle_sha256") != oracle_sha256
+        or cache.get("result", {}).get("pass_") is not True):
+        raise ValueError("Different host session, control or exact corpus in cache")
+    return cache["result"]
 
 
 def paired_control(job, config, oracle_result, native_result):
@@ -407,7 +432,7 @@ def paired_control(job, config, oracle_result, native_result):
         def control(name, cold):
             with Path("/workspaces/gpu.lock").open("a") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
-                row = controller.guest(job / name, "current", cold=cold)
+                row = controller.guest(job / name, "current", cold=cold, cold_full_text=cold)
             if not row.get("pass_"):
                 if vendor() != 0xFFFF:
                     from serve.eval.health import health, HealthSetupError
@@ -420,7 +445,13 @@ def paired_control(job, config, oracle_result, native_result):
                         STOP.write_text("Stock health failed after native/control pair; last guest " + str(job / name) + "\n")
                 raise RuntimeError("Fixed control pair failed: " + str(job / name))
             return row
-        warm = control("native-control-warm", False)
+        cache = config["context"].get("control_warm")
+        oracle_sha = fixture_module().digest(job / "oracle.json")
+        warm = cached_control(cache, pins, oracle_sha) if cache else control("native-control-warm", False)
+        save(job / "native-control-cache.json", dict(format="modelos-native-control-cache-v1",
+            host_boot_id=Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+            control_sha256=pins, oracle_sha256=oracle_sha, result=warm))
+        result["control_warm_reused"] = cache
         cold_native = replay(job, config, oracle_result, cold=True)
         cold_control = control("native-control-cold", True)
         if pins != {name: fixture_module().digest(controller.CURRENT / name) for name in pins}:
