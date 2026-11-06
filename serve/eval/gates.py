@@ -74,9 +74,33 @@ def policy(summary, engine, *, open_loop=False, batch=1):
         "mismatch_rate_complete": mismatches / complete if complete else None,
         "mismatch_rate_offered": mismatches / offered if offered else None,
         "failed_or_short": offered - complete,
-        "pass_": bool(complete and not unavailable and (composition_rule or not mismatches)),
+        "pass_": bool(
+            complete
+            and not unavailable
+            and (composition_rule or not mismatches)
+            and summary.get("protocol_completed", True)
+            and summary.get("per_token_sse_qualified", True)
+        ),
         "goodput_with_exact": summary.get("interactive_slo", {}).get("goodput_rps_with_exact"),
         "goodput_without_exact": summary.get("interactive_slo", {}).get(
             "goodput_rps_without_exact"
         ),
     }
+
+
+def require_owner_trace(summary):
+    """Functional owner-capability traces require complete exact responses."""
+    count = summary.get("requests", 0)
+    valid = (
+        count > 0
+        and summary.get("complete") == count
+        and summary.get("exact_streams") == count
+        and summary.get("failed_or_short") == 0
+        and summary.get("mismatched_complete_streams") == 0
+        and summary.get("exact_gate_unavailable") == 0
+        and summary.get("dispatch_qualified") is True
+        and summary.get("per_token_sse_qualified") is True
+    )
+    if not valid:
+        raise AssertionError("Owner capability open trace failed; see retained open.json")
+    return policy(summary, "modelos", open_loop=True)

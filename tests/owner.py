@@ -41,7 +41,7 @@ try:
 
     assert (torch.ones(2, 2) @ torch.ones(2, 2)).tolist() == [[2.0, 2.0], [2.0, 2.0]]
     from serve.eval.boundary import measure
-    from serve.eval.gates import Oracle
+    from serve.eval.gates import Oracle, require_owner_trace
 
     gate = Oracle(cfg["text_reference"], cfg["gate_library"])
     save(job / "ready.json", dict(torch=torch.__version__))
@@ -313,6 +313,7 @@ try:
         requests.post(base + "/modelos_profile/reset", timeout=30).raise_for_status()
         subprocess.run([cfg["loadgen"], str(job / "open-config.json")], check=True)
         result["open"] = json.loads((job / "open.json").read_text())
+        result["open_policy"] = require_owner_trace(result["open"])
     deadline = time.monotonic() + 10
     while True:
         result["stats"] = stats()
