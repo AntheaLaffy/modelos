@@ -430,3 +430,43 @@ No cold number is transferred to this changed AOT binary. Encoder and events
 still share one serialized instance; rev-serve-11 remains open. Evidence stays
 in merge-json-cpu-r1/merge-json-gpu-r1 under the shared job directory. All counts
 and medians are pre-M5 diagnostics, with no final performance/SLO claim.
+
+## Encoder storage isolation (rev-serve-11, 2026-11-06)
+
+Source `d477c966ff9abbf20f5c61e587a6c587723cf2ed`, Linux6636bb507;
+kernel `cedeaea12f12806f118303aa543cd4c51d93310ba0429ea1cf18108fb8e87ff8`,
+disk `a44ecf7b1d8c32cfac730e7623fdb67f046a1191b317e92f924ef92257f0c826`.
+One compiled text program has separate encoder and owner storage, including
+Wasm call-depth guards. Encoding creates no Request IDs; the owner validates
+and adopts the complete wire batch after the CPU fence. It can serialize
+existing streams and release their IDs while another prompt encodes. Two
+initially placed linear arenas consume 1 GiB total, with 8 MiB total tables;
+this changes initial placement, not the frozen 32-GiB guest or a second image.
+
+`merge-isolate-cpu-r1` passes full CPU acceptance at 5% loss and all six bad/
+absent disk cases. `merge-isolate-gpu-r1` passes the canonical16644-ID/final-text
+GPU gate. Additional measurements use the same frozen guest/request/oracle:
+40 default and4 profile complete requests per side, plus two new-side requests
+reusing the existing512/1 and B64 cases. New/control check99735/91542 exact IDs
+and final texts. The concurrent case observes2 owner events and1 release while
+encoder completion is outstanding; all802 admissions are released. This is
+owner-visible overlap, not a measurement of simultaneous CPU instruction time.
+
+| Input/output, batch | New complete ms | Control complete ms |
+|---|---:|---:|
+| 128/128, B1 | 170.024660 | 171.097282 |
+| 128/128, B64 | 350.677142 | 355.213957 |
+| 64/1, B1 | 1.914666 | 2.032663 |
+| 512/1, B1 | 4.879417 | 4.796252 |
+
+Ten default samples per shape; all precede profiling. The512/1 median still
+trails by0.083165ms, so this is not an all-shape performance victory. Separate
+profile requests are not added to those medians and their overlapping CPU/GPU
+counters are not an exclusive wall-time decomposition.
+
+Five alternating mincore-cold starts per side, exact first ID: QEMU spawn to
+first token medians8.860588048/38.418952965s; guest resume to first token
+5.477677297/5.925097964s new/control. These cold results belong to this binary.
+Eight vCPU host counters remain zero during the observed idle window. Text
+is4988589 bytes, RM0; all13 requested Linux symbols are absent with the LTO
+caveat. The pinned control and its rebuilding sources remain preserved.
