@@ -14,10 +14,10 @@ control reference. The retained B1 cases match on both paths. Thus the B64
 failure is not explained by an OS-only execution difference. Matching the
 current stock worker does not qualify the frozen control gate.
 
-The next bounded diagnostic runs the existing original Triton attention
+The bounded CUDA diagnostic ran the existing original Triton attention
 factories inside the same source-forward CUDA check, with the maximum read
-from the preserved command. It accepts no captured launch arguments and does
-not change serving or baseline configuration. The compiled attention entry
+from the preserved command. It accepted no captured launch arguments and changed no serving or baseline
+configuration. All64 complete B64 streams (8192 IDs) matched the frozen control. The compiled attention entry
 admits eight partitions; the original metadata kernel receives the numerical
 configuration's maximum2 and decides actual splits from live lengths and
 resources. For uniform B64 lengths near128, that policy chooses one partition;
@@ -27,7 +27,6 @@ Proposed input contract: a ModelImage pins its original numerical configuration
 and the worker configuration that supplies its exact oracle. Runtime launches,
 batch membership, placement and the Step graph remain live owner decisions.
 An uncaptured-shape oracle must use that same original numerical configuration.
-No alternative baseline or serving profile is needed. If the original-policy
-attention diagnostic does not restore exact trajectories, retain this finding
-and continue tracing the original worker's other operators before changing the
-serving composition. The coordinator owns any protected design update.
+No alternative baseline or serving profile is needed. The original-policy attention result supports integrating this one numerical
+identity into the source serving composition, then requiring retained and
+uncaptured native exact gates before qualification. The coordinator owns any protected design update.

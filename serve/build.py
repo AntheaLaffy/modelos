@@ -14,7 +14,7 @@ from serve.offload.prepare import prepare as prepare_offload
 from serve.boot.firmware import prepare as prepare_nic_firmware
 from serve.image.disk import prepare as prepare_disk
 from serve.image.source import source_tree
-from serve.image.native_image import emit_header as emit_native_header
+from serve.image.native_image import emit_header as emit_native_header, HEADER as NATIVE_HEADER
 from serve.eval.result import source_identity
 from serve.image.text import prepare as prepare_text
 from serve.eval.artifacts import tree_digest
@@ -85,9 +85,9 @@ if digest(model_dir / model_manifest["payload"]["file"]) != model_manifest["payl
     raise ValueError("Changed native ModelImage payload")
 emit_native_header(model_manifest, GPU / "native-image-data.h")
 with (model_dir / model_manifest["payload"]["file"]).open("rb") as stream:
-    model_header = stream.read(176)
+    model_header = stream.read(NATIVE_HEADER.size)
 with (GPU / "native-image-data.h").open("a") as stream:
-    stream.write("static const u8 native_expected_header[176]={" + ",".join(map(str, model_header)) + "};\n")
+    stream.write(f"static const u8 native_expected_header[{NATIVE_HEADER.size}]={{" + ",".join(map(str, model_header)) + "};\n")
 if tree_digest(Path(native["bundle"])) != native["sha256"]:
     raise ValueError("Changed native kernel input bundle")
 # The source cache is shared by system and CI builds. Hold this through the

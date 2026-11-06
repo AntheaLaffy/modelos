@@ -474,15 +474,29 @@ before substituting those outputs into the same source forward. It records
 wrapper source identities and per-layer differences. In this B1 case,
 substituting only the original attention restores all 128 reference tokens.
 All 3584 layer/round attention comparisons differ at some BF16 elements. This
-establishes the numerical-composition cause for that case; the subsequent FlashInfer integration replaces that source attention
-composition in the one serving image.
-The diagnostic changes no oracle, baseline command or serving kernel.
+was a numerical-configuration clue, rather than evidence that the frozen
+control used FlashInfer. The original preserved worker command selects Triton
+and maximum KV splits2; the previous source composition had used maximum8.
+The current default stock worker and FlashInfer source/native paths agree on
+all8192 B64 tokens, but only22 of64 complete streams match the frozen control.
 
-The enlarged provider has executed after actual allocation of its 512 MiB
-scratch, KV and local-storage objects. Its current source forward uses the
-original FlashInfer programs with fresh owner CPU plans and bounded int32
-metadata. The retained B1 128/128 token/text cases now pass; the retained B64
-exact gate still fails. Earlier B1 divergence above describes the replaced
-Triton attention composition. Neither component success nor a CUDA trajectory
-qualifies M6; the complete uncaptured gates and finished-item performance pair
-remain required.
+An isolated CUDA diagnostic replacing only attention with the original Triton
+factories and maximum2 restores all64 complete B64 trajectories (8192 exact
+IDs). It consumes the original command's checked configuration, without captured
+launches or a graph. This qualifies that numerical hypothesis under CUDA;
+it does not qualify a complete native Step or a performance result.
+
+The one source provider uses the original Triton extend/decode factories,
+with the metadata kernel choosing actual splits from current lengths and
+resources subject to the ModelImage's explicit maximum2. Version2 of the
+semantic input header adds backend, maximum and original command SHA256;
+the manifest preserves that command as provenance. The owner checks the whole
+expected input header before activation. The untimed uncaptured original-worker
+oracle must have the same numerical identity. Performance baselines, frozen
+references and exact acceptance criteria are unchanged.
+
+The superseded FlashInfer forward composer and extra owner buffers are removed.
+Forward returns to2512 bytes, with attention_maximum replacing its reserved
+word; ModelOp remains1128 bytes. Independent FlashInfer component learning
+factories and their tests remain. Native retained and uncaptured exact
+token/text gates and a finished-item pair are still required.

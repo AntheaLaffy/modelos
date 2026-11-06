@@ -50,6 +50,8 @@ def prepare(producer, build, output, images, model=None):
             raise ValueError("Native ModelImage payload changed")
         model_input = dict(format=meta["format"], bytes=meta["payload"]["bytes"],
                            sha256=meta["payload"]["sha256"], manifest_sha256=digest(model / "image.json"))
+        from serve.image.native_numerics import validate as validate_numerics
+        model_input["numerical"] = validate_numerics(meta.get("numerical"))
     segments = [
         (
             r["kind"],

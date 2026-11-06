@@ -13,8 +13,9 @@ import struct
 from serve.image.native_model import digest, groups, read_json
 from serve.image.native_programs import PRODUCTION, FLASHINFER
 from serve.image.native_rotary import admit as admit_rotary
+from serve.image.native_numerics import read as read_numerics, validate as validate_numerics
 
-HEADER = struct.Struct("<8sII7Q32s32s32sII")
+HEADER = struct.Struct("<8sII7Q32s32s32sIIII32s")
 PAGE = 4096
 
 
@@ -87,8 +88,8 @@ def layout(weights, programs):
     names = [r["role"] for r in programs["programs"]]
     expected_programs = {role: entry for role, _, entry, _ in PRODUCTION}
     expected_programs.update(metadata="get_num_kv_splits_triton", assertfail="__assertfail")
-    # Retained compiler inputs remain readable for control reconstruction;
-    # the current serving owner requires every FI role before activation.
+    # Retained compiler inputs remain readable for diagnostic reproduction.
+    # The serving owner selects only its ModelImage numerical configuration.
     if any(name.startswith("fi_") for name in names):
         expected_programs.update({role: entry for role, (entry, _) in FLASHINFER.items()})
     if len(names) != len(expected_programs) or set(names) != set(expected_programs):
@@ -166,10 +167,11 @@ def rotary_rows():
         )
 
 
-def prepare(weights_dir, programs_dir, output, rotary=None):
+def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
     weights_dir, programs_dir, output = map(Path, (weights_dir, programs_dir, output))
     weights = read_json((weights_dir / "weights.json").read_bytes())
     programs = read_json((programs_dir / "programs.json").read_bytes())
+    numerical = read_numerics(numerical)
     image = layout(weights, programs)
     rotary_input = admit_rotary(rotary) if rotary is not None else None
     inputs = []
@@ -212,7 +214,7 @@ def prepare(weights_dir, programs_dir, output, rotary=None):
             stream.write(
                 HEADER.pack(
                     b"MOSNAT01",
-                    1,
+                    2,
                     PAGE,
                     *[
                         image[k]
@@ -231,11 +233,15 @@ def prepare(weights_dir, programs_dir, output, rotary=None):
                     bytes.fromhex(programs["payload"]["sha256"]),
                     len(image["tensors"]),
                     len(image["programs"]),
+                    1, # Triton numerical backend
+                    numerical["max_kv_splits"],
+                    bytes.fromhex(numerical["configuration_sha256"]),
                 )
             )
         manifest = dict(
             format="modelos-native-image-v1",
             configuration=weights["configuration"],
+            numerical=numerical,
             layout=image,
             checkpoint=weights["checkpoint"],
             rotary_source="original SGLang source construction under CUDA; exact model gate required"
@@ -275,16 +281,9 @@ def emit_header(manifest, output):
     cores = manifest.get("rotary_producer", {}).get("device_cores", 1)
     if type(cores) is not int or not 1 <= cores <= 65535:
         raise ValueError("Invalid native producer device resource count")
-    attention = {r["role"]: r for r in image["programs"] if r["role"].startswith("fi_")}
-    occupancy = []
-    for role in ("fi_decode", "fi_reduce"):
-        value = attention.get(role, {}).get("occupancy", 0)
-        if type(value) is not int or not 0 <= value <= 32:
-            raise ValueError("Invalid original attention resource admission")
-        occupancy.append(value)
+    numerical = validate_numerics(manifest.get("numerical"))
     lines = [
-        "#define MOS_NATIVE_FI_DECODE_BLOCKS " + str(occupancy[0]) + "U",
-        "#define MOS_NATIVE_FI_MERGE_BLOCKS " + str(occupancy[1]) + "U",
+        "#define MOS_NATIVE_ATTENTION_MAXIMUM " + str(numerical["max_kv_splits"]) + "U",
         "/* Native ModelImage input descriptors; owner chooses all GPU storage. */",
         "#define MOS_NATIVE_IMAGE_BYTES " + str(image["bytes"]) + "ULL",
         "#define MOS_NATIVE_DEVICE_CORES " + str(cores) + "U",

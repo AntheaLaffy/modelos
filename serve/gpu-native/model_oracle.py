@@ -38,6 +38,10 @@ def freeze(config, storage):
     if digest(path) != config["sha256"]:
         raise ValueError("Native model oracle inputs changed")
     source = json.loads(path.read_text())
+    numerical = source.get("numerical")
+    if numerical is not None:
+        from serve.image.native_numerics import validate as validate_numerics
+        validate_numerics(numerical)
     validate(source)
     model = source["model"]
     directory = Path(model["directory"]).resolve()
@@ -60,7 +64,10 @@ def freeze(config, storage):
             raise ValueError("Original-worker input changed while freezing")
     frozen = storage / "native-model-oracle.json"
     frozen.write_text(json.dumps(source, indent=2) + "\n")
-    return dict(manifest=str(frozen), sha256=digest(frozen), model=str(target), files=files)
+    result = dict(manifest=str(frozen), sha256=digest(frozen), model=str(target), files=files)
+    if numerical is not None:
+        result["numerical"] = numerical
+    return result
 
 
 def verify(config):
@@ -69,7 +76,13 @@ def verify(config):
     for name, pin in config["files"].items():
         if digest(Path(config["model"]) / name) != pin:
             raise ValueError("Frozen original-worker model changed: " + name)
-    return validate(json.loads(Path(config["manifest"]).read_text()))
+    source = json.loads(Path(config["manifest"]).read_text())
+    if source.get("numerical") != config.get("numerical"):
+        raise ValueError("Changed original-worker numerical configuration")
+    if config.get("numerical") is not None:
+        from serve.image.native_numerics import validate as validate_numerics
+        validate_numerics(config["numerical"])
+    return validate(source)
 
 
 def parse_batch(case, raw):
@@ -111,6 +124,7 @@ def query(base, config, output):
     verify(config)
     result = dict(format="modelos-native-original-worker-v1", pass_=True, cases=records,
                   inputs_sha256=config["sha256"], model_files=config["files"],
+                  numerical=config.get("numerical"),
                   boundary="untimed SGLang original-worker outputs; no native execution or performance claim")
     (output / "model-oracle.json").write_text(json.dumps(result, indent=2) + "\n")
     return result

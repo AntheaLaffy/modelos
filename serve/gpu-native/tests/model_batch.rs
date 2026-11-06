@@ -41,8 +41,16 @@ fn frozen_control_configuration_is_explicit_and_cannot_be_reinterpreted() {
     let script = r#"
 import importlib,json
 m=importlib.import_module('serve.gpu-native.linear_check')
+from serve.image.native_numerics import from_command,validate,oracle_arguments
 valid=['python','-m','sglang.launch_server','--attention-backend','triton','--triton-attention-num-kv-splits','2']
 assert m.control_maximum(json.dumps(valid))==2
+n=from_command(json.dumps(valid))
+assert validate(n)==n and oracle_arguments(n)==valid[-4:]
+for key,value in [('max_kv_splits',8),('configuration_sha256','0'*64),('original_command',json.dumps(valid)+'\n')]:
+ bad=dict(n);bad[key]=value
+ try:validate(bad)
+ except ValueError:pass
+ else:raise AssertionError('changed numerical identity accepted')
 for argv in [valid[:-1],valid+['--attention-backend','triton'],['python'],{},{'argv':valid},['python','--attention-backend','flashinfer','--triton-attention-num-kv-splits','2'],valid[:-1]+['8']]:
  try:m.control_maximum(json.dumps(argv))
  except ValueError:pass

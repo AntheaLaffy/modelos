@@ -298,13 +298,12 @@ This verifies loading and ABI construction, not execution of those four kernel
 classes or recovery after a device trap. Full native Qwen remains unfinished.
 
 
-The source Qwen provider selects original FlashInfer FA2 ragged/paged prefill,
-SIMT decode, split-KV reduction and prefix-state merge. The owner composes fresh
-plans from current Request lengths and admitted device resources. New-row and
-retained-prefix metadata remain separate until their actual GPU fences complete.
-The earlier Triton extend and two-stage factories remain independent component
-and control-reconstruction inputs; they are not emitted by the current source
-forward. ABI checks do not qualify complete model arithmetic.
+The source Qwen provider selects original Triton extend and two-stage decode
+attention with the ModelImage's explicit maximum KV splits2. The metadata
+kernel chooses actual splits from current Request lengths and device resources.
+Original FlashInfer component factories remain numerical diagnostic tools;
+they are not a second serving composition. ABI checks alone do not qualify
+complete model arithmetic.
 
 The admitted extend binary declares 32 bytes of local memory per lane. The
 owner allocates and maps 64 MiB from the producer-declared VRAM arena and retains
@@ -383,20 +382,24 @@ The same ELF loader admits and relocates these entries. Numerical GPU kernels
 remain the original compiler images; plans and live arguments are rebuilt at
 run time, without recorded device addresses or graph templates.
 
-`flashinfer_forward.rs` stages these plans once per Step. Forward appends a
-328-byte `AttentionStep` containing current per-request KV lengths, admitted
-resources and owned metadata/scratch bindings; its C ABI is 2840 bytes.
-`ModelOp` remains 1128 bytes; kind2 copies bounded metadata bytes into owner RAM
-without posting GPU work. The owner rejects foreign, out-of-range or pending
-writes, discards all staging on failure, and retains all mappings through the
-actual final GPU release. Two 64KiB integer objects and prefix output/LSE
-buffers use the existing allocator; float partials reuse the existing128MiB
-workspace sequentially. No free VRAM interval is inferred.
+The complete source CUDA check isolates the original numerical configuration:
+Triton attention with maximum KV splits2 produces all8192 retained B64 tokens
+exactly. Default FlashInfer attention matched the current stock worker, but
+only22 of64 complete streams matched the retained control. These configurations
+must not be mixed when supplying an exact oracle.
 
-The source provider now loads37 kernel roles plus the real trap function.
-Native B1 diagnostics match the retained128/128 token and text cases, while
-the retained B64 exact gate still fails. The complete uncaptured matrix and
-finished-item performance pair remain required. The CUDA forward diagnostic
-accepts bounded B1/B64 reference cases and retains every request's complete
-trajectory plus early per-layer state; a mismatch remains a failure, not a
-replacement oracle or a serving qualification.
+The one source forward uses original Triton extend/decode factories and the
+original metadata kernel's live split decision, with maximum2 from the
+ModelImage. Its version2 input header binds the original worker command SHA256,
+backend and maximum; the owner checks that identity before activation. Batch
+lengths, causal slots, mapping addresses and launch dimensions remain runtime
+decisions. The uncaptured original-worker oracle uses this same numerical
+identity; performance baseline commands remain frozen.
+
+The superseded FlashInfer forward composer and extra owner buffers are removed.
+Its independent component factories/planner remain diagnostic learning tools.
+The serving provider loads28 kernel roles plus the real trap function. Forward
+is2512 bytes: the former reserved word is attention_maximum; ModelOp remains1128
+bytes. Generic kind2 bounded RAM writes retain their ownership checks. Native
+retained/unseen-shape exact gates and the finished-item performance pair remain
+required; CUDA diagnostic success does not qualify M6.

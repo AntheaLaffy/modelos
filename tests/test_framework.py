@@ -141,10 +141,10 @@ class FrameworkReview(unittest.TestCase):
             (root / "native-image-data.h").write_text(
                 "#define MOS_NATIVE_IMAGE_BYTES 4096ULL\n"
                 "#define MOS_NATIVE_DEVICE_CORES 170U\n"
-                "#define MOS_NATIVE_FI_DECODE_BLOCKS 9U\n#define MOS_NATIVE_FI_MERGE_BLOCKS 10U\n"
+                "#define MOS_NATIVE_ATTENTION_MAXIMUM 2U\n"
                 "static const struct mos_native_tensor_source native_tensor_sources[1];\n"
                 "static const struct mos_native_program_source native_program_sources[1];\n"
-                "static const u8 native_expected_header[176];\n")
+                "static const u8 native_expected_header[216];\n")
             repo = Path(__file__).resolve().parents[1]
             subprocess.run(["cc", "-std=gnu11", "-O1", "-g", "-ffunction-sections", "-fdata-sections",
                             "-Wl,--gc-sections", "-fsanitize=address,undefined", "-I", str(root), "-I", str(repo),
@@ -366,6 +366,8 @@ class FrameworkReview(unittest.TestCase):
                 read_json(invalid)
 
         from serve.image.native_image import layout as image_layout, rotary_rows, HEADER, emit_header
+        from serve.image.native_numerics import from_command
+        numerical=from_command(json.dumps(["worker","--attention-backend","triton","--triton-attention-num-kv-splits","2"]))
         from serve.image.native_programs import PRODUCTION
         weight_meta = dict(format="modelos-native-weights-v1", configuration=dict(config,max_position_embeddings=40960),
                            payload=dict(bytes=size),objects=objects)
@@ -374,7 +376,7 @@ class FrameworkReview(unittest.TestCase):
         program_meta = dict(format="modelos-native-programs-v1",payload=dict(bytes=(len(names)-1)*4096+64),
                             programs=[dict(role=role,entry=entry,offset=i*4096,bytes=64) for i,(role,entry) in enumerate(names)])
         image = image_layout(weight_meta,program_meta)
-        self.assertEqual((HEADER.size,len(image["tensors"]),len(image["programs"])),(176,228,29))
+        self.assertEqual((HEADER.size,len(image["tensors"]),len(image["programs"])),(216,228,29))
         # Distinct entry symbols can share exactly one identical ELF module.
         alias=copy.deepcopy(program_meta)
         alias["programs"][0]["sha256"]="1"*64
@@ -392,10 +394,10 @@ class FrameworkReview(unittest.TestCase):
         self.assertEqual(next(rotary_rows()),struct.pack("<128f",*([1.0]*64+[0.0]*64)))
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary)
-            emit_header(dict(layout=image,rotary_producer=dict(device_cores=170)),root/"data.h")
+            emit_header(dict(layout=image,numerical=numerical,rotary_producer=dict(device_cores=170)),root/"data.h")
             (root/"check.c").write_text('#include <stdint.h>\ntypedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;\n'
                 '#include "serve/engine/native-image.h"\n#include "data.h"\n'
-                '_Static_assert(sizeof(struct mos_native_model_header)==176,"header");\n'
+                '_Static_assert(sizeof(struct mos_native_model_header)==216,"header");\n'
                 '_Static_assert(MOS_NATIVE_DEVICE_CORES==170,"producer resources");\n'
                 'int main(void){return native_tensor_sources[0].offset!=4096 || '
                 'sizeof(native_tensor_sources)/sizeof(native_tensor_sources[0])!=228 || '
@@ -405,7 +407,7 @@ class FrameworkReview(unittest.TestCase):
             subprocess.run([str(root/"check")],check=True)
             for cores in [0, -1, 65536, True, "170"]:
                 with self.assertRaises(ValueError):
-                    emit_header(dict(layout=image,rotary_producer=dict(device_cores=cores)),root/"data.h")
+                    emit_header(dict(layout=image,numerical=numerical,rotary_producer=dict(device_cores=cores)),root/"data.h")
         for row in image["tensors"]+image["programs"]:
             self.assertNotIn("va",row)
             self.assertLessEqual(row["offset"]+row["bytes"],image["bytes"])

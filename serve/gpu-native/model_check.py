@@ -177,8 +177,7 @@ def run(directory, output, attention="source", batch=1, maximum=None):
     f.max_sequences = ROWS
     f.metadata_shared = 16
     f.device_cores = manifest["rotary_producer"]["device_cores"]
-    f.flashinfer.decode_blocks_per_sm = 9
-    f.flashinfer.merge_blocks_per_sm = 10
+    f.attention_maximum = manifest["numerical"]["max_kv_splits"]
     f.down_splits = 8
     f.epsilon_bits = 0x358637BD
     for field, name in [
@@ -218,18 +217,12 @@ def run(directory, output, attention="source", batch=1, maximum=None):
         ("logits", 64 * 151936 * 2),
         ("logits_f32", 64 * 151936 * 4),
         ("counters", 4096),
-        ("flashinfer.prefix_output", ROWS * 4096),
-        ("flashinfer.new_lse", ROWS * 16 * 4),
-        ("flashinfer.prefix_lse", ROWS * 16 * 4),
     ]:
         size = align(size)
         if cursor + size > scratch.numel():
             raise ValueError("Diagnostic scratch exceeds production arena")
         scratch_offsets[field] = cursor
-        if field.startswith("flashinfer."):
-            setattr(f.flashinfer, field.split(".")[1], scratch.data_ptr() + cursor)
-        else:
-            setattr(f, field, scratch.data_ptr() + cursor)
+        setattr(f, field, scratch.data_ptr() + cursor)
         cursor += size
     cursor = 0
     meta_views = {}
@@ -245,19 +238,11 @@ def run(directory, output, attention="source", batch=1, maximum=None):
         ("tokens", 64, torch.int64, 8),
         ("counter_zero", 1024, torch.int32, 4),
         ("qo", 65, torch.int64, 8),
-        ("flashinfer.integer", 65536, torch.uint8, 1),
-        ("flashinfer.prefix_integer", 65536, torch.uint8, 1),
-        ("flashinfer.qo", 65, torch.int32, 4),
-        ("flashinfer.indices", 64 * SEQUENCE, torch.int32, 4),
-        ("flashinfer.last", 64, torch.int32, 4),
     ]:
         if cursor + count * size > metadata.numel():
             raise ValueError("Diagnostic metadata exceeds production arena")
         meta_views[field] = metadata[cursor : cursor + count * size].view(dtype)
-        if field.startswith("flashinfer."):
-            setattr(f.flashinfer, field.split(".")[1], metadata.data_ptr() + cursor)
-        else:
-            setattr(f, field, metadata.data_ptr() + cursor)
+        setattr(f, field, metadata.data_ptr() + cursor)
         cursor += align(count * size)
 
     def write(field, values):
@@ -277,8 +262,6 @@ def run(directory, output, attention="source", batch=1, maximum=None):
         per_request = 128 if prefill else 1
         rows = per_request * batch
         f.rows, f.outputs, f.phase, f.max_extend = rows, batch, int(not prefill), per_request
-        for request in range(batch):
-            f.flashinfer.kv_lengths[request] = 0 if prefill else position + 1
         write(
             "ids", [t for row in prompts for t in row] if prefill else [row[-1] for row in observed]
         )
@@ -296,7 +279,6 @@ def run(directory, output, attention="source", batch=1, maximum=None):
         if not prefill:
             indices = [b * 256 + p + 1 for b in range(batch) for p in range(position + 1)]
             write("indices", indices)
-            write("flashinfer.indices", indices)
         meta_views["counter_zero"].zero_()
         torch.cuda.synchronize()
         if original_attention:

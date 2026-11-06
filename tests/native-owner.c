@@ -53,7 +53,7 @@ int main(void) {
     assert(source_model.metadata.physical && source_model.frames.physical);
     uint64_t cursor=source_model.metadata.va;
     f->ids=cursor;cursor+=4096;f->positions=cursor;cursor+=4096;f->slots=cursor;cursor+=4096;
-    f->lengths=cursor;cursor+=4096;f->indptr=cursor;cursor+=4096;f->indices=cursor;cursor+=4096;f->tokens=cursor;cursor+=4096;f->counter_zero=cursor;cursor+=4096;f->qo=cursor;cursor+=4096;f->flashinfer.indices=cursor;
+    f->lengths=cursor;cursor+=4096;f->indptr=cursor;cursor+=4096;f->indices=cursor;cursor+=4096;f->tokens=cursor;cursor+=4096;f->counter_zero=cursor;cursor+=4096;f->qo=cursor;cursor+=4096;
     struct mos_native_model_op metadata={.kind=2,.destination=cursor,.copy_bytes=4,.parameters={0x12,0x34,0x56,0x78}};
     assert(source_emit(NULL,&metadata)==0 && !memcmp(source_meta_cpu(cursor),metadata.parameters,4));
     metadata.destination=source_model.metadata.va+source_model.metadata.bytes-2;

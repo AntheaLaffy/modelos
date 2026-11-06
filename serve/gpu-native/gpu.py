@@ -52,6 +52,9 @@ def freeze(config, storage):
         if not result.get("context", {}).get("model"):
             raise ValueError("Uncaptured model gates require a semantic model input")
         result["model_oracle"] = importlib.import_module("serve.gpu-native.model_oracle").freeze(config["model_oracle"], storage)
+        numerical = result["context"]["model"].get("numerical")
+        if numerical != result["model_oracle"].get("numerical") or numerical is None:
+            raise ValueError("Native ModelImage and original worker numerical configurations differ")
     return result
 
 
@@ -148,6 +151,9 @@ def freeze_context(config, storage):
         raise ValueError("Require an intact hash-named native context disk")
     model = meta.get("model")
     if model is not None:
+        if model.get("numerical") is not None:
+            from serve.image.native_numerics import validate as validate_numerics
+            validate_numerics(model["numerical"])
         if (model.get("format") != "modelos-native-image-v1" or type(model.get("bytes")) is not int
             or not 4096 < model["bytes"] < 2 << 30
             or not re.fullmatch(r"[0-9a-f]{64}", model.get("sha256", ""))
@@ -165,6 +171,15 @@ def freeze_context(config, storage):
             if len(payloads) != 1 or payloads[0][3] != model["bytes"]:
                 raise ValueError("Native model segment extent mismatch")
             stream.seek(payloads[0][4] * 512)
+            if model.get("numerical") is not None:
+                identity = stream.read(216)
+                numerical = model["numerical"]
+                if (len(identity) != 216 or identity[:8] != b"MOSNAT01"
+                    or struct.unpack_from("<I", identity, 8)[0] != 2
+                    or struct.unpack_from("<II32s", identity, 176)
+                    != (1, numerical["max_kv_splits"], bytes.fromhex(numerical["configuration_sha256"]))):
+                    raise ValueError("Native payload numerical identity differs from oracle input")
+                stream.seek(payloads[0][4] * 512)
             sha, remaining = hashlib.sha256(), model["bytes"]
             while remaining:
                 data = stream.read(min(remaining, 1 << 20))
@@ -386,8 +401,15 @@ def oracle_script(root, data, config):
         model_adapter = importlib.import_module("serve.gpu-native.model_oracle")
         model_adapter.verify(worker_config)
         argv, environment = baseline_command("sglang-stock", worker_config["model"], cache, Path(__file__).parents[2])
+        if worker_config.get("numerical") is not None:
+            from serve.image.native_numerics import oracle_arguments
+            extra = oracle_arguments(worker_config["numerical"])
+            if any(flag in argv for flag in extra[::2]):
+                raise ValueError("Ambiguous original-worker numerical command")
+            argv += extra
         worker_command = dict(environment=environment, argv=argv,
-                              boundary="unchanged stock SGLang command; untimed original-worker oracle")
+                              numerical=worker_config.get("numerical"),
+                              boundary="untimed original-worker oracle with ModelImage numerical identity; performance baseline unchanged")
         save(root / "original-worker-command.json", worker_command)
         commands.append("exec env " + shlex.join([key + "=" + value for key, value in environment.items()] + argv))
     (root / "guest.sh").write_text(

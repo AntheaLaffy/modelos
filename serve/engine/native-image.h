@@ -9,6 +9,8 @@ struct mos_native_model_header {
     u64 programs_offset, programs_bytes;
     u8 weights_sha256[32], rope_sha256[32], programs_sha256[32];
     u32 tensors, programs;
+    u32 attention_backend, attention_maximum; /* 1=Triton, source split policy */
+    u8 numerical_sha256[32];
 } __attribute__((packed));
 struct mos_native_tensor_source {
     const char *name;

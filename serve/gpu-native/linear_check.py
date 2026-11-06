@@ -83,26 +83,15 @@ def sources():
         base / "linear_check.py",
         base / "model_check.py",
         base / "flashinfer_check.py",
+        ROOT / "serve/image/native_numerics.py",
         *sorted((base / "src").glob("*.rs")),
     ]
     return {str(p.relative_to(ROOT)): digest(p) for p in paths}
 
 
 def control_maximum(command):
-    argv = json.loads(command)
-    if not isinstance(argv, list) or not all(isinstance(v, str) for v in argv):
-        raise ValueError("Missing original worker command")
-    values = []
-    for flag in ("--attention-backend", "--triton-attention-num-kv-splits"):
-        if argv.count(flag) != 1:
-            raise ValueError("Ambiguous original attention configuration")
-        index = argv.index(flag)
-        if index + 1 == len(argv):
-            raise ValueError("Incomplete original attention configuration")
-        values.append(argv[index + 1])
-    if values != ["triton", "2"]:
-        raise ValueError("Different frozen control attention configuration")
-    return 2
+    from serve.image.native_numerics import from_command
+    return from_command(command)["max_kv_splits"]
 
 
 def prepare(
@@ -269,26 +258,6 @@ class Layer(c.Structure):
     ]
 
 
-class AttentionStep(c.Structure):
-    _fields_ = [
-        ("kv_lengths", c.c_uint32 * 64),
-        ("decode_blocks_per_sm", c.c_uint32),
-        ("merge_blocks_per_sm", c.c_uint32),
-    ] + [
-        (name, c.c_uint64)
-        for name in (
-            "integer",
-            "prefix_integer",
-            "qo",
-            "indices",
-            "last",
-            "prefix_output",
-            "new_lse",
-            "prefix_lse",
-        )
-    ]
-
-
 class Forward(c.Structure):
     _fields_ = (
         [
@@ -301,7 +270,7 @@ class Forward(c.Structure):
                 "max_sequences",
                 "metadata_shared",
                 "epsilon_bits",
-                "reserved",
+                "attention_maximum",
                 "phase",
                 "max_extend",
             )
@@ -340,7 +309,7 @@ class Forward(c.Structure):
                 "qo",
             )
         ]
-        + [("layers", Layer * 28), ("flashinfer", AttentionStep)]
+        + [("layers", Layer * 28)]
     )
 
 
@@ -383,13 +352,7 @@ def linear_ops(library, kind, m, x, weight, output, partial, counters, zero):
     f.metadata_shared = 16
     f.epsilon_bits = 0x358637BD
     f.kv_slots = 32769
-    f.flashinfer.decode_blocks_per_sm = 9
-    f.flashinfer.merge_blocks_per_sm = 10
-    for name, t in AttentionStep._fields_:
-        if t is c.c_uint64:
-            setattr(f.flashinfer, name, zero)
-    for i in range(f.outputs):
-        f.flashinfer.kv_lengths[i] = 1 if f.phase else 0
+    f.attention_maximum = 2
     f.partial = partial
     f.counters = counters
     f.counter_zero = zero
