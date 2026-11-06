@@ -71,6 +71,22 @@ with tempfile.TemporaryDirectory() as temporary:
   try:m.compare(log+extra.replace('release=3','release=2'),dict(bundle=str(root)),reference)
   except AssertionError:pass
   else:raise AssertionError('unfenced WMMA accepted')
+  manifest['argmax']=dict(manifest,cubin_sha256='c'*64,shape=[9,151936])
+  reference['argmax']=dict(output=str(root/'expected'),cpu_exact=True)
+  try:m.compare(log+extra,dict(bundle=str(root)),reference)
+  except AssertionError:pass
+  else:raise AssertionError('required source argmax omitted')
+  argmax=('M6_NATIVE_ARGMAX_BEGIN bytes=8 cubin='+('c'*64)+'\n'
+          +'M6_NATIVE_ARGMAX_BYTES offset=0 hex='+data.hex()+'\n'
+          +'M6_NATIVE_ARGMAX_END release=77 expected=77\n')
+  assert m.compare(log+extra+argmax,dict(bundle=str(root)),reference)['argmax']['cpu_exact']
+  try:m.compare(log+extra+argmax.replace('release=77','release=76'),dict(bundle=str(root)),reference)
+  except AssertionError:pass
+  else:raise AssertionError('unfenced source argmax accepted')
+  reference['argmax']['cpu_exact']=False
+  try:m.compare(log+extra+argmax,dict(bundle=str(root)),reference)
+  except AssertionError:pass
+  else:raise AssertionError('missing independent CPU argmax gate accepted')
 
 "#;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

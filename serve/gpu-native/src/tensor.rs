@@ -7,6 +7,49 @@ pub const EMBEDDING: u32 = 0;
 pub const CAST_LOGITS: u32 = 1;
 pub const ARGMAX: u32 = 2;
 pub const VOCAB: u32 = 151936;
+/// ModelOS's source-defined BF16 row reduction. Unlike the retained PyTorch
+/// specialization, it requires no local stack, partial workspace or counters.
+#[repr(C)]
+pub struct Bf16Argmax {
+    pub input: u64,
+    pub output: u64,
+    pub rows: u32,
+    pub columns: u32,
+}
+impl Bf16Argmax {
+    pub fn parameters(&self) -> Result<[u8; 24]> {
+        if self.rows == 0
+            || self.rows > 65535
+            || self.columns == 0
+            || self.columns > i32::MAX as u32 / 2
+        {
+            return Err(Error::Invalid);
+        }
+        let input_bytes = u64::from(self.rows) * u64::from(self.columns) * 2;
+        let output_bytes = u64::from(self.rows) * 8;
+        let end = |p: u64, n: u64, alignment: u64| -> Result<u64> {
+            if p == 0 || p & (alignment - 1) != 0 {
+                return Err(Error::Invalid);
+            }
+            let end = p.checked_add(n).ok_or(Error::Bounds)?;
+            if end > 1 << 57 {
+                return Err(Error::Bounds);
+            }
+            Ok(end)
+        };
+        let input_end = end(self.input, input_bytes, 2)?;
+        let output_end = end(self.output, output_bytes, 8)?;
+        if self.input < output_end && self.output < input_end {
+            return Err(Error::Invalid);
+        }
+        let mut data = [0; 24];
+        data[..8].copy_from_slice(&self.input.to_le_bytes());
+        data[8..16].copy_from_slice(&self.output.to_le_bytes());
+        data[16..20].copy_from_slice(&self.rows.to_le_bytes());
+        data[20..].copy_from_slice(&self.columns.to_le_bytes());
+        Ok(data)
+    }
+}
 #[repr(C)]
 pub struct TensorKernel {
     pub kind: u32,

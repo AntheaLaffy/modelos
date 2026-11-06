@@ -1,5 +1,66 @@
 // SPDX-License-Identifier: MIT
 use modelos_gpu_native::tensor::*;
+#[test]
+fn bf16_argmax_extents_and_unpublished_parameter_failures() {
+    use modelos_gpu_native::ffi::mos_native_argmax_parameters;
+    for (rows, columns) in [(1, 1), (5, 151936), (64, 151936), (513, 257)] {
+        let c = Bf16Argmax {
+            input: 0x100000000,
+            output: 0x200000000,
+            rows,
+            columns,
+        };
+        let p = c.parameters().unwrap();
+        assert_eq!(&p[..8], &c.input.to_le_bytes());
+        assert_eq!(&p[8..16], &c.output.to_le_bytes());
+        assert_eq!(&p[16..20], &rows.to_le_bytes());
+        assert_eq!(&p[20..24], &columns.to_le_bytes());
+    }
+    for (input, output, rows, columns) in [
+        (2, 8, 0, 1),
+        (2, 8, 1, 0),
+        (3, 8, 1, 1),
+        (2, 9, 1, 1),
+        (0x1000, 0x1008, 5, 151936),
+        ((1 << 57) - 2, 8, 1, 2),
+        (2, (1 << 57) - 8, 2, 1),
+        (u64::MAX - 1, 8, 1, 2),
+    ] {
+        let c = Bf16Argmax {
+            input,
+            output,
+            rows,
+            columns,
+        };
+        let mut p = [0xa5; 24];
+        unsafe { assert_ne!(mos_native_argmax_parameters(&c, p.as_mut_ptr()), 0) };
+        assert_eq!(p, [0xa5; 24]);
+    }
+}
+
+#[test]
+fn compiled_source_argmax_needs_no_stack_runtime_or_parameter_blob() {
+    let Ok(root) = std::env::var("MODELOS_NATIVE_ARGMAX") else {
+        return;
+    };
+    let data = std::fs::read(std::path::Path::new(&root).join("argmax.cubin")).unwrap();
+    let c = modelos_gpu_native::Cubin::parse(&data).unwrap();
+    let k = c.kernel("modelos_argmax_bf16").unwrap();
+    assert_eq!(k.local_bytes, 0);
+    assert_eq!(k.static_shared, 64);
+    assert_eq!(k.parameter_bytes, 24);
+    let mut params: Vec<_> = k.parameters().collect::<Result<_, _>>().unwrap();
+    params.sort_by_key(|p| p.ordinal);
+    assert_eq!(
+        params
+            .iter()
+            .map(|p| (p.offset, p.bytes))
+            .collect::<Vec<_>>(),
+        [(0, 8), (8, 8), (16, 4), (20, 4)]
+    );
+    c.load(&mut vec![0; c.image_bytes().unwrap()], 0x4200000000)
+        .unwrap();
+}
 fn config(kind: u32, rows: u32) -> TensorKernel {
     TensorKernel {
         kind,

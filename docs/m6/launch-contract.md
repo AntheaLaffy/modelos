@@ -333,5 +333,16 @@ are required. Until a source-defined model engine is integrated, this input
 fails closed after the component boundary and never enters the captured model.
 The ordinary retained-model GPU checks still run separately within the same
 suite. Neither admission nor these component checks is a full native Step or
-model performance result. Hardware validation of this fresh-context path is
-pending.
+model performance result. Source `0b2fcc26` passes fresh-context affine (1739
+words), attention (12288 bytes), WMMA B5 (2560 bytes) and the 20480-byte CAB5
+roundtrip with three releases, exact guards and fenced retirement. The same
+kernel separately passes the retained-model 16644-ID/text regression. This
+qualifies the idle-context component handoff, not a complete native model Step.
+
+The next sampling input is source-defined `argmax.ptx.S`, compiled with final
+ptxas linking so its shared symbols and CUDA reserved prefix are resolved.
+It selects the first maximum index, including first-NaN and signed-zero ties,
+directly from BF16 rows, with no device runtime, local stack or reset counters.
+The B9 full-vocabulary fixture requires agreement with independent scalar CPU
+indices and stock CUDA execution, plus complete native bytes and guards. This
+sampling gate remains pending hardware execution.

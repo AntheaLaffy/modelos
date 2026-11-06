@@ -5,6 +5,10 @@
  * caller-owned CPU staging memory. Publish to owned GPU mappings only after a
  * zero return; failed preparation may have modified staging bytes. */
 struct mos_native_argument { const u8 *data; size_t bytes; };
+struct mos_native_argmax { u64 input, output; u32 rows, columns; };
+/* Source-defined BF16 argmax: grid rows, block256, static shared64B and no
+ * dynamic shared/local/workspace/counter memory. Retain both complete extents. */
+int mos_native_argmax_parameters(const struct mos_native_argmax *, u8 parameters24[24]);
 /* CAB5 copy uses mapped virtual extents. Keep all bindings and the exclusive
  * channel lease through actual GPU release; aliases must not overlap. */
 struct mos_native_dma { u64 source, destination, release; u32 bytes, value; };

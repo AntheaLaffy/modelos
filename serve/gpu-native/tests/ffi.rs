@@ -423,6 +423,10 @@ fn c_header_layout_matches_rust_abi() {
         "_Static_assert(sizeof(struct mos_native_dma)=={},\"dma\");\n_Static_assert(offsetof(struct mos_native_dma,bytes)=={},\"dma_bytes\");\n",
         std::mem::size_of::<modelos_gpu_native::dma::DmaCopy>(),
         std::mem::offset_of!(modelos_gpu_native::dma::DmaCopy,bytes));
+    let source = source + &format!(
+        "_Static_assert(sizeof(struct mos_native_argmax)=={},\"argmax\");\n_Static_assert(offsetof(struct mos_native_argmax,rows)=={},\"argmax_rows\");\n",
+        std::mem::size_of::<modelos_gpu_native::tensor::Bf16Argmax>(),
+        std::mem::offset_of!(modelos_gpu_native::tensor::Bf16Argmax,rows));
     let mut child = Command::new("cc")
         .args([
             "-std=c11",

@@ -14,7 +14,7 @@ struct native_case {
     u32 grid[3], block[3], shared;
     const struct native_input *inputs; u32 input_count;
     const struct native_argument *args; u32 argc, guard, output_bytes, kind;
-    const u32 *wmma_shape;
+    const u32 *shape;
 };
 #include "native-fixture-data.h"
 
@@ -35,8 +35,8 @@ struct native_run {
  * Preserve bytes after the GPU objects have retired, so the shared launcher
  * can read them through QMP after the timed requests instead of boot-time
  * per-character serial output. No GPU fence or exact comparison is omitted. */
-static struct mos_object_id native_results[4];
-static bool native_result_live[4];
+static struct mos_object_id native_results[5];
+static bool native_result_live[5];
 static int map_wait(u64 ticket) {
     u64 end = role_now_ns() + 5ULL * 1000000000;
     for (;;) {
@@ -234,11 +234,20 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     u64 values[M6_FIXTURE_MAX_ARGS];
     struct mos_native_argument arguments[M6_FIXTURE_MAX_ARGS];
     u8 wmma_params[MOS_NATIVE_WMMA_PARAMETER_BYTES];
-    if (c->wmma_shape) {
+    if (c->kind == 4 && c->shape) {
+        if (c->argc != 4 || c->input_count != 1) return -EINVAL;
+        struct mos_native_argmax reduction = {r->object[first_input].va, output->va+c->guard,
+                                              c->shape[0], c->shape[1]};
+        rc = mos_native_argmax_parameters(&reduction, wmma_params); if (rc) return rc;
+        arguments[0] = (struct mos_native_argument){wmma_params,8};
+        arguments[1] = (struct mos_native_argument){wmma_params+8,8};
+        arguments[2] = (struct mos_native_argument){wmma_params+16,4};
+        arguments[3] = (struct mos_native_argument){wmma_params+20,4};
+    } else if (c->kind == 2 && c->shape) {
         if (c->argc != 1 || c->input_count != 2) return -EINVAL;
         struct mos_native_wmma gemm = {
-            .rows = c->wmma_shape[0], .columns = c->wmma_shape[1],
-            .inner = c->wmma_shape[2], .splits = c->wmma_shape[3],
+            .rows = c->shape[0], .columns = c->shape[1],
+            .inner = c->shape[2], .splits = c->shape[3],
             .input = r->object[first_input].va,
             .weight = r->object[first_input + 1].va,
             .source = output->va + c->guard, .output = output->va + c->guard,
@@ -318,7 +327,7 @@ static int run_case(struct native_run *r, const struct native_case *c) {
         pr_info("M6_NATIVE_AFFINE_PASS words=1739 matched=1739 guards=1 release=%u\n", *release);
     } else {
         unsigned total = c->guard * 2 + c->output_bytes;
-        const char *tag = c->wmma_shape ? "M6_NATIVE_WMMA" : "M6_NATIVE_STAGE2";
+        const char *tag = c->kind == 4 ? "M6_NATIVE_ARGMAX" : c->kind == 2 ? "M6_NATIVE_WMMA" : "M6_NATIVE_STAGE2";
         pr_info("%s_BEGIN bytes=%u cubin=%s\n", tag, total, c->sha);
         if (c->kind >= ARRAY_SIZE(native_results) || native_result_live[c->kind] || total > 65536)
             return -EINVAL;

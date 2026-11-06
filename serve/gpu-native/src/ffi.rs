@@ -669,3 +669,23 @@ pub unsafe extern "C" fn mos_native_pushbuffer_with_windows(
         Ok(())
     })())
 }
+
+/// # Safety
+/// config is readable/aligned and parameters points to 24 disjoint writable
+/// bytes. Own input rows*columns*2 and output rows*8 bytes through completion.
+/// Launch modelos_argmax_bf16 with grid [rows,1,1], block [256,1,1], no dynamic
+/// shared memory. No work is posted; failure preserves parameters.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_argmax_parameters(
+    config: *const crate::tensor::Bf16Argmax,
+    parameters: *mut u8,
+) -> i32 {
+    status((|| {
+        if config.is_null() || parameters.is_null() {
+            return Err(Error::Invalid);
+        }
+        let data = unsafe { &*config }.parameters()?;
+        unsafe { ptr::copy_nonoverlapping(data.as_ptr(), parameters, data.len()) };
+        Ok(())
+    })())
+}

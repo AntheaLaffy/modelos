@@ -276,13 +276,16 @@ def oracle(job, config):
             raise AssertionError("CUDA oracle did not pass")
         if fixture_module().digest(data / "cuda-output.bin") != result["output_sha256"]:
             raise AssertionError("CUDA output changed")
-        if "wmma" in result:
-            w = result["wmma"]
+        for kind in ("wmma", "argmax"):
+            if kind not in result:
+                continue
+            w = result[kind]
             if not w["pass_"] or not w["guards_exact"] or not w["cpu_exact"]:
-                raise AssertionError("WMMA CUDA/CPU oracle did not pass")
-            if fixture_module().digest(data / "cuda-wmma-output.bin") != w["output_sha256"]:
-                raise AssertionError("CUDA WMMA output changed")
-            w["output"] = str(data / "cuda-wmma-output.bin")
+                raise AssertionError(kind + " CUDA/CPU oracle did not pass")
+            path = data / ("cuda-" + kind + "-output.bin")
+            if fixture_module().digest(path) != w["output_sha256"]:
+                raise AssertionError("CUDA " + kind + " output changed")
+            w["output"] = str(path)
         result["output"] = str(data / "cuda-output.bin")
         result["fixture"] = str(data / "fixture.json")
         save(root / "done.json", result)
@@ -330,7 +333,7 @@ def collect(vm):
     for kind, physical, size in records:
         kind, physical, size = int(kind), int(physical, 16), int(size)
         if (
-            kind not in (1, 2, 3)
+            kind not in (1, 2, 3, 4)
             or str(kind) in outputs
             or not 0 < size <= 65536
             or physical < 0x100000
@@ -445,4 +448,18 @@ def compare(log, config, oracle_result, output_dir=None):
         )
         result["wmma"]["shape"] = manifest["wmma"]["shape"]
         result["wmma"]["cpu_exact"] = True
+    if "argmax" in manifest:
+        expected = oracle_result["argmax"]
+        if not expected.get("cpu_exact"):
+            raise AssertionError("Argmax independent CPU oracle missing")
+        result["argmax"] = compare_bytes(
+            log,
+            manifest["argmax"],
+            expected,
+            "M6_NATIVE_ARGMAX",
+            "M6_NATIVE_ARGMAX_BYTES",
+            output_dir,
+        )
+        result["argmax"]["shape"] = manifest["argmax"]["shape"]
+        result["argmax"]["cpu_exact"] = True
     return result

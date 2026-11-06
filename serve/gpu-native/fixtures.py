@@ -110,7 +110,6 @@ def prepare(output, module, schedule, inventory, wmma_module=None):
     return manifest
 
 
-
 WMMA_ENTRY = "_ZN7cutlass7Kernel2I68cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8EEvNT_6ParamsE"
 WMMA_SHA256 = "6bdc5d10d01e5a6a75c5916d42f881d9b04ae720fe89c3481b73f44838aa1148"
 
@@ -131,20 +130,33 @@ def prepare_wmma(root, module):
         "input": b"".join(bf16(v / 16) for row in x for v in row),
         "weight": b"".join(bf16(v / 16) for row in w for v in row),
         "output": b"\xa5" * (128 + rows * columns * 2 + 128),
-        "reference": b"".join(bf16(sum(a * b for a, b in zip(row, col)) / 256)
-                                for row in x for col in w),
+        "reference": b"".join(
+            bf16(sum(a * b for a, b in zip(row, col)) / 256) for row in x for col in w
+        ),
     }
     buffers = {}
     for name, blob in data.items():
         path = root / ("wmma-" + name + ".bin")
         path.write_bytes(blob)
-        buffers[name] = dict(file=path.name, bytes=len(blob), sha256=digest(path),
-                             kind="input" if name in ("input", "weight") else name)
+        buffers[name] = dict(
+            file=path.name,
+            bytes=len(blob),
+            sha256=digest(path),
+            kind="input" if name in ("input", "weight") else name,
+        )
     (root / "wmma.cubin").write_bytes(module.read_bytes())
-    return dict(entry=WMMA_ENTRY, cubin="wmma.cubin", cubin_sha256=WMMA_SHA256,
-                shape=[rows, columns, inner], splits=1, grid=[8, 2, 1], block=[32, 1, 1],
-                dynamic_shared=16896, buffers=buffers,
-                output_payload=dict(offset=128, bytes=rows * columns * 2, guard=128, guard_byte=0xA5))
+    return dict(
+        entry=WMMA_ENTRY,
+        cubin="wmma.cubin",
+        cubin_sha256=WMMA_SHA256,
+        shape=[rows, columns, inner],
+        splits=1,
+        grid=[8, 2, 1],
+        block=[32, 1, 1],
+        dynamic_shared=16896,
+        buffers=buffers,
+        output_payload=dict(offset=128, bytes=rows * columns * 2, guard=128, guard_byte=0xA5),
+    )
 
 
 def wmma_arguments(shape, pointers):
@@ -154,8 +166,17 @@ def wmma_arguments(shape, pointers):
     """
     m, n, k = shape
     p = bytearray(360)
-    for at, value in [(0, m), (4, n), (8, k), (12, (m + 15) // 16),
-                      (16, n // 16), (20, 1), (24, 3), (32, 1), (36, k)]:
+    for at, value in [
+        (0, m),
+        (4, n),
+        (8, k),
+        (12, (m + 15) // 16),
+        (16, n // 16),
+        (20, 1),
+        (24, 3),
+        (32, 1),
+        (36, k),
+    ]:
         struct.pack_into("<I", p, at, value)
     for base in (56, 88):
         struct.pack_into("<4q", p, base, k, 4 * k, 256 - 28 * k, 256)
@@ -163,43 +184,168 @@ def wmma_arguments(shape, pointers):
         struct.pack_into("<8q", p, base, *[v * n for v in (2, 16, -14, -14, 32, 0, 32, 32)])
     struct.pack_into("<f", p, 248, 1.0)
     struct.pack_into("<II", p, 256, 0x7FC00000, 0x7F80)
-    struct.pack_into("<4Q", p, 280, pointers["input"], pointers["weight"],
-                     pointers["output"] + 128, pointers["output"] + 128)
+    struct.pack_into(
+        "<4Q",
+        p,
+        280,
+        pointers["input"],
+        pointers["weight"],
+        pointers["output"] + 128,
+        pointers["output"] + 128,
+    )
     return bytes(p)
 
 
-def cuda_wmma(root, m, api):
+def prepare_argmax(root, compiled):
+    """Fresh B9 full-vocabulary rows with a scalar, independent CPU oracle."""
+    import math
+    import shutil
+
+    manifest = validate(root)
+    receipt = json.loads((compiled / "argmax.json").read_text())
+    if (
+        not receipt["pass_"]
+        or receipt["entry"] != "modelos_argmax_bf16"
+        or digest(compiled / "argmax.cubin") != receipt["cubin_sha256"]
+        or digest(Path(__file__).with_name("argmax.ptx.S")) != receipt["source_sha256"]
+    ):
+        raise ValueError("Changed source argmax compilation")
+    rows, columns = 9, 151936
+    data, reference = bytearray(), bytearray()
+    for r in range(rows):
+        values = [((r * 71 + c * 19) % 0x7F00) | (0x8000 if c & 1 else 0) for c in range(columns)]
+        if r == 0:
+            values = [0xFF80] * columns
+        if r == 1:
+            values[-1] = 0x7F7F
+        if r == 2:
+            values[1] = values[257] = 0x7F7F
+        if r == 3:
+            values[3] = values[1024] = 0x7FC1
+        if r == 4:
+            values = [0x8000] * columns
+            values[1] = 0
+        if r == 5:
+            values[385] = values[-1] = 0x7F80
+        if r == 6:
+            values[8193] = 0x7F81
+            values[65537] = 0xFFC2
+        if r == 8:
+            values[-1] = 0x7F7F
+        data.extend(struct.pack("<" + str(columns) + "H", *values))
+        floats = (struct.unpack("<f", struct.pack("<I", v << 16))[0] for v in values)
+        best, index = next(floats), 0
+        for i, value in enumerate(floats, 1):
+            if math.isnan(best):
+                break
+            if math.isnan(value) or value > best:
+                best, index = value, i
+        reference.extend(struct.pack("<q", index))
+    buffers = {}
+    for name, data in {
+        "input": data,
+        "output": b"\xa5" * (128 + rows * 8 + 128),
+        "reference": reference,
+    }.items():
+        path = root / ("argmax-" + name + ".bin")
+        if path.exists():
+            raise ValueError("Argmax fixture output already exists")
+        path.write_bytes(data)
+        buffers[name] = dict(file=path.name, bytes=len(data), sha256=digest(path), kind=name)
+    shutil.copyfile(compiled / "argmax.cubin", root / "argmax.cubin")
+    shutil.copyfile(Path(__file__).with_name("argmax.ptx.S"), root / "argmax.ptx.S")
+    manifest["argmax"] = dict(
+        entry=receipt["entry"],
+        cubin="argmax.cubin",
+        cubin_sha256=receipt["cubin_sha256"],
+        source_sha256=receipt["source_sha256"],
+        shape=[rows, columns],
+        grid=[rows, 1, 1],
+        block=[256, 1, 1],
+        dynamic_shared=0,
+        buffers=buffers,
+        output_payload=dict(offset=128, bytes=rows * 8, guard=128, guard_byte=0xA5),
+    )
+    temporary = root / "fixture.json.next"
+    temporary.write_text(json.dumps(manifest, indent=2) + "\n")
+    temporary.replace(root / "fixture.json")
+    return validate(root)
+
+
+def cuda_component(root, m, api, parameters, tag):
     pointers = {}
     try:
-        for name in ("input", "weight", "output"):
-            b = m["buffers"][name]
+        for name, b in m["buffers"].items():
+            if b["kind"] not in ("input", "output"):
+                continue
             pointer = C.c_uint64()
             api("cuMemAlloc_v2", [C.POINTER(C.c_uint64), C.c_size_t], C.byref(pointer), b["bytes"])
             pointers[name] = pointer.value
             content = C.create_string_buffer((root / b["file"]).read_bytes())
-            api("cuMemcpyHtoD_v2", [C.c_uint64, C.c_void_p, C.c_size_t], pointer, content, b["bytes"])
+            api(
+                "cuMemcpyHtoD_v2",
+                [C.c_uint64, C.c_void_p, C.c_size_t],
+                pointer,
+                content,
+                b["bytes"],
+            )
         module = C.c_void_p()
         blob = C.create_string_buffer((root / m["cubin"]).read_bytes())
         api("cuModuleLoadData", [C.POINTER(C.c_void_p), C.c_void_p], C.byref(module), blob)
         function = C.c_void_p()
-        api("cuModuleGetFunction", [C.POINTER(C.c_void_p), C.c_void_p, C.c_char_p],
-            C.byref(function), module, m["entry"].encode())
-        params = C.create_string_buffer(wmma_arguments(m["shape"], pointers))
-        argv = (C.c_void_p * 1)(C.cast(params, C.c_void_p))
-        api("cuLaunchKernel", [C.c_void_p, *([C.c_uint] * 7), C.c_void_p,
-                               C.POINTER(C.c_void_p), C.POINTER(C.c_void_p)],
-            function, *m["grid"], *m["block"], m["dynamic_shared"], None, argv, None)
+        api(
+            "cuModuleGetFunction",
+            [C.POINTER(C.c_void_p), C.c_void_p, C.c_char_p],
+            C.byref(function),
+            module,
+            m["entry"].encode(),
+        )
+        params = [C.create_string_buffer(p) for p in parameters(pointers)]
+        argv = (C.c_void_p * len(params))(*[C.cast(p, C.c_void_p) for p in params])
+        api(
+            "cuLaunchKernel",
+            [
+                C.c_void_p,
+                *([C.c_uint] * 7),
+                C.c_void_p,
+                C.POINTER(C.c_void_p),
+                C.POINTER(C.c_void_p),
+            ],
+            function,
+            *m["grid"],
+            *m["block"],
+            m["dynamic_shared"],
+            None,
+            argv,
+            None,
+        )
         api("cuCtxSynchronize", [])
         out = C.create_string_buffer(m["buffers"]["output"]["bytes"])
-        api("cuMemcpyDtoH_v2", [C.c_void_p, C.c_uint64, C.c_size_t], out, pointers["output"], len(out))
-        payload = out.raw[128:-128]
-        if out.raw[:128] != b"\xa5" * 128 or out.raw[-128:] != b"\xa5" * 128:
-            raise AssertionError("CUDA WMMA output guard changed")
+        api(
+            "cuMemcpyDtoH_v2",
+            [C.c_void_p, C.c_uint64, C.c_size_t],
+            out,
+            pointers["output"],
+            len(out),
+        )
+        guard = m["output_payload"]
+        lo, hi = guard["offset"], guard["offset"] + guard["bytes"]
+        payload = out.raw[lo:hi]
+        sentinel = bytes([guard["guard_byte"]])
+        if out.raw[:lo] != sentinel * lo or out.raw[hi:] != sentinel * (len(out.raw) - hi):
+            raise AssertionError("CUDA " + tag + " output guard changed")
         if payload != (root / m["buffers"]["reference"]["file"]).read_bytes():
-            raise AssertionError("CUDA WMMA differs from independent exact integer dot products")
-        (root / "cuda-wmma-output.bin").write_bytes(payload)
-        return dict(pass_=True, guards_exact=True, cpu_exact=True, shape=m["shape"],
-                    output_bytes=len(payload), output_sha256=digest(root / "cuda-wmma-output.bin"))
+            raise AssertionError("CUDA " + tag + " differs from independent CPU reference")
+        path = root / ("cuda-" + tag + "-output.bin")
+        path.write_bytes(payload)
+        return dict(
+            pass_=True,
+            guards_exact=True,
+            cpu_exact=True,
+            shape=m["shape"],
+            output_bytes=len(payload),
+            output_sha256=digest(path),
+        )
     finally:
         for pointer in pointers.values():
             api("cuMemFree_v2", [C.c_uint64], pointer)
@@ -221,14 +367,42 @@ def validate(root):
             raise ValueError("Changed fixture buffer: " + name)
     if "wmma" in manifest:
         w = manifest["wmma"]
-        if (w["entry"] != WMMA_ENTRY or w["cubin_sha256"] != WMMA_SHA256
-                or digest(root / w["cubin"]) != WMMA_SHA256
-                or w["shape"] != [5, 256, 1024] or w["splits"] != 1):
+        if (
+            w["entry"] != WMMA_ENTRY
+            or w["cubin_sha256"] != WMMA_SHA256
+            or digest(root / w["cubin"]) != WMMA_SHA256
+            or w["shape"] != [5, 256, 1024]
+            or w["splits"] != 1
+        ):
             raise ValueError("Changed WMMA fixture identity or geometry")
         for name, b in w["buffers"].items():
             path = root / b["file"]
-            if path.parent != root or path.stat().st_size != b["bytes"] or digest(path) != b["sha256"]:
+            if (
+                path.parent != root
+                or path.stat().st_size != b["bytes"]
+                or digest(path) != b["sha256"]
+            ):
                 raise ValueError("Changed WMMA fixture buffer: " + name)
+    if "argmax" in manifest:
+        a = manifest["argmax"]
+        if (
+            a["entry"] != "modelos_argmax_bf16"
+            or a["shape"] != [9, 151936]
+            or a["grid"] != [9, 1, 1]
+            or a["block"] != [256, 1, 1]
+            or a["dynamic_shared"] != 0
+            or digest(root / a["cubin"]) != a["cubin_sha256"]
+            or digest(root / "argmax.ptx.S") != a["source_sha256"]
+        ):
+            raise ValueError("Changed source argmax identity or geometry")
+        for name, b in a["buffers"].items():
+            path = root / b["file"]
+            if (
+                path.parent != root
+                or path.stat().st_size != b["bytes"]
+                or digest(path) != b["sha256"]
+            ):
+                raise ValueError("Changed argmax fixture buffer: " + name)
     return manifest
 
 
@@ -337,7 +511,27 @@ def cuda_oracle(root):
             driver_version=version.value,
         )
         if "wmma" in m:
-            result["wmma"] = cuda_wmma(root, m["wmma"], api)
+            result["wmma"] = cuda_component(
+                root,
+                m["wmma"],
+                api,
+                lambda pointers: [wmma_arguments(m["wmma"]["shape"], pointers)],
+                "wmma",
+            )
+        if "argmax" in m:
+            a = m["argmax"]
+            result["argmax"] = cuda_component(
+                root,
+                a,
+                api,
+                lambda pointers: [
+                    struct.pack("<Q", pointers["input"]),
+                    struct.pack("<Q", pointers["output"] + 128),
+                    struct.pack("<I", a["shape"][0]),
+                    struct.pack("<I", a["shape"][1]),
+                ],
+                "argmax",
+            )
     finally:
         for pointer in pointers.values():
             api("cuMemFree_v2", [C.c_uint64], pointer)
@@ -389,10 +583,20 @@ def emit_header(root, affine, output):
         array("m6_wmma_cubin", (root / w["cubin"]).read_bytes())
         for name in ("input", "weight"):
             array("m6_wmma_" + name, (root / w["buffers"][name]["file"]).read_bytes())
-        lines.append("static const struct native_input m6_wmma_inputs[]={"
-                     "{m6_wmma_input,sizeof(m6_wmma_input)},"
-                     "{m6_wmma_weight,sizeof(m6_wmma_weight)}};")
+        lines.append(
+            "static const struct native_input m6_wmma_inputs[]={"
+            "{m6_wmma_input,sizeof(m6_wmma_input)},"
+            "{m6_wmma_weight,sizeof(m6_wmma_weight)}};"
+        )
         lines.append("static const u32 m6_wmma_shape[]={5,256,1024,1};")
+    if "argmax" in m:
+        a = m["argmax"]
+        array("m6_argmax_cubin", (root / a["cubin"]).read_bytes())
+        array("m6_argmax_input", (root / a["buffers"]["input"]["file"]).read_bytes())
+        lines.append(
+            "static const struct native_input m6_argmax_inputs[]={{m6_argmax_input,sizeof(m6_argmax_input)}};"
+        )
+        lines.append("static const u32 m6_argmax_shape[]={9,151936};")
     lines.append("#define M6_FIXTURE_MAX_OBJECTS " + str(6 + len(inputs)))
     lines.append("#define M6_FIXTURE_MAX_ARGS " + str(max(4, len(m["arguments"]))))
     lines.append("static const struct native_case native_cases[]={")
@@ -425,9 +629,22 @@ def emit_header(root, affine, output):
     )
     if "wmma" in m:
         w = m["wmma"]
-        lines.append("{m6_wmma_cubin,sizeof(m6_wmma_cubin)," + json.dumps(w["entry"])
-                     + "," + json.dumps(w["cubin_sha256"])
-                     + ",{8,2,1},{32,1,1},16896,m6_wmma_inputs,2,NULL,1,128,2560,2,m6_wmma_shape},")
+        lines.append(
+            "{m6_wmma_cubin,sizeof(m6_wmma_cubin),"
+            + json.dumps(w["entry"])
+            + ","
+            + json.dumps(w["cubin_sha256"])
+            + ",{8,2,1},{32,1,1},16896,m6_wmma_inputs,2,NULL,1,128,2560,2,m6_wmma_shape},"
+        )
+    if "argmax" in m:
+        a = m["argmax"]
+        lines.append(
+            "{m6_argmax_cubin,sizeof(m6_argmax_cubin),"
+            + json.dumps(a["entry"])
+            + ","
+            + json.dumps(a["cubin_sha256"])
+            + ",{9,1,1},{256,1,1},0,m6_argmax_inputs,1,NULL,4,128,72,4,m6_argmax_shape},"
+        )
     lines.append("};")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text("\n".join(lines) + "\n")
@@ -454,9 +671,15 @@ def compile_metadata(directory, source, max_sequences):
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     signature = dict(
-        num_kv_splits_ptr="*i32", seq_lens_ptr="*i32", num_seq="i32",
-        num_group="constexpr", num_head="i32", num_kv_head="i32",
-        max_kv_splits="i32", device_core_count="i32", MAX_NUM_SEQ="constexpr",
+        num_kv_splits_ptr="*i32",
+        seq_lens_ptr="*i32",
+        num_seq="i32",
+        num_group="constexpr",
+        num_head="i32",
+        num_kv_head="i32",
+        max_kv_splits="i32",
+        device_core_count="i32",
+        MAX_NUM_SEQ="constexpr",
         uneven_batch_ptr="*i32",
     )
     constants = dict(num_group=1, MAX_NUM_SEQ=max_sequences)
@@ -472,12 +695,17 @@ def compile_metadata(directory, source, max_sequences):
     result = dict(
         pass_=True,
         boundary="offline engine-source compilation; no CUDA context, launch or capture",
-        source=str(source), source_sha256=source_hash,
+        source=str(source),
+        source_sha256=source_hash,
         cubin_sha256=hashlib.sha256(binary).hexdigest(),
-        entry="get_num_kv_splits_triton", signature=signature, constants=constants,
-        grid=[1, 1, 1], block=[128, 1, 1],
+        entry="get_num_kv_splits_triton",
+        signature=signature,
+        constants=constants,
+        grid=[1, 1, 1],
+        block=[128, 1, 1],
         dynamic_shared=compiled.metadata.shared,
-        metadata=compiled.metadata._asdict(), triton=triton.__version__,
+        metadata=compiled.metadata._asdict(),
+        triton=triton.__version__,
     )
     receipt.write_text(json.dumps(result, indent=2, default=str) + "\n")
     return result
@@ -495,25 +723,83 @@ def compile_fault(directory, ptxas):
     receipt.unlink(missing_ok=True)
     binary = directory / "fault.cubin"
     binary.unlink(missing_ok=True)
-    command = [str(ptxas), "--gpu-name", "sm_120", "--compile-only",
-               str(source), "-o", str(binary)]
+    command = [str(ptxas), "--gpu-name", "sm_120", "--compile-only", str(source), "-o", str(binary)]
     subprocess.run(command, check=True)
     if digest(source) != source_hash or digest(ptxas) != compiler_hash:
         binary.unlink(missing_ok=True)
         raise ValueError("fault source/compiler changed during compilation")
     result = dict(
-        pass_=True, boundary="offline trap-function compilation; no GPU execution or recovery gate",
-        source=str(source), source_sha256=source_hash,
-        compiler=str(ptxas), compiler_sha256=compiler_hash,
-        cubin_sha256=digest(binary), symbol="__assertfail", command=command,
+        pass_=True,
+        boundary="offline trap-function compilation; no GPU execution or recovery gate",
+        source=str(source),
+        source_sha256=source_hash,
+        compiler=str(ptxas),
+        compiler_sha256=compiler_hash,
+        cubin_sha256=digest(binary),
+        symbol="__assertfail",
+        command=command,
     )
     receipt.write_text(json.dumps(result, indent=2) + "\n")
     return result
 
 
+def compile_argmax(directory, ptxas):
+    """Compile the source-defined BF16 reduction without a device/context."""
+    import subprocess
+    import shutil
+
+    source = Path(__file__).with_name("argmax.ptx.S").resolve()
+    compiler = Path(shutil.which("cc")).resolve(strict=True)
+    ptxas = ptxas.resolve(strict=True)
+    pins = {str(p): digest(p) for p in (source, compiler, ptxas)}
+    directory.mkdir(parents=True, exist_ok=True)
+    receipt, expanded, binary = (
+        directory / n for n in ("argmax.json", "argmax.ptx", "argmax.cubin")
+    )
+    receipt.unlink(missing_ok=True)
+    binary.unlink(missing_ok=True)
+    commands = [
+        [str(compiler), "-E", "-P", "-x", "c", str(source), "-o", str(expanded)],
+        [str(ptxas), "--gpu-name", "sm_120", str(expanded), "-o", str(binary)],
+    ]
+    try:
+        for command in commands:
+            subprocess.run(command, check=True)
+        if any(digest(Path(p)) != sha for p, sha in pins.items()):
+            raise ValueError("Argmax source/compiler changed during compilation")
+        result = dict(
+            pass_=True,
+            diagnostic=True,
+            boundary="offline source compilation; no GPU sampling/inference pass",
+            source=str(source),
+            source_sha256=pins[str(source)],
+            compiler_sha256=pins[str(compiler)],
+            ptxas_sha256=pins[str(ptxas)],
+            ptx_sha256=digest(expanded),
+            cubin_sha256=digest(binary),
+            entry="modelos_argmax_bf16",
+            commands=commands,
+        )
+        receipt.write_text(json.dumps(result, indent=2) + "\n")
+        return result
+    except BaseException:
+        binary.unlink(missing_ok=True)
+        raise
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["prepare", "cuda-oracle", "header", "compile-metadata", "compile-fault"])
+    parser.add_argument(
+        "action",
+        choices=[
+            "prepare",
+            "cuda-oracle",
+            "header",
+            "compile-metadata",
+            "compile-fault",
+            "compile-argmax",
+        ],
+    )
     parser.add_argument("directory", type=Path)
     parser.add_argument("--module", type=Path)
     parser.add_argument("--schedule", type=Path)
@@ -525,14 +811,22 @@ def main():
     parser.add_argument("--max-sequences", type=int, default=64)
     parser.add_argument("--ptxas", type=Path)
     args = parser.parse_args()
-    if args.action == "compile-fault":
+    if args.action == "compile-argmax":
+        if not args.ptxas:
+            parser.error("compile-argmax requires an explicit --ptxas")
+        print(json.dumps(compile_argmax(args.directory, args.ptxas)))
+    elif args.action == "compile-fault":
         if not args.ptxas:
             parser.error("compile-fault requires an explicit --ptxas")
         print(json.dumps(compile_fault(args.directory, args.ptxas)))
     elif args.action == "compile-metadata":
         if not args.source:
             parser.error("compile-metadata requires the engine metadata.py --source")
-        print(json.dumps(compile_metadata(args.directory, args.source, args.max_sequences), default=str))
+        print(
+            json.dumps(
+                compile_metadata(args.directory, args.source, args.max_sequences), default=str
+            )
+        )
     elif args.action == "prepare":
         if not all([args.module, args.schedule, args.inventory]):
             parser.error("prepare requires --module, --schedule and --inventory")
