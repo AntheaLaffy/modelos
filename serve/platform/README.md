@@ -36,3 +36,14 @@ The pinned old control exposes profile reset/read via binary7373 ops8/7 and
 its existing HTTP `/modelos_gateway_profile?op=1/2` for text/TCP CPU counters.
 Mark unavailable control counters as unavailable; CPU time and wall time are
 different boundaries. Raw snapshots stay outside Git.
+
+## Worker role policy
+
+The owner acquires an actually idle CPU for encoding and retains it while
+parsed requests are queued. At a completed device Step or before owner idle,
+it parks an unused helper; GPU-only work does not reserve a spinning helper
+for the entire request. ROLE_CPU polls its mailbox, ROLE_IDLE uses the fenced
+idle-entry handshake and HLT, and publication sends an IPI only to a parked
+core. Production role changes have no synchronous serial trace; the same image's
+CPU fixture retains its transition witness. A missing worker is admission
+backpressure, not a connection abort.

@@ -86,6 +86,7 @@ int role_cpu_done(unsigned);
 u64 role_next_boundary(void);
 extern bool role_has_gpu;
 int mos_owner_text_profile(unsigned, u64 *);
+void mos_owner_text_idle(void);
 extern const u32 *role_fixture_input, *role_fixture_output;
 extern unsigned role_fixture_inputs, role_fixture_outputs;
 extern u64 role_linear_phys, role_table_phys, role_tokenizer_phys, role_tokenizer_bytes;
