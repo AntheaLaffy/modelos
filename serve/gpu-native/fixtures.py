@@ -239,18 +239,95 @@ def cuda_oracle(root):
     return result
 
 
+def emit_header(root, affine, output):
+    """One build's immutable test inputs; no recorded launch/QMD enters this header."""
+    m = validate(root)
+    lines = ["/* Generated native-kernel input assets; no captured command stream. */"]
+
+    def array(name, data):
+        lines.append("static const u8 " + name + "[] __attribute__((aligned(8)))={")
+        for at in range(0, len(data), 32):
+            lines.append(",".join("0x%02x" % x for x in data[at : at + 32]) + ",")
+        lines.append("};")
+        return name
+
+    open_data = affine.read_bytes()
+    array("m6_affine_cubin", open_data)
+    array("m6_attention_cubin", (root / m["cubin"]).read_bytes())
+    inputs = [name for name, b in m["buffers"].items() if b["kind"] == "input"]
+    for i, name in enumerate(inputs):
+        array("m6_input_" + str(i), (root / m["buffers"][name]["file"]).read_bytes())
+    lines.append("static const struct native_input m6_attention_inputs[]={")
+    for i, name in enumerate(inputs):
+        lines.append("{m6_input_%d,sizeof(m6_input_%d)}," % (i, i))
+    lines.append("};")
+    # Buffer indices refer to inputs followed by the fresh output object.
+    lines.append("static const struct native_argument m6_attention_args[]={")
+    for arg, layout in zip(m["arguments"], m["parameters"]):
+        if "buffer" in arg:
+            index = len(inputs) if arg["buffer"] == "output" else inputs.index(arg["buffer"])
+            lines.append("{%d,%d,0,%d}," % (index, arg.get("add", 0), layout["bytes"]))
+        else:
+            kind, value = next(iter(arg.items()))
+            raw = struct.pack({"f32": "<f", "i32": "<i", "u64": "<Q"}[kind], value)
+            lines.append("{-1,0,%dULL,%d}," % (int.from_bytes(raw, "little"), len(raw)))
+    lines.append("};")
+    lines.append(
+        "static const struct native_argument m6_affine_args[]={{0,128,0,8},{-1,0,1739,4},{-1,0,37,4},{-1,0,11,4}};"
+    )
+    lines.append("#define M6_FIXTURE_MAX_OBJECTS " + str(6 + len(inputs)))
+    lines.append("#define M6_FIXTURE_MAX_ARGS " + str(max(4, len(m["arguments"]))))
+    lines.append("static const struct native_case native_cases[]={")
+    lines.append(
+        '{m6_affine_cubin,sizeof(m6_affine_cubin),"native_affine",'
+        + json.dumps(hashlib.sha256(open_data).hexdigest())
+        + ",{19,1,1},{96,1,1},0,NULL,0,m6_affine_args,4,128,1739*4,0},"
+    )
+    p = m["output_payload"]
+    lines.append(
+        "{m6_attention_cubin,sizeof(m6_attention_cubin),"
+        + json.dumps(m["entry"])
+        + ","
+        + json.dumps(m["cubin_sha256"])
+        + ",{"
+        + ",".join(map(str, m["grid"]))
+        + "},{"
+        + ",".join(map(str, m["block"]))
+        + "},"
+        + str(m["dynamic_shared"])
+        + ",m6_attention_inputs,"
+        + str(len(inputs))
+        + ",m6_attention_args,"
+        + str(len(m["arguments"]))
+        + ","
+        + str(p["guard"])
+        + ","
+        + str(p["bytes"])
+        + ",1},"
+    )
+    lines.append("};")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text("\n".join(lines) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["prepare", "cuda-oracle"])
+    parser.add_argument("action", choices=["prepare", "cuda-oracle", "header"])
     parser.add_argument("directory", type=Path)
     parser.add_argument("--module", type=Path)
     parser.add_argument("--schedule", type=Path)
     parser.add_argument("--inventory", type=Path)
+    parser.add_argument("--affine", type=Path)
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.action == "prepare":
         if not all([args.module, args.schedule, args.inventory]):
             parser.error("prepare requires --module, --schedule and --inventory")
         prepare(args.directory, args.module, args.schedule, args.inventory)
+    elif args.action == "header":
+        if not args.affine or not args.output:
+            parser.error("header requires --affine and --output")
+        emit_header(args.directory, args.affine, args.output)
     else:
         print(json.dumps(cuda_oracle(args.directory)))
 

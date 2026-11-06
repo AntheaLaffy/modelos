@@ -78,7 +78,7 @@ def oracle(job, config):
         (root / "init.cpio.gz").unlink(missing_ok=True)
         shutil.rmtree(root / "init-root")
         return result
-    except BaseException as error:
+    except Exception as error:
         failure = dict(pass_=False, error=repr(error), boundary="stock CUDA kernel oracle")
         from serve.eval.guest import vendor, STOP
 

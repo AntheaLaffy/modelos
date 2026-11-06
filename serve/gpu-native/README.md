@@ -89,3 +89,23 @@ truncated or out-of-bounds bytes fail the native gate. CPU parser fixtures
 exercise rejection, and do not count as GPU output. The producer/owner may
 adapt this internal log bridge when wiring the native calls; no public HTTP
 endpoint or second runner is involved.
+
+`mos_native_requirements` queries allocation extents before owner allocation.
+The C channel exports call the same Rust `Channel`; their state layout is
+checked against `native.h`, without a second FIFO writer.
+
+`fixture.c` is the one-image acceptance entry. It consumes the platform's
+explicit placement and exclusive inherited channel lease. Program, bank0,
+QMD and pushbuffer use allocated/mapped VRAM objects; input, release and output
+use owner RAM objects mapped SYS_COH. It uses the runtime bulk writer and MMU
+post/poll API. It checks all affine words/guards, emits actual stage-2 bytes,
+retires mappings behind MMU fences, then returns the final producer index.
+An error retains objects/channel for device-reset recovery; the owner must
+stop that guest rather than continue serving.
+
+The canonical build supplies the platform/object/placement headers and creates
+its input header with `fixtures.py header BUNDLE --affine tests/open.cubin
+--output BUILD/native-fixture-data.h`. This contains cubins and fresh tensors,
+not captured commands or QMDs. The engine calls `mos_native_fixture_run` only
+after the producer-owned placement has been activated. Producer qualification
+and this integration remain pending; host unit success is not its GPU gate.

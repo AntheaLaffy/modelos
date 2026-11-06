@@ -206,6 +206,7 @@ def guest(root, side, cold=False):
                         "ROLE_GPU_IMAGE_ERROR",
                         "ROLE_GPU_BOOT_ERROR",
                         "ROLE_GPU_OWNER_ERROR",
+                        "M6_NATIVE_FAIL",
                     ]
                 ):
                     raise RuntimeError("Boot fault: " + log[-3000:])
@@ -363,9 +364,11 @@ def run(job):
                         native = importlib.import_module("serve.gpu-native.gpu")
                         r["native_kernel"] = dict(
                             oracle=native.oracle(job, inputs["native_kernel"]),
-                            modelos=dict(
+                            modelos=dict(status="pending", boundary="native fixture gate")
+                            if inputs["build"].get("native_gpu")
+                            else dict(
                                 status="not_run",
-                                reason="build has no native_gpu qualification marker",
+                                reason="build does not contain native_gpu fixtures",
                             ),
                         )
                     root = job / side
@@ -422,6 +425,9 @@ def run(job):
     except BaseException as error:
         r["error"] = repr(error)
     finally:
+        native_state = r.get("native_kernel", {}).get("modelos", {})
+        if native_state.get("status") == "pending" and not r["pass_"]:
+            native_state.update(status="failed", pass_=False, error=r.get("error"))
         if inputs.get("owned_storage"):
             try:
                 r["cleanup"] = cleanup(inputs["owned_storage"], job)

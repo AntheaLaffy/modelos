@@ -153,6 +153,9 @@ The observed compute root path is `SEND_PCAS_A` 0x2b4 = QMD address >> 8,
 then `SEND_SIGNALING_PCAS2_B` 0x2c0 = 9 (prefetch/schedule). Inline QMDs use
 0x318/0x31c and 96 words at 0x320. Existing captures have both forms.
 A native module can use the root path and construct the descriptor itself.
+That root QMD pointer and the GPFIFO push address currently have a 40-bit
+address envelope; high program/data reservations alone do not qualify this
+transport. Reject unsupported addresses rather than truncating them.
 
 The owner writes Program, constants, QMD and pushbuffer; publishes a GPFIFO
 entry `push_va | (word_count<<42) | (1<<41)` into the next inherited FIFO slot;
