@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /* WABT platform allocation adapter. The production tokenizer stays unchanged. */
 #include "wasm-rt.h"
-#define LINEAR_BYTES (512ULL<<20)
-#define TABLE_BYTES (4ULL<<20)
+#include "kernel-memory.h"
+#define LINEAR_BYTES MOS_TEXT_LINEAR_BYTES
+#define TABLE_BYTES MOS_TEXT_TABLE_BYTES
 extern void *mos_text_reserved_memory(unsigned int);
 extern void mos_text_kernel_trap(unsigned int) __attribute__((noreturn));
 uint32_t wasm_rt_call_stack_depth;

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "platform.h"
 #include "strata-storage.h"
+#include "kernel-memory.h"
 u64 role_linear_phys, role_table_phys, role_tokenizer_phys, role_tokenizer_bytes;
 const u32 *role_fixture_input, *role_fixture_output;
 unsigned role_fixture_inputs, role_fixture_outputs;
@@ -68,6 +69,11 @@ int role_gpu_image_load(void) {
     }
     for (unsigned i = 0; i < image.arenas; i++) {
         struct arena *a = &image.arena[i];
+        if ((a->kind == 1 && (role_linear_phys || a->bytes < MOS_TEXT_LINEAR_BYTES)) ||
+            (a->kind == 2 && (role_table_phys || a->bytes < MOS_TEXT_TABLE_BYTES))) {
+            rc = -EINVAL;
+            goto out;
+        }
         if (a->reserved || claim(a->physical, a->bytes)) {
             rc = -EINVAL;
             goto out;
