@@ -70,7 +70,7 @@ fn production_wmma_calls_match_independent_cuda_records() {
 for n in json.load(open(sys.argv[1]))['nodes']:
  if 'cutlass_80_wmma' not in n['entry']:continue
  p=bytes.fromhex(n['parameters'][0]['hex'])
- print(' '.join(map(str,[*struct.unpack_from('<III',p),struct.unpack_from('<I',p,32)[0],*struct.unpack_from('<4Q',p,280),*n['grid']])),p.hex())
+ print(' '.join(map(str,[*struct.unpack_from('<III',p),struct.unpack_from('<I',p,32)[0],*struct.unpack_from('<4Q',p,280),*n['grid'],*n['block']])),p.hex())
 "#;
     let output = std::process::Command::new("python3")
         .args(["-c", script, path])
@@ -84,7 +84,7 @@ for n in json.load(open(sys.argv[1]))['nodes']:
     let mut count = 0;
     for line in std::str::from_utf8(&output.stdout).unwrap().lines() {
         let fields: Vec<_> = line.split_whitespace().collect();
-        let v: Vec<u64> = fields[..11].iter().map(|v| v.parse().unwrap()).collect();
+        let v: Vec<u64> = fields[..14].iter().map(|v| v.parse().unwrap()).collect();
         let g = WmmaGemm {
             rows: v[0] as u32,
             columns: v[1] as u32,
@@ -96,12 +96,13 @@ for n in json.load(open(sys.argv[1]))['nodes']:
             output: v[7],
         };
         let launch = g.build().unwrap();
-        let raw = fields[11].as_bytes();
+        let raw = fields[14].as_bytes();
         let expected: Vec<u8> = raw
             .chunks_exact(2)
             .map(|b| u8::from_str_radix(std::str::from_utf8(b).unwrap(), 16).unwrap())
             .collect();
         assert_eq!(launch.grid, [v[8] as u32, v[9] as u32, v[10] as u32]);
+        assert_eq!(launch.block, [v[11] as u32, v[12] as u32, v[13] as u32]);
         assert_eq!(launch.parameters.as_slice(), expected.as_slice());
         count += 1;
     }
@@ -149,7 +150,7 @@ for n in json.load(open(sys.argv[1]))['nodes']:
  for a in n['parameters']:p[a['offset']:a['offset']+a['size']]=bytes.fromhex(a['hex'])
  assert struct.unpack_from('<I',p,44)[0]==0
  p[96:112]=bytes(16) # p44=0: conditional device-scalar dereference is disabled
- print(' '.join(map(str,[*struct.unpack_from('<III',last),struct.unpack_from('<I',last,32)[0],*struct.unpack_from('<4Q',last,280),*n['grid']])),p.hex())
+ print(' '.join(map(str,[*struct.unpack_from('<III',last),struct.unpack_from('<I',last,32)[0],*struct.unpack_from('<4Q',last,280),*n['grid'],*n['block']])),p.hex())
 "#;
     let output = std::process::Command::new("python3")
         .args(["-c", script, path])

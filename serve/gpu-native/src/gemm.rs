@@ -20,6 +20,9 @@ pub struct WmmaGemm {
 pub struct WmmaLaunch {
     pub parameters: [u8; WMMA_PARAMETER_BYTES],
     pub grid: [u32; 3],
+    /// This 16x16 WMMA entry has exactly one warp per CTA. Extra warps
+    /// would execute the same warp tile and race its shared staging/output.
+    pub block: [u32; 3],
     pub workspace_bytes: u64,
 }
 fn word(p: &mut [u8; 360], at: usize, value: u32) {
@@ -123,6 +126,7 @@ impl WmmaGemm {
         Ok(WmmaLaunch {
             parameters: p,
             grid: [grid_x, grid_y, tiled_k as u32],
+            block: [32, 1, 1],
             workspace_bytes,
         })
     }

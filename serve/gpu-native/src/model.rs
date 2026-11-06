@@ -222,7 +222,7 @@ fn gemm(
         output: if splits > 1 { partial } else { output },
     };
     let p = g.build()?;
-    emit(Role::Gemm, &p.parameters, p.grid, [32, 4, 1], 16896, sink)?;
+    emit(Role::Gemm, &p.parameters, p.grid, p.block, 16896, sink)?;
     if splits > 1 {
         let p = g.reduction()?;
         emit(Role::SplitK, &p.parameters, p.grid, [32, 16, 1], 0, sink)?;

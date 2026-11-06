@@ -90,6 +90,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                             assert_eq!(k.shared, 16);
                         }
                         Role::Gemm => {
+                            assert_eq!(k.block, [32, 1, 1]);
                             linear += 1;
                             assert_eq!(
                                 word(k.parameters, 0),
