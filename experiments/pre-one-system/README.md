@@ -53,3 +53,16 @@ Coordinator-owned design links require targeted reconciliation by the coordinato
 - `serve/cpu-text/`: the two obsolete Linux kernel text bindings and standalone
   AOT linker. The canonical role binding is `serve/platform/text.c`; stock-Linux
   comparison helpers remain separate from ModelOS runtime paths.
+
+- Remaining production/generic GPU controllers, native-image/fusion controllers,
+  engine guest/measurement wrappers and perf guest/native wrappers are now
+  historical sources here. The stock SGLang/vLLM/TensorRT-LLM/Strata workers,
+  their settings and preparation inputs remain unchanged in the active tree;
+  the shared perf adapter is their supported reservation/launcher/result path.
+  The retired capture hook's Linux binary-gateway service mode is preserved
+  verbatim here; the current hook records programs and original-worker gates
+  without launching that second serving implementation.
+
+The pinned /workspaces/hw/eval-image and every prepared input remain untouched.
+Use its recorded original Git revision for an exact historical rebuild. This
+archive preserves code and evidence, not supported alternate entry points.
