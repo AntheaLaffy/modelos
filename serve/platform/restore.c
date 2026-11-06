@@ -366,8 +366,7 @@ int m3_native_channel_acquire(struct mos_native_aliases *aliases, u64 *lease) {
         (void __iomem *)((char __iomem *)state_memory[q->userd_allocation].cpu +
                          q->userd_offset);
     u32 get = readl((char __iomem *)userd + 0x88), put = readl((char __iomem *)userd + 0x8c);
-    if (get >= q->entries || put >= q->entries ||
-        put != state_fenced[channel] % q->entries) {
+    if (put >= q->entries || put != state_fenced[channel] % q->entries) {
         if (!reported) {
             pr_warn("M3_NATIVE_BUSY channel=%u get=%u put=%u owner_put=%u entries=%u\n",
                     q->old_handle, get, put, state_put[channel], q->entries);
@@ -492,7 +491,10 @@ int m3_generic_start(struct pci_dev *gpu) {
     /* Queue memory belongs to the freshly initialized bring-up channels, not
      * the application snapshot. The latter contains old GPPut publications
      * even for channels not used by setup. Never publish those stale entries.
-     * Inherit only an observed empty queue, and retain its hardware cursors.
+     * The typed bring-up ends before application submission on these newly
+     * allocated channels. Require their unpublished producer cursor, then
+     * track real work-completion fences from that initial state. USERD+0x88
+     * is not a qualified GPGet writeback on this Blackwell channel.
      */
     for (unsigned i = 0; i < ARRAY_SIZE(state_channels); i++) {
         const struct state_channel *q = &state_channels[i];
@@ -502,10 +504,9 @@ int m3_generic_start(struct pci_dev *gpu) {
             return -EINVAL;
         const char __iomem *userd =
             (const char __iomem *)state_memory[q->userd_allocation].cpu + q->userd_offset;
-        u32 get = readl(userd + 0x88), put = readl(userd + 0x8c);
-        if (get >= q->entries || put >= q->entries || get != put) {
-            pr_err("M3_CHANNEL_NOT_IDLE channel=%u get=%u put=%u\n", q->old_handle,
-                   get, put);
+        u32 put = readl(userd + 0x8c);
+        if (put != 0) {
+            pr_err("M3_CHANNEL_ALREADY_PUBLISHED channel=%u put=%u\n", q->old_handle, put);
             return -EBUSY;
         }
         state_put[i] = put;
