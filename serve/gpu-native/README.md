@@ -23,7 +23,12 @@ The new QMD policy is not hardware-qualified.
 doorbell aliases after a work fence. It posts one native Op, rejects a full
 ring, and polls the QMD's SYS-membar release word. GPGet is submission credit,
 not completion. Retain Program/data/mapping leases through a pending Op,
-including after a timeout. A handoff back to the captured adapter must update
+including after a timeout. The C owner can use `native.h` and the exported
+`mos_native_prepare`, `mos_native_qmd` and `mos_native_pushbuffer` functions.
+These call the same parser/packer/builder. Preparation fills driver windows
+and new parameter pointers; QMD construction also fills bank0 blockDim/gridDim.
+Publish all staging writes after those calls, not before geometry is filled.
+A handoff back to the captured adapter must update
 its cached producer index from `Channel::put()` before it can post again.
 The channel tests model MMIO and GPU writes on the CPU; no hardware launch
 has been qualified by these tests.

@@ -156,3 +156,18 @@ pub fn pushbuffer(qmd_address: u64) -> Result<[u32; 8]> {
         9,
     ])
 }
+
+/// CUDA-13 builtins load blockDim at 0x360 and gridDim at 0x370, independently
+/// of QMD geometry. Keep both descriptions consistent for native .cu kernels.
+pub fn constant_geometry(bank: &mut [u8], config: &Launch) -> Result<()> {
+    if bank.len() < 0x380 {
+        return Err(Error::Bounds);
+    }
+    for (base, dims) in [(0x360, config.block), (0x370, config.grid)] {
+        for (i, value) in dims.into_iter().enumerate() {
+            bank[base + i * 4..base + i * 4 + 4].copy_from_slice(&value.to_le_bytes());
+        }
+    }
+    bank[0x36c..0x370].fill(0);
+    Ok(())
+}

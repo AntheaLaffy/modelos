@@ -121,7 +121,20 @@ and local address windows are at offsets 0x2f0 and 0x2f8 (64-bit); offset
 0x37c contains 0xfffdc0 in the checked M3 path. They must agree with channel
 methods `SET_SHADER_SHARED_MEMORY_WINDOW_A/B` (0x2a0/0x2a4) and
 `SET_SHADER_LOCAL_MEMORY_WINDOW_A/B` (0x7b0/0x7b4). They are channel state,
-not arbitrary addresses to copy from a different capture. Production QMDs
+not arbitrary addresses to copy from a different capture. A further prefix
+probe of four matched production classes (`/workspaces/m6/prefix-probe.log`)
+finds parameter-start/end pointers at 0x348/0x350, a descriptor selector at
+0x358 (observed zero), blockDim u32s at 0x360/0x364/0x368, reserved zero at
+0x36c, and gridDim u32s at 0x370/0x374/0x378. Disassembly confirms that the
+fresh CUDA-13 open kernel loads blockDim.x from 0x360 and uses 0x358 for its
+global stores; setting QMD geometry alone is insufficient. The matched
+production prefix initializes R1 with 0xfffbc0 at 0x37c, differing from the
+checked M3 integer fixture's 0xfffdc0. The selected open and stage-2 entries
+do not use R1 after initialization. General stack/local-memory conventions
+remain unqualified. `mos_native_prepare` constructs parameter pointers from
+the new bank VA, and `mos_native_qmd` sets both bank and QMD geometry from the
+same launch. Its no-local-memory path uses the checked M3 initial R1 value.
+Production QMDs
 also enable driver banks 1 and 7; some entries enable bank 5. Whether each
 entry actually reads those banks requires disassembly and the native gate;
 absence of an ELF constant section does not prove a driver bank unnecessary.

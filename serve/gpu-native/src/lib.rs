@@ -505,6 +505,16 @@ impl<'a> Kernel<'a> {
     /// Keep the compiler's constant bytes; write each supplied argument at its
     /// .nv.info offset, preserving padding instead of guessing pointer widths.
     pub fn arguments(self, out: &mut [u8], args: &[&[u8]]) -> Result<usize> {
+        self.arguments_with(out, args.len(), |ordinal| {
+            args.get(ordinal).copied().ok_or(Error::Arguments)
+        })
+    }
+    pub fn arguments_with<'b>(
+        self,
+        out: &mut [u8],
+        count: usize,
+        mut argument: impl FnMut(usize) -> Result<&'b [u8]>,
+    ) -> Result<usize> {
         let cb = self.constant(0)?;
         let n = cb
             .size
@@ -514,18 +524,18 @@ impl<'a> Kernel<'a> {
         }
         out[..n].fill(0);
         out[..cb.size].copy_from_slice(cb.data()?);
-        let mut count = 0;
+        let mut written = 0;
         for p in self.parameters() {
             let p = p?;
-            let value = args.get(p.ordinal as usize).ok_or(Error::Arguments)?;
+            let value = argument(p.ordinal as usize)?;
             if value.len() != p.bytes as usize {
                 return Err(Error::Arguments);
             }
             let at = self.parameter_base as usize + p.offset as usize;
             out[at..at + value.len()].copy_from_slice(value);
-            count += 1;
+            written += 1;
         }
-        if count != args.len() {
+        if written != count {
             return Err(Error::Arguments);
         }
         Ok(n)
@@ -533,4 +543,5 @@ impl<'a> Kernel<'a> {
 }
 
 pub mod channel;
+pub mod ffi;
 pub mod launch;
