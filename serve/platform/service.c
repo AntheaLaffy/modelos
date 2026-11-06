@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "platform.h"
+#include "../hw/m3/runtime.h"
 int modelos_serve_prepare(void);
 int modelos_serve_worker(unsigned);
 int mos_native_fixture_run(void);
@@ -26,6 +27,13 @@ void __noreturn role_service(void) {
     stage = end;
     if (role_has_gpu && (rc = mos_native_fixture_run()))
         role_panic("ROLE_GPU_NATIVE_ERROR %d\n", rc);
+    struct m3_native_context native;
+    if (role_has_gpu && !m3_gpu_native_context(&native)) {
+        /* A component check cannot silently fall through to the old captured
+         * model. The source-defined whole-model engine is the next integration. */
+        pr_info("ROLE_NATIVE_COMPONENTS_READY full_step=0\n");
+        role_panic("ROLE_NATIVE_MODEL_ENGINE_REQUIRED\n");
+    }
     end = role_now_ns();
     pr_info("ROLE_STARTUP phase=native_acceptance elapsed_ns=%llu total_ns=%llu\n", end-stage, end-start);
     stage = end;

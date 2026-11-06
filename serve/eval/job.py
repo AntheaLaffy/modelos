@@ -395,6 +395,10 @@ def run(job):
                                     reason="build does not contain native_gpu fixtures",
                                 ),
                             )
+                            if inputs["native_kernel"].get("context"):
+                                r["native_kernel"]["fresh_context"] = native.replay(
+                                    job, inputs["native_kernel"], r["native_kernel"]["oracle"]
+                                )
                         root = job / side
                         command = [
                             sys.executable,

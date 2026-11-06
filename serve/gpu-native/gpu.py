@@ -4,6 +4,9 @@
 import fcntl
 import importlib
 import json
+import hashlib
+import os
+import struct
 from pathlib import Path
 import re
 import shutil
@@ -32,7 +35,210 @@ def freeze(config, storage):
     shutil.copytree(source, target)
     if tree_digest(target) != pin:
         raise ValueError("Native fixture changed during submission snapshot")
-    return dict(bundle=str(target), sha256=pin)
+    result = dict(bundle=str(target), sha256=pin)
+    if config.get("context"):
+        result["context"] = freeze_context(config["context"], storage)
+    return result
+
+
+def freeze_context(config, storage):
+    """Pin the paired handoff and a hash-named immutable diagnostic disk."""
+    digest = fixture_module().digest
+    path = Path(config["manifest"])
+    if digest(path) != config["sha256"]:
+        raise ValueError("Changed native context manifest")
+    meta = json.loads(path.read_text())
+    if meta.get("format") != "modelos-native-context-replay-v1":
+        raise ValueError("Unsupported native context input")
+    receipt = Path(meta["producer_receipt"])
+    if digest(receipt) != meta["producer_receipt_sha256"]:
+        raise ValueError("Changed native producer receipt")
+    producer = json.loads(receipt.read_text())
+    captures = producer.get("captures", [])
+    context = producer.get("plan", {}).get("native_context", {})
+    if (
+        not producer.get("pass_")
+        or len(captures) != 2
+        or any(r["dropped"] or r["exhaustions"] for r in captures)
+        or context.get("version") != 2
+        or context.get("copy_class") != 0xCAB5
+    ):
+        raise ValueError("Incomplete native producer admission")
+    plan = Path(meta["plan"])
+    if digest(plan) != meta["plan_sha256"]:
+        raise ValueError("Changed native replay plan")
+    # The only change to the admitted producer plan is its own raw context
+    # record, inserted immediately before the existing handoff. Hash every
+    # other byte and compare to the producer's original compiled plan.
+    raw = [
+        context[k]
+        for k in (
+            "version",
+            "client",
+            "device",
+            "subdevice",
+            "vas",
+            "channel",
+            "compute_class",
+            "token",
+            "arena_va",
+            "arena_bytes",
+        )
+    ]
+    raw += context["arena_pages"]
+    raw += [
+        context[k]
+        for k in (
+            "fifo_offset",
+            "fifo_entries",
+            "userd_offset",
+            "error_va",
+            "error_bytes",
+            "error_physical",
+            "doorbell_physical",
+            "doorbell_bytes",
+            "copy_class",
+            "copy_handle",
+        )
+    ]
+    expected = struct.pack("<36Q", *raw)
+    stripped, count, preceding = hashlib.sha256(), 0, None
+    with plan.open("rb") as stream:
+        while header := stream.read(24):
+            if len(header) != 24:
+                raise ValueError("Truncated native replay operation")
+            kind, size, address, value = struct.unpack("<IIQQ", header)
+            if size > 32 << 20:
+                raise ValueError("Unbounded native replay operation")
+            data = stream.read(size)
+            if len(data) != size:
+                raise ValueError("Truncated native replay data")
+            if kind == 30:
+                if count or preceding != 27 or address or value or data != expected:
+                    raise ValueError("Unpaired or misplaced native context record")
+                count += 1
+            else:
+                if preceding == 30 and kind != 28:
+                    raise ValueError("Native context does not precede handoff")
+                stripped.update(header)
+                stripped.update(data)
+            preceding = kind
+    if count != 1 or stripped.hexdigest() != producer["plan_sha256"]:
+        raise ValueError("Native replay changed admitted operations")
+    disk = Path(meta["disk"]).resolve()
+    if (
+        disk.name != meta["disk_sha256"] + ".raw"
+        or not disk.is_file()
+        or digest(disk) != meta["disk_sha256"]
+    ):
+        raise ValueError("Require an intact hash-named native context disk")
+    target = storage / "native-context.raw"
+    os.link(disk, target)
+    return dict(
+        disk=str(target),
+        sha256=meta["disk_sha256"],
+        producer_receipt_sha256=meta["producer_receipt_sha256"],
+        plan_sha256=meta["plan_sha256"],
+    )
+
+
+def replay(job, config, oracle_result):
+    """Same kernel, loader and VM profile; strict component gates only."""
+    context = config["context"]
+    disk = Path(context["disk"])
+    if fixture_module().digest(disk) != context["sha256"]:
+        raise ValueError("Frozen native context disk changed")
+    root = job / "native-context"
+    root.mkdir()
+    result = dict(
+        pass_=False,
+        diagnostic=True,
+        full_native_step=False,
+        boundary="same-kernel fresh idle-context replay and native component execution",
+    )
+    started = False
+    try:
+        with Path("/workspaces/gpu.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            with launch(
+                ["qemu-system-x86_64", "-kernel", str(job / "bzImage"), "-append", "nokaslr"],
+                root,
+                profile="small",
+                timing_disk=disk,
+                lock_held=True,
+            ) as vm:
+                started = True
+                deadline = time.monotonic() + 90
+                while True:
+                    log = (root / "eval-boot.log").read_text(errors="replace")
+                    if "ROLE_NATIVE_COMPONENTS_READY full_step=0" in log:
+                        break
+                    if any(
+                        x in log
+                        for x in (
+                            "M6_NATIVE_FAIL",
+                            "ROLE_GPU_BOOT_ERROR",
+                            "ROLE_EXCEPTION",
+                            "ROLE_GPU_IMAGE_ERROR",
+                            "M3_BOOT_END status=-",
+                        )
+                    ):
+                        raise RuntimeError("Native context replay fault: " + log[-4000:])
+                    if vm.poll() is not None or time.monotonic() > deadline:
+                        raise RuntimeError("Native context replay timeout: " + log[-4000:])
+                    time.sleep(0.01)
+                vm.verify()
+                if not re.search(
+                    r"M3_NATIVE_CONTEXT_INHERIT channel=[0-9a-f]+ compute=cec0 copy=cab5 put=0 captured_model_work=0",
+                    log,
+                ):
+                    raise AssertionError("Fresh inherited channel receipt missing")
+                collect(vm)
+                result["components"] = compare(log, config, oracle_result, output_dir=root)
+                if (
+                    "M6_NATIVE_DMA_PASS bytes=20480 payload=12345 guard=37 transfers=3 releases=3 retired=1 virtual=1"
+                    not in log
+                ):
+                    raise AssertionError("Copy-engine fenced roundtrip missing")
+                data = (root / "native-output-3.bin").read_bytes()
+                expected = bytearray([0xA5]) * 20480
+                expected[37 : 37 + 12345] = bytes((i * 37 + 11) % 251 for i in range(12345))
+                if data != expected:
+                    raise AssertionError("Copy-engine full byte/guard gate failed")
+                result["dma_exact_bytes"] = len(data)
+        if fixture_module().digest(disk) != context["sha256"]:
+            raise ValueError("Native context disk changed during replay")
+        from serve.eval.guest import vendor
+
+        result["vendor_after"] = hex(vendor())
+        if result["vendor_after"] != "0x10de":
+            raise RuntimeError("Invalid real vendor after native replay")
+        result["pass_"] = True
+        return result
+    except BaseException as error:
+        result["error"] = repr(error)
+        if started:
+            from serve.eval.guest import vendor, STOP
+
+            if vendor() == 0xFFFF:
+                STOP.write_text("Native context replay vendor ffff; last guest " + str(root) + "\n")
+            else:
+                from serve.eval.health import health, HealthSetupError
+
+                try:
+                    result["health"] = health(job)
+                except HealthSetupError as failure:
+                    result["health_not_run"] = str(failure)
+                except Exception as failure:
+                    result["health_error"] = repr(failure)
+                    STOP.write_text(
+                        "Stock CUDA health failed after native replay; last guest "
+                        + str(root)
+                        + "\n"
+                    )
+        raise
+    finally:
+        save(root / "done.json", result)
 
 
 def oracle(job, config):
@@ -124,7 +330,7 @@ def collect(vm):
     for kind, physical, size in records:
         kind, physical, size = int(kind), int(physical, 16), int(size)
         if (
-            kind not in (1, 2)
+            kind not in (1, 2, 3)
             or str(kind) in outputs
             or not 0 < size <= 65536
             or physical < 0x100000

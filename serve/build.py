@@ -125,6 +125,7 @@ run(
     ]
 )
 shutil.copyfile(REPO / "serve/hw/m3/runtime.h", GPU / "runtime.h")
+shutil.copyfile(REPO / "serve/hw/m3/native-context.h", GPU / "native-context.h")
 # Qualified generic bridge; current object/Step implementation and GPU Op.
 core = GPU / "core"
 (core / "freestanding").mkdir(parents=True, exist_ok=True)

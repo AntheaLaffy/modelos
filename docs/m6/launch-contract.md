@@ -310,3 +310,28 @@ retires mappings through their unmap fences before returning the final producer
 cursor. A timeout retains its storage and channel lease until reset. Submit
 acceptance through `./modelos test gpu` and its existing runner/flock; use
 `/workspaces/.agent-state/lanes/local/m6.wait` with the queued job's end marker.
+
+## Fresh idle-context component integration
+
+The paired offline native producer now allocates an actual compute object and
+CAB5 object, an owned VRAM extent and a VA reservation. Context ABI 2 carries
+its real FIFO/USERD pages and doorbell mapping. The boot compiler emits that
+same admitted record as operation 30; the consumer checks imported RAM and BAR
+bounds and requires an unpublished FIFO before handing the channel to native
+post/poll. It does not consult the historical model resource table for this
+handoff.
+
+The existing GPU suite can additionally consume `native_kernel.context`, a
+hash-pinned `modelos-native-context-replay-v1` descriptor prepared by
+`serve.image.native_context.prepare`. The diagnostic uses the same built
+kernel, disk loader, VM profile, queue and exact component gates. Its plan must
+match every byte of the producer's admitted plan apart from the inserted
+handoff record. Its immutable disk is hardlinked into submission-owned storage.
+Three virtual CAB5 transfers exercise RAM to VRAM, an unaligned slice back to
+RAM, and a full guarded roundtrip; actual output bytes and all three releases
+are required. Until a source-defined model engine is integrated, this input
+fails closed after the component boundary and never enters the captured model.
+The ordinary retained-model GPU checks still run separately within the same
+suite. Neither admission nor these component checks is a full native Step or
+model performance result. Hardware validation of this fresh-context path is
+pending.

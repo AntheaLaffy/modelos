@@ -34,8 +34,8 @@ struct native_run {
  * Preserve bytes after the GPU objects have retired, so the shared launcher
  * can read them through QMP after the timed requests instead of boot-time
  * per-character serial output. No GPU fence or exact comparison is omitted. */
-static struct mos_object_id native_results[3];
-static bool native_result_live[3];
+static struct mos_object_id native_results[4];
+static bool native_result_live[4];
 static int map_wait(u64 ticket) {
     u64 end = role_now_ns() + 5ULL * 1000000000;
     for (;;) {
@@ -89,6 +89,70 @@ static int upload(const struct native_object *o, const u8 *data, size_t bytes) {
 static bool native_guard(const u8 *data, size_t bytes) {
     for (size_t i = 0; i < bytes; i++) if (data[i] != 0xa5) return false;
     return true;
+}
+static int retire(struct native_run *r) {
+    for (unsigned i = r->count; i; i--) {
+        struct native_object *o = &r->object[i - 1];
+        int rc = mos_role_gpu_unmap(o->mapping); if (rc) return rc;
+        rc = map_wait(o->mapping); if (rc) return rc;
+        rc = mos_role_object_free(o->id); if (rc) return rc;
+    }
+    r->count = 0;
+    r->next_va = r->placement.va;
+    return 0;
+}
+static int dma_case(struct native_run *r) {
+    enum { BYTES = 20480, GUARD = 37, PAYLOAD = 12345 };
+    struct native_object *source, *device, *roundtrip, *slice, *commands, *signal;
+    int rc = allocate(r, false, 0, BYTES, &source); if (rc) return rc;
+    rc = allocate(r, true, 0, BYTES, &device); if (rc) return rc;
+    rc = allocate(r, false, 0, BYTES, &roundtrip); if (rc) return rc;
+    rc = allocate(r, false, 0, BYTES, &slice); if (rc) return rc;
+    rc = allocate(r, false, 4, 4096, &commands); if (rc) return rc;
+    rc = allocate(r, false, 0, 4096, &signal); if (rc) return rc;
+    u8 *input = role_va(source->physical);
+    memset(input, 0xa5, BYTES);
+    for (unsigned i = 0; i < PAYLOAD; i++) input[GUARD + i] = (i * 37 + 11) % 251;
+    memset(role_va(roundtrip->physical), 0xa5, BYTES);
+    memset(role_va(slice->physical), 0xa5, BYTES);
+    const struct mos_native_dma operations[] = {
+        {source->va, device->va, signal->va, BYTES, 101},
+        {device->va + GUARD, slice->va + GUARD, signal->va, PAYLOAD, 102},
+        {device->va, roundtrip->va, signal->va, BYTES, 103},
+    };
+    for (unsigned i = 0; i < ARRAY_SIZE(operations); i++) {
+        u32 *push = role_va(commands->physical);
+        rc = mos_native_dma_pushbuffer(&operations[i], push); if (rc) return rc;
+        u64 ticket, end = role_now_ns() + 5ULL * 1000000000;
+        rc = mos_native_post(&r->channel, commands->va, 17, role_va(signal->physical),
+                             operations[i].value, &ticket);
+        if (rc) return rc;
+        while ((rc = mos_native_poll(&r->channel, ticket)) == 0) {
+            if (role_now_ns() >= end) return -ETIMEDOUT;
+            role_pause();
+        }
+        if (rc != 1) return rc;
+    }
+    if (memcmp(input, role_va(roundtrip->physical), BYTES) ||
+        memcmp(input, role_va(slice->physical), BYTES)) return -EIO;
+    for (unsigned i = 0; i < BYTES; i++) {
+        u8 expected = i >= GUARD && i < GUARD + PAYLOAD ? ((i-GUARD)*37+11)%251 : 0xa5;
+        if (input[i] != expected) return -EIO;
+    }
+    rc = mos_role_ram_alloc(0, BYTES, 4096, &native_results[3]); if (rc) return rc;
+    u64 physical, capacity; u32 tier;
+    rc = mos_role_object_location(native_results[3], &physical, &capacity, &tier);
+    if (rc) return rc;
+    if (tier || capacity < BYTES || physical < 0x100000 ||
+        physical > 0x40000000-BYTES) return -EINVAL;
+    memcpy(role_va(physical), role_va(roundtrip->physical), BYTES);
+    wmb();
+    native_result_live[3] = true;
+    pr_info("M6_NATIVE_RESULT kind=3 physical=%llx bytes=%u retained_ram=1\n", physical, BYTES);
+    rc = retire(r); if (rc) return rc;
+    pr_info("M6_NATIVE_DMA_PASS bytes=%u payload=%u guard=%u transfers=3 releases=3 "
+            "retired=1 virtual=1\n", BYTES, PAYLOAD, GUARD);
+    return 0;
 }
 static int check_inputs(const struct native_run *r, const struct native_case *c,
                         unsigned first_input, const char *phase) {
@@ -253,14 +317,7 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     }
     /* Every Op has completed. Retire mappings only through their MMU fences;
      * any error above retains all storage/leases until device-reset recovery. */
-    for (unsigned i = r->count; i; i--) {
-        struct native_object *o = &r->object[i - 1];
-        rc = mos_role_gpu_unmap(o->mapping); if (rc) return rc;
-        rc = map_wait(o->mapping); if (rc) return rc;
-        rc = mos_role_object_free(o->id); if (rc) return rc;
-    }
-    r->count = 0;
-    r->next_va = r->placement.va;
+    rc = retire(r); if (rc) return rc;
     rc = mos_role_object_free(stage_id);
     pr_info("M6_NATIVE_TIME kind=%u allocate_ns=%llu pack_ns=%llu upload_ns=%llu "
             "execute_ns=%llu verify_retire_ns=%llu total_ns=%llu program_tier=%u\n",
@@ -292,6 +349,12 @@ static int fixture_run(void) {
         rc = run_case(&run, &native_cases[i]);
         if (rc) { pr_err("M6_NATIVE_FAIL case=%u status=%d retain_until_reset=1\n", i, rc); return rc; }
     }
+    struct m3_native_context context;
+    rc = m3_gpu_native_context(&context);
+    if (!rc) {
+        rc = dma_case(&run);
+        if (rc) { pr_err("M6_NATIVE_FAIL case=dma status=%d retain_until_reset=1\n", rc); return rc; }
+    } else if (rc != -ENODEV) return rc;
     u64 end = role_now_ns() + 5ULL * 1000000000;
     do {
         rc = m3_native_channel_release(run.lease, mos_native_put(&run.channel));

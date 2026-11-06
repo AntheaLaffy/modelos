@@ -23,6 +23,8 @@ static u32 model_root_tier;
 static bool have_model_root;
 static struct m3_owner_placement owner_placement;
 static bool have_owner_placement;
+static struct m3_native_context native_context;
+static bool have_native_context;
 static u32 next_rpc_sequence;
 static u64 next_mmu_fence, completed_mmu_fence;
 static u8 frame[65536];
@@ -47,6 +49,14 @@ int m3_gpu_placement(struct m3_owner_placement *placement) {
     if (!placement)
         return -EINVAL;
     *placement = owner_placement;
+    return 0;
+}
+int m3_gpu_native_context(struct m3_native_context *context) {
+    if (!gpu_ready || !have_native_context)
+        return -ENODEV;
+    if (!context)
+        return -EINVAL;
+    *context = native_context;
     return 0;
 }
 static int table_read(u64 physical, u32 aperture, u64 *value) {
@@ -917,6 +927,22 @@ int m3_role_boot(void) {
                 break;
             }
             have_owner_placement = true;
+        } else if (op.kind == 30) {
+            if (have_native_context || !have_owner_placement || !have_model_root ||
+                op.bytes != sizeof(native_context) || op.address || op.value) {
+                rc = -EINVAL;
+                break;
+            }
+            memcpy(&native_context, p, sizeof(native_context));
+            if (native_context.version != M3_NATIVE_CONTEXT_VERSION ||
+                native_context.channel != owner_placement.channel ||
+                native_context.compute_class != 0xcec0 ||
+                native_context.copy_class != 0xcab5 || !native_context.copy_handle ||
+                native_context.copy_handle == native_context.channel) {
+                rc = -EINVAL;
+                break;
+            }
+            have_native_context = true;
         } else if (op.kind == 28) {
             pr_info("M3_BOOT_PROTOCOL_PASS sends=%u replies=%u rm_linked=0 cubin_checked=0\n",
                     sends, replies);

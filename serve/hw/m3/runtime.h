@@ -3,6 +3,8 @@
 #define MODELOS_M3_RUNTIME_H
 #include <linux/types.h>
 #include "placement.h"
+#include "native-context.h"
+int m3_gpu_native_context(struct m3_native_context *context);
 /* Single owner, after bring-up. Tier0=reserved SYS RAM,Tier1=physical VRAM.
  * Fence the device's work before altering mappings; these calls do not stop it.
  * No allocator, RM symbol, task, sleep or lock is used by the runtime calls. */

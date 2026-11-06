@@ -326,6 +326,11 @@ def compile(
                     raise ValueError("Native context has no recorded model page-table root")
                 if model_root is not None:
                     op(27, model_root[0], model_root[1])
+                if native:
+                    # The consumer receives exactly the admitted paired record,
+                    # rather than consulting a separate historical Image table.
+                    context = next(d for _, _, _, k, d in records(tape) if k == 42)
+                    op(30, 0, 0, context)
                 op(28)
                 break
             if k in (
