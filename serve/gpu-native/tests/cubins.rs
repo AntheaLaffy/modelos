@@ -14,7 +14,7 @@ fn captured_sm120_modules() {
     let mut kernels = 0;
     let mut modules = 0;
     let mut parameters = 0;
-    let mut relocations = 0;
+    let mut external_modules = 0;
     for row in include_str!("production.tsv").lines() {
         let fields: Vec<_> = row.split('\t').collect();
         let file = Path::new(&path).join(fields[0]);
@@ -56,10 +56,29 @@ fn captured_sm120_modules() {
         assert_eq!(k.parameter_base, 0x380);
         let n = c.image_bytes().unwrap();
         let mut image = vec![0xcc; n];
-        match c.load(&mut image, 0x4000000) {
-            Ok(()) => {}
-            Err(Error::Unsupported) => relocations += 1,
-            Err(e) => panic!("{file:?}: {e:?}"),
+        let external = [
+            "module-203-43.cubin",
+            "module-203-39.cubin",
+            "module-203-31.cubin",
+            "module-203-32.cubin",
+        ]
+        .contains(&fields[0]);
+        if external {
+            assert_eq!(c.load(&mut image, 0x4000000), Err(Error::Unsupported));
+            external_modules += 1;
+        } else {
+            c.load(&mut image, 0x4000000).unwrap();
+        }
+        let mut resolved = 0;
+        c.load_with(&mut image, 0x4000000, |name| {
+            assert_eq!(name, "__assertfail");
+            resolved += 1;
+            Some(0xfeedfac00)
+        })
+        .unwrap();
+        assert_eq!(resolved > 0, external);
+        if external {
+            assert!(image.windows(8).any(|v| v == 0xfeedfac00u64.to_le_bytes()));
         }
         let values: Vec<Vec<u8>> = layout
             .iter()
@@ -83,7 +102,7 @@ fn captured_sm120_modules() {
         }
     }
     assert!(modules > 0 && kernels > 0 && parameters > 0);
-    eprintln!("SM120 modules={modules} kernels={kernels} parameters={parameters} modules_requiring_other_relocations={relocations}");
+    eprintln!("SM120 modules={modules} kernels={kernels} parameters={parameters} modules_requiring_external_device_symbols={external_modules}");
 }
 #[test]
 fn malformed_elf_is_rejected_without_panicking() {

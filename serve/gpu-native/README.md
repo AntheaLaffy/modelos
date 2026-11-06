@@ -3,7 +3,9 @@
 `modelos-gpu-native` is a freestanding `no_std` library, with no allocator,
 CUDA/RM calls, captured command bytes or dependency on the engine. The owner
 provides cubin bytes and mapped Program storage; `Cubin::load` places allocated
-sections and applies supported internal relocations. `kernel` reads the entry,
+sections and applies supported internal relocations. `load_with` additionally
+requires explicit caller bindings for external device functions such as
+`__assertfail`; plain `load` rejects unresolved symbols. `kernel` reads the entry,
 resource requirements, constants and parameter layout. `Kernel::arguments`
 initializes bank 0 and packs exact-width arguments by ordinal. The caller must
 then initialize the channel's driver-prefix values documented in the

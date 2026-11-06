@@ -370,6 +370,16 @@ impl<'a> Cubin<'a> {
     /// Load at a caller-owned GPU VA. Resolve internal CUDA64 and CUDA32_LO/HI
     /// relocations; undefined/external symbols and other relocation types fail.
     pub fn load(self, out: &mut [u8], gpu_base: u64) -> Result<()> {
+        self.load_with(out, gpu_base, |_| None)
+    }
+    /// External device functions (e.g. __assertfail) must be explicitly bound
+    /// to an owner-loaded implementation. No CUDA address is guessed or reused.
+    pub fn load_with(
+        self,
+        out: &mut [u8],
+        gpu_base: u64,
+        mut resolve: impl FnMut(&str) -> Option<u64>,
+    ) -> Result<()> {
         let n = self.image_bytes()?;
         if out.len() < n || gpu_base & 4095 != 0 || gpu_base.checked_add(n as u64).is_none() {
             return Err(Error::Bounds);
@@ -401,8 +411,10 @@ impl<'a> Cubin<'a> {
                 let offset = usizeat(rel, 0)?;
                 let info = u64at(rel, 8)?;
                 let kind = info as u32;
-                let (_, section, value) = self.symbol(table, (info >> 32) as usize)?;
-                let symbol = if section == 0xfff1 {
+                let (name, section, value) = self.symbol(table, (info >> 32) as usize)?;
+                let symbol = if section == 0 {
+                    resolve(name).ok_or(Error::Unsupported)?
+                } else if section == 0xfff1 {
                     value
                 } else {
                     let s = self.section(section)?;

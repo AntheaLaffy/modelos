@@ -24,10 +24,10 @@ Read against main `53ac2a3`. Local, uncommitted evidence:
   extraction. Its first pass found 8,623 v5.0 descriptors, including dispatcher
   and null descriptors, from inline publications and final-snapshot dependency
   walks. This is **not** a count of executed kernels or a complete reconstruction
-  of transient descriptors at every publication. Full-text matching against the
-  20261103 exports identified 26 distinct code locations, 5,090 descriptors.
-  Remaining code locations, including attention specializations from the other
-  recording, are unresolved by that first-pass symbol join.
+  of transient descriptors at every publication. Full-text matching against
+  304 existing module exports identified 37 distinct code locations and 5,778
+  descriptors. Fourteen code locations remain unresolved (including a null
+  program); no execution or symbol identity is inferred for them.
 - Field definitions: NVIDIA's local `clcec0.h` and `clcec0qmd.h` under
   `/workspaces/gpu/vendor/`, and `nv_615.py` under
   `/workspaces/src/tinygrad-reference/`. The recorder readers are the current
@@ -35,10 +35,15 @@ Read against main `53ac2a3`. Local, uncommitted evidence:
 
 The Triton attention entries are independently witnessed in the CUDA schedule
 as `_fwd_grouped_kernel_stage1` (module 49) and `_fwd_kernel_stage2` (module 50).
-Their parameter layout comes from those cubins and is checked against the
-CUDA schedule. The exact attention-to-QMD code-location join across these two
-recordings is pending; do not treat the common-class field decoding as a
-completed native attention launch or assume identical specializations.
+Their parameter layout is checked against the CUDA schedule. The final code
+join resolves 196 stage-1 descriptors exactly to the earlier capture's
+`/workspaces/kernels/20261102T054631Z-capture/module-230-52.cubin`: code
+0x7f9e55775100, grid 1x8x2, block 128x1x1, 84 registers, 22,528 physical shared
+bytes, banks 0/1/4/7, cache policy 0x0f, CWD membar 3 and dependent-QMD0 set.
+It also resolves 280 prefill `_fwd_kernel` descriptors, including grid 1x16x1,
+block 256x1x1, 255 registers and 66,560 shared bytes. The later stage-2
+specialization has no exact code-location match in this image; it remains
+covered by the independent cubin/CUDA metadata checks, not a native launch.
 
 ## Compute channel and QMD
 
@@ -106,7 +111,10 @@ norm takes one 72-byte struct; Triton attention stage 1 has 29 parameters and
 stage 2 has 13, mixing 4/8-byte fields. Preserve `.nv.constant4` and other
 constant sections and resolve their internal references before launch.
 The loader currently handles CUDA64 and the CUDA32_LO/HI forms used by its
-relocation path; it rejects other relocations or unresolved external symbols.
+relocation path; it rejects other relocations. Four selected Torch/KV modules
+also require `__assertfail`. `load_with` accepts an explicit owner-provided
+symbol binding; plain `load` rejects these modules. Unit bindings are test
+addresses only, not a GPU implementation of that device function.
 
 The driver prefix of bank 0 is also part of the contract. Blackwell's shared
 and local address windows are at offsets 0x2f0 and 0x2f8 (64-bit); offset
@@ -168,7 +176,7 @@ completion, host FIFO completion and completion of a dependent kernel chain.
 
 | Kernel class | What the owner must supply at run time |
 |---|---|
-| Triton attention | Select/compile valid constexpr specializations; build Q/K/V, KV-index and split metadata for arbitrary lengths; pack the witnessed mixed-width arguments; dynamic shared and stage-1/2 dependencies. Finish exact descriptor/code joins and qualify new shapes. |
+| Triton attention | Select/compile valid constexpr specializations; build Q/K/V, KV-index and split metadata for arbitrary lengths; pack the witnessed mixed-width arguments; dynamic shared and stage-1/2 dependencies. Finish remaining specialization joins and qualify new shapes. |
 | Engine CUDA helpers | Construct the actual embedding, QK norm, RoPE, KV-store and activation structs; set grids from live rows/heads; honor PDL `griddepcontrol` dependencies. QK norm's 72-byte struct includes pointer, stride, head-count, epsilon, weight and token fields defined in the upstream source. |
 | RMSNorm/CUTLASS DSL | Preserve tensor-map/layout and extra constants, dynamic shared, barriers and compiler specialization assumptions; test BF16 bytes against the identical compiled entry on stock CUDA. |
 | cuBLAS calling convention | Separate item: cubin loading is insufficient. The observed GEMM takes a 360-byte CUTLASS Params struct; split-K reduction has a 60-byte leading struct plus many pointers/scalars. Learn dimensions, strides, tiles, alpha/beta, workspace/counters and epilogue fields per selected algorithm, with relocation/global constants and all reduction launches. A captured struct for one shape is not an arbitrary-shape ABI. Closed binaries remain local. |
