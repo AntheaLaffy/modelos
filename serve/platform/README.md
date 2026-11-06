@@ -47,3 +47,20 @@ idle-entry handshake and HLT, and publication sends an IPI only to a parked
 core. Production role changes have no synchronous serial trace; the same image's
 CPU fixture retains its transition witness. A missing worker is admission
 backpressure, not a connection abort.
+
+The owner drains a bounded ready-output batch (up to `2 * OWNER_BATCH + 1`
+event/write attempts, covering a token plus terminal event for each batch row)
+without a TCP poll between its SSE writes. It then calls `mos_net_flush` once
+if input/output or a completed Step made progress. An empty GPU busy-poll round
+has no redundant explicit flush. Regular `mos_net_poll` still advances TCP
+ACKs, retransmission, window/FIN state and NIC publication; ring/socket
+backpressure and larger backlogs continue in subsequent owner rounds. Input
+reads/parsing also drain at most `OWNER_CONNECTIONS` progress actions per round.
+This is bounded cooperative device work, with no host tick or task scheduler.
+
+After the existing optional profile reset, `profile_output_batches`,
+`profile_events` and `profile_flushes` expose those application-level counts.
+The flush counter counts explicit owner flush calls, not all NIC notifications
+or the publication performed inside regular TCP polls. Counts include profile
+control responses; they must not be described as one hardware kick per Step.
+Default serving leaves these counters and component clocks disabled.

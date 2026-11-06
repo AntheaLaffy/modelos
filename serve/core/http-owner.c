@@ -76,6 +76,7 @@ enum profile_stage {
     PROFILE_STAGES
 };
 static u64 profile_ns[PROFILE_STAGES], profile_loops, profile_tokens;
+static u64 profile_output_batches, profile_events, profile_flushes;
 static u64 profile_since(enum profile_stage stage, u64 begin) {
     if (!begin)
         return 0;
@@ -97,6 +98,7 @@ static int reset_timers(void) {
     last_poll_ns = finished_ns = last_pending_ns = 0;
     memset(profile_ns, 0, sizeof(profile_ns));
     profile_loops = profile_tokens = 0;
+    profile_output_batches = profile_events = profile_flushes = 0;
     component_timers = true;
     return 0;
 }
@@ -197,13 +199,15 @@ static int parse_header(unsigned index) {
                 "busy_"
                 "event_ns\":%llu,\"max_net_poll_ns\":%llu,\"max_post_ns\":%llu,"
                 "\"profile_loops\":%llu,\"profile_tokens\":%llu,\"text_profile_available\":%"
-                "u,"
+                "u,\"profile_output_batches\":%llu,\"profile_events\":%llu,"
+                "\"profile_flushes\":%llu,"
                 "\"owner_ns\":[",
                 a.live, a.admitted, a.released, a.steps, p.hits, p.publishes,
                 p.skipped_tokens, cancellations, max_poll_gap_ns, max_finish_to_post_ns,
                 max_completion_to_post_bound_ns, max_busy_poll_ns, max_encode_ns,
                 max_busy_encode_ns, max_busy_encode_bytes, max_event_ns, max_busy_event_ns,
-                max_net_poll_ns, max_post_ns, profile_loops, profile_tokens, text_available);
+                max_net_poll_ns, max_post_ns, profile_loops, profile_tokens, text_available,
+                profile_output_batches, profile_events, profile_flushes);
             for (unsigned i = 0; i < PROFILE_STAGES; i++)
                 length += scnprintf(json + length, sizeof(json) - length, "%s%llu",
                                     i ? "," : "", profile_ns[i]);
@@ -518,7 +522,7 @@ static void restart_client(unsigned index) {
             lose_connection(index);
     }
 }
-static void send_one(void) {
+static int send_one(void) {
     for (unsigned k = 0; k < OWNER_CONNECTIONS; k++) {
         unsigned index = write_cursor++ % OWNER_CONNECTIONS;
         struct owner_connection *c = &clients[index];
@@ -526,14 +530,14 @@ static void send_one(void) {
             continue;
         int n = mos_net_write(index, c->tx + c->tx_sent, c->tx_have - c->tx_sent);
         if (n == -EAGAIN)
-            return;
+            continue;
         if (n <= 0) {
             lose_connection(index);
-            return;
+            return 1;
         }
         c->tx_sent += n;
         if (c->tx_sent < c->tx_have)
-            return;
+            return 1;
         if (c->tx_terminal) {
             release_request(c->tx_terminal);
             c->tx_terminal = 0;
@@ -541,8 +545,9 @@ static void send_one(void) {
         c->tx_have = c->tx_sent = 0;
         if (c->tx_final)
             restart_client(index);
-        return;
+        return 1;
     }
+    return 0;
 }
 static int event_one(void) {
     if (text_connection >= 0)
@@ -578,7 +583,33 @@ static int event_one(void) {
     }
     return 0;
 }
-static void receive_one(void) {
+/* A Step can produce one token and one terminal event for each batch row.
+ * Drain that bounded batch without re-polling TCP between its SSE writes.
+ * Backpressure or a larger existing backlog continues on the next owner pass.
+ */
+static bool drain_output(void) {
+    bool progress = false;
+    for (unsigned n = 0; n < 2 * OWNER_BATCH + 1; n++) {
+        u64 begin = component_timers ? ktime_get_ns() : 0;
+        int event = event_one();
+        profile_since(EVENT, begin);
+        if (event < 0)
+            panic("owner detokenizer");
+        if (component_timers)
+            profile_events += event;
+        begin = component_timers ? ktime_get_ns() : 0;
+        int sent = send_one();
+        profile_since(SEND, begin);
+        if (!event && !sent)
+            break;
+        progress = true;
+    }
+    if (component_timers && progress)
+        profile_output_batches++;
+    return progress;
+}
+static int receive_one(void) {
+    int progress = 0;
     for (unsigned k = 0; k < OWNER_CONNECTIONS; k++) {
         unsigned index = receive_cursor++ % OWNER_CONNECTIONS;
         struct owner_connection *c = &clients[index];
@@ -590,25 +621,31 @@ static void receive_one(void) {
             continue;
         if (ktime_get_ns() > c->deadline) {
             lose_connection(index);
-            return;
+            return 1;
         }
         if (c->phase == STREAM) {
             int status = -EAGAIN;
             if (!c->read_eof && c->pipeline_have < HEAD_BYTES) {
                 status = mos_net_read(index, c->header + c->pipeline_have,
                                       min(HEAD_BYTES - c->pipeline_have, 4096U));
-                if (status > 0)
+                if (status > 0) {
                     c->pipeline_have += status;
+                    progress = 1;
+                }
             }
-            if (status == 0)
+            if (status == 0) {
                 c->read_eof = true;
-            else if (status < 0 && status != -EAGAIN)
+                progress = 1;
+            } else if (status < 0 && status != -EAGAIN) {
                 lose_connection(index);
+                progress = 1;
+            }
             if (c->used && c->ended == c->count && !c->tx_have) {
                 static const char done[] = "e\r\ndata: [DONE]\n\n\r\n0\r\n\r\n";
                 memcpy(c->tx, done, sizeof(done) - 1);
                 c->tx_have = sizeof(done) - 1;
                 c->tx_final = true;
+                progress = 1;
             }
             continue;
         }
@@ -617,12 +654,16 @@ static void receive_one(void) {
         if (c->phase == PARSE) {
             if (parse_body(index))
                 lose_connection(index);
-            return;
+            if (c->phase != PARSE)
+                return 1;
+            continue;
         }
         if (c->phase == ADMIT) {
             if (admit(index) < 0)
                 lose_connection(index);
-            return;
+            if (c->phase != ADMIT)
+                return 1;
+            continue;
         }
         void *target = c->phase == HEAD ? (void *)(c->header + c->have)
                                         : (void *)(c->body + c->body_have);
@@ -633,11 +674,11 @@ static void receive_one(void) {
         if (got == 0 && c->phase == HEAD && !c->have) {
             mos_net_close(index);
             clear_client(c);
-            return;
+            return 1;
         }
         if (got <= 0) {
             lose_connection(index);
-            return;
+            return 1;
         }
         if (c->phase == HEAD) {
             c->have += got;
@@ -649,8 +690,9 @@ static void receive_one(void) {
             if (c->body_have == c->length)
                 c->phase = PARSE;
         }
-        return;
+        return 1;
     }
+    return progress;
 }
 static void admit_boundary(void) {
     if (mos_in_flight())
@@ -727,21 +769,24 @@ int modelos_serve_worker(unsigned int cpu) {
             clients[index].deadline = ktime_get_ns() + 30ULL * NSEC_PER_SEC;
         }
         stage_start = component_timers ? ktime_get_ns() : 0;
-        receive_one();
+        bool received = false;
+        for (unsigned n = 0; n < OWNER_CONNECTIONS && receive_one(); n++)
+            received = true;
         admit_boundary();
         profile_since(RECEIVE, stage_start);
         stage_start = component_timers ? ktime_get_ns() : 0;
         if (post_step() < 0)
             panic("owner GPU Step failed; buffers quarantined");
         profile_since(CORE_POST, stage_start);
-        stage_start = component_timers ? ktime_get_ns() : 0;
-        send_one();
-        stage_start = profile_since(SEND, stage_start);
-        if (event_one() < 0)
-            panic("owner detokenizer");
-        stage_start = profile_since(EVENT, stage_start);
-        mos_net_flush(ktime_get_ns());
-        profile_since(FLUSH, stage_start);
+        bool wrote = drain_output();
+        if (received || wrote || polled > 0) {
+            stage_start = component_timers ? ktime_get_ns() : 0;
+            if (mos_net_flush(ktime_get_ns()))
+                panic("owner network flush");
+            if (component_timers)
+                profile_flushes++;
+            profile_since(FLUSH, stage_start);
+        }
         bool quiet = !mos_in_flight() && text_connection < 0;
         if (quiet) {
             struct mos_accounting a;
