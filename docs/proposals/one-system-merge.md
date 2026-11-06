@@ -233,3 +233,36 @@ CPU accounting includes synchronous GPU waiting and is not an exclusive split.
 Old compiled-generator QEMU+same-Tgid-vhost aggregate CPU costs are void per
 the repo review; none of the request latencies or per-vCPU idle counters above
 are relabelled as those cost measurements.
+
+
+## Active CPU worker and admission trace fix
+
+Source f61a590 and Linux1f1f4ded8, kernel4d5e2357, keep ROLE_CPU workers polling
+between Ops, use a fenced idle-entry handshake and send an IPI only to a parked
+core. The text adapter acquires an actually idle core, retains it while encodes
+are queued, then explicitly parks it at the owner fence or before quiet sleep.
+It does not keep a helper spinning for a GPU-only request. Production role
+commands no longer print synchronous serial diagnostics; the CPU fixture keeps
+the role witnesses. These are rev-os-10 and rev-serve-8 fixes.
+
+Shared full CPU acceptance (loss5%, six malformed/absent disk cases) passed;
+all eight idle vCPU tick counters were zero and NMI printed/halted eight cores.
+Both full GPU sides passed16644 exact IDs/final texts. Two complete sequential
+HTTP/SSE requests per shape, median milliseconds, default profiling disabled:
+
+| Shape | New complete | Control complete |
+|---|---:|---:|
+| 128/128 B1 | 173.260 | 173.980 |
+| 128/128 B64 | 355.344 | 359.076 |
+| 64/1 B1 | 2.119 | 2.382 |
+| 512/1 B1 | 5.033 | 5.252 |
+
+Evidence: `/workspaces/modelos/jobs/merge-worker-cpu-r1` and
+`/workspaces/modelos/jobs/merge-worker-gpu-r1`. Vendor10de after both GPU exits.
+All four warm request medians now match or improve on this control pair; two
+requests are diagnostic, not a final performance/SLO table. The earlier counter
+pair measured1.02–1.23ms of synchronous role-command/serial time per admission,
+while helper mailbox wake was4–86us. This isolated fix removes the measured
+short-request regression. No new cold pair was run for this worker policy;
+resume remains behind control and disk/restore work must still be reduced.
+Keep the frozen control and its rebuilding sources until that boundary passes.
