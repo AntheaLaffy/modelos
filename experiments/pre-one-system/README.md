@@ -49,3 +49,7 @@ Coordinator-owned design links require targeted reconciliation by the coordinato
   compilers stay where the canonical asset compiler still uses them. The old
   `serve/sources.env` is historical; the live file has one ModelOS/Linux-derived
   source pin and no runtime NVIDIA/RM build selection.
+
+- `serve/cpu-text/`: the two obsolete Linux kernel text bindings and standalone
+  AOT linker. The canonical role binding is `serve/platform/text.c`; stock-Linux
+  comparison helpers remain separate from ModelOS runtime paths.

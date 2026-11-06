@@ -55,3 +55,7 @@ current ModelOS installation paths. Keep the allowed stock-Linux baseline tools.
 Upstream code retains its licenses and attribution:
 [Hugging Face tokenizers](https://github.com/huggingface/tokenizers) and
 [WABT](https://github.com/WebAssembly/wabt/tree/1.0.36/wasm2c).
+
+The old Linux-task/socket bindings and standalone linker are historical source
+in `experiments/pre-one-system/serve/cpu-text/`. They cannot be combined with
+the current two-context AOT object. Only `./modelos build` links the role image.
