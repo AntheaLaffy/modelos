@@ -13,7 +13,7 @@ No protected design/operator/plan prose was edited by trim.
 - serve3/4/5/6/7: `97a7134` / `a1f37ec` / `bfce162` / `948335e` / `42675a3`: fenced admission, half-close, coalesced pipeline bytes, complete chunk reachability, atomic capacity reservation and immediate HTTP413 for an impossible batch. Original owner/chunk/object source repros now pass; no replacement test framework.
 - eng3: `3bc1fb1`, `/v1/models` provides the model-list readiness response, with explicit CPU fixture identity when GPU absent.
 - eng10: `201b9cd`, output lock before mutation/receipt invalidation; atomic success publication, separate full-lifetime source lock.
-- eng12 build side: `7d1181c`, `serve.image.source.source_identity(root)` returns commit/provenance for Git or a valid EXPORT-MANIFEST.json. Repo can reuse this for result envelopes; frozen job snapshots must include that helper if imported.
+- eng12 build side: `7d1181c`, the build now uses repo's `serve.eval.result.source_identity(root)` after consolidation, covering Git, export and frozen workers. The superseded build-only resolver was removed; repo already snapshots the common module.
 - eng13: `d927a27`, compatible slicing-by-eight CRC. All36 actual-source length/alignment cases match zlib; VM boot counters/pair pending.
 
 Repo: migrate the existing reviewer counterexamples into the existing suites; keep the canonical gate/launcher. Avoid passing a changed source path behind a frozen input hash. No system fix above changes frozen baseline setup or inputs.

@@ -12,7 +12,8 @@ import subprocess
 from pathlib import Path
 from serve.image.aliases import generate as generate_aliases
 from serve.image.disk import prepare as prepare_disk
-from serve.image.source import source_tree, source_identity
+from serve.image.source import source_tree
+from serve.eval.result import source_identity
 from serve.image.text import prepare as prepare_text
 from tools.host_client import build as build_client
 
