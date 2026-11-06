@@ -65,3 +65,16 @@ Latest combined qualification is source15097b81/kernel5c65b7c6: full CPU, Qwen
 and5 alternating cold starts per side. All warm/resume medians are no slower
 in that diagnostic pair. This supersedes the older performance-source note
 above only for the combined image; its raw evidence remains in its own scope.
+
+
+Current phase-0 serving qualification (2026-11-06, local-NVMe session):
+sourcef8b104bd/kernel3263b81d/Linux93d7dcd7 passes full CPU, Qwen16644-ID/text
+and native affine/B3-stage2/B5-WMMA gates. Fifty default complete batch
+requests per required shape and five cold first-ID checks have no slower
+warm/resume medians against the unchanged same-session control. Full identities
+and boundaries are in the merge report/conformance. Required handoffs are
+merged into main and historical heads have archive tags. This does not qualify
+full native Qwen: CPU constructor coverage15/371 and three native components
+are distinct from executing a complete uncaptured decode/prefill Step. That is
+the next ordered item; live GPU movement, M5, the remaining goal and portable
+bootstrap remain unfinished.

@@ -602,3 +602,68 @@ Its parent remains pinned as historical evidence. The raw producer captures
 were lost with the pod scratch; the checked derivation is from the surviving
 hash-pinned typed plan, not a claim to have repeated capture. New full-image
 CPU/GPU and cold-start validation are required before qualification.
+
+
+## One-main integration after local-NVMe recovery
+
+Qualified serving source is `f8b104bd6e6e2ae51a908ab4b299a9c6002ce001`,
+Linux `93d7dcd773100c1aed2e92c5627912756c823da3`, kernel SHA-256
+`3263b81d08af4a07b91c84161a6d14eb8a8b35fd0329101526f7a33341116b6e`,
+disk `67062e6ef5345fc0bc4dc942f6be88cb1e9325b20cd206f73951dd6c5888cd7f`.
+The M6, M5, environment and UEFI/NVMe handoffs are merged into main. Cited
+commits and historical heads have immutable archive tags; no superseded lane
+provides a maintained serving build or test entry. The stock CUDA relocation
+health guest passed before GPU work resumed. Temporary audit/job snapshots
+remain evidence, not separate system implementations.
+
+The local-disk regression was not resolved by changing the clock or setup.
+The existing single Move now batches disjoint physical reads, and its owner
+polls it during GPU bring-up. Register-only setup packets are checked at their
+actual GPFIFO-reachable bytes before deferring the initial full restore;
+unknown setup retains the conservative path. The remaining restore zeros only
+the complement of the snapshot chunks, preserving ordered overlapping writes.
+Native acceptance still computes and checks inputs/guards/releases before
+readiness. Small immutable CPU receipt objects replace raw serial hex dumps;
+the same suite reads their actual RAM bytes via QMP after timed requests and
+compares every byte with the independent CUDA output. All GPU resources still
+retire through their fences. The observed native-acceptance interval changed
+from237.001ms to36.733ms in these diagnostic boots, not an exclusive kernel
+execution speedup.
+
+`trim-one-main-r8` passes canonical unit, build, full CPU acceptance with5%
+loss and malformed/no-disk cases, Qwen16644 exact IDs/final texts and all three
+native component gates. The B3 stage2 output is12288 bytes and the fresh B5
+WMMA output2560 bytes, plus guards; WMMA also matches the independent CPU dot
+products. An earlier same-session EFI/NVMe CPU gate passed the merged adapter.
+The following complete-request medians use50 default batch requests per shape,
+with profiling disabled;4 separately profiled requests and2 existing-case
+overlap requests are excluded. New/control checked totals are432615/424422
+IDs with final text.
+
+| Input/output, batch | New complete ms | Frozen control complete ms |
+|---|---:|---:|
+|128/128, B1|169.828983|170.932046|
+|128/128, B64|351.716461|355.958276|
+|64/1, B1|1.827082|1.893797|
+|512/1, B1|4.753498|4.813069|
+
+Five per-file mincore-cold new-image boots all check the first ID and native
+bytes. Resume-to-first-token median is5.859664231s against5.919855233s control;
+QEMU-spawn-to-first-token is11.566635439/34.430229363s. Control numbers come
+from unchanged pinned files in the same recovered host/QEMU session, rather
+than another control run for every fix. Loader/storage time is part of the
+spawn boundary, so the latter is not an OS-exclusive gain. These are bounded
+pre-M5 diagnostics, not final workload/SLO tables or a meaningful60ms startup
+speedup claim. Raw files, immutable source/input receipts and profiles are
+under `/workspaces/modelos/jobs/trim-one-main-r8`; parent snapshots were removed
+at completion. The fixed control and its rebuilding source remain preserved.
+
+Full native Qwen decode/prefill remains the next item. Parameter constructors
+cover15 decode entries/371 original calls at CPU ABI level, but only the
+affine/stage2/WMMA components have native hardware qualification. Program
+residency, semantic model-object binding, real fault-symbol handling, live
+uncaptured Step composition and its full oracle gates remain required. The
+existing producer now emits named weight/constant/KV storage declarations;
+older captures lacking them are not silently native-ready. Full portable
+bootstrap, live KV/weight movement, M5 offload/many-model gates and the rest of
+the ordered goal are unfinished.

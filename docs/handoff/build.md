@@ -44,3 +44,10 @@ ROLE_GPU_DISK records read_ns and crc_ns separately. The old control remains
 unchanged and has binary7373 ops8(reset)/7(read16u64), plus its existing HTTP
 gateway profile endpoint. Please retain these counter snapshots per request
 through the shared runner; do not add another launcher/oracle/framework.
+
+
+## Current one-main interface on local Workspace storage
+
+Use `MODELOS_TEXT_CARGO_HOME=/workspaces/serve/cargo-home JSON_C_PREFIX=/workspaces/serve/loadgen-tools/root/usr ./modelos build --out /workspaces/modelos/build`. The kernel is `/workspaces/modelos/build/bzImage`; read `kernel`, `kernel_sha256`, `disk`, `disk_sha256`, `repo` and `linux` from `build-done.json`, rather than guessing a mutable disk alias. Default builds, immutable images, frozen submissions and results use `/workspaces/modelos`, not pod scratch. Terminal jobs remove their complete owned input snapshots while retaining results/receipts. GPU admission and launch both require20% free root disk.
+
+Sourcef8b104bd/kernel3263b81d passes the phase-0 CPU/GPU and required warm/resume pair on the recovered local disk; exact bounds are in the merge report and conformance. All three native component gates remain enabled. Their full output bytes are saved by the shared QMP path after requests/idle, not printed through the startup serial path. Qwen still runs captured whole programs: the full native Step is not qualified. The fixed control remains pinned. New producer model-view metadata does not by itself complete the missing clean-repository capture/fixture producer.
