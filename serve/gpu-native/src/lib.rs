@@ -592,6 +592,7 @@ pub mod ffi;
 pub mod launch;
 
 pub mod extend;
+pub mod flashinfer_plan;
 pub mod gemm;
 pub mod gemv;
 pub mod helpers;
