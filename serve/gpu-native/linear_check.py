@@ -88,7 +88,9 @@ def sources():
     return {str(p.relative_to(ROOT)): digest(p) for p in paths}
 
 
-def prepare(output, programs, model=None, reference=None, native=None, attention="source"):
+def prepare(output, programs, model=None, reference=None, native=None, attention="source", batch=1):
+    if batch not in (1, 64) or batch != 1 and (model is None or attention != "source"):
+        raise ValueError("Invalid diagnostic batch/mode")
     output, programs = Path(output), Path(programs)
     output.mkdir(exist_ok=False)
     pins = sources()
@@ -143,6 +145,7 @@ def prepare(output, programs, model=None, reference=None, native=None, attention
         files={name: digest(output / name) for name in files},
         boundary="host compilation of production forward; no CUDA execution or model pass",
         attention=attention,
+        model_batch=batch,
     )
     (output / "check.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
@@ -157,6 +160,10 @@ def admit(config):
         meta.get("format") != "modelos-source-linear-check-v1"
         or meta.get("sources") != sources()
         or meta.get("attention", "source") not in ("source", "flashinfer")
+        or type(meta.get("model_batch", 1)) is not int
+        or meta.get("model_batch", 1) not in (1, 64)
+        or meta.get("model_batch", 1) != 1
+        and meta.get("attention") != "source"
         or set(meta.get("files", {}))
         not in (
             {"forward.so", "programs.json", "programs.bin"},
@@ -510,7 +517,10 @@ def run(config, output):
         import importlib
 
         result = importlib.import_module("serve.gpu-native.model_check").run(
-            directory, output, attention=tool.get("attention", "source")
+            directory,
+            output,
+            attention=tool.get("attention", "source"),
+            batch=tool.get("model_batch", 1),
         )
         admit(config)
         return result
@@ -610,11 +620,20 @@ if __name__ == "__main__":
     parser.add_argument("--model", type=Path)
     parser.add_argument("--reference", type=Path)
     parser.add_argument("--native", type=Path)
+    parser.add_argument("--batch", type=int, choices=[1, 64], default=1)
     parser.add_argument("--attention", choices=["source", "flashinfer"], default="source")
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--sha256")
     args = parser.parse_args()
     if args.operation == "prepare":
-        prepare(args.output, args.programs, args.model, args.reference, args.native, args.attention)
+        prepare(
+            args.output,
+            args.programs,
+            args.model,
+            args.reference,
+            args.native,
+            args.attention,
+            args.batch,
+        )
     else:
         run(dict(manifest=str(args.manifest), sha256=args.sha256), args.output)

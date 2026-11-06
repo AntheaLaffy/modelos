@@ -21,21 +21,45 @@ def align(n):
     return (n + 4095) & -4096
 
 
-def choose_case(reference):
+def choose_case(reference, batch=1):
+    if batch not in (1, 64):
+        raise ValueError("Unsupported diagnostic batch")
     records = reference.get("cases", []) if isinstance(reference, dict) else reference
     for case in records:
-        if (case.get("batch"), case.get("input_length"), case.get("outputs")) == (1, 128, 128):
-            ids, expected = case["input_ids"], case["output_ids"]
+        if (case.get("batch"), case.get("input_length"), case.get("outputs")) != (batch, 128, 128):
+            continue
+        ids, expected = case["input_ids"], case["output_ids"]
+        if batch == 1:
             ids = ids[0] if ids and isinstance(ids[0], list) else ids
             expected = expected[0] if expected and isinstance(expected[0], list) else expected
-            if (
-                len(ids) != 128
-                or len(expected) != 128
-                or any(type(t) is not int or not 0 <= t < 151936 for t in ids + expected)
-            ):
-                raise ValueError("Incomplete diagnostic input/reference")
-            return ids, expected
-    raise ValueError("Missing retained B1 128/128 reference")
+            matrices = ([ids], [expected])
+        else:
+            matrices = (ids, expected)
+        if any(
+            len(matrix) != batch
+            or any(
+                not isinstance(row, list)
+                or len(row) != 128
+                or any(type(t) is not int or not 0 <= t < 151936 for t in row)
+                for row in matrix
+            )
+            for matrix in matrices
+        ):
+            raise ValueError("Incomplete diagnostic input/reference")
+        return ids, expected
+    raise ValueError(f"Missing retained B{batch} 128/128 reference")
+
+
+def first_difference(observed, expected):
+    if len(observed) != len(expected):
+        raise ValueError("Reference batch differs")
+    differences = [
+        (i, b)
+        for b, (actual, reference) in enumerate(zip(observed, expected))
+        for i, (a, e) in enumerate(zip(actual, reference))
+        if a != e
+    ]
+    return min(differences, default=(None, None))
 
 
 def stage(library, forward, last):
@@ -70,7 +94,7 @@ def attention_layer(prefill, role, linears):
     return linears // 4
 
 
-def run(directory, output, attention="source"):
+def run(directory, output, attention="source", batch=1):
     import torch
 
     directory, output = Path(directory), Path(output)
@@ -79,14 +103,19 @@ def run(directory, output, attention="source"):
     model = directory / "model.bin"
     if binding.digest(model) != manifest["payload"]["sha256"]:
         raise ValueError("Semantic model changed")
-    prompt, expected = choose_case(json.loads((directory / "reference.json").read_text()))
+    prompt, expected = choose_case(json.loads((directory / "reference.json").read_text()), batch)
+    prompts = [prompt] if batch == 1 else prompt
+    references = [expected] if batch == 1 else expected
+    if batch != 1 and attention != "source":
+        raise ValueError("B64 diagnostic requires unmodified production source attention")
     native_path = directory / "native-output.json"
     native = json.loads(native_path.read_text()) if native_path.exists() else None
     if native and (
         native.get("input_length") != 128
-        or native.get("batch") != 1
-        or native.get("expected_ids") != [expected]
-        or len(native.get("output_ids", [[]])[0]) != 128
+        or native.get("batch") != batch
+        or native.get("expected_ids") != references
+        or len(native.get("output_ids", [])) != batch
+        or any(len(row) != 128 for row in native["output_ids"])
     ):
         raise ValueError("Native trajectory is not the same complete reference case")
     torch.cuda.init()
@@ -216,30 +245,42 @@ def run(directory, output, attention="source"):
         offset = scratch_offsets[field] + row * elements * 2
         return scratch[offset : offset + elements * 2].cpu().numpy().tobytes()
 
-    observed = []
+    observed = [[] for _ in range(batch)]
     traces = []
     differences = []
     for step in range(128):
         prefill = step == 0
         position = 0 if prefill else 127 + step
-        rows = 128 if prefill else 1
-        f.rows, f.outputs, f.phase, f.max_extend = rows, 1, int(not prefill), rows
-        f.flashinfer.kv_lengths[0] = 0 if prefill else position + 1
-        write("ids", prompt if prefill else [observed[-1]])
-        write("positions", list(range(128)) if prefill else [position])
-        write("slots", list(range(1, 129)) if prefill else [position + 1])
-        write("lengths", list(range(1, 129)) if prefill else [position + 1])
-        write("qo", [0, rows])
-        write("indptr", [0, 0] if prefill else [0, position + 1])
+        per_request = 128 if prefill else 1
+        rows = per_request * batch
+        f.rows, f.outputs, f.phase, f.max_extend = rows, batch, int(not prefill), per_request
+        for request in range(batch):
+            f.flashinfer.kv_lengths[request] = 0 if prefill else position + 1
+        write(
+            "ids", [t for row in prompts for t in row] if prefill else [row[-1] for row in observed]
+        )
+        write("positions", list(range(128)) * batch if prefill else [position] * batch)
+        current_slots = [
+            b * 256 + p + 1 for b in range(batch) for p in (range(128) if prefill else [position])
+        ]
+        write("slots", current_slots)
+        write("lengths", list(range(1, 129)) * batch if prefill else [position + 1] * batch)
+        write("qo", [i * per_request for i in range(batch + 1)])
+        write(
+            "indptr",
+            [0] * (batch + 1) if prefill else [i * (position + 1) for i in range(batch + 1)],
+        )
         if not prefill:
-            write("indices", list(range(1, position + 2)))
-            write("flashinfer.indices", list(range(1, position + 2)))
+            indices = [b * 256 + p + 1 for b in range(batch) for p in range(position + 1)]
+            write("indices", indices)
+            write("flashinfer.indices", indices)
         meta_views["counter_zero"].zero_()
         torch.cuda.synchronize()
         if original_attention:
             original_attention.plan(prefill, position, rows)
             torch.cuda.synchronize()
-        operations = stage(library, f, [rows - 1])
+        last = [(b + 1) * per_request - 1 for b in range(batch)]
+        operations = stage(library, f, last)
         linear = 0
         for ordinal, op in enumerate(operations):
             label = ("write" if op.kind == 2 else "copy") if op.kind else binding.ROLES[op.role]
@@ -308,13 +349,15 @@ def run(directory, output, attention="source"):
             )
             if step < 19 and is_down and not follows_reduction:
                 layer = linear // 4 - 1
-                data = raw("hidden", rows - 1, 1024) + raw("residual", rows - 1, 1024)
-                data += (
-                    kv[layer, :, 128 if prefill else position + 1]
+                data = b"".join(
+                    raw("hidden", row, 1024)
+                    + raw("residual", row, 1024)
+                    + kv[layer, :, b * 256 + (128 if prefill else position + 1)]
                     .view(torch.uint8)
                     .cpu()
                     .numpy()
                     .tobytes()
+                    for b, row in enumerate(last)
                 )
                 path = output / f"step-{step:03}-layer-{layer:02}.bin"
                 path.write_bytes(data)
@@ -327,35 +370,39 @@ def run(directory, output, attention="source"):
                         sha256=hashlib.sha256(data).hexdigest(),
                     )
                 )
-        token = int(meta_views["tokens"][0].item())
-        if not 0 <= token < 151936:
+        tokens = meta_views["tokens"][:batch].cpu().tolist()
+        if any(not 0 <= t < 151936 for t in tokens):
             raise ValueError("Source CUDA forward returned invalid token")
-        observed.append(token)
+        for row, token in zip(observed, tokens):
+            row.append(token)
+        mismatch, stream = first_difference(observed, references)
         (output / "progress.json").write_text(
             json.dumps(
                 dict(
-                    output_ids=observed,
-                    first_mismatch=next(
-                        (i for i, (a, b) in enumerate(zip(observed, expected)) if a != b), None
-                    ),
+                    batch=batch,
+                    output_ids=observed[0] if batch == 1 else observed,
+                    first_mismatch=mismatch,
+                    first_mismatch_stream=stream,
                 )
             )
             + "\n"
         )
         if step < 19:
-            (output / f"step-{step:03}-logits.bin").write_bytes(raw("logits", 0, 151936))
+            (output / f"step-{step:03}-logits.bin").write_bytes(raw("logits", 0, batch * 151936))
+    mismatch, stream = first_difference(observed, references)
     result = dict(
-        pass_=observed == expected,
-        output_ids=observed,
+        pass_=observed == references,
+        batch=batch,
+        exact_streams=sum(a == e for a, e in zip(observed, references)),
+        output_ids=observed[0] if batch == 1 else observed,
         expected_ids=expected,
-        first_mismatch=next(
-            (i for i, (a, b) in enumerate(zip(observed, expected)) if a != b), None
-        ),
-        same_as_native=(observed == native["output_ids"][0]) if native else None,
+        first_mismatch=mismatch,
+        first_mismatch_stream=stream,
+        same_as_native=(observed == native["output_ids"]) if native else None,
         attention_mode=attention,
         attention_differences=differences,
         traces=traces,
-        boundary="untimed source forward under stock CUDA; retained B1 128/128 tokens only; no OS/text/performance qualification",
+        boundary=f"untimed source forward under stock CUDA; retained B{batch} 128/128 tokens only; no OS/text/performance qualification",
     )
     (output / "done.json").write_text(json.dumps(result, indent=2) + "\n")
     del anchor, keep
