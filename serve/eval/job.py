@@ -20,7 +20,7 @@ from serve.eval.gates import Oracle
 from serve.eval.cold import evict
 from serve.eval.result import record, save
 from serve.eval.process import run_client
-from serve.eval.artifacts import freeze_perf, cleanup
+from serve.eval.artifacts import freeze_perf, freeze_capabilities, cleanup, verify
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -340,6 +340,17 @@ def run(job):
             fcntl.flock(queue, fcntl.LOCK_EX)
             if digest(inputs["build"]["disk"]) != inputs["disk_sha256"]:
                 raise RuntimeError("Frozen job disk changed")
+            for name, pin in [
+                ("oracle.json", "oracle_sha256"),
+                ("libmodelos_gate.so", "library_sha256"),
+                ("loadgen", "loadgen_sha256"),
+            ]:
+                if digest(job / name) != inputs[pin]:
+                    raise RuntimeError("Frozen job input changed: " + name)
+            if digest(job / "bzImage") != inputs["build"]["kernel_sha256"]:
+                raise RuntimeError("Frozen kernel changed")
+            if inputs.get("capabilities"):
+                verify(inputs["capabilities"])
             if suite == "perf":
                 from serve.eval.perf import execute
 
@@ -473,11 +484,9 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
                 raise ValueError("perf requires --config MANIFEST; see docs/test-plan.md")
             inputs["perf"] = freeze_perf(json.loads(config.read_text()), owned_storage, job)
         if suite == "gpu" and config is not None:
-            inputs["capabilities"] = json.loads(config.read_text())
-            if inputs["capabilities"].get("open_config"):
-                original_config = Path(inputs["capabilities"]["open_config"])
-                shutil.copyfile(original_config, job / "capability-open-config.json")
-                inputs["capabilities"]["open_config"] = str(job / "capability-open-config.json")
+            inputs["capabilities"] = freeze_capabilities(
+                json.loads(config.read_text()), owned_storage, job
+            )
         inputs["framework_commit"] = r["repo_commit"]
         save(job / "inputs.json", inputs)
         source = job / "source"

@@ -1,10 +1,12 @@
 """Freeze declared workload/boot inputs; never borrow a queued job's files."""
 
 import json
+import hashlib
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import uuid
 
 from serve.eval.result import digest
 
@@ -27,7 +29,7 @@ def tree_digest(root):
     return hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
 
 
-def freeze_perf(config, storage, job):
+def freeze_perf(config, storage, job, *, require_corpus=True):
     """Require pins for all consumed paths and rewrite them to owned copies.
 
     Writable shares must be inside this job. Immutable guest trees are copied
@@ -35,6 +37,8 @@ def freeze_perf(config, storage, job):
     prerequisite. Broad /workspaces shares cannot be frozen safely.
     """
     config = dict(config)
+    if any(key in config for key in ["replay", "replays", "replay_smoke"]):
+        raise ValueError("Trace replay is not implemented yet; refusing Poisson substitution")
     pins = {}
     for item in config.get("artifacts", []):
         path = Path(item["path"])
@@ -58,7 +62,7 @@ def freeze_perf(config, storage, job):
         fingerprint = tree_digest if directory else digest
         if fingerprint(path) != pins[key]:
             raise ValueError("Input changed before submission: " + key)
-        target = storage / ("input-" + str(len(frozen)))
+        target = storage / ("input-" + uuid.uuid4().hex)
         if directory:
             subprocess.run(
                 ["cp", "-a", "--reflink=auto", "--sparse=always", "--", key, str(target)],
@@ -75,10 +79,17 @@ def freeze_perf(config, storage, job):
         receipts.append(dict(source=key, path=str(target), sha256=pins[key], directory=directory))
         return str(target)
 
-    for key in ["corpus", "long_corpus", "reference_corpus", "disk", "server_script"]:
+    for key in [
+        "corpus",
+        "long_corpus",
+        "reference_corpus",
+        "disk",
+        "server_script",
+        "open_config",
+    ]:
         if config.get(key):
             config[key] = copy(config[key])
-    if not config.get("corpus"):
+    if require_corpus and not config.get("corpus"):
         raise ValueError("Missing perf corpus")
     environment = config.get("client_environment")
     if not environment:
@@ -171,3 +182,26 @@ def cleanup(storage, job, limit=10 * (1 << 30)):
         bytes=size,
         reason="large owned snapshots removed; original pins retained",
     )
+
+
+def freeze_capabilities(config, storage, job):
+    """The optional GPU capability client uses the same immutable-input rules."""
+    config = dict(config)
+    load = None
+    if config.get("open_config"):
+        original = Path(config["open_config"])
+        pins = {item["path"]: item["sha256"] for item in config.get("artifacts", [])}
+        data = original.read_bytes()
+        if pins.get(str(original)) != hashlib.sha256(data).hexdigest():
+            raise ValueError("Missing or changed capability open_config pin")
+        load = json.loads(data)
+        config["corpus"] = load["corpus"]
+    frozen = freeze_perf(config, storage, job, require_corpus=load is not None)
+    if load is not None:
+        load["corpus"] = frozen.pop("corpus")
+        load.pop("cpu_stat", None)  # Live target counters are supplied by the launcher.
+        target = job / "capability-open-config.json"
+        target.write_text(json.dumps(load, indent=2) + "\n")
+        frozen["open_config"] = str(target)
+        frozen["artifacts"].append(dict(path=str(target), sha256=digest(target), directory=False))
+    return frozen
