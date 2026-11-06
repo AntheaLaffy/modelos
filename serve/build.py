@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 from serve.image.aliases import generate as generate_aliases
 from serve.image.disk import prepare as prepare_disk
-from serve.image.source import source_tree
+from serve.image.source import source_tree, source_identity
 from tools.host_client import build as build_client
 
 os.sched_setaffinity(0, {20, 21, 22, 23})
@@ -223,6 +223,7 @@ oracle_provenance = dict(
     diagnostic=True,
 )
 
+identity = source_identity(REPO)
 receipt = OUT / "build-done.json.next"
 receipt.write_text(
     json.dumps(
@@ -236,7 +237,8 @@ receipt.write_text(
             oracle_provenance=oracle_provenance,
             loadgen=str(OUT / "client/loadgen"),
             gate_library=str(OUT / "client/libmodelos_gate.so"),
-            repo=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO, text=True).strip(),
+            repo=identity["commit"],
+            source_identity=identity,
             linux=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=SRC, text=True).strip(),
         ),
         indent=2,

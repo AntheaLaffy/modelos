@@ -2,7 +2,31 @@
 """Acquire the one pinned Linux-derived source tree, without a lane worktree."""
 
 from pathlib import Path
+import hashlib
+import json
+import re
 import subprocess
+
+
+def source_identity(root):
+    root = Path(root).resolve()
+    if (root / ".git").exists():
+        return dict(
+            commit=subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=root, text=True
+            ).strip(),
+            provenance="git",
+        )
+    manifest = root / "EXPORT-MANIFEST.json"
+    value = json.loads(manifest.read_text())
+    commit = value.get("commit", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", commit) or value.get("history_included") is not False:
+        raise ValueError("Invalid history-free export identity")
+    return dict(
+        commit=commit,
+        provenance="EXPORT-MANIFEST.json",
+        manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest(),
+    )
 
 
 def source_tree(path, pins, explicit=False):
