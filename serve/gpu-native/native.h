@@ -63,6 +63,16 @@ int mos_native_prepare(const u8 *cubin, size_t cubin_bytes,
 int mos_native_qmd(const struct mos_native_launch *, u32 qmd[96],
                    u8 *constant0, size_t constant0_bytes);
 int mos_native_pushbuffer(u64 qmd_address, u32 push[8]);
+/* Witnessed cuBLAS CUTLASS WMMA 16x16x128 TN/align8, alpha=1/beta=0.
+ * Splits>1 writes BF16 partial matrices; reduction is a separate launch. */
+struct mos_native_wmma {
+    u32 rows, columns, inner, splits;
+    u64 input, weight, source, output;
+};
+#define MOS_NATIVE_WMMA_PARAMETER_BYTES 360
+#define MOS_NATIVE_WMMA_DYNAMIC_SHARED 16896
+int mos_native_wmma_parameters(const struct mos_native_wmma *, u8 params[360],
+                               u32 grid[3], u64 *workspace_bytes);
 /* Acceptance fixture: caller must have activated the declared placement and
  * fenced the captured provider. Failure retains objects/channel until reset;
  * do not continue serving after a nonzero return. Build includes fixture.c and

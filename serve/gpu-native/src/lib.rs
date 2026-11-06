@@ -545,3 +545,5 @@ impl<'a> Kernel<'a> {
 pub mod channel;
 pub mod ffi;
 pub mod launch;
+
+pub mod gemm;

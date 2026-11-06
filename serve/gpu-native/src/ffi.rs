@@ -288,3 +288,28 @@ pub unsafe extern "C" fn mos_native_poll(
 pub unsafe extern "C" fn mos_native_put(channel: *const crate::channel::Channel) -> u32 {
     unsafe { (&*channel).put() }
 }
+
+/// Build the witnessed cuBLAS WMMA TN/align8 ABI from live dimensions/pointers.
+/// # Safety
+/// config is valid/aligned; params(360B), grid(3u32) and workspace_bytes are
+/// writable, aligned where typed, and disjoint from each other/config.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_wmma_parameters(
+    config: *const crate::gemm::WmmaGemm,
+    params: *mut u8,
+    grid: *mut u32,
+    workspace_bytes: *mut u64,
+) -> i32 {
+    status((|| {
+        if config.is_null() || params.is_null() || grid.is_null() || workspace_bytes.is_null() {
+            return Err(Error::Invalid);
+        }
+        let launch = unsafe { &*config }.build()?;
+        unsafe {
+            ptr::copy_nonoverlapping(launch.parameters.as_ptr(), params, launch.parameters.len());
+            ptr::copy_nonoverlapping(launch.grid.as_ptr(), grid, 3);
+            ptr::write(workspace_bytes, launch.workspace_bytes);
+        }
+        Ok(())
+    })())
+}
