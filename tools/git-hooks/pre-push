@@ -6,6 +6,17 @@ modelos_head=$(git rev-parse HEAD)
 modelos_check=0
 while read -r local_ref local_oid remote_ref remote_oid; do
     if [[ "$local_oid" != 0000000000000000000000000000000000000000 ]]; then
+        # Historical archive tags preserve cited commits while side branches
+        # are retired. They do not publish a new serving head. Never rewrite
+        # an existing archive tag, and require an actual local commit object.
+        if [[ "$remote_ref" == refs/tags/archive/* ]]; then
+            if [[ "$remote_oid" != 0000000000000000000000000000000000000000 ]] ||
+                ! git cat-file -e "$local_oid^{commit}"; then
+                printf '%s\n' 'Archive tags must be new immutable commit references.' >&2
+                exit 1
+            fi
+            continue
+        fi
         if [[ "$local_oid" != "$modelos_head" ]]; then
             printf '%s\n' 'Check out the exact commit being pushed before running the local gate.' >&2
             exit 1
