@@ -442,6 +442,7 @@ class FrameworkReview(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp)
+            real_open = Path.open
             marker = base / "recovery"
             for existing in [True, False]:
                 root = base / str(existing)
@@ -454,6 +455,18 @@ class FrameworkReview(unittest.TestCase):
                     bundle=str(base), sha256="runtime", disk=str(base / "disk"), disk_sha256="disk"
                 )
                 with (
+                    # This is a host-only prevented-launch fixture. Its real
+                    # file lock must be private, so unit never waits behind
+                    # or reserves an actual GPU guest.
+                    patch.object(
+                        Path,
+                        "open",
+                        lambda path, *args, **kwargs: real_open(
+                            base / "fixture.lock" if str(path) == "/workspaces/gpu.lock" else path,
+                            *args,
+                            **kwargs,
+                        ),
+                    ),
                     patch.object(oracle, "tree_digest", return_value="runtime"),
                     patch.object(oracle, "digest", return_value="disk"),
                     patch.object(oracle, "STOP", marker),
