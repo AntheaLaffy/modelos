@@ -1,0 +1,509 @@
+"""Actual production forward factories versus ordinary Torch BF16 linears.
+
+This is a component diagnostic inside the existing stock CUDA oracle guest.
+It creates no VM, baseline, inference graph or serving launch templates.
+"""
+
+import argparse
+import ctypes as c
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[2]
+ROLES = (
+    "embedding",
+    "rms_norm",
+    "gemm",
+    "qk_norm",
+    "rope",
+    "kv_store",
+    "attention1",
+    "attention2",
+    "add_rms_norm",
+    "silu",
+    "splitk",
+    "metadata",
+    "argmax",
+    "cast",
+    "prefill_attention",
+    "prefill_qkv_gemm",
+    "prefill_output_gemm",
+    "prefill_gate_up_gemm",
+    "prefill_down_gemm",
+    "gemv",
+    "gemm_w32_k128",
+    "gemm_w32_k64",
+    "gemm_w16_stage1",
+    "gemm_t64_k32_s6",
+    "gemm_t128x64_k64",
+    "gemm_t128x64_k32",
+    "gemm_t64x128_k64",
+    "gemm_t128x256_k32",
+)
+LINEAR_ROLES = {2, *range(15, 28)}
+ROWS = (1, 3, 5, 16, 64, 65, 128, 129, 325, 387, 513, 1024, 8192)
+LINEARS = (
+    ("qkv", 4096, 1024),
+    ("output", 1024, 2048),
+    ("gate_up", 6144, 1024),
+    ("down", 1024, 3072),
+    ("head", 151936, 1024),
+)
+
+
+def digest(path):
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def sources():
+    base = ROOT / "serve/gpu-native"
+    paths = [
+        base / "Cargo.toml",
+        base / "Cargo.lock",
+        base / "examples/forward-fixture.rs",
+        base / "linear_check.py",
+        *sorted((base / "src").glob("*.rs")),
+    ]
+    return {str(p.relative_to(ROOT)): digest(p) for p in paths}
+
+
+def prepare(output, programs):
+    output, programs = Path(output), Path(programs)
+    output.mkdir(exist_ok=False)
+    pins = sources()
+    cache = output / "cargo"
+    try:
+        subprocess.run(
+            [
+                "cargo",
+                "build",
+                "--offline",
+                "--release",
+                "--manifest-path",
+                str(ROOT / "serve/gpu-native/Cargo.toml"),
+                "--example",
+                "forward-fixture",
+            ],
+            env=dict(os.environ, CARGO_TARGET_DIR=str(cache)),
+            check=True,
+        )
+        shutil.copyfile(cache / "release/examples/libforward_fixture.so", output / "forward.so")
+    finally:
+        shutil.rmtree(cache, ignore_errors=True)
+    if sources() != pins:
+        raise ValueError("Source forward changed during fixture build")
+    meta = json.loads((programs / "programs.json").read_text())
+    payload = programs / meta["payload"]["file"]
+    if digest(payload) != meta["payload"]["sha256"]:
+        raise ValueError("Changed program input")
+    os.link(payload, output / "programs.bin")
+    (output / "programs.json").write_bytes((programs / "programs.json").read_bytes())
+    result = dict(
+        format="modelos-source-linear-check-v1",
+        sources=pins,
+        files={
+            name: digest(output / name) for name in ("forward.so", "programs.json", "programs.bin")
+        },
+        boundary="host compilation of production forward; no CUDA execution or model pass",
+    )
+    (output / "check.json").write_text(json.dumps(result, indent=2) + "\n")
+    return result
+
+
+def admit(config):
+    manifest = Path(config["manifest"])
+    if digest(manifest) != config["sha256"]:
+        raise ValueError("Changed linear-check receipt")
+    meta = json.loads(manifest.read_text())
+    if (
+        meta.get("format") != "modelos-source-linear-check-v1"
+        or meta.get("sources") != sources()
+        or set(meta.get("files", {})) != {"forward.so", "programs.json", "programs.bin"}
+    ):
+        raise ValueError("Different production forward source")
+    for name, pin in meta["files"].items():
+        path = manifest.parent / name
+        if path.is_symlink() or digest(path) != pin:
+            raise ValueError("Changed linear-check input: " + name)
+    return manifest.parent, meta
+
+
+def freeze(config, storage):
+    directory, meta = admit(config)
+    target = Path(storage) / "linear-check"
+    target.mkdir()
+    for name in meta["files"]:
+        os.link(directory / name, target / name)
+    (target / "check.json").write_bytes((directory / "check.json").read_bytes())
+    result = dict(manifest=str(target / "check.json"), sha256=config["sha256"])
+    admit(result)
+    return result
+
+
+class Layer(c.Structure):
+    _fields_ = [
+        (name, c.c_uint64)
+        for name in (
+            "input_norm",
+            "qkv_weight",
+            "q_norm",
+            "k_norm",
+            "k",
+            "v",
+            "output_weight",
+            "post_norm",
+            "gate_up_weight",
+            "down_weight",
+        )
+    ]
+
+
+class Forward(c.Structure):
+    _fields_ = (
+        [
+            (name, c.c_uint32)
+            for name in (
+                "rows",
+                "outputs",
+                "down_splits",
+                "device_cores",
+                "max_sequences",
+                "metadata_shared",
+                "epsilon_bits",
+                "reserved",
+                "phase",
+                "max_extend",
+            )
+        ]
+        + [("kv_slots", c.c_uint64)]
+        + [
+            (name, c.c_uint64)
+            for name in (
+                "ids",
+                "positions",
+                "slots",
+                "lengths",
+                "indptr",
+                "indices",
+                "splits",
+                "uneven",
+                "residual",
+                "hidden",
+                "qkv",
+                "attention",
+                "gate_up",
+                "activation",
+                "mid",
+                "lse",
+                "partial",
+                "selected",
+                "logits",
+                "tokens",
+                "embedding",
+                "rope",
+                "final_norm",
+                "head",
+                "logits_f32",
+                "counters",
+                "counter_zero",
+                "qo",
+            )
+        ]
+        + [("layers", Layer * 28)]
+    )
+
+
+class Op(c.Structure):
+    _fields_ = [
+        ("kind", c.c_uint32),
+        ("role", c.c_uint32),
+        ("grid", c.c_uint32 * 3),
+        ("block", c.c_uint32 * 3),
+        ("shared", c.c_uint32),
+        ("parameter_bytes", c.c_uint32),
+        ("source", c.c_uint64),
+        ("destination", c.c_uint64),
+        ("copy_bytes", c.c_uint32),
+        ("reserved", c.c_uint32),
+        ("parameters", c.c_uint8 * 1064),
+    ]
+
+
+CALLBACK = c.CFUNCTYPE(c.c_int, c.c_void_p, c.POINTER(Op))
+
+
+def linear_ops(library, kind, m, x, weight, output, partial, counters, zero):
+    """Select a linear's Ops from the real 28-layer source builder.
+
+    Unselected Ops are never launched. All addresses are live owned CUDA
+    objects; no captured arguments or implementation clone is used.
+    """
+    f = Forward()
+    for name, t in Forward._fields_:
+        if t is c.c_uint64:
+            setattr(f, name, zero)
+    f.rows = m
+    f.outputs = m if kind == 4 else 1
+    f.phase = int(f.rows == f.outputs)
+    f.max_extend = m
+    f.down_splits = 8
+    f.device_cores = 170
+    f.max_sequences = 8192
+    f.metadata_shared = 16
+    f.epsilon_bits = 0x358637BD
+    f.kv_slots = 32769
+    f.partial = partial
+    f.counters = counters
+    f.counter_zero = zero
+    f.hidden = partial
+    f.selected = zero
+    for layer in f.layers:
+        for name, _ in Layer._fields_:
+            setattr(layer, name, weight)
+    if kind == 0:
+        f.hidden = x
+        f.qkv = output
+    elif kind == 1:
+        f.attention = x
+        f.hidden = output
+    elif kind == 2:
+        f.hidden = x
+        f.gate_up = output
+    elif kind == 3:
+        f.activation = x
+        f.hidden = output
+    else:
+        f.selected = x
+        f.logits = output
+        f.head = weight
+    target = 113 if kind == 4 else kind + 1
+    records = []
+    pending = []
+    index = 0
+    selected = False
+
+    @CALLBACK
+    def emit(_context, pointer):
+        nonlocal index, selected, pending
+        op = Op.from_buffer_copy(pointer.contents)
+        if op.kind == 1:
+            pending.append(op)
+        elif op.role in LINEAR_ROLES:
+            index += 1
+            selected = index == target
+            if selected:
+                records.extend(pending)
+                records.append(op)
+            pending = []
+        elif op.role == 10 and selected:
+            records.append(op)
+        else:
+            pending = []
+        return 0
+
+    last = (c.c_uint32 * f.outputs)(*range(m - f.outputs, m))
+    build = library.modelos_fixture_forward
+    build.argtypes = [c.POINTER(Forward), c.POINTER(c.c_uint32), c.c_size_t, c.c_void_p, CALLBACK]
+    build.restype = c.c_int
+    status = build(c.byref(f), last, f.outputs, None, emit)
+    if status or index != 113 or not records:
+        raise ValueError(f"Source linear staging failed: status={status},linears={index}")
+    # Final row-selection copies aren't part of a linear; the actual input
+    # already occupies f.selected in the isolated head check.
+    return [op for op in records if not (op.kind == 1 and op.copy_bytes == 2048)]
+
+
+def run(config, output):
+    import torch
+    import torch.nn.functional as functional
+
+    directory, _ = admit(config)
+    output = Path(output)
+    output.mkdir(exist_ok=False)
+    meta = json.loads((directory / "programs.json").read_text())
+    data = (directory / "programs.bin").read_bytes()
+    driver = c.CDLL("libcuda.so.1")
+    library = c.CDLL(str(directory / "forward.so"))
+
+    def api(name, types, *args):
+        fn = getattr(driver, name)
+        fn.argtypes = types
+        fn.restype = c.c_int
+        code = fn(*args)
+        if code:
+            raise RuntimeError(f"{name}: CUDA status {code}")
+
+    torch.manual_seed(41)
+    torch.cuda.init()
+    torch.cuda.set_device(0)
+    anchor = torch.empty((1,), device="cuda")
+    torch.cuda.synchronize()
+    functions = {}
+    modules = {}
+    buffers = []
+    for row in meta["programs"]:
+        if row["role"] not in {ROLES[i] for i in LINEAR_ROLES | {10}}:
+            continue
+        key = (row["offset"], row["bytes"])
+        if key not in modules:
+            blob = data[key[0] : key[0] + key[1]]
+            if hashlib.sha256(blob).hexdigest() != row["sha256"]:
+                raise ValueError("Changed ELF extent")
+            buffer = c.create_string_buffer(blob)
+            module = c.c_void_p()
+            api("cuModuleLoadData", [c.POINTER(c.c_void_p), c.c_void_p], c.byref(module), buffer)
+            buffers.append(buffer)
+            modules[key] = module
+        function = c.c_void_p()
+        api(
+            "cuModuleGetFunction",
+            [c.POINTER(c.c_void_p), c.c_void_p, c.c_char_p],
+            c.byref(function),
+            modules[key],
+            row["entry"].encode(),
+        )
+        ranges = []
+        for i in range(256):
+            at, n = c.c_size_t(), c.c_size_t()
+            fn = driver.cuFuncGetParamInfo
+            fn.argtypes = [c.c_void_p, c.c_size_t, c.POINTER(c.c_size_t), c.POINTER(c.c_size_t)]
+            fn.restype = c.c_int
+            code = fn(function, i, c.byref(at), c.byref(n))
+            if code == 1 and ranges:
+                break
+            if code or not n.value:
+                raise ValueError(f"CUDA parameter layout: {code}")
+            ranges.append((at.value, n.value))
+        functions[row["role"]] = (function, ranges)
+    results = []
+    for kind, (name, n, k) in enumerate(LINEARS):
+        weight = torch.randn((n, k), device="cuda", dtype=torch.bfloat16)
+        for m in (1, 3, 5, 16, 64) if kind == 4 else ROWS:
+            x = torch.randn((m, k), device="cuda", dtype=torch.bfloat16)
+            expected = functional.linear(x, weight)
+            actual = torch.empty_like(expected)
+            partial = torch.empty((16 * m * n,), device="cuda", dtype=torch.bfloat16)
+            counters = torch.zeros((1024,), device="cuda", dtype=torch.int32)
+            zero = torch.zeros((4096,), device="cuda", dtype=torch.uint8)
+            torch.cuda.synchronize()
+            ops = linear_ops(
+                library,
+                kind,
+                m,
+                x.data_ptr(),
+                weight.data_ptr(),
+                actual.data_ptr(),
+                partial.data_ptr(),
+                counters.data_ptr(),
+                zero.data_ptr(),
+            )
+            for op in ops:
+                (output / "current.json").write_text(
+                    json.dumps(
+                        dict(
+                            kind=name,
+                            shape=[m, n, k],
+                            role="copy" if op.kind else ROLES[op.role],
+                            grid=list(op.grid),
+                            block=list(op.block),
+                            shared=op.shared,
+                        )
+                    )
+                    + "\n"
+                )
+                if op.kind == 1:
+                    api(
+                        "cuMemcpyDtoD_v2",
+                        [c.c_uint64, c.c_uint64, c.c_size_t],
+                        op.destination,
+                        op.source,
+                        op.copy_bytes,
+                    )
+                    continue
+                function, ranges = functions[ROLES[op.role]]
+                if max(a + b for a, b in ranges) != op.parameter_bytes:
+                    raise ValueError("Source ABI extent differs")
+                if op.shared:
+                    api(
+                        "cuFuncSetAttribute", [c.c_void_p, c.c_int, c.c_int], function, 8, op.shared
+                    )
+                packed = bytes(op.parameters)
+                args = [c.create_string_buffer(packed[a : a + b]) for a, b in ranges]
+                argv = (c.c_void_p * len(args))(*[c.cast(a, c.c_void_p) for a in args])
+                api(
+                    "cuLaunchKernel",
+                    [
+                        c.c_void_p,
+                        *([c.c_uint] * 7),
+                        c.c_void_p,
+                        c.POINTER(c.c_void_p),
+                        c.POINTER(c.c_void_p),
+                    ],
+                    function,
+                    *op.grid,
+                    *op.block,
+                    op.shared,
+                    None,
+                    argv,
+                    None,
+                )
+                api("cuCtxSynchronize", [])
+            different = actual.view(torch.int16) != expected.view(torch.int16)
+            mismatches = different.sum().item()
+            item = dict(
+                kind=name,
+                shape=[m, n, k],
+                elements=m * n,
+                mismatches=mismatches,
+                roles=[ROLES[op.role] for op in ops if op.kind == 0],
+            )
+            if mismatches:
+                where = different.nonzero()[:8]
+                item["first"] = [
+                    dict(
+                        index=[i, j],
+                        actual=int(actual.view(torch.int16)[i, j]),
+                        expected=int(expected.view(torch.int16)[i, j]),
+                    )
+                    for i, j in where.tolist()
+                ]
+                item["max_absolute_difference"] = (
+                    (actual.float() - expected.float()).abs().max().item()
+                )
+            results.append(item)
+            print("SOURCE_LINEAR", json.dumps(item), flush=True)
+            (output / "progress.json").write_text(json.dumps(results, indent=2) + "\n")
+            del x, expected, actual, partial, counters, zero
+        del weight
+    admit(config)
+    del anchor
+    result = dict(
+        pass_=len(results) == 57 and all(r["mismatches"] == 0 for r in results),
+        cases=results,
+        torch=torch.__version__,
+        cuda=torch.version.cuda,
+        boundary="production forward factories under stock CUDA vs ordinary Torch linear; no native OS/model pass",
+    )
+    (output / "done.json").write_text(json.dumps(result, indent=2) + "\n")
+    if not result["pass_"]:
+        raise AssertionError("Source linear arithmetic differs; all cases retained")
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("operation", choices=["prepare", "run"])
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--programs", type=Path)
+    parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--sha256")
+    args = parser.parse_args()
+    if args.operation == "prepare":
+        prepare(args.output, args.programs)
+    else:
+        run(dict(manifest=str(args.manifest), sha256=args.sha256), args.output)

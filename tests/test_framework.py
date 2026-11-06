@@ -150,6 +150,50 @@ class FrameworkReview(unittest.TestCase):
                             str(repo / "tests/native-owner.c"), "-o", str(root / "check")], check=True)
             subprocess.run([str(root / "check")], check=True)
 
+    def test_linear_fixture_uses_the_actual_forward_abi_and_staging(self):
+        import ctypes
+        import importlib
+        module=importlib.import_module("serve.gpu-native.linear_check")
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            (root/"abi.c").write_text(
+                '#include <stdint.h>\n#include <stddef.h>\n#include <stdio.h>\n'
+                'typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n'
+                '#include "serve/engine/native-forward.h"\n'
+                'int main(void){printf("%zu %zu %zu %zu",sizeof(struct mos_native_forward),'
+                'sizeof(struct mos_native_model_op),offsetof(struct mos_native_forward,layers),'
+                'offsetof(struct mos_native_model_op,parameters));}\n')
+            repo=Path(__file__).resolve().parents[1]
+            subprocess.run(["cc","-std=c11","-I",str(repo),str(root/"abi.c"),"-o",str(root/"abi")],check=True)
+            actual=list(map(int,subprocess.check_output([str(root/"abi")]).split()))
+            self.assertEqual(actual,[ctypes.sizeof(module.Forward),ctypes.sizeof(module.Op),
+                                     module.Forward.layers.offset,module.Op.parameters.offset])
+        fixture=os.environ.get("MODELOS_NATIVE_LINEAR_CHECK")
+        if not fixture:
+            return
+        receipt=Path(fixture)/"check.json"
+        config=dict(manifest=str(receipt),sha256=module.digest(receipt))
+        module.admit(config)
+        with tempfile.TemporaryDirectory(dir=Path(fixture).parent) as temporary:
+            frozen=module.freeze(config,Path(temporary))
+            target,_=module.admit(frozen)
+            self.assertEqual((target/"programs.bin").stat().st_ino,
+                             (Path(fixture)/"programs.bin").stat().st_ino)
+            (target/"check.json").write_text("changed")
+            with self.assertRaises(ValueError):
+                module.admit(frozen)
+        library=ctypes.CDLL(str(Path(fixture)/"forward.so"))
+        expected={"qkv":4096,"output":1024,"gate_up":6144,"down":1024,"head":151936}
+        for kind,(name,n,k) in enumerate(module.LINEARS):
+            self.assertEqual(n,expected[name])
+            for rows in ((1,3,5,16,64) if kind==4 else module.ROWS):
+                ops=module.linear_ops(library,kind,rows,0x4200000000,0x4300000000,
+                    0x4400000000,0x4500000000,0x4600000000,0x4700000000)
+                self.assertGreater(len(ops),0)
+                self.assertTrue(all(op.kind==1 or op.role in module.LINEAR_ROLES|{10} for op in ops))
+                if rows==8192 and name=="down":
+                    self.assertEqual((ops[0].kind,ops[0].copy_bytes),(1,1024))
+
     def test_native_weight_layout_validates_hf_sources_without_a_graph_or_gpu_addresses(self):
         import copy
         import struct

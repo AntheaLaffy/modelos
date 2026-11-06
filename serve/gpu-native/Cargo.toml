@@ -6,3 +6,8 @@ license = "MIT"
 
 [lib]
 path = "src/lib.rs"
+
+[[example]]
+name = "forward-fixture"
+path = "examples/forward-fixture.rs"
+crate-type = ["cdylib"]

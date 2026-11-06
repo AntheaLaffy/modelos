@@ -38,6 +38,8 @@ def freeze(config, storage):
     result = dict(bundle=str(target), sha256=pin)
     if config.get("matmul_inventory"):
         result["matmul_inventory"] = importlib.import_module("serve.gpu-native.matmul_inventory").freeze(config["matmul_inventory"],storage)
+    if config.get("linear_check"):
+        result["linear_check"] = importlib.import_module("serve.gpu-native.linear_check").freeze(config["linear_check"],storage)
     if config.get("rotary_oracle") is not None:
         if type(config["rotary_oracle"]) is not bool:
             raise ValueError("Invalid source rotary producer selection")
@@ -352,6 +354,11 @@ def oracle_script(root, data, config):
         commands.append(shlex.join(["/workspaces/venvs/perf-sglang/bin/python",
             str(Path(__file__).with_name("matmul_inventory.py")),"produce",str(data/"matmul-inventory"),
             "--manifest",tool["manifest"],"--sha256",tool["sha256"]]))
+    if config.get("linear_check"):
+        tool=config["linear_check"]
+        commands.append(shlex.join(["/workspaces/venvs/perf-sglang/bin/python",
+            str(Path(__file__).with_name("linear_check.py")),"run",str(data/"linear-check"),
+            "--manifest",tool["manifest"],"--sha256",tool["sha256"]]))
     if config.get("rotary_oracle"):
         commands.append(shlex.join(["/workspaces/venvs/perf-sglang/bin/python",
             str(Path(__file__).with_name("model_oracle.py")), "--rotary-output", str(data / "rotary")]))
@@ -410,6 +417,11 @@ def oracle(job, config):
                 "launches":len(inventory["launches"]),"bytes":inventory["bytes"],
                 "receipt_sha256":fixture_module().digest(data/"matmul-inventory/inventory.json"),
                 "boundary":inventory["boundary"]}
+        if config.get("linear_check"):
+            check=json.loads((data/"linear-check/done.json").read_text())
+            if check.get("pass_") is not True:
+                raise AssertionError("Source linear component arithmetic failed")
+            result["linear_check"] = check
         if fixture_module().digest(data / "cuda-output.bin") != result["output_sha256"]:
             raise AssertionError("CUDA output changed")
         for kind in ("wmma", "argmax"):

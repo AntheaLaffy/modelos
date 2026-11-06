@@ -396,14 +396,16 @@ still stops after the component boundary. A semantic payload must match the
 header admitted by this kernel build; its last GPU page is real disk-owned
 padding, rather than a mapping beyond the Image object.
 
-The provider loads the real fault function and thirteen kernel roles once,
+The provider loads the real fault function and twenty-eight kernel roles once,
 keeps their admitted templates, copies weights/rotary data with CAB5, and
 allocates KV and scratch through the shared object allocator and PTE writer.
 A round stages all QMDs/parameters and GPU waits before publishing one post.
 KV slots follow live Requests and retire only after the actual final release.
-The current bounded configuration admits 1024 token rows per Step, 64 Requests
-and 16384 usable KV slots; attention uses one logical scheduling unit, not an
-assertion about the GPU's physical SM count. These are resource limits, not
+The current bounded configuration admits 8192 token rows per Step, 64 Requests
+and 16384 usable KV slots. Decode attention uses the device resource count
+from the hash-pinned CUDA producer receipt in SGLang's live KV-split policy.
+The earlier one-unit substitute changed the floating-point reduction as well
+as scheduling. Correcting it alone has not passed the model gate. These are resource limits, not
 captured batch or prompt families. Prefix reuse is not enabled by this provider.
 Host tests exercise causal indices, failed staging with no post, exhausted KV,
 Busy retirement and commit after an explicit completion. They use mock GPU
@@ -432,7 +434,7 @@ or qualifying M6.
 
 The serving forward now reuses PyTorch's existing BF16-to-FP32 cast and
 ArgMaxOps<float> kernel binaries, with the source TensorIterator and ReduceConfig
-parameter factories. Its fourteen kernel roles include both upstream sampling
+parameter factories. The serving kernel roles include both upstream sampling
 entries. Any multi-CTA reduction uses owner-held VRAM scratch and counters;
 CAB5 initializes the counters from fenced CPU staging before the actual kernel.
 The fixture-only BF16 sampler is still a loader diagnostic. No serving math
@@ -447,3 +449,18 @@ exact gate: 23 of 64 complete 128-token streams match. Both prior B1 streams
 passes. The rotary correction is therefore an input fix, not a complete
 explanation or resolution of native-model divergence. Exact gates remain
 mandatory; prefill operator composition and reduction policy need further work.
+
+The current linear dispatcher selects from the original library's GEMV, four
+WMMA and nine TensorOp entries using the round's actual M/N/K dimensions.
+Fresh parameter and launch factories match all 70 calls across the independent
+57-shape CUDA inventory. Parallel split-K emits the original reduction kernel;
+serial split-K first zeros explicitly owned VRAM counters with CAB5. Those
+checks cover calling conventions and selection, rather than full-model
+arithmetic. Identical ELF modules share one immutable input extent, while
+each live binding retains separate parameters and constant banks.
+
+The enlarged provider has executed after actual allocation of its 512 MiB
+scratch, KV and local-storage objects. The full native exact gate still fails
+on the retained B1 128/128 case. Neither component success nor the CUDA
+inventory qualifies M6; the uncaptured gates and finished-item performance
+pair remain required.
