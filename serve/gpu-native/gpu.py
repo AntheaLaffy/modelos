@@ -330,15 +330,17 @@ def replay(job, config, oracle_result):
         save(root / "done.json", result)
 
 
-def oracle(job, config):
-    """Acquire the stock-CUDA bytes, with a short hold on the existing GPU lock."""
-    source = Path(config["bundle"])
-    if tree_digest(source) != config["sha256"]:
-        raise ValueError("Frozen native fixture changed")
-    root = job / "native-cuda"
-    root.mkdir()
-    data = root / "data"
-    shutil.copytree(source, data)
+def oracle_script(root, data, config):
+    """All Torch/JIT writes stay in the submission-owned cache, even when
+    producing only coefficients in the stock guest's read-only root."""
+    cache = root / "worker-cache"
+    for name in ("home", "tmp", "triton", "inductor"):
+        (cache / name).mkdir(parents=True, exist_ok=True)
+    environment = dict(HOME=str(cache / "home"), TMPDIR=str(cache / "tmp"),
+        TRITON_CACHE_DIR=str(cache / "triton"), TORCHINDUCTOR_CACHE_DIR=str(cache / "inductor"),
+        XDG_CACHE_HOME=str(cache / "home/.cache"), PYTHONDONTWRITEBYTECODE="1",
+        HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", TOKENIZERS_PARALLELISM="false")
+    prefix = "set -eu\nexport LD_LIBRARY_PATH=/usr/lib\nexport " + shlex.join([key+"="+value for key,value in environment.items()]) + "\n"
     script = Path(__file__).with_name("fixtures.py")
     # This is the accepted stock OS payload. No baseline CPU/RAM/NIC setup is
     # selected here; the shared launcher applies the existing small profile.
@@ -352,16 +354,26 @@ def oracle(job, config):
         from serve.eval.baselines import command as baseline_command
         model_adapter = importlib.import_module("serve.gpu-native.model_oracle")
         model_adapter.verify(worker_config)
-        cache = root / "worker-cache"
         environment, argv = baseline_command("sglang-stock", worker_config["model"], cache, Path(__file__).parents[2])
-        for name in ("home", "tmp", "triton", "inductor"):
-            (cache / name).mkdir(parents=True, exist_ok=True)
         worker_command = dict(environment=environment, argv=argv,
                               boundary="unchanged stock SGLang command; untimed original-worker oracle")
         save(root / "original-worker-command.json", worker_command)
         commands.append("exec env " + shlex.join([key + "=" + value for key, value in environment.items()] + argv))
     (root / "guest.sh").write_text(
-        "set -eu\nexport LD_LIBRARY_PATH=/usr/lib\n" + "\n".join(commands) + "\n")
+        prefix + "\n".join(commands) + "\n")
+    return worker_config, worker_command
+
+
+def oracle(job, config):
+    """Acquire the stock-CUDA bytes, with a short hold on the existing GPU lock."""
+    source = Path(config["bundle"])
+    if tree_digest(source) != config["sha256"]:
+        raise ValueError("Frozen native fixture changed")
+    root = job / "native-cuda"
+    root.mkdir()
+    data = root / "data"
+    shutil.copytree(source, data)
+    worker_config, worker_command = oracle_script(root, data, config)
     stock.prepare(root)
     try:
         with Path("/workspaces/gpu.lock").open("a") as lock:
@@ -379,7 +391,7 @@ def oracle(job, config):
                 if worker_config:
                     from serve.eval.guest import client_affinity
                     with client_affinity():
-                        model_adapter.query(f"http://{vm.host}:8000", worker_config, data)
+                        importlib.import_module("serve.gpu-native.model_oracle").query(f"http://{vm.host}:8000", worker_config, data)
         result = json.loads((data / "cuda-oracle.json").read_text())
         if not result["pass_"] or not result["guards_exact"]:
             raise AssertionError("CUDA oracle did not pass")

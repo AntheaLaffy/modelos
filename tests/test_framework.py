@@ -17,6 +17,21 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_rotary_only_guest_has_owned_writable_torch_and_home_caches(self):
+        import importlib
+        module=importlib.import_module("serve.gpu-native.gpu")
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            config,command=module.oracle_script(root,root/"data",dict(rotary_oracle=True))
+            self.assertIsNone(config);self.assertIsNone(command)
+            script=(root/"guest.sh").read_text()
+            for name,directory in [("HOME","home"),("TMPDIR","tmp"),("TRITON_CACHE_DIR","triton"),("TORCHINDUCTOR_CACHE_DIR","inductor")]:
+                self.assertIn(name+"="+str(root/"worker-cache"/directory),script)
+                self.assertTrue((root/"worker-cache"/directory).is_dir())
+            self.assertIn("model_oracle.py",script)
+            self.assertIn("--rotary-output",script)
+            self.assertIn("PYTHONDONTWRITEBYTECODE=1",script)
+
     def test_native_source_oracle_dependencies_are_in_the_frozen_job(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary)
