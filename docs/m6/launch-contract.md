@@ -160,8 +160,20 @@ transport. Reject unsupported addresses rather than truncating them.
 The owner writes Program, constants, QMD and pushbuffer; publishes a GPFIFO
 entry `push_va | (word_count<<42) | (1<<41)` into the next inherited FIFO slot;
 executes a write fence; writes GPPut at USERD+0x8c; fences; writes the channel's
-live token at doorbell+0x90. GPFIFO capacity and GPGet must prevent overwrite.
-GPGet alone proves fetch progress, not kernel completion.
+live token at doorbell+0x90. The owner must prevent FIFO overwrite through
+actual completion credit. Blackwell `gb100/dev_ram.h` publishes RAMFC GPGet
+(word 38) and USERD GPPut (word 35), but no USERD GPGet. The integrated image
+observes USERD+0x88 staying zero after four completed setup submissions while
+GPPut and owner PUT both reach four; it is not a qualified progress word.
+
+`Channel::inherit_fenced` therefore requires the exclusive platform lease and
+actual GPU completion fences for **all** previous submissions. It inherits the
+range-checked current GPPut without reading/writing USERD+0x88. The native path
+keeps at most one Op in flight; only its GPU-written release permits the next
+post, so each preceding FIFO entry is consumed before reuse, including wrap.
+The platform must establish these fence preconditions before handing off and
+verify the caller's completed work before resuming captured submissions. A
+cursor comparison or a fabricated GPGet write is not a substitute.
 
 Within a graph, dependent QMD pointers/actions and latch/reference-count
 fields express dependencies. They cannot be discarded while replaying an

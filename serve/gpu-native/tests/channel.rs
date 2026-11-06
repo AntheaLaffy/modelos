@@ -17,10 +17,10 @@ fn aliases(fifo: &mut [u64], userd: &mut [u32], doorbell: &mut [u32]) -> Aliases
 #[test]
 fn wrapped_fifo_and_gpu_release_define_completion() {
     let (mut fifo, mut userd, mut doorbell) = ([0u64; 8], [0u32; 64], [0u32; 64]);
-    userd[0x88 / 4] = 7;
+    userd[0x88 / 4] = u32::MAX; // absent GPGet writeback is never consulted
     userd[0x8c / 4] = 7;
     let mut channel =
-        unsafe { Channel::inherit(aliases(&mut fifo, &mut userd, &mut doorbell)) }.unwrap();
+        unsafe { Channel::inherit_fenced(aliases(&mut fifo, &mut userd, &mut doorbell)) }.unwrap();
     let mut release = 73;
     let first = unsafe { channel.post(0x4008000, 8, &mut release, 73) }.unwrap();
     assert_eq!(release, !73);
@@ -33,7 +33,7 @@ fn wrapped_fifo_and_gpu_release_define_completion() {
         unsafe { channel.post(0x4009000, 8, &mut release, 74) },
         Err(Error::Busy)
     );
-    userd[0x88 / 4] = 0; // fetched, but the kernel is not complete
+    userd[0x88 / 4] = 0; // a changing cursor still does not complete the Op
     assert_eq!(channel.poll(first), Ok(false));
     release = 73;
     std::hint::black_box(&mut release);
@@ -50,14 +50,14 @@ fn wrapped_fifo_and_gpu_release_define_completion() {
 #[test]
 fn busy_and_invalid_submissions_do_not_publish_or_clobber_release() {
     let (mut fifo, mut userd, mut doorbell) = ([0u64; 8], [0u32; 64], [0u32; 64]);
-    userd[0x8c / 4] = 1;
+    userd[0x8c / 4] = 8;
     assert!(matches!(
-        unsafe { Channel::inherit(aliases(&mut fifo, &mut userd, &mut doorbell)) },
-        Err(Error::Busy)
+        unsafe { Channel::inherit_fenced(aliases(&mut fifo, &mut userd, &mut doorbell)) },
+        Err(Error::Invalid)
     ));
     userd[0x8c / 4] = 0;
     let mut channel =
-        unsafe { Channel::inherit(aliases(&mut fifo, &mut userd, &mut doorbell)) }.unwrap();
+        unsafe { Channel::inherit_fenced(aliases(&mut fifo, &mut userd, &mut doorbell)) }.unwrap();
     let mut release = 99;
     for (push, words) in [(1 << 40, 8), (7, 8), (0x4008000, 0), (0x4008000, 1 << 21)] {
         assert_eq!(
@@ -65,18 +65,27 @@ fn busy_and_invalid_submissions_do_not_publish_or_clobber_release() {
             Err(Error::Invalid)
         );
     }
-    userd[0x88 / 4] = 1; // ring has no publication credit at next slot
-    assert_eq!(
-        unsafe { channel.post(0x4008000, 8, &mut release, 73) },
-        Err(Error::Busy)
-    );
     assert_eq!(release, 99);
     assert_eq!(fifo, [0; 8]);
     assert_eq!(doorbell, [0; 64]);
     assert_eq!(channel.put(), 0);
-    userd[0x88 / 4] = 8;
-    assert_eq!(
-        unsafe { channel.post(0x4008000, 8, &mut release, 73) },
-        Err(Error::Invalid)
-    );
+    // Each release retires exactly one entry. The ring wraps repeatedly even
+    // though the observed Blackwell USERD GPGet word never advances from zero.
+    for i in 0..25u32 {
+        let value = 100 + i;
+        let ticket = unsafe { channel.post(0x4008000, 8, &mut release, value) }.unwrap();
+        let before = fifo;
+        assert_eq!(channel.poll(ticket), Ok(false));
+        assert_eq!(
+            unsafe { channel.post(0x4009000, 8, &mut release, value + 1) },
+            Err(Error::Busy)
+        );
+        assert_eq!(fifo, before);
+        assert_eq!(release, !value);
+        release = value;
+        std::hint::black_box(&mut release);
+        assert_eq!(channel.poll(ticket), Ok(true));
+        assert_eq!(channel.put(), (i + 1) % 8);
+        assert_eq!(userd[0x88 / 4], 0);
+    }
 }
