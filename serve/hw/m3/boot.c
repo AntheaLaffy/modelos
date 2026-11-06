@@ -715,8 +715,9 @@ int m3_role_boot(void) {
             rc = 0;
             break;
         }
-        if ((op.kind == 1 || op.kind == 2 || op.kind == 17) &&
-            (op.address & 3 || op.address + 4 > pci_resource_len(gpu, 0))) {
+        if ((op.kind == 1 || op.kind == 2 || op.kind == 7 || op.kind == 17) &&
+            (op.address & 3 || pci_resource_len(gpu, 0) < 4 ||
+             op.address > pci_resource_len(gpu, 0) - 4)) {
             rc = -EINVAL;
             break;
         }
