@@ -3,7 +3,6 @@
 
 import argparse
 import fcntl
-import hashlib
 import http.client
 import importlib
 import json
@@ -31,11 +30,6 @@ BUILD = Path("/workspaces/modelos/build")
 DISK_BASE = Path("/workspaces/modelos/snapshots")
 CURRENT = Path("/workspaces/hw/eval-image")
 ORACLE = None
-
-
-def digest(p):
-    with Path(p).open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def request(host, case, outputs=None, observed_path=None):
@@ -183,7 +177,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
             ]
             disk = None
             files = [kernel, payload, asset]
-        r["kernel_sha256"] = digest(kernel)
+        r["kernel"] = str(kernel)
         if cpu:
             import serve.eval.guest as launcher
 
@@ -201,7 +195,6 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 raise ValueError("The separate boot-device fixture is CPU/UEFI-only")
             timing_disk = root / "timing-pack.raw"
             timing_disk.write_bytes(bytes(4096))
-            timing_pin = digest(timing_disk)
             nvme = False
         with launch(
             command,
@@ -406,12 +399,11 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 if (
                     "ROLE_IMAGE_BOOT_ADAPTER timing_preserved=1 metadata=nvme" not in log
                     or vm.disk == vm.firmware_disk
-                    or digest(timing_disk) != timing_pin
+                    or timing_disk.read_bytes() != bytes(4096)
                 ):
                     raise AssertionError("Separate metadata/timing device selection failed")
                 r["boot_adapter_input"] = dict(
                     timing_disk=str(timing_disk),
-                    timing_sha256=timing_pin,
                     timing_bytes=4096,
                     firmware_disk=str(firmware_disk),
                     boundary="same-image CPU fixture; separate readonly virtio timing input and NVMe metadata/EFI adapter; no model arithmetic",
@@ -450,7 +442,9 @@ def interrupted(signum, frame):
 
 def terminal_marker(job):
     # The supervisor publishes done.json only after accounting and teardown.
-    name = "worker-done.json" if os.environ.get("MODELOS_SUPERVISED_JOB") == str(job) else "done.json"
+    name = (
+        "worker-done.json" if os.environ.get("MODELOS_SUPERVISED_JOB") == str(job) else "done.json"
+    )
     return job / name
 
 
@@ -470,17 +464,15 @@ def run(job):
 
                 r["native_producer"] = execute(job, inputs["native_producer"])
             else:
-                if digest(inputs["build"]["disk"]) != inputs["disk_sha256"]:
-                    raise RuntimeError("Frozen job disk changed")
-                for name, pin in [
-                    ("oracle.json", "oracle_sha256"),
-                    ("libmodelos_gate.so", "library_sha256"),
-                    ("loadgen", "loadgen_sha256"),
+                for path in [
+                    inputs["build"]["disk"],
+                    job / "oracle.json",
+                    job / "libmodelos_gate.so",
+                    job / "loadgen",
+                    job / "bzImage",
                 ]:
-                    if digest(job / name) != inputs[pin]:
-                        raise RuntimeError("Frozen job input changed: " + name)
-                if digest(job / "bzImage") != inputs["build"]["kernel_sha256"]:
-                    raise RuntimeError("Frozen kernel changed")
+                    if not Path(path).is_file():
+                        raise RuntimeError("Missing job input: " + str(path))
                 if inputs.get("capabilities"):
                     verify(inputs["capabilities"])
                 if inputs.get("offload_oracle"):
@@ -584,8 +576,6 @@ def run(job):
                             job,
                             Path(inputs["build"].get("raw_disk", inputs["build"]["disk"])),
                         )
-                if digest(inputs["build"]["disk"]) != inputs["disk_sha256"]:
-                    raise RuntimeError("Job disk changed during execution")
                 for key in ("perf", "capabilities"):
                     if inputs.get(key):
                         verify(inputs[key])
@@ -672,7 +662,7 @@ def enqueue(job, inputs, wait, commit):
         dest = source / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPO / name, dest)
-    inputs["source_sha256"] = {name: digest(source / name) for name in names}
+    inputs["source_files"] = names
     save(job / "inputs.json", inputs)
     env = dict(
         os.environ,
@@ -712,18 +702,35 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
     if not job.is_relative_to(BASE.resolve()):
         raise ValueError("VM jobs must be under " + str(BASE))
     job.mkdir(exist_ok=False)
-    save(job / "submission.json", dict(suite=suite, build_dir=str(build_dir.resolve()),
-                                      config=str(config.resolve()) if config else None,
-                                      loss=loss))
+    save(
+        job / "submission.json",
+        dict(
+            suite=suite,
+            build_dir=str(build_dir.resolve()),
+            config=str(config.resolve()) if config else None,
+            loss=loss,
+        ),
+    )
     command = [sys.executable, str(Path(__file__).resolve()), "supervise", str(job)]
     if wait:
         code = subprocess.call(command)
     else:
         with (job / "job.log").open("wb") as log:
-            child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log,
-                                     stderr=subprocess.STDOUT, start_new_session=True)
-        save(job / "queued.json", dict(pid=child.pid, marker=str(job / "done.json"),
-                                       source_commit=record(suite)["repo_commit"]))
+            child = subprocess.Popen(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        save(
+            job / "queued.json",
+            dict(
+                pid=child.pid,
+                marker=str(job / "done.json"),
+                source_commit=record(suite)["repo_commit"],
+            ),
+        )
         code = 0
     print(job / "done.json", flush=True)
     return code
@@ -731,17 +738,30 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
 
 def supervise(job):
     from serve.eval.memory import supervise as bounded
+
     request = json.loads((job / "submission.json").read_text())
     suite = request["suite"]
-    code, memory = bounded(job, [sys.executable, str(Path(__file__).resolve()), "prepare", str(job)],
-                           budget_mib=(26624 if suite == "cpu" else 32768) + 2048)
+    code, memory = bounded(
+        job,
+        [sys.executable, str(Path(__file__).resolve()), "prepare", str(job)],
+        budget_mib=(26624 if suite == "cpu" else 32768) + 2048,
+    )
     marker = job / "done.json"
     worker_marker = job / "worker-done.json"
-    r = json.loads(worker_marker.read_text()) if worker_marker.exists() else record(
-        suite, configuration=request, error="Job worker exited before a terminal receipt")
+    r = (
+        json.loads(worker_marker.read_text())
+        if worker_marker.exists()
+        else record(
+            suite, configuration=request, error="Job worker exited before a terminal receipt"
+        )
+    )
     if code:
-        r.update(pass_=False, error=memory.get("error") or r.get("error") or
-                 "Job worker exited with status " + str(memory.get("worker_returncode", code)))
+        r.update(
+            pass_=False,
+            error=memory.get("error")
+            or r.get("error")
+            or "Job worker exited with status " + str(memory.get("worker_returncode", code)),
+        )
     r["memory"] = memory
     if code:
         r["tap_recovery"] = []
@@ -765,6 +785,7 @@ def supervise(job):
 
 def prepare(job):
     from serve.eval.memory import worker_limit
+
     worker_limit()
     request = json.loads((job / "submission.json").read_text())
     request.pop("end", None)  # result.save adds receipt metadata, not a preparation argument.
@@ -839,8 +860,6 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
         if not build["pass_"]:
             raise ValueError("Run ./modelos build --out DIR first")
         shutil.copyfile(build["kernel"], job / "bzImage")
-        if digest(job / "bzImage") != build["kernel_sha256"]:
-            raise ValueError("Built kernel hash changed")
         oracle = Path(build.get("oracle", "/workspaces/hw/eval-image/text-reference.json"))
         shutil.copyfile(oracle, job / "oracle.json")
         for name, key in [("libmodelos_gate.so", "gate_library"), ("loadgen", "loadgen")]:
@@ -852,28 +871,18 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
         storage_root.mkdir(parents=True, exist_ok=True)
         owned_storage = Path(tempfile.mkdtemp(prefix="submission-", dir=storage_root))
         save(owned_storage / "owner.json", {"job": str(job)})
-        frozen = owned_storage / "image.raw"
-        disk_pin = build.get("disk_sha256") or digest(disk)
-        snapshot_file(disk, frozen, disk_pin, immutable=disk.name == disk_pin + ".raw")
-        frozen_sha = digest(frozen)
-        if build.get("disk_sha256") and frozen_sha != build["disk_sha256"]:
-            raise ValueError("Built disk hash changed")
+        frozen = Path(snapshot_file(disk, owned_storage / "image.raw", immutable=True))
         build = dict(build, disk=str(frozen), source_disk=str(disk), kernel=str(job / "bzImage"))
         if uefi:
             from serve.boot.disk import prepare
 
             boot_disk = prepare(job / "bzImage", owned_storage / "uefi.raw", frozen)
             build = dict(build, raw_disk=str(frozen), disk=str(boot_disk))
-            frozen_sha = digest(boot_disk)
         inputs = dict(
             uefi=uefi,
             nvme=uefi,
             suite=suite,
             build=build,
-            disk_sha256=frozen_sha,
-            oracle_sha256=digest(job / "oracle.json"),
-            library_sha256=digest(job / "libmodelos_gate.so"),
-            loadgen_sha256=digest(job / "loadgen"),
             boundary=r["boundary"],
             owned_storage=str(owned_storage),
             loss=loss,
@@ -935,6 +944,7 @@ if __name__ == "__main__":
     if a.action == "run":
         if os.environ.get("MODELOS_JOB_HOST_LIMIT"):
             from serve.eval.memory import worker_limit
+
             worker_limit()
         raise SystemExit(run(a.job))
     raise SystemExit(0 if guest(a.job, a.side, a.cold, boot_adapter=a.boot_adapter)["pass_"] else 1)

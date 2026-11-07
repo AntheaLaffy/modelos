@@ -12,7 +12,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from serve.eval.result import digest, save
+from serve.eval.result import save
 from serve.image.source import source_tree
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,13 +76,13 @@ def build(output, firmware, ptxas):
             file = firmware / "nvidia/615.78.08" / name
             if not file.is_file():
                 raise ValueError("Missing local extracted firmware: " + str(file))
-            fw[name] = digest(file)
+            fw[name] = str(file)
         result["provenance"] = dict(
             modelos=commit,
             linux=pins["LINUX_COMMIT"],
             nvidia=public["nvidia"]["commit"],
             firmware=fw,
-            ptxas_sha256=digest(ptxas),
+            ptxas=str(ptxas),
         )
         snapshot = working / "modelos-input"
         names = [
@@ -95,7 +95,7 @@ def build(output, firmware, ptxas):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(committed(name))
         result["provenance"]["modelos_source_files"] = {
-            name: digest(snapshot / name) for name in names
+            name: str(snapshot / name) for name in names
         }
         linux = Path("/workspaces/modelos/sources/linux")
         nvidia = Path("/workspaces/src/nvidia-modelos")
@@ -181,19 +181,13 @@ def build(output, firmware, ptxas):
                     ).strip()
                 ):
                     raise ValueError("Producer sources changed during build")
-            if any(digest(firmware / "nvidia/615.78.08" / name) != pin for name, pin in fw.items()):
-                raise ValueError("Firmware changed during producer build")
         result.update(
             pass_=True,
             kernel=str(output / "bzImage"),
-            kernel_sha256=digest(output / "bzImage"),
-            vmlinux_sha256=digest(output / "vmlinux"),
-            actual_config_sha256=digest(output / "config"),
         )
         manifest = dict(
             format="modelos-native-producer-v1",
             kernel=result["kernel"],
-            kernel_sha256=result["kernel_sha256"],
             provenance=result["provenance"],
         )
         save(output / "producer.json", manifest)

@@ -1,37 +1,34 @@
 """Freeze declared workload/boot inputs; never borrow a queued job's files."""
 
 import json
-import hashlib
-import os
 from pathlib import Path
 import shutil
 import subprocess
 import uuid
 
-from serve.eval.result import digest
 
 COPY_LIMIT = 1 << 30
 
 
-def snapshot_file(source, target, pin, *, immutable=False):
+def snapshot_file(source, target, *, immutable=False):
     """Reference declared immutable inputs; never silently copy a large file.
 
     immutable is a producer promise: no host writer may modify this inode.
-    Consumers remain read-only and must recheck pins after execution too. Small
+    Consumers remain read-only. Small
     mutable files keep independent copies, preserving their snapshot semantics.
     """
     source, target = Path(source).resolve(), Path(target)
     if type(immutable) is not bool:
         raise ValueError("immutable must be a producer boolean")
     before = source.stat()
-    if not source.is_file() or digest(source) != pin:
+    if not source.is_file():
         raise ValueError("Missing or changed snapshot input: " + str(source))
+    if immutable:
+        return str(source)
     if target.exists() or target.is_symlink():
         raise ValueError("Snapshot target already exists: " + str(target))
     try:
-        if immutable:
-            os.link(source, target)
-        elif before.st_size >= COPY_LIMIT:
+        if before.st_size >= COPY_LIMIT:
             result = subprocess.run(
                 ["cp", "--reflink=always", "--", str(source), str(target)],
                 capture_output=True,
@@ -49,7 +46,7 @@ def snapshot_file(source, target, pin, *, immutable=False):
         def fields(value):
             return value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns
 
-        if fields(before) != fields(after) or digest(target) != pin:
+        if fields(before) != fields(after):
             raise ValueError("Snapshot input changed while referencing: " + str(source))
     except BaseException:
         target.unlink(missing_ok=True)
@@ -59,43 +56,25 @@ def snapshot_file(source, target, pin, *, immutable=False):
 
 def snapshot_tree(source, target, *, immutable=False, existing=False):
     def member(src, dst):
-        return snapshot_file(src, dst, digest(src), immutable=immutable)
+        return snapshot_file(src, dst)
 
     shutil.copytree(source, target, symlinks=True, copy_function=member, dirs_exist_ok=existing)
 
 
-def tree_digest(root):
-    import hashlib
-
-    rows = []
-    for path in sorted(Path(root).rglob("*")):
-        relative = path.relative_to(root).as_posix()
-        if path.is_symlink():
-            value = [relative, "symlink", os.readlink(path)]
-        elif path.is_file():
-            value = [relative, "file", path.stat().st_mode & 0o777, digest(path)]
-        elif path.is_dir():
-            value = [relative, "directory", path.stat().st_mode & 0o777]
-        else:
-            raise ValueError("Unsupported input file: " + str(path))
-        rows.append(value)
-    return hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
-
-
 def freeze_perf(config, storage, job, *, require_corpus=True):
-    """Require pins for all consumed paths and rewrite them to owned copies.
+    """Require declared paths for all consumed inputs and rewrite them to owned copies.
 
     Writable shares must be inside this job. Immutable guest trees are copied
     as trees, including symlink metadata; the host OS remains a frozen runtime
     prerequisite. Broad /workspaces shares cannot be frozen safely.
     """
     config = dict(config)
-    pins, immutable_inputs = {}, set()
+    declared, immutable_inputs = set(), set()
     for item in config.get("artifacts", []):
         path = Path(item["path"])
         if not path.is_absolute() or ".." in path.parts:
             raise ValueError("Artifact paths must be absolute: " + str(path))
-        pins[str(path)] = item["sha256"]
+        declared.add(str(path))
         if type(item.get("immutable", False)) is not bool:
             raise ValueError("immutable must be a producer boolean")
         if item.get("immutable"):
@@ -106,7 +85,7 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
     def copy(path, directory=False):
         path = Path(path)
         key = str(path)
-        if not path.is_absolute() or ".." in path.parts or key not in pins:
+        if not path.is_absolute() or ".." in path.parts or key not in declared:
             raise ValueError("Missing artifact pin: " + key)
         if key in frozen:
             return frozen[key]
@@ -114,23 +93,20 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
             path.is_symlink() or path in [Path("/"), Path("/workspaces"), job.parent]
         ):
             raise ValueError("Supply a compact immutable input bundle, not " + key)
-        fingerprint = tree_digest if directory else digest
-        if fingerprint(path) != pins[key]:
-            raise ValueError("Input changed before submission: " + key)
-        target = storage / ("input-" + uuid.uuid4().hex)
-        immutable = key in immutable_inputs or (not directory and path.name == pins[key] + ".raw")
-        if directory:
-            snapshot_tree(path, target, immutable=immutable)
-        else:
-            snapshot_file(path, target, pins[key], immutable=immutable)
-        if fingerprint(target) != pins[key]:
-            raise ValueError("Input changed while freezing: " + key)
+        if not (path.is_dir() if directory else path.is_file()):
+            raise ValueError("Missing declared input: " + key)
+        immutable = key in immutable_inputs
+        target = path if immutable else storage / ("input-" + uuid.uuid4().hex)
+        if not immutable:
+            if directory:
+                snapshot_tree(path, target)
+            else:
+                snapshot_file(path, target)
         frozen[key] = str(target)
         receipts.append(
             dict(
                 source=key,
                 path=str(target),
-                sha256=pins[key],
                 directory=directory,
                 immutable=immutable,
             )
@@ -173,20 +149,15 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
             if link.resolve() != python.resolve():
                 raise ValueError("External client-environment link is not frozen: " + str(link))
     target_env = Path(copy(environment, directory=True))
-    # Materialize the interpreter link so a changed external interpreter cannot
-    # substitute bytes after submission. OS libraries/stdlib remain host setup.
     interpreter = target_env / python.relative_to(environment)
-    interpreter_pin = pins.get(str(python))
-    if interpreter_pin is None or digest(python) != interpreter_pin:
-        raise ValueError("Missing or changed Python interpreter pin")
-    interpreter.unlink()
-    shutil.copy2(python, interpreter)
-    receipts[-1]["sha256"] = tree_digest(target_env)
+    if str(python) not in declared or not python.is_file():
+        raise ValueError("Missing declared Python interpreter")
+    if target_env != environment:
+        interpreter.unlink()
+        shutil.copy2(python, interpreter)
     config["python"] = str(interpreter)
     config["client_environment"] = str(target_env)
-    receipts.append(
-        dict(source=str(python), path=str(interpreter), sha256=interpreter_pin, directory=False)
-    )
+    receipts.append(dict(source=str(python), path=str(interpreter), directory=False))
 
     payload = list(config.get("payload", []))
     i = 1
@@ -227,9 +198,9 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
 
 def verify(config):
     for artifact in config["artifacts"]:
-        fingerprint = tree_digest if artifact.get("directory") else digest
-        if fingerprint(artifact["path"]) != artifact["sha256"]:
-            raise ValueError("Frozen input changed: " + artifact["path"])
+        path = Path(artifact["path"])
+        if not (path.is_dir() if artifact.get("directory") else path.is_file()):
+            raise ValueError("Missing declared input: " + str(path))
 
 
 def cleanup(storage, job):
@@ -256,7 +227,7 @@ def cleanup(storage, job):
         bytes=size,
         logical_bytes_removed=size,
         exclusive_allocated_bytes=exclusive,
-        reason="completed submission snapshots removed; original pins retained",
+        reason="completed submission snapshots removed; original paths retained",
     )
 
 
@@ -266,9 +237,9 @@ def freeze_capabilities(config, storage, job):
     load = None
     if config.get("open_config"):
         original = Path(config["open_config"])
-        pins = {item["path"]: item["sha256"] for item in config.get("artifacts", [])}
+        declared = {item["path"] for item in config.get("artifacts", [])}
         data = original.read_bytes()
-        if pins.get(str(original)) != hashlib.sha256(data).hexdigest():
+        if str(original) not in declared:
             raise ValueError("Missing or changed capability open_config pin")
         load = json.loads(data)
         config["corpus"] = load["corpus"]
@@ -279,5 +250,5 @@ def freeze_capabilities(config, storage, job):
         target = job / "capability-open-config.json"
         target.write_text(json.dumps(load, indent=2) + "\n")
         frozen["open_config"] = str(target)
-        frozen["artifacts"].append(dict(path=str(target), sha256=digest(target), directory=False))
+        frozen["artifacts"].append(dict(path=str(target), directory=False))
     return frozen

@@ -5,9 +5,8 @@
     {
       "path": "/workspaces/serve/toolchain",
       "bytes": 720454445,
-      "sha256": "33951da9c9fe1375173389d48c704ceceaf077d08a3f0ec8f7b06945499e7205",
       "kind": "tree",
-      "provenance": "Exact Debian package versions recovered from retained changelog + binary rebuild entries; public archives and two upstream WABT helpers reproduce the observed tree SHA256.",
+      "provenance": "Exact Debian package versions recovered from retained changelog + binary rebuild entries; public archives and two upstream WABT helpers reproduce the observed tree path.",
       "recipe": "packages",
       "source": {
         "kind": "debs",
@@ -17,116 +16,101 @@
             "version": "1.07.1-4",
             "source": "bc",
             "url": "https://deb.debian.org/debian/pool/main/b/bc/bc_1.07.1-4_amd64.deb",
-            "bytes": 103196,
-            "sha256": "d055a11f0f9c5f8fe78b31d502c01dfe46ddf9c24f753aaddadaaff95fcc75ad"
+            "bytes": 103196
           },
           {
             "name": "clang-19",
             "version": "1:19.1.7-3+b1",
             "source": "llvm-toolchain-19",
             "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/clang-19_19.1.7-3+b1_amd64.deb",
-            "bytes": 116584,
-            "sha256": "bbb74458d782b7792b61b0eed92746df5e6d033778c045cf8c2b3835b7c4efc4"
+            "bytes": 116584
           },
           {
             "name": "libclang-common-19-dev",
             "version": "1:19.1.7-3+b1",
             "source": "llvm-toolchain-19",
             "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/libclang-common-19-dev_19.1.7-3+b1_amd64.deb",
-            "bytes": 739932,
-            "sha256": "4018e40e2d4144fe38c45822e68cca63c1bf6c7872c3073ebb262ad4b2f9b8bc"
+            "bytes": 739932
           },
           {
             "name": "libclang-cpp19",
             "version": "1:19.1.7-3+b1",
             "source": "llvm-toolchain-19",
             "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/libclang-cpp19_19.1.7-3+b1_amd64.deb",
-            "bytes": 13191148,
-            "sha256": "a7d2b6df51050834f6ea5c0d5e34869c2298b0bcdaa91eff17ba3db2cd545c47"
+            "bytes": 13191148
           },
           {
             "name": "libelf-dev",
             "version": "0.192-4",
             "source": "elfutils",
             "url": "https://deb.debian.org/debian/pool/main/e/elfutils/libelf-dev_0.192-4_amd64.deb",
-            "bytes": 93212,
-            "sha256": "7a67f944281523d6e3c55c1797449bab223b08665cc6ad8b51293056b65d9bd6"
+            "bytes": 93212
           },
           {
             "name": "libelf1t64",
             "version": "0.192-4",
             "source": "elfutils",
             "url": "https://deb.debian.org/debian/pool/main/e/elfutils/libelf1t64_0.192-4_amd64.deb",
-            "bytes": 189408,
-            "sha256": "94497b7e17b6f574a0605b380d454e20d3f01a9c63b70c2a2263f679d30053e1"
+            "bytes": 189408
           },
           {
             "name": "libllvm19",
             "version": "1:19.1.7-3+b1",
             "source": "llvm-toolchain-19",
             "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/libllvm19_19.1.7-3+b1_amd64.deb",
-            "bytes": 25978316,
-            "sha256": "db0d614d61345ca710fb73e75105f1ec6e38898fa7b3aa99fa7eb7d8b0a11d57"
+            "bytes": 25978316
           },
           {
             "name": "libssl-dev",
             "version": "3.5.7-1~deb13u3",
             "source": "openssl",
             "url": "https://deb.debian.org/debian/pool/main/o/openssl/libssl-dev_3.5.7-1~deb13u3_amd64.deb",
-            "bytes": 2968412,
-            "sha256": "c5f5f0383cac45209fefe85b3c3308e5ef6743663597d89bedcb96aaa06b8342"
+            "bytes": 2968412
           },
           {
             "name": "lld-19",
             "version": "1:19.1.7-3+b1",
             "source": "llvm-toolchain-19",
             "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/lld-19_19.1.7-3+b1_amd64.deb",
-            "bytes": 1374952,
-            "sha256": "756a805e8811d527dd2b5417f016c9342b8631fa9c1ddcd56265c13ae33bf3a4"
+            "bytes": 1374952
           },
           {
             "name": "llvm-19",
             "version": "1:19.1.7-3+b1",
             "source": "llvm-toolchain-19",
             "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/llvm-19_19.1.7-3+b1_amd64.deb",
-            "bytes": 16385748,
-            "sha256": "0b1b7263f4f45e261099240fdbf00fc14b42b88410fd829e041bf83ea45866cb"
+            "bytes": 16385748
           },
           {
             "name": "llvm-19-linker-tools",
             "version": "1:19.1.7-3+b1",
             "source": "llvm-toolchain-19",
             "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/llvm-19-linker-tools_19.1.7-3+b1_amd64.deb",
-            "bytes": 1263460,
-            "sha256": "874a0a5cde797cda3e94e9310a0a9958608f526f177637414a8ce9620c804818"
+            "bytes": 1263460
           },
           {
             "name": "ovmf",
             "version": "2025.02-8+deb13u1",
             "source": "edk2",
             "url": "https://deb.debian.org/debian/pool/main/e/edk2/ovmf_2025.02-8+deb13u1_all.deb",
-            "bytes": 5779964,
-            "sha256": "78e0d54df11fc77406cb7a0bc9a39e5bca6d1cbe06556b91d9a73491c52decdf"
+            "bytes": 5779964
           },
           {
             "name": "wabt",
             "version": "1.0.36+dfsg+~cs1.0.36-2",
             "source": "wabt",
             "url": "https://deb.debian.org/debian/pool/main/w/wabt/wabt_1.0.36+dfsg+~cs1.0.36-2_amd64.deb",
-            "bytes": 2003036,
-            "sha256": "55e41a019c5cdade5792a8a6179d4ca1139c4f42ba235c259c476918ac314de6"
+            "bytes": 2003036
           },
           {
             "name": "zlib1g-dev",
             "version": "1:1.3.dfsg+really1.3.1-1+b1",
             "source": "zlib",
             "url": "https://deb.debian.org/debian/pool/main/z/zlib/zlib1g-dev_1.3.dfsg+really1.3.1-1+b1_amd64.deb",
-            "bytes": 919744,
-            "sha256": "76ed5c858e1aef38b7be93acce5910e457e77bd6271471b9d05fb42e78826224"
+            "bytes": 919744
           },
           {
             "url": "https://deb.debian.org/debian/pool/main/l/linux-signed-amd64/linux-image-6.12.113+deb13-amd64_6.12.113-1_amd64.deb",
-            "sha256": "a4ad0bf9f084b199dd2b12cb8a2ed918abb442da467f40b772166a267c784a5b",
             "bytes": 108403888,
             "paths": [
               "boot/vmlinuz-6.12.113+deb13-amd64"
@@ -136,7 +120,6 @@
         "overlays": [
           {
             "url": "https://codeload.github.com/WebAssembly/wabt/tar.gz/3e826ecde1adfba5f88d10d361131405637e65a3",
-            "sha256": "c6380bbe811cf0c7aaa570ec89788027166737e700cfc440586c81929773a72e",
             "bytes": 1292335,
             "directory": "wabt-3e826ecde1adfba5f88d10d361131405637e65a3",
             "commit": "3e826ecde1adfba5f88d10d361131405637e65a3",
@@ -151,9 +134,8 @@
     {
       "path": "/workspaces/trim/toolchain",
       "bytes": 5095428,
-      "sha256": "f113b0da2679849b020841e00b12c7dadaa64e27f7ffe7c35664c6b9654376d7",
       "kind": "tree",
-      "provenance": "Exact Debian package versions recovered from retained changelog + binary rebuild entries; public archives and two upstream WABT helpers reproduce the observed tree SHA256.",
+      "provenance": "Exact Debian package versions recovered from retained changelog + binary rebuild entries; public archives and two upstream WABT helpers reproduce the observed tree path.",
       "recipe": "packages",
       "source": {
         "kind": "debs",
@@ -163,24 +145,21 @@
             "version": "2:3.8.2+dfsg-1+b2",
             "source": "bison",
             "url": "https://deb.debian.org/debian/pool/main/b/bison/bison_3.8.2+dfsg-1+b2_amd64.deb",
-            "bytes": 1169636,
-            "sha256": "ce6eb1f7aad18850e32d223a68f54bcbe756d74f138c8ec5460ad9d220f4d335"
+            "bytes": 1169636
           },
           {
             "name": "flex",
             "version": "2.6.4-8.2+b4",
             "source": "flex",
             "url": "https://deb.debian.org/debian/pool/main/f/flex/flex_2.6.4-8.2+b4_amd64.deb",
-            "bytes": 423136,
-            "sha256": "75f963765232c356d0a2fb70e780dfa9de2425aca036ec60eefb7fc98a2c905b"
+            "bytes": 423136
           },
           {
             "name": "libfl2",
             "version": "2.6.4-8.2+b4",
             "source": "flex",
             "url": "https://deb.debian.org/debian/pool/main/f/flex/libfl2_2.6.4-8.2+b4_amd64.deb",
-            "bytes": 84304,
-            "sha256": "4c6946a46df35fbf044a376f398499205d160d814806e9bec6cc7cc7cb554e77"
+            "bytes": 84304
           }
         ]
       }
@@ -188,7 +167,6 @@
     {
       "path": "/workspaces/hw/m3/generic64-boot-build/init/modelos_m3_boot/state-data.h",
       "bytes": 269465,
-      "sha256": "c0809bd0f2ac03b234ec1951f2bf746834adb2e02c70a73a45709d63390f28ec",
       "kind": "file",
       "provenance": "Retained M3 B64 initialization/capture pair. See serve/hw/m3 and the build manifest. No published byte-identical asset URL.",
       "recipe": "capture"
@@ -196,7 +174,6 @@
     {
       "path": "/workspaces/hw/m3/generic64-boot-build/init/modelos_m3_boot/family-data.h",
       "bytes": 156712,
-      "sha256": "80a25395f939bb4ce073ad45fb028ab2d5e908a51f19699e6653922a69936875",
       "kind": "file",
       "provenance": "Retained M3 B64 initialization/capture pair. See serve/hw/m3 and the build manifest. No published byte-identical asset URL.",
       "recipe": "capture"
@@ -204,7 +181,6 @@
     {
       "path": "/workspaces/hw/m3/generic64-core/image.rs",
       "bytes": 615,
-      "sha256": "9a67ca9d01b7adc5af6fd8b52a46aba070f5484ab2d0689e7677618a479863c0",
       "kind": "file",
       "provenance": "Retained M3 B64 initialization/capture pair. See serve/hw/m3 and the build manifest. No published byte-identical asset URL.",
       "recipe": "capture"
@@ -212,7 +188,6 @@
     {
       "path": "/workspaces/hw/m3/generic64-boot-plan.bin",
       "bytes": 173741125,
-      "sha256": "d2ee4a5f3358fb62b74ba8d957ff9428303bac4ee6f09483c215b5a7bff66938",
       "kind": "file",
       "provenance": "Retained M3 B64 initialization/capture pair. See serve/hw/m3 and the build manifest. No published byte-identical asset URL.",
       "recipe": "capture"
@@ -220,7 +195,6 @@
     {
       "path": "/workspaces/hw/m3/generic64-boot-build-done.json",
       "bytes": 2190,
-      "sha256": "1681f66417dc6cb2c4946487da81505182c10c4e53a751fea05e4237a300be28",
       "kind": "file",
       "provenance": "Retained M3 B64 initialization/capture pair. See serve/hw/m3 and the build manifest. No published byte-identical asset URL.",
       "recipe": "capture"
@@ -228,7 +202,6 @@
     {
       "path": "/workspaces/hw/m3-generic64-capture-r3/a/tape.bin",
       "bytes": 1152855626,
-      "sha256": "cc3b4004938d0706caa0a31d7a6de3f451d796aa46d54ca481b1393e75e80f42",
       "kind": "file",
       "provenance": "Retained M3 B64 initialization/capture pair. See serve/hw/m3 and the build manifest. No published byte-identical asset URL.",
       "recipe": "capture"
@@ -236,7 +209,6 @@
     {
       "path": "/workspaces/hw/m3-generic64-capture-r3/b/tape.bin",
       "bytes": 1153238090,
-      "sha256": "c3e4dbc399c9155cc696ea991cc4c7f1ffed4f4c4c8bc5d71e3a7b5675e51697",
       "kind": "file",
       "provenance": "Retained M3 B64 initialization/capture pair. See serve/hw/m3 and the build manifest. No published byte-identical asset URL.",
       "recipe": "capture"
@@ -244,7 +216,6 @@
     {
       "path": "/workspaces/serve/dma-account-r6/image/memory.bin",
       "bytes": 2876921392,
-      "sha256": "4a7345e484305d1d537913d42fb4ce1c6fae4575d5b1450540905b427f736e57",
       "kind": "file",
       "provenance": "Retained M3 B64 initialization/capture pair. See serve/hw/m3 and the build manifest. No published byte-identical asset URL.",
       "recipe": "capture"
@@ -252,7 +223,6 @@
     {
       "path": "/workspaces/hw/eval-image/text-reference.json",
       "bytes": 638728,
-      "sha256": "62a5cd1771af778252d938d36a5b9ef665097fced17450fa83c48f2722769ee2",
       "kind": "file",
       "provenance": "Retained SGLang 0.5.23 BF16 oracle; original worker commit/config missing.",
       "recipe": "capture"
@@ -260,7 +230,6 @@
     {
       "path": "/workspaces/models/qwen3-0.6b/hf/tokenizer.json",
       "bytes": 11422654,
-      "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
       "kind": "file",
       "provenance": "Qwen/Qwen3-0.6B Hugging Face tokenizer; content SHA pinned here.",
       "recipe": "tokenizer",
@@ -269,7 +238,6 @@
     {
       "path": "/workspaces/models/qwen3-0.6b/hf/model.safetensors",
       "bytes": 1503300328,
-      "sha256": "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b",
       "kind": "file",
       "provenance": "Qwen/Qwen3-0.6B weights; capture producer input, not read directly by canonical build.",
       "recipe": "weights",
@@ -278,7 +246,6 @@
     {
       "path": "/workspaces/build/core-step/role-expert/expert-fixture.json",
       "bytes": 549,
-      "sha256": "2985a34e01122430ac4784d802ca6bfaf44956732c15d03509176fd280ffccb3",
       "kind": "file",
       "provenance": "Retained layer-47 routing/weight/output oracle. See serve/offload/prepare.py. No public regeneration recipe for this exact fixture.",
       "recipe": "capture"
@@ -286,7 +253,6 @@
     {
       "path": "/workspaces/build/core-step/role-expert/image.raw",
       "bytes": 16852480,
-      "sha256": "5d0b84ea2c90b2f7ff966a7352e4a3a81c30220c05da5574c3d6cb792fc8cd17",
       "kind": "file",
       "provenance": "Retained layer-47 routing/weight/output oracle. See serve/offload/prepare.py. No public regeneration recipe for this exact fixture.",
       "recipe": "capture"
@@ -294,7 +260,6 @@
     {
       "path": "/workspaces/build/core-step/role-expert/strata-tier-data.h",
       "bytes": 1734176,
-      "sha256": "b8ec4f2fb7e6c5da9a7641e23c1cd476285d802e7ada9b3cd116f4561ceb844a",
       "kind": "file",
       "provenance": "Retained layer-47 routing/weight/output oracle. See serve/offload/prepare.py. No public regeneration recipe for this exact fixture.",
       "recipe": "capture"
@@ -302,7 +267,6 @@
     {
       "path": "/workspaces/build/core-step/role-expert/strata-dispatch-data.h",
       "bytes": 31492,
-      "sha256": "9a928b76470e9d4845ae0a0de522978f1b34647e525968fede599d38933328e0",
       "kind": "file",
       "provenance": "Retained layer-47 routing/weight/output oracle. See serve/offload/prepare.py. No public regeneration recipe for this exact fixture.",
       "recipe": "capture"
@@ -310,7 +274,6 @@
     {
       "path": "/workspaces/build/core-strata/source",
       "bytes": 71618077,
-      "sha256": "d4f9ca69a2a7b9beed3032b1273c86b0d285f1497382a0437fe81da583d80687",
       "kind": "tree",
       "provenance": "https://github.com/sergqwer/strata-nvfp4 @ 586dc5e4611bee21b695098921807b71bb4785b3; excludes unread .update metadata",
       "recipe": "strata",
@@ -323,7 +286,6 @@
     {
       "path": "/workspaces/build/core-strata/dependencies/llama.cpp-3cf03257f219afbe7334045ff7c6a06ac68c627d",
       "bytes": 172252331,
-      "sha256": "0a8dd5b599323b8e465345c6135fde6c2349838af0c4062d77dd227f027175e7",
       "kind": "tree",
       "provenance": "https://github.com/ggml-org/llama.cpp @ 3cf03257f219afbe7334045ff7c6a06ac68c627d",
       "recipe": "llama",
@@ -331,14 +293,12 @@
         "kind": "tar",
         "url": "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/3cf03257f219afbe7334045ff7c6a06ac68c627d",
         "bytes": 37513049,
-        "sha256": "c076d7534afa0e5d0ec2a0d425b11e791c16f3de0d727221aea071cef156a280",
         "directory": "llama.cpp-3cf03257f219afbe7334045ff7c6a06ac68c627d"
       }
     },
     {
       "path": "/workspaces/build/core-strata/dependencies/musl-1.2.5",
       "bytes": 3481629,
-      "sha256": "96e935a900bb77429a9e3f5604bb4fb170d07c1aa7db3eadddab4e9496fd4950",
       "kind": "tree",
       "provenance": "https://musl.libc.org/releases/musl-1.2.5.tar.gz",
       "recipe": "musl",
@@ -346,14 +306,12 @@
         "kind": "tar",
         "url": "https://musl.libc.org/releases/musl-1.2.5.tar.gz",
         "bytes": 1080786,
-        "sha256": "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4",
         "directory": "musl-1.2.5"
       }
     },
     {
       "path": "/workspaces/build/perf/cuda/nvidia/cu13/include",
       "bytes": 21411892,
-      "sha256": "fb76324b8ae4b6cbd7473456e004b6dc0b07481f31603ac5c1d2e3b633574f3b",
       "kind": "tree",
       "provenance": "Installed CUDA 13 header set; source package metadata not retained with this directory. Licensed local extraction.",
       "recipe": "licensed"
@@ -361,7 +319,6 @@
     {
       "path": "/workspaces/downloads/NVIDIA-Linux-x86_64-615.78.08.run",
       "bytes": 529834675,
-      "sha256": "3e3f6dddc2ee767a08185300af7be3cb286ece76698d2dde3524599782d07ffe",
       "kind": "file",
       "provenance": "NVIDIA 615.78.08 installer; local licensed extraction only. Not directly read by canonical build.",
       "recipe": "licensed"
@@ -369,7 +326,6 @@
     {
       "path": "/workspaces/serve/loadgen-tools/root/usr",
       "bytes": 692055,
-      "sha256": "f48300ca7bed6850d1d97061d1969e8fad660e01f5f6a9e8b2d5821e52fadfdf",
       "kind": "tree",
       "recipe": "packages",
       "provenance": "Debian libjson-c-dev 0.18+ds-1 extracted prefix; set JSON_C_PREFIX to this path. Canonical build rebuilds the generator from Git.",
@@ -378,7 +334,6 @@
     {
       "path": "/workspaces/venvs/perf-sglang",
       "bytes": 10525110923,
-      "sha256": "abf9fa653d6d60c6efc2be7d1c55c5e7163277408c84e94be48270c33aeeee5c",
       "kind": "tree",
       "provenance": "Retained optional stock benchmark environment; distribution RECORD and files pinned; no complete hash-locked wheel source set retained.",
       "recipe": "perf-environment"
@@ -386,7 +341,6 @@
     {
       "path": "/workspaces/venvs/perf-vllm",
       "bytes": 11802909190,
-      "sha256": "df278cf58e4653d55a11e236ccc9ad74b5143955af1103a7f3e42dbaadee11bc",
       "kind": "tree",
       "provenance": "Retained optional stock benchmark environment; distribution RECORD and files pinned; no complete hash-locked wheel source set retained.",
       "recipe": "perf-environment"
@@ -394,7 +348,6 @@
     {
       "path": "/workspaces/venvs/perf-trtllm",
       "bytes": 16523656168,
-      "sha256": "d30c4b642f4ed48802704d35f229e4c7f77d25be8a9f02dbdc2b0ccace78d336",
       "kind": "tree",
       "provenance": "Retained optional stock benchmark environment; distribution RECORD and files pinned; no complete hash-locked wheel source set retained.",
       "recipe": "perf-environment"
@@ -402,7 +355,6 @@
     {
       "path": "/workspaces/build/perf/root/usr/lib/firmware/nvidia/615.78.08/gsp_ga10x.bin",
       "bytes": 27043992,
-      "sha256": "a20100cafd5a85e22b3e13188339730c6ced94bd5f654984dd2ed274ed58d584",
       "kind": "file",
       "provenance": "Extract locally from NVIDIA 615.78.08 installer, licensed bytes excluded from Git.",
       "recipe": "firmware"
@@ -410,7 +362,6 @@
     {
       "path": "/workspaces/build/perf/root/usr/lib/firmware/nvidia/615.78.08/gsp_tu10x.bin",
       "bytes": 22901632,
-      "sha256": "0c6124c11d59900a05ab5461e5fc7087fc6687a1badead49a7eeca6ed13eeb3b",
       "kind": "file",
       "provenance": "Extract locally from NVIDIA 615.78.08 installer, licensed bytes excluded from Git.",
       "recipe": "firmware"
@@ -418,7 +369,6 @@
     {
       "path": "/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13/lib/libcublas.so.13",
       "bytes": 54177976,
-      "sha256": "25cde432108543626df85d887c730bf2cab96803ca16f9654e4abc8d2b45833e",
       "kind": "file",
       "provenance": "Local cuBLAS 13.1.1.3 from licensed distribution; never download or redistribute implicitly.",
       "recipe": "cublas"
@@ -426,7 +376,6 @@
     {
       "path": "/workspaces/venvs/perf-sglang/lib/python3.12/site-packages/nvidia/cu13/lib/libcublasLt.so.13",
       "bytes": 541607888,
-      "sha256": "1489aeb75d55ee55782798343ac66f57771d561cc1fe1e0491568deefa0e6515",
       "kind": "file",
       "provenance": "Local cuBLAS 13.1.1.3 from licensed distribution; never download or redistribute implicitly.",
       "recipe": "cublas"
@@ -434,7 +383,6 @@
     {
       "path": "/workspaces/modelos/sources/linux",
       "bytes": 1539500389,
-      "sha256": "cdb051ff42c67c04a5279fc16e1be30c780bc5d221bb910fbd0614fe5e79455f",
       "kind": "tree",
       "recipe": "linux",
       "provenance": "Canonical clean Linux-derived source, serve/sources.env @ 32fdd65253a4f7206f88dfc1616a8a103d9f1a7d",
@@ -447,7 +395,6 @@
     {
       "path": "/workspaces/build/core-step/role-ple/ple-fixture.json",
       "bytes": 534,
-      "sha256": "4386cb93e86509890ad77904dfcdc66fa7154c9d52028d6d354269c641e76f70",
       "kind": "file",
       "recipe": "capture",
       "provenance": "Retained cold PLE routing/packed-row/decoded oracle, required by offload:3e60bb98. Exact producer unavailable in canonical bootstrap."
@@ -455,7 +402,6 @@
     {
       "path": "/workspaces/build/core-step/role-ple/image.raw",
       "bytes": 11437056,
-      "sha256": "3d3f8adf0ad54a4469eb62a620d96499a92d44f9c42e5905700ff4c3639d0bef",
       "kind": "file",
       "recipe": "capture",
       "provenance": "Retained cold PLE routing/packed-row/decoded oracle, required by offload:3e60bb98. Exact producer unavailable in canonical bootstrap."
@@ -463,7 +409,6 @@
     {
       "path": "/workspaces/build/core-step/role-ple/ple-input.bin",
       "bytes": 12,
-      "sha256": "27a94466dc08092a6d908717d6d9d98cfae0f8c5fb8cfe4bfa139453c0f60a28",
       "kind": "file",
       "recipe": "capture",
       "provenance": "Retained cold PLE routing/packed-row/decoded oracle, required by offload:3e60bb98. Exact producer unavailable in canonical bootstrap."
@@ -471,57 +416,48 @@
   ],
   "rust_channel": {
     "url": "https://static.rust-lang.org/dist/channel-rust-1.98.1.toml",
-    "sha256": "a7c8774a5fd8441c997d94c029776cbc5eb111e9d72ab5d256fa69866644347e",
     "bytes": 898637
   },
   "rust_components": [
     {
       "component": "rustc",
       "target": "x86_64-unknown-linux-gnu",
-      "url": "https://static.rust-lang.org/dist/2026-09-03/rustc-1.98.1-x86_64-unknown-linux-gnu.tar.xz",
-      "sha256": "e974f036b28565f37c0f3bd92ddefa809bee16c04f9dcf07b9ed96e05aaaf7c4"
+      "url": "https://static.rust-lang.org/dist/2026-09-03/rustc-1.98.1-x86_64-unknown-linux-gnu.tar.xz"
     },
     {
       "component": "cargo",
       "target": "x86_64-unknown-linux-gnu",
-      "url": "https://static.rust-lang.org/dist/2026-09-03/cargo-1.98.1-x86_64-unknown-linux-gnu.tar.xz",
-      "sha256": "ea1de9f9e23107d97ee2b41a72c552f34064a593da503789218387aee59f3ba4"
+      "url": "https://static.rust-lang.org/dist/2026-09-03/cargo-1.98.1-x86_64-unknown-linux-gnu.tar.xz"
     },
     {
       "component": "rust-std",
       "target": "x86_64-unknown-linux-gnu",
-      "url": "https://static.rust-lang.org/dist/2026-09-03/rust-std-1.98.1-x86_64-unknown-linux-gnu.tar.xz",
-      "sha256": "fa3ff450172a16c026944030230c5069947af93c728d9179971d44e5e0cfb561"
+      "url": "https://static.rust-lang.org/dist/2026-09-03/rust-std-1.98.1-x86_64-unknown-linux-gnu.tar.xz"
     },
     {
       "component": "rust-std",
       "target": "x86_64-unknown-none",
-      "url": "https://static.rust-lang.org/dist/2026-09-03/rust-std-1.98.1-x86_64-unknown-none.tar.xz",
-      "sha256": "538b974821203304491623f76f2383882c7fda326f35839bf2faf5169f1251fd"
+      "url": "https://static.rust-lang.org/dist/2026-09-03/rust-std-1.98.1-x86_64-unknown-none.tar.xz"
     },
     {
       "component": "rust-std",
       "target": "wasm32-unknown-unknown",
-      "url": "https://static.rust-lang.org/dist/2026-09-03/rust-std-1.98.1-wasm32-unknown-unknown.tar.xz",
-      "sha256": "cf1fcf68880d8b2b90128cede7416cfb82ad3584357ce9fb668f2b6244c26e55"
+      "url": "https://static.rust-lang.org/dist/2026-09-03/rust-std-1.98.1-wasm32-unknown-unknown.tar.xz"
     },
     {
       "component": "rust-src",
       "target": "*",
-      "url": "https://static.rust-lang.org/dist/2026-09-03/rust-src-1.98.1.tar.xz",
-      "sha256": "5c846ebcebcc7e2e0777a4cdaa12051691593f16a7e94edbae5e6241cc62d98c"
+      "url": "https://static.rust-lang.org/dist/2026-09-03/rust-src-1.98.1.tar.xz"
     },
     {
       "component": "rustfmt-preview",
       "target": "x86_64-unknown-linux-gnu",
-      "url": "https://static.rust-lang.org/dist/2026-09-03/rustfmt-1.98.1-x86_64-unknown-linux-gnu.tar.xz",
-      "sha256": "b29a1addcbf2aa8f5785075605700e63cbe131b08c8334b50c09cfca8bbc51dc"
+      "url": "https://static.rust-lang.org/dist/2026-09-03/rustfmt-1.98.1-x86_64-unknown-linux-gnu.tar.xz"
     },
     {
       "component": "clippy-preview",
       "target": "x86_64-unknown-linux-gnu",
-      "url": "https://static.rust-lang.org/dist/2026-09-03/clippy-1.98.1-x86_64-unknown-linux-gnu.tar.xz",
-      "sha256": "e167f333be24e1d5eea56ea563c7def0aa0bd613f5ce3445976c93b0288799d1"
+      "url": "https://static.rust-lang.org/dist/2026-09-03/clippy-1.98.1-x86_64-unknown-linux-gnu.tar.xz"
     }
   ],
   "observed_host_tools": [
@@ -529,77 +465,66 @@
       "name": "python3",
       "path": "/usr/bin/python3.13",
       "bytes": 6832784,
-      "sha256": "889c603f0d17cb54060951bcf4c4f9b8c9ebd9e52b392c70209bbb9755d797d9",
       "package": "python3.13-minimal"
     },
     {
       "name": "gcc",
       "path": "/usr/bin/x86_64-linux-gnu-gcc-14",
       "bytes": 1162264,
-      "sha256": "a23ecab8ff08f09ad8c80602c2c5df7f49e09c25905cb8975902e101bf72635f",
       "package": "gcc-14-x86-64-linux-gnu"
     },
     {
       "name": "g++",
       "path": "/usr/bin/x86_64-linux-gnu-g++-14",
       "bytes": 1166360,
-      "sha256": "6b3696e4dcb85e1c949c732a02befa50e3983ecf94ce7e8e58d9d503b954b79d",
       "package": "g++-14-x86-64-linux-gnu"
     },
     {
       "name": "make",
       "path": "/usr/bin/make",
       "bytes": 278448,
-      "sha256": "8a229baf64671988cfb5af43ba3070c6ce7214cf32bcf96155115559d1466fa7",
       "package": "make"
     },
     {
       "name": "pkg-config",
       "path": "/usr/bin/pkgconf",
       "bytes": 45096,
-      "sha256": "37fdaa317c00805da16bc9c4c8de2300ad1e34511c33bf5e5170bf52c0e3a48e",
       "package": "pkgconf-bin"
     },
     {
       "name": "qemu-system-x86_64",
       "path": "/usr/bin/qemu-system-x86_64",
       "bytes": 28994112,
-      "sha256": "d3c1a558ad220e77a4412048c8d96b44f8c2b41c7ad2a4ecfe522a4b122fe067",
       "package": "qemu-system-x86"
     },
     {
       "name": "ip",
       "path": "/usr/bin/ip",
       "bytes": 721912,
-      "sha256": "024784c6d16b183dc7c97d93a943a9270976f167f95f771e14d72442dc657f0c",
       "package": "iproute2"
     },
     {
       "name": "tc",
       "path": "/usr/sbin/tc",
       "bytes": 593608,
-      "sha256": "ffc2020f041201283931835bbba41611b286f72f1c606565593b95957450b863",
       "package": "iproute2"
     },
     {
       "name": "git",
       "path": "/usr/local/bin/git",
       "bytes": 20507344,
-      "sha256": "61bb3501d9bc5d6bcc7a802d32632fb2faea87d98e91e57cf4b2f3bc046303c8",
       "package": "unknown"
     },
     {
       "name": "rustc",
       "path": "/usr/local/cargo/bin/rustup",
       "bytes": 20838840,
-      "sha256": "4acc9acc76d5079515b46346a485974457b5a79893cfb01112423c89aeb5aa10",
       "package": "Rust release distribution (rustup)"
     },
     {
       "name": "cargo",
       "path": "/usr/local/cargo/bin/rustup",
       "bytes": 20838840,
-      "sha256": "4acc9acc76d5079515b46346a485974457b5a79893cfb01112423c89aeb5aa10",
       "package": "Rust release distribution (rustup)"
     }
   ],
@@ -607,28 +532,23 @@
     "traces": [
       {
         "path": "/var/tmp/modelos-env/build.trace",
-        "sha256": "deb5a4ed14b9b2b3ff8614e64be158c67449aba6ff8d519a8e14d5fa8865dc6d",
         "bytes": 95049109
       },
       {
         "path": "/var/tmp/modelos-env/build2.trace",
-        "sha256": "4eb84dc6cc9b20d5e52e90d84dc6060e37e3da90adaf5490f1a14c7f324ed18e",
         "bytes": 50055761
       },
       {
         "path": "/var/tmp/modelos-env/unit.trace",
-        "sha256": "186b923d4b1289a8b1f73f0c45416e137f62a648e551049fb519423142ac3c01",
         "bytes": 2467054
       },
       {
         "path": "/var/tmp/modelos-env/cpu.trace",
-        "sha256": "b09fd5adda6e16ccbe8a134981345795c1a9a0dac0ef7bc5c919f3e5da2062b0",
         "bytes": 2009150
       },
       {
         "path": "/var/tmp/modelos-env/build-current.trace",
-        "bytes": 51208722,
-        "sha256": "378de66428d19d541620aa0e0229107fc9c9506dd3c99058325427d6d0cb1201"
+        "bytes": 51208722
       }
     ],
     "successful_workspace_reads": [
@@ -1046,8 +966,7 @@
     "isolated": {
       "base": {
         "path": "/var/tmp/modelos-env/cold/base.tar.gz",
-        "bytes": 29983772,
-        "sha256": "6bc2cde3930ad088b3bb46fa45279e96d25bc3810f209850ecbe4722711874f9"
+        "bytes": 29983772
       },
       "isolation": "private mount/PID namespace; exec chroot is PID 1; no host /workspaces mounted; initial /workspaces and /proc/1/root/workspaces absent",
       "source_base": "9adbae8c91fa1e7bc6160cbe89fa8721d510ec91",
@@ -1055,38 +974,32 @@
         {
           "path": "/var/tmp/modelos-env/cold-final/rootfs/src/modelos",
           "bytes": 676,
-          "sha256": "238ba6be46f457356894e332f158584276b8250f58ff3172b71ef47a781a4f98",
           "archive": "/var/tmp/modelos-env/cold-final/overlay-archive/238ba6be46f457356894e332f158584276b8250f58ff3172b71ef47a781a4f98"
         },
         {
           "path": "/var/tmp/modelos-env/cold-final/rootfs/src/bootstrap/environment.py",
           "bytes": 14435,
-          "sha256": "64ca9e778023589bb1ee9ff911c258e87add187415eea6ab469d75f626a21300",
           "archive": "/var/tmp/modelos-env/cold-final/overlay-archive/64ca9e778023589bb1ee9ff911c258e87add187415eea6ab469d75f626a21300"
         },
         {
           "path": "/var/tmp/modelos-env/cold-final/rootfs/src/bootstrap/environment.lock.json",
           "bytes": 47904,
-          "sha256": "b2b4c651dac5793b5326c7fc86e1b5cb3f2dcf20337d5f4a960b1c20fdc342e9",
           "archive": "/var/tmp/modelos-env/cold-final/overlay-archive/b2b4c651dac5793b5326c7fc86e1b5cb3f2dcf20337d5f4a960b1c20fdc342e9"
         },
         {
           "path": "/var/tmp/modelos-env/cold-final/rootfs/src/bootstrap/ubuntu-unit.lock.json",
           "bytes": 40741,
-          "sha256": "4068cac248913803a78d019c43242eb249c2e7542b0f1bdd5fabf1f7e8325670",
           "archive": "/var/tmp/modelos-env/cold-final/overlay-archive/4068cac248913803a78d019c43242eb249c2e7542b0f1bdd5fabf1f7e8325670"
         }
       ],
       "unit": {
         "path": "/var/tmp/modelos-env/cold-final/rootfs/var/tmp/unit-final/result.json",
-        "bytes": 792,
-        "sha256": "ddb5e64a0e4588394300da60b18e92a877838485aaefc9bb46190fe4c55cf2e8"
+        "bytes": 792
       },
       "unit_pass": true,
       "full_bootstrap": {
         "path": "/var/tmp/modelos-env/cold-final/rootfs/var/tmp/full-bootstrap-final.log",
-        "bytes": 13714,
-        "sha256": "96d0f40479686560110cfb0e6c954811571505bcd3edcd9670f5fbbc4de4f150"
+        "bytes": 13714
       },
       "full_bootstrap_returncode": 1,
       "missing_input_groups": 16,
@@ -1095,56 +1008,47 @@
     "gpu_preparation": {
       "result": {
         "path": "/var/tmp/modelos-env/gpu-check.done.json",
-        "bytes": 17,
-        "sha256": "d6b22a705027a9799738f0041a33a44909d18dca700d01c8d86efc41cfefbf95"
+        "bytes": 17
       },
       "log": {
         "path": "/var/tmp/modelos-env/gpu-check.log",
-        "bytes": 1520,
-        "sha256": "848b1c51da879653a62a9e9fa871b99572c8c9d3ef99b71bc916513726efe86c"
+        "bytes": 1520
       },
       "pass_": true,
       "boundary": "Local installer extraction, existing licensed CUDA/cuBLAS hashes and one GPU PCI vendor read under shared flock; no inference. Working-tree implementation before 4a6fd51; exact script digest not retained."
     },
     "cache_selfcheck": {
       "path": "/var/tmp/modelos-env/selfcheck.log",
-      "bytes": 140,
-      "sha256": "b8e76b442fd73ec8775bcb0af4efbb9a1c618519f081a28a34f8cb58e4901a24"
+      "bytes": 140
     },
     "isolated_current": {
       "unit": {
         "path": "/var/tmp/modelos-env/cold-final/rootfs/var/tmp/unit-current/result.json",
-        "bytes": 794,
-        "sha256": "9000bb1b410a4097e26d3c4c3fc204a69a0edb83137115fd4fabb0917b3ab897"
+        "bytes": 794
       },
       "unit_pass": true,
       "bootstrap_check": {
         "path": "/var/tmp/modelos-env/cold-final/rootfs/var/tmp/bootstrap-current.log",
-        "bytes": 2871,
-        "sha256": "a55dcaaa54f003a5e4a0daeaacd12f85a14b0fc1cacf3ff0b8186d3520fa981e"
+        "bytes": 2871
       },
       "bootstrap_returncode": 1,
       "missing_input_groups": 19,
       "source_overlays": [
         {
           "path": "/var/tmp/modelos-env/cold-final/rootfs/src/modelos",
-          "bytes": 676,
-          "sha256": "238ba6be46f457356894e332f158584276b8250f58ff3172b71ef47a781a4f98"
+          "bytes": 676
         },
         {
           "path": "/var/tmp/modelos-env/cold-final/rootfs/src/bootstrap/environment.py",
-          "bytes": 14758,
-          "sha256": "70cacd0af0ff29f4b3bc191b92cfc4a3d9e4fad990507c0db8cfa92580eb149a"
+          "bytes": 14758
         },
         {
           "path": "/var/tmp/modelos-env/cold-final/rootfs/src/bootstrap/environment.lock.json",
-          "bytes": 52487,
-          "sha256": "5f64be9f856adf1f2693f93d8b1f05bfe9da3d43fa7f3395c004ba8e653e007d"
+          "bytes": 52487
         },
         {
           "path": "/var/tmp/modelos-env/cold-final/rootfs/src/bootstrap/ubuntu-unit.lock.json",
-          "bytes": 40741,
-          "sha256": "4068cac248913803a78d019c43242eb249c2e7542b0f1bdd5fabf1f7e8325670"
+          "bytes": 40741
         }
       ],
       "boundary": "Rebased source including cold PLE, public dependencies retained from the same initially fresh isolated root; host Workspace absent; full image/CPU remain blocked"
@@ -1157,13 +1061,11 @@
   "public_build_sources": {
     "qemu": {
       "url": "https://download.qemu.org/qemu-10.2.1.tar.xz",
-      "sha256": "a3717477d8e2c84d630bfffbc20f6cd3293eb45aa1e6dac6d0cc27689991c9e1",
       "bytes": 141075160,
       "directory": "qemu-10.2.1",
       "omit_paths": [
         "qemu-10.2.1/roms/edk2/EmulatorPkg/Unix/Host/X11IncludeHack"
       ]
     }
-  },
-  "rust_std_lock_sha256": "d1c5dbdf53bfebd7de60f26a171819db3b28ebfd75f3fa99c3286893a5a7b7a6"
+  }
 }

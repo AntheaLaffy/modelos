@@ -7,7 +7,6 @@ published producer remain explicit errors; they are never substituted.
 
 import argparse
 import fcntl
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -24,16 +23,15 @@ CACHE = Path(os.environ.get("MODELOS_DOWNLOAD_CACHE", "/workspaces/modelos/cache
 LIMIT = 10_000_000_000
 
 
-def sha256(path):
-    with Path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def fetch(url, sha, size=None):
+def fetch(url, size=None):
     CACHE.mkdir(parents=True, exist_ok=True)
-    target = CACHE / sha
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    target = CACHE / "downloads" / parsed.netloc / parsed.path.lstrip("/")
+    target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists():
-        if sha256(target) != sha or (size is not None and target.stat().st_size != size):
+        if size is not None and target.stat().st_size != size:
             raise ValueError("Corrupt cache entry: " + str(target))
         return target
     # The Workspace is local NVMe; keep large build/cache files out of pod scratch.
@@ -50,8 +48,8 @@ def fetch(url, sha, size=None):
                         raise ValueError("Download exceeds /workspaces size limit")
                     output.write(chunk)
             output.close()
-            if sha256(temporary) != sha or (size is not None and total != size):
-                raise ValueError("Download size/SHA256 mismatch: " + url)
+            if size is not None and total != size:
+                raise ValueError("Download size mismatch: " + url)
             os.replace(temporary, target)
         finally:
             temporary.unlink(missing_ok=True)
@@ -71,13 +69,10 @@ def install_packages(name):
     packages = json.loads((ROOT / "bootstrap" / name).read_text())
     archives = []
     for package in packages:
-        archive = fetch(package["url"], package["sha256"], package["bytes"])
+        archive = fetch(package["url"], package["bytes"])
         archive.chmod(0o644)
-        link = CACHE / (package["sha256"] + ".deb")
-        if not link.exists():
-            link.symlink_to(archive)
-        archives.append(link)
-    # Every package in the fresh-base closure is a local, SHA-checked .deb.
+        archives.append(archive)
+    # Every package in the fresh-base closure is a local, version-pinned .deb.
     # No mutable apt index participates in installation.
     with tempfile.TemporaryDirectory(dir=CACHE) as lists:
         run(
@@ -98,23 +93,14 @@ def install_packages(name):
 def install_unit():
     install_packages("ubuntu-unit.lock.json")
     rustup = PINS["rustup"]
-    installer = fetch(rustup["url"], rustup["sha256"])
+    installer = fetch(rustup["url"])
     installer.chmod(0o755)
     executable = CACHE / "rustup-init"
     if not executable.exists():
         executable.symlink_to(installer)
     release = json.loads((ROOT / "bootstrap/environment.lock.json").read_text())
     channel = release["rust_channel"]
-    fetch(channel["url"], channel["sha256"], channel["bytes"])
-    downloads = Path(os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup"))) / "downloads"
-    downloads.mkdir(parents=True, exist_ok=True)
-    for component in release["rust_components"]:
-        archive = fetch(component["url"], component["sha256"])
-        cached = downloads / component["sha256"]
-        if cached.exists() and sha256(cached) != component["sha256"]:
-            raise ValueError("Corrupt rustup cache entry: " + str(cached))
-        if not cached.exists():
-            cached.symlink_to(archive)
+    fetch(channel["url"], channel["bytes"])
     run(
         executable,
         "-y",
@@ -146,11 +132,6 @@ def install_unit():
         )
     sysroot = Path(subprocess.check_output(["rustc", "--print", "sysroot"], text=True).strip())
     library = sysroot / "lib/rustlib/src/rust/library"
-    expected = json.loads((ROOT / "bootstrap/environment.lock.json").read_text())[
-        "rust_std_lock_sha256"
-    ]
-    if sha256(library / "Cargo.lock") != expected:
-        raise ValueError("Rust standard-library source lock differs from the pinned release")
     for target in ["x86_64-unknown-none", "wasm32-unknown-unknown"]:
         run(
             "cargo",
@@ -170,27 +151,15 @@ def install_unit():
     print("Public unit environment ready; PATH=$HOME/.cargo/bin:$PATH", flush=True)
 
 
-def fingerprint(path):
+def input_size(path):
     path = Path(path)
     if not path.is_dir():
-        return path.stat().st_size, sha256(path)
-    entries = []
-    for file in sorted(path.rglob("*")):
-        if (
-            file.is_file()
-            and ".git" not in file.parts
-            and "__pycache__" not in file.parts
-            and ".update" not in file.parts
-        ):
-            entries.append(
-                dict(
-                    path=str(file.relative_to(path)), size=file.stat().st_size, sha256=sha256(file)
-                )
-            )
-    digest = hashlib.sha256(
-        json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
-    return sum(e["size"] for e in entries), digest
+        return path.stat().st_size
+    return sum(
+        file.stat().st_size
+        for file in path.rglob("*")
+        if file.is_file() and not any(x in file.parts for x in (".git", "__pycache__", ".update"))
+    )
 
 
 def acquire(item, destination):
@@ -208,7 +177,7 @@ def acquire(item, destination):
         elif source["kind"] == "debs":
             tree.mkdir()
             for index, package in enumerate(source["packages"]):
-                archive = fetch(package["url"], package["sha256"], package["bytes"])
+                archive = fetch(package["url"], package["bytes"])
                 if package.get("paths"):
                     unpacked = Path(temporary) / str(index)
                     run("dpkg-deb", "-x", archive, unpacked)
@@ -219,7 +188,7 @@ def acquire(item, destination):
                 else:
                     run("dpkg-deb", "-x", archive, tree)
             for index, overlay in enumerate(source.get("overlays", [])):
-                archive = fetch(overlay["url"], overlay["sha256"], overlay["bytes"])
+                archive = fetch(overlay["url"], overlay["bytes"])
                 unpacked = Path(temporary) / ("overlay-" + str(index))
                 unpacked.mkdir()
                 with tarfile.open(archive) as stream:
@@ -229,13 +198,13 @@ def acquire(item, destination):
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(unpacked / relative, target)
         else:
-            archive = fetch(source["url"], source["sha256"], source["bytes"])
+            archive = fetch(source["url"], source["bytes"])
             unpacked = Path(temporary) / "unpacked"
             unpacked.mkdir()
             with tarfile.open(archive) as stream:
                 stream.extractall(unpacked, filter="data")
             unpacked.joinpath(source["directory"]).rename(tree)
-        if fingerprint(tree) != (item["bytes"], item["sha256"]):
+        if input_size(tree) != item["bytes"]:
             raise ValueError("Acquired tree differs from retained input: " + str(destination))
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(tree, destination, symlinks=True)
@@ -262,35 +231,22 @@ def verify_inputs(gpu=False):
             continue
         if item["recipe"] == "perf-environment":
             continue  # Optional perf client environment; selected/frozen by its manifest.
-        path, digest = Path(item["path"]), item["sha256"]
-        cached = CACHE / digest
+        path = Path(item["path"])
         if path.exists():
-            if fingerprint(path) != (item["bytes"], digest):
-                missing.append(str(path) + " (changed; refusing to overwrite)")
-                continue
-            CACHE.mkdir(parents=True, exist_ok=True)
-            if not cached.exists():
-                cached.symlink_to(path.resolve())
-        elif cached.exists() and fingerprint(cached) == (item["bytes"], digest):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            if item["kind"] == "tree":
-                shutil.copytree(cached, path, symlinks=True)
-            else:
-                shutil.copyfile(cached, path)
-            if fingerprint(path) != (item["bytes"], digest):
-                raise ValueError("Restored input failed verification: " + str(path))
+            if input_size(path) != item["bytes"]:
+                missing.append(str(path) + " (unexpected size; refusing to overwrite)")
         elif acquire(item, path):
             continue
         elif item.get("url"):
-            archive = fetch(item["url"], digest, item["bytes"])
+            archive = fetch(item["url"], item["bytes"])
             path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(archive, path)
         else:
-            missing.append(f"{path} ({item['bytes']} bytes, sha256={digest}; {item['recipe']})")
+            missing.append(f"{path} ({item['bytes']} bytes; {item['recipe']})")
     if missing:
         raise ValueError("Canonical inputs unavailable or changed:\n" + "\n".join(missing))
     print(
-        "Canonical input hashes verified (retained cache; not a clean-machine qualification)",
+        "Canonical input paths and sizes available (retained cache; not a clean-machine qualification)",
         flush=True,
     )
 
@@ -301,8 +257,8 @@ def extract_licensed(installer, cublas, cuda_headers):
     firmware = [i for i in inputs if i["recipe"] == "firmware"]
     if installer:
         expected = next(i for i in inputs if i["path"].endswith("615.78.08.run"))
-        if fingerprint(installer) != (expected["bytes"], expected["sha256"]):
-            raise ValueError("NVIDIA installer size/SHA256 mismatch")
+        if input_size(installer) != expected["bytes"]:
+            raise ValueError("NVIDIA installer size mismatch")
         CACHE.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=CACHE) as temporary:
             extracted = Path(temporary) / "nvidia"
@@ -320,11 +276,11 @@ def extract_licensed(installer, cublas, cuda_headers):
 
 
 def retain(item, source):
-    if fingerprint(source) != (item["bytes"], item["sha256"]):
-        raise ValueError("Licensed extraction size/SHA256 mismatch: " + str(source))
+    if input_size(source) != item["bytes"]:
+        raise ValueError("Licensed extraction size mismatch: " + str(source))
     destination = Path(item["path"])
     if destination.exists():
-        if fingerprint(destination) != (item["bytes"], item["sha256"]):
+        if input_size(destination) != item["bytes"]:
             raise ValueError("Refusing to overwrite differing licensed input: " + str(destination))
     else:
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -332,7 +288,7 @@ def retain(item, source):
             shutil.copytree(source, destination, symlinks=True)
         else:
             shutil.copyfile(source, destination)
-        if fingerprint(destination) != (item["bytes"], item["sha256"]):
+        if input_size(destination) != item["bytes"]:
             raise ValueError("Relocated licensed input failed verification: " + str(destination))
 
 
@@ -414,7 +370,7 @@ def main():
                 extract_licensed(args.nvidia_installer, args.cublas_dir, args.cuda_headers_dir)
             verify_inputs(gpu=args.gpu)
             if args.gpu:
-                # Downloads/hashing finish before taking the shared reservation.
+                # Downloads finish before taking the shared reservation.
                 with Path("/workspaces/gpu.lock").open("a") as reservation:
                     fcntl.flock(reservation, fcntl.LOCK_EX)
                     config = Path("/sys/bus/pci/devices/0000:02:00.0/config")

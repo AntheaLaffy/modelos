@@ -6,7 +6,7 @@ Engine-specific original-worker vectors are attached separately, not invented.
 """
 
 import argparse
-import hashlib
+
 import json
 import os
 import sys
@@ -48,7 +48,7 @@ with a.dataset.open("rb") as source, a.output.open("x") as output:
             text = tokenizer.decode(ids, skip_special_tokens=False)
             if tokenizer.encode(text, add_special_tokens=True).ids != ids:
                 continue
-            key = hashlib.sha256(text.encode()).hexdigest()
+            key = text
             if key in seen[n]:
                 continue
             seen[n].add(key)

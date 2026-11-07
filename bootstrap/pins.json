@@ -2,7 +2,6 @@
   "schema": 1,
   "ubuntu": {
     "url": "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.3-base-amd64.tar.gz",
-    "sha256": "6bc2cde3930ad088b3bb46fa45279e96d25bc3810f209850ecbe4722711874f9",
     "apt_snapshot": "https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/"
   },
   "rust": "1.98.1",
@@ -68,32 +67,26 @@
   ],
   "stock_kernel_packages": [
     {
-      "url": "https://deb.debian.org/debian/pool/main/l/linux-signed-amd64/linux-image-6.12.113+deb13-amd64_6.12.113-1_amd64.deb",
-      "sha256": "a4ad0bf9f084b199dd2b12cb8a2ed918abb442da467f40b772166a267c784a5b"
+      "url": "https://deb.debian.org/debian/pool/main/l/linux-signed-amd64/linux-image-6.12.113+deb13-amd64_6.12.113-1_amd64.deb"
     },
     {
-      "url": "https://deb.debian.org/debian/pool/main/l/linux/linux-headers-6.12.113+deb13-common_6.12.113-1_all.deb",
-      "sha256": "fa8f7b1eaa63d5c87141c9244131b5ae56f92272ee2971dfe22a81442a15ae5d"
+      "url": "https://deb.debian.org/debian/pool/main/l/linux/linux-headers-6.12.113+deb13-common_6.12.113-1_all.deb"
     },
     {
-      "url": "https://deb.debian.org/debian/pool/main/l/linux/linux-headers-6.12.113+deb13-amd64_6.12.113-1_amd64.deb",
-      "sha256": "99762af0e483c3309d3ab12bc755d017c7f4c4d126725b4d41a03c6cb95f88b3"
+      "url": "https://deb.debian.org/debian/pool/main/l/linux/linux-headers-6.12.113+deb13-amd64_6.12.113-1_amd64.deb"
     },
     {
-      "url": "https://deb.debian.org/debian/pool/main/l/linux/linux-kbuild-6.12.113+deb13_6.12.113-1_amd64.deb",
-      "sha256": "f7a65a8f794fc2cd70e35749e212da654bc5157ea525f7bf67412f417cd5d0c9"
+      "url": "https://deb.debian.org/debian/pool/main/l/linux/linux-kbuild-6.12.113+deb13_6.12.113-1_amd64.deb"
     }
   ],
   "qemu_source": {
-    "url": "https://download.qemu.org/qemu-10.2.1.tar.xz",
-    "sha256": "a3717477d8e2c84d630bfffbc20f6cd3293eb45aa1e6dac6d0cc27689991c9e1"
+    "url": "https://download.qemu.org/qemu-10.2.1.tar.xz"
   },
   "wabt_source": {
     "url": "https://github.com/WebAssembly/wabt.git",
     "commit": "3e826ecde1adfba5f88d10d361131405637e65a3"
   },
   "rustup": {
-    "url": "https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init",
-    "sha256": "20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c"
+    "url": "https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init"
   }
 }

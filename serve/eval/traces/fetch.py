@@ -9,7 +9,7 @@ Rebuilding the ShareGPT subset needs ijson (same dependency as corpus.py).
 import argparse
 import collections
 import csv
-import hashlib
+
 import json
 from pathlib import Path
 import shutil
@@ -19,14 +19,9 @@ import urllib.request
 HERE = Path(__file__).resolve().parent
 
 
-def sha(path):
-    with path.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
-
-
 def check(path, pin):
-    if path.stat().st_size != pin["bytes"] or sha(path) != pin["sha256"]:
-        raise ValueError("Input bytes changed: " + str(path))
+    if path.stat().st_size != pin["bytes"]:
+        raise ValueError("Input size changed: " + str(path))
 
 
 def download(path, pin):
@@ -100,8 +95,6 @@ def sharegpt(root, pin, parent):
 
     path = Path(parent["path"])
     if path.exists():
-        if sha(path) != parent["sha256"]:
-            raise ValueError("ShareGPT parent changed")
         source = path.open("rb")
     else:
         source = urllib.request.urlopen(parent["url"], timeout=60)

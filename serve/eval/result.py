@@ -1,7 +1,6 @@
 """Atomic result envelopes and one-line records for results/index.jsonl."""
 
 from datetime import datetime, timezone
-import hashlib
 import json
 import os
 import re
@@ -11,11 +10,6 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def digest(path):
-    with Path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def source_identity(root=None):
@@ -75,12 +69,25 @@ def record(suite, **fields):
     return result
 
 
+def path_metadata(value):
+    """Discard obsolete digest fields from legacy input receipts."""
+    if isinstance(value, dict):
+        return {
+            key: path_metadata(item)
+            for key, item in value.items()
+            if not re.search(r"(?:^|[_-])sha(?:1|224|256|384|512)?(?:$|[_-])", key, re.I)
+        }
+    if isinstance(value, list):
+        return [path_metadata(item) for item in value]
+    return value
+
+
 def save(path, result):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     result["end"] = time.time()
     temporary = path.with_name(path.name + ".next")
-    temporary.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
+    temporary.write_text(json.dumps(path_metadata(result), indent=2, allow_nan=False) + "\n")
     temporary.replace(path)
 
 
@@ -97,7 +104,6 @@ def index_row(path, table="conformance"):
         "command": row["command"],
         "configuration": row["configuration"],
         "raw_data": [str(path)],
-        "raw_sha256": digest(path),
         "status": row["status"],
         "setup": row["setup"],
         "values": {"suite": row["suite"], "pass": row["pass_"], "diagnostic": row["diagnostic"]},

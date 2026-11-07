@@ -6,7 +6,7 @@ import subprocess
 
 from serve.eval.boundary import original_worker
 from serve.eval.gates import policy
-from serve.eval.result import digest, save
+from serve.eval.result import save
 
 
 def paths(config):
@@ -127,12 +127,7 @@ def run(job, config, activation, *, harness):
         for repeat in range(1 if smoke else config.get("open_repeats", 3)):
             flush()  # Prefix cache remains enabled within the entire replay.
             row = trace(f"replay-{trace_index}-{repeat}")
-            row.update(
-                source_sha256=digest(source),
-                reference_sha256=digest(reference),
-                repeat=repeat,
-                gate_policy=policy(row, engine, open_loop=True),
-            )
+            row.update(repeat=repeat, gate_policy=policy(row, engine, open_loop=True))
             row["smoke_pass"] = (
                 row["complete"] == len(cases)
                 and row["gate_policy"]["pass_"]

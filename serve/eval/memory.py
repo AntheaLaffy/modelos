@@ -185,8 +185,11 @@ def job_cgroup(budget):
     """Use a delegated child; never relocate the agent or other lanes."""
     group = None
     try:
-        relative = next(line[3:] for line in Path("/proc/self/cgroup").read_text().splitlines()
-                        if line.startswith("0::"))
+        relative = next(
+            line[3:]
+            for line in Path("/proc/self/cgroup").read_text().splitlines()
+            if line.startswith("0::")
+        )
         parent = Path("/sys/fs/cgroup") / relative.lstrip("/")
         if "memory" not in (parent / "cgroup.subtree_control").read_text().split():
             # With resident container processes this correctly fails EBUSY.
@@ -200,8 +203,7 @@ def job_cgroup(budget):
     except (OSError, StopIteration) as error:
         if group is not None and group.exists():
             group.rmdir()
-        return None, dict(mode="rss-watchdog", cgroup_error=repr(error),
-                          kernel_memory_limit=False)
+        return None, dict(mode="rss-watchdog", cgroup_error=repr(error), kernel_memory_limit=False)
 
 
 def process_rows(root):
@@ -218,12 +220,16 @@ def process_rows(root):
                 if name in ("VmRSS", "RssAnon", "VmSize"):
                     values[name] = int(value.split()[0]) * 1024
             name = (path / "comm").read_text().strip()
-            rows[int(path.name)] = dict(pid=int(path.name), parent=int(stat[1]),
-                                       start=stat[19], name=name,
-                                       rss=values.get("VmRSS", 0),
-                                       anonymous=values.get("RssAnon", 0),
-                                       virtual=values.get("VmSize", 0),
-                                       guest=name.startswith("qemu-system-"))
+            rows[int(path.name)] = dict(
+                pid=int(path.name),
+                parent=int(stat[1]),
+                start=stat[19],
+                name=name,
+                rss=values.get("VmRSS", 0),
+                anonymous=values.get("RssAnon", 0),
+                virtual=values.get("VmSize", 0),
+                guest=name.startswith("qemu-system-"),
+            )
         except (OSError, ValueError, IndexError):
             continue
     owned, pending = [], [root]
@@ -252,13 +258,20 @@ def supervise(job, command, *, budget_mib, host_mib=8192, env=None, cwd=None):
     own_descendants()
     job = Path(job)
     group, report = job_cgroup(budget_mib * MIB)
-    report.update(host_cpus=sorted(os.sched_getaffinity(0)),
-                  budget_bytes=budget_mib * MIB, host_budget_bytes=host_mib * MIB,
-                  peak_tree_rss_bytes=0, peak_host_rss_bytes=0, peak_guest_rss_bytes=0,
-                  interval_ms=100, samples=0,
-                  boundary="sum of process RSS; shared pages counted conservatively; QEMU RAM included")
-    environment = dict(os.environ if env is None else env,
-                       MODELOS_JOB_HOST_LIMIT=str(host_mib * MIB))
+    report.update(
+        host_cpus=sorted(os.sched_getaffinity(0)),
+        budget_bytes=budget_mib * MIB,
+        host_budget_bytes=host_mib * MIB,
+        peak_tree_rss_bytes=0,
+        peak_host_rss_bytes=0,
+        peak_guest_rss_bytes=0,
+        interval_ms=100,
+        samples=0,
+        boundary="sum of process RSS; shared pages counted conservatively; QEMU RAM included",
+    )
+    environment = dict(
+        os.environ if env is None else env, MODELOS_JOB_HOST_LIMIT=str(host_mib * MIB)
+    )
     if group:
         environment["MODELOS_JOB_CGROUP"] = str(group)
     else:
@@ -293,8 +306,17 @@ def supervise(job, command, *, budget_mib, host_mib=8192, env=None, cwd=None):
                     key = row["pid"], row["start"]
                     if row["rss"] >= peaks.get(key, {}).get("rss", 0):
                         peaks[key] = row
-                trace.write(json.dumps(dict(monotonic_ns=time.monotonic_ns(),
-                                            total_rss=total, host_rss=host, processes=rows)) + "\n")
+                trace.write(
+                    json.dumps(
+                        dict(
+                            monotonic_ns=time.monotonic_ns(),
+                            total_rss=total,
+                            host_rss=host,
+                            processes=rows,
+                        )
+                    )
+                    + "\n"
+                )
                 if total > report["budget_bytes"] or host > report["host_budget_bytes"]:
                     report["error"] = "Job process-tree RSS exceeded its admitted budget"
                     break

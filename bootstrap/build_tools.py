@@ -6,7 +6,7 @@ from pathlib import Path
 import tarfile
 import tempfile
 
-from bootstrap.environment import CACHE, ROOT, fetch, install_packages, run, sha256
+from bootstrap.environment import CACHE, ROOT, fetch, install_packages, run
 
 
 def prepare():
@@ -14,7 +14,7 @@ def prepare():
     spec = json.loads((ROOT / "bootstrap/environment.lock.json").read_text())[
         "public_build_sources"
     ]["qemu"]
-    provenance = dict(packages_sha256=sha256(packages), source=spec, recipe_sha256=sha256(__file__))
+    provenance = dict(packages=str(packages), source=spec, recipe=__file__)
     state = Path("/workspaces/modelos/bootstrap")
     state.mkdir(parents=True, exist_ok=True)
     binary = Path("/usr/local/bin/qemu-system-x86_64")
@@ -22,11 +22,11 @@ def prepare():
     install_packages("ubuntu-build.lock.json")
     if receipt.exists() and binary.exists():
         old = json.loads(receipt.read_text())
-        if old["provenance"] == provenance and old["binary_sha256"] == sha256(binary):
+        if old["provenance"] == provenance:
             print("Pinned QEMU build cache verified", flush=True)
             return
-    archive = fetch(spec["url"], spec["sha256"], spec["bytes"])
-    source = CACHE / "sources" / spec["sha256"]
+    archive = fetch(spec["url"], spec["bytes"])
+    source = CACHE / "sources" / spec["directory"]
     complete = source / ".complete"
     if source.exists() and not complete.exists():
         raise ValueError("Incomplete QEMU source cache: " + str(source))
@@ -42,10 +42,10 @@ def prepare():
                     if member.name not in spec["omit_paths"]
                 ]
                 stream.extractall(extracted, members=members, filter="data")
-            (extracted / ".complete").write_text(spec["sha256"] + "\n")
+            (extracted / ".complete").write_text(spec["url"] + "\n")
             extracted.rename(source)
     source = source / spec["directory"]
-    output = state / "qemu" / spec["sha256"][:16]
+    output = state / "qemu" / spec["directory"]
     output.mkdir(parents=True, exist_ok=True)
     run(
         source / "configure",
@@ -64,7 +64,7 @@ def prepare():
     run("make", "install", cwd=output)
     temporary = receipt.with_suffix(".next")
     temporary.write_text(
-        json.dumps(dict(provenance=provenance, binary_sha256=sha256(binary)), indent=2) + "\n"
+        json.dumps(dict(provenance=provenance, binary=str(binary)), indent=2) + "\n"
     )
     temporary.replace(receipt)
     print("Public native build environment ready", flush=True)

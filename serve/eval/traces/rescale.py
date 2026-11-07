@@ -6,7 +6,7 @@ Use the SAME baseline capacity per scene for every compared engine.
 """
 
 import argparse
-import hashlib
+
 import json
 from pathlib import Path
 
@@ -41,8 +41,6 @@ def main():
         json.dumps(
             dict(
                 source=str(a.source),
-                source_sha256=hashlib.sha256(a.source.read_bytes()).hexdigest(),
-                output_sha256=hashlib.sha256(a.output.read_bytes()).hexdigest(),
                 capacity_rps=a.capacity_rps,
                 load=a.load,
                 capacity_evidence=a.capacity_evidence,

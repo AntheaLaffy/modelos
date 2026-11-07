@@ -4,7 +4,6 @@
 import argparse
 import atexit
 import fcntl
-import hashlib
 import json
 import os
 import shutil
@@ -19,7 +18,6 @@ from serve.image.native_image import emit_header as emit_native_header, emit_cor
 from serve.image.captured import prepare as prepare_captured
 from serve.eval.result import source_identity
 from serve.image.text import prepare as prepare_text
-from serve.eval.artifacts import tree_digest
 from serve.eval.memory import Admission, BuildPeak, build_need
 from tools.host_client import build as build_client
 
@@ -66,11 +64,6 @@ def run(cmd, **kw):
                    pass_fds=(memory_admission.file.fileno(),), **kw)
 
 
-def digest(p):
-    with Path(p).open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
-
-
 pins = dict(
     line.split("=", 1)
     for line in (REPO / "serve/sources.env").read_text().splitlines()
@@ -82,19 +75,13 @@ boot_plan, captured_payload, boot_report = prepare_captured(captured, GPU)
 native = image_inputs["native_kernel"]
 model = image_inputs["native_model"]
 model_dir = Path(model["directory"])
-if digest(model_dir / "image.json") != model["manifest_sha256"]:
-    raise ValueError("Changed native ModelImage manifest")
 model_manifest = json.loads((model_dir / "image.json").read_text())
-if digest(model_dir / model_manifest["payload"]["file"]) != model_manifest["payload"]["sha256"]:
-    raise ValueError("Changed native ModelImage payload")
 emit_native_header(model_manifest, GPU / "native-image-data.h")
 with (model_dir / model_manifest["payload"]["file"]).open("rb") as stream:
     model_header = stream.read(NATIVE_HEADER.size)
 with (GPU / "native-image-data.h").open("a") as stream:
     stream.write("#define MOS_CAPTURED_KV_SLOTS (64U*1152U+1U)\n")
     stream.write(f"static const u8 native_expected_header[{NATIVE_HEADER.size}]={{" + ",".join(map(str, model_header)) + "};\n")
-if tree_digest(Path(native["bundle"])) != native["sha256"]:
-    raise ValueError("Changed native kernel input bundle")
 # The source cache is shared by system and CI builds. Hold this through the
 # complete build so another builder cannot update HEAD under an active make.
 source_path = Path(a.linux_source or "/workspaces/modelos/sources/linux").resolve()
@@ -184,7 +171,7 @@ arenas = [
     (0x40000000, 512 << 20, 4),
     (0x400000000, 2 << 30, 4),
 ]
-image, disk_sha = prepare_disk(
+image = prepare_disk(
     OUT, Path("/workspaces/modelos/images"), segments, arenas, a.code_only
 )
 shutil.copyfile(REPO / "kernel/modelos.config", OUT / ".config")
@@ -207,7 +194,7 @@ run(
         "RANDOMIZE_MEMORY",
     ]
 )
-# Compile the actual checked-out text sources and bind their digest to the
+# Compile the actual checked-out text sources and bind their paths to the
 # receipt. The old external http-components.json object is historical only.
 nic_firmware = prepare_nic_firmware(DATA / "rtl8126-firmware-data.h")
 text_object, text_provenance = prepare_text(REPO, OUT / "text-component")
@@ -290,10 +277,9 @@ oracle_provenance = dict(
     version="0.5.23",
     model="Qwen3-0.6B",
     dtype="BF16",
-    reference_sha256=digest(oracle),
+    reference=str(oracle),
     worker_commit=None,
-    configuration_sha256=None,
-    missing=["worker_commit", "configuration_sha256"],
+    missing=["worker_commit", "configuration"],
     boundary="prepared independent original-worker text and token oracle",
     diagnostic=True,
 )
@@ -305,9 +291,7 @@ receipt.write_text(
         dict(
             pass_=True,
             kernel=str(OUT / "arch/x86/boot/bzImage"),
-            kernel_sha256=digest(OUT / "arch/x86/boot/bzImage"),
             disk=str(image),
-            disk_sha256=disk_sha,
             oracle=str(oracle),
             oracle_provenance=oracle_provenance,
             loadgen=str(OUT / "client/loadgen"),

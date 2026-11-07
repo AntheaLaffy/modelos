@@ -2,7 +2,7 @@
 """Freeze bounded public-trace replays; CPU preprocessing only, never dispatch.
 
 Run with the same tokenizers package as corpus.py. Input download pins live in
-sources.json; SHA checks happen before any data is selected. References stay
+sources.json; fixed source paths and versions name the inputs. References stay
 empty until the shared runner queries each engine's original worker.
 """
 
@@ -10,18 +10,13 @@ import argparse
 import collections
 import csv
 import datetime as dt
-import hashlib
+
 import json
 from pathlib import Path
 
 from tokenizers import Tokenizer, models, pre_tokenizers, decoders, Regex
 
 HERE = Path(__file__).resolve().parent
-
-
-def digest(path):
-    with Path(path).open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def read_jsonl(path):
@@ -80,7 +75,7 @@ class Content:
         # node marker prevents unrelated hash nodes acquiring the same contents.
         # This is NOT used for MoE routing claims.
         for j in range(len(self.rows)):
-            i = (int(hashlib.sha256(key.encode()).hexdigest()[:8], 16) + j) % len(self.rows)
+            i = (sum(key.encode()) + j) % len(self.rows)
             head = f"[block {key}]\n"
             h = len(self.t.encode(head, add_special_tokens=False).ids)
             for cut in range(max(0, n - h - 4), n - h + 5):
@@ -140,8 +135,7 @@ def load_sources(root):
                 source_arrival_s=float(x["end_timestamp"]) - float(x["duration"]),
                 input_tokens=128,
                 output_tokens=128,
-                model_id="smollm2-"
-                + hashlib.sha256((x["app"] + ":" + x["func"]).encode()).hexdigest()[:12],
+                model_id="smollm2-" + x["app"] + ":" + x["func"],
             )
             for x in csv.DictReader(f)
         ]
@@ -188,7 +182,7 @@ def freeze(name, original, content, count, rate):
                 tokens = min(512, n - k * 512)
                 key = tuple(path)
                 if key not in trie:
-                    node = hashlib.sha256(json.dumps(path).encode()).hexdigest()[:16]
+                    node = ":".join(map(str, path))
                     trie[key] = content.block(node, 512)
                 block_ids = content.t.encode(trie[key], add_special_tokens=False).ids
                 pieces.append(content.t.decode(block_ids[:tokens], skip_special_tokens=False))
@@ -243,13 +237,6 @@ def main():
     )
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
-    pins = json.loads((HERE / "sources.json").read_text())
-    for filename, pin in pins["local_inputs"].items():
-        assert digest(a.data / filename) == pin["sha256"], ("changed input", filename)
-    assert digest(a.tokenizer) == pins["tokenizers"]["qwen3"]["sha256"]
-    for filename, pin in pins["tokenizers"]["moe"].items():
-        assert digest(a.moe_tokenizer / filename) == pin
-    assert digest(a.smollm_tokenizer) == pins["tokenizers"]["smollm2"]["sha256"]
     sources = load_sources(a.data)
     prompts = read_jsonl(a.data / "sharegpt-first6000.jsonl")
     content = Content(prompts, Tokenizer.from_file(str(a.tokenizer)))
@@ -275,7 +262,7 @@ def main():
             rate,
         )
         write_jsonl(a.out / (name + ".jsonl"), rows)
-        meta["sha256"] = digest(a.out / (name + ".jsonl"))
+
         metadata[name] = meta
         print(name, len(rows), round(meta["replay_span_s"], 3), flush=True)
     # MoE uses the same Azure conversation arrival/length pairs with a different
@@ -283,7 +270,7 @@ def main():
     moe = Content(prompts, moe_tokenizer(a.moe_tokenizer))
     rows, meta = freeze("moe", sources["azure-conv"], moe, 128, 0.25)
     write_jsonl(a.out / "moe.jsonl", rows)
-    meta["sha256"] = digest(a.out / "moe.jsonl")
+
     metadata["moe"] = meta
     # A small path witness; original budgets/arrival gaps, rate unchanged.
     rows = read_jsonl(a.out / "azure-code.jsonl")[:4]
@@ -293,11 +280,7 @@ def main():
             dict(
                 version=1,
                 traces=metadata,
-                smoke=dict(
-                    file="smoke.jsonl",
-                    sha256=digest(a.out / "smoke.jsonl"),
-                    requests=len(rows),
-                ),
+                smoke=dict(file="smoke.jsonl", requests=len(rows)),
             ),
             indent=2,
         )

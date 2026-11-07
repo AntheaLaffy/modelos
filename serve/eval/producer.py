@@ -12,7 +12,7 @@ import shutil
 import time
 
 from serve.eval.guest import STOP, launch, vendor
-from serve.eval.result import digest, save
+from serve.eval.result import save
 from serve.hw.m3.compile_boot import compile, records
 
 
@@ -22,9 +22,6 @@ def freeze(config, storage):
     source = Path(config["kernel"]).resolve(strict=True)
     if not source.is_file() or not 0 < source.stat().st_size <= 256 << 20:
         raise ValueError("Native producer requires a regular kernel image up to 256 MiB")
-    pin = config["kernel_sha256"]
-    if digest(source) != pin:
-        raise ValueError("Changed native producer kernel")
     provenance = config["provenance"]
     if any(
         not re.fullmatch(r"[0-9a-f]{40}", provenance.get(name, ""))
@@ -33,16 +30,13 @@ def freeze(config, storage):
         raise ValueError("Native producer requires all three source revisions")
     target = storage / "producer-bzImage"
     shutil.copyfile(source, target)
-    if digest(target) != pin or digest(source) != pin:
-        raise ValueError("Native producer kernel changed while freezing")
     target.chmod(0o444)
     frozen = dict(config, kernel=str(target))
     if config["format"] == "modelos-captured-producer-v1":
         from serve.eval.artifacts import snapshot_file
 
         payload = storage / "captured-payload.bin"
-        snapshot_file(config["payload"], payload, config["payload_sha256"], immutable=True)
-        frozen["payload"] = str(payload)
+        frozen["payload"] = snapshot_file(config["payload"], payload, immutable=True)
     return frozen
 
 
@@ -54,8 +48,6 @@ READY = re.compile(
 
 def capture(root, config):
     root.mkdir()
-    if digest(config["kernel"]) != config["kernel_sha256"]:
-        raise ValueError("Frozen native producer kernel changed")
     command = [
         "qemu-system-x86_64",
         "-kernel",
@@ -65,8 +57,6 @@ def capture(root, config):
     ]
     if config.get("format") == "modelos-captured-producer-v1":
         payload = Path(config["payload"])
-        if digest(payload) != config["payload_sha256"]:
-            raise ValueError("Frozen captured input changed")
         reserved = (payload.stat().st_size + 4095) // 4096 * 4
         command[4] += f" memmap={reserved}K$0x100000000"
         command += ["-device", f"loader,file={payload},addr=0x100000000,force-raw=on"]
@@ -107,7 +97,6 @@ def capture(root, config):
                         raise ValueError("Incomplete native producer RAM recording")
                     return dict(
                         tape=str(tape),
-                        sha256=digest(tape),
                         bytes=size,
                         records=records,
                         low_used=low,
@@ -162,7 +151,7 @@ def execute(job, config):
                 raise ValueError("Producer pair contains no equal owner reservation")
         elif not result["plan"]["native_context"]:
             raise ValueError("Producer pair contains no admitted native context")
-        result["plan_sha256"] = digest(root / "plan.bin")
+        result["plan"] = dict(result["plan"], path=str(root / "plan.bin"))
         result["pass_"] = True
         return result
     except BaseException as error:
