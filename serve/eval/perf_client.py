@@ -170,6 +170,10 @@ try:
             input_tokens=input_len,
             output_tokens=output_len,
             latency_s=measured["latency"],
+            client_response_headers_s=measured["client_response_headers_s"],
+            client_ttft_s=measured["client_ttft_s"],
+            client_stream_tail_s=measured["client_stream_tail_s"],
+            client_timing_boundary=measured["client_timing_boundary"],
             output_tokens_per_second=batch * output_len / measured["latency"],
             qualified=(
                 measured["exact_streams"] == batch

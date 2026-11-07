@@ -170,6 +170,7 @@ def measure(
     original_flush = harness._flush_cache_with_retry
     original_metrics = harness.get_cache_tokens_from_metrics
     received = []
+    response_headers = []
     assert cache_policy in ("flush", "block-reuse-disabled", "preflushed"), cache_policy
     if cache_policy != "flush":
         if cache_policy == "block-reuse-disabled":
@@ -211,6 +212,7 @@ def measure(
         response = original_post(endpoint, *args, **kwargs)
         if generation:
             response.raise_for_status()
+            response_headers.append(response.elapsed.total_seconds())
             original_lines = response.iter_lines
 
             def lines(*a, **kw):
@@ -273,6 +275,10 @@ def measure(
         expected_streams=sum(("output_ids" if token_ids else "output_text") in c for c in cases),
         exact_gate="token_ids_and_text" if token_ids else "final_text",
         cache_policy=cache_policy,
+        client_response_headers_s=response_headers,
+        client_ttft_s=measured.last_ttft,
+        client_stream_tail_s=measured.latency - measured.last_ttft,
+        client_timing_boundary="headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
     )
     prompt_rate = output_len == 1 and input_len >= 512
     row.update(
