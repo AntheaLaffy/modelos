@@ -2356,6 +2356,49 @@ except BlockingIOError:sys.exit(7)
             actual = float(subprocess.check_output([str(binary), str(root)], text=True))
             self.assertEqual(actual, 61)  # old counter: 54+52+7=113; corrected: 54+7.
 
+    def test_placement_cycle_uses_the_running_guest_exact_gate(self):
+        import importlib
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        native = importlib.import_module("serve.gpu-native.gpu")
+        ready = dict(
+            models=[dict(state="ready")], admission_open=True, drained=False,
+            live=0, queued=0, running=0, bytes=dict(ram=[0, 128], vram=[8192, 256]),
+        )
+        retained = dict(
+            ready, models=[dict(state="retained")], admission_open=False, drained=True,
+            bytes=dict(ram=[8192, 128], vram=[0, 256]),
+        )
+        responses = [{}, ready, {}, retained, {}, ready]
+        for mismatch in (False, True):
+            with tempfile.TemporaryDirectory() as temporary, patch.object(
+                job, "ORACLE", None
+            ), patch("http.client.HTTPConnection") as http:
+                connection = http.return_value
+                connection.getresponse.side_effect = [
+                    SimpleNamespace(status=200, read=lambda row=row: json.dumps(row).encode())
+                    for row in responses
+                ]
+                exact = dict(exact_tokens=True, exact_text=True)
+                request = Mock(side_effect=[exact, AssertionError("exact token/text gate")]
+                               if mismatch else [exact, exact])
+                directory = Path(temporary)
+                if mismatch:
+                    with self.assertRaisesRegex(AssertionError, "exact token/text gate"):
+                        native.placement_cycle(SimpleNamespace(host="guest"), {}, directory, request)
+                    self.assertFalse((directory / "placement-cycle.json").exists())
+                else:
+                    row = native.placement_cycle(SimpleNamespace(host="guest"), {}, directory, request)
+                    self.assertEqual(row["tensor_bytes_moved_each_way"], 8192)
+                    self.assertTrue(row["exact_before"]["exact_tokens"])
+                    self.assertTrue(row["exact_after"]["exact_text"])
+                self.assertEqual(request.call_count, 2)
+                self.assertEqual(request.call_args_list[0].kwargs["observed_path"],
+                                 directory / "placement-before-observed.json")
+                self.assertEqual(request.call_args_list[1].kwargs["observed_path"],
+                                 directory / "placement-after-observed.json")
+
     def test_placement_steps_cannot_hide_serving_demotions_or_unfenced_work(self):
         import importlib
         native = importlib.import_module('serve.gpu-native.gpu')
