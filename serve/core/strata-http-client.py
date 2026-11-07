@@ -30,7 +30,10 @@ client_identity = dict(upstream=inspect.getsourcefile(upstream),
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--out', type=Path, required=True)
 p.add_argument('--url', default='http://127.0.0.1:18095')
+p.add_argument('--repeats', type=int, default=1)
+p.add_argument('--exact-reference', action='store_true')
 a = p.parse_args()
+assert a.repeats > 0
 os.environ['OPENAI_API_KEY'] = 'modelos-local-benchmark'
 upstream.args = SimpleNamespace(disable_stream=False, disable_ignore_eos=False,
     return_logprob=False, top_logprobs_num=0, cache_report=False, header=None)
@@ -135,7 +138,31 @@ async def main():
     rows = []
     quality_rows = {}
     for cell in manifest['cells']:
-        row = await cohort(cell,require_counter=manifest['kind']!='quality')
+        references = []
+        if a.exact_reference:
+            # Each B1 original-worker request is untimed and independent of
+            # the measured cohort. Observer IDs remain an explicit boundary.
+            for item in cell:
+                reference = await cohort([item])
+                references.append(reference['requests'][0])
+            (a.out/f'original-worker-{len(rows)}.json').write_text(json.dumps(references)+'\n')
+        for repeat in range(a.repeats):
+            row = await cohort(cell,require_counter=manifest['kind']!='quality')
+            row['repeat'] = repeat
+            if a.exact_reference:
+                assert len(row['requests']) == len(references)
+                for actual, reference in zip(row['requests'], references):
+                    assert actual['output_ids'] == reference['output_ids'], 'original-worker token gate'
+                    assert actual['sglang_client']['generated_text'] == reference['sglang_client']['generated_text'], 'original-worker final-text gate'
+                row['exact_original_worker'] = True
+            if manifest['kind'] != 'quality':
+                rows.append(row)
+                target = a.out/'http-matrix.json'
+                temp = target.with_suffix('.new')
+                temp.write_text(json.dumps(rows, indent=2)+'\n')
+                temp.replace(target)
+                print('STRATA_HTTP_CELL', row['prompt_tokens'], row['clients'], repeat,
+                      row['output_tok_s'], row['ttft_p50_s'], flush=True)
         if manifest['kind'] == 'quality':
             item = cell[0]
             result = row['requests'][0]
@@ -149,13 +176,7 @@ async def main():
                 'boundary': 'production HTTP chat/SSE, SGLang client; C1, batch slots disabled for hard EOG bans',
                 'limits': 'Same BF16 input IDs and EOG bans; narrow integer accuracy and full-generation sensitivity'}, indent=2)+'\n')
             continue
-        rows.append(row)
-        target = a.out/'http-matrix.json'
-        temp = target.with_suffix('.new')
-        temp.write_text(json.dumps(rows, indent=2)+'\n')
-        temp.replace(target)
-        print('STRATA_HTTP_CELL', row['prompt_tokens'], row['clients'],
-              row['output_tok_s'], row['ttft_p50_s'], flush=True)
+
 
 
 try:

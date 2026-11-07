@@ -519,6 +519,9 @@ def run(job):
                     from serve.training.job import execute as training_reference
 
                     r["training_reference"] = training_reference(job, inputs["training_reference"])
+                if inputs.get("strata_baseline"):
+                    from serve.eval.strata import execute as strata_baseline
+                    r["strata_baseline"] = strata_baseline(job, inputs["strata_baseline"])
                 if inputs.get("lifecycle"):
                     from serve.eval.perf import execute as lifecycle_measure
                     r["lifecycle"] = lifecycle_measure(job, inputs)
@@ -724,6 +727,9 @@ def enqueue(job, inputs, wait, commit):
             # The component's compiled binding records every actual Rust
             # builder source, and checks those identities in the stock guest.
             names += list(importlib.import_module("serve.gpu-native.linear_check").sources())
+    if inputs.get("strata_baseline"):
+        names += ["serve/eval/strata.py", "serve/offload/oracle.py", "serve/core/strata-bench.py",
+                  "serve/core/strata-http-hook.py", "serve/core/strata-http-client.py"]
     if inputs.get("offload_oracle"):
         names += ["serve/offload/oracle.py", "serve/core/strata-bench.py"]
     if inputs.get("native_producer"):
@@ -978,6 +984,10 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             inputs["perf"] = freeze_perf(perf_config, owned_storage, job)
         if suite == "gpu" and config is not None:
             capabilities = json.loads(config.read_text())
+            strata_config = capabilities.pop("strata_baseline", None)
+            if strata_config is not None:
+                from serve.eval.strata import freeze as freeze_strata
+                inputs["strata_baseline"] = freeze_strata(strata_config, owned_storage, job)
             lifecycle_config = capabilities.pop("lifecycle", None)
             if lifecycle_config is not None:
                 inputs["lifecycle"] = freeze_perf(lifecycle_config, owned_storage, job)
@@ -1002,7 +1012,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
                 native = importlib.import_module("serve.gpu-native.gpu")
                 inputs["native_kernel"] = native.freeze(native_config, owned_storage)
             if capabilities or (
-                native_config is None and offload_config is None and training_config is None and lifecycle_config is None
+                native_config is None and offload_config is None and training_config is None and lifecycle_config is None and strata_config is None
             ):
                 inputs["capabilities"] = freeze_capabilities(capabilities, owned_storage, job)
         return enqueue(job, inputs, wait, r["repo_commit"])
