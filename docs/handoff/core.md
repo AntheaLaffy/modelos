@@ -243,3 +243,24 @@ Its host regression covers the real freeze/verify path and leaves the
 original input unchanged. The failed raw receipt is indexed. Snapshot
 cleanup released4503834624 allocated bytes; host RSS peaked26607616 bytes.
 This result does not qualify model arithmetic, movement or full M5.
+
+
+### Native Instance VA lease validation and shared recovery marker
+
+VA leases `40afaae9`/`ec71e1fc` passed full unit, including stale address
+reuse and actual C Instance map bounds (`/workspaces/core/unit-va-r2/result.json`).
+Canonical build then failed to link the two new C ABI symbols: the existing
+Rust partial link garbage-collects every unlisted export. Both VA exports are
+now retained in `kernel/role/build-runtime.sh`; revalidate after this push.
+The failed build log is `/workspaces/core/post-va-r3.log`.
+
+Previous Image-binding CPU passed at9da2749e, receipt
+`/workspaces/modelos/jobs/core-image-binding-cpu-r3/done.json`. GPU submission
+`core-m5-image-binding-r3` was blocked by the shared GPU recovery marker,
+before guest/snapshot creation; indexed as failed, not arithmetic evidence.
+The current vendor is10de. The marker's preceding CUDA health receipt is
+zero bytes and its controller reported JSONDecodeError, so there is no
+complete failed CUDA arithmetic witness yet. The health publication/read
+boundary must be repaired before deciding whether host recovery is required.
+Preserve that raw health path and never clear the marker without a new
+stock CUDA health pass. Full IQ3S and second-model activation remain open.
