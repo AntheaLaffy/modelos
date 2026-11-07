@@ -1432,6 +1432,35 @@ except BlockingIOError:sys.exit(7)
             self.assertFalse(Path(inputs["owned_storage"]).exists())
             self.assertTrue(json.loads((output / "done.json").read_text())["pass_"])
 
+    def test_code_only_disk_reuses_regenerated_bytes_but_refuses_changed_tail(self):
+        from serve.image.disk import prepare
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output, images = root / "build", root / "images"
+            output.mkdir()
+            source = root / "program.bin"
+            payload = b"x" * (4 << 20) + b"tail"
+            source.write_bytes(payload)
+            segments = [(4, 0x200000000, source)]
+            original = prepare(output, images, segments, [])
+            timestamp = original.stat().st_mtime_ns
+            source_time = source.stat().st_mtime_ns
+            # A regenerated named program has identical bytes, a new mtime.
+            source.write_bytes(payload)
+            os.utime(source, ns=(source_time + 1000000, source_time + 1000000))
+            self.assertEqual(prepare(output, images, segments, [], reuse_only=True), original)
+            self.assertEqual(original.stat().st_mtime_ns, timestamp)
+            metadata = json.loads((output / "image.json").read_text())
+            self.assertEqual(metadata["segments"][0]["modified_ns"], source.stat().st_mtime_ns)
+            # A mismatch past the first full comparison chunk must reject.
+            source.write_bytes(payload[:-1] + b"!")
+            os.utime(source, ns=(source_time + 2000000, source_time + 2000000))
+            with self.assertRaisesRegex(ValueError, "stale disk inputs"):
+                prepare(output, images, segments, [], reuse_only=True)
+            self.assertEqual(original.stat().st_mtime_ns, timestamp)
+            self.assertEqual(len(list(images.glob("image-*.raw"))), 1)
+
     def test_dual_path_inputs_reject_changed_programs_and_small_owner_reservation(self):
         from serve.image.captured import prepare
 

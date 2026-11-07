@@ -27,7 +27,7 @@ def prepare(output, directory, segments, arenas, reuse_only=False):
     arenas = [list(a) for a in arenas]
     cached = json.loads(metadata.read_text()) if metadata.exists() else None
     old_disk = Path(cached.get("disk", output / "image.raw")) if cached else None
-    keys = ("kind", "physical", "bytes", "path", "modified_ns")
+    keys = ("kind", "physical", "bytes", "path")
     reusable = (
         cached
         and cached.get("arenas") == arenas
@@ -35,6 +35,27 @@ def prepare(output, directory, segments, arenas, reuse_only=False):
         and [{k: r.get(k) for k in keys} for r in cached["segments"]]
         == [{k: r[k] for k in keys} for r in layout]
     )
+    if reusable:
+        # Deterministic generators may rewrite identical bytes. Compare only
+        # those changed timestamps against their existing immutable segment,
+        # in bounded chunks; a changed byte still refuses code-only reuse.
+        with old_disk.open("rb") as stored:
+            for row, old in zip(layout, cached["segments"]):
+                if row["modified_ns"] == old.get("modified_ns"):
+                    continue
+                stored.seek(old["sector"] * 512)
+                remaining = row["bytes"]
+                with Path(row["path"]).open("rb") as source:
+                    while remaining:
+                        block = source.read(min(4 << 20, remaining))
+                        if not block or block != stored.read(len(block)):
+                            reusable = False
+                            break
+                        remaining -= len(block)
+                    if source.read(1):
+                        reusable = False
+                if not reusable:
+                    break
     if reusable:
         disk = old_disk
         for row, old in zip(layout, cached["segments"]):
