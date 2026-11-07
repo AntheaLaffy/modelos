@@ -1439,3 +1439,13 @@ pins raw/descriptor/backing and existing source1 binding through fences;
 unknown publication retains operands/scratch. Allocation/VA visibility and
 kind8 raw-source canonical binding remain the next integration step. This
 new source is not yet included in the canonical Image or a full Flash graph.
+
+Fresh data-input Step host qualification PASS, actual production C, not a
+reimplemented copier:389 banks,7520911780 initialized bytes independently
+compared with source pack/raw/zero.249896540 unspecified/padding bytes kept
+at the sentinel.116027 CPU Ops and75606 source1 Moves,64KiB maximum, delayed
+completion polls. PeakRSS1896103936B under a4GiB address-space cap. Proof
+/workspaces/core/fresh-data-step-proof-r1.json, unit83+Rust PASS at
+/workspaces/core/unit-data-input-r1/result.json. No GPU data binding or full
+Flash forward claim. R4 full program-image suite wrapper is still active;
+waits51e9B before each snapshot. Never duplicate it.
