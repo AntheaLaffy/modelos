@@ -1,6 +1,6 @@
-# The goal of the ModelOS Codex (quotes 118, 120, 121, 130, 131 and 133)
+# The goal of the ModelOS critical-path lane (quotes 120, 121, 130, 131, 133, 137, 138 and 139)
 
-This file is the exact goal set on the continuous Workspace Codex (`trim`). Only the coordinator changes it.
+This file is the exact goal of the local Codex lane `core`, which took over from the Workspace lane `trim` on 2026-11-07 (quote 139). Only the coordinator changes it.
 
 ```text
 目标：在唯一的代码库里，按 docs/osdi/plan.md 第 6 节 “Feature list, in order” 的顺序，把 ModelOS 的全部功能一次做完，然后转入优化。
@@ -22,7 +22,7 @@ This file is the exact goal set on the continuous Workspace Codex (`trim`). Only
 11. 多租户隔离（第 41 条曾说暂不考虑，所以放最后）。
 然后：优化，以 docs/osdi/workload.md 的排序和每日性能审核为依据。
 
-并行（第 133 条“能并行的就让本地的 codex 去并行”）：第 4、5、7、8、10 项由本地 Codex 线 idle、uefi、train、bringup、mgmt 同时做，也小步提交到同一条 main。你做关键路径 1、2、3、6、9、11，然后优化；这五项不归你做。别的线改到你在改的文件时，以 main 为准 rebase；train 会用你第 1 项的原生 forward，接口改动写在提交说明里。
+并行（第 133、139 条）：最多三条线，都在本地 Codex 上。你是 core，做关键路径：第 3、6、9、11 项，然后优化；第 1、2 项已于 2026-11-06 通过。perfaudit 让两种 GPU 路径都可用（第 137 条“两种路径应该都要支持”：捕获程序和原生 Step 都在唯一镜像里，按形状逐 Step 选择），并追回原生 Step 的性能；不要再删除捕获路径。uefi 做完第 5 项后按 10、4、8、7 接手停下的线。别的线改到你在改的文件时，以 main 为准 rebase。先做设计要求的事，场景放在后面（第 138 条）。
 
-每项做完先自己测试：unit、CPU 套件、GPU 精确 token 与文本门禁、与控制镜像的配对；通过后再开始下一项。GPU 检查在跑时不干等，继续做不依赖它的下一件事。汇报不是停点。全部在 KVM 里做，不测真网卡。只有账号、重启 g485 或规则冲突时写 /workspaces/.agent-state/lanes/trim.blocked 停下。
+每项做完先自己测试：unit、CPU 套件、GPU 精确 token 与文本门禁、与控制镜像的配对；通过后再开始下一项。GPU 检查在跑时不干等，继续做不依赖它的下一件事。汇报不是停点。全部在 KVM 里做，不测真网卡。只有账号、重启 g485 或规则冲突时写 /workspaces/.agent-state/lanes/local/core.blocked 停下。
 ```
