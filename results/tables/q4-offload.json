@@ -315,11 +315,118 @@
         "Zero expert-file reads does not mean zero disk traffic; cold PLE/ngram reads remain",
         "No ModelOS comparison or speedup inferred"
       ]
+    },
+    {
+      "id": "uefi-q4-strata-integer-QA-8tokens-r3",
+      "table": "q4-offload",
+      "system": "Strata0.1.45.3",
+      "model": "Qwen3.8-Flash-Next",
+      "precision": "mixed IQ3_S/IQ4_NL",
+      "metric": "quality",
+      "status": "diagnostic",
+      "plan_eligible": false,
+      "pass_": false,
+      "complete": true,
+      "setup": "plan-v2 diagnostic quality",
+      "date": "2026-11-07T21:28:10.863898+00:00",
+      "commit": "add358a6ef097aa110ed781b3dd29fa79a0fa4e1",
+      "image_commit": "add358a6ef097aa110ed781b3dd29fa79a0fa4e1",
+      "command": [
+        "/workspaces/modelos/jobs/uefi-paper-q4-strata-quality-gpu-r3/source/serve/eval/job.py",
+        "run",
+        "/workspaces/modelos/jobs/uefi-paper-q4-strata-quality-gpu-r3"
+      ],
+      "configuration": {
+        "guest_ram_mib": 32768,
+        "concurrency": 1,
+        "batch": false,
+        "prompt_cache": 0,
+        "reference_directory": "/workspaces/uefi/paper-q4-quality-reference-r1",
+        "reference_copy_producer_commit": "d0fddca40c8bf97d7182603d286d0b28ddd73fb4",
+        "original_bf16_experiment_producer_commit": null
+      },
+      "boundary": "Production Strata HTTP chat/SSE with server tokenizer and upstream SGLang client over canonical tap/vhost; native IDs from observer; C1, EOG bans and full fresh prompts. Quantized BF16 agreement/first-integer accuracy measured; any own-worker repeat mismatch keeps the job FAIL.",
+      "values": {
+        "cases": 12,
+        "full_sequence_matches_bf16": 1,
+        "original_worker_repeat_failures": 1,
+        "integer_correct": 10
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/uefi-paper-q4-strata-quality-gpu-r3/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/uefi-paper-q4-strata-quality-gpu-r3/strata-baseline/quality.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/uefi-paper-q4-strata-quality-gpu-r3/strata-baseline/quality-exact-gate.json"
+        }
+      ],
+      "limitations": [
+        "Only twelve cases per question type; not general model quality",
+        "Four of24 original-worker exact repeat gates fail; no serving-performance promotion",
+        "Native IDs from observer; response-ID/per-token SSE boundary remains unqualified",
+        "Original retained BF16 experiment revision unavailable; immutable copy producer is recorded"
+      ]
+    },
+    {
+      "id": "uefi-q4-strata-generation-16tokens-r3",
+      "table": "q4-offload",
+      "system": "Strata0.1.45.3",
+      "model": "Qwen3.8-Flash-Next",
+      "precision": "mixed IQ3_S/IQ4_NL",
+      "metric": "quality",
+      "status": "diagnostic",
+      "plan_eligible": false,
+      "pass_": false,
+      "complete": true,
+      "setup": "plan-v2 diagnostic quality",
+      "date": "2026-11-07T21:28:10.863898+00:00",
+      "commit": "add358a6ef097aa110ed781b3dd29fa79a0fa4e1",
+      "image_commit": "add358a6ef097aa110ed781b3dd29fa79a0fa4e1",
+      "command": [
+        "/workspaces/modelos/jobs/uefi-paper-q4-strata-quality-gpu-r3/source/serve/eval/job.py",
+        "run",
+        "/workspaces/modelos/jobs/uefi-paper-q4-strata-quality-gpu-r3"
+      ],
+      "configuration": {
+        "guest_ram_mib": 32768,
+        "concurrency": 1,
+        "batch": false,
+        "prompt_cache": 0,
+        "reference_directory": "/workspaces/uefi/paper-q4-quality-reference-r1",
+        "reference_copy_producer_commit": "d0fddca40c8bf97d7182603d286d0b28ddd73fb4",
+        "original_bf16_experiment_producer_commit": null
+      },
+      "boundary": "Production Strata HTTP chat/SSE with server tokenizer and upstream SGLang client over canonical tap/vhost; native IDs from observer; C1, EOG bans and full fresh prompts. Quantized BF16 agreement/first-integer accuracy measured; any own-worker repeat mismatch keeps the job FAIL.",
+      "values": {
+        "cases": 12,
+        "full_sequence_matches_bf16": 5,
+        "original_worker_repeat_failures": 3
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/uefi-paper-q4-strata-quality-gpu-r3/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/uefi-paper-q4-strata-quality-gpu-r3/strata-baseline/generation-quality.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/uefi-paper-q4-strata-quality-gpu-r3/strata-baseline/quality-exact-gate.json"
+        }
+      ],
+      "limitations": [
+        "Only twelve cases per question type; not general model quality",
+        "Four of24 original-worker exact repeat gates fail; no serving-performance promotion",
+        "Native IDs from observer; response-ID/per-token SSE boundary remains unqualified",
+        "Original retained BF16 experiment revision unavailable; immutable copy producer is recorded"
+      ]
     }
   ],
   "pending": [
-    "Quality r2 still fails exact own-worker replay with both requests reused0 tokens; complete-case diagnostic r3 retains every mismatch and still returns FAIL if any occur. BF16 agreement and integer scores are not available until all cases finish.",
-    "Response-ID/per-token SSE boundary and uninstrumented final window remain unqualified"
+    "Original-worker repeated outputs fail4of24 exact gates; keep FAIL without further same-case reruns",
+    "Response-ID/per-token SSE and uninstrumented final window remain unqualified; no ModelOS ratio"
   ],
   "model": "Qwen3.8-Flash-Next",
   "engine": "Strata0.1.45.3",

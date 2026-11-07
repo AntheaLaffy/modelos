@@ -84,3 +84,11 @@ The active native engine RSS peaks near31.4GB and board VRAM near33.6GB;
 these are process RSS and whole-board allocations, not unique physical
 memory, parked-model cost, or a bound on how many models can park.
 Quality and response-ID/per-token-SSE gates remain pending.
+
+The complete24case Strata quality diagnostic is retained in Q4: integer
+accuracy10/12, full BF16-sequence agreement1/12 for QA and5/12 for generation.
+Four of24 independent original-worker repeat comparisons fail, keeping the
+GPU task FAIL. Fresh prompts remove prefix reuse as the sole explanation;
+changing expert-offload counts correlate with the variation, but do not prove
+its cause. These narrow scores do not certify general quality or support a
+ModelOS performance ratio. No further same-case rerun is needed to retain them.
