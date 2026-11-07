@@ -208,3 +208,15 @@ transport are checked for every native optimizer component. Raw receipts:
 `/workspaces/modelos/jobs/uefi-training-optimizer-native-{cpu,gpu}-r2/done.json`.
 This qualifies components only: integrated LoRA forward, full backbone
 backward, the engine Job and eight native loss values remain open.
+
+LoRA forward matrix validation now covers all 56 adapters and 64 token rows:
+eight-way A partials, z reduction and B projection (168 native calls). It uses
+the existing WMMA/split-K binaries and actual second-Step x/A/B/z tensors.
+The z target is retained PyTorch CUDA output; B projection has an independent
+PyTorch CPU FP32-dot/BF16-output oracle. Intermediate operands are actual fenced
+GPU outputs, transferred without CPU arithmetic. Before the first forward run,
+acceptance is fixed at abs 1e-6 plus rel 0.02, exact zero padding, and byte-exact
+native/CUDA output. Larger forward receipts are admitted only for the new
+forward kinds, bounded at 524,544 bytes and the existing RAM interval. These
+matrices still need scale/add, integration with the production forward, full
+backbone backward and the eight-Step loss curve; they do not close item 7.

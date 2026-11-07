@@ -547,7 +547,8 @@ def emit_header(root, affine, output):
     optimizer_cases = optimizer_native.emit_header(root, m, lines)
     from serve.training import lora_forward
     forward_cases=lora_forward.validate(root,m)
-    if forward_cases: emit_backward(root,m,lines,cases=forward_cases)
+    if forward_cases:
+        emit_backward(root,m,lines,cases=forward_cases,include_reduction=False)
     lines.append("#define M6_FIXTURE_RESULT_SLOTS " + str(5 + len(training_cases) + len(optimizer_cases) + len(forward_cases)))
     lines.append("#define M6_FIXTURE_MAX_OBJECTS " + str(max(7,6 + len(inputs))))
     lines.append("#define M6_FIXTURE_MAX_ARGS " + str(max(21 if training_cases else 4, len(m["arguments"]))))

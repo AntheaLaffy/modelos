@@ -303,7 +303,7 @@ def cuda(root, manifest, api, fixtures):
     )
 
 
-def emit_header(root, manifest, lines, cases=None):
+def emit_header(root, manifest, lines, cases=None, include_reduction=True):
     cases = validate(root, manifest) if cases is None else cases
     declarations = []
     for case in cases:
@@ -326,7 +326,7 @@ def emit_header(root, manifest, lines, cases=None):
             + ",".join(map(str, [*case["shape"], case["splits"]]))
             + "};"
         )
-    if cases:
+    if cases and include_reduction:
         path = str((Path(root) / "training-splitk.cubin").resolve())
         size = (Path(root) / "training-splitk.cubin").stat().st_size
         asm = f".pushsection .rodata\n.balign 8\n.global m7_splitk_cubin\nm7_splitk_cubin:\n.incbin {json.dumps(path)}\n.popsection\n"
