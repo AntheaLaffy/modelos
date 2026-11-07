@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "platform.h"
 #include "../hw/m3/runtime.h"
+#include "objects.h"
 #include "../offload/mailbox.h"
 #include "../offload/window.h"
 #include "../offload/graph.h"
@@ -38,6 +39,7 @@ static const void *const instance_api[] __attribute__((used,retain)) = {
     (const void *)mos_strata_graph_retire,
     (const void *)mos_strata_graph_qmds,
     (const void *)mos_strata_graph_push,
+    (const void *)mos_role_gpu_va_acquire_at,
     (const void *)mos_expert_input_start,
     (const void *)mos_expert_input_poll,
     (const void *)mos_expert_input_retire,
