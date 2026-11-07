@@ -38,7 +38,9 @@ def pointwise_step(packed, settings, step):
     # torch/optim/adam.py:_single_tensor_adam, decoupled_weight_decay=True,
     # noncapturable, real-valued, amsgrad=False. Keep its operation boundaries.
     p = p * (1 - settings["lr"] * settings["weight_decay"])
-    m = torch.lerp(m, g, 1 - beta1)
+    # An explicit dtype round trip keeps the first-moment BF16 store/load
+    # before addcdiv, including through the compiler's lerp decomposition.
+    m = torch.lerp(m, g, 1 - beta1).float().bfloat16()
     v = torch.addcmul(v * beta2, g, g, value=1 - beta2)
     denominator = v.sqrt() / ((1 - beta2**step) ** 0.5)
     denominator = denominator + settings["eps"]
@@ -68,12 +70,14 @@ def comparison(actual, expected):
 def run(config, output):
     from serve.training.reference import recipe, versions, write
 
+    from serve.eval.result import source_identity
+
+    producer = source_identity()["commit"]  # Fail before GPU work if missing.
     mode = validate_config(config)
     import torch
     from safetensors import safe_open
     from torch._inductor import codecache
     from torch._inductor import config as compiler_config
-    from serve.eval.result import source_identity
 
     if versions() != recipe()["packages"] or not torch.cuda.is_available():
         raise ValueError("Pinned stock training CUDA environment unavailable")
@@ -154,7 +158,7 @@ def run(config, output):
     passed = all(c["comparison"]["pass_"] for c in cases)
     manifest = dict(
         format="modelos-adamw-compiled-v1",
-        producer_commit=source_identity()["commit"],
+        producer_commit=producer,
         reference_snapshot=mode["snapshot"],
         reference_producer_commit=mode["producer_commit"],
         torch_source=str(Path(torch.__file__).parent / "optim/adam.py"),
@@ -257,7 +261,7 @@ def extract(codecache, compiled, device_input, output):
     if extent is None or buffers != {"input", "output"}:
         raise ValueError("Optimizer ABI must cover declared input and output views")
     block = result.config.kwargs["XBLOCK"]
-    return dict(
+    artifact = dict(
         entry=kernel.metadata.name,
         cubin="optimizer.cubin",
         parameters=parameters,
@@ -269,6 +273,8 @@ def extract(codecache, compiled, device_input, output):
         output_bytes=3 * BLOCK * 2,
         bf16_intermediate_casts=True,
     )
+    write_abi(output, dict(operands=descriptions, kernel=artifact))
+    return artifact
 
 
 def write_abi(output, descriptions):

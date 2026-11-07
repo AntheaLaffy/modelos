@@ -10,7 +10,7 @@ import time
 from serve.eval import stock
 from serve.eval.baselines import command
 from serve.eval.guest import STOP, launch, vendor
-from serve.eval.result import save
+from serve.eval.result import save, source_identity
 from serve.training.reference import verify
 
 
@@ -29,7 +29,8 @@ def execute(job, config):
                          Path(__file__).resolve().parents[2])
         for name in ("home", "tmp", "triton", "inductor"):
             (cache / name).mkdir(parents=True, exist_ok=True)
-        env.update(TORCHINDUCTOR_COMPILE_THREADS="1", OMP_NUM_THREADS="4",
+        env.update(MODELOS_SOURCE_COMMIT=source_identity()["commit"],
+                   TORCHINDUCTOR_COMPILE_THREADS="1", OMP_NUM_THREADS="4",
                    TMPDIR=str(cache / "tmp"), PYTHONDONTWRITEBYTECODE="1",
                    CUBLAS_WORKSPACE_CONFIG=":4096:8", TOKENIZERS_PARALLELISM="false")
         worker = "optimizer.py" if optimizer else "reference.py"

@@ -138,3 +138,16 @@ threshold. This is an orchestration stop, not an optimizer or guest failure.
 The next GPU preparation reuses that accepted Image; its exact Image and
 framework revisions remain separate in the job receipt. CPU receipt:
 `/workspaces/modelos/jobs/uefi-training-optimizer-prepare-cpu-r4/done.json`.
+
+The fifth preparation exported its kernel and computed all 140 cases, then
+failed while publishing source identity, which had not been forwarded into the
+stock guest. Offline checks of retained CUDA bytes also reject the numeric
+gate: 132 cases and 974 values fail, maximum absolute difference 0.000244140625.
+Both moment outputs are byte-exact for all 140 chunks. Generated code feeds
+the unrounded first moment into the parameter update; an explicit float/BF16
+round trip now preserves that eager store/load boundary. The numeric tolerance
+stays unchanged. Source identity is forwarded from the frozen job and validated
+before GPU work. The retained ABI receipt now also contains kernel metadata.
+Raw outputs and generated source remain under
+`/workspaces/modelos/jobs/uefi-training-optimizer-prepare-gpu-r5/training-reference/data`;
+offline check: `/workspaces/uefi/optimizer-retained-check-r5.json`.
