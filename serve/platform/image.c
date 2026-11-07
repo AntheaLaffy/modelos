@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "kernel-memory.h"
 #include "platform.h"
+#include "../hw/m3/runtime.h"
 #include "strata-storage.h"
 #include "../offload/moves.h"
 u64 role_linear_phys, role_table_phys, role_tokenizer_phys, role_tokenizer_bytes;
