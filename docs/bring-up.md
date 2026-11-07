@@ -54,3 +54,13 @@ in `/workspaces/modelos/jobs`; generation is
 `/workspaces/uefi/bringup-generation-r2.json`. The results index retains
 counts, source boundaries and earlier failures. Default-input post-push
 validation is separate from these candidate receipts.
+
+
+Default follow-up at `c78d39e9`: unit, build and full CPU passed. GPU bring-up
+and 33,288 standard exact tokens/text passed, but the complete suite failed
+while parking newly included private GPU objects. Weights completed their
+copy/MMU/sample fences; the remaining placement did not complete within the
+autonomous-progress deadline. Stock CUDA health passed. See
+`uefi-bringup-default-gpu-r1`; integration acceptance remains pending this
+core-owned parking regression. The earlier `530555dd` candidate acceptance
+is not evidence that this later parking implementation passed.
