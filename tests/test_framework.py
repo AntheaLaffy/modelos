@@ -1634,6 +1634,7 @@ except BlockingIOError:sys.exit(7)
             self.assertFalse(result["pass_"])
 
     def test_actual_program_image_move_mapping_and_retirement_lifetimes(self):
+        ROOT=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
             out=Path(directory)/"program-image"
             subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-Wno-misleading-indentation","-fsanitize=address,undefined","-fno-omit-frame-pointer","-I",str(ROOT),str(ROOT/"tests/program-image.c"),"-o",str(out)],check=True)
