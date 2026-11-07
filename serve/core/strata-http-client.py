@@ -153,10 +153,15 @@ async def main():
             if a.exact_reference:
                 (a.out/f'observed-cell-{cell_index}-repeat-{repeat}.json').write_text(json.dumps(row)+'\n')
                 assert len(row['requests']) == len(references)
-                for actual, reference in zip(row['requests'], references):
-                    assert actual['output_ids'] == reference['output_ids'], 'original-worker token gate'
-                    assert actual['sglang_client']['generated_text'] == reference['sglang_client']['generated_text'], 'original-worker final-text gate'
-                row['exact_original_worker'] = True
+                matches = [actual['output_ids'] == reference['output_ids'] and
+                           actual['sglang_client']['generated_text'] == reference['sglang_client']['generated_text']
+                           for actual, reference in zip(row['requests'], references)]
+                row['exact_original_worker'] = all(matches)
+                if manifest['kind'] != 'quality':
+                    assert all(matches), 'original-worker token/final-text gate'
+                # Quality is collected completely before failing its exact
+                # gate, so quantized BF16 agreement/accuracy is not lost at
+                # the first repeat divergence. It is never promoted to PASS.
             if manifest['kind'] != 'quality':
                 rows.append(row)
                 target = a.out/'http-matrix.json'
@@ -179,7 +184,13 @@ async def main():
                 'boundary': 'production HTTP chat/SSE, SGLang client; C1, batch slots disabled for hard EOG bans',
                 'limits': 'Same BF16 input IDs and EOG bans; narrow integer accuracy and full-generation sensitivity'}, indent=2)+'\n')
             continue
-
+    if a.exact_reference and manifest['kind'] == 'quality':
+        records = [r for group in quality_rows.values() for r in group]
+        failures = sum(not r['exact_original_worker'] for r in records)
+        (a.out/'quality-exact-gate.json').write_text(json.dumps(dict(
+            pass_=failures == 0, cases=len(records), failures=failures,
+            boundary='All requested quality cases retained; any original-worker mismatch still fails the job'))+'\n')
+        assert failures == 0, f'original-worker quality exact gate: {failures}/{len(records)} failed'
 
 
 try:

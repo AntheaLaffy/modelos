@@ -149,6 +149,18 @@ def execute(job, config):
                                   quality="not_run; separate BF16/integer quality gate still required")
     except BaseException as error:
         result["error"] = repr(error)
+        if quality:
+            # Preserve complete or partial quality observations on FAIL too.
+            result["quality"] = {}
+            for name in ("quality.json", "generation-quality.json"):
+                path = root / name
+                if path.is_file():
+                    rows = json.loads(path.read_text())["records"]
+                    result["quality"][name] = dict(cases=len(rows),
+                        exact_bf16=sum(r["exact"] for r in rows),
+                        integer_correct=sum(r["correct"] for r in rows),
+                        original_worker_failures=sum(not r["exact_original_worker"] for r in rows),
+                        result=str(path), complete=len(rows) == 12)
         raise
     finally:
         result["vendor_after"] = hex(vendor())
