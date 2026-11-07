@@ -17,7 +17,7 @@ OSDI '27: abstract 2026-12-01, paper 2026-12-08, 17:59 EST, 12 pages plus refere
 | Timing disk | One raw image on the local NVMe through virtio-blk, `cache=none`, same flags for all systems. Never `/workspaces` for timed reads |
 | Clocks and power | Default. Locked clocks, 600 W and tap at B64 were tested and gave no gain |
 | Software | Guest Linux 6.12.113, NVIDIA 615.78.08, SGLang 0.5.23 with Torch 2.14.1+cu130, vLLM 0.32.0 with its release Torch 2.13.0, TensorRT-LLM 1.2.1 with its release Torch 2.9.1+cu130, Strata 0.1.45.3 (`586dc5e`) |
-| Models | Qwen3-0.6B BF16; Qwen3.8-Flash-Next public mixed IQ3_S/IQ4_NL (offload, and the second model of the many-model scene, quote 150); Qwen3-8B BF16 (generality). No other models (quote 150: SmolLM2-135M dropped) |
+| Models | Qwen3-0.6B BF16; Qwen3.8-Flash-Next public mixed IQ3_S/IQ4_NL (offload, and the second model of the many-model scene, quote 150); Qwen3-8B BF16 (generality); Qwen3.8-27B (quote 151), the large dense model for the many-model scene once Qwen3.8-Flash-Next works there, in a format that fits 32 GiB of VRAM or with offload, and only within the disk floor. No other models (quote 150: SmolLM2-135M dropped) |
 
 **Quiet host, final runs only.** No lane builds or runs anything else; `kubectl cordon g485` for the run so CronJobs do not land on it, uncordoned after, recorded; apt, fwupd and motd timers stopped for the run; one-minute load below 0.5 before each run, recorded with the result. The udev loop that loaded the `nvidia` module about 5 times per second is removed since 2026-11-05 01:45 UTC, so numbers before that carried it.
 
