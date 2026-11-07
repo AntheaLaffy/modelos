@@ -541,6 +541,968 @@
         "valid_clocks": 127,
         "invalid_clocks": 0
       }
+    },
+    {
+      "id": "perfaudit-20261107-warm-v6-components-captured-B1",
+      "table": "q2-gpu-time",
+      "boundary": "Separate exact-warmed diagnostic over127 decode Steps; native v6 includes one fresh detailed Step and one counted rebuild, then warm preparation/CB0 reuse. Device interval includes dependencies/memory/copies; emit nested in compose; poll overlaps GPU. Role deltas include preceding copies and SYS timestamp overhead. No exclusive arithmetic/TCP or additive partition; no min-max population.",
+      "date": "2026-11-07T22:07:04.312836+00:00",
+      "commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/native-2026-11-07/warm-profile-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1",
+        "--wait"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "captured",
+        "batch": 1,
+        "shape": "128/128",
+        "runtime_commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+        "framework_commit": "06037b243713385a9724094d7fff74da53d086b8",
+        "decode_steps": 127,
+        "counter_version": 4
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/component-captured-B1.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/guest/eval-boot.log"
+        }
+      ],
+      "status": "current",
+      "setup": "Exact shape warmup excluded from counters and all latency populations; instrumentation only, no new primary serving pair",
+      "values": {
+        "device_interval_ms_per_decode_step": 1.318634834645669,
+        "pure_arithmetic_ms": null,
+        "exclusive_copy_ms": null,
+        "interval_min_ms": null,
+        "interval_max_ms": null
+      }
+    },
+    {
+      "id": "perfaudit-20261107-warm-v6-components-native-B1",
+      "table": "q2-gpu-time",
+      "boundary": "Separate exact-warmed diagnostic over127 decode Steps; native v6 includes one fresh detailed Step and one counted rebuild, then warm preparation/CB0 reuse. Device interval includes dependencies/memory/copies; emit nested in compose; poll overlaps GPU. Role deltas include preceding copies and SYS timestamp overhead. No exclusive arithmetic/TCP or additive partition; no min-max population.",
+      "date": "2026-11-07T22:07:04.312836+00:00",
+      "commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/native-2026-11-07/warm-profile-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1",
+        "--wait"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "batch": 1,
+        "shape": "128/128",
+        "runtime_commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+        "framework_commit": "06037b243713385a9724094d7fff74da53d086b8",
+        "decode_steps": 127,
+        "counter_version": 6
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/component-native-B1.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/guest/eval-boot.log"
+        }
+      ],
+      "status": "current",
+      "setup": "Exact shape warmup excluded from counters and all latency populations; instrumentation only, no new primary serving pair",
+      "values": {
+        "device_interval_ms_per_decode_step": 1.4330459212598425,
+        "pure_arithmetic_ms": null,
+        "exclusive_copy_ms": null,
+        "interval_min_ms": null,
+        "interval_max_ms": null,
+        "cpu_metadata_us_per_step": 1.4953149606299212,
+        "cpu_compose_us_per_step": 4.946779527559055,
+        "cpu_emit_nested_us_per_step": 2.8040944881889764,
+        "cpu_submission_doorbell_us_per_step": 3.3281732283464565,
+        "cpu_poll_overlapping_device_us_per_step": 67.8071653543307,
+        "placement_elapsed_ns": 0,
+        "placement_bytes": 0,
+        "kernels_per_step": 342.0,
+        "dma_bytes_per_step": 193217.00787401575,
+        "acquires_per_step": 11.0,
+        "valid_device_clocks": 127,
+        "invalid_device_clocks": 0,
+        "detailed_single_step_roles": {
+          "embedding": {
+            "kernels": 1,
+            "completion_delta_ns": 54496,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "rms_norm": {
+            "kernels": 1,
+            "completion_delta_ns": 1760,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "qk_norm": {
+            "kernels": 28,
+            "completion_delta_ns": 39040,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "rope": {
+            "kernels": 28,
+            "completion_delta_ns": 36640,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "kv_store": {
+            "kernels": 28,
+            "completion_delta_ns": 31584,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "attention1": {
+            "kernels": 28,
+            "completion_delta_ns": 147040,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "attention2": {
+            "kernels": 28,
+            "completion_delta_ns": 42432,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "add_rms_norm": {
+            "kernels": 56,
+            "completion_delta_ns": 80704,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "silu": {
+            "kernels": 28,
+            "completion_delta_ns": 35008,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "metadata": {
+            "kernels": 1,
+            "completion_delta_ns": 4384,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "argmax": {
+            "kernels": 1,
+            "completion_delta_ns": 19616,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "cast": {
+            "kernels": 1,
+            "completion_delta_ns": 2976,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "gemv": {
+            "kernels": 113,
+            "completion_delta_ns": 1032576,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261107-warm-v6-components-captured-B4",
+      "table": "q2-gpu-time",
+      "boundary": "Separate exact-warmed diagnostic over127 decode Steps; native v6 includes one fresh detailed Step and one counted rebuild, then warm preparation/CB0 reuse. Device interval includes dependencies/memory/copies; emit nested in compose; poll overlaps GPU. Role deltas include preceding copies and SYS timestamp overhead. No exclusive arithmetic/TCP or additive partition; no min-max population.",
+      "date": "2026-11-07T22:07:04.312836+00:00",
+      "commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/native-2026-11-07/warm-profile-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1",
+        "--wait"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "captured",
+        "batch": 4,
+        "shape": "128/128",
+        "runtime_commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+        "framework_commit": "06037b243713385a9724094d7fff74da53d086b8",
+        "decode_steps": 127,
+        "counter_version": 4
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/component-captured-B4.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/guest/eval-boot.log"
+        }
+      ],
+      "status": "current",
+      "setup": "Exact shape warmup excluded from counters and all latency populations; instrumentation only, no new primary serving pair",
+      "values": {
+        "device_interval_ms_per_decode_step": 1.384728440944882,
+        "pure_arithmetic_ms": null,
+        "exclusive_copy_ms": null,
+        "interval_min_ms": null,
+        "interval_max_ms": null
+      }
+    },
+    {
+      "id": "perfaudit-20261107-warm-v6-components-native-B4",
+      "table": "q2-gpu-time",
+      "boundary": "Separate exact-warmed diagnostic over127 decode Steps; native v6 includes one fresh detailed Step and one counted rebuild, then warm preparation/CB0 reuse. Device interval includes dependencies/memory/copies; emit nested in compose; poll overlaps GPU. Role deltas include preceding copies and SYS timestamp overhead. No exclusive arithmetic/TCP or additive partition; no min-max population.",
+      "date": "2026-11-07T22:07:04.312836+00:00",
+      "commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/native-2026-11-07/warm-profile-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1",
+        "--wait"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "batch": 4,
+        "shape": "128/128",
+        "runtime_commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+        "framework_commit": "06037b243713385a9724094d7fff74da53d086b8",
+        "decode_steps": 127,
+        "counter_version": 6
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/component-native-B4.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/guest/eval-boot.log"
+        }
+      ],
+      "status": "current",
+      "setup": "Exact shape warmup excluded from counters and all latency populations; instrumentation only, no new primary serving pair",
+      "values": {
+        "device_interval_ms_per_decode_step": 1.8217506771653544,
+        "pure_arithmetic_ms": null,
+        "exclusive_copy_ms": null,
+        "interval_min_ms": null,
+        "interval_max_ms": null,
+        "cpu_metadata_us_per_step": 2.87240157480315,
+        "cpu_compose_us_per_step": 5.179834645669292,
+        "cpu_emit_nested_us_per_step": 3.0111338582677165,
+        "cpu_submission_doorbell_us_per_step": 4.91140157480315,
+        "cpu_poll_overlapping_device_us_per_step": 96.46464566929133,
+        "placement_elapsed_ns": 0,
+        "placement_bytes": 0,
+        "kernels_per_step": 370.0,
+        "dma_bytes_per_step": 212277.00787401575,
+        "acquires_per_step": 9.0,
+        "valid_device_clocks": 127,
+        "invalid_device_clocks": 0,
+        "detailed_single_step_roles": {
+          "embedding": {
+            "kernels": 1,
+            "completion_delta_ns": 53152,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "rms_norm": {
+            "kernels": 1,
+            "completion_delta_ns": 1472,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "gemm": {
+            "kernels": 113,
+            "completion_delta_ns": 1264768,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "qk_norm": {
+            "kernels": 28,
+            "completion_delta_ns": 38752,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "rope": {
+            "kernels": 28,
+            "completion_delta_ns": 36928,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "kv_store": {
+            "kernels": 28,
+            "completion_delta_ns": 34176,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "attention1": {
+            "kernels": 28,
+            "completion_delta_ns": 162880,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "attention2": {
+            "kernels": 28,
+            "completion_delta_ns": 42720,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "add_rms_norm": {
+            "kernels": 56,
+            "completion_delta_ns": 83104,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "silu": {
+            "kernels": 28,
+            "completion_delta_ns": 38528,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "splitk": {
+            "kernels": 28,
+            "completion_delta_ns": 37664,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "metadata": {
+            "kernels": 1,
+            "completion_delta_ns": 4480,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "argmax": {
+            "kernels": 1,
+            "completion_delta_ns": 22304,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "cast": {
+            "kernels": 1,
+            "completion_delta_ns": 3200,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261107-warm-v6-components-captured-B16",
+      "table": "q2-gpu-time",
+      "boundary": "Separate exact-warmed diagnostic over127 decode Steps; native v6 includes one fresh detailed Step and one counted rebuild, then warm preparation/CB0 reuse. Device interval includes dependencies/memory/copies; emit nested in compose; poll overlaps GPU. Role deltas include preceding copies and SYS timestamp overhead. No exclusive arithmetic/TCP or additive partition; no min-max population.",
+      "date": "2026-11-07T22:07:04.312836+00:00",
+      "commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/native-2026-11-07/warm-profile-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1",
+        "--wait"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "captured",
+        "batch": 16,
+        "shape": "128/128",
+        "runtime_commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+        "framework_commit": "06037b243713385a9724094d7fff74da53d086b8",
+        "decode_steps": 127,
+        "counter_version": 4
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/component-captured-B16.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/guest/eval-boot.log"
+        }
+      ],
+      "status": "current",
+      "setup": "Exact shape warmup excluded from counters and all latency populations; instrumentation only, no new primary serving pair",
+      "values": {
+        "device_interval_ms_per_decode_step": 1.5115230236220472,
+        "pure_arithmetic_ms": null,
+        "exclusive_copy_ms": null,
+        "interval_min_ms": null,
+        "interval_max_ms": null
+      }
+    },
+    {
+      "id": "perfaudit-20261107-warm-v6-components-native-B16",
+      "table": "q2-gpu-time",
+      "boundary": "Separate exact-warmed diagnostic over127 decode Steps; native v6 includes one fresh detailed Step and one counted rebuild, then warm preparation/CB0 reuse. Device interval includes dependencies/memory/copies; emit nested in compose; poll overlaps GPU. Role deltas include preceding copies and SYS timestamp overhead. No exclusive arithmetic/TCP or additive partition; no min-max population.",
+      "date": "2026-11-07T22:07:04.312836+00:00",
+      "commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/native-2026-11-07/warm-profile-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1",
+        "--wait"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "batch": 16,
+        "shape": "128/128",
+        "runtime_commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+        "framework_commit": "06037b243713385a9724094d7fff74da53d086b8",
+        "decode_steps": 127,
+        "counter_version": 6
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/component-native-B16.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/guest/eval-boot.log"
+        }
+      ],
+      "status": "current",
+      "setup": "Exact shape warmup excluded from counters and all latency populations; instrumentation only, no new primary serving pair",
+      "values": {
+        "device_interval_ms_per_decode_step": 2.246696062992126,
+        "pure_arithmetic_ms": null,
+        "exclusive_copy_ms": null,
+        "interval_min_ms": null,
+        "interval_max_ms": null,
+        "cpu_metadata_us_per_step": 3.029535433070866,
+        "cpu_compose_us_per_step": 4.9657795275590555,
+        "cpu_emit_nested_us_per_step": 2.8233700787401577,
+        "cpu_submission_doorbell_us_per_step": 3.2658740157480315,
+        "cpu_poll_overlapping_device_us_per_step": 126.58888188976378,
+        "placement_elapsed_ns": 0,
+        "placement_bytes": 0,
+        "kernels_per_step": 342.0,
+        "dma_bytes_per_step": 216853.00787401575,
+        "acquires_per_step": 9.0,
+        "valid_device_clocks": 127,
+        "invalid_device_clocks": 0,
+        "detailed_single_step_roles": {
+          "embedding": {
+            "kernels": 1,
+            "completion_delta_ns": 62560,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "rms_norm": {
+            "kernels": 1,
+            "completion_delta_ns": 1504,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "gemm": {
+            "kernels": 112,
+            "completion_delta_ns": 1399520,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "qk_norm": {
+            "kernels": 28,
+            "completion_delta_ns": 40672,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "rope": {
+            "kernels": 28,
+            "completion_delta_ns": 36288,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "kv_store": {
+            "kernels": 28,
+            "completion_delta_ns": 34688,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "attention1": {
+            "kernels": 28,
+            "completion_delta_ns": 238080,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "attention2": {
+            "kernels": 28,
+            "completion_delta_ns": 44448,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "add_rms_norm": {
+            "kernels": 56,
+            "completion_delta_ns": 88032,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "silu": {
+            "kernels": 28,
+            "completion_delta_ns": 40928,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "metadata": {
+            "kernels": 1,
+            "completion_delta_ns": 4512,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "argmax": {
+            "kernels": 1,
+            "completion_delta_ns": 22336,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "cast": {
+            "kernels": 1,
+            "completion_delta_ns": 6752,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "gemm_w16_stage1": {
+            "kernels": 1,
+            "completion_delta_ns": 187168,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261107-warm-v6-components-captured-B32",
+      "table": "q2-gpu-time",
+      "boundary": "Separate exact-warmed diagnostic over127 decode Steps; native v6 includes one fresh detailed Step and one counted rebuild, then warm preparation/CB0 reuse. Device interval includes dependencies/memory/copies; emit nested in compose; poll overlaps GPU. Role deltas include preceding copies and SYS timestamp overhead. No exclusive arithmetic/TCP or additive partition; no min-max population.",
+      "date": "2026-11-07T22:07:04.312836+00:00",
+      "commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/native-2026-11-07/warm-profile-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1",
+        "--wait"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "captured",
+        "batch": 32,
+        "shape": "128/128",
+        "runtime_commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+        "framework_commit": "06037b243713385a9724094d7fff74da53d086b8",
+        "decode_steps": 127,
+        "counter_version": 4
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/component-captured-B32.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/guest/eval-boot.log"
+        }
+      ],
+      "status": "current",
+      "setup": "Exact shape warmup excluded from counters and all latency populations; instrumentation only, no new primary serving pair",
+      "values": {
+        "device_interval_ms_per_decode_step": 1.8522932913385828,
+        "pure_arithmetic_ms": null,
+        "exclusive_copy_ms": null,
+        "interval_min_ms": null,
+        "interval_max_ms": null
+      }
+    },
+    {
+      "id": "perfaudit-20261107-warm-v6-components-native-B32",
+      "table": "q2-gpu-time",
+      "boundary": "Separate exact-warmed diagnostic over127 decode Steps; native v6 includes one fresh detailed Step and one counted rebuild, then warm preparation/CB0 reuse. Device interval includes dependencies/memory/copies; emit nested in compose; poll overlaps GPU. Role deltas include preceding copies and SYS timestamp overhead. No exclusive arithmetic/TCP or additive partition; no min-max population.",
+      "date": "2026-11-07T22:07:04.312836+00:00",
+      "commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/native-2026-11-07/warm-profile-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1",
+        "--wait"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "batch": 32,
+        "shape": "128/128",
+        "runtime_commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+        "framework_commit": "06037b243713385a9724094d7fff74da53d086b8",
+        "decode_steps": 127,
+        "counter_version": 6
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/component-native-B32.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/guest/eval-boot.log"
+        }
+      ],
+      "status": "current",
+      "setup": "Exact shape warmup excluded from counters and all latency populations; instrumentation only, no new primary serving pair",
+      "values": {
+        "device_interval_ms_per_decode_step": 2.064775811023622,
+        "pure_arithmetic_ms": null,
+        "exclusive_copy_ms": null,
+        "interval_min_ms": null,
+        "interval_max_ms": null,
+        "cpu_metadata_us_per_step": 4.760590551181102,
+        "cpu_compose_us_per_step": 5.69003937007874,
+        "cpu_emit_nested_us_per_step": 3.2972047244094487,
+        "cpu_submission_doorbell_us_per_step": 3.263267716535433,
+        "cpu_poll_overlapping_device_us_per_step": 107.53195275590551,
+        "placement_elapsed_ns": 0,
+        "placement_bytes": 0,
+        "kernels_per_step": 398.0,
+        "dma_bytes_per_step": 270741.0078740158,
+        "acquires_per_step": 9.0,
+        "valid_device_clocks": 127,
+        "invalid_device_clocks": 0,
+        "detailed_single_step_roles": {
+          "embedding": {
+            "kernels": 1,
+            "completion_delta_ns": 74240,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "rms_norm": {
+            "kernels": 1,
+            "completion_delta_ns": 1568,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "qk_norm": {
+            "kernels": 28,
+            "completion_delta_ns": 40416,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "rope": {
+            "kernels": 28,
+            "completion_delta_ns": 40864,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "kv_store": {
+            "kernels": 28,
+            "completion_delta_ns": 37696,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "attention1": {
+            "kernels": 28,
+            "completion_delta_ns": 388128,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "attention2": {
+            "kernels": 28,
+            "completion_delta_ns": 45664,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "add_rms_norm": {
+            "kernels": 56,
+            "completion_delta_ns": 88928,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "silu": {
+            "kernels": 28,
+            "completion_delta_ns": 40768,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "splitk": {
+            "kernels": 56,
+            "completion_delta_ns": 85952,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "metadata": {
+            "kernels": 1,
+            "completion_delta_ns": 4480,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "argmax": {
+            "kernels": 1,
+            "completion_delta_ns": 22752,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "cast": {
+            "kernels": 1,
+            "completion_delta_ns": 11072,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "gemm_w32_k128": {
+            "kernels": 113,
+            "completion_delta_ns": 1088480,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261107-warm-v6-components-captured-B64",
+      "table": "q2-gpu-time",
+      "boundary": "Separate exact-warmed diagnostic over127 decode Steps; native v6 includes one fresh detailed Step and one counted rebuild, then warm preparation/CB0 reuse. Device interval includes dependencies/memory/copies; emit nested in compose; poll overlaps GPU. Role deltas include preceding copies and SYS timestamp overhead. No exclusive arithmetic/TCP or additive partition; no min-max population.",
+      "date": "2026-11-07T22:07:04.312836+00:00",
+      "commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/native-2026-11-07/warm-profile-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1",
+        "--wait"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "captured",
+        "batch": 64,
+        "shape": "128/128",
+        "runtime_commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+        "framework_commit": "06037b243713385a9724094d7fff74da53d086b8",
+        "decode_steps": 127,
+        "counter_version": 4
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/component-captured-B64.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/guest/eval-boot.log"
+        }
+      ],
+      "status": "current",
+      "setup": "Exact shape warmup excluded from counters and all latency populations; instrumentation only, no new primary serving pair",
+      "values": {
+        "device_interval_ms_per_decode_step": 2.33656062992126,
+        "pure_arithmetic_ms": null,
+        "exclusive_copy_ms": null,
+        "interval_min_ms": null,
+        "interval_max_ms": null
+      }
+    },
+    {
+      "id": "perfaudit-20261107-warm-v6-components-native-B64",
+      "table": "q2-gpu-time",
+      "boundary": "Separate exact-warmed diagnostic over127 decode Steps; native v6 includes one fresh detailed Step and one counted rebuild, then warm preparation/CB0 reuse. Device interval includes dependencies/memory/copies; emit nested in compose; poll overlaps GPU. Role deltas include preceding copies and SYS timestamp overhead. No exclusive arithmetic/TCP or additive partition; no min-max population.",
+      "date": "2026-11-07T22:07:04.312836+00:00",
+      "commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/native-2026-11-07/warm-profile-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1",
+        "--wait"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "batch": 64,
+        "shape": "128/128",
+        "runtime_commit": "f906f129ebf2a01f04f458b8f11bcfea001a2ce3",
+        "framework_commit": "06037b243713385a9724094d7fff74da53d086b8",
+        "decode_steps": 127,
+        "counter_version": 6
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/component-native-B64.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-warm-profile-perf-20261107-r1/guest/eval-boot.log"
+        }
+      ],
+      "status": "current",
+      "setup": "Exact shape warmup excluded from counters and all latency populations; instrumentation only, no new primary serving pair",
+      "values": {
+        "device_interval_ms_per_decode_step": 2.577411275590551,
+        "pure_arithmetic_ms": null,
+        "exclusive_copy_ms": null,
+        "interval_min_ms": null,
+        "interval_max_ms": null,
+        "cpu_metadata_us_per_step": 8.671692913385826,
+        "cpu_compose_us_per_step": 5.56948031496063,
+        "cpu_emit_nested_us_per_step": 3.158692913385827,
+        "cpu_submission_doorbell_us_per_step": 3.2776299212598423,
+        "cpu_poll_overlapping_device_us_per_step": 140.995937007874,
+        "placement_elapsed_ns": 0,
+        "placement_bytes": 0,
+        "kernels_per_step": 398.0,
+        "dma_bytes_per_step": 321173.0078740158,
+        "acquires_per_step": 9.0,
+        "valid_device_clocks": 127,
+        "invalid_device_clocks": 0,
+        "detailed_single_step_roles": {
+          "embedding": {
+            "kernels": 1,
+            "completion_delta_ns": 86752,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "rms_norm": {
+            "kernels": 1,
+            "completion_delta_ns": 2080,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "qk_norm": {
+            "kernels": 28,
+            "completion_delta_ns": 49280,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "rope": {
+            "kernels": 28,
+            "completion_delta_ns": 45792,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "kv_store": {
+            "kernels": 28,
+            "completion_delta_ns": 65824,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "attention1": {
+            "kernels": 28,
+            "completion_delta_ns": 671296,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "attention2": {
+            "kernels": 28,
+            "completion_delta_ns": 53280,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "add_rms_norm": {
+            "kernels": 56,
+            "completion_delta_ns": 94976,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "silu": {
+            "kernels": 28,
+            "completion_delta_ns": 44032,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "splitk": {
+            "kernels": 56,
+            "completion_delta_ns": 89920,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "metadata": {
+            "kernels": 1,
+            "completion_delta_ns": 4800,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "argmax": {
+            "kernels": 1,
+            "completion_delta_ns": 27552,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "cast": {
+            "kernels": 1,
+            "completion_delta_ns": 21056,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "prefill_output_gemm": {
+            "kernels": 28,
+            "completion_delta_ns": 162816,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "gemm_w32_k128": {
+            "kernels": 28,
+            "completion_delta_ns": 264576,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "gemm_t64_k32_s6": {
+            "kernels": 56,
+            "completion_delta_ns": 486048,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          },
+          "gemm_t128x64_k64": {
+            "kernels": 1,
+            "completion_delta_ns": 191552,
+            "valid_steps": 1,
+            "invalid_steps": 0
+          }
+        }
+      }
     }
   ],
   "notes": [
