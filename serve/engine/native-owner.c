@@ -82,7 +82,8 @@ struct source_compute_cache {
     u32 last[64],push[SOURCE_COMMAND_BYTES/4];
     unsigned count,prefix_words,prefix_ops,prefix_release;
     unsigned words,frames,ops,release,chain_frame;
-    bool valid,chainable,chain_system;
+    u64 copy_bytes,acquires;
+    bool valid,chainable,chain_system,profiled;
 };
 /* All mutable model state is caller-owned. The device channel is still one
  * serialized lease; the emit callback carries this same Instance explicitly. */
@@ -115,7 +116,7 @@ struct source_instance {
     u32 credits[64],reserved_slots;
     struct mos_work work[64];u32 ends[64];
     bool used[SOURCE_STORAGE_SLOTS];
-    /* Optional decode-only v5 counters. CPU emit is nested in compose;
+    /* Optional decode-only v6 counters (warm preparation retained). CPU emit is nested in compose;
      * device time includes kernel, semaphore and memory stalls, not pure math.
      * [1]post-observed [2]steps [3]metadata [4]compose [5]emit [6]post [7]poll
      * [8]Move elapsed [9]Move bytes [10]kernels [11]DMA bytes [12]acquires
@@ -288,6 +289,9 @@ invalid:
 }
 static void source_profile_control(struct source_instance *model,u32 op) {
     if(op<=1) {
+        /* A newly enabled profile needs its own counted preparation. Detailed
+         * RELEASE1 mutations and non-profiled cached counters cannot leak in. */
+        model->compiled.valid=false;
         memset(model->role_ns,0,sizeof(model->role_ns));memset(model->role_count,0,sizeof(model->role_count));
         model->role_steps=model->role_invalid=model->role_tail_ns=0;model->profile_roles=false;
     } else if(op==2 && model->profiling) {
@@ -518,10 +522,12 @@ static int source_attention_forward(struct source_instance *model,struct mos_nat
 /* Metadata copies are composed before this lookup on every Step. Their byte
  * lengths may change as causal prefixes grow. Only the following compute
  * stream and CPU CB/QMD staging are retained; prefix commands remain fresh.
- * Profiling rebuilds to keep timestamp writes out of retained CPU input. */
+ * Only the one detailed profiling Step rebuilds. Other profiled Steps retain
+ * the real warm path, with cached compute Ops counted on every replay. */
 static bool source_compute_cache_reuse(struct source_instance *model,const struct mos_native_forward *f) {
     const struct source_compute_cache *c=&model->compiled;
-    if(model->training_programs || model->profiling || model->pending || model->round_cpu_write || !c->valid ||
+    if(model->training_programs || model->profile_roles || model->pending || model->round_cpu_write || !c->valid ||
+       (model->profile_step && !c->profiled) ||
        !model->count || model->count>64 || c->count!=model->count ||
        c->prefix_words!=model->words || c->prefix_ops!=model->ops || c->prefix_release!=model->release ||
        c->words>SOURCE_COMMAND_BYTES/4-model->words ||
@@ -529,13 +535,21 @@ static bool source_compute_cache_reuse(struct source_instance *model,const struc
     memcpy(source_commands(model)+model->words,c->push,c->words*sizeof(u32));
     model->words+=c->words;model->frames_used=c->frames;model->ops=c->ops;model->release=c->release;
     model->chain_frame=c->chain_frame;model->chainable=c->chainable;model->chain_system=c->chain_system;
+    if(model->profile_step) {
+        model->times[10]+=c->frames;model->times[11]+=c->copy_bytes;model->times[12]+=c->acquires;
+    }
     return true;
 }
 static void source_compute_cache_save(struct source_instance *model,const struct mos_native_forward *f,
-                                     unsigned prefix_words,unsigned prefix_ops,unsigned prefix_release) {
+                                     unsigned prefix_words,unsigned prefix_ops,unsigned prefix_release,
+                                     u64 prefix_copy_bytes,u64 prefix_acquires) {
     struct source_compute_cache *c=&model->compiled;c->valid=false;
-    if(model->training_programs || model->profiling || model->pending || model->round_cpu_write || !model->frames_used ||
+    if(model->training_programs || model->profile_roles || model->pending || model->round_cpu_write || !model->frames_used ||
        !model->count || model->count>64 || prefix_words>model->words || model->words>SOURCE_COMMAND_BYTES/4)return;
+    if(model->profile_step && (model->times[11]<prefix_copy_bytes || model->times[12]<prefix_acquires))return;
+    c->profiled=model->profile_step;
+    c->copy_bytes=c->profiled?model->times[11]-prefix_copy_bytes:0;
+    c->acquires=c->profiled?model->times[12]-prefix_acquires:0;
     c->forward=*f;c->count=model->count;memcpy(c->last,model->last,model->count*sizeof(u32));
     c->prefix_words=prefix_words;c->prefix_ops=prefix_ops;c->prefix_release=prefix_release;
     c->words=model->words-prefix_words;

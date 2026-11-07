@@ -510,7 +510,7 @@ static void prepared_compute_reuse(void) {
     assert(source_reset_stream(model)==0 && source_emit(model,&input)==0);
     unsigned pw=model->words,po=model->ops,pr=model->release;
     assert(source_emit(model,&kernel)==0 && source_emit(model,&kernel)==0);
-    source_compute_cache_save(model,&f,pw,po,pr);assert(model->compiled.valid);
+    source_compute_cache_save(model,&f,pw,po,pr,0,0);assert(model->compiled.valid);
     unsigned end_words=model->words,end_release=model->release;
     u32 cpu_qmd[96];memcpy(cpu_qmd,source_frame_qmd(model,0),sizeof(cpu_qmd));
     memset(role_va(model->frames.physical),0xa5,model->frames.bytes);
@@ -527,11 +527,31 @@ static void prepared_compute_reuse(void) {
     model->last[0]=1;assert(!source_compute_cache_reuse(model,&f));model->last[0]=0;
     assert(source_emit(model,&input)==0 && !source_compute_cache_reuse(model,&f));
     assert(source_reset_stream(model)==0 && source_emit(model,&input)==0);
-    model->profiling=true;assert(!source_compute_cache_reuse(model,&f));model->profiling=false;
+    model->profiling=model->profile_step=true;
+    assert(!source_compute_cache_reuse(model,&f)); /* Old uncounted preparation. */
+    model->profile_roles=true;assert(!source_compute_cache_reuse(model,&f));
+    model->profile_roles=false;
+    u64 prefix_bytes=model->times[11],prefix_acquires=model->times[12];
+    assert(source_emit(model,&kernel)==0);
+    struct mos_native_model_op middle=input;middle.copy_bytes=32;
+    assert(source_emit(model,&middle)==0 && source_emit(model,&kernel)==0);
+    source_compute_cache_save(model,&f,pw,po,pr,prefix_bytes,prefix_acquires);
+    assert(model->compiled.valid && model->compiled.profiled);
+    assert(model->compiled.copy_bytes==32 && model->compiled.acquires==3);
+    assert(source_reset_stream(model)==0 && source_emit(model,&input)==0);
+    u64 kernels=model->times[10],copies=model->times[11],acquires=model->times[12];
+    assert(source_compute_cache_reuse(model,&f));
+    assert(model->times[10]==kernels+2 && model->times[11]==copies+32 && model->times[12]==acquires+3);
+    assert(!(source_frame_qmd(model,0)[9]&(1U<<16))); /* No diagnostic QMD retained. */
+    model->profile_roles=true;
+    assert(source_reset_stream(model)==0 && source_emit(model,&input)==0);
+    assert(!source_compute_cache_reuse(model,&f));
+    source_profile_control(model,1);assert(!model->compiled.valid);
+    model->profiling=model->profile_step=false;
     assert(source_emit(model,&kernel)==0 && !model->compiled.valid && !model->frame_constants_ready);
     struct mos_native_model_op write={.kind=2,.destination=model->metadata.va,.copy_bytes=4,.parameters={1,2,3,4}};
     assert(source_emit(model,&write)==0 && model->round_cpu_write);
-    source_compute_cache_save(model,&f,pw,po,pr);assert(!model->compiled.valid);
+    source_compute_cache_save(model,&f,pw,po,pr,0,0);assert(!model->compiled.valid);
     compute_mock=false;copy_count=0;
     free(role_va(model->scratch.physical));free(role_va(model->metadata.physical));free(role_va(model->frames.physical));
     free(role_va(model->frame_input.physical));free(model);

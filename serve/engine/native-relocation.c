@@ -27,11 +27,13 @@ static int source_compute_post(struct source_instance *model) {
     struct mos_native_forward forward;
     rc=source_attention_forward(model,&forward);if(rc){model->ops=0;return rc;}
     unsigned prefix_words=model->words,prefix_ops=model->ops,prefix_release=model->release;
+    u64 prefix_copy_bytes=model->times[11],prefix_acquires=model->times[12];
     bool reused=source_compute_cache_reuse(model,&forward);
     if(!reused) {
         rc=mos_native_model_forward(&forward,model->last,model->count,model,source_emit);
         if(rc){model->ops=0;return rc;}
-        source_compute_cache_save(model,&forward,prefix_words,prefix_ops,prefix_release);
+        source_compute_cache_save(model,&forward,prefix_words,prefix_ops,prefix_release,
+                                  prefix_copy_bytes,prefix_acquires);
     }
     model->profile_timestamp=false;
     if(begin) {

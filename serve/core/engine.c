@@ -75,7 +75,7 @@ int mos_engine_instance_profile(struct engine_instance *c,u32 op, u64 *out) {
         source_profile_control(&c->model,op);
         if(op<=1) {
             memset(c->model.times,0,sizeof(c->model.times));
-            c->model.times[0]=5;c->model.profiling=op==1;
+            c->model.times[0]=6;c->model.profiling=op==1;
             c->model.profile_step=false;
         }
         if(c->last_captured)return mos_gpu_profile(op,out);

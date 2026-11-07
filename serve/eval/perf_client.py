@@ -321,13 +321,32 @@ try:
         if engine != "modelos":
             raise ValueError("Component counters require the ModelOS owner")
         result["component_profiles"] = []
+        batches = cfg.get("component_batches", [1, 64])
+        if (not isinstance(batches, list) or not batches or
+            any(type(b) is not int or not 1 <= b <= 64 for b in batches) or
+            len(set(batches)) != len(batches)):
+            raise ValueError("Invalid diagnostic batch list")
         for gpu_path in paths:
             select_path(gpu_path)
-            for batch in (1, 64):
+            for batch in batches:
                 group = [c for c in pools["128/128"] if c.get("batch", batch) == batch][:batch]
                 if len(group) != batch:
                     raise ValueError("Missing diagnostic batch-specific corpus")
                 expected = [dict(c, **c["references"][engine]) for c in group]
+                # Qualify and warm this provider/shape before resetting clocks.
+                # This request is excluded from every latency population.
+                warm, warm_outputs = measure(
+                    base, expected, 128, 128, job / "component-warmup-harness.jsonl",
+                    f"component-warmup-{gpu_path}-B{batch}", **options,
+                )
+                warm_ok = (warm["exact_streams"] == batch and warm["protocol_completed"]
+                           and warm["per_token_sse_qualified"])
+                save(job / f"component-warmup-{gpu_path}-B{batch}.json",
+                     dict(gpu_path=gpu_path, batch=batch, qualified=warm_ok,
+                          actual_ids=warm_outputs, expected_ids=[c["output_ids"] for c in expected],
+                          boundary="untimed shape qualification/warmup, excluded from latency populations"))
+                if not warm_ok:
+                    raise ValueError("Component warmup exact gate failed")
                 request = urllib.request.Request(
                     base + "/modelos_profile/reset", method="POST", data=b""
                 )
@@ -358,7 +377,7 @@ try:
                     decode_steps=127,
                     qualified=qualified,
                     stats=stats,
-                    boundary="untimed diagnostic; native v5 counters cover decode only; emit nested in compose; GPU interval includes semaphore and memory stalls",
+                    boundary="untimed diagnostic after exact shape warmup; native v6 retains warm preparation except one detailed Step and first counted build; decode-only counters; emit nested in compose; device interval includes semaphore/memory/copies, poll overlaps device",
                     actual_ids=outputs,
                     expected_ids=[c["output_ids"] for c in expected],
                     actual_texts=measured["output_texts"],
