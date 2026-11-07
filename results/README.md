@@ -697,3 +697,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-dependent-text-fetch-native-B1`: {"latency_median_ms":214.41546501591802,"latency_min_ms":214.0343869687058,"latency_max_ms":343.064688029699}; 128/128 complete HTTP/SSE, five uninstrumented exact repeats, initial request retained; raw `/workspaces/modelos/jobs/perfaudit-text-fetch-perf-20261107-r1/done.json`; runtime/framework0af555e7; no benefit, candidate withdrawn.
 
 - `perfaudit-20261107-dependent-text-fetch-native-B64`: {"latency_median_ms":418.41703897807747,"latency_min_ms":416.9510459760204,"latency_max_ms":426.8393950187601}; 128/128 complete HTTP/SSE, five uninstrumented exact repeats, initial request retained; raw `/workspaces/modelos/jobs/perfaudit-text-fetch-perf-20261107-r1/done.json`; runtime/framework0af555e7; no benefit, candidate withdrawn.
+
+- `perfaudit-20261107-row-view-build-r1`: unit passed; full build failed on missing Expert set declarations; no CPU/GPU/perf sample; fixed include before retry; raw `/workspaces/perfaudit/native-2026-11-07/row-view-r1-failure.json`.
