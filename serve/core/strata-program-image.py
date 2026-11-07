@@ -189,6 +189,69 @@ def prepare_controls(run, disk, output):
     return result
 
 
+def prepare_graphs(run, disk, output):
+    """Serialize the actual closed graphs as inputs to the canonical GPU port.
+
+    QMDs are versioned at their real publication by the existing admission.
+    Preserve opaque PB/CB/program/data words. Do not turn driver writes into
+    model initialization or assert that channels/late scratch are bound.
+    """
+    import struct
+    run, disk, output = Path(run), Path(disk), Path(output)
+    if output.exists() or not output.is_absolute() or not output.resolve().is_relative_to('/workspaces') or output.resolve().is_relative_to(ROOT):
+        raise ValueError('Use a new graph input directory under /workspaces')
+    sys.path.insert(0, str(ROOT / 'serve/gpu-l1'))
+    reader=module('graph_input_reader',ROOT/'serve/core/strata-image-reader.py')
+    contract=module('graph_input_contract',ROOT/'serve/core/strata-qmd-contract.py')
+    packets=module('graph_input_packets',ROOT/'serve/kernels/image-stream.py')
+    decoder=module('graph_input_decoder',ROOT/'serve/gpu-l1/normalize.py')
+    output.mkdir(parents=True);templates=[]
+    with (output/'graphs.bin').open('wb') as data:
+        for name, filename in [('decode','strata-stream.json'),('prefill','strata-stream-prefill.json')]:
+            stream=json.loads((run/'capture'/filename).read_text())
+            with reader.ImageReader(run,stream['before'],disk=disk) as pre, reader.ImageReader(run,stream['after'],disk=disk) as post:
+                seen, releases, fences=contract.admit(stream,pre,post,packets,decoder)
+                sources=sorted(seen);addresses=[address for address,qmd in sources]
+                if len(set(addresses))!=len(addresses):
+                    raise ValueError('QMD address needs publication-specific versions')
+                qmd_offset=data.tell()
+                for address,qmd in sources:
+                    if len(qmd)!=384:raise ValueError('Invalid admitted QMD size')
+                    data.write(struct.pack('<Q',address));data.write(qmd)
+                publications=[]
+                identities={a['old_memory']:n for n,a in enumerate(pre.plan['allocations']) if a['old_memory']}
+                for work, launches in [(0,stream['setups']),(1,stream['launches'])]:
+                    for launch in launches:
+                        writes=[];push=[]
+                        for w in launch['writes']:
+                            allocation=identities[w['memory']]
+                            if w['offset']<0 or w['bytes']<=0 or w['bytes']>pre.plan['allocations'][allocation]['size']-w['offset']:
+                                raise ValueError('Invalid driver-write interval')
+                            start=data.tell();left=w['bytes'];position=w['source']
+                            while left:
+                                n=min(left,65536);block=pre.raw[position:position+n]
+                                if len(block)!=n:raise ValueError('Truncated driver journal source')
+                                data.write(block);position+=n;left-=n
+                            writes.append(dict(allocation=allocation,offset=w['offset'],bytes=w['bytes'],source_offset=start))
+                        for entry in launch['entries']:
+                            block=bytes.fromhex(entry['bytes'])
+                            if not block or len(block)%4 or len(block)//4>=1<<21:
+                                raise ValueError('Invalid native-port pushbuffer size')
+                            start=data.tell();data.write(block)
+                            push.append(dict(source_offset=start,bytes=len(block)))
+                        if not push:raise ValueError('Publication has no actual command bytes')
+                        publications.append(dict(seq=launch['seq'],work=work,channel=launch.get('channel'),writes=writes,push=push))
+                templates.append(dict(name=name,before=stream['before'],after=stream['after'],qmds=len(sources),
+                    qmd_offset=qmd_offset,qmd_stride=392,publications=publications,
+                    model_releases=[dict(va=va,width=width) for va,width in sorted(releases.items())],
+                    model_fences=[fences[va] for va in sorted(fences)]))
+    result=dict(format='modelos-strata-graph-inputs-v1',model='Qwen3.8-Flash-Next IQ3_S',
+        producer_commit=subprocess.check_output(['git','-C',str(ROOT),'rev-parse','HEAD'],text=True).strip(),
+        source_run=str(run),source_pack=str(disk.resolve(strict=True)),payload='graphs.bin',payload_bytes=(output/'graphs.bin').stat().st_size,
+        templates=templates,boundary='Actual opaque publication/QMD/journal inputs and independently observed model releases; canonical channel binding, driver-write safety, late scratch/parameters and execution NOT proved; no full forward')
+    (output/'image.json').write_text(json.dumps(result,indent=2)+'\n');return result
+
+
 if __name__ == '__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--run',type=Path,required=True)
