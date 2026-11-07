@@ -291,3 +291,22 @@ Diagnostic only; [full audit](../docs/perf/daily/2026-11-06.md). One numeric sta
 | `perfaudit-20261107-control-control-B64.latency_median_ms` | 356.226167001 | ms | `/workspaces/modelos/jobs/perfaudit-dual-control-20261107-r3/client-done.json` | true |
 | `perfaudit-20261107-control-control-B64.latency_min_ms` | 355.742376007 | ms | `/workspaces/modelos/jobs/perfaudit-dual-control-20261107-r3/client-done.json` | true |
 | `perfaudit-20261107-control-control-B64.latency_max_ms` | 362.474103982 | ms | `/workspaces/modelos/jobs/perfaudit-dual-control-20261107-r3/client-done.json` | true |
+
+### Default UEFI restoration revalidation (r6)
+
+Five repetitions through the default OVMF/NVMe launcher, same exact gates. Source08f28432, lane-owned build pinned at submission.
+
+| Metric | Value (ms) | Raw data | Qualified |
+|---|---:|---|---|
+| `perfaudit-20261107-uefi-r6-captured-B1.latency_median_ms` | 169.863662974 | `/workspaces/modelos/jobs/perfaudit-dual-default-uefi-perf-20261107-r6/done.json` | true |
+| `perfaudit-20261107-uefi-r6-captured-B1.latency_min_ms` | 169.659901992 | `/workspaces/modelos/jobs/perfaudit-dual-default-uefi-perf-20261107-r6/done.json` | true |
+| `perfaudit-20261107-uefi-r6-captured-B1.latency_max_ms` | 206.348437001 | `/workspaces/modelos/jobs/perfaudit-dual-default-uefi-perf-20261107-r6/done.json` | true |
+| `perfaudit-20261107-uefi-r6-captured-B64.latency_median_ms` | 355.861135002 | `/workspaces/modelos/jobs/perfaudit-dual-default-uefi-perf-20261107-r6/done.json` | true |
+| `perfaudit-20261107-uefi-r6-captured-B64.latency_min_ms` | 351.912279002 | `/workspaces/modelos/jobs/perfaudit-dual-default-uefi-perf-20261107-r6/done.json` | true |
+| `perfaudit-20261107-uefi-r6-captured-B64.latency_max_ms` | 359.874171991 | `/workspaces/modelos/jobs/perfaudit-dual-default-uefi-perf-20261107-r6/done.json` | true |
+| `perfaudit-20261107-uefi-r6-native-B1.latency_median_ms` | 8391.464526008 | `/workspaces/modelos/jobs/perfaudit-dual-default-uefi-perf-20261107-r6/done.json` | true |
+| `perfaudit-20261107-uefi-r6-native-B1.latency_min_ms` | 8386.407303973 | `/workspaces/modelos/jobs/perfaudit-dual-default-uefi-perf-20261107-r6/done.json` | true |
+| `perfaudit-20261107-uefi-r6-native-B1.latency_max_ms` | 9668.231026008 | `/workspaces/modelos/jobs/perfaudit-dual-default-uefi-perf-20261107-r6/done.json` | true |
+| `perfaudit-20261107-uefi-r6-native-B64.latency_median_ms` | 5652.849468985 | `/workspaces/modelos/jobs/perfaudit-dual-default-uefi-perf-20261107-r6/done.json` | true |
+| `perfaudit-20261107-uefi-r6-native-B64.latency_min_ms` | 5649.291281996 | `/workspaces/modelos/jobs/perfaudit-dual-default-uefi-perf-20261107-r6/done.json` | true |
+| `perfaudit-20261107-uefi-r6-native-B64.latency_max_ms` | 7246.000173996 | `/workspaces/modelos/jobs/perfaudit-dual-default-uefi-perf-20261107-r6/done.json` | true |
