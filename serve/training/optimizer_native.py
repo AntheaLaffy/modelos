@@ -243,6 +243,7 @@ def cuda(
             compare_reference=lambda actual, expected: compare_reference(actual, expected, c)
             if compare_reference
             else metrics(actual, expected),
+            inplace_buffer=inplace_buffer,
         )
         results[str(slot)] = dict(result, output=str(Path(root) / f"cuda-{tag}-output.bin"))
     return dict(pass_=True, count=len(results), cases=results)

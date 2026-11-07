@@ -221,7 +221,7 @@ def prepare_argmax(root, compiled):
     return validate(root)
 
 
-def cuda_component(root, m, api, parameters, tag, *, compare_reference=None):
+def cuda_component(root, m, api, parameters, tag, *, compare_reference=None, inplace_buffer=None):
     pointers = {}
     module = None
     try:
@@ -270,12 +270,22 @@ def cuda_component(root, m, api, parameters, tag, *, compare_reference=None):
             None,
         )
         api("cuCtxSynchronize", [])
+        if inplace_buffer is not None:
+            if m["buffers"][inplace_buffer]["bytes"] != m["buffers"]["output"]["bytes"]:
+                raise ValueError("In-place output extent differs")
+            for name, b in m["buffers"].items():
+                if b["kind"] != "input" or name == inplace_buffer:
+                    continue
+                observed=C.create_string_buffer(b["bytes"])
+                api("cuMemcpyDtoH_v2",[C.c_void_p,C.c_uint64,C.c_size_t],observed,pointers[name],len(observed))
+                if observed.raw != (root/b["file"]).read_bytes():
+                    raise AssertionError("CUDA in-place kernel changed readonly operand")
         out = C.create_string_buffer(m["buffers"]["output"]["bytes"])
         api(
             "cuMemcpyDtoH_v2",
             [C.c_void_p, C.c_uint64, C.c_size_t],
             out,
-            pointers["output"],
+            pointers[inplace_buffer or "output"],
             len(out),
         )
         guard = m["output_payload"]
@@ -336,6 +346,9 @@ def validate(root):
                 path.parent != root or path.stat().st_size != b['bytes']
             ):
                 raise ValueError("Changed argmax fixture buffer: " + name)
+    if "training_lora_strided" in manifest:
+        from serve.training.lora_strided_native import validate as validate_strided
+        validate_strided(root,manifest)
     if "training_lora_base" in manifest:
         from serve.training.lora_base import validate as validate_base
         validate_base(root, manifest)
@@ -477,6 +490,9 @@ def cuda_oracle(root):
         if "training_lora_forward" in m:
             from serve.training import lora_forward
             result["training_lora_forward"]=lora_forward.cuda(root,m,api,sys.modules[__name__])
+        if "training_lora_strided" in m:
+            from serve.training import lora_strided_native
+            result["training_lora_strided"]=lora_strided_native.cuda(root,m,api,sys.modules[__name__])
         if "training_lora_base" in m:
             from serve.training import lora_base
             result["training_lora_base"]=lora_base.cuda(root,m,api,sys.modules[__name__])
@@ -565,7 +581,9 @@ def emit_header(root, affine, output):
     pointwise_cases=lora_pointwise_native.emit_header(root,m,lines)
     from serve.training import lora_base
     base_cases=lora_base.emit_header(root,m,lines)
-    lines.append("#define M6_FIXTURE_RESULT_SLOTS " + str(5 + len(training_cases) + len(optimizer_cases) + len(forward_cases) + len(pointwise_cases) + len(base_cases)))
+    from serve.training import lora_strided_native
+    strided_cases=lora_strided_native.emit_header(root,m,lines)
+    lines.append("#define M6_FIXTURE_RESULT_SLOTS " + str(5 + len(training_cases) + len(optimizer_cases) + len(forward_cases) + len(pointwise_cases) + len(base_cases) + len(strided_cases)))
     lines.append("#define M6_FIXTURE_MAX_OBJECTS " + str(max(7,6 + len(inputs))))
     lines.append("#define M6_FIXTURE_MAX_ARGS " + str(max(21 if training_cases else 4, len(m["arguments"]))))
     lines.append("static const struct native_case native_cases[]={")
@@ -626,6 +644,7 @@ def emit_header(root, affine, output):
                      str(case["output_payload"]["bytes"]) + "," + str(10 if case.get("native_base") else (8 if reducing else 7) if forward else (5 if reducing else 2)) + ",m7_shape_" + str(slot) + "," + str(slot) + "," + str(case["prior_slot"]) + "},")
     lines.extend(optimizer_native.case_lines(root, optimizer_cases))
     lines.extend(optimizer_native.case_lines(root, pointwise_cases))
+    lines.extend(lora_strided_native.case_lines(root,strided_cases))
     lines.append("};")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text("\n".join(lines) + "\n")

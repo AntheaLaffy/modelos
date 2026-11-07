@@ -342,3 +342,10 @@ q/v cubin ABIs contain QKV, delta, the same QKV output pointer, element count
 and two null scratch pointers. Raw compiled programs and source:
 `/workspaces/modelos/jobs/uefi-training-lora-strided-prepare-gpu-r1/training-reference/data/strided`.
 These strided programs still need native execution and owner binding.
+
+The native strided candidate binds its QKV input and output to the same
+model object. Only the declared q/v columns may change; guards, K, the other
+projection and delta bytes are checked independently. The v call consumes
+the actual fenced q output. Full guarded QKV receipts require byte-exact
+native/CUDA output, the unchanged PyTorch gate and compute/MMU retirement.
+This candidate does not activate the combined training forward.
