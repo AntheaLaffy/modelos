@@ -156,6 +156,21 @@ static u64 initialize_test_instance(struct source_instance *model,u64 base) {
 static void instance_states(void) {
     struct source_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b));
     assert(a && b);
+    const struct mos_native_tensor_source tensor_a={.name="weight",.offset=4096+128,.bytes=64};
+    const struct mos_native_tensor_source tensor_b={.name="weight",.offset=4096+256,.bytes=64};
+    struct source_image image_a=source_default_image,image_b=source_default_image;
+    image_a.tensors=&tensor_a;image_a.tensor_count=1;
+    image_b.tensors=&tensor_b;image_b.tensor_count=1;
+    assert(source_bind_image(a,NULL)==-EINVAL && !a->input);
+    assert(source_bind_image(a,&image_a)==0 && source_bind_image(a,&image_a)==0);
+    assert(source_bind_image(b,&image_b)==0 && a->input!=b->input);
+    assert(source_bind_image(a,&image_b)==-EBUSY && a->input==&image_a);
+    struct source_image invalid=image_a;invalid.program_count=0;
+    assert(source_bind_image(a,&invalid)==-EINVAL && a->input==&image_a);
+    a->weights.va=0x6900000000;a->weights.bytes=8192;
+    b->weights.va=0x7900000000;b->weights.bytes=8192;
+    assert(source_tensor(a,"weight")==0x6900000080 && source_tensor(b,"weight")==0x7900000100);
+    assert(!source_tensor(a,"missing") && !source_tensor(b,"missing"));
     u64 meta_a=initialize_test_instance(a,0x4500000000);
     u64 meta_b=initialize_test_instance(b,0x5500000000);
     struct mos_native_model_op op={.kind=2,.destination=meta_a,.copy_bytes=4,.parameters={1,2,3,4}};

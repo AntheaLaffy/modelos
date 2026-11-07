@@ -29,7 +29,7 @@ int mos_native_model_input_present(void) {return source_image_present();}
 int mos_engine_async(void) { return 1; }
 bool mos_engine_ready(void) { return role_has_gpu ? source_model.live && mos_gpu_ready() : role_fixture_outputs != 0; }
 int mos_engine_load(void) {
-    if(role_has_gpu){int rc=mos_gpu_load();if(rc)return rc;last_captured=false;return source_load(&source_model);}
+    if(role_has_gpu){int rc=mos_gpu_load();if(rc)return rc;last_captured=false;return source_load(&source_model,&source_default_image);}
     return role_fixture_inputs && role_fixture_outputs ? 0 : -ENODEV;
 }
 int mos_engine_prefix_start(void) { return 0; }

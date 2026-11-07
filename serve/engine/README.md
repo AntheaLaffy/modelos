@@ -18,3 +18,17 @@ resumption, metadata and KV ownership, and independent release. Device arithmeti
 and completion are mocked. This proves state separation inside the provider;
 it does not qualify two distinct model Images, producer VA partitioning, the
 Rust service registry or actual multi-model GPU activation.
+
+
+Native loading now receives a `source_image` descriptor from its caller and
+binds it to the Instance. Tensor lookup, program offsets, payload size and
+numerical device settings use that bound Image. Rebinding an allocated or
+retained state to a different descriptor is rejected until unload ends its
+lifetime. The default dual-path service passes its existing compiled Image;
+its captured programs and shared KV behavior are unchanged.
+
+The host ownership test binds different tensor tables to two states, checks
+independent bindings for the same tensor name and rejects rebinding. This is
+metadata/lifetime coverage. The disk adapter still supplies one model payload,
+the producer arena still needs per-Instance VA ownership, and no distinct
+second model or full IQ3S forward is qualified by this change.

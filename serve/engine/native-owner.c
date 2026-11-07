@@ -23,9 +23,23 @@ extern int mos_gpu_kv(u32,u64 *,u64 *);
 #define SOURCE_SEQUENCE 1152U
 struct source_object {struct mos_object_id id;u64 physical,bytes,va,map;u32 tier;bool allocated,mapped;};
 struct source_program {struct source_object object;struct mos_native_prepared entry;u8 bank[2048];bool ready;};
+/* Immutable producer descriptors belong to an Image, not to the device or
+ * the current request. Keep this descriptor and its tables through unload. */
+struct source_image {
+    u64 bytes;
+    const struct mos_native_tensor_source *tensors;
+    const struct mos_native_program_source *programs;
+    u32 tensor_count,program_count,device_cores,attention_maximum;
+};
+static const struct source_image source_default_image={
+    .bytes=MOS_NATIVE_IMAGE_BYTES,.tensors=native_tensor_sources,.programs=native_program_sources,
+    .tensor_count=ARRAY_SIZE(native_tensor_sources),.program_count=ARRAY_SIZE(native_program_sources),
+    .device_cores=MOS_NATIVE_DEVICE_CORES,.attention_maximum=MOS_NATIVE_ATTENTION_MAXIMUM,
+};
 /* All mutable model state is caller-owned. The device channel is still one
  * serialized lease; the emit callback carries this same Instance explicitly. */
 struct source_instance {
+    const struct source_image *input;
     bool live,pending,image_held,context,step_queued;
     struct m3_owner_placement placement;
     struct mos_native_windows windows;
@@ -51,6 +65,14 @@ struct source_instance {
     u64 times[16],posted_ns,gpu_start;
     bool profiling,profile_step,profile_timestamp;
 };
+static int source_bind_image(struct source_instance *model,const struct source_image *input) {
+    if(!input || input->bytes<4096 || !input->tensors || !input->tensor_count ||
+       !input->programs || !input->program_count || !input->device_cores || input->device_cores>65535 ||
+       !input->attention_maximum)return -EINVAL;
+    /* A partially loaded or retained Instance keeps its original Image too. */
+    if(model->input && model->input!=input)return -EBUSY;
+    model->input=input;return 0;
+}
 static int source_retire_object(struct source_object *o);
 static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm","rope","kv_store",
     "attention1","attention2","add_rms_norm","silu","splitk","metadata","argmax","cast","prefill_attention",
@@ -228,12 +250,12 @@ static int source_image_acquire(struct source_instance *model) {
     rc=mos_role_object_location(o->id,&o->physical,&o->bytes,&o->tier);if(rc)return rc;
     if(o->tier || o->bytes<bytes)return -EINVAL;
     /* The byte count is logical input size, distinct from the rounded object. */
-    if(bytes!=MOS_NATIVE_IMAGE_BYTES || bytes<sizeof(struct mos_native_model_header))return -EINVAL;
+    if(bytes!=model->input->bytes || bytes<sizeof(struct mos_native_model_header))return -EINVAL;
     const struct mos_native_model_header *h=role_va(o->physical);
     if(memcmp(h->magic,"MOSNAT01",8) || h->version!=2 || h->header_bytes!=4096 ||
-       h->attention_backend!=1 || h->attention_maximum!=MOS_NATIVE_ATTENTION_MAXIMUM ||
-       h->bytes!=bytes || h->weights_offset!=4096 || h->tensors!=ARRAY_SIZE(native_tensor_sources) ||
-       h->programs!=ARRAY_SIZE(native_program_sources) || h->programs_offset>bytes ||
+       h->attention_backend!=1 || h->attention_maximum!=model->input->attention_maximum ||
+       h->bytes!=bytes || h->weights_offset!=4096 || h->tensors!=model->input->tensor_count ||
+       h->programs!=model->input->program_count || h->programs_offset>bytes ||
        h->programs_bytes>bytes-h->programs_offset || bytes-h->programs_offset-h->programs_bytes>=4096 || h->rope_offset<h->weights_offset ||
        h->rope_offset-h->weights_offset<h->weights_bytes || h->rope_offset>h->programs_offset ||
        h->rope_bytes>h->programs_offset-h->rope_offset)return -EINVAL;
@@ -248,7 +270,7 @@ static int source_image_present(void) {
     int put=role_gpu_image_put();return rc?rc:put?put:present;
 }
 static int source_program_load(struct source_instance *model,unsigned index,const struct mos_native_program_source *input,u64 fault) {
-    if(input->offset>MOS_NATIVE_IMAGE_BYTES || input->bytes>MOS_NATIVE_IMAGE_BYTES-input->offset)return -EINVAL;
+    if(input->offset>model->input->bytes || input->bytes>model->input->bytes-input->offset)return -EINVAL;
     const u8 *elf=role_va(model->image.physical+input->offset);size_t bytes;
     int rc=mos_native_module_bytes(elf,input->bytes,&bytes);if(rc)return rc;
     struct source_program *p=&model->program[index];
@@ -269,8 +291,8 @@ static int source_program_load(struct source_instance *model,unsigned index,cons
     if(!rc)p->ready=true;return rc;
 }
 static u64 source_tensor(struct source_instance *model,const char *name) {
-    for(unsigned i=0;i<ARRAY_SIZE(native_tensor_sources);i++) {
-        const struct mos_native_tensor_source *s=&native_tensor_sources[i];
+    for(unsigned i=0;i<model->input->tensor_count;i++) {
+        const struct mos_native_tensor_source *s=&model->input->tensors[i];
         if(strcmp(s->name,name))continue;
         if(s->offset<4096 || s->offset-4096>model->weights.bytes ||
            s->bytes>model->weights.bytes-(s->offset-4096))return 0;
@@ -303,9 +325,10 @@ static int source_drop_channel(struct source_instance *model) {
     int rc=m3_native_channel_release(model->lease,mos_native_put(&model->channel));
     if(!rc)model->lease=0;return rc;
 }
-static int source_load(struct source_instance *model) {
+static int source_load(struct source_instance *model,const struct source_image *input) {
+    int rc=source_bind_image(model,input);if(rc)return rc;
     if(model->live)return 0;
-    int rc=source_image_acquire(model);if(rc)return rc;
+    rc=source_image_acquire(model);if(rc)return rc;
     rc=m3_gpu_placement(&model->placement);if(rc)return rc;
     if(model->placement.version!=M3_OWNER_PLACEMENT_VERSION ||
        model->placement.va&((1ULL<<32)-1) || model->placement.va_bytes<=8ULL<<30 ||
@@ -320,15 +343,15 @@ static int source_load(struct source_instance *model) {
     rc=source_alloc(model,&model->frame_input,0,4,(u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES+4096);if(rc)return rc;
     rc=source_alloc(model,&model->frames,1,4,(u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES);if(rc)return rc;
     size_t staging_bytes=0;
-    for(unsigned i=0;i<ARRAY_SIZE(native_program_sources);i++) {
-        const struct mos_native_program_source *input=&native_program_sources[i];size_t bytes;
-        if(input->offset>MOS_NATIVE_IMAGE_BYTES || input->bytes>MOS_NATIVE_IMAGE_BYTES-input->offset)return -EINVAL;
+    for(unsigned i=0;i<model->input->program_count;i++) {
+        const struct mos_native_program_source *input=&model->input->programs[i];size_t bytes;
+        if(input->offset>model->input->bytes || input->bytes>model->input->bytes-input->offset)return -EINVAL;
         rc=mos_native_module_bytes(role_va(model->image.physical+input->offset),input->bytes,&bytes);if(rc)return rc;
         if(bytes>staging_bytes)staging_bytes=bytes;
     }
     rc=source_alloc(model,&model->staging,0,4,staging_bytes);if(rc)return rc;
     const struct mos_native_program_source *fault=NULL;
-    for(unsigned i=0;i<ARRAY_SIZE(native_program_sources);i++)if(!strcmp(native_program_sources[i].role,"assertfail"))fault=&native_program_sources[i];
+    for(unsigned i=0;i<model->input->program_count;i++)if(!strcmp(model->input->programs[i].role,"assertfail"))fault=&model->input->programs[i];
     if(!fault || !fault->function_only)return -EINVAL;
     rc=source_program_load(model,SOURCE_KERNELS,fault,0);if(rc)return rc;
     size_t offset;const u8 *elf=role_va(model->image.physical+fault->offset);
@@ -336,8 +359,8 @@ static int source_load(struct source_instance *model) {
     u64 fault_va=model->program[SOURCE_KERNELS].object.va+offset;
     for(unsigned i=0;i<ARRAY_SIZE(source_roles);i++) {
         const struct mos_native_program_source *input=NULL;
-        for(unsigned j=0;j<ARRAY_SIZE(native_program_sources);j++)
-            if(!strcmp(native_program_sources[j].role,source_roles[i]))input=&native_program_sources[j];
+        for(unsigned j=0;j<model->input->program_count;j++)
+            if(!strcmp(model->input->programs[j].role,source_roles[i]))input=&model->input->programs[j];
         if(!input || input->function_only)return -EINVAL;
         rc=source_program_load(model,i,input,fault_va);
         if(rc){pr_err("M6_NATIVE_MODEL_INPUT_FAIL role=%s status=%d\n",input->role,rc);return rc;}
@@ -378,7 +401,7 @@ static int source_load(struct source_instance *model) {
     f->kv_slots=SOURCE_STORAGE_SLOTS;f->max_sequences=8192;f->metadata_shared=16;
     /* Keep SGLang's live split policy on the producer's checked device
      * resources. A one-unit substitute changes the numerical reduction. */
-    f->device_cores=MOS_NATIVE_DEVICE_CORES;f->down_splits=8;f->epsilon_bits=0x358637bd;f->attention_maximum=MOS_NATIVE_ATTENTION_MAXIMUM;
+    f->device_cores=model->input->device_cores;f->down_splits=8;f->epsilon_bits=0x358637bd;f->attention_maximum=model->input->attention_maximum;
     f->embedding=source_tensor(model,"model.embed_tokens.weight");f->head=source_tensor(model,"lm_head.weight");
     f->rope=source_tensor(model,"rotary.cos_sin");f->final_norm=source_tensor(model,"model.norm.weight");
     if(!f->embedding || !f->head || !f->rope || !f->final_norm)return -EINVAL;
@@ -424,6 +447,8 @@ static int source_load(struct source_instance *model) {
     rc=role_gpu_image_release();if(rc)return rc;
     memset(&model->image,0,sizeof(model->image));
     model->used[0]=true;model->live=true;
+    pr_info("M5_NATIVE_IMAGE_BOUND bytes=%llu tensors=%u programs=%u device_cores=%u attention_maximum=%u\n",
+        input->bytes,input->tensor_count,input->program_count,input->device_cores,input->attention_maximum);
     pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=28 layers=28 rm_linked=0 captured_graph=0\n",weight_bytes);
     return 0;
 }
