@@ -503,3 +503,5 @@ interval and limits. These are diagnostic observations, not final quiet-host
 performance results. Current integrated-source unit/build/CPU/GPU publication
 gates remain separate from these pinned measurements.
 
+
+Item 10 shared-tree acceptance at `ccae7fa9`: `uefi-single-tree-cpu-r2` passes both CPU boots, 32 reloads each and all seven rejected-image cases. `uefi-single-tree-gpu-r2` passes 33,288 standard exact IDs/final texts and three reloads, each with 16,644 exact IDs/text through each provider. Each reload restores 691 loaded objects from 654 shared unloaded objects and identical tier/kind bytes. Native B64 within-image medians are 1657.571/1657.777 ms; 30 capability samples have median 1659.182 ms. These qualify the one-model owner control interface, not multi-model M5 or a final performance table. Later descriptor changes have their own subsequent gates.
