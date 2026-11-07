@@ -201,7 +201,9 @@ def metrics(actual, reference):
     return dict(pass_=True, max_absolute=maximum, tolerance=TOLERANCE)
 
 
-def cuda(root, manifest, api, fixtures, *, cases=None, tag_prefix="optimizer", compare_reference=None):
+def cuda(
+    root, manifest, api, fixtures, *, cases=None, tag_prefix="optimizer", compare_reference=None
+):
     results = {}
     for c in validate(root, manifest) if cases is None else cases:
         slot = c["slot"]
@@ -210,11 +212,13 @@ def cuda(root, manifest, api, fixtures, *, cases=None, tag_prefix="optimizer", c
             path = Path(root) / c["buffers"]["input"]["file"]
             prefix = c["prior_prefix"]
             original = path.read_bytes()
-            prior = (Path(root) / f"cuda-{c.get('prior_tag', tag_prefix)}-{c['prior_slot']}-output.bin").read_bytes()
+            prior = (
+                Path(root) / f"cuda-{c.get('prior_tag', tag_prefix)}-{c['prior_slot']}-output.bin"
+            ).read_bytes()
             count = c.get("prior_bytes", len(prior))
             if count > len(prior) or prefix + count > len(original):
                 raise ValueError("Invalid causal input slice")
-            path.write_bytes(original[:prefix] + prior[:count] + original[prefix+count:])
+            path.write_bytes(original[:prefix] + prior[:count] + original[prefix + count :])
 
         def parameters(pointers):
             return [
@@ -227,9 +231,15 @@ def cuda(root, manifest, api, fixtures, *, cases=None, tag_prefix="optimizer", c
             ]
 
         result = fixtures.cuda_component(
-            root, c, api, parameters, tag,
+            root,
+            c,
+            api,
+            parameters,
+            tag,
             compare_reference=lambda actual, expected: compare_reference(actual, expected, c)
-            if compare_reference else metrics(actual, expected))
+            if compare_reference
+            else metrics(actual, expected),
+        )
         results[str(slot)] = dict(result, output=str(Path(root) / f"cuda-{tag}-output.bin"))
     return dict(pass_=True, count=len(results), cases=results)
 
@@ -281,8 +291,14 @@ def case_lines(root, cases):
             + json.dumps(c["entry"])
             + ","
             + json.dumps(str(Path(root) / c["cubin"]))
-            + ",{" + ",".join(map(str,c["grid"])) + "},{" + ",".join(map(str,c["block"])) + "}," + str(c["dynamic_shared"]) + ","
-            + f"m7_optimizer_inputs_{slot},1,m7_optimizer_args_{slot},{len(c['parameters'])},128,{c['output_bytes']},{c.get('native_kind',6)},NULL,{slot},{c['prior_slot']},{c['prior_prefix']},{c.get('prior_bytes',0)}"
+            + ",{"
+            + ",".join(map(str, c["grid"]))
+            + "},{"
+            + ",".join(map(str, c["block"]))
+            + "},"
+            + str(c["dynamic_shared"])
+            + ","
+            + f"m7_optimizer_inputs_{slot},1,m7_optimizer_args_{slot},{len(c['parameters'])},128,{c['output_bytes']},{c.get('native_kind', 6)},NULL,{slot},{c['prior_slot']},{c['prior_prefix']},{c.get('prior_bytes', 0)}"
             + "},"
         )
 
