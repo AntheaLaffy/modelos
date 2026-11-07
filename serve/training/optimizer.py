@@ -232,7 +232,7 @@ def run(config, output):
     return done
 
 
-def extract(codecache, compiled, device_input, output, stage, previous_modules):
+def extract(codecache, compiled, device_input, output, stage, previous_modules, *, elements=BLOCK):
     candidates = []
     for module in codecache.PyCodeCache.modules:
         if module in previous_modules:
@@ -311,7 +311,7 @@ def extract(codecache, compiled, device_input, output, stage, previous_modules):
                 raise ValueError("Unexpected hidden optimizer tensor operand")
             parameters.append(descriptor)
         elif type(arg) is int:
-            if arg not in (BLOCK, 3 * BLOCK):
+            if arg not in (elements, 3 * elements):
                 raise ValueError("Unexpected optimizer pointwise extent")
             parameters.append(dict(i32=arg, bytes=4))
             descriptions.append(dict(i32=arg))
@@ -333,8 +333,8 @@ def extract(codecache, compiled, device_input, output, stage, previous_modules):
         grid=[(extent + block - 1) // block, 1, 1],
         block=[kernel.metadata.num_warps * 32, 1, 1],
         dynamic_shared=kernel.metadata.shared,
-        elements=BLOCK,
-        input_bytes=4 * BLOCK * 2,
+        elements=elements,
+        input_bytes=device_input.numel() * device_input.element_size(),
         output_bytes=second.numel() * second.element_size(),
         bf16_intermediate_casts=True,
     )

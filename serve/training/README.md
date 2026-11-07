@@ -236,3 +236,11 @@ retirement. Raw receipts:
 `/workspaces/modelos/jobs/uefi-training-lora-forward-{cpu,gpu}-r2/done.json`.
 This accepts the matrices only; LoRA scale/add, production forward integration,
 full backbone backward, the engine Job and eight native losses remain open.
+
+The next stock component compiles `base + delta * 2` with TorchInductor, on all
+56 actual second-Step q/v inputs. Base projections use pinned model weights;
+delta uses retained z and B. Both eager BF16 operations are the oracle. Before
+execution, acceptance is fixed at abs 1e-6 plus rel 0.02, finite values and
+exact zero padding. The exported kernel will later consume actual native
+matrix outputs. Compilation and stock comparison do not qualify that native
+connection or full training. This reuses the canonical GPU queue and guest.

@@ -113,12 +113,16 @@ def freeze(config, storage):
     for name in meta["model_files"]:
         os.link(source / "model" / name, target / "model" / name)
     frozen = dict(manifest=str(target / "reference.json"))
-    if "optimizer" in config:
+    if "optimizer" in config and "lora_scale_add" in config:
+        raise ValueError("Choose one stock training component")
+    for component in ("optimizer", "lora_scale_add"):
+        if component not in config:
+            continue
         from serve.training.optimizer import validate_config
-        mode = validate_config(config)
+        mode = validate_config(dict(config, optimizer=config[component]))
         snapshot = storage / "training-step.safetensors"
         os.link(mode["snapshot"], snapshot)
-        frozen["optimizer"] = dict(snapshot=str(snapshot), producer_commit=mode["producer_commit"])
+        frozen[component] = dict(snapshot=str(snapshot), producer_commit=mode["producer_commit"])
     verify(frozen)
     return frozen
 
