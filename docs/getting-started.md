@@ -131,3 +131,36 @@ acceptance and verifies that the timing bytes stay unchanged. This is an input
 selection diagnostic, not model arithmetic or another performance setup.
 
 Frozen control audit manifests use `engine: "modelos-control"` with the existing pinned control payload/disk and the same ModelOS corpus/oracle. The default `modelos` engine uses the canonical UEFI/NVMe build.
+
+## Owner control
+
+The same HTTP owner serves management requests; no management worker or service
+is started. With a running guest, use the one entry point:
+
+```sh
+./modelos control stats --url http://10.0.2.15:8000
+./modelos control drain --url http://10.0.2.15:8000
+./modelos control unload --url http://10.0.2.15:8000
+./modelos control load --url http://10.0.2.15:8000
+```
+
+These call `GET /modelos/control/stats` and `POST /modelos/control/{drain,unload,load}`.
+Drain closes admission with HTTP 503 and finishes admitted streams, including
+output backpressure, before `drained` becomes true. Unload also waits for the
+text Op, retires the Instance and releases its resident model Image. HTTP 202
+means the operation continues in the owner; read stats until the model state is
+`drained`, `unloaded` or `ready`. Load requires a fully unloaded model, drives
+the disk Image Move/CRC and the existing native restore, then opens admission.
+A failed Move/restore keeps admission closed and reports `failed`; recovery is
+explicit, with no automatic reuse of uncertain objects. The old captured
+provider rejects unload with HTTP 409 before changing state.
+
+Stats are lifetime counters across reloads. `queued` and `running` partition
+admitted live Requests; running includes fenced output awaiting stream release.
+Token input counts admitted prompts and output counts committed emitted IDs.
+Object byte arrays follow `object_kinds` in each tier and describe the shared
+object table, including system and Image objects. Step buckets are disjoint
+owner-observed post-round to completion intervals, reusing the loop clock;
+the last bucket has no upper bound. Polling a stats snapshot adds no timer.
+The CPU suite checks fixture traffic/drain/reload; the GPU suite checks native
+retirement and fresh Image restore against the original-worker token/text gate.

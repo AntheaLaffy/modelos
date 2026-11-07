@@ -321,8 +321,12 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 r["capabilities"] = json.loads((capability_dir / "done.json").read_text())
                 if not r["capabilities"]["pass_"]:
                     raise RuntimeError("Owner capability checks failed")
+            if not cpu and role and not cold:
+                from tests.cpu import gpu_management
+
+                r["management"] = gpu_management(vm.host, cases, request)
             if cpu:
-                from tests.cpu import traffic
+                from tests.cpu import traffic, management
 
                 r["loadgen"] = traffic(
                     vm,
@@ -331,6 +335,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                     ORACLE.cases[0],
                     json.loads((job / "inputs.json").read_text()).get("loss", 0),
                 )
+                r["management"] = management(vm.host, ORACLE.cases[0])
             if role:
                 log = (root / "eval-boot.log").read_text(errors="replace")
                 if not cpu:
