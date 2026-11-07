@@ -62,15 +62,14 @@ RM is absent from the resulting service image.
 ./modelos test perf --config /path/to/perf.json
 ```
 
-A successful build writes `build-done.json` in the output directory with kernel,
-kernel path, disk, repository commit and Linux commit. The kernel is
+A successful build writes `build-done.json` in the output directory with kernel path, disk, repository commit and Linux commit. The kernel is
 `/workspaces/modelos/build/arch/x86/boot/bzImage`; its paired disk is
 `/workspaces/modelos/images/<generation>.raw`, named in the manifest. Build output `image.raw` is a symlink,
 not another copy. Submission stages the same EFI-stub bzImage and Image on a
 GPT disk with an ESP. OVMF boots it from emulated NVMe; the polled NVMe reader
 loads the Image, without `-kernel` or QEMU loader injection. See
 [firmware boot and acceptance](../serve/boot/README.md). `--code-only` currently
-reuses the existing disk only after segment, placement, arena and disk hashes
+reuses the existing disk only after segment, placement, arena and CRC checks
 match. A stale or corrupt disk is rejected; there is no independent image/profile.
 
 The CPU suite boots the same kernel/disk without passthrough, then checks
@@ -103,29 +102,26 @@ runs. Frozen stock-Linux baseline workers and their preparation settings stay
 unchanged. Rebuilding the pinned old GPU comparator requires its recorded
 original revision and prepared inputs; the archive preserves that source.
 
-The canonical native build takes the semantic model/kernel manifest and the
-paired bootstrap manifest pinned in `serve/image/inputs.json`. The bootstrap
-input is prepared by `serve/image/native_boot.py` from a successful existing
-producer receipt; the build rechecks both recordings and compiles the idle
-channel/arena handoff. No captured serving program or generated capture-state
-header is linked into the consumer. Capture tools and the pinned comparison
-image remain independent producer/control inputs. Public acquisition of all
-local bootstrap/fixture bytes is still required for a clean-machine build;
-CPU acceptance remains a local pre-push requirement until those inputs are
-available to hosted CI.
+The canonical build takes the semantic model/kernel manifest and the paired
+bootstrap manifest named in `serve/image/inputs.json`. It validates ELF entries,
+object extents, tensor shapes, numerical configuration and the reserved handoff
+arenas. Captured and native programs coexist in this Image and are selected per
+Step. The fixed input paths and producing Git commits identify each generation.
+Public acquisition of all local bootstrap/fixture bytes is still required for a
+clean-machine build; CPU acceptance remains a local pre-push requirement until
+those inputs are available to hosted CI.
 
-Submission snapshots reference content-addressed canonical raw inputs by hardlink.
-For an existing pinned immutable perf file/tree, its `artifacts` entry may declare
-`"immutable": true`; this promises that the producer will not modify the source
-inode while queued or running. Guests receive read-only input devices/shares,
-source permissions are preserved, and hashes are checked again after execution.
-Small mutable inputs retain independent copies. Files of1GiB or more require
-an immutable declaration/content-addressed raw name or a real reflink; the runner
-rejects a physical-copy fallback. Offload reference preparation offers the same
-producer promise as `--immutable-disk`, using a pack on the Workspace NVMe volume.
-Every terminal job removes only its own submission directory. Cleanup receipts
-separate logical bytes removed from exclusive allocated blocks, so deleting a
-hardlink is never reported as freeing the original model's data blocks.
+Submissions reference producer-declared immutable inputs at their fixed paths.
+For an existing immutable perf file/tree, its `artifacts` entry declares
+`"immutable": true`; the producer keeps it unchanged while queued or running.
+Guests receive read-only input devices/shares and source permissions are
+preserved. Small mutable inputs retain independent copies. Files of 1 GiB or
+more require an immutable declaration or a real reflink; the runner rejects a
+physical-copy fallback. Offload reference preparation offers the same producer
+promise as `--immutable-disk`, using a pack on the Workspace NVMe volume. Every
+terminal job removes only its own submission directory. Cleanup receipts
+separate logical bytes removed from exclusive allocated blocks; referenced
+original inputs remain owned by their producer.
 
 `./modelos test cpu` also checks the same kernel with a separate read-only
 virtio timing input and the existing NVMe boot/metadata adapter. The Image loader

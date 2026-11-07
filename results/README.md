@@ -59,7 +59,7 @@ Each lane commits **one JSON object per result** to `index.jsonl`, together
 with the matching table row. Use these fields:
 
 ```json
-{"id":"UTC-lane-shape-repeat","table":"q1-serving","boundary":"exact measured endpoints","date":"UTC timestamp","commit":"40-hex source revision","command":["exact","argv"],"configuration":{"plan_version":2,"model":"...","guest":"...","launcher_manifest":"...","quiet_host_receipt":"..."},"raw_data":[{"location":"durable path or URL",}],"status":"current","setup":"plan-v2","values":{"metric":0}}
+{"id":"UTC-lane-shape-repeat","table":"q1-serving","boundary":"exact measured endpoints","date":"UTC timestamp","commit":"40-hex source revision","command":["exact","argv"],"configuration":{"plan_version":2,"model":"...","guest":"...","launcher_manifest":"...","quiet_host_receipt":"..."},"raw_data":[{"location":"durable path or URL"}],"status":"current","setup":"plan-v2","values":{"metric":0}}
 ```
 
 The snippet is a field example, not a measurement. Include client dispatch

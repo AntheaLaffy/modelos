@@ -78,10 +78,10 @@ result. No reservation adjustment was needed with this OVMF/VFIO map.
 | Later native-source GPU image, OVMF/NVMe, `uefi-gpu-ovmf-r3` | 26.284956841 |
 
 These are individual diagnostic startup observations, without page eviction
-or a quiet-host performance claim. The first two use identical.
+or a quiet-host performance claim. The first two boot the same preserved kernel and Image.
 The GPU image has since changed with native model serving; its resume-to-first
 exact token was 15.080969816 s and QEMU-to-ready was 22.366188269 s. Raw
-kernel/disk pins, argv, memory ranges, vectors and traces are in each job's
+kernel/disk paths and source commits, argv, memory ranges, vectors and traces are in each job's
 receipts. Earlier `uefi-gpu-ovmf-r1/r2` failed on missing tool PATH/frozen
 Python dependencies; r2 reached GPU readiness and passed stock CUDA health,
 but supplied no GPU exact result. r3 supersedes those attempts.

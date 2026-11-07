@@ -52,7 +52,7 @@ def extract(raw,cubin,output):
   if c['cmd']==0x2a and len(top)==32 and u32(top,8) in (0xa06c0101,0xc36f0108):
    if u32(top,8)==0xa06c0101 and c['input'][3][0]!=1:continue
    control_data.setdefault(hex(u32(top,8)),{'source_call':seq,'params':c['input'][3].hex()})
- data={'control_calls': control_data, 'format': 1, 'classes': {'memory': memory['class'], 'system': sysmem['class'], 'error': err['class']}, 'allocation_calls': {}, 'resource_classes': {}, 'payloads': {'doorbell': doorbell['body'].hex(), 'code': blob[text[4]:text[4] + text[5]].hex(), 'constant0': blob[const[4]:const[4] + const[5]].hex(), 'qmd': q.hex()}}
+ data={'source_raw':str(Path(raw)), 'control_calls': control_data, 'format': 1, 'classes': {'memory': memory['class'], 'system': sysmem['class'], 'error': err['class']}, 'allocation_calls': {}, 'resource_classes': {}, 'payloads': {'doorbell': doorbell['body'].hex(), 'code': blob[text[4]:text[4] + text[5]].hex(), 'constant0': blob[const[4]:const[4] + const[5]].hex(), 'qmd': q.hex()}}
  for name,obj in [('fifo',a),('ctxshare',ctx),('vaspace',va),('local_memory',memory),('system_memory',sysmem),('error_memory',err),('group',group)]:
   data['allocation_calls'][name]=obj['seq'];data['resource_classes'][name]=obj['class']
   b=bytearray(obj['body'])

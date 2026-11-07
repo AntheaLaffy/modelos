@@ -2,7 +2,7 @@
 
 `resource-trace.json` is the reusable, load-time replay contract. `trace.py`
 produces it from `workload-image.json`, which `image.py extract` derives from
-the stock-guest raw recording. The source trace SHA256 and allocation call
+the stock-guest raw recording. The source trace path and allocation call
 numbers remain in the contract. The raw recording and its address witness
 stay outside Git under `/workspaces/traces/l1/`.
 
