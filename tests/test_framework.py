@@ -1642,6 +1642,40 @@ except BlockingIOError:sys.exit(7)
             self.assertEqual(result["stage"], "compile")
             self.assertFalse(result["pass_"])
 
+    def test_driver_templates_share_one_source_without_model_alias_overlap(self):
+        from serve.image.strata_data import prepare
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);(root/"raw.bin").write_bytes(b"R"*128)
+            (root/"pack.bin").write_bytes(b"P"*100);(root/"catalog.bin").write_bytes(b"catalog")
+            model=dict(format="modelos-strata-initial-sources-v1",model="Qwen3.8-Flash-Next IQ3_S",producer_commit="a"*40,
+                source_view=1,initial="strata-model-initial-2",source_run="/fixed/run",source_pack=str(root/"pack.bin"),
+                source_catalog=str(root/"catalog.bin"),source_logical_bytes=100,raw="raw.bin",raw_bytes=128,bytes=4096,
+                excluded_expert_allocations=[],banks=[dict(allocation=1,backing_bytes=4096,host_bank=None,initial_spans=[[0,4096]],
+                aliases=[dict(va=0x700000000000,offset=0,bytes=4096)])],
+                spans=[dict(allocation=1,offset=0,bytes=128,kind="raw",source=0),dict(allocation=1,offset=128,bytes=3968,kind="zero",source=0)])
+            manifest=root/"model.json";manifest.write_text(json.dumps(model));controls=root/"controls";controls.mkdir()
+            (controls/"controls.bin").write_bytes(b"D"*4096+b"P"*4096)
+            driver=dict(format="modelos-strata-driver-control-objects-v1",model=model["model"],producer_commit="b"*40,
+                source_run=model["source_run"],source_pack=model["source_pack"],payload="controls.bin",payload_bytes=8192,boundary="fixture",
+                objects=[dict(allocation=2,kind="driver-control",bytes=4096,aliases=[dict(va=0x710000000000,offset=0,bytes=4096)])],
+                templates=[dict(name=name,versions=[dict(allocation=2,source_offset=i*4096,bytes=4096)],
+                constant_buffers=[dict(cb=0,allocation=2,offset=16,bytes=64,va=0x710000000010)]) for i,name in enumerate(("decode","prefill"))])
+            control_manifest=controls/"image.json";control_manifest.write_text(json.dumps(driver))
+            config=dict(manifest=str(manifest),control_directory=str(controls))
+            payload,report=prepare(config,root/"data.h")
+            self.assertEqual(payload.read_bytes(),b"R"*128+b"D"*4096+b"P"*4096)
+            self.assertEqual(report["model_raw_bytes"],128);self.assertEqual(report["raw_bytes"],8320)
+            self.assertEqual(report["controls"]["bindings"],dict(decode=1,prefill=1))
+            header=(root/"data.h").read_text();self.assertIn("strata_control_decode_source",header);self.assertIn("strata_control_prefill_source",header)
+            driver["templates"][0]["constant_buffers"][0]["va"]+=64;control_manifest.write_text(json.dumps(driver))
+            with self.assertRaisesRegex(ValueError,"Unbound driver"):
+                prepare(config,root/"invalid.h")
+            driver["templates"][0]["constant_buffers"][0]["va"]-=64
+            driver["objects"][0]["aliases"][0]["va"]=0x700000000000;control_manifest.write_text(json.dumps(driver))
+            with self.assertRaisesRegex(ValueError,"Overlapping model/control"):
+                prepare(config,root/"overlap.h")
+            self.assertEqual(payload.read_bytes(),b"R"*128+b"D"*4096+b"P"*4096)
+
     def test_fresh_tensor_views_wait_for_cpu_and_retire_all_mmu_fences(self):
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
