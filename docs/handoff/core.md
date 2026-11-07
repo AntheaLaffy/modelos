@@ -840,3 +840,24 @@ Never run generic_build.py: it mutates legacy Linux worktrees under current
 one-tree rules. Full graph, load-driven expert GPU placement and distinct model
 activation remain unfinished M5 work. CPU/GPU suites pending are regressions
 plus the real layer47 parent arithmetic gate, not a fullIQ3S forward claim.
+
+
+### Source-backed coordinator arithmetic and owner window full gate PASS
+
+core-window-cpu-r1 and GPU-r1 PASS at runtime/frameworkc27c19bf. Unit75
+plus Rust contracts passed. Actual finalELF contains18 Instance+5 offload
+APIs. Canonical captured16644/native16644 IDs/text; native source16644+243;
+reloads and33 private objects each way1933717504B passed. Source coordinator
+proof records TWO distinct tickets44/45, each102400B of production layer47
+expert output EXACT, owner input Moves then CPU parent and row children, two
+resident-reuse rounds from5324800B original IQ3_S expert data. No AP disk
+reentry. Proof /workspaces/modelos/jobs/core-window-gpu-r1/coordinator-source-gate.json.
+Host81498112B/tree34677194752B sampled peaks; watchdog fallback, no kernel
+child-cgroup isolation claim. Snapshot cleanup recorded in raw done.json.
+
+The owner48-layer window protocol has host controlled-completion evidence and
+actual bare-image link/dual-path regression evidence; its fullIQ3S graph binding
+is NOT yet exercised. Next replace the component's blocking expert source-read
+loop with nonblocking owned Expert restoration usable by window input post/poll.
+Then full graph/Image binding, actual load-driven expert GPU placement, and
+different-model activation remain M5 work. Never count layer47 as full forward.
