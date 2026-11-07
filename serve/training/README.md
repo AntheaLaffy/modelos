@@ -91,3 +91,14 @@ The reducer consumes actual fenced partial output, transferred through the
 existing CPU receipt objects; it never consumes the expected partial reference.
 The original numerical tolerance and final PyTorch gradient target stay fixed.
 This fixture transport is diagnostic, not the complete training Job graph.
+
+The third run at `90b8c859` passed unit, build, the complete CPU suite and
+complete GPU suite. All 224 native backward component outputs are byte-exact
+with the identical binaries under stock CUDA and satisfy the unchanged
+PyTorch tolerance; maximum absolute difference across cases is
+3.814697265625e-06. All Gradient objects have real compute and MMU retirement
+receipts. Both ordinary serving paths pass 16,644 exact tokens each, three
+management reload cycles and private placement fences. Raw receipts:
+`/workspaces/modelos/jobs/uefi-training-backward-{cpu,gpu}-r3/done.json`.
+This accepts adapter backward components only: the full transformer backward,
+optimizer and eight-Step ModelOS training curve remain open.
