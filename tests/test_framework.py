@@ -652,6 +652,15 @@ except BlockingIOError:sys.exit(7)
             "M6_NATIVE_MODEL_LOADED source_weights=4096\n"
         )
         self.assertEqual(check(log)["released_ram_bytes"], 8192)
+        other = (
+            "ROLE_NATIVE_IMAGE_PARKED slot=6 bytes=41943040 tier=disk\n"
+            "ROLE_NATIVE_IMAGE_RESTORE_PASS slot=6 source_bytes=41943040 move_ops=1 crc_cpu_ops=1 fenced=1\n"
+            "ROLE_NATIVE_IMAGE_RELEASE bytes=41943040 free_delta=41943040 all_users_fenced=1\n"
+        )
+        multiple = log.replace("ROLE_NATIVE_IMAGE_RESTORE_PASS", other + "ROLE_NATIVE_IMAGE_RESTORE_PASS", 1)
+        self.assertEqual(check(multiple)["source_bytes"], 8192)
+        with self.assertRaises(AssertionError):
+            check(multiple.replace("free_delta=8192", "free_delta=4096"))
         for bad in (
             log.replace("fenced=1", "fenced=0"),
             log.replace("free_delta=8192", "free_delta=4096"),

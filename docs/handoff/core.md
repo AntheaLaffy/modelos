@@ -1420,3 +1420,13 @@ main, lane state,12 recent job manifests/receipts and active processes, then
 retired:5236747823 logical bytes, observed free41956401152->47193923584B.
 Gate JSON/logs/source inputs remain. Audit lists exact paths in
 /workspaces/core/old-cuda-cache-cleanup-r1.json. No foreign outputs removed.
+
+Program Image R3: CPU passed; GPU suite failed in native_image_summary before
+canonical serving guest: it paired the native parked slot5 with the earlier
+Flash program slot6 restore/release. The actual native-context boot logged
+20 objects/20 aliases/41943040B,40 endpoint translations and41943040B retired
+PASS, and restored/released the actual1296367616B native model afterward.
+Parser now follows the parked slot and its following release interval; unit
+case includes an intervening program source. Raw failed receipt is retained
+at /workspaces/modelos/jobs/core-program-image-gpu-r3/done.json. This is not
+a complete GPU-suite pass or full Flash forward.

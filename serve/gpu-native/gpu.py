@@ -461,10 +461,16 @@ def relocation_summary(log, full=True):
 def native_image_summary(log):
     """Input residency is published only by a Move/CRC Step and then released."""
     parked = re.search(r"ROLE_NATIVE_IMAGE_PARKED slot=(\d+) bytes=(\d+) tier=disk", log)
-    restored = re.search(r"ROLE_NATIVE_IMAGE_RESTORE_PASS slot=(\d+) source_bytes=(\d+) move_ops=1 crc_cpu_ops=1 fenced=1", log)
-    released = re.search(r"ROLE_NATIVE_IMAGE_RELEASE bytes=(\d+) free_delta=(\d+) all_users_fenced=1", log)
+    # Other Image sources (e.g. Flash program banks) can activate before the
+    # native model. Follow this parked slot, then its own release interval.
+    restored = next((row for row in re.finditer(
+        r"ROLE_NATIVE_IMAGE_RESTORE_PASS slot=(\d+) source_bytes=(\d+) move_ops=1 crc_cpu_ops=1 fenced=1", log)
+        if parked and row[1] == parked[1] and row.start() > parked.start()), None)
+    released = re.search(r"ROLE_NATIVE_IMAGE_RELEASE bytes=(\d+) free_delta=(\d+) all_users_fenced=1",
+                         log[restored.end():]) if restored else None
+    release_at = restored.end() + released.start() if released else -1
     loaded = log.find("M6_NATIVE_MODEL_LOADED ")
-    if not parked or not restored or not released or not parked.start() < restored.start() < released.start() < loaded:
+    if not parked or not restored or not released or not parked.start() < restored.start() < release_at < loaded:
         raise AssertionError("Missing fenced native Image activation/release lifecycle")
     size = int(parked[2])
     if (size < 4096 or int(parked[1]) != int(restored[1]) or size != int(restored[2]) or
