@@ -168,7 +168,7 @@ fn current_qwen_matmul_policy_matches_original_library_choices() {
     };
     let script = r#"import json,pathlib,struct,sys
 from serve.image.native_programs import PRODUCTION
-names={entry:role for role,_,entry,_ in PRODUCTION}
+names={entry:role for role,_,entry in PRODUCTION}
 for n in json.load(open(pathlib.Path(sys.argv[1])/'inventory.json'))['launches']:
  if 'splitKreduce' in n['name']:continue
  dims={s[0]:int(s[1:]) for s in n['phase'].split(':')[1:]}
