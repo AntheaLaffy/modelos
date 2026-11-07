@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: MIT */
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <assert.h>
+typedef uint64_t u64;typedef uint32_t u32;
+static void *role_va(uint64_t a){return (void *)(uintptr_t)a;}
+#include "serve/offload/data-input.c"
+#include "serve/offload/data-image.c"
+static unsigned char raw[4096],objects[2][4096];
+static unsigned allocated,freed,leases,unmapped,ready,fail,unknown,copied;
+static int (*task)(void *,mos_u32);static void *context;
+int mos_offload_image_reserve_typed(mos_u32 a,mos_u64 b,mos_u64 c,mos_u64 d,mos_u32 e){(void)a;(void)b;(void)c;(void)d;(void)e;abort();}
+int mos_offload_image_target(mos_u32 a,mos_u64 *b,mos_u64 *c){(void)a;(void)b;(void)c;abort();}
+int mos_offload_image_post_cpu(mos_u32 a,int (*b)(void *,mos_u32),void *c){(void)a;(void)b;(void)c;abort();}
+int mos_offload_image_poll(void){abort();}
+int mos_offload_image_release(mos_u32 a){(void)a;abort();}
+int mos_offload_coordinator_post(int (*fn)(void *,mos_u32),void *opaque,mos_u64 *ticket){task=fn;context=opaque;*ticket=1;return 0;}
+int mos_offload_coordinator_poll(mos_u64 ticket){assert(ticket==1);if(!ready)return 0;int rc=task(context,0);assert(!rc);copied++;return 1;}
+int mos_role_ram_alloc(u32 kind,u64 bytes,u64 alignment,struct mos_object_id *id){assert(!kind&&bytes==4096&&alignment==4096&&allocated<2);*id=(struct mos_object_id){1,allocated++,1};return 0;}
+void *mos_owner_ram_address(struct mos_object_id id,u64 bytes){assert(id.slot<2&&bytes==4096);return objects[id.slot];}
+int mos_role_gpu_va_acquire_at(u64 va,u64 bytes,u64 *ticket){assert(va>=0x7fa600000000ULL&&bytes==4096);*ticket=++leases;return 0;}
+int mos_role_gpu_map(struct mos_object_id id,u64 va,u64 *ticket){(void)va;assert(copied==id.slot+1&&!memcmp(objects[id.slot]+17,raw+3,3000));if(fail&&id.slot==1)return unknown?-5:-11;*ticket=100+id.slot;return 0;}
+int mos_role_gpu_poll(u64 ticket){assert(ticket>=100);return ready?1:0;}
+int mos_role_gpu_unmap(u64 ticket){assert(ticket>=100);unmapped++;return 0;}
+int mos_role_gpu_va_release(u64 ticket){assert(ticket&&leases);leases--;return 0;}
+int mos_role_object_free(struct mos_object_id id){assert(id.slot<2&&!leases);freed++;return 0;}
+static const struct mos_data_bank banks[]={{4096,0,1,0,1},{4096,1,1,1,1}};
+static const struct mos_data_span spans[]={{17,3000,3,MOS_DATA_RAW,0},{17,3000,3,MOS_DATA_RAW,0}};
+static const struct mos_program_alias aliases[]={{0,0,0x7fa600000000ULL},{1,0,0x7fa600001000ULL}};
+static const struct mos_data_source source={banks,spans,aliases,4096,0,6000,2,2,2};
+static void run(unsigned failure,unsigned uncertain){
+ struct mos_data_image image={0};struct mos_program_resident resident[2]={0};struct mos_program_mapping maps[2]={0};
+ allocated=freed=leases=unmapped=ready=copied=0;fail=failure;unknown=uncertain;memset(objects,0xa5,sizeof(objects));
+ assert(!mos_data_image_start(&image,&source,raw,sizeof(raw),7,resident,2,maps,2));
+ int rc=0;for(unsigned n=0;n<100&&!rc;n++){
+  rc=mos_data_image_poll(&image);
+  if(image.input.phase==MOS_DATA_CPU_POLL&&!ready){assert(!leases);assert(!mos_data_image_poll(&image));assert(mos_data_image_retire(&image)==-16);ready=1;}
+ }
+ assert(rc==(failure?(uncertain?-5:-11):1));
+ if(!failure){assert(image.initialized_bytes==6000&&image.cpu_ops==2);assert(objects[0][0]==0xa5&&objects[1][4095]==0xa5);}
+ if(uncertain){assert(mos_data_image_retire(&image)==-5&&!freed&&leases==2);return;}
+ ready=0;rc=mos_data_image_retire(&image);assert(!rc);
+ if(image.phase==MOS_DATA_IMAGE_UNMAPPING){assert(!mos_data_image_retire(&image)&&!freed);ready=1;}
+ for(unsigned n=0;n<100&&!rc;n++){ready=1;rc=mos_data_image_retire(&image);}
+ assert(rc==1&&freed==2&&!leases&&unmapped==(failure?1:2));
+}
+int main(void){for(unsigned n=0;n<sizeof(raw);n++)raw[n]=(n*11+7)%251;run(0,0);run(1,0);run(1,1);return 0;}

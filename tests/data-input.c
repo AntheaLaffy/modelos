@@ -51,8 +51,6 @@ int main(void){
  }
  assert(!mos_data_input_retire(&i));unknown=1;
  assert(!mos_data_input_start(&i,spans+1,1,output,sizeof(output),raw,sizeof(raw),sizeof(pack),7));
- for(unsigned n=0;n<20&&!rc;n++)rc=mos_data_input_poll(&i);
- /* Reset the previous terminal result before exercising uncertain post. */
  rc=0;for(unsigned n=0;n<20&&!rc;n++)rc=mos_data_input_poll(&i);
  assert(rc==-117&&held&&!pending&&mos_data_input_retire(&i)==-16);
  return 0;
