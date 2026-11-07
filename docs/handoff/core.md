@@ -663,3 +663,19 @@ requires r5 PASS, runs latest unit and actual --code-only build, checks fixed
 input disk reuse/final18 exports, then full CPU/GPU in the same queue. Its
 all-outcome marker is /workspaces/core/post-image-reader-r2.exit; no duplicate
 GPU is queued by core. Current shared disk recovered above80GB on r5 cleanup.
+
+
+Image reader r2 qualification stopped in code-only disk preparation, before
+any CPU/GPU submission. Unit72 passed. The named bring-up generator rewrote
+identical173327369B program bytes and changed segment4 mtime; other five
+segment sizes/mtimes matched.25510f19 preserved the two small generated files
+but did not cover this streamed named program. Failure is indexed with its
+unfrozen build-source boundary. fc3f13e4 compares only changed-mtime segments
+against the existing immutable disk in4MiB chunks, allowing exact bytes to
+reuse while rejecting any changed byte. New full unit73 PASS, including a
+mismatch after the first complete chunk. No SHA or whole-pack host read.
+Replacement post-image-reader-r3.sh is active, .log/.exit alongside it; it
+checks actual fixed disk reuse plus final18 public ELF symbols, then full
+CPU/GPU-r3 in the single queue. Previous r1/r2 wrappers are terminal and must
+not be restarted. Original r5 fullGPU result remains recordedd0f29348; the
+per-Image callbacks still require their own actual combined-Image gates.
