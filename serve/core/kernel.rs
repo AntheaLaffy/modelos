@@ -37,7 +37,15 @@ impl Engine for Gpu {
         if self.context.is_null() {
             checked(unsafe { mos_engine_instance_create(&mut self.context) })?;
         }
-        checked(unsafe { mos_engine_instance_load(self.context) })
+        let status = unsafe { mos_engine_instance_load(self.context) };
+        if status != 0 {
+            // A rejected load owns no Request. Retire a clean partial context;
+            // uncertain GPU ownership keeps the context/backing quarantined.
+            if unsafe { mos_engine_instance_unload(self.context) } == 0 {
+                self.context = core::ptr::null_mut();
+            }
+        }
+        checked(status)
     }
     fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
         match unsafe { mos_engine_instance_reserve_budget(self.context, &w, prompt.as_ptr(), budget) } {

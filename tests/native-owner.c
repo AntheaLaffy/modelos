@@ -228,6 +228,11 @@ static void engine_instance_states(void) {
     assert(mos_engine_instance_unload(b)==0 && service_engine==a);
     assert(mos_engine_instance_poll(a,&out)==1 && out==101);
     assert(mos_engine_instance_release(a,&wa)==0 && mos_engine_instance_unload(a)==0 && !service_engine);
+    /* A load rejection with no accepted hardware work can return its RAM;
+     * unlike a pending/failed retirement it must not leak one context/retry. */
+    b=NULL;assert(mos_engine_instance_create(&b)==0);
+    role_fixture_outputs=0;assert(mos_engine_instance_load(b)==-ENODEV);
+    assert(mos_engine_instance_unload(b)==0 && !service_engine);role_fixture_outputs=2;
     for(unsigned i=0;i<ARRAY_SIZE(context_objects);i++)assert(!context_objects[i].data);
 }
 static void instance_kv_bindings(void) {
