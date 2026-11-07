@@ -127,8 +127,8 @@ def validate(root, manifest):
             elif p != dict(i32=8192, bytes=4):
                 raise ValueError("Changed AdamW scalar")
     expected = {
-        (f"model.layers.{l}.self_attn.{t}_proj", p, o)
-        for l in range(28)
+        (f"model.layers.{layer}.self_attn.{t}_proj", p, o)
+        for layer in range(28)
         for t in ("q", "v")
         for p in ("a", "b")
         for o in ([0, 8192] if t == "q" and p == "b" else [0])

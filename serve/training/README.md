@@ -181,3 +181,12 @@ The complete enclosing GPU suite also passed (framework `09489c6e`, Image
 `/workspaces/modelos/jobs/uefi-training-optimizer-prepare-gpu-r8/training-reference/data`.
 This accepts stock compiled AdamW components, not native optimizer execution
 or a full training loss curve.
+
+Native optimizer fixtures now use the same channel, ELF loader, semantic
+arguments and real compute/MMU retirement path as backward fixtures. The
+second stage copies its original parameter prefix plus the preceding native
+GPU output, never the expected CUDA intermediate. Updates are Tensor objects;
+unchanged backward outputs remain Gradient objects. Native acceptance requires
+all 280 guarded outputs to match the identical binaries under CUDA byte for
+byte and satisfy the existing PyTorch tolerance. Preparing this candidate
+does not qualify native execution or the full training Job.
