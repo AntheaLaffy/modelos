@@ -926,3 +926,18 @@ nonblocking dependencies; its full graph must still supply live GPU route words,
 admitted plan pointers, channels/programs and real completion fences. Factory
 is still key1/Qwen28, different-model activation and hot-expert GPU placement
 remain open. A component or host48-layer handshake never counts as full forward.
+
+
+### Input API final visibility regression, fixed before new feature work
+
+post-ple-input-r1 exited1 at the bare public-ABI check; no CPU/GPU submitted.
+Unit77 and canonical build succeeded. All6 Expert/PLE functions are GLOBAL
+HIDDEN in vmlinux.o, then LOCAL HIDDEN in finalELF: kernel C's hidden-default
+visibility, unlike the previous host ThinLTO test. used/retain correctly kept
+them global through ThinLTO but did not override that visibility. Raw paired
+symbol proof /workspaces/core/input-hidden-symbols-r1.json. Fix explicitly
+marks all6 function definitions visibility(default), alongside used/retain.
+Both existing host contract drivers now compile with hidden visibility and
+section GC, and verify all3 function names are FUNC GLOBAL DEFAULT via readelf.
+Fresh canonical final-ELF and full CPU/GPU gates are still required. Do not
+restart old r1 wrappers or infer runtime arithmetic acceptance from host links.

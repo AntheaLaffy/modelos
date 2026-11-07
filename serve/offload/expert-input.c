@@ -12,7 +12,7 @@ static int expert_input_copy(void *opaque,mos_u32 first)
  if(first)return -22;
  memcpy(i->copy_destination,i->source,i->copy_bytes);return 0;
 }
-__attribute__((used,retain))
+__attribute__((used,retain,visibility("default")))
 int mos_expert_input_start(struct mos_expert_input *i,const struct mos_source_object *const tensors[3],
  const struct mos_strata_expert_format *format,mos_u32 expert,mos_u32 slot,void *destination,mos_u64 bytes)
 {
@@ -24,7 +24,7 @@ int mos_expert_input_start(struct mos_expert_input *i,const struct mos_source_ob
  *i=(struct mos_expert_input){.destination=destination,.slot=slot,.state=MOS_EXPERT_RESERVE};
  memcpy(i->parts,parts,sizeof(parts));return 0;
 }
-__attribute__((used,retain))
+__attribute__((used,retain,visibility("default")))
 int mos_expert_input_poll(struct mos_expert_input *i)
 {
  if(!i)return -22;
@@ -63,7 +63,7 @@ int mos_expert_input_poll(struct mos_expert_input *i)
  default:return -16;
  }
 }
-__attribute__((used,retain))
+__attribute__((used,retain,visibility("default")))
 int mos_expert_input_retire(struct mos_expert_input *i)
 {
  if(!i)return -22;

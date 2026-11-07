@@ -20,7 +20,7 @@ static int ple_input_decode(void *opaque,mos_u32 first)
  struct mos_ple_input *p=opaque;if(first)return -22;
  mos_strata_ple_decode_iq4(p->raw,p->output+p->row*160);return 0;
 }
-__attribute__((used,retain))
+__attribute__((used,retain,visibility("default")))
 int mos_ple_input_start(struct mos_ple_input *p,const struct mos_source_object *table,
  const int *tokens,mos_u32 count,int history[2],mos_u32 slot,float *output,mos_u64 bytes)
 {
@@ -35,7 +35,7 @@ int mos_ple_input_start(struct mos_ple_input *p,const struct mos_source_object *
   .table_rows=table->shape[1],.output=output,.state=MOS_PLE_HASH_POST};
  memcpy(p->tokens,tokens,count*sizeof(int));memcpy(p->next,history,2*sizeof(int));return 0;
 }
-__attribute__((used,retain))
+__attribute__((used,retain,visibility("default")))
 int mos_ple_input_poll(struct mos_ple_input *p)
 {
  if(!p)return -22;
@@ -80,7 +80,7 @@ int mos_ple_input_poll(struct mos_ple_input *p)
  default:return -16;
  }
 }
-__attribute__((used,retain))
+__attribute__((used,retain,visibility("default")))
 int mos_ple_input_retire(struct mos_ple_input *p)
 {
  if(!p)return -22;
