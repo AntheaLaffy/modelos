@@ -26,9 +26,17 @@ with tempfile.TemporaryDirectory() as tmp:
  frozen=m.freeze_source_pack(config,storage,context)
  assert frozen['profile']=='offload' and Path(frozen['firmware_disk'])==storage/'uefi.raw'
  target=Path(frozen['disk']);assert target.stat().st_ino==source.stat().st_ino
+ m.verify_source_pack(frozen)
+ alias=root/'alias.raw';alias.symlink_to(source)
+ try:m.verify_source_pack(dict(frozen,disk=str(alias)))
+ except ValueError:pass
+ else:raise AssertionError('replacement symlink accepted as immutable source')
  assert Path(frozen['image_disk'])==image and not (storage/'image.raw').exists()
  # Size changes are rejected before any guest or boot adapter is created.
  source.write_bytes(b'changed source')
+ try:m.verify_source_pack(frozen)
+ except ValueError:pass
+ else:raise AssertionError('changed replay geometry accepted')
  try:m.freeze_source_pack(config,storage,context)
  except ValueError:pass
  else:raise AssertionError('wrong-sized source admitted')

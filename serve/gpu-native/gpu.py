@@ -180,6 +180,15 @@ def freeze_context(config, storage):
     return result
 
 
+def verify_source_pack(pack):
+    """Fixed immutable source path and admitted geometry, without content digests."""
+    source = Path(pack['disk'])
+    expected = pack.get('catalog', {}).get('disk_bytes')
+    if (source.is_symlink() or not source.is_file() or type(expected) is not int
+        or expected <= 0 or source.stat().st_size != expected):
+        raise ValueError("Immutable source-pack boot input changed during replay")
+
+
 def freeze_source_pack(config, storage, context):
     """Reference the original timing disk and stage the admitted boot adapter.
 
@@ -603,7 +612,7 @@ def replay(job, config, oracle_result, cold=False):
                     finally:
                         controller.ORACLE = previous
         if pack:
-            raise ValueError("Immutable source-pack boot input changed during replay")
+            verify_source_pack(pack)
         from serve.eval.guest import vendor
 
         result["vendor_after"] = hex(vendor())
