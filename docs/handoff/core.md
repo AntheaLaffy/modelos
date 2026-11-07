@@ -1134,3 +1134,19 @@ remain OPEN. No alternate model substitute; do not claim component gates close i
 
 Post-correction default code-only build completed; CPU/oneGPU checks continue
 under /workspaces/core/post-required-model-r1.{log,exit}. No second ownGPU queued.
+
+
+### Corrected model admission normal full gate PASS
+
+core-required-model-cpu-r1/GPU-r1 bothPASS; default captured/native each16644
+exact tokens, source16644+243, reload and private parking gates passed. Actual
+bytes/RSS/runtime commits are in the index rows and raw job receipts. Unit78
+passed. This qualifies the default model after removing Base-only input
+admission, not full Flash-Next inference or actual second-model activation.
+
+Next d477a506 adds the missing input CPU-borrow put phase to the actual owner
+window: after matching parent/child completion, before PLE/CPU-finished flag,
+with retry/error retention and no early GPU mapping release. Host sanitizer
+checks pass; fresh canonical unit/build/CPU/oneGPU wrapper
+/workspaces/core/post-window-input-put-r1.sh is running. Full graph Op port
+work is being prepared while those checks proceed.
