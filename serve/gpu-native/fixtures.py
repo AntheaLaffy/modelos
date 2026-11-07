@@ -118,25 +118,29 @@ def prepare_wmma(root, module):
     return dict(entry=WMMA_ENTRY, cubin='wmma.cubin', shape=[rows, columns, inner], splits=1, grid=[8, 2, 1], block=[32, 1, 1], dynamic_shared=16896, buffers=buffers, output_payload=dict(offset=128, bytes=rows * columns * 2, guard=128, guard_byte=165))
 
 
-def wmma_arguments(shape, pointers):
+def wmma_arguments(shape, pointers, *, splits=1):
     """Independent CUDA-side ABI construction, checked against exact CPU dots.
 
     The ModelOS side uses gemm.rs; no binary parameter template is shared.
     """
     m, n, k = shape
     p = bytearray(360)
+    k_size = ((k + splits - 1) // splits + 63) & ~63
+    tiled_k = (k + k_size - 1) // k_size
     for at, value in [
         (0, m),
         (4, n),
         (8, k),
         (12, (m + 15) // 16),
         (16, n // 16),
-        (20, 1),
+        (20, tiled_k),
         (24, 3),
-        (32, 1),
-        (36, k),
+        (28, int(splits > 1)),
+        (32, splits),
+        (36, k_size),
     ]:
         struct.pack_into("<I", p, at, value)
+    struct.pack_into("<Q", p, 40, m*n if splits > 1 else 0)
     for base in (56, 88):
         struct.pack_into("<4q", p, base, k, 4 * k, 256 - 28 * k, 256)
     for base in (120, 184):
@@ -529,7 +533,7 @@ def emit_header(root, affine, output):
         training_cases = emit_backward(root, m, lines)
     lines.append("#define M6_FIXTURE_RESULT_SLOTS " + str(5 + len(training_cases)))
     lines.append("#define M6_FIXTURE_MAX_OBJECTS " + str(max(7,6 + len(inputs))))
-    lines.append("#define M6_FIXTURE_MAX_ARGS " + str(max(4, len(m["arguments"]))))
+    lines.append("#define M6_FIXTURE_MAX_ARGS " + str(max(21 if training_cases else 4, len(m["arguments"]))))
     lines.append("static const struct native_case native_cases[]={")
     lines.append(
         '{m6_affine_cubin,sizeof(m6_affine_cubin),"native_affine",'
@@ -578,10 +582,13 @@ def emit_header(root, affine, output):
         )
     for case in training_cases:
         slot = case["slot"]
-        lines.append("{m6_wmma_cubin,sizeof(m6_wmma_cubin)," + json.dumps(case["entry"]) + "," +
-                     json.dumps(str(root / case["cubin"])) + ",{8," + str(case["grid"][1]) +
-                     ",1},{32,1,1},16896,m7_inputs_" + str(slot) + ",2,NULL,1,128," +
-                     str(case["output_payload"]["bytes"]) + ",2,m7_shape_" + str(slot) + "," + str(slot) + "},")
+        reducing = bool(case["prior_slot"])
+        symbol = "m7_splitk_cubin" if reducing else "m6_wmma_cubin"
+        lines.append("{" + symbol + ",sizeof(" + symbol + ")," + json.dumps(case["entry"]) + "," +
+                     json.dumps(str(root / case["cubin"])) + ",{" + ",".join(map(str,case["grid"])) +
+                     "},{" + ",".join(map(str,case["block"])) + "}," + str(case["dynamic_shared"]) +
+                     ",m7_inputs_" + str(slot) + "," + str(1 if reducing else 2) + ",NULL," + str(21 if reducing else 1) + ",128," +
+                     str(case["output_payload"]["bytes"]) + "," + str(5 if reducing else 2) + ",m7_shape_" + str(slot) + "," + str(slot) + "," + str(case["prior_slot"]) + "},")
     lines.append("};")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text("\n".join(lines) + "\n")

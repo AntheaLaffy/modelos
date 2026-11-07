@@ -80,3 +80,14 @@ across that case). Stock CUDA health passed. The native fixture was not reached.
 Device output bytes are now retained before numeric comparison, including on
 failure, to support rounding/accumulation diagnosis. The failed receipt is
 `/workspaces/modelos/jobs/uefi-training-backward-gpu-r2/done.json`.
+
+The retained trace identifies eight BF16 split-K partials for z backward.
+FP64 CPU multiplication rounded once reproduces the same failing element:
+5.555152893066406e-05 versus PyTorch 5.316734313964844e-05. The component
+now preserves the reference's split-K rounding, using the existing WMMA and
+cuBLAS reduction binaries and semantic native ABIs. There are 224 component
+launches: A, B, eight-way z partials and z reduction for each of 56 adapters.
+The reducer consumes actual fenced partial output, transferred through the
+existing CPU receipt objects; it never consumes the expected partial reference.
+The original numerical tolerance and final PyTorch gradient target stay fixed.
+This fixture transport is diagnostic, not the complete training Job graph.

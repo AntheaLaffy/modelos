@@ -15,7 +15,7 @@ struct native_case {
     const struct native_input *inputs; u32 input_count;
     const struct native_argument *args; u32 argc, guard, output_bytes, kind;
     const u32 *shape;
-    u32 result_slot;
+    u32 result_slot, prior_slot;
 };
 #include "native-fixture-data.h"
 
@@ -156,11 +156,22 @@ static int dma_case(struct native_run *r) {
             "retired=1 virtual=1\n", BYTES, PAYLOAD, GUARD);
     return 0;
 }
+static const u8 *input_data(const struct native_case *c, unsigned index) {
+    if (!c->prior_slot || index) return c->inputs[index].data;
+    u32 slot = c->prior_slot;
+    u64 physical, bytes; u32 tier;
+    if (slot >= ARRAY_SIZE(native_results) || !native_result_live[slot] ||
+        mos_role_object_location(native_results[slot], &physical, &bytes, &tier) ||
+        tier || c->inputs[index].bytes + 256 > bytes)
+        return NULL;
+    return (const u8 *)role_va(physical) + 128;
+}
 static int check_inputs(const struct native_run *r, const struct native_case *c,
                         unsigned first_input, const char *phase) {
     for (unsigned i = 0; i < c->input_count; i++) {
         const struct native_object *o = &r->object[first_input + i];
-        const u8 *actual = role_va(o->physical), *expected = c->inputs[i].data;
+        const u8 *actual = role_va(o->physical), *expected = input_data(c, i);
+        if (!expected) return -EINVAL;
         for (size_t at = 0; at < c->inputs[i].bytes; at++) {
             if (actual[at] == expected[at]) continue;
             pr_err("M6_NATIVE_INPUT_MISMATCH phase=%s buffer=%u byte=%zu actual=%u expected=%u "
@@ -226,7 +237,9 @@ static int run_case(struct native_run *r, const struct native_case *c) {
         struct native_object *input;
         rc = allocate(r, false, 0, c->inputs[i].bytes, &input); if (rc) return rc;
         memset(role_va(input->physical), 0, input->bytes);
-        memcpy(role_va(input->physical), c->inputs[i].data, c->inputs[i].bytes);
+        const u8 *source = input_data(c, i);
+        if (!source) return -EINVAL;
+        memcpy(role_va(input->physical), source, c->inputs[i].bytes);
     }
     bool chain = c->kind == 0 && r->windows.local;
     struct native_object *output, *observed;
@@ -242,7 +255,20 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     u64 values[M6_FIXTURE_MAX_ARGS];
     struct mos_native_argument arguments[M6_FIXTURE_MAX_ARGS];
     u8 wmma_params[MOS_NATIVE_WMMA_PARAMETER_BYTES];
-    if (c->kind == 4 && c->shape) {
+    if (c->kind == 5 && c->shape) {
+        if (c->argc != 21 || c->input_count != 1 || !c->prior_slot) return -EINVAL;
+        struct mos_native_wmma gemm = {
+            .rows=c->shape[0], .columns=c->shape[1], .inner=c->shape[2], .splits=c->shape[3],
+            .input=r->object[first_input].va, .weight=r->object[first_input].va,
+            .source=output->va+c->guard, .output=r->object[first_input].va,
+        };
+        u32 grid[3];
+        rc = mos_native_splitk_parameters(&gemm, wmma_params, grid); if (rc) return rc;
+        if (memcmp(grid,c->grid,sizeof(grid))) return -EINVAL;
+        arguments[0] = (struct mos_native_argument){wmma_params,60};
+        for (unsigned i=1;i<21;i++)
+            arguments[i] = (struct mos_native_argument){wmma_params+56+8*i,8};
+    } else if (c->kind == 4 && c->shape) {
         if (c->argc != 4 || c->input_count != 1) return -EINVAL;
         struct mos_native_argmax reduction = {r->object[first_input].va, output->va+c->guard,
                                               c->shape[0], c->shape[1]};
@@ -263,7 +289,7 @@ static int run_case(struct native_run *r, const struct native_case *c) {
         u32 grid[3]; u64 workspace;
         rc = mos_native_wmma_parameters(&gemm, wmma_params, grid, &workspace);
         if (rc) return rc;
-        if (workspace || grid[0] != c->grid[0] || grid[1] != c->grid[1] || grid[2] != c->grid[2])
+        if ((workspace && workspace != c->output_bytes) || grid[0] != c->grid[0] || grid[1] != c->grid[1] || grid[2] != c->grid[2])
             return -EINVAL;
         arguments[0] = (struct mos_native_argument){wmma_params, sizeof(wmma_params)};
     } else for (unsigned i = 0; i < c->argc; i++) {

@@ -13,10 +13,10 @@ import shutil
 import struct
 
 TOLERANCE = dict(absolute=1e-6, relative=0.02)
-ROLES = ("a_gradient", "b_gradient_transposed", "z_gradient_transposed")
+ROLES = ("a_gradient", "b_gradient_transposed", "z_gradient_partials", "z_gradient_transposed")
 
 
-def prepare(base, snapshot, output, reference_commit):
+def prepare(base, snapshot, output, reference_commit, native_model):
     import torch
     from safetensors import safe_open
     from serve.eval.result import source_identity
@@ -27,6 +27,15 @@ def prepare(base, snapshot, output, reference_commit):
     shutil.copytree(base, output)
     manifest = json.loads((output / "fixture.json").read_text())
     wmma = manifest["wmma"]
+    model = Path(native_model)
+    model_meta = json.loads((model / "image.json").read_text())
+    reduction = next(x for x in model_meta["layout"]["programs"] if x["role"] == "splitk")
+    with (model / model_meta["payload"]["file"]).open("rb") as source:
+        source.seek(reduction["offset"])
+        blob = source.read(reduction["bytes"])
+    if len(blob) != reduction["bytes"]:
+        raise ValueError("Truncated production split-K binary")
+    (output / "training-splitk.cubin").write_bytes(blob)
     cases = []
     adapters = [
         f"model.layers.{layer}.self_attn.{target}_proj"
@@ -52,18 +61,33 @@ def prepare(base, snapshot, output, reference_commit):
                 raise ValueError("Changed reference LoRA projection geometry")
             padded_gd = torch.cat((gd, torch.zeros((32, width), dtype=gd.dtype)), dim=0)
             padded_gz = torch.cat((gz.T, torch.zeros((8, 32), dtype=gz.dtype)), dim=1)
+            # The original PyTorch z backward uses eight BF16 split-K
+            # partials, then the existing cuBLAS reduction. A single GEMM has
+            # a different rounding path near cancellation. This CPU oracle
+            # computes each partial with FP64 then rounds once to BF16.
+            chunk = width // 8
+            partials = torch.stack([
+                (b.T[:, start:start+chunk].double() @ padded_gd[:, start:start+chunk].double().T).to(torch.bfloat16)
+                for start in range(0, width, chunk)
+            ])
             matrices = [
                 (gz.T, x.T, tensor(".a.gradient"), 1024),
                 (z.T, gd.T, tensor(".b.gradient").T, width),
-                (b.T, padded_gd, padded_gz, 64),
+                (b.T, padded_gd, partials, 64),
+                (partials.reshape(64, 96), None, padded_gz, 64),
             ]
             for role, (left, weight, expected, valid_columns) in zip(ROLES, matrices):
                 slot = 5 + len(cases)
-                shape = [left.shape[0], weight.shape[0], left.shape[1]]
-                if expected.shape != (shape[0], shape[1]) or weight.shape[1] != shape[2]:
+                reducing = role == "z_gradient_transposed"
+                splitting = role == "z_gradient_partials"
+                shape = [8, 96, width] if reducing else [left.shape[0], weight.shape[0], left.shape[1]]
+                if not reducing and weight.shape[1] != shape[2]:
                     raise ValueError("Changed backward matrix relation")
                 buffers = {}
-                for name, value in [("input", left), ("weight", weight), ("reference", expected)]:
+                operands = [("input", left), ("reference", expected)]
+                if weight is not None:
+                    operands.append(("weight", weight))
+                for name, value in operands:
                     raw = value.contiguous().view(torch.uint16).numpy().tobytes()
                     file = f"training-{slot}-{name}.bin"
                     (output / file).write_bytes(raw)
@@ -72,7 +96,7 @@ def prepare(base, snapshot, output, reference_commit):
                         bytes=len(raw),
                         kind="reference" if name == "reference" else "input",
                     )
-                size = shape[0] * shape[1] * 2
+                size = expected.numel() * 2
                 file = f"training-{slot}-output.bin"
                 (output / file).write_bytes(b"\xa5" * (256 + size))
                 buffers["output"] = dict(file=file, bytes=256 + size, kind="output")
@@ -83,21 +107,25 @@ def prepare(base, snapshot, output, reference_commit):
                         role=role,
                         shape=shape,
                         valid_columns=valid_columns,
-                        entry=wmma["entry"],
-                        cubin=wmma["cubin"],
-                        splits=1,
-                        grid=[8, (shape[1] // 16 + 7) // 8, 1],
-                        block=[32, 1, 1],
-                        dynamic_shared=16896,
+                        entry=reduction["entry"] if reducing else wmma["entry"],
+                        cubin="training-splitk.cubin" if reducing else wmma["cubin"],
+                        splits=8 if splitting or reducing else 1,
+                        prior_slot=slot-1 if reducing else 0,
+                        grid=[3, 1, 1] if reducing else [8, (shape[1] // 16 + 7) // 8, 8 if splitting else 1],
+                        block=[32, 16, 1] if reducing else [32, 1, 1],
+                        dynamic_shared=0 if reducing else 16896,
                         buffers=buffers,
                         output_payload=dict(offset=128, bytes=size, guard=128, guard_byte=165),
                     )
                 )
     manifest["training_backward"] = dict(
-        format="modelos-lora-backward-fixture-v1",
+        format="modelos-lora-backward-fixture-v2",
         reference_snapshot=str(snapshot.resolve()),
         reference_producer_commit=reference_commit,
         source_base_bundle=str(base.resolve()),
+        native_program_source=str(model.resolve()),
+        native_program_producer_commit=model_meta["producer_commit"],
+        reduction_entry=reduction["entry"],
         producer_commit=source_identity()["commit"],
         tolerance=TOLERANCE,
         cases=cases,
@@ -113,7 +141,7 @@ def validate(root, manifest):
     if training is None:
         return []
     if (
-        training["format"] != "modelos-lora-backward-fixture-v1"
+        training["format"] != "modelos-lora-backward-fixture-v2"
         or training["tolerance"] != TOLERANCE
     ):
         raise ValueError("Changed predeclared backward comparison")
@@ -131,28 +159,33 @@ def validate(root, manifest):
         shapes = dict(
             a_gradient=[8, 1024, 64],
             b_gradient_transposed=[8, width, 64],
+            z_gradient_partials=[8, 96, width],
             z_gradient_transposed=[8, 96, width],
         )
         shape = shapes[case["role"]]
+        reducing = case["role"] == "z_gradient_transposed"
+        splitting = case["role"] == "z_gradient_partials"
         if (
             case["slot"] != 5 + index
             or case["shape"] != shape
-            or case["entry"] != manifest["wmma"]["entry"]
-            or case["cubin"] != manifest["wmma"]["cubin"]
-            or case["splits"] != 1
-            or case["grid"] != [8, (shape[1] // 16 + 7) // 8, 1]
-            or case["block"] != [32, 1, 1]
-            or case["dynamic_shared"] != 16896
+            or case["entry"] != (training["reduction_entry"] if reducing else manifest["wmma"]["entry"])
+            or case["cubin"] != ("training-splitk.cubin" if reducing else manifest["wmma"]["cubin"])
+            or case["splits"] != (8 if reducing or splitting else 1)
+            or case["prior_slot"] != (case["slot"]-1 if reducing else 0)
+            or case["grid"] != ([3, 1, 1] if reducing else [8, (shape[1] // 16 + 7) // 8, 8 if splitting else 1])
+            or case["block"] != ([32, 16, 1] if reducing else [32, 1, 1])
+            or case["dynamic_shared"] != (0 if reducing else 16896)
             or case["valid_columns"]
-            != (64 if case["role"] == "z_gradient_transposed" else shape[1])
+            != (64 if reducing or splitting else shape[1])
         ):
             raise ValueError("Changed LoRA backward launch geometry")
         sizes = dict(
-            input=shape[0] * shape[2] * 2,
-            weight=shape[1] * shape[2] * 2,
-            reference=shape[0] * shape[1] * 2,
-            output=256 + shape[0] * shape[1] * 2,
+            input=8 * shape[0] * shape[1] * 2 if reducing else shape[0] * shape[2] * 2,
+            reference=shape[0] * shape[1] * 2 * (8 if splitting else 1),
+            output=256 + shape[0] * shape[1] * 2 * (8 if splitting else 1),
         )
+        if not reducing:
+            sizes["weight"] = shape[1] * shape[2] * 2
         if set(case["buffers"]) != set(sizes) or case["output_payload"] != dict(
             offset=128, bytes=sizes["reference"], guard=128, guard_byte=165
         ):
@@ -197,16 +230,33 @@ def metrics(actual, reference, case):
     return dict(pass_=True, elements=elements, max_absolute=maximum, tolerance=TOLERANCE)
 
 
+def reduction_arguments(shape, pointers):
+    rows, columns, _ = shape
+    p = bytearray(224)
+    values = [0x3f800000, 0, columns, rows, columns, columns, columns, columns, 1, rows*columns, 8, 0, 0, 0, 1]
+    for i, value in enumerate(values):
+        struct.pack_into("<I", p, 4*i, value)
+    for at, value in [(64, pointers["input"]), (72, pointers["output"]+128), (80, pointers["output"]+128), (88, pointers["output"]+128)]:
+        struct.pack_into("<Q", p, at, value)
+    return [bytes(p[:60]), *[bytes(p[56+8*i:64+8*i]) for i in range(1, 21)]]
+
+
 def cuda(root, manifest, api, fixtures):
     cases = validate(root, manifest)
     results = {}
     for case in cases:
         tag = "training-" + str(case["slot"])
+        reducing = bool(case["prior_slot"])
+        if reducing:
+            # Transfer the preceding real CUDA output; never substitute the
+            # independently calculated partial reference for device data.
+            previous = Path(root) / f"cuda-training-{case['prior_slot']}-output.bin"
+            (Path(root) / case["buffers"]["input"]["file"]).write_bytes(previous.read_bytes())
         result = fixtures.cuda_component(
             root,
             case,
             api,
-            lambda pointers: [fixtures.wmma_arguments(case["shape"], pointers)],
+            lambda pointers: reduction_arguments(case["shape"], pointers) if reducing else [fixtures.wmma_arguments(case["shape"], pointers, splits=case["splits"])],
             tag,
             compare_reference=lambda actual, reference: metrics(actual, reference, case),
         )
@@ -225,7 +275,8 @@ def emit_header(root, manifest, lines):
     declarations = []
     for case in cases:
         slot = case["slot"]
-        for name in ("input", "weight"):
+        operands = [name for name in ("input", "weight") if name in case["buffers"]]
+        for name in operands:
             symbol = f"m7_input_{slot}_{name}"
             path = str((Path(root) / case["buffers"][name]["file"]).resolve())
             asm = f".pushsection .rodata\n.balign 8\n.global {symbol}\n{symbol}:\n.incbin {json.dumps(path)}\n.popsection\n"
@@ -234,15 +285,20 @@ def emit_header(root, manifest, lines):
             f"static const struct native_input m7_inputs_{slot}[]={{"
             + ",".join(
                 f"{{m7_input_{slot}_{name},{case['buffers'][name]['bytes']}}}"
-                for name in ("input", "weight")
+                for name in operands
             )
             + "};"
         )
         declarations.append(
             f"static const u32 m7_shape_{slot}[]={{"
-            + ",".join(map(str, [*case["shape"], 1]))
+            + ",".join(map(str, [*case["shape"], case["splits"]]))
             + "};"
         )
+    if cases:
+        path = str((Path(root) / "training-splitk.cubin").resolve())
+        size = (Path(root) / "training-splitk.cubin").stat().st_size
+        asm = f".pushsection .rodata\n.balign 8\n.global m7_splitk_cubin\nm7_splitk_cubin:\n.incbin {json.dumps(path)}\n.popsection\n"
+        declarations += [f"extern const u8 m7_splitk_cubin[{size}];", "__asm__("+json.dumps(asm)+");"]
     lines.extend(declarations)
     return cases
 
@@ -305,8 +361,9 @@ if __name__ == "__main__":
     parser.add_argument("snapshot", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--reference-commit", required=True)
+    parser.add_argument("--native-model", type=Path, required=True)
     args = parser.parse_args()
-    result = prepare(args.base, args.snapshot, args.output, args.reference_commit)
+    result = prepare(args.base, args.snapshot, args.output, args.reference_commit, args.native_model)
     print(
         json.dumps(
             dict(
