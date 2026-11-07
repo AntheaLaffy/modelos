@@ -21,12 +21,16 @@ struct mos_strata_window_binding {
  int (*bind)(void *,mos_u32,struct mos_strata_dispatch_plan *);
  int (*inputs_post)(void *,mos_u32);
  int (*inputs_poll)(void *,mos_u32);
+ /* After the CPU parent AND all children fence, release only its CPU borrow.
+  * GPU mapping/object leases still outlive the actual graph release. Return
+  *0 done,-16 retry while retaining the borrow,anything else quarantines it. */
+ int (*inputs_put)(void *,mos_u32);
  int (*ple_post)(void *);
  int (*ple_poll)(void *);
 };
 enum mos_strata_window_state {
  MOS_WINDOW_IDLE,MOS_WINDOW_READY,MOS_WINDOW_INPUT_POST,MOS_WINDOW_INPUT_POLL,
- MOS_WINDOW_CPU_POST,MOS_WINDOW_CPU_POLL,MOS_WINDOW_PLE_POST,MOS_WINDOW_PLE_POLL,
+ MOS_WINDOW_CPU_POST,MOS_WINDOW_CPU_POLL,MOS_WINDOW_INPUT_PUT,MOS_WINDOW_PLE_POST,MOS_WINDOW_PLE_POLL,
  MOS_WINDOW_PUBLISH,MOS_WINDOW_COMPLETE,MOS_WINDOW_FAILED,MOS_WINDOW_QUARANTINED
 };
 struct mos_strata_window {

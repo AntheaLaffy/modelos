@@ -33,7 +33,8 @@ int mos_strata_window_start(struct mos_strata_window *w,const struct mos_strata_
  if(w->state!=MOS_WINDOW_IDLE)return -16;
  if(!b->dispatch||!b->seq||!b->flag||!b->a||!b->b||!b->input||!b->ids||!b->output||
     !b->layers||b->layers==~0U||!b->rows||b->rows>8||!b->bind||
-    (!!b->inputs_post!=!!b->inputs_poll)|| (!!b->ple_post!=!!b->ple_poll))return -22;
+    (!!b->inputs_post!=!!b->inputs_poll)|| (!!b->inputs_post!=!!b->inputs_put)||
+    (!!b->ple_post!=!!b->ple_poll))return -22;
  volatile mos_u32 *words[]={b->seq,b->flag,b->a,b->b};
  for(unsigned i=0;i<4;i++){
   if((unsigned long)words[i]&3)return -22;
@@ -74,9 +75,19 @@ int mos_strata_window_poll(struct mos_strata_window *w)
   /* Only a matching success/fenced callback failure ends the CPU borrow.
    * A foreign ticket or any ambiguous port error retains every operand. */
   if(rc!=1&&rc!=-5)return failed(w,-117);
+  if(w->cpu_result==-117)return failed(w,-117);
   w->ticket=0;
-  if(rc==-5||w->cpu_result)return failed(w,w->cpu_result?w->cpu_result:-5);
-  if(load(b->a)!=w->served+1||load(b->b)!=w->served+1)return failed(w,-84);
+  w->result=rc==-5||w->cpu_result?(w->cpu_result?w->cpu_result:-5):
+      load(b->a)!=w->served+1||load(b->b)!=w->served+1?-84:0;
+  /* Inputs belong to this CPU borrow until the matching parent fence even
+   * on a fenced arithmetic/handshake failure. Unknown children retain it.
+   * Do not unmap/free GPU views here: their real graph fence is separate. */
+  w->state=MOS_WINDOW_INPUT_PUT;return 0;
+ case MOS_WINDOW_INPUT_PUT:
+  rc=b->inputs_put?b->inputs_put(b->owner,w->served):0;
+  if(rc==-16)return 0;
+  if(rc)return failed(w,-117);
+  if(w->result)return failed(w,w->result);
   w->state=!w->served&&b->ple_post?MOS_WINDOW_PLE_POST:MOS_WINDOW_PUBLISH;return 0;
  case MOS_WINDOW_PLE_POST:
   rc=b->ple_post(b->owner);if(rc==-16)return 0;
