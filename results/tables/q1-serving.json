@@ -1299,6 +1299,319 @@
         "captured_max_ms": 9.42363598733209,
         "native_gap_percent": 9.689433723200835
       }
+    },
+    {
+      "id": "perfaudit-20261107-splitk-trial-128-128-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE/TCP including server text; five uninstrumented repeats including initial promotion. B16 failed exact IDs/text and is not a speedup pair; all other shapes passed. Trial withdrawn.",
+      "date": "2026-11-07T23:16:11.601302+00:00",
+      "commit": "89ea34603cbfef313bd8150044c0c23b2130f8cf",
+      "command": [
+        "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/source/serve/eval/job.py",
+        "run",
+        "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "batch": 1,
+        "shape": "128/128",
+        "framework_commit": "89ea34603cbfef313bd8150044c0c23b2130f8cf",
+        "trial_commit": "919c1727"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "setup": "Measured split-K trial, withdrawn on exact gate failure; shared scratch fix retained",
+      "values": {
+        "qualified": true,
+        "exact_streams": 5,
+        "total_streams": 5,
+        "repeats": 5,
+        "latency_median_ms": 185.77952904161066,
+        "latency_min_ms": 185.28606201289222,
+        "latency_max_ms": 331.3539639930241
+      }
+    },
+    {
+      "id": "perfaudit-20261107-splitk-trial-128-128-B4",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE/TCP including server text; five uninstrumented repeats including initial promotion. B16 failed exact IDs/text and is not a speedup pair; all other shapes passed. Trial withdrawn.",
+      "date": "2026-11-07T23:16:11.601302+00:00",
+      "commit": "89ea34603cbfef313bd8150044c0c23b2130f8cf",
+      "command": [
+        "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/source/serve/eval/job.py",
+        "run",
+        "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "batch": 4,
+        "shape": "128/128",
+        "framework_commit": "89ea34603cbfef313bd8150044c0c23b2130f8cf",
+        "trial_commit": "919c1727"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "setup": "Measured split-K trial, withdrawn on exact gate failure; shared scratch fix retained",
+      "values": {
+        "qualified": true,
+        "exact_streams": 20,
+        "total_streams": 20,
+        "repeats": 5,
+        "latency_median_ms": 238.44909598119557,
+        "latency_min_ms": 237.67396999755874,
+        "latency_max_ms": 240.23088900139555
+      }
+    },
+    {
+      "id": "perfaudit-20261107-splitk-trial-128-128-B16",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE/TCP including server text; five uninstrumented repeats including initial promotion. B16 failed exact IDs/text and is not a speedup pair; all other shapes passed. Trial withdrawn.",
+      "date": "2026-11-07T23:16:11.601302+00:00",
+      "commit": "89ea34603cbfef313bd8150044c0c23b2130f8cf",
+      "command": [
+        "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/source/serve/eval/job.py",
+        "run",
+        "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "batch": 16,
+        "shape": "128/128",
+        "framework_commit": "89ea34603cbfef313bd8150044c0c23b2130f8cf",
+        "trial_commit": "919c1727"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "setup": "Measured split-K trial, withdrawn on exact gate failure; shared scratch fix retained",
+      "values": {
+        "qualified": false,
+        "exact_streams": 35,
+        "total_streams": 80,
+        "repeats": 5,
+        "observed_unqualified_latency_median_ms": 244.2820099531673,
+        "observed_unqualified_latency_min_ms": 243.89958899701014,
+        "observed_unqualified_latency_max_ms": 247.85520299337804,
+        "first_token_divergence": 4
+      }
+    },
+    {
+      "id": "perfaudit-20261107-splitk-trial-128-128-B32",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE/TCP including server text; five uninstrumented repeats including initial promotion. B16 failed exact IDs/text and is not a speedup pair; all other shapes passed. Trial withdrawn.",
+      "date": "2026-11-07T23:16:11.601302+00:00",
+      "commit": "89ea34603cbfef313bd8150044c0c23b2130f8cf",
+      "command": [
+        "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/source/serve/eval/job.py",
+        "run",
+        "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "batch": 32,
+        "shape": "128/128",
+        "framework_commit": "89ea34603cbfef313bd8150044c0c23b2130f8cf",
+        "trial_commit": "919c1727"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "setup": "Measured split-K trial, withdrawn on exact gate failure; shared scratch fix retained",
+      "values": {
+        "qualified": true,
+        "exact_streams": 160,
+        "total_streams": 160,
+        "repeats": 5,
+        "latency_median_ms": 294.45613303687423,
+        "latency_min_ms": 294.2364320042543,
+        "latency_max_ms": 295.3872310463339
+      }
+    },
+    {
+      "id": "perfaudit-20261107-splitk-trial-128-128-B64",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE/TCP including server text; five uninstrumented repeats including initial promotion. B16 failed exact IDs/text and is not a speedup pair; all other shapes passed. Trial withdrawn.",
+      "date": "2026-11-07T23:16:11.601302+00:00",
+      "commit": "89ea34603cbfef313bd8150044c0c23b2130f8cf",
+      "command": [
+        "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/source/serve/eval/job.py",
+        "run",
+        "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "batch": 64,
+        "shape": "128/128",
+        "framework_commit": "89ea34603cbfef313bd8150044c0c23b2130f8cf",
+        "trial_commit": "919c1727"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "setup": "Measured split-K trial, withdrawn on exact gate failure; shared scratch fix retained",
+      "values": {
+        "qualified": true,
+        "exact_streams": 320,
+        "total_streams": 320,
+        "repeats": 5,
+        "latency_median_ms": 389.0054179937579,
+        "latency_min_ms": 386.07239798875526,
+        "latency_max_ms": 399.1292559658177
+      }
+    },
+    {
+      "id": "perfaudit-20261107-splitk-trial-64-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE/TCP including server text; five uninstrumented repeats including initial promotion. B16 failed exact IDs/text and is not a speedup pair; all other shapes passed. Trial withdrawn.",
+      "date": "2026-11-07T23:16:11.601302+00:00",
+      "commit": "89ea34603cbfef313bd8150044c0c23b2130f8cf",
+      "command": [
+        "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/source/serve/eval/job.py",
+        "run",
+        "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "batch": 1,
+        "shape": "64/1",
+        "framework_commit": "89ea34603cbfef313bd8150044c0c23b2130f8cf",
+        "trial_commit": "919c1727"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "setup": "Measured split-K trial, withdrawn on exact gate failure; shared scratch fix retained",
+      "values": {
+        "qualified": true,
+        "exact_streams": 5,
+        "total_streams": 5,
+        "repeats": 5,
+        "latency_median_ms": 2.3857320193201303,
+        "latency_min_ms": 2.354466007091105,
+        "latency_max_ms": 3.0730810249224305
+      }
+    },
+    {
+      "id": "perfaudit-20261107-splitk-trial-512-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE/TCP including server text; five uninstrumented repeats including initial promotion. B16 failed exact IDs/text and is not a speedup pair; all other shapes passed. Trial withdrawn.",
+      "date": "2026-11-07T23:16:11.601302+00:00",
+      "commit": "89ea34603cbfef313bd8150044c0c23b2130f8cf",
+      "command": [
+        "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/source/serve/eval/job.py",
+        "run",
+        "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "batch": 1,
+        "shape": "512/1",
+        "framework_commit": "89ea34603cbfef313bd8150044c0c23b2130f8cf",
+        "trial_commit": "919c1727"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "setup": "Measured split-K trial, withdrawn on exact gate failure; shared scratch fix retained",
+      "values": {
+        "qualified": true,
+        "exact_streams": 5,
+        "total_streams": 5,
+        "repeats": 5,
+        "latency_median_ms": 5.784731998573989,
+        "latency_min_ms": 5.5691960151307285,
+        "latency_max_ms": 7.284938998054713
+      }
+    },
+    {
+      "id": "perfaudit-20261107-splitk-trial-1024-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE/TCP including server text; five uninstrumented repeats including initial promotion. B16 failed exact IDs/text and is not a speedup pair; all other shapes passed. Trial withdrawn.",
+      "date": "2026-11-07T23:16:11.601302+00:00",
+      "commit": "89ea34603cbfef313bd8150044c0c23b2130f8cf",
+      "command": [
+        "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/source/serve/eval/job.py",
+        "run",
+        "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "batch": 1,
+        "shape": "1024/1",
+        "framework_commit": "89ea34603cbfef313bd8150044c0c23b2130f8cf",
+        "trial_commit": "919c1727"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-splitk-native-pair-perf-20261107-r5/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "setup": "Measured split-K trial, withdrawn on exact gate failure; shared scratch fix retained",
+      "values": {
+        "qualified": true,
+        "exact_streams": 5,
+        "total_streams": 5,
+        "repeats": 5,
+        "latency_median_ms": 9.86714503960684,
+        "latency_min_ms": 9.625152975786477,
+        "latency_max_ms": 10.352801997214556
+      }
     }
   ],
   "notes": [
