@@ -698,3 +698,27 @@ selection still has native_slot/default factory key1; native graph is Qwen28
 layers. Next is actual per-Image platform sources and distinct-model graph/
 activation, plus fullIQ3S offload and load-driven expert placement. These
 remain M5 work; no second model is inferred from duplicate default payloads.
+
+
+### Explicit model-input slot port, qualification pending
+
+34895c26 replaces single native_planned state with per-input reservations;
+all kind6 descriptors may park independently. native_slot remains only the
+legacy default selector. caaa1590 names the new APIs role_image_source_*,
+preserving existing no-argument role_model_image_* management. Selected source
+slot follows restore post/poll, acquire, put and release; a foreign poll never
+consumes the active port. A failed terminal unbind retains its result and
+context, so retry never polls the same Op twice. Captured bootstrap lifetime
+and both providers remain intact. This is still the same shared Move/CPU port.
+
+The first build FAILED on malformed new log literals and an existing management
+name collision; no CPU/GPU-r1 was submitted. Host test had discarded log macro
+arguments; fix now compiles actual logging with-Werror. New full unit74 PASS
+atcaaa1590. Actual reader methods/state are extracted from production image.c;
+its two-input storage/CRC completions are mocked, not GPU/model evidence.
+post-model-slots-r2.sh is running code-only build, then full CPU-r2 and ONE
+GPU-r2 through the existing original-pack/dual-path suite. All-outcome marker
+/workspaces/core/post-model-slots-r2.exit. Read actual receipts before claiming
+qualification. Factory key1 and Qwen28-layer graph still remain; no second
+model is inferred from this slot API. FullIQ3S graph/placement and distinct
+model activation remain unfinished M5 work.
