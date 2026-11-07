@@ -264,3 +264,37 @@ complete failed CUDA arithmetic witness yet. The health publication/read
 boundary must be repaired before deciding whether host recovery is required.
 Preserve that raw health path and never clear the marker without a new
 stock CUDA health pass. Full IQ3S and second-model activation remain open.
+
+
+### Native weight/KV parking through an empty-batch Step
+
+Main16e44f8c posts actual parking/activation through the production GPU
+adapter's empty-batch Step. The Step's generation crosses the C boundary;
+weights/private KV use the same relocation, copy guards and MMU writer.
+The Instance stays Parking/Restoring until all fences finish, and retains
+uncertain work on failure. The shared control supports POST /park and
+POST /load for retained activation. Hot serving weights remain in VRAM;
+programs/scratch/captured banks remain allocated. This is partial object
+parking, not full eviction, full IQ3S or an actual second model.
+
+Full unit passed at16e44f8c, `/workspaces/core/unit-parking-r1/result.json`.
+Tests exercise the real adapter/Instance state machine against a simulated
+C device and the actual C Move state machine against delayed host fences,
+including old-generation rejection and full8192-byte host copy comparisons.
+No GPU arithmetic is qualified by these tests.
+
+The next GPU gate requires HTTP park/load, observed tensor RAM/VRAM changes,
+exact model requests before/after restore, and fenced lifecycle markers.
+Hot weight demotion is allowed only inside a drained placement Step; serving
+work during that Step, stale completion and missing copy are rejected.
+The build advertises this capability so older frozen Images are not asked
+to execute an unavailable endpoint. Both native-context and canonical GPU
+suites exercise the new boundary when supported.
+
+Disk fell below80GB due concurrent snapshots and repeated generated Images.
+Own parking-r1 build was stopped after unit success, before kernel build;
+its unreferenced4.36GB Image was removed. Own/inherited obsolete compiled
+intermediates were reclaimed while final kernels, sources and experiment
+raw data remain. Receipts: `/workspaces/core/reclaimed-old-core-intermediates-r1.json`,
+`reclaimed-aborted-parking-image-r1.json`, `reclaimed-obsolete-image-r3.json`.
+Do not resume a new build until disk headroom covers its Image and snapshot.

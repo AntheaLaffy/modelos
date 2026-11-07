@@ -239,12 +239,108 @@ def admission_check(vm, cases):
                 boundary="actual HTTP/tokenizer atomic KV-capacity rejection; following valid requests independently exact-gated")
 
 
+
+def placement_summary(log):
+    """Lifecycle records permit parking demotions, never hot serving demotion."""
+    active, previous, records, demotions = None, 0, [], set()
+    for line in log.splitlines():
+        if line.startswith('M5_NATIVE_PLACEMENT_POST '):
+            m = re.fullmatch(r'M5_NATIVE_PLACEMENT_POST step=(\d+) resident=([01]) empty_batch=1 owners=0 weights_tier=([01])', line)
+            if not m or active or int(m[1]) <= previous:
+                raise AssertionError('Overlapping, stale or unowned placement Step')
+            active = dict(step=int(m[1]), resident=int(m[2]), initial=int(m[3]), weights=[])
+            previous = active['step']
+        elif line.startswith('M5_NATIVE_PLACEMENT_PASS '):
+            m = re.fullmatch(r'M5_NATIVE_PLACEMENT_PASS step=(\d+) resident=([01]) weights_tier=([01]) private_kv=([01]) kv_tier=([01]) copy_fenced=1 mmu_fenced=1', line)
+            if (not m or not active or int(m[1]) != active['step'] or
+                int(m[2]) != active['resident'] or int(m[3]) != active['resident'] or
+                int(m[4]) and int(m[5]) != active['resident'] or
+                len(active['weights']) != int(active['initial'] != active['resident'])):
+                raise AssertionError('Unfenced or incomplete placement Step')
+            records.append(active); active = None
+        elif line.startswith('M2_NATIVE_RELOCATE_PASS '):
+            m = re.match(r'M2_NATIVE_RELOCATE_PASS object=(kv|weights) tier=([01]) bytes=\d+ ticket=(\d+) ', line)
+            if m and active:
+                if int(m[2]) != active['resident']:
+                    raise AssertionError('Placement copied into a foreign tier')
+                if m[1] == 'weights':
+                    active['weights'].append(int(m[3]))
+                    if int(m[2]) == 0:
+                        demotions.add(int(m[3]))
+        elif active and line.startswith(('M6_NATIVE_STEP_POST ', 'MODEL_GPU_BUCKET ')):
+            raise AssertionError('Model work entered an unfenced placement Step')
+    if active:
+        raise AssertionError('Placement Step has not drained')
+    return dict(records=records, parked_weight_tickets=demotions)
+
+
+def placement_cycle(vm, case, directory):
+    """One real HTTP park/restore; same model and exact request on each side."""
+    import http.client
+    import time
+    from serve.eval import job as controller
+
+    def control(method, operation):
+        connection = http.client.HTTPConnection(vm.host, 8000, timeout=15)
+        try:
+            connection.request(method, '/modelos/control/' + operation, body=b'')
+            response = connection.getresponse()
+            raw = response.read()
+            if response.status not in (200, 202):
+                raise AssertionError(('Placement control rejected', operation, response.status, raw))
+            return json.loads(raw)
+        finally:
+            connection.close()
+
+    def wait(state):
+        deadline = time.monotonic() + 90
+        while True:
+            value = control('GET', 'stats')
+            if value['models'][0]['state'] == state:
+                return value
+            if value['models'][0]['state'] == 'failed' or time.monotonic() > deadline:
+                raise AssertionError(('Placement did not fence', state, value))
+            time.sleep(0.01)
+
+    connection = http.client.HTTPConnection(vm.host, 8000, timeout=15)
+    try:
+        connection.request('POST', '/modelos_gpu_path/native', body=b'')
+        response = connection.getresponse(); response.read()
+        if response.status != 200:
+            raise AssertionError('Placement requires explicit native numerical gates')
+    finally:
+        connection.close()
+    first = controller.request(vm.host, case, observed_path=directory / 'placement-before-observed.json')
+    before = wait('ready')
+    if before['live'] or before['queued'] or before['running']:
+        raise AssertionError('Placement baseline still owns Requests')
+    control('POST', 'park'); parked = wait('retained')
+    if parked['admission_open'] or not parked['drained']:
+        raise AssertionError('Retained model admitted work before activation')
+    moved = parked['bytes']['ram'][0] - before['bytes']['ram'][0]
+    if moved <= 0 or before['bytes']['vram'][0] - parked['bytes']['vram'][0] != moved:
+        raise AssertionError('Parking did not transfer actual tensor storage')
+    control('POST', 'load'); restored = wait('ready')
+    if not restored['admission_open']:
+        raise AssertionError('Activation did not reopen admission')
+    for tier in ('ram', 'vram'):
+        if restored['bytes'][tier][:2] != before['bytes'][tier][:2]:
+            raise AssertionError('Activation did not restore tensor/KV capacity')
+    last = controller.request(vm.host, case, observed_path=directory / 'placement-after-observed.json')
+    result = dict(pass_=True, tensor_bytes_moved_each_way=moved, before=before,
+                  retained=parked, restored=restored, exact_before=first, exact_after=last,
+                  boundary='actual drained empty-batch Step; tensor RAM/VRAM counters; copy/MMU guards; exact model IDs/text on both sides; programs/scratch/captured banks retained')
+    (directory / 'placement-cycle.json').write_text(json.dumps(result, indent=2) + chr(10))
+    return result
+
+
 def relocation_summary(log, full=True):
     """Admit sampled copy guards and actual policy-required residency changes.
 
     The full serving token/text checks independently gate the whole workload;
     these records do not assert a full-object CPU byte comparison.
     """
+    placement = placement_summary(log)
     capacity = re.search(r"M6_NATIVE_MODEL_CAPACITY .*kv_owned=(\d+) ", log)
     upload = re.search(r"M6_NATIVE_MODEL_UPLOAD bytes=(\d+) ", log)
     if not capacity or not upload:
@@ -282,15 +378,16 @@ def relocation_summary(log, full=True):
             if (policy is None or int(policy[1]) != weight_bytes or
                 int(policy[2], 16) != addresses.get("weights")):
                 raise AssertionError("Missing fenced weight promotion or changed residency policy")
-        if ("weights", 0) in directions:
-            raise AssertionError("Hot serving weights demoted to RAM")
+        allowed = placement['parked_weight_tickets']
+        if any(r['object'] == 'weights' and r['tier'] == 0 and r['ticket'] not in allowed for r in records):
+            raise AssertionError("Hot serving weights demoted outside a drained parking Step")
     required = {(name, tier) for name in expected
                 for tier in ([1] if name == "weights" and policy_lines else ([0, 1] if full else [0]))}
     if not required.issubset(directions):
         raise AssertionError("Missing live KV/weight residency direction")
     if owned and addresses.get("weights") != int(large[2], 16):
         raise AssertionError("Changed large weight mapping VA")
-    return dict(pass_=True, records=records, directions=sorted(directions),
+    return dict(pass_=True, records=records, directions=sorted(directions), placement_steps=placement["records"],
                 weight_granule_bytes=2097152 if owned else None,
                 boundary="actual serving CAB5 copy and MMU fences;8192 sampled bytes/object plus guards; full workload independently ID/text gated")
 
@@ -474,6 +571,8 @@ def replay(job, config, oracle_result, cold=False):
                                 raise AssertionError("Missing explicit uncaptured batch and length gates")
                             result["full_native_step"] = True
                             result["boundary"] = "source-native full forward exact on retained and explicit uncaptured batch/length cases; no captured whole programs"
+                        if build.get("gpu_placement_steps") and not cold:
+                            result["placement"] = placement_cycle(vm, cases[0], root)
                         if build.get("gpu_relocation"):
                             current = (root / "eval-boot.log").read_text(errors="replace")
                             result["relocation"] = relocation_summary(current, full=not cold)

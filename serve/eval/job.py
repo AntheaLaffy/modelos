@@ -446,6 +446,8 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 import importlib
 
                 native = importlib.import_module("serve.gpu-native.gpu")
+                if boot["build"].get("gpu_placement_steps") and not cold:
+                    r["placement"] = native.placement_cycle(vm, cases[0], root)
                 r["relocation"] = native.relocation_summary(
                     (root / "eval-boot.log").read_text(errors="replace"), full=not cold
                 )

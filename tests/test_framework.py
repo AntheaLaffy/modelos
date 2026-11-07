@@ -2318,6 +2318,30 @@ except BlockingIOError:sys.exit(7)
             actual = float(subprocess.check_output([str(binary), str(root)], text=True))
             self.assertEqual(actual, 61)  # old counter: 54+52+7=113; corrected: 54+7.
 
+    def test_placement_steps_cannot_hide_serving_demotions_or_unfenced_work(self):
+        import importlib
+        native = importlib.import_module('serve.gpu-native.gpu')
+        lines = [
+            'M5_NATIVE_PLACEMENT_POST step=11 resident=0 empty_batch=1 owners=0 weights_tier=1',
+            'M2_NATIVE_RELOCATE_PASS object=weights tier=0 bytes=8192 ticket=33 sampled_bytes=8192 guard_bytes=4096 copy_fenced=1 mmu_fenced=1 stable_va=4200000000 elapsed_ns=10',
+            'M5_NATIVE_PLACEMENT_PASS step=11 resident=0 weights_tier=0 private_kv=0 kv_tier=0 copy_fenced=1 mmu_fenced=1',
+            'M5_NATIVE_PLACEMENT_POST step=12 resident=1 empty_batch=1 owners=0 weights_tier=0',
+            'M2_NATIVE_RELOCATE_PASS object=weights tier=1 bytes=8192 ticket=34 sampled_bytes=8192 guard_bytes=4096 copy_fenced=1 mmu_fenced=1 stable_va=4200000000 elapsed_ns=10',
+            'M5_NATIVE_PLACEMENT_PASS step=12 resident=1 weights_tier=1 private_kv=0 kv_tier=0 copy_fenced=1 mmu_fenced=1',
+        ]
+        joined = chr(10).join(lines)
+        self.assertEqual(native.placement_summary(joined)['parked_weight_tickets'], {33})
+        self.assertEqual(native.placement_summary(lines[1])['parked_weight_tickets'], set())
+        invalid = [lines[:-1], [lines[0], lines[2]], [lines[0], lines[0]],
+                   [lines[0], 'M6_NATIVE_STEP_POST phase=1', *lines[1:]],
+                   [lines[0], 'MODEL_GPU_BUCKET phase=0', *lines[1:]],
+                   [*lines[:-1], lines[-1].replace('step=12', 'step=11')],
+                   [lines[0].replace('owners=0', 'owners=1'), *lines[1:]],
+                   [lines[0], lines[1].replace('tier=0', 'tier=1'), *lines[2:]]]
+        for rows in invalid:
+            with self.assertRaises(AssertionError):
+                native.placement_summary(chr(10).join(rows))
+
 
 if __name__ == "__main__":
     unittest.main()
