@@ -89,7 +89,8 @@ async def cohort(inputs, require_counter=True):
     expert_before,expert_after=account['expert_file_MB_before'],account['expert_file_MB_after']
     if config.get('resident_required'):
         assert account['expert_file_records_observed']>=len(inputs),'expert-file accounting incomplete'
-        if require_counter:assert expert_before is not None,'resident expert counter baseline missing'
+        if require_counter:
+            assert expert_before is not None,'resident expert counter baseline missing'
         if expert_before is not None:
             assert expert_after is not None and expert_after==expert_before, 'routed experts were read from files; resident-only target failed'
     native_stats=[x['native'] for x in records]
