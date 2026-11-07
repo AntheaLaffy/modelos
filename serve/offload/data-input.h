@@ -2,7 +2,7 @@
 #ifndef MODELOS_DATA_INPUT_H
 #define MODELOS_DATA_INPUT_H
 #include "moves.h"
-enum mos_data_source {MOS_DATA_ZERO,MOS_DATA_RAW,MOS_DATA_PACK};
+enum mos_data_source_kind {MOS_DATA_ZERO,MOS_DATA_RAW,MOS_DATA_PACK};
 /* Exact initialized intervals in one caller-owned Tensor backing. Gaps remain
  * untouched: neither padding nor unobserved driver state is invented here.
  * PACK positions are logical offsets in the already admitted source1 view. */
