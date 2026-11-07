@@ -1407,3 +1407,16 @@ actual SYS instruction-fetch/full forward is claimed by a PTE-only check.
 Then full48-layer128/128C1 pair and activation besideQwen3-0.6B, Q3/Q4,6/9/11.
 Six old Linux branches were already archived/removed earlier; see maintenance
 report, do not repeat. Both GPU paths stay. wake.md21:45 now sets40GB floor.
+
+
+Program-image R3 canonical build/final exported ABI and CPU suite PASS. GPU
+core-program-image-gpu-r3 is the only submitted core GPU job. Disk briefly
+fell below40GB during overlapping submission snapshots: source freeze's
+native-context.raw plusUEFI artifacts need about8.2GiB, not the older4.5GiB
+assumption. Future admission should wait at least51e9B (40GB+snapshot+margin),
+not46.5e9. Current job already owns its snapshots; do not launch a duplicate.
+Eight old indexed-PASS core native-cuda/data directories were audited against
+main, lane state,12 recent job manifests/receipts and active processes, then
+retired:5236747823 logical bytes, observed free41956401152->47193923584B.
+Gate JSON/logs/source inputs remain. Audit lists exact paths in
+/workspaces/core/old-cuda-cache-cleanup-r1.json. No foreign outputs removed.
