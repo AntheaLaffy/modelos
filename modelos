@@ -10,7 +10,7 @@ import sys
 ROOT = Path(__file__).resolve().parent
 os.environ.setdefault("CARGO_HOME", str(Path.home() / ".cargo"))
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("command", choices=["bootstrap", "build", "test"])
+parser.add_argument("command", choices=["bootstrap", "build", "test", "control"])
 parser.add_argument("arguments", nargs=argparse.REMAINDER)
 args = parser.parse_args()
 sys.path.insert(0, str(ROOT))
@@ -18,6 +18,7 @@ scripts = {
     "bootstrap": "bootstrap/environment.py",
     "build": "serve/build.py",
     "test": "tools/test_system.py",
+    "control": "serve/client.py",
 }
 script = ROOT / scripts[args.command]
 sys.argv = [str(script), *args.arguments]

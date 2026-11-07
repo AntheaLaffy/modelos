@@ -15,7 +15,7 @@ roots=(mos_role_high_ram_probe mos_role_dma_alloc mos_role_dma_free mos_role_ena
        mos_offload_image_bind mos_offload_image_bind_view mos_offload_image_reserve mos_offload_image_reserve_typed mos_offload_image_load
        mos_offload_image_load_cpu mos_offload_image_target mos_offload_image_location mos_offload_image_release mos_offload_image_unbind
        mos_offload_image_post mos_offload_image_post_cpu mos_offload_image_poll mos_offload_image_acquire mos_offload_image_put
-       mos_role_gpu_unmap mos_role_gpu_poll mos_role_gpu_mapping_granule mos_role_memory_contains mos_role_object_location
+       mos_role_gpu_unmap mos_role_gpu_poll mos_role_gpu_mapping_granule mos_role_memory_contains mos_role_object_location mos_role_object_stats
        mos_role_gpu_move_post mos_role_gpu_move_copy mos_role_gpu_move_commit)
 roots+=(mos_native_requirements mos_native_prepare mos_native_qmd mos_native_pushbuffer
         mos_native_module_bytes mos_native_function_offset mos_native_load mos_native_bind

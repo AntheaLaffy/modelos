@@ -135,3 +135,6 @@ int mos_owner_text_event(unsigned id, unsigned op, unsigned value, void *out, si
     return mos_text_http_event(id, op, value, out, cap);
 }
 void mos_owner_text_drop(unsigned id) { mos_text_http_drop(id); }
+
+/* Snapshot of the live text role, read by the owner without a mailbox Op. */
+int mos_owner_text_core(void) { return helper_cpu; }

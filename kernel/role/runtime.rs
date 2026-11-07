@@ -216,3 +216,17 @@ pub unsafe extern "C" fn mos_role_high_ram_probe(address: u64) -> i32 {
         -1
     }
 }
+
+/// Read the shared object table only on the serialized owner. Tier-major,
+/// five object kinds per tier; count includes all live Image/system objects.
+#[no_mangle]
+pub unsafe extern "C" fn mos_role_object_stats(bytes: *mut u64) -> u64 {
+    for i in 0..15 { bytes.add(i).write(0); }
+    let mut count = 0;
+    for object in memory().objects() {
+        let p = bytes.add(object.location.tier as usize * 5 + object.kind as usize);
+        p.write(p.read() + object.bytes);
+        count += 1;
+    }
+    count
+}

@@ -6,6 +6,7 @@ void get_random_bytes(void *, size_t);
 #include "bridge.h"
 #include "core.h"
 #include "net.h"
+#include "../platform/objects.h"
 #define OWNER_CONNECTIONS MOS_NET_SLOTS
 #define OWNER_REQUESTS 128
 #define OWNER_BATCH 64
@@ -51,6 +52,12 @@ static unsigned receive_cursor, event_cursor, write_cursor;
 static unsigned admission_cursor;
 static u64 next_session;
 static u64 cancellations;
+static u64 admitted_total, done_total, tokens_in, tokens_out, refused_total;
+static u64 step_started, step_histogram[8];
+static bool drain_requested, unload_requested, model_loading, control_failed;
+extern int mos_engine_can_unload(void);
+extern int role_model_image_release(void), role_model_image_post(void), role_model_image_poll(void);
+extern int mos_owner_text_core(void);
 static u64 max_busy_poll_ns, max_encode_ns, max_busy_encode_ns, max_event_ns,
     max_busy_event_ns, max_net_poll_ns, max_post_ns;
 static unsigned max_busy_encode_bytes;
@@ -117,6 +124,7 @@ static void release_request(unsigned id) {
     if (text_connection >= 0)
         encode_overlap_releases++;
     r->active = false;
+    done_total++;
     if (!c->live)
         panic("owner live underflow");
     c->live--;
@@ -158,12 +166,134 @@ static void response(unsigned index, const char *json) {
     c->phase = RESPONSE;
     c->tx_final = true;
 }
+/* Control replies close the connection, so a rejected generate body or a
+ * pipelined command can never be interpreted as a second control operation. */
+static void control_response(unsigned index, unsigned status, const char *json) {
+    struct owner_connection *c = &clients[index];
+    const char *reason = status == 200 ? "OK" : status == 202 ? "Accepted" :
+        status == 409 ? "Conflict" : status == 404 ? "Not Found" : "Service Unavailable";
+    c->tx_have = scnprintf(c->tx, sizeof(c->tx),
+        "HTTP/1.1 %u %s\r\nContent-Type: application/json\r\nContent-Length: %zu\r\n"
+        "Connection: close\r\n\r\n%s", status, reason, strlen(json), json);
+    c->tx_sent = 0; c->phase = RESPONSE;
+    c->tx_final = c->read_eof = true; c->pipeline_have = 0;
+}
+static void refuse(unsigned index) {
+    struct owner_connection *c = &clients[index];
+    if (!c->admitted)
+        for (unsigned j = 0; j < c->count; j++) mos_owner_text_drop(c->ids[j]);
+    c->count = 0;
+    refused_total++;
+    control_response(index, 503, "{\"error\":\"model admission closed\"}");
+}
+static const char *control_state(u64 state) {
+    static const char *const names[] = {"unloaded", "ready", "quiescing", "drained",
+                                        "failed", "retained", "restoring"};
+    return control_failed ? "failed" : model_loading ? "loading" :
+        state < ARRAY_SIZE(names) ? names[state] : "failed";
+}
+static void control_stats(unsigned index, unsigned status) {
+    struct mos_accounting a; u64 m[3], bytes[15];
+    mos_stats(&a); mos_management(m);
+    u64 objects = mos_role_object_stats(bytes);
+    char json[4096];
+    int n = scnprintf(json, sizeof(json),
+        "{\"admitted\":%llu,\"queued\":%llu,\"running\":%llu,\"done\":%llu,"
+        "\"live\":%llu,\"refused\":%llu,\"cancelled\":%llu,\"tokens_in\":%llu,"
+        "\"tokens_out\":%llu,\"admission_open\":%s,\"drained\":%s,"
+        "\"models\":[{\"id\":\"%s\",\"state\":\"%s\"}],\"objects\":%llu,"
+        "\"object_kinds\":[\"tensor\",\"kv\",\"expert\",\"gradient\",\"program\"],"
+        "\"bytes\":{", admitted_total, m[1], m[2], done_total, a.live, refused_total,
+        cancellations, tokens_in, tokens_out, drain_requested ? "false" : "true",
+        drain_requested && !a.live && text_connection < 0 && !model_loading ? "true" : "false",
+        role_has_gpu ? "Qwen3-0.6B" : "checked-CPU-fixture", control_state(m[0]), objects);
+    static const char *const tiers[] = {"ram", "vram", "disk"};
+    for (unsigned tier = 0; tier < 3; tier++) {
+        n += scnprintf(json+n, sizeof(json)-n, "%s\"%s\":[", tier ? "," : "", tiers[tier]);
+        for (unsigned kind = 0; kind < 5; kind++)
+            n += scnprintf(json+n, sizeof(json)-n, "%s%llu", kind ? "," : "", bytes[tier*5+kind]);
+        n += scnprintf(json+n, sizeof(json)-n, "]");
+    }
+    n += scnprintf(json+n, sizeof(json)-n,
+        "},\"step_time_ns\":{\"upper_bounds\":[100000,500000,1000000,5000000,10000000,"
+        "50000000,100000000,null],\"counts\":[");
+    for (unsigned i = 0; i < ARRAY_SIZE(step_histogram); i++)
+        n += scnprintf(json+n, sizeof(json)-n, "%s%llu", i ? "," : "", step_histogram[i]);
+    n += scnprintf(json+n, sizeof(json)-n, "]},\"cores\":[");
+    int helper = mos_owner_text_core();
+    for (unsigned cpu = 0; cpu < role_cpus; cpu++)
+        n += scnprintf(json+n, sizeof(json)-n, "%s{\"id\":%u,\"role\":\"%s\",\"idle\":%s}",
+            cpu ? "," : "", cpu, cpu == 0 ? "owner" : (int)cpu == helper ? "cpu" : "idle",
+            cpu && (int)cpu != helper ? "true" : "false");
+    scnprintf(json+n, sizeof(json)-n, "]}");
+    control_response(index, status, json);
+}
+static void poll_control(void) {
+    if (control_failed) return;
+    if (unload_requested && admitted_total == done_total && text_connection < 0) {
+        int rc = mos_stop();
+        if (!rc) rc = role_model_image_release();
+        unload_requested = false;
+        if (rc) control_failed = true;
+    }
+    if (model_loading) {
+        int rc = role_model_image_poll();
+        if (!rc) return;
+        if (rc > 0) rc = mos_reload();
+        if (!rc && mos_engine_prefix_start) rc = mos_engine_prefix_start();
+        model_loading = false;
+        if (rc) control_failed = true;
+        else drain_requested = false;
+    }
+}
+static void control(unsigned index) {
+    char *head = clients[index].header;
+    u64 m[3]; mos_management(m);
+    if (!strncmp(head, "GET /modelos/control/stats ", 27)) {
+        control_stats(index, 200); return;
+    }
+    if (control_failed) {
+        control_response(index, 503, "{\"error\":\"model failed; recovery required\"}"); return;
+    }
+    if (!strncmp(head, "POST /modelos/control/drain ", 28) ||
+        !strncmp(head, "POST /modelos/control/unload ", 29)) {
+        bool unload = !strncmp(head, "POST /modelos/control/unload ", 29);
+        if (model_loading) {
+            control_response(index, 409, "{\"error\":\"model loading\"}"); return;
+        }
+        if (unload && !mos_engine_can_unload()) {
+            control_response(index, 409, "{\"error\":\"Image backend cannot retire objects\"}"); return;
+        }
+        if (m[0] == 0) { control_stats(index, 200); return; }
+        int rc = mos_quiesce();
+        if (rc) { control_response(index, 409, "{\"error\":\"model cannot quiesce\"}"); return; }
+        drain_requested = true;
+        unload_requested |= unload;
+        poll_control();
+        control_stats(index, admitted_total == done_total && text_connection < 0 ? 200 : 202);
+    } else if (!strncmp(head, "POST /modelos/control/load ", 27)) {
+        if (model_loading) { control_stats(index, 202); return; }
+        if (m[0] == 1 && !unload_requested) { control_stats(index, 200); return; }
+        if (m[0] != 0 || unload_requested || text_connection >= 0) {
+            control_response(index, 409, "{\"error\":\"unload must finish before load\"}"); return;
+        }
+        int rc = role_model_image_post();
+        if (rc) { control_failed = true; control_response(index, 503,
+            "{\"error\":\"Image Move failed; recovery required\"}"); return; }
+        model_loading = true;
+        control_stats(index, 202);
+    } else control_response(index, 404, "{\"error\":\"unknown control operation\"}");
+}
 static int parse_header(unsigned index) {
     struct owner_connection *c = &clients[index];
     char *head = c->header, *end = strstr(head, "\r\n\r\n");
     if (!end)
         return c->have == HEAD_BYTES ? -EINVAL : 0;
     size_t header = end - head + 4;
+    if (!strncmp(head, "GET /modelos/control/", 21) ||
+        !strncmp(head, "POST /modelos/control/", 22)) {
+        control(index); return 1;
+    }
     if (strncmp(head, "POST /generate ", 15)) {
         if (!strncmp(head, "POST /modelos_gpu_path/", sizeof("POST /modelos_gpu_path/")-1)) {
             const char *path=head+sizeof("POST /modelos_gpu_path/")-1;u32 mode;
@@ -242,6 +372,7 @@ static int parse_header(unsigned index) {
                                 : "{}");
         return 1;
     }
+    if (drain_requested) { refuse(index); return 1; }
     bool found = false;
     for (char *line = strstr(head, "\r\n"); line && line < head + header - 2;) {
         line += 2;
@@ -322,6 +453,7 @@ static void poll_text(void) {
     }
 }
 static int parse_body(unsigned index) {
+    if (drain_requested) { refuse(index); return 0; }
     if (text_connection >= 0)
         return 0;
     struct owner_connection *c = &clients[index];
@@ -353,6 +485,7 @@ static int reject_admission(struct owner_connection *c) {
     return 1;
 }
 static int admit(unsigned index) {
+    if (drain_requested) { refuse(index); return 1; }
     struct owner_connection *c = &clients[index];
     if (c->count > mos_admission_capacity())
         return reject_admission(c);
@@ -371,6 +504,8 @@ static int admit(unsigned index) {
         return 0;
     if (status)
         return status;
+    admitted_total += c->count;
+    for (unsigned j = 0; j < c->count; j++) tokens_in += submissions[j].count;
     c->live = c->count;
     c->admitted = true;
     c->phase = STREAM;
@@ -395,6 +530,7 @@ static void raw_push(struct owner_request *r, u32 op, u32 value) {
     r->events[r->tail++ % RAW_EVENTS] = (struct raw_event){op, value};
 }
 static int poll_step(void) {
+    if (drain_requested && admitted_total == done_total) return 0;
     u64 now = ktime_get_ns();
     if (last_poll_ns) {
         max_poll_gap_ns = max(max_poll_gap_ns, now - last_poll_ns);
@@ -408,6 +544,11 @@ static int poll_step(void) {
         return n;
     if (was_flight && !mos_in_flight()) {
         finished_ns = ktime_get_ns();
+        static const u64 bounds[] = {100000,500000,1000000,5000000,10000000,50000000,100000000};
+        unsigned bucket = 0;
+        u64 elapsed = now - step_started;
+        while (bucket < ARRAY_SIZE(bounds) && elapsed > bounds[bucket]) bucket++;
+        step_histogram[bucket]++;
         /* The absent-device fixture exercises changing worker roles and
          * object moves. Real model Steps contain only their own posted Ops. */
         if (!role_has_gpu)
@@ -433,6 +574,7 @@ static int poll_step(void) {
         } else {
             /* Copy raw output, then make the next Step eligible before detokenizing. */
             raw_push(r, 16, e->token);
+            tokens_out++;
             if (component_timers)
                 profile_tokens++;
             if (mos_ack(r->session, r->handle, ktime_get_ns()))
@@ -452,6 +594,7 @@ static int poll_step(void) {
     return n;
 }
 static int post_step(void) {
+    if (drain_requested && admitted_total == done_total) return 0;
     if (mos_in_flight())
         return 0;
     struct mos_ready_work ready;
@@ -469,6 +612,7 @@ static int post_step(void) {
             return -EINVAL;
         status = mos_submit();
     }
+    if (status > 0) step_started = last_poll_ns;
     if (status > 0 && start) {
         u64 end = ktime_get_ns();
         max_post_ns = max(max_post_ns, end - start);
@@ -729,6 +873,7 @@ int modelos_serve_worker(unsigned int cpu) {
         if (polled < 0)
             panic("owner GPU Step failed; buffers quarantined");
         poll_text();
+        poll_control();
         profile_since(TEXT_POLL, stage_start);
         u64 network_start = component_timers ? ktime_get_ns() : 0;
         if (mos_net_poll(ktime_get_ns()))
@@ -772,7 +917,7 @@ int modelos_serve_worker(unsigned int cpu) {
                 profile_flushes++;
             profile_since(FLUSH, stage_start);
         }
-        bool quiet = !mos_in_flight() && text_connection < 0;
+        bool quiet = !model_loading && !unload_requested && !mos_in_flight() && text_connection < 0;
         if (quiet) {
             struct mos_accounting a;
             mos_stats(&a);

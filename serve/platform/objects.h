@@ -38,4 +38,5 @@ int mos_role_gpu_mapping_granule(u64 ticket);
 int mos_role_gpu_move_post(u64 mapping, u32 tier, u64 copy_va, u64 *ticket);
 int mos_role_gpu_move_copy(u64 ticket, u64 *source, u64 *destination, u64 *bytes);
 int mos_role_gpu_move_commit(u64 ticket);
+u64 mos_role_object_stats(u64 bytes[15]);
 #endif

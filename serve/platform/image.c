@@ -360,3 +360,34 @@ out:
 int role_offload_source_prepare(void) {
     return role_offload_source_probe(image_timing_adapter);
 }
+
+/* Runtime model Image lifetime, independent of tokenizer/boot/fixture Images.
+ * Every new load goes through the same disk Move and CRC publication fence. */
+int role_model_image_release(void) {
+    if (!role_has_gpu) return 0;
+    if (prefetch_disk || prefetch_slot < 0) return -EBUSY;
+    return mos_offload_image_release(prefetch_slot);
+}
+int role_model_image_post(void) {
+    if (!role_has_gpu) return 0;
+    if (prefetch_disk || prefetch_slot < 0) return -EBUSY;
+    struct mos_strata_disk *disk;
+    int rc = mos_strata_disk_open("vda", &disk);
+    if (rc) return rc;
+    rc = mos_offload_image_bind(disk);
+    if (rc) { mos_strata_disk_close(disk); return rc; }
+    struct segment *s = &image.segment[prefetch_slot];
+    rc = mos_offload_image_reserve(prefetch_slot, s->sector * 512, s->physical,
+                                    ALIGN(s->bytes, 512));
+    if (!rc) rc = mos_offload_image_post(prefetch_slot);
+    if (rc) {
+        mos_offload_image_unbind(); mos_strata_disk_close(disk); return rc;
+    }
+    prefetch_begin = role_now_ns(); prefetch_disk = disk;
+    return 0;
+}
+int role_model_image_poll(void) {
+    if (!role_has_gpu) return 1;
+    int rc = role_gpu_image_progress();
+    return rc ? rc : prefetch_disk ? 0 : 1;
+}

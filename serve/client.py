@@ -218,27 +218,25 @@ def run_tests():
         RESULTS.write_text(json.dumps(results,indent=2)+'\n')
 
 
-if __name__=='__main__':
-    parser=argparse.ArgumentParser()
-    parser.add_argument('--test',action='store_true')
-    parser.add_argument('--prompt')
-    parser.add_argument('--budget',type=int,default=64)
-    parser.add_argument('--stop',action='store_true')
-    parser.add_argument('--gpu-drain',action='store_true')
-    args=parser.parse_args()
-    if args.gpu_drain:
-        gpu_drain()
-    elif args.stop:
-        stop_vm()
-    elif args.test:
-        run_tests()
-    elif args.prompt:
-        from transformers import AutoTokenizer
-        tokenizer=AutoTokenizer.from_pretrained('/workspaces/models/qwen3-0.6b/hf')
-        ids=tokenizer.apply_chat_template([{'role':'user','content':args.prompt}],tokenize=True,
-                                         add_generation_prompt=True,enable_thinking=False)
-        result=generate(ids,args.budget,8000)
-        print(tokenizer.decode(result['output_ids']))
-        print(json.dumps(result))
-    else:
-        print(json.dumps(stats(),indent=2))
+def control(action, url):
+    """Use the HTTP owner directly; the client starts no service or gateway."""
+    import urllib.request
+    from urllib.error import HTTPError
+    request = urllib.request.Request(
+        url.rstrip('/') + '/modelos/control/' + action,
+        method='GET' if action == 'stats' else 'POST',
+        data=None if action == 'stats' else b'',
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as reply:
+            return json.load(reply)
+    except HTTPError as error:
+        raise RuntimeError(f'control HTTP {error.code}: {error.read().decode()}') from error
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description='Control the ModelOS HTTP owner')
+    parser.add_argument('action', choices=['stats', 'drain', 'load', 'unload'])
+    parser.add_argument('--url', default='http://10.0.2.15:8000')
+    args = parser.parse_args()
+    print(json.dumps(control(args.action, args.url), indent=2))

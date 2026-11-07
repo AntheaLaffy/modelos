@@ -136,6 +136,8 @@ int mos_engine_batch(u32 phase, u32 count, const struct mos_work *w, u32 *out) {
     } while (!rc);
     return rc == 1 ? 0 : rc;
 }
+/* Legacy captured resources have no full retirement; refuse before quiescing. */
+int mos_engine_can_unload(void) { return !role_has_gpu || native_source_context(); }
 int mos_engine_unload(void) {
     if(role_has_gpu)return source_unload(&source_model);
     if (fixture_pending)
