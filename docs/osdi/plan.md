@@ -111,6 +111,12 @@ If M6 stalls, phases 2 and 3 go ahead on captured programs and the paper says wh
 
 **Feature list, in order (quote 130).** Items 1 and 2 passed their exact gates on 2026-11-06. At most three lanes run, all on the local Codex and none in the Workspace (quote 139: "最多 3 个 lane 现在, 都在本地跑吧"): `core` carries the critical path, items 3, 6, 9 and 11, starting from `docs/handoff/core.md`; `perfaudit` makes both GPU paths work and closes the native Step's performance gap (quote 137); `uefi` finishes item 5, then items 10, 4, 8 and 7 in that order, after pushing the commits left by the stopped lanes and removing their worktrees, since only the one tree `/workspaces/repository` is allowed (quote 143), continuing the work of the stopped lanes `mgmt`, `idle`, `bringup` and `train`. Every lane commits to the same `main` in small tested commits and uses the GPU only through the one queue. Each item passes its own tests before it counts as done. What the design requires comes first and the scenes after it (quote 138: "先把我们设计要求的一些东西做完, 然后场景都做完"): phase 3 starts when items 3 to 11 and both paths are done.
 
+**Paper priorities, all now (quote 146: "这些都要去做, 现在就去").** This lifts the scenes-after-design order of quote 138. With the three lanes of quote 139:
+- `core`: finish item 3 with a second, different model activated on the running system and the full IQ3_S offload; then the ModelOS side of the many-model scene (Q3: activation, idle cost, how many park, cold start) and of offload (Q4); then items 6, 9 and 11.
+- `perfaudit`: the same-session short-request pair; the native Step within 10% of the captured path at every closed-loop shape; then Q1 and Q2 at the section 2 boundary for ModelOS and the small-model baselines, with open loop, SLO goodput, shared prefix and the replayed traces.
+- `uefi`: item 7 to its loss curve, and beside it the lifecycle baselines (vLLM sleep levels 1 and 2, SGLang fresh process, CRIU restore), Strata for offload, and the on-top comparison of quote 84 in `docs/osdi/on-top.md`; after item 7, training beside serving (C1).
+Every row stays diagnostic until the final pass on a quiet host.
+
 **Both GPU paths (quote 137: "两种路径应该都要支持").** The one image serves through captured programs and through the native Step. The owner picks per Step: a qualified captured program where one exists for the shape, the native Step otherwise. A setting forces either path for tests and pairs. Both pass the same exact gates, and the perf suite reports both.
 
 | Order | Feature | Done means |
