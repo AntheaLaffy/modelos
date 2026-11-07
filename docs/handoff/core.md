@@ -774,3 +774,21 @@ production dispatcher runs from pinned views, and PLE/CPU publication follows
 its actual dependency fences. Existing old kthread loop is reference only.
 Actual graph/Image binding, load-driven expert GPU placement and distinct model
 activation remain unfinished; compiled factory is still key1/Qwen28 today.
+
+
+### Coordinator CPU port and child quarantine full gate PASS
+
+core-coordinator-cpu-r2 and GPU-r2 PASS. Runtime2525b0d4; frozen framework
+e4031736. Unit74 plus Rust contracts passed atb9795f83. Bare build retains
+18 Instance and2 coordinator APIs in finalELF; both coordinator APIs also
+present in role-runtime.o. Canonical captured16644/native16644 IDs/text,
+source16644+243, reloads and33 objects each parking direction pass. Host
+81321984B/tree34681184256B sampled peaks; watchdog fallback, no kernel
+cgroup memory.max. Owned4503838720B snapshot cleaned. Base CPU/GPU-r1
+also passed; latest results supersede their pre-child-quarantine coverage.
+
+These are default combined-Image regressions plus host coordinator ownership
+contracts. They do not run the new standalone CPU callback for fullIQ3S
+arithmetic. Next is the owner-polled48-layer handshake using this actual
+coordinator port, production dispatcher and owner-side cold-input/PLE Steps.
+Full graph/Image binding and different-model activation remain open.
