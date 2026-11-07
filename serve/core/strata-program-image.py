@@ -115,6 +115,80 @@ def prepare(run, disk, output):
     return manifest
 
 
+def prepare_controls(run, disk, output):
+    """Version driver CB backings separately from fresh model initialization.
+
+    Derive the complete set from enabled CB descriptors of all reachable QMDs.
+    Reject ANY engine-owned CUDA/VMM range in a proposed driver bank, including
+    allocations first seen after model initialization. These are observed
+    driver templates, not immutable model tensors or a fresh forward proof.
+    """
+    run, disk, output = Path(run), Path(disk), Path(output)
+    if output.exists() or not output.is_absolute() or not output.resolve().is_relative_to('/workspaces') or output.resolve().is_relative_to(ROOT):
+        raise ValueError('Use a new driver-control output under /workspaces')
+    sys.path.insert(0, str(ROOT / 'serve/gpu-l1'))
+    reader = module('strata_control_reader', ROOT / 'serve/core/strata-image-reader.py')
+    contract = module('strata_control_contract', ROOT / 'serve/core/strata-qmd-contract.py')
+    packets = module('strata_control_packets', ROOT / 'serve/kernels/image-stream.py')
+    decoder = module('strata_control_decoder', ROOT / 'serve/gpu-l1/normalize.py')
+    image = json.loads((run / 'capture/image.json').read_text())
+    plan = json.loads((run / 'capture/native-plan.json').read_text())
+    templates, used = [], set()
+    for name, filename in [('decode', 'strata-stream.json'), ('prefill', 'strata-stream-prefill.json')]:
+        stream = json.loads((run / 'capture' / filename).read_text())
+        bindings = set()
+        with reader.ImageReader(run, stream['before'], disk=disk) as pre, reader.ImageReader(run, stream['after'], disk=disk) as post:
+            qmds, _, _ = contract.admit(stream, pre, post, packets, decoder)
+            for _, qmd in qmds:
+                number = int.from_bytes(qmd, 'little')
+                bits = lambda hi, lo: (number >> lo) & ((1 << (hi-lo+1))-1)
+                for cb in range(8):
+                    if not bits(1856+cb*4, 1856+cb*4):
+                        continue
+                    address = (bits(1375+cb*64, 1344+cb*64) | (bits(1394+cb*64, 1376+cb*64) << 32)) << 6
+                    size = bits(1407+cb*64, 1395+cb*64) << 4
+                    if not address or not size:
+                        raise ValueError('Invalid enabled constant buffer')
+                    allocation, offset = pre.gpu_binding(address, size)
+                    used.add(allocation); bindings.add((cb, allocation, offset, size, address))
+        templates.append(dict(name=name, before=stream['before'], after=stream['after'], qmds=len(qmds),
+            constant_buffers=[dict(cb=c, allocation=a, offset=o, bytes=n, va=v) for c,a,o,n,v in sorted(bindings)]))
+    # Allocation identities alone do not establish byte ownership. Check the
+    # complete model ownership history against every CPU and GPU alias.
+    model_ranges = [r for ranges in image['model_memory'].values() for r in ranges]
+    objects = []
+    for allocation in sorted(used):
+        item = plan['allocations'][allocation]; size = item['size']
+        aliases = [dict(va=m['va'], bytes=m['bytes'], offset=m['offset']) for m in plan['mappings'] if m['allocation']==allocation]
+        if not size or size & 4095 or not aliases or any(a['offset'] or a['bytes']!=size or not a['va'] or a['va']&4095 or a['va']+size>1<<47 for a in aliases):
+            raise ValueError('Driver control bank needs an exact backing view')
+        for r in model_ranges:
+            intervals = [(item['cpu'], size)] if r['host'] and item['cls']==0x3e else [(a['va'], a['bytes']) for a in aliases] if not r['host'] else []
+            if any(lo<r['address']+r['bytes'] and r['address']<lo+n for lo,n in intervals):
+                raise ValueError('Driver control backing contains model-owned bytes')
+        objects.append(dict(allocation=allocation, kind='driver-control', bytes=size, aliases=aliases))
+    output.mkdir(parents=True); payload=output/'controls.bin'
+    with payload.open('wb') as data:
+        for template in templates:
+            versions=[]
+            with reader.ImageReader(run, template['before'], disk=disk) as pre, reader.ImageReader(run, template['after'], disk=disk) as post:
+                for obj in objects:
+                    allocation=obj['allocation']; start=data.tell(); changed=0
+                    for at in range(0,obj['bytes'],65536):
+                        n=min(65536,obj['bytes']-at); block=pre.read(allocation,at,n)
+                        after=post.read(allocation,at,n); changed+=sum(a!=b for a,b in zip(block,after))
+                        data.write(block)
+                    versions.append(dict(allocation=allocation, source_offset=start, bytes=obj['bytes'], before_after_changed_bytes=changed))
+            template['versions']=versions
+    result=dict(format='modelos-strata-driver-control-objects-v1',model='Qwen3.8-Flash-Next IQ3_S',
+        producer_commit=subprocess.check_output(['git','-C',str(ROOT),'rev-parse','HEAD'],text=True).strip(),
+        source_run=str(run),source_pack=str(disk.resolve(strict=True)),payload='controls.bin',payload_bytes=payload.stat().st_size,
+        objects=objects,templates=templates,
+        boundary='Observed per-template nonmodel driver-control backing versions; all engine CUDA/VMM ownership excluded; GPU writes and live parameters NOT reconstructed or executed; no full forward')
+    (output/'image.json').write_text(json.dumps(result,indent=2)+'\n')
+    return result
+
+
 if __name__ == '__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--run',type=Path,required=True)
