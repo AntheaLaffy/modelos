@@ -174,12 +174,14 @@ class PrivateRootDomain(unittest.TestCase):
                 with path.open("wb") as f:
                     for i, (a, k, d) in enumerate(records, 1):
                         f.write(boot.H.pack(i, 0, a, k, len(d))); f.write(d)
+            # GSP asynchronous/unrelated notifications may reuse sequence0.
+            rows = [(0x25, 2, reply(0x1000, 0)), (0x25, 2, reply(0x1001, 0))] + rows
             write(left, rows); write(right, rows)
             expected = (1, 12, 34, *root, 4096, (1 << 47)-4096, 4 << 30, 512 << 20)
             self.assertEqual(boot.private_domain(left, right, identity, root), expected)
             with self.assertRaises(ValueError):
                 boot.private_domain(left, right, identity, (root[0]+4096, 1))
-            for row, offset in ((0, 24+64), (0, 24+68), (1, 16), (2, 24+72+40)):
+            for row, offset in ((2, 24+64), (2, 24+68), (3, 16), (4, 24+72+40)):
                 changed = [(a, k, bytearray(d)) for a, k, d in rows]
                 changed[row][2][offset] ^= 1
                 write(right, changed)

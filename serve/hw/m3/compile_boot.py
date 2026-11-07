@@ -62,6 +62,8 @@ def private_domain(tape, peer, identity, root):
                 break
             if kind == 2 and len(data) >= 32:
                 function, result, private, sequence = struct.unpack_from("<4I", data, 12)
+                if sequence not in {x[0] for x in allocations} | {x[0] for x in roots}:
+                    continue  # asynchronous events and unrelated clients are not acknowledgements
                 if sequence in replies:
                     raise ValueError("Ambiguous private-root RPC reply")
                 replies[sequence] = function, result, private
