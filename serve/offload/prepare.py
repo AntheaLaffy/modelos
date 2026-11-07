@@ -169,7 +169,14 @@ def prepare(repo, output, source_catalog=None):
         "-fno-asynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections",
         "-c", str(repo / "serve/offload/window.c"), "-o", str(window),
     ], check=True)
-    private = [window]
+    graph = output / "graph.o"
+    subprocess.run([
+        "clang", "-O2", "-ffreestanding", "-fno-pic", "-fno-pie",
+        "-mcmodel=kernel", "-mno-red-zone", "-fno-stack-protector",
+        "-fno-asynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections",
+        "-c", str(repo / "serve/offload/graph.c"), "-o", str(graph),
+    ], check=True)
+    private = [window, graph]
     for path in objects:
         destination = output / path.name
         shutil.copyfile(path, destination)

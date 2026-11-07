@@ -3,6 +3,7 @@
 #include "../hw/m3/runtime.h"
 #include "../offload/mailbox.h"
 #include "../offload/window.h"
+#include "../offload/graph.h"
 #include "../offload/expert-input.h"
 #include "../offload/expert-set.h"
 #include "../offload/ple-input.h"
@@ -32,6 +33,9 @@ static const void *const instance_api[] __attribute__((used,retain)) = {
     (const void *)mos_strata_window_start,
     (const void *)mos_strata_window_poll,
     (const void *)mos_strata_window_retire,
+    (const void *)mos_strata_graph_start,
+    (const void *)mos_strata_graph_poll,
+    (const void *)mos_strata_graph_retire,
     (const void *)mos_expert_input_start,
     (const void *)mos_expert_input_poll,
     (const void *)mos_expert_input_retire,

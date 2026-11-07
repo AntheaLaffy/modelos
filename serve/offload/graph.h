@@ -1,0 +1,39 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef MODELOS_STRATA_GRAPH_H
+#define MODELOS_STRATA_GRAPH_H
+#include "window.h"
+struct mos_native_channel;
+/* Actual Image-owned opaque pushbuffer and tail SYS release. Its provider
+ * holds the channel lease, every QMD/program/mapping and release backing.
+ * Setup submissions contain no model work. CPU windows begin before the
+ * first work publication; no captured activations or routes are injected. */
+struct mos_strata_graph_submission {
+ struct mos_native_channel *channel;
+ mos_u64 push;
+ mos_u32 words,*release,value,work;
+};
+struct mos_strata_graph_binding {
+ const struct mos_strata_graph_submission *submissions;
+ mos_u32 count;
+ struct mos_strata_window_binding cpu;
+};
+enum mos_strata_graph_state {MOS_GRAPH_IDLE,MOS_GRAPH_POST,MOS_GRAPH_POLL,
+ MOS_GRAPH_COMPLETE,MOS_GRAPH_FAILED,MOS_GRAPH_QUARANTINED};
+/* Caller-owned Instance state, never a task/thread or another device queue. */
+struct mos_strata_graph {
+ struct mos_strata_graph_binding binding;
+ struct mos_strata_window window;
+ mos_u64 ticket;
+ mos_u32 cursor,window_live,cpu_complete;
+ enum mos_strata_graph_state state;
+ int result,cpu_error,gpu_error;
+};
+int mos_strata_graph_start(struct mos_strata_graph *,const struct mos_strata_graph_binding *);
+/* Bounded owner progress of BOTH the canonical native GPU port and CPU
+ * parent/children.1 means all GPU tails AND all48 CPU windows have fenced.
+ * Errors never release GPU wait words or discard ambiguous ownership. */
+int mos_strata_graph_poll(struct mos_strata_graph *);
+/* Only a successful real graph fence, or a failure before any CPU window,
+ * permits retirement. Quarantined operands need explicit device recovery. */
+int mos_strata_graph_retire(struct mos_strata_graph *);
+#endif

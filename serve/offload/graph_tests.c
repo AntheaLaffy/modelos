@@ -1,0 +1,93 @@
+/* SPDX-License-Identifier: MIT */
+/* Actual graph/window owner machines; controlled native port, no GPU math. */
+#include <assert.h>
+#include <string.h>
+#include "graph.h"
+static volatile mos_u32 words[4];
+static mos_u64 pending,next_ticket;
+static unsigned posts,polls,computes,puts;
+static int busy,post_error,poll_error,cpu_error,borrowed,tail_delay,early_tail;
+static int (*cpu_task)(void *,mos_u32);
+static void *cpu_context;
+static mos_u64 cpu_ticket;
+static struct mos_strata_graph_submission submissions[2];
+int mos_native_post(struct mos_native_channel *c,mos_u64 push,mos_u32 n,mos_u32 *r,mos_u32 v,mos_u64 *t)
+{
+ assert(c&&push&&n&&r&&v&&!pending);*t=0;
+ if(busy){busy=0;return -16;}
+ if(post_error==-22)return -22;
+ *t=pending=++next_ticket;posts++;
+ if(posts==2)words[0]=early_tail?48:1;
+ return post_error;
+}
+int mos_native_poll(struct mos_native_channel *c,mos_u64 ticket)
+{
+ assert(c&&ticket==pending);polls++;
+ if(poll_error)return poll_error;
+ if(posts==2){
+  if(!early_tail&&words[1]<48){words[0]=words[1]+1;return 0;}
+  if(tail_delay){tail_delay--;return 0;}
+ }
+ pending=0;return 1;
+}
+int mos_offload_coordinator_post(int (*fn)(void *,mos_u32),void *p,mos_u64 *t)
+{assert(!cpu_ticket);cpu_task=fn;cpu_context=p;*t=cpu_ticket=++next_ticket;return 0;}
+int mos_offload_coordinator_poll(mos_u64 ticket)
+{assert(ticket==cpu_ticket);int rc=cpu_task(cpu_context,0);if(rc==-117)return -117;cpu_ticket=0;return rc?-5:1;}
+int mos_strata_dispatch_run(struct mos_strata_dispatch *d,mos_u32 layer,const float *a,const int *ids,
+ mos_u32 rows,mos_u32 top,float *out,struct mos_strata_dispatch_plan *p)
+{
+ assert(d&&a&&ids&&rows==1&&top==10&&out&&borrowed);computes++;
+ if(cpu_error)return cpu_error;
+ p->publish(p->owner);p->fetch_complete(p->owner);return 0;
+}
+static int bind(void *p,mos_u32 layer,struct mos_strata_dispatch_plan *plan)
+{assert(p&&plan&&!borrowed&&layer==puts);return 0;}
+static int inputs(void *p,mos_u32 layer){assert(p&&layer==puts);return 0;}
+static int ready(void *p,mos_u32 layer){assert(p&&layer==puts);borrowed=1;return 1;}
+static int put(void *p,mos_u32 layer){assert(p&&layer==puts&&borrowed&&!cpu_ticket);borrowed=0;puts++;return 0;}
+static void reset(void)
+{memset((void *)words,0,sizeof(words));pending=cpu_ticket=0;posts=polls=computes=puts=0;busy=post_error=poll_error=cpu_error=borrowed=tail_delay=early_tail=0;}
+static struct mos_strata_graph_binding binding(void)
+{
+ static float data;static int ids;static mos_u32 releases[2];
+ submissions[0]=(struct mos_strata_graph_submission){(void *)1,4096,8,releases,1,0};
+ submissions[1]=(struct mos_strata_graph_submission){(void *)2,8192,8,releases+1,2,1};
+ return (struct mos_strata_graph_binding){submissions,2,{
+  .dispatch=(void *)1,.seq=words,.flag=words+1,.a=words+2,.b=words+3,
+  .input=&data,.ids=&ids,.output=&data,.layers=48,.rows=1,.owner=&data,
+  .bind=bind,.inputs_post=inputs,.inputs_poll=ready,.inputs_put=put}};
+}
+int main(void)
+{
+ reset();struct mos_strata_graph g={0};struct mos_strata_graph_binding b=binding();
+ struct mos_strata_graph_binding bad=b;bad.count=0;assert(mos_strata_graph_start(&g,&bad)==-22);
+ assert(!mos_strata_graph_start(&g,&b));assert(mos_strata_graph_start(&g,&b)==-16);
+ busy=1;tail_delay=3;assert(!mos_strata_graph_poll(&g)&&posts==0&&g.cursor==0);
+ assert(mos_strata_graph_retire(&g)==-16);
+ int rc=0;for(unsigned i=0;i<2000&&!rc;i++)rc=mos_strata_graph_poll(&g);
+ assert(rc==1&&posts==2&&computes==48&&puts==48&&!pending&&!cpu_ticket&&!borrowed);
+ assert(g.cpu_complete&&g.cursor==2&&words[1]==48);
+ assert(!mos_strata_graph_retire(&g)&&g.state==MOS_GRAPH_IDLE);
+ /* The inverse completion order must also retain all borrowed operands. */
+ reset();g=(struct mos_strata_graph){0};early_tail=1;
+ assert(!mos_strata_graph_start(&g,&b));
+ while(g.cursor<2)assert(!mos_strata_graph_poll(&g));
+ assert(!pending&&!g.cpu_complete&&mos_strata_graph_retire(&g)==-16);
+ rc=0;for(unsigned i=0;i<2000&&!rc;i++)rc=mos_strata_graph_poll(&g);
+ assert(rc==1&&computes==48&&puts==48&&!cpu_ticket&&!borrowed);
+ assert(!mos_strata_graph_retire(&g));
+ for(unsigned scenario=0;scenario<4;scenario++){
+  reset();g=(struct mos_strata_graph){0};assert(!mos_strata_graph_start(&g,&b));
+  if(scenario<2){post_error=scenario?-117:-22;rc=mos_strata_graph_poll(&g);}
+  else{
+   while(posts<2)assert(!mos_strata_graph_poll(&g));
+   if(scenario==2)poll_error=-116;else cpu_error=-61;
+   rc=0;for(unsigned i=0;i<30&&!rc;i++)rc=mos_strata_graph_poll(&g);
+  }
+  assert(rc<0&&words[1]==0);
+  if(!scenario){assert(rc==-22&&!pending&&!g.window_live);assert(!mos_strata_graph_retire(&g));}
+  else {assert(rc==-117&&pending&&g.state==MOS_GRAPH_QUARANTINED);assert(mos_strata_graph_retire(&g)==-16);}
+ }
+ return 0;
+}

@@ -958,6 +958,17 @@ except BlockingIOError:sys.exit(7)
             ], check=True)
             subprocess.run([str(executable)], check=True)
 
+    def test_offload_graph_polls_native_gpu_and_full_cpu_window_before_release(self):
+        repo = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temporary:
+            executable = Path(temporary) / "graph"
+            subprocess.run([
+                "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
+                str(repo / "serve/offload/window.c"), str(repo / "serve/offload/graph.c"),
+                str(repo / "serve/offload/graph_tests.c"), "-o", str(executable),
+            ], check=True)
+            subprocess.run([str(executable)], check=True)
+
     def test_platform_image_sources_keep_slot_and_terminal_completion_ownership(self):
         repo = Path(__file__).resolve().parents[1]
         source = (repo / "serve/platform/image.c").read_text()
