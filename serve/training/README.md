@@ -333,3 +333,12 @@ consumes the actual preceding compiled q output. Before execution, the gate
 is abs 1e-6 plus rel 0.02, finite values, and byte-exact preservation of all
 untouched QKV columns. Export runs separate clones to avoid changing the
 numerical call. These programs still need native execution and owner binding.
+
+Strided preparation r1 passes all 56 stock CUDA slice updates with zero
+absolute error and byte-exact preservation of untouched columns. Full
+CPU/GPU suites and the 784 existing native components pass (GPU framework
+`0af555e7`; Image revision is retained separately in the job receipt). Actual
+q/v cubin ABIs contain QKV, delta, the same QKV output pointer, element count
+and two null scratch pointers. Raw compiled programs and source:
+`/workspaces/modelos/jobs/uefi-training-lora-strided-prepare-gpu-r1/training-reference/data/strided`.
+These strided programs still need native execution and owner binding.
