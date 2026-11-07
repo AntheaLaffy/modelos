@@ -298,3 +298,19 @@ intermediates were reclaimed while final kernels, sources and experiment
 raw data remain. Receipts: `/workspaces/core/reclaimed-old-core-intermediates-r1.json`,
 `reclaimed-aborted-parking-image-r1.json`, `reclaimed-obsolete-image-r3.json`.
 Do not resume a new build until disk headroom covers its Image and snapshot.
+
+
+### Parking qualification checkpoint, 2026-11-07 10:05 UTC
+
+The address-lease export fix passed canonical build and full CPU, receipt
+`/workspaces/modelos/jobs/core-va-cpu-r4/done.json` at sourcea9def1c5.
+This is CPU/boot acceptance, not GPU VA isolation or model arithmetic.
+Parking code16e44f8c and the stronger placement gate0c1a3d06 both passed
+full unit (`/workspaces/core/unit-parking-r{1,2}/result.json`).
+Post-push chain `/workspaces/core/post-parking-r2.sh` is rebuilding the
+canonical Image, then CPU core-parking-cpu-r2 and one real-pack GPU job
+core-m5-parking-r1. Exact marker `/workspaces/core/post-parking-r2.exit`.
+The chain waits for disk headroom before every large-output phase; no
+additional own GPU job is queued. Original source pack/assets remain.
+Programs/scratch/captured banks and the singleton SERVICE still prevent
+claiming full eviction or many models. Full IQ3S forward remains open.
