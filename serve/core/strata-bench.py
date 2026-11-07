@@ -215,6 +215,11 @@ def main():
     # Keep that quality boundary explicit rather than comparing different masks.
     if a.mode not in ('quality', 'http-quality'):
         args += ['--batch', str(a.slots), '--batch-max-context', str(a.slot_context), '--batch-mtp']
+    else:
+        # Independent quality references evaluate the complete prompt. The
+        # packaged engine's public flag disables live/checkpoint prefix reuse;
+        # the failed diagnostic retained its cache-dependent token divergence.
+        args += ['--prompt-cache', '0']
     if a.ram_budget is not None:
         args += ['--ram-budget', str(a.ram_budget)]
     if a.resident_required:

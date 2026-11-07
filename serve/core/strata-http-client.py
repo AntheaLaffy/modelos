@@ -138,7 +138,7 @@ async def main():
         (a.out/'http-warmup.json').write_text(json.dumps(warm)+'\n')
     rows = []
     quality_rows = {}
-    for cell in manifest['cells']:
+    for cell_index, cell in enumerate(manifest['cells']):
         references = []
         if a.exact_reference:
             # Each B1 original-worker request is untimed and independent of
@@ -146,11 +146,12 @@ async def main():
             for item in cell:
                 reference = await cohort([item], require_counter=manifest['kind']!='quality')
                 references.append(reference['requests'][0])
-            (a.out/f'original-worker-{len(rows)}.json').write_text(json.dumps(references)+'\n')
+            (a.out/f'original-worker-{cell_index}.json').write_text(json.dumps(references)+'\n')
         for repeat in range(a.repeats):
             row = await cohort(cell,require_counter=manifest['kind']!='quality')
             row['repeat'] = repeat
             if a.exact_reference:
+                (a.out/f'observed-cell-{cell_index}-repeat-{repeat}.json').write_text(json.dumps(row)+'\n')
                 assert len(row['requests']) == len(references)
                 for actual, reference in zip(row['requests'], references):
                     assert actual['output_ids'] == reference['output_ids'], 'original-worker token gate'

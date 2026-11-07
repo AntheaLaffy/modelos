@@ -134,7 +134,7 @@ def execute(job, config):
                             integer_correct=sum(r["correct"] for r in records),
                             reference=str(root / "reference" / name), result=str(root / name))
                     result.update(pass_=True, quality=checked, reference_provenance=quality,
-                        boundary="Strata production chat HTTP/SSE over canonical tap/vhost; C1 with batch disabled for EOG logit bans, same BF16 prompt IDs; twelve integer QA and twelve sixteen-token generation cases. Exact own original-worker IDs/final HTTP text; native IDs from observer, not response; BF16 agreement and integer accuracy are measured, not forced to exact.")
+                        boundary="Strata production chat HTTP/SSE over canonical tap/vhost; C1 with batch disabled for EOG logit bans and public --prompt-cache0 (full fresh prompt each request), same BF16 prompt IDs; twelve integer QA and twelve sixteen-token generation cases. Exact own original-worker IDs/final HTTP text; native IDs from observer, not response; BF16 agreement and integer accuracy are measured, not forced to exact.")
                 else:
                     rows = json.loads((root / "http-matrix.json").read_text())
                     if len(rows) != len(SHAPES) * 3:
