@@ -373,8 +373,7 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
     }
     model->va_lease=ticket;model->va_base=base;model->va_bytes=total;
     model->next_va=base;model->move_va=base+total-(2ULL<<30);
-    pr_info("M5_NATIVE_VA_RESERVED ticket=%llu base=%llx bytes=%llu copy_alias=%llx
-",ticket,base,total,model->move_va);
+    pr_info("M5_NATIVE_VA_RESERVED ticket=%llu base=%llx bytes=%llu copy_alias=%llx\n",ticket,base,total,model->move_va);
     return 0;
 }
 static int source_load(struct source_instance *model,const struct source_image *input) {
