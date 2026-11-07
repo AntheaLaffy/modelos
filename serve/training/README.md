@@ -199,3 +199,12 @@ pointers only for zero scratch. Fixture preparation validates every argument
 width against the actual cubin, including the two trailing scratch pointers
 for the retained qualified pointwise kernels. Raw CPU/GPU receipts are under
 `/workspaces/modelos/jobs/uefi-training-optimizer-native-{cpu,gpu}-r1`.
+
+Native optimizer r2 passes the complete CPU/GPU suite: Image `cbc0a0c8`, GPU
+framework `aa3f54d0`. All 224 backward and 280 AdamW outputs are byte-exact with
+CUDA and meet their original PyTorch tolerances. Maximum AdamW absolute error
+is 4.656612873077393e-10. Real compute/MMU retirement and causal moment
+transport are checked for every native optimizer component. Raw receipts:
+`/workspaces/modelos/jobs/uefi-training-optimizer-native-{cpu,gpu}-r2/done.json`.
+This qualifies components only: integrated LoRA forward, full backbone
+backward, the engine Job and eight native loss values remain open.
