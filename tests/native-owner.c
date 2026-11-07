@@ -187,11 +187,11 @@ static u64 initialize_test_instance(struct source_instance *model,u64 base) {
     model->metadata.physical=(uintptr_t)calloc(1,65536);model->metadata.va=base;
     model->metadata.bytes=65536;model->metadata.mapped=true;
     model->frame_input=(struct source_object){.allocated=true,.mapped=true,
-        .physical=(uintptr_t)calloc(1,(uint64_t)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES+4096),
-        .va=base+(1ULL<<30),.bytes=(uint64_t)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES+4096};
+        .physical=(uintptr_t)calloc(1,(uint64_t)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096),
+        .va=base+(1ULL<<30),.bytes=(uint64_t)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096};
     model->frames=(struct source_object){.allocated=true,.mapped=true,.tier=1,
-        .physical=(uintptr_t)calloc(1,(uint64_t)SOURCE_FRAMES*SOURCE_FRAME_BYTES),
-        .va=base+(2ULL<<30),.bytes=(uint64_t)SOURCE_FRAMES*SOURCE_FRAME_BYTES};
+        .physical=(uintptr_t)calloc(1,(uint64_t)source_stream_frames(model)*SOURCE_FRAME_BYTES),
+        .va=base+(2ULL<<30),.bytes=(uint64_t)source_stream_frames(model)*SOURCE_FRAME_BYTES};
     model->scratch=(struct source_object){.allocated=true,.mapped=true,.tier=1,
         .physical=(uintptr_t)calloc(1,SOURCE_ATTN_BYTES),.va=base+(3ULL<<30),.bytes=SOURCE_ATTN_BYTES};
     model->attention_metadata=model->scratch.va;
@@ -408,6 +408,26 @@ static void instance_states(void) {
     free(role_va(b->scratch.physical));free(role_va(b->metadata.physical));free(role_va(b->frames.physical));free(role_va(b->frame_input.physical));free(b);
     channel_model=NULL;completion=posts=0;
 }
+/* Reject a full graph before publication; allow the larger LoRA Image to
+ * stage its complete stream without changing ordinary serving capacity. */
+static void training_private_capacity(void) {
+    unsigned before=posts;compute_mock=true;
+    for(unsigned training=0;training<2;training++) {
+        struct source_instance *model=calloc(1,sizeof(*model));assert(model);
+        model->training_programs=training;initialize_test_instance(model,0x6500000000);
+        assert(source_stream_frames(model)==(training?1024U:512U));
+        assert(source_stream_commands(model)==(training?131072U:65536U));
+        assert(source_qmd_offset(model,0)==(u64)source_stream_frames(model)*SOURCE_CONSTANT_BYTES);
+        model->program[0].ready=true;model->program[0].entry.constant0_bytes=1024;
+        struct mos_native_model_op kernel={.kind=0,.role=0};
+        for(unsigned i=0;i<source_stream_frames(model);i++)assert(source_emit(model,&kernel)==0);
+        assert(source_emit(model,&kernel)==-ENOSPC && !model->pending && posts==before);
+        assert(source_reset_stream(model)==0 && !model->ops && !model->frames_used);
+        free(role_va(model->metadata.physical));free(role_va(model->frame_input.physical));
+        free(role_va(model->frames.physical));free(role_va(model->scratch.physical));free(model);
+    }
+    compute_mock=false;
+}
 /* Structural owner test only; actual QMD encodings have independent Rust
  * contract checks, and this mock cannot qualify GPU dependency ordering. */
 static void adjacent_compute_dependencies(void) {
@@ -419,7 +439,7 @@ static void adjacent_compute_dependencies(void) {
     assert(source_emit(model,&kernel)==0 && model->words==14 && model->release==1);
     assert(source_emit(model,&kernel)==0 && model->words==14 && model->release==2 && chained==1);
     u32 *first=source_frame_qmd(model,0),*second=source_frame_qmd(model,1);
-    assert(!(first[9]&1) && first[12]==(model->frames.va+source_qmd_offset(1))>>8 && second[9]&1);
+    assert(!(first[9]&1) && first[12]==(model->frames.va+source_qmd_offset(model,1))>>8 && second[9]&1);
     assert((first[19]>>16&3)==1 && (second[19]>>16&3)==3);
     assert(first[14]&(1U<<28));assert(!(second[14]&(1U<<28)));
     assert(first[14]&(1U<<29));assert(!(second[14]&(1U<<29)));
@@ -456,7 +476,7 @@ static void adjacent_compute_dependencies(void) {
     first=source_frame_qmd(model,0);second=source_frame_qmd(model,1);
     assert(!(first[9]&1) && (second[9]&1));
     assert((first[9]>>16&15)==9 && (second[9]>>16&15)==9);
-    assert((((u64)first[25]<<32)|first[24])==model->frame_input.va+source_qmd_offset(0)+SOURCE_PROFILE_OFFSET);
+    assert((((u64)first[25]<<32)|first[24])==model->frame_input.va+source_qmd_offset(model,0)+SOURCE_PROFILE_OFFSET);
     assert(first[26]==1 && second[26]==2);
     u32 *r0=(void *)((u8 *)source_frame_qmd(model,0)+SOURCE_PROFILE_OFFSET),*r1=(void *)((u8 *)source_frame_qmd(model,1)+SOURCE_PROFILE_OFFSET);
     assert(!r0[0] && !r1[0]);model->gpu_start=100;
@@ -660,6 +680,7 @@ static void kernel_registry_states(void) {
 }
 #endif
 int main(void) {
+    training_private_capacity();
     /* A half-installed training Image must not start a GPU load. */
     struct mos_native_program_source lora_inputs[3]={
         {.role="embedding"},{.role="lora_add_q"},{.role="lora_add_v"}};
@@ -702,13 +723,13 @@ int main(void) {
     assert(source_commands(&source_model)[0]==2 && source_commands(&source_model)[17]==0x20050017 &&
            source_commands(&source_model)[18]==~0U && source_commands(&source_model)[23]==1);
     assert(copies[1].source==source_model.frame_input.va &&
-           copies[1].destination==source_model.frames.va && copies[1].bytes==source_qmd_offset(1));
+           copies[1].destination==source_model.frames.va && copies[1].bytes==source_qmd_offset(model,1));
     assert(source_post(&source_model)==0 && !source_model.frame_constants_ready);completion=1;assert(source_poll_stream(&source_model)==1);
-    assert(!memcmp(role_va(source_model.frames.physical),source_frame(&source_model,0),source_qmd_offset(1)));
+    assert(!memcmp(role_va(source_model.frames.physical),source_frame(&source_model,0),source_qmd_offset(model,1)));
     assert(source_model.frame_constants_ready && !source_model.frame_upload_pending);
     assert(source_reset_stream(&source_model)==0);
     source_model.compiled.valid=true; /* Identical prepared bindings. */
-    memset(role_va(source_model.frames.physical+source_qmd_offset(0)),0xa5,SOURCE_QMD_BYTES);
+    memset(role_va(source_model.frames.physical+source_qmd_offset(model,0)),0xa5,SOURCE_QMD_BYTES);
     memset(source_frame(&source_model,0),0x7c,SOURCE_CONSTANT_BYTES); /* Not uploaded on a hit. */
     assert(source_emit(&source_model,&final)==0);source_model.frames_used=1;
     assert(source_upload_frames(&source_model)==0 && copies[1].bytes==SOURCE_QMD_BYTES);
@@ -716,7 +737,7 @@ int main(void) {
            copies[1].destination==source_model.frames.va+SOURCE_QMD_OFFSET);
     assert(source_post(&source_model)==0);assert(source_poll_stream(&source_model)==1);
     assert(*(u8 *)role_va(source_model.frames.physical)==0x5a);
-    assert(!memcmp(role_va(source_model.frames.physical+source_qmd_offset(0)),
+    assert(!memcmp(role_va(source_model.frames.physical+source_qmd_offset(model,0)),
                    source_frame_qmd(&source_model,0),SOURCE_QMD_BYTES));
     assert(source_drop_channel(&source_model)==0 && source_reset_stream(&source_model)==0);
     source_model.compiled.valid=false;
