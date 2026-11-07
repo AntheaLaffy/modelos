@@ -132,6 +132,11 @@ PRODUCTION = [
         "_ZN7cutlass7Kernel2I67cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x128_64x3_tn_align8EEvNT_6ParamsE",
     ),
     (
+        "gemm_t64x256_k32",
+        "module-203-36.cubin",
+        "_ZN7cutlass7Kernel2I67cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64x256_32x4_tn_align8EEvNT_6ParamsE",
+    ),
+    (
         "gemm_t128x256_k32",
         "module-203-36.cubin",
         "_ZN7cutlass7Kernel2I68cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_tn_align8EEvNT_6ParamsE",

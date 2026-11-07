@@ -21,6 +21,7 @@ pub enum Variant {
     Tile128x64K32SixStage,
     Tile64x128K64ThreeStage,
     Tile128x256K32ThreeStage,
+    Tile64x256K32FourStage,
 }
 #[repr(C)]
 pub struct TensorGemm {
@@ -168,6 +169,11 @@ impl TensorMatrix {
                 [2, 8, 2, 2, 16, 128, 256, 32],
                 128,
                 73728,
+            ),
+            Variant::Tile64x256K32FourStage => (
+                64, 256, 32, 112, 16,
+                [2, 8, -6, -6, 16, 384, 512, 64],
+                128, 81920,
             ),
             Variant::Tile128x256K32ThreeStage => (
                 128,

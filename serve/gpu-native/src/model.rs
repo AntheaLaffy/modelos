@@ -46,6 +46,7 @@ pub enum Role {
     Tensor128x256K32,
     LoraAddQ,
     LoraAddV,
+    Tensor64x256K32FourStage,
 }
 impl Role {
     pub fn name(self) -> &'static str {
@@ -80,6 +81,7 @@ impl Role {
             Self::Tensor128x256K32 => "gemm_t128x256_k32",
             Self::LoraAddQ => "lora_add_q",
             Self::LoraAddV => "lora_add_v",
+            Self::Tensor64x256K32FourStage => "gemm_t64x256_k32",
         }
     }
 }
@@ -369,6 +371,20 @@ pub fn linear_recipe(m: u32, n: u32, k: u32, down_hint: u32) -> Result<(Role, u3
         ));
     }
     let choices = match m {
+        32 => [
+            (Wmma32K128, 1),
+            (Wmma32K128, 5),
+            (Wmma32K128, 1),
+            (Wmma32K128, 5),
+            (Wmma32K128, 1),
+        ],
+        2048 | 4096 => [
+            (PrefillGateUp, 1),
+            (PrefillQkv, 1),
+            (PrefillGateUp, 1),
+            (Tensor64x256K32FourStage, 1),
+            (Gemm, 1),
+        ],
         64 => [
             (Wmma32K128, 1),
             (PrefillOutput, 5),
@@ -504,6 +520,7 @@ fn gemm(
             Role::Tensor128x64K32 => Variant::Tile128x64K32SixStage,
             Role::Tensor64x128K64 => Variant::Tile64x128K64ThreeStage,
             Role::Tensor128x256K32 => Variant::Tile128x256K32ThreeStage,
+            Role::Tensor64x256K32FourStage => Variant::Tile64x256K32FourStage,
             _ => return Err(Error::Unsupported),
         };
         if serial

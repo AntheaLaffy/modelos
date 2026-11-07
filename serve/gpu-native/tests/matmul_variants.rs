@@ -86,6 +86,8 @@ for n in r['launches']:
                 Variant::Tile128x64K32SixStage
             } else if name.contains("64x128_64x3") {
                 Variant::Tile64x128K64ThreeStage
+            } else if name.contains("64x256_32x4") {
+                Variant::Tile64x256K32FourStage
             } else if name.contains("128x256_32x3") {
                 Variant::Tile128x256K32ThreeStage
             } else {
@@ -204,5 +206,5 @@ for n in json.load(open(pathlib.Path(sys.argv[1])/'inventory.json'))['launches']
         assert_eq!(u32::from(serial).to_string(), f[5], "{line}");
         count += 1;
     }
-    assert_eq!(count, 57);
+    assert!(count == 57 || count == 75, "only retained57 or full plan75 inventory is qualified");
 }

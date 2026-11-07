@@ -9,7 +9,7 @@
 #include "native-forward.h"
 #include "native-image-data.h"
 #define SOURCE_KERNELS 28U
-#define SOURCE_PROGRAM_ROLES (SOURCE_KERNELS+2U)
+#define SOURCE_PROGRAM_ROLES (SOURCE_KERNELS+3U)
 #define SOURCE_FAULT_ROLE SOURCE_PROGRAM_ROLES
 #define SOURCE_FRAMES 512U
 #define SOURCE_TRAINING_FRAMES 1024U
@@ -180,9 +180,10 @@ static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm"
     "prefill_qkv_gemm","prefill_output_gemm","prefill_gate_up_gemm","prefill_down_gemm",
     "gemv","gemm_w32_k128","gemm_w32_k64","gemm_w16_stage1","gemm_t64_k32_s6",
     "gemm_t128x64_k64","gemm_t128x64_k32","gemm_t64x128_k64","gemm_t128x256_k32",
-    "lora_add_q","lora_add_v"};
+    "lora_add_q","lora_add_v","gemm_t64x256_k32"};
 static_assert(MOS_NATIVE_LORA_ADD_Q_ROLE==SOURCE_KERNELS,"LoRA role ABI");
-static_assert(MOS_NATIVE_LORA_ADD_V_ROLE+1==SOURCE_PROGRAM_ROLES,"LoRA role ABI");
+static_assert(MOS_NATIVE_LORA_ADD_V_ROLE==SOURCE_KERNELS+1,"LoRA role ABI");
+static_assert(MOS_NATIVE_T64X256_K32_ROLE+1==SOURCE_PROGRAM_ROLES,"tensor role ABI");
 /* Training programs are one optional paired capability of the immutable
  * Image. A partial/duplicate pair fails before acquiring a GPU channel or
  * publishing any object. Ordinary serving Images still load28 roles. */
@@ -720,16 +721,22 @@ static int source_load(struct source_instance *model,const struct source_image *
     size_t offset;const u8 *elf=role_va(model->image.physical+fault->offset);
     rc=mos_native_function_offset(elf,fault->bytes,(const u8 *)"__assertfail",12,&offset);if(rc)return rc;
     u64 fault_va=model->program[SOURCE_FAULT_ROLE].object.va+offset;
-    unsigned role_count=SOURCE_KERNELS+(training?2U:0U);
-    for(unsigned i=0;i<role_count;i++) {
+    unsigned role_count=0;
+    for(unsigned i=0;i<SOURCE_PROGRAM_ROLES;i++) {
+        bool lora=i==MOS_NATIVE_LORA_ADD_Q_ROLE || i==MOS_NATIVE_LORA_ADD_V_ROLE;
+        if(lora && !training)continue;
         const struct mos_native_program_source *input=NULL;
         for(unsigned j=0;j<model->input->program_count;j++)
             if(!strcmp(model->input->programs[j].role,source_roles[i]))input=&model->input->programs[j];
+        /* Retained Images without the new variant still qualify their old
+         * shapes; using the absent role fails before channel publication. */
+        if(!input && i==MOS_NATIVE_T64X256_K32_ROLE)continue;
         if(!input || input->function_only)return -EINVAL;
         rc=source_program_load(model,i,input,fault_va);
         if(rc){pr_err("M6_NATIVE_MODEL_INPUT_FAIL role=%s status=%d\n",input->role,rc);return rc;}
         pr_info("M6_NATIVE_MODEL_PROGRAM role=%s bytes=%llu parameter_bytes=%u tier=%u\n",input->role,model->program[i].object.bytes,model->program[i].entry.parameter_bytes,model->program[i].object.tier);
-        if(i>=SOURCE_KERNELS && model->program[i].entry.parameter_bytes!=48)return -EINVAL;
+        if(lora && model->program[i].entry.parameter_bytes!=48)return -EINVAL;
+        role_count++;
         if(i==MOS_NATIVE_METADATA_ROLE && (input->max_sequences< SOURCE_ROWS || input->dynamic_shared!=16))return -EINVAL;
     }
     /* No program or frame points at staging after the final copy release.

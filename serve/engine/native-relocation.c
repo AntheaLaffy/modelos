@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Included by the one native provider. Every stage is polled by that owner;
  * neither the copy semaphore nor the MMU fence is replaced by a CPU delay. */
-#define SOURCE_PLACEMENT_OBJECTS (5U+SOURCE_KERNELS+1U)
+#define SOURCE_PLACEMENT_OBJECTS (5U+SOURCE_PROGRAM_ROLES+1U)
 static struct source_object *source_moving_object(struct source_instance *model,unsigned index) {
     switch(index) {
     case 0:return &model->kv;
@@ -14,7 +14,7 @@ static struct source_object *source_moving_object(struct source_instance *model,
 }
 static const char *source_moving_name(unsigned index) {
     static const char *const data[]={"kv","weights","scratch","frames","local"};
-    return index<5?data[index]:(index-5<SOURCE_KERNELS?source_roles[index-5]:"assertfail");
+    return index<5?data[index]:(index-5<SOURCE_PROGRAM_ROLES?source_roles[index-5]:"assertfail");
 }
 static int source_compute_post(struct source_instance *model) {
     model->profile_step=model->profiling && model->forward.phase==1;
