@@ -1,6 +1,5 @@
 """Learn stock-compiled in-place q/v slice update ABIs, never a launch replay."""
 
-import json
 from pathlib import Path
 
 TOLERANCE = dict(absolute=1e-6, relative=0.02)
