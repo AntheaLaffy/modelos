@@ -801,3 +801,5 @@ all raw measurements, including earlier failed attempts.
 - `uefi-q4-strata-quality-r2`: fresh-prompt control still FAILS the exact own-worker gate on second case, both requests reused0 prompt tokens; native offloaded work changes1203 to786. This disproves prefix reuse as the sole explanation; adaptive mixed CPU/GPU arithmetic is not yet proven as the cause. Preserve `/workspaces/modelos/jobs/uefi-paper-q4-strata-quality-gpu-r2/done.json`. Next diagnostic retains all quality cases then still returns FAIL on any mismatch; no exact gate relaxed.
 
 - `uefi-training-lora-private-stream-r3`: fullCPU/GPU PASS, Image `41891f88`, GPU framework `37481351`; paired Image actual1024-frame CB/QMD/command/signal geometry plus ordinary serving exact/lifecycle checks pass. LoRA arithmetic/Job/full backward/eight losses remain pending. Raw `/workspaces/modelos/jobs/uefi-training-lora-private-stream-gpu-r3/done.json`.
+
+- `perfaudit-20261107-plan-dispatch-r1-catalog-count-unit-failure`: original75-shape parameter and dispatch tests pass; full unit fails old29-program count (now30), GPU jobs=0; raw `/workspaces/perfaudit/native-2026-11-07/unit-plan-dispatch-r1/result.json`.

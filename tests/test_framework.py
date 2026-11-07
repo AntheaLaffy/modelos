@@ -1362,7 +1362,7 @@ except BlockingIOError:sys.exit(7)
         )
         image = image_layout(weight_meta, program_meta)
         self.assertEqual(
-            (HEADER.size, len(image["tensors"]), len(image["programs"])), (216, 228, 29)
+            (HEADER.size, len(image["tensors"]), len(image["programs"])), (216, 228, 30)
         )
         # Distinct entry symbols can share exactly one identical ELF module.
         alias = copy.deepcopy(program_meta)
