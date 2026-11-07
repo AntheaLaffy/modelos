@@ -14,7 +14,7 @@ complete-request boundary in [the plan](plan.md#2-one-boundary).
 | Step composed each round from Requests and routing | SGLang scheduling; Aegaeon token-level pooling; Prism load-aware placement, cited | No matched scheduling-cost measurement yet. The existing native gates establish arithmetic and fences, not this comparison. | Retaining an engine does not imply a fixed graph. Compare owner/engine scheduling, launch submission and dependency costs under the same admitted load. |
 | One owner includes TCP, HTTP and tokenizer | SGLang/vLLM complete-request service; a single Linux event loop is also feasible | No same-boundary syscall/thread/RSS attribution yet. Legacy loopback activation cannot answer this row. | Measure process/thread counts, CPU seconds, syscalls and copies; do not infer an unavoidable multi-thread penalty from a particular Python server. Use the same upstream one_batch_server client. |
 | OS programs GPU work and placement | [LithOS](https://www.pdl.cmu.edu/PDL-FTP/BigLearning/lithos_sosp25.pdf), cited | LithOS interposes CUDA Driver APIs and uses MPS. Its published GPU/SLO results are not rerun or divided into g485 timings. | Closed driver interfaces constrain access, but the paper demonstrates substantial scheduling control above the driver. Measure which launch/mapping costs remain; retaining CUDA alone is not evidence that these policies are impossible. |
-| CPU Ops on worker cores, sharing placement/routing decisions | Packaged Strata0.1.45.3; SGLang/vLLM CPU offload where applicable | [Q4](../../results/tables/q4-offload.json) remains not_run. The current [source oracle](../../serve/offload/oracle.py) is an untimed token-ID pipe, not HTTP/SSE performance. | Measure workers, synchronization, routed expert reads, disk traffic and CPU cost at C1/C4 and4x8Kslots. Separate an unfinished ModelOS offload port from OS overhead. |
+| CPU Ops on worker cores, sharing placement/routing decisions | Packaged Strata0.1.45.3; SGLang/vLLM CPU offload where applicable | [Q4](../../results/tables/q4-offload.json) now records the real IQ3_S production HTTP diagnostic: throughput medians281.775/255.075tok/s at128/128 C1/C4 and14.555tok/s at2048/16 C4, three repeats, zero expert-file reads. Native-ID observer and timing instrumentation remain enabled; quality is pending. | Measure workers, synchronization, routed expert reads, disk traffic and CPU cost at C1/C4 and4x8Kslots. Separate an unfinished ModelOS offload port from OS overhead. |
 
 The numeric observations above are imported with their exact raw paths and
 limitations in [Q3](../../results/tables/q3-lifecycle.json). They are historical
@@ -71,8 +71,8 @@ final HTTP text checks and zero routed-expert file-read checks. It retains
 the existing SGLang upstream chat client and native-ID observer. This differs
 from the one_batch_server response-ID/per-token-SSE gate, and observer
 instrumentation remains enabled; it cannot yet supply a final plan row.
-BF16/integer quality is a separate required gate. No timing is reported
-until the admitted job finishes. The queued run does not qualify Q3 activation.
+BF16/integer quality is a separate required gate. The first matrix has now completed, as recorded below. This run does not
+qualify Q3 activation.
 
 The first canonical Strata diagnostic completed: three-repeat output-throughput
 medians281.775,255.075 and14.555tok/s at128/128 C1,C4 and2048/16 C4.
