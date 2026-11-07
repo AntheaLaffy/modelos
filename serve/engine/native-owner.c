@@ -68,6 +68,16 @@ static const struct source_image source_default_image={
     .captured_kv=true,
 #endif
 };
+/* Owner-generated CPU staging is reusable only for an identical complete
+ * semantic launch descriptor and row order. GPU descriptors are overwritten
+ * from this CPU input every Step; the hardware-owned copy is never read back. */
+struct source_compute_cache {
+    struct mos_native_forward forward;
+    u32 last[64],push[SOURCE_COMMAND_BYTES/4];
+    unsigned count,prefix_words,prefix_ops,prefix_release;
+    unsigned words,frames,ops,release,chain_frame;
+    bool valid,chainable,chain_system;
+};
 /* All mutable model state is caller-owned. The device channel is still one
  * serialized lease; the emit callback carries this same Instance explicitly. */
 struct source_instance {
@@ -90,7 +100,8 @@ struct source_instance {
     struct source_program program[SOURCE_KERNELS+1];
     struct mos_native_forward forward;
     unsigned frames_used,words,ops,quantum,count,chain_frame;
-    bool chainable,chain_system;
+    bool chainable,chain_system,round_cpu_write;
+    struct source_compute_cache compiled;
     u32 release;
     u32 last[64],owners[64],positions[64],prompt[64][1024],slot[64][SOURCE_SEQUENCE];
     u32 credits[64],reserved_slots;
@@ -249,7 +260,8 @@ static void source_profile_control(struct source_instance *model,u32 op) {
 }
 static int source_reset_stream(struct source_instance *model) {
     if(model->pending)return -EBUSY;
-    model->frames_used=model->words=model->ops=model->release=0;model->chainable=false;return 0;
+    model->frames_used=model->words=model->ops=model->release=0;
+    model->chainable=model->round_cpu_write=false;return 0;
 }
 /* Entry resources/programs/nonzero constant banks are immutable per loaded
  * Instance. Cache only kernel geometry, not arguments or a Step graph.
@@ -274,6 +286,7 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
            op->copy_bytes>sizeof(op->parameters) || va&3 || va<model->metadata.va ||
            va-model->metadata.va>model->metadata.bytes ||
            op->copy_bytes>model->metadata.bytes-(va-model->metadata.va))return -EINVAL;
+        model->compiled.valid=false;model->round_cpu_write=true;
         memcpy(role_va(model->metadata.physical+va-model->metadata.va),op->parameters,op->copy_bytes);
         return 0;
     }
@@ -298,6 +311,7 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
            program->entry.constant0_bytes>2048)return -EINVAL;
         unsigned frame=model->frames_used;
         u8 *bank=source_frame(model,frame);u64 bank_va=model->frames.va+(u64)frame*SOURCE_FRAME_BYTES;
+        model->compiled.valid=false; /* Fresh kernels replace retained CPU frames. */
         memcpy(bank,program->bank,program->entry.constant0_bytes);
         struct mos_native_prepared p;
         rc=mos_native_rebind(&program->entry,bank_va,bank,2048,op->parameters,op->parameter_bytes,&model->windows,&p);
@@ -453,6 +467,35 @@ static int source_attention_forward(struct source_instance *model,struct mos_nat
     }
     return 0;
 }
+/* Metadata copies are composed before this lookup on every Step. Their byte
+ * lengths may change as causal prefixes grow. Only the following compute
+ * stream and CPU CB/QMD staging are retained; prefix commands remain fresh.
+ * Profiling rebuilds to keep timestamp writes out of retained CPU input. */
+static bool source_compute_cache_reuse(struct source_instance *model,const struct mos_native_forward *f) {
+    const struct source_compute_cache *c=&model->compiled;
+    if(model->profiling || model->pending || model->round_cpu_write || !c->valid ||
+       !model->count || model->count>64 || c->count!=model->count ||
+       c->prefix_words!=model->words || c->prefix_ops!=model->ops || c->prefix_release!=model->release ||
+       c->words>SOURCE_COMMAND_BYTES/4-model->words ||
+       memcmp(&c->forward,f,sizeof(*f)) || memcmp(c->last,model->last,model->count*sizeof(u32)))return false;
+    memcpy(source_commands(model)+model->words,c->push,c->words*sizeof(u32));
+    model->words+=c->words;model->frames_used=c->frames;model->ops=c->ops;model->release=c->release;
+    model->chain_frame=c->chain_frame;model->chainable=c->chainable;model->chain_system=c->chain_system;
+    return true;
+}
+static void source_compute_cache_save(struct source_instance *model,const struct mos_native_forward *f,
+                                     unsigned prefix_words,unsigned prefix_ops,unsigned prefix_release) {
+    struct source_compute_cache *c=&model->compiled;c->valid=false;
+    if(model->profiling || model->pending || model->round_cpu_write || !model->frames_used ||
+       !model->count || model->count>64 || prefix_words>model->words || model->words>SOURCE_COMMAND_BYTES/4)return;
+    c->forward=*f;c->count=model->count;memcpy(c->last,model->last,model->count*sizeof(u32));
+    c->prefix_words=prefix_words;c->prefix_ops=prefix_ops;c->prefix_release=prefix_release;
+    c->words=model->words-prefix_words;
+    memcpy(c->push,source_commands(model)+prefix_words,c->words*sizeof(u32));
+    c->frames=model->frames_used;c->ops=model->ops;c->release=model->release;
+    c->chain_frame=model->chain_frame;c->chainable=model->chainable;c->chain_system=model->chain_system;
+    c->valid=true;
+}
 #include "native-relocation.c"
 static int source_image_acquire(struct source_instance *model) {
     if(!model->input || model->image_release_pending)return -EBUSY;
@@ -499,6 +542,7 @@ static int source_image_present(void) {
     int put=input->put(input->reader);return rc?rc:put?put:present;
 }
 static int source_program_load(struct source_instance *model,unsigned index,const struct mos_native_program_source *input,u64 fault) {
+    model->compiled.valid=false;
     if(input->offset>model->input->bytes || input->bytes>model->input->bytes-input->offset)return -EINVAL;
     const u8 *elf=role_va(model->image.physical+input->offset);size_t bytes;
     int rc=mos_native_module_bytes(elf,input->bytes,&bytes);if(rc)return rc;

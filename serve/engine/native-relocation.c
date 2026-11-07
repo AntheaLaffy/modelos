@@ -26,8 +26,13 @@ static int source_compute_post(struct source_instance *model) {
     int rc=source_reset_stream(model);if(rc)return rc;
     struct mos_native_forward forward;
     rc=source_attention_forward(model,&forward);if(rc){model->ops=0;return rc;}
-    rc=mos_native_model_forward(&forward,model->last,model->count,model,source_emit);
-    if(rc){model->ops=0;return rc;}
+    unsigned prefix_words=model->words,prefix_ops=model->ops,prefix_release=model->release;
+    bool reused=source_compute_cache_reuse(model,&forward);
+    if(!reused) {
+        rc=mos_native_model_forward(&forward,model->last,model->count,model,source_emit);
+        if(rc){model->ops=0;return rc;}
+        source_compute_cache_save(model,&forward,prefix_words,prefix_ops,prefix_release);
+    }
     model->profile_timestamp=false;
     if(begin) {
         /* Forward ends in argmax, whose normal one-word release is unchanged.
@@ -45,9 +50,9 @@ static int source_compute_post(struct source_instance *model) {
     rc=source_upload_frames(model);if(rc){model->ops=0;return rc;}
     if(begin)model->times[4]+=role_now_ns()-begin;
     rc=source_post(model);
-    if(!rc)pr_info("M6_NATIVE_STEP_POST phase=%u rows=%u requests=%u kernels=%u ops=%u words=%u release=%u\n",
+    if(!rc)pr_info("M6_NATIVE_STEP_POST phase=%u rows=%u requests=%u kernels=%u ops=%u words=%u release=%u compiled_reuse=%u\n",
         model->forward.phase,model->forward.rows,model->count,
-        model->frames_used,model->ops,model->words,model->release);
+        model->frames_used,model->ops,model->words,model->release,reused?1U:0U);
     return rc;
 }
 static int source_move_next(struct source_instance *model) {

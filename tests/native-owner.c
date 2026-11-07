@@ -475,6 +475,47 @@ static void adjacent_compute_dependencies(void) {
     free(role_va(model->scratch.physical));free(role_va(model->metadata.physical));free(role_va(model->frames.physical));
     free(role_va(model->frame_input.physical));free(model);
 }
+/* CPU reuse contract only: real model/token, Move and completion gates remain
+ * in the canonical GPU suite. Simulate mutated GPU QMDs in separate backing. */
+static void prepared_compute_reuse(void) {
+    struct source_instance *model=calloc(1,sizeof(*model));assert(model);
+    initialize_test_instance(model,0x6500000000);
+    model->count=1;model->last[0]=0;model->forward.rows=model->forward.outputs=1;
+    struct mos_native_forward f=model->forward;
+    model->program[0].ready=true;model->program[0].entry.constant0_bytes=1024;
+    struct mos_native_model_op kernel={.kind=0,.role=0};
+    struct mos_native_model_op input={.kind=1,.source=model->metadata.va,
+        .destination=model->scratch.va,.copy_bytes=8};
+    compute_mock=true;copy_count=0;
+    assert(source_reset_stream(model)==0 && source_emit(model,&input)==0);
+    unsigned pw=model->words,po=model->ops,pr=model->release;
+    assert(source_emit(model,&kernel)==0 && source_emit(model,&kernel)==0);
+    source_compute_cache_save(model,&f,pw,po,pr);assert(model->compiled.valid);
+    unsigned end_words=model->words,end_release=model->release;
+    u32 cpu_qmd[96];memcpy(cpu_qmd,source_frame(model,0)+2048,sizeof(cpu_qmd));
+    memset(role_va(model->frames.physical),0xa5,model->frames.bytes);
+    assert(source_reset_stream(model)==0);input.copy_bytes=16;assert(source_emit(model,&input)==0);
+    source_commands(model)[8]=16; /* Current prefix length, not the retained prefix. */
+    *(u32 *)role_va(model->metadata.physical)=77;
+    assert(source_compute_cache_reuse(model,&f));
+    assert(source_commands(model)[8]==16 && *(u32 *)role_va(model->metadata.physical)==77);
+    assert(model->words==end_words && model->release==end_release && model->frames_used==2);
+    assert(!memcmp(cpu_qmd,source_frame(model,0)+2048,sizeof(cpu_qmd)));
+    assert(!memcmp(source_commands(model)+pw,model->compiled.push,model->compiled.words*4));
+    assert(source_reset_stream(model)==0 && source_emit(model,&input)==0);
+    f.head+=64;assert(!source_compute_cache_reuse(model,&f));f=model->forward;
+    model->last[0]=1;assert(!source_compute_cache_reuse(model,&f));model->last[0]=0;
+    assert(source_emit(model,&input)==0 && !source_compute_cache_reuse(model,&f));
+    assert(source_reset_stream(model)==0 && source_emit(model,&input)==0);
+    model->profiling=true;assert(!source_compute_cache_reuse(model,&f));model->profiling=false;
+    assert(source_emit(model,&kernel)==0 && !model->compiled.valid);
+    struct mos_native_model_op write={.kind=2,.destination=model->metadata.va,.copy_bytes=4,.parameters={1,2,3,4}};
+    assert(source_emit(model,&write)==0 && model->round_cpu_write);
+    source_compute_cache_save(model,&f,pw,po,pr);assert(!model->compiled.valid);
+    compute_mock=false;copy_count=0;
+    free(role_va(model->scratch.physical));free(role_va(model->metadata.physical));free(role_va(model->frames.physical));
+    free(role_va(model->frame_input.physical));free(model);
+}
 static void instance_mapping_bounds(void) {
     struct source_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b));assert(a && b);
     a->va_lease=1;a->va_base=0x4200000000;a->va_bytes=6ULL<<30;
@@ -626,7 +667,7 @@ int main(void) {
     engine_instance_states();
     instance_kv_bindings();
     parking_states();
-    instance_mapping_bounds();adjacent_compute_dependencies();
+    instance_mapping_bounds();adjacent_compute_dependencies();prepared_compute_reuse();
     image_reader_states();
     instance_states();
     struct mos_native_forward *f=&source_model.forward;
