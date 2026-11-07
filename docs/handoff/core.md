@@ -335,3 +335,32 @@ current successful build and immutable model inputs; if runtime code has not
 changed, resume at CPU with a fresh job name, then one GPU, without generating
 another identical4.36GB Image. Complete CPU/GPU parking qualification remains
 required. Do not mark M5 complete.
+
+
+### Parking GPU subgates observed; terminal framework guard corrected
+
+Disk block cleared by coordinator; core reused the successful0e27d600 build.
+CPU core-parking-cpu-r3 PASS (runtime0e27d600, separately named frozen framework).
+GPU core-m5-parking-r1 FAILED overall at its unconditional source-pack end
+check, not a numerical assertion. It is indexed as failed. Canonical both-path
+GPU stage did not run; do not claim whole-job or M5 acceptance.
+
+Its native-context receipt records actual1214251008B weight RAM/VRAM parking
+and restoration at Step802/803,2MiB stable mappings, actual CE/MMU fences,
+8192 sampled bytes and4096 guard bytes on each movement. Independent128-output
+requests before/after activation match IDs/text. Native retained16644 plus
+243 uncaptured tokens/text pass; two real CPU expert demand activations/hits
+and PLE pass. These remain bounded source/native subgates, not fullIQ3S.
+Raw evidence: `/workspaces/modelos/jobs/core-m5-parking-r1/{done.json,native-context/done.json,memory.json}`.
+Owned snapshot4503838720B cleaned; original source pack retained.
+
+Main6bc70b85 fixes the unconditional end error with fixed-path/file-geometry
+checks (no content digest). be75c6c8 fixes the owner's quiet predicate so
+park_requested/model_placing keep its polled Move/MMU state machine active.
+New GPU gate waits for a console completion BEFORE any control GET; no client
+traffic may drive the Step. Full unit passed,68 framework cases plus Rust/C
+contracts: `/workspaces/core/unit-parking-progress-r1/result.json`.
+Fresh canonical build/CPU/GPU follows in `/workspaces/core/post-parking-progress-r1.sh`,
+exact marker `/workspaces/core/post-parking-progress-r1.exit`. GPU job will be
+core-m5-parking-progress-r1 only after the preceding own job completed.
+Programs/scratch/captured banks and singleton engine remain M5 constraints.
