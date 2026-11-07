@@ -170,10 +170,14 @@ offload_payload, offload_objects, offload_provenance = prepare_offload(REPO, GPU
 reference = json.loads(Path("/workspaces/hw/eval-image/text-reference.json").read_text())[0]
 inputs = reference["input_ids"]
 outputs = reference["output_ids"]
-(OUT / "fixture.bin").write_bytes(
+fixture = (
     struct.pack("<II", len(inputs), len(outputs))
     + struct.pack("<" + "I" * (len(inputs) + len(outputs)), *(inputs + outputs))
 )
+fixture_path = OUT / "fixture.bin"
+if not (fixture_path.is_file() and fixture_path.stat().st_size == len(fixture)
+        and fixture_path.read_bytes() == fixture):
+    fixture_path.write_bytes(fixture)
 segments = [
     (1, 0x300000000, Path("/workspaces/models/qwen3-0.6b/hf/tokenizer.json")),
     (2, 0x310000000, OUT / "fixture.bin"),

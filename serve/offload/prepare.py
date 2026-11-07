@@ -147,7 +147,12 @@ def prepare(repo, output, source_catalog=None):
         + "};\n"
     )
     (output / "offload-fixtures.h").write_text(header)
-    (output / "expert.bin").write_bytes(payload)
+    # This input is small and already resident here. Preserve its timestamp
+    # when unchanged so a code-only rebuild can reuse the immutable disk.
+    target = output / "expert.bin"
+    if not (target.is_file() and target.stat().st_size == len(payload)
+            and target.read_bytes() == payload):
+        target.write_bytes(payload)
     for name in ("strata-tier-data.h", "strata-dispatch-data.h"):
         shutil.copyfile(source / name, output / name)
     subprocess.run(
