@@ -112,7 +112,10 @@ import torch,json
 from pathlib import Path
 a=torch.full((32,32),2.,device='cuda');b=torch.full((32,32),3.,device='cuda');c=a@b
 torch.cuda.synchronize();assert torch.equal(c.cpu(),torch.full((32,32),192.))
-Path('{root}/health.json').write_text(json.dumps({{'pass_':True}}))
+witness=Path('{root}/health.json')
+partial=witness.with_name(witness.name+'.next')
+partial.write_text(json.dumps({{'pass_':True}}))
+partial.replace(witness)
 PY
 """
     try:
