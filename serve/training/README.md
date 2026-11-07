@@ -295,3 +295,14 @@ places the GPT Image partition immediately after it. The NVMe adapter reads
 the partition table. The EFI signature check reads only two bytes. No boot
 path or numerical gate changed. Raw failure:
 `/workspaces/modelos/jobs/uefi-training-lora-base-cpu-r1/done.json`.
+
+Base projection r2 passes the complete CPU/GPU suite at Image/framework
+`c27c19bf`. All 56 base projections and 56 scale/add outputs have zero
+absolute error against the retained eager CUDA targets; all 784 training
+components are byte-exact with their identical CUDA binaries and meet the
+original PyTorch gates. Both operands of scale/add now come from actual
+fenced native projections. The enlarged EFI application boots through the
+dynamically sized ESP and polled NVMe Image adapter. Raw receipts:
+`/workspaces/modelos/jobs/uefi-training-lora-base-{cpu,gpu}-r2/done.json`.
+The input x is still retained from PyTorch: these component gates do not
+qualify the transformer forward/backward Job or eight native loss values.
