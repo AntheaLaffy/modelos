@@ -554,6 +554,25 @@ except BlockingIOError:sys.exit(7)
             self.assertIn("--rotary-output", script)
             self.assertIn("PYTHONDONTWRITEBYTECODE=1", script)
 
+    def test_default_gpu_gate_freezes_its_native_checks_without_an_optional_oracle(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            inputs = dict(build=dict(gpu_admission_budget=True, gpu_relocation=True))
+            with patch.object(job.subprocess, "call", return_value=0):
+                self.assertEqual(job.enqueue(root, inputs, True, "fixture"), 0)
+            frozen = json.loads((root / "inputs.json").read_text())
+            self.assertIn("serve/gpu-native/gpu.py", frozen["source_sha256"])
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    "-c",
+                    "import sys,importlib;sys.path.insert(0,sys.argv[1]);importlib.import_module('serve.gpu-native.gpu')",
+                    str(root / "source"),
+                ],
+                check=True,
+            )
+
     def test_native_source_oracle_dependencies_are_in_the_frozen_job(self):
         for inputs in [
             dict(native_kernel=dict(rotary_oracle=True)),

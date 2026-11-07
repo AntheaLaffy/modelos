@@ -644,7 +644,10 @@ def enqueue(job, inputs, wait, commit):
             "serve/eval/baselines.py",
         ]
     native_inputs = inputs.get("native_kernel", {})
-    if native_inputs or inputs.get("build", {}).get("source_native"):
+    if native_inputs or any(
+        inputs.get("build", {}).get(flag)
+        for flag in ("source_native", "gpu_admission_budget", "gpu_relocation")
+    ):
         names += [
             "serve/gpu-native/gpu.py",
             "serve/gpu-native/fixtures.py",
