@@ -72,7 +72,7 @@ static int offload_source_expert_probe(void)
  }
  for(unsigned round=0;round<2;round++){
   rc=mos_expert_set_post(&set,MOS_DISPATCH_LAYER,needed,count);if(rc)return rc;
-  do{rc=mos_expert_set_poll(&set);if(!rc)role_pause();}while(!rc);
+  do{rc=mos_expert_set_poll(&set);if(rc==-117)offload_fatal(NULL,"uncertain source Expert inputs; retaining boot context");if(!rc)role_pause();}while(!rc);
   if(rc!=1)return rc;
   rc=mos_expert_set_acquire(&set);if(rc)return rc;
   rc=offload_expert_execute(offload_source_expected,&set,offload_source_expert_ram,true);if(rc)return rc;
@@ -133,9 +133,9 @@ int role_offload_source_probe(bool timing_adapter)
  struct mos_strata_io_stats begin,end;mos_strata_disk_stats(disk,&begin);
  rc=mos_ple_input_start(&gather,ple,mos_offload_ple_tokens,1,history,7,
      offload_ple_output,sizeof(offload_ple_output));if(rc)return rc;
- do{rc=mos_ple_input_poll(&gather);if(!rc)role_pause();}while(!rc);
+ do{rc=mos_ple_input_poll(&gather);if(rc==-117)offload_fatal(NULL,"uncertain source PLE inputs; retaining boot context");if(!rc)role_pause();}while(!rc);
  if(rc!=1)return rc;
- if(mos_ple_input_retire(&gather))return -117;
+ if(mos_ple_input_retire(&gather))offload_fatal(NULL,"PLE retirement did not fence; retaining boot context");
  if(memcmp(offload_ple_output,expected,sizeof(offload_ple_output))||mos_role_memory_free_bytes()!=before)return -EILSEQ;
  mos_strata_disk_stats(disk,&end);
  if(end.inflight||end.read_requests-begin.read_requests<16||end.read_bytes-begin.read_bytes<1440)return -EIO;
