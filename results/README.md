@@ -575,3 +575,15 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-instruction-cache-native-B1`: 128/128 complete HTTP/SSE native B1, median 340.641972 ms [339.323024, 467.991314], five uninstrumented exact-gated repeats; runtime/framework3d84732b; raw `/workspaces/modelos/jobs/perfaudit-icache-perf-20261107-r1/done.json`.
 
 - `perfaudit-20261107-instruction-cache-native-B64`: 128/128 complete HTTP/SSE native B64, median 1559.860841 ms [1558.942853, 1563.321629], five uninstrumented exact-gated repeats; runtime/framework3d84732b; raw `/workspaces/modelos/jobs/perfaudit-icache-perf-20261107-r1/done.json`.
+
+- `perfaudit-20261107-role-profile-captured-B1`: {"latency_median_ms":169.95298501569778,"latency_min_ms":169.86850398825482,"latency_max_ms":171.952873992268}; 128/128 complete upstream-client HTTP/SSE; exact IDs/final text/terminal/per-token SSE; five uninstrumented repeats, diagnostic samples excluded; raw `/workspaces/modelos/jobs/perfaudit-role-perf-20261107-r1/done.json`; runtime/framework1f122f0f.
+
+- `perfaudit-20261107-role-profile-captured-B64`: {"latency_median_ms":355.1569339761045,"latency_min_ms":352.6047259801999,"latency_max_ms":356.19891301030293}; 128/128 complete upstream-client HTTP/SSE; exact IDs/final text/terminal/per-token SSE; five uninstrumented repeats, diagnostic samples excluded; raw `/workspaces/modelos/jobs/perfaudit-role-perf-20261107-r1/done.json`; runtime/framework1f122f0f.
+
+- `perfaudit-20261107-role-profile-native-B1`: {"latency_median_ms":337.53549098037183,"latency_min_ms":336.3262630009558,"latency_max_ms":471.52340700267814}; 128/128 complete upstream-client HTTP/SSE; exact IDs/final text/terminal/per-token SSE; five uninstrumented repeats, diagnostic samples excluded; raw `/workspaces/modelos/jobs/perfaudit-role-perf-20261107-r1/done.json`; runtime/framework1f122f0f.
+
+- `perfaudit-20261107-role-profile-native-B64`: {"latency_median_ms":1561.1394729930907,"latency_min_ms":1557.1493689785711,"latency_max_ms":1569.0174709889106}; 128/128 complete upstream-client HTTP/SSE; exact IDs/final text/terminal/per-token SSE; five uninstrumented repeats, diagnostic samples excluded; raw `/workspaces/modelos/jobs/perfaudit-role-perf-20261107-r1/done.json`; runtime/framework1f122f0f.
+
+- `perfaudit-20261107-role-profile-attention-B1`: {"attention_completion_ms_per_step":0.7982732598425196,"fraction_of_all_kernel_completion_deltas":0.34841526797477623}; Separate 127-Step exact diagnostic; role completion deltas include dependency scheduling, preceding copies and added timestamp releases; not pure kernel arithmetic; raw `/workspaces/modelos/jobs/perfaudit-role-perf-20261107-r1/guest/eval-boot.log`; runtime/framework1f122f0f.
+
+- `perfaudit-20261107-role-profile-attention-B64`: {"attention_completion_ms_per_step":9.200245921259842,"fraction_of_all_kernel_completion_deltas":0.8106688158113105}; Separate 127-Step exact diagnostic; role completion deltas include dependency scheduling, preceding copies and added timestamp releases; not pure kernel arithmetic; raw `/workspaces/modelos/jobs/perfaudit-role-perf-20261107-r1/guest/eval-boot.log`; runtime/framework1f122f0f.
