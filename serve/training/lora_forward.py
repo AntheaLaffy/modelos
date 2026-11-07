@@ -8,6 +8,9 @@ from serve.training import backward
 
 def prepare(base, snapshot, output, reference_commit):
     import torch
+    from serve.eval.result import source_identity
+
+    torch.set_num_threads(4)
     from safetensors import safe_open
 
     base, snapshot, output = map(Path, (base, snapshot, output))
@@ -97,6 +100,8 @@ def prepare(base, snapshot, output, reference_commit):
                     cases.append(case)
     manifest["training_lora_forward"] = dict(
         format="modelos-lora-forward-v1",
+        producer_commit=source_identity()["commit"],
+        source_base_bundle=str(base.resolve()),
         cases=cases,
         reference_snapshot=str(snapshot),
         reference_producer_commit=reference_commit,
