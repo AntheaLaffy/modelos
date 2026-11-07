@@ -249,3 +249,21 @@ fn explicit_model_partition_cap_stays_within_the_admitted_kernel_capacity() {
     assert_eq!(m.parameters_with_maximum(0), Err(Error::Invalid));
     assert_eq!(m.parameters_with_maximum(9), Err(Error::Invalid));
 }
+
+#[test]
+fn active_split_ceiling_changes_only_stage1_grid_not_tensor_layout() {
+    for rows in [1,3,64] {
+        let c=config(rows);
+        for stage in [1,2] {
+            let capacity=c.build(stage).unwrap();
+            for maximum in [1,2,3,8] {
+                let active=c.build_with_maximum(stage,maximum).unwrap();
+                assert_eq!(active.grid,if stage==1 {[rows,8,maximum]} else {[rows,16,1]});
+                assert_eq!(active.data,capacity.data);assert_eq!(active.ranges,capacity.ranges);
+                assert_eq!(active.count,capacity.count);assert_eq!(active.block,capacity.block);
+                assert_eq!(active.dynamic_shared,capacity.dynamic_shared);
+            }
+            for maximum in [0,9] {assert!(c.build_with_maximum(stage,maximum).is_err());}
+        }
+    }
+}

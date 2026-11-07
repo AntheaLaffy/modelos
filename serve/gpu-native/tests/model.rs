@@ -114,6 +114,9 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                             assert_eq!(word(k.parameters, 28), 2);
                             assert_eq!(k.shared, 16);
                         }
+                        Role::Attention1 => {
+                            assert_eq!(k.grid,[f.rows,8,f.attention_maximum]);
+                        }
                         Role::Argmax => {
                             assert_eq!(wide(k.parameters, 1000), f.logits_f32);
                             assert_eq!(wide(k.parameters, 1008), f.tokens);

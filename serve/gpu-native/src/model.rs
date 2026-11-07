@@ -588,7 +588,7 @@ impl Forward {
                     output: f.attention,
                 };
                 for (stage, role) in [(1, Role::Attention1), (2, Role::Attention2)] {
-                    let p = a.build(stage)?;
+                    let p = a.build_with_maximum(stage, f.attention_maximum)?;
                     let bytes = p.ranges[..p.count as usize]
                         .iter()
                         .map(|r| (r[0] + r[1]) as usize)

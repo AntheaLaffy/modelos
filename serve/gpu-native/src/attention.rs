@@ -49,6 +49,13 @@ impl DecodeAttention {
     /// row has positive sequence length and 1<=splits[row]<=8, as generated
     /// by the same engine metadata kernel. Stage2 follows stage1's GPU fence.
     pub fn build(&self, stage: u32) -> Result<AttentionLaunch> {
+        self.build_with_maximum(stage, 8)
+    }
+    /// The owner guarantees splits[row]<=maximum from the same metadata
+    /// policy. Eight is the compiled storage capacity, not a requirement to
+    /// launch empty CTAs. Keep all partial/reduction strides unchanged.
+    pub fn build_with_maximum(&self, stage: u32, maximum: u32) -> Result<AttentionLaunch> {
+        if maximum == 0 || maximum > 8 { return Err(Error::Invalid); }
         if stage != 1 && stage != 2 {
             return Err(Error::Unsupported);
         }
@@ -85,7 +92,7 @@ impl DecodeAttention {
             grid: [
                 self.rows,
                 if stage == 1 { 8 } else { 16 },
-                if stage == 1 { 8 } else { 1 },
+                if stage == 1 { maximum } else { 1 },
             ],
             block: [128, 1, 1],
             dynamic_shared: if stage == 1 { 21504 } else { 0 },
