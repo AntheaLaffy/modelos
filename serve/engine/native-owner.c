@@ -9,6 +9,8 @@
 #include "native-forward.h"
 #include "native-image-data.h"
 #define SOURCE_KERNELS 28U
+#define SOURCE_PROGRAM_ROLES (SOURCE_KERNELS+2U)
+#define SOURCE_FAULT_ROLE SOURCE_PROGRAM_ROLES
 #define SOURCE_FRAMES 512U
 #define SOURCE_FRAME_BYTES 2560U
 #define SOURCE_CONSTANT_BYTES 2048U
@@ -100,7 +102,7 @@ struct source_instance {
     u64 move_va,move_alias,move_ticket,move_bytes,move_started;
     u32 move_stage,move_index,move_tier,wanted_tier;
     struct mos_native_local local_storage;
-    struct source_program program[SOURCE_KERNELS+1];
+    struct source_program program[SOURCE_PROGRAM_ROLES+1];
     struct mos_native_forward forward;
     unsigned frames_used,words,ops,quantum,count,chain_frame;
     bool chainable,chain_system,round_cpu_write;
@@ -120,7 +122,7 @@ struct source_instance {
     /* Diagnostic completion deltas include dependency scheduling, cache
      * stalls and any preceding copy. They are not isolated kernel math. */
     u32 profile_role[SOURCE_FRAMES];
-    u64 role_ns[SOURCE_KERNELS],role_count[SOURCE_KERNELS];
+    u64 role_ns[SOURCE_PROGRAM_ROLES],role_count[SOURCE_PROGRAM_ROLES];
     u64 role_steps,role_invalid,role_tail_ns;
     bool profiling,profile_step,profile_timestamp,profile_roles;
 };
@@ -175,7 +177,23 @@ static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm"
     "attention1","attention2","add_rms_norm","silu","splitk","metadata","argmax","cast","prefill_attention",
     "prefill_qkv_gemm","prefill_output_gemm","prefill_gate_up_gemm","prefill_down_gemm",
     "gemv","gemm_w32_k128","gemm_w32_k64","gemm_w16_stage1","gemm_t64_k32_s6",
-    "gemm_t128x64_k64","gemm_t128x64_k32","gemm_t64x128_k64","gemm_t128x256_k32"};
+    "gemm_t128x64_k64","gemm_t128x64_k32","gemm_t64x128_k64","gemm_t128x256_k32",
+    "lora_add_q","lora_add_v"};
+static_assert(MOS_NATIVE_LORA_ADD_Q_ROLE==SOURCE_KERNELS,"LoRA role ABI");
+static_assert(MOS_NATIVE_LORA_ADD_V_ROLE+1==SOURCE_PROGRAM_ROLES,"LoRA role ABI");
+/* Training programs are one optional paired capability of the immutable
+ * Image. A partial/duplicate pair fails before acquiring a GPU channel or
+ * publishing any object. Ordinary serving Images still load28 roles. */
+static int source_lora_programs(const struct source_image *input) {
+    if(!input || !input->programs)return -EINVAL;
+    unsigned q=0,v=0;
+    for(unsigned i=0;i<input->program_count;i++) {
+        const char *role=input->programs[i].role;if(!role)return -EINVAL;
+        q+=!strcmp(role,"lora_add_q");v+=!strcmp(role,"lora_add_v");
+    }
+    if(!q && !v)return 0;
+    return q==1 && v==1?1:-EINVAL;
+}
 static int source_wait_map(u64 ticket) {
     u64 end=role_now_ns()+5ULL*1000000000;
     for (;;) {int rc=mos_role_gpu_poll(ticket);if(rc<0)return rc;if(rc==1)return 0;
@@ -243,7 +261,7 @@ static void source_profile_collect(struct source_instance *model,u64 finish) {
         const u32 *r=(void *)((u8 *)source_frame_qmd(model,i)+SOURCE_PROFILE_OFFSET);
         u64 stamp=((u64)r[3]<<32)|r[2];
         if(r[0]!=i+1 || r[1] || stamp<=previous || stamp>finish ||
-           model->profile_role[i]>=SOURCE_KERNELS)goto invalid;
+           model->profile_role[i]>=SOURCE_PROGRAM_ROLES)goto invalid;
         previous=stamp;
     }
     previous=model->gpu_start;
@@ -261,7 +279,7 @@ static void source_profile_control(struct source_instance *model,u32 op) {
         memset(model->role_ns,0,sizeof(model->role_ns));memset(model->role_count,0,sizeof(model->role_count));
         model->role_steps=model->role_invalid=model->role_tail_ns=0;model->profile_roles=false;
     } else if(op==2 && model->profiling) {
-        for(unsigned i=0;i<SOURCE_KERNELS;i++)if(model->role_count[i])
+        for(unsigned i=0;i<SOURCE_PROGRAM_ROLES;i++)if(model->role_count[i])
             pr_info("M6_NATIVE_ROLE_PROFILE rows=%u role=%s kernels=%llu ns=%llu valid_steps=%llu invalid_steps=%llu boundary=completion_delta_including_dependencies_and_preceding_copies\n",
                 model->forward.rows,source_roles[i],model->role_count[i],model->role_ns[i],model->role_steps,model->role_invalid);
         pr_info("M6_NATIVE_ROLE_TAIL rows=%u ns=%llu valid_steps=%llu invalid_steps=%llu\n",
@@ -666,6 +684,7 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
     return 0;
 }
 static int source_load(struct source_instance *model,const struct source_image *input) {
+    int training=source_lora_programs(input);if(training<0)return training;
     int rc=source_bind_image(model,input);if(rc)return rc;
     if(model->live)return 0;
     rc=source_image_acquire(model);if(rc)return rc;
@@ -685,11 +704,12 @@ static int source_load(struct source_instance *model,const struct source_image *
     const struct mos_native_program_source *fault=NULL;
     for(unsigned i=0;i<model->input->program_count;i++)if(!strcmp(model->input->programs[i].role,"assertfail"))fault=&model->input->programs[i];
     if(!fault || !fault->function_only)return -EINVAL;
-    rc=source_program_load(model,SOURCE_KERNELS,fault,0);if(rc)return rc;
+    rc=source_program_load(model,SOURCE_FAULT_ROLE,fault,0);if(rc)return rc;
     size_t offset;const u8 *elf=role_va(model->image.physical+fault->offset);
     rc=mos_native_function_offset(elf,fault->bytes,(const u8 *)"__assertfail",12,&offset);if(rc)return rc;
-    u64 fault_va=model->program[SOURCE_KERNELS].object.va+offset;
-    for(unsigned i=0;i<ARRAY_SIZE(source_roles);i++) {
+    u64 fault_va=model->program[SOURCE_FAULT_ROLE].object.va+offset;
+    unsigned role_count=SOURCE_KERNELS+(training?2U:0U);
+    for(unsigned i=0;i<role_count;i++) {
         const struct mos_native_program_source *input=NULL;
         for(unsigned j=0;j<model->input->program_count;j++)
             if(!strcmp(model->input->programs[j].role,source_roles[i]))input=&model->input->programs[j];
@@ -697,6 +717,7 @@ static int source_load(struct source_instance *model,const struct source_image *
         rc=source_program_load(model,i,input,fault_va);
         if(rc){pr_err("M6_NATIVE_MODEL_INPUT_FAIL role=%s status=%d\n",input->role,rc);return rc;}
         pr_info("M6_NATIVE_MODEL_PROGRAM role=%s bytes=%llu parameter_bytes=%u tier=%u\n",input->role,model->program[i].object.bytes,model->program[i].entry.parameter_bytes,model->program[i].object.tier);
+        if(i>=SOURCE_KERNELS && model->program[i].entry.parameter_bytes!=48)return -EINVAL;
         if(i==MOS_NATIVE_METADATA_ROLE && (input->max_sequences< SOURCE_ROWS || input->dynamic_shared!=16))return -EINVAL;
     }
     /* No program or frame points at staging after the final copy release.
@@ -781,7 +802,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     model->used[0]=true;model->live=true;
     pr_info("M5_NATIVE_IMAGE_BOUND bytes=%llu tensors=%u programs=%u device_cores=%u attention_maximum=%u\n",
         input->bytes,input->tensor_count,input->program_count,input->device_cores,input->attention_maximum);
-    pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=28 layers=28 rm_linked=0 captured_graph=0\n",weight_bytes);
+    pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=%u layers=28 rm_linked=0 captured_graph=0\n",weight_bytes,role_count);
     return 0;
 }
 static int source_admit_check(struct source_instance *model,u32 count,const struct mos_submission *items) {
@@ -973,7 +994,7 @@ static int source_unload(struct source_instance *model) {
     int rc=source_drop_channel(model);if(rc)return rc;
     struct source_object *objects[]={&model->image,&model->staging,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weights,&model->move_guard};
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_retire_object(objects[i]);if(rc)return rc;}
-    for(unsigned i=SOURCE_KERNELS+1;i;i--){rc=source_retire_object(&model->program[i-1].object);if(rc)return rc;}
+    for(unsigned i=SOURCE_PROGRAM_ROLES+1;i;i--){rc=source_retire_object(&model->program[i-1].object);if(rc)return rc;}
     rc=source_retire_object(&model->frames);if(rc)return rc;
     rc=source_retire_object(&model->frame_input);if(rc)return rc;
     rc=source_image_drop(model);if(rc)return rc;

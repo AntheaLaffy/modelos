@@ -660,6 +660,15 @@ static void kernel_registry_states(void) {
 }
 #endif
 int main(void) {
+    /* A half-installed training Image must not start a GPU load. */
+    struct mos_native_program_source lora_inputs[3]={
+        {.role="embedding"},{.role="lora_add_q"},{.role="lora_add_v"}};
+    struct source_image lora_image={.programs=lora_inputs,.program_count=1};
+    assert(source_lora_programs(&lora_image)==0);
+    lora_image.program_count=2;assert(source_lora_programs(&lora_image)==-EINVAL);
+    lora_image.program_count=3;assert(source_lora_programs(&lora_image)==1);
+    lora_inputs[0].role="lora_add_q";assert(source_lora_programs(&lora_image)==-EINVAL);
+    assert(source_lora_programs(NULL)==-EINVAL);
 #ifdef KERNEL_REGISTRY_TEST
     kernel_registry_states();return 0;
 #endif

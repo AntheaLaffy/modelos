@@ -99,6 +99,11 @@ def layout(weights, programs):
     expected_programs.update(
         metadata="get_num_kv_splits_triton", assertfail="__assertfail"
     )
+    lora = {"lora_add_q", "lora_add_v"}
+    if lora.intersection(names):
+        if not lora.issubset(names):
+            raise ValueError("LoRA Image requires both q/v programs")
+        expected_programs.update({role: "triton_poi_fused_add_mul_slice_0" for role in lora})
     # Retained compiler inputs remain readable for diagnostic reproduction.
     # The serving owner selects only its ModelImage numerical configuration.
     if any(name.startswith("fi_") for name in names):
