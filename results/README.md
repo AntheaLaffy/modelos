@@ -807,3 +807,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-plan-dispatch-r2-catalog-c-fixture-failure`: GPU jobs=0; emitted-header C fixture retained29 programs after Python expected30; raw `/workspaces/perfaudit/native-2026-11-07/unit-plan-dispatch-r2/result.json`.
 
 - `perfaudit-20261107-plan-dispatch-host-qualified-input-prepared`: unit passes80 framework tests and75 original matmul shape contracts; semantic input has30 programs,1296367616 bytes; no corrected model/speed claim; raw `/workspaces/perfaudit/native-2026-11-07/unit-plan-dispatch-r3/result.json` and `plan-kernel-repack.json`.
+
+- `perfaudit-20261107-plan-dispatch-r4-unit-pass-build-disk-defer`: {"unit_pass":true,"framework_tests":80,"programs_count":30,"original_matmul_shapes":75,"guest_runs":0,"workspace_free_before":52546740224,"workspace_free_after":53129728000,"floor_bytes":50000000000,"guest_headroom_need_bytes":56500000000}; build not started, no guest/performance sample; raw `/workspaces/perfaudit/native-2026-11-07/unit-plan-dispatch-r4/result.json` and `plan-dispatch-disk-block.json`.
