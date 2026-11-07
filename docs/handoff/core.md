@@ -1147,3 +1147,16 @@ Old expert-set-r1 fullCPU/GPU PASS is indexed1a1a5cc7; no old GPU wait remains.
 All new scripts/data receipts and raw job results kept under /workspaces/core.
 Latest free59.24GB during active snapshot; current floor50GB, keep headroom for
 adding this second input to the one boot image. Never delete cited inputs.
+
+
+### Boot-context lifetime fix normal full gate PASS
+
+core-expert-set-cpu-r2/GPU-r2 PASS runtime12c6220e, GPU framework0ecd0f2c.
+Unit78, final36 APIs, all48 typed source geometry, actual PLE and2 Expert
+working-set/coordinator exact outputs, canonical captured/native and source
+regressions allPASS; raw expert-set-source-gate.json retained. This closes
+the normal regression after stack-context -117 halt fix; no actual unknown
+fence injection claim. Latest post-base-input-r1.sh has now started its fresh
+build after predecessor success. It remains DEFAULT IMAGE regression only,
+not Base inference/activation. Real Base ModelImage input is ready, factory
+key2/runtime binding and independent Base oracle must be implemented NEXT.
