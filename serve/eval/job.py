@@ -572,6 +572,7 @@ def enqueue(job, inputs, wait, commit):
         for name in [
             "job.py",
             "guest.py",
+            "memory.py",
             "gates.py",
             "result.py",
             "cold.py",

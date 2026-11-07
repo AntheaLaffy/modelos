@@ -17,6 +17,7 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+<<<<<<< Updated upstream
     def test_training_inputs_freeze_and_reject_changed_model_or_labels(self):
         from serve.training import reference
 
@@ -98,6 +99,166 @@ class FrameworkReview(unittest.TestCase):
                 "serve/training/text.txt",
             ]:
                 self.assertEqual(job.digest(root / "source" / name), frozen["source_sha256"][name])
+=======
+    def test_host_memory_lock_covers_the_complete_lifetime(self):
+        from serve.eval import memory
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            lock, ready, admitted = (root / name for name in ("lock", "ready", "admitted"))
+            profile = root / "profile.json"
+            profile.write_text(json.dumps(dict(peak_tree_rss_bytes=1 << 30, parallelism=4)))
+            script = """
+import sys
+from pathlib import Path
+from serve.eval import memory
+memory.LOCK=Path(sys.argv[1])
+memory.BUILD_PROFILE=Path(sys.argv[4])
+memory.host_memory=lambda:(64<<30,64<<30)
+Path(sys.argv[2]).write_text('ready')
+with memory.Admission(memory.build_need,'child') as admission:
+ Path(sys.argv[3]).write_text(str(admission.record['need_mib']))
+"""
+            with (
+                patch.object(memory, "LOCK", lock),
+                patch.object(memory, "host_memory", return_value=(64 << 30, 64 << 30)),
+            ):
+                with memory.Admission(1024, "parent") as reservation:
+                    child = subprocess.Popen(
+                        [
+                            sys.executable,
+                            "-c",
+                            script,
+                            str(lock),
+                            str(ready),
+                            str(admitted),
+                            str(profile),
+                        ]
+                    )
+                    try:
+                        for _ in range(100):
+                            if ready.exists():
+                                break
+                            threading.Event().wait(0.01)
+                        self.assertTrue(ready.exists())
+                        self.assertFalse(admitted.exists())
+                        self.assertTrue(reservation.record["held_through_lifetime"])
+                        profile.write_text(
+                            json.dumps(dict(peak_tree_rss_bytes=8 << 30, parallelism=4))
+                        )
+                    except BaseException:
+                        child.kill()
+                        child.wait()
+                        raise
+                child.wait(timeout=5)
+                self.assertEqual(child.returncode, 0)
+                self.assertTrue(admitted.exists())
+                self.assertEqual(admitted.read_text(), "13312")
+                with self.assertRaisesRegex(RuntimeError, "fixture failure"):
+                    with memory.Admission(1024, "failure"):
+                        raise RuntimeError("fixture failure")
+                with memory.Admission(1024, "after failure"):
+                    pass
+
+    def test_host_memory_waits_for_available_bytes_and_rejects_impossible_need(self):
+        from serve.eval import memory
+
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(memory, "LOCK", Path(temp) / "lock"),
+        ):
+            with (
+                patch.object(
+                    memory, "host_memory", side_effect=[(64 << 30, 0), (64 << 30, 8 << 30)]
+                ),
+                patch.object(memory.time, "sleep") as sleep,
+            ):
+                with memory.Admission(4096, "fixture") as reservation:
+                    self.assertEqual(reservation.record["available_bytes"], 8 << 30)
+                sleep.assert_called_once_with(1)
+            reservation = memory.Admission(65536, "impossible")
+            with patch.object(memory, "host_memory", return_value=(64 << 30, 64 << 30)):
+                with self.assertRaisesRegex(ValueError, "exceeds"):
+                    reservation.acquire()
+            self.assertIsNone(reservation.file)
+
+    def test_child_retains_memory_lock_after_the_launcher_releases_its_descriptor(self):
+        from serve.eval import memory
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            lock, ready = root / "lock", root / "ready"
+            script = """
+import fcntl,sys
+f=open(sys.argv[1],'a')
+try:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+except BlockingIOError:sys.exit(7)
+"""
+            with (
+                patch.object(memory, "LOCK", lock),
+                patch.object(memory, "host_memory", return_value=(64 << 30, 64 << 30)),
+            ):
+                reservation = memory.Admission(1024, "parent").acquire()
+                child = subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-c",
+                        "import sys;from pathlib import Path;Path(sys.argv[1]).write_text('ready');sys.stdin.read()",
+                        str(ready),
+                    ],
+                    stdin=subprocess.PIPE,
+                    pass_fds=(reservation.file.fileno(),),
+                )
+                try:
+                    for _ in range(100):
+                        if ready.exists():
+                            break
+                        threading.Event().wait(0.01)
+                    self.assertTrue(ready.exists())
+                    reservation.release()
+                    self.assertEqual(
+                        subprocess.run([sys.executable, "-c", script, str(lock)]).returncode, 7
+                    )
+                finally:
+                    reservation.release()
+                    child.communicate(timeout=5)
+                self.assertEqual(
+                    subprocess.run([sys.executable, "-c", script, str(lock)]).returncode, 0
+                )
+
+    def test_build_peak_includes_descendants_and_retains_the_largest_measurement(self):
+        from serve.eval import memory
+
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(memory, "BUILD_PROFILE", Path(temp) / "profile.json"),
+        ):
+            self.assertEqual(memory.build_need()[1], "bootstrap measurement budget")
+            parent = memory.tree_rss(os.getpid())
+            child = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-c",
+                    "import sys; data=bytearray(16<<20); print('ready',flush=True); sys.stdin.read()",
+                ],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+            )
+            try:
+                self.assertEqual(child.stdout.readline(), b"ready\n")
+                self.assertGreater(memory.tree_rss(os.getpid()), parent + (8 << 20))
+                peak = memory.BuildPeak()
+                threading.Event().wait(0.15)
+                report = peak.finish()
+                self.assertGreater(report["this_build_peak_bytes"], parent + (8 << 20))
+                self.assertGreaterEqual(memory.build_need()[0], 4096)
+                prior = report["peak_tree_rss_bytes"]
+            finally:
+                child.communicate(timeout=5)
+            peak = memory.BuildPeak()
+            report = peak.finish()
+            self.assertGreaterEqual(report["peak_tree_rss_bytes"], prior)
+>>>>>>> Stashed changes
 
     def test_offload_runtime_mountpoint_and_reuse_preserve_immutable_source(self):
         from serve.offload import oracle

@@ -8,10 +8,10 @@ profiles; its passes do not qualify the merged system.
 
 ```sh
 ./modelos test unit
-./modelos build --out /var/tmp/modelos-build
-./modelos test cpu --build /var/tmp/modelos-build --wait
-./modelos test gpu --build /var/tmp/modelos-build
-./modelos test perf --build /var/tmp/modelos-build --config /path/to/perf.json
+./modelos build --out /workspaces/modelos/build
+./modelos test cpu --build /workspaces/modelos/build --wait
+./modelos test gpu --build /workspaces/modelos/build
+./modelos test perf --build /workspaces/modelos/build --config /path/to/perf.json
 ```
 
 Only `./modelos build` builds the system. `unit` requires Python 3.11+, pinned
@@ -40,12 +40,30 @@ An additional corrupted expert payload must be rejected before any production
 expert arithmetic begins, including inside the disk-to-CPU activation Step.
 The launcher is instrumented to reject any GPU PCI access during CPU checks.
 
+## Host memory admission
+
+Every shared-launcher guest and canonical build holds
+`/workspaces/modelos/host-memory.lock` for its whole lifetime. Admission waits
+until host `MemAvailable` covers its need plus a4GiB margin. Guests reserve
+their actual QEMU RAM plus2GiB overhead; the functional CPU fixture uses26GiB
+to cover its Image objects above24GiB, while both frozen GPU profiles remain
+32GiB. The lock spans lazy guest RAM population and teardown, not just spawn.
+Launcher receipts record the admission and waiting time separately from boot.
+
+The builder uses `-j4`. A first measurement reserves12GiB; subsequent admission
+uses the largest observed process-tree RSS peak plus50% and1GiB, at least4GiB,
+with the separate host margin retained. A100ms sampler counts each process
+once, includes descendants, and conservatively counts shared resident pages
+again. Build receipts retain the measurement; the host's maximum is kept in
+`/workspaces/modelos/build-memory.json`. This lock is distinct from temporary
+outer `guest.lock` wrappers, which may themselves wait on the job queue.
+
 ## Jobs and evidence
 
 VM jobs live only in `/workspaces/modelos/jobs/NAME/`. `--output` chooses NAME;
 otherwise a unique name is assigned. Submission freezes the kernel, oracle,
-compiled client, gate library, controller source and a separate read-only raw
-disk under a unique `/var/tmp/modelos-disk-tier/jobs/submission-*/` directory
+compiled client, gate library, controller source and a read-only raw input
+under a unique `/workspaces/modelos/snapshots/submission-*/` directory
 with an owning-job receipt. Changing a builder's global
 disk cannot change a queued job. Inputs carry hashes and the build's source pin;
 a frozen source snapshot prevents another checkout update changing the runner.

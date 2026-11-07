@@ -21,6 +21,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from serve.eval.memory import Admission, QEMU_OVERHEAD_MIB
 
 HOST_CPUS = set(range(20, 24))
 PROFILES = {"small": 8, "offload": 20, "cpu-only": 8}
@@ -204,12 +205,16 @@ class Guest:
             ):
                 raise SetupError("Firmware disk must be a local disk-tier artifact")
         self.profile = profile
+        # CPU fixture's highest required Image object starts at24GiB;26GiB
+        # leaves room for it and firmware. Frozen GPU profiles stay32GiB.
+        self.memory_mib = 26624 if self.cpu_only else 32768
         self.vcpus = PROFILES[profile]
         self.lock_held = lock_held
         self.process = None
         self.tap = None
         self.tap_created = False
         self.guard = None
+        self.memory_guard = None
         self.log = None
         self.qmp_socket = None
         self.qmp_file = None
@@ -225,7 +230,7 @@ class Guest:
             tap_host=self.tap_host,
             plan="docs/osdi/plan.md v2",
             profile=profile,
-            memory_mib=32768,
+            memory_mib=self.memory_mib,
             vcpu_host_cpus=list(range(self.vcpus)),
             io_host_cpus=sorted(HOST_CPUS),
             network="tap/vhost-net; direct guest TCP; no SLIRP",
@@ -345,6 +350,8 @@ class Guest:
                 and float(Path("/proc/loadavg").read_text().split()[0]) >= 0.5
             ):
                 raise SetupError("Final-run load gate: load1 must be below 0.5 before every guest")
+            self.memory_guard = Admission(self.memory_mib + QEMU_OVERHEAD_MIB, "guest").acquire()
+            self.record["memory_admission"] = self.memory_guard.record
             self.tap = f"mev{os.getpid():x}"[:15]
             subprocess.run(["ip", "tuntap", "add", "dev", self.tap, "mode", "tap"], check=True)
             self.tap_created = True
@@ -364,7 +371,7 @@ class Guest:
                 "-smp",
                 f"{self.vcpus},sockets=1,cores={self.vcpus},threads=1",
                 "-m",
-                "32768",
+                str(self.memory_mib),
                 "-nodefaults",
                 "-display",
                 "none",
@@ -428,7 +435,11 @@ class Guest:
             self.log = (self.run_dir / "eval-boot.log").open("wb")
             self.record["qemu_start_monotonic_ns"] = time.monotonic_ns()
             self.process = subprocess.Popen(
-                execution, stdin=subprocess.DEVNULL, stdout=self.log, stderr=subprocess.STDOUT
+                execution,
+                stdin=subprocess.DEVNULL,
+                stdout=self.log,
+                stderr=subprocess.STDOUT,
+                pass_fds=(self.memory_guard.file.fileno(),),
             )
             deadline = time.monotonic() + 20
             while not qmp.exists():
@@ -564,6 +575,9 @@ class Guest:
         except OSError as e:
             self.record["vendor_error"] = repr(e)
         self.save()
+        if self.memory_guard:
+            self.memory_guard.release()
+            self.memory_guard = None
         if self.guard:
             self.guard.close()
 

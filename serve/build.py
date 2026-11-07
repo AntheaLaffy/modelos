@@ -2,6 +2,7 @@
 """Build the one source-native ModelOS image and its semantic model input."""
 
 import argparse
+import atexit
 import fcntl
 import hashlib
 import json
@@ -19,6 +20,7 @@ from serve.image.native_boot import prepare as prepare_native_boot
 from serve.eval.result import source_identity
 from serve.image.text import prepare as prepare_text
 from serve.eval.artifacts import tree_digest
+from serve.eval.memory import Admission, BuildPeak, build_need
 from tools.host_client import build as build_client
 
 os.sched_setaffinity(0, {20, 21, 22, 23})
@@ -29,6 +31,10 @@ p.add_argument("--out", type=Path, default=Path("/workspaces/modelos/build"))
 p.add_argument("--code-only", action="store_true")
 p.add_argument("--linux-source", type=Path, default=os.environ.get("MODELOS_LINUX_SOURCE"))
 a = p.parse_args()
+memory_admission = Admission(build_need, "build").acquire()
+atexit.register(memory_admission.release)
+memory_peak = BuildPeak()
+atexit.register(memory_peak.finish)
 OUT = a.out.resolve()
 OUT.mkdir(parents=True, exist_ok=True)
 # Serialize the output independently of the selected source cache. Invalidate
@@ -56,7 +62,8 @@ os.environ["HOSTLDFLAGS"] = "-L" + str(tc / "lib/x86_64-linux-gnu")
 
 
 def run(cmd, **kw):
-    subprocess.run(list(map(str, cmd)), check=True, **kw)
+    subprocess.run(list(map(str, cmd)), check=True,
+                   pass_fds=(memory_admission.file.fileno(),), **kw)
 
 
 def digest(p):
@@ -306,6 +313,7 @@ receipt.write_text(
             loadgen=str(OUT / "client/loadgen"),
             gate_library=str(OUT / "client/libmodelos_gate.so"),
             repo=identity["commit"],
+            memory_admission=dict(memory_admission.record, measurement=memory_peak.finish()),
             source_identity=identity,
             text_component=text_provenance,
             offload_component=offload_provenance,
