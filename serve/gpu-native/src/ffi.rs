@@ -550,30 +550,17 @@ pub unsafe extern "C" fn mos_native_qmd(
 /// (constant0_bytes writable bytes) are valid/aligned/disjoint owner regions.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_qmd_reuse(
-    prototype: *const u32,
-    bank0: u64,
-    release: u32,
-    qmd: *mut u32,
-    constant0: *mut u8,
-    constant0_bytes: usize,
+    prototype: *const u32, bank0: u64, release: u32, qmd: *mut u32,
+    constant0: *mut u8, constant0_bytes: usize,
 ) -> i32 {
     status((|| {
-        if prototype.is_null() || qmd.is_null() {
-            return Err(Error::Invalid);
-        }
-        let a = (prototype as usize).checked_add(384).ok_or(Error::Bounds)?;
-        let b = (qmd as usize).checked_add(384).ok_or(Error::Bounds)?;
-        if (prototype as usize) < b && (qmd as usize) < a {
-            return Err(Error::Invalid);
-        }
-        let bank = unsafe { output(constant0, constant0_bytes)? };
-        let words = launch::reuse(
-            unsafe { &*prototype.cast::<[u32; 96]>() },
-            bank0,
-            release,
-            bank,
-        )?;
-        unsafe { ptr::copy_nonoverlapping(words.as_ptr(), qmd, 96) };
+        if prototype.is_null() || qmd.is_null() { return Err(Error::Invalid); }
+        let a=(prototype as usize).checked_add(384).ok_or(Error::Bounds)?;
+        let b=(qmd as usize).checked_add(384).ok_or(Error::Bounds)?;
+        if (prototype as usize)<b && (qmd as usize)<a { return Err(Error::Invalid); }
+        let bank=unsafe {output(constant0,constant0_bytes)?};
+        let words=launch::reuse(unsafe {&*prototype.cast::<[u32;96]>()},bank0,release,bank)?;
+        unsafe {ptr::copy_nonoverlapping(words.as_ptr(),qmd,96)};
         Ok(())
     })())
 }
@@ -610,8 +597,8 @@ pub unsafe extern "C" fn mos_native_chain_qmd(
         // each dependent discards cached code and constants across all layers.
         // Preserve shader-data invalidation and CWD/final release barriers.
         child[14] &= !((1 << 28) | (1 << 29)); // clcec0qmd.h bits476/477
-                                               // clcec0qmd.h CWD L1_MEMBAR=3 for GPU-only producer data;
-                                               // RAM producers keep L1_SYSMEMBAR=1. Tail FE_SYSMEMBAR is unchanged.
+                                 // clcec0qmd.h CWD L1_MEMBAR=3 for GPU-only producer data;
+                                 // RAM producers keep L1_SYSMEMBAR=1. Tail FE_SYSMEMBAR is unchanged.
         if system_dependency == 0 {
             child[19] |= 2 << 16;
         }
