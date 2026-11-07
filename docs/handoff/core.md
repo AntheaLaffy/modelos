@@ -941,3 +941,40 @@ Both existing host contract drivers now compile with hidden visibility and
 section GC, and verify all3 function names are FUNC GLOBAL DEFAULT via readelf.
 Fresh canonical final-ELF and full CPU/GPU gates are still required. Do not
 restart old r1 wrappers or infer runtime arithmetic acceptance from host links.
+
+
+### Public input ABI final gate fixed; all48 layer source bindings pushed
+
+8d31f5bd's actual canonical build now passes final18 Instance+11 offload API
+symbols, /workspaces/core/ple-input-exports-r2.json. Unit77 (now with hidden
+visibility/GC and explicit DEFAULT-symbol checks) and core-ple-input-cpu-r2
+PASS. core-ple-input-gpu-r2 is queued/running; its new Expert/PLE source arithmetic
+markers still need actual acceptance. No fullGPU success is inferred from CPU.
+post-ple-input-r2.sh PID1062996 remains the predecessor; read its .exit, full
+GPU done.json and ple-expert-input-source-gate.json before declaring inputs done.
+
+f3d8503f emits gate/up/down source keys for ALL48 retained production layers,
+not just layer47. Runtime original-pack admission resolves144 typed objects,
+uses actual mixed-quant strata_image_formats to validate expert0 and511 in
+each layer before any source Move/RAM reservation. No expert data becomes
+resident during metadata admission. The layer47 component selects its own
+row of this same table. Future live GPU routes can select each admitted layer.
+New marker ROLE_OFFLOAD_LAYER_SOURCES_PASS layers=48 experts_each=512
+typed_objects=144 model_forward=0 is mandatory in the next real-pack gate.
+This is full source geometry admission, not full48-layer arithmetic/graph replay.
+
+Latest unit77+Rust PASS atf3d8503f. Wrapper PID1070476
+/workspaces/core/post-layer-sources-r1.sh runs that unit, waits for predecessor
+post-ple-input-r2.exit and explicit GPU source proof PASS, then canonical fresh
+code-only build/29 public APIs, core-layer-sources-cpu-r1 and ONE GPU-r1. It
+requires all-layer typed-source, async Expert/PLE and2 coordinator exact-output
+markers; final proof job/layer-input-source-gate.json. All-outcome wait marker
+/workspaces/core/post-layer-sources-r1.exit. If predecessor fails, latest stops
+before heavy work: inspect/fix the actual failure first. Never requeue oldr1
+failed visibility wrappers or enqueue a second ownGPU concurrently.
+
+Next full graph/Image binding still must provide live routing and plan pointers,
+GPU programs/channels and actual graph fences to window.c; source input and PLE
+providers are now usable for that composition. Factory remains key1/Qwen28.
+Actual fullIQ3S forward, load-driven expert GPU placement and a different model
+activation remain unfinished M5 work. Do not restore all static banks/experts.
