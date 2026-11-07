@@ -2,6 +2,7 @@
 #include "platform.h"
 #include "../hw/m3/runtime.h"
 #include "../offload/mailbox.h"
+#include "../offload/window.h"
 /* Ring-zero programs use these public core entrypoints. Preserve their
  * references in the final Image as well as in the partial Rust archive. */
 static const void *const instance_api[] __attribute__((used,retain)) = {
@@ -25,6 +26,9 @@ static const void *const instance_api[] __attribute__((used,retain)) = {
     (const void *)mos_submit_for,
     (const void *)mos_offload_coordinator_post,
     (const void *)mos_offload_coordinator_poll,
+    (const void *)mos_strata_window_start,
+    (const void *)mos_strata_window_poll,
+    (const void *)mos_strata_window_retire,
 };
 int modelos_serve_prepare(void);
 int modelos_serve_worker(unsigned);
