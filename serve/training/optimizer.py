@@ -322,6 +322,9 @@ def extract(codecache, compiled, device_input, output, stage, previous_modules):
     buffers = {x["buffer"] for x in parameters if "buffer" in x}
     if extent is None or buffers != {"input", "output"}:
         raise ValueError("Optimizer ABI must cover declared input and output views")
+    if kernel.metadata.global_scratch_size or kernel.metadata.profile_scratch_size:
+        raise ValueError("Optimizer scratch storage requires explicit model objects")
+    parameters += [dict(u64=0, bytes=8), dict(u64=0, bytes=8)]
     block = result.config.kwargs["XBLOCK"]
     artifact = dict(
         entry=kernel.metadata.name,

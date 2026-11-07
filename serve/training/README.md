@@ -190,3 +190,12 @@ unchanged backward outputs remain Gradient objects. Native acceptance requires
 all 280 guarded outputs to match the identical binaries under CUDA byte for
 byte and satisfy the existing PyTorch tolerance. Preparing this candidate
 does not qualify native execution or the full training Job.
+
+Native optimizer r1 built and passed the full CPU suite, then its CUDA oracle
+failed with cuLaunchKernel status 1 before native execution. Cubin KPARAM_INFO
+contains two additional 64-bit arguments: Triton's global/profile scratch
+pointers. The fixed exporter checks scratch requirements and appends null
+pointers only for zero scratch. Fixture preparation validates every argument
+width against the actual cubin, including the two trailing scratch pointers
+for the retained qualified pointwise kernels. Raw CPU/GPU receipts are under
+`/workspaces/modelos/jobs/uefi-training-optimizer-native-{cpu,gpu}-r1`.

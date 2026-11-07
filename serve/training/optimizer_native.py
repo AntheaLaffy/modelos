@@ -10,6 +10,36 @@ import struct
 TOLERANCE = dict(absolute=1e-8, relative=0.01)
 
 
+def parameter_sizes(path, entry):
+    """Read the same CUDA KPARAM_INFO widths as the native ELF loader."""
+    data = Path(path).read_bytes()
+    if data[:6] != b"\x7fELF\x02\x01":
+        raise ValueError("Require little-endian ELF64")
+    offset = struct.unpack_from("<Q", data, 40)[0]
+    stride, count, names = struct.unpack_from("<HHH", data, 58)
+    sections = [struct.unpack_from("<IIQQQQIIQQ", data, offset + i * stride) for i in range(count)]
+    strings = data[sections[names][4] : sections[names][4] + sections[names][5]]
+    target = ".nv.info." + entry
+    for row in sections:
+        name = strings[row[0] :].split(b"\x00", 1)[0].decode()
+        if name != target:
+            continue
+        info = data[row[4] : row[4] + row[5]]
+        at = 0
+        parameters = {}
+        while at < len(info):
+            kind, attribute, value = struct.unpack_from("<BBH", info, at)
+            at += 4
+            size = value if kind == 4 else 0
+            body = info[at : at + size]
+            at += size
+            if attribute == 0x17:
+                ordinal = struct.unpack_from("<H", body, 4)[0]
+                parameters[ordinal] = struct.unpack_from("<I", body, 8)[0] >> 18
+        return [parameters[i] for i in range(len(parameters))]
+    raise ValueError("Missing optimizer parameter metadata")
+
+
 def prepare(base, compiled, output):
     base, compiled, output = map(Path, (base, compiled, output))
     source = json.loads((compiled / "optimizer.json").read_text())
@@ -26,6 +56,14 @@ def prepare(base, compiled, output):
     cases = []
     for stage, kernel in source["kernels"].items():
         shutil.copyfile(compiled / kernel["cubin"], output / kernel["cubin"])
+        actual = parameter_sizes(output / kernel["cubin"], kernel["entry"])
+        widths = [p["bytes"] for p in kernel["parameters"]]
+        if actual == widths + [8, 8]:
+            # Triton's pointwise launcher appends global/profile scratch.
+            # These kernels require no scratch; CUDA/native gates verify ABI.
+            kernel["parameters"] += [dict(u64=0, bytes=8), dict(u64=0, bytes=8)]
+        elif actual != widths:
+            raise ValueError("Changed optimizer cubin ABI")
     for row in source["cases"]:
         i = row["index"]
         stage = row["stage"]
@@ -97,6 +135,10 @@ def validate(root, manifest):
             or c["output_payload"] != dict(offset=128, bytes=size, guard=128, guard_byte=165)
         ):
             raise ValueError("Changed AdamW extent/launch/causal connection")
+        if [p["bytes"] for p in c["parameters"]] != parameter_sizes(
+            Path(root) / c["cubin"], c["entry"]
+        ):
+            raise ValueError("Optimizer argument widths differ from cubin")
         key = (c["adapter"], c["parameter"], c["offset"])
         coverage.setdefault(key, []).append(stage)
         if i % 2 and key != (
@@ -124,7 +166,7 @@ def validate(root, manifest):
                     or not 0 <= p.get("add", 0) < limit
                 ):
                     raise ValueError("Changed AdamW semantic pointer")
-            elif p != dict(i32=8192, bytes=4):
+            elif p not in (dict(i32=8192, bytes=4), dict(u64=0, bytes=8)):
                 raise ValueError("Changed AdamW scalar")
     expected = {
         (f"model.layers.{layer}.self_attn.{t}_proj", p, o)
@@ -177,6 +219,8 @@ def cuda(root, manifest, api, fixtures):
                 struct.pack("<Q", pointers[p["buffer"]] + p.get("add", 0))
                 if "buffer" in p
                 else struct.pack("<i", p["i32"])
+                if "i32" in p
+                else struct.pack("<Q", p["u64"])
                 for p in c["parameters"]
             ]
 
@@ -211,6 +255,8 @@ def emit_header(root, manifest, lines):
                 "{" + f"{0 if p['buffer'] == 'input' else 1},{p.get('add', 0)},0,8" + "}"
                 if "buffer" in p
                 else "{-1,0,8192,4}"
+                if "i32" in p
+                else "{-1,0,0,8}"
             )
         lines.append(
             f"static const struct native_argument m7_optimizer_args_{slot}[]={{"
