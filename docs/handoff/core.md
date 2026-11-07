@@ -1198,3 +1198,49 @@ Unit79+Rust and sanitizer checks PASS at
 /workspaces/core/unit-graph-model-tail-r1/result.json. These are controlled host
 signals, not real source graph launches. Same pending post-graph-port-r1 full
 hardware batch will cover graph/busy/model-tail changes; no duplicateGPU.
+
+
+### Full default graph-port regression PASS; real Flash-Next control relocation
+
+core-window-input-put-cpu/GPU-r1 and core-graph-port-cpu/GPU-r1 bothPASS.
+Canonical captured/native16644 tokens each, source16644+243,33 private objects
+each parking direction. Raw per-job receipts/index carry actual runtime commits,
+bytes and sampled RSS. Final graph-port ELF retains18 Instance+21 offload=39
+public APIs. This is default regression and linking, NOT actual full Flash-Next.
+
+286c011e lets the retained bounded ImageReader use an EXPLICIT immutable pack
+path: old extent metadata points at evicted /var/tmp, actual data now fixed at
+/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw. Extent bounds
+are checked; no silent alternate-pack fallback and no whole-bank host reads.
+
+Actual decode QMD dependency audit /workspaces/core/flash-next-qmd-dependencies-r1.json
+finds1948 QMD versions/52 program entries. Program-entry/CB reference spans do
+not overlap default;425 QMD spans do. All16 whole program-bank mappings (32MiB)
+also avoid default's mappings. This is control references, not a complete
+transitive data/device-function closure or proof of source VA ownership.
+
+84783ef0 implements graph-relocate.c on the canonical build/public table:
+only enabled dependent pointers and FRAMED compute PCAS/inline-QMD references
+move into caller-leased staging. Shader code, CB/data parameters, release words
+and all other descriptor words remain exact. Malformed/missing/ambiguous control
+targets reject before changing output. No arbitrary pointer byte scanning.
+Source decode1948 QMDs/2185 edges and prefill2093/2329,12/13 publications,
+passed the COMPILED C relocator on actual source inputs; non-control words
+unchanged, graph topology exact. /workspaces/core/real-qmd-relocation-r1.json.
+Its address is a HOST format-test value only, NOT a hardware reservation.
+
+New post-qmd-control-r1.sh runs unit80/build/final41 APIs/CPU/ONEGPU default
+regression; logs/exit under /workspaces/core. It includes both graph_qmds/push
+roots. M5/full128/128C1 HTTP and activation remain OPEN. Next is actual
+Image VA/data binding, preserving default captured/native paths.
+
+Useful next address-space evidence: the accepted private VAS allocation in the
+current paired bootstrap tape is client3251634188/vas3404726274,index0,flags0,
+requested vaSize140737488351232,vaBase4096 (params at RPC packet64 /record88).
+NV_VASPACE params are documented in the pinned NVIDIA nvos.h; on output vaSize
+means VA_LIMIT+1. Do NOT confuse this entire private root scope with the4GiB
+physical pool/32GiB owner subarena or treat requested values as returned bounds.
+Consider pairing/validating private-root scope to let ModelOS reserve additional
+Image VA spans while preserving all existing mappings. This is implementation
+work, not an operator block; actual PTE/source bindings and callee/data closure
+still need proof. Do not restore25.1GB GPU/25.6GB CPU expert banks wholesale.
