@@ -477,3 +477,30 @@ source context and canonical both-path suite. Wrapper
 This rebuild also includes later main integration; do not attribute its result
 only to the alias correction. Continue M5 actual second model/offload after
 that qualification. No stale wrapper or previous-image cleanup is resumed.
+
+
+### Core full private-object qualification PASS
+
+`core-private-granule-gpu-r1` PASS overall, runtime6b25b64e and separately
+frozen framework2de88252. Unit/build/fullCPU PASS at6b25b64e; raw CPU
+`/workspaces/modelos/jobs/core-private-granule-cpu-r1/done.json`, unit
+`/workspaces/core/unit-private-granule-r1/result.json`. GPU raw
+`/workspaces/modelos/jobs/core-private-granule-gpu-r1/done.json` plus its
+`native-context/done.json`, `memory.json` and `process-rss.jsonl`.
+
+Both native-context Steps802/803 and canonical Steps7073/7074 fence all33
+owned GPU objects in each direction:1934503936B total including1818230784B
+tensors and116273152B programs/frames. These are actual RAM/VRAM Moves;
+copy/MMU fences and bounded independent samples/guards pass. No control GET
+drives progression. Independent exact128-output Requests before/after pass.
+Native source16644 retained+243 uncaptured IDs/text, and canonical
+captured16644/native16644 IDs/text all pass. Original-pack PLE1440/10240B
+and two CPU experts5324800 source/102400 outputB remain component-exact;
+full_offload_forward=False. FullIQ3S and second actual model remain open.
+
+Sampled host86454272B /whole tree34679685120B peak; watchdog fallback,
+not child-cgroup isolation. Owned snapshot4503838720B cleaned. Captured
+borrowed KV and GPU page-table objects remain resident. Granule-based alias
+fix5a0756fd is qualified in the core full-source/canonical integration.
+Next multi-model work must give noncaptured Images private KV, rather than
+borrowing the same captured Request banks in every Instance.
