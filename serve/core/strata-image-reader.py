@@ -4,7 +4,7 @@ import bisect,json,mmap,os,struct
 from contextlib import ExitStack
 from pathlib import Path
 class ImageReader:
- def __init__(self,run,checkpoint=None,allow_late=False):
+ def __init__(self,run,checkpoint=None,allow_late=False,disk=None):
   self.run=Path(run);assert self.run.resolve().is_relative_to('/workspaces/build/core-strata/runs')
   self.plan=json.loads((self.run/'capture/native-plan.json').read_text());self.stack=ExitStack();self.indices={};self.unavailable=set()
   if checkpoint:
@@ -19,7 +19,16 @@ class ImageReader:
     a['index']=coverage[a['mapping']]['index']
    self.plan['checkpoint']=checkpoint
   self.raw=self.mapping(Path(self.plan['raw']))
-  catalog=json.loads(Path(self.plan['file_extents']).read_text());self.disk=self.stack.enter_context(Path(catalog['disk']).open('rb',buffering=0))
+  catalog=json.loads(Path(self.plan['file_extents']).read_text())
+  # Retained extents name the original pack's old path. The caller may name
+  # its current immutable path explicitly; never silently choose another pack.
+  self.disk_path=Path(catalog['disk'] if disk is None else disk).resolve(strict=True)
+  self.disk=self.stack.enter_context(self.disk_path.open('rb',buffering=0))
+  capacity=os.fstat(self.disk.fileno()).st_size
+  for file in catalog['files'].values():
+   for extent in file['extents']:
+    if extent['sector']!=(1<<64)-1:
+     assert extent['sector']>=0 and extent['bytes']>0 and extent['sector']*512+extent['bytes']<=capacity,'source extent outside the explicit pack'
   self.files={int(k):catalog['files']['/'+v['path'][len('/model/'):]] for k,v in self.plan['files'].items()}
   self.file_starts={k:[e['offset'] for e in f['extents']] for k,f in self.files.items()}
  def mapping(self,path):
