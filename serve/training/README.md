@@ -286,3 +286,12 @@ Reference base values are retained eager CUDA outputs, with the unchanged
 abs 1e-6 plus rel 0.02 gate and byte-exact native/CUDA binary comparison.
 Input x still comes from the retained second Step; the transformer graph,
 full backward, engine Job and eight native losses remain open.
+
+Base projection r1 built successfully (`5441f74b`), then EFI disk staging
+failed before any CPU guest/GPU submission: the 177,325,056-byte application
+exceeded the fixed 128 MiB ESP. Staging now grows the ESP from its existing
+minimum to application bytes plus 16 MiB FAT headroom, rounded to MiB, and
+places the GPT Image partition immediately after it. The NVMe adapter reads
+the partition table. The EFI signature check reads only two bytes. No boot
+path or numerical gate changed. Raw failure:
+`/workspaces/modelos/jobs/uefi-training-lora-base-cpu-r1/done.json`.
