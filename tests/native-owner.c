@@ -325,7 +325,7 @@ static void parking_states(void) {
     for(unsigned i=1;i<SOURCE_PLACEMENT_OBJECTS;i++)free(role_va(source_moving_object(model,i)->physical));
     free(role_va(model->move_guard.physical));free(role_va(model->metadata.physical));
     free(role_va(model->frame_input.physical));free(model);
-    channel_model=NULL;move_to=NULL;completion=posts=copy_count=0;
+    channel_model=NULL;moving=NULL;move_to=NULL;completion=posts=copy_count=0;
 }
 int main(void) {
     parking_states();

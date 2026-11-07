@@ -250,15 +250,22 @@ def admission_check(vm, cases):
 
 
 def placement_summary(log):
-    """Lifecycle records permit parking demotions, never hot serving demotion."""
-    active, previous, records, demotions = None, 0, [], set()
+    """Lifecycle inventory and real fences; old Images have no private inventory."""
+    active, previous, records, demotions, ticket_previous = None, 0, [], set(), 0
     for line in log.splitlines():
         if line.startswith('M5_NATIVE_PLACEMENT_POST '):
             m = re.fullmatch(r'M5_NATIVE_PLACEMENT_POST step=(\d+) resident=([01]) empty_batch=1 owners=0 weights_tier=([01])', line)
             if not m or active or int(m[1]) <= previous:
                 raise AssertionError('Overlapping, stale or unowned placement Step')
-            active = dict(step=int(m[1]), resident=int(m[2]), initial=int(m[3]), weights=[])
+            active = dict(step=int(m[1]), resident=int(m[2]), initial=int(m[3]), weights=[], objects={}, moves={})
             previous = active['step']
+        elif line.startswith('M5_NATIVE_PLACEMENT_OBJECT '):
+            m = re.fullmatch(r'M5_NATIVE_PLACEMENT_OBJECT step=(\d+) object=(\w+) bytes=(\d+) initial=([01]) stable_va=([0-9a-f]+)', line)
+            if (not m or not active or int(m[1]) != active['step'] or active['moves'] or
+                m[2] in active['objects'] or int(m[3]) < 4096 or int(m[3]) & 4095 or
+                not int(m[5], 16) or int(m[5], 16) & 4095):
+                raise AssertionError('Invalid private placement inventory')
+            active['objects'][m[2]] = dict(bytes=int(m[3]), initial=int(m[4]), stable_va=int(m[5], 16))
         elif line.startswith('M5_NATIVE_PLACEMENT_PASS '):
             m = re.fullmatch(r'M5_NATIVE_PLACEMENT_PASS step=(\d+) resident=([01]) weights_tier=([01]) private_kv=([01]) kv_tier=([01]) copy_fenced=1 mmu_fenced=1', line)
             if (not m or not active or int(m[1]) != active['step'] or
@@ -266,16 +273,35 @@ def placement_summary(log):
                 int(m[4]) and int(m[5]) != active['resident'] or
                 len(active['weights']) != int(active['initial'] != active['resident'])):
                 raise AssertionError('Unfenced or incomplete placement Step')
+            required = {name for name, obj in active['objects'].items() if obj['initial'] != active['resident']}
+            if active['objects'] and (set(active['moves']) != required or 'weights' not in active['objects']):
+                raise AssertionError('Private placement completed before every object fence')
             records.append(active); active = None
-        elif line.startswith('M2_NATIVE_RELOCATE_PASS '):
-            m = re.match(r'M2_NATIVE_RELOCATE_PASS object=(kv|weights) tier=([01]) bytes=\d+ ticket=(\d+) ', line)
-            if m and active:
-                if int(m[2]) != active['resident']:
-                    raise AssertionError('Placement copied into a foreign tier')
-                if m[1] == 'weights':
-                    active['weights'].append(int(m[3]))
-                    if int(m[2]) == 0:
-                        demotions.add(int(m[3]))
+        elif line.startswith(('M2_NATIVE_RELOCATE_PASS ', 'M5_NATIVE_RELOCATE_PASS ')):
+            if not active:
+                if line.startswith('M5_'):
+                    raise AssertionError('Private object moved outside a drained placement Step')
+                continue
+            m = re.fullmatch(r'M[25]_NATIVE_RELOCATE_PASS object=(\w+) tier=([01]) bytes=(\d+) ticket=(\d+) sampled_bytes=(\d+) guard_bytes=(\d+) copy_fenced=1 mmu_fenced=1 stable_va=([0-9a-f]+) elapsed_ns=(\d+)', line)
+            if not m or int(m[2]) != active['resident']:
+                raise AssertionError('Placement copied into a foreign tier or without fences')
+            name, size, ticket, va = m[1], int(m[3]), int(m[4]), int(m[7], 16)
+            if (ticket <= ticket_previous or int(m[5]) != min(size, 8192) or
+                int(m[6]) < 4096 or int(m[8]) <= 0):
+                raise AssertionError('Stale ticket or incomplete placement samples')
+            ticket_previous = ticket
+            if active['objects']:
+                obj = active['objects'].get(name)
+                if (not obj or name in active['moves'] or obj['initial'] == active['resident'] or
+                    obj['bytes'] != size or obj['stable_va'] != va):
+                    raise AssertionError('Changed private object or duplicate placement')
+                active['moves'][name] = dict(ticket=ticket, sampled_bytes=int(m[5]))
+            elif line.startswith('M5_'):
+                raise AssertionError('Private movement missing its owned inventory')
+            if name == 'weights':
+                active['weights'].append(ticket)
+                if int(m[2]) == 0:
+                    demotions.add(ticket)
         elif active and line.startswith(('M6_NATIVE_STEP_POST ', 'MODEL_GPU_BUCKET ')):
             raise AssertionError('Model work entered an unfenced placement Step')
     if active:
@@ -357,12 +383,12 @@ def placement_cycle(vm, case, directory, request, *, autonomous=False):
     if not restored['admission_open']:
         raise AssertionError('Activation did not reopen admission')
     for tier in ('ram', 'vram'):
-        if restored['bytes'][tier][:2] != before['bytes'][tier][:2]:
-            raise AssertionError('Activation did not restore tensor/KV capacity')
+        if restored['bytes'][tier] != before['bytes'][tier]:
+            raise AssertionError('Activation did not restore object capacity')
     last = request(vm.host, case, observed_path=directory / 'placement-after-observed.json')
     result = dict(pass_=True, autonomous_progress=True if autonomous else None, tensor_bytes_moved_each_way=moved, before=before,
                   retained=parked, restored=restored, exact_before=first, exact_after=last,
-                  boundary='actual drained empty-batch Step; tensor RAM/VRAM counters; copy/MMU guards; exact model IDs/text on both sides; programs/scratch/captured banks retained')
+                  boundary='actual drained empty-batch Step; tensor RAM/VRAM counters; copy/MMU guards; exact model IDs/text on both sides; see placement inventory for private programs/workspaces; captured banks retained')
     (directory / 'placement-cycle.json').write_text(json.dumps(result, indent=2) + chr(10))
     return result
 

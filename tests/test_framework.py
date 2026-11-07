@@ -2465,5 +2465,29 @@ except BlockingIOError:sys.exit(7)
                 native.placement_summary(chr(10).join(rows))
 
 
+    def test_private_placement_requires_every_owned_object_fence(self):
+        import importlib
+        check = importlib.import_module('serve.gpu-native.gpu').placement_summary
+        post = 'M5_NATIVE_PLACEMENT_POST step=11 resident=0 empty_batch=1 owners=0 weights_tier=1'
+        weight = 'M5_NATIVE_PLACEMENT_OBJECT step=11 object=weights bytes=8192 initial=1 stable_va=4200000000'
+        program = 'M5_NATIVE_PLACEMENT_OBJECT step=11 object=embedding bytes=4096 initial=1 stable_va=4300000000'
+        move_weight = 'M2_NATIVE_RELOCATE_PASS object=weights tier=0 bytes=8192 ticket=33 sampled_bytes=8192 guard_bytes=4096 copy_fenced=1 mmu_fenced=1 stable_va=4200000000 elapsed_ns=10'
+        move_program = 'M5_NATIVE_RELOCATE_PASS object=embedding tier=0 bytes=4096 ticket=34 sampled_bytes=4096 guard_bytes=4096 copy_fenced=1 mmu_fenced=1 stable_va=4300000000 elapsed_ns=10'
+        done = 'M5_NATIVE_PLACEMENT_PASS step=11 resident=0 weights_tier=0 private_kv=0 kv_tier=0 copy_fenced=1 mmu_fenced=1'
+        lines = [post, weight, program, move_weight, move_program, done]
+        record = check(chr(10).join(lines))['records'][0]
+        self.assertEqual(set(record['moves']), {'weights', 'embedding'})
+        self.assertEqual(record['moves']['embedding']['sampled_bytes'], 4096)
+        bad = [lines[:4]+[done], [post, weight, program, move_weight, move_program, move_program, done],
+               [move_program], [post, weight, weight, *lines[2:]],
+               [post, weight, program, move_weight, move_program.replace('4300000000', '4400000000'), done],
+               [post, weight, program, move_weight, move_program.replace('sampled_bytes=4096', 'sampled_bytes=8192'), done],
+               [post, weight, program, move_weight, move_program.replace('ticket=34', 'ticket=33'), done],
+               [post, weight, program.replace('step=11', 'step=12'), *lines[3:]]]
+        for rows in bad:
+            with self.subTest(rows=rows), self.assertRaises(AssertionError):
+                check(chr(10).join(rows))
+
+
 if __name__ == "__main__":
     unittest.main()
