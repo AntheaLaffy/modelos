@@ -85,7 +85,6 @@ fn gradient_lives_until_forward_backward_optimizer_fences() {
             .unwrap();
     }
     assert_eq!(round.finish(&mut memory).unwrap(), Status::Complete);
-    drop(round);
     assert_eq!(job.fenced_updates(), 1);
     assert_eq!(memory.get(gradient), Err(MemoryError::Stale));
     assert_eq!(memory.stats(Tier::Ram).allocated_bytes, persistent);
@@ -113,7 +112,6 @@ fn cancellation_drains_and_quarantine_never_reclaims() {
         );
         if uncertain {
             round.quarantine();
-            drop(round);
             assert_eq!(memory.free(gradient), Err(MemoryError::Busy));
             assert!(job
                 .begin::<1, 16, 16>(&mut memory, 13, Tier::Ram, 64)
@@ -132,7 +130,6 @@ fn cancellation_drains_and_quarantine_never_reclaims() {
                 round.finish(&mut memory).unwrap(),
                 Status::Failed(modelos_core::Error::Engine)
             );
-            drop(round);
             assert!(job.failed());
             assert_eq!(memory.get(gradient), Err(MemoryError::Stale));
             assert!(job
@@ -162,6 +159,5 @@ fn failed_admission_rolls_back_and_foreign_finish_keeps_lease() {
     );
     assert_eq!(memory.free(gradient), Err(MemoryError::Busy));
     round.finish(&mut memory).unwrap();
-    drop(round);
     memory.free(parameters[0].weight).unwrap();
 }
