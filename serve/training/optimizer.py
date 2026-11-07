@@ -50,7 +50,7 @@ def pointwise_update(packed, settings, step):
     # can otherwise elide this eager rounding even with precision emulation.
     p = p * (1 - settings["lr"] * settings["weight_decay"])
     p = torch.addcdiv(p, m, denominator, value=-settings["lr"] / (1 - settings["betas"][0] ** step))
-    return torch.stack((p, m, v))
+    return p.unsqueeze(0)
 
 
 def comparison(actual, expected):
@@ -164,7 +164,7 @@ def run(config, output):
                                     ("input", packed),
                                     (
                                         "reference",
-                                        first_expected if stage == "moments" else expected,
+                                        first_expected if stage == "moments" else expected[:1],
                                     ),
                                     ("cuda", actual),
                                 ]:
@@ -183,7 +183,7 @@ def run(config, output):
                                         elements=BLOCK,
                                         comparison=comparison(
                                             actual,
-                                            first_expected if stage == "moments" else expected,
+                                            first_expected if stage == "moments" else expected[:1],
                                         ),
                                     )
                                 )
@@ -242,7 +242,22 @@ def extract(codecache, compiled, device_input, output, stage, previous_modules):
                 if all(value is not other for other in candidates):
                     candidates.append(value)
     if len(candidates) != 1 or len(candidates[0].compile_results) != 1:
-        raise ValueError("Expected one generated pointwise optimizer kernel")
+        descriptions = [
+            dict(entry=x.fn.__name__, configurations=len(x.compile_results)) for x in candidates
+        ]
+        write_abi(
+            output,
+            stage,
+            dict(
+                error="Expected one generated pointwise optimizer kernel", candidates=descriptions
+            ),
+        )
+        (output / f"optimizer-{stage}-triton.py").write_text(
+            "\n\n".join(x.fn.src for x in candidates)
+        )
+        raise ValueError(
+            f"Optimizer stage {stage}: expected one kernel/configuration, got {descriptions}"
+        )
     runner = candidates[0]
     result = runner.compile_results[0]
     kernel = result.kernel
@@ -317,7 +332,7 @@ def extract(codecache, compiled, device_input, output, stage, previous_modules):
         dynamic_shared=kernel.metadata.shared,
         elements=BLOCK,
         input_bytes=4 * BLOCK * 2,
-        output_bytes=3 * BLOCK * 2,
+        output_bytes=second.numel() * second.element_size(),
         bf16_intermediate_casts=True,
     )
     write_abi(output, stage, dict(operands=descriptions, kernel=artifact))

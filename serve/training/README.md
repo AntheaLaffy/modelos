@@ -165,3 +165,11 @@ PyTorch CPU operator reference. Acceptance remains abs 1e-8 plus rel 0.01,
 finite outputs and exact zeros. Native execution and a full loss curve are
 still pending. Raw sixth-run receipts remain under
 `/workspaces/modelos/jobs/uefi-training-optimizer-prepare-gpu-r6`.
+
+The seventh preparation exported the moments kernel, then failed the update
+export's one-kernel assertion before the complete numerical gate. The update
+now returns only the changed parameter (16,384 bytes); the preceding moments
+output already retains both moments. Export failures retain actual candidate
+names/configuration counts and generated source. Both numerical tolerance and
+causal BF16 intermediate transport remain unchanged. Raw receipt:
+`/workspaces/modelos/jobs/uefi-training-optimizer-prepare-gpu-r7/done.json`.
