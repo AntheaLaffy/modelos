@@ -296,11 +296,11 @@ int role_gpu_image_load(void) {
         goto out;
     for (unsigned i = 0; i < image.segments; i++) {
         struct segment *s = &image.segment[i];
-        if (s->reserved || s->pad || s->physical & 511 || !s->sector ||
+        if (s->kind<1 || s->kind>8 || s->reserved || s->pad || s->physical & 511 || !s->sector ||
             !s->bytes || s->bytes > ~0ULL - 511 ||
             (s->kind>=7 ? s->physical!=0 : claim(s->physical, ALIGN(s->bytes, 512), false)) ||
             s->sector > ~0ULL / 512 ||
-            mos_offload_image_reserve(i, s->sector * 512, s->physical, ALIGN(s->bytes, 512))) {
+            (s->kind<7 && mos_offload_image_reserve(i, s->sector * 512, s->physical, ALIGN(s->bytes, 512)))) {
             rc = -EINVAL;
             goto out;
         }
@@ -309,8 +309,12 @@ int role_gpu_image_load(void) {
         struct segment *s = &image.segment[i];
         if(s->kind>=6 && s->kind<=8) {
             if(s->kind==6 && native_slot<0)native_slot=i;
-            native_planned[i]=true;
-            if(role_has_gpu)pr_info("ROLE_NATIVE_IMAGE_PARKED slot=%u bytes=%llu tier=disk\n",i,s->bytes);
+            /* A cold Flash source holds disk geometry only. Its restore
+             * Step allocates RAM on demand; it must not reserve the whole
+             * initializer just because another model boots this Image. */
+            native_planned[i]=s->kind==6;
+            if(role_has_gpu)pr_info("ROLE_NATIVE_IMAGE_PARKED slot=%u bytes=%llu tier=disk ram_reserved=%u source_only=%u\n",
+                i,s->bytes,native_planned[i],s->kind>=7);
             continue;
         }
         if (!role_has_gpu && (s->kind == 3 || s->kind == 4))

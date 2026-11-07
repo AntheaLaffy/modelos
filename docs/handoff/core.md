@@ -1521,3 +1521,10 @@ No ninth disk segment/alternate reader. New control boot qualification uses
 the production per-Instance Tensor activation/retirement for decode/prefill,
 compares every enabled CB region and both live PTE endpoints in both guests.
 Not shader consumption or full Flash forward. Post-push gates pending.
+
+Cold Flash kind7/8 source descriptors now retain geometry only at boot;
+RAM is reserved by the actual activation Move, rather than eagerly holding
+40MiB program +568MB initializer while only Qwen0.6B serves. Existing kind6
+native input contract is preserved. Parking logs expose ram_reserved=0 for
+these sources; new control Image gate covers their restore/release cycles.
+This fixes guest RAM accounting for eventual Q3, not a measured Q3 row.
