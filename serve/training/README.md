@@ -390,3 +390,14 @@ the actual1024-frame CB/QMD offsets, uploads, signal addresses and ordinary
 serving/lifecycle gates. It still executes the ordinary forward; full LoRA
 forward and its training Job remain unqualified. Raw receipt:
 `/workspaces/modelos/jobs/uefi-training-lora-private-stream-gpu-r3/done.json`.
+
+`serve.training.lora_state` prepares the retained initial snapshot for actual
+Job parameter binding:112 BF16 weight inputs,1,146,880 logical parameters,
+36,700,160 padded bytes. A is padded to128x1024 and B to widthx128, with
+exact zero padding and initial B checked zero; separate same-shaped BF16
+moments have zero initializers. Source shape/extents/finiteness and complete
+q/v coverage are checked under1GiB admission, without loading Torch or a model
+pack. Produced input: `/workspaces/uefi/training-initial-state-r1/state.json`
+at producer `8b0447b2`, from the reference initial snapshot at `4747a4a9`.
+These are CPU input descriptors, not allocated model objects or a live Job;
+owner allocation, core Job binding and real LoRA Steps remain required.
