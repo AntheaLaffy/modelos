@@ -2,6 +2,7 @@
 #include "platform.h"
 #include "../hw/m3/runtime.h"
 #include "objects.h"
+#include "../offload/program-image.h"
 #include "../offload/mailbox.h"
 #include "../offload/window.h"
 #include "../offload/graph.h"
@@ -40,6 +41,9 @@ static const void *const instance_api[] __attribute__((used,retain)) = {
     (const void *)mos_strata_graph_qmds,
     (const void *)mos_strata_graph_push,
     (const void *)mos_role_gpu_va_acquire_at,
+    (const void *)mos_program_image_start,
+    (const void *)mos_program_image_poll,
+    (const void *)mos_program_image_retire,
     (const void *)mos_expert_input_start,
     (const void *)mos_expert_input_poll,
     (const void *)mos_expert_input_retire,
@@ -113,6 +117,8 @@ void __noreturn role_service(void) {
         role_panic("ROLE_GPU_NATIVE_ERROR %d\n", rc);
     if ((rc = role_offload_source_prepare()))
         role_panic("ROLE_OFFLOAD_SOURCE_ERROR %d\n", rc);
+    if ((rc = role_strata_program_image_probe()))
+        role_panic("ROLE_STRATA_PROGRAM_IMAGE_ERROR %d\n", rc);
     struct m3_native_context native;
     if (role_has_gpu && !m3_gpu_native_context(&native)) {
         /* Component-only inputs must never enter serving. The canonical Image

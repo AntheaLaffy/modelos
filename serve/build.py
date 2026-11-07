@@ -183,6 +183,9 @@ offload_payload, offload_objects, offload_provenance = prepare_offload(REPO, GPU
     + str(REPO / "serve/offload/program-image.c")
     + '\"\n'
     + '#include "'
+    + str(GPU / "strata-program-data.h")
+    + '\"\n'
+    + '#include "'
     + str(HERE / "image.c")
     + '"\n'
 )

@@ -429,3 +429,43 @@ int role_model_image_poll(void) {
     int rc = role_gpu_image_progress();
     return rc ? rc : prefetch_disk ? 0 : 1;
 }
+
+
+/* The same per-Instance activation implementation is qualified with actual
+ * source program objects. No shader launch or second-model success is claimed. */
+int role_strata_program_image_probe(void) {
+#if defined(MOS_STRATA_PROGRAM_BANKS) && MOS_STRATA_PROGRAM_BANKS
+    if(!role_has_gpu)return 0;
+    u32 slot;int rc=role_image_source_find(7,&slot);if(rc)return rc;
+    struct mos_program_image instance={0};
+    struct mos_program_resident banks[MOS_STRATA_PROGRAM_BANKS]={0};
+    struct mos_program_mapping maps[MOS_STRATA_PROGRAM_MAPS]={0};
+    rc=mos_program_image_start(&instance,&strata_program_source,slot,banks,ARRAY_SIZE(banks),maps,ARRAY_SIZE(maps));
+    if(rc)return rc;
+    do{rc=mos_program_image_poll(&instance);if(!rc)role_pause();}while(!rc);
+    if(rc!=1)return rc;
+    u64 root;u32 root_tier;rc=m3_gpu_root(&root,&root_tier);if(rc)return rc;
+    u64 total=0;unsigned checked=0;
+    for(unsigned i=0;i<ARRAY_SIZE(banks);i++)total+=strata_program_banks[i].bytes;
+    for(unsigned i=0;i<ARRAY_SIZE(maps);i++) {
+        const struct mos_program_alias *a=&strata_program_maps[i];
+        u64 physical,bytes;u32 tier;
+        rc=mos_role_object_location(banks[a->bank].object,&physical,&bytes,&tier);if(rc)return rc;
+        if(tier || bytes!=strata_program_banks[a->bank].bytes)return -EINVAL;
+        for(unsigned tail=0;tail<2;tail++) {
+            u64 offset=tail?bytes-4096:0,actual;u32 aperture;
+            rc=m3_gpu_translate(root,root_tier,a->va+offset,&actual,&aperture);if(rc)return rc;
+            if(aperture || actual!=physical+offset)return -EILSEQ;
+            checked++;
+        }
+    }
+    u64 before=mos_role_memory_free_bytes();
+    do{rc=mos_program_image_retire(&instance);if(!rc)role_pause();}while(!rc);
+    if(rc!=1 || mos_role_memory_free_bytes()-before!=total)return rc<0?rc:-EIO;
+    for(unsigned i=0;i<ARRAY_SIZE(maps);i++)if(maps[i].ticket||maps[i].lease)return -EIO;
+    for(unsigned i=0;i<ARRAY_SIZE(banks);i++)if(banks[i].allocated)return -EIO;
+    pr_info("ROLE_STRATA_PROGRAM_IMAGE_PASS objects=%u aliases=%u bytes=%llu translations=%u ram_placement=1 source_move_crc=1 all_maps_fenced=1 retired_bytes=%llu model_forward=0\n",
+        MOS_STRATA_PROGRAM_BANKS,MOS_STRATA_PROGRAM_MAPS,total,checked,total);
+#endif
+    return 0;
+}

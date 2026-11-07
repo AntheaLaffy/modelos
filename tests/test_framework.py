@@ -1633,6 +1633,12 @@ except BlockingIOError:sys.exit(7)
             self.assertEqual(result["stage"], "compile")
             self.assertFalse(result["pass_"])
 
+    def test_actual_program_image_move_mapping_and_retirement_lifetimes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out=Path(directory)/"program-image"
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-Wno-misleading-indentation","-fsanitize=address,undefined","-fno-omit-frame-pointer","-I",str(ROOT),str(ROOT/"tests/program-image.c"),"-o",str(out)],check=True)
+            subprocess.run([str(out)],check=True)
+
     def test_native_context_needs_paired_real_allocation_and_channel_records(self):
         import struct
         from serve.hw.m3 import compile_boot
