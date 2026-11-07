@@ -72,3 +72,11 @@ The protocol fixture now lives at `0x310000000`, separate from the tokenizer,
 native model and captured arenas. This is a boot-layout failure, not a
 backward numeric result. Raw receipt:
 `/workspaces/modelos/jobs/uefi-training-backward-cpu-r1/done.json`.
+
+The second run passed the full CPU suite after the layout fix. Its stock CUDA
+component then failed the unchanged backward tolerance on layer 1 v_proj's z
+gradient (one of 768 entries; maximum absolute difference 1.52587890625e-05
+across that case). Stock CUDA health passed. The native fixture was not reached.
+Device output bytes are now retained before numeric comparison, including on
+failure, to support rounding/accumulation diagnosis. The failed receipt is
+`/workspaces/modelos/jobs/uefi-training-backward-gpu-r2/done.json`.

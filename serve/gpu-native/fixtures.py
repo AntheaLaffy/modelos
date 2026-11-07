@@ -280,12 +280,14 @@ def cuda_component(root, m, api, parameters, tag, *, compare_reference=None):
         sentinel = bytes([guard["guard_byte"]])
         if out.raw[:lo] != sentinel * lo or out.raw[hi:] != sentinel * (len(out.raw) - hi):
             raise AssertionError("CUDA " + tag + " output guard changed")
+        # Keep the actual device bytes even when the independent numeric gate
+        # fails, so a failed component can be diagnosed without another launch.
+        path = root / ("cuda-" + tag + "-output.bin")
+        path.write_bytes(payload)
         reference = (root / m["buffers"]["reference"]["file"]).read_bytes()
         comparison = compare_reference(payload, reference) if compare_reference else None
         if compare_reference is None and payload != reference:
             raise AssertionError("CUDA " + tag + " differs from independent CPU reference")
-        path = root / ("cuda-" + tag + "-output.bin")
-        path.write_bytes(payload)
         return dict(pass_=True, guards_exact=True, cpu_exact=compare_reference is None, reference_comparison=comparison, shape=m['shape'], output_bytes=len(payload))
     finally:
         if module is not None and module.value:
