@@ -160,6 +160,7 @@ Token input counts admitted prompts and output counts committed emitted IDs.
 Object byte arrays follow `object_kinds` in each tier and describe the shared
 object table, including system and Image objects. Step buckets are disjoint
 owner-observed post-round to completion intervals, reusing the loop clock;
-the last bucket has no upper bound. Polling a stats snapshot adds no timer.
+the last bucket has no upper bound. Polling a stats snapshot adds no timer. Core roles identify the owner, text
+helper and other CPU workers; worker idle means its last mailbox Op has fenced.
 The CPU suite checks fixture traffic/drain/reload; the GPU suite checks native
 retirement and fresh Image restore against the original-worker token/text gate.

@@ -195,8 +195,9 @@ static void control_stats(unsigned index, unsigned status) {
     struct mos_accounting a; u64 m[3], bytes[15];
     mos_stats(&a); mos_management(m);
     u64 objects = mos_role_object_stats(bytes);
-    char json[4096];
-    int n = scnprintf(json, sizeof(json),
+    /* The control connection has no text Op borrowing its body. */
+    char *json = clients[index].body;
+    int n = scnprintf(json, BODY_BYTES,
         "{\"admitted\":%llu,\"queued\":%llu,\"running\":%llu,\"done\":%llu,"
         "\"live\":%llu,\"refused\":%llu,\"cancelled\":%llu,\"tokens_in\":%llu,"
         "\"tokens_out\":%llu,\"admission_open\":%s,\"drained\":%s,"
@@ -204,27 +205,27 @@ static void control_stats(unsigned index, unsigned status) {
         "\"object_kinds\":[\"tensor\",\"kv\",\"expert\",\"gradient\",\"program\"],"
         "\"bytes\":{", admitted_total, m[1], m[2], done_total, a.live, refused_total,
         cancellations, tokens_in, tokens_out, drain_requested ? "false" : "true",
-        drain_requested && !a.live && text_connection < 0 && !model_loading ? "true" : "false",
+        drain_requested && !control_failed && !a.live && text_connection < 0 && !model_loading ? "true" : "false",
         role_has_gpu ? "Qwen3-0.6B" : "checked-CPU-fixture", control_state(m[0]), objects);
     static const char *const tiers[] = {"ram", "vram", "disk"};
     for (unsigned tier = 0; tier < 3; tier++) {
-        n += scnprintf(json+n, sizeof(json)-n, "%s\"%s\":[", tier ? "," : "", tiers[tier]);
+        n += scnprintf(json+n, BODY_BYTES-n, "%s\"%s\":[", tier ? "," : "", tiers[tier]);
         for (unsigned kind = 0; kind < 5; kind++)
-            n += scnprintf(json+n, sizeof(json)-n, "%s%llu", kind ? "," : "", bytes[tier*5+kind]);
-        n += scnprintf(json+n, sizeof(json)-n, "]");
+            n += scnprintf(json+n, BODY_BYTES-n, "%s%llu", kind ? "," : "", bytes[tier*5+kind]);
+        n += scnprintf(json+n, BODY_BYTES-n, "]");
     }
-    n += scnprintf(json+n, sizeof(json)-n,
+    n += scnprintf(json+n, BODY_BYTES-n,
         "},\"step_time_ns\":{\"upper_bounds\":[100000,500000,1000000,5000000,10000000,"
         "50000000,100000000,null],\"counts\":[");
     for (unsigned i = 0; i < ARRAY_SIZE(step_histogram); i++)
-        n += scnprintf(json+n, sizeof(json)-n, "%s%llu", i ? "," : "", step_histogram[i]);
-    n += scnprintf(json+n, sizeof(json)-n, "]},\"cores\":[");
+        n += scnprintf(json+n, BODY_BYTES-n, "%s%llu", i ? "," : "", step_histogram[i]);
+    n += scnprintf(json+n, BODY_BYTES-n, "]},\"cores\":[");
     int helper = mos_owner_text_core();
     for (unsigned cpu = 0; cpu < role_cpus; cpu++)
-        n += scnprintf(json+n, sizeof(json)-n, "%s{\"id\":%u,\"role\":\"%s\",\"idle\":%s}",
-            cpu ? "," : "", cpu, cpu == 0 ? "owner" : (int)cpu == helper ? "cpu" : "idle",
-            cpu && (int)cpu != helper ? "true" : "false");
-    scnprintf(json+n, sizeof(json)-n, "]}");
+        n += scnprintf(json+n, BODY_BYTES-n, "%s{\"id\":%u,\"role\":\"%s\",\"idle\":%s}",
+            cpu ? "," : "", cpu, cpu == 0 ? "owner" : (int)cpu == helper ? "text" : "worker",
+            cpu && role_cpu_done(cpu) ? "true" : "false");
+    scnprintf(json+n, BODY_BYTES-n, "]}");
     control_response(index, status, json);
 }
 static void poll_control(void) {
