@@ -68,7 +68,7 @@ int main(void)
  unsigned char destination[48]={0},expected[48];
  for(unsigned r=0;r<3;r++)memcpy(expected+r*16,disk+r*32+16,16);
  struct mos_expert_input input={0};reset();
- assert(mos_expert_input_start(&input,tensors,&format,1,8,destination,48)==-22);
+ assert(mos_expert_input_start(&input,tensors,&format,1,MOS_OFFLOAD_IMAGE_SLOTS,destination,48)==-22);
  assert(mos_expert_input_start(&input,tensors,&format,2,7,destination,48)==-22);
  assert(mos_expert_input_start(&input,tensors,&format,1,7,destination,47)==-22);
  assert(input.state==MOS_EXPERT_EMPTY&&!reserved);
