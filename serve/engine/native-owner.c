@@ -11,7 +11,7 @@
 #include "native-image-data.h"
 #include "training-state-data.h"
 #define SOURCE_KERNELS 28U
-#define SOURCE_PROGRAM_ROLES (SOURCE_KERNELS+3U)
+#define SOURCE_PROGRAM_ROLES (SOURCE_KERNELS+5U)
 #define SOURCE_FAULT_ROLE SOURCE_PROGRAM_ROLES
 #define SOURCE_FRAMES 512U
 #define SOURCE_TRAINING_FRAMES 1024U
@@ -194,10 +194,10 @@ static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm"
     "prefill_qkv_gemm","prefill_output_gemm","prefill_gate_up_gemm","prefill_down_gemm",
     "gemv","gemm_w32_k128","gemm_w32_k64","gemm_w16_stage1","gemm_t64_k32_s6",
     "gemm_t128x64_k64","gemm_t128x64_k32","gemm_t64x128_k64","gemm_t128x256_k32",
-    "lora_add_q","lora_add_v","gemm_t64x256_k32"};
+    "lora_add_q","lora_add_v","gemm_t64x256_k32","gemm_fp32_partial","gemm_fp32_reduce"};
 static_assert(MOS_NATIVE_LORA_ADD_Q_ROLE==SOURCE_KERNELS,"LoRA role ABI");
 static_assert(MOS_NATIVE_LORA_ADD_V_ROLE==SOURCE_KERNELS+1,"LoRA role ABI");
-static_assert(MOS_NATIVE_T64X256_K32_ROLE+1==SOURCE_PROGRAM_ROLES,"tensor role ABI");
+static_assert(MOS_NATIVE_FP32_PARTIAL_ROLE==31 && MOS_NATIVE_FP32_REDUCE_ROLE+1==SOURCE_PROGRAM_ROLES,"precision role ABI");
 /* Training programs are one optional paired capability of the immutable
  * Image. A partial/duplicate pair fails before acquiring a GPU channel or
  * publishing any object. Ordinary serving Images still load28 roles. */
@@ -800,7 +800,7 @@ static int source_load(struct source_instance *model,const struct source_image *
             if(!strcmp(model->input->programs[j].role,source_roles[i]))input=&model->input->programs[j];
         /* Retained Images without the new variant still qualify their old
          * shapes; using the absent role fails before channel publication. */
-        if(!input && i==MOS_NATIVE_T64X256_K32_ROLE)continue;
+        if(!input && i>=MOS_NATIVE_T64X256_K32_ROLE)continue;
         if(!input || input->function_only)return -EINVAL;
         rc=source_program_load(model,i,input,fault_va);
         if(rc){pr_err("M6_NATIVE_MODEL_INPUT_FAIL role=%s status=%d\n",input->role,rc);return rc;}

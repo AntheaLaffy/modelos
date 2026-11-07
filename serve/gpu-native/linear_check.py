@@ -50,6 +50,8 @@ ROLES = (
     "lora_add_q",
     "lora_add_v",
     "gemm_t64x256_k32",
+    "gemm_fp32_partial",
+    "gemm_fp32_reduce",
     "fi_ragged16",
     "fi_ragged64",
     "fi_ragged128",
@@ -60,7 +62,8 @@ ROLES = (
     "fi_reduce",
     "fi_merge",
 )
-LINEAR_ROLES = {2, *range(15, 28), 30}
+LINEAR_ROLES = {2, *range(15, 28), 30, 31}
+REDUCTION_ROLES = {10, 32}
 ROWS = (1, 3, 4, 5, 16, 32, 64, 65, 128, 129, 325, 387, 513, 1024, 2048, 4096, 8192)
 LINEARS = (
     ("qkv", 4096, 1024),
@@ -381,7 +384,7 @@ def linear_ops(library, kind, m, x, weight, output, partial, counters, zero):
                 records.extend(pending)
                 records.append(op)
             pending = []
-        elif op.role == 10 and selected:
+        elif op.role in REDUCTION_ROLES and selected:
             records.append(op)
         else:
             pending = []
@@ -752,7 +755,7 @@ def run(config, output):
     anchor = torch.empty((1,), device="cuda")
     torch.cuda.synchronize()
     library = c.CDLL(str(directory / "forward.so"))
-    api, functions, keep = load_cuda(directory, {ROLES[i] for i in LINEAR_ROLES | {10}})
+    api, functions, keep = load_cuda(directory, {ROLES[i] for i in LINEAR_ROLES | REDUCTION_ROLES})
     results = []
     for kind, (name, n, k) in enumerate(LINEARS):
         weight = torch.randn((n, k), device="cuda", dtype=torch.bfloat16)
