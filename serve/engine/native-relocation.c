@@ -23,8 +23,9 @@ static int source_compute_post(struct source_instance *model) {
            ((push[model->words-1]>>3)&3)!=1)return -EINVAL;
         push[model->words-1]=(push[model->words-1]&~(3U<<3))|(2U<<3);
         model->profile_timestamp=true;
-        model->times[4]+=role_now_ns()-begin;
     }
+    rc=source_upload_frames(model);if(rc){model->ops=0;return rc;}
+    if(begin)model->times[4]+=role_now_ns()-begin;
     rc=source_post(model);
     if(!rc)pr_info("M6_NATIVE_STEP_POST phase=%u rows=%u requests=%u kernels=%u ops=%u words=%u release=%u\n",
         model->forward.phase,model->forward.rows,model->count,

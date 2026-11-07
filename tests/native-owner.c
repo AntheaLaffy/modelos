@@ -79,6 +79,12 @@ int mos_role_object_location(struct mos_object_id id,u64 *address,u64 *bytes,u32
     return 0;
 }
 static u8 *copy_address(u64 va,u32 bytes) {
+    struct source_object *storage[]={&channel_model->frames,&channel_model->frame_input};
+    for(unsigned i=0;i<ARRAY_SIZE(storage);i++) {
+        struct source_object *o=storage[i];
+        if(va>=o->va && va-o->va<=o->bytes && bytes<=o->bytes-(va-o->va))
+            return (u8 *)role_va(o->physical)+va-o->va;
+    }
     struct source_object *guard=&channel_model->move_guard;
     if(va>=guard->va && va-guard->va<=guard->bytes && bytes<=guard->bytes-(va-guard->va))return (u8 *)role_va(guard->physical)+va-guard->va;
     if(va>=channel_model->move_va && va-channel_model->move_va<=moving->bytes && bytes<=moving->bytes-(va-channel_model->move_va))return move_to+va-channel_model->move_va;
@@ -93,8 +99,8 @@ int mos_native_model_forward(const struct mos_native_forward *f,const uint32_t *
     struct mos_native_model_op op={.kind=1,.source=0x4200000000,.destination=0x4300000000,.copy_bytes=8};
     return emit(context,&op);
 }
-int mos_native_dma_pushbuffer(const struct mos_native_dma *d,uint32_t *p){memset(p,0,17*4);p[15]=0x200180c0;p[16]=(1U<<26)|(1U<<2)|(1U<<3);assert(copy_count<8);copies[copy_count++]=*d;return 0;}
-int mos_native_acquire_pushbuffer(uint64_t p,uint32_t value,uint32_t *out){memset(out,0,6*4);return 0;}
+int mos_native_dma_pushbuffer(const struct mos_native_dma *d,uint32_t *p){memset(p,0,17*4);p[0]=copy_count+1;p[15]=0x200180c0;p[16]=(1U<<26)|(1U<<2)|(1U<<3);assert(copy_count<8);copies[copy_count++]=*d;return 0;}
+int mos_native_acquire_pushbuffer(uint64_t p,uint32_t value,uint32_t *out){memset(out,0,6*4);out[0]=0x20050017;out[1]=value;return 0;}
 int mos_native_rebind(const struct mos_native_prepared *p,uint64_t a,uint8_t *b,size_t c,const uint8_t *v,size_t n,const struct mos_native_windows *w,struct mos_native_prepared *out){return -EINVAL;}
 int mos_native_qmd_with_local(const struct mos_native_launch *l,const struct mos_native_local *m,uint32_t *q,uint8_t *b,size_t n){return -EINVAL;}
 int mos_native_local_pushbuffer(const struct mos_native_local *l,uint32_t *p){return -EINVAL;}
@@ -133,9 +139,13 @@ static u64 initialize_test_instance(struct source_instance *model,u64 base) {
     model->live=true;model->used[0]=true;
     model->metadata.physical=(uintptr_t)calloc(1,65536);model->metadata.va=base;
     model->metadata.bytes=65536;model->metadata.mapped=true;
-    model->frames.physical=(uintptr_t)calloc(1,(uint64_t)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES+4096);
-    model->frames.va=base+(1ULL<<30);
-    assert(model->metadata.physical && model->frames.physical);
+    model->frame_input=(struct source_object){.allocated=true,.mapped=true,
+        .physical=(uintptr_t)calloc(1,(uint64_t)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES+4096),
+        .va=base+(1ULL<<30),.bytes=(uint64_t)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES+4096};
+    model->frames=(struct source_object){.allocated=true,.mapped=true,.tier=1,
+        .physical=(uintptr_t)calloc(1,(uint64_t)SOURCE_FRAMES*SOURCE_FRAME_BYTES),
+        .va=base+(2ULL<<30),.bytes=(uint64_t)SOURCE_FRAMES*SOURCE_FRAME_BYTES};
+    assert(model->metadata.physical && model->frames.physical && model->frame_input.physical);
     uint64_t cursor=model->metadata.va;
     f->ids=cursor;cursor+=4096;f->positions=cursor;cursor+=4096;f->slots=cursor;cursor+=4096;
     f->lengths=cursor;cursor+=4096;f->indptr=cursor;cursor+=4096;f->indices=cursor;cursor+=4096;f->tokens=cursor;cursor+=4096;f->counter_zero=cursor;cursor+=4096;f->qo=cursor;cursor+=4096;
@@ -185,8 +195,8 @@ static void instance_states(void) {
     completion=1;assert(source_poll(a,&out)==1 && out==101 && a->positions[0]==3);
     assert(source_release(a,&wa)==0 && b->reserved_slots==4 && b->slot[0][0]);
     assert(source_release(b,&wb)==0 && !channel_held);
-    free(role_va(a->metadata.physical));free(role_va(a->frames.physical));free(a);
-    free(role_va(b->metadata.physical));free(role_va(b->frames.physical));free(b);
+    free(role_va(a->metadata.physical));free(role_va(a->frames.physical));free(role_va(a->frame_input.physical));free(a);
+    free(role_va(b->metadata.physical));free(role_va(b->frames.physical));free(role_va(b->frame_input.physical));free(b);
     channel_model=NULL;completion=posts=0;
 }
 int main(void) {
@@ -201,6 +211,23 @@ int main(void) {
     assert(source_emit(&source_model,&metadata)==-EINVAL);
     metadata.copy_bytes=4;source_model.pending=true;
     assert(source_emit(&source_model,&metadata)==-EINVAL);source_model.pending=false;
+    /* Uploaded frames must precede the original stream and be held behind
+     * their own non-stale acquire. A host mock proves ownership/order only. */
+    memset(source_frame(&source_model,0),0x5a,SOURCE_FRAME_BYTES);
+    struct mos_native_model_op final={.kind=1,.source=0x4200000000,.destination=0x4300000000,.copy_bytes=8};
+    assert(source_take_channel(&source_model)==0 && source_emit(&source_model,&final)==0);
+    source_model.frames_used=SOURCE_FRAMES+1;
+    assert(source_upload_frames(&source_model)==-EINVAL && source_model.words==17);
+    source_model.frames_used=1;assert(source_upload_frames(&source_model)==0);
+    assert(source_model.words==40 && source_model.ops==2 && source_model.release==1);
+    assert(source_commands(&source_model)[0]==2 && source_commands(&source_model)[17]==0x20050017 &&
+           source_commands(&source_model)[18]==~0U && source_commands(&source_model)[23]==1);
+    assert(copies[1].source==source_model.frame_input.va &&
+           copies[1].destination==source_model.frames.va && copies[1].bytes==SOURCE_FRAME_BYTES);
+    assert(source_post(&source_model)==0);completion=1;assert(source_poll_stream(&source_model)==1);
+    assert(!memcmp(role_va(source_model.frames.physical),source_frame(&source_model,0),SOURCE_FRAME_BYTES));
+    assert(source_drop_channel(&source_model)==0 && source_reset_stream(&source_model)==0);
+    posts=0;completion=0;
     struct mos_work w={.handle={.slot=0},.request=1,.count=3};uint32_t prompt[]={10,20,30},out[1];
     assert(source_reserve(&source_model,&w,prompt)==0);assert(source_reserve(&source_model,&w,prompt)==-EINVAL);
     assert(source_model.reserved_slots==130);
@@ -305,6 +332,6 @@ int main(void) {
     assert(source_release(&source_model,&w)==-EBUSY);
     for(unsigned j=0;j<2;j++)free(role_va(objects[j]->physical));
     free(role_va(source_model.move_guard.physical));
-    free(role_va(source_model.frames.physical));free(role_va(source_model.metadata.physical));
+    free(role_va(source_model.frames.physical));free(role_va(source_model.frame_input.physical));free(role_va(source_model.metadata.physical));
     puts("NATIVE_OWNER_HOST_PASS independent Instance state and serialized channel handoff; causal indices, failed staging, KV admission, pending ownership and exact ticket retirement; no GPU arithmetic");
 }
