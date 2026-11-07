@@ -63,3 +63,12 @@ padding must remain zero and native bytes must equal the identical kernel
 under stock CUDA. This tolerance is separate from the unchanged loss-curve
 tolerance. No transformer backward, optimizer or native curve is qualified
 by preparing these fixtures.
+
+The first expanded backward fixture built successfully but its CPU gate failed
+before serving or GPU submission. Its linked image ended at physical
+`0xa6d8000`, past the old CPU protocol fixture destination `0x9800000`.
+Image admission correctly rejected that overlap with `ROLE_GPU_IMAGE_ERROR -22`.
+The protocol fixture now lives at `0x310000000`, separate from the tokenizer,
+native model and captured arenas. This is a boot-layout failure, not a
+backward numeric result. Raw receipt:
+`/workspaces/modelos/jobs/uefi-training-backward-cpu-r1/done.json`.

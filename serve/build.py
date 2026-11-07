@@ -176,7 +176,7 @@ outputs = reference["output_ids"]
 )
 segments = [
     (1, 0x300000000, Path("/workspaces/models/qwen3-0.6b/hf/tokenizer.json")),
-    (2, 0x9800000, OUT / "fixture.bin"),
+    (2, 0x310000000, OUT / "fixture.bin"),
     (3, 0x100000000, captured_payload),
     (4, bringup["parameters"]["plan_base"], boot_plan),
     (5, 0x600000000, offload_payload),
