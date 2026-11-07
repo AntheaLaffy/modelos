@@ -1326,3 +1326,19 @@ program disk may avoid copying the existing OS input disk: strata-storage.c
 currently has ONE serialized disk handle and only boot/vda selection; actual
 multi-Image source binding needs intentional device selection, not a second
 runtime/standalone runner. Both default GPU paths must remain supported.
+
+
+### Private-domain hardware/default gates PASS, actual receipt paths corrected
+
+The r2 wrapper submitted core-private-domain-cpu-r1 and gpu-r1 (not r2): its
+string substitution did not rename suffixed job paths. BOTH suites PASS, and
+BOTH canonical/source guests log M3_IMAGE_DOMAIN active=1 with the exact
+selected root/scope/protected interval. Raw live proof is job/private-domain-live-gate.json.
+The finisher failed on a nonexistent cpu-r2 path; root-only log glob was also
+wrong. These collection errors did NOT indicate hardware failure; no rerun.
+Canonical captured/native16644 each, source16644+243; exact bytes/counts/RSS
+are indexed from real receipts. Runtime2314f663. M5 remains OPEN.
+The disk floor in wake.md is now40GB (21:45); sufficient headroom allows an
+actual program segment in the same canonical Image without another disk API.
+Next: load/map the20 actual program objects through existing Image Moves and
+exact VA leases, then complete data/parameters and real48-layer graph/HTTP.
