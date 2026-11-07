@@ -804,10 +804,20 @@ impl Forward {
             f,
             &mut sink,
         )?;
-        // Decode selects all contiguous hidden rows. Copy each adjacent run
-        // once instead of issuing a SYS release/acquire for every Request.
-        // Prefill may select strided final rows; those runs remain separate.
-        let mut i = 0;
+        // An owner may bind selected to the exact contiguous hidden-row view.
+        // The final norm has completed before the projection reads it, and the
+        // scratch lease covers the whole Step. A distinct selected buffer keeps
+        // the ordinary gather; partial overlaps are still rejected below.
+        let selected_begin = f.hidden.checked_add(u64::from(last_rows[0]) * 2048).ok_or(Error::Bounds)?;
+        let selected_bytes = u64::from(outputs) * 2048;
+        let selected_alias = f.selected == selected_begin
+            && last_rows.windows(2).all(|r| r[1] == r[0] + 1);
+        if selected_alias && (selected_begin == 0 || selected_begin > (1 << 57) - selected_bytes) {
+            return Err(Error::Invalid);
+        }
+        // Copy each adjacent gather run once. Aliased views need no DMA or
+        // cross-engine hand-off; strided/reordered selections retain copies.
+        let mut i = if selected_alias { last_rows.len() } else { 0 };
         while i < last_rows.len() {
             let r = last_rows[i];
             let mut end = i + 1;

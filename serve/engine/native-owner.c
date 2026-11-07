@@ -418,6 +418,14 @@ static int source_attention_forward(struct source_instance *model,struct mos_nat
        !model->count || model->count>64 || !model->forward.rows || model->forward.rows>SOURCE_ROWS ||
        model->indices_used>64U*SOURCE_SEQUENCE)return -EINVAL;
     *f=model->forward;
+    /* Bind a read-only view of final normalized rows when the current Request
+     * order is contiguous. Hidden scratch stays leased through the final
+     * projection/release; the canonical selection buffer remains available
+     * for strided prefill. No data is overwritten or copied for this view. */
+    bool contiguous=f->hidden && model->last[0]<f->rows;
+    for(unsigned i=1;i<model->count;i++)
+        if(model->last[i]!=model->last[0]+i || model->last[i]>=f->rows)contiguous=false;
+    if(contiguous)f->selected=f->hidden+(u64)model->last[0]*2048;
     f->indptr=model->attention_metadata;
     f->indices=model->attention_metadata+SOURCE_ATTN_INDICES;
     f->splits=model->attention_metadata+SOURCE_ATTN_SPLITS;

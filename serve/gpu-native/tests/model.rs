@@ -599,3 +599,30 @@ fn training_lora_rejects_aliases_before_staging_and_propagates_sink_failure() {
         Err(Error::Bounds)
     );
 }
+
+
+#[test]
+fn exact_contiguous_hidden_view_needs_no_selection_dma() {
+    for (rows,last) in [(64,(0..64).collect::<Vec<u32>>()),(128,vec![127]),(10,vec![4,5,6])] {
+        let mut f=forward(rows,last.len() as u32,8);
+        f.selected=f.hidden+u64::from(last[0])*2048;
+        let mut gathers=0;let mut heads=0;
+        f.build(&last,|op| {
+            match op {
+                Op::Copy {destination,..} if destination>=f.selected && destination<f.selected+last.len() as u64*2048 => gathers+=1,
+                Op::Kernel(k) if k.parameters.windows(8).any(|v| v==f.head.to_le_bytes()) => {
+                    heads+=1;
+                    assert!(k.parameters.windows(8).any(|v| v==f.selected.to_le_bytes()));
+                }
+                _ => {}
+            }
+            Ok(())
+        }).unwrap();
+        assert_eq!(gathers,0);assert_eq!(heads,1);
+    }
+    // A shifted overlapping destination is not the same view and cannot be copied safely.
+    let mut f=forward(10,2,8);f.selected=f.hidden+3*2048;
+    assert_eq!(f.build(&[2,3], |_| Ok(())), Err(Error::Invalid));
+    f.selected=f.hidden+3*2048;
+    assert_eq!(f.build(&[3,2], |_| Ok(())), Err(Error::Invalid));
+}
