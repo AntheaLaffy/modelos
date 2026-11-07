@@ -353,7 +353,9 @@ class Guest:
             ):
                 raise SetupError("Final-run load gate: load1 must be below 0.5 before every guest")
             loader_mib = payload_memory_mib(self.payload)
-            self.memory_guard = Admission(self.memory_mib + QEMU_OVERHEAD_MIB + loader_mib, "guest").acquire()
+            self.memory_guard = Admission(
+                self.memory_mib + QEMU_OVERHEAD_MIB + loader_mib, "guest"
+            ).acquire()
             self.record["loader_memory_mib"] = loader_mib
             self.record["memory_admission"] = self.memory_guard.record
             self.tap = f"mev{os.getpid():x}"[:15]

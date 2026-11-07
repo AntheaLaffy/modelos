@@ -19,7 +19,6 @@ MARGIN_MIB = 4096
 QEMU_OVERHEAD_MIB = 2048
 
 
-
 def payload_memory_mib(command):
     """QEMU retains generic-loader ROM bytes in addition to guest RAM.
 

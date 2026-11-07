@@ -108,17 +108,25 @@ class FrameworkReview(unittest.TestCase):
             payload = root / "memory.bin"
             with payload.open("wb") as stream:
                 stream.truncate((3 << 30) + 1)
-            command = ["qemu-system-x86_64", "-device",
-                       f"loader,file={payload},addr=0x100000000,force-raw=on"]
+            command = [
+                "qemu-system-x86_64",
+                "-device",
+                f"loader,file={payload},addr=0x100000000,force-raw=on",
+            ]
             self.assertEqual(memory.payload_memory_mib(command), 3073)
             self.assertEqual(memory.payload_memory_mib(["qemu-system-x86_64"]), 0)
             result.save(root / "config.json", dict(payload=command))
-            result.save(root / "submission.json",
-                        dict(suite="perf", config=str(root / "config.json")))
-            with patch.object(memory, "supervise", return_value=(1, dict(worker_returncode=1))) as bounded:
+            result.save(
+                root / "submission.json", dict(suite="perf", config=str(root / "config.json"))
+            )
+            with patch.object(
+                memory, "supervise", return_value=(1, dict(worker_returncode=1))
+            ) as bounded:
                 self.assertEqual(job.supervise(root), 1)
             self.assertEqual(bounded.call_args.kwargs["budget_mib"], 32768 + 2048 + 3073)
-            self.assertEqual(json.loads((root / "done.json").read_text())["memory"]["loader_memory_mib"], 3073)
+            self.assertEqual(
+                json.loads((root / "done.json").read_text())["memory"]["loader_memory_mib"], 3073
+            )
 
     def test_job_rss_guard_reaps_nested_sessions_and_preserves_other_processes(self):
         with tempfile.TemporaryDirectory() as temp:
