@@ -318,7 +318,7 @@
     }
   ],
   "pending": [
-    "BF16/integer quality against retained original reference",
+    "Quality r1 exact-own-worker gate failed on cache-dependent second-case tokens; retained partial result is not a quality score. Retry evaluates fresh prompts with packaged public --prompt-cache0; unchanged exact gate.",
     "Response-ID/per-token SSE boundary and uninstrumented final window remain unqualified"
   ],
   "model": "Qwen3.8-Flash-Next",

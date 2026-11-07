@@ -1,8 +1,10 @@
 # LoRA training
 
-Item 7 is under construction. The stock reference is implemented; ModelOS
-backward, optimizer and the integrated loss-curve gate are pending. This uses
-`trim`'s source-native forward once item 1 passes its full exact gate.
+Item 7 is under construction. The stock reference and840 native adapter
+component calls are qualified. The actual model owner also loads the paired
+LoRA q/v programs and passes ordinary serving and lifecycle gates. Full
+owner-bound LoRA forward, transformer backward, Job updates and the native
+eight-Step loss curve remain pending; component gates do not qualify them.
 
 Bootstrap pins local Qwen3-0.6B model bytes, the public-domain Gettysburg
 Address excerpt, actual next-token IDs and `recipe.json` before GPU use:
@@ -28,7 +30,8 @@ qualifies a PyTorch reference, not ModelOS training.
 
 Before running either curve, the per-Step acceptance tolerance is fixed at
 `abs(native_loss - torch_loss) <= 0.03 + 0.01 * abs(torch_loss)`, all 8 Steps.
-No ModelOS curve or backward/optimizer kernel comparison exists yet.
+No ModelOS loss curve exists yet. The component comparisons below preserve
+their separate tolerances and do not replace the eight-Step curve.
 
 
 The retained stock component in `train-reference-r1` completed all eight Steps
@@ -366,3 +369,17 @@ the independent input check verifies the initial payload; post-compute
 checks still verify guards, untouched columns and readonly delta. Stock CUDA
 health passed and vendor remained0x10de. Raw failed native receipt:
 `/workspaces/modelos/jobs/uefi-training-lora-strided-native-gpu-r1/done.json`.
+
+The training ModelImage module-load gate at Image `b475a521` and GPU
+framework `13b344b3` passes full CPU/GPU suites. The real owner loads
+`lora_add_q` and `lora_add_v`, each an8192-byte original TorchInductor
+module with a48-byte parameter ABI, then retires them through the ordinary
+Image lifecycle. This run executes the ordinary serving forward; it does
+not call the combined LoRA entry. Raw receipt:
+`/workspaces/modelos/jobs/uefi-training-lora-image-programs-gpu-r1/done.json`.
+
+The paired-program Image now admits1024 private frames and128KiB of commands
+before GPU publication; ordinary Images retain512 frames and64KiB. Host
+checks stage to each bound and reject overflow without posting GPU work.
+This removes a capacity blocker for the complete LoRA graph; actual combined
+LoRA execution and its Job-owned weights/gradients remain required.
