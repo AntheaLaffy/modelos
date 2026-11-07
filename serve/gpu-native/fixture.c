@@ -246,7 +246,7 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     }
     bool chain = c->kind == 0 && r->windows.local;
     struct native_object *output, *observed;
-    rc = allocate(r, chain, c->result_slot && c->kind != 6 ? 3 : 0, c->guard * 2 + c->output_bytes, &output); if (rc) return rc;
+    rc = allocate(r, chain, c->result_slot && c->kind != 6 && c->kind != 7 && c->kind != 8 ? 3 : 0, c->guard * 2 + c->output_bytes, &output); if (rc) return rc;
     observed = output;
     if (chain) {
         rc = allocate(r, false, 0, output->bytes, &observed); if (rc) return rc;
@@ -258,7 +258,7 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     u64 values[M6_FIXTURE_MAX_ARGS];
     struct mos_native_argument arguments[M6_FIXTURE_MAX_ARGS];
     u8 wmma_params[MOS_NATIVE_WMMA_PARAMETER_BYTES];
-    if (c->kind == 5 && c->shape) {
+    if ((c->kind == 5 || c->kind == 8) && c->shape) {
         if (c->argc != 21 || c->input_count != 1 || !c->prior_slot) return -EINVAL;
         struct mos_native_wmma gemm = {
             .rows=c->shape[0], .columns=c->shape[1], .inner=c->shape[2], .splits=c->shape[3],
@@ -280,7 +280,7 @@ static int run_case(struct native_run *r, const struct native_case *c) {
         arguments[1] = (struct mos_native_argument){wmma_params+8,8};
         arguments[2] = (struct mos_native_argument){wmma_params+16,4};
         arguments[3] = (struct mos_native_argument){wmma_params+20,4};
-    } else if (c->kind == 2 && c->shape) {
+    } else if ((c->kind == 2 || c->kind == 7) && c->shape) {
         if (c->argc != 1 || c->input_count != 2) return -EINVAL;
         struct mos_native_wmma gemm = {
             .rows = c->shape[0], .columns = c->shape[1],
@@ -391,7 +391,7 @@ static int run_case(struct native_run *r, const struct native_case *c) {
         unsigned total = c->guard * 2 + c->output_bytes;
         const char *tag = c->kind == 6 ? "M7_NATIVE_OPTIMIZER" : c->result_slot ? "M7_NATIVE_BACKWARD" : c->kind == 4 ? "M6_NATIVE_ARGMAX" : c->kind == 2 ? "M6_NATIVE_WMMA" : "M6_NATIVE_STAGE2";
         pr_info("%s_BEGIN bytes=%u cubin=%s\n", tag, total, c->source);
-        if (result_slot >= ARRAY_SIZE(native_results) || native_result_live[result_slot] || total > 65536)
+        if (result_slot >= ARRAY_SIZE(native_results) || native_result_live[result_slot] || total > ((c->kind == 7 || c->kind == 8) ? 524544 : 65536))
             return -EINVAL;
         rc = mos_role_ram_alloc(0, ALIGN(total, 4096), 4096, &native_results[result_slot]);
         if (rc) return rc;
@@ -413,9 +413,11 @@ static int run_case(struct native_run *r, const struct native_case *c) {
      * any error above retains all storage/leases until device-reset recovery. */
     rc = retire(r); if (rc) return rc;
     rc = mos_role_object_free(stage_id);
+    if (!rc && (c->kind == 7 || c->kind == 8))
+        pr_info("M7_FORWARD_RETIRED slot=%u kind=0 release=%u compute_fenced=1 mmu_fenced=1\n",result_slot,final_release);
     if (!rc && c->kind == 6)
         pr_info("M7_OPTIMIZER_RETIRED slot=%u kind=0 release=%u compute_fenced=1 mmu_fenced=1\n", result_slot, final_release);
-    if (!rc && c->result_slot && c->kind != 6)
+    if (!rc && c->result_slot && c->kind != 6 && c->kind != 7 && c->kind != 8)
         pr_info("M7_GRADIENT_RETIRED slot=%u kind=3 release=%u compute_fenced=1 mmu_fenced=1\n",
                 result_slot, final_release);
     pr_info("M6_NATIVE_TIME kind=%u allocate_ns=%llu pack_ns=%llu upload_ns=%llu "

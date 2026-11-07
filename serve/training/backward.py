@@ -303,8 +303,8 @@ def cuda(root, manifest, api, fixtures):
     )
 
 
-def emit_header(root, manifest, lines):
-    cases = validate(root, manifest)
+def emit_header(root, manifest, lines, cases=None):
+    cases = validate(root, manifest) if cases is None else cases
     declarations = []
     for case in cases:
         slot = case["slot"]
@@ -338,14 +338,16 @@ def emit_header(root, manifest, lines):
     return cases
 
 
-def compare(root, manifest, oracle, output_dir):
-    cases = validate(root, manifest)
+def compare(
+    root, manifest, oracle, output_dir, *, cases=None, retirement="M7_GRADIENT_RETIRED", kind=3
+):
+    cases = validate(root, manifest) if cases is None else cases
     if not oracle.get("pass_") or oracle.get("count") != len(cases):
         raise AssertionError("Incomplete CUDA backward oracle")
     directory = Path(output_dir)
     log = (directory / "eval-boot.log").read_text(errors="replace")
     retired = re.findall(
-        r"M7_GRADIENT_RETIRED slot=(\d+) kind=3 release=([1-9][0-9]*) compute_fenced=1 mmu_fenced=1",
+        rf"{retirement} slot=(\d+) kind={kind} release=([1-9][0-9]*) compute_fenced=1 mmu_fenced=1",
         log,
     )
     if len(retired) != len(cases) or {int(slot) for slot, _ in retired} != {
