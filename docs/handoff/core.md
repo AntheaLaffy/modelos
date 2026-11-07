@@ -1203,8 +1203,9 @@ hardware batch will cover graph/busy/model-tail changes; no duplicateGPU.
 ### Full default graph-port regression PASS; real Flash-Next control relocation
 
 core-window-input-put-cpu/GPU-r1 and core-graph-port-cpu/GPU-r1 bothPASS.
-Canonical captured/native16644 tokens each, source16644+243,33 private objects
-each parking direction. Raw per-job receipts/index carry actual runtime commits,
+Canonical captured/native16644 tokens each, source16644+243. Window-input-put
+parked33 private objects/direction (1933717504B); graph-port parked32/direction
+(1933709312B) after concurrent native preparation reuse. Raw receipts/index carry runtime commits,
 bytes and sampled RSS. Final graph-port ELF retains18 Instance+21 offload=39
 public APIs. This is default regression and linking, NOT actual full Flash-Next.
 
@@ -1244,3 +1245,11 @@ Consider pairing/validating private-root scope to let ModelOS reserve additional
 Image VA spans while preserving all existing mappings. This is implementation
 work, not an operator block; actual PTE/source bindings and callee/data closure
 still need proof. Do not restore25.1GB GPU/25.6GB CPU expert banks wholesale.
+
+
+QMD relocation post-push unit80+Rust PASS, canonical build and CPU suite PASS.
+Final ELF retains18 Instance+23 offload=41 APIs; proof
+/workspaces/core/qmd-control-exports-r1.json. Default GPU suite still running
+under post-qmd-control-r1; no real full Flash-Next graph launch claimed.
+Only own queuedGPU is core-qmd-control-gpu-r1; wrapper will write .exit on
+all outcomes. Keep current model-data/VA binding task active after it finishes.
