@@ -1494,3 +1494,13 @@ CB-bank updates are in stream writes (RM-managed GPU/driver updates), so do
 not assume the existing host journal fully constructs their live parameters.
 Only bank15 currently has a common observed version. Need typed per-template
 CB initialization and actual dynamic parameter rules before launching Flash.
+
+Data Image R1 canonical build/final ABI PASS, CPU FAIL before GPU submission:
+boot's eighth source occupied resident slot7, and offload_ple_probe still
+reserved scratch7. ROLE_GPU_IMAGE_ERROR -5 followed the successful expert
+probe. The source0/source1 bindings do NOT namespace the global resident
+slot array; my earlier handoff saying slot7 could safely be shared was wrong.
+Consume main's f147a7bb independent scratch8 (9 slots), bfb309f5 lifetime
+fixture cleanup and89ea3460 invalid-slot fixture update. No duplicate fix.
+R2 will reuse the same immutable kind8 disk with code-only build, then CPU
+and ONE GPU core-data-image-{cpu,gpu}-r2. Do not call R1 a GPU failure.
