@@ -144,7 +144,7 @@ async def main():
             # Each B1 original-worker request is untimed and independent of
             # the measured cohort. Observer IDs remain an explicit boundary.
             for item in cell:
-                reference = await cohort([item])
+                reference = await cohort([item], require_counter=manifest['kind']!='quality')
                 references.append(reference['requests'][0])
             (a.out/f'original-worker-{len(rows)}.json').write_text(json.dumps(references)+'\n')
         for repeat in range(a.repeats):
@@ -171,6 +171,7 @@ async def main():
             selected_rows = quality_rows.setdefault(item['file'], [])
             selected_rows.append({'input_ids': item['input_ids'], 'result': result, 'expected': item['expected'],
                 'correct': bool(match and match[0] == item['expected']),
+                'exact_original_worker': row.get('exact_original_worker', False),
                 'exact': result['output_ids'] == item['reference_output_ids'],
                 'reference_output_ids': item['reference_output_ids']})
             (a.out/item['file']).write_text(json.dumps({'records': selected_rows,

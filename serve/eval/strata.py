@@ -13,7 +13,7 @@ import subprocess
 import time
 import urllib.request
 
-from serve.eval.artifacts import freeze_perf
+from serve.eval.artifacts import freeze_perf, snapshot_file
 from serve.eval.guest import launch, client_affinity, vendor, STOP
 from serve.eval.process import client_group
 from serve.eval.result import save
@@ -29,7 +29,20 @@ def freeze(config, storage, job):
     if model.get("quant") != "IQ3_S" or Path(model["disk"]).resolve() != Path(runtime["disk"]):
         raise ValueError("Q4 requires the actual Qwen3.8-Flash-Next IQ3_S pack")
     client = freeze_perf(config["client"], storage, job, require_corpus=False)
-    return dict(runtime, client=client, producer_commit=config["producer_commit"])
+    result = dict(runtime, client=client, producer_commit=config["producer_commit"])
+    if config.get("quality"):
+        quality = config["quality"]
+        references = {}
+        for name in ("quality.json", "generation-quality.json"):
+            path = Path(quality["directory"]) / name
+            if path.stat().st_size > 1 << 20:
+                raise ValueError("Unexpectedly large quality reference")
+            data = json.loads(path.read_text())
+            if data.get("variant") != "bf16" or len(data.get("records", [])) != 12:
+                raise ValueError("Q4 requires both twelve-case BF16 references")
+            references[name] = snapshot_file(path, storage / name, immutable=True)
+        result["quality"] = dict(quality, references=references)
+    return result
 
 
 def execute(job, config):
@@ -39,15 +52,24 @@ def execute(job, config):
     source = Path(__file__).resolve().parents[1] / "core"
     for name in ("strata-bench.py", "strata-http-hook.py", "strata-http-client.py"):
         shutil.copy2(source / name, root / ("bench.py" if name == "strata-bench.py" else name))
+    quality = config.get("quality")
+    if quality:
+        references = root / "reference"
+        references.mkdir()
+        for name, path in quality["references"].items():
+            shutil.copy2(path, references / name)
     command = [
         str(Path("/workspaces") / PYTHON), "/out/bench.py",
         "--state", "/workspaces/state", "--out", "/out",
-        "--model-config", "/workspaces/model-config.json", "--mode", "http",
+        "--model-config", "/workspaces/model-config.json", "--mode", "http-quality" if quality else "http",
         "--resident-required", "--headroom-gib", "0.5", "--prefill", "512",
         "--slots", "4", "--slot-context", "8192", "--context", "8192",
     ]
-    for shape in SHAPES:
-        command += ["--shape", ":".join(map(str, shape))]
+    if quality:
+        command += ["--reference-dir", "/out/reference"]
+    else:
+        for shape in SHAPES:
+            command += ["--shape", ":".join(map(str, shape))]
     (root / "guest.sh").write_text(
         "set -euo pipefail\nulimit -c 0\nulimit -l unlimited\n"
         "export HOME=/tmp/baseline-home TMPDIR=/tmp PYTHONDONTWRITEBYTECODE=1\n"
@@ -90,7 +112,7 @@ def execute(job, config):
                 with (root / "client.log").open("w") as log, client_affinity():
                     client = [config["client"]["python"], str(root / "strata-http-client.py"),
                               "--out", str(root), "--url", f"http://{vm.host}:8095",
-                              "--repeats", "3", "--exact-reference"]
+                              "--repeats", "1" if quality else "3", "--exact-reference"]
                     with client_group(client, stdout=log, stderr=subprocess.STDOUT) as child:
                         deadline = time.monotonic() + 1800
                         while child.poll() is None:
@@ -99,19 +121,32 @@ def execute(job, config):
                             time.sleep(.1)
                         if child.returncode:
                             raise RuntimeError("Strata HTTP client gate failed; see client.log")
-                rows = json.loads((root / "http-matrix.json").read_text())
-                if len(rows) != len(SHAPES) * 3:
-                    raise ValueError("Incomplete Q4 three-repeat matrix")
-                for shape in SHAPES:
-                    cells = [r for r in rows if (r["prompt_tokens"], r["output_tokens_each"], r["clients"]) == shape]
-                    if len(cells) != 3 or not all(r["exact_original_worker"] for r in cells):
-                        raise ValueError("Q4 independent original-worker exact gate failed")
-                    if any(r["expert_file_read_MB_delta"] != 0 for r in cells):
-                        raise ValueError("Q4 routed experts read from files")
-                result.update(pass_=True, rows=rows, launcher=str(root / "launcher.json"),
-                              source_runtime=str(bundle), model_pack=str(disk),
-                              producer_commit=config["producer_commit"],
-                              quality="not_run; separate BF16/integer quality gate still required")
+                result.update(launcher=str(root / "launcher.json"), source_runtime=str(bundle),
+                              model_pack=str(disk), producer_commit=config["producer_commit"])
+                if quality:
+                    checked = {}
+                    for name in ("quality.json", "generation-quality.json"):
+                        data = json.loads((root / name).read_text())
+                        records = data["records"]
+                        if len(records) != 12 or not all(r["exact_original_worker"] for r in records):
+                            raise ValueError("Incomplete Q4 twelve-case quality/original-worker gate")
+                        checked[name] = dict(cases=len(records), exact_bf16=sum(r["exact"] for r in records),
+                            integer_correct=sum(r["correct"] for r in records),
+                            reference=str(root / "reference" / name), result=str(root / name))
+                    result.update(pass_=True, quality=checked, reference_provenance=quality,
+                        boundary="Strata production chat HTTP/SSE over canonical tap/vhost; C1 with batch disabled for EOG logit bans, same BF16 prompt IDs; twelve integer QA and twelve sixteen-token generation cases. Exact own original-worker IDs/final HTTP text; native IDs from observer, not response; BF16 agreement and integer accuracy are measured, not forced to exact.")
+                else:
+                    rows = json.loads((root / "http-matrix.json").read_text())
+                    if len(rows) != len(SHAPES) * 3:
+                        raise ValueError("Incomplete Q4 three-repeat matrix")
+                    for shape in SHAPES:
+                        cells = [r for r in rows if (r["prompt_tokens"], r["output_tokens_each"], r["clients"]) == shape]
+                        if len(cells) != 3 or not all(r["exact_original_worker"] for r in cells):
+                            raise ValueError("Q4 independent original-worker exact gate failed")
+                        if any(r["expert_file_read_MB_delta"] != 0 for r in cells):
+                            raise ValueError("Q4 routed experts read from files")
+                    result.update(pass_=True, rows=rows,
+                                  quality="not_run; separate BF16/integer quality gate still required")
     except BaseException as error:
         result["error"] = repr(error)
         raise
