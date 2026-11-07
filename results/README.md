@@ -663,3 +663,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-compact-frames-native-B1`: {"latency_median_ms":213.41648901579902,"latency_min_ms":212.9373139468953,"latency_max_ms":342.3942189547233}; 128/128 complete upstream-client HTTP/SSE; exact IDs/final text/terminal/per-token SSE; five uninstrumented repeats, diagnostic samples excluded; raw `/workspaces/modelos/jobs/perfaudit-compact-perf-20261107-r1/done.json`; runtime84cbabb8, framework84cbabb8.
 
 - `perfaudit-20261107-compact-frames-native-B64`: {"latency_median_ms":446.500021032989,"latency_min_ms":445.7415830111131,"latency_max_ms":456.9295510300435}; 128/128 complete upstream-client HTTP/SSE; exact IDs/final text/terminal/per-token SSE; five uninstrumented repeats, diagnostic samples excluded; raw `/workspaces/modelos/jobs/perfaudit-compact-perf-20261107-r1/done.json`; runtime84cbabb8, framework84cbabb8.
+
+- `perfaudit-20261107-shared-capacity-pre-start-disk`: pre-start free86271512576 bytes, required86500000000 bytes to preserve guest snapshot headroom; no job started/no performance sample; raw `/workspaces/perfaudit/native-2026-11-07/shared-r1-admission.json`.
