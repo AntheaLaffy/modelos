@@ -251,7 +251,8 @@ def supervise(job, command, *, budget_mib, host_mib=8192, env=None, cwd=None):
     own_descendants()
     job = Path(job)
     group, report = job_cgroup(budget_mib * MIB)
-    report.update(budget_bytes=budget_mib * MIB, host_budget_bytes=host_mib * MIB,
+    report.update(host_cpus=sorted(os.sched_getaffinity(0)),
+                  budget_bytes=budget_mib * MIB, host_budget_bytes=host_mib * MIB,
                   peak_tree_rss_bytes=0, peak_host_rss_bytes=0, peak_guest_rss_bytes=0,
                   interval_ms=100, samples=0,
                   boundary="sum of process RSS; shared pages counted conservatively; QEMU RAM included")

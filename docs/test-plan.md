@@ -73,7 +73,8 @@ the reported RSS-watchdog fallback, rather than claiming a kernel RSS limit.
 
 The supervisor samples each process's RSS, anonymous RSS and virtual size
 every100ms into `process-rss.jsonl`; `memory.json` retains the budget, per-process
-peaks, return status and cgroup/fallback evidence. It reaps the entire job tree,
+peaks, return status and cgroup/fallback evidence. Supervision and preparation
+use the existing20–23 host CPU affinity, recorded in the memory receipt. It reaps the entire job tree,
 including clients in separate sessions, on a budget failure. Host workers
 also inherit an8GiB address-space ceiling, which rejects a single oversized
 allocation immediately. Only the shared QEMU launcher lifts that address-space
