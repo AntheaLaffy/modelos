@@ -201,9 +201,8 @@ def gpu_management(host, cases, request, paths=()):
         assert unloaded["objects"] < loaded["objects"]
         assert sum(unloaded["bytes"]["vram"]) < sum(loaded["bytes"]["vram"])
         control(host, "load")
-        restored = wait_state(host, "ready")
-        assert restored["objects"] == loaded["objects"]
-        assert restored["bytes"] == loaded["bytes"]
+        ready = wait_state(host, "ready")
+        assert ready["objects"] == loaded["objects"]
         checked = {}
         for path in paths or [None]:
             if path is not None:
@@ -217,7 +216,12 @@ def gpu_management(host, cases, request, paths=()):
             rows = [request(host, case) for case in cases]
             exact_after_reload.extend(rows)
             checked[path or "default"] = rows
-        cycles.append(dict(cycle=cycle, unloaded=unloaded, restored=restored, paths=checked))
+        # Compare the same residency phase: native's first exact request
+        # promotes staged weights. Ready alone still owns their RAM backing.
+        restored = control(host)
+        assert restored["objects"] == loaded["objects"]
+        assert restored["bytes"] == loaded["bytes"]
+        cycles.append(dict(cycle=cycle, unloaded=unloaded, ready=ready, restored=restored, paths=checked))
     request(host, b64[0])
     after = [request(host, c) for _ in range(5) for c in b64]
     final = control(host)

@@ -555,6 +555,44 @@ except BlockingIOError:sys.exit(7)
             with self.assertRaises(AssertionError):
                 check(bad)
 
+    def test_gpu_reload_accounting_compares_after_real_request_promotion(self):
+        from tests import cpu
+
+        def exercise(leak=False):
+            state = dict(loaded=True, promoted=True, reloads=0)
+
+            def control(host, operation=None):
+                if operation == "unload":
+                    state["loaded"] = False
+                elif operation == "load":
+                    state.update(loaded=True, promoted=False, reloads=state["reloads"] + 1)
+                live = state["loaded"]
+                promoted = live and state["promoted"]
+                extra = 64 if leak and promoted and state["reloads"] else 0
+                return dict(
+                    live=0, queued=0, running=0, admitted=1, done=1,
+                    objects=2 if live else 0,
+                    bytes=dict(vram=[(2048 if promoted else 1024 if live else 0) + extra],
+                               ram=[128 if promoted else 1152 if live else 0]),
+                )
+
+            def request(host, case):
+                self.assertTrue(state["loaded"])
+                state["promoted"] = True
+                return dict(complete_ms=1)
+
+            with patch.object(cpu, "control", side_effect=control), patch.object(
+                cpu, "wait_state", side_effect=lambda host, expected: control(host)
+            ):
+                return cpu.gpu_management("guest", [dict(batch=64), dict(batch=64)], request)
+
+        row = exercise()
+        self.assertEqual(row["reloads"], 3)
+        self.assertNotEqual(row["cycles"][0]["ready"]["bytes"], row["loaded"]["bytes"])
+        self.assertEqual(row["restored"]["bytes"], row["loaded"]["bytes"])
+        with self.assertRaises(AssertionError):
+            exercise(leak=True)
+
     def test_hot_weight_residency_requires_real_fenced_promotion_without_demotion(self):
         import importlib
 
