@@ -21,7 +21,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
-from serve.eval.memory import Admission, QEMU_OVERHEAD_MIB
+from serve.eval.memory import Admission, QEMU_OVERHEAD_MIB, payload_memory_mib
 
 HOST_CPUS = set(range(20, 24))
 PROFILES = {"small": 8, "offload": 20, "cpu-only": 8}
@@ -352,7 +352,9 @@ class Guest:
                 and float(Path("/proc/loadavg").read_text().split()[0]) >= 0.5
             ):
                 raise SetupError("Final-run load gate: load1 must be below 0.5 before every guest")
-            self.memory_guard = Admission(self.memory_mib + QEMU_OVERHEAD_MIB, "guest").acquire()
+            loader_mib = payload_memory_mib(self.payload)
+            self.memory_guard = Admission(self.memory_mib + QEMU_OVERHEAD_MIB + loader_mib, "guest").acquire()
+            self.record["loader_memory_mib"] = loader_mib
             self.record["memory_admission"] = self.memory_guard.record
             self.tap = f"mev{os.getpid():x}"[:15]
             subprocess.run(["ip", "tuntap", "add", "dev", self.tap, "mode", "tap"], check=True)

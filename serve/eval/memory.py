@@ -19,6 +19,22 @@ MARGIN_MIB = 4096
 QEMU_OVERHEAD_MIB = 2048
 
 
+
+def payload_memory_mib(command):
+    """QEMU retains generic-loader ROM bytes in addition to guest RAM.
+
+    This is a stat-only bound on the pinned payload, not a read of model data.
+    Count each loader independently, including repeated use of one file.
+    """
+    total = 0
+    for option, value in zip(command, command[1:]):
+        if option == "-device" and value.startswith("loader,"):
+            fields = dict(part.split("=", 1) for part in value.split(",")[1:] if "=" in part)
+            if fields.get("file"):
+                total += Path(fields["file"]).stat().st_size
+    return (total + MIB - 1) // MIB
+
+
 def host_memory():
     values = {}
     for line in Path("/proc/meminfo").read_text().splitlines():

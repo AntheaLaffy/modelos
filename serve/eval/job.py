@@ -741,11 +741,17 @@ def supervise(job):
 
     request = json.loads((job / "submission.json").read_text())
     suite = request["suite"]
-    code, memory = bounded(
-        job,
-        [sys.executable, str(Path(__file__).resolve()), "prepare", str(job)],
-        budget_mib=(26624 if suite == "cpu" else 32768) + 2048,
-    )
+    loader_mib = 0
+    if suite == "perf" and request.get("config"):
+        from serve.eval.memory import payload_memory_mib
+        try:
+            config = json.loads(Path(request["config"]).read_text())
+            loader_mib = payload_memory_mib(config.get("payload", []))
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass  # The bounded preparation worker records malformed/missing inputs.
+    code, memory = bounded(job, [sys.executable, str(Path(__file__).resolve()), "prepare", str(job)],
+                           budget_mib=(26624 if suite == "cpu" else 32768) + 2048 + loader_mib)
+    memory["loader_memory_mib"] = loader_mib
     marker = job / "done.json"
     worker_marker = job / "worker-done.json"
     r = (
