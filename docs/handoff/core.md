@@ -1342,3 +1342,68 @@ The disk floor in wake.md is now40GB (21:45); sufficient headroom allows an
 actual program segment in the same canonical Image without another disk API.
 Next: load/map the20 actual program objects through existing Image Moves and
 exact VA leases, then complete data/parameters and real48-layer graph/HTTP.
+
+
+### Canonical actual program activation and fresh Flash-Next data sources
+
+ab225b79/af426dd8 add the ACTUAL20 program banks to the one canonical Image as
+cold kind7/physical0. Existing kind6 default native input remains independent.
+Image slot lookup, restore/poll/acquire/put/release reuse the SAME Move/CPU port;
+no additional disk driver, VM profile or standalone runner. Per-Instance
+mos_program_image_start/poll/retire copies at most64KiB per owner poll into
+Program RAM objects, acquires real original-VA leases, and fences every MMU
+mapping. Source RAM releases only after all copies. Ordinary failure can retire
+known leases; unknown publication retains everything. Caller must fence GPU
+users before retiring. Sanitizer tests exercise delayed source/MMU fences,
+exact copies, rejection cleanup, and uncertain publication retention.
+
+The canonical boot gate invokes that production activation on the real input,
+checks live first/last-page translations for every alias, retires through real
+MMU fences and requires exactly41943040 program RAM bytes freed. This is only
+program-object binding; no shader/full-model arithmetic or Model2 acceptance.
+
+R1 unit82+Rust passed but C build lacked m3_gpu_root/translate declarations;
+d74c1a2d fixed the include. R2 build completed but public ELF check found3 APIs
+localized;06b2ed4a adds the same used/retain/default-visibility attributes as
+existing graph APIs. Neither submitted CPU/GPU. R3 unit82+Rust PASS; current
+/workspaces/core/post-program-image-r3.sh does build/final ABI/CPU/ONE GPU.
+Actual jobs are core-program-image-cpu-r3/gpu-r3. Wait for
+/workspaces/core/post-program-image-r3.exit. Proof after GPU: program-image-gate.json.
+Frozen program-image-inputs-r1.json preserves the already produced plan-image-r1
+numerical input for this ABI fix; main defaults are not reverted.
+
+12143385 prepares FRESH initial model data, rather than retained activations.
+/workspaces/core/flash-initial-objects-r1/{image.json,raw.bin} covers exact
+engine-owned initial CUDA/VMM ranges:389 allocations,7520911780B total,
+543482912B raw,4932698112B immutable pack references,2044730756B recorded zeros.
+Expert bank identities derive from the actual tier_map, not size/address
+guesses:311/312 excluded (25105408000+25648844800B). ALL7.52GB independently
+resolved through ImageReader and byte-compared in64KiB chunks PASS, proof
+/workspaces/core/fresh-data-source-proof-r1.json (2073 physical source spans).
+No weight-bank host shadow or duplicate pack. Initial-only range coverage,
+original host_bank/bank_offset and every alias are preserved. Unspecified
+driver/padding bytes are NOT initialized, and late scratch needs its actual
+producer/initialization contract; do not invent zeros or seed live snapshots.
+
+d0b7d5b3 inverts the ADMITTED source catalog to attach exact logical positions
+for the existing source1 Move view. /workspaces/core/fresh-data-logical-r1.json
+has2092 spans, exact physical roundtrips and the same raw.bin by fixed reference;
+no additional payload copied. It retains physical provenance and records the
+catalog identity. This lets a future initializer use the existing serialized
+source1 scratch Move/CPU copy mechanism, rather than invent another reader.
+Source0 OS Image slots and source1 expert scratch slots are distinct bindings.
+
+NEXT: finish actual runtime data/parameter initialization and aliases using
+these prepared initial sources; program source kind7 is present, kind8 for
+the raw initializer and a per-Instance data Step still need implementation.
+Current8-segment capacity permits kind8 but image.c currently accepts up to7;
+make any extension deliberate. GPU mapping metadata is still128 entries vs
+389 source allocation identities: first coalesce host-bank aliases and count
+actual GPU views, then size metadata appropriately (not a VRAM/placement claim).
+Preserve typed driver/CB/source data closure and live flag/counter reset rules.
+The graph's actual CPU/GPU routing/placement and key2 Instance+tokenizer/HTTP
+are still OPEN. Programs can start RAM-resident for functional binding; no
+actual SYS instruction-fetch/full forward is claimed by a PTE-only check.
+Then full48-layer128/128C1 pair and activation besideQwen3-0.6B, Q3/Q4,6/9/11.
+Six old Linux branches were already archived/removed earlier; see maintenance
+report, do not repeat. Both GPU paths stay. wake.md21:45 now sets40GB floor.
