@@ -5,9 +5,10 @@ import time
 import zlib
 
 from serve.eval.guest import launch
+from serve.boot.disk import prepare
 
 
-def negative_images(job, disk, nvme=False):
+def negative_images(job, disk):
     with disk.open("rb") as stream:
         original = stream.read(512)
     assert original[:8] == b"MOSGPU01", "Negative tests require the canonical image format"
@@ -25,6 +26,7 @@ def negative_images(job, disk, nvme=False):
         root = job / ("reject-" + case)
         root.mkdir()
         bad = disk.parent / (job.name + "-" + case + ".raw")
+        boot_disk = bad.with_suffix(".efi.raw")
         if case == "header-crc":
             data[0] ^= 1
         elif case == "overlap":
@@ -67,20 +69,23 @@ def negative_images(job, disk, nvme=False):
                         source.seek(at)
                         output.seek(at)
                         output.write(bytes([source.read(1)[0] ^ 1]))
+            prepare(job / "bzImage", boot_disk, None if case == "no-disk" else bad)
             with launch(
-                ["qemu-system-x86_64", "-kernel", str(job / "bzImage"), "-append", "nokaslr"],
+                ["qemu-system-x86_64"],
                 root,
                 profile="cpu-only",
                 gpu=False,
-                timing_disk=bad,
+                timing_disk=boot_disk,
                 no_disk=case == "no-disk",
-                nvme=nvme,
+                firmware_disk=boot_disk,
+                nvme=True,
             ) as vm:
                 assert vm.guard is None and not vm.gpu
                 if case == "no-disk":
                     assert vm.disk is None
                     assert not any("virtio-blk-pci" in arg for arg in vm.args)
                 assert not any("vfio-pci" in arg or "loader," in arg for arg in vm.args)
+                assert not any(arg in ("-kernel", "-initrd", "-append") for arg in vm.args)
                 deadline = time.monotonic() + 20
                 while time.monotonic() < deadline:
                     log = (root / "eval-boot.log").read_text(errors="replace")
@@ -98,4 +103,5 @@ def negative_images(job, disk, nvme=False):
                 results.append(dict(case=case, rejected_before_text=True))
         finally:
             bad.unlink(missing_ok=True)
+            boot_disk.unlink(missing_ok=True)
     return results

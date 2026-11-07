@@ -453,18 +453,32 @@ except BlockingIOError:sys.exit(7)
             self.assertIn("PYTHONDONTWRITEBYTECODE=1", script)
 
     def test_native_source_oracle_dependencies_are_in_the_frozen_job(self):
-        for inputs in [dict(native_kernel=dict(rotary_oracle=True)), dict(build=dict(source_native=True))]:
+        for inputs in [
+            dict(native_kernel=dict(rotary_oracle=True)),
+            dict(build=dict(source_native=True)),
+        ]:
             with self.subTest(inputs=inputs), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 with patch.object(job.subprocess, "call", return_value=0):
                     self.assertEqual(job.enqueue(root, inputs, True, "fixture"), 0)
                 frozen = json.loads((root / "inputs.json").read_text())
-                for name in ["serve/gpu-native/gpu.py", "serve/gpu-native/model_oracle.py", "serve/eval/baselines.py"]:
+                for name in [
+                    "serve/gpu-native/gpu.py",
+                    "serve/gpu-native/model_oracle.py",
+                    "serve/eval/baselines.py",
+                ]:
                     self.assertIn(name, frozen["source_sha256"])
-                    self.assertEqual(job.digest(root / "source" / name), frozen["source_sha256"][name])
+                    self.assertEqual(
+                        job.digest(root / "source" / name), frozen["source_sha256"][name]
+                    )
                 subprocess.run(
-                    [sys.executable, "-c", "import importlib; importlib.import_module('serve.gpu-native.gpu')"],
-                    cwd=root / "source", check=True,
+                    [
+                        sys.executable,
+                        "-c",
+                        "import importlib; importlib.import_module('serve.gpu-native.gpu')",
+                    ],
+                    cwd=root / "source",
+                    check=True,
                 )
 
     def test_source_cuda_rotary_input_requires_exact_recipe_extent_and_bytes(self):
@@ -1734,11 +1748,16 @@ except BlockingIOError:sys.exit(7)
                 patch.object(job, "DISK_BASE", root / "owned"),
                 patch.object(Path, "is_relative_to", return_value=True),
                 patch.object(job.subprocess, "call", return_value=0),
+                patch(
+                    "serve.boot.disk.prepare", side_effect=lambda kernel, output, image: image
+                ) as boot_media,
             ):
                 self.assertEqual(
                     job.submit(output, "gpu", wait=True, build_dir=build, config=config), 0
                 )
             inputs = json.loads((output / "inputs.json").read_text())
+            boot_media.assert_called_once()
+            self.assertTrue(inputs["uefi"] and inputs["nvme"])
             self.assertNotIn("capabilities", inputs)
             self.assertIn("serve/offload/oracle.py", inputs["source_sha256"])
             self.assertEqual(Path(inputs["offload_oracle"]["disk"]).read_bytes(), b"original-pack")

@@ -2,7 +2,10 @@
 
 Current merge contract, 2026-11-05. The [design](design.md) and
 [evaluation plan, sections 2 and 6](osdi/plan.md) govern. There is one build,
-one test entry point, one VM launcher and one GPU queue. The
+one test entry point, one VM launcher and one GPU queue. CPU, GPU and ModelOS
+perf boot the same EFI-stub kernel and Image from a GPT NVMe disk with an ESP
+through OVMF. The polled NVMe driver reads the Image; there is no canonical
+`-kernel`/loader alternative. `dosfstools` and `mtools` must be on PATH. The
 [old test plan](../experiments/testing/legacy-test-plan.md) describes retired
 profiles; its passes do not qualify the merged system.
 
@@ -35,7 +38,8 @@ bytes match the independent retained source-engine inputs. This component gate i
 `cpu --loss 5` adds the old 5% netem loss check and requires observed drops.
 The six rejection cases use the current MOSGPU01 header: header CRC, payload
 CRC, arena/segment overlap, outside RAM, outside direct map, and absent disk.
-They use sparse local files rather than copying a GPU payload per case.
+They stage sparse corrupted payloads on NVMe GPT/ESP media; the missing-Image
+case boots an ESP without an Image partition.
 An additional corrupted expert payload must be rejected before any production
 expert arithmetic begins, including inside the disk-to-CPU activation Step.
 The launcher is instrumented to reject any GPU PCI access during CPU checks.

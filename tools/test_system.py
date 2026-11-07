@@ -25,15 +25,7 @@ def main():
     parser.add_argument("--config", type=Path, help="Perf manifest; see docs/test-plan.md")
     parser.add_argument("--wait", action="store_true", help="Foreground execution for CI")
     parser.add_argument("--loss", type=float, default=0, help="CPU TCP netem loss percentage")
-    parser.add_argument(
-        "--uefi", action="store_true", help="Boot the same image from a NVMe ESP"
-    )
-    parser.add_argument(
-        "--nvme", action="store_true", help="CPU: read the Image through the polled NVMe driver"
-    )
     args = parser.parse_args()
-    if (args.uefi or args.nvme) and args.suite not in ("cpu", "gpu"):
-        parser.error("Firmware/storage qualification requires cpu or gpu")
     if args.suite != "unit":
         from serve.eval.job import submit
 
@@ -44,8 +36,6 @@ def main():
             build_dir=args.build,
             config=args.config,
             loss=args.loss,
-            uefi=args.uefi,
-            nvme=args.nvme or args.uefi,
         )
     base = Path("/workspaces/modelos/results")
     base.mkdir(exist_ok=True)

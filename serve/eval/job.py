@@ -162,7 +162,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
     try:
         kernel = job / "bzImage" if role else CURRENT / "bzImage"
         if role:
-            command = ["qemu-system-x86_64", "-kernel", str(kernel), "-append", "nokaslr"]
+            command = ["qemu-system-x86_64"]
             disk = Path(json.loads((job / "inputs.json").read_text())["build"]["disk"])
             files = [kernel, disk]
         else:
@@ -194,8 +194,8 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
         if cold:
             r["cold_files"] = [evict(p) for p in files]
         boot = json.loads((job / "inputs.json").read_text())
-        firmware_disk = disk if boot.get("uefi") else None
-        timing_disk, nvme = disk, boot.get("nvme", False)
+        firmware_disk = disk if role else None
+        timing_disk, nvme = disk, role
         if boot_adapter:
             if not cpu or not boot.get("uefi"):
                 raise ValueError("The separate boot-device fixture is CPU/UEFI-only")
@@ -204,7 +204,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
             timing_pin = digest(timing_disk)
             nvme = False
         with launch(
-            ["qemu-system-x86_64"] if boot.get("uefi") else command,
+            command,
             root,
             profile="cpu-only" if cpu else "small",
             timing_disk=timing_disk,
@@ -254,14 +254,18 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 r["admission_rejection"] = importlib.import_module(
                     "serve.gpu-native.gpu"
                 ).admission_check(vm, ORACLE.cases)
-            r["image_ram"] = [
-                dict(physical=int(p, 16), bytes=int(n), reserved=bool(int(reserved)))
-                for p, n, reserved in re.findall(
-                    r"ROLE_IMAGE_RAM physical=0x([0-9a-f]+) bytes=(\d+) reserved=([01]) e820_ram=1", log
-                )
-            ]
-            for physical, size in [(0x40000000, 512 << 20), (0x400000000, 2 << 30)]:
-                assert dict(physical=physical, bytes=size, reserved=True) in r["image_ram"], "Missing fixed bring-up RAM reservation"
+            if role:
+                r["image_ram"] = [
+                    dict(physical=int(p, 16), bytes=int(n), reserved=bool(int(reserved)))
+                    for p, n, reserved in re.findall(
+                        r"ROLE_IMAGE_RAM physical=0x([0-9a-f]+) bytes=(\d+) reserved=([01]) e820_ram=1",
+                        log,
+                    )
+                ]
+                for physical, size in [(0x40000000, 512 << 20), (0x400000000, 2 << 30)]:
+                    assert dict(physical=physical, bytes=size, reserved=True) in r["image_ram"], (
+                        "Missing fixed bring-up RAM reservation"
+                    )
             r["qemu_to_ready_s"] = (ready - r["qemu_start_monotonic_ns"]) / 1e9
             r["resume_to_ready_s"] = (ready - r["resume_monotonic_ns"]) / 1e9
             cases = (
@@ -552,7 +556,6 @@ def run(job):
                         r["negative_images"] = negative_images(
                             job,
                             Path(inputs["build"].get("raw_disk", inputs["build"]["disk"])),
-                            nvme=inputs.get("nvme", False),
                         )
                 if digest(inputs["build"]["disk"]) != inputs["disk_sha256"]:
                     raise RuntimeError("Job disk changed during execution")
@@ -603,11 +606,16 @@ def enqueue(job, inputs, wait, commit):
         "tests/image.py",
         "tests/owner.py",
         "tests/test_boundary.py",
+        "serve/boot/disk.py",
     ]
     if inputs.get("training_reference"):
-        names += ["serve/training/reference.py", "serve/training/job.py",
-                  "serve/training/recipe.json", "serve/training/text.txt",
-                  "serve/eval/baselines.py"]
+        names += [
+            "serve/training/reference.py",
+            "serve/training/job.py",
+            "serve/training/recipe.json",
+            "serve/training/text.txt",
+            "serve/eval/baselines.py",
+        ]
     native_inputs = inputs.get("native_kernel", {})
     if native_inputs or inputs.get("build", {}).get("source_native"):
         names += [
@@ -664,15 +672,13 @@ def enqueue(job, inputs, wait, commit):
     return 0
 
 
-def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, uefi=False, nvme=False):
+def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
     # Offline GPU producers use the same gpu entry point and queue, before a
     # serving image exists. Their pinned manifest identifies input production.
     if suite == "gpu" and config is not None and json.loads(config.read_text()).get("format") in (
         "modelos-native-producer-v1", "modelos-captured-producer-v1"
     ):
         suite = "producer"
-    if (uefi or nvme) and suite not in ("cpu", "gpu"):
-        raise ValueError("Firmware/storage qualification requires cpu or gpu")
     if not 0 <= loss <= 100:
         raise ValueError("loss must be a percentage")
     BASE.mkdir(parents=True, exist_ok=True)
@@ -712,6 +718,16 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, uefi
                 native_producer=freeze(json.loads(config.read_text()), owned_storage),
             )
             return enqueue(job, inputs, wait, r["repo_commit"])
+        perf_config = None
+        if suite == "perf":
+            if config is None:
+                raise ValueError("perf requires --config MANIFEST; see docs/test-plan.md")
+            perf_config = json.loads(config.read_text())
+            if perf_config["engine"] == "modelos" and (
+                perf_config.get("payload") or perf_config.get("disk")
+            ):
+                raise ValueError("ModelOS perf boots the canonical build from its NVMe ESP")
+        uefi = suite in ("cpu", "gpu") or bool(perf_config and perf_config["engine"] == "modelos")
         build_dir = build_dir.resolve()
         build = json.loads((build_dir / "build-done.json").read_text())
         if not build["pass_"]:
@@ -745,7 +761,7 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, uefi
             frozen_sha = digest(boot_disk)
         inputs = dict(
             uefi=uefi,
-            nvme=nvme or uefi,
+            nvme=uefi,
             suite=suite,
             build=build,
             disk_sha256=frozen_sha,
@@ -758,9 +774,7 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, uefi
             oracle_provenance=build.get("oracle_provenance"),
         )
         if suite == "perf":
-            if config is None:
-                raise ValueError("perf requires --config MANIFEST; see docs/test-plan.md")
-            inputs["perf"] = freeze_perf(json.loads(config.read_text()), owned_storage, job)
+            inputs["perf"] = freeze_perf(perf_config, owned_storage, job)
         if suite == "gpu" and config is not None:
             capabilities = json.loads(config.read_text())
             training_config = capabilities.pop("training_reference", None)
@@ -783,7 +797,9 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, uefi
 
                 native = importlib.import_module("serve.gpu-native.gpu")
                 inputs["native_kernel"] = native.freeze(native_config, owned_storage)
-            if capabilities or (native_config is None and offload_config is None and training_config is None):
+            if capabilities or (
+                native_config is None and offload_config is None and training_config is None
+            ):
                 inputs["capabilities"] = freeze_capabilities(capabilities, owned_storage, job)
         return enqueue(job, inputs, wait, r["repo_commit"])
     except BaseException as error:

@@ -118,20 +118,17 @@ def guest(job):
                 if child.poll() is not None or time.monotonic() > deadline:
                     raise RuntimeError("Pinned client failed initialization; see client.log")
                 time.sleep(0.1)
-            payload = cfg.get("payload") or [
-                "qemu-system-x86_64",
-                "-kernel",
-                str(job / "bzImage"),
-                "-append",
-                "nokaslr",
-            ]
-            disk = Path(cfg.get("disk", inputs["build"]["disk"]))
+            modelos = cfg["engine"] == "modelos"
+            payload = ["qemu-system-x86_64"] if modelos else cfg["payload"]
+            disk = Path(inputs["build"]["disk"] if modelos else cfg["disk"])
             with launch(
                 payload,
                 job / "guest",
                 profile=cfg.get("profile", "small"),
                 timing_disk=disk,
                 lock_held=True,
+                firmware_disk=disk if modelos else None,
+                nvme=modelos,
             ) as vm:
                 base = f"http://{vm.host}:8000"
                 deadline = time.monotonic() + 600

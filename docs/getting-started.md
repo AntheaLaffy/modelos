@@ -14,7 +14,8 @@ missing capture products remain explicit blockers. See the
 
 Use Linux x86-64 with Rust 1.98.1 plus rust-src, the x86_64-unknown-none target,
 Clang/LLVM 19, LLD, make/binutils, flex, bison, bc, libelf/libssl development
-headers and Python. VM suites need QEMU/KVM, OVMF, tap and vhost-net access.
+headers and Python. VM suites need QEMU/KVM, OVMF, dosfstools, mtools, tap
+and vhost-net access.
 GPU suites additionally need the frozen VFIO devices and the shared GPU lock.
 Do not change the [evaluation setup](osdi/plan.md) or baseline tuning.
 
@@ -65,8 +66,10 @@ A successful build writes `build-done.json` in the output directory with kernel,
 kernel SHA-256, disk, repository commit and Linux commit. The kernel is
 `/workspaces/modelos/build/arch/x86/boot/bzImage`; its paired disk is
 `/workspaces/modelos/images/<sha256>.raw`, named in the manifest. Build output `image.raw` is a symlink,
-not another copy. Disk contents are loaded by the polled virtio-blk reader;
-never add QEMU loader devices for the ModelOS image. `--code-only` currently
+not another copy. Submission stages the same EFI-stub bzImage and Image on a
+GPT disk with an ESP. OVMF boots it from emulated NVMe; the polled NVMe reader
+loads the Image, without `-kernel` or QEMU loader injection. See
+[firmware boot and acceptance](../serve/boot/README.md). `--code-only` currently
 reuses the existing disk only after segment, placement, arena and disk hashes
 match. A stale or corrupt disk is rejected; there is no independent image/profile.
 
@@ -117,7 +120,7 @@ Every terminal job removes only its own submission directory. Cleanup receipts
 separate logical bytes removed from exclusive allocated blocks, so deleting a
 hardlink is never reported as freeing the original model's data blocks.
 
-`./modelos test cpu --uefi` also checks the same kernel with a separate read-only
+`./modelos test cpu` also checks the same kernel with a separate read-only
 virtio timing input and the existing NVMe boot/metadata adapter. The Image loader
 uses that adapter when the first medium has no MOSGPU01 signature; a recognized
 Image with bad CRC/geometry still fails. The probe repeats full CPU fixture
