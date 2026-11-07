@@ -47,8 +47,12 @@ def layout(weights, programs):
         raise ValueError("Unsupported native model input")
     config = weights["configuration"]
     expected = groups(config)
-    if config.get("max_position_embeddings") != 40960:
-        raise ValueError("Unsupported rotary-cache position bound")
+    # This compiled family serves sequences up to1152 positions and owns
+    # the qualified40960-row CUDA rotary cache. A checkpoint may declare a
+    # shorter maximum without changing those coefficients or its own config.
+    positions = config.get("max_position_embeddings")
+    if type(positions) is not int or not 1152 <= positions <= 40960:
+        raise ValueError("Model position bound does not fit the compiled sequence/cache")
     weight_bytes, program_bytes = (
         weights["payload"]["bytes"],
         programs["payload"]["bytes"],

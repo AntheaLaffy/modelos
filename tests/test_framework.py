@@ -1339,6 +1339,17 @@ except BlockingIOError:sys.exit(7)
             ],
         )
         image = image_layout(weight_meta, program_meta)
+        shorter = copy.deepcopy(weight_meta)
+        shorter["configuration"]["max_position_embeddings"] = 32768
+        admitted = image_layout(shorter, program_meta)
+        self.assertEqual(admitted, image)
+        self.assertEqual(shorter["configuration"]["max_position_embeddings"], 32768)
+        for bound in [1151, 40961, None, True]:
+            invalid = copy.deepcopy(weight_meta)
+            invalid["configuration"]["max_position_embeddings"] = bound
+            with self.subTest(position_bound=bound), self.assertRaises(ValueError):
+                image_layout(invalid, program_meta)
+
         self.assertEqual(
             (HEADER.size, len(image["tensors"]), len(image["programs"])), (216, 228, 29)
         )
