@@ -165,17 +165,19 @@ static void response(unsigned index, const char *json) {
     c->phase = RESPONSE;
     c->tx_final = true;
 }
-/* Control replies close the connection, so a rejected generate body or a
- * pipelined command can never be interpreted as a second control operation. */
+/* Empty-body controls share HTTP keep-alive with generation. The client may
+ * close first; repeated short commands must not fill server TIME_WAIT slots. */
 static void control_response(unsigned index, unsigned status, const char *json) {
     struct owner_connection *c = &clients[index];
     const char *reason = status == 200 ? "OK" : status == 202 ? "Accepted" :
-        status == 409 ? "Conflict" : status == 404 ? "Not Found" : "Service Unavailable";
+        status == 409 ? "Conflict" : status == 400 ? "Bad Request" :
+        status == 404 ? "Not Found" : "Service Unavailable";
     c->tx_have = scnprintf(c->tx, sizeof(c->tx),
         "HTTP/1.1 %u %s\r\nContent-Type: application/json\r\nContent-Length: %zu\r\n"
-        "Connection: close\r\n\r\n%s", status, reason, strlen(json), json);
+        "Connection: %s\r\n\r\n%s", status, reason, strlen(json),
+        c->read_eof ? "close" : "keep-alive", json);
     c->tx_sent = 0; c->phase = RESPONSE;
-    c->tx_final = c->read_eof = true; c->pipeline_have = 0;
+    c->tx_final = true; c->pipeline_have = 0;
 }
 static void refuse(unsigned index) {
     struct owner_connection *c = &clients[index];
@@ -183,6 +185,7 @@ static void refuse(unsigned index) {
         for (unsigned j = 0; j < c->count; j++) mos_owner_text_drop(c->ids[j]);
     c->count = 0;
     refused_total++;
+    c->read_eof = true;
     control_response(index, 503, "{\"error\":\"model admission closed\"}");
 }
 static const char *control_state(u64 state) {
@@ -289,7 +292,33 @@ static int parse_header(unsigned index) {
     size_t header = end - head + 4;
     if (!strncmp(head, "GET /modelos/control/", 21) ||
         !strncmp(head, "POST /modelos/control/", 22)) {
-        control(index); return 1;
+        /* A control accepts no body. Validate framing before mutating state,
+         * then preserve any pipelined next request just like /generate. */
+        bool length_seen = false;
+        for (char *line = strstr(head, "\r\n"); line && line < end;) {
+            line += 2;
+            char *next = strstr(line, "\r\n");
+            if (!next) break;
+            bool bad = !strncasecmp(line, "Transfer-Encoding:", 18);
+            if (!strncasecmp(line, "Content-Length:", 15)) {
+                bad |= length_seen; length_seen = true;
+                char *at = line + 15;
+                while (at < next && (*at == ' ' || *at == '\t')) at++;
+                bad |= at == next;
+                for (; at < next; at++) bad |= *at != '0';
+            }
+            if (bad) {
+                c->read_eof = true;
+                control_response(index, 400, "{\"error\":\"control requires an empty body\"}");
+                return 1;
+            }
+            line = next;
+        }
+        unsigned pending = c->have - header;
+        control(index);
+        c->pipeline_have = pending;
+        if (pending) memmove(c->header, head + header, pending);
+        return 1;
     }
     if (strncmp(head, "POST /generate ", 15)) {
         if (!strncmp(head, "POST /modelos_gpu_path/", sizeof("POST /modelos_gpu_path/")-1)) {
