@@ -101,7 +101,7 @@ fn host_acquire_is_an_equal_wait_on_the_real_32bit_signal() {
     assert_eq!(u64::from(p[1]) | (u64::from(p[2]) << 32), address);
     assert_eq!((p[3], p[4]), (73, 0));
     assert_eq!(p[5] & 7, 0); // acquire equal, not release or greater-equal
-    assert_eq!((p[5] >> 12) & 1, 1); // TSG switch while waiting
+    assert_eq!((p[5] >> 12) & 1, 0); // same-channel dependency keeps its TSG running
     assert_eq!((p[5] >> 24) & 1, 0); // 32-bit payload
     for (address, value) in [(0, 1), (3, 1), (1 << 40, 1), (0x4200000000, 0)] {
         let mut p = [0xa5; 6];

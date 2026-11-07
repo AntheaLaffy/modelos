@@ -197,9 +197,11 @@ pub fn pushbuffer_with_windows(qmd_address: u64, local: u64, shared: u64) -> Res
     Ok(push)
 }
 
-/// NVC86F/NVC96F host semaphore acquire-equal, 32-bit payload with TSG switch.
-/// Use after an earlier QMD/CE SYS-scoped release in the same owner-built
-/// stream. It orders GPU Ops without a CPU round trip. The final real release
+/// NVC86F/NVC96F host semaphore acquire-equal, 32-bit payload.
+/// The dependency is an earlier QMD/CE in this same exclusively owned channel.
+/// Keep its TSG running while waiting instead of requesting a scheduling
+/// switch at every kernel boundary. This is not a wait on another channel.
+/// It orders GPU Ops without a CPU round trip. The final real release
 /// remains the Channel ticket's completion; an acquire is not a completion.
 pub fn acquire_pushbuffer(address: u64, value: u32) -> Result<[u32; 6]> {
     if address == 0 || address & 3 != 0 || address >= 1 << 40 || value == 0 {
@@ -211,7 +213,7 @@ pub fn acquire_pushbuffer(address: u64, value: u32) -> Result<[u32; 6]> {
         (address >> 32) as u32,
         value,
         0,
-        1 << 12,
+        0, // ACQUIRE_EQUAL, ACQUIRE_SWITCH_TSG disabled
     ])
 }
 
