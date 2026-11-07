@@ -364,3 +364,24 @@ Fresh canonical build/CPU/GPU follows in `/workspaces/core/post-parking-progress
 exact marker `/workspaces/core/post-parking-progress-r1.exit`. GPU job will be
 core-m5-parking-progress-r1 only after the preceding own job completed.
 Programs/scratch/captured banks and singleton engine remain M5 constraints.
+
+
+### Correct native archive export and current validation chain
+
+The first autonomous-progress rebuild failed linking mos_native_chain_qmd,
+an incoming native interface. The prior integration retained it through the
+core-only archive, which does not own that implementation. Main4f8bc533
+retains it in kernel/role/build-runtime.sh instead and removes the misplaced
+core root. The corrected partial object defines that exact C ABI, and the
+canonical kernel build now passes. Preserve the incoming completion-linked
+QMD implementation; never remove it to silence the linker.
+
+Full unit `/workspaces/core/unit-parking-progress-r2/result.json` PASS.
+Current successful build: `/workspaces/core/build/build-done.json`, with
+gpu_placement_steps=True and gpu_placement_progress=True. The sequential
+chain `/workspaces/core/post-parking-progress-r2.sh` now runs CPU
+core-parking-progress-cpu-r2, then exactly one GPU core-m5-parking-progress-r2.
+Exact end marker `/workspaces/core/post-parking-progress-r2.exit`.
+Read actual results on wake; do not duplicate either GPU or build. The source
+end-check and no-client-polling gates are not yet qualified by the old failed
+parent job. Programs/scratch/captured banks and actual second model remain open.
