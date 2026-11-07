@@ -46,3 +46,32 @@
 - Real-pack retry `core-m5-actual-pack-r3` terminated normally with FAIL, not OOM. Sampled whole-tree/host/QEMU peaks were34690105344/78508032/34656542720B across5052 samples. Native CUDA oracle and post-failure stock CUDA health PASS. Its owned snapshot cleanup released3153358848 allocated bytes; the original pack is retained.
 - This gate stopped at M3 operation4, before real-pack source checks: kind11 expects captured GPU BDF0x18, but the additional NVMe metadata adapter was inserted ahead of the VFIO devices. Retain identity validation and append this optional adapter after the frozen devices. Failure evidence: `/workspaces/modelos/jobs/core-m5-actual-pack-r3/done.json`, `native-context/eval-boot.log`, `memory.json` and `process-rss.jsonl` under that job. No real-pack source or complete M5 acceptance follows from this failure.
 - Six Linux branches are archived and removed; see `docs/maintenance/linux-branch-retirement.md`. Full IQ3S forward/128-output pairing, load-driven expert placement and second-model activation remain open.
+
+### Actual-pack source gate qualified on the full Image
+
+`core-m5-actual-pack-r4` PASS at source `98f9755ec7b9a98c78880bc4c704304ab70fbb36`.
+The adapter uses the complete queued Image (`4afaeb75f4a09123efef2c3e16ae5b906414bcfb74736d8e2392d7d99a5ad044`)
+and its one ESP, with the original immutable100GiB pack. The native source
+corpus is explicitly forced to native; both providers remain present.
+
+| Boundary | Qualified result |
+|---|---|
+| PLE source Move/CPU | 16 rows;1440 original bytes and10240 decoded bytes exact |
+| Retained layer47 experts | 5324800 source bytes and102400 production CPU output bytes exact |
+| Native Qwen source corpus | 16644 retained plus243 uncaptured-shape tokens and final texts exact |
+| Same-image canonical Qwen regression | Captured16644 and native16644 tokens/final texts exact |
+| Memory supervision | RSS-watchdog fallback;7388 samples;34679234560B whole-tree peak and80015360B host peak; host cores20–23 |
+| Cleanup | Owned snapshot4331417600 allocated bytes removed; original pack retained |
+
+Raw evidence is `/workspaces/modelos/jobs/core-m5-actual-pack-r4/done.json`,
+`native-context/done.json`, `memory.json` and `process-rss.jsonl` in that job.
+The record is indexed under conformance, not final Q4 performance.
+Full IQ3S forward, live expert placement and second-model activation are
+still open M5 work. The source gate does not substitute for those Requests.
+
+Current capacity evidence: the dual-path producer owns4GiB for native objects
+and12752781312 captured-device bytes. All expert tensors total50292326400B.
+The actual source singleton also spans Rust `SERVICE: Instance<Gpu>` in
+`serve/core/kernel.rs`; changing the C provider alone cannot qualify many models.
+The next implementation must cover genuine ownership, Instance lifetime and
+complete forward/activation on the same engine while retaining both GPU paths.
