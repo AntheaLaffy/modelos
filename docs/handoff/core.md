@@ -792,3 +792,51 @@ contracts. They do not run the new standalone CPU callback for fullIQ3S
 arithmetic. Next is the owner-polled48-layer handshake using this actual
 coordinator port, production dispatcher and owner-side cold-input/PLE Steps.
 Full graph/Image binding and different-model activation remain open.
+
+
+### Source-backed coordinator arithmetic and owner layer window, gates pending
+
+443190d3 moves the actual source-backed layer47 dispatcher to a ticketed core1
+CPU parent with production row children. The existing boot oracle was already
+on a Move->CPU callback, so it keeps that path and does not nest coordinators.
+For the original timing pack, the owner resolves only routed RAM experts and
+fences their six source Moves/copies BEFORE posting the CPU parent. Its resolver
+is then pinned: a missed input returns an error instead of AP disk/ObjectMemory
+reentry. Both resident-reuse rounds compare102400B with the retained production
+output after the matching parent fence; new coordinator PASS markers include
+their distinct tickets. CPU failure/quarantine never frees a borrowed arena.
+
+5117dcd1 adds serve/offload/window.c/.h, the actual process-free replacement
+of the old48-layer host-loop protocol. An Instance owns binding/plan/ticket and
+owner-polled stages: GPU-ready, owner input Steps, coordinator CPU, layer0 PLE,
+CPU-finished publication. Production dispatcher publishes A/B; the owner waits
+its CPU/row fence and PLE before releasing the GPU completion flag. The same
+shared coordinator/Move port is used, never a new thread or queue. A foreign
+CPU ticket or uncertain child/input/PLE cannot retire the window. CPU completion
+is explicitly not a GPU graph fence; caller retains all views through that fence.
+The one canonical build links/retains its3 APIs, not a second runtime profile.
+
+Host unit75 plus Rust contracts PASS at67a773d8; the actual window source runs
+48 layers against controlled completions, pending CPU/PLE states, fenced failure,
+missing A/B publication, ambiguous post/poll and retained quarantine. This is
+contract evidence, not GPU arithmetic. Source-coordinator-only unit74 alsoPASS.
+post-window-r1.sh is running build then core-window-cpu-r1 and ONE GPU-r1 with
+the original immutable pack and both GPU paths. It checks final18 Instance+5
+offload APIs and requires TWO distinct source-coordinator exact-output markers
+after the full GPU suite. Exact all-outcome marker /workspaces/core/post-window-r1.exit.
+
+FullIQ3S graph/Image binding remains next: the window protocol now exists, but
+the compiled factory is still key1/Qwen28, not a different admitted model.
+Read-only retained metadata found native-plan.json has570 allocations,
+554 mappings,149 shared host banks,whose static
+host_bank_bytes=26673098752 and gpu_allocation_bytes=32803651584. Restoring that
+old placement alongside the current Image is not the plan: use typed source
+objects and routed working sets, with real Move fences. Retained strata-stream
+metadata is only968487B (1 production publication+11 setups); native-plan6.1MB.
+No need to rescan/read the5.26GB raw journal whole or copy the100GiB source pack.
+51/68 unmodified cubins previously admitted to relocation;17 still need proper
+device-symbol support (vprintf). That old host admission is not launch evidence.
+Never run generic_build.py: it mutates legacy Linux worktrees under current
+one-tree rules. Full graph, load-driven expert GPU placement and distinct model
+activation remain unfinished M5 work. CPU/GPU suites pending are regressions
+plus the real layer47 parent arithmetic gate, not a fullIQ3S forward claim.
