@@ -1166,7 +1166,7 @@ ownership retains the whole context and never fabricates GPU release words.
 
 Unit79+Rust PASS, including sanitizer tests for both completion orders, delayed
 GPU release, ordinary pre-work rejection and uncertain GPU/CPU retention. Raw
-/workspaces/core/unit-graph-native-credit-r1/{result.json}, log same stem.log.
+/workspaces/core/unit-graph-native-credit-r1/result.json, log same stem.log.
 These are CONTROLLED HOST checks, not1948 real QMD launches or a model forward.
 Canonical public Image table/build now retain3 graph APIs: expected18 Instance
 +21 offload=39 total. Final ELF/CPU/GPU checks are PENDING in
@@ -1184,3 +1184,17 @@ both default GPU paths. Old8-channel captured layouts need an actual producer
 context/reservation; default's32GiB VA interval does not own any of their554
 original mappings. Do not infer ownership, copy expert banks wholesale, run
 legacy worktree/Linux-copy builders, or substitute another model.
+
+
+### Independent MODEL tails are part of the graph fence
+
+6e1cefc4 joins independently observed model completion words after publication
+fences and all48 CPU windows. Source graph counters are distinct from the
+driver's queue-completion words: the native port resets its own release word,
+so graph admission rejects any overlap with model counters. Stale pre-completed
+model words are rejected before GPU work. One counter is sampled per owner
+poll; actual borrowed mappings remain held until every32/64-bit contract matches.
+Unit79+Rust and sanitizer checks PASS at
+/workspaces/core/unit-graph-model-tail-r1/result.json. These are controlled host
+signals, not real source graph launches. Same pending post-graph-port-r1 full
+hardware batch will cover graph/busy/model-tail changes; no duplicateGPU.
