@@ -17,6 +17,7 @@ struct Backend {
     ready: bool,
     fail: bool,
     phase: u32,
+    context: usize,
     placement: Option<(u64, u32)>,
 }
 static BACKEND: Mutex<Backend> = Mutex::new(Backend {
@@ -24,23 +25,27 @@ static BACKEND: Mutex<Backend> = Mutex::new(Backend {
     ready: false,
     fail: false,
     phase: 0,
+    context: 0,
     placement: None,
 });
 #[no_mangle]
-unsafe extern "C" fn mos_engine_submit(phase: u32, count: u32, work: *const Work) -> i32 {
+unsafe extern "C" fn mos_engine_instance_submit(context: *mut core::ffi::c_void, phase: u32, count: u32, work: *const Work) -> i32 {
     let mut backend = BACKEND.lock().unwrap();
     if backend.fail {
         return -5;
     }
-    assert!(backend.work.is_none() && count > 0 && count as usize <= SLOTS);
+    assert!(count > 0 && count as usize <= SLOTS);
+    if backend.work.is_some() || backend.placement.is_some() { return -16; }
+    backend.context = context as usize;
     backend.phase = phase;
     backend.work = Some(core::slice::from_raw_parts(work, count as usize).to_vec());
     backend.ready = false;
     0
 }
 #[no_mangle]
-unsafe extern "C" fn mos_engine_poll(output: *mut u32) -> i32 {
+unsafe extern "C" fn mos_engine_instance_poll(context: *mut core::ffi::c_void, output: *mut u32) -> i32 {
     let mut backend = BACKEND.lock().unwrap();
+    assert_eq!(context as usize, backend.context);
     if !backend.ready {
         return 0;
     }
@@ -52,7 +57,7 @@ unsafe extern "C" fn mos_engine_poll(output: *mut u32) -> i32 {
     1
 }
 #[no_mangle]
-unsafe extern "C" fn mos_engine_placement_post(resident: u32, step: u64) -> i32 {
+unsafe extern "C" fn mos_engine_instance_placement_post(context: *mut core::ffi::c_void, resident: u32, step: u64) -> i32 {
     let mut backend = BACKEND.lock().unwrap();
     assert!(step != 0 && resident <= 1);
     if backend.fail {
@@ -61,12 +66,13 @@ unsafe extern "C" fn mos_engine_placement_post(resident: u32, step: u64) -> i32 
     if backend.work.is_some() || backend.placement.is_some() {
         return -16;
     }
+    backend.context = context as usize;
     backend.placement = Some((step, resident));
     backend.ready = false;
     0
 }
 #[no_mangle]
-unsafe extern "C" fn mos_engine_placement_poll(step: u64) -> i32 {
+unsafe extern "C" fn mos_engine_instance_placement_poll(context: *mut core::ffi::c_void, step: u64) -> i32 {
     let mut backend = BACKEND.lock().unwrap();
     if backend.placement.map(|v| v.0) != Some(step) {
         return -116;
@@ -74,6 +80,7 @@ unsafe extern "C" fn mos_engine_placement_poll(step: u64) -> i32 {
     if backend.fail {
         return -5;
     }
+    assert_eq!(context as usize, backend.context);
     if !backend.ready {
         return 0;
     }
@@ -83,6 +90,7 @@ unsafe extern "C" fn mos_engine_placement_poll(step: u64) -> i32 {
 }
 impl modelos_core::Engine for gpu_step::Gpu {
     fn load(&mut self, _: &modelos_core::Image) -> Result<()> {
+        self.context = 7usize as *mut core::ffi::c_void;
         Ok(())
     }
     fn reserve(&mut self, _: Work, _: &[u32], _: u32) -> Result<()> {
@@ -173,6 +181,8 @@ fn actual_adapter_owns_each_round_and_retains_uncertain_tasks() {
     placement_lifecycle();
     let mut a = gpu_step::Gpu::new();
     let mut b = gpu_step::Gpu::new();
+    a.context = 8usize as *mut core::ffi::c_void;
+    b.context = 9usize as *mut core::ffi::c_void;
     let mut work = [Work {
         handle: Handle {
             slot: 0,
@@ -186,13 +196,15 @@ fn actual_adapter_owns_each_round_and_retains_uncertain_tasks() {
     let mut output = [0];
     assert_eq!(a.post_gpu(Phase::Prefill, &work), Ok(false));
     work[0].token = 22;
+    assert_eq!(b.post_gpu(Phase::Decode, &work), Ok(false));
+    assert_eq!(b.poll_gpu(&mut output), Ok(false));
     assert_eq!(a.post_gpu(Phase::Decode, &work), Err(Error::State));
     assert_eq!(a.poll_gpu(&mut output), Ok(false));
     assert_eq!(a.poll_gpu(&mut []), Err(Error::Invalid));
     BACKEND.lock().unwrap().ready = true;
     assert_eq!(a.poll_gpu(&mut output), Ok(true));
     assert_eq!(output, [11]);
-    assert_eq!(b.post_gpu(Phase::Decode, &work), Ok(false));
+    assert_eq!(b.poll_gpu(&mut output), Ok(false));
     assert_eq!(BACKEND.lock().unwrap().phase, 1);
     work[0].token = 33;
     BACKEND.lock().unwrap().ready = true;

@@ -27,7 +27,12 @@ struct mos_object_id;
 int role_gpu_image_acquire(struct mos_object_id *,uint64_t *);
 int role_gpu_image_put(void);
 int role_gpu_image_release(void);
-#include "serve/engine/native-owner.c"
+/* Exercise the actual Instance C ABI in the absent-device protocol fixture.
+ * Native owner methods below retain their explicit mock GPU completions. */
+#define role_has_gpu false
+static u32 role_fixture_inputs=3,role_fixture_outputs=2;
+static const u32 role_fixture_input[]={10,20,30},role_fixture_output[]={101,102};
+#include "serve/core/engine.c"
 static struct source_instance source_model;
 static struct source_instance *channel_model;
 static bool channel_held;
@@ -81,7 +86,21 @@ int mos_role_gpu_move_commit(u64 ticket) {
     assert(ticket==next_move && !channel_model->pending && completion);
     moving_committed=true;moving_ready=false;return 0;
 }
+#define CONTEXT_NAMESPACE 0xc0710ULL
+static struct {void *data;u32 generation;} context_objects[2];
+int mos_role_ram_alloc(u32 kind,u64 bytes,u64 alignment,struct mos_object_id *id) {
+    assert(kind==4 && bytes==sizeof(struct engine_instance) && alignment==64);
+    for(unsigned i=0;i<ARRAY_SIZE(context_objects);i++)if(!context_objects[i].data) {
+        context_objects[i].data=malloc(bytes);assert(context_objects[i].data);
+        *id=(struct mos_object_id){CONTEXT_NAMESPACE,i,++context_objects[i].generation};return 0;
+    }
+    return -ENOSPC;
+}
 int mos_role_object_location(struct mos_object_id id,u64 *address,u64 *bytes,u32 *tier) {
+    if(id.namespace==CONTEXT_NAMESPACE) {
+        if(id.slot>=ARRAY_SIZE(context_objects) || id.generation!=context_objects[id.slot].generation || !context_objects[id.slot].data)return -ESTALE;
+        *address=(uintptr_t)context_objects[id.slot].data;*bytes=sizeof(struct engine_instance);*tier=0;return 0;
+    }
     assert(id.slot==moving->id.slot && moving_ready && moving_committed);
     *address=(uintptr_t)move_to;*bytes=moving->bytes;*tier=target_tier;
     return 0;
@@ -186,9 +205,31 @@ int mos_gpu_kv(u32 layer,u64 *k,u64 *v) {
 /* An unexpected real object retirement in this metadata-only test is an
  * explicit fence error, never a manufactured successful GPU unmap/free. */
 int mos_role_gpu_unmap(u64 ticket){return -EIO;}
-int mos_role_object_free(struct mos_object_id id){return -EIO;}
+int mos_role_object_free(struct mos_object_id id){
+    if(id.namespace!=CONTEXT_NAMESPACE)return -EIO;
+    if(id.slot>=ARRAY_SIZE(context_objects) || id.generation!=context_objects[id.slot].generation || !context_objects[id.slot].data)return -ESTALE;
+    free(context_objects[id.slot].data);context_objects[id.slot].data=NULL;return 0;
+}
 int mos_role_gpu_va_release(u64 ticket){return -EIO;}
 int role_gpu_image_put(void){return -EIO;}
+static void engine_instance_states(void) {
+    struct engine_instance *a=NULL,*b=NULL;
+    assert(mos_engine_instance_create(&a)==0 && mos_engine_instance_create(&b)==0 && a!=b);
+    assert(service_engine==a && mos_engine_instance_create(&a)==-EINVAL);
+    assert(mos_engine_path(2)==0 && a->gpu_path==2 && b->gpu_path==0);
+    assert(mos_engine_instance_load(a)==0 && mos_engine_instance_load(b)==0);
+    struct mos_work wa={.handle={.slot=0},.request=7,.count=3},wb=wa;wb.request=8;
+    assert(mos_engine_instance_reserve_budget(a,&wa,role_fixture_input,2)==0);
+    assert(mos_engine_instance_reserve_budget(b,&wb,role_fixture_input,2)==0);
+    assert(mos_engine_instance_unload(a)==-EBUSY && context_objects[a->owner.slot].data==a);
+    assert(mos_engine_instance_submit(a,0,1,&wa)==0 && mos_engine_instance_submit(b,0,1,&wb)==0);
+    u32 out=0;assert(mos_engine_instance_poll(b,&out)==1 && out==101 && a->fixture_pending);
+    assert(mos_engine_instance_release(b,&wb)==0 && a->fixture_slots[0]);
+    assert(mos_engine_instance_unload(b)==0 && service_engine==a);
+    assert(mos_engine_instance_poll(a,&out)==1 && out==101);
+    assert(mos_engine_instance_release(a,&wa)==0 && mos_engine_instance_unload(a)==0 && !service_engine);
+    for(unsigned i=0;i<ARRAY_SIZE(context_objects);i++)assert(!context_objects[i].data);
+}
 static void instance_kv_bindings(void) {
     struct source_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b));assert(a && b);
     struct source_image input=source_default_image;input.captured_kv=false;
@@ -427,6 +468,7 @@ static void parking_states(void) {
     channel_model=NULL;moving=NULL;move_to=NULL;completion=posts=copy_count=0;
 }
 int main(void) {
+    engine_instance_states();
     instance_kv_bindings();
     parking_states();
     instance_mapping_bounds();adjacent_compute_dependencies();

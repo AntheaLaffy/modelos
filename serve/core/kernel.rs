@@ -10,12 +10,13 @@ mod step;
 use objects::*;
 include!(env!("MODELOS_IMAGE_RS"));
 extern "C" {
-    fn mos_engine_load() -> i32;
-    fn mos_engine_reserve_budget(w: *const Work, prompt: *const u32, budget: u32) -> i32;
-    fn mos_engine_batch(phase: u32, count: u32, w: *const Work, out: *mut u32) -> i32;
-    fn mos_engine_release(w: *const Work) -> i32;
-    fn mos_engine_prefix(op: u32, w: *const Work) -> i32;
-    fn mos_engine_unload() -> i32;
+    fn mos_engine_instance_create(context: *mut *mut core::ffi::c_void) -> i32;
+    fn mos_engine_instance_load(context: *mut core::ffi::c_void) -> i32;
+    fn mos_engine_instance_reserve_budget(context: *mut core::ffi::c_void, w: *const Work, prompt: *const u32, budget: u32) -> i32;
+    fn mos_engine_instance_batch(context: *mut core::ffi::c_void, phase: u32, count: u32, w: *const Work, out: *mut u32) -> i32;
+    fn mos_engine_instance_release(context: *mut core::ffi::c_void, w: *const Work) -> i32;
+    fn mos_engine_instance_prefix(context: *mut core::ffi::c_void, op: u32, w: *const Work) -> i32;
+    fn mos_engine_instance_unload(context: *mut core::ffi::c_void) -> i32;
     fn mos_panic() -> !;
 }
 fn checked(status: i32) -> Result<()> {
@@ -29,11 +30,17 @@ fn checked(status: i32) -> Result<()> {
 mod gpu_step;
 use gpu_step::Gpu;
 impl Engine for Gpu {
-    fn load(&mut self, _: &Image) -> Result<()> {
-        checked(unsafe { mos_engine_load() })
+    fn load(&mut self, image: &Image) -> Result<()> {
+        // This build has one qualified model descriptor. Never silently load
+        // its payload for a different Image while registry wiring is pending.
+        if image.identity() != IMAGE_ID { return Err(Error::Invalid); }
+        if self.context.is_null() {
+            checked(unsafe { mos_engine_instance_create(&mut self.context) })?;
+        }
+        checked(unsafe { mos_engine_instance_load(self.context) })
     }
     fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
-        match unsafe { mos_engine_reserve_budget(&w, prompt.as_ptr(), budget) } {
+        match unsafe { mos_engine_instance_reserve_budget(self.context, &w, prompt.as_ptr(), budget) } {
             -28 => Err(Error::Capacity),
             status => checked(status),
         }
@@ -43,11 +50,11 @@ impl Engine for Gpu {
         if w.is_empty() || w.len() > IMAGE_BOUNDS.max_batch as usize {
             return Err(Error::Invalid);
         }
-        checked(unsafe { mos_engine_batch(p as u32, w.len() as u32, w.as_ptr(), out.as_mut_ptr()) })
+        checked(unsafe { mos_engine_instance_batch(self.context, p as u32, w.len() as u32, w.as_ptr(), out.as_mut_ptr()) })
     }
     fn prefill_quantum(&mut self, requested:u32, _initial:u32, work:&[Work]) -> Result<u32> {
-        extern "C" {fn mos_engine_prefill_quantum(requested:u32,count:u32,work:*const Work)->i32;}
-        let n=unsafe {mos_engine_prefill_quantum(requested,work.len() as u32,work.as_ptr())};
+        extern "C" {fn mos_engine_instance_prefill_quantum(context:*mut core::ffi::c_void,requested:u32,count:u32,work:*const Work)->i32;}
+        let n=unsafe {mos_engine_instance_prefill_quantum(self.context,requested,work.len() as u32,work.as_ptr())};
         if n<=0 {Err(Error::Invalid)} else {Ok(n as u32)}
     }
     fn submit_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<bool> {
@@ -57,18 +64,20 @@ impl Engine for Gpu {
     }
     fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {self.poll_gpu(output)}
     fn release(&mut self, w: Work) -> Result<()> {
-        checked(unsafe { mos_engine_release(&w) })
+        checked(unsafe { mos_engine_instance_release(self.context, &w) })
     }
     fn try_publish_prefix(&mut self,w:Work)->Result<bool> {
-        match unsafe {mos_engine_prefix(PrefixOp::Publish as u32,&w)} {0=>Ok(true),1=>Ok(false),_=>Err(Error::Engine)}
+        match unsafe {mos_engine_instance_prefix(self.context, PrefixOp::Publish as u32,&w)} {0=>Ok(true),1=>Ok(false),_=>Err(Error::Engine)}
     }
     fn prefix(&mut self, op: PrefixOp, w: Work) -> Result<()> {
-        checked(unsafe { mos_engine_prefix(op as u32, &w) })
+        checked(unsafe { mos_engine_instance_prefix(self.context, op as u32, &w) })
     }
     fn post_placement(&mut self, resident: bool) -> Result<u64> { self.post_placement_step(resident) }
     fn poll_placement(&mut self, ticket: u64) -> Result<bool> { self.poll_placement_step(ticket) }
     fn unload(&mut self) -> Result<()> {
-        checked(unsafe { mos_engine_unload() })
+        checked(unsafe { mos_engine_instance_unload(self.context) })?;
+        self.context = core::ptr::null_mut();
+        Ok(())
     }
 }
 static mut SERVICE: core::mem::MaybeUninit<Instance<Gpu>> = core::mem::MaybeUninit::uninit();

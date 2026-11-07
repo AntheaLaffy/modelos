@@ -22,12 +22,13 @@ static DECODE_STEP: [Node<'static>; 1] = [Node {
     after: &[],
 }];
 extern "C" {
-    fn mos_engine_submit(phase: u32, count: u32, work: *const Work) -> i32;
-    fn mos_engine_poll(output: *mut u32) -> i32;
-    fn mos_engine_placement_post(resident: u32, step: u64) -> i32;
-    fn mos_engine_placement_poll(step: u64) -> i32;
+    fn mos_engine_instance_submit(context: *mut core::ffi::c_void, phase: u32, count: u32, work: *const Work) -> i32;
+    fn mos_engine_instance_poll(context: *mut core::ffi::c_void, output: *mut u32) -> i32;
+    fn mos_engine_instance_placement_post(context: *mut core::ffi::c_void, resident: u32, step: u64) -> i32;
+    fn mos_engine_instance_placement_poll(context: *mut core::ffi::c_void, step: u64) -> i32;
 }
 struct GpuDevice<'a> {
+    context: *mut core::ffi::c_void,
     ticket: &'a mut Option<Ticket>,
     output: &'a mut [u32],
     placement: bool,
@@ -50,7 +51,7 @@ impl Device for GpuDevice<'_> {
             if phase < 2 || !batch.is_empty() {
                 return Err(Error::Invalid);
             }
-            match unsafe { mos_engine_placement_post((phase - 2) as u32, ticket.step) } {
+            match unsafe { mos_engine_instance_placement_post(self.context, (phase - 2) as u32, ticket.step) } {
                 -11 | -16 => return Ok(Posted::Busy),
                 status => checked(status)?,
             }
@@ -58,9 +59,12 @@ impl Device for GpuDevice<'_> {
             if phase > 1 || batch.is_empty() {
                 return Err(Error::Invalid);
             }
-            checked(unsafe {
-                mos_engine_submit(phase as u32, batch.len() as u32, batch.as_ptr())
-            })?;
+            match unsafe {
+                mos_engine_instance_submit(self.context, phase as u32, batch.len() as u32, batch.as_ptr())
+            } {
+                -11 | -16 => return Ok(Posted::Busy),
+                status => checked(status)?,
+            }
         }
         *self.ticket = Some(ticket);
         Ok(Posted::Accepted)
@@ -71,9 +75,9 @@ impl Device for GpuDevice<'_> {
         }
         let status = unsafe {
             if self.placement {
-                mos_engine_placement_poll(self.ticket.unwrap().step)
+                mos_engine_instance_placement_poll(self.context, self.ticket.unwrap().step)
             } else {
-                mos_engine_poll(self.output.as_mut_ptr())
+                mos_engine_instance_poll(self.context, self.output.as_mut_ptr())
             }
         };
         if status < 0 {
@@ -89,6 +93,7 @@ impl Device for GpuDevice<'_> {
     }
 }
 pub(crate) struct Gpu {
+    pub(crate) context: *mut core::ffi::c_void,
     task: Option<Step<'static, 1, SLOTS>>,
     ticket: Option<Ticket>,
     serial: u64,
@@ -98,6 +103,7 @@ pub(crate) struct Gpu {
 impl Gpu {
     pub(crate) const fn new() -> Self {
         Self {
+            context: core::ptr::null_mut(),
             task: None,
             ticket: None,
             serial: 0,
@@ -128,14 +134,12 @@ impl Gpu {
             work,
         )?);
         let mut device = GpuDevice {
+            context: self.context,
             ticket: &mut self.ticket,
             output: &mut [],
             placement: self.placement,
         };
-        let posted = self.task.as_mut().unwrap().post_ready(&mut [&mut device])?;
-        if posted != 1 {
-            return Err(Error::State);
-        }
+        self.task.as_mut().unwrap().post_ready(&mut [&mut device])?;
         Ok(false)
     }
     pub(crate) fn post_placement_step(&mut self, resident: bool) -> Result<u64> {
@@ -156,6 +160,7 @@ impl Gpu {
         }];
         self.task = Some(Step::new_owned(self.serial, &nodes, &[])?);
         let mut device = GpuDevice {
+            context: self.context,
             ticket: &mut self.ticket,
             output: &mut [],
             placement: true,
@@ -169,6 +174,7 @@ impl Gpu {
         }
         if self.ticket.is_none() {
             let mut device = GpuDevice {
+            context: self.context,
                 ticket: &mut self.ticket,
                 output: &mut [],
                 placement: true,
@@ -192,10 +198,15 @@ impl Gpu {
         }
         let task = self.task.as_mut().ok_or(Error::State)?;
         let mut device = GpuDevice {
+            context: self.context,
             ticket: &mut self.ticket,
             output,
             placement: self.placement,
         };
+        if device.ticket.is_none() {
+            task.post_ready(&mut [&mut device])?;
+            if device.ticket.is_none() { return Ok(false); }
+        }
         match device.poll() {
             Ok(Some(completion)) => task.complete(0, completion)?,
             Ok(None) => return Ok(false),
