@@ -164,7 +164,7 @@ for n in r['launches']:
 }
 
 #[test]
-fn current_qwen_matmul_policy_matches_original_library_choices() {
+fn qwen_matmul_policy_keeps_original_choices_or_measured_small_row_variant() {
     let Ok(root) = std::env::var("MODELOS_NATIVE_MATMUL_INVENTORY") else {
         return;
     };
@@ -201,9 +201,17 @@ for n in json.load(open(pathlib.Path(sys.argv[1])/'inventory.json'))['launches']
             8,
         )
         .unwrap();
-        assert_eq!(role.name(), f[3], "{line}");
-        assert_eq!(splits.to_string(), f[4], "{line}");
-        assert_eq!(u32::from(serial).to_string(), f[5], "{line}");
+        if f[0] == "16" && f[1] == "1024" && matches!(f[2], "2048" | "3072") {
+            // Component timing selects an existing admitted ABI. Intermediate
+            // rounding differs; the full model token/text gate remains required.
+            assert_eq!(role.name(), "gemm_w32_k64", "{line}");
+            assert_eq!(splits, 8, "{line}");
+            assert!(!serial, "{line}");
+        } else {
+            assert_eq!(role.name(), f[3], "{line}");
+            assert_eq!(splits.to_string(), f[4], "{line}");
+            assert_eq!(u32::from(serial).to_string(), f[5], "{line}");
+        }
         count += 1;
     }
     assert!(count == 57 || count == 75, "only retained57 or full plan75 inventory is qualified");

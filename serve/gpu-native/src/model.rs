@@ -330,7 +330,7 @@ fn helper(
 }
 /// Per-matmul library dispatch, independent of Requests, phase or a model
 /// graph. The owner rebuilds every Step from live rows/bindings. These choices
-/// match ordinary cuBLAS's admitted Qwen linears; unprofiled extents use a
+/// use admitted cuBLAS variants, with measured small-row choices; other extents use a
 /// valid generic WMMA fallback, and still require the model's exact gate.
 pub fn linear_recipe(m: u32, n: u32, k: u32, down_hint: u32) -> Result<(Role, u32, bool)> {
     use Role::*;
@@ -347,6 +347,12 @@ pub fn linear_recipe(m: u32, n: u32, k: u32, down_hint: u32) -> Result<(Role, u3
     }
     if m == 1 {
         return Ok((Gemv, 1, false));
+    }
+    // Streamed-weight component measurements expose low occupancy in the
+    // unsplit small-row output/down linears. Keep fresh source arguments and
+    // the existing real split-K reduction; full model gates qualify the choice.
+    if m == 16 && (kind == 1 || kind == 3) {
+        return Ok((Wmma32K64, 8, false));
     }
     if m <= 16 {
         let splits = if kind == 3 {
