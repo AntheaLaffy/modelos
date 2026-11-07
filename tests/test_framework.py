@@ -106,6 +106,36 @@ class FrameworkReview(unittest.TestCase):
         recorded = ["taskset", "-c", "20-23", "prlimit", "--as=unlimited", "--", *command]
         self.assertEqual(normalize(recorded), normalize(command))
 
+    def test_source_pack_boot_uses_the_queued_complete_image(self):
+        import importlib
+
+        native = importlib.import_module("serve.gpu-native.gpu")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            storage, output = root / "storage", root / "job"
+            storage.mkdir()
+            output.mkdir()
+            (output / "bzImage").write_bytes(b"queued kernel")
+            (storage / "image.raw").write_bytes(b"queued complete Image")
+            (root / "old.raw").write_bytes(b"obsolete native-only Image")
+            (root / "pack.raw").write_bytes(bytes(8192))
+            result.save(storage / "owner.json", dict(job=str(output)))
+            pin = native.fixture_module().digest(root / "pack.raw")
+            config = dict(disk=str(root / "pack.raw"), sha256=pin, immutable=True)
+            context = dict(disk=str(root / "old.raw"), source_catalog=dict(
+                disk_sha256=pin, disk_bytes=8192, sha256="1" * 64))
+
+            def package(kernel, target, image):
+                self.assertEqual(kernel, output / "bzImage")
+                self.assertEqual(image, storage / "image.raw")
+                target.write_bytes(image.read_bytes())
+                return target
+
+            with patch("serve.boot.disk.prepare", side_effect=package):
+                frozen = native.freeze_source_pack(config, storage, context)
+            self.assertEqual(Path(frozen["image_disk"]), storage / "image.raw")
+            self.assertEqual(frozen["image_sha256"], native.fixture_module().digest(storage / "image.raw"))
+
     def test_large_native_digest_streams_under_a_small_address_space_limit(self):
         import hashlib
 

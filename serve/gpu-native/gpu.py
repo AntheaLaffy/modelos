@@ -241,11 +241,17 @@ def freeze_source_pack(config, storage, context):
         raise ValueError("Missing queued canonical kernel for the source boot adapter")
     target = storage / "source-pack.raw"
     snapshot_file(source, target, config["sha256"], immutable=True)
-    firmware = prepare(kernel, storage / "source-boot.raw", Path(context["disk"]))
+    # The diagnostic native context predates the unified captured/native
+    # image. A source-pack gate must boot the complete queued Image instead.
+    image = storage / "image.raw"
+    if not image.is_file():
+        raise ValueError("Missing queued canonical Image for source-pack boot")
+    firmware = prepare(kernel, storage / "source-boot.raw", image)
     return dict(disk=str(target), sha256=config["sha256"], catalog=catalog,
+                image_disk=str(image), image_sha256=fixture_module().digest(image),
                 firmware_disk=str(firmware), firmware_sha256=fixture_module().digest(firmware),
                 kernel_sha256=fixture_module().digest(kernel), profile="offload",
-                boundary="same canonical kernel; original immutable timing pack and existing additional NVMe boot adapter; source component, not offload forward")
+                boundary="queued complete canonical Image; original immutable timing pack and additional NVMe boot adapter; source component, not offload forward")
 
 
 def admission_check(vm, cases):
@@ -316,10 +322,11 @@ def relocation_summary(log, full=True):
 def replay(job, config, oracle_result, cold=False):
     """Same kernel, loader and VM profile; component and source-model gates."""
     context = config["context"]
-    disk = Path(context["disk"])
-    if fixture_module().digest(disk) != context["sha256"]:
-        raise ValueError("Frozen native context disk changed")
     pack = context.get("source_pack")
+    disk = Path(pack["image_disk"] if pack else context["disk"])
+    disk_pin = pack["image_sha256"] if pack else context["sha256"]
+    if fixture_module().digest(disk) != disk_pin:
+        raise ValueError("Frozen native context disk changed")
     if pack:
         if cold or context.get("paired_control"):
             raise ValueError("Source-pack component boot is not a small-profile cold/performance pair")
@@ -356,7 +363,8 @@ def replay(job, config, oracle_result, cold=False):
                 deadline = time.monotonic() + 90
                 while True:
                     log = (root / "eval-boot.log").read_text(errors="replace")
-                    if "ROLE_NATIVE_COMPONENTS_READY full_step=0" in log:
+                    ready = "SERVE_READY port=8000" if pack else "ROLE_NATIVE_COMPONENTS_READY full_step=0"
+                    if ready in log:
                         break
                     if any(
                         x in log
@@ -387,10 +395,11 @@ def replay(job, config, oracle_result, cold=False):
                     result["source_pack"] = dict(pass_=True, **pack, source_exact_bytes=1440,
                                                decoded_exact_bytes=10240, rows=16, expert_source_exact_bytes=5324800,
                                                expert_output_exact_bytes=102400, full_offload_forward=False)
-                if not re.search(
-                    r"M3_NATIVE_CONTEXT_INHERIT channel=[0-9a-f]+ compute=cec0 copy=cab5 put=0 captured_model_work=0",
-                    log,
-                ):
+                inherited = re.search(
+                    r"M3_NATIVE_CONTEXT_INHERIT channel=[0-9a-f]+ compute=cec0 copy=cab5 put=0 captured_model_work=0", log)
+                if pack:
+                    inherited = re.search(r"M3_CHANNEL_INHERIT channels=[1-9][0-9]* empty=1 snapshot_queues=0", log)
+                if not inherited:
                     raise AssertionError("Fresh inherited channel receipt missing")
                 if "M6_NATIVE_CHAIN_PASS kernels=1 copies=1 releases=2 posts=1 gpu_wait=1" not in log:
                     raise AssertionError("GPU-ordered kernel/copy stream gate missing")
@@ -416,8 +425,21 @@ def replay(job, config, oracle_result, cold=False):
                         if vm.poll() is not None or time.monotonic() > deadline:
                             raise RuntimeError("Native model readiness timeout: " + log[-4000:])
                         time.sleep(0.01)
-                    if "M6_NATIVE_MODEL_LOADED " not in log or "MODEL_GPU_BUCKET " in log:
+                    if "M6_NATIVE_MODEL_LOADED " not in log or (not pack and "MODEL_GPU_BUCKET " in log):
                         raise AssertionError("Native model provider identity missing or captured execution observed")
+                    if pack:
+                        # Both providers are loaded by the one Image. Select
+                        # native explicitly before any model request here.
+                        import http.client
+                        connection = http.client.HTTPConnection(vm.host, 8000, timeout=10)
+                        try:
+                            connection.request("POST", "/modelos_gpu_path/native", body=b"")
+                            response = connection.getresponse()
+                            if response.status != 200 or json.loads(response.read()) != {}:
+                                raise AssertionError("Canonical source-pack gate could not select native Steps")
+                        finally:
+                            connection.close()
+                        result["gpu_path"] = "native"
                     from serve.eval import job as controller
                     from serve.eval.gates import Oracle
                     from serve.eval.guest import client_affinity
@@ -465,7 +487,7 @@ def replay(job, config, oracle_result, cold=False):
                             result["relocation"] = relocation_summary(current, full=not cold)
                     finally:
                         controller.ORACLE = previous
-        if fixture_module().digest(disk) != context["sha256"]:
+        if fixture_module().digest(disk) != disk_pin:
             raise ValueError("Native context disk changed during replay")
         if pack and any(fixture_module().digest(Path(pack[path])) != pack[pin] for path, pin in
                         [("disk", "sha256"), ("firmware_disk", "firmware_sha256")]):

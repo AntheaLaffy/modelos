@@ -113,7 +113,11 @@ The existing `gpu --config` native capability accepts an optional
 `native_kernel.context.source_pack` with `disk`, `sha256` and an explicit
 `immutable: true` producer promise. The pinned context manifest must carry the
 same `source_catalog` disk identity/capacity. Submission hardlinks the pack and
-uses the existing boot packager with the queued canonical kernel and metadata;
+uses the existing boot packager with the queued canonical kernel and complete
+Image, including both GPU providers. The older context manifest still admits
+the source catalog and numerical reference; its diagnostic disk is not the
+runtime Image for this gate. Readiness and channel-inheritance checks follow
+the canonical bootstrap, and the model corpus explicitly selects native Steps;
 execution uses the frozen offload profile and the shared launcher. It verifies
 all inputs before/after the guest and requires the actual pack source marker.
 The same guest then runs the small-model native gates. These gates remain
