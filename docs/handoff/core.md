@@ -1078,3 +1078,72 @@ injection coverage from the normal-path full gate. Its runtime gates are pending
 Operator146 updates goal: after item3, Q3 many-model and Q4 offload ModelOS
 scenes come before6/9/11. Actual different-model activation and fullIQ3S remain
 item3's immediate target, not more component-only completion claims.
+
+
+### Actual second-model input prepared; runtime registration is NEXT
+
+Operator146 goal read from main: actual different-model activation and fullIQ3S
+first, then ModelOS Q3 many-model/Q4 offload scenes, then6/9/11. To advance
+actual activation, official Qwen/Qwen3-0.6B-Base was fetched by fixed model Git
+commit into /workspaces/core/models/qwen3-0.6b-base/hf (no clone/digest). Source
+receipt source.json records fixed paths, project producer and model Git revision.
+A bounded4096B embedding-tensor prefix differs from existing post-trained Qwen
+checkpoint; this is real different learned data, not a duplicated default Image.
+Official source https://huggingface.co/Qwen/Qwen3-0.6B-Base .
+
+Existing bounded native_model.prepare produced weights-r1:1192429568B,227 named
+objects. 0ecd0f2c allows declared position maxima fitting the compiled1152-token
+sequence and qualified40960-row CUDA cache, leaving the checkpoint's own32768
+configuration unchanged. Unit78 passes32768 acceptance and invalid type/bounds.
+This changes no supported kernel geometry; family remains hidden1024,28 layers,
+16Q/8KV heads,head128,BF16. It is not Qwen3-8B geometry support.
+
+native-image-r1/image.bin is1296367616B, assembled from REAL Base weights plus
+unchanged current qualified family kernels/CUDA rotary coefficient byte ranges
+from qwen3-0.6b-native-image-r10. Extracted programs-r1/rotary-r1 retain their
+actual source path/interval/provenance. Native input proof confirms weight bytes
+differ, shape header matches. The shared numerical command is DEFAULT model's
+actual prior control, only a kernel-math profile: it is NOT a Base oracle. Full
+boundary in image.json/native-input-proof.json explicitly says no Base inference
+or runtime activation qualification. Base original-worker oracle remains needed.
+Candidate weight/program/rotary extraction streams1MiB; no host full-model copy.
+
+Tokenizer investigation: underlying BPE vocab151643 and normalized merges151387
+match default; decoder/normalizer/pre/postprocessor match. Added tokens22 vs26,
+and ignore_merges absent vsfalse. Preserve these differences; do not blindly
+claim identical tokenizer behavior. A per-Image text binding may be needed for
+full HTTP/SSE qualification, even if numeric raw-ID activation gate goes first.
+
+NEXT MUST register/load this actual ModelImage, not add another component-only
+feature: current kernel.rs create_instance still rejects keys!=1, Engine::load
+validates IMAGE_ID only; engine.c load binds source_default_image unconditionally.
+Source Image descriptors already own per-input reader callbacks/tables and support
+private KV (captured_kv=false). Native slot reader APIs exist. Add explicit Image
+key -> descriptor/identity/bounds mapping; Base uses its own reader/weights, stays
+on native Steps (default captured programs are model1 only), no fallback alias.
+Many-model registry already owns per-Instance Gpu contexts/handles dynamically.
+Default captured/native paths must both remain supported on model1.
+
+Feasible first activation boundary: preload/retain Model2 under boot on same OS,
+then at runtime drain/park model1, activate model2 through existing placement
+Steps, compare its real inference with independent Base worker, switch back to
+model1 and rerun exact gate. Do not present an eager cold boot copy as a runtime
+cold-load Step. Actual native pool is4GiB; Base privateKV alone1879162880B plus
+weights/programs/scratch, so do not keep both model private sets GPU-resident.
+VA leases are already perInstance (24GiB usable after8GiB driver windows). Source
+default has qualified shared captured KV; Base must own private KV. No need to
+invent VRAM ownership or change producer records. Factory must still reject
+unknown keys/payloads. Actual two-model gate and fullIQ3S both remain OPEN.
+
+Current newest wrapper PID1144482 /workspaces/core/post-base-input-r1.sh:
+unit78 PASS at0ecd0f2c; waits prior post-expert-set-r2.exit/GPU source proof PASS,
+then fresh canonical default code-only build/36 public APIs, core-base-input-cpu-r1
+and ONE core-base-input-gpu-r1. IMPORTANT these names are DEFAULT IMAGE regressions
+after the input-admission change; they DO NOT run Base. Explicit proof is
+job/base-input-regression-gate.json. Exact all-outcome marker
+/workspaces/core/post-base-input-r1.exit. Prior PID1126232 post-expert-set-r2
+has unit78 PASS and canonical build in progress/CPU starting; read receipts.
+Old expert-set-r1 fullCPU/GPU PASS is indexed1a1a5cc7; no old GPU wait remains.
+All new scripts/data receipts and raw job results kept under /workspaces/core.
+Latest free59.24GB during active snapshot; current floor50GB, keep headroom for
+adding this second input to the one boot image. Never delete cited inputs.
