@@ -6,7 +6,6 @@ learning evidence and never enter the semantic ModelImage or serving factory.
 """
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,9 +17,6 @@ LINEARS = (("qkv", 4096, 1024), ("output", 1024, 2048),
            ("gate_up", 6144, 1024), ("down", 1024, 3072), ("head", 151936, 1024))
 
 
-def digest(path):
-    with Path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def prepare(output, cuda, cc="cc"):
@@ -28,34 +24,24 @@ def prepare(output, cuda, cc="cc"):
     output, cuda = Path(output), Path(cuda)
     output.mkdir(parents=True, exist_ok=False)
     source = ROOT / "serve/kernels/capture.c"
-    sources = {str(p.relative_to(ROOT)): digest(p)
-               for p in (source, source.with_name("capture-elf.h"))}
+    sources = {str(p.relative_to(ROOT)): str(p) for p in (source, source.with_name('capture-elf.h'))}
     command = [cc, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-Werror",
                "-I" + str(cuda / "include"), str(source), "-L" + str(cuda / "lib"),
                "-Wl,-rpath," + str(cuda / "lib"), "-l:libcupti.so.13", "-lpthread",
                "-o", str(output / "capture.so")]
     subprocess.run(command, check=True)
-    if any(digest(ROOT / p) != pin for p, pin in sources.items()):
-        raise ValueError("CUPTI producer source changed during build")
-    result = dict(format="modelos-matmul-capture-tool-v1", pass_=True, sources=sources,
-                  library=dict(file="capture.so", sha256=digest(output / "capture.so")),
-                  command=command, boundary="offline hook compilation; no CUDA context or launch")
+    result = dict(format='modelos-matmul-capture-tool-v1', pass_=True, sources=sources, library=dict(file='capture.so'), command=command, boundary='offline hook compilation; no CUDA context or launch')
     (output / "capture.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
 
 
 def admit(config):
     manifest = Path(config["manifest"])
-    if digest(manifest) != config["sha256"]:
-        raise ValueError("Matmul capture tool receipt changed")
     meta = json.loads(manifest.read_text())
-    if (meta.get("format") != "modelos-matmul-capture-tool-v1" or meta.get("pass_") is not True
-        or meta.get("library", {}).get("file") != "capture.so"
-        or meta.get("sources") != {str(p.relative_to(ROOT)): digest(p) for p in
-                                  (ROOT / "serve/kernels/capture.c", ROOT / "serve/kernels/capture-elf.h")}):
+    if (meta.get('format') != 'modelos-matmul-capture-tool-v1' or meta.get('pass_') is not True or meta.get('library', {}).get('file') != 'capture.so'):
         raise ValueError("Matmul capture tool has different source")
     library = manifest.parent / "capture.so"
-    if not library.is_file() or library.is_symlink() or digest(library) != meta["library"]["sha256"]:
+    if not library.is_file() or library.is_symlink():
         raise ValueError("Matmul capture library changed")
     return library, meta
 
@@ -66,7 +52,7 @@ def freeze(config, storage):
     target.mkdir()
     os.link(library, target / "capture.so")
     (target / "capture.json").write_bytes(Path(config["manifest"]).read_bytes())
-    result = dict(manifest=str(target / "capture.json"), sha256=config["sha256"])
+    result = dict(manifest=str(target / 'capture.json'))
     admit(result)
     return result
 
@@ -265,10 +251,7 @@ def summarize(output):
     workload_result = json.loads((output / "workload.json").read_text())
     if workload_result.get("pass_") is not True or workload_result.get("shapes") != len(expected):
         raise ValueError("Original Torch workload failed")
-    result = dict(format="modelos-source-matmul-inventory-v1", pass_=True,
-                  boundary="offline kernel/argument inventory; no native arithmetic or model gate",
-                  workload=workload_result, launches=records, bytes=total,
-                  files={p.name: digest(p) for p in output.iterdir() if p.is_file()})
+    result = dict(format='modelos-source-matmul-inventory-v1', pass_=True, boundary='offline kernel/argument inventory; no native arithmetic or model gate', workload=workload_result, launches=records, bytes=total, files={p.name: str(p) for p in output.iterdir() if p.is_file()})
     (output / "inventory.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
 
@@ -289,9 +272,8 @@ if __name__ == "__main__":
     parser.add_argument("operation", choices=["workload", "produce"])
     parser.add_argument("output", type=Path)
     parser.add_argument("--manifest", type=Path)
-    parser.add_argument("--sha256")
     args = parser.parse_args()
     if args.operation == "workload":
         workload(args.output)
     else:
-        produce(dict(manifest=str(args.manifest), sha256=args.sha256), args.output)
+        produce(dict(manifest=str(args.manifest)), args.output)

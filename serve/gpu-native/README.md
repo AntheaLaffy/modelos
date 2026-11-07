@@ -51,15 +51,14 @@ nvcc -cubin -arch=sm_120 serve/gpu-native/tests/open.cu \
   -o serve/gpu-native/tests/open.cubin
 ```
 
-Builder CUDA 13.0.88 produced SHA256
-`79274d224033f071249b87d61a160d2999a828268002d596303fc05088c0b152`.
+Builder CUDA 13.0.88 produced this open fixture.
 The fixture's four parameters are an output pointer, count, scale and bias;
 output word i must equal `scale*i+bias` modulo 2^32, for every i below count.
 The GPU gate must also check untouched guard words and the release payload.
 
 On the prepared Workspace, unit tests additionally compare 15 actual
 production entries against the independent CUDA attributes/parameter records
-in `tests/production.tsv`. The module SHA256 column identifies the exported
+in `tests/production.tsv`. Module paths and the producing Git commit identify the exported
 input. `MODELOS_NATIVE_CUBINS` can select the directory containing these exact
 exports. When that external directory is absent, the test explicitly skips
 that local corpus; the open cubin and invalid-input tests still run. This
@@ -85,8 +84,8 @@ writes exact output bytes after synchronization, guard checks and cleanup.
 Neither action captures a launch or starts a VM.
 
 The unified GPU suite accepts an optional `native_kernel` object in its
-existing `--config` manifest: `bundle` is this prepared directory and `sha256`
-is `serve.eval.artifacts.tree_digest(bundle)`. Submission freezes its inputs
+existing `--config` manifest: `bundle` names this immutable prepared directory.
+Its producing Git commit identifies the source. Submission references its inputs
 and helper source. The existing runner boots the accepted stock guest for
 the oracle under `/workspaces/gpu.lock`, then performs the usual ModelOS gate.
 A build receipt advertising `native_gpu` additionally requires byte-exact
@@ -390,8 +389,8 @@ must not be mixed when supplying an exact oracle.
 
 The one source forward uses original Triton extend/decode factories and the
 original metadata kernel's live split decision, with maximum2 from the
-ModelImage. Its version2 input header binds the original worker command SHA256,
-backend and maximum; the owner checks that identity before activation. Batch
+ModelImage. Its version2 input header carries the backend and maximum;
+the owner checks those numerical settings before activation. Batch
 lengths, causal slots, mapping addresses and launch dimensions remain runtime
 decisions. The uncaptured original-worker oracle uses this same numerical
 identity; performance baseline commands remain frozen.

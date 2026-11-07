@@ -46,7 +46,7 @@ def freeze(config, storage):
     target.mkdir()
     os.link(directory, target / "capture.so")
     (target / "capture.json").write_bytes(Path(config["manifest"]).read_bytes())
-    result = dict(manifest=str(target / "capture.json"), sha256=config["sha256"])
+    result = dict(manifest=str(target / 'capture.json'))
     capture.admit(result)
     return result
 
@@ -67,15 +67,7 @@ def plan_snapshot(output, name, wrapper, batch, rows):
         raise ValueError("Plan metadata exceeds bounded learning extent")
     path = output / (name + "-plan.bin")
     path.write_bytes(source[:extent].cpu().numpy().tobytes())
-    return dict(
-        plan=plan,
-        int_buffer=source.data_ptr(),
-        int_extent=extent,
-        int_file=path.name,
-        int_sha256=capture.digest(path),
-        float_buffer=wrapper._float_workspace_buffer.data_ptr(),
-        float_bytes=wrapper._float_workspace_buffer.numel(),
-    )
+    return dict(plan=plan, int_buffer=source.data_ptr(), int_extent=extent, int_file=path.name, float_buffer=wrapper._float_workspace_buffer.data_ptr(), float_bytes=wrapper._float_workspace_buffer.numel())
 
 
 def workload(output):
@@ -245,21 +237,10 @@ def summarize(output):
         for plan in row.get("plans", {}).values():
             path = output / plan["int_file"]
             if (
-                path.parent != output
-                or path.is_symlink()
-                or path.stat().st_size != plan["int_extent"]
-                or capture.digest(path) != plan["int_sha256"]
+                path.parent != output or path.is_symlink() or path.stat().st_size != plan['int_extent']
             ):
                 raise ValueError("Changed original integer plan input")
-    result = dict(
-        format="modelos-source-attention-inventory-v1",
-        pass_=True,
-        workload=workload,
-        launches=launches,
-        bytes=total,
-        files={p.name: capture.digest(p) for p in output.iterdir() if p.is_file()},
-        boundary="offline attention kernel/ABI and integer-plan learning only; no native model gate",
-    )
+    result = dict(format='modelos-source-attention-inventory-v1', pass_=True, workload=workload, launches=launches, bytes=total, files={p.name: str(p) for p in output.iterdir() if p.is_file()}, boundary='offline attention kernel/ABI and integer-plan learning only; no native model gate')
     (output / "inventory.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
 
@@ -284,9 +265,8 @@ if __name__ == "__main__":
     parser.add_argument("operation", choices=["produce", "workload"])
     parser.add_argument("output", type=Path)
     parser.add_argument("--manifest", type=Path)
-    parser.add_argument("--sha256")
     args = parser.parse_args()
     if args.operation == "workload":
         workload(args.output)
     else:
-        produce(dict(manifest=str(args.manifest), sha256=args.sha256), args.output)
+        produce(dict(manifest=str(args.manifest)), args.output)

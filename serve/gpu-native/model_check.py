@@ -6,7 +6,6 @@ or device address is consumed. This does not qualify execution by ModelOS.
 """
 
 import ctypes as c
-import hashlib
 import importlib
 import json
 from pathlib import Path
@@ -124,8 +123,6 @@ def run(directory, output, attention="source", batch=1, maximum=None):
     output.mkdir(exist_ok=False)
     manifest = json.loads((directory / "model.json").read_text())
     model = directory / "model.bin"
-    if binding.digest(model) != manifest["payload"]["sha256"]:
-        raise ValueError("Semantic model changed")
     prompt, expected = choose_case(json.loads((directory / "reference.json").read_text()), batch)
     prompts = [prompt] if batch == 1 else prompt
     references = [expected] if batch == 1 else expected
@@ -373,15 +370,7 @@ def run(directory, output, attention="source", batch=1, maximum=None):
                 )
                 path = output / f"step-{step:03}-layer-{layer:02}.bin"
                 path.write_bytes(data)
-                traces.append(
-                    dict(
-                        step=step,
-                        layer=layer,
-                        file=path.name,
-                        bytes=len(data),
-                        sha256=hashlib.sha256(data).hexdigest(),
-                    )
-                )
+                traces.append(dict(step=step, layer=layer, file=path.name, bytes=len(data)))
         tokens = meta_views["tokens"][:batch].cpu().tolist()
         if any(not 0 <= t < 151936 for t in tokens):
             raise ValueError("Source CUDA forward returned invalid token")

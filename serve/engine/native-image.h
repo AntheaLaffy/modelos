@@ -7,10 +7,10 @@ struct mos_native_model_header {
     u32 version, header_bytes;
     u64 bytes, weights_offset, weights_bytes, rope_offset, rope_bytes;
     u64 programs_offset, programs_bytes;
-    u8 weights_sha256[32], rope_sha256[32], programs_sha256[32];
+    u8 reserved_weights[32], reserved_rope[32], reserved_programs[32];
     u32 tensors, programs;
     u32 attention_backend, attention_maximum; /* 1=Triton, source split policy */
-    u8 numerical_sha256[32];
+    u8 reserved_numerical[32];
 } __attribute__((packed));
 struct mos_native_tensor_source {
     const char *name;

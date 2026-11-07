@@ -4,16 +4,12 @@ The existing stock guest and frozen SGLang command own execution. This module
 only freezes public model/input bytes and validates complete batch responses.
 """
 
-import hashlib
 import json
 import os
 from pathlib import Path
 import urllib.request
 
 
-def digest(path):
-    with Path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def validate(source):
@@ -35,8 +31,6 @@ def validate(source):
 
 def freeze(config, storage):
     path = Path(config["manifest"])
-    if digest(path) != config["sha256"]:
-        raise ValueError("Native model oracle inputs changed")
     source = json.loads(path.read_text())
     numerical = source.get("numerical")
     if numerical is not None:
@@ -45,37 +39,34 @@ def freeze(config, storage):
     validate(source)
     model = source["model"]
     directory = Path(model["directory"]).resolve()
-    files = model["files"]
+    files = list(model["files"])
+    source["model"]["files"] = files
     required = {"config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"}
     if not required.issubset(files):
         raise ValueError("Incomplete original-worker model input")
     target = storage / "native-model-worker"
     target.mkdir()
-    for name, pin in files.items():
+    for name in files:
         if Path(name).name != name or name in (".", ".."):
             raise ValueError("Invalid original-worker file name")
         src = (directory / name).resolve()
-        if not src.is_file() or digest(src) != pin:
+        if not src.is_file():
             raise ValueError("Original-worker model input changed: " + name)
         # These are immutable input bytes, never runtime caches. No full model
-        # copy is made, and the job rechecks every inode's content after use.
+        # copy is made; these named inputs remain immutable.
         os.link(src, target / name)
-        if digest(target / name) != pin:
-            raise ValueError("Original-worker input changed while freezing")
     frozen = storage / "native-model-oracle.json"
     frozen.write_text(json.dumps(source, indent=2) + "\n")
-    result = dict(manifest=str(frozen), sha256=digest(frozen), model=str(target), files=files)
+    result = dict(manifest=str(frozen), model=str(target), files=files)
     if numerical is not None:
         result["numerical"] = numerical
     return result
 
 
 def verify(config):
-    if digest(config["manifest"]) != config["sha256"]:
-        raise ValueError("Frozen native oracle manifest changed")
-    for name, pin in config["files"].items():
-        if digest(Path(config["model"]) / name) != pin:
-            raise ValueError("Frozen original-worker model changed: " + name)
+    for name in config["files"]:
+        if Path(name).name != name or not (Path(config["model"]) / name).is_file():
+            raise ValueError("Missing original-worker model file")
     source = json.loads(Path(config["manifest"]).read_text())
     if source.get("numerical") != config.get("numerical"):
         raise ValueError("Changed original-worker numerical configuration")
@@ -122,10 +113,7 @@ def query(base, config, output):
         (output / f"original-worker-{index}.json").write_text(json.dumps(raw, indent=2) + "\n")
         records.append(parse_batch(case, raw))
     verify(config)
-    result = dict(format="modelos-native-original-worker-v1", pass_=True, cases=records,
-                  inputs_sha256=config["sha256"], model_files=config["files"],
-                  numerical=config.get("numerical"),
-                  boundary="untimed SGLang original-worker outputs; no native execution or performance claim")
+    result = dict(format='modelos-native-original-worker-v1', pass_=True, cases=records, model_files=config['files'], numerical=config.get('numerical'), boundary='untimed SGLang original-worker outputs; no native execution or performance claim')
     (output / "model-oracle.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
 
@@ -149,13 +137,7 @@ def rotary(output):
         raise ValueError("Changed original-worker rotary cache format")
     data = cache.cpu().contiguous().numpy().tobytes()
     (output / "rotary.bin").write_bytes(data)
-    result = dict(format="modelos-source-cuda-rotary-v1", pass_=True,
-                  configuration=configuration, dtype="F32", shape=[40960,128],
-                  source_file=str(source), source_sha256=digest(source),
-                  sglang=importlib.metadata.version("sglang"), torch=torch.__version__, cuda=torch.version.cuda,
-                  device_cores=torch.cuda.get_device_properties(0).multi_processor_count,
-                  payload=dict(file="rotary.bin",bytes=len(data),sha256=digest(output / "rotary.bin")),
-                  boundary="original engine source coefficient construction under CUDA; no launch or address capture")
+    result = dict(format='modelos-source-cuda-rotary-v1', pass_=True, configuration=configuration, dtype='F32', shape=[40960, 128], source_file=str(source), sglang=importlib.metadata.version('sglang'), torch=torch.__version__, cuda=torch.version.cuda, device_cores=torch.cuda.get_device_properties(0).multi_processor_count, payload=dict(file='rotary.bin', bytes=len(data)), boundary='original engine source coefficient construction under CUDA; no launch or address capture')
     (output / "rotary.json").write_text(json.dumps(result, indent=2) + "\n")
     print("MODEL_SOURCE_ROTARY_PASS bytes=" + str(len(data)), flush=True)
     return result

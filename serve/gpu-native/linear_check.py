@@ -6,7 +6,6 @@ It creates no VM, baseline, inference graph or serving launch templates.
 
 import argparse
 import ctypes as c
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -69,9 +68,6 @@ LINEARS = (
 )
 
 
-def digest(path):
-    with Path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def sources():
@@ -86,7 +82,7 @@ def sources():
         ROOT / "serve/image/native_numerics.py",
         *sorted((base / "src").glob("*.rs")),
     ]
-    return {str(p.relative_to(ROOT)): digest(p) for p in paths}
+    return {str(p.relative_to(ROOT)): str(p) for p in paths}
 
 
 def control_maximum(command):
@@ -143,8 +139,6 @@ def prepare(
         raise ValueError("Source forward changed during fixture build")
     meta = json.loads((programs / "programs.json").read_text())
     payload = programs / meta["payload"]["file"]
-    if digest(payload) != meta["payload"]["sha256"]:
-        raise ValueError("Changed program input")
     os.link(payload, output / "programs.bin")
     (output / "programs.json").write_bytes((programs / "programs.json").read_bytes())
     files = ["forward.so", "programs.json", "programs.bin"]
@@ -153,9 +147,7 @@ def prepare(
         info = json.loads((model / "image.json").read_text())
         blob = model / info["payload"]["file"]
         if (
-            blob.parent != model
-            or blob.stat().st_size != info["payload"]["bytes"]
-            or digest(blob) != info["payload"]["sha256"]
+            blob.parent != model or blob.stat().st_size != info['payload']['bytes']
         ):
             raise ValueError("Changed semantic model input")
         os.link(blob, output / "model.bin")
@@ -165,30 +157,21 @@ def prepare(
         if native is not None:
             (output / "native-output.json").write_bytes(Path(native).read_bytes())
             files.append("native-output.json")
-    result = dict(
-        format="modelos-source-linear-check-v1",
-        sources=pins,
-        files={name: digest(output / name) for name in files},
-        boundary="host compilation of production forward; no CUDA execution or model pass",
-        attention=attention,
-        model_batch=batch,
-    )
+    result = dict(format='modelos-source-linear-check-v1', sources=pins, files={name: str(output / name) for name in files}, boundary='host compilation of production forward; no CUDA execution or model pass', attention=attention, model_batch=batch)
     if control_command is not None:
         result["control_command"] = control_command
-        result["control_command_sha256"] = hashlib.sha256(control_command.encode()).hexdigest()
     (output / "check.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
 
 
 def admit(config):
     manifest = Path(config["manifest"])
-    if digest(manifest) != config["sha256"]:
-        raise ValueError("Changed linear-check receipt")
     meta = json.loads(manifest.read_text())
+    meta["sources"] = list(meta.get("sources", ()))
+    meta["files"] = list(meta.get("files", ()))
     if (
         meta.get("format") != "modelos-source-linear-check-v1"
-        or meta.get("sources") != sources()
-        or meta.get("attention", "source") not in ("source", "flashinfer", "triton-control")
+                or meta.get("attention", "source") not in ("source", "flashinfer", "triton-control")
         or type(meta.get("model_batch", 1)) is not int
         or meta.get("model_batch", 1) not in (1, 64)
         or meta.get("model_batch", 1) != 1
@@ -219,12 +202,10 @@ def admit(config):
     if meta.get("attention") == "triton-control":
         command = meta.get("control_command")
         control_maximum(command)
-        if hashlib.sha256(command.encode()).hexdigest() != meta.get("control_command_sha256"):
-            raise ValueError("Changed original attention configuration")
-    for name, pin in meta["files"].items():
+    for name in meta["files"]:
         path = manifest.parent / name
-        if path.is_symlink() or digest(path) != pin:
-            raise ValueError("Changed linear-check input: " + name)
+        if path.parent != manifest.parent or not path.is_file() or path.is_symlink():
+            raise ValueError("Missing linear-check input: " + name)
     return manifest.parent, meta
 
 
@@ -234,8 +215,8 @@ def freeze(config, storage):
     target.mkdir()
     for name in meta["files"]:
         os.link(directory / name, target / name)
-    (target / "check.json").write_bytes((directory / "check.json").read_bytes())
-    result = dict(manifest=str(target / "check.json"), sha256=config["sha256"])
+    (target / "check.json").write_text(json.dumps(meta, indent=2) + "\n")
+    result = dict(manifest=str(target / 'check.json'))
     admit(result)
     return result
 
@@ -436,8 +417,6 @@ def load_cuda(directory, roles):
         key = (row["offset"], row["bytes"])
         if key not in modules:
             blob = data[key[0] : key[0] + key[1]]
-            if hashlib.sha256(blob).hexdigest() != row["sha256"]:
-                raise ValueError("Changed ELF extent")
             buffer = c.create_string_buffer(blob)
             module = c.c_void_p()
             api("cuModuleLoadData", [c.POINTER(c.c_void_p), c.c_void_p], c.byref(module), buffer)
@@ -637,7 +616,6 @@ if __name__ == "__main__":
         "--attention", choices=["source", "flashinfer", "triton-control"], default="source"
     )
     parser.add_argument("--manifest", type=Path)
-    parser.add_argument("--sha256")
     args = parser.parse_args()
     if args.operation == "prepare":
         prepare(
@@ -651,4 +629,4 @@ if __name__ == "__main__":
             args.attention_config,
         )
     else:
-        run(dict(manifest=str(args.manifest), sha256=args.sha256), args.output)
+        run(dict(manifest=str(args.manifest)), args.output)

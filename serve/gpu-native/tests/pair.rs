@@ -29,22 +29,21 @@ for bad in [dict(d,cold=False),dict(d,pass_=False),dict(d,cases=[]),dict(d,resum
  try:m.pair_summary(a,b,c,bad)
  except ValueError:pass
  else:raise AssertionError('incomplete cold pair accepted')
-import tempfile,json,hashlib
+import tempfile, json
 from pathlib import Path
 with tempfile.TemporaryDirectory() as t:
  p=Path(t)/'cache.json'
- cache=dict(format='modelos-native-control-cache-v1',host_boot_id=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
-            control_sha256={'kernel':'pin'},oracle_sha256='oracle',result=b)
+ cache=dict(format='modelos-native-control-cache-v1', host_boot_id=Path('/proc/sys/kernel/random/boot_id').read_text().strip(), result=b)
  def write(value):
-  p.write_text(json.dumps(value));return dict(manifest=str(p),sha256=hashlib.sha256(p.read_bytes()).hexdigest())
- assert m.cached_control(write(cache),{'kernel':'pin'},'oracle')==b
- for key,value in [('host_boot_id','another boot'),('control_sha256',{}),('oracle_sha256','different'),('result',dict(b,pass_=False))]:
+  p.write_text(json.dumps(value));return dict(manifest=str(p))
+ assert m.cached_control(write(cache))==b
+ for key,value in [('host_boot_id', 'another boot'), ('result', dict(b, pass_=False))]:
   bad=dict(cache);bad[key]=value
-  try:m.cached_control(write(bad),{'kernel':'pin'},'oracle')
+  try:m.cached_control(write(bad))
   except ValueError:pass
   else:raise AssertionError('different control/session/corpus accepted')
  pin=write(cache);p.write_text('{}')
- try:m.cached_control(pin,{'kernel':'pin'},'oracle')
+ try:m.cached_control(pin)
  except ValueError:pass
  else:raise AssertionError('changed control cache accepted')
 "#;

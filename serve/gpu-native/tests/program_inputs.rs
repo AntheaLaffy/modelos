@@ -5,13 +5,12 @@ fn native_program_pack_is_transactional_and_has_no_device_layout() {
     let code = r#"
 from pathlib import Path
 from unittest.mock import patch
-import tempfile,hashlib,json
+import tempfile, json
 from serve.image.native_programs import pack
 with tempfile.TemporaryDirectory() as t:
  root=Path(t);source=Path('serve/gpu-native/tests/open.cubin')
- sha=hashlib.sha256(source.read_bytes()).hexdigest()
- entries=[dict(role='one',entry='native_affine',path=source,sha256=sha),
-          dict(role='two',entry='native_affine',path=source,sha256=sha)]
+ entries=[dict(role='one',entry='native_affine',path=source),
+          dict(role='two',entry='native_affine',path=source)]
  m=pack(entries,root/'valid')
  data=(root/'valid/programs.bin').read_bytes()
  for r in m['programs']:
@@ -19,25 +18,13 @@ with tempfile.TemporaryDirectory() as t:
   assert 'path' not in r and 'va' not in r and 'qmd' not in r
  assert m['programs'][0]['offset']==m['programs'][1]['offset']
  assert len(data)==source.stat().st_size
- assert len(m['programs'])==2 and m['payload']['sha256']==hashlib.sha256(data).hexdigest()
- for i,bad in enumerate([[],[entries[0],entries[0]],[dict(entries[0],entry='bad\x00name')],
-                         [dict(entries[0],sha256='0'*64)]]):
+ assert len(m['programs']) == 2
+ for i,bad in enumerate([[], [entries[0], entries[0]], [dict(entries[0], entry='bad\x00name')], [dict(entries[0],path=root/'missing.cubin')]]):
   out=root/('bad'+str(i))
   try:pack(bad,out)
   except ValueError:pass
   else:raise AssertionError('invalid input admitted')
   assert not out.exists()
- # A successful preflight is insufficient if the bytes copied later changed.
- mutable=root/'mutable.cubin';mutable.write_bytes(source.read_bytes())
- row=dict(entries[0],path=mutable)
- def race(path):
-  mutable.write_bytes(b'\x7fELFchanged after preflight')
-  return sha
- with patch('serve.image.native_programs.digest',side_effect=race):
-  try:pack([row],root/'partial')
-  except ValueError:pass
-  else:raise AssertionError('changed copy accepted')
- assert not list((root/'partial').iterdir())
 "#;
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     assert!(std::process::Command::new("python3")

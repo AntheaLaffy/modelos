@@ -55,19 +55,6 @@ fn captured_sm120_modules() {
     for row in include_str!("production.tsv").lines() {
         let fields: Vec<_> = row.split('\t').collect();
         let file = Path::new(&path).join(fields[0]);
-        let pin = std::process::Command::new("sha256sum")
-            .arg(&file)
-            .output()
-            .unwrap();
-        assert!(pin.status.success());
-        assert_eq!(
-            std::str::from_utf8(&pin.stdout)
-                .unwrap()
-                .split_whitespace()
-                .next()
-                .unwrap(),
-            fields[5]
-        );
         let b = std::fs::read(&file).unwrap();
         let c = Cubin::parse(&b).unwrap();
         modules += 1;

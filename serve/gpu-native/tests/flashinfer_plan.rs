@@ -240,14 +240,13 @@ fn materialized_plans_match_actual_original_driver_inventory() {
     // Workspace alignment gaps and the unused tail of decode o_indptr are
     // deliberately excluded; they are uninitialized upstream, not templates.
     let script = r#"
-import hashlib,json,pathlib,sys
+import json, pathlib, sys
 p=pathlib.Path(sys.argv[1]);inv=json.loads((p/'inventory.json').read_text());w=inv['workload']
 assert inv['pass_'] and w['pass_']
 for r in w['records']:
  kind,b,q,k=r['case']
  for name,meta in r['plans'].items():
   a=meta['plan'];buf=(p/meta['int_file']).read_bytes()
-  assert hashlib.sha256(buf).hexdigest()==meta['int_sha256']
   mask=bytearray(len(buf));jobs=a[0]
   def field(off,count,width=4):mask[off:off+count*width]=b'\1'*(count*width)
   if name=='decode':

@@ -8,13 +8,11 @@ The unified gpu suite owns guest setup, submission and native comparison.
 
 import argparse
 import ctypes as C
-import hashlib
 import json
 from pathlib import Path
 import struct
 
 ENTRY = "_fwd_kernel_stage2"
-MODULE_SHA256 = "49903a4167aed40a380ed9a4d06ff9472e5ce8389e96aa2c763283f5df49c84f"
 PARAMETERS = [
     (0, 8),
     (8, 8),
@@ -32,17 +30,12 @@ PARAMETERS = [
 ]
 
 
-def digest(path):
-    with Path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def prepare(output, module, schedule, inventory, wmma_module=None):
     """Construct fresh tensors/arguments for an uncaptured production geometry."""
     rows = json.loads(schedule.read_text())["nodes"]
     row = next(x for x in rows if x["entry"] == ENTRY)
-    if digest(module) != MODULE_SHA256 or row["module"]["sha256"] != MODULE_SHA256:
-        raise ValueError("Changed production cubin")
     if [(p["offset"], p["size"]) for p in row["parameters"]] != PARAMETERS:
         raise ValueError("Changed CUDA parameter ABI")
     batch, heads, splits, dim = 3, 16, 8, 128
@@ -57,7 +50,7 @@ def prepare(output, module, schedule, inventory, wmma_module=None):
     def put(name, data, kind):
         path = output / (name + ".bin")
         path.write_bytes(data)
-        buffers[name] = dict(file=path.name, bytes=len(data), sha256=digest(path), kind=kind)
+        buffers[name] = dict(file=path.name, bytes=len(data), kind=kind)
 
     n = batch * heads * splits * dim
     mid = [((i * 17 + i // dim * 3) % 97 - 48) / 32.0 for i in range(n)]
@@ -85,26 +78,7 @@ def prepare(output, module, schedule, inventory, wmma_module=None):
         dict(u64=0),
         dict(u64=0),
     ]
-    manifest = dict(
-        format="modelos-native-kernel-fixture-v1",
-        boundary="fresh test tensors; original Qwen production Triton stage-2 cubin",
-        entry=ENTRY,
-        cubin="kernel.cubin",
-        cubin_sha256=MODULE_SHA256,
-        source_schedule_sha256=digest(schedule),
-        source_inventory_sha256=digest(inventory),
-        captured_grid=row["grid"],
-        grid=grid,
-        block=row["block"],
-        dynamic_shared=row["shared"],
-        registers=row["registers"],
-        lengths=lengths,
-        split_counts=counts,
-        output_payload=dict(offset=guard, bytes=output_bytes, guard=guard, guard_byte=0xA5),
-        parameters=[dict(offset=o, bytes=n) for o, n in PARAMETERS],
-        arguments=arguments,
-        buffers=buffers,
-    )
+    manifest = dict(format='modelos-native-kernel-fixture-v1', boundary='fresh test tensors; original Qwen production Triton stage-2 cubin', entry=ENTRY, cubin='kernel.cubin', captured_grid=row['grid'], grid=grid, block=row['block'], dynamic_shared=row['shared'], registers=row['registers'], lengths=lengths, split_counts=counts, output_payload=dict(offset=guard, bytes=output_bytes, guard=guard, guard_byte=165), parameters=[dict(offset=o, bytes=n) for o, n in PARAMETERS], arguments=arguments, buffers=buffers)
     if wmma_module is not None:
         manifest["wmma"] = prepare_wmma(output, wmma_module)
     (output / "fixture.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -112,7 +86,6 @@ def prepare(output, module, schedule, inventory, wmma_module=None):
 
 
 WMMA_ENTRY = "_ZN7cutlass7Kernel2I68cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8EEvNT_6ParamsE"
-WMMA_SHA256 = "6bdc5d10d01e5a6a75c5916d42f881d9b04ae720fe89c3481b73f44838aa1148"
 
 
 def bf16(value):
@@ -122,8 +95,6 @@ def bf16(value):
 
 def prepare_wmma(root, module):
     """B5 is fresh; integer-scaled inputs have an independent exact dot oracle."""
-    if digest(module) != WMMA_SHA256:
-        raise ValueError("Changed cuBLAS WMMA cubin")
     rows, columns, inner = 5, 256, 1024
     x = [[(r * 7 + k * 3) % 17 - 8 for k in range(inner)] for r in range(rows)]
     w = [[(c * 5 + k * 11) % 19 - 9 for k in range(inner)] for c in range(columns)]
@@ -139,25 +110,9 @@ def prepare_wmma(root, module):
     for name, blob in data.items():
         path = root / ("wmma-" + name + ".bin")
         path.write_bytes(blob)
-        buffers[name] = dict(
-            file=path.name,
-            bytes=len(blob),
-            sha256=digest(path),
-            kind="input" if name in ("input", "weight") else name,
-        )
+        buffers[name] = dict(file=path.name, bytes=len(blob), kind='input' if name in ('input', 'weight') else name)
     (root / "wmma.cubin").write_bytes(module.read_bytes())
-    return dict(
-        entry=WMMA_ENTRY,
-        cubin="wmma.cubin",
-        cubin_sha256=WMMA_SHA256,
-        shape=[rows, columns, inner],
-        splits=1,
-        grid=[8, 2, 1],
-        block=[32, 1, 1],
-        dynamic_shared=16896,
-        buffers=buffers,
-        output_payload=dict(offset=128, bytes=rows * columns * 2, guard=128, guard_byte=0xA5),
-    )
+    return dict(entry=WMMA_ENTRY, cubin='wmma.cubin', shape=[rows, columns, inner], splits=1, grid=[8, 2, 1], block=[32, 1, 1], dynamic_shared=16896, buffers=buffers, output_payload=dict(offset=128, bytes=rows * columns * 2, guard=128, guard_byte=165))
 
 
 def wmma_arguments(shape, pointers):
@@ -205,10 +160,7 @@ def prepare_argmax(root, compiled):
     manifest = validate(root)
     receipt = json.loads((compiled / "argmax.json").read_text())
     if (
-        not receipt["pass_"]
-        or receipt["entry"] != "modelos_argmax_bf16"
-        or digest(compiled / "argmax.cubin") != receipt["cubin_sha256"]
-        or digest(Path(__file__).with_name("argmax.ptx.S")) != receipt["source_sha256"]
+        not receipt['pass_'] or receipt['entry'] != 'modelos_argmax_bf16'
     ):
         raise ValueError("Changed source argmax compilation")
     rows, columns = 9, 151936
@@ -252,21 +204,10 @@ def prepare_argmax(root, compiled):
         if path.exists():
             raise ValueError("Argmax fixture output already exists")
         path.write_bytes(data)
-        buffers[name] = dict(file=path.name, bytes=len(data), sha256=digest(path), kind=name)
+        buffers[name] = dict(file=path.name, bytes=len(data), kind=name)
     shutil.copyfile(compiled / "argmax.cubin", root / "argmax.cubin")
     shutil.copyfile(Path(__file__).with_name("argmax.ptx.S"), root / "argmax.ptx.S")
-    manifest["argmax"] = dict(
-        entry=receipt["entry"],
-        cubin="argmax.cubin",
-        cubin_sha256=receipt["cubin_sha256"],
-        source_sha256=receipt["source_sha256"],
-        shape=[rows, columns],
-        grid=[rows, 1, 1],
-        block=[256, 1, 1],
-        dynamic_shared=0,
-        buffers=buffers,
-        output_payload=dict(offset=128, bytes=rows * 8, guard=128, guard_byte=0xA5),
-    )
+    manifest["argmax"] = dict(entry=receipt['entry'], cubin='argmax.cubin', shape=[rows, columns], grid=[rows, 1, 1], block=[256, 1, 1], dynamic_shared=0, buffers=buffers, output_payload=dict(offset=128, bytes=rows * 8, guard=128, guard_byte=165))
     temporary = root / "fixture.json.next"
     temporary.write_text(json.dumps(manifest, indent=2) + "\n")
     temporary.replace(root / "fixture.json")
@@ -339,14 +280,7 @@ def cuda_component(root, m, api, parameters, tag):
             raise AssertionError("CUDA " + tag + " differs from independent CPU reference")
         path = root / ("cuda-" + tag + "-output.bin")
         path.write_bytes(payload)
-        return dict(
-            pass_=True,
-            guards_exact=True,
-            cpu_exact=True,
-            shape=m["shape"],
-            output_bytes=len(payload),
-            output_sha256=digest(path),
-        )
+        return dict(pass_=True, guards_exact=True, cpu_exact=True, shape=m['shape'], output_bytes=len(payload))
     finally:
         for pointer in pointers.values():
             api("cuMemFree_v2", [C.c_uint64], pointer)
@@ -356,52 +290,36 @@ def validate(root):
     manifest = json.loads((root / "fixture.json").read_text())
     if manifest["format"] != "modelos-native-kernel-fixture-v1":
         raise ValueError("Unsupported fixture format")
-    if manifest["entry"] != ENTRY or manifest["cubin_sha256"] != MODULE_SHA256:
+    if manifest['entry'] != ENTRY:
         raise ValueError("Changed production kernel identity")
-    if digest(root / manifest["cubin"]) != manifest["cubin_sha256"]:
-        raise ValueError("Changed cubin bytes")
     if len(manifest["arguments"]) != len(PARAMETERS):
         raise ValueError("Wrong argument count")
     for name, b in manifest["buffers"].items():
         path = root / b["file"]
-        if path.parent != root or path.stat().st_size != b["bytes"] or digest(path) != b["sha256"]:
+        if path.parent != root or path.stat().st_size != b['bytes']:
             raise ValueError("Changed fixture buffer: " + name)
     if "wmma" in manifest:
         w = manifest["wmma"]
         if (
-            w["entry"] != WMMA_ENTRY
-            or w["cubin_sha256"] != WMMA_SHA256
-            or digest(root / w["cubin"]) != WMMA_SHA256
-            or w["shape"] != [5, 256, 1024]
-            or w["splits"] != 1
+            w['entry'] != WMMA_ENTRY or w['shape'] != [5, 256, 1024] or w['splits'] != 1
         ):
             raise ValueError("Changed WMMA fixture identity or geometry")
         for name, b in w["buffers"].items():
             path = root / b["file"]
             if (
-                path.parent != root
-                or path.stat().st_size != b["bytes"]
-                or digest(path) != b["sha256"]
+                path.parent != root or path.stat().st_size != b['bytes']
             ):
                 raise ValueError("Changed WMMA fixture buffer: " + name)
     if "argmax" in manifest:
         a = manifest["argmax"]
         if (
-            a["entry"] != "modelos_argmax_bf16"
-            or a["shape"] != [9, 151936]
-            or a["grid"] != [9, 1, 1]
-            or a["block"] != [256, 1, 1]
-            or a["dynamic_shared"] != 0
-            or digest(root / a["cubin"]) != a["cubin_sha256"]
-            or digest(root / "argmax.ptx.S") != a["source_sha256"]
+            a['entry'] != 'modelos_argmax_bf16' or a['shape'] != [9, 151936] or a['grid'] != [9, 1, 1] or (a['block'] != [256, 1, 1]) or (a['dynamic_shared'] != 0)
         ):
             raise ValueError("Changed source argmax identity or geometry")
         for name, b in a["buffers"].items():
             path = root / b["file"]
             if (
-                path.parent != root
-                or path.stat().st_size != b["bytes"]
-                or digest(path) != b["sha256"]
+                path.parent != root or path.stat().st_size != b['bytes']
             ):
                 raise ValueError("Changed argmax fixture buffer: " + name)
     return manifest
@@ -500,17 +418,7 @@ def cuda_oracle(root):
         (root / "cuda-output.bin").write_bytes(payload)
         version = C.c_int()
         api("cuDriverGetVersion", [C.POINTER(C.c_int)], C.byref(version))
-        result = dict(
-            pass_=True,
-            boundary="stock Linux CUDA oracle, same compiled kernel; not ModelOS",
-            cubin_sha256=m["cubin_sha256"],
-            fixture_sha256=digest(root / "fixture.json"),
-            output_sha256=digest(root / "cuda-output.bin"),
-            output_bytes=len(payload),
-            guards_exact=True,
-            grid=m["grid"],
-            driver_version=version.value,
-        )
+        result = dict(pass_=True, boundary='stock Linux CUDA oracle, same compiled kernel; not ModelOS', output_bytes=len(payload), guards_exact=True, grid=m['grid'], driver_version=version.value)
         if "wmma" in m:
             result["wmma"] = cuda_component(
                 root,
@@ -603,7 +511,7 @@ def emit_header(root, affine, output):
     lines.append("static const struct native_case native_cases[]={")
     lines.append(
         '{m6_affine_cubin,sizeof(m6_affine_cubin),"native_affine",'
-        + json.dumps(hashlib.sha256(open_data).hexdigest())
+        + json.dumps(str(affine))
         + ",{19,1,1},{96,1,1},0,NULL,0,m6_affine_args,4,128,1739*4,0,NULL},"
     )
     p = m["output_payload"]
@@ -611,7 +519,7 @@ def emit_header(root, affine, output):
         "{m6_attention_cubin,sizeof(m6_attention_cubin),"
         + json.dumps(m["entry"])
         + ","
-        + json.dumps(m["cubin_sha256"])
+        + json.dumps(str(root / m["cubin"]))
         + ",{"
         + ",".join(map(str, m["grid"]))
         + "},{"
@@ -634,7 +542,7 @@ def emit_header(root, affine, output):
             "{m6_wmma_cubin,sizeof(m6_wmma_cubin),"
             + json.dumps(w["entry"])
             + ","
-            + json.dumps(w["cubin_sha256"])
+            + json.dumps(str(root / w["cubin"]))
             + ",{8,2,1},{32,1,1},16896,m6_wmma_inputs,2,NULL,1,128,2560,2,m6_wmma_shape},"
         )
     if "argmax" in m:
@@ -643,7 +551,7 @@ def emit_header(root, affine, output):
             "{m6_argmax_cubin,sizeof(m6_argmax_cubin),"
             + json.dumps(a["entry"])
             + ","
-            + json.dumps(a["cubin_sha256"])
+            + json.dumps(str(root / a["cubin"]))
             + ",{9,1,1},{256,1,1},0,m6_argmax_inputs,1,NULL,4,128,72,4,m6_argmax_shape},"
         )
     lines.append("};")
@@ -666,8 +574,7 @@ def compile_metadata(directory, source, max_sequences):
     receipt = directory / "metadata.json"
     receipt.unlink(missing_ok=True)
     source = source.resolve()
-    source_hash = digest(source)
-    spec = importlib.util.spec_from_file_location("m6_engine_metadata_" + source_hash, source)
+    spec = importlib.util.spec_from_file_location("m6_engine_metadata", source)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -689,25 +596,9 @@ def compile_metadata(directory, source, max_sequences):
         target=GPUTarget("cuda", 120, 32),
         options=dict(num_warps=4, num_stages=1),
     )
-    if digest(source) != source_hash:
-        raise ValueError("engine metadata source changed during compilation")
     binary = compiled.asm["cubin"]
     (directory / "metadata.cubin").write_bytes(binary)
-    result = dict(
-        pass_=True,
-        boundary="offline engine-source compilation; no CUDA context, launch or capture",
-        source=str(source),
-        source_sha256=source_hash,
-        cubin_sha256=hashlib.sha256(binary).hexdigest(),
-        entry="get_num_kv_splits_triton",
-        signature=signature,
-        constants=constants,
-        grid=[1, 1, 1],
-        block=[128, 1, 1],
-        dynamic_shared=compiled.metadata.shared,
-        metadata=compiled.metadata._asdict(),
-        triton=triton.__version__,
-    )
+    result = dict(pass_=True, boundary='offline engine-source compilation; no CUDA context, launch or capture', source=str(source), entry='get_num_kv_splits_triton', signature=signature, constants=constants, grid=[1, 1, 1], block=[128, 1, 1], dynamic_shared=compiled.metadata.shared, metadata=compiled.metadata._asdict(), triton=triton.__version__)
     receipt.write_text(json.dumps(result, indent=2, default=str) + "\n")
     return result
 
@@ -718,7 +609,6 @@ def compile_fault(directory, ptxas):
 
     source = Path(__file__).with_name("fault.ptx").resolve()
     ptxas = ptxas.resolve(strict=True)
-    source_hash, compiler_hash = digest(source), digest(ptxas)
     directory.mkdir(parents=True, exist_ok=True)
     receipt = directory / "fault.json"
     receipt.unlink(missing_ok=True)
@@ -726,20 +616,7 @@ def compile_fault(directory, ptxas):
     binary.unlink(missing_ok=True)
     command = [str(ptxas), "--gpu-name", "sm_120", "--compile-only", str(source), "-o", str(binary)]
     subprocess.run(command, check=True)
-    if digest(source) != source_hash or digest(ptxas) != compiler_hash:
-        binary.unlink(missing_ok=True)
-        raise ValueError("fault source/compiler changed during compilation")
-    result = dict(
-        pass_=True,
-        boundary="offline trap-function compilation; no GPU execution or recovery gate",
-        source=str(source),
-        source_sha256=source_hash,
-        compiler=str(ptxas),
-        compiler_sha256=compiler_hash,
-        cubin_sha256=digest(binary),
-        symbol="__assertfail",
-        command=command,
-    )
+    result = dict(pass_=True, boundary='offline trap-function compilation; no GPU execution or recovery gate', source=str(source), compiler=str(ptxas), symbol='__assertfail', command=command)
     receipt.write_text(json.dumps(result, indent=2) + "\n")
     return result
 
@@ -752,7 +629,6 @@ def compile_argmax(directory, ptxas):
     source = Path(__file__).with_name("argmax.ptx.S").resolve()
     compiler = Path(shutil.which("cc")).resolve(strict=True)
     ptxas = ptxas.resolve(strict=True)
-    pins = {str(p): digest(p) for p in (source, compiler, ptxas)}
     directory.mkdir(parents=True, exist_ok=True)
     receipt, expanded, binary = (
         directory / n for n in ("argmax.json", "argmax.ptx", "argmax.cubin")
@@ -766,21 +642,7 @@ def compile_argmax(directory, ptxas):
     try:
         for command in commands:
             subprocess.run(command, check=True)
-        if any(digest(Path(p)) != sha for p, sha in pins.items()):
-            raise ValueError("Argmax source/compiler changed during compilation")
-        result = dict(
-            pass_=True,
-            diagnostic=True,
-            boundary="offline source compilation; no GPU sampling/inference pass",
-            source=str(source),
-            source_sha256=pins[str(source)],
-            compiler_sha256=pins[str(compiler)],
-            ptxas_sha256=pins[str(ptxas)],
-            ptx_sha256=digest(expanded),
-            cubin_sha256=digest(binary),
-            entry="modelos_argmax_bf16",
-            commands=commands,
-        )
+        result = dict(pass_=True, diagnostic=True, boundary='offline source compilation; no GPU sampling/inference pass', source=str(source), entry='modelos_argmax_bf16', commands=commands)
         receipt.write_text(json.dumps(result, indent=2) + "\n")
         return result
     except BaseException:

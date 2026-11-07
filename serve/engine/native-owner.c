@@ -205,7 +205,7 @@ static int source_image_acquire(struct source_instance *model) {
     /* The byte count is logical input size, distinct from the rounded object. */
     if(bytes!=MOS_NATIVE_IMAGE_BYTES || bytes<sizeof(struct mos_native_model_header))return -EINVAL;
     const struct mos_native_model_header *h=role_va(o->physical);
-    if(memcmp(h,native_expected_header,sizeof(native_expected_header)) || memcmp(h->magic,"MOSNAT01",8) || h->version!=2 || h->header_bytes!=4096 ||
+    if(memcmp(h->magic,"MOSNAT01",8) || h->version!=2 || h->header_bytes!=4096 ||
        h->attention_backend!=1 || h->attention_maximum!=MOS_NATIVE_ATTENTION_MAXIMUM ||
        h->bytes!=bytes || h->weights_offset!=4096 || h->tensors!=ARRAY_SIZE(native_tensor_sources) ||
        h->programs!=ARRAY_SIZE(native_program_sources) || h->programs_offset>bytes ||

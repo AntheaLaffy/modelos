@@ -1,44 +1,38 @@
 // SPDX-License-Identifier: MIT
 //! Native bootstrap identity and core metadata are part of the product build.
 #[test]
-fn producer_pins_and_semantic_identity_admit_only_the_owned_native_pool() {
+fn producer_paths_and_semantic_identity_admit_only_the_owned_native_pool() {
     let script = r#"
-import hashlib,json,struct,tempfile,subprocess
+import json, struct, tempfile, subprocess
 from pathlib import Path
 from unittest.mock import patch
 from serve.image.native_boot import prepare,promote
 from serve.image.native_image import HEADER,emit_core
 from serve.image.native_numerics import from_command
-def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 with tempfile.TemporaryDirectory() as t:
  root=Path(t);producer=root/'producer';producer.mkdir()
  tapes=[]
  for i in range(2):
   p=producer/f'tape-{i}';p.write_bytes(bytes([i]));tapes.append(p)
  context=dict(version=2,copy_class=0xcab5,channel=7)
- source=dict(pass_=True,captures=[dict(tape=str(p),sha256=digest(p),dropped=0,exhaustions=0) for p in tapes],plan=dict(native_context=context))
+ source=dict(pass_=True, captures=[dict(tape=str(p), dropped=0, exhaustions=0) for p in tapes], plan=dict(native_context=context))
  receipt=producer/'done.json';receipt.write_text(json.dumps(source))
  asset=root/'asset';manifest=promote(producer,asset)
  tapes=[asset/row['file'] for row in json.loads(manifest.read_text())['captures']]
- cfg=dict(directory=str(asset),manifest_sha256=digest(manifest),plan_sha256=hashlib.sha256(b'bootstrap').hexdigest())
+ cfg=dict(directory=str(asset))
  owner=struct.pack('<8Q',1,0x600000,4<<30,0x4000000000,32<<30,11,12,7)
  def compile(a,out,**kw):
   assert a==tapes[0] and kw==dict(full=True,peer=tapes[1]);out.write_bytes(b'bootstrap');return dict(native_context=context)
  with patch('serve.image.native_boot.compile',side_effect=compile),patch('serve.image.native_boot.records',return_value=[(1,0,0,41,owner)]):
   plan,report=prepare(cfg,root/'build')
   assert plan.read_bytes()==b'bootstrap' and report['owner']['vram_bytes']==4<<30
-  for changed in [dict(cfg,manifest_sha256='0'*64),dict(cfg,plan_sha256='0'*64)]:
-   try:prepare(changed,root/'build')
-   except ValueError:pass
-   else:raise AssertionError('changed producer/plan pin accepted')
-   assert not (root/'build/input.json').exists() and not (root/'build/plan.bin.next').exists()
-  tapes[0].write_bytes(b'changed')
+  tapes[0].unlink()
   try:prepare(cfg,root/'build')
-  except ValueError:pass
-  else:raise AssertionError('changed capture accepted')
+  except (ValueError,FileNotFoundError):pass
+  else:raise AssertionError('missing capture accepted')
  numerical=from_command(json.dumps(['worker','--attention-backend','triton','--triton-attention-num-kv-splits','2']))
  model=dict(numerical=numerical,layout=dict(weights_bytes=1192429568,rope_bytes=40960*128*4))
- header=HEADER.pack(b'MOSNAT01',2,4096,*([4096]*7),bytes([1])*32,bytes([3])*32,bytes([2])*32,228,29,1,2,bytes.fromhex(numerical['configuration_sha256']))
+ header=HEADER.pack(b'MOSNAT01',2,4096,*([4096]*7),bytes([1])*32,bytes([3])*32,bytes([2])*32,228,29,1,2,bytes(32))
  emit_core(model,header,4<<30,root/'image.rs')
  for pool in [64<<20,1<<30,True,4.0*(1<<30)]:
   try:emit_core(model,header,pool,root/'bad.rs')

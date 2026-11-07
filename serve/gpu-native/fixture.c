@@ -10,7 +10,7 @@ struct native_input { const u8 *data; size_t bytes; };
 struct native_argument { int buffer; u32 offset; u64 value; u32 bytes; };
 struct native_case {
     const u8 *cubin; size_t cubin_bytes;
-    const char *entry, *sha;
+    const char *entry, *source;
     u32 grid[3], block[3], shared;
     const struct native_input *inputs; u32 input_count;
     const struct native_argument *args; u32 argc, guard, output_bytes, kind;
@@ -359,7 +359,7 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     } else {
         unsigned total = c->guard * 2 + c->output_bytes;
         const char *tag = c->kind == 4 ? "M6_NATIVE_ARGMAX" : c->kind == 2 ? "M6_NATIVE_WMMA" : "M6_NATIVE_STAGE2";
-        pr_info("%s_BEGIN bytes=%u cubin=%s\n", tag, total, c->sha);
+        pr_info("%s_BEGIN bytes=%u cubin=%s\n", tag, total, c->source);
         if (c->kind >= ARRAY_SIZE(native_results) || native_result_live[c->kind] || total > 65536)
             return -EINVAL;
         rc = mos_role_ram_alloc(0, ALIGN(total, 4096), 4096, &native_results[c->kind]);

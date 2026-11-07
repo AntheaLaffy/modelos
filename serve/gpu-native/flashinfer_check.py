@@ -5,7 +5,6 @@ The production source Ops still run; their attention output is compared and
 replaced before the next Op to test the numerical-composition hypothesis.
 """
 
-import hashlib
 import inspect
 import math
 from pathlib import Path
@@ -35,15 +34,7 @@ class Attention:
             / "sglang/srt/layers/attention/flashinfer_backend.py"
         )
         paths.add(backend)
-        self.identity = dict(
-            flashinfer=flashinfer.__version__,
-            torch=torch.__version__,
-            workspace_bytes=512 << 20,
-            decode_use_tensor_cores=False,
-            source_sha256={
-                str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)
-            },
-        )
+        self.identity = dict(flashinfer=flashinfer.__version__, torch=torch.__version__, workspace_bytes=512 << 20, decode_use_tensor_cores=False)
 
     def plan(self, prefill, position, rows):
         torch = self.torch
