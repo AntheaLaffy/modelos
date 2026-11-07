@@ -1104,3 +1104,33 @@ fence injection claim. Latest post-base-input-r1.sh has now started its fresh
 build after predecessor success. It remains DEFAULT IMAGE regression only,
 not Base inference/activation. Base input is withdrawn under operator150; the next runtime Image is
 Qwen3.8-Flash-Next, including full IQ3_S forward and exact HTTP gates.
+
+
+### Operator150 correction completed; real Flash-Next graph next
+
+320b2666 removed Base-only admission and withdrew the input row. Deleted all
+3792078286B of Base inputs plus272437561B retired SmolLM2 input. No active
+process used either input; no Base inference/activation job had been submitted.
+Core's historical base-input-named jobs are DEFAULT Qwen3-0.6B regressions:
+CPU/GPU PASS, captured16644/native16644, source16644+243. Keep their receipts;
+these are neither Base nor full Flash-Next gates.
+
+e5f01eb1 fixes the shared many-model trace: all1331 arrival times/budgets/case
+identities retained,32 source function labels map to TWO real model identities.
+677 prompts use Qwen3-0.6B and654 use Flash-Next; all round-trip to128 tokens
+under their selected existing production tokenizer. Output budget128 and empty
+references remain explicit. Unit78+Rust PASS; no model inference claimed.
+
+Next full graph uses the existing real IQ3_S/IQ4_NL pack. Inventory at
+/workspaces/core/flash-next-graph-binding-current.json records570 allocations,
+554 mappings and the actual25.1GB GPU expert-cache/25.6GB host expert banks.
+Do NOT restore those whole banks. Use lazy Instance-owned routed Expert objects
+and actual GPU-fenced bindings. Original graph VAs/channel ownership must be
+admitted under the canonical producer: current32GiB owner VA is a different
+interval, and guessed old VAs/free BAR space grant no ownership. The existing
+4GiB physical pool is not a full recorded32GB graph reservation. Actual full
+graph execution,128/128 C1 exact HTTP pair and live second-model activation
+remain OPEN. No alternate model substitute; do not claim component gates close it.
+
+Post-correction default code-only build completed; CPU/oneGPU checks continue
+under /workspaces/core/post-required-model-r1.{log,exit}. No second ownGPU queued.
