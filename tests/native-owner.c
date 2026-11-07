@@ -382,7 +382,7 @@ static void adjacent_compute_dependencies(void) {
     }
     /* Profiling uses its own second release; release0/dependencies stay real.
      * Missing/out-of-order/stale records must reject the whole diagnostic Step. */
-    assert(source_reset_stream(model)==0);model->profile_step=true;
+    assert(source_reset_stream(model)==0);model->profile_step=true;model->profile_roles=true;
     assert(source_emit(model,&kernel)==0 && source_emit(model,&kernel)==0);
     first=(void *)(source_frame(model,0)+2048);second=(void *)(source_frame(model,1)+2048);
     assert(!(first[9]&1) && (second[9]&1));
@@ -400,7 +400,7 @@ static void adjacent_compute_dependencies(void) {
     r1[2]=130;r0[0]=99;source_profile_collect(model,140);
     assert(model->role_invalid==3 && model->role_steps==1);
     source_profile_control(model,1);assert(!model->role_steps && !model->role_invalid && !model->role_count[0] && !model->role_ns[0]);
-    model->profile_step=false;assert(source_reset_stream(model)==0 && source_emit(model,&kernel)==0);
+    model->profile_step=false;model->profile_roles=false;assert(source_reset_stream(model)==0 && source_emit(model,&kernel)==0);
     assert(!(((u32 *)(source_frame(model,0)+2048))[9]>>16));
     compute_mock=false;copy_count=0;
     free(role_va(model->scratch.physical));free(role_va(model->metadata.physical));free(role_va(model->frames.physical));

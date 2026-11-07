@@ -93,7 +93,7 @@ struct source_instance {
     u32 profile_role[SOURCE_FRAMES];
     u64 role_ns[SOURCE_KERNELS],role_count[SOURCE_KERNELS];
     u64 role_steps,role_invalid,role_tail_ns;
-    bool profiling,profile_step,profile_timestamp;
+    bool profiling,profile_step,profile_timestamp,profile_roles;
 };
 /* The captured provider exposes one fixed KV bank set. This is a device
  * resource lease, not the mutable state of another model Instance. */
@@ -223,7 +223,7 @@ invalid:
 static void source_profile_control(struct source_instance *model,u32 op) {
     if(op<=1) {
         memset(model->role_ns,0,sizeof(model->role_ns));memset(model->role_count,0,sizeof(model->role_count));
-        model->role_steps=model->role_invalid=model->role_tail_ns=0;
+        model->role_steps=model->role_invalid=model->role_tail_ns=0;model->profile_roles=false;
     } else if(op==2 && model->profiling) {
         for(unsigned i=0;i<SOURCE_KERNELS;i++)if(model->role_count[i])
             pr_info("M6_NATIVE_ROLE_PROFILE rows=%u role=%s kernels=%llu ns=%llu valid_steps=%llu invalid_steps=%llu boundary=completion_delta_including_dependencies_and_preceding_copies\n",
@@ -314,7 +314,7 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
          * retain their original system ordering. */
         model->chain_system=op->role==MOS_NATIVE_ARGMAX_ROLE ||
             (op->role==MOS_NATIVE_KV_ROLE && model->kv.allocated && !model->kv.tier);
-        if(model->profile_step)source_profile_qmd(model,frame,op->role,(u32 *)(bank+2048));
+        if(model->profile_roles)source_profile_qmd(model,frame,op->role,(u32 *)(bank+2048));
         model->chain_frame=frame;model->chainable=!l.local_bytes;model->frames_used++;
     } else return -EINVAL;
     model->words=cursor;model->ops++;model->release=release;return 0;
@@ -825,8 +825,8 @@ static int source_poll(struct source_instance *model,u32 *out) {
         if(model->profile_timestamp && model->gpu_start &&
            timestamp>model->gpu_start && timestamp-model->gpu_start<=elapsed+1000000) {
             model->times[13]++;model->times[14]+=timestamp-model->gpu_start;
-            source_profile_collect(model,timestamp);
-        } else {model->times[15]++;model->role_invalid++;}
+            if(model->profile_roles)source_profile_collect(model,timestamp);
+        } else {model->times[15]++;if(model->profile_roles)model->role_invalid++;}
         model->profile_step=false;
     }
     model->step_queued=false;

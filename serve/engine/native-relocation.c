@@ -18,6 +18,10 @@ static const char *source_moving_name(unsigned index) {
 }
 static int source_compute_post(struct source_instance *model) {
     model->profile_step=model->profiling && model->forward.phase==1;
+    /* One detailed Step per reset; hundreds of extra SYS releases on every
+     * Step would perturb the device interval used to explain the gap. The
+     * remaining Steps retain only the existing final timestamp release. */
+    model->profile_roles=model->profile_step && !model->role_steps && !model->role_invalid;
     u64 begin=model->profile_step?role_now_ns():0;
     int rc=source_reset_stream(model);if(rc)return rc;
     struct mos_native_forward forward;
