@@ -6,7 +6,6 @@ In particular a CUDA launch's CPU duration is not its critical-path cost.
 """
 import argparse
 import gzip
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -26,7 +25,7 @@ def observe(paths,begin_ns,end_ns):
         with op(p,'rt') as f:data=json.load(f)
         base=data.get('baseTimeNanoseconds')
         assert base is not None,'Cannot align profiler to client realtime without baseTimeNanoseconds'
-        files.append({'path':str(p),'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'baseTimeNanoseconds':base})
+        files.append({'path':str(p),'baseTimeNanoseconds':base})
         for e in data['traceEvents']:
             cat=e.get('cat','');name=e.get('name','');dur=e.get('dur',0)
             start=int(round(e.get('ts',0)*1000))+base
@@ -94,7 +93,7 @@ def main():
         out.append(row)
     result={'machine':'g485 / modelos-vfio / RTX 5090 VFIO','environment':json.loads((a.run/'environment.json').read_text()),
         'manifest_date':json.loads((a.run/'manifest.json').read_text())['date_utc'],
-        'analysis_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        'analysis_script':str(Path(__file__)),
         'boundary':'Instrumented client batch, one fresh prompt cohort; tokenization excluded. Compare latency against separate uninstrumented repeats.',
         'profiles':out}
     (a.run/'path-decomposition.json').write_text(json.dumps(result,indent=2,allow_nan=False)+'\n')

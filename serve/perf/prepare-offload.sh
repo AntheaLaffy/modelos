@@ -15,4 +15,3 @@ curl -fL --retry 2 https://github.com/ggml-org/llama.cpp/archive/refs/tags/b1203
 tar -xzf llama-source.tar.gz
 PYTHONPATH="$base/llama.cpp-b12032/gguf-py" "$python" llama.cpp-b12032/convert_hf_to_gguf.py \
  models/qwen3-8b --outfile models/qwen3-8b-bf16.gguf --outtype bf16
-sha256sum ./*.tar.gz models/qwen3-8b-bf16.gguf > llama-assets.sha256

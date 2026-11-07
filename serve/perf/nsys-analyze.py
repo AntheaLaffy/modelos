@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Whole-client-window Nsight analysis, normalized to the guest UNIX clock."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -26,7 +25,7 @@ def main():
         assert len(captures)==1,'No unique retained Nsight raw capture; do not report zero GPU work'
         cmd=[str(nsysroot/'target-linux-x64/nsys'),'import','-f','-i',str(captures[0]),'-o',str(report)]
         result=subprocess.run(cmd,env=env,capture_output=True,text=True)
-        receipt={'command':cmd,'returncode':result.returncode,'raw_sha256':hashlib.sha256(captures[0].read_bytes()).hexdigest(),
+        receipt={'command':cmd,'returncode':result.returncode,'raw_path':str(captures[0]),
             'stdout':result.stdout[-3000:],'stderr':result.stderr[-3000:],
             'boundary':'CPU-only postprocessing of the retained capture after healthy guest teardown; original run/guest conversion failure remains unchanged'}
         (a.run/'nsys-host-import.json').write_text(json.dumps(receipt,indent=2)+'\n')
@@ -128,8 +127,8 @@ def main():
     enums={}
     if 'ENUM_CUDA_MEMCPY_OPER' in tables:enums=dict(db.execute('SELECT id,label FROM ENUM_CUDA_MEMCPY_OPER'))
     receipt={'machine':manifest['machine'],'date_utc':manifest['date_utc'],'backend':backend,'profile_tool':'Nsight Systems 2026.3.2.476',
-        'report_sha256':hashlib.sha256(report.read_bytes()).hexdigest(),'sqlite_sha256':hashlib.sha256(normalized.read_bytes()).hexdigest(),
-        'analysis_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'normalization_command':cmd,
+        'report_path':str(report),'sqlite_path':str(normalized),
+        'analysis_script':str(Path(__file__)),'normalization_command':cmd,
         'session':session,'memcpy_kind_labels':enums,'cohorts':out,'gpu_owner_diagnostics':diagnostics,
         'cuda_event_completeness':'unverified: tool warns of incomplete CUDA events in GPU-owning process' if incomplete else 'no incomplete-CUDA warning for GPU-owning process; events remain subject to tool limits',
         'boundary':'CUPTI/OSRT intervals intersecting same-guest client realtime endpoints, clipped at both ends. Explicit UTC export, no host/guest clock subtraction.',

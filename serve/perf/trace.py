@@ -2,7 +2,6 @@
 """Summarize measured Kineto CUDA intervals. Trace overhead is not baseline latency."""
 import argparse
 import gzip
-import hashlib
 import json
 from pathlib import Path
 
@@ -38,8 +37,8 @@ groups={}
 for e in kernels:
     name=e['name']; g=groups.setdefault(name,{'calls':0,'sum_us':0})
     g['calls']+=1;g['sum_us']+=e['dur']
-out={'trace_sha256':hashlib.sha256(a.trace.read_bytes()).hexdigest(),
-     'analysis_script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'steps':a.steps,
+out={'trace_path':str(a.trace),
+     'analysis_script':str(Path(__file__)),'steps':a.steps,
      'boundary':'first through last GPU activity in supplied trace; instrumented; includes prefill unless separately captured',
      'cpu_api_interval_policy':'all intersecting intervals, clipped at both ends of GPU activity span',
      'gpu_span_us':duration,'span_us_per_step':duration/a.steps,

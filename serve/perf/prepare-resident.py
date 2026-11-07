@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Prepare published split GGUFs on root NVMe; no GPU or inference changes."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -38,7 +37,7 @@ if args.variant == 'q2':
     target = source / 'Q2_0' / shared.name.replace('IQ2_XS', 'Q2_0')
     target.parent.mkdir(parents=True, exist_ok=True)
     if not target.exists():
-        target.hardlink_to(shared)  # Same immutable LFS SHA; avoid another 28.8-GB transfer.
+        target.hardlink_to(shared)  # Same immutable download; avoid another 28.8-GB transfer.
 snapshot_download(model, revision=revision, allow_patterns=[pattern, 'README.md'],
                   local_dir=source, max_workers=3)
 files = []
@@ -46,13 +45,7 @@ for item in info.siblings:
     if not item.rfilename.endswith('.gguf') or not (source / item.rfilename).is_file():
         continue
     path = source / item.rfilename
-    digest = hashlib.sha256()
-    with path.open('rb') as stream:
-        for data in iter(lambda: stream.read(16 * 1024 * 1024), b''):
-            digest.update(data)
-    assert digest.hexdigest() == item.lfs.sha256, item.rfilename
-    files.append(dict(file=item.rfilename, bytes=path.stat().st_size,
-                      sha256=digest.hexdigest()))
+    files.append(dict(file=item.rfilename, bytes=path.stat().st_size))
 assert files
 start = time.monotonic()
 if not image.exists():

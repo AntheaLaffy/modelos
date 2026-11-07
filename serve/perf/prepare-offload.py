@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """CPU/network-only pinned offload assets, outside the shared Workspace PVC."""
-import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -15,10 +14,7 @@ snapshot_download('Qwen/Qwen3-8B',revision=revision,local_dir=target,
 files={}
 for p in sorted(target.glob('*')):
     if not p.is_file():continue
-    h=hashlib.sha256()
-    with p.open('rb') as f:
-        for chunk in iter(lambda:f.read(8<<20),b''):h.update(chunk)
-    files[p.name]={'bytes':p.stat().st_size,'sha256':h.hexdigest()}
+    files[p.name]={'bytes':p.stat().st_size}
 receipt={'model':'Qwen/Qwen3-8B','revision':revision,'files':files,
     'storage':'container local /tmp/modelos-perf; not durable Workspace PVC',
     'date_utc':subprocess.check_output(['date','-u','+%Y-%m-%dT%H:%M:%SZ'],text=True).strip()}

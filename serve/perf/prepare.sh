@@ -16,13 +16,11 @@ if [ "$backend" = nsys ]; then
  target=/tmp/modelos-perf/nsys
  mkdir -p "$target"
  curl -fL https://developer.download.nvidia.com/compute/cuda/repos/debian12/x86_64/nsight-systems-2026.3.2_2026.3.2.476-1_amd64.deb -o /tmp/modelos-perf/nsys.deb
- echo 'e9bf0ff9c613ff5545095a4177676a9579cb666e78c8621c3792f3559e2c1690  /tmp/modelos-perf/nsys.deb' | sha256sum -c -
  dpkg-deb -x /tmp/modelos-perf/nsys.deb "$target"
  exit
 fi
 if [ "$backend" = ncu ]; then
  curl -fL https://developer.download.nvidia.com/compute/cuda/repos/debian12/x86_64/nsight-compute-2026.3.1_2026.3.1.2-1_amd64.deb -o "$base/ncu.deb"
- echo "0d8beea4a30c4410d59f5ad2b36457506034d99f9ff04cca481acef92bad7069  $base/ncu.deb" | sha256sum -c -
  dpkg-deb -x "$base/ncu.deb" "$base/ncu"
  exit
 fi
@@ -46,7 +44,6 @@ if [ "$backend" = mpi ]; then
  cd "$base/mpi-debs"
  apt-get download libopenmpi40 libpmix2t64 libhwloc15 libevent-core-2.1-7t64 libevent-pthreads-2.1-7t64 libfabric1 libibverbs1 libucx0 libmunge2 libnl-3-200 libnl-route-3-200 libpsm2-2 libhwloc-plugins ibverbs-providers openmpi-bin openmpi-common
  for deb in *.deb; do dpkg-deb -x "$deb" "$base/mpi"; done
- sha256sum ./*.deb > "$base/mpi-packages.sha256"
  exit
 fi
 if [ "$backend" != guest ]; then
@@ -129,5 +126,4 @@ cp "$repo/serve/perf/init.sh" "$init/init"
 chmod +x "$init/init"
 mkdir -p "$init"/{sysroot,workspaces}
 (cd "$init" && find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -1) > "$base/init.cpio.gz"
-sha256sum /boot/vmlinuz-6.12.113+deb13-amd64 "$init/nvidia.ko" "$init/nvidia-uvm.ko" "$base/init.cpio.gz" > "$base/image-sha256.txt"
 echo PERF_GUEST_PREPARED

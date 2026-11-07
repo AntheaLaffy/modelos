@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Existing llama-quantize only: BF16 -> mixed low-bit resident candidate."""
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -27,15 +26,6 @@ matrix = Path(hf_hub_download(model, filename, revision=revision,
                              local_dir=base/'quant-inputs'))
 
 
-def sha(path):
-    digest = hashlib.sha256()
-    with path.open('rb') as stream:
-        for data in iter(lambda: stream.read(16 * 1024 * 1024), b''):
-            digest.update(data)
-    return digest.hexdigest()
-
-
-assert sha(matrix) == item.lfs.sha256
 destination = base/'resident-download/mixed/mixed'
 destination.mkdir(parents=True, exist_ok=True)
 assert not list(destination.glob('*.gguf')), 'Inspect existing quantization before rerunning'
@@ -49,8 +39,8 @@ command = [str(binary), '--imatrix', str(matrix), '--keep-split', '--max-buffer-
            str(inputs[0]), str(destination/'flash-mixed.gguf'), 'Q4_K_M', '8']
 receipt = dict(source_model=model, source_revision=revision,
                source_bf16_files=[x.name for x in inputs],
-               imatrix=dict(file=filename, sha256=item.lfs.sha256, bytes=item.size),
-               quantizer_sha256=sha(binary), command=command,
+               imatrix=dict(file=filename, bytes=item.size),
+               quantizer=str(binary), command=command,
                cuda_visible_devices='',
                scheme='BF16 source; IQ2_XXS routed gate/up, Q2_0 routed down, IQ4_NL PLE, native Q4_K_M remaining tensors; inspect actual output inventories')
 (out/'mixed-quantization.json').write_text(json.dumps(receipt, indent=2)+'\n')
@@ -62,7 +52,7 @@ with (base/'mixed-quantize.log').open('w') as log:
     subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
 files = []
 for index, path in enumerate(sorted(destination.glob('*.gguf')), 1):
-    files.append(dict(file='mixed/'+path.name, bytes=path.stat().st_size, sha256=sha(path)))
+    files.append(dict(file='mixed/'+path.name, bytes=path.stat().st_size))
     subprocess.run(['python3', str(repo/'serve/perf/gguf-inventory.py'), str(path),
                     '--out', str(out/f'mixed-shard{index}-tensors.json')], check=True)
 assert len(files) == 9

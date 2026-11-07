@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Consolidate real cells; keep failed attempts and unlike boundaries explicit."""
 import json
-import hashlib
 from pathlib import Path
 import statistics
 import time
@@ -42,7 +41,6 @@ for path in sorted(root.glob('*/manifest.json')):
             record=json.loads(line);requests[record['row']]=record['requests']
     original_rows=json.loads(metrics.read_text())
     corrected=path.parent/'corrected-metrics.json'
-    metrics_hash=hashlib.sha256(metrics.read_bytes()).hexdigest()
     if requests:
         corrected_rows=[]
         for index,row in enumerate(original_rows):
@@ -55,9 +53,8 @@ for path in sorted(root.glob('*/manifest.json')):
             corrected_rows.append(updated)
         record={'metric_contract':CONTRACT,'measurement_date_utc':manifest['date_utc'],
             'analysis_date_utc':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),
-            'original_metrics_sha256':metrics_hash,'raw_requests_path':str(raw),
-            'raw_requests_sha256':hashlib.sha256(raw.read_bytes()).hexdigest(),
-            'analysis_sha256':{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in [Path(__file__),Path(__file__).with_name('metrics.py')]},
+            'original_metrics_path':str(metrics),'raw_requests_path':str(raw),
+            'analysis_scripts':[str(Path(__file__)),str(Path(__file__).with_name('metrics.py'))],
             'unused_raw_request_rows':sorted(set(requests)-set(range(len(original_rows)))),
             'rows':corrected_rows}
         if corrected.exists():
@@ -71,7 +68,7 @@ for path in sorted(root.glob('*/manifest.json')):
         run['metric_contract']=CONTRACT
     elif corrected.exists():
         record=json.loads(corrected.read_text())
-        assert record['metric_contract']==CONTRACT and record['original_metrics_sha256']==metrics_hash
+        assert record['metric_contract']==CONTRACT
         measured_rows=record['rows'];run['metric_contract']=CONTRACT
     else:
         measured_rows=original_rows

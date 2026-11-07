@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """CPU-only disk/init/tool preparation. Never modifies another lane's build."""
-import hashlib
 import json
 import lzma
 from pathlib import Path
@@ -28,11 +27,10 @@ assert init.count('ip link set lo up')==1
 init=init.replace('ip link set lo up',insert+'\nip link set lo up')
 (root/'init').write_text(init);(root/'init').chmod(0o755)
 subprocess.run(['bash','-c','cd "$1"; find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -n -1 > "$2"','bash',str(root),str(base/'disk-init.cpio.gz')],check=True)
-sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
 metadata={'engine_git':subprocess.check_output(['git','-C',str(source),'rev-parse','HEAD'],text=True).strip(),
-    'engine_binary_sha256':sha(binary),'cuda_arch':'compute_120','build':'cargo build --release --locked -p oominf -j4; NVCC=/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc',
+    'engine_binary':str(binary),'cuda_arch':'compute_120','build':'cargo build --release --locked -p oominf -j4; NVCC=/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc',
     'nvcc':subprocess.check_output(['/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc','--version'],text=True),
-    'initrd_sha256':sha(base/'disk-init.cpio.gz'),'guest_ram_mib':30000,'guest_vcpus':24,
+    'initrd':str(base/'disk-init.cpio.gz'),'guest_ram_mib':30000,'guest_vcpus':24,
     'disk':json.loads((base/'flash-disk.json').read_text()),'model':json.loads((base/'flashnext-model-provenance.json').read_text())}
 (inputs/'engine.json').write_text(json.dumps(metadata,indent=2)+'\n')
 shutil.copyfile(base/'offload-download/flashnext.oom/index.json',inputs/'index.json')

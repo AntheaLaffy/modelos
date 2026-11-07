@@ -12,5 +12,4 @@ for line in Path('dependencies.txt').read_text().splitlines():
 PY
 xargs -a packages.txt apt-get download > download.log 2>&1
 for p in ./*.deb; do dpkg-deb -x "$p" "$base/perf-root"; done
-sha256sum ./*.deb > sha256.txt
 LD_LIBRARY_PATH="$base/perf-root/usr/lib/x86_64-linux-gnu" "$base/perf-root/usr/bin/perf" --version
