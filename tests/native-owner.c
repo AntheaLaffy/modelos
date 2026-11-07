@@ -486,7 +486,7 @@ static void parking_states(void) {
 void mos_panic(void){abort();}
 void rust_eh_personality(void){}
 static void finish_registered(u64 id) {
-    unsigned count=0;
+    unsigned count=0;struct mos_handle last={0};
     for(unsigned round=0;round<32 && count<2;round++) {
         struct mos_event events[64];
         int n=id==mos_instance_default()?mos_advance(events):mos_advance_for(id,events);
@@ -494,10 +494,15 @@ static void finish_registered(u64 id) {
         for(int i=0;i<n;i++) {
             assert(events[i].session==9 && events[i].request==7 && events[i].token==101+count);
             int rc=id==mos_instance_default()?mos_ack(9,events[i].handle,0):mos_ack_for(id,9,events[i].handle,0);
-            assert(rc==0);count++;
+            assert(rc==0);last=events[i].handle;count++;
         }
     }
     assert(count==2);
+    /* The last token ACK moves Completing->Done. The transport reference
+     * remains live until its separate final retirement ACK. */
+    struct mos_accounting stats;assert(mos_stats_for(id,&stats)==0 && stats.live==1);
+    int rc=id==mos_instance_default()?mos_ack(9,last,0):mos_ack_for(id,9,last,0);
+    assert(rc==0);
 }
 static void kernel_registry_states(void) {
     assert(mos_init(0)==0 && mos_init(0)==-EBUSY);
