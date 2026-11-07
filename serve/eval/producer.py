@@ -13,11 +13,11 @@ import time
 
 from serve.eval.guest import STOP, launch, vendor
 from serve.eval.result import digest, save
-from serve.hw.m3.compile_boot import compile
+from serve.hw.m3.compile_boot import compile, records
 
 
 def freeze(config, storage):
-    if config.get("format") != "modelos-native-producer-v1":
+    if config.get("format") not in ("modelos-native-producer-v1", "modelos-captured-producer-v1"):
         raise ValueError("Unsupported native producer manifest")
     source = Path(config["kernel"]).resolve(strict=True)
     if not source.is_file() or not 0 < source.stat().st_size <= 256 << 20:
@@ -36,7 +36,14 @@ def freeze(config, storage):
     if digest(target) != pin or digest(source) != pin:
         raise ValueError("Native producer kernel changed while freezing")
     target.chmod(0o444)
-    return dict(config, kernel=str(target))
+    frozen = dict(config, kernel=str(target))
+    if config["format"] == "modelos-captured-producer-v1":
+        from serve.eval.artifacts import snapshot_file
+
+        payload = storage / "captured-payload.bin"
+        snapshot_file(config["payload"], payload, config["payload_sha256"], immutable=True)
+        frozen["payload"] = str(payload)
+    return frozen
 
 
 READY = re.compile(
@@ -56,6 +63,13 @@ def capture(root, config):
         "-append",
         "nokaslr console=ttyS0 earlyprintk=serial,ttyS0,115200 panic=-1",
     ]
+    if config.get("format") == "modelos-captured-producer-v1":
+        payload = Path(config["payload"])
+        if digest(payload) != config["payload_sha256"]:
+            raise ValueError("Frozen captured input changed")
+        reserved = (payload.stat().st_size + 4095) // 4096 * 4
+        command[4] += f" memmap={reserved}K$0x100000000"
+        command += ["-device", f"loader,file={payload},addr=0x100000000,force-raw=on"]
     with Path("/workspaces/gpu.lock").open("a") as reservation:
         fcntl.flock(reservation, fcntl.LOCK_EX)
         with launch(command, root, profile="small", lock_held=True) as vm:
@@ -63,8 +77,9 @@ def capture(root, config):
             while True:
                 log = (root / "eval-boot.log").read_text(errors="replace")
                 ready = list(READY.finditer(log))
-                if ready:
-                    if len(ready) != 1 or "MODELOS_NATIVE_CONTEXT_READY " not in log:
+                marker = "M3_GENERIC_CAPTURE_PASS " if config.get("format") == "modelos-captured-producer-v1" else "MODELOS_NATIVE_CONTEXT_READY "
+                if ready and marker in log:
+                    if len(ready) != 1 or marker not in log:
                         raise ValueError("Ambiguous or missing native producer handoff")
                     values = [int(ready[0][1], 16), *map(int, ready[0].groups()[1:])]
                     address, size, records, dropped, low, high, allocated, freed, exhausted = values
@@ -128,8 +143,13 @@ def execute(job, config):
                 raise RuntimeError("Invalid real vendor after native input producer")
         result["stage"] = "compile"
         left, right = (Path(x["tape"]) for x in result["captures"])
-        result["plan"] = compile(left, root / "plan.bin", full=True, peer=right)
-        if not result["plan"]["native_context"]:
+        options = dict(literal_reads=True, generic=True) if config.get("format") == "modelos-captured-producer-v1" else {}
+        result["plan"] = compile(left, root / "plan.bin", full=True, peer=right, **options)
+        if config.get("format") == "modelos-captured-producer-v1":
+            owners = [[data for _, _, _, kind, data in records(tape) if kind == 41] for tape in (left, right)]
+            if len(owners[0]) != 1 or owners[0] != owners[1]:
+                raise ValueError("Producer pair contains no equal owner reservation")
+        elif not result["plan"]["native_context"]:
             raise ValueError("Producer pair contains no admitted native context")
         result["plan_sha256"] = digest(root / "plan.bin")
         result["pass_"] = True

@@ -1116,7 +1116,7 @@ except BlockingIOError:sys.exit(7)
             ):
                 self.assertEqual(
                     job.submit(
-                        output, "producer", wait=True, build_dir=root / "missing", config=config
+                        output, "gpu", wait=True, build_dir=root / "missing", config=config
                     ),
                     0,
                 )
@@ -1136,6 +1136,25 @@ except BlockingIOError:sys.exit(7)
             execute.assert_called_once()
             self.assertFalse(Path(inputs["owned_storage"]).exists())
             self.assertTrue(json.loads((output / "done.json").read_text())["pass_"])
+
+    def test_captured_producer_pins_payload_without_another_serving_image(self):
+        from serve.eval import producer
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            kernel, payload, storage = root / "kernel", root / "payload", root / "frozen"
+            kernel.write_bytes(b"producer")
+            payload.write_bytes(b"immutable captured programs")
+            storage.mkdir()
+            config = dict(format="modelos-captured-producer-v1", kernel=str(kernel),
+                          kernel_sha256=artifacts.digest(kernel), payload=str(payload),
+                          payload_sha256=artifacts.digest(payload),
+                          provenance={name: "1" * 40 for name in ("modelos", "linux", "nvidia")})
+            frozen = producer.freeze(config, storage)
+            self.assertEqual(Path(frozen["payload"]).read_bytes(), payload.read_bytes())
+            config["payload_sha256"] = "0" * 64
+            with self.assertRaises(ValueError):
+                producer.freeze(config, storage)
 
     def test_producer_parser_failure_checks_vendor_but_does_not_invent_a_gpu_fault(self):
         from serve.eval import producer

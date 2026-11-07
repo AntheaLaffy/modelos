@@ -652,6 +652,12 @@ def enqueue(job, inputs, wait, commit):
 
 
 def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, uefi=False, nvme=False):
+    # Offline GPU producers use the same gpu entry point and queue, before a
+    # serving image exists. Their pinned manifest identifies input production.
+    if suite == "gpu" and config is not None and json.loads(config.read_text()).get("format") in (
+        "modelos-native-producer-v1", "modelos-captured-producer-v1"
+    ):
+        suite = "producer"
     if (uefi or nvme) and suite != "cpu":
         raise ValueError("Firmware/storage qualification is CPU-only")
     if not 0 <= loss <= 100:

@@ -45,6 +45,8 @@ def install(image, root, src, out):
         p = root / name
         p.unlink(missing_ok=True)
         p.symlink_to(target.resolve())
+    (root / "capture").mkdir(exist_ok=True)
+    shutil.copyfile(image / "capture/streams.json", root / "capture/streams.json")
     # Only a full-RM initialization recorder is installed here, never a service.
     # All typed layouts come from the same compiler used by the role image.
     import sys
