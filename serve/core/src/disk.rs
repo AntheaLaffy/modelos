@@ -102,7 +102,9 @@ pub use role::RoleBlockQueue;
 pub trait BlockQueue {
     /// Validate the complete logical object before accepting a Move ticket.
     /// A transport's source namespace is independent of chunk geometry.
-    fn validate(&self, _source: u64, _bytes: u64) -> Result<()> { Ok(()) }
+    fn validate(&self, _source: u64, _bytes: u64) -> Result<()> {
+        Ok(())
+    }
     fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted>;
     /// Outer error: ownership uncertain. Inner error: read failed but fenced.
     fn poll(&mut self) -> Result<Option<Result<()>>>;

@@ -1,4 +1,8 @@
 {
+  "offload_source": {
+    "directory": "/workspaces/modelos/assets/qwen38-iq3s-source-catalog-r1",
+    "manifest_sha256": "8ce5411a456aee8d5b2da61d4ab25864a612f10276c039ab3581ffb61dfde2fb"
+  },
   "native_kernel": {
     "bundle": "/workspaces/modelos/assets/native-kernels-r1",
     "sha256": "a7c270829924c7b0d37bbf9522c32d2c47438e9130268ad6362ff138da76eb47"

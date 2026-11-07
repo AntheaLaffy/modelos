@@ -80,4 +80,22 @@ Actual-source host coverage parks a bootstrap Move, reads a fragmented timing
 view, rejects identity/table changes, then returns to finish the original Move.
 The canonical NVMe metadata adapter also passes CPU/UEFI acceptance with a
 separate read-only timing disk; that fixture is not the full production pack.
-The production pack's semantic catalog and full offload forward remain pending.
+The canonical build now appends a pinned `MOSCAT01` source catalog to its
+existing offload metadata object. `catalog.py` translates the producer's source
+extents and GGUF inventory into bounded integer object keys, typed shapes and
+logical slices. Six opaque source intervals remain explicitly untyped; they do
+not claim a tensor layout for the packed dense/draft blobs. The C consumer
+validates geometry, complete extent coverage and sorted unique identities before
+publishing a borrowed view. The containing Image retains and verifies these
+metadata bytes. No filesystem or captured GPU address is used by the consumer.
+
+When this same image boots from the additional NVMe adapter with the original
+timing pack, its source check reopens that sole serialized port after GPU payload
+prefetch fences. It resolves the actual production PLE tensor by key, hashes one
+retained token on the CPU worker, and reads/dequantizes its16 rows through the
+same Move/CPU Steps. Raw rows and10240 decoded bytes must match the independent
+source-engine fixture before serving starts. Single-disk boots leave that source
+unopened; the existing4096-byte two-device selector fixture does not pretend to
+be the production pack. This source check is a component diagnostic. Full
+offload forward, load-driven expert placement and second-model activation still
+require their own gates.

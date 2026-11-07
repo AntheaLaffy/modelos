@@ -17,6 +17,7 @@ fn image_selection_preserves_the_timing_disk_and_publishes_only_complete_reads()
     let header = r#"
 #include <assert.h>
 #include <stdint.h>
+#include <stdbool.h>
 #include <string.h>
 #include <errno.h>
 #define pr_info(...) ((void)0)
@@ -24,6 +25,7 @@ struct mos_strata_disk { int device; };
 static struct { char magic[8]; char bytes[504]; } image;
 static struct mos_strata_disk timing={1},boot={2},sentinel={3},*active;
 static int calls,closes,mode;
+static bool image_timing_adapter;
 static int mos_strata_disk_open(const char *name,struct mos_strata_disk **out) {
  assert(!active);calls++;
  if(!strcmp(name,"vda")){if(mode==5)return -ENODEV;*out=&timing;}
@@ -44,10 +46,10 @@ static void mos_strata_disk_close(struct mos_strata_disk *disk) {
     let main = r#"
 int main(void) {
  for(mode=0;mode<6;mode++) {
-  struct mos_strata_disk *out=&sentinel;calls=closes=0;active=0;
+  struct mos_strata_disk *out=&sentinel;calls=closes=0;active=0;image_timing_adapter=false;
   int rc=image_open(&out);
-  if(mode==0){assert(rc==0 && out==&timing && calls==1 && closes==0);}
-  else if(mode==1){assert(rc==0 && out==&boot && calls==2 && closes==1);}
+  if(mode==0){assert(rc==0 && out==&timing && calls==1 && closes==0 && !image_timing_adapter);}
+  else if(mode==1){assert(rc==0 && out==&boot && calls==2 && closes==1 && image_timing_adapter);}
   else {
    assert(rc<0 && out==&sentinel && !active);
    if(mode==2)assert(calls==1 && closes==1);

@@ -136,13 +136,19 @@ core = GPU / "core"
 (core / "freestanding").mkdir(parents=True, exist_ok=True)
 # Compile the canonical Rust source. Identity is the sole generated source.
 emit_native_core(model_manifest, model_header, boot_report["owner"]["vram_bytes"], GPU / "image.rs")
-offload_payload, offload_objects, offload_provenance = prepare_offload(REPO, GPU / "offload")
+offload_payload, offload_objects, offload_provenance = prepare_offload(REPO, GPU / "offload", image_inputs.get("offload_source"))
 (GPU / "image.c").write_text(
     '#include "'
     + str(REPO / "serve/offload/expert-probe.c")
     + '"\n'
     + '#include "'
     + str(REPO / "serve/offload/ple-probe.c")
+    + '"\n'
+    + '#include "'
+    + str(REPO / "serve/offload/catalog.c")
+    + '"\n'
+    + '#include "'
+    + str(REPO / "serve/offload/source-probe.c")
     + '"\n'
     + '#include "'
     + str(HERE / "image.c")

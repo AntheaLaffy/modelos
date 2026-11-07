@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: MIT
+//! Exercise the actual Python source producer and C consumer together. The
+//! binary contains typed model slices, never weights or a filesystem reader.
+#[test]
+fn object_source_catalog_checks_geometry_extents_and_publication() {
+    use std::{fs, process::Command};
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let root = std::env::temp_dir().join(format!("modelos-source-catalog-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let producer = r#"
+import hashlib, pathlib, sys
+from serve.offload.catalog import compile_catalog, key, tensor_bytes
+out=pathlib.Path(sys.argv[1])
+files={'tensor':{'bytes':1024,'extents':[{'offset':0,'sector':8,'bytes':512},{'offset':512,'sector':2,'bytes':512}]}}
+objects=[{'name':'tensor/ple','file':'tensor','kind':1,'offset':90,'shape':[160,2],'dtype':20},
+         {'name':'source/blob','file':'tensor','kind':2,'offset':700,'bytes':128}]
+data, report=compile_catalog(files,objects,8192,bytes([7])*32)
+assert report['extents']==2 and report['objects']['tensor/ple']['bytes']==180
+assert report['sha256']==hashlib.sha256(data).hexdigest()
+(out/'catalog.bin').write_bytes(data)
+(out/'key.h').write_text('static const unsigned char ple_key[16]={'+','.join(map(str,key('tensor/ple')))+'};\n')
+for mutate in ('gap','foreign','duplicate','unaligned-row','outside-source','overflow','zero-pin'):
+ import copy
+ f,o=copy.deepcopy(files),copy.deepcopy(objects);pin=bytes([7])*32
+ if mutate=='gap':f['tensor']['extents'][1]['offset']+=1
+ if mutate=='foreign':f['tensor']['extents'][0]['sector']=16
+ if mutate=='duplicate':o.append(o[0])
+ if mutate=='unaligned-row':o[0]['shape']=[159,2]
+ if mutate=='outside-source':o[0]['offset']=1000
+ if mutate=='overflow':o[0]['shape']=[1<<63,2]
+ if mutate=='zero-pin':pin=bytes(32)
+ try:compile_catalog(f,o,8192,pin)
+ except ValueError:pass
+ else:raise AssertionError(mutate)
+assert tensor_bytes(42,[640,2560,512])==235929600
+"#;
+    assert!(Command::new("python3")
+        .args(["-c", producer])
+        .arg(&root)
+        .current_dir(repo)
+        .status()
+        .unwrap()
+        .success());
+    let source = format!(
+        "#include <assert.h>\n#include <stdint.h>\n#include <stdio.h>\n#include <string.h>\n#include <stdlib.h>\n#include \"{}\"\n#include \"key.h\"\n{}",
+        repo.join("serve/offload/catalog.c").display(),
+        r#"
+static unsigned char original[512] __attribute__((aligned(8)));
+static unsigned char changed[512] __attribute__((aligned(8)));
+int main(int argc,char **argv) {
+ assert(argc==2);FILE *f=fopen(argv[1],"rb");assert(f);
+ size_t n=fread(original,1,sizeof(original),f);assert(n==336 && !ferror(f));fclose(f);
+ const struct mos_source_catalog *h=0,*sentinel=(void *)original;
+ assert(!mos_source_catalog_validate(original,n,&h)&&h==(void *)original);
+ const struct mos_source_object *ple=mos_source_object_find(h,ple_key);
+ assert(ple&&ple->bytes==180&&ple->logical==90&&ple->shape[0]==160&&ple->dtype==20);
+ unsigned char absent[16]={0};assert(!mos_source_object_find(h,absent));
+ for(unsigned mode=0;mode<18;mode++) {
+  memcpy(changed,original,n);struct mos_source_catalog *c=(void *)changed;
+  struct mos_disk_extent *e=(void *)(changed+c->extents_offset);
+  struct mos_source_object *o=(void *)(changed+c->objects_offset);
+  struct mos_source_object *p=memcmp(o[0].key,ple_key,16)?&o[1]:&o[0];
+  if(mode==0)c->magic[0]='X';if(mode==1)c->bytes++;
+  if(mode==2)c->extents=8193;if(mode==3)c->objects=4097;
+  if(mode==4)e[1].logical++;if(mode==5)e[0].physical=c->capacity;
+  if(mode==6)c->logical_bytes--;if(mode==7)memset(c->disk_sha256,0,32);
+  if(mode==8)memcpy(o[1].key,o[0].key,16);
+  if(mode==9)o[0].logical=c->logical_bytes;
+  if(mode==10)p->dtype=999;if(mode==11)p->bytes++;
+  if(mode==12)p->shape[0]=159;if(mode==13)p->shape[3]=1;
+  if(mode==14)p->reserved=1;if(mode==15)c->objects_offset+=8;
+  if(mode==16)p->shape[1]=UINT64_MAX;if(mode==17)p->source=0;
+  h=sentinel;assert(mos_source_catalog_validate(changed,n,&h)<0&&h==sentinel);
+ }
+ h=sentinel;assert(mos_source_catalog_validate(original+1,n-1,&h)<0&&h==sentinel);
+ assert(mos_source_catalog_validate(original,127,&h)<0&&h==sentinel);
+ puts("SOURCE_CATALOG_PASS producer and actual parser,18 malformed catalogs, typed PLE and fragmented source");
+ return 0;
+}
+"#
+    );
+    fs::write(root.join("test.c"), source).unwrap();
+    assert!(Command::new("cc")
+        .args([
+            "-std=gnu11",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-misleading-indentation"
+        ])
+        .arg(root.join("test.c"))
+        .arg("-o")
+        .arg(root.join("check"))
+        .status()
+        .unwrap()
+        .success());
+    assert!(Command::new(root.join("check"))
+        .arg(root.join("catalog.bin"))
+        .status()
+        .unwrap()
+        .success());
+    fs::remove_dir_all(root).unwrap();
+}

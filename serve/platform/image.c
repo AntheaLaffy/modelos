@@ -27,6 +27,7 @@ static u32 crc_table[8][256];
 static struct mos_strata_disk *prefetch_disk;
 static int prefetch_slot = -1, prefetch_result;
 static u64 prefetch_begin;
+static bool image_timing_adapter;
 static u32 crc32(const void *p, u64 bytes) {
     const u8 *s = p;
     u32 c;
@@ -126,6 +127,7 @@ static int image_open(struct mos_strata_disk **result) {
         rc=mos_strata_disk_read(disk,0,&image,512);
         if(rc){mos_strata_disk_close(disk);return rc;}
         pr_info("ROLE_IMAGE_BOOT_ADAPTER timing_preserved=1 metadata=nvme\n");
+        image_timing_adapter=true;
     }
     *result=disk;return 0;
 }
@@ -243,6 +245,9 @@ int role_gpu_image_load(void) {
             rc = offload_ple_probe(disk, s->sector * 512, role_va(s->physical), s->bytes);
             if (rc)
                 goto out;
+            rc = offload_source_metadata(role_va(s->physical), s->bytes);
+            if (rc)
+                goto out;
         } else {
             rc = -EINVAL;
             goto out;
@@ -274,4 +279,7 @@ out:
     mos_offload_image_unbind();
     mos_strata_disk_close(disk);
     return rc;
+}
+int role_offload_source_prepare(void) {
+    return role_offload_source_probe(image_timing_adapter);
 }

@@ -86,6 +86,7 @@ int role_gpu_image_wait(void);
 struct mos_object_id;
 int role_gpu_image_acquire(struct mos_object_id *, u64 *bytes);
 int role_gpu_image_put(void);
+int role_offload_source_prepare(void);
 int mos_native_model_input_present(void);
 int role_cpu_post(unsigned, void (*)(void *), void *, u64);
 int role_cpu_done(unsigned);
