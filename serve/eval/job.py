@@ -142,7 +142,11 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
     job = root.parent
     suite = json.loads((job / "inputs.json").read_text())["suite"]
     cpu = suite == "cpu" or side == "cpu"
-    role = side in ["modelos", "cpu"]
+    role = side in ["modelos", "cpu", "cpu-spin", "modelos-spin"]
+    spin = side.endswith("-spin")
+    settings = json.loads((job / "inputs.json").read_text())
+    idle = settings.get("idle", False) and not boot_adapter and (suite == "cpu" or not cpu)
+    idle_control = ["-fw_cfg", "name=opt/modelos/idle-test,string=" + ("2" if spin else "1")] if idle else []
     ORACLE = Oracle(job / "oracle.json", job / "libmodelos_gate.so")
     r = record(
         suite,
@@ -156,7 +160,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
     try:
         kernel = job / "bzImage" if role else CURRENT / "bzImage"
         if role:
-            command = ["qemu-system-x86_64"]
+            command = ["qemu-system-x86_64", *idle_control]
             disk = Path(json.loads((job / "inputs.json").read_text())["build"]["disk"])
             files = [kernel, disk]
         else:
@@ -236,6 +240,8 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 ):
                     raise RuntimeError("Boot fault: " + log[-3000:])
                 time.sleep(0.01)
+            if idle:
+                assert f"ROLE_IDLE_MODE spin={int(spin)} vector=0xf1" in log, "Missing firmware idle selector"
             ready = time.monotonic_ns()
             vm.verify()
             assert vm.record["vhost_verified"]
@@ -321,7 +327,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 r["capabilities"] = json.loads((capability_dir / "done.json").read_text())
                 if not r["capabilities"]["pass_"]:
                     raise RuntimeError("Owner capability checks failed")
-            if not cpu and role and not cold:
+            if not cpu and role and not cold and not spin:
                 from tests.cpu import gpu_management
 
                 r["management"] = gpu_management(vm.host, cases, request, paths)
@@ -348,6 +354,9 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                     text=True,
                 )
                 assert json.loads(cli)["admitted"] == r["management"]["final"]["admitted"]
+            if idle:
+                from tests.idle import measure
+                r["idle"] = measure(vm, root, cases, request, ticks, spin=spin, cpu=cpu, paths=paths)
             if role:
                 log = (root / "eval-boot.log").read_text(errors="replace")
                 if not cpu:
@@ -394,10 +403,9 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 after = ticks(vm)
                 r["idle_vcpu_ticks"] = {c: after[c] - before[c] for c in before}
                 if cpu:
-                    assert r["idle_vcpu_ticks"]["0"] <= 2, r["idle_vcpu_ticks"]
-                    assert all(x == 0 for c, x in r["idle_vcpu_ticks"].items() if c != "0"), r[
-                        "idle_vcpu_ticks"
-                    ]
+                    if not spin:
+                        assert r["idle_vcpu_ticks"]["0"] <= 2, r["idle_vcpu_ticks"]
+                        assert all(x == 0 for c, x in r["idle_vcpu_ticks"].items() if c != "0"), r["idle_vcpu_ticks"]
                     vm.qmp("inject-nmi")
                     deadline = time.monotonic() + 3
                     while time.monotonic() < deadline:
@@ -505,11 +513,9 @@ def run(job):
 
                     r["measurements"] = execute(job, inputs)
                 else:
-                    sides = (
-                        [("cpu", "cpu", False)]
-                        if suite == "cpu"
-                        else [("cpu", "cpu", False), ("modelos", "modelos", False)]
-                    )
+                    sides = ([("cpu-spin", "cpu-spin", False), ("cpu", "cpu", False)] if suite == "cpu"
+                             else [("cpu", "cpu", False), ("modelos-spin", "modelos-spin", False), ("modelos", "modelos", False)]) if inputs.get("idle") else (
+                        [("cpu", "cpu", False)] if suite == "cpu" else [("cpu", "cpu", False), ("modelos", "modelos", False)])
                     if suite == "cpu" and inputs.get("uefi"):
                         sides.append(("cpu", "cpu-boot-adapter", True))
                     for side, label, boot_adapter in sides:
@@ -560,7 +566,7 @@ def run(job):
                         row = json.loads((root / "done.json").read_text())
                         r["guests"].append(row)
                         if code or not row["pass_"]:
-                            if side != "cpu" and row.get("vendor_after") != "0xffff":
+                            if not side.startswith("cpu") and row.get("vendor_after") != "0xffff":
                                 from serve.eval.health import health, HealthSetupError
 
                                 try:
@@ -586,6 +592,9 @@ def run(job):
                                     r["native_kernel"]["oracle"],
                                     output_dir=root,
                                 )
+                    if inputs.get("idle"):
+                        from tests.idle import compare
+                        r["idle_comparison"] = compare(r["guests"])
                     if suite == "cpu":
                         from tests.image import negative_images
 
@@ -644,6 +653,8 @@ def enqueue(job, inputs, wait, commit):
         "tests/test_boundary.py",
         "serve/boot/disk.py",
     ]
+    if inputs.get("idle"):
+        names.append("tests/idle.py")
     if inputs.get("training_reference"):
         names += [
             "serve/training/reference.py",
@@ -714,8 +725,8 @@ def enqueue(job, inputs, wait, commit):
     return 0
 
 
-def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
-    """Supervise preparation as well as execution, before hashing large inputs."""
+def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, idle=False):
+    """Supervise preparation as well as execution, before staging declared inputs."""
     BASE.mkdir(parents=True, exist_ok=True)
     job = BASE / (suite + "-" + str(time.time_ns())) if str(job) == "auto" else job.resolve()
     if not job.is_relative_to(BASE.resolve()):
@@ -728,6 +739,7 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
             build_dir=str(build_dir.resolve()),
             config=str(config.resolve()) if config else None,
             loss=loss,
+            idle=idle,
         ),
     )
     command = [sys.executable, str(Path(__file__).resolve()), "supervise", str(job)]
@@ -825,7 +837,7 @@ def prepare(job):
     return prepare_submission(job, wait=True, **request)
 
 
-def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
+def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, idle=False):
     # Offline GPU producers use the same gpu entry point and queue, before a
     # serving image exists. Their pinned manifest identifies input production.
     if (
@@ -919,6 +931,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             boundary=r["boundary"],
             owned_storage=str(owned_storage),
             loss=loss,
+            idle=idle,
             oracle_provenance=build.get("oracle_provenance"),
         )
         if suite == "perf":
