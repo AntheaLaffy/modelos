@@ -89,12 +89,11 @@ paths in docs/test-plan.md. The same full image includes locally supplied licens
 firmware/cuBLAS material; repo neither uploads that bundle nor makes a smaller
 CPU-only image or changes the frozen CPU/RAM/network profile.
 
-Hosted CI runs unit/lint. Until the input bundle has a public/reproducible path,
-CPU is a required local pre-push gate. The tracked tools/git-hooks/pre-push calls
-only ./modelos test unit, ./modelos build and ./modelos test cpu --wait. Invoke Git
-with per-command core.hooksPath, so no shared repository/worktree configuration
-or account settings change. The hook clears hook-local Git environment before
-the builder accesses the separate pinned Linux source repository.
+Hosted CI runs unit/lint. Current operator rule: commit and push each step from
+`/workspaces/repository` on `main`, then run unit/build/CPU/GPU validation and fix
+failures in the next pushed commit. All lanes share this one tree; outputs are
+lane-owned under `/workspaces/<lane>/`. CPU/GPU execution still needs the
+prepared inputs described in the test plan.
 
 ## Completed new-image GPU validation
 

@@ -48,16 +48,22 @@ firmware, models, credentials, private paths or unbounded raw data. Report
 existing questionable assets to the coordinator; do not silently delete cited
 evidence or rewrite history.
 
-Use Rust 1.98.1 and the root rustfmt/Clippy settings. Run `./modelos test unit`
-before publishing; changes to boot/transport additionally require
-`./modelos build` then `./modelos test cpu --wait` on the same image. CI uses
-GitHub-hosted Ubuntu for unit/lint. CPU is a required local pre-push gate until
-the same full image can be built/fetched without private Workspace assets.
-Use `git -c core.hooksPath="$PWD/tools/git-hooks" push origin HEAD:main` in the
-prepared Workspace; it runs unit, the canonical build and CPU acceptance.
-No persistent/shared Git configuration is changed. Do not register a self-hosted
-runner or request a GitHub token: those account actions belong to the operator.
-See [the current test plan](docs/test-plan.md) for the missing inputs.
+Use Rust 1.98.1 and the root rustfmt/Clippy settings. All lanes share
+`/workspaces/repository` on `main`; do not create worktrees or side branches.
+Commit each step with only its intended paths and push it immediately:
+
+```sh
+git add <paths>
+git commit -m "Describe the step"
+git push origin HEAD:main
+```
+
+Run `./modelos test unit`, the canonical build and the CPU/GPU suites after the
+push. Fix a failure in the next commit before other work. Build outputs belong
+under `/workspaces/<lane>/`. GitHub-hosted Ubuntu runs unit/lint; CPU/GPU
+acceptance still uses the prepared Workspace until its inputs are portable.
+Do not register a self-hosted runner or request a GitHub token. See
+[the current test plan](docs/test-plan.md) for the missing inputs.
 Python lint/format covers tools and the migrated framework; immutable evidence
 and archived harnesses retain their historical formatting. Keep style-only
 changes in separate commits. Do not add tests merely to verify reversible cleanup. Core and hardware-memory

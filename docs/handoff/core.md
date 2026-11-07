@@ -31,7 +31,7 @@
 - 构建：MODELOS_TEXT_CARGO_HOME=/workspaces/serve/cargo-home ./modelos build --out /workspaces/modelos/build。
 - CPU：./modelos test cpu --build /workspaces/modelos/build --wait；设备适配器另用 cpu --uefi。
 - GPU（仅core后续）：./modelos test gpu --build /workspaces/modelos/build --config /workspaces/trim/m5-actual-pack-native-gpu-r1.json。
-- 发布使用 git -c core.hooksPath="$PWD/tools/git-hooks" push origin HEAD:main；pull/rebase后保留本地lane已推的改动。
+- ??:??? /workspaces/repository ? main ??? commit/push;??? unit/build/CPU/GPU,?????
 - 先核实本次发布 /workspaces/trim/core-handoff-prepush-r1.log，再记录OOM孤儿失败并清理其快照、重排真实pack门禁；停止Workspace开发。
 - 保留 /workspaces/hw/eval-image 控制及重建源码；M5结束才跑完整配对，主机同session控制数可复用。
 - Linux六条旧分支已fetch作审计，尚未tag/删；裸NIC/native已合入，DMA/MMIO/phase/watchdog独有旧RM补丁需判断后归档。

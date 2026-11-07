@@ -175,7 +175,7 @@ still require interleaved systems, corpus/input pins, model/engine versions,
 quiet-host receipts and the plan's sample counts. No GPU performance job is
 part of CI or an implicit `gpu` validation.
 
-## CI and the required local pre-push check
+## CI and validation after each pushed step
 
 Every push and pull request runs `unit` and lint on GitHub-hosted Ubuntu.
 Hosted Linux KVM can be enabled with a udev access rule; KVM availability is
@@ -203,19 +203,24 @@ extracted cuBLAS also have locally supplied licensing requirements. No private
 artifact is uploaded to make CI green. A smaller CPU-specific image or changed
 CPU/RAM/network profile would violate the one-image/frozen-setup contract.
 
-Until that input gap is closed, **CPU is a required local pre-push check** in
-the prepared Workspace, with KVM, tap/vhost, CPUs 0–23 and the unchanged 32-GiB
-guest. Use the tracked hook without changing another worktree's Git settings:
+Commit each step and push it to `main` immediately from the shared
+`/workspaces/repository`. Validation follows the push:
 
 ```sh
-git -c core.hooksPath="$PWD/tools/git-hooks" push origin HEAD:main
+git add <paths>
+git commit -m "Describe the step"
+git push origin HEAD:main
+./modelos test unit
+./modelos build --out /workspaces/<lane>/build
+./modelos test cpu --build /workspaces/<lane>/build --wait
+./modelos test gpu --build /workspaces/<lane>/build
 ```
 
-The hook runs `./modelos test unit`, `./modelos build`, then
-`./modelos test cpu --wait`. `MODELOS_PRE_PUSH_BUILD` optionally selects its
-build directory; `JSON_C_PREFIX` remains an explicit host dependency override.
-Commit the intended clean tree first. It starts no GPU job and registers no
-runner. A local CPU receipt is not reported as a hosted CI result.
+Fix a failure with the next pushed commit before other work. Every GPU job uses
+the single queue, with at most one pending job per lane. CPU acceptance uses the
+26-GiB admitted guest; GPU acceptance uses the 32-GiB guest. Both preserve the
+one Image, KVM and common network/affinity contract. Hosted CI runs unit/lint;
+Workspace CPU/GPU receipts remain local acceptance records.
 
 ## Migrated owner capability checks
 

@@ -25,7 +25,7 @@ jobs:
           path: ${{ runner.temp }}/unit/result.json
       - run: cargo fmt --manifest-path serve/core/Cargo.toml -- --check
       - run: cargo clippy --manifest-path serve/core/Cargo.toml --all-targets -- -D warnings
-  # CPU boot is a required local pre-push gate until the same canonical image
+  # CPU boot is a local post-push acceptance check until the same canonical image
   # can be built from public/pinned inputs and the frozen affinity/KVM contract
   # is supported. See docs/environment.md for exact capture/toolchain/runner
   # blockers. No self-hosted runner is registered.

@@ -1749,64 +1749,6 @@ except BlockingIOError:sys.exit(7)
                         count += 1
             self.assertEqual(count, 11)
 
-    def test_pre_push_preserves_historical_archive_tags_and_checks_main(self):
-        hook = Path(__file__).resolve().parents[1] / "tools/git-hooks"
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            upstream, checkout = root / "upstream", root / "checkout"
-
-            def git(*args):
-                return subprocess.run(
-                    ["git", "-C", str(checkout), *args],
-                    capture_output=True,
-                    text=True,
-                    check=True,
-                ).stdout.strip()
-
-            subprocess.run(["git", "init", "--bare", "-q", str(upstream)], check=True)
-            checkout.mkdir()
-            git("init", "-q", "-b", "main")
-            git("config", "user.email", "fixture@example.invalid")
-            git("config", "user.name", "Local hook fixture")
-            git("config", "core.hooksPath", str(hook))
-            git("remote", "add", "origin", str(upstream))
-            (checkout / "modelos").write_text(
-                '#!/bin/sh\nprintf "%s\\n" "$*" >> .git/checked-commands\n'
-            )
-            (checkout / "modelos").chmod(0o755)
-            git("add", "modelos")
-            git("commit", "-qm", "historical fixture")
-            old = git("rev-parse", "HEAD")
-            (checkout / "tracked").write_text("current fixture")
-            git("add", "tracked")
-            git("commit", "-qm", "current fixture")
-            git("tag", "archive/cited-fixture", old)
-            git("push", "origin", "refs/tags/archive/cited-fixture")
-            self.assertFalse((checkout / ".git/checked-commands").exists())
-            git("tag", "release-old-fixture", old)
-            with self.assertRaises(subprocess.CalledProcessError):
-                git("push", "origin", "refs/tags/release-old-fixture")
-            self.assertFalse((checkout / ".git/checked-commands").exists())
-            git("push", "origin", "main")
-            commands = (checkout / ".git/checked-commands").read_text().splitlines()
-            self.assertEqual(len(commands), 3)
-            self.assertEqual(commands[0], "test unit")
-            self.assertTrue(commands[1].startswith("build --out "))
-            self.assertTrue(commands[2].startswith("test cpu --build "))
-            self.assertTrue(commands[2].endswith(" --wait"))
-            # Feed the same actual hook a forbidden archive replacement. No
-            # remote mutation or history rewrite is attempted by this test.
-            replacement = subprocess.run(
-                [str(hook / "pre-push")],
-                cwd=checkout,
-                input=f"refs/tags/archive/cited-fixture {git('rev-parse', 'HEAD')} "
-                f"refs/tags/archive/cited-fixture {old}\n",
-                capture_output=True,
-                text=True,
-            )
-            self.assertNotEqual(replacement.returncode, 0)
-            self.assertIn("immutable", replacement.stderr)
-
     def test_bringup_observations_do_not_become_historical_pending_waits(self):
         import struct
         from serve.hw.m3 import compile_boot

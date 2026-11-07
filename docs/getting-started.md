@@ -88,7 +88,7 @@ perf rows identify `gpu_path` for both paths when using this build. Captured
 forcing rejects shapes without a qualified program.
 
 The unified suites and CI use the [test plan](test-plan.md): hosted unit checks,
-a required local CPU pre-push gate, and explicit manifests for GPU capabilities
+local CPU validation after each push, and explicit manifests for GPU capabilities
 or perf. CPU inputs still require the prepared Workspace; no self-hosted runner
 is registered. Before M5 all measurements are diagnostic;
 `perf` is not evidence of a qualified final plan table. Read
@@ -108,7 +108,7 @@ object extents, tensor shapes, numerical configuration and the reserved handoff
 arenas. Captured and native programs coexist in this Image and are selected per
 Step. The fixed input paths and producing Git commits identify each generation.
 Public acquisition of all local bootstrap/fixture bytes is still required for a
-clean-machine build; CPU acceptance remains a local pre-push requirement until
+clean-machine build; CPU acceptance remains a local post-push requirement until
 those inputs are available to hosted CI.
 
 Submissions reference producer-declared immutable inputs at their fixed paths.
