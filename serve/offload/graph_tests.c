@@ -14,7 +14,7 @@ static struct mos_strata_graph_submission submissions[2];
 int mos_native_post(struct mos_native_channel *c,mos_u64 push,mos_u32 n,mos_u32 *r,mos_u32 v,mos_u64 *t)
 {
  assert(c&&push&&n&&r&&v&&!pending);*t=0;
- if(busy){busy=0;return -16;}
+ if(busy){int rc=busy;busy=0;return rc;}
  if(post_error==-22)return -22;
  *t=pending=++next_ticket;posts++;
  if(posts==2)words[0]=early_tail?48:1;
@@ -62,8 +62,12 @@ int main(void)
 {
  reset();struct mos_strata_graph g={0};struct mos_strata_graph_binding b=binding();
  struct mos_strata_graph_binding bad=b;bad.count=0;assert(mos_strata_graph_start(&g,&bad)==-22);
+ submissions[1].push=1ULL<<40;assert(mos_strata_graph_start(&g,&b)==-22);
+ submissions[1].push=8192;submissions[1].words=1U<<21;assert(mos_strata_graph_start(&g,&b)==-22);
+ submissions[1].words=8;
  assert(!mos_strata_graph_start(&g,&b));assert(mos_strata_graph_start(&g,&b)==-16);
- busy=1;tail_delay=3;assert(!mos_strata_graph_poll(&g)&&posts==0&&g.cursor==0);
+ busy=-11;tail_delay=3;assert(!mos_strata_graph_poll(&g)&&posts==0&&g.cursor==0);
+ busy=-16;assert(!mos_strata_graph_poll(&g)&&posts==0&&g.cursor==0);
  assert(mos_strata_graph_retire(&g)==-16);
  int rc=0;for(unsigned i=0;i<2000&&!rc;i++)rc=mos_strata_graph_poll(&g);
  assert(rc==1&&posts==2&&computes==48&&puts==48&&!pending&&!cpu_ticket&&!borrowed);

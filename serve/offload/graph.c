@@ -18,7 +18,8 @@ GRAPH_API int mos_strata_graph_start(struct mos_strata_graph *g,const struct mos
  mos_u32 work=0;
  for(mos_u32 n=0;n<b->count;n++){
   const struct mos_strata_graph_submission *s=b->submissions+n;
-  if(!s->channel||!s->push||(s->push&3)||!s->words||!s->release||
+  if(!s->channel||!s->push||(s->push&3)||s->push>=1ULL<<40||
+     !s->words||s->words>=1U<<21||!s->release||
      ((unsigned long)s->release&3)||s->work>1)return -22;
   work|=s->work;
  }
@@ -46,7 +47,7 @@ GRAPH_API int mos_strata_graph_poll(struct mos_strata_graph *g)
  if(g->state==MOS_GRAPH_POST){
   if(s->work&&!g->window_live)g->window_live=1;
   g->ticket=0;int rc=mos_native_post(s->channel,s->push,s->words,s->release,s->value,&g->ticket);
-  if(rc==-16&&!g->ticket)return 0;
+  if((rc==-11||rc==-16)&&!g->ticket)return 0;
   if(rc){g->gpu_error=rc;return graph_fail(g,rc);}
   if(!g->ticket)return graph_fail(g,-117);
   g->state=MOS_GRAPH_POLL;return 0;
