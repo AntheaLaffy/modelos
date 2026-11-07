@@ -86,7 +86,8 @@ model = image_inputs["native_model"]
 model_dir = Path(model["directory"])
 model_manifest = json.loads((model_dir / "image.json").read_text())
 emit_native_header(model_manifest, GPU / "native-image-data.h")
-training_state = emit_training_state(image_inputs.get("training_state", {}).get("directory"), GPU)
+training_state = emit_training_state(image_inputs.get("training_state", {}).get("directory"), GPU,
+    image_inputs.get("training_state", {}).get("forward"))
 if training_state is not None:
     roles = {p["role"] for p in model_manifest["layout"]["programs"]}
     if not {"lora_add_q", "lora_add_v"}.issubset(roles):

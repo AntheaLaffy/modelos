@@ -922,6 +922,61 @@ def oracle(job, config):
         shutil.rmtree(root / "init-root", ignore_errors=True)
 
 
+def collect_training_forward(vm, config):
+    """Retain real initial logits and derive only the first diagnostic loss.
+
+    No host forward, parameter update or reference activation is substituted.
+    The GPU has fenced all64 rows. Stable CPU cross entropy is a comparison
+    derived from those bytes, not a guest training loss kernel or loss curve.
+    """
+    import array
+    import math
+    import struct
+    import sys
+
+    probe = config["forward"]
+    log = (vm.run_dir / "eval-boot.log").read_text(errors="replace")
+    records = re.findall(r"M7_TRAINING_LOGITS physical=([0-9a-f]+) bytes=(\d+) rows=64 vocabulary=151936 dtype=BF16 retained_ram=1 compute_fenced=1", log)
+    if len(records) != 1 or "M7_TRAINING_FORWARD_PASS rows=64 causal_requests=1 projections=56" not in log:
+        raise AssertionError("Real initial LoRA forward/receipt missing or duplicated")
+    physical, size = int(records[0][0], 16), int(records[0][1])
+    if size != 64 * 151936 * 2 or physical < 0x100000 or physical + size > 24 << 30:
+        raise AssertionError("Invalid training logits receipt extent")
+    path = vm.run_dir / "training-initial-logits.bf16"
+    if path.exists() or sys.byteorder != "little":
+        raise AssertionError("Unsupported or duplicate training logits receipt")
+    reply = vm.qmp("human-monitor-command", {"command-line":
+        f"pmemsave 0x{physical:x} {size} {json.dumps(str(path))}"})
+    if reply or not path.is_file() or path.stat().st_size != size:
+        raise AssertionError("Incomplete training logits receipt")
+    row_losses = []
+    with path.open("rb") as stream:
+        for label in probe["labels"]:
+            raw = stream.read(151936 * 2)
+            words = array.array("I", (word << 16 for (word,) in struct.iter_unpack("<H", raw)))
+            values = array.array("f")
+            values.frombytes(words.tobytes())
+            if len(values) != 151936 or not all(math.isfinite(v) for v in values):
+                raise AssertionError("Non-finite/incomplete native training logits")
+            maximum = max(values)
+            row_losses.append(maximum + math.log(math.fsum(math.exp(v - maximum) for v in values)) - values[label])
+        if stream.read(1) or len(row_losses) != 64:
+            raise AssertionError("Different training token count")
+    loss = math.fsum(row_losses) / 64
+    reference = probe["initial_loss"]
+    tolerance = probe["tolerance"]
+    error = abs(loss - reference)
+    result = dict(pass_=error <= tolerance["absolute"] + tolerance["relative"] * abs(reference),
+        native_initial_loss=loss, reference_initial_loss=reference, absolute_error=error,
+        tolerance=tolerance, row_losses=row_losses, logits_file=path.name,
+        reference_producer_commit=probe["reference_producer_commit"],
+        boundary="Full actual native initial LoRA forward; first loss derived on host from fenced BF16 logits. Initial B is zero; no native Round, gradient, backward, optimizer or eight-step loss qualification.")
+    save(vm.run_dir / "training-initial-forward.json", result)
+    if not result["pass_"]:
+        raise AssertionError("Initial native LoRA loss differs from pinned PyTorch tolerance")
+    return result
+
+
 def collect(vm, config=None):
     """Read immutable, fenced receipt bytes after requests/idle accounting.
 

@@ -59,6 +59,7 @@ struct source_image {
     u64 training_initial_bytes;
     const struct mos_training_initial_parameter *training_parameters;
     u32 training_parameter_count;
+    const u32 *training_forward_ids;
     /* The immutable Image chooses its source. Reader state/leases outlive
      * every Instance borrowing it; no default-disk fallback is permitted. */
     void *reader;
@@ -80,6 +81,9 @@ static const struct source_image source_default_image={
     .training_initial=mos_training_initial_weights,
     .training_initial_bytes=36700160ULL,
     .training_parameters=training_initial_parameters,.training_parameter_count=MOS_TRAINING_PARAMETERS,
+#endif
+#if MOS_TRAINING_FORWARD
+    .training_forward_ids=training_forward_ids,
 #endif
 #ifdef MOS_CAPTURED_KV_SLOTS
     .captured_kv=true,
@@ -104,6 +108,9 @@ struct source_instance {
     bool training_programs;
     struct mos_training_job training_job;
     struct source_object training_objects[112][3];
+    struct source_object training_scratch,training_readback;
+    struct mos_native_lora lora;
+    bool training_forward;
     bool retained,placement_queued;
     u32 placement_target;
     u64 placement_id;
@@ -706,6 +713,13 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
     if(!source_uses_captured_kv(model)) {
         rc=source_va_add(&total,(u64)28*2*SOURCE_KV_SLOTS*2048);if(rc)return rc;
     }
+    if(model->input->training_forward_ids) {
+        for(unsigned i=0;i<112;i++) {
+            rc=source_va_add(&total,i%4==1?524288:262144);if(rc)return rc;
+        }
+        rc=source_va_add(&total,409600);if(rc)return rc;
+        rc=source_va_add(&total,64ULL*151936*2);if(rc)return rc;
+    }
     if(total>~0ULL-((2ULL<<20)-1))return -EOVERFLOW;
     total=ALIGN(total,2ULL<<20);
     u64 ticket,base;
@@ -752,6 +766,23 @@ static int source_training_bind(struct source_instance *model) {
     if(cursor!=in->training_initial_bytes)return -EINVAL;
     int rc=mos_role_training_bind(model->training_job.storage,sizeof(model->training_job.storage),ids,ARRAY_SIZE(ids));
     if(rc)return rc;model->training_job.bound=true;
+    if(in->training_forward_ids) {
+        for(unsigned i=0;i<112;i++) {
+            struct source_object *o=&model->training_objects[i][0];
+            model->next_va=ALIGN(model->next_va,4096);
+            rc=source_map(model,o,model->next_va);if(rc)return rc;
+            model->next_va+=o->bytes;
+            struct mos_native_lora_layer *layer=&model->lora.layers[i/4];
+            switch(i%4) {
+            case 0:layer->a_q=o->va;break;case 1:layer->b_q=o->va;break;
+            case 2:layer->a_v=o->va;break;case 3:layer->b_v=o->va;break;
+            }
+        }
+        rc=source_alloc(model,&model->training_scratch,1,0,409600);if(rc)return rc;
+        rc=source_alloc(model,&model->training_readback,0,0,64ULL*151936*2);if(rc)return rc;
+        model->lora.partial=model->training_scratch.va;
+        model->lora.z=model->lora.partial+131072;model->lora.delta=model->lora.z+16384;
+    }
     pr_info("M7_TRAINING_JOB_BOUND parameters=112 persistent_tensors=336 weight_bytes=%llu moment_bytes=%llu gradients=0 steps=0\n",cursor,2*cursor);
     return 0;
 }
@@ -1083,7 +1114,7 @@ static int source_unload(struct source_instance *model) {
     for(unsigned i=0;i<64;i++)if(model->owners[i])return -EBUSY;
     int rc=source_drop_channel(model);if(rc)return rc;
     rc=source_training_release(model);if(rc)return rc;
-    struct source_object *objects[]={&model->image,&model->staging,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weights,&model->move_guard};
+    struct source_object *objects[]={&model->image,&model->staging,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weights,&model->move_guard,&model->training_scratch,&model->training_readback};
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_retire_object(objects[i]);if(rc)return rc;}
     for(unsigned i=SOURCE_PROGRAM_ROLES+1;i;i--){rc=source_retire_object(&model->program[i-1].object);if(rc)return rc;}
     rc=source_retire_object(&model->frames);if(rc)return rc;
@@ -1093,4 +1124,32 @@ static int source_unload(struct source_instance *model) {
     /* Release shared banks only after every private mapping/VA fence too. */
     if(source_captured_owner==model)source_captured_owner=NULL;
     memset(model,0,sizeof(*model));return 0;
+}
+
+/* First forward is a diagnostic of the real owner graph, not an optimizer
+ * update. The independent receipt outlives lifecycle reloads; mutable state
+ * and all maps still belong to this Instance and retire normally. */
+static int source_training_probe(struct source_instance *model) {
+    if(!model->input->training_forward_ids)return 0;
+    int rc=mos_native_training_receipt(NULL,0);if(rc<0)return rc;if(rc)return 0;
+    if(!model->training_job.bound || model->pending || model->step_queued ||
+       !model->training_readback.mapped || !model->training_scratch.mapped)return -EINVAL;
+    struct mos_work work={.handle={.slot=0,.generation=1},.request=1,.count=64};
+    rc=source_reserve_budget(model,&work,model->input->training_forward_ids,1);if(rc)return rc;
+    model->quantum=64;model->training_forward=true;
+    rc=source_submit(model,0,1,&work);if(rc)return rc;
+    u64 end=role_now_ns()+60ULL*1000000000;u32 output[64];
+    while((rc=source_poll(model,output))==0) {
+        if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();
+    }
+    if(rc!=1)return rc;
+    model->training_forward=false;
+    rc=source_take_channel(model);if(rc)return rc;
+    rc=source_copy_sync(model,model->forward.logits,model->training_readback.va,64U*151936*2);if(rc)return rc;
+    rc=source_drop_channel(model);if(rc)return rc;
+    rc=source_release(model,&work);if(rc)return rc;
+    rc=mos_native_training_receipt(role_va(model->training_readback.physical),64U*151936*2);
+    if(rc<0)return rc;
+    pr_info("M7_TRAINING_FORWARD_PASS rows=64 causal_requests=1 projections=56 initial_B_zero=1 compute_fenced=1 backward=0 optimizer=0\n");
+    return 0;
 }

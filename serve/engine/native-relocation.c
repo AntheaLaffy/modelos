@@ -30,7 +30,12 @@ static int source_compute_post(struct source_instance *model) {
     u64 prefix_copy_bytes=model->times[11],prefix_acquires=model->times[12];
     bool reused=source_compute_cache_reuse(model,&forward);
     if(!reused) {
-        rc=mos_native_model_forward(&forward,model->last,model->count,model,source_emit);
+        if(model->training_forward) {
+            if(!model->training_job.bound || forward.rows!=64 || forward.outputs!=1)return -EINVAL;
+            u32 selected[64];for(unsigned i=0;i<64;i++)selected[i]=i;
+            forward.selected=forward.hidden;
+            rc=mos_native_model_lora_forward(&forward,&model->lora,selected,64,model,source_emit);
+        } else rc=mos_native_model_forward(&forward,model->last,model->count,model,source_emit);
         if(rc){model->ops=0;return rc;}
         source_compute_cache_save(model,&forward,prefix_words,prefix_ops,prefix_release,
                                   prefix_copy_bytes,prefix_acquires);

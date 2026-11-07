@@ -429,3 +429,17 @@ actual allocation and canonical Job binding, with no training Round, gradient,
 combined LoRA forward, backward/optimizer graph or native loss qualification.
 Raw: `/workspaces/modelos/jobs/uefi-training-owner-job-{cpu,gpu}-r1/done.json`
 and `/workspaces/uefi/training-owner-job-bind-r1.json`.
+
+
+An optional `training_state.forward` names the fixed reference input manifest,
+retained eight-loss receipt and its producer. It enables one actual64-row
+combined LoRA forward during owner activation, before serving, using the same
+Instance, causal metadata, native programs and private stream. Initial weights
+are mapped Tensor objects; scratch and readback have admitted Instance VAs.
+The graph's real completion and readback DMA fence precede an immutable CPU
+logits receipt. Reloads retain that diagnostic receipt without rerunning it.
+The canonical GPU suite reads it through QMP after serving/lifecycle gates,
+computes stable CPU cross entropy over all64 next-token targets, and applies
+the original abs0.03 plus rel0.01 gate against the first PyTorch loss. Initial
+B is zero. This first host-derived loss does not qualify a guest loss kernel,
+training Round, gradients, full backward/Adam update or the eight-loss curve.

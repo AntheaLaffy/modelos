@@ -64,7 +64,8 @@ bool mos_engine_instance_ready(struct engine_instance *c) {
     if(!c)return false; return role_has_gpu ? c->model.live && mos_gpu_ready() : role_fixture_outputs != 0; }
 int mos_engine_instance_load(struct engine_instance *c) {
     if(!c)return -ENODEV;
-    if(role_has_gpu){int rc=mos_gpu_load();if(rc)return rc;c->last_captured=false;return source_load(&c->model,&source_default_image);}
+    if(role_has_gpu){int rc=mos_gpu_load();if(rc)return rc;c->last_captured=false;
+        rc=source_load(&c->model,&source_default_image);return rc?rc:source_training_probe(&c->model);}
     return role_fixture_inputs && role_fixture_outputs ? 0 : -ENODEV;
 }
 int mos_engine_prefix_start(void) { return 0; }

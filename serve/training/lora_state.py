@@ -94,7 +94,7 @@ def prepare(snapshot, reference_commit, output):
         raise
 
 
-def emit(directory, output):
+def emit(directory, output, forward=None):
     """Link small immutable initial weights into the one EFI Image.
 
     The native ModelImage stays unchanged: a code-only build can retain the
@@ -104,7 +104,7 @@ def emit(directory, output):
     output = Path(output)
     header = output / "training-state-data.h"
     if directory is None:
-        header.write_text("#define MOS_TRAINING_PARAMETERS 0U\n")
+        header.write_text("#define MOS_TRAINING_PARAMETERS 0U\n#define MOS_TRAINING_FORWARD 0U\n")
         return None
     directory = Path(directory).resolve()
     state = json.loads((directory / "state.json").read_text())
@@ -147,11 +147,36 @@ def emit(directory, output):
                 used = logical[1] * 2 if r < logical[0] else 0
                 if any(raw[used:]) or (row["matrix"] == "b" and any(raw)):
                     raise ValueError("Changed zero padding or initial LoRA B")
+    probe = None
+    if forward is not None:
+        from serve.training.reference import recipe
+        meta_path, loss_path = Path(forward["reference"]), Path(forward["loss_reference"])
+        meta, losses = json.loads(meta_path.read_text()), json.loads(loss_path.read_text())
+        inputs = json.loads((meta_path.parent / "inputs.json").read_text())
+        settings = recipe()
+        if (meta["settings"] != settings or losses["settings"] != settings or not losses.get("pass_")
+                or forward.get("producer_commit") != state["reference_producer_commit"]
+                or len(losses["losses"]) != 8):
+            raise ValueError("Different pinned training forward reference")
+        for name in ("input_ids", "labels"):
+            rows = inputs[name]
+            if (len(rows) != 1 or len(rows[0]) != 64
+                    or any(type(x) is not int or not 0 <= x < 151936 for x in rows[0])):
+                raise ValueError("Invalid training forward token shape")
+        if inputs["labels"][0][:-1] != inputs["input_ids"][0][1:]:
+            raise ValueError("Training labels are not next-token targets")
+        probe = dict(reference=str(meta_path), input_producer_commit=meta["producer_commit"],
+            loss_reference=str(loss_path), reference_producer_commit=forward["producer_commit"],
+            input_ids=inputs["input_ids"][0], labels=inputs["labels"][0],
+            initial_loss=losses["losses"][0], tolerance=settings["loss_tolerance"],
+            boundary="actual combined initial LoRA forward; host-computed diagnostic first loss only, no training Round/backward/optimizer")
     header.write_text("#define MOS_TRAINING_PARAMETERS 112U\n"
         "extern const u8 mos_training_initial_weights[], mos_training_initial_weights_end[];\n"
         "static const struct mos_training_initial_parameter training_initial_parameters[]={\n"
         + "".join("{%dULL,%dULL},\n" % (r["offset"], r["bytes"]) for r in records)
-        + "};\n")
+        + "};\n"
+        + ("#define MOS_TRAINING_FORWARD 1U\nstatic const u32 training_forward_ids[]={"
+           + ",".join(map(str, probe["input_ids"])) + "};\n" if probe else "#define MOS_TRAINING_FORWARD 0U\n"))
     assembly = output / "training-state.S"
     assembly.write_text('.section .rodata.mos_training,"a",@progbits\n.balign 4096\n'
         '.global mos_training_initial_weights, mos_training_initial_weights_end\n'
@@ -159,7 +184,7 @@ def emit(directory, output):
         + '\nmos_training_initial_weights_end:\n.section .note.GNU-stack,"",@progbits\n')
     return dict(directory=str(directory), producer_commit=state["producer_commit"],
         reference_producer_commit=state["reference_producer_commit"], parameters=112,
-        padded_weight_bytes=cursor, boundary="linked immutable initializer; owner copies into336 persistent Tensor objects and binds Job; no Step/loss qualification")
+        padded_weight_bytes=cursor, forward=probe, boundary="linked immutable initializer; owner copies into336 persistent Tensor objects and binds Job; no Step/loss qualification")
 
 
 if __name__ == "__main__":

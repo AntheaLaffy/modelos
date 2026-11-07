@@ -456,6 +456,12 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
 
                 native = importlib.import_module("serve.gpu-native.gpu")
                 r["native_output"] = native.collect(vm, boot["native_kernel"])
+            training = boot["build"].get("training_state")
+            if not cpu and role and training and training.get("forward"):
+                import importlib
+
+                native = importlib.import_module("serve.gpu-native.gpu")
+                r["training_forward"] = native.collect_training_forward(vm, training)
             r["pass_"] = True
     except BaseException as error:
         r["error"] = repr(error)

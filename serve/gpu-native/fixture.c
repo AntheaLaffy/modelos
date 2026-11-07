@@ -39,6 +39,21 @@ struct native_run {
  * per-character serial output. No GPU fence or exact comparison is omitted. */
 static struct mos_object_id native_results[M6_FIXTURE_RESULT_SLOTS];
 static bool native_result_live[M6_FIXTURE_RESULT_SLOTS];
+/* Separate immutable diagnostic receipt, not mutable Instance state. This
+ * follows the native fixture's existing retain-until-VM-exit ownership. */
+static struct mos_object_id training_forward_receipt;
+static bool training_forward_receipt_live;
+int mos_native_training_receipt(const u8 *data,size_t bytes) {
+    if(!data && !bytes)return training_forward_receipt_live?1:0;
+    if(!data || bytes!=64U*151936*2 || training_forward_receipt_live)return -EINVAL;
+    int rc=mos_role_ram_alloc(0,bytes,4096,&training_forward_receipt);if(rc)return rc;
+    u64 physical,capacity;u32 tier;
+    rc=mos_role_object_location(training_forward_receipt,&physical,&capacity,&tier);if(rc)return rc;
+    if(tier || capacity<bytes)return -EINVAL;
+    memcpy(role_va(physical),data,bytes);wmb();training_forward_receipt_live=true;
+    pr_info("M7_TRAINING_LOGITS physical=%llx bytes=%zu rows=64 vocabulary=151936 dtype=BF16 retained_ram=1 compute_fenced=1\n",physical,bytes);
+    return 1;
+}
 static int map_wait(u64 ticket) {
     u64 end = role_now_ns() + 5ULL * 1000000000;
     for (;;) {
