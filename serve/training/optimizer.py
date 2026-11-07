@@ -188,6 +188,9 @@ def extract(codecache, compiled, device_input, output):
     runner = candidates[0]
     result = runner.compile_results[0]
     kernel = result.kernel
+    (output / "optimizer.cubin").write_bytes(kernel.asm["cubin"])
+    # Retain generated source before ABI/numeric checks, including failures.
+    (output / "optimizer-triton.py").write_text(runner.fn.src + "\n")
     captured = []
     original = runner.run
 
@@ -206,28 +209,47 @@ def extract(codecache, compiled, device_input, output):
     if len(captured) != 1:
         raise ValueError("Expected one optimizer call in the compiled wrapper")
     parameters = []
+    descriptions = []
     extent = None
     for arg in captured[0]:
         if isinstance(arg, torch.Tensor):
-            if arg.data_ptr() == device_input.data_ptr():
-                parameters.append(dict(buffer="input", bytes=8))
-            elif arg.data_ptr() == second.data_ptr():
-                parameters.append(dict(buffer="output", add=128, bytes=8))
-            else:
+            descriptor = None
+            for name, tensor, guard in [("input", device_input, 0), ("output", second, 128)]:
+                offset = arg.data_ptr() - tensor.data_ptr()
+                if (
+                    arg.dtype == torch.bfloat16
+                    and 0 <= offset
+                    and offset + arg.numel() * arg.element_size()
+                    <= tensor.numel() * tensor.element_size()
+                    and arg.is_contiguous()
+                ):
+                    descriptor = dict(buffer=name, add=guard + offset, bytes=8)
+                    break
+            descriptions.append(
+                dict(
+                    shape=list(arg.shape),
+                    stride=list(arg.stride()),
+                    dtype=str(arg.dtype),
+                    semantic=descriptor,
+                )
+            )
+            if descriptor is None:
+                write_abi(output, descriptions)
                 raise ValueError("Unexpected hidden optimizer tensor operand")
+            parameters.append(descriptor)
         elif type(arg) is int:
             if arg not in (BLOCK, 3 * BLOCK):
                 raise ValueError("Unexpected optimizer pointwise extent")
             parameters.append(dict(i32=arg, bytes=4))
+            descriptions.append(dict(i32=arg))
             extent = arg
         else:
             raise ValueError("Unexpected optimizer ABI argument")
-    if extent is None or sum("buffer" in x for x in parameters) != 2:
-        raise ValueError("Optimizer ABI must have one input and one output")
+    write_abi(output, descriptions)
+    buffers = {x["buffer"] for x in parameters if "buffer" in x}
+    if extent is None or buffers != {"input", "output"}:
+        raise ValueError("Optimizer ABI must cover declared input and output views")
     block = result.config.kwargs["XBLOCK"]
-    (output / "optimizer.cubin").write_bytes(kernel.asm["cubin"])
-    # Only generated kernel source, never compiler cache keys/metadata.
-    (output / "optimizer-triton.py").write_text(runner.fn.src + "\n")
     return dict(
         entry=kernel.metadata.name,
         cubin="optimizer.cubin",
@@ -240,6 +262,11 @@ def extract(codecache, compiled, device_input, output):
         output_bytes=3 * BLOCK * 2,
         bf16_intermediate_casts=True,
     )
+
+
+def write_abi(output, descriptions):
+    # Shape/semantic offsets only; do not retain CUDA addresses or cache keys.
+    (output / "optimizer-abi.json").write_text(json.dumps(descriptions, indent=2) + "\n")
 
 
 if __name__ == "__main__":

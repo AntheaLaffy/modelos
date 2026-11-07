@@ -114,3 +114,11 @@ real-valued, non-AMSGrad, decoupled-weight-decay path. No GPU kernel is written
 by hand. This preparation mode uses the existing `training_reference` queue
 adapter with an `optimizer` snapshot/producer entry; it does not rerun the
 reference curve or qualify native optimizer execution.
+
+The first AdamW preparation failed during ABI export, after compilation, on an
+unrecognized tensor view. No optimizer numeric or native gate passed. Export
+now recognizes contiguous BF16 input/output views only within the declared
+packed tensor ranges and retains semantic byte offsets, never CUDA addresses.
+Generated cubin, Triton source and shape/ABI descriptions are saved before
+validation so a failed export can be diagnosed without another compilation.
+Raw failure: `/workspaces/modelos/jobs/uefi-training-optimizer-prepare-gpu-r1/done.json`.
