@@ -60,7 +60,7 @@ int mos_role_gpu_move_post(u64 ticket,u32 tier,u64 alias,u64 *out) {
         if(o->allocated && o->map==ticket){assert(!moving);moving=o;}
     }
     assert(moving && tier!=moving->tier);
-    assert(alias==channel_model->move_va+(moving->bytes<(2ULL<<20)?2ULL<<30:0));
+    assert(alias==channel_model->move_va+(2ULL<<30)); /* Mock mappings use4KiB leaves at every size. */
     move_from=role_va(moving->physical);move_to=malloc(moving->bytes);assert(move_to);
     target_tier=tier;moving_committed=false;moving_ready=false;*out=++next_move;return 0;
 }
@@ -294,7 +294,9 @@ static void parking_states(void) {
     for(unsigned i=1;i<SOURCE_PLACEMENT_OBJECTS;i++) {
         struct source_object *o=source_moving_object(model,i);
         if(o->allocated)free(role_va(o->physical));
-        u64 bytes=i>=5?4096:8192;
+        /* A2MiB frame object with4KiB mapping leaves must still select the
+         * small-leaf alias; object size is not a page-table contract. */
+        u64 bytes=i==3?2ULL<<20:(i>=5?4096:8192);
         *o=(struct source_object){.id={.namespace=1,.slot=i,.generation=1},
             .physical=(uintptr_t)malloc(bytes),.bytes=bytes,.va=0x6900000000+(u64)i*0x10000,
             .map=77+i,.tier=1,.allocated=true,.mapped=true};

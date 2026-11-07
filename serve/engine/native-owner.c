@@ -12,7 +12,9 @@
 #define SOURCE_FRAMES 512U
 #define SOURCE_FRAME_BYTES 4096U
 #define SOURCE_COMMAND_BYTES 65536U
-#define SOURCE_COPY_ALIAS_BYTES ((2ULL<<30)+(2ULL<<20))
+/* Each retained leaf type needs its own object-sized copy interval. A large
+ * object can still use4KiB leaves when producer directories already exist. */
+#define SOURCE_COPY_ALIAS_BYTES (4ULL<<30)
 #define SOURCE_ROWS 8192U
 #define SOURCE_KV_SLOTS 16385U
 #ifdef MOS_CAPTURED_KV_SLOTS

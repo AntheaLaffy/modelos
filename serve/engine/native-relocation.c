@@ -60,10 +60,13 @@ static int source_move_next(struct source_instance *model) {
         if(!o->allocated || o->tier==tier)continue;
         if(!o->mapped || !model->move_guard.mapped ||
            !model->move_va || !o->bytes || o->bytes>2ULL<<30)return -EINVAL;
-        /* Small program mappings retain their4KiB directory after retirement.
-         * Keep them outside the2GiB large-object alias: its2MiB leaf slots
-         * cannot later reuse a retained small-leaf directory. */
-        u64 alias=model->move_va+(o->bytes<(2ULL<<20)?2ULL<<30:0),ticket;
+        /* Mapping granule, not object size, selects the alias. Even a large
+         * object can retain4KiB producer directories; mixing that alias with
+         * previous2MiB leaves makes the next Move fail before publication. */
+        int granule=mos_role_gpu_mapping_granule(o->map);
+        if(granule<0)return granule;
+        if(granule!=4096 && granule!=(2<<20))return -EINVAL;
+        u64 alias=model->move_va+(granule==4096?2ULL<<30:0),ticket;
         int rc=mos_role_gpu_move_post(o->map,tier,alias,&ticket);
         if(rc)return rc;
         o->map=ticket;
