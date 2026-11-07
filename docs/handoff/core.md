@@ -448,3 +448,32 @@ parking gate with existing `/workspaces/core/m5-image-binding-gpu-r1.json`.
 Use fresh job IDs core-private-parking-cpu-r2 and core-m5-private-parking-r2.
 Source clean/pushed. Do not rerun stopped r1/r2/r3 wrapper scripts unchanged:
 r3 still references the now retired previous Image in its cleanup stage.
+
+
+### Parking regression consumed; actual mapping granule selects the alias
+
+The coordinator's uefi-bringup-default-gpu-r1 failure at c78d39e9 is consumed.
+Its console includes weight ticket195 AND scratch ticket196 completion, then
+stalls before frame completion; initial33288 exact IDs/text and three reloads
+passed, but the parent failed. Stock health passed with vendor10de.
+Root cause was this lane's size-based alias selection: a2MiB frame object can
+retain4KiB producer mapping leaves. A small-leaf alias must accommodate the
+whole object, not just a2MiB-size-based exception.
+
+Perfaudit already corrected this in5a0756fd on shared main: query the live
+mapping granule and admit two separate2GiB VA alias intervals (no extra backing
+memory). Keep that correction. Its canonical full GPU receipt
+`/workspaces/modelos/jobs/perfaudit-scope-gpu-20261107-r2/done.json` is PASS:
+captured16644/native16644 exact IDs/text, reloads, and actual33/33 owned private
+objects fenced in BOTH placement Steps7073/7074. This qualifies the bounded
+private round trip, not fullIQ3S/many models. Evidence is already indexed by
+perfaudit; no duplicate timing credit or repeated fix is added here.
+
+Disk block cleared by coordinator clean-retired3. Core now runs the current
+main through fresh unit/build/CPU/fullGPU, including the original-pack native
+source context and canonical both-path suite. Wrapper
+`/workspaces/core/post-private-granule-r1.sh`, all-outcome marker same basename
+`.exit`; jobs core-private-granule-cpu-r1 and core-private-granule-gpu-r1.
+This rebuild also includes later main integration; do not attribute its result
+only to the alias correction. Continue M5 actual second model/offload after
+that qualification. No stale wrapper or previous-image cleanup is resumed.
