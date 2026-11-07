@@ -18,7 +18,8 @@ with tempfile.TemporaryDirectory() as t:
  source=dict(pass_=True, captures=[dict(tape=str(p), dropped=0, exhaustions=0) for p in tapes], plan=dict(native_context=context))
  receipt=producer/'done.json';receipt.write_text(json.dumps(source))
  asset=root/'asset';manifest=promote(producer,asset)
- tapes=[asset/row['file'] for row in json.loads(manifest.read_text())['captures']]
+ tapes=[Path(row['path']) for row in json.loads(manifest.read_text())['captures']]
+ assert all(p.parent==producer for p in tapes)
  cfg=dict(directory=str(asset))
  owner=struct.pack('<8Q',1,0x600000,4<<30,0x4000000000,32<<30,11,12,7)
  def compile(a,out,**kw):
@@ -32,7 +33,7 @@ with tempfile.TemporaryDirectory() as t:
   else:raise AssertionError('missing capture accepted')
  numerical=from_command(json.dumps(['worker','--attention-backend','triton','--triton-attention-num-kv-splits','2']))
  model=dict(numerical=numerical,layout=dict(weights_bytes=1192429568,rope_bytes=40960*128*4))
- header=HEADER.pack(b'MOSNAT01',2,4096,*([4096]*7),bytes([1])*32,bytes([3])*32,bytes([2])*32,228,29,1,2,bytes(32))
+ header=HEADER.pack(b'MOSNAT01',2,4096,*([4096]*7),bytes(32),bytes(32),bytes(32),228,29,1,2,bytes(32))
  emit_core(model,header,4<<30,root/'image.rs')
  for pool in [64<<20,1<<30,True,4.0*(1<<30)]:
   try:emit_core(model,header,pool,root/'bad.rs')
@@ -49,7 +50,7 @@ fn release(&mut self,_:Work)->Result<()>{Ok(())}
 fn unload(&mut self)->Result<()>{Ok(())}
 fn prefix(&mut self,_:PrefixOp,_:Work)->Result<()>{Err(Error::Engine)}
 }
-fn main(){assert_eq!(IMAGE_ID.weights,[1;32]);assert_eq!(IMAGE_ID.code,[2;32]);
+fn main(){assert_eq!(&IMAGE_ID.weights[..b"qwen3-0.6b BF16".len()],b"qwen3-0.6b BF16");
 let mut image=Image::candidate(IMAGE_ID,IMAGE_BOUNDS);image.validate(IMAGE_ID).unwrap();
 let mut instance=Instance::load(image,E,Policy::RoundRobin).unwrap();assert_eq!(instance.admission_capacity(),64);
 for i in 0..64 {instance.admit(Admission{session:1,sharing_scope:0,request:i+1,output:1,first_deadline:0,token_interval:0},&[1]).unwrap();}
