@@ -257,7 +257,7 @@ pub unsafe extern "C" fn mos_offload_image_reserve_typed(
         Err(_) => return -22,
     };
     let plan = if destination == 0 {
-        memory.begin_move(id, Tier::Ram, 64)
+        memory.begin_move(id, Tier::Ram, if kind == Kind::Program { 4096 } else { 64 })
     } else {
         memory.begin_move_at(
             id,
@@ -400,6 +400,24 @@ unsafe fn start(slot: u32, cpu: Option<(Task, *mut c_void)>, copy_fence_ns: *mut
 #[no_mangle]
 pub unsafe extern "C" fn mos_offload_image_post(slot: u32) -> i32 {
     start(slot, None, core::ptr::null_mut())
+}
+
+/// Post the same Move-to-CPU graph without blocking the owner.
+/// # Safety
+/// The serialized owner retains callback/context until a fenced terminal poll;
+/// the callback accesses only its admitted arguments after the disk fence.
+#[no_mangle]
+pub unsafe extern "C" fn mos_offload_image_post_cpu(
+    slot: u32,
+    task: Option<Task>,
+    context: *mut c_void,
+) -> i32 {
+    match task {
+        Some(task) if !context.is_null() => {
+            start(slot, Some((task, context)), core::ptr::null_mut())
+        }
+        _ => -22,
+    }
 }
 
 /// Zero is pending, one is a committed RAM placement, negative is a fenced

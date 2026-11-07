@@ -46,7 +46,7 @@ static mut FLIGHT: Option<(u64, u32)> = None;
 static mut READY: bool = false;
 static mut FAIL: bool = false;
 static mut COPIED: u64 = 0;
-static mut READS: [(u64, u32); 16] = [(0, 0); 16];
+static mut READS: [(u64, u32); 32] = [(0, 0); 32];
 static mut READ_COUNT: usize = 0;
 #[no_mangle]
 pub extern "C" fn mos_strata_disk_bytes(_: *mut c_void) -> u64 {
@@ -110,6 +110,11 @@ unsafe extern "C" fn dependent(arg: *mut c_void, first: u32) -> i32 {
     *arg.cast::<u64>() += 7;
     0
 }
+unsafe extern "C" fn reject_crc(arg: *mut c_void, first: u32) -> i32 {
+    assert_eq!(first, 0);
+    *arg.cast::<u64>() += 1;
+    -74
+}
 #[test]
 fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
     use image_moves::*;
@@ -169,16 +174,56 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         assert_eq!(memory().stats(Tier::Ram).free_bytes, 0x4000);
         assert_eq!(mos_offload_image_reserve(1, 0x3000, 0x3000, 512), 0);
         let (mut value, mut fence) = (0u64, 0u64);
+        READY = false;
+        assert_eq!(
+            mos_offload_image_post_cpu(1, None, addr_of_mut!(value).cast()),
+            -22
+        );
+        assert_eq!(
+            mos_offload_image_post_cpu(1, Some(dependent), core::ptr::null_mut()),
+            -22
+        );
+        assert_eq!(
+            mos_offload_image_post_cpu(1, Some(dependent), addr_of_mut!(value).cast()),
+            0
+        );
+        assert_eq!(mos_offload_image_poll(), 0);
+        assert_eq!(value, 0); // CPU CRC/continuation cannot precede the disk fence.
+        assert_eq!(mos_offload_image_acquire(1, &mut object), -16);
+        READY = true;
+        while mos_offload_image_poll() == 0 {}
+        assert_eq!(value, 7);
+        // Keep the original synchronous entry covered as well.
+        assert_eq!(mos_offload_image_release(1), 0);
+        assert_eq!(mos_offload_image_reserve(1, 0x3000, 0x3000, 512), 0);
         assert_eq!(
             mos_offload_image_load_cpu(1, Some(dependent), addr_of_mut!(value).cast(), &mut fence),
             0
         );
-        assert_eq!((value, fence), (7, 1000));
+        assert_eq!((value, fence), (14, 1000));
         assert_eq!(mos_offload_image_release(1), 0);
         assert_eq!(mos_offload_image_reserve(2, 0x3000, 0x3000, 512), 0);
         FAIL = true;
         assert_eq!(mos_offload_image_load(2), -5);
         assert_eq!(mos_offload_image_location(2, &mut address, &mut bytes), -16);
+        assert_eq!(memory().stats(Tier::Ram).free_bytes, 0x4000);
+        assert_eq!(memory().stats(Tier::Disk).free_bytes, 16384);
+        assert_eq!(mos_offload_image_reserve(3, 0x3000, 0, 512), 0);
+        assert_eq!(mos_offload_image_target(3, &mut address, &mut bytes), 0);
+        assert_eq!(address & 4095, 0); // Reloadable Program backing can be GPU-mapped.
+        assert_eq!(
+            mos_offload_image_post_cpu(3, Some(reject_crc), addr_of_mut!(value).cast()),
+            0
+        );
+        let error = loop {
+            let rc = mos_offload_image_poll();
+            if rc != 0 {
+                break rc;
+            }
+        };
+        assert_eq!(error, -5);
+        assert_eq!(value, 15);
+        assert_eq!(mos_offload_image_location(3, &mut address, &mut bytes), -16);
         assert_eq!(memory().stats(Tier::Ram).free_bytes, 0x4000);
         assert_eq!(memory().stats(Tier::Disk).free_bytes, 16384);
         assert_eq!(mos_offload_image_unbind(), 0);

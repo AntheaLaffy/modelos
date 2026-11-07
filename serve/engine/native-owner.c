@@ -387,9 +387,15 @@ static int source_load(void) {
     SOURCE_META(indices,(u64)SOURCE_ROWS*SOURCE_SEQUENCE*8);SOURCE_META(splits,SOURCE_ROWS*4);
     SOURCE_META(uneven,4096);SOURCE_META(tokens,64*8);SOURCE_META(counter_zero,64*4);SOURCE_META(qo,65*8);
 #undef SOURCE_META
+    rc=source_drop_channel();if(rc)return rc;
+    /* Programs and tensors now have their own backing. The temporary input
+     * mapping and every upload have fenced; no CPU/ELF user remains. */
+    rc=role_gpu_image_put();if(rc)return rc;source_model.image_held=false;
+    rc=role_gpu_image_release();if(rc)return rc;
+    memset(&source_model.image,0,sizeof(source_model.image));
     source_model.used[0]=true;source_model.live=true;
     pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=28 layers=28 rm_linked=0 captured_graph=0\n",weight_bytes);
-    return source_drop_channel();
+    return 0;
 }
 static int source_admit_check(u32 count,const struct mos_submission *items) {
     if(!source_model.live || !count || count>64 || !items)return -EINVAL;

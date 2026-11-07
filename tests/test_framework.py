@@ -527,6 +527,27 @@ except BlockingIOError:sys.exit(7)
             with self.assertRaises(AssertionError):
                 check(bad)
 
+    def test_native_image_lifecycle_requires_move_cpu_fences_and_real_ram_release(self):
+        import importlib
+
+        check = importlib.import_module("serve.gpu-native.gpu").native_image_summary
+        log = (
+            "ROLE_NATIVE_IMAGE_PARKED slot=5 bytes=8192 tier=disk\n"
+            "ROLE_NATIVE_IMAGE_RESTORE_PASS slot=5 source_bytes=8192 move_ops=1 crc_cpu_ops=1 fenced=1\n"
+            "ROLE_NATIVE_IMAGE_RELEASE bytes=8192 free_delta=8192 all_users_fenced=1\n"
+            "M6_NATIVE_MODEL_LOADED source_weights=4096\n"
+        )
+        self.assertEqual(check(log)["released_ram_bytes"], 8192)
+        for bad in (
+            log.replace("fenced=1", "fenced=0"),
+            log.replace("free_delta=8192", "free_delta=4096"),
+            log.replace("source_bytes=8192", "source_bytes=4096"),
+            log.replace("RESTORE_PASS slot=5", "RESTORE_PASS slot=4"),
+            log[log.index("ROLE_NATIVE_IMAGE_RESTORE_PASS") :],
+        ):
+            with self.assertRaises(AssertionError):
+                check(bad)
+
     def test_native_worker_script_uses_the_actual_baseline_command_return_contract(self):
         import importlib
 

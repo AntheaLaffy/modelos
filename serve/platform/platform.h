@@ -86,6 +86,10 @@ int role_gpu_image_wait(void);
 struct mos_object_id;
 int role_gpu_image_acquire(struct mos_object_id *, u64 *bytes);
 int role_gpu_image_put(void);
+/* Model activation uses the same Move/CPU Step; retain until its terminal poll. */
+int role_gpu_image_restore_post(void);
+int role_gpu_image_restore_poll(void);
+int role_gpu_image_release(void);
 int role_offload_source_prepare(void);
 int mos_native_model_input_present(void);
 int role_cpu_post(unsigned, void (*)(void *), void *, u64);

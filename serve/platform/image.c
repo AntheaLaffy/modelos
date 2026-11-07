@@ -27,7 +27,9 @@ static u32 crc_table[8][256];
 static struct mos_strata_disk *prefetch_disk;
 static int prefetch_slot = -1, native_slot = -1, prefetch_result;
 static u64 prefetch_begin;
-static bool image_timing_adapter;
+static bool image_timing_adapter, native_planned;
+static struct mos_strata_disk *native_disk;
+static struct {u64 physical,bytes;u32 crc;} native_activation;
 static u32 crc32(const void *p, u64 bytes) {
     const u8 *s = p;
     u32 c;
@@ -104,6 +106,48 @@ int role_gpu_image_wait(void) {
     }
     return prefetch_result;
 }
+static int native_image_crc(void *context,mos_u32 first) {
+    typeof(native_activation) *activation=context;
+    return first || crc32(role_va(activation->physical),activation->bytes)!=activation->crc ? -EIO : 0;
+}
+/* The serialized model owner retains the sole metadata port and context
+ * through this Move->CPU Step. The existing bootstrap namespace pins its
+ * immutable geometry; no timing-pack reader may run beside it. */
+int role_gpu_image_restore_post(void) {
+    if(native_slot<0 || native_disk)return -EBUSY;
+    u64 address,bytes;
+    if(!mos_offload_image_location(native_slot,&address,&bytes))return -EBUSY;
+    int rc=role_gpu_image_wait();if(rc)return rc;
+    rc=mos_strata_disk_open(image_timing_adapter?"boot":"vda",&native_disk);if(rc)return rc;
+    rc=mos_offload_image_bind(native_disk);if(rc)goto close;
+    const struct segment *s=&image.segment[native_slot];
+    if(!native_planned) {
+        rc=mos_offload_image_reserve(native_slot,s->sector*512,0,ALIGN(s->bytes,512));
+        if(rc)goto unbind;
+        native_planned=true;
+    }
+    rc=mos_offload_image_target(native_slot,&address,&bytes);if(rc)goto unbind;
+    if(bytes!=ALIGN(s->bytes,512)){rc=-EINVAL;goto unbind;}
+    native_activation=(typeof(native_activation)){address,s->bytes,s->crc32};
+    rc=mos_offload_image_post_cpu(native_slot,native_image_crc,&native_activation);
+    if(!rc)return 0;
+unbind:
+    /* A rejected post accepted no Op; its destination remains reserved for
+     * the same Image. A fenced terminal result is handled only by poll. */
+    if(mos_offload_image_unbind())return -EIO;
+close:
+    mos_strata_disk_close(native_disk);native_disk=NULL;return rc;
+}
+int role_gpu_image_restore_poll(void) {
+    if(!native_disk)return -EINVAL;
+    int rc=mos_offload_image_poll();if(!rc)return 0;
+    native_planned=false;
+    if(mos_offload_image_unbind())return -EIO;
+    mos_strata_disk_close(native_disk);native_disk=NULL;
+    if(rc>0)pr_info("ROLE_NATIVE_IMAGE_RESTORE_PASS slot=%d source_bytes=%llu move_ops=1 crc_cpu_ops=1 fenced=1\n",
+                   native_slot,image.segment[native_slot].bytes);
+    return rc;
+}
 int role_gpu_image_acquire(struct mos_object_id *object, u64 *bytes) {
     if (!object || !bytes || prefetch_slot < 0)
         return -EINVAL;
@@ -111,11 +155,33 @@ int role_gpu_image_acquire(struct mos_object_id *object, u64 *bytes) {
     if (rc) return rc;
     int slot = native_slot >= 0 ? native_slot : prefetch_slot;
     rc = mos_offload_image_acquire(slot, object);
+    if(rc && native_slot>=0) {
+        /* Resident-but-borrowed is Busy, not permission to overwrite it. */
+        u64 address,capacity;
+        if(!mos_offload_image_location(slot,&address,&capacity))return rc;
+        rc=role_gpu_image_restore_post();if(rc)return rc;
+        do {rc=role_gpu_image_restore_poll();if(!rc)role_pause();} while(!rc);
+        if(rc<0)return rc;
+        rc=mos_offload_image_acquire(slot,object);
+    }
     if (!rc) *bytes = image.segment[slot].bytes;
     return rc;
 }
 int role_gpu_image_put(void) {
     return prefetch_slot < 0 ? -EINVAL : mos_offload_image_put(native_slot >= 0 ? native_slot : prefetch_slot);
+}
+/* Only the dedicated native input is disposable. The captured bootstrap
+ * payload stays resident because graph resume still reads its reset bytes. */
+int role_gpu_image_release(void) {
+    if(native_slot<0)return 0;
+    if(native_disk || native_planned)return -EBUSY;
+    u64 before=mos_role_memory_free_bytes();
+    int rc=mos_offload_image_release(native_slot);if(rc)return rc;
+    u64 freed=mos_role_memory_free_bytes()-before;
+    if(freed!=ALIGN(image.segment[native_slot].bytes,512))return -EIO;
+    pr_info("ROLE_NATIVE_IMAGE_RELEASE bytes=%llu free_delta=%llu all_users_fenced=1\n",
+            image.segment[native_slot].bytes,freed);
+    return 0;
 }
 /* An additional boot-device adapter may carry the canonical metadata while
  * vda remains the immutable model timing pack. Common single-disk boots do
@@ -202,7 +268,13 @@ int role_gpu_image_load(void) {
     }
     for (unsigned i = 0; i < image.segments; i++) {
         struct segment *s = &image.segment[i];
-        if (!role_has_gpu && (s->kind == 3 || s->kind == 4 || s->kind == 6))
+        if(s->kind==6) {
+            if(native_slot>=0){rc=-EINVAL;goto out;}
+            native_slot=i;native_planned=true;
+            if(role_has_gpu)pr_info("ROLE_NATIVE_IMAGE_PARKED slot=%u bytes=%llu tier=disk\n",i,s->bytes);
+            continue;
+        }
+        if (!role_has_gpu && (s->kind == 3 || s->kind == 4))
             continue;
         if (s->kind == 3) {
             if (s->physical != 0x100000000ULL) {
@@ -246,9 +318,6 @@ int role_gpu_image_load(void) {
         } else if (s->kind == 4) {
             m3_boot_begin = role_va(s->physical);
             m3_boot_end = m3_boot_begin + s->bytes;
-        } else if (s->kind == 6) {
-            if (native_slot >= 0) {rc = -EINVAL; goto out;}
-            native_slot = i;
         } else if (s->kind == 5) {
             rc = offload_ple_probe(disk, s->sector * 512, role_va(s->physical), s->bytes);
             if (rc)

@@ -330,6 +330,22 @@ def relocation_summary(log, full=True):
                 boundary="actual serving CAB5 copy and MMU fences;8192 sampled bytes/object plus guards; full workload independently ID/text gated")
 
 
+def native_image_summary(log):
+    """Input residency is published only by a Move/CRC Step and then released."""
+    parked = re.search(r"ROLE_NATIVE_IMAGE_PARKED slot=(\d+) bytes=(\d+) tier=disk", log)
+    restored = re.search(r"ROLE_NATIVE_IMAGE_RESTORE_PASS slot=(\d+) source_bytes=(\d+) move_ops=1 crc_cpu_ops=1 fenced=1", log)
+    released = re.search(r"ROLE_NATIVE_IMAGE_RELEASE bytes=(\d+) free_delta=(\d+) all_users_fenced=1", log)
+    loaded = log.find("M6_NATIVE_MODEL_LOADED ")
+    if not parked or not restored or not released or not parked.start() < restored.start() < released.start() < loaded:
+        raise AssertionError("Missing fenced native Image activation/release lifecycle")
+    size = int(parked[2])
+    if (size < 4096 or int(parked[1]) != int(restored[1]) or size != int(restored[2]) or
+        size != int(released[1]) or int(released[2]) != (size + 511) // 512 * 512):
+        raise AssertionError("Changed native Image identity or released RAM size")
+    return dict(pass_=True, source_bytes=size, released_ram_bytes=int(released[2]),
+                move_ops=1, crc_cpu_ops=1, boundary="actual activation Move/CRC fences and released RAM; not second-model activation")
+
+
 def replay(job, config, oracle_result, cold=False):
     """Same kernel, loader and VM profile; component and source-model gates."""
     context = config["context"]
@@ -408,6 +424,7 @@ def replay(job, config, oracle_result, cold=False):
                         r"rounds=2 publish_after_fence=1 kind=expert model_forward=0", log)
                     if not demand or int(demand[1]) < 2:
                         raise AssertionError("Routed expert activation/resident reuse missing")
+                    result["native_image"] = native_image_summary(log)
                     result["source_pack"] = dict(pass_=True, **pack, source_exact_bytes=1440,
                                                decoded_exact_bytes=10240, rows=16, expert_source_exact_bytes=5324800,
                                                expert_output_exact_bytes=102400, expert_demand_activations=2,

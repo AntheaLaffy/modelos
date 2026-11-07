@@ -26,6 +26,7 @@ uint64_t mos_gpu_clock(void){return 0;}
 struct mos_object_id;
 int role_gpu_image_acquire(struct mos_object_id *,uint64_t *);
 int role_gpu_image_put(void);
+int role_gpu_image_release(void);
 #include "serve/engine/native-owner.c"
 static bool channel_held;
 static u64 channel_generation;

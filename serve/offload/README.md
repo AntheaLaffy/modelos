@@ -133,3 +133,18 @@ hardlink and small boot artifact at termination.
 `mos_offload_image_reserve_typed` preserves the shared tensor/KV/expert/gradient/
 program kind through cold-object activation. The legacy Image reservation still
 selects program objects. Neither entry creates another memory owner or Move.
+
+
+The dedicated native input now starts as a parked disk object. Its serialized
+owner posts the existing Move-to-CPU graph, with CRC on the coordinator core;
+RAM residency is published only after both Ops fence. `post_cpu` exposes that
+same graph without blocking its owner. Native loading still drives this graph
+during activation, then owns separate program/weight objects. After uploads
+and the temporary source mapping fence, it returns the input lease and frees
+that source RAM. A later acquisition can restore the pinned disk segment into
+page-aligned Program backing. A rejected CRC publishes no resident input;
+failed or pending users keep their reservations. The captured bootstrap stays
+resident because replay/resume still reads it. The source-pack GPU gate checks
+park/restore/release ordering and the exact RAM delta independently of tokens.
+This Image lifetime is groundwork for model activation; it does not by itself
+qualify a second model or full IQ3S forward.

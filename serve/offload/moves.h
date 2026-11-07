@@ -23,6 +23,8 @@ int mos_offload_image_load(mos_u32);
  * post returns0 on admission; poll returns0 pending,1 committed,<0 failure.
  * No other reader, reservation or unbind while the Step is active. */
 int mos_offload_image_post(mos_u32);
+/* Nonblocking Move->CPU: keep callback/context until poll fences the graph. */
+int mos_offload_image_post_cpu(mos_u32,int (*)(void *,mos_u32),void *);
 int mos_offload_image_poll(void);
 /* Boot owner retains callback/context and exclusively owns CPU1. The CPU Op
  * depends on the disk Move; placement commits only after both fence. */
