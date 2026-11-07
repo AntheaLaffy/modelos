@@ -403,7 +403,6 @@ def linear_ops(library, kind, m, x, weight, output, partial, counters, zero):
 
 def load_cuda(directory, roles):
     meta = json.loads((directory / "programs.json").read_text())
-    data = (directory / "programs.bin").read_bytes()
     driver = c.CDLL("libcuda.so.1")
 
     def api(name, types, *args):
@@ -422,7 +421,11 @@ def load_cuda(directory, roles):
             continue
         key = (row["offset"], row["bytes"])
         if key not in modules:
-            blob = data[key[0] : key[0] + key[1]]
+            with (directory / "programs.bin").open("rb") as payload:
+                payload.seek(key[0])
+                blob = payload.read(key[1])
+            if len(blob) != key[1]:
+                raise ValueError("Truncated production module")
             buffer = c.create_string_buffer(blob)
             module = c.c_void_p()
             api("cuModuleLoadData", [c.POINTER(c.c_void_p), c.c_void_p], c.byref(module), buffer)
@@ -452,7 +455,7 @@ def load_cuda(directory, roles):
     return api, functions, (modules, buffers)
 
 
-def launch_cuda(api, functions, op):
+def launch_cuda(api, functions, op, *, stream=None, synchronize=True, configure=True):
     if op.kind == 2:
         if not 0 < op.copy_bytes <= len(op.parameters):
             raise ValueError("Invalid source metadata write")
@@ -476,7 +479,7 @@ def launch_cuda(api, functions, op):
     function, ranges = functions[ROLES[op.role]]
     if max(a + b for a, b in ranges) != op.parameter_bytes:
         raise ValueError("Source ABI extent differs")
-    if op.shared:
+    if op.shared and configure:
         api("cuFuncSetAttribute", [c.c_void_p, c.c_int, c.c_int], function, 8, op.shared)
     packed = bytes(op.parameters)
     args = [c.create_string_buffer(packed[a : a + b]) for a, b in ranges]
@@ -494,11 +497,102 @@ def launch_cuda(api, functions, op):
         *op.grid,
         *op.block,
         op.shared,
-        None,
+        stream,
         argv,
         None,
     )
-    api("cuCtxSynchronize", [])
+    if synchronize:
+        api("cuCtxSynchronize", [])
+
+
+class Matrix(c.Structure):
+    _fields_ = [(name, c.c_uint32) for name in ("rows", "columns", "inner", "splits")] + [
+        (name, c.c_uint64) for name in ("input", "weight", "source", "output")]
+
+
+def matrix_candidates(directory, library, api, functions, output):
+    """Compare actual existing factories, without a serving policy switch.
+
+    Rotate28 distinct layer weights (one vocabulary weight) to exceed L2.
+    CUDA graphs remove host launch gaps only for this isolated device check.
+    Every candidate checks all elements against its original Torch call before
+    timing. These are not model-token gates or native-OS latency measurements.
+    """
+    import statistics
+    import torch
+    import torch.nn.functional as functional
+
+    build = library.modelos_fixture_matrix
+    build.argtypes = [c.POINTER(Matrix), c.c_uint32, c.c_void_p, CALLBACK]
+    build.restype = c.c_int
+    results = []
+    for m in (4, 16):
+        for kind, (name, n, k) in enumerate(LINEARS):
+            count = 1 if kind == 4 else 28
+            weights = torch.randn((count, n, k), device="cuda", dtype=torch.bfloat16)
+            x = torch.randn((m, k), device="cuda", dtype=torch.bfloat16)
+            expected = [functional.linear(x, w) for w in weights]
+            actual = torch.empty_like(expected[0])
+            partial = torch.empty((8 * m * n,), device="cuda", dtype=torch.bfloat16)
+            candidates = [(role, splits) for role in (2,20,21,23,16,18,24)
+                          for splits in ((1,) if kind == 4 else (1,4,8))]
+            if kind == 4:
+                candidates.append((22,1))
+            for role, splits in candidates:
+                all_ops = []
+                mismatches = 0
+                for i, w in enumerate(weights):
+                    ops = []
+
+                    @CALLBACK
+                    def emit(_context, pointer):
+                        ops.append(Op.from_buffer_copy(pointer.contents))
+                        return 0
+
+                    matrix = Matrix(m,n,k,splits,x.data_ptr(),w.data_ptr(),actual.data_ptr(),
+                                    partial.data_ptr() if splits > 1 else actual.data_ptr())
+                    status = build(c.byref(matrix),role,None,emit)
+                    if status or not ops:
+                        raise ValueError(f"Matrix alternative rejected: {role},{splits},{status}")
+                    for op in ops:
+                        launch_cuda(api,functions,op)
+                    mismatches += int((actual.view(torch.int16) != expected[i].view(torch.int16)).sum().item())
+                    all_ops.extend(ops)
+                item = dict(kind=name, shape=[m,n,k], role=ROLES[role], splits=splits,
+                            weight_rotations=count, elements=count*m*n, mismatches=mismatches,
+                            exact_bf16=mismatches == 0, device_ms_median=None,
+                            device_ms_min=None, device_ms_max=None)
+                if not mismatches:
+                    stream = torch.cuda.Stream()
+                    graph = torch.cuda.CUDAGraph()
+                    torch.cuda.synchronize()
+                    with torch.cuda.graph(graph, stream=stream):
+                        for op in all_ops:
+                            launch_cuda(api,functions,op,stream=stream.cuda_stream,
+                                        synchronize=False,configure=False)
+                    graph.replay()
+                    graph.replay()
+                    torch.cuda.synchronize()
+                    times = []
+                    for _ in range(5):
+                        start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+                        start.record()
+                        graph.replay()
+                        end.record()
+                        end.synchronize()
+                        times.append(start.elapsed_time(end) / count)
+                    item.update(device_ms_median=statistics.median(times),
+                                device_ms_min=min(times),device_ms_max=max(times),
+                                device_ms_samples=times)
+                    del graph, stream
+                results.append(item)
+                print("SOURCE_MATRIX_CANDIDATE",json.dumps(item),flush=True)
+                (output / "matrix-candidates-progress.json").write_text(json.dumps(results,indent=2)+"\n")
+            del weights, x, expected, actual, partial
+    result = dict(pass_=True,cases=results,
+                  boundary="Existing Rust matrix factories through stock CUDA; BF16 element gate before five graph-device samples;28 distinct layer weights or one vocabulary weight exceed L2; no full-model/token/native-OS gate or serving speedup claim")
+    (output / "matrix-candidates.json").write_text(json.dumps(result,indent=2)+"\n")
+    return result
 
 
 def run(config, output):
@@ -532,7 +626,7 @@ def run(config, output):
     results = []
     for kind, (name, n, k) in enumerate(LINEARS):
         weight = torch.randn((n, k), device="cuda", dtype=torch.bfloat16)
-        for m in (1, 3, 5, 16, 64) if kind == 4 else ROWS:
+        for m in (1, 3, 4, 5, 16, 32, 64) if kind == 4 else ROWS:
             x = torch.randn((m, k), device="cuda", dtype=torch.bfloat16)
             expected = functional.linear(x, weight)
             actual = torch.empty_like(expected)
@@ -593,10 +687,12 @@ def run(config, output):
             (output / "progress.json").write_text(json.dumps(results, indent=2) + "\n")
             del x, expected, actual, partial, counters, zero
         del weight
+    alternatives = matrix_candidates(directory,library,api,functions,output)
     admit(config)
     del anchor, keep
     result = dict(
-        pass_=len(results) == 57 and all(r["mismatches"] == 0 for r in results),
+        pass_=len(results) == 4 * len(ROWS) + 7 and all(r["mismatches"] == 0 for r in results),
+        matrix_candidates=alternatives,
         cases=results,
         torch=torch.__version__,
         cuda=torch.version.cuda,

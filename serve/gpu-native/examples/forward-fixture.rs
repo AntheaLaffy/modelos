@@ -136,3 +136,59 @@ pub unsafe extern "C" fn modelos_fixture_triton_attention(
         Err(_) => -22,
     }
 }
+
+/// Isolated matrix alternatives from the production parameter factories.
+/// This diagnostic ABI is linked only into the host example, never serving.
+/// # Safety
+/// Matrix addresses are borrowed live CUDA objects through every callback.
+#[no_mangle]
+pub unsafe extern "C" fn modelos_fixture_matrix(
+    matrix: *const modelos_gpu_native::gemm::WmmaGemm,
+    role: u32,
+    context: *mut c_void,
+    callback: Option<unsafe extern "C" fn(*mut c_void, *const ModelOp) -> i32>,
+) -> i32 {
+    use modelos_gpu_native::{gemm::WmmaVariant, tensor_gemm::{TensorMatrix, Variant}, Error};
+    if matrix.is_null() || callback.is_none() { return -22; }
+    let g = unsafe { &*matrix };
+    let emit = |role, parameters: &[u8], grid, block, shared| -> Result<(), Error> {
+        if parameters.len() > 1064 { return Err(Error::Bounds); }
+        let mut op = ModelOp { kind: 0, role, grid, block, shared,
+            parameter_bytes: parameters.len() as u32, source: 0, destination: 0,
+            copy_bytes: 0, reserved: 0, parameters: [0; 1064] };
+        op.parameters[..parameters.len()].copy_from_slice(parameters);
+        if unsafe { callback.unwrap()(context, &op) } != 0 { return Err(Error::Busy); }
+        Ok(())
+    };
+    let result = (|| {
+        let wmma = match role {
+            2 => Some(WmmaVariant::Tile16K128TwoStage),
+            20 => Some(WmmaVariant::Tile32K128TwoStage),
+            21 => Some(WmmaVariant::Tile32K64TwoStage),
+            22 => Some(WmmaVariant::Tile16K128OneStage),
+            _ => None,
+        };
+        if let Some(v) = wmma {
+            let p = g.build_variant(v)?;
+            emit(role, &p.parameters, p.grid, p.block, p.dynamic_shared)?;
+        } else {
+            let variant = match role {
+                16 => Variant::Tile64x64K32TenStage,
+                18 => Variant::Tile64x64K64SixStage,
+                23 => Variant::Tile64x64K32SixStage,
+                24 => Variant::Tile128x64K64ThreeStage,
+                _ => return Err(Error::Unsupported),
+            };
+            let p = TensorMatrix { variant, rows: g.rows, columns: g.columns,
+                inner: g.inner, splits: g.splits, input: g.input, weight: g.weight,
+                source: g.source, output: g.output, semaphore: 0 }.build()?;
+            emit(role, &p.parameters, p.grid, p.block, p.dynamic_shared)?;
+        }
+        if g.splits > 1 {
+            let p = g.reduction()?;
+            emit(10, &p.parameters, p.grid, [32,16,1], 0)?;
+        }
+        Ok(())
+    })();
+    match result { Ok(()) => 0, Err(Error::Busy) => -16, Err(_) => -22 }
+}
