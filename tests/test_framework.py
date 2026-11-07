@@ -17,7 +17,6 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
-<<<<<<< Updated upstream
     def test_training_inputs_freeze_and_reject_changed_model_or_labels(self):
         from serve.training import reference
 
@@ -99,7 +98,7 @@ class FrameworkReview(unittest.TestCase):
                 "serve/training/text.txt",
             ]:
                 self.assertEqual(job.digest(root / "source" / name), frozen["source_sha256"][name])
-=======
+
     def test_host_memory_lock_covers_the_complete_lifetime(self):
         from serve.eval import memory
 
@@ -258,7 +257,6 @@ except BlockingIOError:sys.exit(7)
             peak = memory.BuildPeak()
             report = peak.finish()
             self.assertGreaterEqual(report["peak_tree_rss_bytes"], prior)
->>>>>>> Stashed changes
 
     def test_offload_runtime_mountpoint_and_reuse_preserve_immutable_source(self):
         from serve.offload import oracle
