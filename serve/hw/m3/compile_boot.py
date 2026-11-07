@@ -40,6 +40,83 @@ def records(path):
             yield s, t, a, k, d
 
 
+
+def private_domain(tape, peer, identity, root):
+    """Derive this private root's scope from paired successful typed RPCs.
+
+    This is NOT the vaSize output field. At the pinned NVIDIA implementation,
+    vaspaceapiConstruct passes originalVaBase+originalVaSize-1 to the factory;
+    _gvaspaceGpuStateConstruct rejects an excessive limit and retains a
+    nonzero explicit base/limit for indexGPU_NEW, flags0. Admit only that exact
+    supported constructor, matched to the compute channel's selected PDB.
+    Source: gpu/mem_mgr/vaspace_api.c and mem_mgr/gpu_vaspace.c. The owner
+    takes over this root, not adjacent physical VRAM or an RM allocator.
+    """
+    if not peer or not identity or not root:
+        return None
+
+    def observe(path):
+        allocations, roots, replies = [], [], {}
+        for _, _, address, kind, data in records(path):
+            if kind == 11 and data == b"ready-to-submit":
+                break
+            if kind == 2 and len(data) >= 32:
+                function, result, private, sequence = struct.unpack_from("<4I", data, 12)
+                if sequence in replies:
+                    raise ValueError("Ambiguous private-root RPC reply")
+                replies[sequence] = function, result, private
+            if kind != 16 or address != 0x25 or len(data) < 88:
+                continue
+            packet = data[24:]
+            function = struct.unpack_from("<I", packet, 12)[0]
+            sequence = struct.unpack_from("<I", packet, 24)[0]
+            client, parent, obj, cls = struct.unpack_from("<4I", packet, 32)
+            if function == 0x67 and (client, obj) == identity and cls == 0x90F1:
+                allocations.append((sequence, packet[64:120]))
+            if function == 0x4C and client == identity[0]:
+                # A resized/replaced directory needs a new scope contract.
+                if obj in (0x80180E, 0x801813, 0x801814):
+                    raise ValueError("Private-root scope changes after allocation")
+                if parent == identity[1] and obj == 0x90F10106:
+                    params = packet[72:]
+                    if len(params) < 40:
+                        raise ValueError("Short private-root directory contract")
+                    page, low, high = struct.unpack_from("<3Q", params, 8)
+                    count = struct.unpack_from("<I", params, 32)[0]
+                    if not 0 < count <= 6 or len(params) < 40 + count * 24:
+                        raise ValueError("Invalid private-root directory levels")
+                    entries = [struct.unpack_from("<QQIB", params, 40 + i * 24)
+                               for i in range(count)]
+                    tops = [(a, size, space) for a, size, space, shift in entries if shift == 56]
+                    if len(tops) != 1 or tops[0][1] != 16 or tops[0][2] not in (0, 1):
+                        raise ValueError("Unsupported private-root directory format")
+                    a, _, space = tops[0]
+                    roots.append((sequence, (a, int(space == 1)), page, low, high))
+        if not allocations:
+            return None
+        if len(allocations) != 1 or len(allocations[0][1]) != 56 or len(roots) != 1:
+            raise ValueError("Ambiguous private-root allocation/directory")
+        sequence, params = allocations[0]
+        index, flags, size, internal_start, internal_limit, big, base, pasid = \
+            struct.unpack("<IIQQQI4xQI4x", params)
+        if (index, flags, base, size, internal_start, internal_limit, big, pasid) != \
+                (0, 0, 4096, (1 << 47) - 4096, 0, 0, 0, 0):
+            raise ValueError("Unsupported private-root scope constructor")
+        rseq, selected, page, low, high = roots[0]
+        if replies.get(sequence) != (0x67, 0, 0) or replies.get(rseq) != (0x4C, 0, 0):
+            raise ValueError("Private-root allocation/directory did not succeed")
+        if selected != root or not page or page & (page - 1) or \
+                low & (page - 1) or (high + 1) & (page - 1) or \
+                not base <= low <= high < base + size:
+            raise ValueError("Private-root identity/reserved region differs")
+        return (1, *identity, *root, base, size, low, high + 1 - low)
+
+    left, right = observe(tape), observe(peer)
+    if left != right:
+        raise ValueError("Private-root scope differs between paired captures")
+    return left
+
+
 def native_context(tape, peer, owners, full):
     """Admit only a paired, explicitly owned idle native channel handoff."""
     contexts = [(a, d) for _, _, a, k, d in records(tape) if k == 42]
@@ -222,6 +299,8 @@ def compile(
     contexts = {}
     channels = {}
     model_root = None
+    model_vas = None
+    domain = None
     actual_frames = any(k == 16 for s, t, a, k, d in records(tape))
     pci_cycles = any(k == 17 for s, t, a, k, d in records(tape))
     omitted = set()
@@ -326,6 +405,9 @@ def compile(
                     raise ValueError("Native context has no recorded model page-table root")
                 if model_root is not None:
                     op(27, model_root[0], model_root[1])
+                    domain = private_domain(tape, peer, model_vas, model_root)
+                    if domain:
+                        op(31, 0, 0, struct.pack("<9Q", *domain))
                 if native:
                     # The consumer receives exactly the admitted paired record,
                     # rather than consulting a separate historical Image table.
@@ -401,7 +483,8 @@ def compile(
                             context = channels[client, parent]
                             va = contexts.get((client, context))
                             if va is not None:
-                                model_root = vas_roots.get((client, va))
+                                model_vas = (client, va)
+                                model_root = vas_roots.get(model_vas)
                 if (
                     a == 0x25
                     and struct.unpack_from("<I", d, 24 + 12)[0] == 0x67
@@ -493,7 +576,7 @@ def compile(
         else:
             raise ValueError("No first GSP event")
         op(0)
-    meta = dict(role='RM-free protocol diagnostic; not cubin checkpoint', full_protocol=full, omitted_optional_sequences=sorted(omitted), watchdog_clients=[hex(c) for c in sorted(watchdog_clients)], snapshot_invariant_missing_bytes=missing_input_bytes, ignored_unmap_observation_bytes=ignored_unmap_bytes, literal_mmio_reads=literal_reads, fault_capture=fault_capture, native_context=native, operations=ops, op_counts=stats, bytes=out.stat().st_size)
+    meta = dict(role='RM-free protocol diagnostic; not cubin checkpoint', full_protocol=full, omitted_optional_sequences=sorted(omitted), watchdog_clients=[hex(c) for c in sorted(watchdog_clients)], snapshot_invariant_missing_bytes=missing_input_bytes, ignored_unmap_observation_bytes=ignored_unmap_bytes, literal_mmio_reads=literal_reads, fault_capture=fault_capture, native_context=native, private_domain=domain, operations=ops, op_counts=stats, bytes=out.stat().st_size)
     out.with_suffix(".json").write_text(json.dumps(meta, indent=2) + "\n")
     return meta
 

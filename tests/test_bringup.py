@@ -143,3 +143,50 @@ class BringupProgram(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Truncated"):
             list(program.operations(self.capture))
         self.assertEqual(json.loads((self.bundle / "program.json").read_text())["version"], 2)
+
+
+class PrivateRootDomain(unittest.TestCase):
+    def test_scope_uses_successful_paired_private_constructor_and_selected_pdb(self):
+        from serve.hw.m3 import compile_boot as boot
+        with tempfile.TemporaryDirectory() as directory:
+            left, right = (Path(directory) / name for name in ("left", "right"))
+            identity, root = (12, 34), (0x40000, 1)
+            def request(fn, seq, fields, params, prefix=64):
+                p = bytearray(prefix + len(params))
+                struct.pack_into("<I", p, 12, fn)
+                struct.pack_into("<I", p, 24, seq)
+                struct.pack_into("<4I", p, 32, *fields)
+                p[prefix:] = params
+                return bytes(24) + p
+            def reply(fn, seq, status=0):
+                p = bytearray(64)
+                struct.pack_into("<4I", p, 12, fn, status, 0, seq)
+                return p
+            vas = struct.pack("<IIQQQI4xQI4x", 0, 0, (1 << 47)-4096, 0, 0, 0, 4096, 0)
+            params = bytearray(64)
+            struct.pack_into("<IIQQQI", params, 0, 0, 0, 2 << 20, 4 << 30, (4 << 30)+(512 << 20)-1, 1)
+            struct.pack_into("<QQIB", params, 40, root[0], 16, 1, 56)
+            rows = [(0x25, 16, request(0x67, 1, (12, 2, 34, 0x90f1), vas)),
+                    (0x25, 2, reply(0x67, 1)),
+                    (0x25, 16, request(0x4c, 2, (12, 34, 0x90f10106, 0), params, 72)),
+                    (0x25, 2, reply(0x4c, 2)), (0, 11, b"ready-to-submit")]
+            def write(path, records):
+                with path.open("wb") as f:
+                    for i, (a, k, d) in enumerate(records, 1):
+                        f.write(boot.H.pack(i, 0, a, k, len(d))); f.write(d)
+            write(left, rows); write(right, rows)
+            expected = (1, 12, 34, *root, 4096, (1 << 47)-4096, 4 << 30, 512 << 20)
+            self.assertEqual(boot.private_domain(left, right, identity, root), expected)
+            with self.assertRaises(ValueError):
+                boot.private_domain(left, right, identity, (root[0]+4096, 1))
+            for row, offset in ((0, 24+64), (0, 24+68), (1, 16), (2, 24+72+40)):
+                changed = [(a, k, bytearray(d)) for a, k, d in rows]
+                changed[row][2][offset] ^= 1
+                write(right, changed)
+                with self.subTest(row=row, offset=offset), self.assertRaises(ValueError):
+                    boot.private_domain(left, right, identity, root)
+            write(right, rows)
+            resize = rows[:-1]+[(0x25,16,request(0x4c,3,(12,2,0x80180e,0),bytes(16),72))]+rows[-1:]
+            write(right, resize)
+            with self.assertRaises(ValueError):
+                boot.private_domain(left, right, identity, root)

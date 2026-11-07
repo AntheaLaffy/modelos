@@ -302,6 +302,13 @@ def import_capture(capture, directory, driver):
                 "serve/hw/m3/native-context.h",
                 True,
             ),
+            31: (
+                "private-root-image-domain",
+                "handoff",
+                "Paired successful private VAS constructor and matching PDB; protect server PDE range",
+                "serve/hw/m3/compile_boot.py",
+                True,
+            ),
         }
         if kind not in table:
             raise ValueError(f"Unsupported operation {kind}")
