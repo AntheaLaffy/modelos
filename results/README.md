@@ -795,3 +795,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-plan-matmul-r3-unit-pass-disk-defer`: unit pass,79 framework tests,GPU jobs=0; disk-headroom gate before submission; raw `/workspaces/perfaudit/native-2026-11-07/unit-plan-matmul-r3/result.json`.
 
 - `uefi-training-lora-private-stream-unit-r3`: 79 full unit checks PASS after the inventory contract and fixture Instance fixes. Actual owner host checks stage512 ordinary/1024 paired-training frames and reject overflow before any GPU post; CUDA arithmetic is mocked. GPU qualification of the larger private stream remains pending. Raw `/workspaces/uefi/unit-training-lora-private-stream-r3/result.json`.
+
+- `perfaudit-20261107-plan-matmul-75-shape-inventory`:75 original Torch linear shapes,91 launches,56762855 inventory bytes; canonical GPU suite passes; dispatch/ABI only, no native model/speed qualification; raw `/workspaces/modelos/jobs/perfaudit-plan-matmul-20261107-r4/native-cuda/data/matmul-inventory/inventory.json`.
