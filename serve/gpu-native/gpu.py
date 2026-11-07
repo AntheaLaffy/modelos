@@ -378,8 +378,13 @@ def replay(job, config, oracle_result, cold=False):
                               "hash_cpu_ops=1 move_ops=16 decode_cpu_ops=16 freed=1 model_forward=0")
                     if marker not in log or "ROLE_IMAGE_BOOT_ADAPTER timing_preserved=1 metadata=nvme" not in log:
                         raise AssertionError("Actual immutable timing-pack Move/CPU source check missing")
+                    expert_marker = ("ROLE_OFFLOAD_SOURCE_EXPERT_PASS layer=47 experts=2 source_bytes=5324800 output_bytes=102400 "
+                                     "source_exact=1 move_ops=6 copy_cpu_ops=6 production_rows=1 freed=1 model_forward=0")
+                    if expert_marker not in log:
+                        raise AssertionError("Actual timing-pack expert Move/production CPU check missing")
                     result["source_pack"] = dict(pass_=True, **pack, source_exact_bytes=1440,
-                                               decoded_exact_bytes=10240, rows=16, full_offload_forward=False)
+                                               decoded_exact_bytes=10240, rows=16, expert_source_exact_bytes=5324800,
+                                               expert_output_exact_bytes=102400, full_offload_forward=False)
                 if not re.search(
                     r"M3_NATIVE_CONTEXT_INHERIT channel=[0-9a-f]+ compute=cec0 copy=cab5 put=0 captured_model_work=0",
                     log,

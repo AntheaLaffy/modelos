@@ -3,8 +3,10 @@
  * same Move/CPU port used at boot. The fixture's source-engine bytes are the
  * oracle; neither this catalog nor a successful row probe is a full forward. */
 #include "catalog.h"
+#include "../platform/objects.h"
 static const struct mos_source_catalog *offload_source;
 static const struct offload_ple_header *offload_source_ple;
+static const u8 *offload_source_weights,*offload_source_expected;
 static int offload_source_metadata(const void *bundle,u64 bytes)
 {
  if(!MOS_OFFLOAD_CATALOG_BYTES)return 0;
@@ -13,8 +15,68 @@ static int offload_source_metadata(const void *bundle,u64 bytes)
  int rc=mos_source_catalog_validate(catalog,MOS_OFFLOAD_CATALOG_BYTES,&offload_source);
  if(rc)return rc;
  offload_source_ple=(const void *)((const u8 *)bundle+MOS_OFFLOAD_PLE_OFFSET);
+ struct source_payload {char magic[8];u64 weights,expected,expected_offset;};
+ const struct source_payload *p=bundle;
+ if(bytes<512||p->weights!=MOS_DISPATCH_FIXTURE_BYTES||p->expected!=MOS_DISPATCH_OUTPUT_BYTES||
+    p->expected_offset>bytes||p->expected>bytes-p->expected_offset)return -EINVAL;
+ offload_source_weights=(const u8 *)bundle+512;
+ offload_source_expected=(const u8 *)bundle+p->expected_offset;
  pr_info("ROLE_OBJECT_SOURCE_CATALOG objects=%u extents=%u logical_bytes=%llu raw_bytes=%llu model_forward=0\n",
          offload_source->objects,offload_source->extents,offload_source->logical_bytes,offload_source->capacity);
+ return 0;
+}
+struct offload_source_copy {const u8 *raw,*expected;u8 *destination;u64 bytes;};
+static int offload_source_copy_task(void *context,mos_u32 first)
+{
+ struct offload_source_copy *copy=context;
+ if(first||memcmp(copy->raw,copy->expected,copy->bytes))return -EILSEQ;
+ memcpy(copy->destination,copy->raw,copy->bytes);return 0;
+}
+static int offload_source_expert_probe(void)
+{
+ const struct mos_source_object *tensors[3];
+ for(unsigned r=0;r<3;r++){
+  tensors[r]=mos_source_object_find(offload_source,mos_offload_expert_source_keys[r]);
+  if(!tensors[r]||tensors[r]->shape[2]!=512)return -EINVAL;
+ }
+ const struct mos_strata_expert_format *format=&strata_image_formats[MOS_DISPATCH_LAYER];
+ struct mos_source_expert_part parts[3];
+ /* Complete geometry preflight before reserving RAM or accepting any DMA. */
+ for(unsigned e=0;e<ARRAY_SIZE(mos_offload_source_experts);e++)
+  if(mos_source_expert_parts(tensors,format,mos_offload_source_experts[e],parts))return -EINVAL;
+ struct mos_object_id object;u64 physical,bytes,before=mos_role_memory_free_bytes(),source_bytes=0;u32 tier;
+ int rc=mos_role_ram_alloc(2,MOS_DISPATCH_FIXTURE_BYTES,64,&object);if(rc)return rc;
+ if(mos_role_object_location(object,&physical,&bytes,&tier)||tier||bytes<MOS_DISPATCH_FIXTURE_BYTES)return -EINVAL;
+ u8 *weights=role_va(physical);
+ for(unsigned e=0;e<ARRAY_SIZE(mos_offload_source_experts);e++){
+  unsigned expert=mos_offload_source_experts[e];
+  const struct mos_strata_residency *residency=&strata_image_initial[MOS_DISPATCH_LAYER*512+expert];
+  const struct mos_dispatch_fixture_span *span=NULL;
+  for(unsigned i=0;i<ARRAY_SIZE(mos_dispatch_fixture_spans);i++){
+   const struct mos_dispatch_fixture_span *s=&mos_dispatch_fixture_spans[i];
+   if((residency->flags&MOS_STRATA_RAM)&&s->allocation==residency->ram_allocation&&
+      residency->ram_offset>=s->offset&&format->blob_bytes<=s->bytes&&
+      residency->ram_offset-s->offset<=s->bytes-format->blob_bytes){span=s;break;}
+  }
+  if(!span||span->fixture_offset>MOS_DISPATCH_FIXTURE_BYTES||span->bytes>MOS_DISPATCH_FIXTURE_BYTES-span->fixture_offset)return -EINVAL;
+  u64 base=span->fixture_offset+residency->ram_offset-span->offset;
+  if(mos_source_expert_parts(tensors,format,expert,parts))return -EINVAL;
+  for(unsigned r=0;r<3;r++){
+   u64 address,length;
+   if(mos_offload_image_reserve_typed(7,parts[r].logical,0,parts[r].bytes,0)||
+      mos_offload_image_target(7,&address,&length)||length!=parts[r].bytes)return -EIO;
+   struct offload_source_copy copy={role_va(address),offload_source_weights+base+parts[r].destination,
+       weights+base+parts[r].destination,parts[r].bytes};
+   u64 fence;rc=mos_offload_image_load_cpu(7,offload_source_copy_task,&copy,&fence);if(rc)return rc;
+   if(mos_offload_image_release(7))return -EIO;
+   source_bytes+=parts[r].bytes;
+  }
+ }
+ if(source_bytes!=MOS_DISPATCH_FIXTURE_BYTES||memcmp(weights,offload_source_weights,MOS_DISPATCH_FIXTURE_BYTES))return -EILSEQ;
+ rc=offload_expert_execute(weights,offload_source_expected);if(rc)return rc;
+ if(mos_role_object_free(object)||mos_role_memory_free_bytes()!=before)return -EIO;
+ pr_info("ROLE_OFFLOAD_SOURCE_EXPERT_PASS layer=47 experts=2 source_bytes=5324800 output_bytes=102400 "
+         "source_exact=1 move_ops=6 copy_cpu_ops=6 production_rows=1 freed=1 model_forward=0\n");
  return 0;
 }
 /* Called only after the metadata port and overlapping GPU payload prefetch
@@ -62,6 +124,7 @@ int role_offload_source_probe(bool timing_adapter)
  if(memcmp(offload_ple_output,expected,sizeof(offload_ple_output))||mos_role_memory_free_bytes()!=before)return -EILSEQ;
  mos_strata_disk_stats(disk,&end);
  if(end.inflight||end.read_requests-begin.read_requests<16||end.read_bytes-begin.read_bytes<1440)return -EIO;
+ rc=offload_source_expert_probe();if(rc)return rc;
  rc=mos_offload_image_unbind();if(rc)return rc;
  mos_strata_disk_close(disk);
  pr_info("ROLE_OFFLOAD_SOURCE_PASS raw_bytes=%llu rows=16 source_bytes=1440 decoded_bytes=10240 source_exact=1 "

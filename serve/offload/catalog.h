@@ -19,4 +19,9 @@ struct mos_source_object {
  * caller keeps that Image object leased while the pointers are used. */
 int mos_source_catalog_validate(const void *,mos_u64,const struct mos_source_catalog **);
 const struct mos_source_object *mos_source_object_find(const struct mos_source_catalog *,const unsigned char key[16]);
+struct mos_source_expert_part {mos_u64 logical,bytes,destination;};
+/* The production expert blob is [gate | up | down], with independent typed
+ * source objects. Validate every shape/type/byte interval before any Move. */
+int mos_source_expert_parts(const struct mos_source_object *const tensors[3],
+    const struct mos_strata_expert_format *,mos_u32 expert,struct mos_source_expert_part out[3]);
 #endif

@@ -73,3 +73,27 @@ const struct mos_source_object *mos_source_object_find(const struct mos_source_c
   if(c<0)lo=mid+1;else if(c>0)hi=mid;else return &objects[mid];}
  return 0;
 }
+int mos_source_expert_parts(const struct mos_source_object *const tensors[3],
+    const struct mos_strata_expert_format *f,mos_u32 expert,struct mos_source_expert_part out[3])
+{
+ if(!tensors||!f||!out||!f->n_embd||!f->n_ff||!f->up_offset||
+    f->up_offset>~(mos_u64)0/2||f->down_offset!=2*f->up_offset||
+    f->blob_bytes<=f->down_offset||f->tail_offset||f->hadamard||
+    f->gu_row>~(mos_u64)0/f->n_ff||f->up_offset!=f->gu_row*f->n_ff||
+    f->down_row>~(mos_u64)0/f->n_embd||f->blob_bytes-f->down_offset!=f->down_row*f->n_embd)return -22;
+ const mos_u64 count[3]={f->up_offset,f->up_offset,f->blob_bytes-f->down_offset};
+ const mos_u64 destination[3]={0,f->up_offset,f->down_offset};
+ struct mos_source_expert_part parts[3];mos_u64 experts=0;
+ for(unsigned r=0;r<3;r++){
+  const struct mos_source_object *o=tensors[r];
+  if(!o||o->kind!=1||source_tensor_size(o)||o->shape[3]||!o->shape[2]||
+     expert>=o->shape[2]||(experts&&experts!=o->shape[2])||
+     o->dtype!=(r<2?f->gu_type:f->down_type)||
+     o->shape[0]!=(r<2?f->n_embd:f->n_ff)||o->shape[1]!=(r<2?f->n_ff:f->n_embd)||
+     o->bytes/o->shape[2]!=count[r]||o->bytes%o->shape[2]||
+     o->logical>~(mos_u64)0-o->bytes)return -22;
+  experts=o->shape[2];
+  parts[r]=(struct mos_source_expert_part){o->logical+(mos_u64)expert*count[r],count[r],destination[r]};
+ }
+ memcpy(out,parts,sizeof(parts));return 0;
+}

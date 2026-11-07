@@ -78,7 +78,28 @@ int main(int argc,char **argv) {
  }
  h=sentinel;assert(mos_source_catalog_validate(original+1,n-1,&h)<0&&h==sentinel);
  assert(mos_source_catalog_validate(original,127,&h)<0&&h==sentinel);
+ struct mos_source_object tensors[3]={0};
+ const struct mos_source_object *inputs[3]={&tensors[0],&tensors[1],&tensors[2]};
+ struct mos_strata_expert_format format={.n_embd=256,.n_ff=256,.gu_type=20,.down_type=20,
+    .gu_row=144,.down_row=144,.up_offset=36864,.down_offset=73728,.blob_bytes=110592};
+ for(unsigned r=0;r<3;r++){
+  tensors[r].logical=r*73728;tensors[r].bytes=73728;tensors[r].dtype=20;tensors[r].kind=1;
+  tensors[r].shape[0]=tensors[r].shape[1]=256;tensors[r].shape[2]=2;
+ }
+ struct mos_source_expert_part parts[3],guard[3];memset(guard,0xa5,sizeof(guard));
+ assert(!mos_source_expert_parts(inputs,&format,1,parts));
+ for(unsigned r=0;r<3;r++)assert(parts[r].logical==r*73728+36864&&parts[r].bytes==36864&&parts[r].destination==r*36864);
+ for(unsigned mode=0;mode<8;mode++){
+  struct mos_strata_expert_format f=format;struct mos_source_object bad=tensors[1];inputs[1]=&bad;
+  unsigned expert=1;
+  if(mode==0)expert=2;if(mode==1)f.up_offset++;if(mode==2)bad.dtype=22;
+  if(mode==3)bad.shape[2]=3;if(mode==4)bad.shape[3]=1;if(mode==5)f.gu_row++;
+  if(mode==6)bad.logical=UINT64_MAX;if(mode==7)f.hadamard=1;
+  memcpy(parts,guard,sizeof(parts));assert(mos_source_expert_parts(inputs,&f,expert,parts)<0);
+  assert(!memcmp(parts,guard,sizeof(parts)));
+ }
  puts("SOURCE_CATALOG_PASS producer and actual parser,18 malformed catalogs, typed PLE and fragmented source");
+ puts("SOURCE_EXPERT_PARTS_PASS three typed source slices,8 invalid geometries, no partial publication");
  return 0;
 }
 "#

@@ -13,6 +13,7 @@ import shutil
 import struct
 import subprocess
 import zlib
+from serve.offload.catalog import key
 
 
 def prepare(repo, output, source_catalog=None):
@@ -22,6 +23,9 @@ def prepare(repo, output, source_catalog=None):
     metadata = json.loads((source / "expert-fixture.json").read_text())
     if metadata["dispatch"]["layer"] != 47 or metadata["expected_bytes"] != 102400:
         raise ValueError("Unexpected retained expert oracle")
+    if (len(metadata["ram_experts"]) != 2 or len(set(metadata["ram_experts"])) != 2
+        or any(type(e) is not int or not 0 <= e < 512 for e in metadata["ram_experts"])):
+        raise ValueError("Unexpected retained expert identities")
     with (source / "image.raw").open("rb") as stream:
         header = stream.read(512)
         _, size, sector, crc, kind = struct.unpack_from("<QQQII", header, 96)
@@ -101,12 +105,16 @@ def prepare(repo, output, source_catalog=None):
         payload += bytes(-len(payload) % 8)
         header += f"#define MOS_OFFLOAD_CATALOG_OFFSET {len(payload)}ULL\n"
         header += f"#define MOS_OFFLOAD_CATALOG_BYTES {len(catalog)}ULL\n"
-        from serve.offload.catalog import key
         header += "static const unsigned char mos_offload_ple_source_key[16]={" + ",".join(map(str, key("tensor/per_layer_token_embd.weight"))) + "};\n"
         payload += catalog
     else:
         header += "#define MOS_OFFLOAD_CATALOG_OFFSET 0ULL\n#define MOS_OFFLOAD_CATALOG_BYTES 0ULL\n"
         header += "static const unsigned char mos_offload_ple_source_key[16]={0};\n"
+    header += "static const unsigned char mos_offload_expert_source_keys[3][16]={" + ",".join(
+        "{" + ",".join(map(str, key("tensor/blk.47.ffn_" + role + "_exps.weight"))) + "}"
+        for role in ("gate", "up", "down")
+    ) + "};\n"
+    header += "static const unsigned mos_offload_source_experts[]={" + ",".join(map(str, metadata["ram_experts"])) + "};\n"
     (output / "offload-fixtures.h").write_text(header)
     (output / "expert.bin").write_bytes(payload)
     for name in ("strata-tier-data.h", "strata-dispatch-data.h"):
