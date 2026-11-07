@@ -167,6 +167,18 @@ else: raise AssertionError('unbounded host allocation')
 """
         self.assertEqual(subprocess.check_output([sys.executable, "-c", script], text=True).strip(), "rejected")
 
+    def test_saved_submission_metadata_is_not_forwarded_as_a_prepare_argument(self):
+        from serve.eval import memory
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            result.save(root / "submission.json", dict(suite="cpu", build_dir=temp, config=None, loss=0))
+            with patch.object(memory, "worker_limit"), patch.dict(os.environ), patch.object(
+                job, "prepare_submission", autospec=True, return_value=0
+            ) as prepare:
+                self.assertEqual(job.prepare(root), 0)
+                self.assertNotIn("end", prepare.call_args.kwargs)
+
     def test_supervisor_records_killed_preparation_and_cleans_only_its_snapshot(self):
         from serve.eval import memory
 

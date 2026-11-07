@@ -743,6 +743,7 @@ def prepare(job):
     from serve.eval.memory import worker_limit
     worker_limit()
     request = json.loads((job / "submission.json").read_text())
+    request.pop("end", None)  # result.save adds receipt metadata, not a preparation argument.
     request["build_dir"] = Path(request["build_dir"])
     if request["config"]:
         request["config"] = Path(request["config"])
