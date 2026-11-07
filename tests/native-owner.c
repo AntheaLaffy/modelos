@@ -264,6 +264,28 @@ static void adjacent_compute_dependencies(void) {
         kernel.role=0;assert(source_emit(model,&kernel)==0);
         assert((((u32 *)(source_frame(model,1)+2048))[19]>>16&3)==1);
     }
+    /* Profiling uses its own second release; release0/dependencies stay real.
+     * Missing/out-of-order/stale records must reject the whole diagnostic Step. */
+    assert(source_reset_stream(model)==0);model->profile_step=true;
+    assert(source_emit(model,&kernel)==0 && source_emit(model,&kernel)==0);
+    first=(void *)(source_frame(model,0)+2048);second=(void *)(source_frame(model,1)+2048);
+    assert(!(first[9]&1) && (second[9]&1));
+    assert((first[9]>>16&15)==9 && (second[9]>>16&15)==9);
+    assert((((u64)first[25]<<32)|first[24])==model->frame_input.va+3072);
+    assert(first[26]==1 && second[26]==2);
+    u32 *r0=(void *)(source_frame(model,0)+3072),*r1=(void *)(source_frame(model,1)+3072);
+    assert(!r0[0] && !r1[0]);model->gpu_start=100;
+    r0[0]=1;r0[2]=110;r1[0]=2;r1[2]=130;
+    source_profile_collect(model,140);
+    assert(model->role_steps==1 && !model->role_invalid && model->role_count[0]==2 && model->role_ns[0]==30 && model->role_tail_ns==10);
+    r1[2]=109;source_profile_collect(model,140);
+    assert(model->role_steps==1 && model->role_invalid==1 && model->role_ns[0]==30);
+    r1[2]=141;source_profile_collect(model,140);
+    r1[2]=130;r0[0]=99;source_profile_collect(model,140);
+    assert(model->role_invalid==3 && model->role_steps==1);
+    source_profile_control(model,1);assert(!model->role_steps && !model->role_invalid && !model->role_count[0] && !model->role_ns[0]);
+    model->profile_step=false;assert(source_reset_stream(model)==0 && source_emit(model,&kernel)==0);
+    assert(!(((u32 *)(source_frame(model,0)+2048))[9]>>16));
     compute_mock=false;copy_count=0;
     free(role_va(model->metadata.physical));free(role_va(model->frames.physical));
     free(role_va(model->frame_input.physical));free(model);

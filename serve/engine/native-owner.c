@@ -71,6 +71,11 @@ struct source_instance {
      * [8]Move elapsed [9]Move bytes [10]kernels [11]DMA bytes [12]acquires
      * [13]valid device clocks [14]device elapsed [15]invalid device clocks. */
     u64 times[16],posted_ns,gpu_start;
+    /* Diagnostic completion deltas include dependency scheduling, cache
+     * stalls and any preceding copy. They are not isolated kernel math. */
+    u32 profile_role[SOURCE_FRAMES];
+    u64 role_ns[SOURCE_KERNELS],role_count[SOURCE_KERNELS];
+    u64 role_steps,role_invalid,role_tail_ns;
     bool profiling,profile_step,profile_timestamp;
 };
 static int source_bind_image(struct source_instance *model,const struct source_image *input) {
@@ -127,6 +132,51 @@ static u8 *source_frame(struct source_instance *model,unsigned index) {return ro
 static u32 *source_commands(struct source_instance *model) {return (void *)source_frame(model,SOURCE_FRAMES);}
 static u64 source_signal_va(struct source_instance *model) {return model->frame_input.va+(u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES;}
 static u32 *source_signal(struct source_instance *model) {return role_va(model->frame_input.physical+(u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES);}
+/* QMDv5 RELEASE1 four-word timestamp; official clcec0qmd.h indexed
+ * release fields. Use unused CPU-frame bytes, disjoint from CB/QMD storage.
+ * The normal release0/dependent links and final completion stay unchanged.
+ * This extra SYS release exists only in untimed diagnostic Steps. */
+static void source_profile_qmd(struct source_instance *model,unsigned frame,unsigned role,u32 *qmd) {
+    u64 va=model->frame_input.va+(u64)frame*SOURCE_FRAME_BYTES+3072;
+    memset(source_frame(model,frame)+3072,0,16);
+    qmd[9]|=(1U<<16)|(1U<<19); /* enable1, FOUR_WORDS=0, FE_SYSMEMBAR=1 */
+    qmd[24]=va;qmd[25]=va>>32;qmd[26]=frame+1;qmd[27]=0;
+    model->profile_role[frame]=role;
+}
+static void source_profile_collect(struct source_instance *model,u64 finish) {
+    u64 previous=model->gpu_start;
+    if(!previous || !model->frames_used || finish<=previous)goto invalid;
+    /* Reject the entire Step on stale/missing/reordered/out-of-range records,
+     * so an absent timestamp cannot look like an inexpensive kernel class. */
+    for(unsigned i=0;i<model->frames_used;i++) {
+        const u32 *r=(void *)(source_frame(model,i)+3072);
+        u64 stamp=((u64)r[3]<<32)|r[2];
+        if(r[0]!=i+1 || r[1] || stamp<=previous || stamp>finish ||
+           model->profile_role[i]>=SOURCE_KERNELS)goto invalid;
+        previous=stamp;
+    }
+    previous=model->gpu_start;
+    for(unsigned i=0;i<model->frames_used;i++) {
+        const u32 *r=(void *)(source_frame(model,i)+3072);
+        u64 stamp=((u64)r[3]<<32)|r[2];unsigned role=model->profile_role[i];
+        model->role_ns[role]+=stamp-previous;model->role_count[role]++;previous=stamp;
+    }
+    model->role_tail_ns+=finish-previous;model->role_steps++;return;
+invalid:
+    model->role_invalid++;
+}
+static void source_profile_control(struct source_instance *model,u32 op) {
+    if(op<=1) {
+        memset(model->role_ns,0,sizeof(model->role_ns));memset(model->role_count,0,sizeof(model->role_count));
+        model->role_steps=model->role_invalid=model->role_tail_ns=0;
+    } else if(op==2 && model->profiling) {
+        for(unsigned i=0;i<SOURCE_KERNELS;i++)if(model->role_count[i])
+            pr_info("M6_NATIVE_ROLE_PROFILE rows=%u role=%s kernels=%llu ns=%llu valid_steps=%llu invalid_steps=%llu boundary=completion_delta_including_dependencies_and_preceding_copies\n",
+                model->forward.rows,source_roles[i],model->role_count[i],model->role_ns[i],model->role_steps,model->role_invalid);
+        pr_info("M6_NATIVE_ROLE_TAIL rows=%u ns=%llu valid_steps=%llu invalid_steps=%llu\n",
+            model->forward.rows,model->role_tail_ns,model->role_steps,model->role_invalid);
+    }
+}
 static int source_reset_stream(struct source_instance *model) {
     if(model->pending)return -EBUSY;
     model->frames_used=model->words=model->ops=model->release=0;model->chainable=false;return 0;
@@ -193,6 +243,7 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
          * Roots/copy boundaries retain their original system ordering. */
         model->chain_system=op->role==MOS_NATIVE_METADATA_ROLE || op->role==MOS_NATIVE_ARGMAX_ROLE ||
             (op->role==MOS_NATIVE_KV_ROLE && model->kv.allocated && !model->kv.tier);
+        if(model->profile_step)source_profile_qmd(model,frame,op->role,(u32 *)(bank+2048));
         model->chain_frame=frame;model->chainable=!l.local_bytes;model->frames_used++;
     } else return -EINVAL;
     model->words=cursor;model->ops++;model->release=release;return 0;
@@ -666,7 +717,8 @@ static int source_poll(struct source_instance *model,u32 *out) {
         if(model->profile_timestamp && model->gpu_start &&
            timestamp>model->gpu_start && timestamp-model->gpu_start<=elapsed+1000000) {
             model->times[13]++;model->times[14]+=timestamp-model->gpu_start;
-        } else model->times[15]++;
+            source_profile_collect(model,timestamp);
+        } else {model->times[15]++;model->role_invalid++;}
         model->profile_step=false;
     }
     model->step_queued=false;

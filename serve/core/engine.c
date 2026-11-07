@@ -36,6 +36,7 @@ int mos_engine_prefix_start(void) { return 0; }
 int mos_engine_profile(u32 op, u64 *out) {
     if(role_has_gpu) {
         mos_gpu_profile(op,NULL);
+        source_profile_control(&source_model,op);
         if(op<=1) {
             memset(source_model.times,0,sizeof(source_model.times));
             source_model.times[0]=5;source_model.profiling=op==1;
