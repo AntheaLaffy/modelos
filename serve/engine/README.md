@@ -32,3 +32,15 @@ independent bindings for the same tensor name and rejects rebinding. This is
 metadata/lifetime coverage. The disk adapter still supplies one model payload,
 the producer arena still needs per-Instance VA ownership, and no distinct
 second model or full IQ3S forward is qualified by this change.
+
+Native Instance addresses are leased from the device owner's producer-reserved
+interval. The first8GiB local/shared windows remain outside that allocator.
+Load computes its reservation from the Image's expanded modules and object
+footprints, including alignment, the temporary input and a2GiB copy alias.
+Every native mapping is bounded by its Instance reservation. Unload retires
+its temporary Image mapping as well as model objects before returning the
+address ticket; the owner rejects release while any mapping, alias or MMU
+operation overlaps, and stale tickets cannot release a reused address.
+This changes VA ownership only: physical capacity still comes from the one
+ObjectMemory pool. Production still supplies one Image and one Rust SERVICE;
+full IQ3S forward and actual second-model activation remain unqualified.

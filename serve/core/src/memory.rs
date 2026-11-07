@@ -216,6 +216,62 @@ impl<const R: usize> Default for RangeAllocator<R> {
         Self::new()
     }
 }
+/// Device address reservation, independent of physical object backing.
+/// A fresh ticket prevents a retired Instance from releasing a reused address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AddressLease {
+    pub ticket: u64,
+    pub range: Range,
+}
+pub struct AddressReservations<const R: usize> {
+    ranges: RangeAllocator<R>,
+    leases: [Option<AddressLease>; R],
+    next: u64,
+}
+impl<const R: usize> AddressReservations<R> {
+    pub fn new(range: Range) -> Result<Self> {
+        let mut ranges = RangeAllocator::new();
+        ranges.add_range(range)?;
+        Ok(Self {
+            ranges,
+            leases: [None; R],
+            next: 0,
+        })
+    }
+    pub fn reserve(&mut self, bytes: u64, alignment: u64) -> Result<AddressLease> {
+        let index = self
+            .leases
+            .iter()
+            .position(Option::is_none)
+            .ok_or(Error::Capacity)?;
+        let ticket = self.next.checked_add(1).ok_or(Error::Capacity)?;
+        let range = self.ranges.take(bytes, alignment)?;
+        let lease = AddressLease { ticket, range };
+        self.next = ticket;
+        self.leases[index] = Some(lease);
+        Ok(lease)
+    }
+    pub fn get(&self, ticket: u64) -> Result<Range> {
+        self.leases
+            .iter()
+            .flatten()
+            .find(|l| l.ticket == ticket)
+            .map(|l| l.range)
+            .ok_or(Error::Stale)
+    }
+    /// The device owner must first retire every mapping, alias and pending
+    /// device operation touching this range. This is address metadata only.
+    pub fn release(&mut self, ticket: u64) -> Result<()> {
+        let index = self
+            .leases
+            .iter()
+            .position(|l| l.is_some_and(|l| l.ticket == ticket))
+            .ok_or(Error::Stale)?;
+        self.ranges.release(self.leases[index].unwrap().range)?;
+        self.leases[index] = None;
+        Ok(())
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stats {
     pub total_bytes: u64,
@@ -635,6 +691,50 @@ mod tests {
         )
         .unwrap();
         m
+    }
+    #[test]
+    fn instance_addresses_are_disjoint_and_retired_tickets_cannot_free_reuse() {
+        let mut va = AddressReservations::<3>::new(Range {
+            address: 0x4200000000,
+            bytes: 24 << 30,
+        })
+        .unwrap();
+        let a = va.reserve(6 << 30, 2 << 20).unwrap();
+        let b = va.reserve(7 << 30, 2 << 20).unwrap();
+        assert!(a.range.address + a.range.bytes <= b.range.address);
+        assert_eq!(va.reserve(12 << 30, 2 << 20), Err(Error::NoSpace));
+        assert_eq!(va.get(a.ticket), Ok(a.range));
+        va.release(a.ticket).unwrap();
+        let c = va.reserve(6 << 30, 2 << 20).unwrap();
+        assert_eq!(c.range, a.range);
+        assert_ne!(c.ticket, a.ticket);
+        assert_eq!(va.release(a.ticket), Err(Error::Stale));
+        assert_eq!(va.get(c.ticket), Ok(c.range));
+        let d = va.reserve(1 << 30, 2 << 20).unwrap();
+        assert_eq!(va.reserve(4096, 4096), Err(Error::Capacity));
+        va.release(b.ticket).unwrap();
+        va.release(c.ticket).unwrap();
+        va.release(d.ticket).unwrap();
+        assert_eq!(va.reserve(24 << 30, 4096).unwrap().range.bytes, 24 << 30);
+    }
+    #[test]
+    fn address_admission_rejects_overflow_without_consuming_metadata() {
+        assert!(matches!(
+            AddressReservations::<2>::new(Range {
+                address: u64::MAX,
+                bytes: 1
+            }),
+            Err(Error::Invalid)
+        ));
+        let mut va = AddressReservations::<2>::new(Range {
+            address: 0,
+            bytes: 4096,
+        })
+        .unwrap();
+        assert_eq!(va.reserve(0, 4096), Err(Error::Invalid));
+        assert_eq!(va.reserve(1, 3), Err(Error::Invalid));
+        assert_eq!(va.reserve(u64::MAX, 4096), Err(Error::NoSpace));
+        assert_eq!(va.reserve(4096, 4096).unwrap().ticket, 1);
     }
     #[test]
     fn object_sizes_gaps_and_stale_ids() {

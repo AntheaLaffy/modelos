@@ -60,6 +60,9 @@ int mos_role_gpu_move_post(u64 ticket,u32 tier,u64 alias,u64 *out) {
     target_tier=tier;moving_committed=false;moving_ready=false;*out=++next_move;return 0;
 }
 int mos_role_gpu_mapping_granule(u64 ticket) {return 4096;}
+/* The address-bound test deliberately stops before a real MMU operation. */
+int mos_role_gpu_map(struct mos_object_id id,u64 va,u64 *ticket) {return -EIO;}
+
 int mos_role_gpu_poll(u64 ticket) {
     assert(ticket==next_move);
     if(!moving_ready)return 0;
@@ -214,7 +217,26 @@ static void instance_states(void) {
     free(role_va(b->metadata.physical));free(role_va(b->frames.physical));free(role_va(b->frame_input.physical));free(b);
     channel_model=NULL;completion=posts=0;
 }
+static void instance_mapping_bounds(void) {
+    struct source_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b));assert(a && b);
+    a->va_lease=1;a->va_base=0x4200000000;a->va_bytes=6ULL<<30;
+    b->va_lease=2;b->va_base=a->va_base+a->va_bytes;b->va_bytes=6ULL<<30;
+    a->move_va=a->va_base+a->va_bytes-(2ULL<<30);
+    b->move_va=b->va_base+b->va_bytes-(2ULL<<30);
+    struct source_object object={.bytes=4096,.physical=4096};
+    assert(source_map(a,&object,b->va_base)==-EINVAL);
+    assert(source_map(b,&object,a->va_base)==-EINVAL);
+    assert(source_map(a,&object,a->move_va)==-EINVAL);
+    assert(source_map(a,&object,a->move_va-2048)==-EINVAL);
+    assert(source_map(a,&object,a->va_base)==-EIO); /* Reached the mock MMU. */
+    a->va_lease=0;assert(source_map(a,&object,a->va_base)==-EINVAL);
+    u64 total=0;assert(source_va_add(&total,4096)==0 && total==8191);
+    total=~0ULL-4096;assert(source_va_add(&total,4096)==-EOVERFLOW);
+    assert(source_va_add(&total,~0ULL)==-EINVAL);
+    free(a);free(b);
+}
 int main(void) {
+    instance_mapping_bounds();
     instance_states();
     struct mos_native_forward *f=&source_model.forward;
     u64 cursor=initialize_test_instance(&source_model,0x4500000000);

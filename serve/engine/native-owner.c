@@ -45,6 +45,7 @@ struct source_instance {
     struct mos_native_windows windows;
     struct mos_native_channel channel;
     u64 lease,next_va,ticket;
+    u64 va_lease,va_base,va_bytes;
     struct source_object weights,kv,scratch,frames,frame_input,metadata,image,local,move_guard,staging;
     u64 move_va,move_ticket,move_bytes,move_started;
     u32 move_stage,move_index,move_tier,wanted_tier;
@@ -85,9 +86,10 @@ static int source_wait_map(u64 ticket) {
         if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();}
 }
 static int source_map(struct source_instance *model,struct source_object *o,u64 va) {
-    if(o->mapped || o->bytes&4095 || o->physical&4095 || va<model->placement.va || va-model->placement.va>model->placement.va_bytes ||
-       o->bytes>model->placement.va_bytes-(va-model->placement.va) ||
-       (model->move_va && (va>model->move_va || o->bytes>model->move_va-va)))return -EINVAL;
+    if(!model->va_lease || o->mapped || o->bytes&4095 || o->physical&4095 ||
+       va<model->va_base || va-model->va_base>model->va_bytes ||
+       o->bytes>model->va_bytes-(va-model->va_base) ||
+       va>model->move_va || o->bytes>model->move_va-va)return -EINVAL;
     int rc=mos_role_gpu_map(o->id,va,&o->map);if(rc)return rc;
     o->mapped=true;o->va=va;rc=source_wait_map(o->map);if(rc)return rc;
     if(o==&model->weights) {
@@ -325,6 +327,56 @@ static int source_drop_channel(struct source_instance *model) {
     int rc=m3_native_channel_release(model->lease,mos_native_put(&model->channel));
     if(!rc)model->lease=0;return rc;
 }
+/* Conservative object footprint including each allocator's rounding and
+ * alignment gap. Temporary input and retired staging are counted too: this
+ * admits a complete load without borrowing another Instance's address range. */
+static int source_va_add(u64 *total,u64 bytes) {
+    u64 alignment=bytes>=2ULL<<20?2ULL<<20:4096;
+    if(!bytes || bytes>~0ULL-(alignment-1))return -EINVAL;
+    u64 rounded=ALIGN(bytes,alignment);
+    if(rounded>~0ULL-(alignment-1) || *total>~0ULL-rounded-(alignment-1))return -EOVERFLOW;
+    *total+=rounded+alignment-1;return 0;
+}
+static int source_reserve_addresses(struct source_instance *model,size_t *staging_bytes) {
+    if(model->va_lease)return -EBUSY;
+    u64 total=2ULL<<30;int rc;
+    *staging_bytes=0;
+    for(unsigned i=0;i<model->input->program_count;i++) {
+        const struct mos_native_program_source *input=&model->input->programs[i];size_t bytes;
+        if(input->offset>model->input->bytes || input->bytes>model->input->bytes-input->offset)return -EINVAL;
+        rc=mos_native_module_bytes(role_va(model->image.physical+input->offset),input->bytes,&bytes);if(rc)return rc;
+        if(bytes>*staging_bytes)*staging_bytes=bytes;
+        rc=source_va_add(&total,bytes);if(rc)return rc;
+    }
+    const struct mos_native_model_header *header=role_va(model->image.physical);
+    u64 weights=header->programs_offset-header->weights_offset;
+    const u64 objects[]={
+        (u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES+4096,
+        (u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES,*staging_bytes,weights,
+        (u64)SOURCE_ROWS*(SOURCE_SEQUENCE*8+128)+65536,5*4096,
+        model->image.bytes,512ULL<<20,64ULL<<20,
+#ifndef MOS_CAPTURED_KV_SLOTS
+        (u64)28*2*SOURCE_KV_SLOTS*2048,
+#endif
+    };
+    for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_va_add(&total,objects[i]);if(rc)return rc;}
+    if(total>~0ULL-((2ULL<<20)-1))return -EOVERFLOW;
+    total=ALIGN(total,2ULL<<20);
+    u64 ticket,base;
+    rc=mos_role_gpu_va_acquire(total,2ULL<<20,&ticket,&base);if(rc)return rc;
+    /* The owner is initialized from the same producer reservation. Keep an
+     * explicit check here before publishing the Instance's address bounds. */
+    u64 start=model->placement.va+(8ULL<<30);
+    u64 end=model->placement.va+model->placement.va_bytes;
+    if(base<start || base>end || total>end-base) {
+        int put=mos_role_gpu_va_release(ticket);return put?put:-EINVAL;
+    }
+    model->va_lease=ticket;model->va_base=base;model->va_bytes=total;
+    model->next_va=base;model->move_va=base+total-(2ULL<<30);
+    pr_info("M5_NATIVE_VA_RESERVED ticket=%llu base=%llx bytes=%llu copy_alias=%llx
+",ticket,base,total,model->move_va);
+    return 0;
+}
 static int source_load(struct source_instance *model,const struct source_image *input) {
     int rc=source_bind_image(model,input);if(rc)return rc;
     if(model->live)return 0;
@@ -334,21 +386,13 @@ static int source_load(struct source_instance *model,const struct source_image *
        model->placement.va&((1ULL<<32)-1) || model->placement.va_bytes<=8ULL<<30 ||
        model->placement.va>=1ULL<<40)return -EINVAL;
     model->windows=(struct mos_native_windows){model->placement.va+(4ULL<<30),model->placement.va};
-    model->next_va=model->placement.va+(8ULL<<30);
-    /* Keep one explicit 2-GiB interval inside the actual producer reservation
-     * for an object-sized copy alias. Ordinary allocations never enter it. */
-    if(model->placement.va_bytes<12ULL<<30 || model->placement.va_bytes&((2ULL<<20)-1))return -EINVAL;
-    model->move_va=model->placement.va+model->placement.va_bytes-(2ULL<<30);
+    if(model->placement.va_bytes<12ULL<<30 || model->placement.va_bytes&((2ULL<<20)-1) ||
+       model->placement.va_bytes>(1ULL<<40)-model->placement.va)return -EINVAL;
+    size_t staging_bytes;
+    rc=source_reserve_addresses(model,&staging_bytes);if(rc)return rc;
     rc=source_take_channel(model);if(rc)return rc;
     rc=source_alloc(model,&model->frame_input,0,4,(u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES+4096);if(rc)return rc;
     rc=source_alloc(model,&model->frames,1,4,(u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES);if(rc)return rc;
-    size_t staging_bytes=0;
-    for(unsigned i=0;i<model->input->program_count;i++) {
-        const struct mos_native_program_source *input=&model->input->programs[i];size_t bytes;
-        if(input->offset>model->input->bytes || input->bytes>model->input->bytes-input->offset)return -EINVAL;
-        rc=mos_native_module_bytes(role_va(model->image.physical+input->offset),input->bytes,&bytes);if(rc)return rc;
-        if(bytes>staging_bytes)staging_bytes=bytes;
-    }
     rc=source_alloc(model,&model->staging,0,4,staging_bytes);if(rc)return rc;
     const struct mos_native_program_source *fault=NULL;
     for(unsigned i=0;i<model->input->program_count;i++)if(!strcmp(model->input->programs[i].role,"assertfail"))fault=&model->input->programs[i];
@@ -609,11 +653,12 @@ static int source_unload(struct source_instance *model) {
     if(model->pending || model->step_queued || model->move_stage)return -EBUSY;
     for(unsigned i=0;i<64;i++)if(model->owners[i])return -EBUSY;
     int rc=source_drop_channel(model);if(rc)return rc;
-    struct source_object *objects[]={&model->staging,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weights,&model->move_guard};
+    struct source_object *objects[]={&model->image,&model->staging,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weights,&model->move_guard};
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_retire_object(objects[i]);if(rc)return rc;}
     for(unsigned i=SOURCE_KERNELS+1;i;i--){rc=source_retire_object(&model->program[i-1].object);if(rc)return rc;}
     rc=source_retire_object(&model->frames);if(rc)return rc;
     rc=source_retire_object(&model->frame_input);if(rc)return rc;
-    if(model->image_held){rc=role_gpu_image_put();if(rc)return rc;}
+    if(model->image_held){rc=role_gpu_image_put();if(rc)return rc;model->image_held=false;}
+    if(model->va_lease){rc=mos_role_gpu_va_release(model->va_lease);if(rc)return rc;}
     memset(model,0,sizeof(*model));return 0;
 }

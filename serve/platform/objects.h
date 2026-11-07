@@ -13,6 +13,10 @@ struct mos_object_id {
 int mos_role_memory_add_vram(u64 physical, u64 bytes);
 /* tier 0=RAM,1=VRAM; managed VA must be an Image-reserved interval. */
 int mos_role_gpu_init(u64 root, u32 tier, u64 va, u64 bytes);
+/* Device-owned address leases, separate from physical object capacity. A lease
+ * is released only after all maps, aliases and MMU fences have retired. */
+int mos_role_gpu_va_acquire(u64 bytes, u64 alignment, u64 *ticket, u64 *address);
+int mos_role_gpu_va_release(u64 ticket);
 /* kind 0=tensor,1=KV,2=expert,3=gradient,4=program; object-sized allocation. */
 int mos_role_vram_alloc(u32 kind, u64 bytes, u64 alignment, struct mos_object_id *id);
 int mos_role_ram_alloc(u32 kind, u64 bytes, u64 alignment, struct mos_object_id *id);

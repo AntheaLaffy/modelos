@@ -3,7 +3,7 @@
 //! All object storage is the same ObjectMemory used by CPU and move Ops.
 use super::{capacity, memory};
 use core::ptr::addr_of_mut;
-use modelos_core::memory::{Error, Kind, Location, ObjectId, Range, Tier};
+use modelos_core::memory::{AddressReservations, Error, Kind, Location, ObjectId, Range, Tier};
 use modelos_gpu_memory::{
     kernel::KernelHardware, CopyComplete, Mapping, PageTables, PendingCopyDestination, PendingMap,
     PendingRelocation, PendingUnmap, Quiescent, Relocation,
@@ -23,11 +23,14 @@ enum State {
 }
 struct Slot {
     ticket: u64,
+    range: Range,
+    alias: Option<Range>,
     state: State,
 }
 struct Owner {
     tables: PageTables<{ capacity::TABLES }>,
     hw: KernelHardware,
+    addresses: AddressReservations<{ capacity::MAPPINGS }>,
     next: u64,
     slots: [Slot; capacity::MAPPINGS],
 }
@@ -78,18 +81,85 @@ pub unsafe extern "C" fn mos_role_gpu_init(root: u64, tier: u32, va: u64, bytes:
         Ok(t) => t,
         Err(e) => return code(e),
     };
+    let addresses = match AddressReservations::new(Range { address: va, bytes }) {
+        Ok(a) => a,
+        Err(e) => return code(e),
+    };
     addr_of_mut!(OWNER).write(Some(Owner {
         tables,
         hw: KernelHardware::new(),
+        addresses,
         next: 0,
         slots: [const {
             Slot {
                 ticket: 0,
+                range: Range {
+                    address: 0,
+                    bytes: 0,
+                },
+                alias: None,
                 state: State::Empty,
             }
         }; capacity::MAPPINGS],
     }));
     0
+}
+
+/// Reserve only the VA interval admitted at bring-up. This consumes no VRAM.
+/// # Safety
+/// Serialize with the device owner; output pointers must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn mos_role_gpu_va_acquire(
+    bytes: u64,
+    alignment: u64,
+    ticket: *mut u64,
+    address: *mut u64,
+) -> i32 {
+    if ticket.is_null() || address.is_null() {
+        return -22;
+    }
+    let o = match owner() {
+        Ok(o) => o,
+        Err(e) => return e,
+    };
+    match o.addresses.reserve(bytes, alignment) {
+        Ok(lease) => {
+            ticket.write(lease.ticket);
+            address.write(lease.range.address);
+            0
+        }
+        Err(e) => code(e),
+    }
+}
+fn overlaps(a: Range, b: Range) -> bool {
+    a.address < b.address + b.bytes && b.address < a.address + a.bytes
+}
+/// # Safety
+/// Serialize with the owner and fence every device user before retiring maps.
+/// Pending maps, unmaps, moves and uncertain publication keep the VA reserved.
+#[no_mangle]
+pub unsafe extern "C" fn mos_role_gpu_va_release(ticket: u64) -> i32 {
+    let o = match owner() {
+        Ok(o) => o,
+        Err(e) => return e,
+    };
+    let range = match o.addresses.get(ticket) {
+        Ok(r) => r,
+        Err(e) => return code(e),
+    };
+    if o.tables.uncertain() {
+        return code(Error::Uncertain);
+    }
+    if o.slots.iter().any(|s| {
+        !matches!(s.state, State::Empty)
+            && (overlaps(range, s.range) || s.alias.is_some_and(|a| overlaps(range, a)))
+    }) {
+        return -11;
+    }
+    match o.addresses.release(ticket) {
+        Ok(()) => 0,
+        Err(e) => code(e),
+    }
 }
 
 #[no_mangle]
@@ -179,6 +249,10 @@ pub unsafe extern "C" fn mos_role_gpu_map(id: ObjectId, va: u64, ticket: *mut u6
     let Some(next) = o.next.checked_add(1) else {
         return -28;
     };
+    let bytes = match memory().get(id) {
+        Ok(object) => object.bytes,
+        Err(e) => return code(e),
+    };
     match o
         .tables
         .map(memory(), &mut o.hw, id, va, &Quiescent::after_work_fence())
@@ -187,6 +261,8 @@ pub unsafe extern "C" fn mos_role_gpu_map(id: ObjectId, va: u64, ticket: *mut u6
             o.next = next;
             o.slots[index] = Slot {
                 ticket: next,
+                range: Range { address: va, bytes },
+                alias: None,
                 state: State::Mapping(pending),
             };
             ticket.write(next);
@@ -303,6 +379,10 @@ pub unsafe extern "C" fn mos_role_gpu_move_post(
             return code(error);
         }
     };
+    slot.alias = Some(Range {
+        address: copy_va,
+        bytes: slot.range.bytes,
+    });
     match movement.map_copy_destination(memory(), &mut o.tables, &mut o.hw, copy_va, &quiet) {
         Ok(pending) => {
             slot.state = State::CopyMapping(pending);
@@ -315,7 +395,10 @@ pub unsafe extern "C" fn mos_role_gpu_move_post(
             // Capacity/bounds failures before publication restore the original
             // live mapping. An uncertain alias can never release its backing.
             slot.state = match movement.cancel(memory(), &o.tables, &quiet) {
-                Ok(mapping) => State::Live(mapping),
+                Ok(mapping) => {
+                    slot.alias = None;
+                    State::Live(mapping)
+                }
                 Err((_, movement)) => State::MoveHeld(movement),
             };
             code(error)
@@ -445,6 +528,7 @@ pub unsafe extern "C" fn mos_role_gpu_poll(ticket: u64) -> i32 {
         },
         State::Rebinding(p) => match p.finish(memory(), &mut o.tables, &mut o.hw) {
             Ok(mapping) => {
+                s.alias = None;
                 s.state = State::Live(mapping);
                 return 1;
             }
