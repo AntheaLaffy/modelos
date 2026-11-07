@@ -221,6 +221,8 @@ int mos_role_object_free(struct mos_object_id id){
 }
 int mos_role_gpu_va_release(u64 ticket){return -EIO;}
 int role_gpu_image_put(void){return -EIO;}
+int role_gpu_image_acquire(struct mos_object_id *id,u64 *bytes){return -EIO;}
+int role_gpu_image_release(void){return -EIO;}
 static void engine_instance_states(void) {
     struct engine_instance *a=NULL,*b=NULL;
     assert(mos_engine_instance_create(&a)==0 && mos_engine_instance_create(&b)==0 && a!=b);
@@ -280,6 +282,69 @@ static void instance_kv_bindings(void) {
     assert(source_bind_image(a,&input)==-EOPNOTSUPP && !a->input);free(a);
 #endif
     captured_kv_reads=0;
+}
+/* The actual native reader/retirement path must use the bound Image even
+ * when another Image is held. These small headers prove ownership only. */
+struct test_image_reader {
+    struct mos_object_id object;
+    u64 bytes;
+    bool held,fail_put,fail_release;
+    unsigned acquires,puts,releases;
+};
+static int test_image_acquire(void *opaque,struct mos_object_id *object,u64 *bytes) {
+    struct test_image_reader *r=opaque;
+    if(r->held)return -EBUSY;
+    r->held=true;r->acquires++;*object=r->object;*bytes=r->bytes;return 0;
+}
+static int test_image_put(void *opaque) {
+    struct test_image_reader *r=opaque;assert(r->held);
+    if(r->fail_put)return -EIO;
+    r->held=false;r->puts++;return 0;
+}
+static int test_image_release(void *opaque) {
+    struct test_image_reader *r=opaque;assert(!r->held);
+    if(r->fail_release)return -EIO;
+    int rc=mos_role_object_free(r->object);if(!rc)r->releases++;return rc;
+}
+static void image_reader_states(void) {
+    struct source_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b)),*other=calloc(1,sizeof(*other));assert(a && b && other);
+    struct test_image_reader readers[2]={{.bytes=8192},{.bytes=12288}};
+    struct source_image images[2]={source_default_image,source_default_image};
+    for(unsigned i=0;i<2;i++) {
+        struct test_image_reader *r=&readers[i];struct source_image *input=&images[i];
+        assert(mos_role_ram_alloc(4,r->bytes,64,&r->object)==0);
+        input->bytes=r->bytes;input->captured_kv=false;input->reader=r;
+        input->acquire=test_image_acquire;input->put=test_image_put;input->release=test_image_release;
+        u64 address,bytes;u32 tier;assert(mos_role_object_location(r->object,&address,&bytes,&tier)==0);
+        memset(role_va(address),0,bytes);struct mos_native_model_header *h=role_va(address);
+        memcpy(h->magic,"MOSNAT01",8);h->version=2;h->header_bytes=4096;
+        h->attention_backend=1;h->attention_maximum=input->attention_maximum;
+        h->bytes=bytes;h->weights_offset=4096;h->programs_offset=bytes;
+        h->rope_offset=4096;h->tensors=input->tensor_count;h->programs=input->program_count;
+    }
+    assert(source_bind_image(a,&images[0])==0 && source_bind_image(b,&images[1])==0);
+    assert(source_image_acquire(a)==0 && source_image_acquire(a)==0 && readers[0].acquires==1);
+    assert(source_image_acquire(b)==0 && a->image.physical!=b->image.physical && a->image.bytes==8192 && b->image.bytes==12288);
+    assert(source_bind_image(other,&images[1])==0 && source_image_acquire(other)==-EBUSY);
+    assert(source_unload(other)==0 && readers[1].held && !readers[1].puts);
+    readers[0].fail_put=true;
+    assert(source_unload(a)==-EIO && a->image_held && readers[0].held);
+    readers[0].fail_put=false;readers[0].fail_release=true;
+    assert(source_unload(a)==-EIO && !a->image_held && a->image_release_pending && readers[0].puts==1);
+    assert(source_image_acquire(a)==-EBUSY && readers[0].acquires==1);
+    assert(source_unload(a)==-EIO && readers[0].puts==1 && readers[1].held);
+    readers[0].fail_release=false;
+    assert(source_unload(a)==0 && !a->input && readers[0].puts==1 && readers[0].releases==1);
+    assert(source_unload(b)==0 && readers[1].puts==1 && readers[1].releases==1);
+    /* Validation failure still owes put/release to the selected reader. */
+    struct test_image_reader *r=&readers[0];r->bytes=8192;
+    assert(mos_role_ram_alloc(4,r->bytes,64,&r->object)==0);
+    memset(context_objects[r->object.slot].data,0,r->bytes);
+    assert(source_bind_image(a,&images[0])==0 && source_image_acquire(a)==-EINVAL && a->image_held);
+    assert(source_unload(a)==0 && readers[0].puts==2 && readers[0].releases==2 && readers[1].puts==1);
+    struct source_image invalid=images[0];invalid.acquire=NULL;
+    assert(source_bind_image(a,&invalid)==-EINVAL && !a->input);
+    free(a);free(b);free(other);
 }
 static void instance_states(void) {
     struct source_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b));
@@ -562,6 +627,7 @@ int main(void) {
     instance_kv_bindings();
     parking_states();
     instance_mapping_bounds();adjacent_compute_dependencies();
+    image_reader_states();
     instance_states();
     struct mos_native_forward *f=&source_model.forward;
     u64 cursor=initialize_test_instance(&source_model,0x4500000000);

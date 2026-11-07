@@ -45,11 +45,23 @@ struct source_image {
     const struct mos_native_program_source *programs;
     u32 tensor_count,program_count,device_cores,attention_maximum;
     bool captured_kv;
+    /* The immutable Image chooses its source. Reader state/leases outlive
+     * every Instance borrowing it; no default-disk fallback is permitted. */
+    void *reader;
+    int (*acquire)(void *,struct mos_object_id *,u64 *);
+    int (*put)(void *);
+    int (*release)(void *);
 };
+static int source_default_acquire(void *reader,struct mos_object_id *object,u64 *bytes) {
+    return role_gpu_image_acquire(object,bytes);
+}
+static int source_default_put(void *reader) {return role_gpu_image_put();}
+static int source_default_release(void *reader) {return role_gpu_image_release();}
 static const struct source_image source_default_image={
     .bytes=MOS_NATIVE_IMAGE_BYTES,.tensors=native_tensor_sources,.programs=native_program_sources,
     .tensor_count=ARRAY_SIZE(native_tensor_sources),.program_count=ARRAY_SIZE(native_program_sources),
     .device_cores=MOS_NATIVE_DEVICE_CORES,.attention_maximum=MOS_NATIVE_ATTENTION_MAXIMUM,
+    .acquire=source_default_acquire,.put=source_default_put,.release=source_default_release,
 #ifdef MOS_CAPTURED_KV_SLOTS
     .captured_kv=true,
 #endif
@@ -58,7 +70,7 @@ static const struct source_image source_default_image={
  * serialized lease; the emit callback carries this same Instance explicitly. */
 struct source_instance {
     const struct source_image *input;
-    bool live,pending,image_held,context,step_queued;
+    bool live,pending,image_held,image_release_pending,context,step_queued;
     bool retained,placement_queued;
     u32 placement_target;
     u64 placement_id;
@@ -126,7 +138,7 @@ static int source_kv_layer(struct source_instance *model,u32 layer,u64 *k,u64 *v
 static int source_bind_image(struct source_instance *model,const struct source_image *input) {
     if(!input || input->bytes<4096 || !input->tensors || !input->tensor_count ||
        !input->programs || !input->program_count || !input->device_cores || input->device_cores>65535 ||
-       !input->attention_maximum)return -EINVAL;
+       !input->attention_maximum || !input->acquire || !input->put || !input->release)return -EINVAL;
     /* A partially loaded or retained Instance keeps its original Image too. */
     if(model->input && model->input!=input)return -EBUSY;
     if(input->captured_kv) {
@@ -432,8 +444,9 @@ static int source_attention_forward(struct source_instance *model,struct mos_nat
 }
 #include "native-relocation.c"
 static int source_image_acquire(struct source_instance *model) {
+    if(!model->input || model->image_release_pending)return -EBUSY;
     if(model->image_held)return 0;
-    u64 bytes;int rc=role_gpu_image_acquire(&model->image.id,&bytes);if(rc)return rc;
+    u64 bytes;int rc=model->input->acquire(model->input->reader,&model->image.id,&bytes);if(rc)return rc;
     model->image_held=true;
     struct source_object *o=&model->image;
     rc=mos_role_object_location(o->id,&o->physical,&o->bytes,&o->tier);if(rc)return rc;
@@ -450,13 +463,29 @@ static int source_image_acquire(struct source_instance *model) {
        h->rope_bytes>h->programs_offset-h->rope_offset)return -EINVAL;
     return 0;
 }
+/* Keep a successful put distinct from backing release. A failed release
+ * is retried on this same Image without consuming the borrower twice. */
+static int source_image_drop(struct source_instance *model) {
+    if(model->image.mapped)return -EBUSY;
+    if(model->image_held) {
+        int rc=model->input->put(model->input->reader);if(rc)return rc;
+        model->image_held=false;model->image_release_pending=true;
+    }
+    if(model->image_release_pending) {
+        int rc=model->input->release(model->input->reader);if(rc)return rc;
+        model->image_release_pending=false;
+        memset(&model->image,0,sizeof(model->image));
+    }
+    return 0;
+}
 /* The component input remains deliberately unable to enter model serving. */
 static int source_image_present(void) {
     struct mos_object_id id;u64 bytes,physical,capacity;u32 tier;
-    int rc=role_gpu_image_acquire(&id,&bytes);if(rc)return rc;
+    const struct source_image *input=&source_default_image;
+    int rc=input->acquire(input->reader,&id,&bytes);if(rc)return rc;
     rc=mos_role_object_location(id,&physical,&capacity,&tier);
     int present=!rc && !tier && bytes>=8 && capacity>=bytes && !memcmp(role_va(physical),"MOSNAT01",8);
-    int put=role_gpu_image_put();return rc?rc:put?put:present;
+    int put=input->put(input->reader);return rc?rc:put?put:present;
 }
 static int source_program_load(struct source_instance *model,unsigned index,const struct mos_native_program_source *input,u64 fault) {
     if(input->offset>model->input->bytes || input->bytes>model->input->bytes-input->offset)return -EINVAL;
@@ -675,9 +704,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     rc=source_drop_channel(model);if(rc)return rc;
     /* Programs and tensors now have their own backing. The temporary input
      * mapping and every upload have fenced; no CPU/ELF user remains. */
-    rc=role_gpu_image_put();if(rc)return rc;model->image_held=false;
-    rc=role_gpu_image_release();if(rc)return rc;
-    memset(&model->image,0,sizeof(model->image));
+    rc=source_image_drop(model);if(rc)return rc;
     model->used[0]=true;model->live=true;
     pr_info("M5_NATIVE_IMAGE_BOUND bytes=%llu tensors=%u programs=%u device_cores=%u attention_maximum=%u\n",
         input->bytes,input->tensor_count,input->program_count,input->device_cores,input->attention_maximum);
@@ -876,7 +903,7 @@ static int source_unload(struct source_instance *model) {
     for(unsigned i=SOURCE_KERNELS+1;i;i--){rc=source_retire_object(&model->program[i-1].object);if(rc)return rc;}
     rc=source_retire_object(&model->frames);if(rc)return rc;
     rc=source_retire_object(&model->frame_input);if(rc)return rc;
-    if(model->image_held){rc=role_gpu_image_put();if(rc)return rc;model->image_held=false;}
+    rc=source_image_drop(model);if(rc)return rc;
     if(model->va_lease){rc=mos_role_gpu_va_release(model->va_lease);if(rc)return rc;}
     /* Release shared banks only after every private mapping/VA fence too. */
     if(source_captured_owner==model)source_captured_owner=NULL;
