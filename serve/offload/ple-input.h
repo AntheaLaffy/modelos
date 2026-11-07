@@ -1,0 +1,31 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef MODELOS_PLE_INPUT_H
+#define MODELOS_PLE_INPUT_H
+#include "catalog.h"
+/* One Instance's production PLE history/hash -> cold row Move -> IQ4_NL
+ * decode dependency. Caller pins output and history until retirement and
+ * keeps the selected immutable source bound. No worker owns the disk bridge.
+ * Tokens/history are snapshotted before posting; history commits only after
+ * every decoded row fences. A failed gather never advances token history. */
+enum mos_ple_input_state {
+ MOS_PLE_EMPTY,MOS_PLE_HASH_POST,MOS_PLE_HASH_POLL,MOS_PLE_RESERVE,
+ MOS_PLE_POST,MOS_PLE_POLL,MOS_PLE_RELEASE,MOS_PLE_READY,MOS_PLE_FAILED,MOS_PLE_QUARANTINED
+};
+struct mos_ple_input {
+ int tokens[8],next[2],*history;
+ mos_u32 rows[128],count,row,slot;
+ mos_u64 logical,table_rows,ticket;
+ const unsigned char *raw;
+ float *output;
+ enum mos_ple_input_state state;
+ int result,scratch;
+};
+int mos_ple_input_start(struct mos_ple_input *,const struct mos_source_object *,
+ const int *tokens,mos_u32 count,int history[2],mos_u32 scratch_slot,float *output,mos_u64 output_bytes);
+/*0 pending,1 decoded output/history committed,negative fenced failure or-117
+ * unknown ownership. The same coordinator/Move port as expert inputs. */
+int mos_ple_input_poll(struct mos_ple_input *);
+/* Does not free output. Fence later GPU consumers before freeing that object.
+ * Unknown CPU/disk ownership cannot retire the context. */
+int mos_ple_input_retire(struct mos_ple_input *);
+#endif

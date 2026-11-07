@@ -4,6 +4,7 @@
 #include "../offload/mailbox.h"
 #include "../offload/window.h"
 #include "../offload/expert-input.h"
+#include "../offload/ple-input.h"
 /* Ring-zero programs use these public core entrypoints. Preserve their
  * references in the final Image as well as in the partial Rust archive. */
 static const void *const instance_api[] __attribute__((used,retain)) = {
@@ -33,6 +34,9 @@ static const void *const instance_api[] __attribute__((used,retain)) = {
     (const void *)mos_expert_input_start,
     (const void *)mos_expert_input_poll,
     (const void *)mos_expert_input_retire,
+    (const void *)mos_ple_input_start,
+    (const void *)mos_ple_input_poll,
+    (const void *)mos_ple_input_retire,
 };
 int modelos_serve_prepare(void);
 int modelos_serve_worker(unsigned);

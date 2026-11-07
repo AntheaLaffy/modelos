@@ -166,28 +166,20 @@ int role_offload_source_probe(bool timing_adapter)
  rc=mos_offload_image_bind_view(disk,1,extents,offload_source->extents);
  if(rc){mos_strata_disk_close(disk);return rc;}
  const struct offload_ple_header *h=offload_source_ple;
- const u8 *raw=(const u8 *)h+h->raw_offset,*expected=(const u8 *)h+h->expected_offset;
- struct offload_ple_hash hash={{mos_offload_ple_previous[0],mos_offload_ple_previous[1]},{0}};
- u64 before=mos_role_memory_free_bytes(),boundary=role_next_boundary();
- if(mos_offload_bind(2)||mos_offload_workers(1,boundary))return -EINVAL;
- rc=mos_offload_tasks(NULL,&hash,1,offload_ple_hash_task);
- if(rc==-117)offload_fatal(NULL,"uncertain source hash ownership");
- if(mos_offload_stop())offload_fatal(NULL,"source hash failed to park");
- if(rc)return rc;
+ const u8 *expected=(const u8 *)h+h->expected_offset;
+ int history[2]={mos_offload_ple_previous[0],mos_offload_ple_previous[1]};
+ struct mos_ple_input gather={0};
+ u64 before=mos_role_memory_free_bytes();
  struct mos_strata_io_stats begin,end;mos_strata_disk_stats(disk,&begin);
- for(unsigned row=0;row<16;row++){
-  unsigned entry=0;for(;entry<16;entry++)if(mos_offload_ple_rows[entry]==hash.rows[row])break;
-  if(entry==16||hash.rows[row]>=ple->shape[1])return -ENODATA;
-  u64 offset=ple->logical+(u64)hash.rows[row]*90,address,length;
-  if(mos_offload_image_reserve_typed(7,offset,0,90,0)||mos_offload_image_target(7,&address,&length)||length!=90)return -EIO;
-  struct offload_ple_decode decode={role_va(address),raw+entry*90,offload_ple_output+row*160};
-  u64 fence;rc=mos_offload_image_load_cpu(7,offload_ple_decode_task,&decode,&fence);
-  if(rc)return rc;
-  if(mos_offload_image_release(7))return -EIO;
- }
+ rc=mos_ple_input_start(&gather,ple,mos_offload_ple_tokens,1,history,7,
+     offload_ple_output,sizeof(offload_ple_output));if(rc)return rc;
+ do{rc=mos_ple_input_poll(&gather);if(!rc)role_pause();}while(!rc);
+ if(rc!=1)return rc;
+ if(mos_ple_input_retire(&gather))return -117;
  if(memcmp(offload_ple_output,expected,sizeof(offload_ple_output))||mos_role_memory_free_bytes()!=before)return -EILSEQ;
  mos_strata_disk_stats(disk,&end);
  if(end.inflight||end.read_requests-begin.read_requests<16||end.read_bytes-begin.read_bytes<1440)return -EIO;
+ pr_info("ROLE_OFFLOAD_PLE_INPUTS_PASS tokens=1 rows=16 post_poll=1 history_after_fence=1 freed=1 model_forward=0\n");
  rc=offload_source_expert_probe();if(rc)return rc;
  rc=mos_offload_image_unbind();if(rc)return rc;
  mos_strata_disk_close(disk);
