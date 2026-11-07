@@ -143,7 +143,7 @@ def execute(job, config):
                 raise RuntimeError("Invalid real vendor after native input producer")
         result["stage"] = "compile"
         left, right = (Path(x["tape"]) for x in result["captures"])
-        options = dict(literal_reads=True, generic=True) if config.get("format") == "modelos-captured-producer-v1" else {}
+        options = dict(literal_reads=True) if config.get("format") == "modelos-captured-producer-v1" else {}
         result["plan"] = compile(left, root / "plan.bin", full=True, peer=right, **options)
         if config.get("format") == "modelos-captured-producer-v1":
             owners = [[data for _, _, _, kind, data in records(tape) if kind == 41] for tape in (left, right)]
