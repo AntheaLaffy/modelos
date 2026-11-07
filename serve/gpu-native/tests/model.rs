@@ -115,7 +115,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                             assert_eq!(k.shared, 16);
                         }
                         Role::Attention1 => {
-                            assert_eq!(k.grid,[f.rows,8,f.attention_maximum]);
+                            assert_eq!(k.grid, [f.rows, 8, f.attention_maximum]);
                         }
                         Role::Argmax => {
                             assert_eq!(wide(k.parameters, 1000), f.logits_f32);
@@ -138,7 +138,9 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                         assert_eq!(destination, f.selected + copies as u64 * 2048);
                         assert_eq!(bytes % 2048, 0);
                         let run = bytes as usize / 2048;
-                        for j in 0..run {assert_eq!(last[copies+j],last[copies]+j as u32);}
+                        for j in 0..run {
+                            assert_eq!(last[copies + j], last[copies] + j as u32);
+                        }
                         copies += run;
                     }
                 }
@@ -441,34 +443,44 @@ fn serial_library_branch_requires_a_real_zero_source_and_semaphore_binding() {
 fn final_row_copy_runs_preserve_gaps_and_request_order() {
     for (rows, last, expected_runs) in [
         (64, (0..64).collect::<Vec<u32>>(), 1),
-        (10, vec![0,1,4,5,6,9], 3),
-        (10, vec![5,6,3,4,4], 3),
+        (10, vec![0, 1, 4, 5, 6, 9], 3),
+        (10, vec![5, 6, 3, 4, 4], 3),
     ] {
-        let f=forward(rows,last.len() as u32,8);
-        let mut copies=Vec::new();
-        f.build(&last,|op| {
-            if let Op::Copy {source,destination,bytes}=op {
-                if destination>=f.selected && destination<f.selected+f.outputs as u64*2048 {
-                    copies.push((source,destination,bytes));
+        let f = forward(rows, last.len() as u32, 8);
+        let mut copies = Vec::new();
+        f.build(&last, |op| {
+            if let Op::Copy {
+                source,
+                destination,
+                bytes,
+            } = op
+            {
+                if destination >= f.selected && destination < f.selected + f.outputs as u64 * 2048 {
+                    copies.push((source, destination, bytes));
                 }
             }
             Ok(())
-        }).unwrap();
-        assert_eq!(copies.len(),expected_runs);
+        })
+        .unwrap();
+        assert_eq!(copies.len(), expected_runs);
         // Simulate only the emitted row-selection transfers, checking every
         // element rather than reproducing the coalescing algorithm.
-        let source:Vec<u32>=(0..rows*512).collect();
-        let mut output=vec![u32::MAX;last.len()*512];
-        for (src,dst,bytes) in copies {
-            let at=(src-f.hidden) as usize/4;let to=(dst-f.selected) as usize/4;let n=bytes as usize/4;
-            output[to..to+n].copy_from_slice(&source[at..at+n]);
+        let source: Vec<u32> = (0..rows * 512).collect();
+        let mut output = vec![u32::MAX; last.len() * 512];
+        for (src, dst, bytes) in copies {
+            let at = (src - f.hidden) as usize / 4;
+            let to = (dst - f.selected) as usize / 4;
+            let n = bytes as usize / 4;
+            output[to..to + n].copy_from_slice(&source[at..at + n]);
         }
-        for (i,r) in last.into_iter().enumerate() {
-            assert_eq!(&output[i*512..(i+1)*512],&source[r as usize*512..(r as usize+1)*512]);
+        for (i, r) in last.into_iter().enumerate() {
+            assert_eq!(
+                &output[i * 512..(i + 1) * 512],
+                &source[r as usize * 512..(r as usize + 1) * 512]
+            );
         }
     }
 }
-
 
 #[test]
 fn forward_callback_records_match_semantic_ops_with_zero_unused_payload() {
@@ -483,37 +495,163 @@ fn forward_callback_records_match_semantic_ops_with_zero_unused_payload() {
         let f = forward(rows, outputs, splits);
         let last: Vec<_> = (0..outputs).map(|i| (i + 1) * rows / outputs - 1).collect();
         let mut records: Vec<ModelOp> = Vec::new();
-        assert_eq!(unsafe {
-            mos_native_model_forward(&f, last.as_ptr(), outputs as usize,
-                (&mut records as *mut Vec<ModelOp>).cast(), Some(collect))
-        }, 0);
+        assert_eq!(
+            unsafe {
+                mos_native_model_forward(
+                    &f,
+                    last.as_ptr(),
+                    outputs as usize,
+                    (&mut records as *mut Vec<ModelOp>).cast(),
+                    Some(collect),
+                )
+            },
+            0
+        );
         let mut records = records.into_iter();
         f.build(&last, |op| {
             let r = records.next().expect("one callback per semantic Op");
             assert_eq!(r.reserved, 0);
             let payload = match op {
                 Op::Kernel(k) => {
-                    assert_eq!((r.kind,r.role,r.grid,r.block,r.shared,r.parameter_bytes),
-                        (0,k.role as u32,k.grid,k.block,k.shared,k.parameters.len() as u32));
-                    assert_eq!((r.source,r.destination,r.copy_bytes), (0,0,0));
+                    assert_eq!(
+                        (r.kind, r.role, r.grid, r.block, r.shared, r.parameter_bytes),
+                        (
+                            0,
+                            k.role as u32,
+                            k.grid,
+                            k.block,
+                            k.shared,
+                            k.parameters.len() as u32
+                        )
+                    );
+                    assert_eq!((r.source, r.destination, r.copy_bytes), (0, 0, 0));
                     assert_eq!(&r.parameters[..k.parameters.len()], k.parameters);
                     k.parameters.len()
                 }
-                Op::Copy {source,destination,bytes} => {
-                    assert_eq!((r.kind,r.source,r.destination,r.copy_bytes), (1,source,destination,bytes));
-                    assert_eq!((r.role,r.grid,r.block,r.shared,r.parameter_bytes), (0,[0;3],[0;3],0,0));
+                Op::Copy {
+                    source,
+                    destination,
+                    bytes,
+                } => {
+                    assert_eq!(
+                        (r.kind, r.source, r.destination, r.copy_bytes),
+                        (1, source, destination, bytes)
+                    );
+                    assert_eq!(
+                        (r.role, r.grid, r.block, r.shared, r.parameter_bytes),
+                        (0, [0; 3], [0; 3], 0, 0)
+                    );
                     0
                 }
-                Op::Write {destination,bytes} => {
-                    assert_eq!((r.kind,r.source,r.destination,r.copy_bytes), (2,0,destination,bytes.len() as u32));
-                    assert_eq!((r.role,r.grid,r.block,r.shared,r.parameter_bytes), (0,[0;3],[0;3],0,0));
+                Op::Write { destination, bytes } => {
+                    assert_eq!(
+                        (r.kind, r.source, r.destination, r.copy_bytes),
+                        (2, 0, destination, bytes.len() as u32)
+                    );
+                    assert_eq!(
+                        (r.role, r.grid, r.block, r.shared, r.parameter_bytes),
+                        (0, [0; 3], [0; 3], 0, 0)
+                    );
                     assert_eq!(&r.parameters[..bytes.len()], bytes);
                     bytes.len()
                 }
             };
-            assert!(r.parameters[payload..].iter().all(|&b| b == 0), "no preceding Op payload leaks into ABI tail");
+            assert!(
+                r.parameters[payload..].iter().all(|&b| b == 0),
+                "no preceding Op payload leaks into ABI tail"
+            );
             Ok(())
-        }).unwrap();
+        })
+        .unwrap();
         assert!(records.next().is_none());
     }
+}
+
+fn adapters() -> Lora {
+    let mut p = 0x7000000000;
+    let mut next = || {
+        p += 0x4000000;
+        p
+    };
+    Lora {
+        partial: next(),
+        z: next(),
+        delta: next(),
+        packed: next(),
+        updated: next(),
+        zero: next(),
+        layers: core::array::from_fn(|_| LoraLayer {
+            a_q: next(),
+            b_q: next(),
+            a_v: next(),
+            b_v: next(),
+        }),
+    }
+}
+#[test]
+fn training_lora_precedes_qk_and_selects_all_rows_of_one_causal_request() {
+    let f = forward(64, 1, 8);
+    let lora = adapters();
+    let rows: Vec<_> = (0..64).collect();
+    assert_eq!(f.build(&rows, |_| Ok(())), Err(Error::Invalid));
+    let mut adds = 0;
+    let mut layers = 0;
+    let mut scattered = 0;
+    f.build_with_lora(&rows, Some(&lora), |op| {
+        match op {
+            Op::Kernel(k) if k.role == Role::LoraAdd => {
+                adds += 1;
+                assert_eq!(k.grid, [128, 1, 1]);
+                assert_eq!(k.block, [128, 1, 1]);
+                assert_eq!(wide(k.parameters, 0), lora.packed);
+                assert_eq!(wide(k.parameters, 8), lora.updated);
+                assert_eq!(word(k.parameters, 16), 131072);
+                assert_eq!(wide(k.parameters, 24), 0);
+                assert_eq!(wide(k.parameters, 32), 0);
+            }
+            Op::Kernel(k) if k.role == Role::Qk => {
+                layers += 1;
+                assert_eq!(adds, 2 * layers);
+            }
+            Op::Kernel(k) if k.role == Role::Argmax => assert_eq!(k.grid[0], 64),
+            Op::Copy {
+                source,
+                destination,
+                bytes,
+            } if source >= lora.updated && source < lora.updated + 262144 => {
+                assert!(destination >= f.qkv && destination < f.qkv + 64 * 8192);
+                assert!(bytes == 4096 || bytes == 2048);
+                scattered += 1;
+            }
+            _ => {}
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!((adds, layers, scattered), (56, 28, 56 * 64));
+}
+#[test]
+fn training_lora_rejects_aliases_before_staging_and_propagates_sink_failure() {
+    let f = forward(64, 1, 8);
+    let mut lora = adapters();
+    lora.zero = lora.packed;
+    let mut staged = 0;
+    assert_eq!(
+        f.build_with_lora(&[63], Some(&lora), |_| {
+            staged += 1;
+            Ok(())
+        }),
+        Err(Error::Invalid)
+    );
+    assert_eq!(staged, 0);
+    let lora = adapters();
+    assert_eq!(
+        f.build_with_lora(&[63], Some(&lora), |op| {
+            if matches!(op,Op::Kernel(k) if k.role==Role::LoraAdd) {
+                return Err(Error::Bounds);
+            }
+            Ok(())
+        }),
+        Err(Error::Bounds)
+    );
 }

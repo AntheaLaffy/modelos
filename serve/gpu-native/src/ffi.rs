@@ -550,17 +550,30 @@ pub unsafe extern "C" fn mos_native_qmd(
 /// (constant0_bytes writable bytes) are valid/aligned/disjoint owner regions.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_qmd_reuse(
-    prototype: *const u32, bank0: u64, release: u32, qmd: *mut u32,
-    constant0: *mut u8, constant0_bytes: usize,
+    prototype: *const u32,
+    bank0: u64,
+    release: u32,
+    qmd: *mut u32,
+    constant0: *mut u8,
+    constant0_bytes: usize,
 ) -> i32 {
     status((|| {
-        if prototype.is_null() || qmd.is_null() { return Err(Error::Invalid); }
-        let a=(prototype as usize).checked_add(384).ok_or(Error::Bounds)?;
-        let b=(qmd as usize).checked_add(384).ok_or(Error::Bounds)?;
-        if (prototype as usize)<b && (qmd as usize)<a { return Err(Error::Invalid); }
-        let bank=unsafe {output(constant0,constant0_bytes)?};
-        let words=launch::reuse(unsafe {&*prototype.cast::<[u32;96]>()},bank0,release,bank)?;
-        unsafe {ptr::copy_nonoverlapping(words.as_ptr(),qmd,96)};
+        if prototype.is_null() || qmd.is_null() {
+            return Err(Error::Invalid);
+        }
+        let a = (prototype as usize).checked_add(384).ok_or(Error::Bounds)?;
+        let b = (qmd as usize).checked_add(384).ok_or(Error::Bounds)?;
+        if (prototype as usize) < b && (qmd as usize) < a {
+            return Err(Error::Invalid);
+        }
+        let bank = unsafe { output(constant0, constant0_bytes)? };
+        let words = launch::reuse(
+            unsafe { &*prototype.cast::<[u32; 96]>() },
+            bank0,
+            release,
+            bank,
+        )?;
+        unsafe { ptr::copy_nonoverlapping(words.as_ptr(), qmd, 96) };
         Ok(())
     })())
 }
@@ -597,8 +610,8 @@ pub unsafe extern "C" fn mos_native_chain_qmd(
         // each dependent discards cached code and constants across all layers.
         // Preserve shader-data invalidation and CWD/final release barriers.
         child[14] &= !((1 << 28) | (1 << 29)); // clcec0qmd.h bits476/477
-                                 // clcec0qmd.h CWD L1_MEMBAR=3 for GPU-only producer data;
-                                 // RAM producers keep L1_SYSMEMBAR=1. Tail FE_SYSMEMBAR is unchanged.
+                                               // clcec0qmd.h CWD L1_MEMBAR=3 for GPU-only producer data;
+                                               // RAM producers keep L1_SYSMEMBAR=1. Tail FE_SYSMEMBAR is unchanged.
         if system_dependency == 0 {
             child[19] |= 2 << 16;
         }
@@ -998,11 +1011,48 @@ pub unsafe extern "C" fn mos_native_model_forward(
     context: *mut core::ffi::c_void,
     emit: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const ModelOp) -> i32>,
 ) -> i32 {
+    unsafe {
+        model_forward(
+            forward,
+            core::ptr::null(),
+            last_rows,
+            outputs,
+            context,
+            emit,
+        )
+    }
+}
+/// # Safety
+/// Same private staging contract as mos_native_model_forward. The caller also
+/// owns/validates every adapter and scratch extent and its initialized zeros.
+/// `outputs` counts selected logits; forward.outputs remains causal Requests.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_model_lora_forward(
+    forward: *const crate::model::Forward,
+    lora: *const crate::model::Lora,
+    last_rows: *const u32,
+    outputs: usize,
+    context: *mut core::ffi::c_void,
+    emit: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const ModelOp) -> i32>,
+) -> i32 {
+    if lora.is_null() {
+        return -22;
+    }
+    unsafe { model_forward(forward, lora, last_rows, outputs, context, emit) }
+}
+unsafe fn model_forward(
+    forward: *const crate::model::Forward,
+    lora: *const crate::model::Lora,
+    last_rows: *const u32,
+    outputs: usize,
+    context: *mut core::ffi::c_void,
+    emit: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const ModelOp) -> i32>,
+) -> i32 {
     if forward.is_null() || last_rows.is_null() || emit.is_none() {
         return -22;
     }
     let f = unsafe { &*forward };
-    if outputs != f.outputs as usize || outputs > 64 {
+    if (lora.is_null() && outputs != f.outputs as usize) || outputs > 64 {
         return -22;
     }
     let rows = unsafe { core::slice::from_raw_parts(last_rows, outputs) };
@@ -1011,20 +1061,21 @@ pub unsafe extern "C" fn mos_native_model_forward(
     // payload once per Step, then clear only a preceding payload's exposed
     // tail. Fresh semantic bytes replace the active prefix on every kernel.
     let mut record = ModelOp {
-            kind: 0,
-            role: 0,
-            grid: [0; 3],
-            block: [0; 3],
-            shared: 0,
-            parameter_bytes: 0,
-            source: 0,
-            destination: 0,
-            copy_bytes: 0,
-            reserved: 0,
-            parameters: [0; 1064],
-        };
+        kind: 0,
+        role: 0,
+        grid: [0; 3],
+        block: [0; 3],
+        shared: 0,
+        parameter_bytes: 0,
+        source: 0,
+        destination: 0,
+        copy_bytes: 0,
+        reserved: 0,
+        parameters: [0; 1064],
+    };
     let mut previous_bytes = 0;
-    let rc = status(f.build(rows, |op| {
+    let adapters = unsafe { lora.as_ref() };
+    let rc = status(f.build_with_lora(rows, adapters, |op| {
         record.kind = 0;
         record.role = 0;
         record.grid = [0; 3];

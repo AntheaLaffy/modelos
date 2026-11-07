@@ -306,3 +306,13 @@ dynamically sized ESP and polled NVMe Image adapter. Raw receipts:
 `/workspaces/modelos/jobs/uefi-training-lora-base-{cpu,gpu}-r2/done.json`.
 The input x is still retained from PyTorch: these component gates do not
 qualify the transformer forward/backward Job or eight native loss values.
+
+The source Qwen forward builder now has an explicit owner-bound LoRA entry.
+It inserts the qualified A split-K/B/scale-add computation after each QKV
+projection and before QK normalization, preserving K. The caller can request
+all token logits while causal attention still sees one Request. Serving uses
+the unchanged entry and descriptor. Scratch/adapters must be owner-leased;
+zero staging and row copies use the ordinary Copy Ops, and an emission error
+requires discarding the private round. The new host graph tests do not qualify
+this combined forward on GPU. Engine binding, Job/backward integration and
+the eight native loss values remain open.

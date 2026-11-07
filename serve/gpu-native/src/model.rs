@@ -44,6 +44,7 @@ pub enum Role {
     Tensor128x64K32,
     Tensor64x128K64,
     Tensor128x256K32,
+    LoraAdd,
 }
 impl Role {
     pub fn name(self) -> &'static str {
@@ -76,6 +77,7 @@ impl Role {
             Self::Tensor128x64K32 => "gemm_t128x64_k32",
             Self::Tensor64x128K64 => "gemm_t64x128_k64",
             Self::Tensor128x256K32 => "gemm_t128x256_k32",
+            Self::LoraAdd => "lora_scale_add",
         }
     }
 }
@@ -92,6 +94,155 @@ pub struct Layer {
     pub post_norm: u64,
     pub gate_up_weight: u64,
     pub down_weight: u64,
+}
+/// Owner-bound padded rank8/alpha16 adapters. A is [128,1024], B is
+/// [2048 or1024,128]; unused rank columns/rows are zero. Objects remain leased
+/// through the final GPU fence. This descriptor contains no captured addresses.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoraLayer {
+    pub a_q: u64,
+    pub b_q: u64,
+    pub a_v: u64,
+    pub b_v: u64,
+}
+#[repr(C)]
+pub struct Lora {
+    pub partial: u64, // 64*128*8 BF16
+    pub z: u64,       // 64*128 BF16
+    pub delta: u64,   // 64*2048 BF16
+    pub packed: u64,  // 4*131072 BF16, private round staging
+    pub updated: u64, // 131072 BF16
+    pub zero: u64,    // initialized immutable 4*131072 BF16 zeros
+    pub layers: [LoraLayer; 28],
+}
+impl Lora {
+    fn validate(&self, rows: u32) -> Result<()> {
+        if rows == 0 || rows > 64 {
+            return Err(Error::Bounds);
+        }
+        let scratch = [
+            (self.partial, 131072),
+            (self.z, 16384),
+            (self.delta, 262144),
+            (self.packed, 1048576),
+            (self.updated, 262144),
+            (self.zero, 1048576),
+        ];
+        let extent = |p: u64, bytes: u64| -> Result<()> {
+            if p == 0 || p & 15 != 0 || p.checked_add(bytes).ok_or(Error::Bounds)? > 1 << 57 {
+                return Err(Error::Invalid);
+            }
+            Ok(())
+        };
+        for (i, &(p, bytes)) in scratch.iter().enumerate() {
+            extent(p, bytes)?;
+            if scratch[..i]
+                .iter()
+                .any(|&(a, n)| p < a + n && a < p + bytes)
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        for l in &self.layers {
+            for (p, bytes) in [
+                (l.a_q, 262144),
+                (l.a_v, 262144),
+                (l.b_q, 524288),
+                (l.b_v, 262144),
+            ] {
+                extent(p, bytes)?;
+                if scratch.iter().any(|&(a, n)| p < a + n && a < p + bytes) {
+                    return Err(Error::Invalid);
+                }
+            }
+        }
+        Ok(())
+    }
+    fn emit_layer(
+        &self,
+        layer: usize,
+        f: &Forward,
+        sink: &mut impl FnMut(Op<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let l = &self.layers[layer];
+        for (a, b, columns, offset) in [(l.a_q, l.b_q, 2048u32, 0u64), (l.a_v, l.b_v, 1024, 6144)] {
+            for g in [
+                WmmaGemm {
+                    rows: f.rows,
+                    columns: 128,
+                    inner: 1024,
+                    splits: 8,
+                    input: f.hidden,
+                    weight: a,
+                    source: self.z,
+                    output: self.partial,
+                },
+                WmmaGemm {
+                    rows: f.rows,
+                    columns,
+                    inner: 128,
+                    splits: 1,
+                    input: self.z,
+                    weight: b,
+                    source: self.delta,
+                    output: self.delta,
+                },
+            ] {
+                let p = g.build()?;
+                emit(
+                    Role::Gemm,
+                    &p.parameters,
+                    p.grid,
+                    p.block,
+                    p.dynamic_shared,
+                    sink,
+                )?;
+                if g.splits > 1 {
+                    let p = g.reduction()?;
+                    emit(Role::SplitK, &p.parameters, p.grid, [32, 16, 1], 0, sink)?;
+                }
+            }
+            sink(Op::Copy {
+                source: self.zero,
+                destination: self.packed,
+                bytes: 1048576,
+            })?;
+            for row in 0..f.rows as u64 {
+                sink(Op::Copy {
+                    source: f
+                        .qkv
+                        .checked_add(row * 8192 + offset)
+                        .ok_or(Error::Bounds)?,
+                    destination: self.packed + row * columns as u64 * 2,
+                    bytes: columns * 2,
+                })?;
+            }
+            sink(Op::Copy {
+                source: self.delta,
+                destination: self.packed + 262144,
+                bytes: f.rows * columns * 2,
+            })?;
+            // ABI of the qualified TorchInductor scale/add binary. Its extent
+            // and packed row stride are compiled constants, so always zero-pad.
+            let mut p = [0u8; 40];
+            p[..8].copy_from_slice(&self.packed.to_le_bytes());
+            p[8..16].copy_from_slice(&self.updated.to_le_bytes());
+            p[16..20].copy_from_slice(&131072u32.to_le_bytes());
+            emit(Role::LoraAdd, &p, [128, 1, 1], [128, 1, 1], 0, sink)?;
+            for row in 0..f.rows as u64 {
+                sink(Op::Copy {
+                    source: self.updated + row * columns as u64 * 2,
+                    destination: f
+                        .qkv
+                        .checked_add(row * 8192 + offset)
+                        .ok_or(Error::Bounds)?,
+                    bytes: columns * 2,
+                })?;
+            }
+        }
+        Ok(())
+    }
 }
 #[repr(C)]
 pub struct Forward {
@@ -431,12 +582,24 @@ impl Forward {
     /// must describe its exact causal prefix. The owner validates their
     /// contents/extents and holds all mapped objects until the final fence.
     /// Errors may leave private staging Ops; callers MUST NOT post them.
-    pub fn build(
+    pub fn build(&self, last_rows: &[u32], sink: impl FnMut(Op<'_>) -> Result<()>) -> Result<()> {
+        self.build_with_lora(last_rows, None, sink)
+    }
+    /// Adds owner-bound adapters before QK norm/rope. With adapters the owner
+    /// may select every token's logits independently of the causal Request
+    /// count in `outputs`; attention still uses that original Request count.
+    /// Staging errors publish nothing: discard the entire private round.
+    pub fn build_with_lora(
         &self,
         last_rows: &[u32],
+        adapters: Option<&Lora>,
         mut sink: impl FnMut(Op<'_>) -> Result<()>,
     ) -> Result<()> {
         let f = self;
+        if let Some(lora) = adapters {
+            lora.validate(f.rows)?;
+        }
+        let outputs = last_rows.len() as u32;
         if f.phase > 1
             || f.phase == 1 && f.rows != f.outputs
             || f.attention_maximum != 2
@@ -444,7 +607,9 @@ impl Forward {
             || f.rows > f.max_sequences
             || f.outputs == 0
             || f.outputs > 64
-            || last_rows.len() != f.outputs as usize
+            || outputs == 0
+            || outputs > 64
+            || adapters.is_none() && outputs != f.outputs
             || last_rows.iter().any(|&r| r >= f.rows)
             || f.down_splits == 0
             || f.kv_slots == 0
@@ -523,6 +688,9 @@ impl Forward {
                 f.partial,
                 &mut sink,
             )?;
+            if let Some(lora) = adapters {
+                lora.emit_layer(i, f, &mut sink)?;
+            }
             helper(
                 QK_NORM,
                 Role::Qk,
@@ -685,7 +853,8 @@ impl Forward {
                 || destination == 0
                 || source > (1 << 57) - u64::from(bytes)
                 || destination > (1 << 57) - u64::from(bytes)
-                || source < destination + u64::from(bytes) && destination < source + u64::from(bytes)
+                || source < destination + u64::from(bytes)
+                    && destination < source + u64::from(bytes)
             {
                 return Err(Error::Invalid);
             }
@@ -697,11 +866,11 @@ impl Forward {
             i = end;
         }
         gemm(
-            f, f.outputs, 151936, 1024, 1, f.selected, f.head, f.logits, f.partial, &mut sink,
+            f, outputs, 151936, 1024, 1, f.selected, f.head, f.logits, f.partial, &mut sink,
         )?;
         let cast = TensorKernel {
             kind: CAST_LOGITS,
-            rows: f.outputs,
+            rows: outputs,
             device_cores: 1,
             max_threads_per_sm: 512,
             input: f.logits,
@@ -730,7 +899,7 @@ impl Forward {
         // initializes real VRAM counters before the reduction kernel.
         let reduce = TensorKernel {
             kind: ARGMAX,
-            rows: f.outputs,
+            rows: outputs,
             device_cores: 1,
             max_threads_per_sm: 512,
             input: f.logits_f32,
