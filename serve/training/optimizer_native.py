@@ -201,18 +201,20 @@ def metrics(actual, reference):
     return dict(pass_=True, max_absolute=maximum, tolerance=TOLERANCE)
 
 
-def cuda(root, manifest, api, fixtures):
+def cuda(root, manifest, api, fixtures, *, cases=None, tag_prefix="optimizer", compare_reference=None):
     results = {}
-    for c in validate(root, manifest):
+    for c in validate(root, manifest) if cases is None else cases:
         slot = c["slot"]
-        tag = f"optimizer-{slot}"
+        tag = f"{tag_prefix}-{slot}"
         if c["prior_slot"]:
             path = Path(root) / c["buffers"]["input"]["file"]
             prefix = c["prior_prefix"]
-            path.write_bytes(
-                path.read_bytes()[:prefix]
-                + (Path(root) / f"cuda-optimizer-{c['prior_slot']}-output.bin").read_bytes()
-            )
+            original = path.read_bytes()
+            prior = (Path(root) / f"cuda-{c.get('prior_tag', tag_prefix)}-{c['prior_slot']}-output.bin").read_bytes()
+            count = c.get("prior_bytes", len(prior))
+            if count > len(prior) or prefix + count > len(original):
+                raise ValueError("Invalid causal input slice")
+            path.write_bytes(original[:prefix] + prior[:count] + original[prefix+count:])
 
         def parameters(pointers):
             return [
@@ -224,13 +226,16 @@ def cuda(root, manifest, api, fixtures):
                 for p in c["parameters"]
             ]
 
-        result = fixtures.cuda_component(root, c, api, parameters, tag, compare_reference=metrics)
+        result = fixtures.cuda_component(
+            root, c, api, parameters, tag,
+            compare_reference=lambda actual, expected: compare_reference(actual, expected, c)
+            if compare_reference else metrics(actual, expected))
         results[str(slot)] = dict(result, output=str(Path(root) / f"cuda-{tag}-output.bin"))
     return dict(pass_=True, count=len(results), cases=results)
 
 
-def emit_header(root, manifest, lines):
-    cases = validate(root, manifest)
+def emit_header(root, manifest, lines, *, cases=None):
+    cases = validate(root, manifest) if cases is None else cases
     if not cases:
         return []
 
@@ -240,21 +245,21 @@ def emit_header(root, manifest, lines):
         asm = f".pushsection .rodata\n.balign 8\n.global {symbol}\n{symbol}:\n.incbin {json.dumps(str(path))}\n.popsection\n"
         lines.extend([f"extern const u8 {symbol}[{n}];", "__asm__(" + json.dumps(asm) + ");"])
 
-    for stage in ("moments", "update"):
-        blob("m7_optimizer_" + stage, f"optimizer-{stage}.cubin")
+    for stage, cubin in dict((c["stage"], c["cubin"]) for c in cases).items():
+        blob("m7_optimizer_" + stage, cubin)
     for c in cases:
         slot = c["slot"]
         sym = f"m7_optimizer_input_{slot}"
         blob(sym, c["buffers"]["input"]["file"])
         lines.append(
-            f"static const struct native_input m7_optimizer_inputs_{slot}[]={{{{{sym},65536}}}};"
+            f"static const struct native_input m7_optimizer_inputs_{slot}[]={{{{{sym},{c['buffers']['input']['bytes']}}}}};"
         )
         args = []
         for p in c["parameters"]:
             args.append(
                 "{" + f"{0 if p['buffer'] == 'input' else 1},{p.get('add', 0)},0,8" + "}"
                 if "buffer" in p
-                else "{-1,0,8192,4}"
+                else "{-1,0," + str(p["i32"]) + ",4}"
                 if "i32" in p
                 else "{-1,0,0,8}"
             )
@@ -276,8 +281,8 @@ def case_lines(root, cases):
             + json.dumps(c["entry"])
             + ","
             + json.dumps(str(Path(root) / c["cubin"]))
-            + ",{64,1,1},{128,1,1},0,"
-            + f"m7_optimizer_inputs_{slot},1,m7_optimizer_args_{slot},{len(c['parameters'])},128,{c['output_bytes']},6,NULL,{slot},{c['prior_slot']},{c['prior_prefix']}"
+            + ",{" + ",".join(map(str,c["grid"])) + "},{" + ",".join(map(str,c["block"])) + "}," + str(c["dynamic_shared"]) + ","
+            + f"m7_optimizer_inputs_{slot},1,m7_optimizer_args_{slot},{len(c['parameters'])},128,{c['output_bytes']},{c.get('native_kind',6)},NULL,{slot},{c['prior_slot']},{c['prior_prefix']},{c.get('prior_bytes',0)}"
             + "},"
         )
 

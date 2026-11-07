@@ -250,3 +250,11 @@ from eager BF16 PyTorch. Full CPU/GPU suites and the 672 existing native
 components pass at Image/framework `aa5e3f58`. Raw receipts:
 `/workspaces/modelos/jobs/uefi-training-lora-pointwise-prepare-{cpu,gpu}-r1/done.json`.
 The native scale/add connection remains unqualified.
+
+Native scale/add now consumes the actual fenced delta output of each native
+B projection. A bounded input slice replaces only that operand, preserving
+the retained base projection and zero padding; it performs no CPU arithmetic.
+The same causal splice is applied to the identical CUDA binary. All 56 calls
+require byte-exact native/CUDA outputs, the unchanged predeclared forward
+tolerance and real compute/MMU retirement. The base projection still comes
+from the stock component; this candidate does not integrate training.
