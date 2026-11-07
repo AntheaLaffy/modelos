@@ -24,12 +24,13 @@ with tempfile.TemporaryDirectory() as t:
  else:raise AssertionError('missing library accepted')
  out=root/'output';out.mkdir();records=[]
  for kind,n,k in m.LINEARS:
-  for rows in ((1,3,5,16,64) if kind=='head' else m.ROWS):
+  for rows in ((1,3,4,5,16,32,64) if kind=='head' else m.ROWS):
    records.append(dict(event='launch',phase=f'{kind}:m{rows}:n{n}:k{k}',parameters=[dict(index=0,offset=0,size=8,hex='00'*8)]))
  log=out/'cupti-1.jsonl'
  log.write_text('\n'.join(map(json.dumps,records)))
- (out/'workload.json').write_text(json.dumps(dict(pass_=True,shapes=57)))
- result=m.summarize(out);assert result['pass_'] and len(result['launches'])==57
+ (out/'workload.json').write_text(json.dumps(dict(pass_=True,shapes=75)))
+ result=m.summarize(out);assert result['pass_'] and len(result['launches'])==75
+ assert {4,32,2048,4096}.issubset(m.ROWS) and {4,32}.issubset(m.HEAD_ROWS)
  (out/'inventory.json').unlink()
  log.write_text('\n'.join(map(json.dumps,records[:-1])))
  try:m.summarize(out)
