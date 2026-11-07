@@ -699,3 +699,15 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-dependent-text-fetch-native-B64`: {"latency_median_ms":418.41703897807747,"latency_min_ms":416.9510459760204,"latency_max_ms":426.8393950187601}; 128/128 complete HTTP/SSE, five uninstrumented exact repeats, initial request retained; raw `/workspaces/modelos/jobs/perfaudit-text-fetch-perf-20261107-r1/done.json`; runtime/framework0af555e7; no benefit, candidate withdrawn.
 
 - `perfaudit-20261107-row-view-build-r1`: unit passed; full build failed on missing Expert set declarations; no CPU/GPU/perf sample; fixed include before retry; raw `/workspaces/perfaudit/native-2026-11-07/row-view-r1-failure.json`.
+
+- `perfaudit-20261107-existing-stock-short-64`: {"reported_latency_ms":5.44,"minimum_ms":null,"maximum_ms":null,"repeats":null,"statistic":"rounded historical latency; aggregation unavailable"}; complete text HTTP/SSE/TCP frozen setup; accepted different sessions, no rerun; stock source `docs/osdi/plan.md` at dac307db, original raw intervals unavailable; diagnostic.
+
+- `perfaudit-20261107-existing-short-ratio-64`: {"modelos_median_ms":2.2799180005677044,"modelos_min_ms":2.077913988614455,"modelos_max_ms":2.702463010791689,"stock_reported_ms":5.44,"stock_min_ms":null,"stock_max_ms":null,"approx_speedup":2.386050725791642}; complete text HTTP/SSE/TCP frozen setup; accepted different sessions, no rerun; stock source `docs/osdi/plan.md` at dac307db, original raw intervals unavailable; diagnostic.
+
+- `perfaudit-20261107-existing-stock-short-512`: {"reported_latency_ms":8.52,"minimum_ms":null,"maximum_ms":null,"repeats":null,"statistic":"rounded historical latency; aggregation unavailable"}; complete text HTTP/SSE/TCP frozen setup; accepted different sessions, no rerun; stock source `docs/osdi/plan.md` at dac307db, original raw intervals unavailable; diagnostic.
+
+- `perfaudit-20261107-existing-short-ratio-512`: {"modelos_median_ms":5.031843000324443,"modelos_min_ms":4.9283470143564045,"modelos_max_ms":8.534407010301948,"stock_reported_ms":8.52,"stock_min_ms":null,"stock_max_ms":null,"approx_speedup":1.6932165807738133}; complete text HTTP/SSE/TCP frozen setup; accepted different sessions, no rerun; stock source `docs/osdi/plan.md` at dac307db, original raw intervals unavailable; diagnostic.
+
+- `perfaudit-20261107-existing-stock-short-1024`: {"reported_latency_ms":13.76,"minimum_ms":null,"maximum_ms":null,"repeats":null,"statistic":"rounded historical latency; aggregation unavailable"}; complete text HTTP/SSE/TCP frozen setup; accepted different sessions, no rerun; stock source `docs/osdi/plan.md` at dac307db, original raw intervals unavailable; diagnostic.
+
+- `perfaudit-20261107-existing-short-ratio-1024`: {"modelos_median_ms":9.104855998884887,"modelos_min_ms":8.831714978441596,"modelos_max_ms":9.42363598733209,"stock_reported_ms":13.76,"stock_min_ms":null,"stock_max_ms":null,"approx_speedup":1.5112814526320075}; complete text HTTP/SSE/TCP frozen setup; accepted different sessions, no rerun; stock source `docs/osdi/plan.md` at dac307db, original raw intervals unavailable; diagnostic.

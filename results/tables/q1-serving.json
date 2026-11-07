@@ -3,7 +3,7 @@
   "question": "Q1 complete requests",
   "plan": "docs/osdi/plan.md",
   "plan_version": 2,
-  "status": "not_run",
+  "status": "diagnostic",
   "boundary": "HTTP/SSE TCP; text in/out; tokenizer/detokenizer inside measured server; warm engine; exact output gate",
   "required_metrics": [
     "closed_loop",
@@ -13,5 +13,395 @@
     "idle_after_5s",
     "cpu_cost"
   ],
-  "rows": []
+  "rows": [
+    {
+      "id": "perfaudit-20261106-closed-main-64-1-1",
+      "table": "q1-serving",
+      "boundary": "complete text HTTP/SSE TCP, server tokenization/detokenization, exact IDs and final text, successful DONE/per-token streams, upstream one_batch_server, five repeats",
+      "date": "2026-11-06T12:43:11.902149+00:00",
+      "commit": "a885b90824bf721ca6366e281ada0320d4fe2344",
+      "command": [
+        "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/source/serve/eval/job.py",
+        "run",
+        "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "plan_version": 3,
+        "model": "Qwen3-0.6B BF16",
+        "profile": "small: 8 P-core vCPUs, 32768MiB, tap/vhost, local raw virtio-blk cache=none",
+        "quiet_host": false,
+        "framework_commit": "bd30dc5ec7a09bacb58fa0b134f1a302236714f9",
+        "notes": null,
+        "measured_image_source_commit": "a885b90824bf721ca6366e281ada0320d4fe2344"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "setup": "plan-v2 frozen flags; pre-M5 diagnostic; not a final plan table",
+      "values": {
+        "median": 2.2799180005677044,
+        "minimum": 2.077913988614455,
+        "maximum": 2.702463010791689
+      }
+    },
+    {
+      "id": "perfaudit-20261107-existing-stock-short-64",
+      "table": "q1-serving",
+      "boundary": "Complete upstream-client text HTTP/SSE over frozen tap/vhost-net TCP setup, server tokenization/detokenization, warm engine; different sessions accepted by operator quote148; original stock raw intervals not relocated",
+      "date": "2026-11-07T19:29:46.195913+00:00",
+      "commit": "046827e138288170e8a7ca925868fb3eca7d1207",
+      "command": [
+        "record-existing-receipt",
+        "docs/osdi/plan.md",
+        "quote148"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "engine": "sglang-stock",
+        "version": "0.5.23",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "64/1",
+        "batch": 1,
+        "measurement_date": "2026-11-05",
+        "quiet_host": false,
+        "measurement_commit": null,
+        "qualification": "coordinator-accepted historical result; raw token/text gate not re-audited"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/repository/docs/osdi/plan.md",
+          "producer_commit": "dac307db",
+          "kind": "accepted coordinator summary, not original measurement raw data"
+        }
+      ],
+      "status": "current",
+      "setup": "Frozen setup reported stock latency; operator accepts different sessions; original raw receipt/min-max/repeat count currently unavailable",
+      "values": {
+        "reported_latency_ms": 5.44,
+        "minimum_ms": null,
+        "maximum_ms": null,
+        "repeats": null,
+        "statistic": "rounded historical latency; aggregation unavailable"
+      }
+    },
+    {
+      "id": "perfaudit-20261107-existing-short-ratio-64",
+      "table": "q1-serving",
+      "boundary": "Complete upstream-client text HTTP/SSE over frozen tap/vhost-net TCP setup, server tokenization/detokenization, warm engine; different sessions accepted by operator quote148; original stock raw intervals not relocated",
+      "date": "2026-11-07T19:29:46.195913+00:00",
+      "commit": "046827e138288170e8a7ca925868fb3eca7d1207",
+      "command": [
+        "compare-existing-receipts"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "shape": "64/1",
+        "batch": 1,
+        "modelos_row": "perfaudit-20261106-closed-main-64-1-1",
+        "stock_row": "perfaudit-20261107-existing-stock-short-64",
+        "same_session": false,
+        "interleaved": false,
+        "rerun": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/repository/docs/osdi/plan.md",
+          "producer_commit": "dac307db",
+          "kind": "accepted coordinator summary, not original measurement raw data"
+        }
+      ],
+      "status": "current",
+      "setup": "Ratio of rounded accepted stock value to five-repeat ModelOS median; diagnostic, no causal language/OS attribution",
+      "values": {
+        "modelos_median_ms": 2.2799180005677044,
+        "modelos_min_ms": 2.077913988614455,
+        "modelos_max_ms": 2.702463010791689,
+        "stock_reported_ms": 5.44,
+        "stock_min_ms": null,
+        "stock_max_ms": null,
+        "approx_speedup": 2.386050725791642
+      }
+    },
+    {
+      "id": "perfaudit-20261106-closed-main-512-1-1",
+      "table": "q1-serving",
+      "boundary": "complete text HTTP/SSE TCP, server tokenization/detokenization, exact IDs and final text, successful DONE/per-token streams, upstream one_batch_server, five repeats",
+      "date": "2026-11-06T12:43:11.902149+00:00",
+      "commit": "a885b90824bf721ca6366e281ada0320d4fe2344",
+      "command": [
+        "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/source/serve/eval/job.py",
+        "run",
+        "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "plan_version": 3,
+        "model": "Qwen3-0.6B BF16",
+        "profile": "small: 8 P-core vCPUs, 32768MiB, tap/vhost, local raw virtio-blk cache=none",
+        "quiet_host": false,
+        "framework_commit": "bd30dc5ec7a09bacb58fa0b134f1a302236714f9",
+        "notes": null,
+        "measured_image_source_commit": "a885b90824bf721ca6366e281ada0320d4fe2344"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "setup": "plan-v2 frozen flags; pre-M5 diagnostic; not a final plan table",
+      "values": {
+        "median": 5.031843000324443,
+        "minimum": 4.9283470143564045,
+        "maximum": 8.534407010301948
+      }
+    },
+    {
+      "id": "perfaudit-20261107-existing-stock-short-512",
+      "table": "q1-serving",
+      "boundary": "Complete upstream-client text HTTP/SSE over frozen tap/vhost-net TCP setup, server tokenization/detokenization, warm engine; different sessions accepted by operator quote148; original stock raw intervals not relocated",
+      "date": "2026-11-07T19:29:46.195913+00:00",
+      "commit": "046827e138288170e8a7ca925868fb3eca7d1207",
+      "command": [
+        "record-existing-receipt",
+        "docs/osdi/plan.md",
+        "quote148"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "engine": "sglang-stock",
+        "version": "0.5.23",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "512/1",
+        "batch": 1,
+        "measurement_date": "2026-11-05",
+        "quiet_host": false,
+        "measurement_commit": null,
+        "qualification": "coordinator-accepted historical result; raw token/text gate not re-audited"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/repository/docs/osdi/plan.md",
+          "producer_commit": "dac307db",
+          "kind": "accepted coordinator summary, not original measurement raw data"
+        }
+      ],
+      "status": "current",
+      "setup": "Frozen setup reported stock latency; operator accepts different sessions; original raw receipt/min-max/repeat count currently unavailable",
+      "values": {
+        "reported_latency_ms": 8.52,
+        "minimum_ms": null,
+        "maximum_ms": null,
+        "repeats": null,
+        "statistic": "rounded historical latency; aggregation unavailable"
+      }
+    },
+    {
+      "id": "perfaudit-20261107-existing-short-ratio-512",
+      "table": "q1-serving",
+      "boundary": "Complete upstream-client text HTTP/SSE over frozen tap/vhost-net TCP setup, server tokenization/detokenization, warm engine; different sessions accepted by operator quote148; original stock raw intervals not relocated",
+      "date": "2026-11-07T19:29:46.195913+00:00",
+      "commit": "046827e138288170e8a7ca925868fb3eca7d1207",
+      "command": [
+        "compare-existing-receipts"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "shape": "512/1",
+        "batch": 1,
+        "modelos_row": "perfaudit-20261106-closed-main-512-1-1",
+        "stock_row": "perfaudit-20261107-existing-stock-short-512",
+        "same_session": false,
+        "interleaved": false,
+        "rerun": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/repository/docs/osdi/plan.md",
+          "producer_commit": "dac307db",
+          "kind": "accepted coordinator summary, not original measurement raw data"
+        }
+      ],
+      "status": "current",
+      "setup": "Ratio of rounded accepted stock value to five-repeat ModelOS median; diagnostic, no causal language/OS attribution",
+      "values": {
+        "modelos_median_ms": 5.031843000324443,
+        "modelos_min_ms": 4.9283470143564045,
+        "modelos_max_ms": 8.534407010301948,
+        "stock_reported_ms": 8.52,
+        "stock_min_ms": null,
+        "stock_max_ms": null,
+        "approx_speedup": 1.6932165807738133
+      }
+    },
+    {
+      "id": "perfaudit-20261106-closed-main-1024-1-1",
+      "table": "q1-serving",
+      "boundary": "complete text HTTP/SSE TCP, server tokenization/detokenization, exact IDs and final text, successful DONE/per-token streams, upstream one_batch_server, five repeats",
+      "date": "2026-11-06T12:43:11.902149+00:00",
+      "commit": "a885b90824bf721ca6366e281ada0320d4fe2344",
+      "command": [
+        "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/source/serve/eval/job.py",
+        "run",
+        "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "plan_version": 3,
+        "model": "Qwen3-0.6B BF16",
+        "profile": "small: 8 P-core vCPUs, 32768MiB, tap/vhost, local raw virtio-blk cache=none",
+        "quiet_host": false,
+        "framework_commit": "bd30dc5ec7a09bacb58fa0b134f1a302236714f9",
+        "notes": null,
+        "measured_image_source_commit": "a885b90824bf721ca6366e281ada0320d4fe2344"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "setup": "plan-v2 frozen flags; pre-M5 diagnostic; not a final plan table",
+      "values": {
+        "median": 9.104855998884887,
+        "minimum": 8.831714978441596,
+        "maximum": 9.42363598733209
+      }
+    },
+    {
+      "id": "perfaudit-20261107-existing-stock-short-1024",
+      "table": "q1-serving",
+      "boundary": "Complete upstream-client text HTTP/SSE over frozen tap/vhost-net TCP setup, server tokenization/detokenization, warm engine; different sessions accepted by operator quote148; original stock raw intervals not relocated",
+      "date": "2026-11-07T19:29:46.195913+00:00",
+      "commit": "046827e138288170e8a7ca925868fb3eca7d1207",
+      "command": [
+        "record-existing-receipt",
+        "docs/osdi/plan.md",
+        "quote148"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "engine": "sglang-stock",
+        "version": "0.5.23",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "1024/1",
+        "batch": 1,
+        "measurement_date": "2026-11-05",
+        "quiet_host": false,
+        "measurement_commit": null,
+        "qualification": "coordinator-accepted historical result; raw token/text gate not re-audited"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/repository/docs/osdi/plan.md",
+          "producer_commit": "dac307db",
+          "kind": "accepted coordinator summary, not original measurement raw data"
+        }
+      ],
+      "status": "current",
+      "setup": "Frozen setup reported stock latency; operator accepts different sessions; original raw receipt/min-max/repeat count currently unavailable",
+      "values": {
+        "reported_latency_ms": 13.76,
+        "minimum_ms": null,
+        "maximum_ms": null,
+        "repeats": null,
+        "statistic": "rounded historical latency; aggregation unavailable"
+      }
+    },
+    {
+      "id": "perfaudit-20261107-existing-short-ratio-1024",
+      "table": "q1-serving",
+      "boundary": "Complete upstream-client text HTTP/SSE over frozen tap/vhost-net TCP setup, server tokenization/detokenization, warm engine; different sessions accepted by operator quote148; original stock raw intervals not relocated",
+      "date": "2026-11-07T19:29:46.195913+00:00",
+      "commit": "046827e138288170e8a7ca925868fb3eca7d1207",
+      "command": [
+        "compare-existing-receipts"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "shape": "1024/1",
+        "batch": 1,
+        "modelos_row": "perfaudit-20261106-closed-main-1024-1-1",
+        "stock_row": "perfaudit-20261107-existing-stock-short-1024",
+        "same_session": false,
+        "interleaved": false,
+        "rerun": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-2026-11-06-matrix-final-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/repository/docs/osdi/plan.md",
+          "producer_commit": "dac307db",
+          "kind": "accepted coordinator summary, not original measurement raw data"
+        }
+      ],
+      "status": "current",
+      "setup": "Ratio of rounded accepted stock value to five-repeat ModelOS median; diagnostic, no causal language/OS attribution",
+      "values": {
+        "modelos_median_ms": 9.104855998884887,
+        "modelos_min_ms": 8.831714978441596,
+        "modelos_max_ms": 9.42363598733209,
+        "stock_reported_ms": 13.76,
+        "stock_min_ms": null,
+        "stock_max_ms": null,
+        "approx_speedup": 1.5112814526320075
+      }
+    }
+  ],
+  "notes": [
+    "Existing sessions are accepted by operator quote148; no interleaving rerun performed.",
+    "ModelOS figures have five exact repeats and raw receipts. Stock figures are coordinator-accepted rounded historical values; raw min/max/repeat count/gates have not been relocated.",
+    "All other Q1 workloads/engines and quiet-host final pass remain incomplete."
+  ]
 }
