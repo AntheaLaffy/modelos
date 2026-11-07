@@ -722,3 +722,18 @@ GPU-r2 through the existing original-pack/dual-path suite. All-outcome marker
 qualification. Factory key1 and Qwen28-layer graph still remain; no second
 model is inferred from this slot API. FullIQ3S graph/placement and distinct
 model activation remain unfinished M5 work.
+
+
+### Explicit source-slot reader default full gate PASS
+
+core-model-slots-cpu-r2 and GPU-r2 PASS at runtime/frameworkba9dd7df. Unit74
+and code-only build/final18 exports passed. Canonical captured16644/native
+16644 IDs/text, source16644+243, reloads and33 objects each parking direction
+pass. Host86368256B/tree34678149120B sampled peaks, watchdog fallback rather
+than a kernel cgroup limit. Owned snapshot cleanup is recorded by the job.
+This qualifies default Image integration; two different source-slot contracts
+remain host-tested only, and actual distinct-model activation is still open.
+FullIQ3S needs its48-layer GPU/CPU handshake composed on the same Step engine,
+not the old kthread coordinator. The production row dispatcher and shared
+mailbox are already present; owner-driven coordinator CPU Ops and full graph/
+Image binding remain critical-path work. Factory remains key1/Qwen28 today.
