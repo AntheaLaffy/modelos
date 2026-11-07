@@ -543,3 +543,11 @@ bound. Both GPU modes passed 33,288 standard exact tokens/text, each passed
 fenced park/load with 1,214,251,008 tensor bytes moved each way, and HLT also
 passed three reload cycles. The index rows retain these boundaries and link
 all raw measurements, including earlier failed attempts.
+
+- `perfaudit-20261107-retained-weights-captured-B1`: complete HTTP/SSE128/128 170.531077 ms [170.093654, 172.870670], five exact-gated repeats; raw `/workspaces/modelos/jobs/perfaudit-weights-perf-20261107-r4/done.json`, runtime `c84b1f01`, framework `88458411`.
+
+- `perfaudit-20261107-retained-weights-captured-B64`: complete HTTP/SSE128/128 355.045955 ms [351.879729, 368.751292], five exact-gated repeats; raw `/workspaces/modelos/jobs/perfaudit-weights-perf-20261107-r4/done.json`, runtime `c84b1f01`, framework `88458411`.
+
+- `perfaudit-20261107-retained-weights-native-B1`: complete HTTP/SSE128/128 425.672004 ms [425.370612, 554.093057], five exact-gated repeats; raw `/workspaces/modelos/jobs/perfaudit-weights-perf-20261107-r4/done.json`, runtime `c84b1f01`, framework `88458411`.
+
+- `perfaudit-20261107-retained-weights-native-B64`: complete HTTP/SSE128/128 1661.501568 ms [1660.419895, 1670.482605], five exact-gated repeats; raw `/workspaces/modelos/jobs/perfaudit-weights-perf-20261107-r4/done.json`, runtime `c84b1f01`, framework `88458411`.
