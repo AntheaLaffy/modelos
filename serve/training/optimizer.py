@@ -86,7 +86,14 @@ def run(config, output):
         lambda packed: pointwise_step(packed, settings, 2), fullgraph=True, dynamic=False
     )
     artifact = None
-    with compiler_config.patch(emulate_precision_casts=True, compile_threads=1):
+    # Export needs Triton's CompiledKernel (cubin/metadata), rather than the
+    # host-only static/fast launch wrappers. GPU arithmetic is unchanged.
+    with compiler_config.patch(
+        emulate_precision_casts=True,
+        compile_threads=1,
+        use_static_cuda_launcher=False,
+        use_fast_triton_launcher=False,
+    ):
         with safe_open(mode["snapshot"], framework="pt", device="cpu") as snapshot:
             for layer in range(28):
                 for target in ("q", "v"):

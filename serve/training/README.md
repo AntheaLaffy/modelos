@@ -122,3 +122,11 @@ packed tensor ranges and retains semantic byte offsets, never CUDA addresses.
 Generated cubin, Triton source and shape/ABI descriptions are saved before
 validation so a failed export can be diagnosed without another compilation.
 Raw failure: `/workspaces/modelos/jobs/uefi-training-optimizer-prepare-gpu-r1/done.json`.
+
+The second AdamW preparation failed because the pinned TorchInductor default
+returns `StaticallyLaunchedCudaKernel`, which has no `.asm` export interface.
+The export compilation now selects the supported Triton launcher and disables
+the fast host launcher so it can retain the underlying `CompiledKernel` cubin,
+metadata and semantic arguments. This changes host export only; the update
+algorithm and predeclared numeric gate remain unchanged. Raw failure:
+`/workspaces/modelos/jobs/uefi-training-optimizer-prepare-gpu-r2/done.json`.
