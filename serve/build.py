@@ -88,11 +88,26 @@ source_path = Path(a.linux_source or "/workspaces/modelos/sources/linux").resolv
 source_path.parent.mkdir(parents=True, exist_ok=True)
 source_lock = (source_path.parent / ("." + source_path.name + "-build.lock")).open("a")
 fcntl.flock(source_lock, fcntl.LOCK_EX)
+# The role wake protocol is maintained in the one ModelOS repository. Apply
+# its source patch only under the existing source lock; an interrupted build's
+# identical patch can be reversed before checking the pinned dependency.
+role_patch = REPO / "kernel/role/idle.patch"
+
+def restore_role_source():
+    if source_path.exists() and subprocess.run(
+        ["git", "-C", str(source_path), "apply", "--reverse", "--check", str(role_patch)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    ).returncode == 0:
+        run(["git", "-C", source_path, "apply", "--reverse", role_patch])
+
+restore_role_source()
 SRC = source_tree(
     a.linux_source or Path("/workspaces/modelos/sources/linux"),
     pins,
     explicit=a.linux_source is not None,
 )
+run(["git", "-C", SRC, "apply", role_patch])
+atexit.register(restore_role_source)
 # Both consumers share the owner ABI and the paired producer's owned resources.
 (GPU / "generic-engine.h").write_text('#include "' + str(REPO / "serve/gpu-l1/generic/engine.h") + '"\n')
 (GPU / "core.h").write_text((REPO / "serve/core/core.h").read_text())
@@ -268,6 +283,8 @@ run(
     ]
 )
 build_client(OUT / "client")
+restore_role_source()
+atexit.unregister(restore_role_source)
 oracle = Path("/workspaces/hw/eval-image/text-reference.json")
 # The prepared reference predates the complete provenance schema. Preserve its
 # known origin and disclose missing worker/configuration pins, rather than
@@ -311,6 +328,7 @@ receipt.write_text(
             native_kernel=native,
             native_model=model,
             nic_firmware=nic_firmware,
+            role_source_patch=str(role_patch),
             linux=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=SRC, text=True).strip(),
         ),
         indent=2,

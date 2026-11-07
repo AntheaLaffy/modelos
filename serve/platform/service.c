@@ -5,7 +5,38 @@ int modelos_serve_prepare(void);
 int modelos_serve_worker(unsigned);
 int mos_native_fixture_run(void);
 bool role_has_gpu;
+/* The suite selects a spin control in the same Image through QEMU fw_cfg.
+ * It works with either firmware or direct boot; no production boot option. */
+static void test_select(u16 key) { asm volatile("outw %0,%1"::"a"(key),"Nd"((u16)0x510)); }
+static u32 test_read(unsigned bytes) {
+    u32 value=0;
+    while(bytes--)value=(value<<8)|role_in(0x511);
+    return value;
+}
+static void idle_test_control(void) {
+    test_select(0);
+    if(test_read(4)!=0x51454d55)return; /* QEMU */
+    test_select(0x19);
+    u32 files=test_read(4);
+    if(files>256)return;
+    for(unsigned i=0;i<files;i++){
+        u32 bytes=test_read(4);
+        u16 key=test_read(2);
+        test_read(2);
+        char name[56];
+        for(unsigned j=0;j<sizeof(name);j++)name[j]=role_in(0x511);
+        if(memcmp(name,"opt/modelos/idle-test",sizeof("opt/modelos/idle-test")))continue;
+        test_select(key);
+        unsigned mode=test_read(1);
+        if(bytes!=1||(mode!='1'&&mode!='2'))role_panic("ROLE_IDLE_TEST_INVALID\n");
+        extern bool role_idle_test,role_idle_test_spin;
+        role_idle_test=true;role_idle_test_spin=mode=='2';
+        pr_info("ROLE_IDLE_MODE spin=%u vector=0xf1\n",role_idle_test_spin);
+        return;
+    }
+}
 void __noreturn role_service(void) {
+    idle_test_control();
     u64 start = role_now_ns(), stage = start, end;
     for (u32 bdf = 0; bdf < 65536; bdf++)
         if (role_cfg_read(bdf, 0) == 0x2b8510deU) {

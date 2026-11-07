@@ -1,0 +1,137 @@
+--- a/drivers/modelos-net/poll.c
++++ b/drivers/modelos-net/poll.c
+@@ -175,8 +175,10 @@
+  error=queue_init(0);if(error)goto failed;
+  error=queue_init(1);if(error)goto failed;
+  error=role_nic_msix_prepare(nic);if(error)goto failed;
+- writew(0,&common->queue_select);writew(0,&common->queue_msix_vector);
+- if(readw(&common->queue_msix_vector)!=0){error=-ENOTSUPP;goto failed;}
++ for(unsigned queue=0;queue<2;queue++){
++  writew(queue,&common->queue_select);writew(0,&common->queue_msix_vector);
++  if(readw(&common->queue_msix_vector)!=0){error=-ENOTSUPP;goto failed;}
++ }
+  dma_wmb();status(VIRTIO_CONFIG_S_ACKNOWLEDGE|VIRTIO_CONFIG_S_DRIVER|VIRTIO_CONFIG_S_FEATURES_OK|VIRTIO_CONFIG_S_DRIVER_OK);
+  ready=true;kick(0);
+  pr_info("MODELOS_POLL_NET ready=1 mac=%pM rx=%u tx=%u irq=0 netdev=0\n",mac,queues[0].ring.num,queues[1].ring.num);return 0;
+@@ -257,8 +259,8 @@
+ {
+  struct poll_queue *rx=&queues[0],*tx=&queues[1];
+  mos_nic_flush();
+- WRITE_ONCE(rx->ring.avail->flags,0);dma_wmb();writel(0,role_msix_table+3);
++ WRITE_ONCE(rx->ring.avail->flags,0);WRITE_ONCE(tx->ring.avail->flags,0);dma_wmb();writel(0,role_msix_table+3);
+  if(rx->used!=le16_to_cpu(READ_ONCE(rx->ring.used->idx))||tx->used!=le16_to_cpu(READ_ONCE(tx->ring.used->idx)))return 0;
+  return 1;
+ }
+-void role_nic_disarm(void){writel(1,role_msix_table+3);WRITE_ONCE(queues[0].ring.avail->flags,cpu_to_le16(VRING_AVAIL_F_NO_INTERRUPT));}
++void role_nic_disarm(void){writel(1,role_msix_table+3);WRITE_ONCE(queues[0].ring.avail->flags,cpu_to_le16(VRING_AVAIL_F_NO_INTERRUPT));WRITE_ONCE(queues[1].ring.avail->flags,cpu_to_le16(VRING_AVAIL_F_NO_INTERRUPT));}
+--- a/init/modelos_role/runtime.c
++++ b/init/modelos_role/runtime.c
+@@ -21,10 +21,28 @@
+ } __attribute__((aligned(64)));
+ static struct role_mailbox mailboxes[ROLE_MAX_CPUS];
+ static u8 apic_ids[ROLE_MAX_CPUS];
++bool role_idle_test_spin,role_idle_test;
++static unsigned idle_test_worker;
++static bool idle_test_woke;
++static unsigned owner_sleeping;
+ static bool deadline_timer;
+ static u64 apic_timer_hz;
+ static u32 apic_read(unsigned reg){return *(volatile u32 *)role_va(0xfee00000+reg);}
+ static void apic_write(unsigned reg,u32 value){*(volatile u32 *)role_va(0xfee00000+reg)=value;}
++static void wake_cpu(unsigned cpu)
++{
++ while(apic_read(0x300)&(1<<12))role_pause();
++ apic_write(0x310,(u32)apic_ids[cpu]<<24);apic_write(0x300,0xf1);
++}
++/* A retained CPU role polls while the owner is busy, parks only when the
++ * whole owner is quiescent. The same post/park fences cover both transitions. */
++static void owner_resume(void)
++{
++ __atomic_store_n(&owner_sleeping,0,__ATOMIC_RELEASE);
++ __atomic_thread_fence(__ATOMIC_SEQ_CST);
++ for(unsigned cpu=1;cpu<role_cpus;cpu++)
++  if(mailboxes[cpu].role==ROLE_CPU&&__atomic_load_n(&mailboxes[cpu].sleeping,__ATOMIC_ACQUIRE))wake_cpu(cpu);
++}
+ void role_puts(const char *s){while(*s){while(!(role_in(0x3fd)&32))role_pause();role_out(0x3f8,*s++);}}
+ void role_hex(u64 n){char out[19]="0x0000000000000000";int i;for(i=17;i>=2;i--){out[i]="0123456789abcdef"[n&15];n>>=4;}role_puts(out);}
+ static unsigned fault_print;
+@@ -90,14 +108,17 @@
+    else if(m->operation==3&&m->role==ROLE_CPU)((void (*)(void *))m->source)((void *)m->destination);
+    else role_runtime_fault();
+    __atomic_store_n(&m->done,posted,__ATOMIC_RELEASE);
+-  }else if(m->role==ROLE_CPU){
++   __atomic_thread_fence(__ATOMIC_SEQ_CST);
++   if(__atomic_load_n(&owner_sleeping,__ATOMIC_ACQUIRE))wake_cpu(0);
++  }else if(m->role==ROLE_CPU&&!__atomic_load_n(&owner_sleeping,__ATOMIC_ACQUIRE)){
+    role_pause();
+   }else{
+    /* Publish idle intent before rechecking the mailbox. Paired sequential
+     * fences in post/park prohibit both sides missing the other's store. */
+    __atomic_store_n(&m->sleeping,1,__ATOMIC_RELEASE);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+-   if(__atomic_load_n(&m->posted,__ATOMIC_ACQUIRE)==__atomic_load_n(&m->done,__ATOMIC_RELAXED))
++   if(__atomic_load_n(&m->posted,__ATOMIC_ACQUIRE)==__atomic_load_n(&m->done,__ATOMIC_RELAXED)&&
++      (m->role!=ROLE_CPU||__atomic_load_n(&owner_sleeping,__ATOMIC_ACQUIRE)))
+     asm volatile("sti; hlt; cli":::"memory");
+    __atomic_store_n(&m->sleeping,0,__ATOMIC_RELEASE);
+   }
+@@ -110,7 +131,7 @@
+  struct acpi_header *madt=acpi_find();
+  if(!madt){role_puts("ROLE_NO_MADT\n");role_halt();}
+  memcpy(role_va(0x8000),role_ap_begin,role_ap_end-role_ap_begin);
+- unsigned i;u8 bsp=apic_read(0x20)>>24;
++ unsigned i;u8 bsp=apic_read(0x20)>>24;apic_ids[0]=bsp;
+  for(i=44;i+2<=madt->len;){
+   u8 *e=(u8 *)madt+i;if(e[1]<2||i+e[1]>madt->len)break;
+   if(e[0]==0&&e[1]>=8&&(*(u32 *)(e+4)&1)&&e[3]!=bsp&&role_cpus<ROLE_MAX_CPUS){
+@@ -165,8 +186,7 @@
+  __atomic_store_n(&m->posted,seq+1,__ATOMIC_RELEASE);
+  __atomic_thread_fence(__ATOMIC_SEQ_CST);
+  if(__atomic_load_n(&m->sleeping,__ATOMIC_ACQUIRE)){
+-  while(apic_read(0x300)&(1<<12))role_pause();
+-  apic_write(0x310,(u32)apic_ids[cpu]<<24);apic_write(0x300,0xf1);
++  wake_cpu(cpu);
+  }
+  return 0;
+ }
+@@ -234,8 +254,24 @@
+ {
+  asm volatile("cli":::"memory");
+  u64 now=role_now_ns(),begin=role_tsc();
+- if(deadline_ns<=now)return 0;
++ extern bool role_has_gpu;
++ if(role_idle_test&&!role_has_gpu&&role_cpus>1){
++  /* Keep CPU1 available for the fixture's text helper. Its boundary Move
++   * probes temporarily borrow CPUs2..N and return them, so reacquire only
++   * while the owner is quiet, after those synchronous probes finish. */
++  unsigned worker=role_cpus-1;
++  if(mailboxes[worker].role!=ROLE_CPU&&role_reconfigure(worker,ROLE_CPU,role_next_boundary()))role_runtime_fault();
++  if(!idle_test_worker){
++   idle_test_worker=worker;
++   role_puts("ROLE_IDLE_TEST retained_worker=");role_hex(worker);role_puts("\n");
++  }
++ }
++ if(role_idle_test_spin||deadline_ns<=now)return 0;
+  if(!role_nic_arm()){role_nic_disarm();return 0;}
++ __atomic_store_n(&owner_sleeping,1,__ATOMIC_RELEASE);
++ __atomic_thread_fence(__ATOMIC_SEQ_CST);
++ for(unsigned cpu=1;cpu<role_cpus;cpu++)
++  if(!role_cpu_done(cpu)){owner_resume();role_nic_disarm();return 0;}
+  u32 low,high;
+  /* No periodic clock: program an absolute one-shot only for a TCP deadline. */
+  if(deadline_ns!=~0UL){
+@@ -257,7 +293,13 @@
+  if(deadline_timer){low=high=0;asm volatile("wrmsr"::"c"(0x6e0),"a"(low),"d"(high));}
+  else apic_write(0x380,0);
+  apic_write(0x320,0x10000);
+- role_nic_disarm();return role_tsc()-begin;
++ owner_resume();role_nic_disarm();
++ if(idle_test_worker&&!idle_test_woke){
++  static u64 source=0x49444c4557414b45UL,target;
++  if(role_cpu_copy(idle_test_worker,role_pa(&source),role_pa(&target),sizeof(source),role_next_boundary())||source!=target)role_runtime_fault();
++  idle_test_woke=true;role_puts("ROLE_IDLE_RETAINED_WAKE_PASS\n");
++ }
++ return role_tsc()-begin;
+ }
+ 
+ /* Boot-only device cache attributes. A doorbell and framebuffer can share
