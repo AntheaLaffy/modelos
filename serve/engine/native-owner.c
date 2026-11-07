@@ -24,6 +24,10 @@ extern int mos_gpu_kv(u32,u64 *,u64 *);
 #define SOURCE_STORAGE_SLOTS SOURCE_KV_SLOTS
 #endif
 #define SOURCE_SEQUENCE 1152U
+#define SOURCE_ATTN_INDICES 4096U
+#define SOURCE_ATTN_SPLITS (SOURCE_ATTN_INDICES+64U*SOURCE_SEQUENCE*8U)
+#define SOURCE_ATTN_UNEVEN (SOURCE_ATTN_SPLITS+4096U)
+#define SOURCE_ATTN_BYTES (SOURCE_ATTN_UNEVEN+4096U)
 struct source_object {struct mos_object_id id;u64 physical,bytes,va,map;u32 tier;bool allocated,mapped;};
 struct source_program {struct source_object object;struct mos_native_prepared entry;u8 bank[2048];bool ready;};
 /* Immutable producer descriptors belong to an Image, not to the device or
@@ -51,6 +55,8 @@ struct source_instance {
     struct mos_native_windows windows;
     struct mos_native_channel channel;
     u64 lease,next_va,ticket;
+    u64 attention_metadata;
+    u32 indices_used;
     u64 va_lease,va_base,va_bytes;
     struct source_object weights,kv,scratch,frames,frame_input,metadata,image,local,move_guard,staging;
     u64 move_va,move_alias,move_ticket,move_bytes,move_started;
@@ -238,10 +244,10 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
             rc=mos_native_pushbuffer_with_windows(bank_va+2048,&model->windows,push+cursor);if(rc)return rc;
             cursor+=14;
         }
-        /* Source metadata/argmax write owner RAM; private KV may be parked
-         * there too. All other forward outputs live in owned GPU objects.
-         * Roots/copy boundaries retain their original system ordering. */
-        model->chain_system=op->role==MOS_NATIVE_METADATA_ROLE || op->role==MOS_NATIVE_ARGMAX_ROLE ||
+        /* Split metadata now writes GPU scratch; argmax still writes owner
+         * RAM and private KV may be parked there too. Roots/copy boundaries
+         * retain their original system ordering. */
+        model->chain_system=op->role==MOS_NATIVE_ARGMAX_ROLE ||
             (op->role==MOS_NATIVE_KV_ROLE && model->kv.allocated && !model->kv.tier);
         if(model->profile_step)source_profile_qmd(model,frame,op->role,(u32 *)(bank+2048));
         model->chain_frame=frame;model->chainable=!l.local_bytes;model->frames_used++;
@@ -318,6 +324,31 @@ static int source_copy_sync(struct source_instance *model,u64 from,u64 to,u32 by
     u64 end=role_now_ns()+10ULL*1000000000;
     while((rc=source_poll_stream(model))==0) {if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();}
     return rc==1?0:rc;
+}
+/* Hot attention indices and GPU-generated split metadata stay in existing
+ * cached scratch. CPU keeps the causal staging records and uploads only the
+ * live prefix once per Step, instead of every attention CTA rereading RAM.
+ * Uploads precede forward kernels through the same real stream dependencies.
+ * No extra object or serving path; scratch moves only while fully drained. */
+static int source_attention_forward(struct source_instance *model,struct mos_native_forward *f) {
+    if(!model->attention_metadata || !model->scratch.mapped || !model->scratch.tier ||
+       model->attention_metadata<model->scratch.va ||
+       model->attention_metadata-model->scratch.va>model->scratch.bytes ||
+       SOURCE_ATTN_BYTES>model->scratch.bytes-(model->attention_metadata-model->scratch.va) ||
+       !model->count || model->count>64 || model->indices_used>64U*SOURCE_SEQUENCE)return -EINVAL;
+    *f=model->forward;
+    f->indptr=model->attention_metadata;
+    f->indices=model->attention_metadata+SOURCE_ATTN_INDICES;
+    f->splits=model->attention_metadata+SOURCE_ATTN_SPLITS;
+    f->uneven=model->attention_metadata+SOURCE_ATTN_UNEVEN;
+    struct mos_native_model_op copy={.kind=1,.source=model->forward.indptr,
+        .destination=f->indptr,.copy_bytes=(model->count+1)*4};
+    int rc=source_emit(model,&copy);if(rc)return rc;
+    if(model->indices_used) {
+        copy.source=model->forward.indices;copy.destination=f->indices;copy.copy_bytes=model->indices_used*8;
+        rc=source_emit(model,&copy);if(rc)return rc;
+    }
+    return 0;
 }
 #include "native-relocation.c"
 static int source_image_acquire(struct source_instance *model) {
@@ -552,6 +583,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     SOURCE_BUFFER(mid,64ULL*16*8*128*4);SOURCE_BUFFER(lse,64ULL*16*8*4);
     SOURCE_BUFFER(partial,(u64)SOURCE_ROWS*1024*8*2);SOURCE_BUFFER(selected,64*2048);
     SOURCE_BUFFER(logits,64*151936*2);SOURCE_BUFFER(logits_f32,64*151936*4);SOURCE_BUFFER(counters,4096);
+    model->attention_metadata=source_scratch(model,&cursor,SOURCE_ATTN_BYTES);if(!model->attention_metadata)return -ENOSPC;
     pr_info("M6_NATIVE_MODEL_CAPACITY rows=%u scratch_used=%llu scratch_owned=%llu kv_owned=%llu local_owned=%llu\n",
         SOURCE_ROWS,cursor,model->scratch.bytes,model->kv.bytes,model->local.bytes);
     pr_info("M6_NATIVE_WEIGHT_POLICY initial_tier=0 serving_tier=1 bytes=%llu stable_va=%llx\n",
@@ -682,7 +714,7 @@ static int source_submit(struct source_instance *model,u32 phase,u32 count,const
     }
     int rc=source_take_channel(model);if(rc)return rc;
     rc=source_reset_stream(model);if(rc)return rc;
-    f->rows=rows;f->outputs=count;f->phase=phase;
+    f->rows=rows;f->outputs=count;f->phase=phase;model->indices_used=index;
     /* Reused upstream multi-CTA argmax counters are inputs, not completion
      * fences. Never clear them while a preceding Step can still write them. */
     memset(source_meta_cpu(model,f->counter_zero),0,4096);

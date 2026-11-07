@@ -20,7 +20,9 @@ static int source_compute_post(struct source_instance *model) {
     model->profile_step=model->profiling && model->forward.phase==1;
     u64 begin=model->profile_step?role_now_ns():0;
     int rc=source_reset_stream(model);if(rc)return rc;
-    rc=mos_native_model_forward(&model->forward,model->last,model->count,model,source_emit);
+    struct mos_native_forward forward;
+    rc=source_attention_forward(model,&forward);if(rc){model->ops=0;return rc;}
+    rc=mos_native_model_forward(&forward,model->last,model->count,model,source_emit);
     if(rc){model->ops=0;return rc;}
     model->profile_timestamp=false;
     if(begin) {

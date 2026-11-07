@@ -89,7 +89,7 @@ int mos_role_object_location(struct mos_object_id id,u64 *address,u64 *bytes,u32
 static u8 *copy_address(u64 va,u32 bytes) {
     if(moving && va>=moving->va && va-moving->va<=moving->bytes && bytes<=moving->bytes-(va-moving->va))
         return (moving_committed?move_to:move_from)+va-moving->va;
-    struct source_object *storage[]={&channel_model->frames,&channel_model->frame_input};
+    struct source_object *storage[]={&channel_model->frames,&channel_model->frame_input,&channel_model->metadata,&channel_model->scratch};
     for(unsigned i=0;i<ARRAY_SIZE(storage);i++) {
         struct source_object *o=storage[i];
         if(va>=o->va && va-o->va<=o->bytes && bytes<=o->bytes-(va-o->va))
@@ -103,7 +103,10 @@ static u8 *copy_address(u64 va,u32 bytes) {
 }
 int mos_native_model_forward(const struct mos_native_forward *f,const uint32_t *last,size_t n,
                             void *context,int (*emit)(void *,const struct mos_native_model_op *)) {
-    assert(context==channel_model && f==&channel_model->forward);
+    assert(context==channel_model && f!=&channel_model->forward);
+    assert(f->ids==channel_model->forward.ids && f->tokens==channel_model->forward.tokens);
+    assert(f->indptr==channel_model->attention_metadata && f->indices==channel_model->attention_metadata+SOURCE_ATTN_INDICES);
+    assert(f->splits==channel_model->attention_metadata+SOURCE_ATTN_SPLITS && f->uneven==channel_model->attention_metadata+SOURCE_ATTN_UNEVEN);
     assert(f->rows>0 && n==f->outputs && last[n-1]==f->rows-1);
     if(forward_error)return forward_error;
     struct mos_native_model_op op={.kind=1,.source=0x4200000000,.destination=0x4300000000,.copy_bytes=8};
@@ -158,7 +161,10 @@ static u64 initialize_test_instance(struct source_instance *model,u64 base) {
     model->frames=(struct source_object){.allocated=true,.mapped=true,.tier=1,
         .physical=(uintptr_t)calloc(1,(uint64_t)SOURCE_FRAMES*SOURCE_FRAME_BYTES),
         .va=base+(2ULL<<30),.bytes=(uint64_t)SOURCE_FRAMES*SOURCE_FRAME_BYTES};
-    assert(model->metadata.physical && model->frames.physical && model->frame_input.physical);
+    model->scratch=(struct source_object){.allocated=true,.mapped=true,.tier=1,
+        .physical=(uintptr_t)calloc(1,SOURCE_ATTN_BYTES),.va=base+(3ULL<<30),.bytes=SOURCE_ATTN_BYTES};
+    model->attention_metadata=model->scratch.va;
+    assert(model->metadata.physical && model->frames.physical && model->frame_input.physical && model->scratch.physical);
     uint64_t cursor=model->metadata.va;
     f->ids=cursor;cursor+=4096;f->positions=cursor;cursor+=4096;f->slots=cursor;cursor+=4096;
     f->lengths=cursor;cursor+=4096;f->indptr=cursor;cursor+=4096;f->indices=cursor;cursor+=4096;f->tokens=cursor;cursor+=4096;f->counter_zero=cursor;cursor+=4096;f->qo=cursor;cursor+=4096;
@@ -223,8 +229,8 @@ static void instance_states(void) {
     completion=1;assert(source_poll(a,&out)==1 && out==101 && a->positions[0]==3);
     assert(source_release(a,&wa)==0 && b->reserved_slots==4 && b->slot[0][0]);
     assert(source_release(b,&wb)==0 && !channel_held);
-    free(role_va(a->metadata.physical));free(role_va(a->frames.physical));free(role_va(a->frame_input.physical));free(a);
-    free(role_va(b->metadata.physical));free(role_va(b->frames.physical));free(role_va(b->frame_input.physical));free(b);
+    free(role_va(a->scratch.physical));free(role_va(a->metadata.physical));free(role_va(a->frames.physical));free(role_va(a->frame_input.physical));free(a);
+    free(role_va(b->scratch.physical));free(role_va(b->metadata.physical));free(role_va(b->frames.physical));free(role_va(b->frame_input.physical));free(b);
     channel_model=NULL;completion=posts=0;
 }
 /* Structural owner test only; actual QMD encodings have independent Rust
@@ -253,16 +259,16 @@ static void adjacent_compute_dependencies(void) {
     assert(source_emit(model,&kernel)==0 && model->words==106 && chained==3);
     assert(source_reset_stream(model)==0 && !model->chainable);
     assert(source_emit(model,&kernel)==0 && model->words==14 && chained==3);
-    /* A RAM-writing metadata producer keeps the consumer SYS barrier.
-     * The same rule applies to an actually RAM-resident private KV object. */
+    /* GPU split metadata uses a device barrier; RAM-resident private KV
+     * still requires a system barrier. Argmax retains system visibility. */
     for(unsigned i=0;i<2;i++) {
         unsigned role=i?MOS_NATIVE_KV_ROLE:MOS_NATIVE_METADATA_ROLE;
         model->program[role]=model->program[0];
         model->kv.allocated=true;model->kv.tier=0;
         assert(source_reset_stream(model)==0);
-        kernel.role=role;assert(source_emit(model,&kernel)==0 && model->chain_system);
+        kernel.role=role;assert(source_emit(model,&kernel)==0 && model->chain_system==(bool)i);
         kernel.role=0;assert(source_emit(model,&kernel)==0);
-        assert((((u32 *)(source_frame(model,1)+2048))[19]>>16&3)==1);
+        assert((((u32 *)(source_frame(model,1)+2048))[19]>>16&3)==(i?1:3));
     }
     /* Profiling uses its own second release; release0/dependencies stay real.
      * Missing/out-of-order/stale records must reject the whole diagnostic Step. */
@@ -287,7 +293,7 @@ static void adjacent_compute_dependencies(void) {
     model->profile_step=false;assert(source_reset_stream(model)==0 && source_emit(model,&kernel)==0);
     assert(!(((u32 *)(source_frame(model,0)+2048))[9]>>16));
     compute_mock=false;copy_count=0;
-    free(role_va(model->metadata.physical));free(role_va(model->frames.physical));
+    free(role_va(model->scratch.physical));free(role_va(model->metadata.physical));free(role_va(model->frames.physical));
     free(role_va(model->frame_input.physical));free(model);
 }
 static void instance_mapping_bounds(void) {
@@ -408,7 +414,7 @@ int main(void) {
     forward_error=-ENOSPC;
     assert(source_submit(&source_model,0,1,&w)==-ENOSPC && posts==0 && !source_model.pending);
     assert(source_model.positions[0]==0);
-    forward_error=0;
+    forward_error=0;copy_count=0; /* Discard mock records from the unposted failed Step. */
     assert(source_submit(&source_model,0,1,&w)==0 && posts==1 && source_model.pending);
     assert(source_drop_channel(&source_model)==-EBUSY && channel_held);
     uint32_t *indptr=source_meta_cpu(&source_model,f->indptr);uint64_t *indices=source_meta_cpu(&source_model,f->indices);
@@ -430,6 +436,11 @@ int main(void) {
     assert(f->phase==1 && f->rows==1 && f->outputs==1);
     assert(indptr[0]==0 && indptr[1]==4);
     for(unsigned i=0;i<4;i++)assert(indices[i]==source_model.slot[0][i]);
+    /* Upload exactly the current causal index prefix, not reserved capacity.
+     * Split outputs stay device-local and must not be overwritten by CPU. */
+    assert(copies[0].source==f->indptr && copies[0].destination==source_model.attention_metadata && copies[0].bytes==8);
+    assert(copies[1].source==f->indices && copies[1].destination==source_model.attention_metadata+SOURCE_ATTN_INDICES && copies[1].bytes==32);
+    assert(source_model.indices_used==4);
     assert(source_model.profile_step && source_submit(&source_model,1,1,&w)==-EBUSY && source_model.profile_step);
     completion=1;assert(source_poll(&source_model,out)==1 && source_model.positions[0]==4);
     /* A host mock cannot qualify device clocks; never report its zero clock
@@ -500,6 +511,7 @@ int main(void) {
     assert(source_release(&source_model,&w)==-EBUSY);
     for(unsigned j=0;j<2;j++)free(role_va(objects[j]->physical));
     free(role_va(source_model.move_guard.physical));
+    free(role_va(source_model.scratch.physical));
     free(role_va(source_model.frames.physical));free(role_va(source_model.frame_input.physical));free(role_va(source_model.metadata.physical));
     puts("NATIVE_OWNER_HOST_PASS independent Instance state and serialized channel handoff; causal indices, failed staging, KV admission, pending ownership and exact ticket retirement; no GPU arithmetic");
 }
