@@ -57,7 +57,10 @@ def prepare(output, model):
     for name in ("config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"):
         os.link(model / name, output / "model" / name)
         pins[name] = str(output / "model" / name)
+    from serve.eval.result import source_identity
+
     meta = dict(
+        producer_commit=source_identity()["commit"],
         settings=settings,
         model_files=pins,
         runtime_files=runtime_files(),
@@ -269,7 +272,8 @@ def run(config, output):
         cuda=torch.version.cuda, gpu=torch.cuda.get_device_name(),
         adapter_modules=[m.name for m in adapters], trainable_parameters=sum(p.numel() for p in params.values()),
         kernel_launches=len(launches), kernel_classes=len({x["name"] for x in launches}),
-        input_manifest=config["manifest"], model_files=meta["model_files"],
+        input_manifest=config["manifest"], input_producer_commit=meta.get("producer_commit"),
+        model_files=meta["model_files"],
         artifacts={name: str(output / name) for name in
                    ("initial.safetensors", "final.safetensors", "step.safetensors", "step-trace.json", "kernels.json")},
     )

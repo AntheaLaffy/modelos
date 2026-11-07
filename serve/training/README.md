@@ -22,10 +22,22 @@ Each loss is measured before that Step's update, on the same input/labels.
 The second Step is profiled with CUDA launch geometry and operator input
 shapes; its LoRA activations, gradients and AdamW before/after tensors are
 retained in safetensors. Initial/final adapters and the actual trace are
-hash-pinned outputs. Capture is learning evidence, not a runtime program.
+retained outputs named by their fixed paths and producing commit. Capture is learning evidence, not a runtime program.
 The GPU job continues the normal CPU and retained serving gates; success
 qualifies a PyTorch reference, not ModelOS training.
 
 Before running either curve, the per-Step acceptance tolerance is fixed at
 `abs(native_loss - torch_loss) <= 0.03 + 0.01 * abs(torch_loss)`, all 8 Steps.
 No ModelOS curve or backward/optimizer kernel comparison exists yet.
+
+
+The retained stock component in `train-reference-r1` completed all eight Steps
+at source `4747a4a9`. Losses before each update were
+2.895362, 1.922902, 1.407990, 1.009454, 0.704218, 0.462717, 0.312245, 0.241241.
+There are 1,146,880 trainable BF16 parameters in 56 adapter modules. The
+second Step recorded 7,900 kernel launches and 78 distinct kernel names,
+with shapes in `training-reference/data/kernels.json`. Its enclosing GPU
+suite failed later on a historical Python module import. The reference
+component passed; the complete job and ModelOS training did not.
+The original loss tolerance remains unchanged. No native loss curve is
+available yet.
