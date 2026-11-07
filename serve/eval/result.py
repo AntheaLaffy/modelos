@@ -94,7 +94,7 @@ def save(path, result):
 def index_row(path, table="conformance"):
     """Return, never commit, the small metadata row; raw responses stay local."""
     path = Path(path).resolve()
-    row = json.loads(path.read_text())
+    row = path_metadata(json.loads(path.read_text()))
     return {
         "id": path.parent.name,
         "table": table,
