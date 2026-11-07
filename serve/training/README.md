@@ -267,3 +267,12 @@ retained free-space floor to 50 GB at 16:45 UTC; the continuation reuses this
 accepted Image and CPU result, reserving 50 GB plus snapshot headroom. Raw:
 `/workspaces/modelos/jobs/uefi-training-lora-pointwise-native-cpu-r1/done.json`,
 `/workspaces/uefi/training-lora-pointwise-native-r1.log`.
+
+Native scale/add continuation r2 passes all 56 projections with maximum
+absolute error 0, byte-exact with the identical CUDA binary. All 728 training
+components and the complete GPU suite pass (Image `2525b0d4`, framework
+`e4031736`). Actual native delta transport and compute/MMU retirement are
+checked. Raw receipt:
+`/workspaces/modelos/jobs/uefi-training-lora-pointwise-native-gpu-r2/done.json`.
+The base projection is still retained stock input; the complete training
+forward/backward Job and eight native losses remain open.
