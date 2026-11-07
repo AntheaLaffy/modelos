@@ -251,6 +251,26 @@ impl<const R: usize> AddressReservations<R> {
         self.leases[index] = Some(lease);
         Ok(lease)
     }
+    /// Preserve a compiled Image address inside an explicitly admitted domain.
+    /// Metadata only: the page-table writer must separately reject live PTEs.
+    pub fn reserve_at(&mut self, range: Range, alignment: u64) -> Result<AddressLease> {
+        if !alignment.is_power_of_two() || range.address & (alignment - 1) != 0 {
+            return Err(Error::Invalid);
+        }
+        let index = self.leases.iter().position(Option::is_none).ok_or(Error::Capacity)?;
+        let ticket = self.next.checked_add(1).ok_or(Error::Capacity)?;
+        self.ranges.reserve(range)?;
+        let lease = AddressLease { ticket, range };
+        self.next = ticket;
+        self.leases[index] = Some(lease);
+        Ok(lease)
+    }
+    pub fn covering(&self, range: Range) -> Result<AddressLease> {
+        let end = range.end()?;
+        self.leases.iter().flatten().find(|l|
+            l.range.address <= range.address && end <= l.range.address + l.range.bytes
+        ).copied().ok_or(Error::Invalid)
+    }
     pub fn get(&self, ticket: u64) -> Result<Range> {
         self.leases
             .iter()
@@ -716,6 +736,23 @@ mod tests {
         va.release(c.ticket).unwrap();
         va.release(d.ticket).unwrap();
         assert_eq!(va.reserve(24 << 30, 4096).unwrap().range.bytes, 24 << 30);
+    }
+    #[test]
+    fn exact_image_addresses_preserve_gaps_and_reject_overlap_or_stale_reuse() {
+        let mut va = AddressReservations::<4>::new(Range { address:4096, bytes:(1<<47)-4096 }).unwrap();
+        let r = Range { address:0x7fa527600000, bytes:2<<20 };
+        assert_eq!(va.reserve_at(r, 3), Err(Error::Invalid));
+        let a = va.reserve_at(r, 4096).unwrap();
+        assert_eq!(a.ticket, 1);
+        assert_eq!(va.reserve_at(r, 4096), Err(Error::NoSpace));
+        assert_eq!(va.reserve_at(Range { address:u64::MAX-4095, bytes:8192 },4096),Err(Error::Invalid));
+        assert_eq!(va.covering(Range { address:r.address+4096,bytes:4096 }),Ok(a));
+        assert_eq!(va.covering(Range { address:r.address+r.bytes-4096,bytes:8192 }),Err(Error::Invalid));
+        assert_eq!(va.reserve(4096,4096).unwrap().range.address,4096);
+        va.release(a.ticket).unwrap();
+        let b=va.reserve_at(r,4096).unwrap();
+        assert_ne!(a.ticket,b.ticket);
+        assert_eq!(va.release(a.ticket),Err(Error::Stale));
     }
     #[test]
     fn address_admission_rejects_overflow_without_consuming_metadata() {

@@ -543,6 +543,17 @@ static int start_object_owner(void) {
         rc = mos_role_memory_add_vram(placement.vram, placement.vram_bytes);
     if (!rc)
         rc = mos_role_gpu_init(root, tier, global_va, global_bytes);
+    if (!rc) {
+        struct m3_image_domain domain;
+        int drc = m3_gpu_image_domain(&domain);
+        if (!drc) {
+            rc = mos_role_gpu_image_domain(root, tier, domain.va, domain.bytes,
+                    domain.protected_va, domain.protected_bytes, placement.va, placement.va_bytes);
+            if (!rc)
+                pr_info("M3_IMAGE_DOMAIN active=1 root=%llx va=%llx bytes=%llu protected=%llx+%llu exact_leases=1\n",
+                        root, domain.va, domain.bytes, domain.protected_va, domain.protected_bytes);
+        } else if (drc != -ENODEV) rc = drc;
+    }
     if (!rc)
         pr_info("M3_OWNER_PLACEMENT active=1 vram=%llx bytes=%llu va=%llx va_bytes=%llu "
                 "channel=%llx\n",

@@ -29,6 +29,9 @@ struct Slot {
 }
 struct Owner {
     tables: PageTables<{ capacity::TABLES }>,
+    root: Location,
+    primary: Range,
+    image_addresses: Option<AddressReservations<{ capacity::MAPPINGS }>>,
     hw: KernelHardware,
     addresses: AddressReservations<{ capacity::MAPPINGS }>,
     next: u64,
@@ -87,6 +90,9 @@ pub unsafe extern "C" fn mos_role_gpu_init(root: u64, tier: u32, va: u64, bytes:
     };
     addr_of_mut!(OWNER).write(Some(Owner {
         tables,
+        root: Location { tier, address: root },
+        primary: Range { address: va, bytes },
+        image_addresses: None,
         hw: KernelHardware::new(),
         addresses,
         next: 0,
@@ -103,6 +109,56 @@ pub unsafe extern "C" fn mos_role_gpu_init(root: u64, tier: u32, va: u64, bytes:
         }; capacity::MAPPINGS],
     }));
     0
+}
+
+/// Adopt only the typed, successful private-root handoff before any mapping.
+/// Physical VRAM capacity and the original first-fit arena do not change.
+#[no_mangle]
+pub unsafe extern "C" fn mos_role_gpu_image_domain(
+    root: u64, tier: u32, va: u64, bytes: u64,
+    protected_va: u64, protected_bytes: u64, owner_va: u64, owner_bytes: u64,
+) -> i32 {
+    let o = match owner() { Ok(o)=>o, Err(e)=>return e };
+    if o.image_addresses.is_some() || o.next != 0 || o.tables.uncertain() { return -16; }
+    if root != o.root.address || tier != o.root.tier as u32 ||
+        (va,bytes)!=(4096,(1<<47)-4096) ||
+        owner_va.checked_add(owner_bytes) != o.primary.address.checked_add(o.primary.bytes) ||
+        owner_va > o.primary.address || owner_bytes <= o.primary.bytes ||
+        (protected_va|protected_bytes|owner_va|owner_bytes)&4095 != 0 { return -22; }
+    let mut addresses = match AddressReservations::new(Range { address:va, bytes }) {
+        Ok(a)=>a, Err(e)=>return code(e)
+    };
+    // Internal leases1/2 permanently exclude generic local/shared windows,
+    // the original first-fit arena and the server-owned PDE range.
+    for r in [Range { address:owner_va, bytes:owner_bytes },
+              Range { address:protected_va, bytes:protected_bytes }] {
+        if let Err(e)=addresses.reserve_at(r,4096) { return code(e); }
+    }
+    let tables=match PageTables::new(o.root,Range { address:va, bytes }) {
+        Ok(t)=>t, Err(e)=>return code(e)
+    };
+    o.tables=tables;
+    o.image_addresses=Some(addresses);
+    0
+}
+const IMAGE_TICKET:u64=1<<63;
+fn image_or_primary(o:&Owner,range:Range)->bool {
+    let Some(end)=range.address.checked_add(range.bytes) else {return false};
+    range.bytes!=0 && ((range.address>=o.primary.address && end<=o.primary.address+o.primary.bytes) ||
+        o.image_addresses.as_ref().is_some_and(|a|
+            a.covering(range).is_ok_and(|l|l.ticket>2)))
+}
+/// Exact Image VA metadata lease. Live PTEs still reject transactionally in
+/// mos_role_gpu_map; no inferred free physical memory or pointer rewriting.
+#[no_mangle]
+pub unsafe extern "C" fn mos_role_gpu_va_acquire_at(va:u64,bytes:u64,ticket:*mut u64)->i32 {
+    if ticket.is_null() || (va|bytes)&4095!=0 {return -22;}
+    let o=match owner(){Ok(o)=>o,Err(e)=>return e};
+    if o.tables.uncertain(){return code(Error::Uncertain);}
+    let Some(a)=o.image_addresses.as_mut() else {return -19};
+    match a.reserve_at(Range {address:va,bytes},4096) {
+        Ok(l)=>{ticket.write(l.ticket|IMAGE_TICKET);0},Err(e)=>code(e)
+    }
 }
 
 /// Reserve only the VA interval admitted at bring-up. This consumes no VRAM.
@@ -143,7 +199,12 @@ pub unsafe extern "C" fn mos_role_gpu_va_release(ticket: u64) -> i32 {
         Ok(o) => o,
         Err(e) => return e,
     };
-    let range = match o.addresses.get(ticket) {
+    let image = ticket & IMAGE_TICKET != 0;
+    let raw = ticket & !IMAGE_TICKET;
+    let range = match if image {
+        o.image_addresses.as_ref().ok_or(Error::Invalid).and_then(|a|
+            if raw>2 {a.get(raw)} else {Err(Error::Invalid)})
+    } else { o.addresses.get(ticket) } {
         Ok(r) => r,
         Err(e) => return code(e),
     };
@@ -156,7 +217,8 @@ pub unsafe extern "C" fn mos_role_gpu_va_release(ticket: u64) -> i32 {
     }) {
         return -11;
     }
-    match o.addresses.release(ticket) {
+    match if image {o.image_addresses.as_mut().unwrap().release(raw)}
+          else {o.addresses.release(ticket)} {
         Ok(()) => 0,
         Err(e) => code(e),
     }
@@ -253,6 +315,7 @@ pub unsafe extern "C" fn mos_role_gpu_map(id: ObjectId, va: u64, ticket: *mut u6
         Ok(object) => object.bytes,
         Err(e) => return code(e),
     };
+    if !image_or_primary(o,Range {address:va,bytes}) { return -22; }
     match o
         .tables
         .map(memory(), &mut o.hw, id, va, &Quiescent::after_work_fence())
@@ -357,6 +420,10 @@ pub unsafe extern "C" fn mos_role_gpu_move_post(
     let Some(next) = o.next.checked_add(1) else {
         return -28;
     };
+    let bytes=match o.slots.iter().find(|s|s.ticket==ticket && !matches!(s.state,State::Empty)) {
+        Some(s)=>s.range.bytes,None=>return -116
+    };
+    if !image_or_primary(o,Range {address:copy_va,bytes}) {return -22;}
     let Some(slot) = o
         .slots
         .iter_mut()

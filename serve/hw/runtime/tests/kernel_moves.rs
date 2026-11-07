@@ -85,6 +85,39 @@ fn actual_kernel_move_abi_retains_both_ranges_and_rejects_old_tickets() {
             assert_eq!(gpu::mos_role_memory_add_vram(0x600000, 16 << 20), 0);
             let va = 0x4200000000;
             assert_eq!(gpu::mos_role_gpu_init(0x100000, 1, va, 4 << 30), 0);
+            // The actual role ABI adopts an explicitly proved private domain,
+            // preserving the old arena, then maps a leased source Image VA.
+            let high=0x7fa527600000;
+            let mut exact=0;
+            assert_eq!(gpu::mos_role_gpu_va_acquire_at(high,4096,&mut exact),-19);
+            assert_eq!(gpu::mos_role_gpu_image_domain(0x101000,1,4096,(1<<47)-4096,
+                4<<30,512<<20,va-(8<<30),12<<30),-22);
+            assert_eq!(gpu::mos_role_gpu_image_domain(0x100000,1,4096,(1<<47)-4096,
+                4<<30,512<<20,va-(8<<30),12<<30),0);
+            assert_eq!(gpu::mos_role_gpu_va_acquire_at(4<<30,4096,&mut exact),-28);
+            assert_eq!(gpu::mos_role_gpu_va_acquire_at(va-(8<<30),4096,&mut exact),-28);
+            let program=memory().allocate(Kind::Program,Tier::Vram,4096,4096).unwrap();
+            let mut mapped=0;
+            assert_eq!(gpu::mos_role_gpu_map(program,high,&mut mapped),-22);
+            assert_eq!(gpu::mos_role_gpu_va_acquire_at(high,4096,&mut exact),0);
+            assert_ne!(exact & (1<<63),0);
+            assert_eq!(gpu::mos_role_gpu_map(program,high,&mut mapped),0);
+            assert_eq!(gpu::mos_role_gpu_va_release(exact),-11);
+            READY.store(true,Ordering::SeqCst);
+            assert_eq!(gpu::mos_role_gpu_poll(mapped),1);
+            let other=memory().allocate(Kind::Program,Tier::Vram,4096,4096).unwrap();
+            let before=WORDS.lock().unwrap().clone();
+            let mut rejected=0;
+            assert_eq!(gpu::mos_role_gpu_map(other,high,&mut rejected),-11);
+            assert_eq!(*WORDS.lock().unwrap(),before); // never overwrite old PTEs
+            assert_eq!(gpu::mos_role_object_free(other),0);
+            assert_eq!(gpu::mos_role_gpu_unmap(mapped),0);
+            assert_eq!(gpu::mos_role_gpu_va_release(exact),-11);
+            assert_eq!(gpu::mos_role_gpu_poll(mapped),1);
+            assert_eq!(gpu::mos_role_gpu_va_release(exact),0);
+            assert_eq!(gpu::mos_role_gpu_va_release(exact),-116);
+            assert_eq!(gpu::mos_role_object_free(program),0);
+            READY.store(false,Ordering::SeqCst);
             let id = memory()
                 .allocate(Kind::KvBlock, Tier::Vram, 16384, 4096)
                 .unwrap();

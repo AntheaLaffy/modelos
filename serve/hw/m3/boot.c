@@ -22,6 +22,8 @@ static bool gpu_ready;
 static u64 model_root;
 static u32 model_root_tier;
 static bool have_model_root;
+static struct m3_image_domain image_domain;
+static bool have_image_domain;
 static struct m3_owner_placement owner_placement;
 static bool have_owner_placement;
 static struct m3_native_context native_context;
@@ -42,6 +44,12 @@ int m3_gpu_root(u64 *root, u32 *tier) {
         return -EINVAL;
     *root = model_root;
     *tier = model_root_tier;
+    return 0;
+}
+int m3_gpu_image_domain(struct m3_image_domain *domain) {
+    if (!gpu_ready || !have_image_domain) return -ENODEV;
+    if (!domain) return -EINVAL;
+    *domain = image_domain;
     return 0;
 }
 int m3_gpu_placement(struct m3_owner_placement *placement) {
@@ -948,6 +956,21 @@ int m3_role_boot(void) {
                 break;
             }
             have_native_context = true;
+        } else if (op.kind == 31) {
+            if (have_image_domain || !have_model_root || op.address || op.value ||
+                op.bytes != sizeof(image_domain)) { rc = -EINVAL; break; }
+            memcpy(&image_domain, p, sizeof(image_domain));
+            const struct m3_image_domain *d = &image_domain;
+            if (d->version != 1 || !d->client || d->client > 0xffffffffULL ||
+                !d->vas || d->vas > 0xffffffffULL || d->root != model_root ||
+                d->tier != model_root_tier || d->va != 4096 ||
+                d->bytes != (1ULL << 47)-4096 || !d->protected_bytes ||
+                ((d->protected_va | d->protected_bytes) & 4095) ||
+                d->protected_va < d->va || d->protected_va >= (1ULL << 47) ||
+                d->protected_bytes > (1ULL << 47)-d->protected_va) {
+                rc = -EINVAL; break;
+            }
+            have_image_domain = true;
         } else if (op.kind == 28) {
             pr_info("M3_BOOT_PROTOCOL_PASS sends=%u replies=%u rm_linked=0 cubin_checked=0\n",
                     sends, replies);
