@@ -230,7 +230,7 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     }
     bool chain = c->kind == 0 && r->windows.local;
     struct native_object *output, *observed;
-    rc = allocate(r, chain, 0, c->guard * 2 + c->output_bytes, &output); if (rc) return rc;
+    rc = allocate(r, chain, c->result_slot ? 3 : 0, c->guard * 2 + c->output_bytes, &output); if (rc) return rc;
     observed = output;
     if (chain) {
         rc = allocate(r, false, 0, output->bytes, &observed); if (rc) return rc;
@@ -384,6 +384,9 @@ static int run_case(struct native_run *r, const struct native_case *c) {
      * any error above retains all storage/leases until device-reset recovery. */
     rc = retire(r); if (rc) return rc;
     rc = mos_role_object_free(stage_id);
+    if (!rc && c->result_slot)
+        pr_info("M7_GRADIENT_RETIRED slot=%u kind=3 release=%u compute_fenced=1 mmu_fenced=1\n",
+                result_slot, final_release);
     pr_info("M6_NATIVE_TIME kind=%u allocate_ns=%llu pack_ns=%llu upload_ns=%llu "
             "execute_ns=%llu verify_retire_ns=%llu total_ns=%llu program_tier=%u\n",
             c->kind, allocated-start, packed-allocated, uploaded-packed, executed-uploaded,
