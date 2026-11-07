@@ -12,7 +12,8 @@ from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-ROWS = (1, 3, 5, 16, 64, 65, 128, 129, 325, 387, 513, 1024, 8192)
+ROWS = (1, 3, 4, 5, 16, 32, 64, 65, 128, 129, 325, 387, 513, 1024, 2048, 4096, 8192)
+HEAD_ROWS = (1, 3, 4, 5, 16, 32, 64)
 LINEARS = (("qkv", 4096, 1024), ("output", 1024, 2048),
            ("gate_up", 6144, 1024), ("down", 1024, 3072), ("head", 151936, 1024))
 
@@ -200,7 +201,7 @@ def workload(output):
         weight = torch.randn((n, k), device="cuda", dtype=torch.bfloat16)
         # The head only receives the current Request count; never generate an
         # 8192x151936 unused vocabulary tensor during this bounded inventory.
-        rows = (1, 3, 5, 16, 64) if kind == "head" else ROWS
+        rows = HEAD_ROWS if kind == "head" else ROWS
         for m in rows:
             (output / "phase").write_text("input\n")
             x = torch.randn((m, k), device="cuda", dtype=torch.bfloat16)
@@ -221,7 +222,7 @@ def workload(output):
     (output / "workload.json").write_text(json.dumps(dict(
         pass_=True, torch=torch.__version__, cuda=torch.version.cuda,
         device_cores=torch.cuda.get_device_properties(0).multi_processor_count,
-        shapes=4 * len(ROWS) + 5,
+        shapes=4 * len(ROWS) + len(HEAD_ROWS),
         boundary="ordinary Torch BF16 linear calls; no model request or native arithmetic gate"), indent=2) + "\n")
 
 
@@ -239,7 +240,7 @@ def summarize(output):
             if row["event"] == "launch" and row["phase"].split(":")[0] in {x[0] for x in LINEARS}:
                 records.append(row)
     expected = {f"{kind}:m{m}:n{n}:k{k}" for kind,n,k in LINEARS
-                for m in ((1,3,5,16,64) if kind=="head" else ROWS)}
+                for m in (HEAD_ROWS if kind=="head" else ROWS)}
     if not records or {r["phase"] for r in records} != expected:
         raise ValueError("Missing original linear shapes")
     for row in records:
