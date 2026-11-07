@@ -419,3 +419,13 @@ canonical core `Job<112>` in Instance-owned opaque storage. Allocation failures
 retain only that Instance's partial objects for ordinary unload. A live Round
 refuses Job release. The owner frees persistent objects only after Job release;
 no GPU VA, gradient, training Step or loss is claimed by this binding alone.
+
+
+Owner Job binding r1 passes the fresh build, full CPU and full GPU suite:
+Image `41196ccb`, framework `2f2f9f8c`,33,288 exact GPU tokens. The native boot
+log contains four actual `M7_TRAINING_JOB_BOUND` activations, each112 weights
+and224 separate Adam tensors. These ordinary serving/lifecycle passes qualify
+actual allocation and canonical Job binding, with no training Round, gradient,
+combined LoRA forward, backward/optimizer graph or native loss qualification.
+Raw: `/workspaces/modelos/jobs/uefi-training-owner-job-{cpu,gpu}-r1/done.json`
+and `/workspaces/uefi/training-owner-job-bind-r1.json`.
