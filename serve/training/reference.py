@@ -84,6 +84,10 @@ def verify(config):
     for name in meta["runtime_files"]:
         if not Path(name).is_file():
             raise ValueError("Missing training runtime: " + name)
+    # Older manifests may map these paths to retired digest values. Only the
+    # named files participate in this recipe; never copy those values forward.
+    for name in ("files", "model_files", "runtime_files"):
+        meta[name] = list(meta[name])
     inputs = json.loads((path.parent / "inputs.json").read_text())
     for name in ("input_ids", "labels"):
         rows = inputs[name]

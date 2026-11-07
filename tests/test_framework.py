@@ -37,7 +37,7 @@ class FrameworkReview(unittest.TestCase):
             reference.write(source / "inputs.json", dict(input_ids=[ids[:-1]], labels=[ids[1:]]))
             meta = dict(
                 settings=reference.recipe(),
-                runtime_files={},
+                runtime_files=[],
                 model_files=[p.name for p in (source / "model").iterdir()],
                 files=["text.txt", "inputs.json"],
             )
