@@ -805,3 +805,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-plan-dispatch-r1-catalog-count-unit-failure`: original75-shape parameter and dispatch tests pass; full unit fails old29-program count (now30), GPU jobs=0; raw `/workspaces/perfaudit/native-2026-11-07/unit-plan-dispatch-r1/result.json`.
 
 - `perfaudit-20261107-plan-dispatch-r2-catalog-c-fixture-failure`: GPU jobs=0; emitted-header C fixture retained29 programs after Python expected30; raw `/workspaces/perfaudit/native-2026-11-07/unit-plan-dispatch-r2/result.json`.
+
+- `perfaudit-20261107-plan-dispatch-host-qualified-input-prepared`: unit passes80 framework tests and75 original matmul shape contracts; semantic input has30 programs,1296367616 bytes; no corrected model/speed claim; raw `/workspaces/perfaudit/native-2026-11-07/unit-plan-dispatch-r3/result.json` and `plan-kernel-repack.json`.

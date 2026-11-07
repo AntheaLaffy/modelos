@@ -6,7 +6,7 @@
     "bundle": "/workspaces/modelos/assets/native-kernels-r1"
   },
   "native_model": {
-    "directory": "/workspaces/modelos/assets/qwen3-0.6b-native-image-r10"
+    "directory": "/workspaces/perfaudit/native-2026-11-07/plan-image-r1"
   },
   "native_boot": {
     "directory": "/workspaces/modelos/assets/native-bootstrap-r1"
