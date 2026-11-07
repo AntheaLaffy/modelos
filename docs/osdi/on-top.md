@@ -36,3 +36,14 @@ number of simultaneously parked models, not division by one model's size.
 The decisive question remains empirical: whether the common owner removes
 measured costs after these alternatives are tuned. Mechanism availability,
 measured cost and inferred architectural obstacles are separate claims.
+
+The first canonical adapter is `serve/eval/lifecycle.py`, selected by
+`perf.lifecycle` in the existing perf manifest and executed by the same job
+queue and stock guest. Its first supported cell is vLLM level1 RAM activation:
+20 distinct128/1 prompts per model, engine-own untimed references, A exact
+request before parking, then A park+B wake to the first token of a completed
+exact HTTP/SSE request. The upstream client remains unchanged; optional SSE
+arrival instrumentation supplies the first-token clock. No new launcher or
+GPU queue is introduced. Level2 disk, SGLang process restart, CRIU restore,
+idle resource/capacity and cold guests are subsequent adapter cells. This
+code has not yet supplied a Q3 measurement.

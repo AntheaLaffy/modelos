@@ -42,13 +42,19 @@ def execute(job, inputs):
         import shutil
         from serve.eval.stock import prepare, payload
 
-        script = Path(config["server_script"])
-        declared = {item["path"] for item in config["artifacts"]}
-        if str(script) not in declared:
-            raise ValueError("Missing or changed accepted baseline server_script path")
-        if not config.get("disk"):
-            raise ValueError("Specify the accepted baseline local raw disk")
-        shutil.copyfile(script, job / "guest.sh")
+        if config.get("lifecycle"):
+            import shlex
+            worker=Path(__file__).with_name("lifecycle.py")
+            argv=["/workspaces/venvs/perf-vllm/bin/python",str(worker),str(job)]
+            (job/"guest.sh").write_text("set -eu\nexec "+shlex.join(argv)+"\n")
+        else:
+            script = Path(config["server_script"])
+            declared = {item["path"] for item in config["artifacts"]}
+            if str(script) not in declared:
+                raise ValueError("Missing or changed accepted baseline server_script path")
+            if not config.get("disk"):
+                raise ValueError("Specify the accepted baseline local raw disk")
+            shutil.copyfile(script, job / "guest.sh")
         prepare(job)
         save(job / "perf-prepared.json", dict(payload=payload(job)))
     command = [
@@ -89,7 +95,7 @@ def guest(job):
     try:
         verify(cfg)
         keys = ["engine", "python", "oracle_provenance"]
-        if not (cfg.get("replay") or cfg.get("replays")):
+        if not (cfg.get("replay") or cfg.get("replays") or cfg.get("lifecycle")):
             keys += ["corpus", "long_corpus", "open_rates", "open_duration"]
         for key in keys:
             if key not in cfg:

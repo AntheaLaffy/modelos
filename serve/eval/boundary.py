@@ -161,6 +161,7 @@ def measure(
     token_ids=True,
     strict_gate=True,
     cache_policy="flush",
+    on_first_token=None,
 ):
     import requests
     from sglang.benchmark import one_batch_server as harness
@@ -170,6 +171,7 @@ def measure(
     original_flush = harness._flush_cache_with_retry
     original_metrics = harness.get_cache_tokens_from_metrics
     received = []
+    first_seen = False
     response_headers = []
     assert cache_policy in ("flush", "block-reuse-disabled", "preflushed"), cache_policy
     if cache_policy != "flush":
@@ -218,6 +220,17 @@ def measure(
             def lines(*a, **kw):
                 try:
                     for line in original_lines(*a, **kw):
+                        nonlocal first_seen
+                        if on_first_token is not None and not first_seen and line.startswith(b"data:"):
+                            import time
+                            arrival = time.monotonic_ns()
+                            payload = line[5:].strip()
+                            if payload != b"[DONE]":
+                                data = json.loads(payload)
+                                positive = any(c.get("token_ids") for c in data.get("choices",[])) if backend=="vllm" else data.get("meta_info",{}).get("completion_tokens",0)>0
+                                if positive:
+                                    first_seen = True
+                                    on_first_token(arrival)
                         received.append(line)
                         yield line
                 finally:
