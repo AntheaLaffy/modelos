@@ -403,6 +403,7 @@ Default OVMF/NVMe, same exact gates. Timings exclude optional diagnostics; compo
 | `perfaudit-20261107-vram-r1-native-profile-B64.valid_gpu_samples` | 127.000000000 | `/workspaces/modelos/jobs/perfaudit-component-vram-perf-20261107-r1/done.json` | true |
 | `perfaudit-20261107-vram-r1-native-profile-B64.invalid_gpu_samples` | 0.000000000 | `/workspaces/modelos/jobs/perfaudit-component-vram-perf-20261107-r1/done.json` | true |
 
+
 ### Retained native wait/frame pairs after single-tree integration
 
 Existing measured values, fixed raw paths and their producing commits. Latency metrics are ms; component metric names state ns, bytes or counts.
@@ -479,3 +480,26 @@ Existing measured values, fixed raw paths and their producing commits. Latency m
 | `perfaudit-20261107-frame-after-native-B64.latency_median_ms` | 1666.916456015 | `/workspaces/modelos/jobs/perfaudit-component-frame-after-perf-20261107-r1/done.json` | true |
 | `perfaudit-20261107-frame-after-native-B64.latency_min_ms` | 1662.710928998 | `/workspaces/modelos/jobs/perfaudit-component-frame-after-perf-20261107-r1/done.json` | true |
 | `perfaudit-20261107-frame-after-native-B64.latency_max_ms` | 1809.879921988 | `/workspaces/modelos/jobs/perfaudit-component-frame-after-perf-20261107-r1/done.json` | true |
+
+Owner control acceptance (item 10, diagnostic): the CPU `uefi-mgmt-cpu-r1`
+receipt covers both fixture boots, exact token/text traffic, drain under 64
+backpressured streams and 32 reloads per boot. The rebased
+`uefi-mgmt-b64-candidate-r2` GPU receipt covers 33,288 standard exact output IDs
+and final texts across captured/native providers, followed by three reload
+cycles with 16,644 exact IDs and final texts per provider in every cycle.
+Each cycle returns from 654 unloaded objects to 690 loaded objects and restores
+all per-kind/per-tier byte counts. The retained 654 objects belong to shared
+Image/bootstrap/system state; dynamic Instance objects are retired. These
+checks qualify reload of the one admitted model, not concurrent multi-model M5.
+
+The fixed-parent native B64 comparison uses 30 existing-client samples per
+image: baseline `100380b8` 2103.118 ms, control-enabled `2da655bc` 2104.628 ms
+(+0.072%). The within-image before/after medians are 2102.052/2103.494 ms.
+This pair did not resolve added counter cost above sample variation. The first
+pair had a timing-window shift and is superseded for overhead attribution;
+its exact/lifecycle results remain valid. See the indexed receipts and
+`/workspaces/uefi/mgmt-counter-pair-summary.json` for the sample resampling
+interval and limits. These are diagnostic observations, not final quiet-host
+performance results. Current integrated-source unit/build/CPU/GPU publication
+gates remain separate from these pinned measurements.
+
