@@ -73,3 +73,14 @@ from the one_batch_server response-ID/per-token-SSE gate, and observer
 instrumentation remains enabled; it cannot yet supply a final plan row.
 BF16/integer quality is a separate required gate. No timing is reported
 until the admitted job finishes. The queued run does not qualify Q3 activation.
+
+The first canonical Strata diagnostic completed: three-repeat output-throughput
+medians281.775,255.075 and14.555tok/s at128/128 C1,C4 and2048/16 C4.
+Each cohort matches its independent B1 original-worker native IDs and final
+HTTP text; all nine cohorts report zero expert-file-read increment. The
+[Q4 rows](../../results/tables/q4-offload.json) retain ranges and raw paths.
+These are instrumented production HTTP observations, with no ModelOS ratio.
+The active native engine RSS peaks near31.4GB and board VRAM near33.6GB;
+these are process RSS and whole-board allocations, not unique physical
+memory, parked-model cost, or a bound on how many models can park.
+Quality and response-ID/per-token-SSE gates remain pending.
