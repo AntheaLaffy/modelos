@@ -60,5 +60,16 @@ by a second small dense model or routed through an unqualified vLLM adapter.
 The obsolete pair producer and prepared inputs were removed, and its retry
 was cancelled before lifecycle GPU enqueue. The mixed-engine adapter still
 requires qualification; there is no accepted canonical activation sample.
-The historical CRIU row used the wrong active companion and is superseded
-for this scene. Qwen-only historical observations retain their stated scope.
+The historical CRIU row used the wrong active companion and is excluded
+from this scene. Qwen-only historical observations retain their stated scope.
+
+The Q4 adapter now reuses the packaged Strata runtime in the canonical GPU
+suite (`serve/eval/strata.py`), with the real Flash-Next IQ3_S disk and
+four8K slots. Its first diagnostic matrix has three repeats of128/128 C1,
+128/128 C4 and2048/16 C4, an independent B1 original-worker reference,
+final HTTP text checks and zero routed-expert file-read checks. It retains
+the existing SGLang upstream chat client and native-ID observer. This differs
+from the one_batch_server response-ID/per-token-SSE gate, and observer
+instrumentation remains enabled; it cannot yet supply a final plan row.
+BF16/integer quality is a separate required gate. No timing is reported
+until the admitted job finishes. The queued run does not qualify Q3 activation.

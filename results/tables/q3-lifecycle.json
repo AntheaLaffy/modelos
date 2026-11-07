@@ -107,39 +107,6 @@
         "Only3samples, not20",
         "See raw boundary for loopback/control overhead and quiet-host limitations"
       ]
-    },
-    {
-      "id": "legacy-criu-restore-restore-qwen3-0.6b",
-      "system": "CUDA/CRIU",
-      "model": "Qwen3-0.6B",
-      "metric": "activation_disk",
-      "mode": "already-booted-restore",
-      "status": "superseded",
-      "plan_eligible": false,
-      "samples": 3,
-      "required_samples": 20,
-      "median_ms": 5631.734879,
-      "min_ms": 5572.723311,
-      "max_ms": 6280.733817,
-      "exact_samples": 3,
-      "disk_bytes_per_activation": [
-        5067345920,
-        5067243520,
-        5067239424
-      ],
-      "allocator_backup_bytes": null,
-      "raw_data": [
-        "/workspaces/multi/criu-restore/result.json"
-      ],
-      "producer_commit": null,
-      "boundary": "Shared launcher: 8 pinned vCPUs/32GiB, tap/vhost, host client CPUs20-23. Already-booted guest serving Smol A -> park A -> public CUDA/CRIU Qwen B restore from cold local ext4/virtio read-only raw cache=none io_uring -> first exact HTTP/SSE text token. Full 128/1 request, tokenizer/detokenizer and fresh prefill server side, context8192 .85 fraction max128. Host timer includes file-control dispatch/polling; its residual is reported separately. Dump/staging/boot/RM excluded. Diagnostic: no quiet-host window, only three samples, no matched ModelOS ratio.",
-      "limitations": [
-        "Original producer revision absent from retained result; historical diagnostic only",
-        "No same-session ModelOS pair; no ratio",
-        "Only3samples, not20",
-        "See raw boundary for loopback/control overhead and quiet-host limitations",
-        "Wrong active companion model under operator150; excluded from corrected many-model scene"
-      ]
     }
   ],
   "plan_complete": false,
@@ -147,8 +114,9 @@
     "Canonical20sample activation per model/tier via same upstream client over tap/vhost TCP",
     "One parked model RSS/VRAM/context measurement and observed capacity",
     "SGLang and CRIU cold start5fresh guests; QEMU-inclusive and QEMU-subtracted",
-    "vLLM0.32 sleep1RAM and sleep2NVMe reload; fresh SGLang; booted-guest CUDA/CRIU restore",
-    "Qwen3.8-Flash-Next IQ3_S: real Strata fresh process and CRIU restore beside Qwen3-0.6B; no model stand-in"
+    "Qwen3.8-Flash-Next IQ3_S: real Strata fresh process and CRIU restore beside Qwen3-0.6B; no model stand-in",
+    "Qwen3-0.6B vLLM0.32 sleep1 RAM/sleep2 NVMe, fresh SGLang and CUDA/CRIU, paired with actual Flash-Next",
+    "Corrected mixed-engine lifecycle adapter; obsolete small-model producer removed"
   ],
   "models": [
     "Qwen3-0.6B",

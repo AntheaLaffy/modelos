@@ -14,8 +14,11 @@
   ],
   "rows": [],
   "pending": [
-    "Strata0.1.45.3 original production HTTP/SSE adapter; existing untimed token-ID pipe oracle is not performance evidence",
+    "Canonical real IQ3_S HTTP adapter implemented; first three-repeat matrix queued, independent B1 native-ID/final-text oracle; response-ID/per-token SSE gate and quality still pending",
     "128/128 C1,C4 and2048/16 C4,3runs,4x8Kslots",
     "Expert read counters, diskGB/request, integer QA and BF16 agreement"
-  ]
+  ],
+  "model": "Qwen3.8-Flash-Next",
+  "engine": "Strata0.1.45.3",
+  "adapter": "serve/eval/strata.py via ./modelos test gpu"
 }
