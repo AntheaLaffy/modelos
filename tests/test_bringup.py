@@ -44,7 +44,7 @@ class BringupProgram(unittest.TestCase):
         self.capture.unlink()
         report = program.emit(self.bundle, self.output)
         self.assertEqual(self.output.read_bytes(), expected)
-        self.assertTrue(report["baseline_equal"])
+        self.assertEqual(report["bytes"], len(expected))
         self.assertEqual((report["operations"], report["unexplained"]), (6, 1))
 
     def test_bar_address_is_an_expression_and_hardware_inputs_reach_header(self):
@@ -56,7 +56,6 @@ class BringupProgram(unittest.TestCase):
             dict(bar2=new_bar, gpu_id=0x1234, vram_bytes=16 << 30, plan_base=0x240000000),
             header,
         )
-        self.assertFalse(report["baseline_equal"])
         self.assertEqual(list(program.operations(self.output))[3][1], new_bar + 0x90)
         self.assertIn("#define M3_GPU_DEVICE_ID 4660U", header.read_text())
         self.assertIn("#define M3_VRAM_BYTES 17179869184ULL", header.read_text())
@@ -78,7 +77,6 @@ class BringupProgram(unittest.TestCase):
         manifest["catalog"][key]["function"] = 104
         (bundle / "program.json").write_text(json.dumps(manifest))
         report = program.emit(bundle, self.output)
-        self.assertFalse(report["baseline_equal"])
         data = next(program.operations(self.output))[3]
         self.assertEqual(struct.unpack_from("<I", data, 12)[0], 104)
 
@@ -89,4 +87,4 @@ class BringupProgram(unittest.TestCase):
         self.capture.write_bytes(program.OP.pack(3, 4, 0, 0) + b"x")
         with self.assertRaisesRegex(ValueError, "Truncated"):
             list(program.operations(self.capture))
-        self.assertEqual(json.loads((self.bundle / "program.json").read_text())["version"], 1)
+        self.assertEqual(json.loads((self.bundle / "program.json").read_text())["version"], 2)

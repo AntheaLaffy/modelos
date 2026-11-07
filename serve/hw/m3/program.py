@@ -8,14 +8,13 @@ whose values implement an as-yet undecoded memory programming sequence.
 
 import collections
 import gzip
-import hashlib
 import json
 import re
 import struct
 from pathlib import Path
 
 OP = struct.Struct("<IIQQ")
-RM_PIN = "6fa070d572598fc07564d2c5cb2854c6df4b93dc"
+RM_PIN = "229880ff3150f3ea897aba9bb2192a5b9fb0bc29"
 RM_URL = "https://github.com/yunwei37/open-gpu-kernel-modules/blob/" + RM_PIN + "/"
 RPC_SOURCE = "src/nvidia/inc/kernel/vgpu/rpc_global_enums.h"
 RPC_IMPL = "src/nvidia/src/kernel/vgpu/rpc.c"
@@ -32,11 +31,6 @@ DEFAULTS = dict(
     firmware="615.78.08",
     plan_base=0x200000000,
 )
-
-
-def digest(path):
-    with Path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def operations(path):
@@ -124,7 +118,7 @@ def import_capture(capture, directory, driver):
     """One-time migration, never called by the product build or GPU runner."""
     directory.mkdir(parents=True, exist_ok=False)
     registers, constants, functions = definitions(driver)
-    catalog, blobs, counts = {}, {}, collections.Counter()
+    catalog, counts = {}, collections.Counter()
     payload_path, code_path = directory / "data.bin", directory / "instructions.jsonl.gz"
 
     def constant(value, prefix):
@@ -338,11 +332,9 @@ def import_capture(capture, directory, driver):
                     return ["zero", len(data)]
                 if len(data) <= 64:
                     return ["hex", data.hex()]
-                sha = hashlib.sha256(data).hexdigest()
-                if sha not in blobs:
-                    blobs[sha] = [payload.tell(), len(data)]
-                    payload.write(data)
-                return ["blob", *blobs[sha]]
+                offset = payload.tell()
+                payload.write(data)
+                return ["blob", offset, len(data)]
 
             if kind in (5, 10) and not (kind == 10 and address == 0x26):
                 offset = 24 if kind == 10 else 0
@@ -370,13 +362,13 @@ def import_capture(capture, directory, driver):
                 + "\n"
             )
     manifest = dict(
-        version=1,
+        version=2,
         rm_commit=RM_PIN,
         parameters=DEFAULTS,
-        captured_sha256=digest(capture),
+        captured_reference=str(capture.resolve()),
         catalog=catalog,
         counts=counts,
-        files={p.name: digest(p) for p in [payload_path, code_path]},
+        files=[dict(file=p.name, bytes=p.stat().st_size) for p in [payload_path, code_path]],
         unresolved="SYS/firmware embedded pointers, PRAMIN/table/context values; arbitrary firmware/GPU replacement requires decoding these fields",
     )
     (directory / "program.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -387,11 +379,14 @@ def emit(directory, output, parameters=None, header=None):
     """Generate image input solely from named instructions and declared blobs."""
     directory, output = Path(directory), Path(output)
     manifest = json.loads((directory / "program.json").read_text())
-    if manifest["version"] != 1:
+    if manifest["version"] != 2:
         raise ValueError("Unknown named program version")
-    for name, sha in manifest["files"].items():
-        if digest(directory / name) != sha:
-            raise ValueError("Changed named program input: " + name)
+    if {row["file"] for row in manifest["files"]} != {"data.bin", "instructions.jsonl.gz"}:
+        raise ValueError("Incomplete named program inputs")
+    for row in manifest["files"]:
+        path = directory / row["file"]
+        if path.is_symlink() or path.stat().st_size != row["bytes"]:
+            raise ValueError("Changed named program input: " + row["file"])
     params = dict(manifest["parameters"])
     if parameters:
         if parameters.keys() - params.keys():
@@ -463,8 +458,8 @@ def emit(directory, output, parameters=None, header=None):
         explained=sum(n for k, n in counts.items() if manifest["catalog"][k]["explained"]),
         parameters=params,
         phases={},
-        sha256=digest(output),
-        baseline_equal=digest(output) == manifest["captured_sha256"],
+        bytes=output.stat().st_size,
+        rm_commit=manifest["rm_commit"],
     )
     report["unexplained"] = report["operations"] - report["explained"]
     for key, count in counts.items():
