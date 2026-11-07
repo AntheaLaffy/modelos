@@ -618,3 +618,28 @@ private objects in both autonomous parking directions pass. This qualifies
 the default combined Image after per-Gpu owned C state; fullIQ3S/multiple
 model arithmetic remain open. Continue with per-Instance core entrypoints
 and registration while preserving the existing default-service API.
+
+
+### Core Instance registry and per-Image input ownership
+
+`2c19d2c5` replaces the Rust SERVICE singleton with ObjectMemory-owned registry
+entries and explicit Instance IDs. New IDs scope admission, events, ACK, Steps,
+parking, activation, reload and retirement; existing default-service calls remain.
+Failed engine or metadata frees stay discoverable and retryable (`8e17b921`).
+The factory still admits only Image key1: this does not load a second model.
+`affff3da` and `33d5cb56` retain all18 public entrypoints through BOTH partial
+and final link; `/workspaces/core/registry-exports-r1.json` checks actual ELF symbols.
+Full unit72 and core-registry-cpu-r5 PASS at runtime7d8ab5fe. ONE full original-pack
+GPU job core-registry-gpu-r5 is submitted; its terminal receipt is still pending.
+The r4 build lacked16 final exports and was never submitted for CPU/GPU; its
+owned superseded input was retired with metadata retained, not qualified.
+
+`1eefa568` binds acquire/put/release to the immutable native Image descriptor.
+Load and uncertain cleanup use that same reader; successful put plus failed
+release retains a separate pending state, so retry never consumes the borrow
+twice. Default combined captured/native payload keeps its existing reader.
+Full unit72 PASS in unit-image-reader-r1, including two distinct small host
+inputs and rejected/failed retirement. This is host ownership evidence, not
+multiple model GPU arithmetic. Build/CPU/GPU qualification follows r5 in the
+single queue; no duplicate core job. FullIQ3S graph, load-driven expert placement,
+actual distinct-model activation and public per-model routing remain unfinished.
