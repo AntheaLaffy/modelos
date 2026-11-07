@@ -30,6 +30,21 @@ int mos_engine_instance_create(struct engine_instance **out) {
     if(!service_engine)service_engine=c;
     *out=c;return 0;
 }
+void *mos_owner_ram_address(struct mos_object_id id,u64 need) {
+    u64 physical,bytes;u32 tier;
+    if(!need || mos_role_object_location(id,&physical,&bytes,&tier) || tier || bytes<need)return NULL;
+    return role_va(physical);
+}
+int mos_engine_instance_select(struct engine_instance *c) {
+    if(service_engine==c)return 0;
+    if(service_engine) {
+        struct engine_instance *old=service_engine;
+        if(old->fixture_pending || old->model.pending || old->model.step_queued ||
+           old->model.move_stage || old->model.placement_queued)return -EBUSY;
+        for(unsigned i=0;i<64;i++)if(old->fixture_slots[i] || old->model.owners[i])return -EBUSY;
+    }
+    service_engine=c;return 0;
+}
 int mos_engine_instance_path(struct engine_instance *c,u32 mode) {
     if(!c)return -ENODEV;
     if(mode>2)return -EINVAL;

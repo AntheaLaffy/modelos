@@ -894,6 +894,12 @@ except BlockingIOError:sys.exit(7)
                 module.validate(invalid)
 
     def test_native_owner_admission_and_fenced_request_lifetimes(self):
+        self._native_owner_contract(False)
+
+    def test_kernel_registry_scopes_actual_rust_c_instance_entrypoints(self):
+        self._native_owner_contract(True)
+
+    def _native_owner_contract(self, registry):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "linux").mkdir()
@@ -910,10 +916,20 @@ except BlockingIOError:sys.exit(7)
                 "static const u8 native_expected_header[216];\n"
             )
             repo = Path(__file__).resolve().parents[1]
+            link = []
+            if registry:
+                (root / "image.rs").write_text(
+                    "const IMAGE_ID:Identity=Identity{weights:[1;32],code:[2;32],layout:1,platform:1,adapter:0};\n"
+                    "const IMAGE_BOUNDS:Envelope=Envelope{host:1000000,device:1000000,weights_host:20,weights_device:20,request_host:1024,request_device:1024,max_prompt:16,max_output:16,max_sequence:32,vocab:1000,max_batch:8,prefill_quantum:16};\n"
+                )
+                env = dict(os.environ, MODELOS_IMAGE_RS=str(root / "image.rs"))
+                subprocess.run(["rustc", "--edition=2021", "--crate-type=staticlib", "-Cpanic=abort", "-Copt-level=1", str(repo / "serve/core/kernel.rs"), "-o", str(root / "core.a")], check=True, env=env)
+                link = [str(root / "core.a")]
             for captured in (False, True):
                 subprocess.run(
                     [
                         "cc",
+                        *(["-DKERNEL_REGISTRY_TEST"] if registry else []),
                         *(["-DMOS_CAPTURED_KV_SLOTS=73729"] if captured else []),
                         "-std=gnu11",
                         "-O1",
@@ -927,6 +943,7 @@ except BlockingIOError:sys.exit(7)
                         "-I",
                         str(repo),
                         str(repo / "tests/native-owner.c"),
+                        *link,
                         "-o",
                         str(root / "check"),
                     ],

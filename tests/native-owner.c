@@ -87,11 +87,11 @@ int mos_role_gpu_move_commit(u64 ticket) {
     moving_committed=true;moving_ready=false;return 0;
 }
 #define CONTEXT_NAMESPACE 0xc0710ULL
-static struct {void *data;u32 generation;} context_objects[2];
+static struct {void *data;u64 bytes;u32 generation;} context_objects[8];
 int mos_role_ram_alloc(u32 kind,u64 bytes,u64 alignment,struct mos_object_id *id) {
-    assert(kind==4 && bytes==sizeof(struct engine_instance) && alignment==64);
+    assert(kind==4 && bytes>=64 && alignment && !(alignment&(alignment-1)) && alignment<=64);
     for(unsigned i=0;i<ARRAY_SIZE(context_objects);i++)if(!context_objects[i].data) {
-        context_objects[i].data=malloc(bytes);assert(context_objects[i].data);
+        context_objects[i].data=malloc(bytes);context_objects[i].bytes=bytes;assert(context_objects[i].data);
         *id=(struct mos_object_id){CONTEXT_NAMESPACE,i,++context_objects[i].generation};return 0;
     }
     return -ENOSPC;
@@ -99,7 +99,7 @@ int mos_role_ram_alloc(u32 kind,u64 bytes,u64 alignment,struct mos_object_id *id
 int mos_role_object_location(struct mos_object_id id,u64 *address,u64 *bytes,u32 *tier) {
     if(id.namespace==CONTEXT_NAMESPACE) {
         if(id.slot>=ARRAY_SIZE(context_objects) || id.generation!=context_objects[id.slot].generation || !context_objects[id.slot].data)return -ESTALE;
-        *address=(uintptr_t)context_objects[id.slot].data;*bytes=sizeof(struct engine_instance);*tier=0;return 0;
+        *address=(uintptr_t)context_objects[id.slot].data;*bytes=context_objects[id.slot].bytes;*tier=0;return 0;
     }
     assert(id.slot==moving->id.slot && moving_ready && moving_committed);
     *address=(uintptr_t)move_to;*bytes=moving->bytes;*tier=target_tier;
@@ -482,7 +482,60 @@ static void parking_states(void) {
     free(role_va(model->frame_input.physical));free(model);
     channel_model=NULL;moving=NULL;move_to=NULL;completion=posts=copy_count=0;
 }
+#ifdef KERNEL_REGISTRY_TEST
+void mos_panic(void){abort();}
+void rust_eh_personality(void){}
+static void finish_registered(u64 id) {
+    unsigned count=0;
+    for(unsigned round=0;round<32 && count<2;round++) {
+        struct mos_event events[64];
+        int n=id==mos_instance_default()?mos_advance(events):mos_advance_for(id,events);
+        assert(n>=0);
+        for(int i=0;i<n;i++) {
+            assert(events[i].session==9 && events[i].request==7 && events[i].token==101+count);
+            int rc=id==mos_instance_default()?mos_ack(9,events[i].handle,0):mos_ack_for(id,9,events[i].handle,0);
+            assert(rc==0);count++;
+        }
+    }
+    assert(count==2);
+}
+static void kernel_registry_states(void) {
+    assert(mos_init(0)==0 && mos_init(0)==-EBUSY);
+    u64 a=mos_instance_default(),b=0;assert(a);
+    assert(mos_instance_create(99,0,&b)==-EINVAL && !b);
+    assert(mos_instance_create(1,0,&b)==0 && b && b!=a);
+    struct mos_instance_info info;assert(mos_instance_next(0,&info)==1 && info.id==b && info.image==1);
+    assert(mos_instance_next(b,&info)==1 && info.id==a && info.image==1);
+    assert(mos_instance_next(a,&info)==0);
+    u64 rejected=0;role_fixture_outputs=0;
+    assert(mos_instance_create(1,0,&rejected)<0 && !rejected);role_fixture_outputs=2;
+    assert(mos_instance_next(0,&info)==1 && info.id==b);
+    struct mos_handle ha,hb;struct mos_accounting stats;
+    assert(mos_admit(9,7,role_fixture_input,3,2,0,&ha)==0);
+    assert(mos_admit_for(b,9,7,role_fixture_input,3,2,0,&hb)==0);
+    assert(ha.slot==hb.slot && ha.generation==hb.generation);
+    assert(mos_instance_destroy(b)==-EBUSY);
+    finish_registered(b);
+    mos_stats(&stats);assert(stats.live==1);
+    assert(mos_stats_for(b,&stats)==0 && !stats.live);
+    assert(mos_stop_for(b)==0 && mos_instance_destroy(b)==0);
+    assert(mos_stats_for(b,&stats)==-ESTALE);
+    finish_registered(a);
+    assert(mos_stop()==0 && mos_reload()==0 && mos_instance_default()==a);
+    assert(mos_admit(9,7,role_fixture_input,3,2,0,&ha)==0);finish_registered(a);
+    assert(mos_stop()==0 && mos_instance_destroy(a)==0 && !mos_instance_default());
+    assert(mos_stats_for(a,&stats)==-ESTALE && mos_instance_next(0,&info)==0);
+    assert(mos_init(0)==0);u64 newer=mos_instance_default();assert(newer>a && newer>b);
+    assert(mos_stop()==0 && mos_instance_destroy(newer)==0);
+    for(unsigned i=0;i<ARRAY_SIZE(context_objects);i++)assert(!context_objects[i].data);
+    puts("KERNEL_REGISTRY_HOST_PASS actual Rust/C multi-Instance API, scoped handles, default compatibility, retirement and no ID reuse; no GPU arithmetic");
+}
+#endif
 int main(void) {
+#ifdef KERNEL_REGISTRY_TEST
+    kernel_registry_states();return 0;
+#endif
+
     engine_instance_states();
     instance_kv_bindings();
     parking_states();

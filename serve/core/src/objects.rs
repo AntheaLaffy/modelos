@@ -320,7 +320,7 @@ const EMPTY_WORK: Work = Work {
 /// One loaded image generation, owning the engine and all request resources.
 pub struct Instance<E: Engine> {
     image: Image,
-    engine: E,
+    pub(crate) engine: E,
     state: InstanceState,
     policy: Policy,
     requests: [Option<Request>; SLOTS],
@@ -355,7 +355,7 @@ impl<E: Engine> Instance<E> {
     /// The caller must exclude readers until this function returns success.
     pub unsafe fn load_into(
         storage: *mut Self,
-        mut image: Image,
+        image: Image,
         mut engine: E,
         policy: Policy,
     ) -> Result<()> {
@@ -363,6 +363,15 @@ impl<E: Engine> Instance<E> {
             return Err(Error::State);
         }
         engine.load(&image)?;
+        Self::loaded_into(storage, image, engine, policy);
+        Ok(())
+    }
+    /// Initialize after the owner has loaded the engine and retained any
+    /// failed load separately. Storage is exclusive and Image is validated.
+    pub(crate) unsafe fn loaded_into(
+        storage: *mut Self, mut image: Image, engine: E, policy: Policy,
+    ) {
+        debug_assert_eq!(image.state, ImageState::Validated);
         image.state = ImageState::Available;
         let accounting = Accounting {
             host: image.bounds.weights_host,
@@ -409,7 +418,6 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).request_slots).write(request_slots);
         core::ptr::addr_of_mut!((*storage).accounting).write(accounting);
         core::ptr::addr_of_mut!((*storage).prefix).write(None);
-        Ok(())
     }
     /// Compatibility layout: one private arena, one immutable 64-token entry.
     pub fn configure_prefix(&mut self, enabled: bool) -> Result<()> {

@@ -40,6 +40,30 @@ int mos_engine_admit_check(u32 count,const struct mos_submission *items);
 /* Owner execution carries private model state. The unscoped declarations
  * above also name the captured-provider template's generated bindings. */
 struct engine_instance;
+struct mos_object_id;
+void *mos_owner_ram_address(struct mos_object_id id,u64 need);
+int mos_engine_instance_select(struct engine_instance *context);
+struct mos_instance_info {u64 id,image,state,live;};
+/* Image key1 names the compiled model. Other keys are rejected until their
+ * descriptors/payloads are registered. Instance IDs are never reused. */
+int mos_instance_create(u64 image,u32 round_robin,u64 *id);
+u64 mos_instance_default(void);
+int mos_instance_next(u64 after,struct mos_instance_info *out);
+int mos_instance_destroy(u64 id);
+int mos_admit_for(u64 instance,u64 session,u32 id,const u32 *prompt,u32 count,u32 budget,u64 now,struct mos_handle *out);
+int mos_advance_for(u64 instance,struct mos_event *out);
+int mos_submit_for(u64 instance);
+int mos_in_flight_for(u64 instance);
+int mos_poll_for(u64 instance,struct mos_event *out);
+int mos_cancel_for(u64 instance,u64 session,struct mos_handle handle);
+int mos_ack_for(u64 instance,u64 session,struct mos_handle handle,u64 now);
+int mos_stats_for(u64 instance,struct mos_accounting *out);
+int mos_quiesce_for(u64 instance);
+int mos_park_for(u64 instance);
+int mos_activate_for(u64 instance);
+int mos_placement_poll_for(u64 instance);
+int mos_reload_for(u64 instance);
+int mos_stop_for(u64 instance);
 int mos_engine_instance_create(struct engine_instance **context);
 int mos_engine_instance_load(struct engine_instance *context);
 int mos_engine_instance_path(struct engine_instance *context,u32 mode);
