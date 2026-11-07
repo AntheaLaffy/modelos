@@ -861,3 +861,20 @@ is NOT yet exercised. Next replace the component's blocking expert source-read
 loop with nonblocking owned Expert restoration usable by window input post/poll.
 Then full graph/Image binding, actual load-driven expert GPU placement, and
 different-model activation remain M5 work. Never count layer47 as full forward.
+
+
+### Nonblocking Expert input restore, first ELF export gate FAILED
+
+4c0749e6 adds expert-input.c/.h: owner-polled typed gate/up/down Move->CPU
+restoration into a caller-pinned Expert object. Only the complete three-part
+restore publishes ready; scratch retirement retries never repoll an Op. The
+actual source-backed two-expert component now uses input post/poll hooks then
+the already qualified coordinator parent. Its CPU resolver performs no I/O.
+Unit76 plus Rust passed. Canonical build succeeded, but final ELF retained the
+three APIs only as LOCAL t symbols after ThinLTO, despite the service pointer
+table. The explicit public-ABI gate stopped before CPU/GPU submissions. Raw
+proof /workspaces/core/expert-input-local-symbols-r1.json and wrapper log.
+Fix marks the three function definitions used/retain, preserving their ABI
+names through ThinLTO. A fresh final-ELF proof and full CPU/GPU gates are required.
+Prepared PLE async dependency scripts are local only and MUST NOT be applied
+until this regression is fixed. FullIQ3S graph/model activation remain open.
