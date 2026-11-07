@@ -97,3 +97,26 @@ mapping granule and their padded owned bytes, which the relocation gate checks.
 Unit and strict memory-crate Clippy pass; numerical GPU qualification is pending.
 No new VRAM is inferred or added by this driver change. The full-model resource
 ownership/parking work and the Rust/C model singletons remain open.
+
+
+### Routed-demand gate qualified; large mapping GPU gate next
+
+`core-m5-demand-experts-r2` PASS at `aefedeaa`: production routing caused two
+expert activations, followed by two resident hits in the second round. Both
+rounds matched102400 independent output bytes after six source Move/CPU copies
+(total5324800 bytes). PLE bytes also match. Native retained16644 plus243
+uncaptured tokens/final texts passed; canonical captured/native regressions
+passed16644 each. Raw evidence is that job's `done.json`, `native-context/done.json`,
+`memory.json` and `process-rss.jsonl`; indexed under conformance. RSS-watchdog
+sampled7606 times: whole-tree34677628928B, host78225408B. Kernel cgroup enforcement
+remains unavailable. Cleanup removed4503838720 exclusive allocated bytes and
+retained the original pack. This does not qualify full offload or many models.
+
+The large-object change is now main `1485dd8a`, preserving perfaudit's cached
+VRAM program staging and profiling and uefi's frozen-control changes after rebase.
+Full unit/build/CPU acceptance passed; CPU receipt:
+`/workspaces/modelos/jobs/cpu-1794032862580490945/done.json`.
+Strict GPU-memory Clippy also passes. The new12GiB mapping/move test uses simulated
+copy completion; no physical VRAM capacity or GPU numerical result follows from it.
+The next queued real-pack gate must require the actual2MiB weight-mapping receipt,
+padded owned size, both relocation directions and the existing exact token/text gates.
