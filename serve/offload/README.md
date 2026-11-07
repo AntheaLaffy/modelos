@@ -104,10 +104,15 @@ The timing-pack check also resolves gate/up/down tensor slices for the two
 retained layer47 CPU experts. Typed geometry is checked against the original
 expert format before any Move. Six source Moves feed fenced CPU copies into
 one admitted Expert object; all5324800 input bytes must equal the independent
-retained expert inputs. The existing production row dispatcher then checks its
-102400 output bytes and releases the source objects. Its scratch arena is
-reused only after the previous dispatch has stopped its row workers. This is
-still a bounded source component, not a complete offload Request.
+retained expert inputs. The production dispatcher now activates each expert
+on its first routed RAM lookup, with three Move-to-CPU copies; it publishes
+that backing only after all three fences. A second routed phase reuses the
+resident object without additional source reads. Both phases check102400
+output bytes against the independent oracle, then release the source object.
+Its scratch arena is reused only after the previous dispatch has stopped its
+row workers. The pack gate requires both activations and resident hits. This
+is a bounded demand-placement component; full offload Requests and hot-expert
+GPU placement still need their own gates.
 
 The existing `gpu --config` native capability accepts an optional
 `native_kernel.context.source_pack` with `disk`, `sha256` and an explicit

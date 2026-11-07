@@ -49,14 +49,15 @@ static int offload_ram(void *owner,mos_u32 allocation,mos_u64 offset,mos_u64 byt
  }
  return -ENODATA;
 }
-static int offload_expert_execute(const void *weights,const void *expected)
+static int offload_expert_execute(const void *expected,void *backing,
+    int (*ram)(void *,mos_u32,mos_u64,mos_u64,const void **))
 {
  if(mos_offload_bind(2))return -EINVAL;
  /* The previous dispatch has drained its row workers before its arena can
   * be reused. A second source-backed activation shares this same workspace. */
  offload_used=0;
  struct mos_strata_tier_instance instance;
- int rc=mos_strata_tier_bind(&instance,&strata_tier_image,offload_residency,sizeof(offload_residency),(void *)weights,offload_ram);
+ int rc=mos_strata_tier_bind(&instance,&strata_tier_image,offload_residency,sizeof(offload_residency),backing,ram);
  if(rc)return rc;
  struct mos_strata_dispatch_ops ops={NULL,offload_allocate,offload_release,offload_now,offload_fatal,offload_batch,offload_tasks,2};
  struct mos_strata_dispatch *dispatch=mos_strata_dispatch_create(&instance,&ops);
@@ -76,7 +77,7 @@ static int offload_expert_probe(const void *data,u64 bytes)
  if(bytes<512||memcmp(p->magic,"MOSEXP1",8)||p->weights!=MOS_DISPATCH_FIXTURE_BYTES||
     p->expected!=MOS_DISPATCH_OUTPUT_BYTES||p->weights>bytes-512||
     p->expected_offset<512+p->weights||p->expected_offset>bytes||p->expected>bytes-p->expected_offset)return -EINVAL;
- return offload_expert_execute((const char *)data+512,(const char *)data+p->expected_offset);
+ return offload_expert_execute((const char *)data+p->expected_offset,(char *)data+512,offload_ram);
 }
 char *mos_strata_getenv(const char *name){return NULL;}
 long mos_strata_strtol(const char *s,char **end,int base){offload_fatal(NULL,"unexpected parser");__builtin_unreachable();}

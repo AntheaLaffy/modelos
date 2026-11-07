@@ -393,9 +393,16 @@ def replay(job, config, oracle_result, cold=False):
                                      "source_exact=1 move_ops=6 copy_cpu_ops=6 production_rows=1 freed=1 model_forward=0")
                     if expert_marker not in log:
                         raise AssertionError("Actual timing-pack expert Move/production CPU check missing")
+                    demand = re.search(
+                        r"ROLE_OFFLOAD_DEMAND_EXPERT_PASS activations=2 hits=([0-9]+) routing=production "
+                        r"rounds=2 publish_after_fence=1 kind=expert model_forward=0", log)
+                    if not demand or int(demand[1]) < 2:
+                        raise AssertionError("Routed expert activation/resident reuse missing")
                     result["source_pack"] = dict(pass_=True, **pack, source_exact_bytes=1440,
                                                decoded_exact_bytes=10240, rows=16, expert_source_exact_bytes=5324800,
-                                               expert_output_exact_bytes=102400, full_offload_forward=False)
+                                               expert_output_exact_bytes=102400, expert_demand_activations=2,
+                                               expert_resident_hits=int(demand[1]), expert_rounds=2,
+                                               full_offload_forward=False)
                 inherited = re.search(
                     r"M3_NATIVE_CONTEXT_INHERIT channel=[0-9a-f]+ compute=cec0 copy=cab5 put=0 captured_model_work=0", log)
                 if pack:

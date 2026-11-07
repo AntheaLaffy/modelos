@@ -32,6 +32,42 @@ static int offload_source_copy_task(void *context,mos_u32 first)
  if(first||memcmp(copy->raw,copy->expected,copy->bytes))return -EILSEQ;
  memcpy(copy->destination,copy->raw,copy->bytes);return 0;
 }
+/* Production routing calls this resolver on the serialized owner before it
+ * posts expert row work. Only a routed RAM expert activates its source bytes;
+ * the containing Expert object stays owned through every row completion. */
+struct offload_source_experts {
+ u8 *weights;
+ struct mos_source_expert_part parts[ARRAY_SIZE(mos_offload_source_experts)][3];
+ u64 base[ARRAY_SIZE(mos_offload_source_experts)],source_bytes;
+ bool loaded[ARRAY_SIZE(mos_offload_source_experts)];
+ u32 activations,hits;
+};
+static int offload_source_expert_ram(void *opaque,mos_u32 allocation,mos_u64 offset,
+                                   mos_u64 bytes,const void **out)
+{
+ struct offload_source_experts *source=opaque;
+ const struct mos_strata_expert_format *format=&strata_image_formats[MOS_DISPATCH_LAYER];
+ for(unsigned e=0;e<ARRAY_SIZE(mos_offload_source_experts);e++){
+  const struct mos_strata_residency *entry=&strata_image_initial[MOS_DISPATCH_LAYER*512+mos_offload_source_experts[e]];
+  if(allocation!=entry->ram_allocation||offset!=entry->ram_offset||bytes!=format->blob_bytes)continue;
+  if(source->loaded[e]){source->hits++;*out=source->weights+source->base[e];return 0;}
+  for(unsigned r=0;r<3;r++){
+   const struct mos_source_expert_part *part=&source->parts[e][r];
+   u64 address,length;
+   if(mos_offload_image_reserve_typed(7,part->logical,0,part->bytes,2)||
+      mos_offload_image_target(7,&address,&length)||length!=part->bytes)return -EIO;
+   struct offload_source_copy copy={role_va(address),offload_source_weights+source->base[e]+part->destination,
+       source->weights+source->base[e]+part->destination,part->bytes};
+   u64 fence;int rc=mos_offload_image_load_cpu(7,offload_source_copy_task,&copy,&fence);if(rc)return rc;
+   if(mos_offload_image_release(7))return -EIO;
+   source->source_bytes+=part->bytes;
+  }
+  /* A failed/partial activation is never published to arithmetic. */
+  source->loaded[e]=true;source->activations++;
+  *out=source->weights+source->base[e];return 0;
+ }
+ return -ENODATA;
+}
 static int offload_source_expert_probe(void)
 {
  const struct mos_source_object *tensors[3];
@@ -40,16 +76,11 @@ static int offload_source_expert_probe(void)
   if(!tensors[r]||tensors[r]->shape[2]!=512)return -EINVAL;
  }
  const struct mos_strata_expert_format *format=&strata_image_formats[MOS_DISPATCH_LAYER];
- struct mos_source_expert_part parts[3];
- /* Complete geometry preflight before reserving RAM or accepting any DMA. */
- for(unsigned e=0;e<ARRAY_SIZE(mos_offload_source_experts);e++)
-  if(mos_source_expert_parts(tensors,format,mos_offload_source_experts[e],parts))return -EINVAL;
- struct mos_object_id object;u64 physical,bytes,before=mos_role_memory_free_bytes(),source_bytes=0;u32 tier;
- int rc=mos_role_ram_alloc(2,MOS_DISPATCH_FIXTURE_BYTES,64,&object);if(rc)return rc;
- if(mos_role_object_location(object,&physical,&bytes,&tier)||tier||bytes<MOS_DISPATCH_FIXTURE_BYTES)return -EINVAL;
- u8 *weights=role_va(physical);
+ struct offload_source_experts source={0};
+ /* Complete source/destination geometry before reserving RAM or accepting DMA. */
  for(unsigned e=0;e<ARRAY_SIZE(mos_offload_source_experts);e++){
   unsigned expert=mos_offload_source_experts[e];
+  if(mos_source_expert_parts(tensors,format,expert,source.parts[e]))return -EINVAL;
   const struct mos_strata_residency *residency=&strata_image_initial[MOS_DISPATCH_LAYER*512+expert];
   const struct mos_dispatch_fixture_span *span=NULL;
   for(unsigned i=0;i<ARRAY_SIZE(mos_dispatch_fixture_spans);i++){
@@ -59,24 +90,25 @@ static int offload_source_expert_probe(void)
       residency->ram_offset-s->offset<=s->bytes-format->blob_bytes){span=s;break;}
   }
   if(!span||span->fixture_offset>MOS_DISPATCH_FIXTURE_BYTES||span->bytes>MOS_DISPATCH_FIXTURE_BYTES-span->fixture_offset)return -EINVAL;
-  u64 base=span->fixture_offset+residency->ram_offset-span->offset;
-  if(mos_source_expert_parts(tensors,format,expert,parts))return -EINVAL;
-  for(unsigned r=0;r<3;r++){
-   u64 address,length;
-   if(mos_offload_image_reserve_typed(7,parts[r].logical,0,parts[r].bytes,0)||
-      mos_offload_image_target(7,&address,&length)||length!=parts[r].bytes)return -EIO;
-   struct offload_source_copy copy={role_va(address),offload_source_weights+base+parts[r].destination,
-       weights+base+parts[r].destination,parts[r].bytes};
-   u64 fence;rc=mos_offload_image_load_cpu(7,offload_source_copy_task,&copy,&fence);if(rc)return rc;
-   if(mos_offload_image_release(7))return -EIO;
-   source_bytes+=parts[r].bytes;
-  }
+  source.base[e]=span->fixture_offset+residency->ram_offset-span->offset;
  }
- if(source_bytes!=MOS_DISPATCH_FIXTURE_BYTES||memcmp(weights,offload_source_weights,MOS_DISPATCH_FIXTURE_BYTES))return -EILSEQ;
- rc=offload_expert_execute(weights,offload_source_expected);if(rc)return rc;
+ struct mos_object_id object;u64 physical,bytes,before=mos_role_memory_free_bytes();u32 tier;
+ int rc=mos_role_ram_alloc(2,MOS_DISPATCH_FIXTURE_BYTES,64,&object);if(rc)return rc;
+ if(mos_role_object_location(object,&physical,&bytes,&tier)||tier||bytes<MOS_DISPATCH_FIXTURE_BYTES)return -EINVAL;
+ source.weights=role_va(physical);
+ rc=offload_expert_execute(offload_source_expected,&source,offload_source_expert_ram);if(rc)return rc;
+ if(source.activations!=ARRAY_SIZE(mos_offload_source_experts)||source.source_bytes!=MOS_DISPATCH_FIXTURE_BYTES||
+    memcmp(source.weights,offload_source_weights,MOS_DISPATCH_FIXTURE_BYTES))return -EILSEQ;
+ /* A second routed phase reuses the resident object, with no new source Move. */
+ u32 hits=source.hits;
+ rc=offload_expert_execute(offload_source_expected,&source,offload_source_expert_ram);if(rc)return rc;
+ if(source.activations!=ARRAY_SIZE(mos_offload_source_experts)||source.source_bytes!=MOS_DISPATCH_FIXTURE_BYTES||
+    source.hits-hits<ARRAY_SIZE(mos_offload_source_experts))return -EILSEQ;
  if(mos_role_object_free(object)||mos_role_memory_free_bytes()!=before)return -EIO;
  pr_info("ROLE_OFFLOAD_SOURCE_EXPERT_PASS layer=47 experts=2 source_bytes=5324800 output_bytes=102400 "
          "source_exact=1 move_ops=6 copy_cpu_ops=6 production_rows=1 freed=1 model_forward=0\n");
+ pr_info("ROLE_OFFLOAD_DEMAND_EXPERT_PASS activations=%u hits=%u routing=production rounds=2 publish_after_fence=1 kind=expert model_forward=0\n",
+         source.activations,source.hits);
  return 0;
 }
 /* Called only after the metadata port and overlapping GPU payload prefetch
