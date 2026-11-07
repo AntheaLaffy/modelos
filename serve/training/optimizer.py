@@ -30,21 +30,26 @@ def validate_config(config):
     return mode
 
 
-def pointwise_step(packed, settings, step):
+def pointwise_moments(packed, settings, step):
     import torch
 
-    p, g, m, v = packed.unbind(0)
+    _, g, m, v = packed.unbind(0)
     beta1, beta2 = settings["betas"]
-    # torch/optim/adam.py:_single_tensor_adam, decoupled_weight_decay=True,
-    # noncapturable, real-valued, amsgrad=False. Keep its operation boundaries.
-    p = p * (1 - settings["lr"] * settings["weight_decay"])
-    # An explicit dtype round trip keeps the first-moment BF16 store/load
-    # before addcdiv, including through the compiler's lerp decomposition.
-    m = torch.lerp(m, g, 1 - beta1).float().bfloat16()
+    m = torch.lerp(m, g, 1 - beta1)
     v = torch.addcmul(v * beta2, g, g, value=1 - beta2)
     denominator = v.sqrt() / ((1 - beta2**step) ** 0.5)
     denominator = denominator + settings["eps"]
-    p = torch.addcdiv(p, m, denominator, value=-settings["lr"] / (1 - beta1**step))
+    return torch.stack((m, v, denominator))
+
+
+def pointwise_update(packed, settings, step):
+    import torch
+
+    p, m, v, denominator = packed.unbind(0)
+    # m is a real BF16 output of the preceding kernel. A fused lerp/addcdiv
+    # can otherwise elide this eager rounding even with precision emulation.
+    p = p * (1 - settings["lr"] * settings["weight_decay"])
+    p = torch.addcdiv(p, m, denominator, value=-settings["lr"] / (1 - settings["betas"][0] ** step))
     return torch.stack((p, m, v))
 
 
@@ -86,12 +91,16 @@ def run(config, output):
     settings = recipe()["optimizer"]
     cases = []
     torch.set_num_threads(4)
-    compiled = torch.compile(
-        lambda packed: pointwise_step(packed, settings, 2), fullgraph=True, dynamic=False
-    )
-    artifact = None
-    # Export needs Triton's CompiledKernel (cubin/metadata), rather than the
-    # host-only static/fast launch wrappers. GPU arithmetic is unchanged.
+    compiled_stages = {
+        "moments": torch.compile(
+            lambda packed: pointwise_moments(packed, settings, 2), fullgraph=True, dynamic=False
+        ),
+        "update": torch.compile(
+            lambda packed: pointwise_update(packed, settings, 2), fullgraph=True, dynamic=False
+        ),
+    }
+    artifacts = {}
+    # Export needs Triton's CompiledKernel, not host static/fast wrappers.
     with compiler_config.patch(
         emulate_precision_casts=True,
         compile_threads=1,
@@ -128,36 +137,63 @@ def run(config, output):
                         if count % BLOCK or any(t.numel() != count for t in tensors):
                             raise ValueError("Changed adapter optimizer extent")
                         for start in range(0, count, BLOCK):
-                            index = len(cases)
                             packed = torch.stack([t[start : start + BLOCK] for t in tensors[:4]])
                             expected = torch.stack([t[start : start + BLOCK] for t in tensors[4:]])
-                            device_input = packed.cuda()
-                            actual = compiled(device_input)
-                            torch.cuda.synchronize()
-                            if artifact is None:
-                                artifact = extract(codecache, compiled, device_input, output)
-                            actual = actual.cpu()
-                            for name, tensor in [
-                                ("input", packed),
-                                ("reference", expected),
-                                ("cuda", actual),
-                            ]:
-                                (output / f"optimizer-{index}-{name}.bin").write_bytes(
-                                    tensor.contiguous().view(torch.uint16).numpy().tobytes()
-                                )
-                            cases.append(
-                                dict(
-                                    index=index,
-                                    adapter=adapter,
-                                    parameter=parameter,
-                                    offset=start,
-                                    elements=BLOCK,
-                                    comparison=comparison(actual, expected),
-                                )
+                            denominator = expected[2].sqrt() / (
+                                (1 - settings["betas"][1] ** 2) ** 0.5
                             )
+                            denominator = denominator + settings["eps"]
+                            first_expected = torch.stack((expected[1], expected[2], denominator))
+                            for stage in ("moments", "update"):
+                                index = len(cases)
+                                device_input = packed.cuda()
+                                previous_modules = set(codecache.PyCodeCache.modules)
+                                actual = compiled_stages[stage](device_input)
+                                torch.cuda.synchronize()
+                                if stage not in artifacts:
+                                    artifacts[stage] = extract(
+                                        codecache,
+                                        compiled_stages[stage],
+                                        device_input,
+                                        output,
+                                        stage,
+                                        previous_modules,
+                                    )
+                                actual = actual.cpu()
+                                for name, tensor in [
+                                    ("input", packed),
+                                    (
+                                        "reference",
+                                        first_expected if stage == "moments" else expected,
+                                    ),
+                                    ("cuda", actual),
+                                ]:
+                                    (output / f"optimizer-{index}-{name}.bin").write_bytes(
+                                        tensor.contiguous().view(torch.uint16).numpy().tobytes()
+                                    )
+                                cases.append(
+                                    dict(
+                                        index=index,
+                                        adapter=adapter,
+                                        parameter=parameter,
+                                        offset=start,
+                                        stage=stage,
+                                        prior_index=index - 1 if stage == "update" else None,
+                                        prior_prefix=BLOCK * 2 if stage == "update" else 0,
+                                        elements=BLOCK,
+                                        comparison=comparison(
+                                            actual,
+                                            first_expected if stage == "moments" else expected,
+                                        ),
+                                    )
+                                )
+                                if stage == "moments":
+                                    # CPU transport of actual device bytes only. Native
+                                    # execution must make this same causal connection.
+                                    packed = torch.cat((packed[:1], actual), dim=0)
     passed = all(c["comparison"]["pass_"] for c in cases)
     manifest = dict(
-        format="modelos-adamw-compiled-v1",
+        format="modelos-adamw-compiled-v2",
         producer_commit=producer,
         reference_snapshot=mode["snapshot"],
         reference_producer_commit=mode["producer_commit"],
@@ -165,7 +201,7 @@ def run(config, output):
         settings=settings,
         step=2,
         tolerance=TOLERANCE,
-        kernel=artifact,
+        kernels=artifacts,
         cases=cases,
         boundary="TorchInductor AdamW component on actual second-Step tensors; no native optimizer or training loss curve",
     )
@@ -173,11 +209,20 @@ def run(config, output):
     done = dict(
         pass_=passed,
         cases=len(cases),
-        kernel_count=1,
+        kernel_count=2,
         tolerance=TOLERANCE,
         max_absolute=max(c["comparison"]["max_absolute"] for c in cases),
         exact_cases=sum(c["comparison"]["exact"] for c in cases),
-        artifacts={"optimizer.json": None, "optimizer.cubin": None, "optimizer-triton.py": None},
+        artifacts={
+            name: None
+            for name in [
+                "optimizer.json",
+                "optimizer-moments.cubin",
+                "optimizer-update.cubin",
+                "optimizer-moments-triton.py",
+                "optimizer-update-triton.py",
+            ]
+        },
         boundary=manifest["boundary"],
     )
     write(output / "done.json", done)
@@ -187,9 +232,11 @@ def run(config, output):
     return done
 
 
-def extract(codecache, compiled, device_input, output):
+def extract(codecache, compiled, device_input, output, stage, previous_modules):
     candidates = []
     for module in codecache.PyCodeCache.modules:
+        if module in previous_modules:
+            continue
         for value in vars(module).values():
             if getattr(value, "compile_results", None) and getattr(value, "fn", None):
                 if all(value is not other for other in candidates):
@@ -199,9 +246,9 @@ def extract(codecache, compiled, device_input, output):
     runner = candidates[0]
     result = runner.compile_results[0]
     kernel = result.kernel
-    (output / "optimizer.cubin").write_bytes(kernel.asm["cubin"])
+    (output / f"optimizer-{stage}.cubin").write_bytes(kernel.asm["cubin"])
     # Retain generated source before ABI/numeric checks, including failures.
-    (output / "optimizer-triton.py").write_text(runner.fn.src + "\n")
+    (output / f"optimizer-{stage}-triton.py").write_text(runner.fn.src + "\n")
     captured = []
     original = runner.run
 
@@ -245,7 +292,7 @@ def extract(codecache, compiled, device_input, output):
                 )
             )
             if descriptor is None:
-                write_abi(output, descriptions)
+                write_abi(output, stage, descriptions)
                 raise ValueError("Unexpected hidden optimizer tensor operand")
             parameters.append(descriptor)
         elif type(arg) is int:
@@ -256,14 +303,14 @@ def extract(codecache, compiled, device_input, output):
             extent = arg
         else:
             raise ValueError("Unexpected optimizer ABI argument")
-    write_abi(output, descriptions)
+    write_abi(output, stage, descriptions)
     buffers = {x["buffer"] for x in parameters if "buffer" in x}
     if extent is None or buffers != {"input", "output"}:
         raise ValueError("Optimizer ABI must cover declared input and output views")
     block = result.config.kwargs["XBLOCK"]
     artifact = dict(
         entry=kernel.metadata.name,
-        cubin="optimizer.cubin",
+        cubin=f"optimizer-{stage}.cubin",
         parameters=parameters,
         grid=[(extent + block - 1) // block, 1, 1],
         block=[kernel.metadata.num_warps * 32, 1, 1],
@@ -273,13 +320,13 @@ def extract(codecache, compiled, device_input, output):
         output_bytes=3 * BLOCK * 2,
         bf16_intermediate_casts=True,
     )
-    write_abi(output, dict(operands=descriptions, kernel=artifact))
+    write_abi(output, stage, dict(operands=descriptions, kernel=artifact))
     return artifact
 
 
-def write_abi(output, descriptions):
+def write_abi(output, stage, descriptions):
     # Shape/semantic offsets only; do not retain CUDA addresses or cache keys.
-    (output / "optimizer-abi.json").write_text(json.dumps(descriptions, indent=2) + "\n")
+    (output / f"optimizer-{stage}-abi.json").write_text(json.dumps(descriptions, indent=2) + "\n")
 
 
 if __name__ == "__main__":
