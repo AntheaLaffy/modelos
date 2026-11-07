@@ -177,3 +177,24 @@ from offload/image/core first; all other active paths belong to perfaudit
 and uefi per wake.md. Do not run old SHA preparation/tests during migration.
 Offload catalogs use sequential object numbers and reserved header bytes;
 Image assembly keeps its existing CRC and structural checks.
+
+
+### M5: Step-owned batch metadata, local acceptance
+
+The GPU adapter no longer uses the mutable `GPU_STEP_BATCH` global. Its task
+owns a bounded descriptor copy via `Step<N,B>::new_owned`; the existing
+borrowed-batch Step API keeps B=0. Op object leases and all completion fences
+remain unchanged. Host tests cover two independent rounds, source admission
+buffer mutation, task movement, queue contention, foreign tickets, cancellation
+and quarantine. A new core integration test compiles the actual GPU adapter
+against a copied-descriptor C boundary and alternates two adapter states.
+Full core/role-block tests and strict all-target Clippy pass in
+`/workspaces/core/unit-owned-step-r3.log`; this is not GPU arithmetic or a
+second-model activation result. Unified unit/build/CPU/GPU still await the
+coordinated quote140 interface migration. No new GPU job was submitted.
+
+Quote141 now requires immediate publication at each step. The ordinary
+pre-push hook still runs SHA through unconverted framework/test paths, which
+quote140 forbids. Own no-SHA changes remove imports/return values used by
+those paths; the three lane migrations need a jointly testable integration
+before the required hook can run. No forbidden test or bypassed push was used.

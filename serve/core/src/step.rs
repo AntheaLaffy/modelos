@@ -8,7 +8,7 @@
 //! An open Step can grow after a routing completion; seal it when this round
 //! has no further work to discover. Neither graphs nor placement belong to an
 //! immutable Image. Only the bounded storage capacity N is chosen at build time.
-use crate::{memory::Move, Error, Result, Work};
+use crate::{memory::Move, Error, Handle, Result, Work};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rows {
@@ -96,12 +96,14 @@ enum State {
 /// N bounds storage, not the graph or policy. Nodes are copied as the owner
 /// discovers work; referenced operands/Move plans remain borrowed until fenced.
 /// Empty batches are allowed for activation Steps; empty graphs complete at once.
-pub struct Step<'a, const N: usize> {
+pub struct Step<'a, const N: usize, const B: usize = 0> {
     id: u64,
     nodes: [Option<Node<'a>>; N],
     count: usize,
     sealed: bool,
     batch: &'a [Work],
+    owned_batch: [Work; B],
+    owned_count: usize,
     states: [State; N],
     flight: usize,
     done: usize,
@@ -109,7 +111,7 @@ pub struct Step<'a, const N: usize> {
     failure: Option<Error>,
     quarantined: bool,
 }
-impl<'a, const N: usize> Step<'a, N> {
+impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
     /// Start a routing-dependent round. Poll/post the initial Ops, append
     /// work discovered from their results, then seal once this round is known.
     pub fn open(id: u64, batch: &'a [Work]) -> Result<Self> {
@@ -122,6 +124,17 @@ impl<'a, const N: usize> Step<'a, N> {
             count: 0,
             sealed: false,
             batch,
+            owned_batch: [Work {
+                handle: Handle {
+                    slot: 0,
+                    generation: 0,
+                },
+                request: 0,
+                position: 0,
+                token: 0,
+                count: 0,
+            }; B],
+            owned_count: 0,
             states: [State::Pending; N],
             flight: 0,
             done: 0,
@@ -139,6 +152,27 @@ impl<'a, const N: usize> Step<'a, N> {
         }
         step.seal()?;
         Ok(step)
+    }
+    /// Copy this round's Work descriptors into the Step's own bounded storage.
+    /// They stay independent of the caller's admission buffer and survive
+    /// moving the Step. This copies metadata only: object leases referenced by
+    /// Ops remain the owner's responsibility through the completion fences.
+    /// B is metadata capacity, independent of the number of graph nodes N.
+    pub fn new_owned(id: u64, nodes: &[Node<'a>], batch: &[Work]) -> Result<Self> {
+        if batch.len() > B {
+            return Err(Error::Capacity);
+        }
+        let mut step = Self::new(id, nodes, &[])?;
+        step.owned_batch[..batch.len()].copy_from_slice(batch);
+        step.owned_count = batch.len();
+        Ok(step)
+    }
+    fn batch(&self) -> &[Work] {
+        if self.owned_count == 0 {
+            self.batch
+        } else {
+            &self.owned_batch[..self.owned_count]
+        }
     }
     pub fn append(&mut self, node: Node<'a>) -> Result<u16> {
         if self.sealed || self.cancelled || self.failure.is_some() || self.quarantined {
@@ -231,7 +265,7 @@ impl<'a, const N: usize> Step<'a, N> {
                 step: self.id,
                 op: i as u16,
             };
-            match devices[node.device].post(ticket, &node.op, self.batch) {
+            match devices[node.device].post(ticket, &node.op, self.batch()) {
                 Ok(Posted::Busy) => {}
                 Ok(Posted::Accepted) => {
                     self.states[i] = State::Posted;
@@ -272,12 +306,12 @@ impl<'a, const N: usize> Step<'a, N> {
     }
 }
 
-impl<const N: usize> crate::ActivationStep for Step<'_, N> {
+impl<const N: usize, const B: usize> crate::ActivationStep for Step<'_, N, B> {
     fn activation_id(&self) -> u64 {
         self.id
     }
     fn activation_batch_empty(&self) -> bool {
-        self.batch.is_empty()
+        self.batch().is_empty()
     }
     fn activation_state(&self) -> crate::ActivationState {
         use crate::ActivationState as A;

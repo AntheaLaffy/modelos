@@ -34,3 +34,14 @@ AlpinDale/threaded/standalone-image instructions are retained only as
 [archived evidence](../../experiments/pre-one-system/docs/core-README.md).
 See [architecture](../../docs/architecture.md), [status](../../docs/STATUS.md)
 and the [merge report](../../docs/proposals/one-system-merge.md).
+
+
+A Step may borrow its batch as before, or use `Step<N, B>::new_owned` to copy
+Work descriptors into B caller-selected slots inside the task. The latter
+needs no heap and no reference into its own storage, so the owner can move the
+task while keeping that round's metadata independent of admission buffers.
+Referenced model objects still require their original leases and fences.
+The production GPU adapter uses its existing request-slot capacity for B;
+each Instance retains its own task batch through completion or quarantine.
+The C engine still copies descriptors at post, and its default service remains
+one model. This storage change alone does not qualify multiple model Images.

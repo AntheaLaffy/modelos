@@ -276,3 +276,81 @@ fn routing_completion_can_extend_a_round_before_it_is_sealed() {
         Err(Error::State)
     );
 }
+
+#[test]
+fn owned_rounds_keep_their_batch_through_moves_backpressure_and_fences() {
+    extern crate std;
+    use crate::ActivationStep;
+    struct BatchQueue {
+        queue: Queue,
+        seen: Option<(u32, u32)>,
+    }
+    impl Device for BatchQueue {
+        fn post(&mut self, ticket: Ticket, op: &Op<'_>, batch: &[Work]) -> Result<Posted> {
+            let result = self.queue.post(ticket, op, batch)?;
+            if result == Posted::Accepted {
+                assert_eq!(batch.len(), 1);
+                self.seen = Some((batch[0].request, batch[0].token));
+            }
+            Ok(result)
+        }
+        fn poll(&mut self) -> Result<Option<Completion>> {
+            self.queue.poll()
+        }
+    }
+    let nodes = [Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 0,
+            segment: 0,
+            bindings: 0,
+        },
+        after: &[],
+    }];
+    let mut input = [Work {
+        handle: Handle {
+            slot: 0,
+            generation: 1,
+        },
+        request: 7,
+        position: 0,
+        token: 11,
+        count: 1,
+    }];
+    let a = Step::<1, 1>::new_owned(71, &nodes, &input).unwrap();
+    input[0].token = 22;
+    let mut b = Step::<1, 1>::new_owned(72, &nodes, &input).unwrap();
+    input[0].request = 999;
+    input[0].token = 999;
+    // Move the task before posting: its Work storage has no self reference.
+    let mut a = std::boxed::Box::new(a);
+    let mut queue = BatchQueue {
+        queue: Queue {
+            busy: true,
+            ..Queue::default()
+        },
+        seen: None,
+    };
+    assert!(!a.activation_batch_empty() && !b.activation_batch_empty());
+    assert_eq!(a.post_ready(&mut [&mut queue]), Ok(0));
+    queue.queue.busy = false;
+    assert_eq!(b.post_ready(&mut [&mut queue]), Ok(1));
+    assert_eq!(queue.seen, Some((7, 22)));
+    assert_eq!(a.post_ready(&mut [&mut queue]), Ok(0));
+    let done = queue.poll().unwrap().unwrap();
+    assert_eq!(a.complete(0, done), Err(Error::Stale));
+    b.complete(0, done).unwrap();
+    assert_eq!(b.status(), Status::Complete);
+    assert_eq!(a.post_ready(&mut [&mut queue]), Ok(1));
+    assert_eq!(queue.seen, Some((7, 11)));
+    a.cancel();
+    assert_eq!(a.status(), Status::Draining);
+    a.complete(0, queue.poll().unwrap().unwrap()).unwrap();
+    assert_eq!(a.status(), Status::Cancelled);
+    assert!(matches!(
+        Step::<1, 0>::new_owned(73, &nodes, &input),
+        Err(Error::Capacity)
+    ));
+    let empty = Step::<1, 1>::new_owned(74, &[], &[]).unwrap();
+    assert!(empty.activation_batch_empty() && empty.is_drained());
+}
