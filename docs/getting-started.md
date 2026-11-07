@@ -133,3 +133,5 @@ uses that adapter when the first medium has no MOSGPU01 signature; a recognized
 Image with bad CRC/geometry still fails. The probe repeats full CPU fixture
 acceptance and verifies that the timing bytes stay unchanged. This is an input
 selection diagnostic, not model arithmetic or another performance setup.
+
+Frozen control audit manifests use `engine: "modelos-control"` with the existing pinned control payload/disk and the same ModelOS corpus/oracle. The default `modelos` engine uses the canonical UEFI/NVMe build.
