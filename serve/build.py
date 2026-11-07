@@ -73,8 +73,8 @@ pins = dict(
 image_inputs = json.loads(a.inputs.read_text())
 captured = image_inputs["captured"]
 boot_plan, captured_payload, boot_report = prepare_captured(captured, GPU)
-from serve.hw.m3.program import DEFAULTS, hardware_header
-bringup = boot_report.get("named_program", dict(parameters=DEFAULTS))
+from serve.hw.m3.program import hardware_header
+bringup = boot_report["named_program"]
 hardware_header(bringup["parameters"], GPU / "bringup-parameters.h")
 native = image_inputs["native_kernel"]
 model = image_inputs["native_model"]

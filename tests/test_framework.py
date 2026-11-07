@@ -1413,13 +1413,13 @@ except BlockingIOError:sys.exit(7)
             manifest = source / "input.json"
             manifest.write_text(json.dumps(data))
             config = dict(directory=str(source))
-            plan, payload, _ = prepare(config, target)
-            self.assertEqual((plan, payload), (source / "plan.bin", source / "memory.bin"))
-            self.assertFalse((target / "memory.bin").exists())
-            (source / "plan.bin").unlink()
+            with self.assertRaisesRegex(ValueError, "requires a named bring-up"):
+                prepare(config, target)
+            config["program"] = dict(directory=str(root / "not-yet-opened"))
+            (source / "memory.bin").unlink()
             with self.assertRaisesRegex(ValueError, "Changed dual-path input"):
                 prepare(config, target)
-            (source / "plan.bin").write_bytes(b"plan.bin")
+            (source / "memory.bin").write_bytes(b"memory.bin")
             data["owner"][2] = 64 << 20
             manifest.write_text(json.dumps(data))
 

@@ -12,6 +12,9 @@
     "directory": "/workspaces/modelos/assets/native-bootstrap-r1"
   },
   "captured": {
-    "directory": "/workspaces/modelos/assets/qwen3-0.6b-dual-path-r1"
+    "directory": "/workspaces/modelos/assets/qwen3-0.6b-dual-path-r1",
+    "program": {
+      "directory": "/workspaces/modelos/assets/bringup-dual-program-r2"
+    }
   }
 }

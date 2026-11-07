@@ -3,6 +3,7 @@
 
 import json
 import shutil
+import struct
 from pathlib import Path
 
 
@@ -23,6 +24,8 @@ def prepare(config, target):
     ):
         raise ValueError("Incomplete dual-path input")
     named = config.get("program")
+    if not named:
+        raise ValueError("Image requires a named bring-up program; captured plan is an offline check")
     for name in data["files"]:
         if name == "plan.bin" and named:
             continue
@@ -58,26 +61,22 @@ def prepare(config, target):
             )
         ),
     )
-    plan = root / "plan.bin"
-    if named:
-        from serve.hw.m3.program import emit, operations
+    from serve.hw.m3.program import emit, operations
 
-        plan = target / "named-boot.bin"
-        generated = emit(named["directory"], plan, named.get("parameters"))
-        owners, roots, ends = [], 0, 0
-        for kind, address, value, payload in operations(plan):
-            if kind == 29:
-                owners.append(payload)
-            elif kind == 27:
-                roots += 1
-            elif kind == 0:
-                ends += 1
-        import struct
-
-        if owners != [struct.pack("<8Q", *owner)] or roots != 1 or ends != 1:
-            plan.unlink(missing_ok=True)
-            raise ValueError("Named bootstrap ownership or handoff differs")
-        report["named_program"] = generated
-        report["program"] = named
-        report["files"] = [str(root / name) for name in sorted(expected - {"plan.bin"})]
+    plan = target / "named-boot.bin"
+    generated = emit(named["directory"], plan, named.get("parameters"))
+    owners, roots, ends = [], 0, 0
+    for kind, address, value, payload in operations(plan):
+        if kind == 29:
+            owners.append(payload)
+        elif kind == 27:
+            roots += 1
+        elif kind == 0:
+            ends += 1
+    if owners != [struct.pack("<8Q", *owner)] or roots != 1 or ends != 1:
+        plan.unlink(missing_ok=True)
+        raise ValueError("Named bootstrap ownership or handoff differs")
+    report["named_program"] = generated
+    report["program"] = named
+    report["files"] = [str(root / name) for name in sorted(expected - {"plan.bin"})]
     return plan, root / "memory.bin", report
