@@ -96,11 +96,30 @@ static int offload_source_expert_prepare(struct offload_source_experts *source)
  do{rc=offload_source_expert_prepare_poll(source,MOS_DISPATCH_LAYER);if(!rc)role_pause();}while(!rc);
  return rc==1?0:rc;
 }
+/* Admit all typed expert sources without reading their payload or making
+ * them resident. Each later routed input restore uses the matching layer. */
+static int offload_source_layers(void)
+{
+ if(ARRAY_SIZE(strata_image_formats)!=ARRAY_SIZE(mos_offload_expert_source_keys))return -EINVAL;
+ for(unsigned layer=0;layer<ARRAY_SIZE(strata_image_formats);layer++){
+  const struct mos_source_object *tensors[3];struct mos_source_expert_part parts[3];
+  for(unsigned role=0;role<3;role++){
+   tensors[role]=mos_source_object_find(offload_source,mos_offload_expert_source_keys[layer][role]);
+   if(!tensors[role]||tensors[role]->shape[2]!=512)return -EINVAL;
+  }
+  /* Both ends of each typed expert interval, using the actual production
+   * mixed-quant row geometry, before any RAM reservation or source Move. */
+  if(mos_source_expert_parts(tensors,&strata_image_formats[layer],0,parts)||
+     mos_source_expert_parts(tensors,&strata_image_formats[layer],511,parts))return -EINVAL;
+ }
+ pr_info("ROLE_OFFLOAD_LAYER_SOURCES_PASS layers=48 experts_each=512 typed_objects=144 model_forward=0\n");
+ return 0;
+}
 static int offload_source_expert_probe(void)
 {
  const struct mos_source_object *tensors[3];
  for(unsigned r=0;r<3;r++){
-  tensors[r]=mos_source_object_find(offload_source,mos_offload_expert_source_keys[r]);
+  tensors[r]=mos_source_object_find(offload_source,mos_offload_expert_source_keys[MOS_DISPATCH_LAYER][r]);
   if(!tensors[r]||tensors[r]->shape[2]!=512)return -EINVAL;
  }
  const struct mos_strata_expert_format *format=&strata_image_formats[MOS_DISPATCH_LAYER];
@@ -158,6 +177,7 @@ int role_offload_source_probe(bool timing_adapter)
   * bytes. It validates two-device selection, not a production model source. */
  if(capacity==4096){mos_strata_disk_close(disk);return 0;}
  if(capacity!=offload_source->capacity){mos_strata_disk_close(disk);return -EINVAL;}
+ rc=offload_source_layers();if(rc){mos_strata_disk_close(disk);return rc;}
  const struct mos_source_object *ple=mos_source_object_find(offload_source,mos_offload_ple_source_key);
  if(!ple||ple->kind!=1||ple->dtype!=20||ple->shape[0]!=160||ple->shape[2]||ple->shape[3]){
   mos_strata_disk_close(disk);return -EINVAL;

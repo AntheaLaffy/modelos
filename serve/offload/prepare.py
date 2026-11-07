@@ -121,26 +121,18 @@ def prepare(repo, output, source_catalog=None):
     else:
         header += "#define MOS_OFFLOAD_CATALOG_OFFSET 0ULL\n#define MOS_OFFLOAD_CATALOG_BYTES 0ULL\n"
         header += "static const unsigned char mos_offload_ple_source_key[16]={0};\n"
-    header += (
-        "static const unsigned char mos_offload_expert_source_keys[3][16]={"
-        + ",".join(
-            "{"
-            + ",".join(
-                map(
-                    str,
-                    key(
-                        "tensor/blk.47.ffn_" + role + "_exps.weight",
-                        catalog_provenance["objects"],
-                    )
-                    if catalog_provenance
-                    else bytes(16),
-                )
-            )
-            + "}"
-            for role in ("gate", "up", "down")
-        )
-        + "};\n"
-    )
+    # The retained production Image has48 mixed-quant expert layers. Keep
+    # semantic names in this producer; runtime gets only typed source keys.
+    layer_keys = []
+    for layer in range(48):
+        roles = []
+        for role in ("gate", "up", "down"):
+            roles.append(key(
+                "tensor/blk." + str(layer) + ".ffn_" + role + "_exps.weight",
+                catalog_provenance["objects"],
+            ) if catalog_provenance else bytes(16))
+        layer_keys.append("{" + ",".join("{" + ",".join(map(str, k)) + "}" for k in roles) + "}")
+    header += "static const unsigned char mos_offload_expert_source_keys[48][3][16]={" + ",".join(layer_keys) + "};" + chr(10)
     header += (
         "static const unsigned mos_offload_source_experts[]={"
         + ",".join(map(str, metadata["ram_experts"]))
