@@ -25,7 +25,7 @@ static struct {
 } __packed __aligned(512) image;
 static u32 crc_table[8][256];
 static struct mos_strata_disk *prefetch_disk;
-static int prefetch_slot = -1, prefetch_result;
+static int prefetch_slot = -1, native_slot = -1, prefetch_result;
 static u64 prefetch_begin;
 static bool image_timing_adapter;
 static u32 crc32(const void *p, u64 bytes) {
@@ -109,12 +109,13 @@ int role_gpu_image_acquire(struct mos_object_id *object, u64 *bytes) {
         return -EINVAL;
     int rc = role_gpu_image_wait();
     if (rc) return rc;
-    rc = mos_offload_image_acquire(prefetch_slot, object);
-    if (!rc) *bytes = image.segment[prefetch_slot].bytes;
+    int slot = native_slot >= 0 ? native_slot : prefetch_slot;
+    rc = mos_offload_image_acquire(slot, object);
+    if (!rc) *bytes = image.segment[slot].bytes;
     return rc;
 }
 int role_gpu_image_put(void) {
-    return prefetch_slot < 0 ? -EINVAL : mos_offload_image_put(prefetch_slot);
+    return prefetch_slot < 0 ? -EINVAL : mos_offload_image_put(native_slot >= 0 ? native_slot : prefetch_slot);
 }
 /* An additional boot-device adapter may carry the canonical metadata while
  * vda remains the immutable model timing pack. Common single-disk boots do
@@ -156,7 +157,7 @@ int role_gpu_image_load(void) {
         return rc;
     u32 crc = image.crc32;
     image.crc32 = 0;
-    if (memcmp(image.magic, "MOSGPU01", 8) || image.version != 1 || image.segments != 5 ||
+    if (memcmp(image.magic, "MOSGPU01", 8) || image.version != 1 || (image.segments != 5 && image.segments != 6) ||
         image.arenas != 4 || crc32(&image, 512) != crc) {
         rc = -EINVAL;
         goto out;
@@ -201,7 +202,7 @@ int role_gpu_image_load(void) {
     }
     for (unsigned i = 0; i < image.segments; i++) {
         struct segment *s = &image.segment[i];
-        if (!role_has_gpu && (s->kind == 3 || s->kind == 4))
+        if (!role_has_gpu && (s->kind == 3 || s->kind == 4 || s->kind == 6))
             continue;
         if (s->kind == 3) {
             if (s->physical != 0x100000000ULL) {
@@ -245,6 +246,9 @@ int role_gpu_image_load(void) {
         } else if (s->kind == 4) {
             m3_boot_begin = role_va(s->physical);
             m3_boot_end = m3_boot_begin + s->bytes;
+        } else if (s->kind == 6) {
+            if (native_slot >= 0) {rc = -EINVAL; goto out;}
+            native_slot = i;
         } else if (s->kind == 5) {
             rc = offload_ple_probe(disk, s->sector * 512, role_va(s->physical), s->bytes);
             if (rc)

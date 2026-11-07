@@ -26,6 +26,18 @@ struct mos_object_id;
 int role_gpu_image_acquire(struct mos_object_id *,uint64_t *);
 int role_gpu_image_put(void);
 #include "serve/engine/native-owner.c"
+static bool channel_held;
+static u64 channel_generation;
+int m3_native_channel_acquire(struct mos_native_aliases *aliases,u64 *lease) {
+    assert(!channel_held && !source_model.pending && !source_model.step_queued);
+    memset(aliases,0,sizeof(*aliases));*lease=++channel_generation;channel_held=true;return 0;
+}
+int m3_native_channel_release(u64 lease,u32 put) {
+    assert(channel_held && lease==channel_generation && !source_model.pending && !source_model.step_queued);
+    channel_held=false;return 0;
+}
+int mos_native_channel_init(struct mos_native_channel *channel,const struct mos_native_channel_aliases *aliases) {return 0;}
+u32 mos_native_put(const struct mos_native_channel *channel) {return 0;}
 static int forward_error,posts,completion;
 static bool moving_ready,moving_committed,corrupt_copy;
 static struct source_object *moving;
@@ -141,6 +153,7 @@ int main(void) {
     assert(source_model.positions[0]==0);
     forward_error=0;
     assert(source_submit(0,1,&w)==0 && posts==1 && source_model.pending);
+    assert(source_drop_channel()==-EBUSY && channel_held);
     uint32_t *indptr=source_meta_cpu(f->indptr);uint64_t *indices=source_meta_cpu(f->indices);
     uint64_t *qo=source_meta_cpu(f->qo);
     assert(f->phase==0 && f->max_extend==3 && qo[0]==0 && qo[1]==3);

@@ -18,7 +18,7 @@ static int source_move_next(void) {
     if(source_model.move_stage || source_model.pending)return -EBUSY;
     for(unsigned i=0;i<2;i++) {
         struct source_object *o=source_moving_object(i);
-        if(o->tier==source_model.wanted_tier)continue;
+        if(!o->allocated || o->tier==source_model.wanted_tier)continue;
         if(!o->allocated || !o->mapped || !source_model.move_guard.mapped ||
            !source_model.move_va || !o->bytes || o->bytes>2ULL<<30)return -EINVAL;
         u64 ticket;

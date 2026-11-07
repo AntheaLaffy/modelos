@@ -76,9 +76,34 @@ try:
         + [("2048/128", b) for b in [1, 16]]
     )
     shapes = [tuple(x) for x in cfg.get("closed_shapes", shapes)]
-    for shape, batch, repeat in [
-        (s, b, r) for s, b in shapes for r in range(cfg.get("closed_repeats", 5))
+    import urllib.request
+
+    current_path = None
+    paths = cfg.get("gpu_paths") or [None]
+    if any(path not in (None, "auto", "captured", "native") for path in paths):
+        raise ValueError("Unknown GPU path")
+
+    def select_path(path):
+        global current_path
+        if path == current_path:
+            return
+        request = urllib.request.Request(
+            base + "/modelos_gpu_path/" + path, method="POST", data=b""
+        )
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
+            request, timeout=10
+        ) as reply:
+            if reply.status != 200 or json.load(reply) != {}:
+                raise ValueError("GPU path selection failed")
+        current_path = path
+
+    for gpu_path, shape, batch, repeat in [
+        (path, s, b, r)
+        for path in paths
+        for s, b in shapes
+        for r in range(cfg.get("closed_repeats", 5))
     ]:
+        select_path(gpu_path)
         assert len(pools.get(shape, [])) >= batch, ("Missing exact-length corpus", shape, batch)
         input_len, output_len = map(int, shape.split("/"))
         group = [c for c in pools[shape] if c.get("batch", batch) == batch][:batch]
@@ -110,7 +135,7 @@ try:
             input_len,
             output_len,
             job / "closed-harness.jsonl",
-            f"production-{shape}-B{batch}",
+            f"production-{gpu_path or engine}-{shape}-B{batch}",
             **options,
         )
         # Keep the failed gate reviewable outside Git, without selecting responses.
@@ -119,6 +144,7 @@ try:
                 gates.write(
                     json.dumps(
                         dict(
+                            gpu_path=gpu_path,
                             shape=shape,
                             batch=batch,
                             case_id=c.get("case_id"),
@@ -137,6 +163,7 @@ try:
             if t is not None
         )
         row = dict(
+            gpu_path=gpu_path,
             batch=batch,
             input_tokens=input_len,
             output_tokens=output_len,
@@ -249,10 +276,15 @@ try:
         subprocess.run([str(job / "loadgen"), str(path)], check=True)
         return json.loads(Path(config["output"]).read_text())
 
-    for shape in cfg.get("open_shapes", [cfg.get("open_shape", "128/128")]):
+    for gpu_path, shape in [
+        (path, shape)
+        for path in paths
+        for shape in cfg.get("open_shapes", [cfg.get("open_shape", "128/128")])
+    ]:
+        select_path(gpu_path)
         for rate in rates:
             load.update(rate=rate, shape=shape)
-            tag = shape.replace("/", "-") + f"-{rate}"
+            tag = f"{gpu_path or engine}-" + shape.replace("/", "-") + f"-{rate}"
             result["stage"] = f"representative untimed {shape} workload warmup at {rate} requests/s"
             save(job / "client-progress.json", result)
             flush()
@@ -264,6 +296,7 @@ try:
                 )
                 save(job / "client-progress.json", result)
                 row = trace(dict(load, seed=load["seed"] + repeat), f"open-{tag}-{repeat}")
+                row["gpu_path"] = gpu_path
                 row["gate_policy"] = policy(row, engine, open_loop=True)
                 result["open_loops"].append(row)
                 if "open_loop" not in result:

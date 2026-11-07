@@ -77,7 +77,11 @@ def capture(root, config):
             while True:
                 log = (root / "eval-boot.log").read_text(errors="replace")
                 ready = list(READY.finditer(log))
-                marker = "M3_GENERIC_CAPTURE_PASS " if config.get("format") == "modelos-captured-producer-v1" else "MODELOS_NATIVE_CONTEXT_READY "
+                marker = (
+                    "M3_GENERIC_CAPTURE_PASS "
+                    if config.get("format") == "modelos-captured-producer-v1"
+                    else "MODELOS_NATIVE_CONTEXT_READY "
+                )
                 if ready and marker in log:
                     if len(ready) != 1 or marker not in log:
                         raise ValueError("Ambiguous or missing native producer handoff")
@@ -143,10 +147,17 @@ def execute(job, config):
                 raise RuntimeError("Invalid real vendor after native input producer")
         result["stage"] = "compile"
         left, right = (Path(x["tape"]) for x in result["captures"])
-        options = dict(literal_reads=True) if config.get("format") == "modelos-captured-producer-v1" else {}
+        options = (
+            dict(literal_reads=True)
+            if config.get("format") == "modelos-captured-producer-v1"
+            else {}
+        )
         result["plan"] = compile(left, root / "plan.bin", full=True, peer=right, **options)
         if config.get("format") == "modelos-captured-producer-v1":
-            owners = [[data for _, _, _, kind, data in records(tape) if kind == 41] for tape in (left, right)]
+            owners = [
+                [data for _, _, _, kind, data in records(tape) if kind == 41]
+                for tape in (left, right)
+            ]
             if len(owners[0]) != 1 or owners[0] != owners[1]:
                 raise ValueError("Producer pair contains no equal owner reservation")
         elif not result["plan"]["native_context"]:

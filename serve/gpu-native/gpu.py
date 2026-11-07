@@ -258,7 +258,8 @@ def admission_check(vm, cases):
     if len(payload.encode()) >= 128 << 10:
         raise AssertionError("Admission fixture exceeds the HTTP body envelope")
     log = vm.run_dir / "eval-boot.log"
-    before = log.read_text(errors="replace").count("M6_NATIVE_STEP_POST ")
+    before_text = log.read_text(errors="replace")
+    before = sum(before_text.count(marker) for marker in ("M6_NATIVE_STEP_POST ", "MODEL_GPU_BUCKET "))
     connection = http.client.HTTPConnection(vm.host, 8000, timeout=10)
     try:
         connection.request("POST", "/generate", payload, {"Content-Type": "application/json"})
@@ -268,7 +269,8 @@ def admission_check(vm, cases):
             raise AssertionError("Impossible KV batch was not rejected before admission")
     finally:
         connection.close()
-    if log.read_text(errors="replace").count("M6_NATIVE_STEP_POST ") != before:
+    after_text = log.read_text(errors="replace")
+    if sum(after_text.count(marker) for marker in ("M6_NATIVE_STEP_POST ", "MODEL_GPU_BUCKET ")) != before:
         raise AssertionError("An impossible atomic batch posted model work")
     return dict(pass_=True, requests=33, input_tokens_each=512, output_budget_each=1,
                 required_slots=16896, total_slots=16384, status=413, model_steps=0,
@@ -285,7 +287,7 @@ def relocation_summary(log, full=True):
     upload = re.search(r"M6_NATIVE_MODEL_UPLOAD bytes=(\d+) ", log)
     if not capacity or not upload:
         raise AssertionError("Missing source object extents for relocation")
-    expected = {"kv": int(capacity[1]), "weights": int(upload[1])}
+    expected = {name: size for name, size in {"kv": int(capacity[1]), "weights": int(upload[1])}.items() if size}
     expression = (r"M2_NATIVE_RELOCATE_PASS object=(kv|weights) tier=([01]) bytes=(\d+) ticket=(\d+) "
                   r"sampled_bytes=8192 guard_bytes=(\d+) copy_fenced=1 mmu_fenced=1 "
                   r"stable_va=([0-9a-f]+) elapsed_ns=(\d+)")

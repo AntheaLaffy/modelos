@@ -15,5 +15,9 @@
     "directory": "/workspaces/modelos/assets/native-bootstrap-r1",
     "manifest_sha256": "96e038e1ec35f60b1ba5e1c912cf2e363794b0bdd43b4c7321110aff23817cfc",
     "plan_sha256": "d1b236bfb12df79825f67db671a657ec33c7864c7615f76e2a11279a9ac8d1fd"
+  },
+  "captured": {
+    "directory": "/workspaces/modelos/assets/qwen3-0.6b-dual-path-r1",
+    "manifest_sha256": "644b13e7fd77a8be89f40dd1e7109163fcd5a25bbdf21fa3541b13a4c7e1d1b6"
   }
 }

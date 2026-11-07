@@ -61,7 +61,7 @@ def generate(root, target, state=None):
             for m in state["gpu_mappings"]
             if m["va"] <= value["va"] and value["va"] + value["bytes"] <= m["va"] + m["bytes"]
         )
-        width = {"torch.int64": 8, "torch.int32": 4, "torch.bool": 1}[value["dtype"]]
+        width = {"torch.int64": 8, "torch.uint64": 8, "torch.int32": 4, "torch.bool": 1}[value["dtype"]]
         return "{%d,%d,%dULL,%d}" % (
             identities[m["memory"]],
             width,
@@ -112,6 +112,10 @@ def generate(root, target, state=None):
         "struct generic_patch {unsigned submission,write,offset,bytes;};",
         "static const struct generic_slot generic_table=" + bind(table) + ";",
     ]
+    values = slot_find(all_slots, ["v_data_ptrs"], ["runner.token_to_kv_pool_allocator."], True)
+    lines += ["#define GENERIC_SHARED_KV_SLOTS %d" % (64 * sequence + 1),
+              "static const struct generic_slot generic_k_data=" + bind(pointers) + ";",
+              "static const struct generic_slot generic_v_data=" + bind(values) + ";"]
     resets = []
     programs = []
     patches = []

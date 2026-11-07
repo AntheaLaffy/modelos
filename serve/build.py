@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the one source-native ModelOS image and its semantic model input."""
+"""Build one ModelOS image with captured and source-native Step programs."""
 
 import argparse
 import atexit
@@ -16,7 +16,7 @@ from serve.boot.firmware import prepare as prepare_nic_firmware
 from serve.image.disk import prepare as prepare_disk
 from serve.image.source import source_tree
 from serve.image.native_image import emit_header as emit_native_header, emit_core as emit_native_core, HEADER as NATIVE_HEADER
-from serve.image.native_boot import prepare as prepare_native_boot
+from serve.image.captured import prepare as prepare_captured
 from serve.eval.result import source_identity
 from serve.image.text import prepare as prepare_text
 from serve.eval.artifacts import tree_digest
@@ -77,8 +77,8 @@ pins = dict(
     if line and not line.startswith("#")
 )
 image_inputs = json.loads((REPO / "serve/image/inputs.json").read_text())
-native_boot = image_inputs["native_boot"]
-boot_plan, boot_report = prepare_native_boot(native_boot, OUT / "native-boot")
+captured = image_inputs["captured"]
+boot_plan, captured_payload, boot_report = prepare_captured(captured, GPU)
 native = image_inputs["native_kernel"]
 model = image_inputs["native_model"]
 model_dir = Path(model["directory"])
@@ -91,6 +91,7 @@ emit_native_header(model_manifest, GPU / "native-image-data.h")
 with (model_dir / model_manifest["payload"]["file"]).open("rb") as stream:
     model_header = stream.read(NATIVE_HEADER.size)
 with (GPU / "native-image-data.h").open("a") as stream:
+    stream.write("#define MOS_CAPTURED_KV_SLOTS (64U*1152U+1U)\n")
     stream.write(f"static const u8 native_expected_header[{NATIVE_HEADER.size}]={{" + ",".join(map(str, model_header)) + "};\n")
 if tree_digest(Path(native["bundle"])) != native["sha256"]:
     raise ValueError("Changed native kernel input bundle")
@@ -105,10 +106,8 @@ SRC = source_tree(
     pins,
     explicit=a.linux_source is not None,
 )
-# Serving has only the source-native provider. Old capture headers remain in
-# their producer/control trees, rather than entering the consumer build.
-for obsolete in ["state-data.h", "family-data.h", "bringup-aliases.h", "generic-engine.h"]:
-    (GPU / obsolete).unlink(missing_ok=True)
+# Both consumers share the owner ABI and the paired producer's owned resources.
+(GPU / "generic-engine.h").write_text('#include "' + str(REPO / "serve/gpu-l1/generic/engine.h") + '"\n')
 (GPU / "core.h").write_text((REPO / "serve/core/core.h").read_text())
 (GPU / "production.c").write_text('#include "' + str(HERE / "restore.c") + '"\n')
 for name, path in [
@@ -142,7 +141,7 @@ shutil.copyfile(REPO / "serve/hw/m3/native-context.h", GPU / "native-context.h")
 core = GPU / "core"
 (core / "freestanding").mkdir(parents=True, exist_ok=True)
 # Compile the canonical Rust source. Identity is the sole generated source.
-emit_native_core(model_manifest, model_header, boot_report["owner"]["vram_bytes"], GPU / "image.rs")
+emit_native_core(model_manifest, model_header, boot_report["owner"]["vram_bytes"], GPU / "image.rs", captured_bytes=boot_report["captured_device_bytes"])
 offload_payload, offload_objects, offload_provenance = prepare_offload(REPO, GPU / "offload", image_inputs.get("offload_source"))
 (GPU / "image.c").write_text(
     '#include "'
@@ -172,9 +171,10 @@ outputs = reference["output_ids"]
 segments = [
     (1, 0x300000000, Path("/workspaces/models/qwen3-0.6b/hf/tokenizer.json")),
     (2, 0x9800000, OUT / "fixture.bin"),
-    (3, 0x100000000, model_dir / model_manifest["payload"]["file"]),
+    (3, 0x100000000, captured_payload),
     (4, 0x200000000, boot_plan),
     (5, 0x600000000, offload_payload),
+    (6, 0x380000000, model_dir / model_manifest["payload"]["file"]),
 ]
 arenas = [
     # Two isolated text instances, each512MiB linear +4MiB table capacity.
@@ -318,9 +318,10 @@ receipt.write_text(
             text_component=text_provenance,
             offload_component=offload_provenance,
             placement_component=boot_report,
-            native_boot=native_boot,
+            captured=captured,
+            gpu_paths=["captured", "native"],
             native_gpu=True,
-            source_native=True,
+            source_native=False,
             gpu_relocation=True,
             gpu_admission_budget=True,
             native_kernel=native,

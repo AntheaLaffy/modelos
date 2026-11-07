@@ -14,6 +14,12 @@
 #define SOURCE_COMMAND_BYTES 65536U
 #define SOURCE_ROWS 8192U
 #define SOURCE_KV_SLOTS 16385U
+#ifdef MOS_CAPTURED_KV_SLOTS
+#define SOURCE_STORAGE_SLOTS MOS_CAPTURED_KV_SLOTS
+extern int mos_gpu_kv(u32,u64 *,u64 *);
+#else
+#define SOURCE_STORAGE_SLOTS SOURCE_KV_SLOTS
+#endif
 #define SOURCE_SEQUENCE 1152U
 struct source_object {struct mos_object_id id;u64 physical,bytes,va,map;u32 tier;bool allocated,mapped;};
 struct source_program {struct source_object object;struct mos_native_prepared entry;u8 bank[2048];bool ready;};
@@ -34,7 +40,7 @@ static struct {
     u32 last[64],owners[64],positions[64],prompt[64][1024],slot[64][SOURCE_SEQUENCE];
     u32 credits[64],reserved_slots;
     struct mos_work work[64];u32 ends[64];
-    bool used[SOURCE_KV_SLOTS];
+    bool used[SOURCE_STORAGE_SLOTS];
     u64 times[16];
 } source_model;
 static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm","rope","kv_store",
@@ -211,10 +217,21 @@ static u64 source_meta(u64 *cursor,u64 bytes) {
 static void *source_meta_cpu(u64 va) {
     return role_va(source_model.metadata.physical+va-source_model.metadata.va);
 }
+static int source_take_channel(void) {
+    if(source_model.lease)return 0;
+    struct mos_native_aliases inherited;int rc=m3_native_channel_acquire(&inherited,&source_model.lease);if(rc)return rc;
+    struct mos_native_channel_aliases aliases;static_assert(sizeof(inherited)==sizeof(aliases));memcpy(&aliases,&inherited,sizeof(aliases));
+    return mos_native_channel_init(&source_model.channel,&aliases);
+}
+static int source_drop_channel(void) {
+    if(!source_model.lease)return 0;
+    if(source_model.pending || source_model.move_stage || source_model.step_queued)return -EBUSY;
+    int rc=m3_native_channel_release(source_model.lease,mos_native_put(&source_model.channel));
+    if(!rc)source_model.lease=0;return rc;
+}
 static int source_load(void) {
     if(source_model.live)return 0;
-    struct m3_native_context context;int rc=m3_gpu_native_context(&context);if(rc)return rc;
-    rc=source_image_acquire();if(rc)return rc;
+    int rc=source_image_acquire();if(rc)return rc;
     rc=m3_gpu_placement(&source_model.placement);if(rc)return rc;
     if(source_model.placement.version!=M3_OWNER_PLACEMENT_VERSION ||
        source_model.placement.va&((1ULL<<32)-1) || source_model.placement.va_bytes<=8ULL<<30 ||
@@ -225,9 +242,7 @@ static int source_load(void) {
      * for an object-sized copy alias. Ordinary allocations never enter it. */
     if(source_model.placement.va_bytes<12ULL<<30 || source_model.placement.va_bytes&((2ULL<<20)-1))return -EINVAL;
     source_model.move_va=source_model.placement.va+source_model.placement.va_bytes-(2ULL<<30);
-    struct mos_native_aliases inherited;rc=m3_native_channel_acquire(&inherited,&source_model.lease);if(rc)return rc;
-    struct mos_native_channel_aliases aliases;static_assert(sizeof(inherited)==sizeof(aliases));memcpy(&aliases,&inherited,sizeof(aliases));
-    rc=mos_native_channel_init(&source_model.channel,&aliases);if(rc)return rc;
+    rc=source_take_channel();if(rc)return rc;
     rc=source_alloc(&source_model.frames,0,4,(u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES+4096);if(rc)return rc;
     const struct mos_native_program_source *fault=NULL;
     for(unsigned i=0;i<ARRAY_SIZE(native_program_sources);i++)if(!strcmp(native_program_sources[i].role,"assertfail"))fault=&native_program_sources[i];
@@ -263,7 +278,9 @@ static int source_load(void) {
     rc=source_wait_map(source_model.image.map);if(rc)return rc;source_model.image.mapped=false;
     source_model.next_va=temporary;
     pr_info("M6_NATIVE_MODEL_UPLOAD_PASS bytes=%llu release=%u\n",weight_bytes,*source_signal());
+#ifndef MOS_CAPTURED_KV_SLOTS
     rc=source_alloc(&source_model.kv,1,1,(u64)28*2*SOURCE_KV_SLOTS*2048);if(rc)return rc;
+#endif
     rc=source_alloc(&source_model.scratch,1,0,512ULL<<20);if(rc)return rc;
     /* Upstream extend attention spills32B/lane. Reserve a complete arena for
      * 512 TPC slots * 2 SM * 64 warps * 32 lanes, before accepting any launch.
@@ -272,7 +289,7 @@ static int source_load(void) {
     rc=source_alloc(&source_model.local,1,0,64ULL<<20);if(rc)return rc;
     source_model.local_storage=(struct mos_native_local){source_model.local.va,source_model.local.bytes,32,512};
     struct mos_native_forward *f=&source_model.forward;
-    f->kv_slots=SOURCE_KV_SLOTS;f->max_sequences=8192;f->metadata_shared=16;
+    f->kv_slots=SOURCE_STORAGE_SLOTS;f->max_sequences=8192;f->metadata_shared=16;
     /* Keep SGLang's live split policy on the producer's checked device
      * resources. A one-unit substitute changes the numerical reduction. */
     f->device_cores=MOS_NATIVE_DEVICE_CORES;f->down_splits=8;f->epsilon_bits=0x358637bd;f->attention_maximum=MOS_NATIVE_ATTENTION_MAXIMUM;
@@ -287,7 +304,11 @@ static int source_load(void) {
         SOURCE_WEIGHT(output_weight,"self_attn.o_proj.weight");SOURCE_WEIGHT(post_norm,"post_attention_layernorm.weight");
         SOURCE_WEIGHT(gate_up_weight,"mlp.gate_up_proj.weight");SOURCE_WEIGHT(down_weight,"mlp.down_proj.weight");
 #undef SOURCE_WEIGHT
+#ifdef MOS_CAPTURED_KV_SLOTS
+        rc=mos_gpu_kv(i,&l->k,&l->v);if(rc)return rc;
+#else
         l->k=source_model.kv.va+(u64)i*2*SOURCE_KV_SLOTS*2048;l->v=l->k+(u64)SOURCE_KV_SLOTS*2048;
+#endif
     }
     u64 cursor=0;
 #define SOURCE_BUFFER(field,bytes) do {f->field=source_scratch(&cursor,bytes);if(!f->field)return -ENOSPC;} while(0)
@@ -312,7 +333,7 @@ static int source_load(void) {
 #undef SOURCE_META
     source_model.used[0]=true;source_model.live=true;
     pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=28 layers=28 rm_linked=0 captured_graph=0\n",weight_bytes);
-    return 0;
+    return source_drop_channel();
 }
 static int source_admit_check(u32 count,const struct mos_submission *items) {
     if(!source_model.live || !count || count>64 || !items)return -EINVAL;
@@ -333,6 +354,13 @@ static int source_reserve_budget(const struct mos_work *w,const u32 *prompt,u32 
     if(need>SOURCE_KV_SLOTS-1-source_model.reserved_slots)return -ENOSPC;
     source_model.credits[owner]=need;source_model.reserved_slots+=need;
     memcpy(source_model.prompt[owner],prompt,w->count*4);source_model.owners[owner]=w->request;
+#ifdef MOS_CAPTURED_KV_SLOTS
+    /* Both programs address the same Request bank; no KV copy on a switch. */
+    for(u32 p=0;p<need;p++) {
+        u32 slot=owner*SOURCE_SEQUENCE+p+1;
+        source_model.slot[owner][p]=slot;source_model.used[slot]=true;
+    }
+#endif
     source_model.positions[owner]=0;return 0;
 }
 static int source_reserve(const struct mos_work *w,const u32 *prompt) {
@@ -346,7 +374,7 @@ static int source_release(const struct mos_work *w) {
             if(source_model.work[i].handle.slot==owner)return -EBUSY;
     for(unsigned i=0;i<SOURCE_SEQUENCE;i++) {
         u32 slot=source_model.slot[owner][i];
-        if(slot) {if(slot>=SOURCE_KV_SLOTS || !source_model.used[slot])return -EINVAL;
+        if(slot) {if(slot>=SOURCE_STORAGE_SLOTS || !source_model.used[slot])return -EINVAL;
             source_model.used[slot]=false;source_model.slot[owner][i]=0;}
     }
     if(!source_model.credits[owner] || source_model.credits[owner]>source_model.reserved_slots)return -EINVAL;
@@ -409,7 +437,8 @@ static int source_submit(u32 phase,u32 count,const struct mos_work *w) {
         }
         qo[i+1]=row;
     }
-    int rc=source_reset_stream();if(rc)return rc;
+    int rc=source_take_channel();if(rc)return rc;
+    rc=source_reset_stream();if(rc)return rc;
     f->rows=rows;f->outputs=count;f->phase=phase;
     /* Reused upstream multi-CTA argmax counters are inputs, not completion
      * fences. Never clear them while a preceding Step can still write them. */
@@ -440,7 +469,7 @@ static int source_poll(u32 *out) {
     }
     source_model.times[1]+=role_now_ns()-source_model.times[0];source_model.times[2]++;
     source_model.step_queued=false;
-    return 1;
+    rc=source_drop_channel();return rc?rc:1;
 }
 static int source_retire_object(struct source_object *o) {
     if(o->mapped) {int rc=mos_role_gpu_unmap(o->map);if(rc)return rc;
@@ -451,7 +480,7 @@ static int source_retire_object(struct source_object *o) {
 static int source_unload(void) {
     if(source_model.pending || source_model.step_queued || source_model.move_stage)return -EBUSY;
     for(unsigned i=0;i<64;i++)if(source_model.owners[i])return -EBUSY;
-    int rc=m3_native_channel_release(source_model.lease,mos_native_put(&source_model.channel));if(rc)return rc;
+    int rc=source_drop_channel();if(rc)return rc;
     struct source_object *objects[]={&source_model.local,&source_model.scratch,&source_model.kv,&source_model.metadata,&source_model.weights,&source_model.move_guard};
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_retire_object(objects[i]);if(rc)return rc;}
     for(unsigned i=SOURCE_KERNELS+1;i;i--){rc=source_retire_object(&source_model.program[i-1].object);if(rc)return rc;}

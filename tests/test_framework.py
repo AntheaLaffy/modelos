@@ -1257,6 +1257,37 @@ except BlockingIOError:sys.exit(7)
             self.assertFalse(Path(inputs["owned_storage"]).exists())
             self.assertTrue(json.loads((output / "done.json").read_text())["pass_"])
 
+    def test_dual_path_inputs_reject_changed_programs_and_small_owner_reservation(self):
+        from serve.image.captured import prepare
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source, target = root / "inputs", root / "headers"
+            source.mkdir()
+            files = ("plan.bin", "memory.bin", "state-data.h", "family-data.h", "bringup-aliases.h")
+            for name in files:
+                (source / name).write_bytes(name.encode())
+            data = dict(
+                format="modelos-dual-path-input-v1",
+                owner=[1, 0, 4 << 30, 0, 32 << 30, 1, 2, 3],
+                files={name: artifacts.digest(source / name) for name in files},
+            )
+            manifest = source / "input.json"
+            manifest.write_text(json.dumps(data))
+            config = dict(directory=str(source), manifest_sha256=artifacts.digest(manifest))
+            plan, payload, _ = prepare(config, target)
+            self.assertEqual((plan, payload), (source / "plan.bin", source / "memory.bin"))
+            self.assertFalse((target / "memory.bin").exists())
+            (source / "plan.bin").write_bytes(b"different bootstrap")
+            with self.assertRaisesRegex(ValueError, "Changed dual-path input"):
+                prepare(config, target)
+            (source / "plan.bin").write_bytes(b"plan.bin")
+            data["owner"][2] = 64 << 20
+            manifest.write_text(json.dumps(data))
+            config["manifest_sha256"] = artifacts.digest(manifest)
+            with self.assertRaisesRegex(ValueError, "Missing real dual-path owner reservation"):
+                prepare(config, target)
+
     def test_captured_producer_pins_payload_without_another_serving_image(self):
         from serve.eval import producer
 
@@ -1266,10 +1297,14 @@ except BlockingIOError:sys.exit(7)
             kernel.write_bytes(b"producer")
             payload.write_bytes(b"immutable captured programs")
             storage.mkdir()
-            config = dict(format="modelos-captured-producer-v1", kernel=str(kernel),
-                          kernel_sha256=artifacts.digest(kernel), payload=str(payload),
-                          payload_sha256=artifacts.digest(payload),
-                          provenance={name: "1" * 40 for name in ("modelos", "linux", "nvidia")})
+            config = dict(
+                format="modelos-captured-producer-v1",
+                kernel=str(kernel),
+                kernel_sha256=artifacts.digest(kernel),
+                payload=str(payload),
+                payload_sha256=artifacts.digest(payload),
+                provenance={name: "1" * 40 for name in ("modelos", "linux", "nvidia")},
+            )
             frozen = producer.freeze(config, storage)
             self.assertEqual(Path(frozen["payload"]).read_bytes(), payload.read_bytes())
             config["payload_sha256"] = "0" * 64

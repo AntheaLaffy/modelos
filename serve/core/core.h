@@ -14,6 +14,7 @@ struct mos_work {struct mos_handle handle;u32 request,position,token,count;};
 struct mos_event {struct mos_handle handle;u32 request;u64 session;u32 token,sequence;bool terminal,cancelled;};
 struct mos_accounting {u64 live,host,device,admitted,released,peak,steps;};
 int mos_engine_load(void);
+int mos_engine_path(u32 mode); /* 0=auto,1=captured,2=native; fenced owner only */
 int mos_engine_reserve(const struct mos_work *w,const u32 *prompt);
 int mos_engine_reserve_budget(const struct mos_work *w,const u32 *prompt,u32 output_budget);
 int mos_engine_batch(u32 phase,u32 count,const struct mos_work *w,u32 *out);

@@ -99,6 +99,8 @@ def guest(job):
         ):
             raise ValueError("ModelOS perf requires own original-worker reference_corpus")
         config = dict(cfg, open_repeats=3, closed_repeats=5)
+        if cfg["engine"] == "modelos" and not cfg.get("payload"):
+            config.setdefault("gpu_paths", inputs["build"].get("gpu_paths", []))
         config.setdefault("open_shapes", ["128/128", "mixed"])
         save(job / "job.json", config)
         # Start the exact same upstream one_batch_server client before boot;

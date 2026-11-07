@@ -312,7 +312,7 @@ def emit_header(manifest, output):
     Path(output).write_text("\n".join(lines) + "\n")
 
 
-def emit_core(manifest, header, device_bytes, output):
+def emit_core(manifest, header, device_bytes, output, *, captured_bytes=0):
     """Bind core identity/accounting to semantic inputs and the owned pool.
 
     The native provider preallocates its KV/scratch pool on activation, so
@@ -328,10 +328,14 @@ def emit_core(manifest, header, device_bytes, output):
     minimum += 28 * 2 * 16385 * 2048 + (512 + 64 + 16) * (1 << 20)
     if type(device_bytes) is not int or not minimum <= device_bytes <= 32 << 30 or device_bytes % PAGE:
         raise ValueError("Native owned VRAM pool cannot admit model capacities")
+    if type(captured_bytes) is not int or captured_bytes < 0 or device_bytes + captured_bytes > 32 << 30:
+        raise ValueError("Captured and native reservations exceed device capacity")
+    device_bytes += captured_bytes
+    host_bytes = 8 << 30 if captured_bytes else 4 << 30
     identity = "const IMAGE_ID:Identity=Identity{weights:" + str(list(values[10]))
     identity += ",code:" + str(list(values[12])) + ",layout:2,platform:120,adapter:3};\n"
     bounds = ("const IMAGE_BOUNDS:Envelope=Envelope{host:24<<30,device:" + str(device_bytes)
-              + ",weights_host:4<<30,weights_device:" + str(device_bytes)
+              + ",weights_host:" + str(host_bytes) + ",weights_device:" + str(device_bytes)
               + ",request_host:1<<20,request_device:0,max_prompt:1024,max_output:128,"
                 "max_sequence:1152,vocab:151936,max_batch:64,prefill_quantum:1024};\n")
     Path(output).write_text(identity + bounds)

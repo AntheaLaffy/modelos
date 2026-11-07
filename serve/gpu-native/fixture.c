@@ -397,7 +397,7 @@ static int fixture_run(void) {
     run.va_begin = run.placement.va;
     struct m3_native_context fresh;
     rc = m3_gpu_native_context(&fresh);
-    if (!rc) {
+    if (!rc || (rc == -ENODEV && run.placement.va_bytes > (8ULL << 30))) {
         if ((run.placement.va & ((1ULL << 32) - 1)) || run.placement.va_bytes <= (8ULL << 30))
             return -EINVAL;
         run.windows.local = run.placement.va;
@@ -424,7 +424,7 @@ static int fixture_run(void) {
     }
     struct m3_native_context context;
     rc = m3_gpu_native_context(&context);
-    if (!rc) {
+    if (!rc || (rc == -ENODEV && run.placement.va_bytes > (8ULL << 30))) {
         rc = dma_case(&run);
         if (rc) { pr_err("M6_NATIVE_FAIL case=dma status=%d retain_until_reset=1\n", rc); return rc; }
     } else if (rc != -ENODEV) return rc;

@@ -280,11 +280,25 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
             )
             assert len(cases) == 8
             with client_affinity():
-                r["cases"] = (
-                    [request(vm.host, cases[0], None if cold_full_text else 1)]
-                    if cold
-                    else [request(vm.host, c) for c in cases]
-                )
+                paths = boot["build"].get("gpu_paths", []) if not cpu and role else []
+                r["cases"], r["gpu_paths"] = [], {}
+                for path in paths or [None]:
+                    if path is not None:
+                        connection = http.client.HTTPConnection(vm.host, 8000, timeout=10)
+                        try:
+                            connection.request("POST", "/modelos_gpu_path/" + path, body=b"")
+                            response = connection.getresponse()
+                            assert response.status == 200 and json.loads(response.read()) == {}
+                        finally:
+                            connection.close()
+                    checked = (
+                        [request(vm.host, cases[0], None if cold_full_text else 1)]
+                        if cold
+                        else [request(vm.host, c) for c in cases]
+                    )
+                    r["cases"].extend(checked)
+                    if path is not None:
+                        r["gpu_paths"][path] = checked
             first = r["cases"][0]["first_token_monotonic_ns"]
             r["qemu_to_first_token_s"] = (first - r["qemu_start_monotonic_ns"]) / 1e9
             r["resume_to_first_token_s"] = (first - r["resume_monotonic_ns"]) / 1e9
@@ -328,7 +342,14 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 log = (root / "eval-boot.log").read_text(errors="replace")
                 if not cpu:
                     assert "M3_BOOT_PROTOCOL_PASS" in log
-                    if boot["build"].get("source_native"):
+                    if boot["build"].get("gpu_paths"):
+                        assert "M3_GENERIC_SERVICE_READY" in log and "M6_NATIVE_MODEL_LOADED" in log
+                        if not cold:
+                            for phase in [0, 1]:
+                                assert f"MODEL_GPU_BUCKET phase={phase} batch=64 requests=64" in log
+                                assert f"M6_NATIVE_STEP_POST phase={phase}" in log
+                        assert set(r["gpu_paths"]) == {"captured", "native"}
+                    elif boot["build"].get("source_native"):
                         assert (
                             "M3_NATIVE_CONTEXT_INHERIT" in log and "M6_NATIVE_MODEL_LOADED" in log
                         )

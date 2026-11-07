@@ -526,8 +526,6 @@ int mos_engine_reserve(const struct mos_work *w, const u32 *prompt) {
         (generic_cache_reserved && owner == generic_cache_slot) ||
         w->count > GENERIC_MAX_PROMPT)
         return -EINVAL;
-    if (!generic_can_finish(0, w->count))
-        return -EINVAL;
     memcpy(generic_prompts[owner], prompt, w->count * 4);
     generic_owner[owner] = w->request;
     return 0;
@@ -699,4 +697,31 @@ static NV_STATUS generic_attach(struct l1_context *c, void *source) {
     pr_info("GENERIC_PROVIDER_READY programs=%zu shared_kv=1 no_libcuda=1\n",
             ARRAY_SIZE(generic_programs));
     return NV_OK;
+}
+
+/* The owner may interleave native Steps only at complete program fences. */
+int mos_gpu_supports(u32 phase,u32 count,const struct mos_work *work) {
+    if(!generic_ready || !count || count>64 || phase>1)return 0;
+    if(phase)return generic_choose(1,count,1,0)!=NULL;
+    for(unsigned i=0;i<count;i++) {
+        if(work[i].position>=work[i].count)return 0;
+        unsigned length=min(work[i].count-work[i].position,generic_quantum);
+        if(!generic_choose(0,1,length,work[i].position))return 0;
+    }
+    return 1;
+}
+int mos_gpu_resume(void) {
+    if(generic_task_active || (m3_native_channel_in_use && m3_native_channel_in_use()))return -EBUSY;
+    if(!state_setup_register_only(generic_payload))return -EOPNOTSUPP;
+    for(unsigned i=0;i<ARRAY_SIZE(state_submissions);i++)if(state_submissions[i].setup) {
+        int rc=state_replay_submission(&generic_context,generic_payload,&state_submissions[i]);if(rc)return rc;
+    }
+    generic_resident_program=NULL;generic_index_cache_valid=false;
+    return 0;
+}
+int mos_gpu_kv(u32 layer,u64 *key,u64 *value) {
+    if(!generic_ready || layer>=28 || !key || !value)return -EINVAL;
+    *key=readq((char __iomem *)generic_pointer(&generic_k_data)+layer*8);
+    *value=readq((char __iomem *)generic_pointer(&generic_v_data)+layer*8);
+    return *key && *value?0:-EINVAL;
 }

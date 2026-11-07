@@ -165,7 +165,15 @@ static int parse_header(unsigned index) {
         return c->have == HEAD_BYTES ? -EINVAL : 0;
     size_t header = end - head + 4;
     if (strncmp(head, "POST /generate ", 15)) {
-        if (!strncmp(head, "POST /modelos_profile/reset ", 28)) {
+        if (!strncmp(head, "POST /modelos_gpu_path/", sizeof("POST /modelos_gpu_path/")-1)) {
+            const char *path=head+sizeof("POST /modelos_gpu_path/")-1;u32 mode;
+            if(!strncmp(path,"auto ",5))mode=0;
+            else if(!strncmp(path,"captured ",9))mode=1;
+            else if(!strncmp(path,"native ",7))mode=2;
+            else return -EINVAL;
+            int rc=mos_engine_path(mode);if(rc)return rc;
+            response(index,"{}");
+        } else if (!strncmp(head, "POST /modelos_profile/reset ", 28)) {
             if (reset_timers())
                 return -EBUSY;
             response(index, "{}");
