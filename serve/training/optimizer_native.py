@@ -202,7 +202,15 @@ def metrics(actual, reference):
 
 
 def cuda(
-    root, manifest, api, fixtures, *, cases=None, tag_prefix="optimizer", compare_reference=None
+    root,
+    manifest,
+    api,
+    fixtures,
+    *,
+    cases=None,
+    tag_prefix="optimizer",
+    compare_reference=None,
+    inplace_buffer=None,
 ):
     results = {}
     for c in validate(root, manifest) if cases is None else cases:

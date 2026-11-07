@@ -49,7 +49,6 @@ def prepare(base, compiled, output):
         c = dict(
             row,
             **kernel,
-            parameters=args,
             slot=first + i,
             shape=[64, 4096],
             valid_columns=4096,
@@ -62,6 +61,7 @@ def prepare(base, compiled, output):
             output_payload=dict(offset=128, bytes=PAYLOAD, guard=128, guard_byte=165),
             buffers={},
         )
+        c["parameters"] = args
         for name, src in (("input", "qkv"), ("delta", "delta"), ("reference", "reference")):
             raw = (compiled / f"strided-{i}-{src}.bin").read_bytes()
             if name == "input":
