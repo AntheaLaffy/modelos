@@ -1391,7 +1391,7 @@ except BlockingIOError:sys.exit(7)
                 '_Static_assert(MOS_NATIVE_DEVICE_CORES==170,"producer resources");\n'
                 "int main(void){return native_tensor_sources[0].offset!=4096 || "
                 "sizeof(native_tensor_sources)/sizeof(native_tensor_sources[0])!=228 || "
-                "sizeof(native_program_sources)/sizeof(native_program_sources[0])!=29;}\n"
+                "sizeof(native_program_sources)/sizeof(native_program_sources[0])!=30;}\n"
             )
             subprocess.run(
                 [

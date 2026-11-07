@@ -803,3 +803,5 @@ all raw measurements, including earlier failed attempts.
 - `uefi-training-lora-private-stream-r3`: fullCPU/GPU PASS, Image `41891f88`, GPU framework `37481351`; paired Image actual1024-frame CB/QMD/command/signal geometry plus ordinary serving exact/lifecycle checks pass. LoRA arithmetic/Job/full backward/eight losses remain pending. Raw `/workspaces/modelos/jobs/uefi-training-lora-private-stream-gpu-r3/done.json`.
 
 - `perfaudit-20261107-plan-dispatch-r1-catalog-count-unit-failure`: original75-shape parameter and dispatch tests pass; full unit fails old29-program count (now30), GPU jobs=0; raw `/workspaces/perfaudit/native-2026-11-07/unit-plan-dispatch-r1/result.json`.
+
+- `perfaudit-20261107-plan-dispatch-r2-catalog-c-fixture-failure`: GPU jobs=0; emitted-header C fixture retained29 programs after Python expected30; raw `/workspaces/perfaudit/native-2026-11-07/unit-plan-dispatch-r2/result.json`.
