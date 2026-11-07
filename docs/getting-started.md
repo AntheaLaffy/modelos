@@ -21,20 +21,20 @@ Do not change the [evaluation setup](osdi/plan.md) or baseline tuning.
 
 The current prepared integration uses:
 
-- The one Linux-derived source tree at `/var/tmp/modelos-sources/linux`, fetched
+- The one Linux-derived source tree at `/workspaces/modelos/sources/linux`, fetched
   from `serve/sources.env` when absent. Override it with `--linux-source` or
   `MODELOS_LINUX_SOURCE`; an explicit checkout must be clean and match the pin.
 - Toolchain roots `/workspaces/serve/toolchain/usr` and
   `/workspaces/trim/toolchain/usr`; these are integration inputs, not portable defaults.
-- Generated state/family headers under `/workspaces/hw/m3/generic64-boot-build`
-  and the original immutable model payload named by its build manifest.
-  `serve/image/inputs.json` pins the paired bring-up plan, CPU aliases and
-  producer-owned placement under `/workspaces/modelos/assets/qwen3-0.6b-owner-v1`.
-  The producer explicitly reserves 64 MiB of VRAM and 64 MiB of VA at 256 GiB;
-  neither range is inferred from unused addresses. The original control's
-  assets and rebuilding source remain pinned separately.
+- `serve/image/inputs.json` pins the paired captured bootstrap, state/family
+  headers and original program payload under
+  `/workspaces/modelos/assets/qwen3-0.6b-dual-path-r1`, beside the semantic native
+  model input. The producer reserves actual 4 GiB VRAM and 32 GiB VA resources;
+  no free-looking range is inferred. Both GPU paths live in the one disk and
+  share Request KV banks. The frozen control and its rebuild sources remain
+  pinned separately.
 - The same input manifest pins the native acceptance bundle at
-  `/workspaces/m6/attention-stage2-b3-r1`; the open CUDA fixture is in
+  `/workspaces/modelos/assets/native-kernels-r1`; the open CUDA fixture is in
   `serve/gpu-native/tests/`. The build links the native loader and generates
   fixture data for this same image. Native checks run before HTTP when a GPU
   exists; failure retains mappings/channel ownership and stops that guest.
@@ -80,6 +80,13 @@ The unified test suites use `serve/eval/guest.py`; every GPU guest holds
 `/workspaces/gpu.lock`. CPU absence tests never probe or reserve the GPU. VM
 suites print `/workspaces/modelos/jobs/NAME/done.json`, the success/failure
 marker. Use `--wait` for foreground CPU CI. Raw per-run logs stay outside Git.
+
+The owner chooses a qualified captured program for each Step and uses native
+launches otherwise. For paired tests, `POST /modelos_gpu_path/auto`,
+`/modelos_gpu_path/captured` or `/modelos_gpu_path/native` selects that policy at
+a completion fence. The GPU suite checks both forced paths with the same gates;
+perf rows identify `gpu_path` for both paths when using this build. Captured
+forcing rejects shapes without a qualified program.
 
 The unified suites and CI use the [test plan](test-plan.md): hosted unit checks,
 a required local CPU pre-push gate, and explicit manifests for GPU capabilities

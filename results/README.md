@@ -254,3 +254,40 @@ Diagnostic only; [full audit](../docs/perf/daily/2026-11-06.md). One numeric sta
 | `profile-main-B64.handoff_us_per_output_token` | 0.00170434570312 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
 | `profile-main-B64.index_bytes_written` | 12291576 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
 | `profile-main-B64.index_bytes_reused` | 193032 | unit encoded in metric name | `/workspaces/modelos/jobs/perfaudit-2026-11-06-lifecycle-r3/component-profiles.json` | true |
+
+## 2026-11-07 dual-path restoration
+
+128/128 complete text HTTP/SSE, exact gates, five repeats; pre-M5 diagnostic, direct-kernel boot. [Daily report](../docs/perf/daily/2026-11-07.md). Native optimization and the remaining daily matrix are pending.
+
+| Result metric | Value | Unit | Raw data | Qualified |
+|---|---:|---|---|---|
+| `perfaudit-20261107-before-native-legacy-native-B1.latency_median_ms` | 8489.117689023 | ms | `/workspaces/modelos/jobs/perfaudit-native-20261107-native-before-r1/client-done.json` | true |
+| `perfaudit-20261107-before-native-legacy-native-B1.latency_min_ms` | 8480.272248999 | ms | `/workspaces/modelos/jobs/perfaudit-native-20261107-native-before-r1/client-done.json` | true |
+| `perfaudit-20261107-before-native-legacy-native-B1.latency_max_ms` | 12118.422533997 | ms | `/workspaces/modelos/jobs/perfaudit-native-20261107-native-before-r1/client-done.json` | true |
+| `perfaudit-20261107-before-native-legacy-native-B64.latency_median_ms` | 5612.100344995 | ms | `/workspaces/modelos/jobs/perfaudit-native-20261107-native-before-r1/client-done.json` | true |
+| `perfaudit-20261107-before-native-legacy-native-B64.latency_min_ms` | 5610.472256027 | ms | `/workspaces/modelos/jobs/perfaudit-native-20261107-native-before-r1/client-done.json` | true |
+| `perfaudit-20261107-before-native-legacy-native-B64.latency_max_ms` | 10959.126012021 | ms | `/workspaces/modelos/jobs/perfaudit-native-20261107-native-before-r1/client-done.json` | true |
+| `perfaudit-20261107-before-control-control-B1.latency_median_ms` | 170.721199975 | ms | `/workspaces/modelos/jobs/perfaudit-native-20261107-control-before-r1/client-done.json` | true |
+| `perfaudit-20261107-before-control-control-B1.latency_min_ms` | 170.568958012 | ms | `/workspaces/modelos/jobs/perfaudit-native-20261107-control-before-r1/client-done.json` | true |
+| `perfaudit-20261107-before-control-control-B1.latency_max_ms` | 172.486519994 | ms | `/workspaces/modelos/jobs/perfaudit-native-20261107-control-before-r1/client-done.json` | true |
+| `perfaudit-20261107-before-control-control-B64.latency_median_ms` | 357.854659989 | ms | `/workspaces/modelos/jobs/perfaudit-native-20261107-control-before-r1/client-done.json` | true |
+| `perfaudit-20261107-before-control-control-B64.latency_min_ms` | 356.005182985 | ms | `/workspaces/modelos/jobs/perfaudit-native-20261107-control-before-r1/client-done.json` | true |
+| `perfaudit-20261107-before-control-control-B64.latency_max_ms` | 362.500924006 | ms | `/workspaces/modelos/jobs/perfaudit-native-20261107-control-before-r1/client-done.json` | true |
+| `perfaudit-20261107-dual-captured-B1.latency_median_ms` | 169.990714989 | ms | `/workspaces/modelos/jobs/perfaudit-dual-perf-20261107-r3/client-done.json` | true |
+| `perfaudit-20261107-dual-captured-B1.latency_min_ms` | 169.764974999 | ms | `/workspaces/modelos/jobs/perfaudit-dual-perf-20261107-r3/client-done.json` | true |
+| `perfaudit-20261107-dual-captured-B1.latency_max_ms` | 178.840715991 | ms | `/workspaces/modelos/jobs/perfaudit-dual-perf-20261107-r3/client-done.json` | true |
+| `perfaudit-20261107-dual-captured-B64.latency_median_ms` | 351.301003015 | ms | `/workspaces/modelos/jobs/perfaudit-dual-perf-20261107-r3/client-done.json` | true |
+| `perfaudit-20261107-dual-captured-B64.latency_min_ms` | 350.982923002 | ms | `/workspaces/modelos/jobs/perfaudit-dual-perf-20261107-r3/client-done.json` | true |
+| `perfaudit-20261107-dual-captured-B64.latency_max_ms` | 358.313890989 | ms | `/workspaces/modelos/jobs/perfaudit-dual-perf-20261107-r3/client-done.json` | true |
+| `perfaudit-20261107-dual-native-B1.latency_median_ms` | 8377.139054006 | ms | `/workspaces/modelos/jobs/perfaudit-dual-perf-20261107-r3/client-done.json` | true |
+| `perfaudit-20261107-dual-native-B1.latency_min_ms` | 8369.366333995 | ms | `/workspaces/modelos/jobs/perfaudit-dual-perf-20261107-r3/client-done.json` | true |
+| `perfaudit-20261107-dual-native-B1.latency_max_ms` | 9683.315125993 | ms | `/workspaces/modelos/jobs/perfaudit-dual-perf-20261107-r3/client-done.json` | true |
+| `perfaudit-20261107-dual-native-B64.latency_median_ms` | 5675.479169993 | ms | `/workspaces/modelos/jobs/perfaudit-dual-perf-20261107-r3/client-done.json` | true |
+| `perfaudit-20261107-dual-native-B64.latency_min_ms` | 5631.549283018 | ms | `/workspaces/modelos/jobs/perfaudit-dual-perf-20261107-r3/client-done.json` | true |
+| `perfaudit-20261107-dual-native-B64.latency_max_ms` | 7215.529704001 | ms | `/workspaces/modelos/jobs/perfaudit-dual-perf-20261107-r3/client-done.json` | true |
+| `perfaudit-20261107-control-control-B1.latency_median_ms` | 171.028131997 | ms | `/workspaces/modelos/jobs/perfaudit-dual-control-20261107-r3/client-done.json` | true |
+| `perfaudit-20261107-control-control-B1.latency_min_ms` | 170.721161994 | ms | `/workspaces/modelos/jobs/perfaudit-dual-control-20261107-r3/client-done.json` | true |
+| `perfaudit-20261107-control-control-B1.latency_max_ms` | 181.933187996 | ms | `/workspaces/modelos/jobs/perfaudit-dual-control-20261107-r3/client-done.json` | true |
+| `perfaudit-20261107-control-control-B64.latency_median_ms` | 356.226167001 | ms | `/workspaces/modelos/jobs/perfaudit-dual-control-20261107-r3/client-done.json` | true |
+| `perfaudit-20261107-control-control-B64.latency_min_ms` | 355.742376007 | ms | `/workspaces/modelos/jobs/perfaudit-dual-control-20261107-r3/client-done.json` | true |
+| `perfaudit-20261107-control-control-B64.latency_max_ms` | 362.474103982 | ms | `/workspaces/modelos/jobs/perfaudit-dual-control-20261107-r3/client-done.json` | true |
