@@ -416,7 +416,10 @@ static int source_load(struct source_instance *model,const struct source_image *
     const struct mos_native_model_header *header=role_va(model->image.physical);
     u64 weight_bytes=header->programs_offset-header->weights_offset;
     if(weight_bytes>~0U)return -EINVAL;
-    rc=source_alloc(model,&model->weights,1,0,weight_bytes);if(rc)return rc;
+    /* Stage immutable weights in owned RAM during activation. The first
+     * serving Step promotes this object through the existing copy/MMU Move
+     * fences, then every shape retains it on the already-admitted GPU tier. */
+    rc=source_alloc(model,&model->weights,0,0,weight_bytes);if(rc)return rc;
     rc=source_alloc(model,&model->metadata,0,0,(u64)SOURCE_ROWS*(SOURCE_SEQUENCE*8+128)+65536);if(rc)return rc;
     rc=source_alloc(model,&model->move_guard,0,0,5*4096);if(rc)return rc;
     /* Reuse this retired temporary VA for the live KV/scratch below. The PTE
@@ -475,6 +478,8 @@ static int source_load(struct source_instance *model,const struct source_image *
     SOURCE_BUFFER(logits,64*151936*2);SOURCE_BUFFER(logits_f32,64*151936*4);SOURCE_BUFFER(counters,4096);
     pr_info("M6_NATIVE_MODEL_CAPACITY rows=%u scratch_used=%llu scratch_owned=%llu kv_owned=%llu local_owned=%llu\n",
         SOURCE_ROWS,cursor,model->scratch.bytes,model->kv.bytes,model->local.bytes);
+    pr_info("M6_NATIVE_WEIGHT_POLICY initial_tier=0 serving_tier=1 bytes=%llu stable_va=%llx\n",
+        model->weights.bytes,model->weights.va);
 #undef SOURCE_BUFFER
     cursor=0;
 #define SOURCE_META(field,bytes) do {f->field=source_meta(model,&cursor,bytes);if(!f->field)return -ENOSPC;} while(0)

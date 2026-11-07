@@ -555,6 +555,36 @@ except BlockingIOError:sys.exit(7)
             with self.assertRaises(AssertionError):
                 check(bad)
 
+    def test_hot_weight_residency_requires_real_fenced_promotion_without_demotion(self):
+        import importlib
+
+        check = importlib.import_module("serve.gpu-native.gpu").relocation_summary
+        header = (
+            "M6_NATIVE_MODEL_CAPACITY rows=8192 kv_owned=0 local_owned=4096\n"
+            "M6_NATIVE_MODEL_UPLOAD bytes=2097152 source=1 destination=2 owned_bytes=2097152\n"
+            "M5_NATIVE_OBJECT_MAP object=weights bytes=2097152 granule=2097152 stable_va=4300000000\n"
+            "M6_NATIVE_WEIGHT_POLICY initial_tier=0 serving_tier=1 bytes=2097152 stable_va=4300000000\n"
+        )
+        promotion = (
+            "M2_NATIVE_RELOCATE_PASS object=weights tier=1 bytes=2097152 ticket=2 "
+            "sampled_bytes=8192 guard_bytes=4096 copy_fenced=1 mmu_fenced=1 "
+            "stable_va=4300000000 elapsed_ns=100\n"
+        )
+        for full in (False, True):
+            self.assertTrue(check(header + promotion, full=full)["pass_"])
+            for bad in (
+                header,
+                header + promotion.replace("tier=1", "tier=0"),
+                header + promotion.replace("copy_fenced=1", "copy_fenced=0"),
+                header + promotion.replace("mmu_fenced=1", "mmu_fenced=0"),
+                header.replace("initial_tier=0", "initial_tier=1") + promotion,
+                header.replace("serving_tier=1 bytes=2097152", "serving_tier=1 bytes=4194304") + promotion,
+                header.replace("serving_tier=1 bytes=2097152 stable_va=4300000000", "serving_tier=1 bytes=2097152 stable_va=4400000000") + promotion,
+                header + promotion.replace("tier=1", "tier=0").replace("ticket=2", "ticket=1") + promotion,
+            ):
+                with self.assertRaises(AssertionError):
+                    check(bad, full=full)
+
     def test_native_image_lifecycle_requires_move_cpu_fences_and_real_ram_release(self):
         import importlib
 

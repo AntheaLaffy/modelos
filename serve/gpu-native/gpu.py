@@ -240,7 +240,7 @@ def admission_check(vm, cases):
 
 
 def relocation_summary(log, full=True):
-    """Admit sampled copy guards and every required live residency direction.
+    """Admit sampled copy guards and actual policy-required residency changes.
 
     The full serving token/text checks independently gate the whole workload;
     these records do not assert a full-object CPU byte comparison.
@@ -275,7 +275,17 @@ def relocation_summary(log, full=True):
         directions.add((name, tier))
         records.append(dict(object=name, tier=tier, bytes=size, ticket=ticket,
                             sampled_bytes=8192, guard_bytes=guard, stable_va=va, elapsed_ns=elapsed))
-    required = {(name, tier) for name in expected for tier in ([0, 1] if full else [0])}
+    policy_lines = [line for line in log.splitlines() if line.startswith("M6_NATIVE_WEIGHT_POLICY ")]
+    if policy_lines:
+        for line in policy_lines:
+            policy = re.fullmatch(r"M6_NATIVE_WEIGHT_POLICY initial_tier=0 serving_tier=1 bytes=(\d+) stable_va=([0-9a-f]+)", line)
+            if (policy is None or int(policy[1]) != weight_bytes or
+                int(policy[2], 16) != addresses.get("weights")):
+                raise AssertionError("Missing fenced weight promotion or changed residency policy")
+        if ("weights", 0) in directions:
+            raise AssertionError("Hot serving weights demoted to RAM")
+    required = {(name, tier) for name in expected
+                for tier in ([1] if name == "weights" and policy_lines else ([0, 1] if full else [0]))}
     if not required.issubset(directions):
         raise AssertionError("Missing live KV/weight residency direction")
     if owned and addresses.get("weights") != int(large[2], 16):
