@@ -228,3 +228,18 @@ receipts `/workspaces/core/reclaimed-shared-results-caches.json` and
 and cited experiment files remain. Next actual multi-Instance blocker is
 independent VA reservation within the producer's declared interval; use the
 existing range allocator, preserve hardware/MMU fences and never infer VRAM.
+
+
+### Image binding retry r2: legacy oracle receipt boundary
+
+Unit/build/full CPU passed at source `6e531dd8`; CPU receipt is
+`/workspaces/modelos/jobs/core-image-binding-cpu-r2/done.json`. GPU job
+`core-m5-image-binding-r2` failed during preparation before any guest.
+The numerical policy and original command match exactly; only the legacy
+oracle retained obsolete numerical metadata. The oracle freezer now drops
+retired fields through the framework path-metadata reader before freezing
+and comparing, while keeping the pinned command and all numerical checks.
+Its host regression covers the real freeze/verify path and leaves the
+original input unchanged. The failed raw receipt is indexed. Snapshot
+cleanup released4503834624 allocated bytes; host RSS peaked26607616 bytes.
+This result does not qualify model arithmetic, movement or full M5.

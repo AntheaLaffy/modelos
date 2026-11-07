@@ -47,6 +47,21 @@ assert m.control_maximum(json.dumps(valid))==2
 n=from_command(json.dumps(valid))
 assert validate(n)==n and oracle_arguments(n)==valid[-4:]
 assert validate(dict(n,original_command=json.dumps(valid)+'\n'))['max_kv_splits']==2
+# Real legacy receipt freeze/verify preserves policy, retires obsolete fields.
+import tempfile
+from pathlib import Path
+oracle=importlib.import_module('serve.gpu-native.model_oracle')
+with tempfile.TemporaryDirectory() as tmp:
+ root=Path(tmp);model=root/'model';model.mkdir();storage=root/'storage';storage.mkdir()
+ files=['config.json','model.safetensors','tokenizer.json','tokenizer_config.json']
+ for name in files:(model/name).write_text('fixture')
+ source=dict(format='modelos-native-uncaptured-inputs-v1',numerical=dict(n,configuration_sha256='retired'),model=dict(directory=str(model),files=files),cases=[dict(batch=1,input_length=1,outputs=1,text=['test'],input_ids=[[1]])])
+ manifest=root/'oracle.json';manifest.write_text(json.dumps(source))
+ frozen=oracle.freeze(dict(manifest=str(manifest)),storage)
+ assert frozen['numerical']==n
+ assert json.loads(Path(frozen['manifest']).read_text())['numerical']==n
+ assert oracle.verify(frozen)==source['cases']
+ assert json.loads(manifest.read_text())['numerical']==source['numerical']
 for key,value in [('max_kv_splits', 8), ('backend', 'flashinfer')]:
  bad=dict(n);bad[key]=value
  try:validate(bad)

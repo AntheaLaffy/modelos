@@ -9,6 +9,8 @@ import os
 from pathlib import Path
 import urllib.request
 
+from serve.eval.result import path_metadata
+
 
 
 
@@ -31,7 +33,7 @@ def validate(source):
 
 def freeze(config, storage):
     path = Path(config["manifest"])
-    source = json.loads(path.read_text())
+    source = path_metadata(json.loads(path.read_text()))
     numerical = source.get("numerical")
     if numerical is not None:
         from serve.image.native_numerics import validate as validate_numerics
@@ -67,7 +69,7 @@ def verify(config):
     for name in config["files"]:
         if Path(name).name != name or not (Path(config["model"]) / name).is_file():
             raise ValueError("Missing original-worker model file")
-    source = json.loads(Path(config["manifest"]).read_text())
+    source = path_metadata(json.loads(Path(config["manifest"]).read_text()))
     if source.get("numerical") != config.get("numerical"):
         raise ValueError("Changed original-worker numerical configuration")
     if config.get("numerical") is not None:
