@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import re
+import shutil
 
 
 def prepare(config, header):
@@ -66,6 +67,7 @@ def prepare(config, header):
         raise ValueError('Overlapping fresh Tensor aliases')
     if initialized != m['bytes'] or len(spans) != len(m['spans']):
         raise ValueError('Fresh source coverage differs')
+    payload, control_lines, control_report = controls(config.get('control_directory'), m, raw, header, aliases)
     lines = ['#include "data-image.h"', f'#define MOS_STRATA_DATA_BANKS {len(banks)}U',
              f'#define MOS_STRATA_DATA_MAPS {len(aliases)}U', 'static const struct mos_data_bank strata_data_banks[]={']
     lines += ['{%dULL,%dU,%dU,%dU,%dU},' % row for row in banks]
@@ -74,9 +76,93 @@ def prepare(config, header):
     lines += ['};', 'static const struct mos_program_alias strata_data_aliases[]={']
     lines += ['{%dU,0,%dULL},' % (bank, va) for bank, va, size in aliases]
     lines += ['};', 'static const struct mos_data_source strata_data_source={strata_data_banks,strata_data_spans,strata_data_aliases,%dULL,%dULL,%dULL,%dU,%dU,%dU};' %
-              (m['raw_bytes'], m['source_logical_bytes'], initialized, len(banks), len(spans), len(aliases))]
+              (payload.stat().st_size, m['source_logical_bytes'], initialized, len(banks), len(spans), len(aliases))]
+    lines += control_lines
     header.write_text('\n'.join(lines)+'\n')
-    return raw, dict(manifest=str(manifest), producer_commit=m['producer_commit'],
+    return payload, dict(manifest=str(manifest), controls=control_report, model_raw_bytes=m['raw_bytes'], producer_commit=m['producer_commit'],
                      objects=len(banks), aliases=len(aliases), spans=len(spans), initialized_bytes=initialized,
-                     backing_bytes=sum(b[0] for b in banks), raw_bytes=m['raw_bytes'], source_catalog=m['source_catalog'],
+                     backing_bytes=sum(b[0] for b in banks), raw_bytes=payload.stat().st_size, source_catalog=m['source_catalog'],
                      boundary='Fresh initial sources and exact GPU views admitted; no GPU execution or full model forward')
+
+
+def controls(directory, model, raw, header, model_aliases):
+    """Append observed driver templates to the same cold kind8 source.
+
+    Keep fresh model initialization and template driver metadata as distinct
+    descriptors. No live model activation, routing, or KV is imported here.
+    """
+    if directory is None:
+        return raw, ['#define MOS_STRATA_CONTROL_BANKS 0U'], None
+    directory = Path(directory)
+    m = json.loads((directory/'image.json').read_text())
+    if (m.get('format') != 'modelos-strata-driver-control-objects-v1' or
+            m.get('model') != model['model'] or m.get('source_run') != model['source_run'] or
+            m.get('source_pack') != model['source_pack'] or
+            not re.fullmatch('[0-9a-f]{40}', m.get('producer_commit', ''))):
+        raise ValueError('Driver control source differs from model inputs')
+    source = directory/m['payload']
+    if m['payload'] != 'controls.bin' or source.is_symlink() or source.stat().st_size != m['payload_bytes']:
+        raise ValueError('Changed driver-control payload')
+    banks, aliases, known = [], [], {}
+    for b in m['objects']:
+        allocation, size = b['allocation'], b['bytes']
+        if b['kind'] != 'driver-control' or allocation in known or not size or size & 4095:
+            raise ValueError('Invalid driver-control backing')
+        known[allocation] = len(banks); first = len(aliases)
+        for a in b['aliases']:
+            if a['offset'] or a['bytes'] != size or not a['va'] or a['va'] & 4095 or a['va']+size > 1 << 47:
+                raise ValueError('Invalid driver-control alias')
+            aliases.append((len(banks), a['va'], size))
+        if len(aliases) == first:
+            raise ValueError('Unmapped driver control backing')
+        banks.append((size, len(banks), 1, first, len(aliases)-first))
+    ordered = sorted(aliases+model_aliases, key=lambda a: a[1])
+    if not banks or any(a[1]+a[2] > b[1] for a,b in zip(ordered, ordered[1:])):
+        raise ValueError('Overlapping model/control aliases')
+    lines = [f'#define MOS_STRATA_CONTROL_BANKS {len(banks)}U',
+             f'#define MOS_STRATA_CONTROL_MAPS {len(aliases)}U',
+             'static const struct mos_data_bank strata_control_banks[]={']
+    lines += ['{%dULL,%dU,%dU,%dU,%dU},' % b for b in banks]
+    lines += ['};', 'static const struct mos_program_alias strata_control_aliases[]={']
+    lines += ['{%dU,0,%dULL},' % (b,va) for b,va,size in aliases]
+    lines += ['};', 'struct strata_control_binding {mos_u64 va,offset,bytes;mos_u32 bank,cb;};']
+    end = 0; names = set(); counts = {}
+    for t in m['templates']:
+        name = t['name']
+        if name not in ('decode','prefill') or name in names:
+            raise ValueError('Unsupported driver template')
+        names.add(name);versions = t['versions']
+        if [v['allocation'] for v in versions] != [b['allocation'] for b in m['objects']]:
+            raise ValueError('Incomplete driver-control template')
+        lines += [f'static const struct mos_data_span strata_control_{name}_spans[]={{']
+        for v,b in zip(versions,banks):
+            if v['bytes'] != b[0] or v['source_offset'] != end:
+                raise ValueError('Invalid driver source coverage')
+            lines += ['{0,%dULL,%dULL,MOS_DATA_RAW,0},' % (v['bytes'], model['raw_bytes']+end)]
+            end += v['bytes']
+        lines += ['};', f'static const struct strata_control_binding strata_control_{name}_bindings[]={{']
+        if not t['constant_buffers']:
+            raise ValueError('Driver template has no enabled CB bindings')
+        for r in t['constant_buffers']:
+            index = known.get(r['allocation']);n = r['bytes'];offset = r['offset']
+            if index is None or not 0 <= r['cb'] < 8 or n <= 0 or offset < 0 or offset+n > banks[index][0] or not any(va+offset == r['va'] for bank,va,size in aliases if bank == index):
+                raise ValueError('Unbound driver constant buffer')
+            lines += ['{%dULL,%dULL,%dULL,%dU,%dU},' % (r['va'],offset,n,index,r['cb'])]
+        lines += ['};', 'static const struct mos_data_source strata_control_%s_source={strata_control_banks,strata_control_%s_spans,strata_control_aliases,%dULL,%dULL,%dULL,%dU,%dU,%dU};' %
+                  (name,name,model['raw_bytes']+m['payload_bytes'],model['source_logical_bytes'],sum(b[0] for b in banks),len(banks),len(banks),len(aliases))]
+        counts[name] = len(t['constant_buffers'])
+    if names != {'decode','prefill'} or end != m['payload_bytes']:
+        raise ValueError('Incomplete driver-control payload')
+    # Deterministic bounded concatenation; build paths are outside the repo.
+    payload = header.parent/'strata-initialization.bin';temporary=payload.with_suffix('.next')
+    try:
+        with temporary.open('wb') as output:
+            for part in (raw,source):
+                with part.open('rb') as input:
+                    shutil.copyfileobj(input,output,4 << 20)
+        if temporary.stat().st_size != model['raw_bytes']+m['payload_bytes']:
+            raise ValueError('Initialization source changed during copy')
+        temporary.replace(payload)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return payload, lines, dict(directory=str(directory),producer_commit=m['producer_commit'],objects=len(banks),aliases=len(aliases),payload_bytes=m['payload_bytes'],bindings=counts,boundary=m['boundary'])
