@@ -1503,6 +1503,40 @@
           }
         }
       }
+    },
+    {
+      "id": "perfaudit-20261107-small-row-matrix-r1",
+      "table": "q2-gpu-time",
+      "boundary": "Existing production Rust factories on random BF16 data through stock CUDA;28 distinct layer weights or one head weight; component CUDA graph device samples, not serving latency or a model token gate. Only bit-exact intermediates were timed in r1; other candidate performance unknown. Canonical B4 down16 baseline omitted.",
+      "date": "2026-11-07T22:26:53.710754+00:00",
+      "commit": "d74c1a2dfe03deef15dc68deb397d8e51d14fb5f",
+      "command": [
+        "/workspaces/modelos/jobs/perfaudit-matrix-candidates-gpu-20261107-r1/source/serve/eval/job.py",
+        "run",
+        "/workspaces/modelos/jobs/perfaudit-matrix-candidates-gpu-20261107-r1"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "producer_commit": "90688b50",
+        "framework_commit": "d0b7d5b30b8b3f3097d72aa6c9b8875e97d4fec9"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-matrix-candidates-gpu-20261107-r1/native-cuda/data/linear-check/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-matrix-candidates-gpu-20261107-r1/native-cuda/data/linear-check/matrix-candidates.json"
+        }
+      ],
+      "status": "current",
+      "setup": "Original Torch component references; five device graph samples for bit-exact candidates",
+      "values": {
+        "production_factory_cases": 75,
+        "production_factory_exact_cases": 75,
+        "candidate_cases": 184,
+        "candidate_bit_exact_cases": 65,
+        "full_model_speedup_qualified": false
+      }
     }
   ],
   "notes": [

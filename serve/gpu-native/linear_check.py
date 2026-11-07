@@ -515,8 +515,10 @@ def matrix_candidates(directory, library, api, functions, output):
 
     Rotate28 distinct layer weights (one vocabulary weight) to exceed L2.
     CUDA graphs remove host launch gaps only for this isolated device check.
-    Every candidate checks all elements against its original Torch call before
-    timing. These are not model-token gates or native-OS latency measurements.
+    Every candidate compares all elements with its original Torch call. Finite
+    candidates are timed even when intermediate rounding differs; the later
+    full-model token/text gate decides serving admissibility. These component
+    comparisons are not model-token gates or native-OS latency measurements.
     """
     import statistics
     import torch
@@ -533,14 +535,18 @@ def matrix_candidates(directory, library, api, functions, output):
             x = torch.randn((m, k), device="cuda", dtype=torch.bfloat16)
             expected = [functional.linear(x, w) for w in weights]
             actual = torch.empty_like(expected[0])
-            partial = torch.empty((8 * m * n,), device="cuda", dtype=torch.bfloat16)
-            candidates = [(role, splits) for role in (2,20,21,23,16,18,24)
-                          for splits in ((1,) if kind == 4 else (1,4,8))]
+            partial = torch.empty((16 * m * n,), device="cuda", dtype=torch.bfloat16)
+            counters = torch.zeros((1024,), device="cuda", dtype=torch.int32)
+            zero = torch.zeros((4096,), device="cuda", dtype=torch.uint8)
+            candidates = [(None,None)] + [
+                (role, splits) for role in (2,20,21,23,16,18,24)
+                for splits in ((1,) if kind == 4 else (1,4,8,16) if kind == 3 else (1,4,8))]
             if kind == 4:
                 candidates.append((22,1))
             for role, splits in candidates:
                 all_ops = []
                 mismatches = 0
+                finite = True
                 for i, w in enumerate(weights):
                     ops = []
 
@@ -549,20 +555,27 @@ def matrix_candidates(directory, library, api, functions, output):
                         ops.append(Op.from_buffer_copy(pointer.contents))
                         return 0
 
-                    matrix = Matrix(m,n,k,splits,x.data_ptr(),w.data_ptr(),actual.data_ptr(),
-                                    partial.data_ptr() if splits > 1 else actual.data_ptr())
-                    status = build(c.byref(matrix),role,None,emit)
-                    if status or not ops:
-                        raise ValueError(f"Matrix alternative rejected: {role},{splits},{status}")
+                    if role is None:
+                        ops = linear_ops(library,kind,m,x.data_ptr(),w.data_ptr(),
+                                         actual.data_ptr(),partial.data_ptr(),
+                                         counters.data_ptr(),zero.data_ptr())
+                    else:
+                        matrix = Matrix(m,n,k,splits,x.data_ptr(),w.data_ptr(),actual.data_ptr(),
+                                        partial.data_ptr() if splits > 1 else actual.data_ptr())
+                        status = build(c.byref(matrix),role,None,emit)
+                        if status or not ops:
+                            raise ValueError(f"Matrix alternative rejected: {role},{splits},{status}")
                     for op in ops:
                         launch_cuda(api,functions,op)
                     mismatches += int((actual.view(torch.int16) != expected[i].view(torch.int16)).sum().item())
+                    finite = finite and bool(torch.isfinite(actual).all().item())
                     all_ops.extend(ops)
-                item = dict(kind=name, shape=[m,n,k], role=ROLES[role], splits=splits,
+                item = dict(kind=name, shape=[m,n,k], role="canonical_forward" if role is None else ROLES[role], splits=splits,
+                            actual_roles=[ROLES[op.role] for op in ops if op.kind == 0],
                             weight_rotations=count, elements=count*m*n, mismatches=mismatches,
-                            exact_bf16=mismatches == 0, device_ms_median=None,
+                            exact_bf16=mismatches == 0, finite=finite, device_ms_median=None,
                             device_ms_min=None, device_ms_max=None)
-                if not mismatches:
+                if finite:
                     stream = torch.cuda.Stream()
                     graph = torch.cuda.CUDAGraph()
                     torch.cuda.synchronize()
@@ -588,9 +601,9 @@ def matrix_candidates(directory, library, api, functions, output):
                 results.append(item)
                 print("SOURCE_MATRIX_CANDIDATE",json.dumps(item),flush=True)
                 (output / "matrix-candidates-progress.json").write_text(json.dumps(results,indent=2)+"\n")
-            del weights, x, expected, actual, partial
+            del weights, x, expected, actual, partial, counters, zero
     result = dict(pass_=True,cases=results,
-                  boundary="Existing Rust matrix factories through stock CUDA; BF16 element gate before five graph-device samples;28 distinct layer weights or one vocabulary weight exceed L2; no full-model/token/native-OS gate or serving speedup claim")
+                  boundary="Existing Rust matrix factories through stock CUDA; BF16 element comparison before five finite-candidate graph-device samples; intermediate rounding differences retained for later full-model token/text gates;28 distinct layer weights or one vocabulary weight exceed L2; no full-model/token/native-OS gate or serving speedup claim")
     (output / "matrix-candidates.json").write_text(json.dumps(result,indent=2)+"\n")
     return result
 
