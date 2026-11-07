@@ -409,3 +409,42 @@ original immutable100GiB input retained. Runtime private scratch/programs
 and captured banks still consume VRAM while retained. Next M5 work must
 release private object residency and remove singleton activation ownership;
 full IQ3S forward/load-driven expert GPU placement/many models are not done.
+
+
+### Private GPU residency parking implemented; fresh hardware gate pending
+
+082218d2 extends drained placement Steps to private scratch, GPU launch frames,
+local storage and all29 program objects as well as owned KV/weights. CPU
+command/signal, metadata and guards remain RAM; captured borrowed banks and
+page-table storage remain owned/resident. Program bindings retain stable VAs.
+Each Step publishes an owned inventory; e307309f requires every changed object
+in that inventory to have the actual copy/MMU/sample fences before completion.
+A4KiB executable reports4096 distinct sampled bytes rather than double-counting
+its overlapping boundary samples. Whole objects are copied; only samples are
+host-guard checked. No second-model/full-IQ3S acceptance follows from this code.
+
+c78d39e9 separates a2MiB small-object copy alias after the existing2GiB tensor
+alias. The page-table writer retains retired small-leaf directories, so sharing
+one alias would prevent later2MiB weight mappings. The additional space is
+included in the Instance's existing VA admission. Program counter equality is
+not imposed on retained page-table allocations; the fenced object inventory
+checks actual program restoration, while tensor/KV counters still match.
+
+Unit r1 failed on a mock use-after-free, fixed in e307309f. Full unit r2/r3 PASS;
+latest `/workspaces/core/unit-private-parking-r3/result.json` is at c78d39e9,
+70 framework tests plus Rust/C contracts. Canonical pre-alias build PASS at1dd7c8c,
+but its CPU job `core-private-parking-cpu-r1` was cancelled before QEMU to reclaim
+its4503838720B snapshot when other lanes' outputs drove space below80GB. This is
+indexed failed/cancelled, not CPU acceptance. No private-parking GPU job started.
+The old wrapper exit0 is NOT a GPU pass. No own wrapper remains running.
+
+Own completed unit caches reclaimed1600819200B plus old178028544B cache; the
+obsolete pre-alias Image4363694080B was retired after main/active snapshot/
+process/build-reference checks. Historical build/image metadata is retained as
+`/workspaces/core/superseded-prealias-{build-done,image}.json`; current build
+locator is deliberately absent until rebuilt. Original packs/assets untouched.
+Next: canonical build into `/workspaces/core/build`, fresh CPU/GPU private
+parking gate with existing `/workspaces/core/m5-image-binding-gpu-r1.json`.
+Use fresh job IDs core-private-parking-cpu-r2 and core-m5-private-parking-r2.
+Source clean/pushed. Do not rerun stopped r1/r2/r3 wrapper scripts unchanged:
+r3 still references the now retired previous Image in its cleanup stage.
