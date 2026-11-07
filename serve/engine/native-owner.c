@@ -10,7 +10,9 @@
 #include "native-image-data.h"
 #define SOURCE_KERNELS 28U
 #define SOURCE_FRAMES 512U
-#define SOURCE_FRAME_BYTES 4096U
+#define SOURCE_FRAME_BYTES 2560U
+#define SOURCE_PROFILE_OFFSET (2048U+96U*4U)
+static_assert(SOURCE_PROFILE_OFFSET+16<=SOURCE_FRAME_BYTES,"frame staging extents");
 #define SOURCE_COMMAND_BYTES 65536U
 /* Each retained leaf type needs its own object-sized copy interval. A large
  * object can still use4KiB leaves when producer directories already exist. */
@@ -204,8 +206,8 @@ static u32 *source_signal(struct source_instance *model) {return role_va(model->
  * The normal release0/dependent links and final completion stay unchanged.
  * This extra SYS release exists only in untimed diagnostic Steps. */
 static void source_profile_qmd(struct source_instance *model,unsigned frame,unsigned role,u32 *qmd) {
-    u64 va=model->frame_input.va+(u64)frame*SOURCE_FRAME_BYTES+3072;
-    memset(source_frame(model,frame)+3072,0,16);
+    u64 va=model->frame_input.va+(u64)frame*SOURCE_FRAME_BYTES+SOURCE_PROFILE_OFFSET;
+    memset(source_frame(model,frame)+SOURCE_PROFILE_OFFSET,0,16);
     qmd[9]|=(1U<<16)|(1U<<19); /* enable1, FOUR_WORDS=0, FE_SYSMEMBAR=1 */
     qmd[24]=va;qmd[25]=va>>32;qmd[26]=frame+1;qmd[27]=0;
     model->profile_role[frame]=role;
@@ -216,7 +218,7 @@ static void source_profile_collect(struct source_instance *model,u64 finish) {
     /* Reject the entire Step on stale/missing/reordered/out-of-range records,
      * so an absent timestamp cannot look like an inexpensive kernel class. */
     for(unsigned i=0;i<model->frames_used;i++) {
-        const u32 *r=(void *)(source_frame(model,i)+3072);
+        const u32 *r=(void *)(source_frame(model,i)+SOURCE_PROFILE_OFFSET);
         u64 stamp=((u64)r[3]<<32)|r[2];
         if(r[0]!=i+1 || r[1] || stamp<=previous || stamp>finish ||
            model->profile_role[i]>=SOURCE_KERNELS)goto invalid;
@@ -224,7 +226,7 @@ static void source_profile_collect(struct source_instance *model,u64 finish) {
     }
     previous=model->gpu_start;
     for(unsigned i=0;i<model->frames_used;i++) {
-        const u32 *r=(void *)(source_frame(model,i)+3072);
+        const u32 *r=(void *)(source_frame(model,i)+SOURCE_PROFILE_OFFSET);
         u64 stamp=((u64)r[3]<<32)|r[2];unsigned role=model->profile_role[i];
         model->role_ns[role]+=stamp-previous;model->role_count[role]++;previous=stamp;
     }

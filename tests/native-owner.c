@@ -419,7 +419,7 @@ static void adjacent_compute_dependencies(void) {
     assert(source_emit(model,&kernel)==0 && model->words==14 && model->release==1);
     assert(source_emit(model,&kernel)==0 && model->words==14 && model->release==2 && chained==1);
     u32 *first=(void *)(source_frame(model,0)+2048),*second=(void *)(source_frame(model,1)+2048);
-    assert(!(first[9]&1) && first[12]==(model->frames.va+4096+2048)>>8 && second[9]&1);
+    assert(!(first[9]&1) && first[12]==(model->frames.va+SOURCE_FRAME_BYTES+2048)>>8 && second[9]&1);
     assert((first[19]>>16&3)==1 && (second[19]>>16&3)==3);
     assert(first[14]&(1U<<28));assert(!(second[14]&(1U<<28)));
     assert(first[14]&(1U<<29));assert(!(second[14]&(1U<<29)));
@@ -456,9 +456,9 @@ static void adjacent_compute_dependencies(void) {
     first=(void *)(source_frame(model,0)+2048);second=(void *)(source_frame(model,1)+2048);
     assert(!(first[9]&1) && (second[9]&1));
     assert((first[9]>>16&15)==9 && (second[9]>>16&15)==9);
-    assert((((u64)first[25]<<32)|first[24])==model->frame_input.va+3072);
+    assert((((u64)first[25]<<32)|first[24])==model->frame_input.va+SOURCE_PROFILE_OFFSET);
     assert(first[26]==1 && second[26]==2);
-    u32 *r0=(void *)(source_frame(model,0)+3072),*r1=(void *)(source_frame(model,1)+3072);
+    u32 *r0=(void *)(source_frame(model,0)+SOURCE_PROFILE_OFFSET),*r1=(void *)(source_frame(model,1)+SOURCE_PROFILE_OFFSET);
     assert(!r0[0] && !r1[0]);model->gpu_start=100;
     r0[0]=1;r0[2]=110;r1[0]=2;r1[2]=130;
     source_profile_collect(model,140);
