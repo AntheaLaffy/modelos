@@ -665,7 +665,17 @@ impl Forward {
             f,
             &mut sink,
         )?;
-        for (i, &r) in last_rows.iter().enumerate() {
+        // Decode selects all contiguous hidden rows. Copy each adjacent run
+        // once instead of issuing a SYS release/acquire for every Request.
+        // Prefill may select strided final rows; those runs remain separate.
+        let mut i = 0;
+        while i < last_rows.len() {
+            let r = last_rows[i];
+            let mut end = i + 1;
+            while end < last_rows.len() && last_rows[end] == last_rows[end - 1] + 1 {
+                end += 1;
+            }
+            let bytes = ((end - i) * 2048) as u32; // outputs<=64, checked above
             let source = f.hidden.checked_add(r as u64 * 2048).ok_or(Error::Bounds)?;
             let destination = f
                 .selected
@@ -673,17 +683,18 @@ impl Forward {
                 .ok_or(Error::Bounds)?;
             if source == 0
                 || destination == 0
-                || source > (1 << 57) - 2048
-                || destination > (1 << 57) - 2048
-                || source < destination + 2048 && destination < source + 2048
+                || source > (1 << 57) - u64::from(bytes)
+                || destination > (1 << 57) - u64::from(bytes)
+                || source < destination + u64::from(bytes) && destination < source + u64::from(bytes)
             {
                 return Err(Error::Invalid);
             }
             sink(Op::Copy {
                 source,
                 destination,
-                bytes: 2048,
+                bytes,
             })?;
+            i = end;
         }
         gemm(
             f, f.outputs, 151936, 1024, 1, f.selected, f.head, f.logits, f.partial, &mut sink,

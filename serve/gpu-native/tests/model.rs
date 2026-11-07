@@ -127,14 +127,16 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                     destination,
                     bytes,
                 } => {
-                    if bytes != 2048 {
-                        assert_eq!((source, destination), (f.counter_zero, f.counters));
+                    if (source, destination) == (f.counter_zero, f.counters) {
                         assert_eq!(bytes, if rows == 8192 { 1024 } else { outputs * 4 });
                         resets += 1;
                     } else {
                         assert_eq!(source, f.hidden + u64::from(last[copies]) * 2048);
                         assert_eq!(destination, f.selected + copies as u64 * 2048);
-                        copies += 1;
+                        assert_eq!(bytes % 2048, 0);
+                        let run = bytes as usize / 2048;
+                        for j in 0..run {assert_eq!(last[copies+j],last[copies]+j as u32);}
+                        copies += run;
                     }
                 }
             }
@@ -430,4 +432,36 @@ fn serial_library_branch_requires_a_real_zero_source_and_semaphore_binding() {
         Err(Error::Invalid)
     );
     assert!(!seen_serial);
+}
+
+#[test]
+fn final_row_copy_runs_preserve_gaps_and_request_order() {
+    for (rows, last, expected_runs) in [
+        (64, (0..64).collect::<Vec<u32>>(), 1),
+        (10, vec![0,1,4,5,6,9], 3),
+        (10, vec![5,6,3,4,4], 3),
+    ] {
+        let f=forward(rows,last.len() as u32,8);
+        let mut copies=Vec::new();
+        f.build(&last,|op| {
+            if let Op::Copy {source,destination,bytes}=op {
+                if destination>=f.selected && destination<f.selected+f.outputs as u64*2048 {
+                    copies.push((source,destination,bytes));
+                }
+            }
+            Ok(())
+        }).unwrap();
+        assert_eq!(copies.len(),expected_runs);
+        // Simulate only the emitted row-selection transfers, checking every
+        // element rather than reproducing the coalescing algorithm.
+        let source:Vec<u32>=(0..rows*512).collect();
+        let mut output=vec![u32::MAX;last.len()*512];
+        for (src,dst,bytes) in copies {
+            let at=(src-f.hidden) as usize/4;let to=(dst-f.selected) as usize/4;let n=bytes as usize/4;
+            output[to..to+n].copy_from_slice(&source[at..at+n]);
+        }
+        for (i,r) in last.into_iter().enumerate() {
+            assert_eq!(&output[i*512..(i+1)*512],&source[r as usize*512..(r as usize+1)*512]);
+        }
+    }
 }

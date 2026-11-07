@@ -392,7 +392,10 @@ def linear_ops(library, kind, m, x, weight, output, partial, counters, zero):
         raise ValueError(f"Source linear staging failed: status={status},linears={index}")
     # Final row-selection copies aren't part of a linear; the actual input
     # already occupies f.selected in the isolated head check.
-    return [op for op in records if not (op.kind == 1 and op.copy_bytes == 2048)]
+    return [op for op in records if not (
+        op.kind == 1 and f.selected <= op.destination < f.selected + f.outputs * 2048
+        and f.hidden <= op.source < f.hidden + f.rows * 2048
+    )]
 
 
 def load_cuda(directory, roles):
