@@ -592,10 +592,11 @@ pub unsafe extern "C" fn mos_native_chain_qmd(
             return Err(Error::Invalid);
         }
         launch::chain(unsafe { &mut *qmd.cast::<[u32; 96]>() }, consumer)?;
-        // All immutable program uploads precede the root's cache refresh.
-        // Re-invalidating instructions at each dependent kernel discards
-        // cached code across every layer. Keep data/constant invalidations.
-        child[14] &= !(1 << 28); // clcec0qmd.h INVALIDATE_INSTRUCTION_CACHE(476)
+        // All program/constant uploads precede the root's refresh and every
+        // constant bank stays immutable throughout this chain. Re-invalidating
+        // each dependent discards cached code and constants across all layers.
+        // Preserve shader-data invalidation and CWD/final release barriers.
+        child[14] &= !((1 << 28) | (1 << 29)); // clcec0qmd.h bits476/477
                                  // clcec0qmd.h CWD L1_MEMBAR=3 for GPU-only producer data;
                                  // RAM producers keep L1_SYSMEMBAR=1. Tail FE_SYSMEMBAR is unchanged.
         if system_dependency == 0 {

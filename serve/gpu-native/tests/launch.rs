@@ -311,7 +311,7 @@ fn chained_gpu_dependencies_keep_device_barriers_and_ram_dependencies_keep_syste
             0
         );
         let mut expected = original;
-        expected[14] &= !(1 << 28);
+        expected[14] &= !((1 << 28) | (1 << 29));
         if system == 0 {
             expected[19] |= 2 << 16;
         }
@@ -321,7 +321,8 @@ fn chained_gpu_dependencies_keep_device_barriers_and_ram_dependencies_keep_syste
         assert_eq!(field(&original, 476, 1), 1); // root invalidates uploaded code
         assert_eq!(field(&child, 476, 1), 0); // immutable dependent code is cached
         assert_eq!(field(&child, 475, 1), 1); // shader data still invalidated
-        assert_eq!(field(&child, 477, 1), 1); // constant data still invalidated
+        assert_eq!(field(&original, 477, 1), 1); // root refreshes uploaded constants
+        assert_eq!(field(&child, 477, 1), 0); // immutable bank data retained
     }
     for (scope, bad_child) in [
         (2, original),

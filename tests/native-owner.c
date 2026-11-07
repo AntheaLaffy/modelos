@@ -138,7 +138,7 @@ int mos_native_acquire_pushbuffer(uint64_t p,uint32_t value,uint32_t *out){memse
 static bool compute_mock;
 static unsigned chained;
 int mos_native_rebind(const struct mos_native_prepared *p,uint64_t a,uint8_t *b,size_t c,const uint8_t *v,size_t n,const struct mos_native_windows *w,struct mos_native_prepared *out){if(!compute_mock)return -EINVAL;*out=*p;return 0;}
-int mos_native_qmd(const struct mos_native_launch *l,uint32_t *q,uint8_t *b,size_t n){if(!compute_mock)return -EINVAL;memset(q,0,96*4);q[9]=9;q[14]=(5U<<20)|(1U<<28);q[17]=l->release_value;q[19]=1U<<16;return 0;}
+int mos_native_qmd(const struct mos_native_launch *l,uint32_t *q,uint8_t *b,size_t n){if(!compute_mock)return -EINVAL;memset(q,0,96*4);q[9]=9;q[14]=(5U<<20)|(1U<<28)|(1U<<29);q[17]=l->release_value;q[19]=1U<<16;return 0;}
 static unsigned reused_qmd;
 int mos_native_qmd_reuse(const uint32_t *prototype,uint64_t bank0,uint32_t release,uint32_t *q,uint8_t *bank,size_t bytes) {
     assert(compute_mock && prototype!=q && prototype[9]&1 && !(prototype[10]&(1U<<16)));
@@ -148,7 +148,7 @@ int mos_native_qmd_reuse(const uint32_t *prototype,uint64_t bank0,uint32_t relea
 int mos_native_qmd_with_local(const struct mos_native_launch *l,const struct mos_native_local *m,uint32_t *q,uint8_t *b,size_t n){return mos_native_qmd(l,q,b,n);}
 int mos_native_local_pushbuffer(const struct mos_native_local *l,uint32_t *p){if(!compute_mock)return -EINVAL;memset(p,0,7*4);return 0;}
 int mos_native_pushbuffer_with_windows(uint64_t a,const struct mos_native_windows *w,uint32_t *p){if(!compute_mock)return -EINVAL;memset(p,0,14*4);return 0;}
-int mos_native_chain_qmd(uint32_t *q,uint64_t next,uint32_t *child,uint32_t system){assert(compute_mock && q[9]&1 && !(q[10]&(1U<<16)));q[9]&=~1U;q[10]|=7U<<16;q[12]=next>>8;child[14]&=~(1U<<28);if(!system)child[19]|=2U<<16;chained++;return 0;}
+int mos_native_chain_qmd(uint32_t *q,uint64_t next,uint32_t *child,uint32_t system){assert(compute_mock && q[9]&1 && !(q[10]&(1U<<16)));q[9]&=~1U;q[10]|=7U<<16;q[12]=next>>8;child[14]&=~((1U<<28)|(1U<<29));if(!system)child[19]|=2U<<16;chained++;return 0;}
 int mos_native_post(struct mos_native_channel *c,uint64_t p,uint32_t n,uint32_t *release,uint32_t value,uint64_t *ticket){assert(c==&channel_model->channel);assert(n==17*copy_count+6*(copy_count-1));posts++;*ticket=1;return 0;}
 int mos_native_poll(struct mos_native_channel *c,uint64_t ticket){
     assert(ticket==1);
@@ -354,6 +354,7 @@ static void adjacent_compute_dependencies(void) {
     assert(!(first[9]&1) && first[12]==(model->frames.va+4096+2048)>>8 && second[9]&1);
     assert((first[19]>>16&3)==1 && (second[19]>>16&3)==3);
     assert(first[14]&(1U<<28));assert(!(second[14]&(1U<<28)));
+    assert(first[14]&(1U<<29));assert(!(second[14]&(1U<<29)));
     assert(reused_qmd==1 && first[17]==1 && second[17]==2);
     assert(model->program[0].qmd[0].words[9]&1); /* Pristine cache survives live chaining. */
     assert(!(model->program[0].qmd[0].words[10]&(1U<<16)));
