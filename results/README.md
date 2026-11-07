@@ -551,3 +551,11 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-retained-weights-native-B1`: complete HTTP/SSE128/128 425.672004 ms [425.370612, 554.093057], five exact-gated repeats; raw `/workspaces/modelos/jobs/perfaudit-weights-perf-20261107-r4/done.json`, runtime `c84b1f01`, framework `88458411`.
 
 - `perfaudit-20261107-retained-weights-native-B64`: complete HTTP/SSE128/128 1661.501568 ms [1660.419895, 1670.482605], five exact-gated repeats; raw `/workspaces/modelos/jobs/perfaudit-weights-perf-20261107-r4/done.json`, runtime `c84b1f01`, framework `88458411`.
+
+- `perfaudit-20261107-qmd-chain-captured-B1`: complete HTTP/SSE128/128 169.931362 ms [169.883710, 173.097557], five exact repeats; raw `/workspaces/modelos/jobs/perfaudit-chain-perf-20261107-r3/done.json`, runtime `4f8bc533`, framework `530555dd`.
+
+- `perfaudit-20261107-qmd-chain-captured-B64`: complete HTTP/SSE128/128 355.585575 ms [352.362233, 361.966745], five exact repeats; raw `/workspaces/modelos/jobs/perfaudit-chain-perf-20261107-r3/done.json`, runtime `4f8bc533`, framework `530555dd`.
+
+- `perfaudit-20261107-qmd-chain-native-B1`: complete HTTP/SSE128/128 345.177619 ms [343.914288, 472.198624], five exact repeats; raw `/workspaces/modelos/jobs/perfaudit-chain-perf-20261107-r3/done.json`, runtime `4f8bc533`, framework `530555dd`.
+
+- `perfaudit-20261107-qmd-chain-native-B64`: complete HTTP/SSE128/128 1578.542707 ms [1574.765757, 1589.823350], five exact repeats; raw `/workspaces/modelos/jobs/perfaudit-chain-perf-20261107-r3/done.json`, runtime `4f8bc533`, framework `530555dd`.
