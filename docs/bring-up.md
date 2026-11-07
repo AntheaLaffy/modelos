@@ -64,3 +64,13 @@ autonomous-progress deadline. Stock CUDA health passed. See
 `uefi-bringup-default-gpu-r1`; integration acceptance remains pending this
 core-owned parking regression. The earlier `530555dd` candidate acceptance
 is not evidence that this later parking implementation passed.
+
+
+After the core parking fix, the one requested default retry passed:
+`uefi-bringup-default-cpu-r2` and `uefi-bringup-default-gpu-r2`, using Image
+`40ff3265` and GPU framework `42185059`. Both CPU fixtures/TCP/control and all
+seven negative Images passed; GPU passed 33,288 standard exact IDs/text,
+three reload cycles and full private parking fences. Unit and build also
+passed. Item 8's named-program/default/variation gate is complete with the
+unexplained-value and portability limits stated above. Later source changes
+are separate qualifications.
