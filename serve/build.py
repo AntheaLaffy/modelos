@@ -166,6 +166,9 @@ offload_payload, offload_objects, offload_provenance = prepare_offload(REPO, GPU
     + str(REPO / "serve/offload/ple-input.c")
     + '"\n'
     + '#include "'
+    + str(REPO / "serve/offload/expert-set.c")
+    + '"\n'
+    + '#include "'
     + str(REPO / "serve/offload/source-probe.c")
     + '"\n'
     + '#include "'

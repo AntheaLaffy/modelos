@@ -914,6 +914,24 @@ except BlockingIOError:sys.exit(7)
             expected = {"mos_ple_input_" + action for action in ["start", "poll", "retire"]}
             self.assertTrue(expected <= public, expected - public)
 
+    def test_expert_working_sets_scope_images_objects_borrows_and_failed_retirement(self):
+        repo = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "linux").mkdir()
+            (root / "linux/types.h").write_text("#include <stdint.h>" + chr(10) + "typedef uint32_t u32; typedef uint64_t u64;" + chr(10))
+            executable = root / "expert-set"
+            subprocess.run([
+                "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
+                "-fvisibility=hidden", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
+                "-I", str(root), "-I", str(repo), str(repo / "tests/expert-set.c"), "-o", str(executable),
+            ], check=True)
+            subprocess.run([str(executable)], check=True)
+            rows = [line.split() for line in subprocess.check_output(["readelf", "-Ws", str(executable)], text=True).splitlines()]
+            public = {row[-1] for row in rows if len(row) >= 8 and row[3:6] == ["FUNC", "GLOBAL", "DEFAULT"]}
+            expected = {"mos_expert_set_" + action for action in ["bind", "post", "poll", "acquire", "get", "put", "clear"]}
+            self.assertTrue(expected <= public, expected - public)
+
     def test_expert_inputs_publish_only_after_typed_move_cpu_and_release_fences(self):
         repo = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as temporary:

@@ -1,0 +1,111 @@
+/* SPDX-License-Identifier: MIT */
+/* Canonical Image TU supplies role_va/string primitives. */
+#include "expert-set.h"
+#define EXPERT_SET_API __attribute__((used,retain,visibility("default")))
+static int expert_set_fail(struct mos_expert_set *s,int rc)
+{rc=rc<0?rc:-5;s->result=rc;s->state=rc==-117?MOS_EXPERT_SET_QUARANTINED:MOS_EXPERT_SET_FAILED;return rc;}
+static mos_u32 expert_set_find(const struct mos_expert_set *s,mos_u32 layer,mos_u32 expert)
+{
+ for(mos_u32 n=0;n<s->capacity;n++)if(s->entries[n].state!=MOS_EXPERT_ENTRY_EMPTY&&
+     s->entries[n].layer==layer&&s->entries[n].expert==expert)return n;
+ return s->capacity;
+}
+EXPERT_SET_API int mos_expert_set_bind(struct mos_expert_set *s,const struct mos_expert_layer *layers,
+ mos_u32 count,struct mos_expert_entry *entries,mos_u32 capacity,mos_u32 slot)
+{
+ if(!s||!layers||!count||!entries||!capacity||slot>=8)return -22;
+ if(s->layer_count)return -16;
+ for(mos_u32 n=0;n<capacity;n++)if(entries[n].state!=MOS_EXPERT_ENTRY_EMPTY)return -16;
+ for(mos_u32 n=0;n<count;n++){
+  const struct mos_expert_layer *l=layers+n;struct mos_source_expert_part parts[3];
+  if(!l->experts||!l->format||!l->tensors[0]||l->tensors[0]->shape[2]!=l->experts||
+     mos_source_expert_parts(l->tensors,l->format,0,parts)||
+     mos_source_expert_parts(l->tensors,l->format,l->experts-1,parts))return -22;
+ }
+ *s=(struct mos_expert_set){.layers=layers,.layer_count=count,.entries=entries,.capacity=capacity,.slot=slot};return 0;
+}
+EXPERT_SET_API int mos_expert_set_post(struct mos_expert_set *s,mos_u32 layer,const int *ids,mos_u32 count)
+{
+ if(!s||!s->layer_count||layer>=s->layer_count||count>80||(!ids&&count))return -22;
+ if(s->borrowed||(s->state!=MOS_EXPERT_SET_IDLE&&s->state!=MOS_EXPERT_SET_READY))return -16;
+ /* Plan in local metadata first; a capacity/route failure changes no cache
+  * state and cannot evict an object still referenced by an earlier graph. */
+ mos_u32 unique[80],size=0,missing=0,free=0;
+ for(mos_u32 n=0;n<count;n++){
+  if(ids[n]<0||(mos_u32)ids[n]>=s->layers[layer].experts)return -22;
+  mos_u32 j=0;for(;j<size;j++)if(unique[j]==(mos_u32)ids[n])break;
+  if(j!=size)continue;
+  unique[size++]=ids[n];if(expert_set_find(s,layer,ids[n])==s->capacity)missing++;
+ }
+ for(mos_u32 n=0;n<s->capacity;n++)if(s->entries[n].state==MOS_EXPERT_ENTRY_EMPTY)free++;
+ if(missing>free)return -28;
+ memcpy(s->ids,unique,size*sizeof(mos_u32));s->count=size;s->cursor=0;s->active=0;
+ s->layer=layer;s->result=0;s->state=MOS_EXPERT_SET_LOADING;return 0;
+}
+EXPERT_SET_API int mos_expert_set_poll(struct mos_expert_set *s)
+{
+ if(!s||!s->layer_count)return -22;
+ if(s->state==MOS_EXPERT_SET_READY)return 1;
+ if(s->state==MOS_EXPERT_SET_FAILED||s->state==MOS_EXPERT_SET_QUARANTINED)return s->result;
+ if(s->state!=MOS_EXPERT_SET_LOADING)return -16;
+ if(s->active){
+  struct mos_expert_entry *e=s->entries+s->active-1;int rc=mos_expert_input_poll(&s->input);
+  if(!rc)return 0;
+  if(rc!=1){
+   if(rc!=-117&&!mos_expert_input_retire(&s->input))s->active=0;
+   else rc=-117;
+   return expert_set_fail(s,rc);
+  }
+  if(s->input.copied_bytes!=e->bytes||mos_expert_input_retire(&s->input))return expert_set_fail(s,-117);
+  e->state=MOS_EXPERT_ENTRY_READY;s->loads++;s->source_bytes+=e->bytes;s->cursor++;s->active=0;return 0;
+ }
+ if(s->cursor==s->count){s->state=MOS_EXPERT_SET_READY;return 1;}
+ mos_u32 expert=s->ids[s->cursor],at=expert_set_find(s,s->layer,expert);
+ if(at!=s->capacity){
+  if(s->entries[at].state!=MOS_EXPERT_ENTRY_READY)return expert_set_fail(s,-5);
+  s->hits++;s->cursor++;return 0;
+ }
+ for(at=0;at<s->capacity;at++)if(s->entries[at].state==MOS_EXPERT_ENTRY_EMPTY)break;
+ if(at==s->capacity)return expert_set_fail(s,-28);
+ const struct mos_expert_layer *l=s->layers+s->layer;
+ struct mos_object_id object;int rc=mos_role_ram_alloc(2,l->format->blob_bytes,64,&object);
+ if(rc)return expert_set_fail(s,rc);
+ struct mos_expert_entry *e=s->entries+at;
+ *e=(struct mos_expert_entry){.object=object,.layer=s->layer,.expert=expert,.bytes=l->format->blob_bytes,.state=MOS_EXPERT_ENTRY_OWNED};
+ s->allocated_bytes+=e->bytes;
+ mos_u64 physical,bytes;mos_u32 tier;
+ if(mos_role_object_location(object,&physical,&bytes,&tier)||tier||bytes<l->format->blob_bytes)return expert_set_fail(s,-5);
+ e->ram=role_va(physical);
+ rc=mos_expert_input_start(&s->input,l->tensors,l->format,expert,s->slot,e->ram,e->bytes);
+ if(rc)return expert_set_fail(s,rc);
+ s->active=at+1;return 0;
+}
+EXPERT_SET_API int mos_expert_set_acquire(struct mos_expert_set *s)
+{
+ if(!s||s->state!=MOS_EXPERT_SET_READY||s->borrowed)return -16;
+ s->borrowed=1;return 0;
+}
+EXPERT_SET_API int mos_expert_set_get(const struct mos_expert_set *s,mos_u32 layer,mos_u32 expert,
+ const void **ram,mos_u64 *bytes,struct mos_object_id *object)
+{
+ if(!s||!ram||!bytes)return -22;
+ if(!s->borrowed||s->state!=MOS_EXPERT_SET_READY)return -16;
+ mos_u32 n=expert_set_find(s,layer,expert);if(n==s->capacity||s->entries[n].state!=MOS_EXPERT_ENTRY_READY)return -61;
+ const struct mos_expert_entry *e=s->entries+n;*ram=e->ram;*bytes=e->bytes;if(object)*object=e->object;return 0;
+}
+EXPERT_SET_API int mos_expert_set_put(struct mos_expert_set *s)
+{
+ if(!s||!s->borrowed)return -116;
+ s->borrowed=0;return 0;
+}
+EXPERT_SET_API int mos_expert_set_clear(struct mos_expert_set *s)
+{
+ if(!s||!s->layer_count)return -22;
+ if(s->borrowed||s->state==MOS_EXPERT_SET_LOADING||s->state==MOS_EXPERT_SET_QUARANTINED||s->active)return -16;
+ for(mos_u32 n=0;n<s->capacity;n++)if(s->entries[n].state!=MOS_EXPERT_ENTRY_EMPTY){
+  int rc=mos_role_object_free(s->entries[n].object);if(rc)return rc;
+  s->allocated_bytes-=s->entries[n].bytes;s->entries[n]=(struct mos_expert_entry){0};return 0;
+ }
+ s->state=MOS_EXPERT_SET_IDLE;s->result=0;s->count=s->cursor=0;return 1;
+}
+#undef EXPERT_SET_API
