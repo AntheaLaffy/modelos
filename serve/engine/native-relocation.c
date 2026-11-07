@@ -12,14 +12,17 @@ static int source_compute_post(void) {
     if(rc){source_model.ops=0;return rc;}
     source_model.profile_timestamp=false;
     if(begin) {
-        /* Model forward ends in a CAB5 output copy. Change only that final
-         * release to the hardware four-word timestamp form for diagnostics. */
+        /* Forward ends in argmax, whose normal one-word release is unchanged.
+         * Diagnostics append one dependent 8-byte copy and timestamp release.
+         * These extra bytes/acquire are counted and never enter timed runs. */
+        struct mos_native_model_op stamp={.kind=1,.source=source_model.forward.tokens,
+            .destination=source_signal_va()+32,.copy_bytes=8};
+        rc=source_emit(NULL,&stamp);if(rc){source_model.ops=0;return rc;}
         u32 *push=source_commands();
-        if(source_model.words>=17 && push[source_model.words-2]==0x200180c0 &&
-           ((push[source_model.words-1]>>3)&3)==1) {
-            push[source_model.words-1]=(push[source_model.words-1]&~(3U<<3))|(2U<<3);
-            source_model.profile_timestamp=true;
-        }
+        if(source_model.words<17 || push[source_model.words-2]!=0x200180c0 ||
+           ((push[source_model.words-1]>>3)&3)!=1)return -EINVAL;
+        push[source_model.words-1]=(push[source_model.words-1]&~(3U<<3))|(2U<<3);
+        source_model.profile_timestamp=true;
         source_model.times[4]+=role_now_ns()-begin;
     }
     rc=source_post();
