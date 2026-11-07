@@ -75,3 +75,25 @@ The actual source singleton also spans Rust `SERVICE: Instance<Gpu>` in
 `serve/core/kernel.rs`; changing the C provider alone cannot qualify many models.
 The next implementation must cover genuine ownership, Instance lifetime and
 complete forward/activation on the same engine while retaining both GPU paths.
+
+
+### Routed-demand expert work, before full M5
+
+`aefedeaa` passed unit/build and full CPU acceptance
+(`/workspaces/modelos/jobs/cpu-1794031590548985223/done.json`) and is on main.
+The original-pack component now loads a RAM expert on the production routing
+lookup, publishes only after its three Move/CPU fences, and reuses that object
+in a second routed round. The adapter requires two activations and resident hits.
+`core-m5-demand-experts-r1` failed in preparation before any guest because the
+local submit environment omitted the prepared FAT tools; it is indexed as failed
+and its owned snapshot was cleaned. Retry r2 includes the prepared tool PATH.
+This remains a bounded two-expert component, not full IQ3S forward or many models.
+
+Large model-object work adds2MiB VER3 PDE0 PTEs for aligned whole objects,
+while preserving retired4KiB directories and every mapping/relocation fence.
+The host metadata test admits/moves a12GiB Expert bank with64 directory slots;
+its copy proof is simulated. Native weights will report the actual fenced
+mapping granule and their padded owned bytes, which the relocation gate checks.
+Unit and strict memory-crate Clippy pass; numerical GPU qualification is pending.
+No new VRAM is inferred or added by this driver change. The full-model resource
+ownership/parking work and the Rust/C model singletons remain open.
