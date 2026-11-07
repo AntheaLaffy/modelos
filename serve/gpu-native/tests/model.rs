@@ -468,3 +468,52 @@ fn final_row_copy_runs_preserve_gaps_and_request_order() {
         }
     }
 }
+
+
+#[test]
+fn forward_callback_records_match_semantic_ops_with_zero_unused_payload() {
+    use modelos_gpu_native::ffi::{mos_native_model_forward, ModelOp};
+    unsafe extern "C" fn collect(context: *mut core::ffi::c_void, op: *const ModelOp) -> i32 {
+        let records = unsafe { &mut *context.cast::<Vec<ModelOp>>() };
+        // The synchronous ABI permits copying the record, never retaining its pointer.
+        records.push(unsafe { core::ptr::read(op) });
+        0
+    }
+    for (rows, outputs, splits) in [(1, 1, 1), (64, 64, 8), (65, 5, 8), (8192, 64, 1)] {
+        let f = forward(rows, outputs, splits);
+        let last: Vec<_> = (0..outputs).map(|i| (i + 1) * rows / outputs - 1).collect();
+        let mut records: Vec<ModelOp> = Vec::new();
+        assert_eq!(unsafe {
+            mos_native_model_forward(&f, last.as_ptr(), outputs as usize,
+                (&mut records as *mut Vec<ModelOp>).cast(), Some(collect))
+        }, 0);
+        let mut records = records.into_iter();
+        f.build(&last, |op| {
+            let r = records.next().expect("one callback per semantic Op");
+            assert_eq!(r.reserved, 0);
+            let payload = match op {
+                Op::Kernel(k) => {
+                    assert_eq!((r.kind,r.role,r.grid,r.block,r.shared,r.parameter_bytes),
+                        (0,k.role as u32,k.grid,k.block,k.shared,k.parameters.len() as u32));
+                    assert_eq!((r.source,r.destination,r.copy_bytes), (0,0,0));
+                    assert_eq!(&r.parameters[..k.parameters.len()], k.parameters);
+                    k.parameters.len()
+                }
+                Op::Copy {source,destination,bytes} => {
+                    assert_eq!((r.kind,r.source,r.destination,r.copy_bytes), (1,source,destination,bytes));
+                    assert_eq!((r.role,r.grid,r.block,r.shared,r.parameter_bytes), (0,[0;3],[0;3],0,0));
+                    0
+                }
+                Op::Write {destination,bytes} => {
+                    assert_eq!((r.kind,r.source,r.destination,r.copy_bytes), (2,0,destination,bytes.len() as u32));
+                    assert_eq!((r.role,r.grid,r.block,r.shared,r.parameter_bytes), (0,[0;3],[0;3],0,0));
+                    assert_eq!(&r.parameters[..bytes.len()], bytes);
+                    bytes.len()
+                }
+            };
+            assert!(r.parameters[payload..].iter().all(|&b| b == 0), "no preceding Op payload leaks into ABI tail");
+            Ok(())
+        }).unwrap();
+        assert!(records.next().is_none());
+    }
+}

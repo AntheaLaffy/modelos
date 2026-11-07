@@ -1007,8 +1007,10 @@ pub unsafe extern "C" fn mos_native_model_forward(
     }
     let rows = unsafe { core::slice::from_raw_parts(last_rows, outputs) };
     let mut rejected = 0;
-    let rc = status(f.build(rows, |op| {
-        let mut record = ModelOp {
+    // The callback borrows one synchronous record. Initialize its full ABI
+    // payload once per Step, then clear only a preceding payload's exposed
+    // tail. Fresh semantic bytes replace the active prefix on every kernel.
+    let mut record = ModelOp {
             kind: 0,
             role: 0,
             grid: [0; 3],
@@ -1021,7 +1023,18 @@ pub unsafe extern "C" fn mos_native_model_forward(
             reserved: 0,
             parameters: [0; 1064],
         };
-        match op {
+    let mut previous_bytes = 0;
+    let rc = status(f.build(rows, |op| {
+        record.kind = 0;
+        record.role = 0;
+        record.grid = [0; 3];
+        record.block = [0; 3];
+        record.shared = 0;
+        record.parameter_bytes = 0;
+        record.source = 0;
+        record.destination = 0;
+        record.copy_bytes = 0;
+        let used = match op {
             crate::model::Op::Write { destination, bytes } => {
                 if bytes.is_empty() || bytes.len() > record.parameters.len() {
                     return Err(Error::Bounds);
@@ -1030,6 +1043,7 @@ pub unsafe extern "C" fn mos_native_model_forward(
                 record.destination = destination;
                 record.copy_bytes = bytes.len() as u32;
                 record.parameters[..bytes.len()].copy_from_slice(bytes);
+                bytes.len()
             }
             crate::model::Op::Kernel(k) => {
                 record.role = k.role as u32;
@@ -1041,6 +1055,7 @@ pub unsafe extern "C" fn mos_native_model_forward(
                 }
                 record.parameter_bytes = k.parameters.len() as u32;
                 record.parameters[..k.parameters.len()].copy_from_slice(k.parameters);
+                k.parameters.len()
             }
             crate::model::Op::Copy {
                 source,
@@ -1051,8 +1066,13 @@ pub unsafe extern "C" fn mos_native_model_forward(
                 record.source = source;
                 record.destination = destination;
                 record.copy_bytes = bytes;
+                0
             }
+        };
+        if used < previous_bytes {
+            record.parameters[used..previous_bytes].fill(0);
         }
+        previous_bytes = used;
         rejected = unsafe { emit.unwrap()(context, &record) };
         if rejected == 0 {
             Ok(())
