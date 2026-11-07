@@ -27,7 +27,12 @@ extern int mos_gpu_kv(u32,u64 *,u64 *);
 #define SOURCE_ATTN_INDICES 4096U
 #define SOURCE_ATTN_SPLITS (SOURCE_ATTN_INDICES+64U*SOURCE_SEQUENCE*8U)
 #define SOURCE_ATTN_UNEVEN (SOURCE_ATTN_SPLITS+4096U)
-#define SOURCE_ATTN_BYTES (SOURCE_ATTN_UNEVEN+4096U)
+#define SOURCE_INPUT_IDS (SOURCE_ATTN_UNEVEN+4096U)
+#define SOURCE_INPUT_POSITIONS (SOURCE_INPUT_IDS+SOURCE_ROWS*8U)
+#define SOURCE_INPUT_SLOTS (SOURCE_INPUT_POSITIONS+SOURCE_ROWS*8U)
+#define SOURCE_INPUT_LENGTHS (SOURCE_INPUT_SLOTS+SOURCE_ROWS*8U)
+#define SOURCE_INPUT_QO (SOURCE_INPUT_LENGTHS+SOURCE_ROWS*4U)
+#define SOURCE_ATTN_BYTES (SOURCE_INPUT_QO+4096U)
 struct source_object {struct mos_object_id id;u64 physical,bytes,va,map;u32 tier;bool allocated,mapped;};
 struct source_program {struct source_object object;struct mos_native_prepared entry;u8 bank[2048];bool ready;};
 /* Immutable producer descriptors belong to an Image, not to the device or
@@ -367,9 +372,9 @@ static int source_copy_sync(struct source_instance *model,u64 from,u64 to,u32 by
     while((rc=source_poll_stream(model))==0) {if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();}
     return rc==1?0:rc;
 }
-/* Hot attention indices and GPU-generated split metadata stay in existing
- * cached scratch. CPU keeps the causal staging records and uploads only the
- * live prefix once per Step, instead of every attention CTA rereading RAM.
+/* Hot per-token inputs, attention indices and GPU-generated split metadata
+ * stay in existing cached scratch. CPU keeps the causal staging records and
+ * uploads only live extents once per Step instead of per-layer RAM reads.
  * Uploads precede forward kernels through the same real stream dependencies.
  * No extra object or serving path; scratch moves only while fully drained. */
 static int source_attention_forward(struct source_instance *model,struct mos_native_forward *f) {
@@ -377,7 +382,8 @@ static int source_attention_forward(struct source_instance *model,struct mos_nat
        model->attention_metadata<model->scratch.va ||
        model->attention_metadata-model->scratch.va>model->scratch.bytes ||
        SOURCE_ATTN_BYTES>model->scratch.bytes-(model->attention_metadata-model->scratch.va) ||
-       !model->count || model->count>64 || model->indices_used>64U*SOURCE_SEQUENCE)return -EINVAL;
+       !model->count || model->count>64 || !model->forward.rows || model->forward.rows>SOURCE_ROWS ||
+       model->indices_used>64U*SOURCE_SEQUENCE)return -EINVAL;
     *f=model->forward;
     f->indptr=model->attention_metadata;
     f->indices=model->attention_metadata+SOURCE_ATTN_INDICES;
@@ -388,6 +394,20 @@ static int source_attention_forward(struct source_instance *model,struct mos_nat
     int rc=source_emit(model,&copy);if(rc)return rc;
     if(model->indices_used) {
         copy.source=model->forward.indices;copy.destination=f->indices;copy.copy_bytes=model->indices_used*8;
+        rc=source_emit(model,&copy);if(rc)return rc;
+    }
+    /* Bind the same kernel parameters to cached copies of all recurring
+     * CPU inputs. Outputs consumed by CPU (tokens) and counter-zero staging
+     * remain in owner RAM and keep their real system-visible fences. */
+    const u64 source[]={f->ids,f->positions,f->slots,f->lengths,f->qo};
+    const u32 offset[]={SOURCE_INPUT_IDS,SOURCE_INPUT_POSITIONS,SOURCE_INPUT_SLOTS,SOURCE_INPUT_LENGTHS,SOURCE_INPUT_QO};
+    const u32 bytes[]={f->rows*8,f->rows*8,f->rows*8,f->rows*4,(model->count+1)*8};
+    u64 *destination[]={&f->ids,&f->positions,&f->slots,&f->lengths,&f->qo};
+    for(unsigned i=0;i<ARRAY_SIZE(source);i++) {
+        if(source[i]<model->metadata.va || source[i]-model->metadata.va>model->metadata.bytes ||
+           bytes[i]>model->metadata.bytes-(source[i]-model->metadata.va))return -EINVAL;
+        *destination[i]=model->attention_metadata+offset[i];
+        copy.source=source[i];copy.destination=*destination[i];copy.copy_bytes=bytes[i];
         rc=source_emit(model,&copy);if(rc)return rc;
     }
     return 0;

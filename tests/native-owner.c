@@ -50,7 +50,7 @@ static struct source_object *moving;
 static u8 *move_from,*move_to;
 static u32 target_tier;
 static u64 next_move=1000;
-static struct mos_native_dma copies[8];
+static struct mos_native_dma copies[16];
 static unsigned copy_count;
 int mos_role_gpu_move_post(u64 ticket,u32 tier,u64 alias,u64 *out) {
     assert(!channel_model->pending);
@@ -104,7 +104,9 @@ static u8 *copy_address(u64 va,u32 bytes) {
 int mos_native_model_forward(const struct mos_native_forward *f,const uint32_t *last,size_t n,
                             void *context,int (*emit)(void *,const struct mos_native_model_op *)) {
     assert(context==channel_model && f!=&channel_model->forward);
-    assert(f->ids==channel_model->forward.ids && f->tokens==channel_model->forward.tokens);
+    assert(f->ids==channel_model->attention_metadata+SOURCE_INPUT_IDS && f->tokens==channel_model->forward.tokens);
+    assert(f->positions==channel_model->attention_metadata+SOURCE_INPUT_POSITIONS && f->slots==channel_model->attention_metadata+SOURCE_INPUT_SLOTS);
+    assert(f->lengths==channel_model->attention_metadata+SOURCE_INPUT_LENGTHS && f->qo==channel_model->attention_metadata+SOURCE_INPUT_QO);
     assert(f->indptr==channel_model->attention_metadata && f->indices==channel_model->attention_metadata+SOURCE_ATTN_INDICES);
     assert(f->splits==channel_model->attention_metadata+SOURCE_ATTN_SPLITS && f->uneven==channel_model->attention_metadata+SOURCE_ATTN_UNEVEN);
     assert(f->rows>0 && n==f->outputs && last[n-1]==f->rows-1);
@@ -112,7 +114,7 @@ int mos_native_model_forward(const struct mos_native_forward *f,const uint32_t *
     struct mos_native_model_op op={.kind=1,.source=0x4200000000,.destination=0x4300000000,.copy_bytes=8};
     return emit(context,&op);
 }
-int mos_native_dma_pushbuffer(const struct mos_native_dma *d,uint32_t *p){memset(p,0,17*4);p[0]=copy_count+1;p[15]=0x200180c0;p[16]=(1U<<26)|(1U<<2)|(1U<<3);assert(copy_count<8);copies[copy_count++]=*d;return 0;}
+int mos_native_dma_pushbuffer(const struct mos_native_dma *d,uint32_t *p){memset(p,0,17*4);p[0]=copy_count+1;p[15]=0x200180c0;p[16]=(1U<<26)|(1U<<2)|(1U<<3);assert(copy_count<ARRAY_SIZE(copies));copies[copy_count++]=*d;return 0;}
 int mos_native_acquire_pushbuffer(uint64_t p,uint32_t value,uint32_t *out){memset(out,0,6*4);out[0]=0x20050017;out[1]=value;return 0;}
 static bool compute_mock;
 static unsigned chained;
@@ -126,8 +128,12 @@ int mos_native_post(struct mos_native_channel *c,uint64_t p,uint32_t n,uint32_t 
 int mos_native_poll(struct mos_native_channel *c,uint64_t ticket){
     assert(ticket==1);
     if(completion) {
-        for(unsigned i=0;i<copy_count;i++)if(copies[i].bytes!=8)
-            memcpy(copy_address(copies[i].destination,copies[i].bytes),copy_address(copies[i].source,copies[i].bytes),copies[i].bytes);
+        for(unsigned i=0;i<copy_count;i++) {
+            bool input=copies[i].source>=channel_model->metadata.va &&
+                copies[i].source-channel_model->metadata.va<channel_model->metadata.bytes;
+            if(copies[i].bytes!=8 || input)
+                memcpy(copy_address(copies[i].destination,copies[i].bytes),copy_address(copies[i].source,copies[i].bytes),copies[i].bytes);
+        }
         if(corrupt_copy && moving_committed)((u8 *)role_va(channel_model->move_guard.physical))[8192]^=1;
         copy_count=0;
     }
@@ -491,8 +497,18 @@ int main(void) {
     assert(copies[0].source==f->indptr && copies[0].destination==source_model.attention_metadata && copies[0].bytes==8);
     assert(copies[1].source==f->indices && copies[1].destination==source_model.attention_metadata+SOURCE_ATTN_INDICES && copies[1].bytes==32);
     assert(source_model.indices_used==4);
+    assert(copies[2].source==f->ids && copies[2].destination==source_model.attention_metadata+SOURCE_INPUT_IDS && copies[2].bytes==8);
+    assert(copies[3].source==f->positions && copies[3].bytes==8);
+    assert(copies[4].source==f->slots && copies[4].bytes==8);
+    assert(copies[5].source==f->lengths && copies[5].bytes==4);
+    assert(copies[6].source==f->qo && copies[6].bytes==16);
     assert(source_model.profile_step && source_submit(&source_model,1,1,&w)==-EBUSY && source_model.profile_step);
     completion=1;assert(source_poll(&source_model,out)==1 && source_model.positions[0]==4);
+    const u8 *cached=role_va(source_model.scratch.physical);
+    assert(*(const u64 *)(cached+SOURCE_INPUT_IDS)==123 && *(const u64 *)(cached+SOURCE_INPUT_POSITIONS)==3);
+    assert(*(const u64 *)(cached+SOURCE_INPUT_SLOTS)==source_model.slot[0][3]);
+    assert(*(const u32 *)(cached+SOURCE_INPUT_LENGTHS)==4);
+    assert(!memcmp(cached+SOURCE_ATTN_INDICES,indices,4*8));
     /* A host mock cannot qualify device clocks; never report its zero clock
      * as valid GPU execution time. The accepted decode still retires once. */
     assert(source_model.times[2]==1 && source_model.times[13]==0 && source_model.times[15]==1);
