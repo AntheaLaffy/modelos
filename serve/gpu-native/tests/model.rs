@@ -587,9 +587,11 @@ fn training_lora_rejects_aliases_before_staging_and_propagates_sink_failure() {
     );
     assert_eq!(staged, 0);
     let lora = adapters();
+    assert_eq!(forward(5,1,8).build_with_lora(&[4],Some(&lora), |_| {staged+=1;Ok(())}),Err(Error::Bounds));
+    assert_eq!(staged,0);
     assert_eq!(
         f.build_with_lora(&[63], Some(&lora), |op| {
-            if matches!(op,Op::Kernel(k) if k.role==Role::LoraAdd) {
+            if matches!(op,Op::Kernel(k) if matches!(k.role,Role::LoraAddQ|Role::LoraAddV)) {
                 return Err(Error::Bounds);
             }
             Ok(())

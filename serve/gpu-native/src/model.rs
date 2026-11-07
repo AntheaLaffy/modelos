@@ -163,7 +163,10 @@ impl Lora {
         sink: &mut impl FnMut(Op<'_>) -> Result<()>,
     ) -> Result<()> {
         let l = &self.layers[layer];
-        for (a, b, columns, offset) in [(l.a_q, l.b_q, 2048u32, 0u64), (l.a_v, l.b_v, 1024, 6144)] {
+        for (a, b, columns, role) in [
+            (l.a_q, l.b_q, 2048u32, Role::LoraAddQ),
+            (l.a_v, l.b_v, 1024, Role::LoraAddV),
+        ] {
             for g in [
                 WmmaGemm {
                     rows: f.rows,
