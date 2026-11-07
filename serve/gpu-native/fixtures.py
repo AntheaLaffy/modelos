@@ -219,6 +219,7 @@ def prepare_argmax(root, compiled):
 
 def cuda_component(root, m, api, parameters, tag, *, compare_reference=None):
     pointers = {}
+    module = None
     try:
         for name, b in m["buffers"].items():
             if b["kind"] not in ("input", "output"):
@@ -287,6 +288,8 @@ def cuda_component(root, m, api, parameters, tag, *, compare_reference=None):
         path.write_bytes(payload)
         return dict(pass_=True, guards_exact=True, cpu_exact=compare_reference is None, reference_comparison=comparison, shape=m['shape'], output_bytes=len(payload))
     finally:
+        if module is not None and module.value:
+            api("cuModuleUnload", [C.c_void_p], module)
         for pointer in pointers.values():
             api("cuMemFree_v2", [C.c_uint64], pointer)
 

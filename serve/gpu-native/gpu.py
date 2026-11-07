@@ -276,7 +276,8 @@ def placement_summary(log):
             required = {name for name, obj in active['objects'].items() if obj['initial'] != active['resident']}
             if active['objects'] and (set(active['moves']) != required or 'weights' not in active['objects']):
                 raise AssertionError('Private placement completed before every object fence')
-            records.append(active); active = None
+            records.append(active)
+            active = None
         elif line.startswith(('M2_NATIVE_RELOCATE_PASS ', 'M5_NATIVE_RELOCATE_PASS ')):
             if not active:
                 if line.startswith('M5_'):
@@ -360,7 +361,8 @@ def placement_cycle(vm, case, directory, request, *, autonomous=False):
     connection = http.client.HTTPConnection(vm.host, 8000, timeout=15)
     try:
         connection.request('POST', '/modelos_gpu_path/native', body=b'')
-        response = connection.getresponse(); response.read()
+        response = connection.getresponse()
+        response.read()
         if response.status != 200:
             raise AssertionError('Placement requires explicit native numerical gates')
     finally:
@@ -370,7 +372,8 @@ def placement_cycle(vm, case, directory, request, *, autonomous=False):
     if before['live'] or before['queued'] or before['running']:
         raise AssertionError('Placement baseline still owns Requests')
     offset = log.stat().st_size if autonomous else 0
-    control('POST', 'park'); wait_fence(offset, 0)
+    control('POST', 'park')
+    wait_fence(offset, 0)
     parked = wait('retained')
     if parked['admission_open'] or not parked['drained']:
         raise AssertionError('Retained model admitted work before activation')
@@ -378,7 +381,8 @@ def placement_cycle(vm, case, directory, request, *, autonomous=False):
     if moved <= 0 or before['bytes']['vram'][0] - parked['bytes']['vram'][0] != moved:
         raise AssertionError('Parking did not transfer actual tensor storage')
     offset = log.stat().st_size if autonomous else 0
-    control('POST', 'load'); wait_fence(offset, 1)
+    control('POST', 'load')
+    wait_fence(offset, 1)
     restored = wait('ready')
     if not restored['admission_open']:
         raise AssertionError('Activation did not reopen admission')
