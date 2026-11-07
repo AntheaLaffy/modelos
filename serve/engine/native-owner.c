@@ -11,6 +11,9 @@
 #define SOURCE_KERNELS 28U
 #define SOURCE_FRAMES 512U
 #define SOURCE_FRAME_BYTES 2560U
+/* Keep the hot GPU descriptor/CB arena eligible for2MiB leaves even when
+ * compact upload frames occupy less than one leaf. Transfer only used bytes. */
+#define SOURCE_FRAME_STORAGE ALIGN((u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES,2ULL<<20)
 #define SOURCE_PROFILE_OFFSET (2048U+96U*4U)
 static_assert(SOURCE_PROFILE_OFFSET+16<=SOURCE_FRAME_BYTES,"frame staging extents");
 #define SOURCE_COMMAND_BYTES 65536U
@@ -173,9 +176,10 @@ static int source_map(struct source_instance *model,struct source_object *o,u64 
        va>model->move_va || o->bytes>model->move_va-va)return -EINVAL;
     int rc=mos_role_gpu_map(o->id,va,&o->map);if(rc)return rc;
     o->mapped=true;o->va=va;rc=source_wait_map(o->map);if(rc)return rc;
-    if(o==&model->weights) {
+    if(o==&model->weights || o==&model->frames) {
         int granule=mos_role_gpu_mapping_granule(o->map);if(granule<0)return granule;
-        pr_info("M5_NATIVE_OBJECT_MAP object=weights bytes=%llu granule=%d stable_va=%llx\n",o->bytes,granule,o->va);
+        pr_info("M5_NATIVE_OBJECT_MAP object=%s bytes=%llu granule=%d stable_va=%llx\n",
+            o==&model->weights?"weights":"frames",o->bytes,granule,o->va);
     }
     return 0;
 }
@@ -570,7 +574,7 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
     u64 weights=header->programs_offset-header->weights_offset;
     const u64 objects[]={
         (u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES+4096,
-        (u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES,*staging_bytes,weights,
+        SOURCE_FRAME_STORAGE,*staging_bytes,weights,
         (u64)SOURCE_ROWS*(SOURCE_SEQUENCE*8+128)+65536,5*4096,
         model->image.bytes,512ULL<<20,64ULL<<20,
     };
@@ -609,7 +613,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     rc=source_reserve_addresses(model,&staging_bytes);if(rc)return rc;
     rc=source_take_channel(model);if(rc)return rc;
     rc=source_alloc(model,&model->frame_input,0,4,(u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES+4096);if(rc)return rc;
-    rc=source_alloc(model,&model->frames,1,4,(u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES);if(rc)return rc;
+    rc=source_alloc(model,&model->frames,1,4,SOURCE_FRAME_STORAGE);if(rc)return rc;
     rc=source_alloc(model,&model->staging,0,4,staging_bytes);if(rc)return rc;
     const struct mos_native_program_source *fault=NULL;
     for(unsigned i=0;i<model->input->program_count;i++)if(!strcmp(model->input->programs[i].role,"assertfail"))fault=&model->input->programs[i];
