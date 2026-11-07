@@ -130,3 +130,11 @@ the fast host launcher so it can retain the underlying `CompiledKernel` cubin,
 metadata and semantic arguments. This changes host export only; the update
 algorithm and predeclared numeric gate remain unchanged. Raw failure:
 `/workspaces/modelos/jobs/uefi-training-optimizer-prepare-gpu-r2/done.json`.
+
+The fourth preparation run at `20018b7b` passed 72 unit checks, a fresh build
+and the complete CPU suite. The wrapper stopped before GPU submission because
+84,887,375,872 free bytes were below its 85 GB snapshot/compiler headroom
+threshold. This is an orchestration stop, not an optimizer or guest failure.
+The next GPU preparation reuses that accepted Image; its exact Image and
+framework revisions remain separate in the job receipt. CPU receipt:
+`/workspaces/modelos/jobs/uefi-training-optimizer-prepare-cpu-r4/done.json`.
