@@ -72,6 +72,8 @@ pins = dict(
     if line and not line.startswith("#")
 )
 image_inputs = json.loads(a.inputs.read_text())
+from serve.image.strata_programs import prepare as prepare_strata_programs
+strata_program_payload, strata_program_report = prepare_strata_programs(image_inputs.get("offload_programs"), GPU / "strata-program-data.h")
 captured = image_inputs["captured"]
 boot_plan, captured_payload, boot_report = prepare_captured(captured, GPU)
 from serve.hw.m3.program import hardware_header
@@ -178,6 +180,9 @@ offload_payload, offload_objects, offload_provenance = prepare_offload(REPO, GPU
     + str(REPO / "serve/offload/source-probe.c")
     + '"\n'
     + '#include "'
+    + str(REPO / "serve/offload/program-image.c")
+    + '\"\n'
+    + '#include "'
     + str(HERE / "image.c")
     + '"\n'
 )
@@ -201,6 +206,8 @@ segments = [
     (5, 0x600000000, offload_payload),
     (6, 0x380000000, model_dir / model_manifest["payload"]["file"]),
 ]
+if strata_program_payload:
+    segments.append((7, 0, strata_program_payload))
 arenas = [
     # Two isolated text instances, each512MiB linear +4MiB table capacity.
     # Keep them disjoint from captured SYS arenas and all disk segments.
@@ -353,6 +360,7 @@ receipt.write_text(
             offload_component=offload_provenance,
             placement_component=boot_report,
             image_inputs=str(a.inputs.resolve()),
+            strata_programs=strata_program_report,
             bringup_component=boot_report.get("named_program"),
             captured=captured,
             gpu_paths=["captured", "native"],

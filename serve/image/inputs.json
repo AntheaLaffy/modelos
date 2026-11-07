@@ -16,5 +16,8 @@
     "program": {
       "directory": "/workspaces/modelos/assets/bringup-dual-program-r2"
     }
+  },
+  "offload_programs": {
+    "directory": "/workspaces/modelos/assets/qwen38-iq3s-program-banks-r2"
   }
 }

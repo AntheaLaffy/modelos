@@ -92,6 +92,7 @@ int role_gpu_image_restore_poll(void);
 int role_gpu_image_release(void);
 /* Each model input keeps its boot descriptor slot through the shared Move/CPU
  * port. Polling a foreign slot never consumes another Image's completion. */
+int role_image_source_find(u32 kind,u32 *slot);
 int role_image_source_restore_post(u32 slot);
 int role_image_source_restore_poll(u32 slot);
 int role_image_source_acquire(u32 slot,struct mos_object_id *,u64 *bytes);

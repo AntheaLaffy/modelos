@@ -116,7 +116,13 @@ static int native_image_crc(void *context,mos_u32 first) {
  * through this Move->CPU Step. The existing bootstrap namespace pins its
  * immutable geometry; no timing-pack reader may run beside it. */
 static bool native_source_slot(u32 slot) {
-    return slot<image.segments && image.segment[slot].kind==6;
+    return slot<image.segments && (image.segment[slot].kind==6 || image.segment[slot].kind==7);
+}
+int role_image_source_find(u32 kind,u32 *slot) {
+    if(!slot || (kind!=6 && kind!=7))return -EINVAL;
+    unsigned found=0;
+    for(unsigned i=0;i<image.segments;i++)if(image.segment[i].kind==kind){*slot=i;found++;}
+    return found==1?0:found?-EINVAL:-ENODEV;
 }
 int role_image_source_restore_post(u32 slot) {
     if(!native_source_slot(slot))return -EINVAL;
@@ -255,7 +261,7 @@ int role_gpu_image_load(void) {
         return rc;
     u32 crc = image.crc32;
     image.crc32 = 0;
-    if (memcmp(image.magic, "MOSGPU01", 8) || image.version != 1 || (image.segments != 5 && image.segments != 6) ||
+    if (memcmp(image.magic, "MOSGPU01", 8) || image.version != 1 || (image.segments < 5 || image.segments > 7) ||
         image.arenas != 4 || crc32(&image, 512) != crc) {
         rc = -EINVAL;
         goto out;
@@ -291,7 +297,7 @@ int role_gpu_image_load(void) {
         struct segment *s = &image.segment[i];
         if (s->reserved || s->pad || s->physical & 511 || !s->sector ||
             !s->bytes || s->bytes > ~0ULL - 511 ||
-            claim(s->physical, ALIGN(s->bytes, 512), false) ||
+            (s->kind==7 ? s->physical!=0 : claim(s->physical, ALIGN(s->bytes, 512), false)) ||
             s->sector > ~0ULL / 512 ||
             mos_offload_image_reserve(i, s->sector * 512, s->physical, ALIGN(s->bytes, 512))) {
             rc = -EINVAL;
@@ -300,8 +306,8 @@ int role_gpu_image_load(void) {
     }
     for (unsigned i = 0; i < image.segments; i++) {
         struct segment *s = &image.segment[i];
-        if(s->kind==6) {
-            if(native_slot<0)native_slot=i;
+        if(s->kind==6 || s->kind==7) {
+            if(s->kind==6 && native_slot<0)native_slot=i;
             native_planned[i]=true;
             if(role_has_gpu)pr_info("ROLE_NATIVE_IMAGE_PARKED slot=%u bytes=%llu tier=disk\n",i,s->bytes);
             continue;
