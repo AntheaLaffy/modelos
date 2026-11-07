@@ -16,6 +16,7 @@ struct native_case {
     const struct native_argument *args; u32 argc, guard, output_bytes, kind;
     const u32 *shape;
     u32 result_slot, prior_slot, prior_prefix, prior_bytes;
+    u32 second_prior_slot, second_prior_prefix, second_prior_bytes;
 };
 #include "native-fixture-data.h"
 
@@ -156,18 +157,28 @@ static int dma_case(struct native_run *r) {
             "retired=1 virtual=1\n", BYTES, PAYLOAD, GUARD);
     return 0;
 }
-static const u8 *input_data(const struct native_case *c, unsigned index) {
-    if (!c->prior_slot || index) return c->inputs[index].data;
-    u32 slot = c->prior_slot;
+static const u8 *receipt_data(u32 slot, u32 count) {
     u64 physical, bytes; u32 tier;
-    if (c->prior_prefix > c->inputs[index].bytes) return NULL;
-    u32 count = c->prior_bytes ? c->prior_bytes : c->inputs[index].bytes - c->prior_prefix;
-    if (count > c->inputs[index].bytes - c->prior_prefix) return NULL;
     if (slot >= ARRAY_SIZE(native_results) || !native_result_live[slot] ||
         mos_role_object_location(native_results[slot], &physical, &bytes, &tier) ||
-        tier || (u64)count + 256 > bytes)
-        return NULL;
+        tier || (u64)count + 256 > bytes) return NULL;
     return (const u8 *)role_va(physical) + 128;
+}
+static const u8 *input_data(const struct native_case *c, unsigned index) {
+    if (!c->prior_slot || index) return c->inputs[index].data;
+    if (c->prior_prefix > c->inputs[index].bytes) return NULL;
+    u32 count = c->prior_bytes ? c->prior_bytes : c->inputs[index].bytes-c->prior_prefix;
+    if (count > c->inputs[index].bytes-c->prior_prefix) return NULL;
+    return receipt_data(c->prior_slot, count);
+}
+static const u8 *second_input_data(const struct native_case *c) {
+    if (!c->second_prior_slot || c->input_count != 1 || !c->prior_slot ||
+        c->second_prior_prefix > c->inputs[0].bytes || !c->second_prior_bytes ||
+        c->second_prior_bytes > c->inputs[0].bytes-c->second_prior_prefix) return NULL;
+    u32 count = c->prior_bytes ? c->prior_bytes : c->inputs[0].bytes-c->prior_prefix;
+    if (c->prior_prefix < c->second_prior_prefix+c->second_prior_bytes &&
+        c->second_prior_prefix < c->prior_prefix+count) return NULL;
+    return receipt_data(c->second_prior_slot, c->second_prior_bytes);
 }
 static int check_inputs(const struct native_run *r, const struct native_case *c,
                         unsigned first_input, const char *phase) {
@@ -175,10 +186,13 @@ static int check_inputs(const struct native_run *r, const struct native_case *c,
         const struct native_object *o = &r->object[first_input + i];
         const u8 *actual = role_va(o->physical), *expected = input_data(c, i);
         if (!expected) return -EINVAL;
+        const u8 *second = c->second_prior_slot && !i ? second_input_data(c) : NULL;
+        if (c->second_prior_slot && !i && !second) return -EINVAL;
         for (size_t at = 0; at < c->inputs[i].bytes; at++) {
             u32 count = c->prior_bytes ? c->prior_bytes : c->inputs[i].bytes - c->prior_prefix;
             bool causal = c->prior_slot && !i && at >= c->prior_prefix && at-c->prior_prefix < count;
-            u8 value = causal ? expected[at-c->prior_prefix] : c->inputs[i].data[at];
+            bool causal_second = second && at >= c->second_prior_prefix && at-c->second_prior_prefix < c->second_prior_bytes;
+            u8 value = causal_second ? second[at-c->second_prior_prefix] : causal ? expected[at-c->prior_prefix] : c->inputs[i].data[at];
             if (actual[at] == value) continue;
             pr_err("M6_NATIVE_INPUT_MISMATCH phase=%s buffer=%u byte=%zu actual=%u expected=%u "
                    "physical=%llx va=%llx\n", phase, i, at, actual[at], value,
@@ -250,10 +264,15 @@ static int run_case(struct native_run *r, const struct native_case *c) {
             u32 count = c->prior_bytes ? c->prior_bytes : c->inputs[i].bytes-c->prior_prefix;
             memcpy((u8 *)role_va(input->physical)+c->prior_prefix, source, count);
         }
+        if (c->second_prior_slot && !i) {
+            const u8 *second = second_input_data(c);
+            if (!second) return -EINVAL;
+            memcpy((u8 *)role_va(input->physical)+c->second_prior_prefix, second, c->second_prior_bytes);
+        }
     }
     bool chain = c->kind == 0 && r->windows.local;
     struct native_object *output, *observed;
-    rc = allocate(r, chain, c->result_slot && c->kind != 6 && c->kind != 7 && c->kind != 8 && c->kind != 9 ? 3 : 0, c->guard * 2 + c->output_bytes, &output); if (rc) return rc;
+    rc = allocate(r, chain, c->result_slot && c->kind != 6 && c->kind != 7 && c->kind != 8 && c->kind != 9 && c->kind != 10 ? 3 : 0, c->guard * 2 + c->output_bytes, &output); if (rc) return rc;
     observed = output;
     if (chain) {
         rc = allocate(r, false, 0, output->bytes, &observed); if (rc) return rc;
@@ -287,7 +306,7 @@ static int run_case(struct native_run *r, const struct native_case *c) {
         arguments[1] = (struct mos_native_argument){wmma_params+8,8};
         arguments[2] = (struct mos_native_argument){wmma_params+16,4};
         arguments[3] = (struct mos_native_argument){wmma_params+20,4};
-    } else if ((c->kind == 2 || c->kind == 7) && c->shape) {
+    } else if ((c->kind == 2 || c->kind == 7 || c->kind == 10) && c->shape) {
         if (c->argc != 1 || c->input_count != 2) return -EINVAL;
         struct mos_native_wmma gemm = {
             .rows = c->shape[0], .columns = c->shape[1],
@@ -398,7 +417,7 @@ static int run_case(struct native_run *r, const struct native_case *c) {
         unsigned total = c->guard * 2 + c->output_bytes;
         const char *tag = c->kind == 6 ? "M7_NATIVE_OPTIMIZER" : c->result_slot ? "M7_NATIVE_BACKWARD" : c->kind == 4 ? "M6_NATIVE_ARGMAX" : c->kind == 2 ? "M6_NATIVE_WMMA" : "M6_NATIVE_STAGE2";
         pr_info("%s_BEGIN bytes=%u cubin=%s\n", tag, total, c->source);
-        if (result_slot >= ARRAY_SIZE(native_results) || native_result_live[result_slot] || total > ((c->kind == 7 || c->kind == 8 || c->kind == 9) ? 524544 : 65536))
+        if (result_slot >= ARRAY_SIZE(native_results) || native_result_live[result_slot] || total > ((c->kind == 7 || c->kind == 8 || c->kind == 9 || c->kind == 10) ? 524544 : 65536))
             return -EINVAL;
         rc = mos_role_ram_alloc(0, ALIGN(total, 4096), 4096, &native_results[result_slot]);
         if (rc) return rc;
@@ -422,11 +441,13 @@ static int run_case(struct native_run *r, const struct native_case *c) {
     rc = mos_role_object_free(stage_id);
     if (!rc && (c->kind == 7 || c->kind == 8))
         pr_info("M7_FORWARD_RETIRED slot=%u kind=0 release=%u compute_fenced=1 mmu_fenced=1\n",result_slot,final_release);
+    if (!rc && c->kind == 10)
+        pr_info("M7_LORA_BASE_RETIRED slot=%u kind=0 release=%u compute_fenced=1 mmu_fenced=1\n",result_slot,final_release);
     if (!rc && c->kind == 9)
         pr_info("M7_LORA_POINTWISE_RETIRED slot=%u kind=0 release=%u compute_fenced=1 mmu_fenced=1\n",result_slot,final_release);
     if (!rc && c->kind == 6)
         pr_info("M7_OPTIMIZER_RETIRED slot=%u kind=0 release=%u compute_fenced=1 mmu_fenced=1\n", result_slot, final_release);
-    if (!rc && c->result_slot && c->kind != 6 && c->kind != 7 && c->kind != 8 && c->kind != 9)
+    if (!rc && c->result_slot && c->kind != 6 && c->kind != 7 && c->kind != 8 && c->kind != 9 && c->kind != 10)
         pr_info("M7_GRADIENT_RETIRED slot=%u kind=3 release=%u compute_fenced=1 mmu_fenced=1\n",
                 result_slot, final_release);
     pr_info("M6_NATIVE_TIME kind=%u allocate_ns=%llu pack_ns=%llu upload_ns=%llu "

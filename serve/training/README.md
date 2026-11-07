@@ -276,3 +276,13 @@ checked. Raw receipt:
 `/workspaces/modelos/jobs/uefi-training-lora-pointwise-native-gpu-r2/done.json`.
 The base projection is still retained stock input; the complete training
 forward/backward Job and eight native losses remain open.
+
+The next adapter candidate computes all 56 base q/v projections with the same
+qualified native WMMA binary and pinned model weights. It replaces the base
+operand of scale/add with the actual fenced output, alongside the existing
+actual native delta. Both disjoint operand slices are bounds-checked and
+verified before/after GPU execution; host transport performs no arithmetic.
+Reference base values are retained eager CUDA outputs, with the unchanged
+abs 1e-6 plus rel 0.02 gate and byte-exact native/CUDA binary comparison.
+Input x still comes from the retained second Step; the transformer graph,
+full backward, engine Job and eight native losses remain open.

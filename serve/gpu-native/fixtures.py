@@ -336,6 +336,9 @@ def validate(root):
                 path.parent != root or path.stat().st_size != b['bytes']
             ):
                 raise ValueError("Changed argmax fixture buffer: " + name)
+    if "training_lora_base" in manifest:
+        from serve.training.lora_base import validate as validate_base
+        validate_base(root, manifest)
     if "training_lora_pointwise" in manifest:
         from serve.training.lora_pointwise_native import validate as validate_pointwise
         validate_pointwise(root, manifest)
@@ -474,6 +477,9 @@ def cuda_oracle(root):
         if "training_lora_forward" in m:
             from serve.training import lora_forward
             result["training_lora_forward"]=lora_forward.cuda(root,m,api,sys.modules[__name__])
+        if "training_lora_base" in m:
+            from serve.training import lora_base
+            result["training_lora_base"]=lora_base.cuda(root,m,api,sys.modules[__name__])
         if "training_lora_pointwise" in m:
             from serve.training import lora_pointwise_native
             result["training_lora_pointwise"] = lora_pointwise_native.cuda(root,m,api,sys.modules[__name__])
@@ -557,7 +563,9 @@ def emit_header(root, affine, output):
         emit_backward(root,m,lines,cases=forward_cases,include_reduction=False)
     from serve.training import lora_pointwise_native
     pointwise_cases=lora_pointwise_native.emit_header(root,m,lines)
-    lines.append("#define M6_FIXTURE_RESULT_SLOTS " + str(5 + len(training_cases) + len(optimizer_cases) + len(forward_cases) + len(pointwise_cases)))
+    from serve.training import lora_base
+    base_cases=lora_base.emit_header(root,m,lines)
+    lines.append("#define M6_FIXTURE_RESULT_SLOTS " + str(5 + len(training_cases) + len(optimizer_cases) + len(forward_cases) + len(pointwise_cases) + len(base_cases)))
     lines.append("#define M6_FIXTURE_MAX_OBJECTS " + str(max(7,6 + len(inputs))))
     lines.append("#define M6_FIXTURE_MAX_ARGS " + str(max(21 if training_cases else 4, len(m["arguments"]))))
     lines.append("static const struct native_case native_cases[]={")
@@ -606,7 +614,7 @@ def emit_header(root, affine, output):
             + json.dumps(str(root / a["cubin"]))
             + ",{9,1,1},{256,1,1},0,m6_argmax_inputs,1,NULL,4,128,72,4,m6_argmax_shape},"
         )
-    for case in training_cases + forward_cases:
+    for case in training_cases + forward_cases + base_cases:
         slot = case["slot"]
         forward=case.get("lora_forward",False)
         reducing = case["reducing"] if forward else bool(case["prior_slot"])
@@ -615,7 +623,7 @@ def emit_header(root, affine, output):
                      json.dumps(str(root / case["cubin"])) + ",{" + ",".join(map(str,case["grid"])) +
                      "},{" + ",".join(map(str,case["block"])) + "}," + str(case["dynamic_shared"]) +
                      ",m7_inputs_" + str(slot) + "," + str(1 if reducing else 2) + ",NULL," + str(21 if reducing else 1) + ",128," +
-                     str(case["output_payload"]["bytes"]) + "," + str((8 if reducing else 7) if forward else (5 if reducing else 2)) + ",m7_shape_" + str(slot) + "," + str(slot) + "," + str(case["prior_slot"]) + "},")
+                     str(case["output_payload"]["bytes"]) + "," + str(10 if case.get("native_base") else (8 if reducing else 7) if forward else (5 if reducing else 2)) + ",m7_shape_" + str(slot) + "," + str(slot) + "," + str(case["prior_slot"]) + "},")
     lines.extend(optimizer_native.case_lines(root, optimizer_cases))
     lines.extend(optimizer_native.case_lines(root, pointwise_cases))
     lines.append("};")

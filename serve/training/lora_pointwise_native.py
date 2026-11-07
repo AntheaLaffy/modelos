@@ -122,6 +122,19 @@ def validate(root, manifest):
             != dict(offset=128, bytes=ELEMENTS * 2, guard=128, guard_byte=165)
         ):
             raise ValueError("Changed native LoRA scale/add geometry/causality")
+        base_cases = manifest.get("training_lora_base", {}).get("cases", [])
+        if base_cases:
+            base = base_cases[i]
+            if (
+                base["adapter"] != c["adapter"]
+                or c.get("second_prior_slot") != base["slot"]
+                or c.get("second_prior_prefix") != 0
+                or c.get("second_prior_bytes") != valid * 2
+                or c.get("second_prior_tag") != "lora-base"
+            ):
+                raise ValueError("Changed native base projection causal connection")
+        elif c.get("second_prior_slot", 0):
+            raise ValueError("Foreign native base projection operand")
         if c["parameters"] != [
             dict(buffer="input", add=0, bytes=8),
             dict(buffer="output", add=128, bytes=8),
@@ -176,4 +189,8 @@ def compare(root, manifest, oracle, directory):
     result["boundary"] = (
         "native LoRA scale/add with actual native delta; base projection retained from stock; not integrated training"
     )
+    if manifest.get("training_lora_base"):
+        result["boundary"] = (
+            "native LoRA base+delta projections and scale/add on retained x; not integrated transformer training"
+        )
     return result

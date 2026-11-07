@@ -932,7 +932,7 @@ def collect(vm, config=None):
     allowed = {1: 65536, 2: 65536, 3: 65536, 4: 65536}
     if config is not None:
         manifest = fixture_module().validate(Path(config["bundle"]))
-        for case in manifest.get("training_backward", {}).get("cases", []) + manifest.get("training_optimizer", {}).get("cases", []) + manifest.get("training_lora_forward", {}).get("cases", []) + manifest.get("training_lora_pointwise", {}).get("cases", []):
+        for case in manifest.get("training_backward", {}).get("cases", []) + manifest.get("training_optimizer", {}).get("cases", []) + manifest.get("training_lora_forward", {}).get("cases", []) + manifest.get("training_lora_pointwise", {}).get("cases", []) + manifest.get("training_lora_base", {}).get("cases", []):
             allowed[case["slot"]] = case["buffers"]["output"]["bytes"]
     outputs = {}
     for kind, physical, size in records:
@@ -1071,6 +1071,9 @@ def compare(log, config, oracle_result, output_dir=None):
     if "training_lora_forward" in manifest:
         from serve.training.lora_forward import compare as compare_forward
         result["training_lora_forward"]=compare_forward(Path(config["bundle"]),manifest,oracle_result["training_lora_forward"],output_dir)
+    if "training_lora_base" in manifest:
+        from serve.training.lora_base import compare as compare_base
+        result["training_lora_base"]=compare_base(Path(config["bundle"]),manifest,oracle_result["training_lora_base"],output_dir)
     if "training_lora_pointwise" in manifest:
         from serve.training.lora_pointwise_native import compare as compare_pointwise
         result["training_lora_pointwise"]=compare_pointwise(Path(config["bundle"]),manifest,oracle_result["training_lora_pointwise"],output_dir)

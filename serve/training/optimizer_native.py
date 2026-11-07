@@ -208,14 +208,18 @@ def cuda(
     for c in validate(root, manifest) if cases is None else cases:
         slot = c["slot"]
         tag = f"{tag_prefix}-{slot}"
-        if c["prior_slot"]:
+        for second in (False, True):
+            key = "second_prior_" if second else "prior_"
+            prior_slot = c.get(key + "slot", 0)
+            if not prior_slot:
+                continue
             path = Path(root) / c["buffers"]["input"]["file"]
-            prefix = c["prior_prefix"]
+            prefix = c[key + "prefix"]
             original = path.read_bytes()
             prior = (
-                Path(root) / f"cuda-{c.get('prior_tag', tag_prefix)}-{c['prior_slot']}-output.bin"
+                Path(root) / f"cuda-{c.get(key + 'tag', tag_prefix)}-{prior_slot}-output.bin"
             ).read_bytes()
-            count = c.get("prior_bytes", len(prior))
+            count = c.get(key + "bytes", len(prior))
             if count > len(prior) or prefix + count > len(original):
                 raise ValueError("Invalid causal input slice")
             path.write_bytes(original[:prefix] + prior[:count] + original[prefix + count :])
@@ -298,7 +302,7 @@ def case_lines(root, cases):
             + "},"
             + str(c["dynamic_shared"])
             + ","
-            + f"m7_optimizer_inputs_{slot},1,m7_optimizer_args_{slot},{len(c['parameters'])},128,{c['output_bytes']},{c.get('native_kind', 6)},NULL,{slot},{c['prior_slot']},{c['prior_prefix']},{c.get('prior_bytes', 0)}"
+            + f"m7_optimizer_inputs_{slot},1,m7_optimizer_args_{slot},{len(c['parameters'])},128,{c['output_bytes']},{c.get('native_kind', 6)},NULL,{slot},{c['prior_slot']},{c['prior_prefix']},{c.get('prior_bytes', 0)},{c.get('second_prior_slot', 0)},{c.get('second_prior_prefix', 0)},{c.get('second_prior_bytes', 0)}"
             + "},"
         )
 
