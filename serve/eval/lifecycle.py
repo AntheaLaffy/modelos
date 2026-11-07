@@ -214,7 +214,7 @@ def prepare(output, model_paths):
         corpus.write_text("".join(json.dumps(c) + "\n" for c in cases))
         models.append(dict(name=name, path=str(path.resolve()), corpus=str(corpus.resolve())))
     environment = "/workspaces/venvs/perf-sglang"
-    paths = [environment, *[m["path"] for m in models], *[m["corpus"] for m in models]]
+    paths = [environment, environment + "/bin/python", *[m["path"] for m in models], *[m["corpus"] for m in models]]
     config = dict(
         engine="vllm",
         python=environment + "/bin/python",
