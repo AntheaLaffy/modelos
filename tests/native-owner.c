@@ -28,14 +28,18 @@ int role_gpu_image_acquire(struct mos_object_id *,uint64_t *);
 int role_gpu_image_put(void);
 int role_gpu_image_release(void);
 #include "serve/engine/native-owner.c"
+static struct source_instance source_model;
+static struct source_instance *channel_model;
 static bool channel_held;
 static u64 channel_generation;
 int m3_native_channel_acquire(struct mos_native_aliases *aliases,u64 *lease) {
-    assert(!channel_held && !source_model.pending && !source_model.step_queued);
+    if(channel_held)return -EBUSY;
+    channel_model=(void *)((u8 *)lease-offsetof(struct source_instance,lease));
+    assert(!channel_model->pending && !channel_model->step_queued);
     memset(aliases,0,sizeof(*aliases));*lease=++channel_generation;channel_held=true;return 0;
 }
 int m3_native_channel_release(u64 lease,u32 put) {
-    assert(channel_held && lease==channel_generation && !source_model.pending && !source_model.step_queued);
+    assert(channel_held && lease==channel_generation && !channel_model->pending && !channel_model->step_queued);
     channel_held=false;return 0;
 }
 int mos_native_channel_init(struct mos_native_channel *channel,const struct mos_native_channel_aliases *aliases) {return 0;}
@@ -49,8 +53,8 @@ static u64 next_move=1000;
 static struct mos_native_dma copies[8];
 static unsigned copy_count;
 int mos_role_gpu_move_post(u64 ticket,u32 tier,u64 alias,u64 *out) {
-    assert(alias==source_model.move_va && !source_model.pending);
-    moving=source_model.kv.map==ticket?&source_model.kv:&source_model.weights;
+    assert(alias==channel_model->move_va && !channel_model->pending);
+    moving=channel_model->kv.map==ticket?&channel_model->kv:&channel_model->weights;
     assert(moving->map==ticket && tier!=moving->tier);
     move_from=role_va(moving->physical);move_to=malloc(moving->bytes);assert(move_to);
     target_tier=tier;moving_committed=false;moving_ready=false;*out=++next_move;return 0;
@@ -63,10 +67,10 @@ int mos_role_gpu_poll(u64 ticket) {
 }
 int mos_role_gpu_move_copy(u64 ticket,u64 *from,u64 *to,u64 *bytes) {
     assert(ticket==next_move && moving_ready && !moving_committed);
-    *from=moving->va;*to=source_model.move_va;*bytes=moving->bytes;return 0;
+    *from=moving->va;*to=channel_model->move_va;*bytes=moving->bytes;return 0;
 }
 int mos_role_gpu_move_commit(u64 ticket) {
-    assert(ticket==next_move && !source_model.pending && completion);
+    assert(ticket==next_move && !channel_model->pending && completion);
     moving_committed=true;moving_ready=false;return 0;
 }
 int mos_role_object_location(struct mos_object_id id,u64 *address,u64 *bytes,u32 *tier) {
@@ -75,14 +79,15 @@ int mos_role_object_location(struct mos_object_id id,u64 *address,u64 *bytes,u32
     return 0;
 }
 static u8 *copy_address(u64 va,u32 bytes) {
-    struct source_object *guard=&source_model.move_guard;
+    struct source_object *guard=&channel_model->move_guard;
     if(va>=guard->va && va-guard->va<=guard->bytes && bytes<=guard->bytes-(va-guard->va))return (u8 *)role_va(guard->physical)+va-guard->va;
-    if(va>=source_model.move_va && va-source_model.move_va<=moving->bytes && bytes<=moving->bytes-(va-source_model.move_va))return move_to+va-source_model.move_va;
+    if(va>=channel_model->move_va && va-channel_model->move_va<=moving->bytes && bytes<=moving->bytes-(va-channel_model->move_va))return move_to+va-channel_model->move_va;
     assert(va>=moving->va && va-moving->va<=moving->bytes && bytes<=moving->bytes-(va-moving->va));
     return (moving_committed?move_to:move_from)+va-moving->va;
 }
 int mos_native_model_forward(const struct mos_native_forward *f,const uint32_t *last,size_t n,
                             void *context,int (*emit)(void *,const struct mos_native_model_op *)) {
+    assert(context==channel_model && f==&channel_model->forward);
     assert(f->rows>0 && n==f->outputs && last[n-1]==f->rows-1);
     if(forward_error)return forward_error;
     struct mos_native_model_op op={.kind=1,.source=0x4200000000,.destination=0x4300000000,.copy_bytes=8};
@@ -95,13 +100,13 @@ int mos_native_qmd_with_local(const struct mos_native_launch *l,const struct mos
 int mos_native_local_pushbuffer(const struct mos_native_local *l,uint32_t *p){return -EINVAL;}
 int mos_native_qmd(const struct mos_native_launch *l,uint32_t *q,uint8_t *b,size_t n){return -EINVAL;}
 int mos_native_pushbuffer_with_windows(uint64_t a,const struct mos_native_windows *w,uint32_t *p){return -EINVAL;}
-int mos_native_post(struct mos_native_channel *c,uint64_t p,uint32_t n,uint32_t *release,uint32_t value,uint64_t *ticket){assert(n==17*copy_count+6*(copy_count-1));posts++;*ticket=1;return 0;}
+int mos_native_post(struct mos_native_channel *c,uint64_t p,uint32_t n,uint32_t *release,uint32_t value,uint64_t *ticket){assert(c==&channel_model->channel);assert(n==17*copy_count+6*(copy_count-1));posts++;*ticket=1;return 0;}
 int mos_native_poll(struct mos_native_channel *c,uint64_t ticket){
     assert(ticket==1);
     if(completion) {
         for(unsigned i=0;i<copy_count;i++)if(copies[i].bytes!=8)
             memcpy(copy_address(copies[i].destination,copies[i].bytes),copy_address(copies[i].source,copies[i].bytes),copies[i].bytes);
-        if(corrupt_copy && moving_committed)((u8 *)role_va(source_model.move_guard.physical))[8192]^=1;
+        if(corrupt_copy && moving_committed)((u8 *)role_va(channel_model->move_guard.physical))[8192]^=1;
         copy_count=0;
     }
     return completion;
@@ -111,103 +116,157 @@ static void move_until_forward(void) {
     while(source_model.move_stage) {
         unsigned stage=source_model.move_stage;u32 out;
         if(stage==1 || stage==3) {
-            moving_ready=false;assert(source_poll(&out)==0 && source_model.move_stage==stage);
+            moving_ready=false;assert(source_poll(&source_model,&out)==0 && source_model.move_stage==stage);
             moving_ready=true;
         } else {
-            completion=0;assert(source_poll(&out)==0 && source_model.move_stage==stage);
+            completion=0;assert(source_poll(&source_model,&out)==0 && source_model.move_stage==stage);
             completion=1;
         }
-        assert(source_poll(&out)==0);
+        assert(source_poll(&source_model,&out)==0);
         if(stage==3) {free(move_from);move_from=NULL;}
         assert(++cycles<16);
     }
     assert(source_model.step_queued && source_model.pending);
 }
-int main(void) {
-    struct mos_native_forward *f=&source_model.forward;
-    source_model.live=true;source_model.used[0]=true;
-    source_model.metadata.physical=(uintptr_t)calloc(1,65536);source_model.metadata.va=0x4500000000;
-    source_model.metadata.bytes=65536;source_model.metadata.mapped=true;
-    source_model.frames.physical=(uintptr_t)calloc(1,(uint64_t)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES+4096);
-    source_model.frames.va=0x4600000000;
-    assert(source_model.metadata.physical && source_model.frames.physical);
-    uint64_t cursor=source_model.metadata.va;
+static u64 initialize_test_instance(struct source_instance *model,u64 base) {
+    struct mos_native_forward *f=&model->forward;
+    model->live=true;model->used[0]=true;
+    model->metadata.physical=(uintptr_t)calloc(1,65536);model->metadata.va=base;
+    model->metadata.bytes=65536;model->metadata.mapped=true;
+    model->frames.physical=(uintptr_t)calloc(1,(uint64_t)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES+4096);
+    model->frames.va=base+(1ULL<<30);
+    assert(model->metadata.physical && model->frames.physical);
+    uint64_t cursor=model->metadata.va;
     f->ids=cursor;cursor+=4096;f->positions=cursor;cursor+=4096;f->slots=cursor;cursor+=4096;
     f->lengths=cursor;cursor+=4096;f->indptr=cursor;cursor+=4096;f->indices=cursor;cursor+=4096;f->tokens=cursor;cursor+=4096;f->counter_zero=cursor;cursor+=4096;f->qo=cursor;cursor+=4096;
+    return cursor;
+}
+/* Exercise two independent caller-owned states through the production native
+ * methods. One device lease is shared; no GPU arithmetic is supplied here. */
+static void instance_states(void) {
+    struct source_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b));
+    assert(a && b);
+    u64 meta_a=initialize_test_instance(a,0x4500000000);
+    u64 meta_b=initialize_test_instance(b,0x5500000000);
+    struct mos_native_model_op op={.kind=2,.destination=meta_a,.copy_bytes=4,.parameters={1,2,3,4}};
+    assert(source_emit(NULL,&op)==-EINVAL);
+    assert(source_emit(a,&op)==0);
+    assert(source_emit(b,&op)==-EINVAL); /* Another Instance's VA is not a binding. */
+    op.destination=meta_b;op.parameters[0]=9;assert(source_emit(b,&op)==0);
+    assert(*(u8 *)source_meta_cpu(a,meta_a)==1 && *(u8 *)source_meta_cpu(b,meta_b)==9);
+    struct mos_work wa={.handle={.slot=0},.request=7,.count=3},wb=wa;
+    u32 pa[]={10,20,30},pb[]={40,50,60},out;
+    assert(source_reserve_budget(a,&wa,pa,2)==0);
+    assert(source_reserve_budget(b,&wb,pb,2)==0);
+    assert(a->reserved_slots==4 && b->reserved_slots==4);
+    assert(source_prefill_quantum(a,2,1,&wa)==2);
+    assert(source_prefill_quantum(b,3,1,&wb)==3);
+    completion=0;
+    assert(source_submit(a,0,1,&wa)==0 && a->pending && !b->pending);
+    assert(source_submit(b,0,1,&wb)==-EBUSY && !b->lease && !b->pending);
+    assert(channel_model==a && a->quantum==2 && b->quantum==3);
+    assert(source_poll(b,&out)==-EINVAL); /* Cannot consume the other ticket. */
+    assert(source_release(a,&wa)==-EBUSY);
+    assert(source_release(b,&wb)==0 && a->reserved_slots==4 && !b->reserved_slots);
+    assert(a->owners[0]==7 && !b->owners[0] && a->prompt[0][0]==10);
+    *(u64 *)source_meta_cpu(a,a->forward.tokens)=101;
+    assert(source_poll(a,&out)==0 && a->positions[0]==0);
+    completion=1;assert(source_poll(a,&out)==1 && out==101);
+    assert(a->positions[0]==2 && !b->positions[0] && !channel_held);
+    assert(source_reserve_budget(b,&wb,pb,2)==0);
+    completion=0;assert(source_submit(b,0,1,&wb)==0 && channel_model==b);
+    assert(a->slot[0][0] && a->prompt[0][0]==10 && b->prompt[0][0]==40);
+    *(u64 *)source_meta_cpu(b,b->forward.tokens)=202;
+    completion=1;assert(source_poll(b,&out)==1 && out==202 && b->positions[0]==3);
+    /* First Instance resumes its own partial prefill after device handoff. */
+    wa.position=2;completion=0;assert(source_submit(a,0,1,&wa)==0 && channel_model==a);
+    assert(*(u64 *)source_meta_cpu(a,a->forward.ids)==30);
+    assert(*(u64 *)source_meta_cpu(b,b->forward.ids)==40);
+    completion=1;assert(source_poll(a,&out)==1 && out==101 && a->positions[0]==3);
+    assert(source_release(a,&wa)==0 && b->reserved_slots==4 && b->slot[0][0]);
+    assert(source_release(b,&wb)==0 && !channel_held);
+    free(role_va(a->metadata.physical));free(role_va(a->frames.physical));free(a);
+    free(role_va(b->metadata.physical));free(role_va(b->frames.physical));free(b);
+    channel_model=NULL;completion=posts=0;
+}
+int main(void) {
+    instance_states();
+    struct mos_native_forward *f=&source_model.forward;
+    u64 cursor=initialize_test_instance(&source_model,0x4500000000);
     struct mos_native_model_op metadata={.kind=2,.destination=cursor,.copy_bytes=4,.parameters={0x12,0x34,0x56,0x78}};
-    assert(source_emit(NULL,&metadata)==0 && !memcmp(source_meta_cpu(cursor),metadata.parameters,4));
+    assert(source_emit(&source_model,&metadata)==0 && !memcmp(source_meta_cpu(&source_model,cursor),metadata.parameters,4));
     metadata.destination=source_model.metadata.va+source_model.metadata.bytes-2;
-    assert(source_emit(NULL,&metadata)==-EINVAL);
+    assert(source_emit(&source_model,&metadata)==-EINVAL);
     metadata.destination=cursor;metadata.copy_bytes=sizeof(metadata.parameters)+1;
-    assert(source_emit(NULL,&metadata)==-EINVAL);
+    assert(source_emit(&source_model,&metadata)==-EINVAL);
     metadata.copy_bytes=4;source_model.pending=true;
-    assert(source_emit(NULL,&metadata)==-EINVAL);source_model.pending=false;
+    assert(source_emit(&source_model,&metadata)==-EINVAL);source_model.pending=false;
     struct mos_work w={.handle={.slot=0},.request=1,.count=3};uint32_t prompt[]={10,20,30},out[1];
-    assert(source_reserve(&w,prompt)==0);assert(source_reserve(&w,prompt)==-EINVAL);
+    assert(source_reserve(&source_model,&w,prompt)==0);assert(source_reserve(&source_model,&w,prompt)==-EINVAL);
     assert(source_model.reserved_slots==130);
     struct mos_submission batch[64];
     for(unsigned i=0;i<64;i++)batch[i]=(struct mos_submission){.count=512,.budget=1};
-    assert(source_admit_check(64,batch)==-EMSGSIZE); /* Never fits, not retryable overload. */
+    assert(source_admit_check(&source_model,64,batch)==-EMSGSIZE); /* Never fits, not retryable overload. */
     for(unsigned i=0;i<64;i++)batch[i]=(struct mos_submission){.count=128,.budget=128};
-    assert(source_admit_check(64,batch)==-ENOSPC); /* Fits an empty pool, existing request owns credits. */
-    assert(source_prefill_quantum(64,1,&w)==64);
+    assert(source_admit_check(&source_model,64,batch)==-ENOSPC); /* Fits an empty pool, existing request owns credits. */
+    assert(source_prefill_quantum(&source_model,64,1,&w)==64);
     forward_error=-ENOSPC;
-    assert(source_submit(0,1,&w)==-ENOSPC && posts==0 && !source_model.pending);
+    assert(source_submit(&source_model,0,1,&w)==-ENOSPC && posts==0 && !source_model.pending);
     assert(source_model.positions[0]==0);
     forward_error=0;
-    assert(source_submit(0,1,&w)==0 && posts==1 && source_model.pending);
-    assert(source_drop_channel()==-EBUSY && channel_held);
-    uint32_t *indptr=source_meta_cpu(f->indptr);uint64_t *indices=source_meta_cpu(f->indices);
-    uint64_t *qo=source_meta_cpu(f->qo);
+    assert(source_submit(&source_model,0,1,&w)==0 && posts==1 && source_model.pending);
+    assert(source_drop_channel(&source_model)==-EBUSY && channel_held);
+    uint32_t *indptr=source_meta_cpu(&source_model,f->indptr);uint64_t *indices=source_meta_cpu(&source_model,f->indices);
+    uint64_t *qo=source_meta_cpu(&source_model,f->qo);
     assert(f->phase==0 && f->max_extend==3 && qo[0]==0 && qo[1]==3);
     assert(indptr[0]==0 && indptr[1]==0); /* No retained prefix yet. */
     struct mos_work other={.handle={.slot=1},.request=9,.count=3};
-    assert(source_reserve(&other,prompt)==0);
-    assert(source_release(&other)==0); /* Unrelated GPU work owns no slot here. */
-    *(uint32_t *)source_meta_cpu(f->counter_zero)=41;
-    assert(source_release(&w)==-EBUSY);assert(source_submit(0,1,&w)==-EBUSY);
-    assert(*(uint32_t *)source_meta_cpu(f->counter_zero)==41);
-    assert(source_poll(out)==0 && source_model.positions[0]==0);
-    completion=1;*(uint64_t *)source_meta_cpu(f->tokens)=123;
-    assert(source_poll(out)==1 && out[0]==123 && source_model.positions[0]==3);
-    assert(source_submit(0,1,&w)==-EINVAL && posts==1);
+    assert(source_reserve(&source_model,&other,prompt)==0);
+    assert(source_release(&source_model,&other)==0); /* Unrelated GPU work owns no slot here. */
+    *(uint32_t *)source_meta_cpu(&source_model,f->counter_zero)=41;
+    assert(source_release(&source_model,&w)==-EBUSY);assert(source_submit(&source_model,0,1,&w)==-EBUSY);
+    assert(*(uint32_t *)source_meta_cpu(&source_model,f->counter_zero)==41);
+    assert(source_poll(&source_model,out)==0 && source_model.positions[0]==0);
+    completion=1;*(uint64_t *)source_meta_cpu(&source_model,f->tokens)=123;
+    assert(source_poll(&source_model,out)==1 && out[0]==123 && source_model.positions[0]==3);
+    assert(source_submit(&source_model,0,1,&w)==-EINVAL && posts==1);
     w.position=3;w.token=123;completion=0;source_model.profiling=true;
-    assert(source_submit(1,1,&w)==0 && posts==2 && source_model.pending);
+    assert(source_submit(&source_model,1,1,&w)==0 && posts==2 && source_model.pending);
     assert(f->phase==1 && f->rows==1 && f->outputs==1);
     assert(indptr[0]==0 && indptr[1]==4);
     for(unsigned i=0;i<4;i++)assert(indices[i]==source_model.slot[0][i]);
-    assert(source_model.profile_step && source_submit(1,1,&w)==-EBUSY && source_model.profile_step);
-    completion=1;assert(source_poll(out)==1 && source_model.positions[0]==4);
+    assert(source_model.profile_step && source_submit(&source_model,1,1,&w)==-EBUSY && source_model.profile_step);
+    completion=1;assert(source_poll(&source_model,out)==1 && source_model.positions[0]==4);
     /* A host mock cannot qualify device clocks; never report its zero clock
      * as valid GPU execution time. The accepted decode still retires once. */
     assert(source_model.times[2]==1 && source_model.times[13]==0 && source_model.times[15]==1);
     assert(source_model.times[3]>0 && source_model.times[4]>=source_model.times[5]);
     source_model.profiling=false;
-    assert(source_release(&w)==0);
-    assert(source_model.reserved_slots==0 && source_admit_check(64,batch)==0);
+    assert(source_release(&source_model,&w)==0);
+    assert(source_model.reserved_slots==0 && source_admit_check(&source_model,64,batch)==0);
     struct mos_work short_request={.handle={.slot=2},.request=10,.count=3};
-    assert(source_reserve_budget(&short_request,prompt,1)==0 && source_model.reserved_slots==3);
-    assert(source_release(&short_request)==0 && source_model.reserved_slots==0);
+    assert(source_reserve_budget(&source_model,&short_request,prompt,1)==0 && source_model.reserved_slots==3);
+    assert(source_release(&source_model,&short_request)==0 && source_model.reserved_slots==0);
     /* Chunked prefill references only previous chunks, while qo indexes new
      * rows. A later decode uses all committed prefix and the current token. */
-    w.position=0;w.request=2;assert(source_reserve(&w,prompt)==0);
-    assert(source_prefill_quantum(2,1,&w)==2);completion=0;
-    assert(source_submit(0,1,&w)==0 && posts==3);
+    w.position=0;w.request=2;assert(source_reserve(&source_model,&w,prompt)==0);
+    assert(source_prefill_quantum(&source_model,2,1,&w)==2);completion=0;
+    assert(source_submit(&source_model,0,1,&w)==0 && posts==3);
     assert(qo[1]==2 && indptr[1]==0 && f->max_extend==2);
-    completion=1;assert(source_poll(out)==1 && source_model.positions[0]==2);
-    w.position=2;completion=0;assert(source_submit(0,1,&w)==0 && posts==4);
+    completion=1;assert(source_poll(&source_model,out)==1 && source_model.positions[0]==2);
+    w.position=2;completion=0;assert(source_submit(&source_model,0,1,&w)==0 && posts==4);
     assert(qo[1]==1 && f->max_extend==1 && indptr[1]==2);
     for(unsigned i=0;i<2;i++)assert(indices[i]==source_model.slot[0][i]);
-    completion=1;assert(source_poll(out)==1 && source_model.positions[0]==3);
-    assert(source_release(&w)==0);
+    completion=1;assert(source_poll(&source_model,out)==1 && source_model.positions[0]==3);
+    assert(source_release(&source_model,&w)==0);
     for(unsigned i=1;i<SOURCE_KV_SLOTS;i++)assert(!source_model.used[i]);
-    w.position=0;w.request=3;assert(source_reserve(&w,prompt)==0);
+    w.position=0;w.request=3;assert(source_reserve(&source_model,&w,prompt)==0);
     memset(source_model.used,1,sizeof(source_model.used));
-    assert(source_submit(0,1,&w)==-ENOSPC && posts==4 && !source_model.pending);
+    assert(source_submit(&source_model,0,1,&w)==-ENOSPC && posts==4 && !source_model.pending);
     assert(source_model.positions[0]==0);
     /* The actual provider defers the accepted Step through two MMU fences and
      * a copy semaphore per object, then launches the same model forward. */
-    assert(source_release(&w)==0);memset(source_model.used,0,sizeof(source_model.used));source_model.used[0]=true;
+    assert(source_release(&source_model,&w)==0);memset(source_model.used,0,sizeof(source_model.used));source_model.used[0]=true;
     source_model.move_va=0x4700000000;
     source_model.move_guard=(struct source_object){.allocated=true,.mapped=true,.tier=0,.bytes=5*4096,.va=0x4800000000,.physical=(uintptr_t)malloc(5*4096)};
     struct source_object *objects[]={&source_model.kv,&source_model.weights};
@@ -215,12 +274,12 @@ int main(void) {
         *objects[j]=(struct source_object){.allocated=true,.mapped=true,.tier=1,.bytes=8192,.va=0x4900000000+(u64)j*8192,.map=10+j,.id={.slot=100+j},.physical=(uintptr_t)malloc(8192)};
         for(unsigned i=0;i<8192;i++)((u8 *)role_va(objects[j]->physical))[i]=(u8)(i*13+j*71);
     }
-    w.request=4;completion=0;assert(source_reserve(&w,prompt)==0);
-    assert(source_prefill_quantum(64,1,&w)==64);
-    assert(source_submit(0,1,&w)==0 && source_model.step_queued && source_model.move_stage==1 && !source_model.pending);
-    assert(source_release(&w)==-EBUSY);assert(source_submit(0,1,&w)==-EBUSY);
+    w.request=4;completion=0;assert(source_reserve(&source_model,&w,prompt)==0);
+    assert(source_prefill_quantum(&source_model,64,1,&w)==64);
+    assert(source_submit(&source_model,0,1,&w)==0 && source_model.step_queued && source_model.move_stage==1 && !source_model.pending);
+    assert(source_release(&source_model,&w)==-EBUSY);assert(source_submit(&source_model,0,1,&w)==-EBUSY);
     move_until_forward();
-    completion=1;assert(source_poll(out)==1);assert(source_release(&w)==0);
+    completion=1;assert(source_poll(&source_model,out)==1);assert(source_release(&source_model,&w)==0);
     for(unsigned j=0;j<2;j++) {
         assert(objects[j]->tier==0);
         for(unsigned i=0;i<8192;i++)assert(((u8 *)role_va(objects[j]->physical))[i]==(u8)(i*13+j*71));
@@ -228,9 +287,9 @@ int main(void) {
     /* A wider prefill changes residency in the opposite direction. */
     uint32_t large[512];for(unsigned i=0;i<512;i++)large[i]=i;
     w=(struct mos_work){.handle={.slot=0},.request=5,.count=512};
-    completion=0;assert(source_reserve(&w,large)==0);assert(source_prefill_quantum(512,1,&w)==512);
-    assert(source_submit(0,1,&w)==0);move_until_forward();
-    completion=1;assert(source_poll(out)==1);assert(source_release(&w)==0);
+    completion=0;assert(source_reserve(&source_model,&w,large)==0);assert(source_prefill_quantum(&source_model,512,1,&w)==512);
+    assert(source_submit(&source_model,0,1,&w)==0);move_until_forward();
+    completion=1;assert(source_poll(&source_model,out)==1);assert(source_release(&source_model,&w)==0);
     for(unsigned j=0;j<2;j++) {
         assert(objects[j]->tier==1);
         for(unsigned i=0;i<8192;i++)assert(((u8 *)role_va(objects[j]->physical))[i]==(u8)(i*13+j*71));
@@ -238,14 +297,14 @@ int main(void) {
     /* A real copy-byte mismatch must fail the accepted Step, not launch its
      * forward or release its Request under a successful-looking completion. */
     w=(struct mos_work){.handle={.slot=0},.request=6,.count=3};
-    completion=0;assert(source_reserve(&w,prompt)==0);assert(source_prefill_quantum(64,1,&w)==64);
-    assert(source_submit(0,1,&w)==0);moving_ready=true;assert(source_poll(out)==0);
-    completion=1;assert(source_poll(out)==0);moving_ready=true;assert(source_poll(out)==0);
+    completion=0;assert(source_reserve(&source_model,&w,prompt)==0);assert(source_prefill_quantum(&source_model,64,1,&w)==64);
+    assert(source_submit(&source_model,0,1,&w)==0);moving_ready=true;assert(source_poll(&source_model,out)==0);
+    completion=1;assert(source_poll(&source_model,out)==0);moving_ready=true;assert(source_poll(&source_model,out)==0);
     free(move_from);move_from=NULL;corrupt_copy=true;
-    assert(source_poll(out)==-EIO && source_model.step_queued && source_model.move_stage==4);
-    assert(source_release(&w)==-EBUSY);
+    assert(source_poll(&source_model,out)==-EIO && source_model.step_queued && source_model.move_stage==4);
+    assert(source_release(&source_model,&w)==-EBUSY);
     for(unsigned j=0;j<2;j++)free(role_va(objects[j]->physical));
     free(role_va(source_model.move_guard.physical));
     free(role_va(source_model.frames.physical));free(role_va(source_model.metadata.physical));
-    puts("NATIVE_OWNER_HOST_PASS causal indices, failed staging, KV admission, pending ownership and exact ticket retirement; no GPU arithmetic");
+    puts("NATIVE_OWNER_HOST_PASS independent Instance state and serialized channel handoff; causal indices, failed staging, KV admission, pending ownership and exact ticket retirement; no GPU arithmetic");
 }

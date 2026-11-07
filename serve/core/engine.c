@@ -7,6 +7,7 @@ extern int mos_gpu_load(void),mos_gpu_reserve(const struct mos_work *,const u32 
 extern int mos_gpu_prefill_quantum(u32,u32,const struct mos_work *),mos_gpu_submit(u32,u32,const struct mos_work *),mos_gpu_poll(u32 *);
 extern int mos_gpu_profile(u32,u64 *),mos_gpu_supports(u32,u32,const struct mos_work *),mos_gpu_resume(void);
 #include "../engine/native-owner.c"
+static struct source_instance source_model;
 /* 0=qualified capture with native fallback,1=captured,2=native. */
 static u32 gpu_path;
 static bool captured_pending,last_captured;
@@ -16,9 +17,9 @@ int mos_engine_path(u32 mode) {
     gpu_path=mode;return 0;
 }
 static int reserve_both(const struct mos_work *w,const u32 *prompt,u32 budget) {
-    int rc=source_reserve_budget(w,prompt,budget);if(rc)return rc;
+    int rc=source_reserve_budget(&source_model,w,prompt,budget);if(rc)return rc;
     rc=mos_gpu_reserve(w,prompt);
-    if(rc){int release=source_release(w);return release?release:rc;}
+    if(rc){int release=source_release(&source_model,w);return release?release:rc;}
     return 0;
 }
 static bool fixture_slots[64], fixture_pending;
@@ -28,7 +29,7 @@ int mos_native_model_input_present(void) {return source_image_present();}
 int mos_engine_async(void) { return 1; }
 bool mos_engine_ready(void) { return role_has_gpu ? source_model.live && mos_gpu_ready() : role_fixture_outputs != 0; }
 int mos_engine_load(void) {
-    if(role_has_gpu){int rc=mos_gpu_load();if(rc)return rc;last_captured=false;return source_load();}
+    if(role_has_gpu){int rc=mos_gpu_load();if(rc)return rc;last_captured=false;return source_load(&source_model);}
     return role_fixture_inputs && role_fixture_outputs ? 0 : -ENODEV;
 }
 int mos_engine_prefix_start(void) { return 0; }
@@ -59,10 +60,10 @@ int mos_engine_reserve_budget(const struct mos_work *w,const u32 *prompt,u32 bud
     return role_has_gpu?reserve_both(w,prompt,budget):mos_engine_reserve(w,prompt);
 }
 int mos_engine_admit_check(u32 count,const struct mos_submission *items) {
-    return role_has_gpu?source_admit_check(count,items):0;
+    return role_has_gpu?source_admit_check(&source_model,count,items):0;
 }
 int mos_engine_release(const struct mos_work *w) {
-    if(role_has_gpu){int rc=source_release(w);return rc?rc:mos_gpu_release(w);}
+    if(role_has_gpu){int rc=source_release(&source_model,w);return rc?rc:mos_gpu_release(w);}
     if (w->handle.slot >= 64 || !fixture_slots[w->handle.slot])
         return -EINVAL;
     fixture_slots[w->handle.slot] = false;
@@ -74,7 +75,7 @@ int mos_engine_prefix(u32 op, const struct mos_work *w) {
 }
 int mos_engine_prefill_quantum(u32 requested, u32 count, const struct mos_work *w) {
     if(role_has_gpu) {
-        int q=source_prefill_quantum(requested,count,w);if(q<0)return q;
+        int q=source_prefill_quantum(&source_model,requested,count,w);if(q<0)return q;
         if(gpu_path==2)return q;
         int captured=mos_gpu_prefill_quantum(q,count,w);
         if(captured<0)return gpu_path==1?captured:q;
@@ -88,9 +89,9 @@ int mos_engine_submit(u32 phase, u32 count, const struct mos_work *w) {
         bool captured=gpu_path!=2 && mos_gpu_supports(phase,count,w);
         if(!captured) {
             if(gpu_path==1)return -EOPNOTSUPP;
-            last_captured=false;return source_submit(phase,count,w);
+            last_captured=false;return source_submit(&source_model,phase,count,w);
         }
-        int rc=source_drop_channel();if(rc)return rc;
+        int rc=source_drop_channel(&source_model);if(rc)return rc;
         if(!last_captured){rc=mos_gpu_resume();if(rc)return rc;}
         rc=mos_gpu_submit(phase,count,w);if(rc)return rc;
         memcpy(source_model.work,w,count*sizeof(*w));source_model.count=count;
@@ -107,7 +108,7 @@ int mos_engine_submit(u32 phase, u32 count, const struct mos_work *w) {
 }
 int mos_engine_poll(u32 *out) {
     if(role_has_gpu) {
-        if(!captured_pending)return source_poll(out);
+        if(!captured_pending)return source_poll(&source_model,out);
         int rc=mos_gpu_poll(out);if(rc!=1)return rc;
         for(unsigned i=0;i<source_model.count;i++)source_model.positions[source_model.work[i].handle.slot]=source_model.ends[i];
         source_model.step_queued=captured_pending=false;return 1;
@@ -136,7 +137,7 @@ int mos_engine_batch(u32 phase, u32 count, const struct mos_work *w, u32 *out) {
     return rc == 1 ? 0 : rc;
 }
 int mos_engine_unload(void) {
-    if(role_has_gpu)return source_unload();
+    if(role_has_gpu)return source_unload(&source_model);
     if (fixture_pending)
         return -EBUSY;
     memset(fixture_slots, 0, sizeof(fixture_slots));
