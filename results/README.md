@@ -505,3 +505,11 @@ gates remain separate from these pinned measurements.
 
 
 Item 10 shared-tree acceptance at `ccae7fa9`: `uefi-single-tree-cpu-r2` passes both CPU boots, 32 reloads each and all seven rejected-image cases. `uefi-single-tree-gpu-r2` passes 33,288 standard exact IDs/final texts and three reloads, each with 16,644 exact IDs/text through each provider. Each reload restores 691 loaded objects from 654 shared unloaded objects and identical tier/kind bytes. Native B64 within-image medians are 1657.571/1657.777 ms; 30 capability samples have median 1659.182 ms. These qualify the one-model owner control interface, not multi-model M5 or a final performance table. Later descriptor changes have their own subsequent gates.
+
+- `perfaudit-20261107-single-tree-r6-captured-B1`: complete HTTP/SSE128/128 170.306504 ms [169.955945, 176.949801], five exact-gated repeats; raw `/workspaces/modelos/jobs/perfaudit-single-tree-perf-20261107-r6/done.json`, runtime `21e80fa2`, framework `ccae7fa9`.
+
+- `perfaudit-20261107-single-tree-r6-captured-B64`: complete HTTP/SSE128/128 351.832055 ms [351.741774, 364.070383], five exact-gated repeats; raw `/workspaces/modelos/jobs/perfaudit-single-tree-perf-20261107-r6/done.json`, runtime `21e80fa2`, framework `ccae7fa9`.
+
+- `perfaudit-20261107-single-tree-r6-native-B1`: complete HTTP/SSE128/128 4770.253570 ms [4768.369581, 4916.163237], five exact-gated repeats; raw `/workspaces/modelos/jobs/perfaudit-single-tree-perf-20261107-r6/done.json`, runtime `21e80fa2`, framework `ccae7fa9`.
+
+- `perfaudit-20261107-single-tree-r6-native-B64`: complete HTTP/SSE128/128 1663.976082 ms [1655.427879, 1833.393969], five exact-gated repeats; raw `/workspaces/modelos/jobs/perfaudit-single-tree-perf-20261107-r6/done.json`, runtime `21e80fa2`, framework `ccae7fa9`.
