@@ -74,6 +74,8 @@ pins = dict(
 image_inputs = json.loads(a.inputs.read_text())
 from serve.image.strata_programs import prepare as prepare_strata_programs
 strata_program_payload, strata_program_report = prepare_strata_programs(image_inputs.get("offload_programs"), GPU / "strata-program-data.h")
+from serve.image.strata_data import prepare as prepare_strata_data
+strata_data_payload, strata_data_report = prepare_strata_data(image_inputs.get("offload_data"), GPU / "strata-data.h")
 captured = image_inputs["captured"]
 boot_plan, captured_payload, boot_report = prepare_captured(captured, GPU)
 from serve.hw.m3.program import hardware_header
@@ -157,6 +159,9 @@ core = GPU / "core"
 # Compile the canonical Rust source. Identity is the sole generated source.
 emit_native_core(model_manifest, model_header, boot_report["owner"]["vram_bytes"], GPU / "image.rs", captured_bytes=boot_report["captured_device_bytes"])
 offload_payload, offload_objects, offload_provenance = prepare_offload(REPO, GPU / "offload", image_inputs.get("offload_source"))
+if strata_data_report and Path(strata_data_report["source_catalog"]).resolve() != (Path(offload_provenance["source_catalog"]["directory"]) / "catalog.bin").resolve():
+    raise ValueError("Fresh data must use the canonical offload source catalog")
+
 (GPU / "image.c").write_text(
     '#include "'
     + str(REPO / "serve/offload/expert-probe.c")
@@ -180,7 +185,16 @@ offload_payload, offload_objects, offload_provenance = prepare_offload(REPO, GPU
     + str(REPO / "serve/offload/source-probe.c")
     + '"\n'
     + '#include "'
+    + str(REPO / "serve/offload/data-input.c")
+    + '\"\n'
+    + '#include "'
+    + str(REPO / "serve/offload/data-image.c")
+    + '\"\n'
+    + '#include "'
     + str(REPO / "serve/offload/program-image.c")
+    + '\"\n'
+    + '#include "'
+    + str(GPU / "strata-data.h")
     + '\"\n'
     + '#include "'
     + str(GPU / "strata-program-data.h")
@@ -211,6 +225,8 @@ segments = [
 ]
 if strata_program_payload:
     segments.append((7, 0, strata_program_payload))
+if strata_data_payload:
+    segments.append((8, 0, strata_data_payload))
 arenas = [
     # Two isolated text instances, each512MiB linear +4MiB table capacity.
     # Keep them disjoint from captured SYS arenas and all disk segments.
@@ -364,6 +380,7 @@ receipt.write_text(
             placement_component=boot_report,
             image_inputs=str(a.inputs.resolve()),
             strata_programs=strata_program_report,
+            strata_data=strata_data_report,
             bringup_component=boot_report.get("named_program"),
             captured=captured,
             gpu_paths=["captured", "native"],

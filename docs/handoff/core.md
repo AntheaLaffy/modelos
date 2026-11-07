@@ -1449,3 +1449,11 @@ completion polls. PeakRSS1896103936B under a4GiB address-space cap. Proof
 /workspaces/core/unit-data-input-r1/result.json. No GPU data binding or full
 Flash forward claim. R4 full program-image suite wrapper is still active;
 waits51e9B before each snapshot. Never duplicate it.
+
+Fresh data canonical integration: kind8 raw input, immutable source1 catalog,
+per-Instance Tensor allocation/initialization/VA mapping after CPU fences and
+complete retirement. Actual389 backings/389 whole aliases need metadata512
+(was128), not more VRAM. Source-pack boot probe checks778 endpoint translations
+and exact7770808320B retired; raw543482912B uses existing Image Move/CRC borrow.
+Default Qwen guest skips this probe when it has no Flash source-pack adapter.
+Post-push qualification pending; still NO full Flash graph/model2 activation.

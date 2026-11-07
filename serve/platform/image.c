@@ -117,10 +117,10 @@ static int native_image_crc(void *context,mos_u32 first) {
  * through this Move->CPU Step. The existing bootstrap namespace pins its
  * immutable geometry; no timing-pack reader may run beside it. */
 static bool native_source_slot(u32 slot) {
-    return slot<image.segments && (image.segment[slot].kind==6 || image.segment[slot].kind==7);
+    return slot<image.segments && (image.segment[slot].kind>=6 && image.segment[slot].kind<=8);
 }
 int role_image_source_find(u32 kind,u32 *slot) {
-    if(!slot || (kind!=6 && kind!=7))return -EINVAL;
+    if(!slot || (kind<6 || kind>8))return -EINVAL;
     unsigned found=0;
     for(unsigned i=0;i<image.segments;i++)if(image.segment[i].kind==kind){*slot=i;found++;}
     return found==1?0:found?-EINVAL:-ENODEV;
@@ -262,7 +262,7 @@ int role_gpu_image_load(void) {
         return rc;
     u32 crc = image.crc32;
     image.crc32 = 0;
-    if (memcmp(image.magic, "MOSGPU01", 8) || image.version != 1 || (image.segments < 5 || image.segments > 7) ||
+    if (memcmp(image.magic, "MOSGPU01", 8) || image.version != 1 || (image.segments < 5 || image.segments > 8) ||
         image.arenas != 4 || crc32(&image, 512) != crc) {
         rc = -EINVAL;
         goto out;
@@ -298,7 +298,7 @@ int role_gpu_image_load(void) {
         struct segment *s = &image.segment[i];
         if (s->reserved || s->pad || s->physical & 511 || !s->sector ||
             !s->bytes || s->bytes > ~0ULL - 511 ||
-            (s->kind==7 ? s->physical!=0 : claim(s->physical, ALIGN(s->bytes, 512), false)) ||
+            (s->kind>=7 ? s->physical!=0 : claim(s->physical, ALIGN(s->bytes, 512), false)) ||
             s->sector > ~0ULL / 512 ||
             mos_offload_image_reserve(i, s->sector * 512, s->physical, ALIGN(s->bytes, 512))) {
             rc = -EINVAL;
@@ -307,7 +307,7 @@ int role_gpu_image_load(void) {
     }
     for (unsigned i = 0; i < image.segments; i++) {
         struct segment *s = &image.segment[i];
-        if(s->kind==6 || s->kind==7) {
+        if(s->kind>=6 && s->kind<=8) {
             if(s->kind==6 && native_slot<0)native_slot=i;
             native_planned[i]=true;
             if(role_has_gpu)pr_info("ROLE_NATIVE_IMAGE_PARKED slot=%u bytes=%llu tier=disk\n",i,s->bytes);
@@ -467,6 +467,57 @@ int role_strata_program_image_probe(void) {
     for(unsigned i=0;i<ARRAY_SIZE(banks);i++)if(banks[i].allocated)return -EIO;
     pr_info("ROLE_STRATA_PROGRAM_IMAGE_PASS objects=%u aliases=%u bytes=%llu translations=%u ram_placement=1 source_move_crc=1 all_maps_fenced=1 retired_bytes=%llu model_forward=0\n",
         MOS_STRATA_PROGRAM_BANKS,MOS_STRATA_PROGRAM_MAPS,total,checked,total);
+#endif
+    return 0;
+}
+
+/* Boot qualification uses the production per-Instance data activation path.
+ * Only the actual admitted source-pack adapter has these logical inputs; the
+ * ordinary Qwen serving guest does not pretend to have Flash expert media. */
+int role_strata_data_image_probe(void) {
+#if defined(MOS_STRATA_DATA_BANKS) && MOS_STRATA_DATA_BANKS
+    if(!role_has_gpu || !image_timing_adapter)return 0;
+    if(!offload_source || offload_source->logical_bytes!=strata_data_source.pack_bytes)return -EINVAL;
+    u32 slot;int rc=role_image_source_find(8,&slot);if(rc)return rc;
+    struct mos_object_id raw_object;u64 raw_bytes;
+    rc=role_image_source_acquire(slot,&raw_object,&raw_bytes);if(rc)return rc;
+    if(raw_bytes!=strata_data_source.raw_bytes)return -EINVAL;
+    const void *raw=mos_owner_ram_address(raw_object,raw_bytes);if(!raw)return -EINVAL;
+    struct mos_strata_disk *disk;rc=mos_strata_disk_open("vda",&disk);if(rc)return rc;
+    if(mos_strata_disk_bytes(disk)!=offload_source->capacity)return -EINVAL;
+    const struct mos_disk_extent *extents=(const void *)((const u8 *)offload_source+offload_source->extents_offset);
+    rc=mos_offload_image_bind_view(disk,1,extents,offload_source->extents);if(rc)return rc;
+    /* Qualification metadata is retained on an unknown fence. Actual model
+     * callers supply their own arrays; this is not a model residency table. */
+    static struct mos_program_resident banks[MOS_STRATA_DATA_BANKS];
+    static struct mos_program_mapping maps[MOS_STRATA_DATA_MAPS];
+    struct mos_data_image instance={0};
+    rc=mos_data_image_start(&instance,&strata_data_source,raw,raw_bytes,7,banks,ARRAY_SIZE(banks),maps,ARRAY_SIZE(maps));if(rc)return rc;
+    do{rc=mos_data_image_poll(&instance);if(!rc)role_pause();}while(!rc);
+    if(rc!=1 || instance.initialized_bytes!=strata_data_source.initialized_bytes)return rc<0?rc:-EIO;
+    u64 root;u32 root_tier;rc=m3_gpu_root(&root,&root_tier);if(rc)return rc;
+    u64 total=0,initialized=instance.initialized_bytes,cpu_ops=instance.cpu_ops,moves=instance.move_ops;u32 checked=0;
+    for(unsigned n=0;n<ARRAY_SIZE(banks);n++)total+=strata_data_banks[n].bytes;
+    for(unsigned n=0;n<ARRAY_SIZE(maps);n++) {
+        const struct mos_program_alias *a=&strata_data_aliases[n];u64 physical,bytes;u32 tier;
+        rc=mos_role_object_location(banks[a->bank].object,&physical,&bytes,&tier);if(rc)return rc;
+        if(tier || bytes!=strata_data_banks[a->bank].bytes)return -EINVAL;
+        for(unsigned tail=0;tail<2;tail++) {
+            u64 offset=tail?bytes-4096:0,actual;u32 aperture;
+            rc=m3_gpu_translate(root,root_tier,a->va+offset,&actual,&aperture);if(rc)return rc;
+            if(aperture || actual!=physical+offset)return -EILSEQ;checked++;
+        }
+    }
+    u64 before=mos_role_memory_free_bytes();
+    do{rc=mos_data_image_retire(&instance);if(!rc)role_pause();}while(!rc);
+    if(rc!=1 || mos_role_memory_free_bytes()-before!=total)return rc<0?rc:-EIO;
+    for(unsigned n=0;n<ARRAY_SIZE(maps);n++)if(maps[n].lease||maps[n].ticket)return -EIO;
+    for(unsigned n=0;n<ARRAY_SIZE(banks);n++)if(banks[n].allocated)return -EIO;
+    rc=mos_offload_image_unbind();if(rc)return rc;mos_strata_disk_close(disk);
+    rc=role_image_source_put(slot);if(rc)return rc;
+    rc=role_image_source_release(slot);if(rc)return rc;
+    pr_info("ROLE_STRATA_DATA_IMAGE_PASS objects=%u aliases=%u initialized_bytes=%llu backing_bytes=%llu translations=%u cpu_ops=%llu move_ops=%llu max_copy=65536 raw_crc=1 all_maps_fenced=1 retired_bytes=%llu model_forward=0\n",
+        MOS_STRATA_DATA_BANKS,MOS_STRATA_DATA_MAPS,initialized,total,checked,cpu_ops,moves,total);
 #endif
     return 0;
 }

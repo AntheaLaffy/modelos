@@ -6,4 +6,6 @@
 pub const OBJECTS: usize = 4096;
 pub const RANGES: usize = 8192;
 pub const TABLES: usize = 4096;
-pub const MAPPINGS: usize = 128;
+//389 fresh Flash views +20 program banks + serving/private objects.
+//Metadata only; actual RAM, VRAM, page tables and VA leases still admit each object.
+pub const MAPPINGS: usize = 512;

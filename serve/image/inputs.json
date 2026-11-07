@@ -19,5 +19,8 @@
   },
   "offload_programs": {
     "directory": "/workspaces/modelos/assets/qwen38-iq3s-program-banks-r2"
+  },
+  "offload_data": {
+    "manifest": "/workspaces/core/fresh-data-logical-r1.json"
   }
 }
