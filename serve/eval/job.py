@@ -8,6 +8,7 @@ import http.client
 import importlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -253,6 +254,14 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 r["admission_rejection"] = importlib.import_module(
                     "serve.gpu-native.gpu"
                 ).admission_check(vm, ORACLE.cases)
+            r["image_ram"] = [
+                dict(physical=int(p, 16), bytes=int(n), reserved=bool(int(reserved)))
+                for p, n, reserved in re.findall(
+                    r"ROLE_IMAGE_RAM physical=0x([0-9a-f]+) bytes=(\d+) reserved=([01]) e820_ram=1", log
+                )
+            ]
+            for physical, size in [(0x40000000, 512 << 20), (0x400000000, 2 << 30)]:
+                assert dict(physical=physical, bytes=size, reserved=True) in r["image_ram"], "Missing fixed bring-up RAM reservation"
             r["qemu_to_ready_s"] = (ready - r["qemu_start_monotonic_ns"]) / 1e9
             r["resume_to_ready_s"] = (ready - r["resume_monotonic_ns"]) / 1e9
             cases = (
@@ -599,7 +608,8 @@ def enqueue(job, inputs, wait, commit):
         names += ["serve/training/reference.py", "serve/training/job.py",
                   "serve/training/recipe.json", "serve/training/text.txt",
                   "serve/eval/baselines.py"]
-    if inputs.get("native_kernel"):
+    native_inputs = inputs.get("native_kernel", {})
+    if native_inputs or inputs.get("build", {}).get("source_native"):
         names += [
             "serve/gpu-native/gpu.py",
             "serve/gpu-native/fixtures.py",
@@ -610,9 +620,9 @@ def enqueue(job, inputs, wait, commit):
             "serve/kernels/capture-elf.h",
             "serve/eval/baselines.py",
         ]
-        if inputs["native_kernel"].get("attention_inventory"):
+        if native_inputs.get("attention_inventory"):
             names += ["serve/gpu-native/attention_inventory.py"]
-        if inputs["native_kernel"].get("linear_check"):
+        if native_inputs.get("linear_check"):
             # The component's compiled binding records every actual Rust
             # builder source, and checks those identities in the stock guest.
             names += list(importlib.import_module("serve.gpu-native.linear_check").sources())

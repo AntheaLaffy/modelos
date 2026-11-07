@@ -64,7 +64,7 @@ static int claim(u64 p, u64 bytes, bool resident) {
     claims[claim_count++] = (typeof(claims[0])){p, p + bytes};
     int rc = resident ? mos_role_memory_import(p, bytes, 4) : 0;
     if (!rc)
-        pr_info("ROLE_IMAGE_RAM physical=%#llx bytes=%llu reserved=%u e820_ram=1\n",
+        pr_info("ROLE_IMAGE_RAM physical=0x%llx bytes=%llu reserved=%u e820_ram=1\n",
                 p, bytes, resident);
     return rc;
 }

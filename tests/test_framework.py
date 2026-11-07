@@ -453,15 +453,19 @@ except BlockingIOError:sys.exit(7)
             self.assertIn("PYTHONDONTWRITEBYTECODE=1", script)
 
     def test_native_source_oracle_dependencies_are_in_the_frozen_job(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            inputs = dict(native_kernel=dict(rotary_oracle=True))
-            with patch.object(job.subprocess, "call", return_value=0):
-                self.assertEqual(job.enqueue(root, inputs, True, "fixture"), 0)
-            frozen = json.loads((root / "inputs.json").read_text())
-            for name in ["serve/gpu-native/model_oracle.py", "serve/eval/baselines.py"]:
-                self.assertIn(name, frozen["source_sha256"])
-                self.assertEqual(job.digest(root / "source" / name), frozen["source_sha256"][name])
+        for inputs in [dict(native_kernel=dict(rotary_oracle=True)), dict(build=dict(source_native=True))]:
+            with self.subTest(inputs=inputs), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                with patch.object(job.subprocess, "call", return_value=0):
+                    self.assertEqual(job.enqueue(root, inputs, True, "fixture"), 0)
+                frozen = json.loads((root / "inputs.json").read_text())
+                for name in ["serve/gpu-native/gpu.py", "serve/gpu-native/model_oracle.py", "serve/eval/baselines.py"]:
+                    self.assertIn(name, frozen["source_sha256"])
+                    self.assertEqual(job.digest(root / "source" / name), frozen["source_sha256"][name])
+                subprocess.run(
+                    [sys.executable, "-c", "import importlib; importlib.import_module('serve.gpu-native.gpu')"],
+                    cwd=root / "source", check=True,
+                )
 
     def test_source_cuda_rotary_input_requires_exact_recipe_extent_and_bytes(self):
         from serve.image import native_rotary
