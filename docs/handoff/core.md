@@ -314,3 +314,24 @@ The chain waits for disk headroom before every large-output phase; no
 additional own GPU job is queued. Original source pack/assets remain.
 Programs/scratch/captured banks and the singleton SERVICE still prevent
 claiming full eviction or many models. Full IQ3S forward remains open.
+
+
+### Disk-resource stop after successful parking build
+
+Canonical parking build completed with gpu_placement_steps=True; receipt
+`/workspaces/core/build/build-done.json`. Full unit at0c1a3d06 passed.
+Concurrent outputs then lowered workspace free to75.82GB. The core controller
+interrupted ONLY its own CPU guest admission for core-parking-cpu-r2, which
+recorded KeyboardInterrupt and removed4497956864 owned snapshot bytes.
+No core GPU submission followed. This is an external resource stop, not an
+observed code assertion. Failed raw receipt is indexed; diagnostic intent is
+`/workspaces/core/parking-r2-external-disk-stop.json`.
+
+Free recovered to80.31GB, leaving insufficient headroom for another4.5GB
+snapshot and original-worker diagnostics. Core has reclaimed every confirmed
+own superseded/failed Image plus obsolete compiled intermediates; other lanes
+must reclaim their own old Images/outputs before core resumes. Preserve the
+current successful build and immutable model inputs; if runtime code has not
+changed, resume at CPU with a fresh job name, then one GPU, without generating
+another identical4.36GB Image. Complete CPU/GPU parking qualification remains
+required. Do not mark M5 complete.
