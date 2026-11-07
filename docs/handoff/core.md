@@ -120,3 +120,21 @@ Strict GPU-memory Clippy also passes. The new12GiB mapping/move test uses simula
 copy completion; no physical VRAM capacity or GPU numerical result follows from it.
 The next queued real-pack gate must require the actual2MiB weight-mapping receipt,
 padded owned size, both relocation directions and the existing exact token/text gates.
+
+
+### Large weight mapping qualified on GPU
+
+`core-m5-large-objects-r1` PASS at source `b02c5f59`. Actual2097152-byte
+weight granules and1214251008 owned weight bytes passed seven serving
+relocations, including RAM and VRAM directions. Each move had actual CAB5
+and MMU fences,8192 sampled bytes and4096 guard bytes. This configuration
+shares captured KV between paths; it does not add a large-KV move result.
+Native retained16644 plus243 uncaptured tokens/final texts passed, as did
+canonical captured/native16644 each. Original-pack routed experts still
+show two activations/two resident hits with exact production output.
+Evidence: that job's `done.json`, `native-context/done.json`, `memory.json`
+and `process-rss.jsonl`. Indexed under conformance.6637 watchdog samples:
+host78761984B, whole-tree34678226944B. No kernel cgroup memory limit is claimed.
+Cleanup released4503838720 exclusive allocated snapshot bytes and retained
+original pack. The12GiB bank check remains metadata simulation; no larger
+physical arena has been admitted. Full IQ3S forward and multiple models remain open.
