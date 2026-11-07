@@ -455,7 +455,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 import importlib
 
                 native = importlib.import_module("serve.gpu-native.gpu")
-                r["native_output"] = native.collect(vm)
+                r["native_output"] = native.collect(vm, boot["native_kernel"])
             r["pass_"] = True
     except BaseException as error:
         r["error"] = repr(error)
@@ -697,6 +697,7 @@ def enqueue(job, inputs, wait, commit):
         names += [
             "serve/gpu-native/gpu.py",
             "serve/gpu-native/fixtures.py",
+            "serve/training/backward.py",
             "serve/gpu-native/model_oracle.py",
             "serve/gpu-native/matmul_inventory.py",
             "serve/image/native_numerics.py",

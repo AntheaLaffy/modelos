@@ -214,7 +214,7 @@ def prepare_argmax(root, compiled):
     return validate(root)
 
 
-def cuda_component(root, m, api, parameters, tag):
+def cuda_component(root, m, api, parameters, tag, *, compare_reference=None):
     pointers = {}
     try:
         for name, b in m["buffers"].items():
@@ -276,11 +276,13 @@ def cuda_component(root, m, api, parameters, tag):
         sentinel = bytes([guard["guard_byte"]])
         if out.raw[:lo] != sentinel * lo or out.raw[hi:] != sentinel * (len(out.raw) - hi):
             raise AssertionError("CUDA " + tag + " output guard changed")
-        if payload != (root / m["buffers"]["reference"]["file"]).read_bytes():
+        reference = (root / m["buffers"]["reference"]["file"]).read_bytes()
+        comparison = compare_reference(payload, reference) if compare_reference else None
+        if compare_reference is None and payload != reference:
             raise AssertionError("CUDA " + tag + " differs from independent CPU reference")
         path = root / ("cuda-" + tag + "-output.bin")
         path.write_bytes(payload)
-        return dict(pass_=True, guards_exact=True, cpu_exact=True, shape=m['shape'], output_bytes=len(payload))
+        return dict(pass_=True, guards_exact=True, cpu_exact=compare_reference is None, reference_comparison=comparison, shape=m['shape'], output_bytes=len(payload))
     finally:
         for pointer in pointers.values():
             api("cuMemFree_v2", [C.c_uint64], pointer)
@@ -322,6 +324,9 @@ def validate(root):
                 path.parent != root or path.stat().st_size != b['bytes']
             ):
                 raise ValueError("Changed argmax fixture buffer: " + name)
+    if "training_backward" in manifest:
+        from serve.training.backward import validate as validate_backward
+        validate_backward(root, manifest)
     return manifest
 
 
@@ -441,6 +446,10 @@ def cuda_oracle(root):
                 ],
                 "argmax",
             )
+        if "training_backward" in m:
+            import sys
+            from serve.training import backward
+            result["training_backward"] = backward.cuda(root, m, api, sys.modules[__name__])
     finally:
         for pointer in pointers.values():
             api("cuMemFree_v2", [C.c_uint64], pointer)
@@ -506,6 +515,11 @@ def emit_header(root, affine, output):
             "static const struct native_input m6_argmax_inputs[]={{m6_argmax_input,sizeof(m6_argmax_input)}};"
         )
         lines.append("static const u32 m6_argmax_shape[]={9,151936};")
+    training_cases = []
+    if "training_backward" in m:
+        from serve.training.backward import emit_header as emit_backward
+        training_cases = emit_backward(root, m, lines)
+    lines.append("#define M6_FIXTURE_RESULT_SLOTS " + str(5 + len(training_cases)))
     lines.append("#define M6_FIXTURE_MAX_OBJECTS " + str(max(7,6 + len(inputs))))
     lines.append("#define M6_FIXTURE_MAX_ARGS " + str(max(4, len(m["arguments"]))))
     lines.append("static const struct native_case native_cases[]={")
@@ -554,6 +568,12 @@ def emit_header(root, affine, output):
             + json.dumps(str(root / a["cubin"]))
             + ",{9,1,1},{256,1,1},0,m6_argmax_inputs,1,NULL,4,128,72,4,m6_argmax_shape},"
         )
+    for case in training_cases:
+        slot = case["slot"]
+        lines.append("{m6_wmma_cubin,sizeof(m6_wmma_cubin)," + json.dumps(case["entry"]) + "," +
+                     json.dumps(str(root / case["cubin"])) + ",{8," + str(case["grid"][1]) +
+                     ",1},{32,1,1},16896,m7_inputs_" + str(slot) + ",2,NULL,1,128," +
+                     str(case["output_payload"]["bytes"]) + ",2,m7_shape_" + str(slot) + "," + str(slot) + "},")
     lines.append("};")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text("\n".join(lines) + "\n")

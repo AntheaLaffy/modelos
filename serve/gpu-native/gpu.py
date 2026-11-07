@@ -554,7 +554,7 @@ def replay(job, config, oracle_result, cold=False):
                     raise AssertionError("Fresh inherited channel receipt missing")
                 if "M6_NATIVE_CHAIN_PASS kernels=1 copies=1 releases=2 posts=1 gpu_wait=1" not in log:
                     raise AssertionError("GPU-ordered kernel/copy stream gate missing")
-                collect(vm)
+                collect(vm, config)
                 result["components"] = compare(log, config, oracle_result, output_dir=root)
                 if (
                     "M6_NATIVE_DMA_PASS bytes=20480 payload=12345 guard=37 transfers=3 releases=3 retired=1 virtual=1"
@@ -912,7 +912,7 @@ def oracle(job, config):
         shutil.rmtree(root / "init-root", ignore_errors=True)
 
 
-def collect(vm):
+def collect(vm, config=None):
     """Read immutable, fenced receipt bytes after requests/idle accounting.
 
     The compute outputs, mappings and channel have already retired. Only the
@@ -925,13 +925,18 @@ def collect(vm):
     )
     if not records:
         return None  # historical serial-byte fixtures remain readable
+    allowed = {1: 65536, 2: 65536, 3: 65536, 4: 65536}
+    if config is not None:
+        manifest = fixture_module().validate(Path(config["bundle"]))
+        for case in manifest.get("training_backward", {}).get("cases", []):
+            allowed[case["slot"]] = case["buffers"]["output"]["bytes"]
     outputs = {}
     for kind, physical, size in records:
         kind, physical, size = int(kind), int(physical, 16), int(size)
         if (
-            kind not in (1, 2, 3, 4)
+            kind not in allowed
             or str(kind) in outputs
-            or not 0 < size <= 65536
+            or not 0 < size <= allowed.get(kind, 0)
             or physical < 0x100000
             or physical + size > 0x40000000
         ):
@@ -1055,4 +1060,8 @@ def compare(log, config, oracle_result, output_dir=None):
         )
         result["argmax"]["shape"] = manifest["argmax"]["shape"]
         result["argmax"]["cpu_exact"] = True
+    if "training_backward" in manifest:
+        from serve.training.backward import compare as compare_backward
+        result["training_backward"] = compare_backward(Path(config["bundle"]), manifest,
+                                                       oracle_result["training_backward"], output_dir)
     return result

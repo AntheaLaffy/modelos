@@ -15,6 +15,7 @@ struct native_case {
     const struct native_input *inputs; u32 input_count;
     const struct native_argument *args; u32 argc, guard, output_bytes, kind;
     const u32 *shape;
+    u32 result_slot;
 };
 #include "native-fixture-data.h"
 
@@ -35,8 +36,8 @@ struct native_run {
  * Preserve bytes after the GPU objects have retired, so the shared launcher
  * can read them through QMP after the timed requests instead of boot-time
  * per-character serial output. No GPU fence or exact comparison is omitted. */
-static struct mos_object_id native_results[5];
-static bool native_result_live[5];
+static struct mos_object_id native_results[M6_FIXTURE_RESULT_SLOTS];
+static bool native_result_live[M6_FIXTURE_RESULT_SLOTS];
 static int map_wait(u64 ticket) {
     u64 end = role_now_ns() + 5ULL * 1000000000;
     for (;;) {
@@ -194,6 +195,7 @@ static void native_failure_status(const struct native_run *r) {
 }
 static int run_case(struct native_run *r, const struct native_case *c) {
     u64 start = role_now_ns(), allocated, packed, uploaded, executed;
+    const u32 result_slot = c->result_slot ? c->result_slot : c->kind;
     struct mos_native_prepared p;
     int rc = mos_native_requirements(c->cubin, c->cubin_bytes, (const u8 *)c->entry,
                                      strlen(c->entry), &p);
@@ -358,14 +360,14 @@ static int run_case(struct native_run *r, const struct native_case *c) {
         if (chain) pr_info("M6_NATIVE_CHAIN_PASS kernels=1 copies=1 releases=2 posts=1 gpu_wait=1\n");
     } else {
         unsigned total = c->guard * 2 + c->output_bytes;
-        const char *tag = c->kind == 4 ? "M6_NATIVE_ARGMAX" : c->kind == 2 ? "M6_NATIVE_WMMA" : "M6_NATIVE_STAGE2";
+        const char *tag = c->result_slot ? "M7_NATIVE_BACKWARD" : c->kind == 4 ? "M6_NATIVE_ARGMAX" : c->kind == 2 ? "M6_NATIVE_WMMA" : "M6_NATIVE_STAGE2";
         pr_info("%s_BEGIN bytes=%u cubin=%s\n", tag, total, c->source);
-        if (c->kind >= ARRAY_SIZE(native_results) || native_result_live[c->kind] || total > 65536)
+        if (result_slot >= ARRAY_SIZE(native_results) || native_result_live[result_slot] || total > 65536)
             return -EINVAL;
-        rc = mos_role_ram_alloc(0, ALIGN(total, 4096), 4096, &native_results[c->kind]);
+        rc = mos_role_ram_alloc(0, ALIGN(total, 4096), 4096, &native_results[result_slot]);
         if (rc) return rc;
         u64 physical, capacity; u32 tier;
-        rc = mos_role_object_location(native_results[c->kind], &physical, &capacity, &tier);
+        rc = mos_role_object_location(native_results[result_slot], &physical, &capacity, &tier);
         if (rc) return rc;
         /* Frozen Q35 RAM below the producer's 1-GiB boot arena, never MMIO.
          * The host applies this same bound before issuing pmemsave. */
@@ -373,9 +375,9 @@ static int run_case(struct native_run *r, const struct native_case *c) {
             total > 0x40000000-physical) return -EINVAL;
         memcpy(role_va(physical), data, total);
         wmb();
-        native_result_live[c->kind] = true;
+        native_result_live[result_slot] = true;
         pr_info("M6_NATIVE_RESULT kind=%u physical=%llx bytes=%u retained_ram=1\n",
-                c->kind, physical, total);
+                result_slot, physical, total);
         pr_info("%s_END release=%u expected=%u\n", tag, *release, launch.release_value);
     }
     /* Every Op has completed. Retire mappings only through their MMU fences;
