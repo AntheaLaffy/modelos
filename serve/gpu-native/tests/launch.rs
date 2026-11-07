@@ -203,11 +203,21 @@ fn local_storage_requires_real_capacity_before_any_qmd_publication() {
 fn dependent_compute_chain_keeps_only_the_tail_completion_and_rejects_bad_links() {
     use modelos_gpu_native::{ffi::mos_native_chain_qmd, launch::chain};
     let mut launch = Launch {
-        program: 0x4200000000, code_bytes: 640, registers: 24,
-        shared_bytes: 1024, local_bytes: 0, grid: [37, 1, 1], block: [64, 1, 1],
-        constants: [ConstantBank::default(); 8], release_address: 0x4300000000, release_value: 17,
+        program: 0x4200000000,
+        code_bytes: 640,
+        registers: 24,
+        shared_bytes: 1024,
+        local_bytes: 0,
+        grid: [37, 1, 1],
+        block: [64, 1, 1],
+        constants: [ConstantBank::default(); 8],
+        release_address: 0x4300000000,
+        release_value: 17,
     };
-    launch.constants[0] = ConstantBank { address: 0x4400000000, bytes: 1024 };
+    launch.constants[0] = ConstantBank {
+        address: 0x4400000000,
+        bytes: 1024,
+    };
     let original = qmd(&launch).unwrap();
     let mut producer = original;
     chain(&mut producer, 0x4500000800).unwrap();
@@ -230,11 +240,28 @@ fn dependent_compute_chain_keeps_only_the_tail_completion_and_rejects_bad_links(
         assert!(chain(&mut invalid, address).is_err());
         assert_eq!(invalid, original);
     }
-    for mut invalid in [producer, { let mut x=original; x[14]=0; x },
-                        { let mut x=original; x[9]&=!1; x }] {
+    for mut invalid in [
+        producer,
+        {
+            let mut x = original;
+            x[14] = 0;
+            x
+        },
+        {
+            let mut x = original;
+            x[9] &= !1;
+            x
+        },
+    ] {
         let before = invalid;
-        assert_ne!(unsafe { mos_native_chain_qmd(invalid.as_mut_ptr(), 0x4500001800) }, 0);
+        assert_ne!(
+            unsafe { mos_native_chain_qmd(invalid.as_mut_ptr(), 0x4500001800) },
+            0
+        );
         assert_eq!(invalid, before);
     }
-    assert_ne!(unsafe { mos_native_chain_qmd(core::ptr::null_mut(), 0x4500000800) }, 0);
+    assert_ne!(
+        unsafe { mos_native_chain_qmd(core::ptr::null_mut(), 0x4500000800) },
+        0
+    );
 }

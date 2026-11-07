@@ -155,7 +155,9 @@ fn qmd_bound(launch: &Launch, local_capacity: u32) -> Result<[u32; 96]> {
 /// SYS release; copy-engine/CPU consumers must wait for that actual tail.
 /// Both descriptors and all their backing remain leased until that release.
 pub fn chain(qmd: &mut [u32; 96], consumer: u64) -> Result<()> {
-    if consumer == 0 || consumer & 255 != 0 || consumer >= 1 << 40
+    if consumer == 0
+        || consumer & 255 != 0
+        || consumer >= 1 << 40
         || (qmd[14] >> 20) & 15 != 5
         || qmd[10] & ((1 << 16) | (1 << 24)) != 0
         || qmd[9] & 1 == 0
