@@ -15,11 +15,11 @@ struct mos_native_forward {
     struct mos_native_layer layers[28];
 };
 /* Fixed rank8/alpha16. Owner-held padded A[128,1024], B[width,128].
- * All operands remain leased through the final GPU fence; zero is initialized.
+ * All operands remain leased through the final GPU fence; compiled rows=64.
  * New entry below leaves the serving Forward descriptor and entry unchanged. */
 struct mos_native_lora_layer { u64 a_q,b_q,a_v,b_v; };
 struct mos_native_lora {
-    u64 partial,z,delta,packed,updated,zero;
+    u64 partial,z,delta;
     struct mos_native_lora_layer layers[28];
 };
 enum mos_native_role { MOS_NATIVE_EMBEDDING_ROLE,MOS_NATIVE_RMS_ROLE,MOS_NATIVE_GEMM_ROLE,
@@ -28,7 +28,7 @@ enum mos_native_role { MOS_NATIVE_EMBEDDING_ROLE,MOS_NATIVE_RMS_ROLE,MOS_NATIVE_
     MOS_NATIVE_METADATA_ROLE,MOS_NATIVE_ARGMAX_ROLE,MOS_NATIVE_CAST_ROLE,MOS_NATIVE_PREFILL_ROLE,
     MOS_NATIVE_PREFILL_QKV_ROLE,MOS_NATIVE_PREFILL_OUTPUT_ROLE,MOS_NATIVE_PREFILL_GATE_UP_ROLE,MOS_NATIVE_PREFILL_DOWN_ROLE,
     MOS_NATIVE_GEMV_ROLE,MOS_NATIVE_WMMA32_K128_ROLE,MOS_NATIVE_WMMA32_K64_ROLE,MOS_NATIVE_WMMA16_STAGE1_ROLE,
-    MOS_NATIVE_T64_K32_S6_ROLE,MOS_NATIVE_T128X64_K64_ROLE,MOS_NATIVE_T128X64_K32_ROLE,MOS_NATIVE_T64X128_K64_ROLE,MOS_NATIVE_T128X256_K32_ROLE,MOS_NATIVE_LORA_ADD_ROLE };
+    MOS_NATIVE_T64_K32_S6_ROLE,MOS_NATIVE_T128X64_K64_ROLE,MOS_NATIVE_T128X64_K32_ROLE,MOS_NATIVE_T64X128_K64_ROLE,MOS_NATIVE_T128X256_K32_ROLE,MOS_NATIVE_LORA_ADD_Q_ROLE,MOS_NATIVE_LORA_ADD_V_ROLE };
 struct mos_native_model_op {
     u32 kind,role,grid[3],block[3],shared,parameter_bytes;
     u64 source,destination;
@@ -44,7 +44,7 @@ struct mos_native_model_op {
 int mos_native_model_forward(const struct mos_native_forward *,const u32 *,size_t,
                             void *,int (*emit)(void *,const struct mos_native_model_op *));
 /* outputs is selected logits, while forward.outputs is causal Request count.
- * Programs include lora_scale_add from the qualified TorchInductor binary. */
+ * Programs include lora_add_q/v from the stock-qualified TorchInductor binaries. */
 int mos_native_model_lora_forward(const struct mos_native_forward *,const struct mos_native_lora *,
                                  const u32 *,size_t,void *,int (*emit)(void *,const struct mos_native_model_op *));
 #endif

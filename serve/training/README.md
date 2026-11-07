@@ -349,3 +349,11 @@ projection and delta bytes are checked independently. The v call consumes
 the actual fenced q output. Full guarded QKV receipts require byte-exact
 native/CUDA output, the unchanged PyTorch gate and compute/MMU retirement.
 This candidate does not activate the combined training forward.
+
+The source forward LoRA entry now uses the learned strided in-place ABI
+directly: QKV and delta pointers plus the same QKV output pointer. It removes
+all adapter gather/scatter/zero copies and their staging buffers. The two
+compiled programs specialize the fixed 64-row recipe; other row counts are
+rejected before staging. Causal Request count and all-token logits remain
+separate. Host composition and native component gates do not qualify the
+combined forward until its owner binds and runs the new programs.

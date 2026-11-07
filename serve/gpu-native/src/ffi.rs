@@ -1015,7 +1015,7 @@ pub unsafe extern "C" fn mos_native_model_forward(
 }
 /// # Safety
 /// Same private staging contract as mos_native_model_forward. The caller also
-/// owns/validates every adapter and scratch extent and its initialized zeros.
+/// owns/validates every adapter and scratch extent for the fixed64-row kernels.
 /// `outputs` counts selected logits; forward.outputs remains causal Requests.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_model_lora_forward(

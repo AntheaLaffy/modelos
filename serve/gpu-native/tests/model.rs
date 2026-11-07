@@ -528,9 +528,6 @@ fn adapters() -> Lora {
         partial: next(),
         z: next(),
         delta: next(),
-        packed: next(),
-        updated: next(),
-        zero: next(),
         layers: core::array::from_fn(|_| LoraLayer {
             a_q: next(),
             b_q: next(),
@@ -547,45 +544,39 @@ fn training_lora_precedes_qk_and_selects_all_rows_of_one_causal_request() {
     assert_eq!(f.build(&rows, |_| Ok(())), Err(Error::Invalid));
     let mut adds = 0;
     let mut layers = 0;
-    let mut scattered = 0;
     f.build_with_lora(&rows, Some(&lora), |op| {
         match op {
-            Op::Kernel(k) if k.role == Role::LoraAdd => {
+            Op::Kernel(k) if matches!(k.role, Role::LoraAddQ | Role::LoraAddV) => {
                 adds += 1;
                 assert_eq!(k.grid, [128, 1, 1]);
                 assert_eq!(k.block, [128, 1, 1]);
-                assert_eq!(wide(k.parameters, 0), lora.packed);
-                assert_eq!(wide(k.parameters, 8), lora.updated);
-                assert_eq!(word(k.parameters, 16), 131072);
-                assert_eq!(wide(k.parameters, 24), 0);
+                assert_eq!(wide(k.parameters, 0), f.qkv);
+                assert_eq!(wide(k.parameters, 8), lora.delta);
+                assert_eq!(wide(k.parameters, 16), f.qkv);
+                assert_eq!(word(k.parameters, 24), if k.role==Role::LoraAddQ {131072} else {65536});
                 assert_eq!(wide(k.parameters, 32), 0);
+                assert_eq!(wide(k.parameters, 40), 0);
             }
             Op::Kernel(k) if k.role == Role::Qk => {
                 layers += 1;
                 assert_eq!(adds, 2 * layers);
             }
             Op::Kernel(k) if k.role == Role::Argmax => assert_eq!(k.grid[0], 64),
-            Op::Copy {
-                source,
-                destination,
-                bytes,
-            } if source >= lora.updated && source < lora.updated + 262144 => {
-                assert!(destination >= f.qkv && destination < f.qkv + 64 * 8192);
-                assert!(bytes == 4096 || bytes == 2048);
-                scattered += 1;
+            Op::Copy { destination, .. } => {
+                assert!(destination < f.qkv || destination >= f.qkv+64*8192);
             }
             _ => {}
         }
         Ok(())
     })
     .unwrap();
-    assert_eq!((adds, layers, scattered), (56, 28, 56 * 64));
+    assert_eq!((adds, layers), (56, 28));
 }
 #[test]
 fn training_lora_rejects_aliases_before_staging_and_propagates_sink_failure() {
     let f = forward(64, 1, 8);
     let mut lora = adapters();
-    lora.zero = lora.packed;
+    lora.z = lora.partial;
     let mut staged = 0;
     assert_eq!(
         f.build_with_lora(&[63], Some(&lora), |_| {

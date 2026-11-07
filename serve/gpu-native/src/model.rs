@@ -44,7 +44,8 @@ pub enum Role {
     Tensor128x64K32,
     Tensor64x128K64,
     Tensor128x256K32,
-    LoraAdd,
+    LoraAddQ,
+    LoraAddV,
 }
 impl Role {
     pub fn name(self) -> &'static str {
@@ -77,7 +78,8 @@ impl Role {
             Self::Tensor128x64K32 => "gemm_t128x64_k32",
             Self::Tensor64x128K64 => "gemm_t64x128_k64",
             Self::Tensor128x256K32 => "gemm_t128x256_k32",
-            Self::LoraAdd => "lora_scale_add",
+            Self::LoraAddQ => "lora_add_q",
+            Self::LoraAddV => "lora_add_v",
         }
     }
 }
@@ -111,23 +113,18 @@ pub struct Lora {
     pub partial: u64, // 64*128*8 BF16
     pub z: u64,       // 64*128 BF16
     pub delta: u64,   // 64*2048 BF16
-    pub packed: u64,  // 4*131072 BF16, private round staging
-    pub updated: u64, // 131072 BF16
-    pub zero: u64,    // initialized immutable 4*131072 BF16 zeros
     pub layers: [LoraLayer; 28],
 }
 impl Lora {
     fn validate(&self, rows: u32) -> Result<()> {
-        if rows == 0 || rows > 64 {
+        // These two source-compiled slice binaries have fixed64-row extents.
+        if rows != 64 {
             return Err(Error::Bounds);
         }
         let scratch = [
             (self.partial, 131072),
             (self.z, 16384),
             (self.delta, 262144),
-            (self.packed, 1048576),
-            (self.updated, 262144),
-            (self.zero, 1048576),
         ];
         let extent = |p: u64, bytes: u64| -> Result<()> {
             if p == 0 || p & 15 != 0 || p.checked_add(bytes).ok_or(Error::Bounds)? > 1 << 57 {
@@ -203,43 +200,14 @@ impl Lora {
                     emit(Role::SplitK, &p.parameters, p.grid, [32, 16, 1], 0, sink)?;
                 }
             }
-            sink(Op::Copy {
-                source: self.zero,
-                destination: self.packed,
-                bytes: 1048576,
-            })?;
-            for row in 0..f.rows as u64 {
-                sink(Op::Copy {
-                    source: f
-                        .qkv
-                        .checked_add(row * 8192 + offset)
-                        .ok_or(Error::Bounds)?,
-                    destination: self.packed + row * columns as u64 * 2,
-                    bytes: columns * 2,
-                })?;
-            }
-            sink(Op::Copy {
-                source: self.delta,
-                destination: self.packed + 262144,
-                bytes: f.rows * columns * 2,
-            })?;
-            // ABI of the qualified TorchInductor scale/add binary. Its extent
-            // and packed row stride are compiled constants, so always zero-pad.
-            let mut p = [0u8; 40];
-            p[..8].copy_from_slice(&self.packed.to_le_bytes());
-            p[8..16].copy_from_slice(&self.updated.to_le_bytes());
-            p[16..20].copy_from_slice(&131072u32.to_le_bytes());
-            emit(Role::LoraAdd, &p, [128, 1, 1], [128, 1, 1], 0, sink)?;
-            for row in 0..f.rows as u64 {
-                sink(Op::Copy {
-                    source: self.updated + row * columns as u64 * 2,
-                    destination: f
-                        .qkv
-                        .checked_add(row * 8192 + offset)
-                        .ok_or(Error::Bounds)?,
-                    bytes: columns * 2,
-                })?;
-            }
+            // Actual learned ABI: input QKV, delta, SAME output QKV,
+            // specialized element count and null global/profile scratch.
+            let mut p = [0u8; 48];
+            p[..8].copy_from_slice(&f.qkv.to_le_bytes());
+            p[8..16].copy_from_slice(&self.delta.to_le_bytes());
+            p[16..24].copy_from_slice(&f.qkv.to_le_bytes());
+            p[24..28].copy_from_slice(&(64 * columns).to_le_bytes());
+            emit(role, &p, [128, 1, 1], [128, 1, 1], 0, sink)?;
         }
         Ok(())
     }
