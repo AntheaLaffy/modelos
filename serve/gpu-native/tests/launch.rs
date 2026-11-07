@@ -223,11 +223,12 @@ fn dependent_compute_chain_keeps_only_the_tail_completion_and_rejects_bad_links(
     chain(&mut producer, 0x4500000800).unwrap();
     assert_eq!(field(&producer, 336, 1), 1);
     assert_eq!(field(&producer, 337, 3), 3); // invalidate, copy, schedule on completion
+    assert_eq!(field(&producer, 340, 1), 1); // prefetched descriptor, same completion dependency
     assert_eq!(field(&producer, 384, 32) << 8, 0x4500000800);
     assert_eq!(field(&producer, 288, 1), 0); // no intermediate CPU-looking release
     let mut expected = original;
     expected[9] &= !1;
-    expected[10] |= 7 << 16;
+    expected[10] |= (7 << 16) | (1 << 20);
     expected[12] = (0x4500000800u64 >> 8) as u32;
     assert_eq!(producer, expected); // geometry, bindings, CWD SYS ordering retained
     launch.release_value = 18;

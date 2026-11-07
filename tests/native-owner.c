@@ -148,7 +148,7 @@ int mos_native_qmd_reuse(const uint32_t *prototype,uint64_t bank0,uint32_t relea
 int mos_native_qmd_with_local(const struct mos_native_launch *l,const struct mos_native_local *m,uint32_t *q,uint8_t *b,size_t n){return mos_native_qmd(l,q,b,n);}
 int mos_native_local_pushbuffer(const struct mos_native_local *l,uint32_t *p){if(!compute_mock)return -EINVAL;memset(p,0,7*4);return 0;}
 int mos_native_pushbuffer_with_windows(uint64_t a,const struct mos_native_windows *w,uint32_t *p){if(!compute_mock)return -EINVAL;memset(p,0,14*4);return 0;}
-int mos_native_chain_qmd(uint32_t *q,uint64_t next,uint32_t *child,uint32_t system){assert(compute_mock && q[9]&1 && !(q[10]&(1U<<16)));q[9]&=~1U;q[10]|=7U<<16;q[12]=next>>8;child[14]&=~((1U<<28)|(1U<<29));if(!system)child[19]|=2U<<16;chained++;return 0;}
+int mos_native_chain_qmd(uint32_t *q,uint64_t next,uint32_t *child,uint32_t system){assert(compute_mock && q[9]&1 && !(q[10]&(1U<<16)));q[9]&=~1U;q[10]|=(7U<<16)|(1U<<20);q[12]=next>>8;child[14]&=~((1U<<28)|(1U<<29));if(!system)child[19]|=2U<<16;chained++;return 0;}
 int mos_native_post(struct mos_native_channel *c,uint64_t p,uint32_t n,uint32_t *release,uint32_t value,uint64_t *ticket){assert(c==&channel_model->channel);assert(n==17*copy_count+6*(copy_count-1));posts++;*ticket=1;return 0;}
 int mos_native_poll(struct mos_native_channel *c,uint64_t ticket){
     assert(ticket==1);

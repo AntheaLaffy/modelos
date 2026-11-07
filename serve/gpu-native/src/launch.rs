@@ -200,6 +200,10 @@ pub fn chain(qmd: &mut [u32; 96], consumer: u64) -> Result<()> {
     let mut next = *qmd;
     set(&mut next, 415, 384, consumer >> 8)?;
     set(&mut next, 339, 337, 3)?;
+    // All descriptors/banks were uploaded before the root. Permit hardware
+    // to fetch the consumer early; its scheduling still waits for completion.
+    // clcec0qmd.h DEPENDENT_QMD0_PREFETCH, not a relaxed data dependency.
+    set(&mut next, 340, 340, 1)?;
     set(&mut next, 336, 336, 1)?;
     set(&mut next, 288, 288, 0)?;
     *qmd = next;
