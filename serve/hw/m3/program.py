@@ -126,7 +126,12 @@ def import_capture(capture, directory, driver):
             (
                 (n, s)
                 for n, s in constants.get(value, [])
-                if ("_CTRL_CMD_" in n if prefix else "/class/" in s)
+                if (
+                    "_CTRL_CMD_" in n
+                    if prefix
+                    else (match := re.search(r"/class/cl([0-9a-fA-F]+)\.h#", s))
+                    and int(match[1], 16) == value
+                )
             ),
             (f"UNEXPLAINED_{value:x}", RPC_IMPL),
         )

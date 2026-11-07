@@ -80,6 +80,24 @@ class BringupProgram(unittest.TestCase):
         data = next(program.operations(self.output))[3]
         self.assertEqual(struct.unpack_from("<I", data, 12)[0], 104)
 
+    def test_rpc_class_names_do_not_confuse_method_offsets_with_class_ids(self):
+        header = self.driver / "src/common/sdk/nvidia/inc/class/clcec0.h"
+        header.parent.mkdir(parents=True)
+        header.write_text(
+            "#define UNRELATED_SET_OBJECT 0x0\n#define BLACKWELL_COMPUTE_B 0xCEC0\n"
+        )
+        for value in (0, 0xCEC0):
+            rpc = struct.pack("<12I", 1, 0x43505256, 48, 103, 0, 0, 7, 0, 1, 2, 3, value)
+            self.capture.write_bytes(program.OP.pack(5, len(rpc), 0x25, 0) + rpc)
+            manifest = program.import_capture(
+                self.capture, self.root / ("class-" + str(value)), self.driver
+            )
+            definition = next(iter(manifest["catalog"].values()))
+            self.assertNotIn("UNRELATED_SET_OBJECT", definition["name"])
+            self.assertEqual(definition["explained"], value == 0xCEC0)
+            self.assertIn("UNEXPLAINED_0" if value == 0 else "BLACKWELL_COMPUTE_B",
+                          definition["name"])
+
     def test_one_image_emits_named_boot_without_opening_recorded_plan(self):
         from serve.image.captured import prepare
 
