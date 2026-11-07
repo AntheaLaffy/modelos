@@ -1,0 +1,92 @@
+"""Named program encoding, input derivation and undecoded-field boundaries."""
+
+import json
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+
+from serve.hw.m3 import program
+
+
+class BringupProgram(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.driver = self.root / "driver"
+        path = self.driver / program.RPC_SOURCE
+        path.parent.mkdir(parents=True)
+        path.write_text("X(GSP, GSP_RM_ALLOC, 103)\n")
+        register = self.driver / "src/common/inc/swref/published/blackwell/gb100/dev_gsp.h"
+        register.parent.mkdir(parents=True)
+        register.write_text("#define NV_PGSP_MAILBOX 0x110040 /* RW-4R */\n")
+        self.capture = self.root / "captured.bin"
+        owner = struct.pack("<8Q", 1, 0x20000000, 4096, 0x4000000000, 4096, 1, 2, 3)
+        self.capture.write_bytes(
+            program.OP.pack(17, 0, 0x110040, 0)
+            + program.OP.pack(3, 16, program.DEFAULTS["sys_high"], 0)
+            + bytes(16)
+            + program.OP.pack(13, 4, program.DEFAULTS["sys_high"] + 16, 0)
+            + b"ABCD"
+            + program.OP.pack(18, 4, program.DEFAULTS["bar2"] + 0x90, 0)
+            + b"EFGH"
+            + program.OP.pack(29, len(owner), 0, 0)
+            + owner
+            + program.OP.pack(0, 0, 0, 0)
+        )
+        self.bundle = self.root / "named"
+        program.import_capture(self.capture, self.bundle, self.driver)
+        self.output = self.root / "generated.bin"
+
+    def test_complete_byte_equality_and_unexplained_count_without_capture(self):
+        expected = self.capture.read_bytes()
+        self.capture.unlink()
+        report = program.emit(self.bundle, self.output)
+        self.assertEqual(self.output.read_bytes(), expected)
+        self.assertTrue(report["baseline_equal"])
+        self.assertEqual((report["operations"], report["unexplained"]), (6, 1))
+
+    def test_bar_address_is_an_expression_and_hardware_inputs_reach_header(self):
+        header = self.root / "hardware.h"
+        new_bar = program.DEFAULTS["bar2"] + (1 << 30)
+        report = program.emit(
+            self.bundle,
+            self.output,
+            dict(bar2=new_bar, gpu_id=0x1234, vram_bytes=16 << 30, plan_base=0x240000000),
+            header,
+        )
+        self.assertFalse(report["baseline_equal"])
+        self.assertEqual(list(program.operations(self.output))[3][1], new_bar + 0x90)
+        self.assertIn("#define M3_GPU_DEVICE_ID 4660U", header.read_text())
+        self.assertIn("#define M3_VRAM_BYTES 17179869184ULL", header.read_text())
+
+    def test_opaque_pointer_and_firmware_changes_are_explicit_errors(self):
+        for parameters in [dict(sys_high=0x500000000), dict(firmware="other"), dict(vram_bytes=1)]:
+            with self.subTest(parameters=parameters), self.assertRaises(ValueError):
+                program.emit(self.bundle, self.output, parameters)
+
+    def test_rpc_header_is_generated_by_named_function(self):
+        rpc = struct.pack("<8I", 1, 0x43505256, 36, 103, 0, 0, 7, 0) + b"body"
+        self.capture.write_bytes(program.OP.pack(5, len(rpc), 0x25, 0) + rpc)
+        bundle = self.root / "rpc-program"
+        manifest = program.import_capture(self.capture, bundle, self.driver)
+        program.emit(bundle, self.output)
+        self.assertEqual(self.output.read_bytes(), self.capture.read_bytes())
+        key = next(iter(manifest["catalog"]))
+        self.assertIn("GSP_RM_ALLOC", key)
+        manifest["catalog"][key]["function"] = 104
+        (bundle / "program.json").write_text(json.dumps(manifest))
+        report = program.emit(bundle, self.output)
+        self.assertFalse(report["baseline_equal"])
+        data = next(program.operations(self.output))[3]
+        self.assertEqual(struct.unpack_from("<I", data, 12)[0], 104)
+
+    def test_changed_payload_and_truncation_are_rejected(self):
+        (self.bundle / "data.bin").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "Changed named program"):
+            program.emit(self.bundle, self.output)
+        self.capture.write_bytes(program.OP.pack(3, 4, 0, 0) + b"x")
+        with self.assertRaisesRegex(ValueError, "Truncated"):
+            list(program.operations(self.capture))
+        self.assertEqual(json.loads((self.bundle / "program.json").read_text())["version"], 1)

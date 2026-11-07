@@ -108,7 +108,9 @@ def main():
             check=True,
         )
         subprocess.run(
-            [sys.executable, "-m", "unittest", "tests.test_framework"], cwd=ROOT, check=True
+            [sys.executable, "-m", "unittest", "tests.test_framework", "tests.test_bringup"],
+            cwd=ROOT,
+            check=True,
         )
         result["pass_"] = True
     except BaseException as error:
