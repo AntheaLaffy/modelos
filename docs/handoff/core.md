@@ -1430,3 +1430,12 @@ Parser now follows the parked slot and its following release interval; unit
 case includes an intervening program source. Raw failed receipt is retained
 at /workspaces/modelos/jobs/core-program-image-gpu-r3/done.json. This is not
 a complete GPU-suite pass or full Flash forward.
+
+Fresh Tensor initialization now has a production per-Instance data-input
+state machine: exact nonoverlapping initialized spans, source1 logical pack
+Moves plus dependent CPU copies, raw/recorded-zero coordinator CPU Ops, at
+most64KiB per Op, gaps untouched. No whole expert cache/host-pack copy. Caller
+pins raw/descriptor/backing and existing source1 binding through fences;
+unknown publication retains operands/scratch. Allocation/VA visibility and
+kind8 raw-source canonical binding remain the next integration step. This
+new source is not yet included in the canonical Image or a full Flash graph.
