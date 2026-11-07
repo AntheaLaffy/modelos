@@ -643,3 +643,23 @@ inputs and rejected/failed retirement. This is host ownership evidence, not
 multiple model GPU arithmetic. Build/CPU/GPU qualification follows r5 in the
 single queue; no duplicate core job. FullIQ3S graph, load-driven expert placement,
 actual distinct-model activation and public per-model routing remain unfinished.
+
+
+### Instance registry full GPU qualification PASS
+
+`core-registry-gpu-r5` PASS, runtime7d8ab5fe, frozen framework1e3f0530.
+Canonical captured16644/native16644 exact IDs and final texts; source native
+16644 retained plus243 uncaptured; reloads and all33 private objects each
+parking direction pass. Full CPU-r5 and unit72 passed before it. Actual18
+public per-Instance exports remain in the final ELF. Host81956864B and whole
+34678509568B sampled RSS peaks; RSS watchdog fallback, no kernel cgroup limit.
+Owned4503838720B snapshot removed on normal completion; original inputs retained.
+This qualifies the default combined Image after registry integration; the
+factory remains key1 only, so it is not a distinct-model or complete M5 gate.
+
+Image reader ownership1eefa568 passed unit72.25510f19 preserves small generated
+input mtimes for real code-only disk reuse. Successor post-image-reader-r2.sh
+requires r5 PASS, runs latest unit and actual --code-only build, checks fixed
+input disk reuse/final18 exports, then full CPU/GPU in the same queue. Its
+all-outcome marker is /workspaces/core/post-image-reader-r2.exit; no duplicate
+GPU is queued by core. Current shared disk recovered above80GB on r5 cleanup.
