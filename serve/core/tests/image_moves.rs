@@ -23,7 +23,7 @@ mod offload {
             _: u64,
         ) -> Result<()> {
             run(arg);
-            if super::CPU_POST_REJECT { Err(modelos_core::Error::Engine) } else { Ok(()) }
+            Ok(())
         }
         fn done(&mut self, _: u32) -> Result<bool> {
             Ok(unsafe { super::CPU_DONE })
@@ -43,12 +43,14 @@ pub struct Used {
     result: i32,
 }
 static mut CPU_DONE: bool = true;
-static mut CPU_POST_REJECT: bool = false;
 #[no_mangle]
 #[allow(non_upper_case_globals)]
 pub static role_cpus: u32 = 20;
 unsafe extern "C" fn coordinator_count(arg: *mut c_void, first: u32) -> i32 {
     assert_eq!(first,0); *arg.cast::<u64>() += 1; 0
+}
+unsafe extern "C" fn coordinator_uncertain(arg: *mut c_void, first: u32) -> i32 {
+    assert_eq!(first,0); *arg.cast::<u64>() += 1; -117
 }
 static mut FLIGHT: Option<(u64, u32)> = None;
 static mut READY: bool = false;
@@ -332,11 +334,11 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         assert_eq!(mos_offload_coordinator_post(Some(coordinator_count),context,&mut ticket),0);
         assert_eq!(mos_offload_coordinator_poll(ticket),1);
         assert_eq!(cpu_value,3);
-        // A backend error may follow actual execution. Retain context/roles;
-        // neither a new callback nor a disk binding can reuse this port.
-        CPU_POST_REJECT=true;
-        assert_eq!(mos_offload_coordinator_post(Some(coordinator_count),context,&mut ticket),-117);
+        // A finished parent can report uncertain child ownership. Keep its
+        // context/roles, not an ordinary fenced callback error (-5).
+        assert_eq!(mos_offload_coordinator_post(Some(coordinator_uncertain),context,&mut ticket),0);
         assert!(ticket>0);
+        assert_eq!(mos_offload_coordinator_poll(ticket),-117);
         assert_eq!(cpu_value,4);
         assert_eq!(mos_offload_coordinator_poll(ticket),-117);
         assert_eq!(mos_offload_image_bind(core::ptr::dangling_mut()),-16);

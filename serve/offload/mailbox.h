@@ -16,6 +16,8 @@ int mos_offload_stop(void);
 int mos_offload_stopped(void);
 /* Owner-posted coordinator CPU Op, serialized with the Image Move->CPU port.
  * Inputs/workspace must already be pinned. No bridge reentry from the AP.
+ * A callback returns -117 for uncertain child ownership; other nonzero
+ * callback returns mean all children/outputs have fenced.
  * post returns0 with a unique ticket; -117 retains code/context and roles.
  * poll:0 pending,1 done,-5 fenced task failure,-116 foreign,-117 uncertain. */
 int mos_offload_coordinator_post(int (*task)(void *,mos_u32),void *,mos_u64 *ticket);

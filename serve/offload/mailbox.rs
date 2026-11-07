@@ -183,6 +183,12 @@ impl<P: Roles, const N: usize> Device for MailboxDevice<'_, P, N> {
             }
             // done's acquire fence publishes all kernel writes, not only result.
             let result = unsafe { (*self.slots[i].get()).result };
+            // The parent callback can finish while one of its child Ops has
+            // uncertain ownership. Keep its ticket/role and all descriptors.
+            if result == -117 {
+                self.poisoned = true;
+                return Err(Error::Quarantined);
+            }
             self.tickets[i] = None;
             return Ok(Some(Completion {
                 ticket,

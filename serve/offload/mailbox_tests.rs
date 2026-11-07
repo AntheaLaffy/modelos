@@ -57,6 +57,8 @@ unsafe extern "C" fn kernel(program: u64, args: u64, first: u32, count: u32) -> 
     *(args as *mut u32) += first + count;
     if program == 2 {
         -5
+    } else if program == 3 {
+        -117
     } else {
         0
     }
@@ -168,4 +170,23 @@ fn ambiguous_mailbox_errors_retain_slots_and_roles() {
         assert!(!d.is_drained());
         assert_eq!(d.resize(0, 2), Err(Error::Quarantined));
     }
+}
+
+#[test]
+fn uncertain_child_keeps_its_finished_parent_ticket_and_roles() {
+    let state = RefCell::new(State::default());
+    let slots = [UnsafeCell::new(Slot::new(kernel))];
+    let mut device = unsafe { MailboxDevice::new(Mock(&state), &slots, [1]).unwrap() };
+    device.resize(1, 1).unwrap();
+    let mut output = 0;
+    let ticket = Ticket { step: 42, op: 0 };
+    assert_eq!(device.post(ticket, &cpu(3, &mut output), &[]), Ok(Posted::Accepted));
+    finish(&state, 1);
+    assert_eq!(output, 3);
+    assert!(matches!(device.poll(), Err(Error::Quarantined)));
+    assert_eq!(device.tickets[0], Some(ticket));
+    assert!(!device.is_drained());
+    assert!(state.borrow().roles[1]);
+    assert_eq!(device.resize(0, 2), Err(Error::Quarantined));
+    assert!(matches!(device.poll(), Err(Error::Quarantined)));
 }
