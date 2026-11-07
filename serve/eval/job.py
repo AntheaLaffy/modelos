@@ -242,6 +242,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 ):
                     raise RuntimeError("Boot fault: " + log[-3000:])
                 time.sleep(0.01)
+            ready = time.monotonic_ns()
             vm.verify()
             assert vm.record["vhost_verified"]
             r["qemu_start_monotonic_ns"] = vm.record["qemu_start_monotonic_ns"]
@@ -252,6 +253,8 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 r["admission_rejection"] = importlib.import_module(
                     "serve.gpu-native.gpu"
                 ).admission_check(vm, ORACLE.cases)
+            r["qemu_to_ready_s"] = (ready - r["qemu_start_monotonic_ns"]) / 1e9
+            r["resume_to_ready_s"] = (ready - r["resume_monotonic_ns"]) / 1e9
             cases = (
                 [ORACLE.cases[0]] * 8
                 if cpu
@@ -658,8 +661,8 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, uefi
         "modelos-native-producer-v1", "modelos-captured-producer-v1"
     ):
         suite = "producer"
-    if (uefi or nvme) and suite != "cpu":
-        raise ValueError("Firmware/storage qualification is CPU-only")
+    if (uefi or nvme) and suite not in ("cpu", "gpu"):
+        raise ValueError("Firmware/storage qualification requires cpu or gpu")
     if not 0 <= loss <= 100:
         raise ValueError("loss must be a percentage")
     BASE.mkdir(parents=True, exist_ok=True)

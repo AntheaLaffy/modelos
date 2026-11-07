@@ -62,7 +62,11 @@ static int claim(u64 p, u64 bytes, bool resident) {
         if (p < claims[i].end && claims[i].start < p + bytes)
             return -EINVAL;
     claims[claim_count++] = (typeof(claims[0])){p, p + bytes};
-    return resident ? mos_role_memory_import(p, bytes, 4) : 0;
+    int rc = resident ? mos_role_memory_import(p, bytes, 4) : 0;
+    if (!rc)
+        pr_info("ROLE_IMAGE_RAM physical=%#llx bytes=%llu reserved=%u e820_ram=1\n",
+                p, bytes, resident);
+    return rc;
 }
 /* Only the boot owner drives this Step, between GPU protocol operations.
  * The payload is not visible to restore until its Move and CRC have fenced. */
