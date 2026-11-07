@@ -519,6 +519,9 @@ def run(job):
                     from serve.training.job import execute as training_reference
 
                     r["training_reference"] = training_reference(job, inputs["training_reference"])
+                if inputs.get("lifecycle"):
+                    from serve.eval.perf import execute as lifecycle_measure
+                    r["lifecycle"] = lifecycle_measure(job, inputs)
                 if suite == "perf":
                     from serve.eval.perf import execute
 
@@ -679,7 +682,7 @@ def enqueue(job, inputs, wait, commit):
         "tests/test_boundary.py",
         "serve/boot/disk.py",
     ]
-    if inputs.get("perf",{}).get("lifecycle"):
+    if (inputs.get("perf") or inputs.get("lifecycle",{})).get("lifecycle"):
         names += ["serve/eval/lifecycle.py","serve/eval/baselines.py"]
     if inputs.get("idle"):
         names.append("tests/idle.py")
@@ -975,6 +978,9 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             inputs["perf"] = freeze_perf(perf_config, owned_storage, job)
         if suite == "gpu" and config is not None:
             capabilities = json.loads(config.read_text())
+            lifecycle_config = capabilities.pop("lifecycle", None)
+            if lifecycle_config is not None:
+                inputs["lifecycle"] = freeze_perf(lifecycle_config, owned_storage, job)
             training_config = capabilities.pop("training_reference", None)
             if training_config is not None:
                 from serve.training.reference import freeze as freeze_training
@@ -996,7 +1002,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
                 native = importlib.import_module("serve.gpu-native.gpu")
                 inputs["native_kernel"] = native.freeze(native_config, owned_storage)
             if capabilities or (
-                native_config is None and offload_config is None and training_config is None
+                native_config is None and offload_config is None and training_config is None and lifecycle_config is None
             ):
                 inputs["capabilities"] = freeze_capabilities(capabilities, owned_storage, job)
         return enqueue(job, inputs, wait, r["repo_commit"])

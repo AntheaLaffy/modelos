@@ -47,3 +47,8 @@ arrival instrumentation supplies the first-token clock. No new launcher or
 GPU queue is introduced. Level2 disk, SGLang process restart, CRIU restore,
 idle resource/capacity and cold guests are subsequent adapter cells. This
 code has not yet supplied a Q3 measurement.
+
+The same adapter is also selected by the `lifecycle` capability of
+`./modelos test gpu`, so this lane's GPU work stays in that one queue. Its
+model directories and corpora go through the existing declared-input freezer;
+no separate runner or mutable broad-directory snapshot is used.

@@ -36,7 +36,7 @@ def served_model(base, cfg):
 
 def execute(job, inputs):
     """Take the GPU lock outside the disposable benchmark child, as for gates."""
-    config = inputs["perf"]
+    config = inputs.get("perf") or inputs["lifecycle"]
     verify(config)
     if config["engine"] != "modelos" and not config.get("payload"):
         import shutil
@@ -87,7 +87,7 @@ def guest(job):
     for signum in [signal.SIGTERM, signal.SIGINT, signal.SIGHUP]:
         signal.signal(signum, interrupted)
     inputs = json.loads((job / "inputs.json").read_text())
-    cfg = inputs["perf"]
+    cfg = inputs.get("perf") or inputs["lifecycle"]
     if (job / "perf-prepared.json").exists():
         cfg = dict(cfg, **json.loads((job / "perf-prepared.json").read_text()))
     result = dict(pass_=False, diagnostic=True)

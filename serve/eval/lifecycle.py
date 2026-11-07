@@ -28,7 +28,12 @@ def servers(job):
     from serve.eval.baselines import command
     from serve.eval.result import save
 
-    cfg = json.loads((job / "inputs.json").read_text())["perf"]["lifecycle"]
+    inputs = json.loads((job / "inputs.json").read_text())
+    cfg = (inputs.get("perf") or inputs["lifecycle"])["lifecycle"]
+    import importlib.metadata
+
+    if importlib.metadata.version("vllm") != "0.32.0":
+        raise ValueError("Lifecycle requires the plan's vLLM0.32.0")
     if cfg["engine"] != "vllm" or cfg["level"] != 1 or len(cfg["models"]) != 2:
         raise ValueError("This adapter currently covers vLLM level1 RAM activation")
     root = job / "lifecycle"

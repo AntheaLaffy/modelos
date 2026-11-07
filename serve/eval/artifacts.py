@@ -125,6 +125,11 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
     ]:
         if config.get(key):
             config[key] = copy(config[key])
+    if config.get("lifecycle"):
+        mode=dict(config["lifecycle"])
+        mode["models"]=[dict(model,path=copy(model["path"],directory=True),corpus=copy(model["corpus"]))
+                        for model in mode["models"]]
+        config["lifecycle"]=mode
     from serve.eval.replay import paths
 
     replay_paths = paths(config)
