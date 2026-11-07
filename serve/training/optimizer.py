@@ -232,7 +232,18 @@ def run(config, output):
     return done
 
 
-def extract(codecache, compiled, device_input, output, stage, previous_modules, *, elements=BLOCK):
+def extract(
+    codecache,
+    compiled,
+    device_input,
+    output,
+    stage,
+    previous_modules,
+    *,
+    elements=BLOCK,
+    input_views=None,
+    allowed_extents=None,
+):
     candidates = []
     for module in codecache.PyCodeCache.modules:
         if module in previous_modules:
@@ -273,7 +284,7 @@ def extract(codecache, compiled, device_input, output, stage, previous_modules, 
 
     runner.run = inspect_arguments
     try:
-        second = compiled(device_input)
+        second = compiled(*device_input) if input_views is not None else compiled(device_input)
         import torch
 
         torch.cuda.synchronize()
@@ -287,7 +298,12 @@ def extract(codecache, compiled, device_input, output, stage, previous_modules, 
     for arg in captured[0]:
         if isinstance(arg, torch.Tensor):
             descriptor = None
-            for name, tensor, guard in [("input", device_input, 0), ("output", second, 128)]:
+            views = (
+                [(name, tensor, 0) for name, tensor in input_views.items()]
+                if input_views is not None
+                else [("input", device_input, 0)]
+            )
+            for name, tensor, guard in [*views, ("output", second, 128)]:
                 offset = arg.data_ptr() - tensor.data_ptr()
                 if (
                     arg.dtype == torch.bfloat16
@@ -311,7 +327,7 @@ def extract(codecache, compiled, device_input, output, stage, previous_modules, 
                 raise ValueError("Unexpected hidden optimizer tensor operand")
             parameters.append(descriptor)
         elif type(arg) is int:
-            if arg not in (elements, 3 * elements):
+            if arg not in (allowed_extents or (elements, 3 * elements)):
                 raise ValueError("Unexpected optimizer pointwise extent")
             parameters.append(dict(i32=arg, bytes=4))
             descriptions.append(dict(i32=arg))
@@ -320,7 +336,8 @@ def extract(codecache, compiled, device_input, output, stage, previous_modules, 
             raise ValueError("Unexpected optimizer ABI argument")
     write_abi(output, stage, descriptions)
     buffers = {x["buffer"] for x in parameters if "buffer" in x}
-    if extent is None or buffers != {"input", "output"}:
+    required = set(input_views) if input_views is not None else {"input", "output"}
+    if extent is None or buffers != required:
         raise ValueError("Optimizer ABI must cover declared input and output views")
     if kernel.metadata.global_scratch_size or kernel.metadata.profile_scratch_size:
         raise ValueError("Optimizer scratch storage requires explicit model objects")
@@ -334,7 +351,9 @@ def extract(codecache, compiled, device_input, output, stage, previous_modules, 
         block=[kernel.metadata.num_warps * 32, 1, 1],
         dynamic_shared=kernel.metadata.shared,
         elements=elements,
-        input_bytes=device_input.numel() * device_input.element_size(),
+        input_bytes=sum(t.numel() * t.element_size() for t in input_views.values())
+        if input_views is not None
+        else device_input.numel() * device_input.element_size(),
         output_bytes=second.numel() * second.element_size(),
         bf16_intermediate_casts=True,
     )

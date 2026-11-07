@@ -325,3 +325,11 @@ by this run. Raw receipts:
 The row-copy implementation exceeds the current owner's staging budget.
 The next stock preparation learns a compiled in-place q/v slice update so
 the combined forward can use direct live QKV and delta operands.
+
+The next stock preparation also compiles in-place q/v updates on strided
+QKV, retaining their actual generated source and semantic pointer ABI. All
+28 layers use real second-Step x, base projections and deltas. The v call
+consumes the actual preceding compiled q output. Before execution, the gate
+is abs 1e-6 plus rel 0.02, finite values, and byte-exact preservation of all
+untouched QKV columns. Export runs separate clones to avoid changing the
+numerical call. These programs still need native execution and owner binding.

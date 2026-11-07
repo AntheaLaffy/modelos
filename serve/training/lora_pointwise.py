@@ -95,6 +95,12 @@ def run(config, output):
                 max_absolute=max(c["max_absolute"] for c in cases),tolerance=TOLERANCE,
                 artifacts={name:None for name in ("lora-pointwise.json","optimizer-lora.cubin",
                            "optimizer-lora-triton.py","optimizer-lora-abi.json")},boundary=manifest["boundary"])
+    from serve.training.lora_strided import run as run_strided
+    strided = run_strided(config,output/"strided",output)
+    done["strided"] = strided
+    done["pass_"] = done["pass_"] and strided["pass_"]
+    done["kernel_count"] += strided["kernel_count"]
+    done["artifacts"].update({"strided/"+name:None for name in ["done.json",*strided["artifacts"]]})
     write(output/"done.json",done)
     if not done["pass_"]:
         raise AssertionError("Compiled LoRA scale/add differs from eager PyTorch")
