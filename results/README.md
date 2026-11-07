@@ -791,3 +791,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-plan-matmul-r2-owner-fixture-compile-failure`: GPU jobs=0; uefi35d98627 changed QMD offset to require an Instance, four main-fixture calls retained an undefined `model`; raw `/workspaces/perfaudit/native-2026-11-07/unit-plan-matmul-r2/result.json`.
 
 - `uefi-training-lora-private-stream-unit-r2`: full unit FAIL in host C fixture compilation: two main-scope QMD-offset assertions used an undeclared local `model` after the helper gained an Instance argument. Fixed to the actual `source_model` instance. No build/CPU/GPU work was started by this wrapper. Raw `/workspaces/uefi/unit-training-lora-private-stream-r2/result.json`.
+
+- `perfaudit-20261107-plan-matmul-r3-unit-pass-disk-defer`: unit pass,79 framework tests,GPU jobs=0; disk-headroom gate before submission; raw `/workspaces/perfaudit/native-2026-11-07/unit-plan-matmul-r3/result.json`.
