@@ -3,7 +3,7 @@
   "question": "Q2 recovered GPU time",
   "plan": "docs/osdi/plan.md",
   "plan_version": 2,
-  "status": "not_run",
+  "status": "diagnostic",
   "boundary": "Same complete-request boundary; common-clock intervals; overlapping counters are not an additive partition",
   "required_metrics": [
     "arithmetic",
@@ -13,5 +13,186 @@
     "protocol",
     "allocation"
   ],
-  "rows": []
+  "rows": [
+    {
+      "id": "perfaudit-20261107-row-view-decode-components-captured-B1",
+      "table": "q2-gpu-time",
+      "boundary": "Separate untimed diagnostic over127 decode Steps; common GPU clock interval includes dependencies/memory/copies, CPU emit nested in compose and poll overlaps GPU; detailed role timestamps on one Step; no isolated arithmetic attribution",
+      "date": "2026-11-07T19:13:04.685995+00:00",
+      "commit": "0ecd0f2cd7f5caea0945a0f8b5973b1c68d283ce",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/native-2026-11-07/component-paths.json",
+        "--output",
+        "/workspaces/modelos/jobs/perfaudit-row-view-perf-20261107-r2",
+        "--wait"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "captured",
+        "batch": 1,
+        "shape": "128/128",
+        "runtime_commit": "9755fba2618c10bf71af88f0ef08b8abee65d1bd",
+        "framework_commit": "0ecd0f2cd7f5caea0945a0f8b5973b1c68d283ce"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-row-view-perf-20261107-r2/component-captured-B1.json"
+        }
+      ],
+      "status": "current",
+      "setup": "Exact diagnostic requests; row-view runtime",
+      "values": {
+        "device_interval_ms_per_decode_step": 1.3181238425196848,
+        "pure_arithmetic_ms": null,
+        "exclusive_copy_ms": null
+      }
+    },
+    {
+      "id": "perfaudit-20261107-row-view-decode-components-captured-B64",
+      "table": "q2-gpu-time",
+      "boundary": "Separate untimed diagnostic over127 decode Steps; common GPU clock interval includes dependencies/memory/copies, CPU emit nested in compose and poll overlaps GPU; detailed role timestamps on one Step; no isolated arithmetic attribution",
+      "date": "2026-11-07T19:13:04.685995+00:00",
+      "commit": "0ecd0f2cd7f5caea0945a0f8b5973b1c68d283ce",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/native-2026-11-07/component-paths.json",
+        "--output",
+        "/workspaces/modelos/jobs/perfaudit-row-view-perf-20261107-r2",
+        "--wait"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "captured",
+        "batch": 64,
+        "shape": "128/128",
+        "runtime_commit": "9755fba2618c10bf71af88f0ef08b8abee65d1bd",
+        "framework_commit": "0ecd0f2cd7f5caea0945a0f8b5973b1c68d283ce"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-row-view-perf-20261107-r2/component-captured-B64.json"
+        }
+      ],
+      "status": "current",
+      "setup": "Exact diagnostic requests; row-view runtime",
+      "values": {
+        "device_interval_ms_per_decode_step": 2.336148409448819,
+        "pure_arithmetic_ms": null,
+        "exclusive_copy_ms": null
+      }
+    },
+    {
+      "id": "perfaudit-20261107-row-view-decode-components-native-B1",
+      "table": "q2-gpu-time",
+      "boundary": "Separate untimed diagnostic over127 decode Steps; common GPU clock interval includes dependencies/memory/copies, CPU emit nested in compose and poll overlaps GPU; detailed role timestamps on one Step; no isolated arithmetic attribution",
+      "date": "2026-11-07T19:13:04.685995+00:00",
+      "commit": "0ecd0f2cd7f5caea0945a0f8b5973b1c68d283ce",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/native-2026-11-07/component-paths.json",
+        "--output",
+        "/workspaces/modelos/jobs/perfaudit-row-view-perf-20261107-r2",
+        "--wait"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "batch": 1,
+        "shape": "128/128",
+        "runtime_commit": "9755fba2618c10bf71af88f0ef08b8abee65d1bd",
+        "framework_commit": "0ecd0f2cd7f5caea0945a0f8b5973b1c68d283ce"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-row-view-perf-20261107-r2/component-native-B1.json"
+        }
+      ],
+      "status": "current",
+      "setup": "Exact diagnostic requests; row-view runtime",
+      "values": {
+        "device_interval_ms_per_decode_step": 1.5134485669291338,
+        "pure_arithmetic_ms": null,
+        "exclusive_copy_ms": null,
+        "cpu_compose_ms_per_step": 0.1486375039370079,
+        "cpu_emit_ms_nested_in_compose": 0.1101655748031496,
+        "cpu_post_ms_per_step": 0.003251803149606299,
+        "cpu_poll_ms_overlapping_device": 0.0888917401574803,
+        "metadata_cpu_ms_per_step": 0.0014983149606299213,
+        "dma_bytes_per_step": 877120.0,
+        "acquires_per_step": 11.0,
+        "move_bytes": 0,
+        "valid_clocks": 127,
+        "invalid_clocks": 0
+      }
+    },
+    {
+      "id": "perfaudit-20261107-row-view-decode-components-native-B64",
+      "table": "q2-gpu-time",
+      "boundary": "Separate untimed diagnostic over127 decode Steps; common GPU clock interval includes dependencies/memory/copies, CPU emit nested in compose and poll overlaps GPU; detailed role timestamps on one Step; no isolated arithmetic attribution",
+      "date": "2026-11-07T19:13:04.685995+00:00",
+      "commit": "0ecd0f2cd7f5caea0945a0f8b5973b1c68d283ce",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/native-2026-11-07/component-paths.json",
+        "--output",
+        "/workspaces/modelos/jobs/perfaudit-row-view-perf-20261107-r2",
+        "--wait"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "batch": 64,
+        "shape": "128/128",
+        "runtime_commit": "9755fba2618c10bf71af88f0ef08b8abee65d1bd",
+        "framework_commit": "0ecd0f2cd7f5caea0945a0f8b5973b1c68d283ce"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-row-view-perf-20261107-r2/component-native-B64.json"
+        }
+      ],
+      "status": "current",
+      "setup": "Exact diagnostic requests; row-view runtime",
+      "values": {
+        "device_interval_ms_per_decode_step": 2.595528818897638,
+        "pure_arithmetic_ms": null,
+        "exclusive_copy_ms": null,
+        "cpu_compose_ms_per_step": 0.19795756692913388,
+        "cpu_emit_ms_nested_in_compose": 0.14633438582677163,
+        "cpu_post_ms_per_step": 0.0032964409448818896,
+        "cpu_poll_ms_overlapping_device": 0.1672723779527559,
+        "metadata_cpu_ms_per_step": 0.008577661417322835,
+        "dma_bytes_per_step": 1119764.0,
+        "acquires_per_step": 9.0,
+        "move_bytes": 0,
+        "valid_clocks": 127,
+        "invalid_clocks": 0
+      }
+    }
+  ],
+  "notes": [
+    "Component intervals overlap; arithmetic and exclusive copies not isolated.",
+    "All engines/full token path and quiet-host final Q2 remain incomplete."
+  ]
 }
