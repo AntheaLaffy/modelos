@@ -787,3 +787,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-plan-matmul-r1-unit-contract-failure`: GPU jobs=0; expanded75-shape inventory hit the old57-shape unit fixture, corrected without relaxing missing-shape/argument rejection; raw `/workspaces/perfaudit/native-2026-11-07/unit-plan-matmul-r1/result.json`.
 
 - `uefi-training-lora-private-stream-unit-r1`: full unit run FAIL before C owner/GPU gates; Rust inventory fixture still expected57 shapes while the concurrent Python inventory required75. Current `0867f9d2` updates that fixture to75. Preserve `/workspaces/uefi/unit-training-lora-private-stream-r1/result.json`; retry tests the corrected current main, no GPU measurement was produced.
+
+- `perfaudit-20261107-plan-matmul-r2-owner-fixture-compile-failure`: GPU jobs=0; uefi35d98627 changed QMD offset to require an Instance, four main-fixture calls retained an undefined `model`; raw `/workspaces/perfaudit/native-2026-11-07/unit-plan-matmul-r2/result.json`.
