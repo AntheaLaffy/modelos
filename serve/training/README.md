@@ -244,3 +244,9 @@ execution, acceptance is fixed at abs 1e-6 plus rel 0.02, finite values and
 exact zero padding. The exported kernel will later consume actual native
 matrix outputs. Compilation and stock comparison do not qualify that native
 connection or full training. This reuses the canonical GPU queue and guest.
+
+Stock scale/add r1 passes all 56 projections with zero absolute difference
+from eager BF16 PyTorch. Full CPU/GPU suites and the 672 existing native
+components pass at Image/framework `aa5e3f58`. Raw receipts:
+`/workspaces/modelos/jobs/uefi-training-lora-pointwise-prepare-{cpu,gpu}-r1/done.json`.
+The native scale/add connection remains unqualified.
