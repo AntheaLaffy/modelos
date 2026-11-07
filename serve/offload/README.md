@@ -66,5 +66,18 @@ The existing Image bridge uses an explicitly capacity-bounded identity extent,
 so these checks are on the canonical boot/read path. Host tests cover a real
 ObjectMemory Move through two noncontiguous extents, wrong-device rejection
 before DMA, retained state and distinct fenced versus uncertain errors. This
-is transport/component progress; the original pack's semantic model catalog,
-extra boot-device selection and full offload forward remain unqualified.
+is transport/component progress, not full offload forward qualification.
+
+The Image Move bridge retains separate bootstrap and timing-pack source
+namespaces across fenced device rebinding. `mos_offload_image_bind_view` copies
+the immutable extent table and its producer identity into owner metadata;
+the source identity, geometry and table cannot change after admission. A
+parked Move cannot be posted through a different source. Logical offsets are
+contiguous within a view, while physical fragments stay on the selected device.
+The existing bootstrap binding keeps its identity mapping. These are object
+locations under the same Move port, not new block-device owners or paths.
+Actual-source host coverage parks a bootstrap Move, reads a fragmented timing
+view, rejects identity/table changes, then returns to finish the original Move.
+The canonical NVMe metadata adapter also passes CPU/UEFI acceptance with a
+separate read-only timing disk; that fixture is not the full production pack.
+The production pack's semantic catalog and full offload forward remain pending.

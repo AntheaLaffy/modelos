@@ -46,6 +46,8 @@ static mut FLIGHT: Option<(u64, u32)> = None;
 static mut READY: bool = false;
 static mut FAIL: bool = false;
 static mut COPIED: u64 = 0;
+static mut READS: [(u64, u32); 16] = [(0, 0); 16];
+static mut READ_COUNT: usize = 0;
 #[no_mangle]
 pub extern "C" fn mos_strata_disk_bytes(_: *mut c_void) -> u64 {
     16384
@@ -60,11 +62,13 @@ pub extern "C" fn mos_strata_disk_read_limit(_: *mut c_void) -> u32 {
 pub unsafe extern "C" fn mos_strata_object_read_post(
     _: *mut c_void,
     cookie: u64,
-    _: u64,
+    source: u64,
     _: u64,
     bytes: u32,
 ) -> i32 {
     assert!((*addr_of_mut!(FLIGHT)).is_none());
+    (*addr_of_mut!(READS))[READ_COUNT] = (source, bytes);
+    READ_COUNT += 1;
     *addr_of_mut!(FLIGHT) = Some((cookie, bytes));
     0
 }
@@ -178,5 +182,73 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         assert_eq!(memory().stats(Tier::Ram).free_bytes, 0x4000);
         assert_eq!(memory().stats(Tier::Disk).free_bytes, 16384);
         assert_eq!(mos_offload_image_unbind(), 0);
+        // A parked bootstrap Move survives selecting a separate timing view.
+        assert_eq!(mos_offload_image_bind(core::ptr::dangling_mut()), 0);
+        assert_eq!(mos_offload_image_reserve(5, 0x1000, 0x5000, 512), 0);
+        assert_eq!(mos_offload_image_unbind(), 0);
+        let identity = [7u8; 32];
+        let extents = [
+            modelos_core::disk::Extent {
+                logical: 0,
+                physical: 8192,
+                bytes: 512,
+            },
+            modelos_core::disk::Extent {
+                logical: 512,
+                physical: 2048,
+                bytes: 1024,
+            },
+        ];
+        let mut timing_device = 0u8;
+        let disk = core::ptr::addr_of_mut!(timing_device).cast();
+        assert_eq!(
+            mos_offload_image_bind_view(disk, 1, identity.as_ptr(), extents.as_ptr(), 2),
+            0
+        );
+        assert_eq!(mos_offload_image_post(5), -16); // Wrong source, no DMA.
+        assert_eq!(mos_offload_image_reserve(3, 1536, 0x2000, 1), -22);
+        assert_eq!(mos_offload_image_reserve(3, 0, 0x2000, 1536), 0);
+        let first = READ_COUNT;
+        assert_eq!(mos_offload_image_load(3), 0);
+        let count = READ_COUNT;
+        assert_eq!(count, first + 3);
+        let reads = *addr_of_mut!(READS);
+        assert_eq!(
+            &reads[first..first + 3],
+            &[(8192, 512), (2048, 512), (2560, 512)]
+        );
+        assert_eq!(mos_offload_image_release(3), 0);
+        assert_eq!(mos_offload_image_unbind(), 0);
+        let changed = [8u8; 32];
+        assert_eq!(
+            mos_offload_image_bind_view(disk, 1, changed.as_ptr(), extents.as_ptr(), 2),
+            -22
+        );
+        let other = [
+            extents[0],
+            modelos_core::disk::Extent {
+                physical: 4096,
+                ..extents[1]
+            },
+        ];
+        assert_eq!(
+            mos_offload_image_bind_view(disk, 1, identity.as_ptr(), other.as_ptr(), 2),
+            -22
+        );
+        assert_eq!(
+            mos_offload_image_bind_view(disk, 2, identity.as_ptr(), extents.as_ptr(), 2),
+            -22
+        );
+        assert_eq!(
+            mos_offload_image_bind_view(disk, 1, identity.as_ptr(), extents.as_ptr(), 2),
+            0
+        );
+        assert_eq!(mos_offload_image_unbind(), 0);
+        assert_eq!(mos_offload_image_bind(core::ptr::dangling_mut()), 0);
+        assert_eq!(mos_offload_image_load(5), 0);
+        assert_eq!(mos_offload_image_release(5), 0);
+        assert_eq!(mos_offload_image_unbind(), 0);
+        assert_eq!(memory().stats(Tier::Ram).free_bytes, 0x4000);
+        assert_eq!(memory().stats(Tier::Disk).free_bytes, 16384 + 1536);
     }
 }

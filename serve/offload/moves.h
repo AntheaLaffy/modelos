@@ -8,6 +8,13 @@ struct mos_strata_disk;
  * destination=0 chooses RAM placement; source/destination/bytes are byte units.
  * Slots0..7 bound descriptor storage, not placement policy or model size. */
 int mos_offload_image_bind(struct mos_strata_disk *);
+struct mos_disk_extent { mos_u64 logical,physical,bytes; };
+/* Copy a validated immutable view into owner metadata. source0 is bootstrap,
+ * source1 the timing pack; its32-byte identity and extents cannot change.
+ * Logical intervals are contiguous from0; physical bytes stay on this selected
+ * device. Pending Moves cannot be posted through a different source binding. */
+int mos_offload_image_bind_view(struct mos_strata_disk *,mos_u32 source,
+    const unsigned char identity[32],const struct mos_disk_extent *,mos_u32 count);
 int mos_offload_image_reserve(mos_u32,mos_u64 source,mos_u64 destination,mos_u64 bytes);
 int mos_offload_image_load(mos_u32);
 /* The same serialized owner can overlap device bring-up with this Move.

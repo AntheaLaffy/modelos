@@ -24,11 +24,36 @@ struct Active {
 static mut ACTIVE: Option<Active> = None;
 static mut DISK: *mut c_void = core::ptr::null_mut();
 static mut LIMIT: u32 = 0;
-static mut CAPACITY: u64 = 0;
-// The currently bound bootstrap medium is an explicitly bounded identity
-// extent. A semantic model view can later supply a noncontiguous table through
-// the same transport, without another Move implementation or raw-disk reader.
-static mut SOURCE: [Extent; 1] = [Extent { logical: 0, physical: 0, bytes: 0 }];
+const SOURCES: usize = 2; // The metadata adapter and the sole timing medium.
+const EXTENTS: usize = 8192;
+const DOMAIN: u64 = 1 << 48;
+struct Source {
+    initialized: bool,
+    identity: [u8; 32],
+    capacity: u64,
+    logical_bytes: u64,
+    count: usize,
+    aligned: bool,
+    extents: [Extent; EXTENTS],
+}
+impl Source {
+    const EMPTY: Self = Self {
+        initialized: false,
+        identity: [0; 32],
+        capacity: 0,
+        logical_bytes: 0,
+        count: 0,
+        aligned: false,
+        extents: [Extent {
+            logical: 0,
+            physical: 0,
+            bytes: 0,
+        }; EXTENTS],
+    };
+}
+static mut SOURCE: [Source; SOURCES] = [const { Source::EMPTY }; SOURCES];
+static mut CURRENT: usize = 0;
+static mut ORIGIN: [usize; OBJECTS] = [0; OBJECTS];
 static mut LAST: u64 = 0;
 static mut POISONED: bool = false;
 static mut COORDINATOR: [UnsafeCell<Slot>; 1] = [UnsafeCell::new(Slot::new(kernel))];
@@ -55,24 +80,119 @@ pub unsafe extern "C" fn mos_offload_image_bind(disk: *mut c_void) -> i32 {
         return -16;
     }
     let bytes = mos_strata_disk_bytes(disk);
+    let extent = Extent {
+        logical: 0,
+        physical: 0,
+        bytes,
+    };
+    mos_offload_image_bind_view(disk, 0, [0u8; 32].as_ptr(), &extent, 1)
+}
+
+/// Bind a pinned immutable model view. Its logical extents start at zero and
+/// cover its complete source interval without gaps; physical extents may be
+/// noncontiguous. A source's identity/table/capacity cannot change after first
+/// admission. Source0 is the existing bootstrap namespace; source1 is the
+/// timing pack. Pending Moves keep their original namespace across unbind.
+/// # Safety
+/// The owner holds the open device exclusively and proves that identity is
+/// the selected immutable media/catalog identity. The readable input arrays
+/// remain stable through this call; they are copied into owner metadata.
+#[no_mangle]
+pub unsafe extern "C" fn mos_offload_image_bind_view(
+    disk: *mut c_void,
+    source: u32,
+    identity: *const u8,
+    extents: *const Extent,
+    count: u32,
+) -> i32 {
+    if disk.is_null() || !DISK.is_null() || POISONED || (*addr_of_mut!(ACTIVE)).is_some() {
+        return -16;
+    }
+    if source as usize >= SOURCES
+        || identity.is_null()
+        || extents.is_null()
+        || extents as usize % core::mem::align_of::<Extent>() != 0
+        || count == 0
+        || count as usize > EXTENTS
+    {
+        return -22;
+    }
+    let id = core::slice::from_raw_parts(identity, 32);
+    if source != 0 && id.iter().all(|v| *v == 0) {
+        return -22;
+    }
+    let input = core::slice::from_raw_parts(extents, count as usize);
+    let bytes = mos_strata_disk_bytes(disk);
     let limit = mos_strata_disk_read_limit(disk);
     if bytes == 0 || limit < 512 || limit & 511 != 0 {
         return -22;
     }
-    if CAPACITY == 0 {
+    let queue = match RoleBlockQueue::from_raw(disk) {
+        Ok(q) => q,
+        Err(_) => return -22,
+    };
+    if ExtentQueue::new(queue, input, bytes).is_err() {
+        return -22;
+    }
+    let mut end = 0;
+    for extent in input {
+        if extent.logical != end {
+            return -22;
+        }
+        end = match extent.logical.checked_add(extent.bytes) {
+            Some(end) if end <= DOMAIN => end,
+            _ => return -22,
+        };
+    }
+    let base = source as u64 * DOMAIN;
+    let view = &mut (*addr_of_mut!(SOURCE))[source as usize];
+    if view.initialized {
+        if view.identity != id || view.capacity != bytes || view.count != input.len() {
+            return -22;
+        }
+        for (old, new) in view.extents[..view.count].iter().zip(input) {
+            if *old
+                != (Extent {
+                    logical: base + new.logical,
+                    ..*new
+                })
+            {
+                return -22;
+            }
+        }
+    } else {
+        // One contiguous logical namespace, backed entirely by the validated
+        // extent table. No physical pack space is guessed or made writable.
         if super::memory()
-            .add_range(Tier::Disk, Range { address: 0, bytes })
+            .add_range(
+                Tier::Disk,
+                Range {
+                    address: base,
+                    bytes: end,
+                },
+            )
             .is_err()
         {
             return -22;
         }
-        CAPACITY = bytes;
-    } else if CAPACITY != bytes {
-        return -22;
+        for (target, extent) in view.extents.iter_mut().zip(input) {
+            *target = Extent {
+                logical: base + extent.logical,
+                ..*extent
+            };
+        }
+        view.identity.copy_from_slice(id);
+        view.capacity = bytes;
+        view.count = input.len();
+        view.logical_bytes = end;
+        view.aligned = input
+            .iter()
+            .all(|e| (e.physical ^ e.logical) & 511 == 0 && e.bytes & 511 == 0);
+        view.initialized = true;
     }
     DISK = disk;
     LIMIT = limit;
-    *addr_of_mut!(SOURCE) = [Extent { logical: 0, physical: 0, bytes }];
+    CURRENT = source as usize;
     0
 }
 
@@ -92,6 +212,11 @@ pub unsafe extern "C" fn mos_offload_image_reserve(
     if DISK.is_null() || POISONED || slot as usize >= OBJECTS || bytes == 0 {
         return -22;
     }
+    let view = &(*addr_of_mut!(SOURCE))[CURRENT];
+    if source > view.logical_bytes || bytes > view.logical_bytes - source {
+        return -22;
+    }
+    let source = source + CURRENT as u64 * DOMAIN;
     let i = slot as usize;
     let plans = &mut *addr_of_mut!(PLANS);
     let resident = &mut *addr_of_mut!(RESIDENT);
@@ -124,6 +249,7 @@ pub unsafe extern "C" fn mos_offload_image_reserve(
     match plan {
         Ok(plan) => {
             plans[i] = Some(plan);
+            (*addr_of_mut!(ORIGIN))[i] = CURRENT;
             0
         }
         Err(_) => {
@@ -166,6 +292,9 @@ unsafe fn start(slot: u32, cpu: Option<(Task, *mut c_void)>, copy_fence_ns: *mut
         return -22;
     }
     let i = slot as usize;
+    if (*addr_of_mut!(ORIGIN))[i] != CURRENT {
+        return -16;
+    }
     let plans = &*addr_of_mut!(PLANS);
     let Some(plan) = plans[i].as_ref() else {
         return -16;
@@ -179,7 +308,8 @@ unsafe fn start(slot: u32, cpu: Option<(Task, *mut c_void)>, copy_fence_ns: *mut
     let aligned =
         (plan.object().location.address | plan.destination().address | plan.object().bytes) & 511
             == 0;
-    let limit = if aligned {
+    let source = &(*addr_of_mut!(SOURCE))[CURRENT];
+    let limit = if aligned && source.aligned {
         LIMIT
     } else {
         LIMIT.saturating_sub(511).min(65024)
@@ -188,7 +318,7 @@ unsafe fn start(slot: u32, cpu: Option<(Task, *mut c_void)>, copy_fence_ns: *mut
         Ok(q) => q,
         Err(_) => return -22,
     };
-    let queue = match ExtentQueue::new(queue, &*addr_of_mut!(SOURCE), CAPACITY) {
+    let queue = match ExtentQueue::new(queue, &source.extents[..source.count], source.capacity) {
         Ok(q) => q,
         Err(_) => return -22,
     };
