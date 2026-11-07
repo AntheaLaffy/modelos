@@ -1150,3 +1150,37 @@ with retry/error retention and no early GPU mapping release. Host sanitizer
 checks pass; fresh canonical unit/build/CPU/oneGPU wrapper
 /workspaces/core/post-window-input-put-r1.sh is running. Full graph Op port
 work is being prepared while those checks proceed.
+
+
+### Full graph owner port compiled in the canonical pipeline; model binding open
+
+d477a506 adds CPU-input put after the matching parent/child fence (retry and
+quarantine preserve borrows; GPU maps live through the separate graph fence).
+16282e43 adds graph.c/.h: one owner polls the EXISTING mos_native_post/poll and
+the48-layer CPU window. Immutable actual pushbuffers/release/channel descriptors
+are caller-held; no GPU arithmetic, thread, RM runtime or alternate queue is
+introduced. Retirement requires both completion domains. Ambiguous native/CPU
+ownership retains the whole context and never fabricates GPU release words.
+4ce26100 fixes the real native ABI's busy errno-11 (in addition to-16) and checks
+40-bit GP_ENTRY address/21-bit word geometry before any setup/work publication.
+
+Unit79+Rust PASS, including sanitizer tests for both completion orders, delayed
+GPU release, ordinary pre-work rejection and uncertain GPU/CPU retention. Raw
+/workspaces/core/unit-graph-native-credit-r1/{result.json}, log same stem.log.
+These are CONTROLLED HOST checks, not1948 real QMD launches or a model forward.
+Canonical public Image table/build now retain3 graph APIs: expected18 Instance
++21 offload=39 total. Final ELF/CPU/GPU checks are PENDING in
+/workspaces/core/post-graph-port-r1.sh; it waits post-window-input-put-r1.exit
+and actual GPU proof before rebuilding the shared output and queueing one job.
+The latest native-credit unit receipt supersedes the wrapper's earlier unit
+receipt for that small busy/bounds fix; one hardware gate will cover the batch.
+
+NEXT remains ACTUAL Flash-Next Image/VA/channel/data binding, followed by the
+128/128 C1 exact HTTP pair and activation beside Qwen3-0.6B. graph.c is the
+orchestrator only; no full-model descriptor has been admitted/served yet.
+Existing production token/position/commit staging functions are already in
+strata-ple-build.py; reuse them when constructing each actual round. Preserve
+both default GPU paths. Old8-channel captured layouts need an actual producer
+context/reservation; default's32GiB VA interval does not own any of their554
+original mappings. Do not infer ownership, copy expert banks wholesale, run
+legacy worktree/Linux-copy builders, or substitute another model.
