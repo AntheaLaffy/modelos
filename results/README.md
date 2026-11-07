@@ -793,3 +793,5 @@ all raw measurements, including earlier failed attempts.
 - `uefi-training-lora-private-stream-unit-r2`: full unit FAIL in host C fixture compilation: two main-scope QMD-offset assertions used an undeclared local `model` after the helper gained an Instance argument. Fixed to the actual `source_model` instance. No build/CPU/GPU work was started by this wrapper. Raw `/workspaces/uefi/unit-training-lora-private-stream-r2/result.json`.
 
 - `perfaudit-20261107-plan-matmul-r3-unit-pass-disk-defer`: unit pass,79 framework tests,GPU jobs=0; disk-headroom gate before submission; raw `/workspaces/perfaudit/native-2026-11-07/unit-plan-matmul-r3/result.json`.
+
+- `uefi-training-lora-private-stream-unit-r3`: 79 full unit checks PASS after the inventory contract and fixture Instance fixes. Actual owner host checks stage512 ordinary/1024 paired-training frames and reject overflow before any GPU post; CUDA arithmetic is mocked. GPU qualification of the larger private stream remains pending. Raw `/workspaces/uefi/unit-training-lora-private-stream-r3/result.json`.
