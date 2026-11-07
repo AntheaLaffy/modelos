@@ -157,3 +157,23 @@ claimed. Snapshot cleanup reclaimed4503838720 exclusive allocated bytes,
 retaining the original100GiB pack. Full IQ3S forward, hot GPU experts and
 actual second-model activation remain open. Native owner and Rust SERVICE
 are still singletons; Image post/poll is groundwork, not a multi-model gate.
+
+
+### Explicit native Instance state qualified; quote140 cleanup next
+
+`100380b8` passed full unit/build/CPU (cpu-1794035991231813403)
+and `core-m5-native-context-r1` GPU. Native16644+243 and canonical
+captured/native16644 each remain exact in IDs and final texts. Seven large
+weight moves and native Image restore/release pass. Watchdog8296 samples:
+host78925824B/tree34679410688B; no delegated kernel memory limit. Cleanup
+released4503838720 exclusive snapshot bytes. Evidence is under that fixed
+job path, including `native-context/done.json`, `memory.json` and
+`process-rss.jsonl`; it is indexed without a digest. Two independent states
+are qualified by the host ownership test only. Production still has one
+Image and Rust SERVICE; full IQ3S and actual second model remain open.
+
+On wake, quote140 bans computing/checking/recording SHA. Core removes it
+from offload/image/core first; all other active paths belong to perfaudit
+and uefi per wake.md. Do not run old SHA preparation/tests during migration.
+Offload catalogs use sequential object numbers and reserved header bytes;
+Image assembly keeps its existing CRC and structural checks.
