@@ -13,7 +13,7 @@ static mos_u32 expert_set_find(const struct mos_expert_set *s,mos_u32 layer,mos_
 EXPERT_SET_API int mos_expert_set_bind(struct mos_expert_set *s,const struct mos_expert_layer *layers,
  mos_u32 count,struct mos_expert_entry *entries,mos_u32 capacity,mos_u32 slot)
 {
- if(!s||!layers||!count||!entries||!capacity||slot>=8)return -22;
+ if(!s||!layers||!count||!entries||!capacity||slot>=MOS_OFFLOAD_IMAGE_SLOTS)return -22;
  if(s->layer_count)return -16;
  for(mos_u32 n=0;n<capacity;n++)if(entries[n].state!=MOS_EXPERT_ENTRY_EMPTY)return -16;
  for(mos_u32 n=0;n<count;n++){

@@ -6,7 +6,11 @@ struct mos_strata_disk;
 /* Exclusive serialized Image/Instance owner; no legacy disk reader during a
  * Move. reserve holds both tiers in M4's table; load fences before commit.
  * destination=0 chooses RAM placement; source/destination/bytes are byte units.
- * Slots0..7 bound descriptor storage, not placement policy or model size. */
+ * Slots0..7 retain boot source descriptors; slot8 is the serialized scratch
+ * Move used by PLE/Expert/Tensor inputs, outside those descriptor lifetimes. */
+enum { MOS_OFFLOAD_IMAGE_BOOT_SLOTS=8,
+       MOS_OFFLOAD_IMAGE_SCRATCH_SLOT=MOS_OFFLOAD_IMAGE_BOOT_SLOTS,
+       MOS_OFFLOAD_IMAGE_SLOTS=MOS_OFFLOAD_IMAGE_SCRATCH_SLOT+1 };
 int mos_offload_image_bind(struct mos_strata_disk *);
 struct mos_disk_extent { mos_u64 logical,physical,bytes; };
 /* Copy a validated immutable view into owner metadata. source0 is bootstrap,

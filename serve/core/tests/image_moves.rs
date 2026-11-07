@@ -297,6 +297,27 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         assert_eq!(mos_offload_image_unbind(), 0);
         assert_eq!(memory().stats(Tier::Ram).free_bytes, 0x4000);
         assert_eq!(memory().stats(Tier::Disk).free_bytes, 16384 + 1536);
+        // All eight canonical source descriptors may remain parked. PLE,
+        // Expert and Tensor scratch must use a ninth slot without replacing
+        // the newest source or changing any parked destination.
+        assert_eq!(mos_offload_image_bind(core::ptr::dangling_mut()),0);
+        for slot in 0..8 {
+            assert_eq!(mos_offload_image_reserve(slot,u64::from(slot)*512,
+                0x2000+u64::from(slot)*512,512),0);
+        }
+        assert_eq!(mos_offload_image_reserve(7,0x3000,0,90),-16);
+        assert_eq!(mos_offload_image_reserve(8,0x1000,0x3000,512),0);
+        assert_eq!(mos_offload_image_reserve(9,0x1200,0x3200,512),-22);
+        assert_eq!(mos_offload_image_load(8),0);
+        assert_eq!(mos_offload_image_release(8),0);
+        for slot in 0..8 {
+            assert_eq!(mos_offload_image_target(slot,&mut address,&mut bytes),0);
+            assert_eq!((address,bytes),(0x2000+u64::from(slot)*512,512));
+            assert_eq!(mos_offload_image_release(slot),0);
+        }
+        assert_eq!(mos_offload_image_unbind(),0);
+        assert_eq!(memory().stats(Tier::Ram).free_bytes,0x4000);
+        assert_eq!(memory().stats(Tier::Disk).free_bytes,16384+1536);
         // Standalone CPU Ops share the SAME coordinator/ACTIVE ownership as
         // Move->CPU, with an explicit ticket rather than a global completion.
         let mut cpu_value=0u64;

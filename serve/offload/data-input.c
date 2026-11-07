@@ -14,7 +14,7 @@ static int data_input_copy(void *context,mos_u32 first) {
 __attribute__((used,retain,visibility("default")))
 int mos_data_input_start(struct mos_data_input *i,const struct mos_data_span *spans,mos_u32 count,
  void *destination,mos_u64 bytes,const void *raw,mos_u64 raw_bytes,mos_u64 pack_bytes,mos_u32 slot) {
- if(!i||!spans||!count||!destination||!bytes||slot>=8||
+ if(!i||!spans||!count||!destination||!bytes||slot>=MOS_OFFLOAD_IMAGE_SLOTS||
     bytes>~(unsigned long)0-(unsigned long)destination||
     (raw_bytes&&(!raw||raw_bytes>~(unsigned long)0-(unsigned long)raw)))return -22;
  if(i->phase!=MOS_DATA_EMPTY)return -16;

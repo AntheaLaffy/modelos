@@ -492,7 +492,7 @@ int role_strata_data_image_probe(void) {
     static struct mos_program_resident banks[MOS_STRATA_DATA_BANKS];
     static struct mos_program_mapping maps[MOS_STRATA_DATA_MAPS];
     struct mos_data_image instance={0};
-    rc=mos_data_image_start(&instance,&strata_data_source,raw,raw_bytes,7,banks,ARRAY_SIZE(banks),maps,ARRAY_SIZE(maps));if(rc)return rc;
+    rc=mos_data_image_start(&instance,&strata_data_source,raw,raw_bytes,MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,banks,ARRAY_SIZE(banks),maps,ARRAY_SIZE(maps));if(rc)return rc;
     do{rc=mos_data_image_poll(&instance);if(!rc)role_pause();}while(!rc);
     if(rc!=1 || instance.initialized_bytes!=strata_data_source.initialized_bytes)return rc<0?rc:-EIO;
     u64 root;u32 root_tier;rc=m3_gpu_root(&root,&root_tier);if(rc)return rc;

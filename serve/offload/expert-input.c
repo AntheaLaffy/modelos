@@ -16,7 +16,7 @@ __attribute__((used,retain,visibility("default")))
 int mos_expert_input_start(struct mos_expert_input *i,const struct mos_source_object *const tensors[3],
  const struct mos_strata_expert_format *format,mos_u32 expert,mos_u32 slot,void *destination,mos_u64 bytes)
 {
- if(!i||!format||!destination||slot>=8||bytes<format->blob_bytes||
+ if(!i||!format||!destination||slot>=MOS_OFFLOAD_IMAGE_SLOTS||bytes<format->blob_bytes||
     format->blob_bytes>~(unsigned long)0-(unsigned long)destination)return -22;
  if(i->state!=MOS_EXPERT_EMPTY)return -16;
  struct mos_source_expert_part parts[3];

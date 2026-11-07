@@ -53,12 +53,12 @@ static int offload_ple_probe(struct mos_strata_disk *disk,u64 source,const void 
   unsigned entry=0;for(;entry<16;entry++)if(mos_offload_ple_rows[entry]==hash.rows[row])break;
   if(entry==16)return -ENODATA;
   u64 address,length,offset=source+MOS_OFFLOAD_PLE_OFFSET+h->raw_offset+entry*90;
-  if(mos_offload_image_reserve(7,offset,0,90)||mos_offload_image_target(7,&address,&length)||length!=90)return -EIO;
+  if(mos_offload_image_reserve(MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,offset,0,90)||mos_offload_image_target(MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,&address,&length)||length!=90)return -EIO;
   struct offload_ple_decode decode={role_va(address),raw+entry*90,offload_ple_output+row*160};
   u64 fence;
-  rc=mos_offload_image_load_cpu(7,offload_ple_decode_task,&decode,&fence);
+  rc=mos_offload_image_load_cpu(MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,offload_ple_decode_task,&decode,&fence);
   if(rc)return rc;
-  if(mos_offload_image_release(7))return -EIO;
+  if(mos_offload_image_release(MOS_OFFLOAD_IMAGE_SCRATCH_SLOT))return -EIO;
   if(offset&511)unaligned++;
  }
  if(crc32(offload_ple_output,sizeof(offload_ple_output))!=h->decoded_crc||

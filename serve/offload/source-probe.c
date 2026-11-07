@@ -64,7 +64,7 @@ static int offload_source_expert_probe(void)
  struct mos_expert_set set={0};
  struct mos_expert_entry entries[ARRAY_SIZE(mos_offload_source_experts)]={0};
  u64 before=mos_role_memory_free_bytes();
- int rc=mos_expert_set_bind(&set,offload_layers,ARRAY_SIZE(offload_layers),entries,ARRAY_SIZE(entries),7);if(rc)return rc;
+ int rc=mos_expert_set_bind(&set,offload_layers,ARRAY_SIZE(offload_layers),entries,ARRAY_SIZE(entries),MOS_OFFLOAD_IMAGE_SCRATCH_SLOT);if(rc)return rc;
  int needed[MOS_DISPATCH_TOKENS*10];unsigned count=0;
  for(unsigned n=0;n<MOS_DISPATCH_TOKENS*10;n++){
   int expert=mos_dispatch_ids[n];if(expert<0||expert>=512)return -EINVAL;
@@ -131,7 +131,7 @@ int role_offload_source_probe(bool timing_adapter)
  struct mos_ple_input gather={0};
  u64 before=mos_role_memory_free_bytes();
  struct mos_strata_io_stats begin,end;mos_strata_disk_stats(disk,&begin);
- rc=mos_ple_input_start(&gather,ple,mos_offload_ple_tokens,1,history,7,
+ rc=mos_ple_input_start(&gather,ple,mos_offload_ple_tokens,1,history,MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,
      offload_ple_output,sizeof(offload_ple_output));if(rc)return rc;
  do{rc=mos_ple_input_poll(&gather);if(rc==-117)offload_fatal(NULL,"uncertain source PLE inputs; retaining boot context");if(!rc)role_pause();}while(!rc);
  if(rc!=1)return rc;

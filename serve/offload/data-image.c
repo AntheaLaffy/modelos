@@ -9,7 +9,7 @@ int mos_data_image_start(struct mos_data_image *i,const struct mos_data_source *
  const void *raw,mos_u64 raw_bytes,mos_u32 slot,struct mos_program_resident *banks,
  mos_u32 capacity,struct mos_program_mapping *maps,mos_u32 map_capacity) {
  if(!i||i->phase||!s||!s->banks||!s->spans||!s->aliases||!s->count||!s->parts||!s->maps||
-    !banks||!maps||capacity<s->count||map_capacity<s->maps||slot>=8||raw_bytes!=s->raw_bytes||
+    !banks||!maps||capacity<s->count||map_capacity<s->maps||slot>=MOS_OFFLOAD_IMAGE_SLOTS||raw_bytes!=s->raw_bytes||
     (raw_bytes&&(!raw||raw_bytes>~(unsigned long)0-(unsigned long)raw)))return -22;
  mos_u32 part=0,map=0;mos_u64 total=0;
  for(mos_u32 n=0;n<s->count;n++) {

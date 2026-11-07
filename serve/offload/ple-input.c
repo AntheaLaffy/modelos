@@ -24,7 +24,7 @@ __attribute__((used,retain,visibility("default")))
 int mos_ple_input_start(struct mos_ple_input *p,const struct mos_source_object *table,
  const int *tokens,mos_u32 count,int history[2],mos_u32 slot,float *output,mos_u64 bytes)
 {
- if(!p||!table||!tokens||!history||!output||!count||count>8||slot>=8||
+ if(!p||!table||!tokens||!history||!output||!count||count>8||slot>=MOS_OFFLOAD_IMAGE_SLOTS||
     (unsigned long)output%4||bytes<(mos_u64)count*10240||
     (mos_u64)count*10240>~(unsigned long)0-(unsigned long)output||
     table->kind!=1||table->dtype!=20||table->shape[0]!=160||!table->shape[1]||

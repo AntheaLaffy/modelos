@@ -9,7 +9,9 @@ use modelos_core::{
     memory::{Kind, Lease, Location, Move, ObjectId, Range, Tier},
     step::{Device, Node, Op, Rows, Status, Step},
 };
-const OBJECTS: usize = 8;
+// Eight boot descriptors can all remain parked; input scratch must not alias
+// the last descriptor. Keep the C moves.h slot boundary identical.
+const OBJECTS: usize = 9;
 static mut PLANS: [Option<Move>; OBJECTS] = [const { None }; OBJECTS];
 static mut RESIDENT: [Option<ObjectId>; OBJECTS] = [None; OBJECTS];
 static mut BORROWED: [Option<Lease>; OBJECTS] = [const { None }; OBJECTS];
