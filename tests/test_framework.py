@@ -1330,6 +1330,7 @@ except BlockingIOError:sys.exit(7)
                 (source / name).write_bytes(name.encode())
             data = dict(
                 format="modelos-dual-path-input-v1",
+                captured_device_bytes=0,
                 owner=[1, 0, 4 << 30, 0, 32 << 30, 1, 2, 3],
                 files=list(files),
             )

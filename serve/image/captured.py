@@ -28,6 +28,9 @@ def prepare(config, target):
     owner = data["owner"]
     if len(owner) != 8 or owner[0] != 1 or owner[2] < 4 << 30 or owner[4] < 32 << 30:
         raise ValueError("Missing real dual-path owner reservation")
+    captured_bytes = data["captured_device_bytes"]
+    if type(captured_bytes) is not int or captured_bytes < 0 or owner[2] + captured_bytes > 32 << 30:
+        raise ValueError("Captured and native reservations exceed device capacity")
     target.mkdir(parents=True, exist_ok=True)
     for name in expected - {"plan.bin", "memory.bin"}:
         shutil.copyfile(root / name, target / name)
@@ -35,6 +38,7 @@ def prepare(config, target):
         format=data["format"],
         files=[str(root / name) for name in sorted(expected)],
         producer=str(root),
+        captured_device_bytes=captured_bytes,
         owner=dict(
             zip(
                 (
