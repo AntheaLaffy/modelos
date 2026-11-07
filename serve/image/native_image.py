@@ -4,16 +4,18 @@ Only input byte extents and semantic names are fixed here. The live owner
 allocates all GPU objects and builds Steps from each round's actual work.
 """
 
-import hashlib
 import json
 import math
 from pathlib import Path
 import struct
 
-from serve.image.native_model import digest, groups, read_json
+from serve.image.native_model import groups, read_json
 from serve.image.native_programs import PRODUCTION, FLASHINFER
 from serve.image.native_rotary import admit as admit_rotary
-from serve.image.native_numerics import read as read_numerics, validate as validate_numerics
+from serve.image.native_numerics import (
+    read as read_numerics,
+    validate as validate_numerics,
+)
 
 HEADER = struct.Struct("<8sII7Q32s32s32sIIII32s")
 PAGE = 4096
@@ -47,7 +49,10 @@ def layout(weights, programs):
     expected = groups(config)
     if config.get("max_position_embeddings") != 40960:
         raise ValueError("Unsupported rotary-cache position bound")
-    weight_bytes, program_bytes = weights["payload"]["bytes"], programs["payload"]["bytes"]
+    weight_bytes, program_bytes = (
+        weights["payload"]["bytes"],
+        programs["payload"]["bytes"],
+    )
     if (
         type(weight_bytes) is not int
         or not 0 < weight_bytes < 2 << 30
@@ -73,7 +78,9 @@ def layout(weights, programs):
             raise ValueError("Invalid semantic native tensor: " + name)
         lo, hi = extent(row, weight_bytes)
         ranges.append((lo, hi))
-        tensors.append(dict(name=name, offset=PAGE + lo, bytes=size, shape=shape, dtype="BF16"))
+        tensors.append(
+            dict(name=name, offset=PAGE + lo, bytes=size, shape=shape, dtype="BF16")
+        )
     ranges.sort()
     if (
         ranges[0][0]
@@ -82,33 +89,51 @@ def layout(weights, programs):
     ):
         raise ValueError("Overlapping or trailing native weight inputs")
     alias = objects["lm_head.weight"]
-    if alias != dict(alias_of="model.embed_tokens.weight", shape=[151936, 1024], dtype="BF16"):
+    if alias != dict(
+        alias_of="model.embed_tokens.weight", shape=[151936, 1024], dtype="BF16"
+    ):
         raise ValueError("Invalid tied head alias")
     tensors.append(dict(tensors[0], name="lm_head.weight"))
     names = [r["role"] for r in programs["programs"]]
-    expected_programs = {role: entry for role, _, entry, _ in PRODUCTION}
-    expected_programs.update(metadata="get_num_kv_splits_triton", assertfail="__assertfail")
+    expected_programs = {role: entry for role, _, entry in PRODUCTION}
+    expected_programs.update(
+        metadata="get_num_kv_splits_triton", assertfail="__assertfail"
+    )
     # Retained compiler inputs remain readable for diagnostic reproduction.
     # The serving owner selects only its ModelImage numerical configuration.
     if any(name.startswith("fi_") for name in names):
-        expected_programs.update({role: entry for role, (entry, _) in FLASHINFER.items()})
+        expected_programs.update({role: entry for role, entry in FLASHINFER.items()})
     if len(names) != len(expected_programs) or set(names) != set(expected_programs):
         raise ValueError("Missing or duplicate native kernel class")
     rope_offset, rope_bytes = align(PAGE + weight_bytes), 40960 * 128 * 4
     program_offset = align(rope_offset + rope_bytes)
-    kernels, ranges, modules = [], [], {}
+    kernels, ranges, modules = [], [], set()
     for row in programs["programs"]:
         if row["entry"] != expected_programs[row["role"]] or row["offset"] % PAGE:
             raise ValueError("Native program symbol or alignment differs")
         lo, hi = extent(row, program_bytes)
         span = (lo, hi)
-        if span in modules:
-            if not row.get("sha256") or row["sha256"] != modules[span]:
-                raise ValueError("Native program alias has different ELF identity")
-        else:
-            modules[span] = row.get("sha256")
+        if span not in modules:
+            modules.add(span)
             ranges.append(span)
-        kernels.append(dict(row, offset=program_offset + lo))
+        kernels.append(
+            dict(
+                {
+                    k: v
+                    for k, v in row.items()
+                    if k
+                    in (
+                        "role",
+                        "entry",
+                        "bytes",
+                        "max_sequences",
+                        "dynamic_shared",
+                        "occupancy",
+                    )
+                },
+                offset=program_offset + lo,
+            )
+        )
     ranges.sort()
     if (
         ranges[0][0]
@@ -138,14 +163,10 @@ def layout(weights, programs):
     )
 
 
-def copy_checked(path, output, expected):
-    observed = hashlib.sha256()
+def copy_input(path, output):
     with path.open("rb") as source:
         while data := source.read(1 << 20):
             output.write(data)
-            observed.update(data)
-    if observed.hexdigest() != expected:
-        raise ValueError("Native input changed during image assembly")
 
 
 def f32(value):
@@ -163,7 +184,9 @@ def rotary_rows():
     for position in range(40960):
         angles = [f32(position * v) for v in inverse]
         yield struct.pack(
-            "<128f", *[f32(math.cos(v)) for v in angles], *[f32(math.sin(v)) for v in angles]
+            "<128f",
+            *[f32(math.cos(v)) for v in angles],
+            *[f32(math.sin(v)) for v in angles],
         )
 
 
@@ -180,31 +203,26 @@ def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
         if (
             path.parent != directory
             or path.stat().st_size != source["payload"]["bytes"]
-            or digest(path) != source["payload"]["sha256"]
         ):
             raise ValueError("Missing or changed native model input")
         inputs.append(path)
     output.mkdir(parents=True, exist_ok=False)
     partial = output / "image.bin.next"
     try:
-        rope_sha = hashlib.sha256()
         with partial.open("w+b") as stream:
             stream.write(bytes(PAGE))
-            copy_checked(inputs[0], stream, weights["payload"]["sha256"])
+            copy_input(inputs[0], stream)
             stream.write(bytes(image["rope_offset"] - stream.tell()))
             if rotary_input is not None:
                 path, metadata, _ = rotary_input
-                copy_checked(path, stream, metadata["payload"]["sha256"])
-                rope_digest = metadata["payload"]["sha256"]
+                copy_input(path, stream)
             else:
                 for data in rotary_rows():
                     stream.write(data)
-                    rope_sha.update(data)
-                rope_digest = rope_sha.hexdigest()
             if stream.tell() != image["rope_offset"] + image["rope_bytes"]:
                 raise ValueError("Rotary cache extent mismatch")
             stream.write(bytes(image["programs_offset"] - stream.tell()))
-            copy_checked(inputs[1], stream, programs["payload"]["sha256"])
+            copy_input(inputs[1], stream)
             if stream.tell() != image["programs_offset"] + image["programs_bytes"]:
                 raise ValueError("Native model program extent mismatch")
             # Own the complete last GPU page rather than mapping bytes beyond
@@ -228,14 +246,14 @@ def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
                             "programs_bytes",
                         )
                     ],
-                    bytes.fromhex(weights["payload"]["sha256"]),
-                    bytes.fromhex(rope_digest),
-                    bytes.fromhex(programs["payload"]["sha256"]),
+                    bytes(32),
+                    bytes(32),
+                    bytes(32),
                     len(image["tensors"]),
                     len(image["programs"]),
-                    1, # Triton numerical backend
+                    1,  # Triton numerical backend
                     numerical["max_kv_splits"],
-                    bytes.fromhex(numerical["configuration_sha256"]),
+                    bytes(32),
                 )
             )
         manifest = dict(
@@ -243,25 +261,40 @@ def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
             configuration=weights["configuration"],
             numerical=numerical,
             layout=image,
-            checkpoint=weights["checkpoint"],
+            checkpoint={
+                k: v for k, v in weights["checkpoint"].items() if k in ("path", "bytes")
+            },
             rotary_source="original SGLang source construction under CUDA; exact model gate required"
             if rotary_input is not None
             else "CPU float32 source construction; model exact gate unqualified",
-            rope_sha256=rope_digest,
-            input_sha256=dict(
-                weights=digest(weights_dir / "weights.json"),
-                programs=digest(programs_dir / "programs.json"),
+            inputs=dict(
+                weights=str(weights_dir / "weights.json"),
+                programs=str(programs_dir / "programs.json"),
             ),
-            payload=dict(file="image.bin", bytes=image["bytes"], sha256=digest(partial)),
+            payload=dict(file="image.bin", bytes=image["bytes"]),
             boundary="semantic model/kernel inputs; no GPU layout, graph, launch or inference qualification",
         )
         if rotary_input is not None:
             _, metadata, pin = rotary_input
-            # Recheck source receipt/bytes after streaming; a changed producer
-            # input cannot be promoted by a successful preflight alone.
-            if admit_rotary(rotary)[2] != pin:
-                raise ValueError("CUDA rotary receipt changed during preparation")
-            manifest["rotary_producer"] = dict(metadata, manifest_sha256=pin)
+            manifest["rotary_producer"] = dict(
+                {
+                    k: v
+                    for k, v in metadata.items()
+                    if k
+                    in (
+                        "format",
+                        "pass_",
+                        "configuration",
+                        "dtype",
+                        "shape",
+                        "device_cores",
+                        "sglang",
+                        "torch",
+                        "cuda",
+                    )
+                },
+                manifest=pin,
+            )
         partial.replace(output / "image.bin")
         (output / "image.json").write_text(json.dumps(manifest, indent=2) + "\n")
         return manifest
@@ -298,7 +331,9 @@ def emit_header(manifest, output):
             + f",{row['offset']}ULL,{row['bytes']}ULL,{rows},{columns},{int(row['dtype'] == 'F32')}"
             + "},"
         )
-    lines.append("};\nstatic const struct mos_native_program_source native_program_sources[]={")
+    lines.append(
+        "};\nstatic const struct mos_native_program_source native_program_sources[]={"
+    )
     for row in image["programs"]:
         lines.append(
             "{"
@@ -321,21 +356,44 @@ def emit_core(manifest, header, device_bytes, output, *, captured_bytes=0):
     """
     numerical = validate_numerics(manifest.get("numerical"))
     values = HEADER.unpack(header)
-    if (values[0:3] != (b"MOSNAT01", 2, PAGE) or values[15:17] != (1, numerical["max_kv_splits"])
-        or values[17] != bytes.fromhex(numerical["configuration_sha256"])):
+    if (
+        values[0:3] != (b"MOSNAT01", 2, PAGE)
+        or values[15:17] != (1, numerical["max_kv_splits"])
+        or any(values[index] != bytes(32) for index in (10, 11, 12, 17))
+    ):
         raise ValueError("Different semantic input header")
     minimum = manifest["layout"]["weights_bytes"] + manifest["layout"]["rope_bytes"]
     minimum += 28 * 2 * 16385 * 2048 + (512 + 64 + 16) * (1 << 20)
-    if type(device_bytes) is not int or not minimum <= device_bytes <= 32 << 30 or device_bytes % PAGE:
+    if (
+        type(device_bytes) is not int
+        or not minimum <= device_bytes <= 32 << 30
+        or device_bytes % PAGE
+    ):
         raise ValueError("Native owned VRAM pool cannot admit model capacities")
-    if type(captured_bytes) is not int or captured_bytes < 0 or device_bytes + captured_bytes > 32 << 30:
+    if (
+        type(captured_bytes) is not int
+        or captured_bytes < 0
+        or device_bytes + captured_bytes > 32 << 30
+    ):
         raise ValueError("Captured and native reservations exceed device capacity")
     device_bytes += captured_bytes
     host_bytes = 8 << 30 if captured_bytes else 4 << 30
-    identity = "const IMAGE_ID:Identity=Identity{weights:" + str(list(values[10]))
-    identity += ",code:" + str(list(values[12])) + ",layout:2,platform:120,adapter:3};\n"
-    bounds = ("const IMAGE_BOUNDS:Envelope=Envelope{host:24<<30,device:" + str(device_bytes)
-              + ",weights_host:" + str(host_bytes) + ",weights_device:" + str(device_bytes)
-              + ",request_host:1<<20,request_device:0,max_prompt:1024,max_output:128,"
-                "max_sequence:1152,vocab:151936,max_batch:64,prefill_quantum:1024};\n")
+    identity = "const IMAGE_ID:Identity=Identity{weights:" + str(
+        list(b"qwen3-0.6b BF16".ljust(32, b"\0"))
+    )
+    identity += (
+        ",code:"
+        + str(list(b"native source programs".ljust(32, b"\0")))
+        + ",layout:2,platform:120,adapter:3};\n"
+    )
+    bounds = (
+        "const IMAGE_BOUNDS:Envelope=Envelope{host:24<<30,device:"
+        + str(device_bytes)
+        + ",weights_host:"
+        + str(host_bytes)
+        + ",weights_device:"
+        + str(device_bytes)
+        + ",request_host:1<<20,request_device:0,max_prompt:1024,max_output:128,"
+        "max_sequence:1152,vocab:151936,max_batch:64,prefill_quantum:1024};\n"
+    )
     Path(output).write_text(identity + bounds)

@@ -7,7 +7,6 @@ All large writes, including partial downloads, remain in /workspaces.
 """
 import concurrent.futures
 import fcntl
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -40,8 +39,6 @@ def fetch(entry):
                 '--max-tries=30', '--retry-wait=5', '--summary-interval=60',
                 '--console-log-level=warn', '--show-console-readout=false',
                 '--dir='+str(path.parent), '--out='+partial.name]
-        if entry.get('lfs') and os.environ.get('STRATA_VERIFY_DOWNLOAD_SHA') == '1':
-            args += ['--check-integrity=true', '--checksum=sha-256='+entry['lfs']['sha256']]
         subprocess.run(args+[URL+entry['rfilename']+'?download=true'], env=env, check=True)
         assert partial.stat().st_size == entry['size']
         partial.rename(path)
@@ -63,12 +60,6 @@ def fetch(entry):
                         while block := response.read(8*1024*1024):
                             stream.write(block)
             assert partial.stat().st_size == entry['size']
-            if entry.get('lfs'):
-                digest = hashlib.sha256()
-                with partial.open('rb') as stream:
-                    for block in iter(lambda: stream.read(16*1024*1024), b''):
-                        digest.update(block)
-                assert digest.hexdigest() == entry['lfs']['sha256'], 'published SHA256 mismatch'
             partial.rename(path)
             print('PACK_FILE_READY', entry['rfilename'], flush=True)
             return

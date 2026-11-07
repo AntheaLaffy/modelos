@@ -4,7 +4,6 @@ The command is provenance, never a replayed serving program. Owners still
 choose every Step's membership, placement, lengths and actual kernel launches.
 """
 
-import hashlib
 import json
 from pathlib import Path
 
@@ -25,14 +24,16 @@ def from_command(command):
         values.append(argv[index + 1])
     if values != ["triton", "2"]:
         raise ValueError("Different frozen control attention configuration")
-    return dict(backend="triton", max_kv_splits=2, original_command=command,
-                configuration_sha256=hashlib.sha256(command.encode()).hexdigest())
+    return dict(backend="triton", max_kv_splits=2, original_command=command)
 
 
 def validate(numerical):
-    if not isinstance(numerical, dict) or numerical != from_command(numerical.get("original_command")):
+    if not isinstance(numerical, dict):
+        raise ValueError("Missing original numerical configuration")
+    expected = from_command(numerical.get("original_command"))
+    if any(numerical.get(k) != v for k, v in expected.items()):
         raise ValueError("Missing or changed original numerical configuration")
-    return numerical
+    return expected
 
 
 def oracle_arguments(numerical):

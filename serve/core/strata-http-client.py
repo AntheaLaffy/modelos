@@ -5,7 +5,6 @@ import asyncio
 from dataclasses import asdict
 import json
 import inspect
-import hashlib
 import os
 import re
 from pathlib import Path
@@ -25,7 +24,7 @@ assert original_client.count(needle) == 1
 compatible_client = original_client.replace(needle,
     "                            if not chunk_bytes or chunk_bytes.startswith(b':'):\n")
 exec(compile(compatible_client, '<sglang-chat-sse-comments>', 'exec'), upstream.__dict__)
-client_identity = dict(upstream_sha256=hashlib.sha256(original_client.encode()).hexdigest(),
+client_identity = dict(upstream=inspect.getsourcefile(upstream),
     adjustment='ignore SSE comment lines; used for every compared server')
 
 p = argparse.ArgumentParser(description=__doc__)

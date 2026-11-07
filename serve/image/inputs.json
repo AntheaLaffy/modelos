@@ -1,23 +1,17 @@
 {
   "offload_source": {
-    "directory": "/workspaces/modelos/assets/qwen38-iq3s-source-catalog-r1",
-    "manifest_sha256": "8ce5411a456aee8d5b2da61d4ab25864a612f10276c039ab3581ffb61dfde2fb"
+    "directory": "/workspaces/modelos/assets/qwen38-iq3s-source-catalog-r2"
   },
   "native_kernel": {
-    "bundle": "/workspaces/modelos/assets/native-kernels-r1",
-    "sha256": "a7c270829924c7b0d37bbf9522c32d2c47438e9130268ad6362ff138da76eb47"
+    "bundle": "/workspaces/modelos/assets/native-kernels-r1"
   },
   "native_model": {
-    "directory": "/workspaces/modelos/assets/qwen3-0.6b-native-image-r9",
-    "manifest_sha256": "9e0c7f77e6e0d87187d5d91d696ac1b2760415b409d38d8037a1a5c90ed84173"
+    "directory": "/workspaces/modelos/assets/qwen3-0.6b-native-image-r10"
   },
   "native_boot": {
-    "directory": "/workspaces/modelos/assets/native-bootstrap-r1",
-    "manifest_sha256": "96e038e1ec35f60b1ba5e1c912cf2e363794b0bdd43b4c7321110aff23817cfc",
-    "plan_sha256": "d1b236bfb12df79825f67db671a657ec33c7864c7615f76e2a11279a9ac8d1fd"
+    "directory": "/workspaces/modelos/assets/native-bootstrap-r1"
   },
   "captured": {
-    "directory": "/workspaces/modelos/assets/qwen3-0.6b-dual-path-r1",
-    "manifest_sha256": "644b13e7fd77a8be89f40dd1e7109163fcd5a25bbdf21fa3541b13a4c7e1d1b6"
+    "directory": "/workspaces/modelos/assets/qwen3-0.6b-dual-path-r1"
   }
 }

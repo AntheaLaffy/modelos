@@ -5,8 +5,6 @@ The Image compiler must bind them to its independently checked checkpoint and
 mapping records before runtime use. No captured graph enters this manifest.
 """
 
-import hashlib
-import json
 import math
 
 
@@ -14,7 +12,11 @@ def tensor_view(tensor):
     if tensor.device.type != "cuda":
         raise ValueError("Native model producer requires a CUDA tensor")
     shape, stride = list(tensor.shape), list(tensor.stride())
-    if len(shape) != len(stride) or any(v <= 0 for v in shape) or any(v < 0 for v in stride):
+    if (
+        len(shape) != len(stride)
+        or any(v <= 0 for v in shape)
+        or any(v < 0 for v in stride)
+    ):
         raise ValueError("Unsupported empty or negative-stride tensor view")
     element = tensor.element_size()
     pointer = tensor.data_ptr()
@@ -46,7 +48,6 @@ def describe(runner):
     tensor meaning from a GPU address or a captured kernel argument blob.
     """
     config = runner.model_config.hf_config.to_dict()
-    encoded = json.dumps(config, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     views = {}
     for role, tensors in [
         ("weight", runner.model.named_parameters(remove_duplicate=False)),
@@ -75,7 +76,6 @@ def describe(runner):
     return dict(
         format="modelos-native-model-v1",
         configuration=config,
-        configuration_sha256=hashlib.sha256(encoded).hexdigest(),
         views=views,
         boundary="Producer tensor/storage declarations only; checkpoint bytes and GPU mapping "
         "ownership must be verified separately. No free pool or native Step qualification.",

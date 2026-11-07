@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Render typed program/input layouts, without installing a Linux service."""
 
-import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -31,7 +30,9 @@ def slot_find(slots, suffixes, prefixes, required=False):
             found = [
                 v
                 for name, v in slots.items()
-                if name.startswith(prefix) and name.endswith("." + suffix) and v.get("bytes", 0)
+                if name.startswith(prefix)
+                and name.endswith("." + suffix)
+                and v.get("bytes", 0)
             ]
             if not found:
                 continue
@@ -51,7 +52,9 @@ def generate(root, target, state=None):
     if state is None:
         image = json.loads((root / "capture/image.json").read_text())
         state = image["checkpoints"][0]
-    identities = {b["memory"]: b["allocation"] for b in manifest["bindings"] if b["memory"]}
+    identities = {
+        b["memory"]: b["allocation"] for b in manifest["bindings"] if b["memory"]
+    }
 
     def bind(value):
         if value is None:
@@ -59,9 +62,15 @@ def generate(root, target, state=None):
         m = next(
             m
             for m in state["gpu_mappings"]
-            if m["va"] <= value["va"] and value["va"] + value["bytes"] <= m["va"] + m["bytes"]
+            if m["va"] <= value["va"]
+            and value["va"] + value["bytes"] <= m["va"] + m["bytes"]
         )
-        width = {"torch.int64": 8, "torch.uint64": 8, "torch.int32": 4, "torch.bool": 1}[value["dtype"]]
+        width = {
+            "torch.int64": 8,
+            "torch.uint64": 8,
+            "torch.int32": 4,
+            "torch.bool": 1,
+        }[value["dtype"]]
         return "{%d,%d,%dULL,%d}" % (
             identities[m["memory"]],
             width,
@@ -69,26 +78,47 @@ def generate(root, target, state=None):
             value["bytes"] // width,
         )
 
-    quantum = max(p["tokens"] // p["batch"] for p in manifest["programs"] if p["kind"] == "prefill")
+    quantum = max(
+        p["tokens"] // p["batch"]
+        for p in manifest["programs"]
+        if p["kind"] == "prefill"
+    )
     maximum = manifest.get("max_request_prompt", quantum)
     sequence = maximum + 128
     config = manifest["programs"][0].get(
-        "attention_config", dict(max_splits=8, static_splits=False, cores=170, heads=16, kv_heads=8)
+        "attention_config",
+        dict(max_splits=8, static_splits=False, cores=170, heads=16, kv_heads=8),
     )
-    assert all(p.get("attention_config", config) == config for p in manifest["programs"])
+    assert all(
+        p.get("attention_config", config) == config for p in manifest["programs"]
+    )
     all_slots = manifest["programs"][0]["slots"]
     table = slot_find(
-        all_slots, ["req_to_token"], ["runner.req_to_token_pool", "batch.req_to_token_pool"], True
+        all_slots,
+        ["req_to_token"],
+        ["runner.req_to_token_pool", "batch.req_to_token_pool"],
+        True,
     )
-    assert table["dtype"] == "torch.int32" and table["shape"][0] > slots and table["stride"][1] == 1
-    free = slot_find(all_slots, ["free_pages"], ["runner.token_to_kv_pool_allocator."], True)
+    assert (
+        table["dtype"] == "torch.int32"
+        and table["shape"][0] > slots
+        and table["stride"][1] == 1
+    )
+    free = slot_find(
+        all_slots, ["free_pages"], ["runner.token_to_kv_pool_allocator."], True
+    )
     assert free["shape"][0] > slots * sequence, "Need disjoint Request KV capacity"
-    pointers = slot_find(all_slots, ["k_data_ptrs"], ["runner.token_to_kv_pool_allocator."], True)
+    pointers = slot_find(
+        all_slots, ["k_data_ptrs"], ["runner.token_to_kv_pool_allocator."], True
+    )
     for p in manifest["programs"]:
         assert (
-            slot_find(p["slots"], ["k_data_ptrs"], ["runner.token_to_kv_pool_allocator."], True)[
-                "va"
-            ]
+            slot_find(
+                p["slots"],
+                ["k_data_ptrs"],
+                ["runner.token_to_kv_pool_allocator."],
+                True,
+            )["va"]
             == pointers["va"]
         ), "Programs do not share KV storage"
     lines = [
@@ -112,17 +142,23 @@ def generate(root, target, state=None):
         "struct generic_patch {unsigned submission,write,offset,bytes;};",
         "static const struct generic_slot generic_table=" + bind(table) + ";",
     ]
-    values = slot_find(all_slots, ["v_data_ptrs"], ["runner.token_to_kv_pool_allocator."], True)
-    lines += ["#define GENERIC_SHARED_KV_SLOTS %d" % (64 * sequence + 1),
-              "static const struct generic_slot generic_k_data=" + bind(pointers) + ";",
-              "static const struct generic_slot generic_v_data=" + bind(values) + ";"]
+    values = slot_find(
+        all_slots, ["v_data_ptrs"], ["runner.token_to_kv_pool_allocator."], True
+    )
+    lines += [
+        "#define GENERIC_SHARED_KV_SLOTS %d" % (64 * sequence + 1),
+        "static const struct generic_slot generic_k_data=" + bind(pointers) + ";",
+        "static const struct generic_slot generic_v_data=" + bind(values) + ";",
+    ]
     resets = []
     programs = []
     patches = []
     launches = json.loads((root / "capture/streams.json").read_text())["launches"]
     for p in manifest["programs"]:
         prefix = p.get("prefix_lengths") or [0] * p["batch"]
-        assert len(set(prefix)) == 1, "A mixed-prefix frame needs a typed per-row program contract"
+        assert len(set(prefix)) == 1, (
+            "A mixed-prefix frame needs a typed per-row program contract"
+        )
         inputs = []
         for role, suffixes in ROLES.items():
             prefixes = (
@@ -144,7 +180,10 @@ def generate(root, target, state=None):
                 else ["attention.", "runner.attn_backend."]
             )
             if p["kind"] == "prefill" and role in ["INDPTR", "INDICES", "QO"]:
-                prefixes = ["runner.attn_backend.forward_metadata.", "runner.attn_backend."]
+                prefixes = [
+                    "runner.attn_backend.forward_metadata.",
+                    "runner.attn_backend.",
+                ]
                 if role == "INDICES":
                     suffixes = ["kv_indices"]
             value = slot_find(
@@ -173,11 +212,14 @@ def generate(root, target, state=None):
         patches += p.get("resident_updates", [])
         commands = launches[p["first"] : p["first"] + p["count"]]
         sampler_first = next(
-            (i for i, s in enumerate(commands) if s["phase"].endswith("-after")), len(commands)
+            (i for i, s in enumerate(commands) if s["phase"].endswith("-after")),
+            len(commands),
         )
-        assert all(s["phase"].endswith("-before") for s in commands[:sampler_first]) and all(
-            s["phase"].endswith("-after") for s in commands[sampler_first:]
-        ), "Noncontiguous model/sampler capture boundary"
+        assert all(
+            s["phase"].endswith("-before") for s in commands[:sampler_first]
+        ) and all(s["phase"].endswith("-after") for s in commands[sampler_first:]), (
+            "Noncontiguous model/sampler capture boundary"
+        )
         programs.append(
             "{%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s,{%s}}"
             % (
@@ -212,7 +254,9 @@ def generate(root, target, state=None):
             for p in patches
         )
         + "};",
-        "static const struct generic_program generic_programs[]={" + ",".join(programs) + "};",
+        "static const struct generic_program generic_programs[]={"
+        + ",".join(programs)
+        + "};",
     ]
     spec = importlib.util.spec_from_file_location(
         "modelos_split_plan", REPO / "serve/gpu-l1/production/split_plan.py"
@@ -249,12 +293,8 @@ def generate(root, target, state=None):
     lines[-1] = lines[-1].replace("={", "={{0},", 1)
     (target / "family-data.h").write_text("\n".join(lines) + "\n")
 
-    def digest(path):
-        with path.open("rb") as stream:
-            return list(hashlib.file_digest(stream, "sha256").digest())
-
-    weights = digest(root / "memory.bin")
-    code = digest(root / "state-data.h")
+    weights = list(b"qwen3-0.6b BF16".ljust(32, b"\0"))
+    code = list(b"captured GPU programs".ljust(32, b"\0"))
     (target / "image.rs").write_text(
         f"const IMAGE_ID:Identity=Identity{{weights:{weights},code:{code},layout:3,platform:120,adapter:2}};\n"
         + f"const IMAGE_BOUNDS:Envelope=Envelope{{host:24<<30,device:30<<30,weights_host:12<<30,weights_device:12<<30,request_host:1<<20,request_device:1<<27,max_prompt:{maximum},max_output:128,max_sequence:{sequence},vocab:151936,max_batch:{batch},prefill_quantum:{quantum}}};\n"

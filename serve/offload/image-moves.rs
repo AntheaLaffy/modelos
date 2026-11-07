@@ -29,7 +29,6 @@ const EXTENTS: usize = 8192;
 const DOMAIN: u64 = 1 << 48;
 struct Source {
     initialized: bool,
-    identity: [u8; 32],
     capacity: u64,
     logical_bytes: u64,
     count: usize,
@@ -39,7 +38,6 @@ struct Source {
 impl Source {
     const EMPTY: Self = Self {
         initialized: false,
-        identity: [0; 32],
         capacity: 0,
         logical_bytes: 0,
         count: 0,
@@ -85,23 +83,21 @@ pub unsafe extern "C" fn mos_offload_image_bind(disk: *mut c_void) -> i32 {
         physical: 0,
         bytes,
     };
-    mos_offload_image_bind_view(disk, 0, [0u8; 32].as_ptr(), &extent, 1)
+    mos_offload_image_bind_view(disk, 0, &extent, 1)
 }
 
 /// Bind a pinned immutable model view. Its logical extents start at zero and
 /// cover its complete source interval without gaps; physical extents may be
-/// noncontiguous. A source's identity/table/capacity cannot change after first
+/// noncontiguous. A source's table/capacity cannot change after first
 /// admission. Source0 is the existing bootstrap namespace; source1 is the
 /// timing pack. Pending Moves keep their original namespace across unbind.
 /// # Safety
-/// The owner holds the open device exclusively and proves that identity is
-/// the selected immutable media/catalog identity. The readable input arrays
+/// The owner holds the fixed-path immutable device exclusively. Input arrays
 /// remain stable through this call; they are copied into owner metadata.
 #[no_mangle]
 pub unsafe extern "C" fn mos_offload_image_bind_view(
     disk: *mut c_void,
     source: u32,
-    identity: *const u8,
     extents: *const Extent,
     count: u32,
 ) -> i32 {
@@ -109,16 +105,11 @@ pub unsafe extern "C" fn mos_offload_image_bind_view(
         return -16;
     }
     if source as usize >= SOURCES
-        || identity.is_null()
         || extents.is_null()
         || extents as usize % core::mem::align_of::<Extent>() != 0
         || count == 0
         || count as usize > EXTENTS
     {
-        return -22;
-    }
-    let id = core::slice::from_raw_parts(identity, 32);
-    if source != 0 && id.iter().all(|v| *v == 0) {
         return -22;
     }
     let input = core::slice::from_raw_parts(extents, count as usize);
@@ -147,7 +138,7 @@ pub unsafe extern "C" fn mos_offload_image_bind_view(
     let base = source as u64 * DOMAIN;
     let view = &mut (*addr_of_mut!(SOURCE))[source as usize];
     if view.initialized {
-        if view.identity != id || view.capacity != bytes || view.count != input.len() {
+        if view.capacity != bytes || view.count != input.len() {
             return -22;
         }
         for (old, new) in view.extents[..view.count].iter().zip(input) {
@@ -181,7 +172,6 @@ pub unsafe extern "C" fn mos_offload_image_bind_view(
                 ..*extent
             };
         }
-        view.identity.copy_from_slice(id);
         view.capacity = bytes;
         view.count = input.len();
         view.logical_bytes = end;

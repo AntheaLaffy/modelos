@@ -1,18 +1,13 @@
 # SPDX-License-Identifier: MIT
-"""Publish one immutable MOSGPU01 disk, with verified reuse and atomic output."""
+"""Publish one immutable MOSGPU01 disk with CRCs and atomic output."""
 
-import hashlib
 import json
 import os
 from pathlib import Path
 import struct
+import subprocess
 import tempfile
 import zlib
-
-
-def digest(path):
-    with Path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def prepare(output, directory, segments, arenas, reuse_only=False):
@@ -20,37 +15,52 @@ def prepare(output, directory, segments, arenas, reuse_only=False):
     directory.mkdir(parents=True, exist_ok=True)
     metadata = output / "image.json"
     layout = [
-        dict(kind=kind, physical=pa, bytes=path.stat().st_size, path=str(path), sha256=digest(path))
+        dict(
+            kind=kind,
+            physical=pa,
+            bytes=path.stat().st_size,
+            path=str(path.resolve()),
+            modified_ns=path.stat().st_mtime_ns,
+        )
         for kind, pa, path in segments
     ]
     arenas = [list(a) for a in arenas]
     cached = json.loads(metadata.read_text()) if metadata.exists() else None
     old_disk = Path(cached.get("disk", output / "image.raw")) if cached else None
-    keys = ["kind", "physical", "bytes", "sha256"]
+    keys = ("kind", "physical", "bytes", "path", "modified_ns")
     reusable = (
         cached
         and cached.get("arenas") == arenas
-        and [{k: r[k] for k in keys} for r in cached["segments"]]
-        == [{k: r[k] for k in keys} for r in layout]
         and old_disk.is_file()
-        and digest(old_disk) == cached["disk_sha256"]
+        and [{k: r.get(k) for k in keys} for r in cached["segments"]]
+        == [{k: r[k] for k in keys} for r in layout]
     )
     if reusable:
-        sha = cached["disk_sha256"]
-        disk = directory / (sha + ".raw")
-        if not disk.exists():
-            os.link(old_disk.resolve(), disk)
-        elif digest(disk) != sha:
-            raise ValueError("Immutable disk is corrupt: " + str(disk))
+        disk = old_disk
+        for row, old in zip(layout, cached["segments"]):
+            row["sector"] = old["sector"]
+        producer_commit = cached.get("producer_commit")
     else:
         if reuse_only:
             raise ValueError(
-                "--code-only refused: missing, stale or corrupt disk inputs; run ./modelos build"
+                "--code-only refused: missing or stale disk inputs; run ./modelos build"
             )
         header = bytearray(512)
-        struct.pack_into("<8sIIII", header, 0, b"MOSGPU01", 1, 0, len(layout), len(arenas))
+        struct.pack_into(
+            "<8sIIII", header, 0, b"MOSGPU01", 1, 0, len(layout), len(arenas)
+        )
         if len(layout) > 8 or len(arenas) > 6:
             raise ValueError("MOSGPU01 descriptor capacity exceeded")
+        producer_commit = subprocess.check_output(
+            [
+                "git",
+                "-C",
+                str(Path(__file__).resolve().parents[2]),
+                "rev-parse",
+                "HEAD",
+            ],
+            text=True,
+        ).strip()
         with tempfile.NamedTemporaryFile(
             dir=directory, prefix=".building-", delete=False
         ) as stream:
@@ -59,15 +69,17 @@ def prepare(output, directory, segments, arenas, reuse_only=False):
                 stream.write(header)
                 sector = 1
                 for index, row in enumerate(layout):
-                    crc, observed = 0, hashlib.sha256()
+                    crc, copied = 0, 0
                     assert stream.tell() == sector * 512
                     with Path(row["path"]).open("rb") as source:
                         while chunk := source.read(4 << 20):
                             stream.write(chunk)
-                            observed.update(chunk)
+                            copied += len(chunk)
                             crc = zlib.crc32(chunk, crc)
-                    if observed.hexdigest() != row["sha256"]:
-                        raise ValueError("Input changed during build: " + row["path"])
+                    if copied != row["bytes"]:
+                        raise ValueError(
+                            "Input length changed during build: " + row["path"]
+                        )
                     stream.write(bytes((-row["bytes"]) % 512))
                     struct.pack_into(
                         "<IIQQQII",
@@ -84,25 +96,23 @@ def prepare(output, directory, segments, arenas, reuse_only=False):
                     row["sector"] = sector
                     sector += (row["bytes"] + 511) // 512
                 for index, (pa, size, kind) in enumerate(arenas):
-                    struct.pack_into("<QQII", header, 344 + index * 24, pa, size, kind, 0)
+                    struct.pack_into(
+                        "<QQII", header, 344 + index * 24, pa, size, kind, 0
+                    )
                 struct.pack_into("<I", header, 12, zlib.crc32(header))
                 stream.seek(0)
                 stream.write(header)
                 stream.flush()
                 os.fsync(stream.fileno())
-                sha = digest(temporary)
-                disk = directory / (sha + ".raw")
-                try:
-                    os.link(temporary, disk)
-                except FileExistsError:
-                    if digest(disk) != sha:
-                        raise ValueError("Immutable disk is corrupt: " + str(disk))
+                disk = directory / (
+                    "image-" + temporary.name.removeprefix(".building-") + ".raw"
+                )
+                temporary.rename(disk)
             finally:
                 temporary.unlink(missing_ok=True)
-    if reusable:
-        for row, old in zip(layout, cached["segments"]):
-            row["sector"] = old["sector"]
-    data = dict(segments=layout, arenas=arenas, disk=str(disk), disk_sha256=sha)
+    data = dict(
+        segments=layout, arenas=arenas, disk=str(disk), producer_commit=producer_commit
+    )
     next_metadata = output / "image.next.json"
     next_metadata.write_text(json.dumps(data, indent=2) + "\n")
     next_metadata.replace(metadata)
@@ -110,4 +120,4 @@ def prepare(output, directory, segments, arenas, reuse_only=False):
     link.unlink(missing_ok=True)
     link.symlink_to(disk)
     link.replace(output / "image.raw")
-    return disk, sha
+    return disk

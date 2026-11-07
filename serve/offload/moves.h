@@ -10,11 +10,11 @@ struct mos_strata_disk;
 int mos_offload_image_bind(struct mos_strata_disk *);
 struct mos_disk_extent { mos_u64 logical,physical,bytes; };
 /* Copy a validated immutable view into owner metadata. source0 is bootstrap,
- * source1 the timing pack; its32-byte identity and extents cannot change.
+ * source1 the timing pack; its admitted capacity and extents cannot change.
  * Logical intervals are contiguous from0; physical bytes stay on this selected
  * device. Pending Moves cannot be posted through a different source binding. */
 int mos_offload_image_bind_view(struct mos_strata_disk *,mos_u32 source,
-    const unsigned char identity[32],const struct mos_disk_extent *,mos_u32 count);
+    const struct mos_disk_extent *,mos_u32 count);
 int mos_offload_image_reserve(mos_u32,mos_u64 source,mos_u64 destination,mos_u64 bytes);
 /* Same reservation/Move; kind0=tensor,1=KV,2=expert,3=gradient,4=program. */
 int mos_offload_image_reserve_typed(mos_u32,mos_u64 source,mos_u64 destination,mos_u64 bytes,mos_u32 kind);

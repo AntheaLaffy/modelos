@@ -131,7 +131,7 @@ int role_offload_source_probe(bool timing_adapter)
   mos_strata_disk_close(disk);return -EINVAL;
  }
  const struct mos_disk_extent *extents=(const void *)((const u8 *)offload_source+offload_source->extents_offset);
- rc=mos_offload_image_bind_view(disk,1,offload_source->disk_sha256,extents,offload_source->extents);
+ rc=mos_offload_image_bind_view(disk,1,extents,offload_source->extents);
  if(rc){mos_strata_disk_close(disk);return rc;}
  const struct offload_ple_header *h=offload_source_ple;
  const u8 *raw=(const u8 *)h+h->raw_offset,*expected=(const u8 *)h+h->expected_offset;

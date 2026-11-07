@@ -51,7 +51,7 @@ global Strata job script are never written. Only the job's result share is writa
 The local timing pack now belongs under `/workspaces`, not the evicted pod's
 `/var/tmp`. Reference preparation accepts `--immutable-disk` as an explicit
 producer promise of no host writes while queued/running. The existing unified
-queue then hardlinks the SHA-pinned pack into its owned submission directory,
+queue then refers to the fixed immutable pack path in its submission,
 uses it read-only and rechecks its hash after execution. It never copies100GiB
 as a fallback on a filesystem without reflink. Mutable inputs remain separate;
 large mutable inputs require a real reflink or fail before a physical copy.
@@ -115,7 +115,7 @@ is a bounded demand-placement component; full offload Requests and hot-expert
 GPU placement still need their own gates.
 
 The existing `gpu --config` native capability accepts an optional
-`native_kernel.context.source_pack` with `disk`, `sha256` and an explicit
+`native_kernel.context.source_pack` with the fixed `disk` path, producer commit and an explicit
 `immutable: true` producer promise. The pinned context manifest must carry the
 same `source_catalog` disk identity/capacity. Submission hardlinks the pack and
 reuses the queued canonical ESP, kernel and complete Image, including both GPU

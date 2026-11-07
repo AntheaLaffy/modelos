@@ -4,7 +4,6 @@ Offsets describe immutable input bytes only. The serving owner chooses every
 RAM/VRAM/VA placement and KV extent at runtime. No GPU address is in this pack.
 """
 
-import hashlib
 import json
 import math
 from pathlib import Path
@@ -27,11 +26,6 @@ def read_json(data):
     return json.loads(data, object_pairs_hook=unique_object, parse_constant=invalid)
 
 
-def digest(path):
-    with Path(path).open("rb") as source:
-        return hashlib.file_digest(source, "sha256").hexdigest()
-
-
 def groups(config):
     expected = dict(
         hidden_size=1024,
@@ -51,11 +45,17 @@ def groups(config):
     )
     if not isinstance(config, dict):
         raise ValueError("Native model configuration must be an object")
-    if any(type(config.get(k)) is not type(v) or config[k] != v for k, v in expected.items()):
+    if any(
+        type(config.get(k)) is not type(v) or config[k] != v
+        for k, v in expected.items()
+    ):
         raise ValueError("Unsupported native Qwen specialization")
     if config.get("torch_dtype") != "bfloat16":
         raise ValueError("Native weight input must be BF16")
-    if config.get("rope_scaling") is not None or config.get("sliding_window") is not None:
+    if (
+        config.get("rope_scaling") is not None
+        or config.get("sliding_window") is not None
+    ):
         raise ValueError("Unsupported position/window specialization")
     result = {}
 
@@ -83,7 +83,10 @@ def groups(config):
         )
         add(
             base + "mlp.gate_up_proj.weight",
-            [(base + f"mlp.{kind}_proj.weight", [3072, 1024]) for kind in ("gate", "up")],
+            [
+                (base + f"mlp.{kind}_proj.weight", [3072, 1024])
+                for kind in ("gate", "up")
+            ],
         )
     add("model.norm.weight", [("model.norm.weight", [1024])])
     return result
@@ -124,7 +127,10 @@ def layout(config, tensors, data_bytes):
         end = hi
     if end != data_bytes:
         raise ValueError("Unaccounted checkpoint storage")
-    if "lm_head.weight" in tensors and tensors["lm_head.weight"]["shape"] != [151936, 1024]:
+    if "lm_head.weight" in tensors and tensors["lm_head.weight"]["shape"] != [
+        151936,
+        1024,
+    ]:
         raise ValueError("Incorrect tied head shape")
     result, cursor = {}, 0
     for target, sources in wanted.items():
@@ -139,7 +145,9 @@ def layout(config, tensors, data_bytes):
             chunks.append(dict(name=name, offset=lo, bytes=hi - lo))
         cursor = (cursor + 4095) & ~4095
         size = sum(chunk["bytes"] for chunk in chunks)
-        result[target] = dict(offset=cursor, bytes=size, shape=shape, dtype="BF16", sources=chunks)
+        result[target] = dict(
+            offset=cursor, bytes=size, shape=shape, dtype="BF16", sources=chunks
+        )
         cursor += size
     result["lm_head.weight"] = dict(
         alias_of="model.embed_tokens.weight", shape=[151936, 1024], dtype="BF16"
@@ -149,7 +157,6 @@ def layout(config, tensors, data_bytes):
 
 def copy_ranges(source, destination, base, chunks):
     """Stream exact source bytes in semantic concatenation order."""
-    sha = hashlib.sha256()
     for chunk in chunks:
         source.seek(base + chunk["offset"])
         remaining = chunk["bytes"]
@@ -158,9 +165,7 @@ def copy_ranges(source, destination, base, chunks):
             if not data:
                 raise ValueError("Checkpoint changed/truncated while packing")
             destination.write(data)
-            sha.update(data)
             remaining -= len(data)
-    return sha.hexdigest()
 
 
 def prepare(checkpoint, configuration, output):
@@ -168,19 +173,23 @@ def prepare(checkpoint, configuration, output):
     checkpoint, configuration, output = map(Path, (checkpoint, configuration, output))
     config_bytes = configuration.read_bytes()
     config = read_json(config_bytes)
-    source_sha = digest(checkpoint)
     with checkpoint.open("rb") as source:
         raw = source.read(8)
         if len(raw) != 8:
             raise ValueError("Truncated safetensors header")
         header_bytes = struct.unpack("<Q", raw)[0]
-        if not 0 < header_bytes <= 16 << 20 or header_bytes > checkpoint.stat().st_size - 8:
+        if (
+            not 0 < header_bytes <= 16 << 20
+            or header_bytes > checkpoint.stat().st_size - 8
+        ):
             raise ValueError("Invalid safetensors header length")
         tensors = read_json(source.read(header_bytes))
         if not isinstance(tensors, dict):
             raise ValueError("Checkpoint header must be an object")
         tensors.pop("__metadata__", None)
-        objects, size = layout(config, tensors, checkpoint.stat().st_size - 8 - header_bytes)
+        objects, size = layout(
+            config, tensors, checkpoint.stat().st_size - 8 - header_bytes
+        )
         output.mkdir(parents=True, exist_ok=False)
         partial = output / "weights.bin.next"
         try:
@@ -189,7 +198,7 @@ def prepare(checkpoint, configuration, output):
                     if "alias_of" in obj:
                         continue
                     payload.write(bytes(obj["offset"] - payload.tell()))
-                    obj["sha256"] = copy_ranges(source, payload, 8 + header_bytes, obj["sources"])
+                    copy_ranges(source, payload, 8 + header_bytes, obj["sources"])
                 if payload.tell() != size:
                     raise ValueError("Native weight pack extent mismatch")
             if "lm_head.weight" in tensors:
@@ -197,33 +206,34 @@ def prepare(checkpoint, configuration, output):
                 # whose redundant head disagrees, rather than selecting silently.
                 head = tensors["lm_head.weight"]
                 source.seek(8 + header_bytes + head["data_offsets"][0])
-                sha = hashlib.sha256()
-                remaining = 2 * 151936 * 1024
-                while remaining:
-                    data = source.read(min(1 << 20, remaining))
-                    if not data:
-                        raise ValueError("Truncated tied head")
-                    sha.update(data)
-                    remaining -= len(data)
-                if sha.hexdigest() != objects["model.embed_tokens.weight"]["sha256"]:
-                    raise ValueError("Tied embedding/head bytes differ")
-            if digest(checkpoint) != source_sha or configuration.read_bytes() != config_bytes:
-                raise ValueError("Native model input changed during packing")
+                with partial.open("rb") as packed:
+                    packed.seek(objects["model.embed_tokens.weight"]["offset"])
+                    remaining = 2 * 151936 * 1024
+                    while remaining:
+                        count = min(1 << 20, remaining)
+                        data = source.read(count)
+                        if len(data) != count or data != packed.read(count):
+                            raise ValueError(
+                                "Tied embedding/head bytes differ or are truncated"
+                            )
+                        remaining -= count
+            if configuration.read_bytes() != config_bytes:
+                raise ValueError("Native configuration changed during packing")
             manifest = dict(
                 format="modelos-native-weights-v1",
                 configuration=config,
-                configuration_sha256=hashlib.sha256(config_bytes).hexdigest(),
                 checkpoint=dict(
                     path=str(checkpoint.resolve()),
-                    sha256=source_sha,
                     bytes=checkpoint.stat().st_size,
                 ),
-                payload=dict(file="weights.bin", bytes=size, sha256=digest(partial)),
+                payload=dict(file="weights.bin", bytes=size),
                 objects=objects,
                 boundary="named immutable BF16 input objects; no GPU VA, KV allocation or captured graph",
             )
             partial.replace(output / "weights.bin")
-            (output / "weights.json.next").write_text(json.dumps(manifest, indent=2) + "\n")
+            (output / "weights.json.next").write_text(
+                json.dumps(manifest, indent=2) + "\n"
+            )
             (output / "weights.json.next").replace(output / "weights.json")
             return manifest
         except BaseException:

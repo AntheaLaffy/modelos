@@ -231,7 +231,6 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         assert_eq!(mos_offload_image_bind(core::ptr::dangling_mut()), 0);
         assert_eq!(mos_offload_image_reserve(5, 0x1000, 0x5000, 512), 0);
         assert_eq!(mos_offload_image_unbind(), 0);
-        let identity = [7u8; 32];
         let extents = [
             modelos_core::disk::Extent {
                 logical: 0,
@@ -246,10 +245,7 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         ];
         let mut timing_device = 0u8;
         let disk = core::ptr::addr_of_mut!(timing_device).cast();
-        assert_eq!(
-            mos_offload_image_bind_view(disk, 1, identity.as_ptr(), extents.as_ptr(), 2),
-            0
-        );
+        assert_eq!(mos_offload_image_bind_view(disk, 1, extents.as_ptr(), 2), 0);
         assert_eq!(mos_offload_image_post(5), -16); // Wrong source, no DMA.
         assert_eq!(mos_offload_image_reserve(3, 1536, 0x2000, 1), -22);
         assert_eq!(mos_offload_image_reserve_typed(3, 0, 0x2000, 1536, 99), -22);
@@ -271,11 +267,6 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         );
         assert_eq!(mos_offload_image_release(3), 0);
         assert_eq!(mos_offload_image_unbind(), 0);
-        let changed = [8u8; 32];
-        assert_eq!(
-            mos_offload_image_bind_view(disk, 1, changed.as_ptr(), extents.as_ptr(), 2),
-            -22
-        );
         let other = [
             extents[0],
             modelos_core::disk::Extent {
@@ -283,18 +274,12 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
                 ..extents[1]
             },
         ];
+        assert_eq!(mos_offload_image_bind_view(disk, 1, other.as_ptr(), 2), -22);
         assert_eq!(
-            mos_offload_image_bind_view(disk, 1, identity.as_ptr(), other.as_ptr(), 2),
+            mos_offload_image_bind_view(disk, 2, extents.as_ptr(), 2),
             -22
         );
-        assert_eq!(
-            mos_offload_image_bind_view(disk, 2, identity.as_ptr(), extents.as_ptr(), 2),
-            -22
-        );
-        assert_eq!(
-            mos_offload_image_bind_view(disk, 1, identity.as_ptr(), extents.as_ptr(), 2),
-            0
-        );
+        assert_eq!(mos_offload_image_bind_view(disk, 1, extents.as_ptr(), 2), 0);
         assert_eq!(mos_offload_image_unbind(), 0);
         assert_eq!(mos_offload_image_bind(core::ptr::dangling_mut()), 0);
         assert_eq!(mos_offload_image_load(5), 0);

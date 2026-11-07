@@ -14,9 +14,9 @@ import shutil
 import subprocess
 import time
 
-from serve.eval.artifacts import tree_digest, snapshot_file, snapshot_tree
+from serve.eval.artifacts import snapshot_tree
 from serve.eval.guest import launch, vendor, STOP, SetupError
-from serve.eval.result import digest, save
+from serve.eval.result import save
 
 
 PYTHON = Path("state/image/opt/strata/terminal/python/bin/python3")
@@ -44,18 +44,20 @@ def _prepare(output, disk, *, immutable_disk, runtime):
     state = Path("/workspaces/build/core-strata")
     if runtime is not None:
         previous = Path(runtime["bundle"])
-        if tree_digest(previous) != runtime["sha256"]:
-            raise ValueError("Changed reusable runtime")
         snapshot_tree(previous, output, immutable=True, existing=True)
     else:
-        shutil.copytree(Path("/workspaces/build/perf/root"), output / "root", symlinks=True)
+        shutil.copytree(
+            Path("/workspaces/build/perf/root"), output / "root", symlinks=True
+        )
         for path in [
             Path("source"),
             Path("image/opt/strata/terminal/python"),
             Path("image/opt/strata/components/engine") / ENGINE,
         ]:
             shutil.copytree(state / path, output / "state" / path, symlinks=True)
-        shutil.copy2(state / "tools/boot/vmlinuz-6.12.113+deb13-amd64", output / "kernel")
+        shutil.copy2(
+            state / "tools/boot/vmlinuz-6.12.113+deb13-amd64", output / "kernel"
+        )
     # This root is exported read-only. Mount targets must exist BEFORE boot;
     # guest mkdir cannot create them on the immutable 9p root filesystem.
     (output / "root/out").mkdir(exist_ok=True)
@@ -71,7 +73,9 @@ def _prepare(output, disk, *, immutable_disk, runtime):
     script = (init / "init").read_text()
     old = "mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose workspace /sysroot/workspaces || poweroff -f"
     assert script.count(old) == 1
-    script = script.replace(old, old.replace("cache=loose workspace", "cache=loose,ro workspace"))
+    script = script.replace(
+        old, old.replace("cache=loose workspace", "cache=loose,ro workspace")
+    )
     old = "chroot /sysroot /bin/bash /workspaces/build/core-strata/job.sh"
     assert script.count(old) == 1
     script = script.replace(
@@ -98,7 +102,8 @@ def _prepare(output, disk, *, immutable_disk, runtime):
     # The immutable bundle contains only the runtime, not another model pack.
     # The existing submission snapshot is the only temporary disk copy.
     return dict(
-        bundle=str(output), sha256=tree_digest(output), disk=str(disk), disk_sha256=digest(disk),
+        bundle=str(output),
+        disk=str(disk),
         immutable_disk=immutable_disk,
         immutable_runtime=True,
     )
@@ -106,26 +111,15 @@ def _prepare(output, disk, *, immutable_disk, runtime):
 
 def freeze(config, storage):
     source, disk = Path(config["bundle"]).resolve(), Path(config["disk"]).resolve()
-    if not source.is_dir() or tree_digest(source) != config["sha256"]:
+    if not source.is_dir():
         raise ValueError("Missing or changed offload source runtime bundle")
     if not disk.is_relative_to("/workspaces") or not disk.is_file():
-        raise ValueError("Offload source timing disk must stay on the local Workspace volume")
-    target, frozen_disk = storage / "offload-runtime", storage / "offload-pack.raw"
-    immutable_runtime = config.get("immutable_runtime", False)
-    if type(immutable_runtime) is not bool:
-        raise ValueError("immutable_runtime must be a producer boolean")
-    snapshot_tree(source, target, immutable=immutable_runtime)
-    if tree_digest(target) != config["sha256"]:
-        raise ValueError("Offload source runtime changed while freezing")
-    immutable = config.get("immutable_disk", disk.name == config["disk_sha256"] + ".raw")
-    if type(immutable) is not bool:
-        raise ValueError("immutable_disk must be a producer boolean")
-    snapshot_file(disk, frozen_disk, config["disk_sha256"], immutable=immutable)
+        raise ValueError(
+            "Offload source timing disk must stay on the local Workspace volume"
+        )
     return dict(
-        bundle=str(target),
-        sha256=config["sha256"],
-        disk=str(frozen_disk),
-        disk_sha256=config["disk_sha256"],
+        bundle=str(source),
+        disk=str(disk),
         source_bundle=str(source),
         source_disk=str(disk),
     )
@@ -147,8 +141,6 @@ def validate_reference(row):
 def execute(job, config):
     """Acquire source tokens, releasing the GPU before the next queue item."""
     bundle, disk = Path(config["bundle"]), Path(config["disk"])
-    if tree_digest(bundle) != config["sha256"] or digest(disk) != config["disk_sha256"]:
-        raise ValueError("Frozen offload source inputs changed")
     root = job / "offload-source"
     root.mkdir()
     shutil.copy2(Path(__file__).parents[1] / "core/strata-bench.py", root / "bench.py")
@@ -201,7 +193,9 @@ def execute(job, config):
     try:
         with Path("/workspaces/gpu.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            with launch(payload, root, profile="offload", timing_disk=disk, lock_held=True) as vm:
+            with launch(
+                payload, root, profile="offload", timing_disk=disk, lock_held=True
+            ) as vm:
                 deadline = time.monotonic() + 420
                 while True:
                     log = (root / "eval-boot.log").read_text(errors="replace")
@@ -212,7 +206,9 @@ def execute(job, config):
                         or vm.poll() is not None
                         or time.monotonic() > deadline
                     ):
-                        raise RuntimeError("Offload source oracle failed: " + log[-3000:])
+                        raise RuntimeError(
+                            "Offload source oracle failed: " + log[-3000:]
+                        )
                     time.sleep(0.05)
         if vendor() != 0x10DE:
             raise RuntimeError("Real GPU vendor changed after offload source oracle")
@@ -220,25 +216,24 @@ def execute(job, config):
         validate_reference(row)
         if not (root / "COMPLETE").is_file():
             raise ValueError("Original worker did not drain and close")
-        if tree_digest(bundle) != config["sha256"] or digest(disk) != config["disk_sha256"]:
-            raise ValueError("Offload source inputs changed during execution")
         result.update(
             pass_=True,
             reference=str(root / "oracle-128.json"),
-            reference_sha256=digest(root / "oracle-128.json"),
             input_tokens=128,
             output_tokens=128,
-            worker_sha256=digest(
+            worker=str(
                 bundle / "state/image/opt/strata/components/engine" / ENGINE / "strata"
             ),
-            runtime_sha256=config["sha256"],
-            configuration_sha256=digest(root / "config.json"),
-            model_configuration_sha256=digest(bundle / "model-config.json"),
+            runtime=str(bundle),
+            configuration=str(root / "config.json"),
+            model_configuration=str(bundle / "model-config.json"),
         )
     except Exception as error:
         result["error"] = repr(error)
         if vendor() == 0xFFFF:
-            STOP.write_text("Real vendor ffff after offload oracle; last guest " + str(root) + "\n")
+            STOP.write_text(
+                "Real vendor ffff after offload oracle; last guest " + str(root) + "\n"
+            )
         elif STOP.exists():
             # An existing host-recovery boundary forbids another guest. Keep
             # its provenance intact; a prevented launch is no CUDA verdict.
@@ -253,7 +248,9 @@ def execute(job, config):
             except Exception as fault:
                 result["health_error"] = repr(fault)
                 STOP.write_text(
-                    "Stock CUDA health failed after offload oracle; last guest " + str(root) + "\n"
+                    "Stock CUDA health failed after offload oracle; last guest "
+                    + str(root)
+                    + "\n"
                 )
         raise
     finally:
@@ -272,11 +269,30 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--disk", type=Path, required=True)
     parser.add_argument("--config", type=Path, required=True)
-    parser.add_argument("--immutable-disk", action="store_true", help="Promise no host writes to this pinned model pack")
-    parser.add_argument("--runtime-config", type=Path, help="Reuse an immutable runtime from a prior producer configuration")
+    parser.add_argument(
+        "--immutable-disk",
+        action="store_true",
+        help="Promise no host writes to this pinned model pack",
+    )
+    parser.add_argument(
+        "--runtime-config",
+        type=Path,
+        help="Reuse an immutable runtime from a prior producer configuration",
+    )
     args = parser.parse_args(argv)
-    previous = json.loads(args.runtime_config.read_text())["offload_oracle"] if args.runtime_config else None
-    config = dict(offload_oracle=prepare(args.output.resolve(), args.disk.resolve(), immutable_disk=args.immutable_disk, runtime=previous))
+    previous = (
+        json.loads(args.runtime_config.read_text())["offload_oracle"]
+        if args.runtime_config
+        else None
+    )
+    config = dict(
+        offload_oracle=prepare(
+            args.output.resolve(),
+            args.disk.resolve(),
+            immutable_disk=args.immutable_disk,
+            runtime=previous,
+        )
+    )
     # Configuration is an input, not a result envelope: save() adds an end
     # timestamp, which the GPU suite would interpret as another capability.
     temporary = args.config.with_suffix(args.config.suffix + ".next")

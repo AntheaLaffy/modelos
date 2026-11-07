@@ -4,7 +4,7 @@
 No arithmetic oracle is invented: the expected bytes are the source engine's
 recorded PLE inputs, independently matched with the linked production decoder.
 """
-import bisect,hashlib,importlib.util,json,os,re,struct,subprocess,zlib
+import bisect,importlib.util,json,os,re,struct,subprocess,zlib
 from pathlib import Path
 
 
@@ -46,8 +46,8 @@ def prepare(repo, root, base, run):
     disk+=payload;struct.pack_into('<I',disk,24,0);struct.pack_into('<I',disk,24,zlib.crc32(disk[:512]))
     (root/'image.raw').write_bytes(disk)
     (root/'ple-fixture.json').write_text(json.dumps(dict(rows=rows,decoded_bytes=len(expected),
-        decoded_sha256=hashlib.sha256(expected).hexdigest(),source_window=window['checkpoint'],
-        disk_sha256=hashlib.sha256(disk).hexdigest(),boundary='One real IQ4_NL PLE token, 16 rows; source-engine captured bytes, no model request/GPU/TCP performance'))+'\n')
+        source_window=window['checkpoint'],
+        boundary='One real IQ4_NL PLE token, 16 rows; source-engine captured bytes, no model request/GPU/TCP performance'))+'\n')
     return root/'image.raw'
 
 

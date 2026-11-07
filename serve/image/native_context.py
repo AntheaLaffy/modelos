@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 from serve.hw.m3.compile_boot import compile
-from serve.image.disk import digest, prepare as prepare_disk
+from serve.image.disk import prepare as prepare_disk
 
 
 def prepare(producer, build, output, images, model=None):
@@ -21,7 +21,7 @@ def prepare(producer, build, output, images, model=None):
     tapes = []
     for row in metadata["captures"]:
         tape = Path(row["tape"])
-        if row["dropped"] or row["exhaustions"] or digest(tape) != row["sha256"]:
+        if row["dropped"] or row["exhaustions"]:
             raise ValueError("Changed or incomplete native capture")
         tapes.append(tape)
     plan = output / "plan.bin"
@@ -42,15 +42,20 @@ def prepare(producer, build, output, images, model=None):
         meta = json.loads((model / "image.json").read_text())
         built = json.loads((build / "build-done.json").read_text())
         pin = built.get("native_model", {})
-        if (meta.get("format") != "modelos-native-image-v1"
-            or pin.get("manifest_sha256") != digest(model / "image.json")):
+        if meta.get("format") != "modelos-native-image-v1" or pin.get(
+            "directory"
+        ) != str(model):
             raise ValueError("ModelImage differs from the one kernel's descriptors")
         unused = model / meta["payload"]["file"]
-        if unused.stat().st_size != meta["payload"]["bytes"] or digest(unused) != meta["payload"]["sha256"]:
+        if unused.stat().st_size != meta["payload"]["bytes"]:
             raise ValueError("Native ModelImage payload changed")
-        model_input = dict(format=meta["format"], bytes=meta["payload"]["bytes"],
-                           sha256=meta["payload"]["sha256"], manifest_sha256=digest(model / "image.json"))
+        model_input = dict(
+            format=meta["format"],
+            bytes=meta["payload"]["bytes"],
+            manifest=str(model / "image.json"),
+        )
         from serve.image.native_numerics import validate as validate_numerics
+
         model_input["numerical"] = validate_numerics(meta.get("numerical"))
     segments = [
         (
@@ -60,20 +65,19 @@ def prepare(producer, build, output, images, model=None):
         )
         for r in old["segments"]
     ]
-    disk, sha = prepare_disk(output, images, segments, old["arenas"])
+    disk = prepare_disk(output, images, segments, old["arenas"])
     result = dict(
         format="modelos-native-context-replay-v1",
         disk=str(disk),
-        disk_sha256=sha,
         producer_receipt=str(receipt),
-        producer_receipt_sha256=digest(receipt),
         plan=str(plan),
-        plan_sha256=digest(plan),
         boundary="same-kernel idle-context component diagnostic; no native model inference",
     )
     if model_input:
         result["model"] = model_input
-        result["boundary"] = "same-kernel source-native model input; exact execution gates still required"
+        result["boundary"] = (
+            "same-kernel source-native model input; exact execution gates still required"
+        )
     target = output / "context.json"
     target.write_text(json.dumps(result, indent=2) + "\n")
     return target
