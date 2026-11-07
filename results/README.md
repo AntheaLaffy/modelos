@@ -789,3 +789,5 @@ all raw measurements, including earlier failed attempts.
 - `uefi-training-lora-private-stream-unit-r1`: full unit run FAIL before C owner/GPU gates; Rust inventory fixture still expected57 shapes while the concurrent Python inventory required75. Current `0867f9d2` updates that fixture to75. Preserve `/workspaces/uefi/unit-training-lora-private-stream-r1/result.json`; retry tests the corrected current main, no GPU measurement was produced.
 
 - `perfaudit-20261107-plan-matmul-r2-owner-fixture-compile-failure`: GPU jobs=0; uefi35d98627 changed QMD offset to require an Instance, four main-fixture calls retained an undefined `model`; raw `/workspaces/perfaudit/native-2026-11-07/unit-plan-matmul-r2/result.json`.
+
+- `uefi-training-lora-private-stream-unit-r2`: full unit FAIL in host C fixture compilation: two main-scope QMD-offset assertions used an undeclared local `model` after the helper gained an Instance argument. Fixed to the actual `source_model` instance. No build/CPU/GPU work was started by this wrapper. Raw `/workspaces/uefi/unit-training-lora-private-stream-r2/result.json`.
