@@ -80,6 +80,7 @@ def sources():
         base / "Cargo.lock",
         base / "examples/forward-fixture.rs",
         base / "linear_check.py",
+        base / "splitk.py",
         base / "model_check.py",
         base / "flashinfer_check.py",
         ROOT / "serve/image/native_numerics.py",
@@ -608,6 +609,122 @@ def matrix_candidates(directory, library, api, functions, output):
     return result
 
 
+def precision_candidates(directory, library, api, functions, output):
+    """Test FP32 partials without changing any native serving choice."""
+    import importlib
+    import statistics
+    import torch
+    import torch.nn.functional as functional
+    import triton
+
+    kernels = importlib.import_module("serve.gpu-native.splitk")
+    layout = importlib.import_module("serve.gpu-native.matmul_inventory").driver_layout
+    driver = c.CDLL("libcuda.so.1")
+    binaries = output / "precision-programs"
+    binaries.mkdir()
+    results = []
+
+    def export(compiled, name):
+        path = binaries / (name + ".cubin")
+        binary = compiled.asm["cubin"]
+        path.write_bytes(binary)
+        params, registers, shared, handle_api = layout(driver, compiled.function)
+        return dict(file=str(path), entry=compiled.name, bytes=len(binary),
+                    parameters=params, registers=registers, static_shared=shared,
+                    dynamic_shared=compiled.metadata.shared,
+                    num_warps=compiled.metadata.num_warps, handle_api=handle_api)
+
+    def measure(body, count):
+        stream = torch.cuda.Stream()
+        graph = torch.cuda.CUDAGraph()
+        torch.cuda.synchronize()
+        with torch.cuda.graph(graph, stream=stream):
+            body(stream)
+        graph.replay()
+        graph.replay()
+        torch.cuda.synchronize()
+        samples = []
+        for _ in range(5):
+            start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+            start.record()
+            graph.replay()
+            end.record()
+            end.synchronize()
+            samples.append(start.elapsed_time(end) / count)
+        del graph, stream
+        return dict(device_ms_median=statistics.median(samples),
+                    device_ms_min=min(samples),device_ms_max=max(samples),
+                    device_ms_samples=samples)
+
+    for m in (4,16):
+        for kind, name, n, k in ((1,"output",1024,2048),(3,"down",1024,3072)):
+            count = 28
+            weights = torch.randn((count,n,k),device="cuda",dtype=torch.bfloat16)
+            x = torch.randn((m,k),device="cuda",dtype=torch.bfloat16)
+            expected = [functional.linear(x,w) for w in weights]
+            actual = torch.empty_like(expected[0])
+            baseline_workspace = torch.empty((16*m*n,),device="cuda",dtype=torch.bfloat16)
+            counters = torch.zeros((1024,),device="cuda",dtype=torch.int32)
+            zero = torch.zeros((4096,),device="cuda",dtype=torch.uint8)
+            baseline = []
+            for w in weights:
+                baseline.extend(linear_ops(library,kind,m,x.data_ptr(),w.data_ptr(),
+                                           actual.data_ptr(),baseline_workspace.data_ptr(),
+                                           counters.data_ptr(),zero.data_ptr()))
+            # Configure attributes and validate the ordinary production ABI
+            # before recording its graph; host gaps are excluded from timing.
+            for op in baseline:
+                launch_cuda(api,functions,op)
+
+            def ordinary(stream):
+                for op in baseline:
+                    launch_cuda(api,functions,op,stream=stream.cuda_stream,
+                                synchronize=False,configure=False)
+
+            reference_time = measure(ordinary,count)
+            for parts in (4,8,16):
+                partial = torch.empty((parts*m*n,),device="cuda",dtype=torch.float32)
+                for bn in (32,64):
+                    mismatches = 0
+                    finite = True
+                    maximum = 0.0
+                    for i,w in enumerate(weights):
+                        gemm = kernels.partial_f32[(triton.cdiv(n,bn),parts)](
+                            x,w,partial,m,n,k,parts,bn,64,num_warps=4,num_stages=2)
+                        reduction = kernels.reduce_f32[(triton.cdiv(m*n,256),)](
+                            partial,actual,m*n,parts,256,num_warps=4)
+                        torch.cuda.synchronize()
+                        mismatches += int((actual.view(torch.int16)!=expected[i].view(torch.int16)).sum().item())
+                        finite = finite and bool(torch.isfinite(actual).all().item())
+                        maximum = max(maximum,float((actual.float()-expected[i].float()).abs().max().item()))
+                    item = dict(kind=name,shape=[m,n,k],parts=parts,tile_columns=bn,
+                                partial_dtype="float32",weight_rotations=count,
+                                elements=count*m*n,mismatches=mismatches,finite=finite,
+                                exact_bf16=mismatches==0,max_absolute_difference=maximum,
+                                canonical_device=reference_time,device_ms_median=None,
+                                device_ms_min=None,device_ms_max=None)
+                    tag = f"B{m}-{name}-P{parts}-N{bn}"
+                    item["programs"] = [export(gemm,tag+"-partial"),
+                                        export(reduction,tag+"-reduce")]
+                    if finite:
+                        def parallel(_stream):
+                            for w in weights:
+                                kernels.partial_f32[(triton.cdiv(n,bn),parts)](
+                                    x,w,partial,m,n,k,parts,bn,64,num_warps=4,num_stages=2)
+                                kernels.reduce_f32[(triton.cdiv(m*n,256),)](
+                                    partial,actual,m*n,parts,256,num_warps=4)
+                        item.update(measure(parallel,count))
+                    results.append(item)
+                    print("SOURCE_FP32_MATRIX",json.dumps(item),flush=True)
+                    (output / "precision-progress.json").write_text(json.dumps(results,indent=2)+"\n")
+                del partial
+            del weights,x,expected,actual,baseline_workspace,counters,zero
+    result = dict(pass_=all(v["finite"] for v in results),cases=results,
+                  boundary="Source-compiled FP32 partial+reduction kernels on random BF16 inputs through stock CUDA;28 rotating layer weights, five graph device samples; intermediate mismatches retained. No native-OS serving recipe or full-model token/text qualification.")
+    (output / "precision-candidates.json").write_text(json.dumps(result,indent=2)+"\n")
+    return result
+
+
 def run(config, output):
     import torch
     import torch.nn.functional as functional
@@ -700,12 +817,12 @@ def run(config, output):
             (output / "progress.json").write_text(json.dumps(results, indent=2) + "\n")
             del x, expected, actual, partial, counters, zero
         del weight
-    alternatives = matrix_candidates(directory,library,api,functions,output)
+    alternatives = precision_candidates(directory,library,api,functions,output)
     admit(config)
     del anchor, keep
     result = dict(
         pass_=len(results) == 4 * len(ROWS) + 7 and all(r["mismatches"] == 0 for r in results),
-        matrix_candidates=alternatives,
+        precision_candidates=alternatives,
         cases=results,
         torch=torch.__version__,
         cuda=torch.version.cuda,
