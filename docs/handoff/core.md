@@ -679,3 +679,22 @@ checks actual fixed disk reuse plus final18 public ELF symbols, then full
 CPU/GPU-r3 in the single queue. Previous r1/r2 wrappers are terminal and must
 not be restarted. Original r5 fullGPU result remains recordedd0f29348; the
 per-Image callbacks still require their own actual combined-Image gates.
+
+
+### Per-Image reader full qualification PASS
+
+core-image-reader-cpu-r3 and core-image-reader-gpu-r3 PASS. Runtime4b80aada,
+GPU frozen frameworkcbc0a0c8. Unit73, actual --code-only fixed input disk reuse
+(producer7d8ab5fe), final18 public Instance exports, fullCPU and fullGPU all pass.
+Canonical captured16644/native16644 exact IDs/text, native source16644+243,
+reloads and33 private objects each way (1934503936B) pass. Host81469440B and
+whole34677284864B sampled peaks; watchdog fallback, no kernel cgroup limit.
+Owned4503838720B snapshot cleaned. Raw receipts in the two named job dirs;
+code-only-reuse-r3.json records the actual same input path and producers.
+
+Image descriptor reader ownership is now qualified for the default combined
+Image, with host two-input ownership/failure-retry contracts. Platform input
+selection still has native_slot/default factory key1; native graph is Qwen28
+layers. Next is actual per-Image platform sources and distinct-model graph/
+activation, plus fullIQ3S offload and load-driven expert placement. These
+remain M5 work; no second model is inferred from duplicate default payloads.
