@@ -103,7 +103,8 @@ int mos_native_qmd_reuse(const u32 prototype[96],u64 bank0,u32 release,
  * the chain tail keeps its SYS release for copy/CPU consumers. No live edits. */
 /* Programs and every constant bank stay immutable through the chain. All
  * uploads precede the root's instruction/constant cache refresh; dependents
- * reuse cached code/constants. Shader data is still invalidated.
+ * reuse cached code/constants without repeating the text-prefetch hint.
+ * Root prefetch and dependent descriptor prefetch stay; shader data is still invalidated.
  * Consumer staging is disjoint. RAM-producing dependencies require1; GPU-only
  * dependencies use0. Both retain a CWD barrier and the tail's SYS release. */
 int mos_native_chain_qmd(u32 producer_qmd[96],u64 consumer_qmd_va,

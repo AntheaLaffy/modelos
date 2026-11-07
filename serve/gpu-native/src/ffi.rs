@@ -597,6 +597,10 @@ pub unsafe extern "C" fn mos_native_chain_qmd(
         // each dependent discards cached code and constants across all layers.
         // Preserve shader-data invalidation and CWD/final release barriers.
         child[14] &= !((1 << 28) | (1 << 29)); // clcec0qmd.h bits476/477
+        // Immutable code is fetched on demand and remains cached in the
+        // chain. Captured decode GEMV/attention use no repeated text-prefetch
+        // request. Keep the root's hint and dependent QMD prefetch unchanged.
+        child[33] &= !(0x1ff << 21); // PROGRAM_PREFETCH_SIZE bits1085:1077
                                  // clcec0qmd.h CWD L1_MEMBAR=3 for GPU-only producer data;
                                  // RAM producers keep L1_SYSMEMBAR=1. Tail FE_SYSMEMBAR is unchanged.
         if system_dependency == 0 {
