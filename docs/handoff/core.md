@@ -587,3 +587,13 @@ CPU core-instance-engine-cpu-r2 and ONE GPU core-instance-engine-gpu-r2 using
 existing full original-pack/native+canonical config. Old r1 wrapper is stopped.
 The r1 CPU result and r2 CPU/GPU need actual terminal receipts before claiming
 qualification. FullIQ3S/many models/public per-Image loading remain unfinished.
+
+
+Context qualification update: core-instance-engine-cpu-r1 PASS (runtimea8b4ff09);
+all normal CPU/adapter/negative gates completed, no worker cancelled. Replacement
+r2 unit PASS but its conservative91GB disk preflight failed before a build or
+GPU was created. Free space subsequently recovered to93GB; this is admission,
+not a runtime regression. Reuse the successful45e96484 unit receipt; continue
+with `/workspaces/core/post-instance-engine-r3.sh`, `.log` and `.exit` marker,
+CPU core-instance-engine-cpu-r3 then ONE GPU core-instance-engine-gpu-r3. r1/r2
+wrappers are terminal and must not be rerun or treated as GPU receipts.
