@@ -737,3 +737,40 @@ FullIQ3S needs its48-layer GPU/CPU handshake composed on the same Step engine,
 not the old kthread coordinator. The production row dispatcher and shared
 mailbox are already present; owner-driven coordinator CPU Ops and full graph/
 Image binding remain critical-path work. Factory remains key1/Qwen28 today.
+
+
+### Owner-posted coordinator CPU Steps, full latest gates pending
+
+d906c463 adds mos_offload_coordinator_post/poll with unique tickets. Standalone
+CPU Ops and disk Move->CPU share ACTIVE, the exact same coordinator slot/core1,
+role port, and Step implementation; a CPU Op needs no synthetic disk Move.
+Wrong tickets cannot consume completion. Successful/fenced-failed callbacks
+retire their roles before release. Uncertain post/poll/role errors retain the
+port/context. Callbacks use already pinned input/workspace and do not reenter
+the owner-only disk/ObjectMemory bridge. f059a7c6 roots these two entrypoints
+in the owning role-runtime archive; service retains them at final link.
+
+b9795f83 also preserves callback return-117: a finished parent can still have
+uncertain child ownership. Mailbox keeps its parent ticket/roles instead of
+turning this into ordinary callback failure(-5). Unit74 plus Rust contracts
+PASS in unit-coordinator-r2; a dedicated mailbox test and actual bridge both
+exercise this state. This is host contract evidence, not fullIQ3S arithmetic.
+
+Base version canonical build PASS at60b56f2b; role-runtime.o and final vmlinux
+both contain2 coordinator APIs, final Image retains18 Instance APIs. CPU
+core-coordinator-cpu-r1 PASS; GPU core-coordinator-gpu-r1 is still pending.
+The first wrapper's generated Python verifier had a literal-newline syntax
+error AFTER its successful build. post-coordinator-r2.sh continues only that
+known wrapper failure, verifies the real same build/exports and runs itsCPU/GPU
+without rebuilding/duplicate submission. Latest post-coordinator-r3.sh runs
+unit-coordinator-r2, requires predecessor r2/GPU-r1 PASS, then fresh code-only
+build/export proof and CPU/GPU core-coordinator-*-r2. Its all-outcome marker is
+/workspaces/core/post-coordinator-r3.exit. If predecessor fails, latest wrapper
+stops before further heavy work; inspect the actual failure first.
+
+Next fullIQ3S wiring must drive the48-layer ready/CPU-finished handshake on the
+owner: routed cold expert inputs are resolved/moved before posting CPU work;
+production dispatcher runs from pinned views, and PLE/CPU publication follows
+its actual dependency fences. Existing old kthread loop is reference only.
+Actual graph/Image binding, load-driven expert GPU placement and distinct model
+activation remain unfinished; compiled factory is still key1/Qwen28 today.
