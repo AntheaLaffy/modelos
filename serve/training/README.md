@@ -409,3 +409,13 @@ all PASS. The paired-program Image still uses ordinary serving forward. The
 new initial weights remain external CPU inputs, so these gates do not qualify
 initial-state consumption, a live training Job or any native loss value.
 Raw: `/workspaces/modelos/jobs/uefi-training-initial-state-{cpu,gpu}-r1/done.json`.
+
+
+The optional `training_state.directory` build input links the36.7MB pinned
+initializer into the same EFI Image, retaining the existing NVMe disk and
+qualified q/v program bank. Each native Instance copies it into112 distinct
+RAM weight Tensor objects plus224 separate zero Adam moments, then binds the
+canonical core `Job<112>` in Instance-owned opaque storage. Allocation failures
+retain only that Instance's partial objects for ordinary unload. A live Round
+refuses Job release. The owner frees persistent objects only after Job release;
+no GPU VA, gradient, training Step or loss is claimed by this binding alone.

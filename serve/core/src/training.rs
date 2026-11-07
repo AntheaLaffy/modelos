@@ -77,6 +77,10 @@ impl<const P: usize> Job<P> {
             failed: false,
         })
     }
+    /// The owner may release persistent operands only after no Round remains.
+    pub fn active(&self) -> bool {
+        self.active != 0
+    }
     pub fn fenced_updates(&self) -> u64 {
         self.fenced_updates
     }

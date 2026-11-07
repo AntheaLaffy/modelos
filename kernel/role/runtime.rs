@@ -3,6 +3,7 @@
 #![no_std]
 extern crate modelos_gpu_native;
 mod capacity;
+mod training;
 mod gpu;
 #[path = "../../serve/offload/native.rs"]
 mod offload;

@@ -20,6 +20,7 @@ from serve.eval.result import source_identity
 from serve.image.text import prepare as prepare_text
 from serve.eval.memory import Admission, BuildPeak, build_need
 from tools.host_client import build as build_client
+from serve.training.lora_state import emit as emit_training_state
 
 os.sched_setaffinity(0, {20, 21, 22, 23})
 REPO = Path(__file__).resolve().parents[1]
@@ -81,6 +82,11 @@ model = image_inputs["native_model"]
 model_dir = Path(model["directory"])
 model_manifest = json.loads((model_dir / "image.json").read_text())
 emit_native_header(model_manifest, GPU / "native-image-data.h")
+training_state = emit_training_state(image_inputs.get("training_state", {}).get("directory"), GPU)
+if training_state is not None:
+    roles = {p["role"] for p in model_manifest["layout"]["programs"]}
+    if not {"lora_add_q", "lora_add_v"}.issubset(roles):
+        raise ValueError("Initial LoRA state requires the qualified paired-program Image")
 with (model_dir / model_manifest["payload"]["file"]).open("rb") as stream:
     model_header = stream.read(NATIVE_HEADER.size)
 with (GPU / "native-image-data.h").open("a") as stream:
@@ -232,7 +238,12 @@ nic_firmware = prepare_nic_firmware(DATA / "rtl8126-firmware-data.h")
 text_object, text_provenance = prepare_text(REPO, OUT / "text-component")
 shutil.copyfile(text_object, DATA / "text-aot.o")
 run(["bash", REPO / "kernel/role/build-runtime.sh", OUT / "role-runtime"])
-shutil.copyfile(OUT / "role-runtime/role-runtime.o", DATA / "role-runtime.o")
+if training_state is not None:
+    run(["clang-19", "-c", GPU / "training-state.S", "-o", GPU / "training-state.o"])
+    run(["ld.lld", "-r", OUT / "role-runtime/role-runtime.o", GPU / "training-state.o",
+         "-o", DATA / "role-runtime.o"])
+else:
+    shutil.copyfile(OUT / "role-runtime/role-runtime.o", DATA / "role-runtime.o")
 run(["bash", REPO / "serve/net/build.sh", OUT / "net-runtime"])
 shutil.copyfile(OUT / "net-runtime/net-stack.o", DATA / "net-stack.o")
 env = dict(
@@ -353,6 +364,7 @@ receipt.write_text(
             gpu_admission_budget=True,
             native_kernel=native,
             native_model=model,
+            training_state=training_state,
             nic_firmware=nic_firmware,
             role_source_patch=str(role_patch),
             linux=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=SRC, text=True).strip(),

@@ -33,6 +33,8 @@ int role_gpu_image_release(void);
 static u32 role_fixture_inputs=3,role_fixture_outputs=2;
 static const u32 role_fixture_input[]={10,20,30},role_fixture_output[]={101,102};
 #include "serve/core/engine.c"
+int mos_role_training_bind(u64 *storage,size_t bytes,const struct mos_object_id *ids,size_t count) {abort();}
+int mos_role_training_release(u64 *storage) {abort();}
 static struct source_instance source_model;
 static struct source_instance *channel_model;
 static bool channel_held;

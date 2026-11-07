@@ -3,11 +3,13 @@
  * from the same ObjectMemory/PTE writer and actual producer-owned arena. */
 #include "../platform/objects.h"
 #include "../platform/native.h"
+#include "../platform/training.h"
 #include "../hw/m3/runtime.h"
 #include "../gpu-native/native.h"
 #include "native-image.h"
 #include "native-forward.h"
 #include "native-image-data.h"
+#include "training-state-data.h"
 #define SOURCE_KERNELS 28U
 #define SOURCE_PROGRAM_ROLES (SOURCE_KERNELS+3U)
 #define SOURCE_FAULT_ROLE SOURCE_PROGRAM_ROLES
@@ -53,6 +55,10 @@ struct source_image {
     const struct mos_native_program_source *programs;
     u32 tensor_count,program_count,device_cores,attention_maximum;
     bool captured_kv;
+    const u8 *training_initial;
+    u64 training_initial_bytes;
+    const struct mos_training_initial_parameter *training_parameters;
+    u32 training_parameter_count;
     /* The immutable Image chooses its source. Reader state/leases outlive
      * every Instance borrowing it; no default-disk fallback is permitted. */
     void *reader;
@@ -70,6 +76,11 @@ static const struct source_image source_default_image={
     .tensor_count=ARRAY_SIZE(native_tensor_sources),.program_count=ARRAY_SIZE(native_program_sources),
     .device_cores=MOS_NATIVE_DEVICE_CORES,.attention_maximum=MOS_NATIVE_ATTENTION_MAXIMUM,
     .acquire=source_default_acquire,.put=source_default_put,.release=source_default_release,
+#if MOS_TRAINING_PARAMETERS
+    .training_initial=mos_training_initial_weights,
+    .training_initial_bytes=36700160ULL,
+    .training_parameters=training_initial_parameters,.training_parameter_count=MOS_TRAINING_PARAMETERS,
+#endif
 #ifdef MOS_CAPTURED_KV_SLOTS
     .captured_kv=true,
 #endif
@@ -91,6 +102,8 @@ struct source_instance {
     const struct source_image *input;
     bool live,pending,image_held,image_release_pending,context,step_queued;
     bool training_programs;
+    struct mos_training_job training_job;
+    struct source_object training_objects[112][3];
     bool retained,placement_queued;
     u32 placement_target;
     u64 placement_id;
@@ -709,6 +722,49 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
     pr_info("M5_NATIVE_VA_RESERVED ticket=%llu base=%llx bytes=%llu copy_alias=%llx\n",ticket,base,total,model->move_va);
     return 0;
 }
+/* Actual persistent Job objects. Initial bytes are immutable EFI inputs;
+ * each Instance owns distinct RAM tensors. Moments are separate zero objects.
+ * This is binding only: no Step, gradient or training completion is invented. */
+static int source_training_bind(struct source_instance *model) {
+    const struct source_image *in=model->input;
+    if(!in->training_parameter_count)return in->training_initial || in->training_parameters?-EINVAL:0;
+    if(model->training_job.bound || !model->training_programs || in->training_parameter_count!=112 ||
+       !in->training_initial || !in->training_parameters || in->training_initial_bytes!=36700160ULL)return -EINVAL;
+    struct mos_object_id ids[112*3];u64 cursor=0;
+    for(unsigned i=0;i<112;i++) {
+        const struct mos_training_initial_parameter *p=&in->training_parameters[i];
+        unsigned within=i%4;u64 bytes=within==1?524288:262144;
+        if(p->offset!=cursor || p->bytes!=bytes || cursor>in->training_initial_bytes ||
+           bytes>in->training_initial_bytes-cursor)return -EINVAL;
+        for(unsigned j=0;j<3;j++) {
+            struct source_object *o=&model->training_objects[i][j];
+            if(o->allocated)return -EBUSY;
+            int rc=mos_role_ram_alloc(0,bytes,4096,&o->id);if(rc)return rc;
+            o->allocated=true;
+            rc=mos_role_object_location(o->id,&o->physical,&o->bytes,&o->tier);if(rc)return rc;
+            if(o->tier || o->bytes!=bytes)return -EINVAL;
+            if(j)memset(role_va(o->physical),0,bytes);
+            else memcpy(role_va(o->physical),in->training_initial+cursor,bytes);
+            ids[i*3+j]=o->id;
+        }
+        cursor+=bytes;
+    }
+    if(cursor!=in->training_initial_bytes)return -EINVAL;
+    int rc=mos_role_training_bind(model->training_job.storage,sizeof(model->training_job.storage),ids,ARRAY_SIZE(ids));
+    if(rc)return rc;model->training_job.bound=true;
+    pr_info("M7_TRAINING_JOB_BOUND parameters=112 persistent_tensors=336 weight_bytes=%llu moment_bytes=%llu gradients=0 steps=0\n",cursor,2*cursor);
+    return 0;
+}
+static int source_training_release(struct source_instance *model) {
+    if(model->training_job.bound) {
+        int rc=mos_role_training_release(model->training_job.storage);if(rc)return rc;
+        model->training_job.bound=false;
+    }
+    for(unsigned i=112;i;i--)for(unsigned j=3;j;j--) {
+        int rc=source_retire_object(&model->training_objects[i-1][j-1]);if(rc)return rc;
+    }
+    return 0;
+}
 static int source_load(struct source_instance *model,const struct source_image *input) {
     int training=source_lora_programs(input);if(training<0)return training;
     int rc=source_bind_image(model,input);if(rc)return rc;
@@ -828,6 +884,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     SOURCE_META(indices,(u64)SOURCE_ROWS*SOURCE_SEQUENCE*8);SOURCE_META(splits,SOURCE_ROWS*4);
     SOURCE_META(uneven,4096);SOURCE_META(tokens,64*8);SOURCE_META(counter_zero,64*4);SOURCE_META(qo,65*8);
 #undef SOURCE_META
+    rc=source_training_bind(model);if(rc)return rc;
     rc=source_drop_channel(model);if(rc)return rc;
     /* Programs and tensors now have their own backing. The temporary input
      * mapping and every upload have fenced; no CPU/ELF user remains. */
@@ -1025,6 +1082,7 @@ static int source_unload(struct source_instance *model) {
     if(model->pending || model->step_queued || model->placement_queued || model->move_stage)return -EBUSY;
     for(unsigned i=0;i<64;i++)if(model->owners[i])return -EBUSY;
     int rc=source_drop_channel(model);if(rc)return rc;
+    rc=source_training_release(model);if(rc)return rc;
     struct source_object *objects[]={&model->image,&model->staging,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weights,&model->move_guard};
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_retire_object(objects[i]);if(rc)return rc;}
     for(unsigned i=SOURCE_PROGRAM_ROLES+1;i;i--){rc=source_retire_object(&model->program[i-1].object);if(rc)return rc;}

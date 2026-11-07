@@ -1006,6 +1006,7 @@ except BlockingIOError:sys.exit(7)
                 "#include <stdint.h>\ntypedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;\n"
             )
             (root / "platform.h").write_text("/* Host-only platform declarations are supplied by native-owner.c. */\n")
+            (root / "training-state-data.h").write_text("#define MOS_TRAINING_PARAMETERS 0U\n")
             (root / "native-image-data.h").write_text(
                 "#define MOS_NATIVE_IMAGE_BYTES 4096ULL\n"
                 "#define MOS_NATIVE_DEVICE_CORES 170U\n"

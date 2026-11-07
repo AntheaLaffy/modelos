@@ -94,6 +94,74 @@ def prepare(snapshot, reference_commit, output):
         raise
 
 
+def emit(directory, output):
+    """Link small immutable initial weights into the one EFI Image.
+
+    The native ModelImage stays unchanged: a code-only build can retain the
+    existing NVMe disk. Each Instance copies these bytes into separate mutable
+    Tensor objects; the linked source is never optimizer storage.
+    """
+    output = Path(output)
+    header = output / "training-state-data.h"
+    if directory is None:
+        header.write_text("#define MOS_TRAINING_PARAMETERS 0U\n")
+        return None
+    directory = Path(directory).resolve()
+    state = json.loads((directory / "state.json").read_text())
+    if (state.get("format") != "modelos-lora-initial-state-v1" or state.get("step") != 0
+            or (state.get("rank"), state.get("alpha"), state.get("layers")) != (8, 16, 28)
+            or not state.get("producer_commit") or not state.get("reference_producer_commit")):
+        raise ValueError("Unsupported pinned LoRA initializer")
+    records = state["parameters"]
+    if len(records) != 112:
+        raise ValueError("Initial LoRA initializer requires112 parameters")
+    cursor = 0
+    for i, row in enumerate(records):
+        layer, within = divmod(i, 4)
+        target, matrix = ("q", "v")[within // 2], ("a", "b")[within % 2]
+        width = 2048 if target == "q" else 1024
+        shape = [8, 1024] if matrix == "a" else [width, 8]
+        padded = [128, 1024] if matrix == "a" else [width, 128]
+        size = padded[0] * padded[1] * 2
+        if (row.get("name") != f"model.layers.{layer}.self_attn.{target}_proj.{matrix}"
+                or (row.get("layer"), row.get("target"), row.get("matrix")) != (layer, target, matrix)
+                or row.get("shape") != shape or row.get("padded_shape") != padded
+                or row.get("dtype") != "BF16" or row.get("offset") != cursor
+                or row.get("bytes") != size):
+            raise ValueError("Different initial LoRA parameter layout")
+        cursor += size
+    payload = directory / state["payload"]["file"]
+    if payload.parent != directory or state["payload"]["bytes"] != cursor or payload.stat().st_size != cursor:
+        raise ValueError("Different initial LoRA payload extent")
+    # Check streamed rows again at the build boundary. This is semantic input
+    # validation, without loading the whole payload or computing a digest.
+    with payload.open("rb") as stream:
+        for row in records:
+            logical, padded = row["shape"], row["padded_shape"]
+            for r in range(padded[0]):
+                raw = stream.read(padded[1] * 2)
+                if len(raw) != padded[1] * 2:
+                    raise ValueError("Truncated initial LoRA row")
+                if any(word[0] & 0x7f80 == 0x7f80 for word in struct.iter_unpack("<H", raw)):
+                    raise ValueError("Non-finite initial LoRA row")
+                used = logical[1] * 2 if r < logical[0] else 0
+                if any(raw[used:]) or (row["matrix"] == "b" and any(raw)):
+                    raise ValueError("Changed zero padding or initial LoRA B")
+    header.write_text("#define MOS_TRAINING_PARAMETERS 112U\n"
+        "extern const u8 mos_training_initial_weights[], mos_training_initial_weights_end[];\n"
+        "static const struct mos_training_initial_parameter training_initial_parameters[]={\n"
+        + "".join("{%dULL,%dULL},\n" % (r["offset"], r["bytes"]) for r in records)
+        + "};\n")
+    assembly = output / "training-state.S"
+    assembly.write_text('.section .rodata.mos_training,"a",@progbits\n.balign 4096\n'
+        '.global mos_training_initial_weights, mos_training_initial_weights_end\n'
+        'mos_training_initial_weights:\n.incbin ' + json.dumps(str(payload))
+        + '\nmos_training_initial_weights_end:\n.section .note.GNU-stack,"",@progbits\n')
+    return dict(directory=str(directory), producer_commit=state["producer_commit"],
+        reference_producer_commit=state["reference_producer_commit"], parameters=112,
+        padded_weight_bytes=cursor, boundary="linked immutable initializer; owner copies into336 persistent Tensor objects and binds Job; no Step/loss qualification")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--snapshot", type=Path, required=True)
