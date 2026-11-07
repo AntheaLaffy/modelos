@@ -7,6 +7,7 @@
  */
 #include "objects.h"
 #include "runtime.h"
+#include "private-domain.h"
 #include "bringup-parameters.h"
 extern const u8 *m3_boot_begin, *m3_boot_end;
 extern int m3_generic_start(struct pci_dev *);
@@ -24,6 +25,7 @@ static u32 model_root_tier;
 static bool have_model_root;
 static struct m3_image_domain image_domain;
 static bool have_image_domain;
+static struct m3_domain_trace domain_trace;
 static struct m3_owner_placement owner_placement;
 static bool have_owner_placement;
 static struct m3_native_context native_context;
@@ -669,6 +671,7 @@ static int receive(const u8 *expected, u32 n) {
     rx_cursor += slots;
     wmb();
     writel(rx_cursor, bar + 0x110c84);
+    m3_domain_reply(&domain_trace, frame + 24, n);
     replies++;
     if (replies == 1)
         pr_info("M3_BOOT_FIRST_EVENT_PASS bytes=%u rm_linked=0 cubin_checked=0\n", n);
@@ -754,6 +757,7 @@ int m3_role_boot(void) {
                 queue_pa = op.address;
         } else if (op.kind == 4) {
             rc = send_gmc(op.address, p, op.bytes);
+            if (!rc && op.address == 0x25) m3_domain_request(&domain_trace, p, op.bytes);
             if (rc)
                 break;
         } else if (op.kind == 5) {
@@ -783,6 +787,8 @@ int m3_role_boot(void) {
                     readl(bar + 0x92068));
         } else if (op.kind == 10) {
             rc = submit_frame(p, op.bytes);
+            if (!rc && op.address == 0x25 && op.bytes >= 24)
+                m3_domain_request(&domain_trace, p + 24, op.bytes - 24);
             if (rc)
                 break;
         } else if (op.kind == 11) {
@@ -972,6 +978,12 @@ int m3_role_boot(void) {
             }
             have_image_domain = true;
         } else if (op.kind == 28) {
+            struct m3_image_domain live_domain;
+            bool live = m3_domain_finish(&domain_trace, model_root, model_root_tier, &live_domain);
+            if (have_image_domain && (!live || memcmp(&image_domain, &live_domain, sizeof(image_domain)))) {
+                rc = -EINVAL; break;
+            }
+            if (live) { image_domain = live_domain; have_image_domain = true; }
             pr_info("M3_BOOT_PROTOCOL_PASS sends=%u replies=%u rm_linked=0 cubin_checked=0\n",
                     sends, replies);
             gpu_ready = true;
