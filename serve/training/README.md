@@ -383,3 +383,10 @@ before GPU publication; ordinary Images retain512 frames and64KiB. Host
 checks stage to each bound and reject overflow without posting GPU work.
 This removes a capacity blocker for the complete LoRA graph; actual combined
 LoRA execution and its Job-owned weights/gradients remain required.
+
+The larger paired-Image private stream passes a fresh build and full CPU/GPU
+regression at Image `41891f88`, GPU framework `37481351`. This exercises
+the actual1024-frame CB/QMD offsets, uploads, signal addresses and ordinary
+serving/lifecycle gates. It still executes the ordinary forward; full LoRA
+forward and its training Job remain unqualified. Raw receipt:
+`/workspaces/modelos/jobs/uefi-training-lora-private-stream-gpu-r3/done.json`.
