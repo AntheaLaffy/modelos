@@ -66,10 +66,15 @@ def prepare(base, snapshot, output, reference_commit, native_model):
             # a different rounding path near cancellation. This CPU oracle
             # computes each partial with FP64 then rounds once to BF16.
             chunk = width // 8
-            partials = torch.stack([
-                (b.T[:, start:start+chunk].double() @ padded_gd[:, start:start+chunk].double().T).to(torch.bfloat16)
-                for start in range(0, width, chunk)
-            ])
+            partials = torch.stack(
+                [
+                    (
+                        b.T[:, start : start + chunk].double()
+                        @ padded_gd[:, start : start + chunk].double().T
+                    ).to(torch.bfloat16)
+                    for start in range(0, width, chunk)
+                ]
+            )
             matrices = [
                 (gz.T, x.T, tensor(".a.gradient"), 1024),
                 (z.T, gd.T, tensor(".b.gradient").T, width),
@@ -80,7 +85,9 @@ def prepare(base, snapshot, output, reference_commit, native_model):
                 slot = 5 + len(cases)
                 reducing = role == "z_gradient_transposed"
                 splitting = role == "z_gradient_partials"
-                shape = [8, 96, width] if reducing else [left.shape[0], weight.shape[0], left.shape[1]]
+                shape = (
+                    [8, 96, width] if reducing else [left.shape[0], weight.shape[0], left.shape[1]]
+                )
                 if not reducing and weight.shape[1] != shape[2]:
                     raise ValueError("Changed backward matrix relation")
                 buffers = {}
@@ -110,8 +117,10 @@ def prepare(base, snapshot, output, reference_commit, native_model):
                         entry=reduction["entry"] if reducing else wmma["entry"],
                         cubin="training-splitk.cubin" if reducing else wmma["cubin"],
                         splits=8 if splitting or reducing else 1,
-                        prior_slot=slot-1 if reducing else 0,
-                        grid=[3, 1, 1] if reducing else [8, (shape[1] // 16 + 7) // 8, 8 if splitting else 1],
+                        prior_slot=slot - 1 if reducing else 0,
+                        grid=[3, 1, 1]
+                        if reducing
+                        else [8, (shape[1] // 16 + 7) // 8, 8 if splitting else 1],
                         block=[32, 16, 1] if reducing else [32, 1, 1],
                         dynamic_shared=0 if reducing else 16896,
                         buffers=buffers,
@@ -168,15 +177,16 @@ def validate(root, manifest):
         if (
             case["slot"] != 5 + index
             or case["shape"] != shape
-            or case["entry"] != (training["reduction_entry"] if reducing else manifest["wmma"]["entry"])
+            or case["entry"]
+            != (training["reduction_entry"] if reducing else manifest["wmma"]["entry"])
             or case["cubin"] != ("training-splitk.cubin" if reducing else manifest["wmma"]["cubin"])
             or case["splits"] != (8 if reducing or splitting else 1)
-            or case["prior_slot"] != (case["slot"]-1 if reducing else 0)
-            or case["grid"] != ([3, 1, 1] if reducing else [8, (shape[1] // 16 + 7) // 8, 8 if splitting else 1])
+            or case["prior_slot"] != (case["slot"] - 1 if reducing else 0)
+            or case["grid"]
+            != ([3, 1, 1] if reducing else [8, (shape[1] // 16 + 7) // 8, 8 if splitting else 1])
             or case["block"] != ([32, 16, 1] if reducing else [32, 1, 1])
             or case["dynamic_shared"] != (0 if reducing else 16896)
-            or case["valid_columns"]
-            != (64 if reducing or splitting else shape[1])
+            or case["valid_columns"] != (64 if reducing or splitting else shape[1])
         ):
             raise ValueError("Changed LoRA backward launch geometry")
         sizes = dict(
@@ -233,12 +243,33 @@ def metrics(actual, reference, case):
 def reduction_arguments(shape, pointers):
     rows, columns, _ = shape
     p = bytearray(224)
-    values = [0x3f800000, 0, columns, rows, columns, columns, columns, columns, 1, rows*columns, 8, 0, 0, 0, 1]
+    values = [
+        0x3F800000,
+        0,
+        columns,
+        rows,
+        columns,
+        columns,
+        columns,
+        columns,
+        1,
+        rows * columns,
+        8,
+        0,
+        0,
+        0,
+        1,
+    ]
     for i, value in enumerate(values):
-        struct.pack_into("<I", p, 4*i, value)
-    for at, value in [(64, pointers["input"]), (72, pointers["output"]+128), (80, pointers["output"]+128), (88, pointers["output"]+128)]:
+        struct.pack_into("<I", p, 4 * i, value)
+    for at, value in [
+        (64, pointers["input"]),
+        (72, pointers["output"] + 128),
+        (80, pointers["output"] + 128),
+        (88, pointers["output"] + 128),
+    ]:
         struct.pack_into("<Q", p, at, value)
-    return [bytes(p[:60]), *[bytes(p[56+8*i:64+8*i]) for i in range(1, 21)]]
+    return [bytes(p[:60]), *[bytes(p[56 + 8 * i : 64 + 8 * i]) for i in range(1, 21)]]
 
 
 def cuda(root, manifest, api, fixtures):
@@ -256,7 +287,9 @@ def cuda(root, manifest, api, fixtures):
             root,
             case,
             api,
-            lambda pointers: reduction_arguments(case["shape"], pointers) if reducing else [fixtures.wmma_arguments(case["shape"], pointers, splits=case["splits"])],
+            lambda pointers: reduction_arguments(case["shape"], pointers)
+            if reducing
+            else [fixtures.wmma_arguments(case["shape"], pointers, splits=case["splits"])],
             tag,
             compare_reference=lambda actual, reference: metrics(actual, reference, case),
         )
@@ -284,8 +317,7 @@ def emit_header(root, manifest, lines):
         declarations.append(
             f"static const struct native_input m7_inputs_{slot}[]={{"
             + ",".join(
-                f"{{m7_input_{slot}_{name},{case['buffers'][name]['bytes']}}}"
-                for name in operands
+                f"{{m7_input_{slot}_{name},{case['buffers'][name]['bytes']}}}" for name in operands
             )
             + "};"
         )
@@ -298,7 +330,10 @@ def emit_header(root, manifest, lines):
         path = str((Path(root) / "training-splitk.cubin").resolve())
         size = (Path(root) / "training-splitk.cubin").stat().st_size
         asm = f".pushsection .rodata\n.balign 8\n.global m7_splitk_cubin\nm7_splitk_cubin:\n.incbin {json.dumps(path)}\n.popsection\n"
-        declarations += [f"extern const u8 m7_splitk_cubin[{size}];", "__asm__("+json.dumps(asm)+");"]
+        declarations += [
+            f"extern const u8 m7_splitk_cubin[{size}];",
+            "__asm__(" + json.dumps(asm) + ");",
+        ]
     lines.extend(declarations)
     return cases
 
@@ -363,7 +398,9 @@ if __name__ == "__main__":
     parser.add_argument("--reference-commit", required=True)
     parser.add_argument("--native-model", type=Path, required=True)
     args = parser.parse_args()
-    result = prepare(args.base, args.snapshot, args.output, args.reference_commit, args.native_model)
+    result = prepare(
+        args.base, args.snapshot, args.output, args.reference_commit, args.native_model
+    )
     print(
         json.dumps(
             dict(
