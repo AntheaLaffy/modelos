@@ -401,3 +401,11 @@ pack. Produced input: `/workspaces/uefi/training-initial-state-r1/state.json`
 at producer `8b0447b2`, from the reference initial snapshot at `4747a4a9`.
 These are CPU input descriptors, not allocated model objects or a live Job;
 owner allocation, core Job binding and real LoRA Steps remain required.
+
+
+Initial-state preparation r1 is followed by a fresh code-only build and full
+CPU/GPU serving regression: Image/CPU `053dc177`, GPU framework `6d4fab1e`,
+all PASS. The paired-program Image still uses ordinary serving forward. The
+new initial weights remain external CPU inputs, so these gates do not qualify
+initial-state consumption, a live training Job or any native loss value.
+Raw: `/workspaces/modelos/jobs/uefi-training-initial-state-{cpu,gpu}-r1/done.json`.
