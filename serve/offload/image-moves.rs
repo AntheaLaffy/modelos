@@ -14,9 +14,10 @@ static mut PLANS: [Option<Move>; OBJECTS] = [const { None }; OBJECTS];
 static mut RESIDENT: [Option<ObjectId>; OBJECTS] = [None; OBJECTS];
 static mut BORROWED: [Option<Lease>; OBJECTS] = [const { None }; OBJECTS];
 struct Active {
-    slot: usize,
+    id: u64,
+    slot: Option<usize>,
     step: Step<'static, 2>,
-    disk: DiskDevice<ExtentQueue<'static, RoleBlockQueue>>,
+    disk: Option<DiskDevice<ExtentQueue<'static, RoleBlockQueue>>>,
     coordinator: MailboxDevice<'static, Native, 1>,
     cpu: bool,
     copy_fence_ns: *mut u64,
@@ -61,6 +62,7 @@ extern "C" {
     fn role_runtime_fault() -> !;
     fn role_next_boundary() -> u64;
     fn role_now_ns() -> u64;
+    static role_cpus: u32;
 }
 
 unsafe fn uncertain(plan: &Move) -> ! {
@@ -375,9 +377,10 @@ unsafe fn start(slot: u32, cpu: Option<(Task, *mut c_void)>, copy_fence_ns: *mut
         return -22;
     }
     *addr_of_mut!(ACTIVE) = Some(Active {
-        slot: i,
+        id,
+        slot: Some(i),
         step,
-        disk,
+        disk: Some(disk),
         coordinator,
         cpu: cpu.is_some(),
         copy_fence_ns,
@@ -418,8 +421,9 @@ pub unsafe extern "C" fn mos_offload_image_poll() -> i32 {
         let Some(a) = (&mut *addr_of_mut!(ACTIVE)).as_mut() else {
             return -16;
         };
-        let plan = (*addr_of_mut!(PLANS))[a.slot].as_ref().unwrap();
-        match a.disk.poll() {
+        let Some(slot) = a.slot else { return -16; };
+        let plan = (*addr_of_mut!(PLANS))[slot].as_ref().unwrap();
+        match a.disk.as_mut().unwrap().poll() {
             Ok(Some(completion)) => {
                 let succeeded = completion.result.is_ok();
                 if a.step.complete(0, completion).is_err() {
@@ -449,7 +453,7 @@ pub unsafe extern "C" fn mos_offload_image_poll() -> i32 {
             }
         }
         if a.step
-            .post_ready(&mut [&mut a.disk, &mut a.coordinator])
+            .post_ready(&mut [a.disk.as_mut().unwrap(), &mut a.coordinator])
             .is_err()
         {
             uncertain(plan);
@@ -466,7 +470,7 @@ pub unsafe extern "C" fn mos_offload_image_poll() -> i32 {
     };
     let i = {
         let active = (*addr_of_mut!(ACTIVE)).take().unwrap();
-        active.slot
+        active.slot.unwrap()
     }; // End every graph/queue borrow before changing the Move reservation.
     let rc = finish(i, result);
     if rc == 0 {
@@ -475,6 +479,89 @@ pub unsafe extern "C" fn mos_offload_image_poll() -> i32 {
         rc
     }
 }
+/// Post a coordinator-only CPU Step on the same port/core used by Move->CPU.
+/// No disk binding or synthetic Move is needed. The owner pins every operand.
+/// # Safety
+/// Retain task/code/context until its matching poll fences. A -117 result
+/// retains the port and every operand even if the callback may have executed.
+#[no_mangle]
+pub unsafe extern "C" fn mos_offload_coordinator_post(
+    task: Option<Task>, context: *mut c_void, ticket: *mut u64,
+) -> i32 {
+    if ticket.is_null() { return -22; }
+    ticket.write(0);
+    let Some(task) = task else { return -22; };
+    if context.is_null() { return -22; }
+    if POISONED { return -117; }
+    if (*addr_of_mut!(ACTIVE)).is_some() { return -16; }
+    if role_cpus < 2 { return -28; }
+    let Some(id) = LAST.checked_add(1) else { return -28; };
+    let coordinator = match MailboxDevice::new(Native, &*addr_of_mut!(COORDINATOR), [1]) {
+        Ok(port) => port, Err(_) => return -22,
+    };
+    let mut step = match Step::<2>::open(id, &[]) {
+        Ok(step) => step, Err(_) => return -22,
+    };
+    if step.append(Node {
+        device: 0,
+        op: Op::Cpu {
+            kernel: task as usize as u64, args: context as u64,
+            rows: Rows { first: 0, count: 1 },
+        },
+        after: &[],
+    }).is_err() || step.seal().is_err() { return -22; }
+    LAST = id;
+    *addr_of_mut!(ACTIVE) = Some(Active {
+        id, slot: None, step, disk: None, coordinator, cpu: true,
+        copy_fence_ns: core::ptr::null_mut(),
+    });
+    ticket.write(id);
+    let a = (&mut *addr_of_mut!(ACTIVE)).as_mut().unwrap();
+    // Publish ownership before any role command or worker descriptor can
+    // escape. Error is uncertain, never permission to free the callback.
+    if a.coordinator.resize(1, role_next_boundary()).is_err()
+        || a.step.post_ready(&mut [&mut a.coordinator]).is_err() {
+        POISONED = true; return -117;
+    }
+    0
+}
+
+/// Matching ticket only: 0 pending,1 complete,-5 fenced callback failure;
+/// -116 is foreign/stale and -117 retains uncertain roles/context.
+/// # Safety
+/// Only the serialized owner polls; retain the original task and operands.
+#[no_mangle]
+pub unsafe extern "C" fn mos_offload_coordinator_poll(ticket: u64) -> i32 {
+    let result = {
+        let Some(a) = (&mut *addr_of_mut!(ACTIVE)).as_mut() else { return -116; };
+        if a.slot.is_some() || a.id != ticket { return -116; }
+        if POISONED { return -117; }
+        match a.coordinator.poll() {
+            Ok(Some(completion)) => {
+                if a.step.complete(0, completion).is_err() { POISONED=true; return -117; }
+            },
+            Ok(None) => {},
+            Err(_) => { POISONED=true; return -117; },
+        }
+        if a.step.post_ready(&mut [&mut a.coordinator]).is_err() {
+            POISONED=true; return -117;
+        }
+        match a.step.status() {
+            Status::Complete | Status::Failed(_) => {
+                if a.coordinator.resize(0, role_next_boundary()).is_err() {
+                    POISONED=true; return -117;
+                }
+                if a.step.status()==Status::Complete {1} else {-5}
+            },
+            Status::Quarantined => { POISONED=true; return -117; },
+            _ => return 0,
+        }
+    };
+    // All worker and role fences precede ending this graph's argument borrow.
+    let _ = (*addr_of_mut!(ACTIVE)).take();
+    result
+}
+
 unsafe fn load(slot: u32, cpu: Option<(Task, *mut c_void)>, copy_fence_ns: *mut u64) -> i32 {
     let rc = start(slot, cpu, copy_fence_ns);
     if rc != 0 {

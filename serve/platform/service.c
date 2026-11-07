@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "platform.h"
 #include "../hw/m3/runtime.h"
+#include "../offload/mailbox.h"
 /* Ring-zero programs use these public core entrypoints. Preserve their
  * references in the final Image as well as in the partial Rust archive. */
 static const void *const instance_api[] __attribute__((used,retain)) = {
@@ -22,6 +23,8 @@ static const void *const instance_api[] __attribute__((used,retain)) = {
     (const void *)mos_stats_for,
     (const void *)mos_stop_for,
     (const void *)mos_submit_for,
+    (const void *)mos_offload_coordinator_post,
+    (const void *)mos_offload_coordinator_poll,
 };
 int modelos_serve_prepare(void);
 int modelos_serve_worker(unsigned);

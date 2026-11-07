@@ -14,4 +14,10 @@ int mos_offload_workers(mos_u32 count,mos_u64 boundary);
 int mos_offload_tasks(void *,void *,mos_u32,int (*)(void *,mos_u32));
 int mos_offload_stop(void);
 int mos_offload_stopped(void);
+/* Owner-posted coordinator CPU Op, serialized with the Image Move->CPU port.
+ * Inputs/workspace must already be pinned. No bridge reentry from the AP.
+ * post returns0 with a unique ticket; -117 retains code/context and roles.
+ * poll:0 pending,1 done,-5 fenced task failure,-116 foreign,-117 uncertain. */
+int mos_offload_coordinator_post(int (*task)(void *,mos_u32),void *,mos_u64 *ticket);
+int mos_offload_coordinator_poll(mos_u64 ticket);
 #endif

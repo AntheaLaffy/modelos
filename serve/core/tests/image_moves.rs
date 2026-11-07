@@ -23,10 +23,10 @@ mod offload {
             _: u64,
         ) -> Result<()> {
             run(arg);
-            Ok(())
+            if super::CPU_POST_REJECT { Err(modelos_core::Error::Engine) } else { Ok(()) }
         }
         fn done(&mut self, _: u32) -> Result<bool> {
-            Ok(true)
+            Ok(unsafe { super::CPU_DONE })
         }
     }
     pub(super) unsafe extern "C" fn kernel(program: u64, args: u64, first: u32, count: u32) -> i32 {
@@ -41,6 +41,14 @@ mod image_moves;
 pub struct Used {
     cookie: u64,
     result: i32,
+}
+static mut CPU_DONE: bool = true;
+static mut CPU_POST_REJECT: bool = false;
+#[no_mangle]
+#[allow(non_upper_case_globals)]
+pub static role_cpus: u32 = 20;
+unsafe extern "C" fn coordinator_count(arg: *mut c_void, first: u32) -> i32 {
+    assert_eq!(first,0); *arg.cast::<u64>() += 1; 0
 }
 static mut FLIGHT: Option<(u64, u32)> = None;
 static mut READY: bool = false;
@@ -287,5 +295,50 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         assert_eq!(mos_offload_image_unbind(), 0);
         assert_eq!(memory().stats(Tier::Ram).free_bytes, 0x4000);
         assert_eq!(memory().stats(Tier::Disk).free_bytes, 16384 + 1536);
+        // Standalone CPU Ops share the SAME coordinator/ACTIVE ownership as
+        // Move->CPU, with an explicit ticket rather than a global completion.
+        let mut cpu_value=0u64;
+        let context=addr_of_mut!(cpu_value).cast();
+        let mut ticket=99;
+        assert_eq!(mos_offload_coordinator_post(None,context,&mut ticket),-22);
+        assert_eq!(ticket,0);
+        assert_eq!(mos_offload_coordinator_post(Some(coordinator_count),core::ptr::null_mut(),&mut ticket),-22);
+        CPU_DONE=false;
+        assert_eq!(mos_offload_coordinator_post(Some(coordinator_count),context,&mut ticket),0);
+        assert!(ticket>0);
+        let held=ticket;
+        assert_eq!(mos_offload_coordinator_poll(held+1),-116);
+        assert_eq!(mos_offload_image_poll(),-16); // Wrong port cannot consume it.
+        assert_eq!(mos_offload_image_bind(core::ptr::dangling_mut()),-16);
+        assert_eq!(mos_offload_coordinator_post(Some(coordinator_count),context,&mut ticket),-16);
+        assert_eq!(ticket,0);
+        assert_eq!(mos_offload_coordinator_poll(held),0);
+        CPU_DONE=true;
+        assert_eq!(mos_offload_coordinator_poll(held),1);
+        assert_eq!(cpu_value,1);
+        assert_eq!(mos_offload_coordinator_poll(held),-116);
+        assert_eq!(mos_offload_image_bind(core::ptr::dangling_mut()),0);
+        assert_eq!(mos_offload_image_reserve(6,0x1000,0x2000,512),0);
+        assert_eq!(mos_offload_image_post(6),0);
+        assert_eq!(mos_offload_coordinator_post(Some(coordinator_count),context,&mut ticket),-16);
+        assert_eq!(mos_offload_coordinator_poll(held),-116);
+        loop {let rc=mos_offload_image_poll();if rc!=0 {assert_eq!(rc,1);break;}}
+        assert_eq!(mos_offload_image_release(6),0);
+        assert_eq!(mos_offload_image_unbind(),0);
+        assert_eq!(mos_offload_coordinator_post(Some(reject_crc),context,&mut ticket),0);
+        assert!(ticket>held);
+        assert_eq!(mos_offload_coordinator_poll(ticket),-5); // Callback failed, roles fenced.
+        assert_eq!(cpu_value,2);
+        assert_eq!(mos_offload_coordinator_post(Some(coordinator_count),context,&mut ticket),0);
+        assert_eq!(mos_offload_coordinator_poll(ticket),1);
+        assert_eq!(cpu_value,3);
+        // A backend error may follow actual execution. Retain context/roles;
+        // neither a new callback nor a disk binding can reuse this port.
+        CPU_POST_REJECT=true;
+        assert_eq!(mos_offload_coordinator_post(Some(coordinator_count),context,&mut ticket),-117);
+        assert!(ticket>0);
+        assert_eq!(cpu_value,4);
+        assert_eq!(mos_offload_coordinator_poll(ticket),-117);
+        assert_eq!(mos_offload_image_bind(core::ptr::dangling_mut()),-16);
     }
 }
