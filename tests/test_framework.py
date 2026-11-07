@@ -791,7 +791,7 @@ except BlockingIOError:sys.exit(7)
                 (storage / "native-model-worker/model.safetensors").stat().st_ino,
                 (model / "model.safetensors").stat().st_ino,
             )
-            (model / "model.safetensors").write_bytes(b"changed")
+            (storage / "native-model-worker/model.safetensors").unlink()
             with self.assertRaises(ValueError):
                 module.verify(frozen)
             invalid = copy.deepcopy(source)

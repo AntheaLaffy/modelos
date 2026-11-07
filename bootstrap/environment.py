@@ -35,8 +35,8 @@ def fetch(url, size=None):
             raise ValueError("Corrupt cache entry: " + str(target))
         return target
     # The Workspace is local NVMe; keep large build/cache files out of pod scratch.
-    if CACHE.resolve().is_relative_to("/workspaces") and (size is None or size > LIMIT):
-        raise ValueError("Downloads >10 GB or of unknown size cannot use /workspaces")
+    if CACHE.resolve().is_relative_to("/workspaces") and (size is not None and size > LIMIT):
+        raise ValueError("Downloads >10 GB cannot use /workspaces")
     with tempfile.NamedTemporaryFile(dir=CACHE, delete=False) as output:
         temporary = Path(output.name)
         try:

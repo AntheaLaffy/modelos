@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as t:
  for i,bad in enumerate([[], [entries[0], entries[0]], [dict(entries[0], entry='bad\x00name')], [dict(entries[0],path=root/'missing.cubin')]]):
   out=root/('bad'+str(i))
   try:pack(bad,out)
-  except ValueError:pass
+  except (ValueError,FileNotFoundError):pass
   else:raise AssertionError('invalid input admitted')
   assert not out.exists()
 "#;

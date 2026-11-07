@@ -62,7 +62,7 @@ again. Build receipts retain the measurement; the host's maximum is kept in
 `/workspaces/modelos/build-memory.json`. This lock is distinct from temporary
 outer `guest.lock` wrappers, which may themselves wait on the job queue.
 
-Each job now has an external supervisor spanning preparation, input hashing,
+Each job now has an external supervisor spanning preparation, input staging,
 snapshot freezing and execution. Where the container delegates the memory
 controller, the worker and all descendants join a child cgroup with
 `memory.max` equal to the guest admission budget (RAM plus2GiB) and
@@ -83,7 +83,7 @@ ceiling for the guest's large PCI aperture; QEMU RSS still counts toward the
 whole-job budget. Measurements must report these peaks before increasing the
 host allowance. Without cgroup delegation the RSS guard remains sampled;
 the address-space ceiling is per process, not a kernel tree-memory limit.
-Large immutable pack SHA checks stream their input and never materialize
+Large immutable packs are referenced by fixed path and never materialized as
 the pack in host anonymous memory. `done.json` is published by the supervisor
 after teardown and memory accounting; intermediate worker results use
 `worker-done.json`.
@@ -95,7 +95,7 @@ otherwise a unique name is assigned. Submission freezes the kernel, oracle,
 compiled client, gate library, controller source and a read-only raw input
 under a unique `/workspaces/modelos/snapshots/submission-*/` directory
 with an owning-job receipt. Changing a builder's global
-disk cannot change a queued job. Inputs carry hashes and the build's source pin;
+disk cannot change a queued job. Inputs carry fixed paths and the build's source commit;
 a frozen source snapshot prevents another checkout update changing the runner.
 
 All VM jobs serialize on one queue lock to avoid conflicting tap addresses.
@@ -150,7 +150,7 @@ latency P99.9 is omitted below 20,000 observations, never fabricated.
 `engine` (`modelos`, `sglang-stock`, `sglang-best`, `vllm`, `trtllm`), `python`
 (the pinned SGLang-client environment), `corpus`, `long_corpus`, `open_rates`,
 `open_duration`, `oracle_provenance`, and `artifacts` (each external input's
-`path` and `sha256`). Baselines additionally supply their accepted QEMU
+`path` and its producer commit). Baselines additionally supply their accepted QEMU
 boot-payload `payload` and local raw `disk`; the shared launcher supplies all
 CPU/RAM/network/VFIO policy. ModelOS defaults to the canonical frozen build.
 ModelOS also needs `reference_corpus` with independent original-worker vectors;
@@ -238,7 +238,7 @@ hash needed to regenerate it. The newest qualified evidence, manifests, kernel
 and oracle remain; raw data and disks are never committed to Git.
 
 For an accepted stock baseline, a `server_script` file plus its `artifacts`
-SHA-256 can replace a prebuilt `payload`. The runner copies that exact accepted
+producer commit can replace a prebuilt `payload`. The runner copies that exact accepted
 worker script, prepares the original stock initrd with `stock.py`, and supplies
 the same boot payload to the shared launcher. An explicit accepted local raw
 `disk` is required. This port preserves the old preparation body and changes no
@@ -249,7 +249,7 @@ baseline flags, tuning or VM setup; it performs no new flag search.
 
 Perf manifests now require `served_model` for ModelOS readiness, plus a pinned
 `client_environment` tree and interpreter file pin. All corpus/reference/script,
-disk and boot-file inputs need explicit hashes. External virtfs shares must be
+disk and boot-file inputs need explicit fixed paths. External virtfs shares must be
 compact pinned read-only bundles; writable shares are limited to the job itself.
 Broad `/workspaces` shares are rejected. Files and bundles are frozen into uniquely
 owned local storage and the manifest is rewritten to those copies. Host OS/runtime
@@ -290,13 +290,13 @@ relative to the compiled generator's monotonic origin; optional positive
 
 Add the replay files, `tokenizer_file` (production tokenizer JSON), client
 runtime, and other consumed inputs to `artifacts`. Submission snapshots all of
-them and verifies hashes before execution. Tokenization and original-worker
+them and checks declared files before execution. Tokenization and original-worker
 reference preparation happen before the timed replay. Every arbitrary-length
 row gets its own untimed non-streaming B1 original-worker reference, requiring
 full output count, successful completion and actual response IDs/text, without
 selecting responses or imposing timed SSE cadence on oracle preparation; ModelOS
 requires those independent references already in the pinned file. Reference
-vectors and their hashes stay in the local job. Text must tokenize to exactly
+vectors and their producer records stay in the local job. Text must tokenize to exactly
 the row's input length. Generation uses the row's output budget, greedy sampling,
 ignore-EOS and per-token SSE through the existing compiled generator and gate.
 
@@ -329,8 +329,8 @@ smoke. The Azure input is `serve/eval/traces/smoke.jsonl`; this check is not a
 performance result or a new baseline.
 
 Azure path validation: `repo-azure-replay-smoke-r2/done.json`, framework 1ef78f9,
-stock SGLang 0.5.23/Qwen3-0.6B BF16, frozen smoke input SHA-256
-`57e000e722123718cab6cae0aa84b41b79cd44f9715850877bf48318f4c88be4`.
+stock SGLang 0.5.23/Qwen3-0.6B BF16, frozen smoke input path
+the named retained input.
 All four recorded requests completed (59 output tokens), 3/4 exact token/text
 streams and one mismatch retained, per-token SSE passed; final vendor 0x10de.
 This passes only the operational smoke: qualified=false and no performance,
