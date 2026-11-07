@@ -1,8 +1,20 @@
 /* SPDX-License-Identifier: MIT */
 /* Included by the one native provider. Every stage is polled by that owner;
  * neither the copy semaphore nor the MMU fence is replaced by a CPU delay. */
+#define SOURCE_PLACEMENT_OBJECTS (5U+SOURCE_KERNELS+1U)
 static struct source_object *source_moving_object(struct source_instance *model,unsigned index) {
-    return index?&model->weights:&model->kv;
+    switch(index) {
+    case 0:return &model->kv;
+    case 1:return &model->weights;
+    case 2:return &model->scratch;
+    case 3:return &model->frames;
+    case 4:return &model->local;
+    default:return index<SOURCE_PLACEMENT_OBJECTS?&model->program[index-5].object:NULL;
+    }
+}
+static const char *source_moving_name(unsigned index) {
+    static const char *const data[]={"kv","weights","scratch","frames","local"};
+    return index<5?data[index]:(index-5<SOURCE_KERNELS?source_roles[index-5]:"assertfail");
 }
 static int source_compute_post(struct source_instance *model) {
     model->profile_step=model->profiling && model->forward.phase==1;
@@ -34,7 +46,11 @@ static int source_compute_post(struct source_instance *model) {
 }
 static int source_move_next(struct source_instance *model) {
     if(model->move_stage || model->pending)return -EBUSY;
-    for(unsigned i=0;i<2;i++) {
+    /* CPU command/signal, metadata and copy-guard RAM stay pinned. GPU
+     * programs, frames and local storage can move only while fully drained;
+     * their stable VAs keep every prepared launch binding valid. */
+    unsigned count=model->placement_queued?SOURCE_PLACEMENT_OBJECTS:2;
+    for(unsigned i=0;i<count;i++) {
         struct source_object *o=source_moving_object(model,i);
         /* Every decode Step reads the immutable weights, even at B1. Their
          * GPU capacity is already reserved at activation; demoting them for a
@@ -42,7 +58,7 @@ static int source_move_next(struct source_instance *model) {
          * KV alone retains the initial work-dependent residency policy. */
         u32 tier=model->placement_queued?model->placement_target:(i?1U:model->wanted_tier);
         if(!o->allocated || o->tier==tier)continue;
-        if(!o->allocated || !o->mapped || !model->move_guard.mapped ||
+        if(!o->mapped || !model->move_guard.mapped ||
            !model->move_va || !o->bytes || o->bytes>2ULL<<30)return -EINVAL;
         u64 ticket;
         int rc=mos_role_gpu_move_post(o->map,tier,model->move_va,&ticket);
@@ -99,10 +115,11 @@ static int source_move_poll(struct source_instance *model) {
         const u8 *data=role_va(guard->physical);
         if(memcmp(data,data+8192,8192))return -EIO;
         for(unsigned i=16384;i<guard->bytes;i++)if(data[i]!=0xa5)return -EIO;
-        pr_info("M2_NATIVE_RELOCATE_PASS object=%s tier=%u bytes=%llu ticket=%llu "
-                "sampled_bytes=8192 guard_bytes=%llu copy_fenced=1 mmu_fenced=1 stable_va=%llx elapsed_ns=%llu\n",
-            model->move_index?"weights":"kv",o->tier,o->bytes,o->map,
-            guard->bytes-16384,o->va,role_now_ns()-model->move_started);
+        pr_info("%s object=%s tier=%u bytes=%llu ticket=%llu "
+                "sampled_bytes=%llu guard_bytes=%llu copy_fenced=1 mmu_fenced=1 stable_va=%llx elapsed_ns=%llu\n",
+            model->move_index<2?"M2_NATIVE_RELOCATE_PASS":"M5_NATIVE_RELOCATE_PASS",
+            source_moving_name(model->move_index),o->tier,o->bytes,o->map,
+            min_t(u64,o->bytes,8192),guard->bytes-16384,o->va,role_now_ns()-model->move_started);
         if(model->profiling) {
             model->times[8]+=role_now_ns()-model->move_started;
             model->times[9]+=model->move_bytes;

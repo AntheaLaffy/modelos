@@ -54,8 +54,12 @@ static struct mos_native_dma copies[8];
 static unsigned copy_count;
 int mos_role_gpu_move_post(u64 ticket,u32 tier,u64 alias,u64 *out) {
     assert(alias==channel_model->move_va && !channel_model->pending);
-    moving=channel_model->kv.map==ticket?&channel_model->kv:&channel_model->weights;
-    assert(moving->map==ticket && tier!=moving->tier);
+    moving=NULL;
+    for(unsigned i=0;i<SOURCE_PLACEMENT_OBJECTS;i++) {
+        struct source_object *o=source_moving_object(channel_model,i);
+        if(o->allocated && o->map==ticket){assert(!moving);moving=o;}
+    }
+    assert(moving && tier!=moving->tier);
     move_from=role_va(moving->physical);move_to=malloc(moving->bytes);assert(move_to);
     target_tier=tier;moving_committed=false;moving_ready=false;*out=++next_move;return 0;
 }
@@ -82,6 +86,8 @@ int mos_role_object_location(struct mos_object_id id,u64 *address,u64 *bytes,u32
     return 0;
 }
 static u8 *copy_address(u64 va,u32 bytes) {
+    if(moving && va>=moving->va && va-moving->va<=moving->bytes && bytes<=moving->bytes-(va-moving->va))
+        return (moving_committed?move_to:move_from)+va-moving->va;
     struct source_object *storage[]={&channel_model->frames,&channel_model->frame_input};
     for(unsigned i=0;i<ARRAY_SIZE(storage);i++) {
         struct source_object *o=storage[i];
@@ -270,11 +276,20 @@ static void parking_states(void) {
     struct source_instance *model=calloc(1,sizeof(*model));assert(model);
     initialize_test_instance(model,0x6500000000);
     model->move_va=0x6a00000000;
-    model->weights=(struct source_object){.id={.namespace=1,.slot=17,.generation=1},.physical=(uintptr_t)malloc(8192),.bytes=8192,.va=0x6900000000,.map=77,.tier=1,.allocated=true,.mapped=true};
+    /* Include a one-page executable and every private GPU object. Boundary
+     * samples overlap for4KiB programs; still compare the complete mock data. */
+    for(unsigned i=1;i<SOURCE_PLACEMENT_OBJECTS;i++) {
+        struct source_object *o=source_moving_object(model,i);
+        if(o->allocated)free(role_va(o->physical));
+        u64 bytes=i>=5?4096:8192;
+        *o=(struct source_object){.id={.namespace=1,.slot=i,.generation=1},
+            .physical=(uintptr_t)malloc(bytes),.bytes=bytes,.va=0x6900000000+(u64)i*0x10000,
+            .map=77+i,.tier=1,.allocated=true,.mapped=true};
+        assert(o->physical);
+        for(unsigned j=0;j<bytes;j++)((u8 *)role_va(o->physical))[j]=j*13+i;
+    }
     model->move_guard=(struct source_object){.physical=(uintptr_t)malloc(5*4096),.bytes=5*4096,.va=0x6800000000,.allocated=true,.mapped=true};
-    assert(model->weights.physical && model->move_guard.physical);
-    u8 expected[8192];for(unsigned i=0;i<8192;i++)expected[i]=i*13;
-    memcpy(role_va(model->weights.physical),expected,8192);
+    assert(model->move_guard.physical);
     model->owners[0]=7;assert(source_placement_post(model,0,1)==-EBUSY);model->owners[0]=0;
     assert(source_placement_post(model,0,0)==-EINVAL);
     for(unsigned resident=0;resident<2;resident++) {
@@ -294,16 +309,22 @@ static void parking_states(void) {
             }
             rc=source_placement_poll(model,step);assert(rc==0 || rc==1);
             if(stage==3){free(move_from);move_from=NULL;}
-            assert(++cycles<16);
+            assert(++cycles<8*SOURCE_PLACEMENT_OBJECTS);
         } while(!rc);
         assert(model->weights.tier==resident && model->retained==!resident);
         assert(!channel_held && !model->placement_queued && !model->pending && !model->move_stage);
-        assert(!memcmp(role_va(model->weights.physical),expected,8192));
+        for(unsigned i=1;i<SOURCE_PLACEMENT_OBJECTS;i++) {
+            struct source_object *o=source_moving_object(model,i);
+            assert(o->tier==resident);
+            for(unsigned j=0;j<o->bytes;j++)assert(((u8 *)role_va(o->physical))[j]==(u8)(j*13+i));
+        }
+        assert(model->frame_input.tier==0 && model->metadata.tier==0);
         assert(source_placement_poll(model,step)==-ESTALE);
         assert(source_placement_post(model,resident,step)==-ESTALE);
     }
-    free(role_va(model->weights.physical));free(role_va(model->move_guard.physical));
-    free(role_va(model->metadata.physical));free(role_va(model->frames.physical));free(role_va(model->frame_input.physical));free(model);
+    for(unsigned i=1;i<SOURCE_PLACEMENT_OBJECTS;i++)free(role_va(source_moving_object(model,i)->physical));
+    free(role_va(model->move_guard.physical));free(role_va(model->metadata.physical));
+    free(role_va(model->frame_input.physical));free(model);
     channel_model=NULL;move_to=NULL;completion=posts=copy_count=0;
 }
 int main(void) {

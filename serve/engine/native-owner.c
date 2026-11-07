@@ -675,6 +675,11 @@ static int source_placement_post(struct source_instance *model,u32 resident,u64 
     int rc=source_take_channel(model);if(rc)return rc;
     model->placement_id=step;model->placement_target=resident;model->placement_queued=true;
     pr_info("M5_NATIVE_PLACEMENT_POST step=%llu resident=%u empty_batch=1 owners=0 weights_tier=%u\n",step,resident,model->weights.tier);
+    for(unsigned i=0;i<SOURCE_PLACEMENT_OBJECTS;i++) {
+        const struct source_object *o=source_moving_object(model,i);
+        if(o->allocated)pr_info("M5_NATIVE_PLACEMENT_OBJECT step=%llu object=%s bytes=%llu initial=%u stable_va=%llx\n",
+            step,source_moving_name(i),o->bytes,o->tier,o->va);
+    }
     return 0;
 }
 static int source_placement_poll(struct source_instance *model,u64 step) {
