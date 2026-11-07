@@ -1,37 +1,40 @@
-# Core handoff — development frozen (quotes 105–106)
-- ModelOS `handoff/core`: based on `0f33232`; `d018135` preserves the unfinished full-128 source-oracle prototype; this document completes the handoff. No jobs remain.
-- Already upstream: `c689776` Step; `8d2c6a2` CPU rings/block adapter; `4a92964` activation lifecycle; `53202e1` production PLE component.
-- Already upstream: `34a75b7` runtime open/append/seal and ObjectMemory Move; `51824fd` load-selected roles/shared-table moves; `e021608` reusable production CPU-dispatch binding.
-- Linux `handoff/core` at `029d0a6af`: tracked role Makefile/image/runtime source overlay, based on `7c1f30458`; generated fixture headers, objects and wrappers are excluded. Build through the ModelOS runner, not this overlay alone.
-- Driver fork: no core-owned changes to hand off.
-- All seven core-m5 trees and core-strata were reconciled against upstream blob history: older dirty copies are superseded snapshots, not patches to reapply. Shared checkout has no uncommitted `serve/core/` files.
-## Exact historical build/run commands (for the merged maintainer; not run during handoff)
-- Core contracts, no GPU: `CARGO_TARGET_DIR=/workspaces/build/core-step/checks cargo test --manifest-path serve/core/Cargo.toml`
-- Freestanding binding: `CARGO_TARGET_DIR=/workspaces/build/core-step/checks cargo check --release --manifest-path serve/core/role-step/Cargo.toml --features expert-workers`
-- Native role qualification below passed at ModelOS `e021608`, Linux `7c1f30458`; the newer frozen Linux pin has NOT been requalified by core.
-```sh
-python3 serve/core/role-step-job.py --root /workspaces/build/core-step/handoff-core-check --end-marker /workspaces/build/core-strata/jobs/handoff-core-check.done --linux /workspaces/trim/linux --base /workspaces/trim/build --expert-source /workspaces/build/core-strata/runs/20261105T043105Z-matrix
-python3 kernel/conformance.py /workspaces/build/core-step/handoff-core-check/native --label core-handoff --json /workspaces/build/core-step/handoff-core-check/conformance.json
-```
-- Native prerequisite: pinned Rust 1.98.1/rust-src, LLVM19 and PVC flex/bison/toolchain paths in the runner; M4 CPU fixture `.config`, text-aot.o, image.raw/image.json under `--base`; matching existing tokenizer oracle and immutable model disk.
-- Keep source input `/workspaces/build/core-strata/runs/20261105T043105Z-matrix` and local `/var/tmp/modelos-disk-tier/pack-iq3_s-ed59f920.raw`; never duplicate the pack. Source MTP capture `20261105T065958Z-matrix` is retained for later parity.
-- `role-step-job.py` builds then invokes `kernel/test-role.py` through `serve/eval/guest.py`: CPU-only 4 vCPU/2048 MiB, HTTP/tokenizer over COM2, no TCP/GPU/full model computation.
-- Gates: 27 CPU contracts; native layer-47 IQ4_XS/IQ4_NL CPU contributions 102400/102400 bytes against identical Linux production objects; fixture 384/384 IDs/text, idle/NMI, 1→2 worker-role changes and three fenced 137-byte shared-ObjectMemory moves.
-- Legacy full-model control command (existing prepared artifacts, NOT Step-engine M5):
-```sh
-python3 serve/core/strata-native-restore-job.py --run /workspaces/build/core-strata/runs/20261105T043105Z-matrix --build-root /workspaces/build/core-strata/native-restore-highres --end-marker /workspaces/build/core-strata/jobs/handoff-control.done --prepared --tcp --chunked-prefill --high-res-timers --eval-launcher serve/eval/guest.py --shape 128/128/1
-```
-## Unfinished / known limits
-- Full offload GPU token flow still uses legacy native-window/dispatch kthreads and kernel_fpu_begin; no full-model Step-engine 128/128 C1 pair exists.
-- The legacy control uses an external production HTTP/tokenizer gateway; repeated 64/16 qualifies 32 exact IDs, while its 128-output measurement only checks count. It is diagnostic, not a final-table boundary.
-- `d018135` oracle attempt was interrupted (exit 247), has no qualified 128-token reference; its hardcoded paths/engine settings need consolidation, not a claim of passing.
-- Hot RAM→VRAM expert placement, runtime GPU mapping integration and second-model activation are unfinished; retained/restoring states alone do not prove either scene.
-- CPU component uses a delegated boot table plus a bounded metadata arena; runtime tensor moves use the original M4 table. The full serving Instance is not yet integrated with this ownership path.
-## Merge deletions / test-framework consolidation
-- Keep `src/{step,worker,disk,memory,objects}.rs`, production math/capture compilers and `strata-dispatch-role`; converge on `serve/eval/guest.py` plus the merged owner/test framework.
-- Delete old component-only CPU/storage probes and their runners after their gates move into the merged framework: `strata-cpu-probe*`, `strata-cpu-pool-probe*`, `strata-storage-probe.py`, `strata-storage-build.sh`.
-- Delete strata-cpu-worker.c, strata-cpu-pool.c and strata-dispatch-native.c only AFTER replacing the legacy full-model control that still links them; preserve that control until its exact-gate replacement exists.
-- Consolidate run-suite.py, strata-resident-{job,next}.py, strata-capture-job.py, strata-native-job.py/strata-native-restore-job.py and role-step-job.py; remove duplicate launch/wait/health logic, retaining the shared launcher and required control boundaries.
-- Merge the new oracle request/gate into the canonical client, then delete strata-m5-oracle-job.py; do not start another independent runner.
-- MTP source/capture work is paused until M5; no further parity harness development. Generated headers/objects, tapes, serial logs and results remain outside Git.
-- Named core worktrees and the two private core role Linux source worktrees can be removed after push; no worktree exemption is needed. Historical passing build/result directories remain on the PVC.
+# core 接手（2026-11-07；Workspace trim 停止开发）
+- Q139：后续最多三条本地 lane；本 Workspace Codex 停止。core 接关键路径3/6/9/11及内存准入。
+- Q137：captured 与 native Step 必须在同一镜像同时支持；perfaudit 正恢复 captured，不再删除捕获路径。
+- 前置1/2：ff9d4d09、5227f09b 记录原生完整 Step、KV/权重双向迁移精确门禁；性能更慢，均为诊断。
+- M5 已有：2cff62e0/bc83a7c9/3e60bb98 的 mailbox CPU、共享 M4 Move、PLE组件；不是完整模型验收。
+- 0f770717：原生 KV 预算原子准入；33×512/1 被拒绝且零模型 Step，随后16644 ID/文本回归通过。
+- c5a8087c/84c24b9f：原始 Strata128/128 C1 源 oracle 已取得；gpu-1794007656033269172/done.json PASS。
+- 同一作业还通过小模型16644 retained及243 uncaptured ID/文本；源 oracle 不是 ModelOS 完整 offload。
+- d090822c：不可变大输入按 SHA 硬链接，禁止无 reflink 的大复制；正常终止清理拥有的快照。
+- ca46e539/ddd7ecdb/5273258a：分片 extent、NVMe metadata adapter、独立磁盘来源命名空间；CPU/UEFI通过。
+- 7f7862f9/c8a7d701/8c2eca89：typed source catalog、原 pack Move/CPU接线；unit/build/CPU通过。
+- 最后上述 CPU证据：/workspaces/modelos/jobs/cpu-1794011057857148465/done.json；此前UEFI证据 cpu-1794008700711444217/done.json。
+- 原 pack：/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw（100GiB，禁止改写/复制）。
+- SHA834158a5939d5ad294b7aee8a334b03e273f405156071e39c30b2edf768d559a；catalog资产由 serve/image/inputs.json 固定。
+- 主机只读验证：两个 layer47 expert 共5324800B与独立输入全同；/workspaces/trim/source-expert-pack-bytes-r1.json。
+- 半成品接线在 serve/offload/{catalog.*,image-moves.rs,source-probe.c,prepare.py}、serve/gpu-native/gpu.py。
+- source-probe 从真实pack取16个PLE行及两个expert，再跑原生产CPU dispatcher；尚未完成真实pack VM门禁。
+- gpu-1794011144825832015 在00:31容器OOM后失去执行进程；native-cuda/done.json PASS，父done.json不存在，不能等待它。
+- 该作业残留拥有的 /workspaces/modelos/snapshots/submission-_39q6eit；清理前核对引用、进程及 owner.json，不删原始inode。
+- 重试配置 /workspaces/trim/m5-actual-pack-native-gpu-r1.json；沿用唯一GPU队列，不恢复旧 runner。
+- 完整 IQ3_S offload GPU forward/128输出精确配对、负载驱动expert放置、第二模型激活均未完成。
+- serve/engine/native-owner.c 仍为小模型singleton；serve/core/src/objects.rs 的 retained/restoring 状态不能算多模型验收。
+- GPU程序离线资料 /workspaces/trim/m5-program-admission-r1/admission.json：68 cubin中51可重定位，17需vprintf；无GPU数值资格。
+- 内存准入：270eb230/ad0497c8：已完成；48项框架测试、空目录构建及CPU26GiB完整验收通过。
+- 实现在 serve/eval/memory.py、guest.py、job.py及serve/build.py；全生命周期持 /workspaces/modelos/host-memory.lock。
+- CPU26GiB，GPU冻结32GiB；QEMU另计2GiB、主机留4GiB；构建-j4，按100ms进程树RSS实测峰值安排预算。
+- /workspaces/modelos/build-memory.json 当前峰值1243529216B；/workspaces/trim/host-memory-build-r1.log 为完整空目录构建。
+- 内存完整验收：/workspaces/trim/host-memory-prepush-r1.log；CPU终止标记 /workspaces/modelos/jobs/cpu-1794021800995284711/done.json。
+- 本交接提交后 /workspaces/repository 无未提交文件；旧 autostash/relocation/extent stashes 已被提交替代，勿重放。
+- 常规门禁：JSON_C_PREFIX=/workspaces/serve/loadgen-tools/root/usr ./modelos test unit。
+- 构建：MODELOS_TEXT_CARGO_HOME=/workspaces/serve/cargo-home ./modelos build --out /workspaces/modelos/build。
+- CPU：./modelos test cpu --build /workspaces/modelos/build --wait；设备适配器另用 cpu --uefi。
+- GPU（仅core后续）：./modelos test gpu --build /workspaces/modelos/build --config /workspaces/trim/m5-actual-pack-native-gpu-r1.json。
+- 发布使用 git -c core.hooksPath="$PWD/tools/git-hooks" push origin HEAD:main；pull/rebase后保留本地lane已推的改动。
+- 先核实本次发布 /workspaces/trim/core-handoff-prepush-r1.log，再记录OOM孤儿失败并清理其快照、重排真实pack门禁；停止Workspace开发。
+- 保留 /workspaces/hw/eval-image 控制及重建源码；M5结束才跑完整配对，主机同session控制数可复用。
+- Linux六条旧分支已fetch作审计，尚未tag/删；裸NIC/native已合入，DMA/MMIO/phase/watchdog独有旧RM补丁需判断后归档。
+- 原生forward与train的ModelOp ABI未改；所有build提交均注明 ./modelos build 与 build-done.json 的disk路径。
+- 显存/VA只用真实producer-owned handoff（当前4GiB/32GiB）；不得把未证明空闲显存当新池。
+- 第6/9/11项尚未实现；先完成M5，不用组件门禁替代完整请求和多模型激活。
