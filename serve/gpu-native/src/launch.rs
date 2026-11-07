@@ -92,12 +92,12 @@ fn qmd_bound(launch: &Launch, local_capacity: u32) -> Result<[u32; 96]> {
         .checked_add(127)
         .ok_or(Error::Bounds)?
         & !127;
-    let config = [32, 64, 100]
-        .into_iter()
-        .find(|&kb| shared <= kb * 1024)
-        .ok_or(Error::Unsupported)?
-        / 4
-        + 1;
+    if shared > 100 * 1024 { return Err(Error::Unsupported); }
+    // Fitting one CTA is not enough: e.g. attention's22KiB allocation in a
+    // 32KiB carveout permits only one CTA despite room for four at100KiB.
+    // The stock CUDA descriptors use full capacity for these large shared
+    // kernels. Keep the existing32KiB setting for small allocations.
+    let config = if shared > 8 * 1024 { 26 } else { 9 };
     let mut q = [0; 96];
     for (hi, lo, value) in [
         (149, 144, 63),

@@ -351,3 +351,20 @@ fn chained_gpu_dependencies_keep_device_barriers_and_ram_dependencies_keep_syste
     );
     assert_eq!(alias, original);
 }
+
+#[test]
+fn large_shared_kernels_keep_capacity_for_multiple_ctas() {
+    let mut l=Launch {program:0x4200000000,code_bytes:640,registers:84,
+        shared_bytes:1024,local_bytes:0,grid:[64,8,2],block:[128,1,1],
+        constants:[ConstantBank::default();8],release_address:0x4300000000,release_value:1};
+    l.constants[0]=ConstantBank{address:0x4400000000,bytes:1024};
+    for (shared,config) in [(1024,9),(8192,9),(8193,26),(22528,26),(50176,26),(102400,26)] {
+        l.shared_bytes=shared;let q=qmd(&l).unwrap();
+        assert_eq!(field(&q,1152,11)*128,u64::from((shared+127)&!127));
+        assert_eq!(field(&q,1163,6),config);assert_eq!(field(&q,1175,6),config);
+        assert_eq!(field(&q,1169,6),26);
+        assert_eq!(field(&q,1248,32),64);assert_eq!(field(&q,1280,16),8);assert_eq!(field(&q,1312,16),2);
+        assert_eq!(field(&q,291,1),1); // actual final SYS release unchanged
+    }
+    l.shared_bytes=102401;assert!(matches!(qmd(&l),Err(Error::Unsupported)));
+}
