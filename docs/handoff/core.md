@@ -605,3 +605,16 @@ submitted by post-instance-engine-r3.sh. Read its real parent/native-context
 receipts on wake; marker /workspaces/core/post-instance-engine-r3.exit.
 No GPU acceptance yet for the owned C context step. All own code pushed and
 working tree clean; current free space remains above80GB.
+
+
+### Owned native context full GPU PASS
+
+`core-instance-engine-gpu-r3` PASS overall, runtimeff6f18fe and separately frozen
+frameworkf17414d3. Full CPU-r3 and unit71 already passed. Raw receipt:
+`/workspaces/modelos/jobs/core-instance-engine-gpu-r3/done.json`, native-context
+receipt and memory/process logs alongside it. Canonical captured16644 and
+native16644 tokens/text, source retained16644+243 uncaptured, reloads, and all33
+private objects in both autonomous parking directions pass. This qualifies
+the default combined Image after per-Gpu owned C state; fullIQ3S/multiple
+model arithmetic remain open. Continue with per-Instance core entrypoints
+and registration while preserving the existing default-service API.
