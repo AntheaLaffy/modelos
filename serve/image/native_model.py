@@ -8,6 +8,14 @@ import json
 import math
 from pathlib import Path
 import struct
+import subprocess
+
+
+def producer_commit():
+    return subprocess.check_output(
+        ["git", "-C", str(Path(__file__).resolve().parents[2]), "rev-parse", "HEAD"],
+        text=True,
+    ).strip()
 
 
 def unique_object(pairs):
@@ -221,6 +229,7 @@ def prepare(checkpoint, configuration, output):
                 raise ValueError("Native configuration changed during packing")
             manifest = dict(
                 format="modelos-native-weights-v1",
+                producer_commit=producer_commit(),
                 configuration=config,
                 checkpoint=dict(
                     path=str(checkpoint.resolve()),

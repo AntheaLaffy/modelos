@@ -7,7 +7,7 @@ QMDs or a model graph. Runtime ELF loading still validates the actual entries.
 import json
 from pathlib import Path
 
-from serve.image.native_model import read_json
+from serve.image.native_model import producer_commit, read_json
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -355,6 +355,7 @@ def pack(entries, output):
         partial.replace(binary)
         manifest = dict(
             format="modelos-native-programs-v1",
+            producer_commit=producer_commit(),
             programs=objects,
             payload=dict(file=binary.name, bytes=size),
             boundary="immutable ELF inputs; runtime owns loading, launches, placement and fences",

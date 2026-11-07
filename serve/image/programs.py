@@ -3,6 +3,7 @@
 
 import importlib.util
 import json
+from serve.image.native_model import producer_commit
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -293,8 +294,8 @@ def generate(root, target, state=None):
     lines[-1] = lines[-1].replace("={", "={{0},", 1)
     (target / "family-data.h").write_text("\n".join(lines) + "\n")
 
-    weights = list(b"qwen3-0.6b BF16".ljust(32, b"\0"))
-    code = list(b"captured GPU programs".ljust(32, b"\0"))
+    weights = list(bytes.fromhex(producer_commit()).ljust(32, b"\0"))
+    code = weights
     (target / "image.rs").write_text(
         f"const IMAGE_ID:Identity=Identity{{weights:{weights},code:{code},layout:3,platform:120,adapter:2}};\n"
         + f"const IMAGE_BOUNDS:Envelope=Envelope{{host:24<<30,device:30<<30,weights_host:12<<30,weights_device:12<<30,request_host:1<<20,request_device:1<<27,max_prompt:{maximum},max_output:128,max_sequence:{sequence},vocab:151936,max_batch:{batch},prefill_quantum:{quantum}}};\n"

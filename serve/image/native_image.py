@@ -9,7 +9,7 @@ import math
 from pathlib import Path
 import struct
 
-from serve.image.native_model import groups, read_json
+from serve.image.native_model import groups, producer_commit, read_json
 from serve.image.native_programs import PRODUCTION, FLASHINFER
 from serve.image.native_rotary import admit as admit_rotary
 from serve.image.native_numerics import (
@@ -258,6 +258,7 @@ def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
             )
         manifest = dict(
             format="modelos-native-image-v1",
+            producer_commit=producer_commit(),
             configuration=weights["configuration"],
             numerical=numerical,
             layout=image,
@@ -383,7 +384,7 @@ def emit_core(manifest, header, device_bytes, output, *, captured_bytes=0):
     )
     identity += (
         ",code:"
-        + str(list(b"native source programs".ljust(32, b"\0")))
+        + str(list(bytes.fromhex(producer_commit()).ljust(32, b"\0")))
         + ",layout:2,platform:120,adapter:3};\n"
     )
     bounds = (
