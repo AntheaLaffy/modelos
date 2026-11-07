@@ -122,7 +122,8 @@ def guest(job):
                 time.sleep(0.1)
             modelos = cfg["engine"] == "modelos"
             payload = ["qemu-system-x86_64"] if modelos else cfg["payload"]
-            disk = Path(inputs["build"]["disk"] if modelos else cfg["disk"])
+            disk_path = inputs["build"]["disk"] if modelos else cfg.get("disk")
+            disk = Path(disk_path) if disk_path else None
             with launch(
                 payload,
                 job / "guest",
