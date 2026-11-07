@@ -521,3 +521,62 @@ int role_strata_data_image_probe(void) {
 #endif
     return 0;
 }
+
+/* A control template is a driver-owned Tensor version, not model data. The
+ * next graph must still stage actual tokens/positions and execute its own GPU
+ * copies/CPU routing. This proves source bytes and PTE bindings only. */
+#if defined(MOS_STRATA_CONTROL_BANKS) && MOS_STRATA_CONTROL_BANKS
+static int control_image_probe_one(const char *name,const struct mos_data_source *source,
+ const struct strata_control_binding *bindings,u32 count,const void *raw,u64 raw_bytes) {
+    struct mos_program_resident banks[MOS_STRATA_CONTROL_BANKS]={0};
+    struct mos_program_mapping maps[MOS_STRATA_CONTROL_MAPS]={0};
+    struct mos_data_image instance={0};
+    int rc=mos_data_image_start(&instance,source,raw,raw_bytes,MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,
+        banks,ARRAY_SIZE(banks),maps,ARRAY_SIZE(maps));if(rc)return rc;
+    do{rc=mos_data_image_poll(&instance);if(!rc)role_pause();}while(!rc);
+    if(rc!=1 || instance.initialized_bytes!=source->initialized_bytes)return rc<0?rc:-EIO;
+    u64 root;u32 root_tier;rc=m3_gpu_root(&root,&root_tier);if(rc)return rc;
+    u32 checked=0;u64 compared=0;
+    for(unsigned n=0;n<count;n++) {
+        const struct strata_control_binding *b=&bindings[n];u64 physical,bytes;u32 tier;
+        if(b->bank>=source->count)return -EINVAL;
+        rc=mos_role_object_location(banks[b->bank].object,&physical,&bytes,&tier);if(rc)return rc;
+        if(tier || b->offset>bytes || b->bytes>bytes-b->offset)return -EINVAL;
+        const struct mos_data_bank *bank=&source->banks[b->bank];
+        const struct mos_data_span *span=&source->spans[bank->first];
+        if(bank->count!=1 || span->offset || span->kind!=MOS_DATA_RAW || span->bytes!=bytes)return -EINVAL;
+        const void *target=mos_owner_ram_address(banks[b->bank].object,bytes);if(!target)return -EINVAL;
+        if(memcmp((const u8 *)target+b->offset,(const u8 *)raw+span->source+b->offset,b->bytes))return -EILSEQ;
+        compared+=b->bytes;
+        for(unsigned end=0;end<2;end++) {
+            u64 offset=end?b->bytes-1:0,actual;u32 aperture;
+            rc=m3_gpu_translate(root,root_tier,b->va+offset,&actual,&aperture);if(rc)return rc;
+            if(aperture || actual!=physical+b->offset+offset)return -EILSEQ;checked++;
+        }
+    }
+    u64 total=0;for(unsigned n=0;n<source->count;n++)total+=source->banks[n].bytes;
+    u64 before=mos_role_memory_free_bytes();
+    do{rc=mos_data_image_retire(&instance);if(!rc)role_pause();}while(!rc);
+    if(rc!=1 || mos_role_memory_free_bytes()-before!=total)return rc<0?rc:-EIO;
+    for(unsigned n=0;n<ARRAY_SIZE(maps);n++)if(maps[n].ticket||maps[n].lease)return -EIO;
+    for(unsigned n=0;n<ARRAY_SIZE(banks);n++)if(banks[n].allocated)return -EIO;
+    pr_info("ROLE_STRATA_CONTROL_IMAGE_PASS template=%s objects=%u aliases=%u bytes=%llu cb_bindings=%u translations=%u compared_bytes=%llu retired_bytes=%llu all_maps_fenced=1 model_forward=0\n",
+        name,source->count,source->maps,total,count,checked,compared,total);
+    return 0;
+}
+#endif
+int role_strata_control_image_probe(void) {
+#if defined(MOS_STRATA_CONTROL_BANKS) && MOS_STRATA_CONTROL_BANKS
+    if(!role_has_gpu)return 0;
+    u32 slot;int rc=role_image_source_find(8,&slot);if(rc)return rc;
+    struct mos_object_id object;u64 bytes;
+    rc=role_image_source_acquire(slot,&object,&bytes);if(rc)return rc;
+    if(bytes!=strata_control_decode_source.raw_bytes || bytes!=strata_control_prefill_source.raw_bytes)return -EINVAL;
+    const void *raw=mos_owner_ram_address(object,bytes);if(!raw)return -EINVAL;
+    rc=control_image_probe_one("decode",&strata_control_decode_source,strata_control_decode_bindings,ARRAY_SIZE(strata_control_decode_bindings),raw,bytes);if(rc)return rc;
+    rc=control_image_probe_one("prefill",&strata_control_prefill_source,strata_control_prefill_bindings,ARRAY_SIZE(strata_control_prefill_bindings),raw,bytes);if(rc)return rc;
+    rc=role_image_source_put(slot);if(rc)return rc;
+    rc=role_image_source_release(slot);if(rc)return rc;
+#endif
+    return 0;
+}

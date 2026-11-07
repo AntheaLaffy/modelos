@@ -1504,3 +1504,20 @@ Consume main's f147a7bb independent scratch8 (9 slots), bfb309f5 lifetime
 fixture cleanup and89ea3460 invalid-slot fixture update. No duplicate fix.
 R2 will reuse the same immutable kind8 disk with code-only build, then CPU
 and ONE GPU core-data-image-{cpu,gpu}-r2. Do not call R1 a GPU failure.
+
+Driver control producer520a5409 derives4 backings from everyenabled CB of
+1948 decode/2093 prefill QMDs. It excludes ALL recorded engine CUDA/VMM model
+ownership (including late buffers), not just the initial389 data objects.
+Per-template before-versions occupy24MiB in
+/workspaces/core/flash-driver-controls-r1/{image.json,controls.bin}; no claim
+that they are immutable or that subsequent GPU parameter writes are solved.
+Refined word audit cb-deltas-r1.json: bank3/551 version changes are OUTSIDE all
+currently enabled CB regions; bank550 changes1126B within CB0/CB5. Do not infer
+their semantics from numeric values. GPU writes and live input staging remain.
+
+Admission62074e30 appends control sources to the same canonical kind8 raw
+bundle (568648736B), separate fresh-model and driver-template descriptors.
+No ninth disk segment/alternate reader. New control boot qualification uses
+the production per-Instance Tensor activation/retirement for decode/prefill,
+compares every enabled CB region and both live PTE endpoints in both guests.
+Not shader consumption or full Flash forward. Post-push gates pending.

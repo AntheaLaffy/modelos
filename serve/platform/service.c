@@ -128,6 +128,8 @@ void __noreturn role_service(void) {
         role_panic("ROLE_STRATA_PROGRAM_IMAGE_ERROR %d\n", rc);
     if ((rc = role_strata_data_image_probe()))
         role_panic("ROLE_STRATA_DATA_IMAGE_ERROR %d\n", rc);
+    if ((rc = role_strata_control_image_probe()))
+        role_panic("ROLE_STRATA_CONTROL_IMAGE_ERROR %d\n", rc);
     struct m3_native_context native;
     if (role_has_gpu && !m3_gpu_native_context(&native)) {
         /* Component-only inputs must never enter serving. The canonical Image
