@@ -1612,6 +1612,43 @@
         "latency_min_ms": 9.625152975786477,
         "latency_max_ms": 10.352801997214556
       }
+    },
+    {
+      "id": "perfaudit-20261107-restored-B16-exact",
+      "table": "q1-serving",
+      "boundary": "One complete HTTP/SSE B16 128/128 correctness request after rollback, including first model promotion; not a repeated/warmed latency population or a regression/speedup pair.",
+      "date": "2026-11-07T23:27:21.438018+00:00",
+      "commit": "d3c8bbcd995fc5076c53db76961c9cf6010dc4cd",
+      "command": [
+        "/workspaces/modelos/jobs/perfaudit-restore-dispatch-perf-20261107-r1/source/serve/eval/job.py",
+        "run",
+        "/workspaces/modelos/jobs/perfaudit-restore-dispatch-perf-20261107-r1"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "shape": "128/128",
+        "batch": 16,
+        "gpu_path": "native",
+        "framework_commit": "d3c8bbcd995fc5076c53db76961c9cf6010dc4cd"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-restore-dispatch-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-restore-dispatch-perf-20261107-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "setup": "Restored original small-row matrix dispatch; scratch-source lifetime repair retained",
+      "values": {
+        "qualified": true,
+        "exact_streams": 16,
+        "token_gate": "2048/2048",
+        "requests": 1,
+        "observed_single_cold_gate_request_ms": 449.34431795263663,
+        "latency_population": null
+      }
     }
   ],
   "notes": [
