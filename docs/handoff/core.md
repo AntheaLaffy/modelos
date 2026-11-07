@@ -535,3 +535,16 @@ and per-Image integration. Do not call this step many-model acceptance.
 
 Offload README input-integrity prose now follows the named immutable path /
 producer commit protocol; model-native PLE hashing and oracle CRC remain.
+
+
+### Per-Image KV default regression gates PASS
+
+Full unit, canonical build, CPU core-image-kv-cpu-r1 and GPU
+core-image-kv-gpu-r1 PASS; runtime/framework7b6c6388. Raw receipts are
+`/workspaces/modelos/jobs/core-image-kv-{cpu,gpu}-r1/done.json` and GPU
+`native-context/done.json`. Native retained16644+243 uncaptured IDs/text,
+canonical captured16644/native16644 IDs/text and all33 private-object moves
+in each parking direction pass. This proves default combined-Image behavior
+is preserved after681b2795. Private Image GPU activation and fullIQ3S remain
+unqualified. Next: carry the native C state with each Rust Gpu Instance, then
+connect per-Image acquisition and actual distinct model activation.
