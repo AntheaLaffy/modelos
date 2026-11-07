@@ -149,6 +149,28 @@ fn qmd_bound(launch: &Launch, local_capacity: u32) -> Result<[u32; 96]> {
     }
     Ok(q)
 }
+/// Link two adjacent compute Ops at the producer's hardware completion.
+/// NVIDIA clcec0qmd.h QMDv5 dependent0 INVALIDATE_COPY_SCHEDULE refreshes
+/// the newly uploaded consumer descriptor. Only a chain tail publishes the
+/// SYS release; copy-engine/CPU consumers must wait for that actual tail.
+/// Both descriptors and all their backing remain leased until that release.
+pub fn chain(qmd: &mut [u32; 96], consumer: u64) -> Result<()> {
+    if consumer == 0 || consumer & 255 != 0 || consumer >= 1 << 40
+        || (qmd[14] >> 20) & 15 != 5
+        || qmd[10] & ((1 << 16) | (1 << 24)) != 0
+        || qmd[9] & 1 == 0
+    {
+        return Err(Error::Invalid);
+    }
+    let mut next = *qmd;
+    set(&mut next, 415, 384, consumer >> 8)?;
+    set(&mut next, 339, 337, 3)?;
+    set(&mut next, 336, 336, 1)?;
+    set(&mut next, 288, 288, 0)?;
+    *qmd = next;
+    Ok(())
+}
+
 /// A root launch on an already initialized compute subchannel 1. Owner must
 /// publish Program/CB/QMD writes before this pushbuffer, then GPPut, then ring
 /// the inherited channel token. QMD address is a 32-bit count of 256-byte units.

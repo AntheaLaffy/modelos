@@ -544,6 +544,20 @@ pub unsafe extern "C" fn mos_native_qmd(
 }
 
 /// # Safety
+/// qmd names 96 writable u32s in unpublished owner staging. The caller owns
+/// the consumer QMD at the aligned GPU VA and retains both descriptors,
+/// programs and bindings until the tail's real GPU release.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_chain_qmd(qmd: *mut u32, consumer: u64) -> i32 {
+    status((|| {
+        if qmd.is_null() {
+            return Err(Error::Invalid);
+        }
+        launch::chain(unsafe { &mut *qmd.cast::<[u32; 96]>() }, consumer)
+    })())
+}
+
+/// # Safety
 /// Same disjoint writable regions as mos_native_qmd. The caller holds an
 /// exclusive channel and local's actually allocated/mapped backing lease
 /// until the final GPU release, and binds local before publishing this QMD.

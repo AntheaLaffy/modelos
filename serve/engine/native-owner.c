@@ -55,7 +55,8 @@ struct source_instance {
     struct mos_native_local local_storage;
     struct source_program program[SOURCE_KERNELS+1];
     struct mos_native_forward forward;
-    unsigned frames_used,words,ops,quantum,count;
+    unsigned frames_used,words,ops,quantum,count,chain_frame;
+    bool chainable;
     u32 release;
     u32 last[64],owners[64],positions[64],prompt[64][1024],slot[64][SOURCE_SEQUENCE];
     u32 credits[64],reserved_slots;
@@ -125,7 +126,7 @@ static u64 source_signal_va(struct source_instance *model) {return model->frame_
 static u32 *source_signal(struct source_instance *model) {return role_va(model->frame_input.physical+(u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES);}
 static int source_reset_stream(struct source_instance *model) {
     if(model->pending)return -EBUSY;
-    model->frames_used=model->words=model->ops=model->release=0;return 0;
+    model->frames_used=model->words=model->ops=model->release=0;model->chainable=false;return 0;
 }
 static int source_emit_inner(struct source_instance *model,const struct mos_native_model_op *op) {
     if(op->kind==2) {
@@ -139,7 +140,9 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
     }
     u32 *push=source_commands(model);unsigned cursor=model->words;
     if(model->ops>=SOURCE_FRAMES || cursor+30>SOURCE_COMMAND_BYTES/4)return -ENOSPC;
-    if(model->ops) {
+    bool chain=op->kind==0 && model->chainable && model->frames_used &&
+        op->role<ARRAY_SIZE(source_roles) && !model->program[op->role].entry.local_bytes;
+    if(model->ops && !chain) {
         int rc=mos_native_acquire_pushbuffer(source_signal_va(model),model->release,push+cursor);
         if(rc)return rc;cursor+=6;
     }
@@ -148,6 +151,7 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
     if(op->kind==1) {
         struct mos_native_dma d={op->source,op->destination,source_signal_va(model),op->copy_bytes,release};
         rc=mos_native_dma_pushbuffer(&d,push+cursor);if(rc)return rc;cursor+=17;
+        model->chainable=false;
     } else if(op->kind==0) {
         if(op->role>=ARRAY_SIZE(source_roles) || model->frames_used==SOURCE_FRAMES)return -EINVAL;
         struct source_program *program=&model->program[op->role];
@@ -170,8 +174,17 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
             push[cursor++]=0x20012000;push[cursor++]=0xcec0;
             rc=mos_native_local_pushbuffer(&model->local_storage,push+cursor);if(rc)return rc;cursor+=7;
         } else {rc=mos_native_qmd(&l,(u32 *)(bank+2048),bank,2048);if(rc)return rc;}
-        rc=mos_native_pushbuffer_with_windows(bank_va+2048,&model->windows,push+cursor);if(rc)return rc;
-        cursor+=14;model->frames_used++;
+        if(chain) {
+            /* Completion schedules the adjacent consumer directly. The last
+             * QMD still publishes the SYS release before any copy/CPU user.
+             * Local-arena rebinds and every copy retain explicit root waits. */
+            rc=mos_native_chain_qmd((u32 *)(source_frame(model,model->chain_frame)+2048),bank_va+2048);
+            if(rc)return rc;
+        } else {
+            rc=mos_native_pushbuffer_with_windows(bank_va+2048,&model->windows,push+cursor);if(rc)return rc;
+            cursor+=14;
+        }
+        model->chain_frame=frame;model->chainable=!l.local_bytes;model->frames_used++;
     } else return -EINVAL;
     model->words=cursor;model->ops++;model->release=release;return 0;
 }
@@ -179,14 +192,14 @@ static int source_emit(void *context,const struct mos_native_model_op *op) {
     struct source_instance *model=context;
     if(!model)return -EINVAL;
     u64 begin=model->profile_step?role_now_ns():0;
-    unsigned before=model->ops;
+    unsigned before=model->ops,before_words=model->words;
     int rc=source_emit_inner(model,op);
     if(begin) {
         model->times[5]+=role_now_ns()-begin;
         if(!rc) {
             if(op->kind==0)model->times[10]++;
             if(op->kind==1)model->times[11]+=op->copy_bytes;
-            if(op->kind!=2 && before)model->times[12]++;
+            if(op->kind!=2 && before && model->words!=before_words)model->times[12]++;
         }
     }
     return rc;

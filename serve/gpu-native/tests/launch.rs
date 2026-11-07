@@ -198,3 +198,43 @@ fn local_storage_requires_real_capacity_before_any_qmd_publication() {
     l.local_bytes = 33;
     assert!(qmd_with_local(&l, &local).is_err());
 }
+
+#[test]
+fn dependent_compute_chain_keeps_only_the_tail_completion_and_rejects_bad_links() {
+    use modelos_gpu_native::{ffi::mos_native_chain_qmd, launch::chain};
+    let mut launch = Launch {
+        program: 0x4200000000, code_bytes: 640, registers: 24,
+        shared_bytes: 1024, local_bytes: 0, grid: [37, 1, 1], block: [64, 1, 1],
+        constants: [ConstantBank::default(); 8], release_address: 0x4300000000, release_value: 17,
+    };
+    launch.constants[0] = ConstantBank { address: 0x4400000000, bytes: 1024 };
+    let original = qmd(&launch).unwrap();
+    let mut producer = original;
+    chain(&mut producer, 0x4500000800).unwrap();
+    assert_eq!(field(&producer, 336, 1), 1);
+    assert_eq!(field(&producer, 337, 3), 3); // invalidate, copy, schedule on completion
+    assert_eq!(field(&producer, 384, 32) << 8, 0x4500000800);
+    assert_eq!(field(&producer, 288, 1), 0); // no intermediate CPU-looking release
+    let mut expected = original;
+    expected[9] &= !1;
+    expected[10] |= 7 << 16;
+    expected[12] = (0x4500000800u64 >> 8) as u32;
+    assert_eq!(producer, expected); // geometry, bindings, CWD SYS ordering retained
+    launch.release_value = 18;
+    let tail = qmd(&launch).unwrap();
+    assert_eq!(field(&tail, 288, 1), 1);
+    assert_eq!(field(&tail, 291, 1), 1);
+    assert_eq!(field(&tail, 544, 32), 18);
+    for address in [0, 7, 1 << 40] {
+        let mut invalid = original;
+        assert!(chain(&mut invalid, address).is_err());
+        assert_eq!(invalid, original);
+    }
+    for mut invalid in [producer, { let mut x=original; x[14]=0; x },
+                        { let mut x=original; x[9]&=!1; x }] {
+        let before = invalid;
+        assert_ne!(unsafe { mos_native_chain_qmd(invalid.as_mut_ptr(), 0x4500001800) }, 0);
+        assert_eq!(invalid, before);
+    }
+    assert_ne!(unsafe { mos_native_chain_qmd(core::ptr::null_mut(), 0x4500000800) }, 0);
+}

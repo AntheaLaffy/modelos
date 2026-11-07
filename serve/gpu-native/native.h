@@ -91,6 +91,10 @@ int mos_native_prepare(const u8 *cubin, size_t cubin_bytes,
 /* Populates bank0 blockDim/gridDim and QMD geometry from the same Launch. */
 int mos_native_qmd(const struct mos_native_launch *, u32 qmd[96],
                    u8 *constant0, size_t constant0_bytes);
+/* Adjacent compute dependency, published only after both complete QMDs are
+ * uploaded. The producer's own release is replaced by hardware dependent0;
+ * the chain tail keeps its SYS release for copy/CPU consumers. No live edits. */
+int mos_native_chain_qmd(u32 producer_qmd[96],u64 consumer_qmd_va);
 /* Real owned/mapped backing; retain through the channel's last local user.
  * Sizing uses conservative architectural bounds, never a guessed free pool. */
 struct mos_native_local {u64 address,bytes;u32 bytes_per_thread,tpc_slots;};

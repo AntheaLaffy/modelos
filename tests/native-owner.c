@@ -104,11 +104,14 @@ int mos_native_model_forward(const struct mos_native_forward *f,const uint32_t *
 }
 int mos_native_dma_pushbuffer(const struct mos_native_dma *d,uint32_t *p){memset(p,0,17*4);p[0]=copy_count+1;p[15]=0x200180c0;p[16]=(1U<<26)|(1U<<2)|(1U<<3);assert(copy_count<8);copies[copy_count++]=*d;return 0;}
 int mos_native_acquire_pushbuffer(uint64_t p,uint32_t value,uint32_t *out){memset(out,0,6*4);out[0]=0x20050017;out[1]=value;return 0;}
-int mos_native_rebind(const struct mos_native_prepared *p,uint64_t a,uint8_t *b,size_t c,const uint8_t *v,size_t n,const struct mos_native_windows *w,struct mos_native_prepared *out){return -EINVAL;}
-int mos_native_qmd_with_local(const struct mos_native_launch *l,const struct mos_native_local *m,uint32_t *q,uint8_t *b,size_t n){return -EINVAL;}
-int mos_native_local_pushbuffer(const struct mos_native_local *l,uint32_t *p){return -EINVAL;}
-int mos_native_qmd(const struct mos_native_launch *l,uint32_t *q,uint8_t *b,size_t n){return -EINVAL;}
-int mos_native_pushbuffer_with_windows(uint64_t a,const struct mos_native_windows *w,uint32_t *p){return -EINVAL;}
+static bool compute_mock;
+static unsigned chained;
+int mos_native_rebind(const struct mos_native_prepared *p,uint64_t a,uint8_t *b,size_t c,const uint8_t *v,size_t n,const struct mos_native_windows *w,struct mos_native_prepared *out){if(!compute_mock)return -EINVAL;*out=*p;return 0;}
+int mos_native_qmd(const struct mos_native_launch *l,uint32_t *q,uint8_t *b,size_t n){if(!compute_mock)return -EINVAL;memset(q,0,96*4);q[9]=9;q[14]=5U<<20;q[17]=l->release_value;return 0;}
+int mos_native_qmd_with_local(const struct mos_native_launch *l,const struct mos_native_local *m,uint32_t *q,uint8_t *b,size_t n){return mos_native_qmd(l,q,b,n);}
+int mos_native_local_pushbuffer(const struct mos_native_local *l,uint32_t *p){if(!compute_mock)return -EINVAL;memset(p,0,7*4);return 0;}
+int mos_native_pushbuffer_with_windows(uint64_t a,const struct mos_native_windows *w,uint32_t *p){if(!compute_mock)return -EINVAL;memset(p,0,14*4);return 0;}
+int mos_native_chain_qmd(uint32_t *q,uint64_t next){assert(compute_mock && q[9]&1 && !(q[10]&(1U<<16)));q[9]&=~1U;q[10]|=7U<<16;q[12]=next>>8;chained++;return 0;}
 int mos_native_post(struct mos_native_channel *c,uint64_t p,uint32_t n,uint32_t *release,uint32_t value,uint64_t *ticket){assert(c==&channel_model->channel);assert(n==17*copy_count+6*(copy_count-1));posts++;*ticket=1;return 0;}
 int mos_native_poll(struct mos_native_channel *c,uint64_t ticket){
     assert(ticket==1);
@@ -217,6 +220,34 @@ static void instance_states(void) {
     free(role_va(b->metadata.physical));free(role_va(b->frames.physical));free(role_va(b->frame_input.physical));free(b);
     channel_model=NULL;completion=posts=0;
 }
+/* Structural owner test only; actual QMD encodings have independent Rust
+ * contract checks, and this mock cannot qualify GPU dependency ordering. */
+static void adjacent_compute_dependencies(void) {
+    struct source_instance *model=calloc(1,sizeof(*model));assert(model);
+    initialize_test_instance(model,0x6500000000);assert(source_reset_stream(model)==0);
+    model->program[0].ready=true;model->program[0].entry.constant0_bytes=1024;
+    struct mos_native_model_op kernel={.kind=0,.role=0};
+    compute_mock=true;chained=0;
+    assert(source_emit(model,&kernel)==0 && model->words==14 && model->release==1);
+    assert(source_emit(model,&kernel)==0 && model->words==14 && model->release==2 && chained==1);
+    u32 *first=(void *)(source_frame(model,0)+2048),*second=(void *)(source_frame(model,1)+2048);
+    assert(!(first[9]&1) && first[12]==(model->frames.va+4096+2048)>>8 && second[9]&1);
+    struct mos_native_model_op copy={.kind=1,.source=0x4200000000,.destination=0x4300000000,.copy_bytes=8};
+    assert(source_emit(model,&copy)==0 && model->words==37 && !model->chainable);
+    assert(source_emit(model,&kernel)==0 && model->words==57 && chained==1);
+    assert(source_emit(model,&kernel)==0 && model->words==57 && chained==2);
+    assert(second[9]&1); /* The kernel before a copy keeps its actual release. */
+    model->program[0].entry.local_bytes=32;model->local.allocated=model->local.mapped=true;
+    assert(source_emit(model,&kernel)==0 && model->words==86 && !model->chainable);
+    model->program[0].entry.local_bytes=0;
+    assert(source_emit(model,&kernel)==0 && model->words==106 && chained==2);
+    assert(source_emit(model,&kernel)==0 && model->words==106 && chained==3);
+    assert(source_reset_stream(model)==0 && !model->chainable);
+    assert(source_emit(model,&kernel)==0 && model->words==14 && chained==3);
+    compute_mock=false;copy_count=0;
+    free(role_va(model->metadata.physical));free(role_va(model->frames.physical));
+    free(role_va(model->frame_input.physical));free(model);
+}
 static void instance_mapping_bounds(void) {
     struct source_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b));assert(a && b);
     a->va_lease=1;a->va_base=0x4200000000;a->va_bytes=6ULL<<30;
@@ -277,7 +308,7 @@ static void parking_states(void) {
 }
 int main(void) {
     parking_states();
-    instance_mapping_bounds();
+    instance_mapping_bounds();adjacent_compute_dependencies();
     instance_states();
     struct mos_native_forward *f=&source_model.forward;
     u64 cursor=initialize_test_instance(&source_model,0x4500000000);
