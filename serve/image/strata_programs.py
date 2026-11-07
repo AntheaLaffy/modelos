@@ -17,7 +17,7 @@ def prepare(config, header):
     payload=root/m['payload']
     if m['payload']!='programs.bin' or payload.is_symlink() or payload.stat().st_size!=m['payload_bytes']:
         raise ValueError('Changed Strata program input')
-    banks=m['objects'];maps=[];rows=[];cursor=0
+    banks=sorted(m['objects'],key=lambda b:b['source_offset']);maps=[];rows=[];cursor=0
     if not banks:
         raise ValueError('Empty Strata program Image')
     for b in banks:
