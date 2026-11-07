@@ -574,3 +574,36 @@ fn deferred_prefix_replacement_keeps_old_readers_key_until_flush() {
     finish(&mut c, h);
     assert_eq!(c.prefix_stats().hits, 2);
 }
+
+#[test]
+fn repeated_model_reload_preserves_handles_counts_and_releases_every_reservation() {
+    let mut c = instance(Policy::Deadline, 1);
+    let mut stale = None;
+    for _ in 0..64 {
+        let session = 1;
+        let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
+        if let Some(old) = stale {
+            assert_eq!(c.cancel(session, old), Err(Error::Stale));
+        }
+        c.quiesce().unwrap();
+        assert_eq!(c.admit(admission(2, 10), &[1]), Err(Error::State));
+        let mut events = [None; SLOTS];
+        while c.accounting().live != 0 {
+            let n = c.advance(&mut events).unwrap();
+            for e in events[..n].iter().flatten() {
+                c.acknowledge(e.session, e.handle, 0).unwrap();
+                if e.terminal {
+                    c.acknowledge(e.session, e.handle, 0).unwrap();
+                }
+            }
+        }
+        assert_eq!(c.request_counts(), (0, 0));
+        c.retire().unwrap();
+        let a = c.accounting();
+        assert_eq!((a.host, a.device), (0, 0));
+        assert_eq!(a.admitted, a.released);
+        c.reload().unwrap();
+        assert_eq!(c.state(), InstanceState::Ready);
+        stale = Some(h);
+    }
+}

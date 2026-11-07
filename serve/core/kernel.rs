@@ -267,13 +267,36 @@ pub unsafe extern "C" fn mos_stats(out: *mut Accounting) {
     out.write(service().accounting());
 }
 #[no_mangle]
+pub unsafe extern "C" fn mos_quiesce() -> i32 {
+    let s = service();
+    if matches!(s.state(), InstanceState::Quiescing | InstanceState::Drained) { return 0; }
+    errno(s.quiesce())
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_reload() -> i32 { errno(service().reload()) }
+/// state, queued, running. Kept separate from the stable accounting ABI.
+#[no_mangle]
+pub unsafe extern "C" fn mos_management(out: *mut u64) {
+    let s = service();
+    let state = match s.state() {
+        InstanceState::Retired => 0, InstanceState::Ready => 1,
+        InstanceState::Quiescing => 2, InstanceState::Drained => 3,
+        InstanceState::Failed => 4, InstanceState::Retained => 5,
+        InstanceState::Restoring => 6,
+    };
+    let (queued, running) = s.request_counts();
+    out.write(state); out.add(1).write(queued); out.add(2).write(running);
+}
+#[no_mangle]
 pub unsafe extern "C" fn mos_stop() -> i32 {
     let s = service();
     if s.accounting().live != 0 {
         return -16;
     }
-    if let Err(e) = s.quiesce() {
+    if s.state() == InstanceState::Ready {
+      if let Err(e) = s.quiesce() {
         return errno::<()>(Err(e));
+      }
     }
     errno(s.retire())
 }

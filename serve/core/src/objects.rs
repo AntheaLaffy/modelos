@@ -562,6 +562,47 @@ impl<E: Engine> Instance<E> {
             }
         }
     }
+    /// Owner snapshot: queued versus device/output work, without clocks.
+    pub fn request_counts(&self) -> (u64, u64) {
+        let mut running = 0;
+        for r in self.requests.iter().flatten() {
+            let posted = self
+                .flight
+                .is_some_and(|f| self.batch[..f.count].iter().any(|w| w.handle == r.handle));
+            if posted
+                || matches!(
+                    r.state,
+                    RequestState::Completing
+                        | RequestState::Done
+                        | RequestState::Draining
+                        | RequestState::Cancelled
+                        | RequestState::Quarantined
+                )
+            {
+                running += 1;
+            }
+        }
+        (self.accounting.live - running, running)
+    }
+    /// Reload the validated Image after full retirement. Keep handle generations
+    /// and lifetime counters; old Request handles must never become current.
+    pub fn reload(&mut self) -> Result<()> {
+        if self.state != InstanceState::Retired {
+            return Err(Error::State);
+        }
+        let mut image = Image::candidate(self.image.identity, self.image.bounds);
+        image.validate(self.image.identity)?;
+        if self.engine.load(&image).is_err() {
+            self.state = InstanceState::Failed;
+            return Err(Error::Quarantined);
+        }
+        image.state = ImageState::Available;
+        self.image = image;
+        self.accounting.host = self.image.bounds.weights_host;
+        self.accounting.device = self.image.bounds.weights_device;
+        self.state = InstanceState::Ready;
+        Ok(())
+    }
     pub fn accounting(&self) -> Accounting {
         self.accounting
     }

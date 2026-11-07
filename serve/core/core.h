@@ -50,4 +50,7 @@ int mos_cancel(u64 session,struct mos_handle h);
 int mos_ack(u64 session,struct mos_handle h,u64 now);
 void mos_stats(struct mos_accounting *out);
 int mos_stop(void);
+int mos_quiesce(void);
+int mos_reload(void);
+void mos_management(u64 out[3]);
 #endif
