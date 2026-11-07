@@ -53,6 +53,23 @@ class FrameworkReview(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "next token"):
                 reference.verify(config)
 
+    def test_backward_gate_checks_tolerance_nonfinite_and_zero_padding(self):
+        import struct
+        from serve.training.backward import metrics
+
+        case = dict(adapter="actual-shape-test", role="a_gradient", shape=[2, 2, 1],
+                    valid_columns=2, output_payload=dict(bytes=8))
+        reference = struct.pack("<4H", 0x3F80, 0x4000, 0xC000, 0)
+        close = struct.pack("<4H", 0x3F81, 0x4000, 0xC000, 0)
+        self.assertTrue(metrics(close, reference, case)["pass_"])
+        for actual in (struct.pack("<4H", 0x3FA0, 0x4000, 0xC000, 0),
+                       struct.pack("<4H", 0x7FC0, 0x4000, 0xC000, 0), close[:-2]):
+            with self.assertRaises(AssertionError):
+                metrics(actual, reference, case)
+        padding = dict(case, shape=[1, 4, 1], valid_columns=3)
+        with self.assertRaises(AssertionError):
+            metrics(struct.pack("<4H", 0x3F80, 0x4000, 0xC000, 0x3000), reference, padding)
+
     def test_training_inventory_correlates_actual_kernel_shapes_and_rejects_empty_trace(self):
         from serve.training.reference import inventory
 

@@ -11,6 +11,9 @@ import ctypes as C
 import json
 from pathlib import Path
 import struct
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 ENTRY = "_fwd_kernel_stage2"
 PARAMETERS = [

@@ -51,3 +51,15 @@ keeps pins and Job admission closed. Admission failure rolls back its own
 allocations. A failed/cancelled update requires checkpoint recovery before
 another update. These host contract tests do not execute native backward,
 AdamW, or a loss curve; GPU kernel/engine integration is still pending.
+
+
+The next backward component uses the unchanged cuBLAS WMMA cubin and native
+semantic argument builder on real second-Step PyTorch tensors. All 56 q/v
+adapters contribute A gradients, transposed B gradients, and intermediate z
+gradients: 168 launches. CPU preparation changes layouts and zero padding
+only. Before the run, component acceptance is fixed at
+`abs(actual-reference) <= 1e-6 + 0.02*abs(reference)` on finite BF16 values;
+padding must remain zero and native bytes must equal the identical kernel
+under stock CUDA. This tolerance is separate from the unchanged loss-curve
+tolerance. No transformer backward, optimizer or native curve is qualified
+by preparing these fixtures.
