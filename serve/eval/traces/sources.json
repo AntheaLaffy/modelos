@@ -44,13 +44,13 @@
       "path": "/workspaces/models/qwen3-0.6b/hf/tokenizer.json"
     },
     "moe": {
-      "token_type.json": "5088c8c298fc06af8382ddb3b76c888703ac2634e82263b97eedcc2ad202738b",
-      "vocab.json": "4ba64f0332abcfb0b600b7df1537d1e836e68009d5fb7cdb77339738dc6365c4",
-      "chat_template.jinja": "12827f24b742ea4e80cdc12dbcf9622227056b9f797252a3149263d4f9aaadce",
-      "merges.txt": "4ba698529766c7a2f5052083ea10cdf2485577f5237a332ee291054eb11e3332"
-    },
-    "smollm2": {
-      "path": "/workspaces/multi/models/smollm2-135m/tokenizer.json"
+      "path": "/workspaces/build/core-strata/gateway-tokenizer",
+      "files": [
+        "vocab.json",
+        "merges.txt",
+        "token_type.json",
+        "chat_template.jinja"
+      ]
     }
   },
   "sharegpt_parent": {

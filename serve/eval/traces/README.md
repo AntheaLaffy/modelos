@@ -7,9 +7,9 @@ This directory contains **inputs**, not measured performance results.
 
 `manifest.json` pins every frozen file. `sources.json` pins bounded downloaded
 inputs under `/workspaces/datasets/traces/`, the existing ShareGPT parent, and
-three production tokenizers. Never send input IDs instead of text. MoE text is
-measured with the production GGUF vocabulary; many-model text with SmolLM2;
-other scenes with Qwen3. Every output count is fixed, with ignore-EOS.
+two production tokenizers. Never send input IDs instead of text. MoE text uses
+the production Flash-Next GGUF vocabulary; many-model prompts use the tokenizer
+of their selected Qwen3-0.6B or Qwen3.8-Flash-Next model; other scenes use Qwen3. Every output count is fixed, with ignore-EOS.
 
 ```sh
 python3 serve/eval/traces/fetch.py --unrar /path/to/rar5-capable/unrar
@@ -62,6 +62,9 @@ context eligibility filter and first-window selection are explicit in the
 manifest; these fixtures do not represent a complete production day or the
 full Mooncake long-context distribution. The many-model file keeps *all* 1331
 arrivals of a declared 32-function low-rate pool across day one (compressed to
-5320 s), maps them to separately addressable logical SmolLM2 instances, and
-uses the plan's synthetic 128/128 shape because FaaS has no LLM token counts.
-Model identity must never be silently dropped.
+5320 s), retains each original function in `source_function_id`, and binds sorted function
+identities alternately to Qwen3-0.6B and Qwen3.8-Flash-Next IQ3_S. This is two
+real model Images, not32 different models. Each text round-trips to128 tokens
+under its selected tokenizer. The128/128 shape is synthetic because FaaS has
+no LLM token counts. Model identity must never be silently dropped. Exact
+references remain empty until the two original workers supply their outputs.

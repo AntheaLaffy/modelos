@@ -135,10 +135,18 @@ def load_sources(root):
                 source_arrival_s=float(x["end_timestamp"]) - float(x["duration"]),
                 input_tokens=128,
                 output_tokens=128,
-                model_id="smollm2-" + x["app"] + ":" + x["func"],
+                source_function_id=x["app"] + ":" + x["func"],
             )
             for x in csv.DictReader(f)
         ]
+    # FaaS identities are source labels, not different model checkpoints.
+    # Preserve every function while binding it deterministically to one of
+    # the two required real models; never claim32 distinct model Images.
+    functions = sorted({r["source_function_id"] for r in groups["many-model"]})
+    models = ("qwen3-0.6b", "qwen3.8-flash-next-iq3_s")
+    bindings = {name: models[i % len(models)] for i, name in enumerate(functions)}
+    for row in groups["many-model"]:
+        row["model_id"] = bindings[row["source_function_id"]]
     return groups
 
 
@@ -195,7 +203,8 @@ def freeze(name, original, content, count, rate):
                 "case_id"
             ]
         else:
-            row["text"], row["content_source"] = content.exact(n)
+            active = content[row["model_id"]] if name == "many-model" else content
+            row["text"], row["content_source"] = active.exact(n)
         if name == "moe":
             row["model_id"] = "qwen3.8-flash-next-iq3_s"
         rows.append(row)
@@ -213,6 +222,13 @@ def freeze(name, original, content, count, rate):
         replay_span_s=rows[-1]["arrival_ns"] / 1e9,
         scaling="uniform time dilation; provisional rate, NOT measured RTX 5090 capacity",
     )
+    if name == "many-model":
+        metadata["source_function_models"] = {
+            x["source_function_id"]: x["model_id"] for x in selected
+        }
+        metadata["distinct_model_images"] = len(set(x["model_id"] for x in selected))
+        metadata["model_binding"] = "sorted source function identities alternate between the two required real models; not32 different Images"
+        metadata["token_lengths"] = "each prompt round-trips through its selected model tokenizer; output count fixed128"
     return rows, metadata
 
 
@@ -224,11 +240,6 @@ def main():
         "--tokenizer",
         type=Path,
         default=Path("/workspaces/models/qwen3-0.6b/hf/tokenizer.json"),
-    )
-    p.add_argument(
-        "--smollm-tokenizer",
-        type=Path,
-        default=Path("/workspaces/multi/models/smollm2-135m/tokenizer.json"),
     )
     p.add_argument(
         "--moe-tokenizer",
@@ -249,11 +260,10 @@ def main():
         ("mooncake-toolagent", 1),
         ("many-model", 0.25),
     ]:
-        active_content = (
-            Content(prompts, Tokenizer.from_file(str(a.smollm_tokenizer)))
-            if name == "many-model"
-            else content
-        )
+        active_content = {
+            "qwen3-0.6b": Content(prompts, Tokenizer.from_file(str(a.tokenizer))),
+            "qwen3.8-flash-next-iq3_s": Content(prompts, moe_tokenizer(a.moe_tokenizer)),
+        } if name == "many-model" else content
         rows, meta = freeze(
             name,
             sources[name],
