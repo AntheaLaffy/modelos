@@ -1005,3 +1005,55 @@ Next connect live per-layer route words to an Instance-owned working set, using
 these typed source objects and input Steps, then full graph/Image binding with
 real GPU programs and completion fences. Actual hot-expert GPU placement and
 different-model activation remain open; factory still key1/Qwen28.
+
+
+### Instance-owned routed Expert working sets, unit PASS/full gates pending
+
+1a851ff9 adds expert-set.c/.h atop the already qualified typed Expert restore.
+Each Instance owns caller-admitted entry storage, immutable Image layer bindings,
+route snapshot, restoring state and actual ObjectMemory Expert IDs. Post dedupes
+its selected route IDs and admits capacity before allocating. Poll lazily creates
+only the needed RAM Expert objects and restores gate/up/down via the same port;
+warm entries are reused. No fixed global model table or extra queue/process.
+There is no implicit eviction through an unproven GPU read fence.
+
+Owner acquire/get/put keeps the ready set borrowed through a CPU parent/readers;
+get is read-only on APs. Post/clear refuse a borrowed set. Clear retires at most
+one object per call after a caller-proven work fence, preserves the exact ID on
+failed free, and keeps allocation metadata after failed location/restore. Unknown
+input ownership quarantines set/context; a fenced failed input can retire safely.
+GPU mapping leases independently prevent freeing their physical backing.
+
+The actual original-pack layer47 component now uses two independently owned
+Expert objects, rather than one fixture-specific combined buffer/cache. Its
+source resolver reads borrowed entries, two production coordinator rounds still
+compare102400B each; each restored blob also matches the retained source bytes.
+Warm second round and exact memory recovery are mandatory. It retains the PLE,
+all48 typed source admission and both default GPU paths. New required marker
+ROLE_OFFLOAD_WORKING_SET_PASS objects=2 loads=2 resident_reuse=1 borrowed=1
+free_exact=1 model_forward=0. This remains layer47 arithmetic, not full forward.
+
+Unit78 plus Rust contracts PASS at1a851ff9. Actual source host driver interleaves
+two Image-bound sets through one scratch/CPU port, verifies distinct IDs/data for
+same expert number, snapshot/dedup, warm reuse, capacity failure without eviction,
+borrow refusal, retryable exact-ID free, location failure metadata, fenced I/O
+failure and retained quarantine. Hidden-visibility/GC proof checks7 public APIs.
+This is host ownership evidence; actual distinct-model activation is NOT claimed.
+
+Full wrapper PID1107981 /workspaces/core/post-expert-set-r1.sh, log/.exit. It
+runs unit78, canonical code-only build (same fixed input), final18 Instance+18
+offload APIs, core-expert-set-cpu-r1 then ONE core-expert-set-gpu-r1. Explicit
+proof job/expert-set-source-gate.json requires all prior source markers plus
+working-set memory recovery/reuse and2 unique exact coordinator tickets. Read
+actual receipts before accepting; marker /workspaces/core/post-expert-set-r1.exit.
+Old post-layer-sources-r1 and post-ple-input-r2 completed PASS, indexed7abe74a9;
+no old pending GPU. Failed visibilityr1 wrappers remain superseded, do not restart.
+
+Next is full Strata graph/Image binding: live route words select these entries,
+production dispatcher gets their ready views, layer0 PLE releases its window
+dependency only after real fences, GPU programs/plan buffers/channel completions
+must be bound. Current source component still bridges old capture RAM allocation
+keys to expert numbers; the full Image can generate logical layer/expert bindings
+directly. Cache currently owns RAM placement; actual hot Expert GPU placement and
+different-model activation remain open, factory still key1/Qwen28. No fake
+full-model claim from component or host geometry tests.
