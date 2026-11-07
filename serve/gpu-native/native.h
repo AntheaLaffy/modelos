@@ -94,7 +94,9 @@ int mos_native_qmd(const struct mos_native_launch *, u32 qmd[96],
 /* Adjacent compute dependency, published only after both complete QMDs are
  * uploaded. The producer's own release is replaced by hardware dependent0;
  * the chain tail keeps its SYS release for copy/CPU consumers. No live edits. */
-/* Consumer staging is disjoint. RAM-producing dependencies require1; GPU-only
+/* Program contents stay immutable through the chain. The root refreshes
+ * instruction caches after uploads; dependent kernels reuse cached code.
+ * Consumer staging is disjoint. RAM-producing dependencies require1; GPU-only
  * dependencies use0. Both retain a CWD barrier and the tail's SYS release. */
 int mos_native_chain_qmd(u32 producer_qmd[96],u64 consumer_qmd_va,
                           u32 consumer_qmd[96],u32 system_dependency);
