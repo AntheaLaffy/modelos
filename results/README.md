@@ -559,3 +559,11 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-qmd-chain-native-B1`: complete HTTP/SSE128/128 345.177619 ms [343.914288, 472.198624], five exact repeats; raw `/workspaces/modelos/jobs/perfaudit-chain-perf-20261107-r3/done.json`, runtime `4f8bc533`, framework `530555dd`.
 
 - `perfaudit-20261107-qmd-chain-native-B64`: complete HTTP/SSE128/128 1578.542707 ms [1574.765757, 1589.823350], five exact repeats; raw `/workspaces/modelos/jobs/perfaudit-chain-perf-20261107-r3/done.json`, runtime `4f8bc533`, framework `530555dd`.
+
+- `perfaudit-20261107-gpu-dependency-scope-captured-B1`: complete HTTP/SSE128/128 170.298788 ms [169.999102, 172.087029], five exact repeats; raw `/workspaces/modelos/jobs/perfaudit-scope-perf-20261107-r2/done.json`, runtime/framework `5a0756fd`.
+
+- `perfaudit-20261107-gpu-dependency-scope-captured-B64`: complete HTTP/SSE128/128 353.997254 ms [352.180471, 358.662922], five exact repeats; raw `/workspaces/modelos/jobs/perfaudit-scope-perf-20261107-r2/done.json`, runtime/framework `5a0756fd`.
+
+- `perfaudit-20261107-gpu-dependency-scope-native-B1`: complete HTTP/SSE128/128 336.488517 ms [334.799869, 463.709073], five exact repeats; raw `/workspaces/modelos/jobs/perfaudit-scope-perf-20261107-r2/done.json`, runtime/framework `5a0756fd`.
+
+- `perfaudit-20261107-gpu-dependency-scope-native-B64`: complete HTTP/SSE128/128 1575.718813 ms [1571.357094, 1577.241338], five exact repeats; raw `/workspaces/modelos/jobs/perfaudit-scope-perf-20261107-r2/done.json`, runtime/framework `5a0756fd`.
