@@ -29,7 +29,7 @@ static struct {
     struct mos_native_windows windows;
     struct mos_native_channel channel;
     u64 lease,next_va,ticket;
-    struct source_object weights,kv,scratch,frames,metadata,image,local,move_guard;
+    struct source_object weights,kv,scratch,frames,metadata,image,local,move_guard,staging;
     u64 move_va,move_ticket,move_bytes,move_started;
     u32 move_stage,move_index,move_tier,wanted_tier;
     struct mos_native_local local_storage;
@@ -49,6 +49,7 @@ static struct {
     u64 times[16],posted_ns,gpu_start;
     bool profiling,profile_step,profile_timestamp;
 } source_model;
+static int source_retire_object(struct source_object *o);
 static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm","rope","kv_store",
     "attention1","attention2","add_rms_norm","silu","splitk","metadata","argmax","cast","prefill_attention",
     "prefill_qkv_gemm","prefill_output_gemm","prefill_gate_up_gemm","prefill_down_gemm",
@@ -214,10 +215,17 @@ static int source_program_load(unsigned index,const struct mos_native_program_so
     const u8 *elf=role_va(source_model.image.physical+input->offset);size_t bytes;
     int rc=mos_native_module_bytes(elf,input->bytes,&bytes);if(rc)return rc;
     struct source_program *p=&source_model.program[index];
-    rc=source_alloc(&p->object,0,4,bytes);if(rc)return rc;
+    /* Immutable instructions belong in cached VID memory. Shared SYS mappings
+     * remain uncached for CPU rewrite coherence; never relax their policy.
+     * Relocate against the final owned VA in CPU staging, then copy/fence it. */
+    rc=source_alloc(&p->object,1,4,bytes);if(rc)return rc;
+    if(!source_model.staging.mapped || p->object.bytes>source_model.staging.bytes ||
+       p->object.bytes>~0U)return -EINVAL;
     const struct mos_native_symbol symbol={(const u8 *)"__assertfail",12,fault};
-    rc=mos_native_load(elf,input->bytes,p->object.va,role_va(p->object.physical),p->object.bytes,
+    memset(role_va(source_model.staging.physical),0,source_model.staging.bytes);
+    rc=mos_native_load(elf,input->bytes,p->object.va,role_va(source_model.staging.physical),source_model.staging.bytes,
         fault?&symbol:NULL,fault?1:0);if(rc)return rc;
+    rc=source_copy_sync(source_model.staging.va,p->object.va,p->object.bytes);if(rc)return rc;
     if(input->function_only) {p->ready=true;return 0;}
     rc=mos_native_entry_template(elf,input->bytes,(const u8 *)input->entry,strlen(input->entry),p->object.va,
         source_model.frames.va,p->bank,sizeof(p->bank),&source_model.windows,&p->entry);
@@ -273,6 +281,14 @@ static int source_load(void) {
     source_model.move_va=source_model.placement.va+source_model.placement.va_bytes-(2ULL<<30);
     rc=source_take_channel();if(rc)return rc;
     rc=source_alloc(&source_model.frames,0,4,(u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES+4096);if(rc)return rc;
+    size_t staging_bytes=0;
+    for(unsigned i=0;i<ARRAY_SIZE(native_program_sources);i++) {
+        const struct mos_native_program_source *input=&native_program_sources[i];size_t bytes;
+        if(input->offset>MOS_NATIVE_IMAGE_BYTES || input->bytes>MOS_NATIVE_IMAGE_BYTES-input->offset)return -EINVAL;
+        rc=mos_native_module_bytes(role_va(source_model.image.physical+input->offset),input->bytes,&bytes);if(rc)return rc;
+        if(bytes>staging_bytes)staging_bytes=bytes;
+    }
+    rc=source_alloc(&source_model.staging,0,4,staging_bytes);if(rc)return rc;
     const struct mos_native_program_source *fault=NULL;
     for(unsigned i=0;i<ARRAY_SIZE(native_program_sources);i++)if(!strcmp(native_program_sources[i].role,"assertfail"))fault=&native_program_sources[i];
     if(!fault || !fault->function_only)return -EINVAL;
@@ -287,9 +303,12 @@ static int source_load(void) {
         if(!input || input->function_only)return -EINVAL;
         rc=source_program_load(i,input,fault_va);
         if(rc){pr_err("M6_NATIVE_MODEL_INPUT_FAIL role=%s status=%d\n",input->role,rc);return rc;}
-        pr_info("M6_NATIVE_MODEL_PROGRAM role=%s bytes=%llu parameter_bytes=%u\n",input->role,source_model.program[i].object.bytes,source_model.program[i].entry.parameter_bytes);
+        pr_info("M6_NATIVE_MODEL_PROGRAM role=%s bytes=%llu parameter_bytes=%u tier=%u\n",input->role,source_model.program[i].object.bytes,source_model.program[i].entry.parameter_bytes,source_model.program[i].object.tier);
         if(i==MOS_NATIVE_METADATA_ROLE && (input->max_sequences< SOURCE_ROWS || input->dynamic_shared!=16))return -EINVAL;
     }
+    /* No program or frame points at staging after the final copy release.
+     * Retire its mapping through the MMU fence before returning its RAM. */
+    rc=source_retire_object(&source_model.staging);if(rc)return rc;
     const struct mos_native_model_header *header=role_va(source_model.image.physical);
     u64 weight_bytes=header->programs_offset-header->weights_offset;
     if(weight_bytes>~0U)return -EINVAL;
@@ -522,7 +541,7 @@ static int source_unload(void) {
     if(source_model.pending || source_model.step_queued || source_model.move_stage)return -EBUSY;
     for(unsigned i=0;i<64;i++)if(source_model.owners[i])return -EBUSY;
     int rc=source_drop_channel();if(rc)return rc;
-    struct source_object *objects[]={&source_model.local,&source_model.scratch,&source_model.kv,&source_model.metadata,&source_model.weights,&source_model.move_guard};
+    struct source_object *objects[]={&source_model.staging,&source_model.local,&source_model.scratch,&source_model.kv,&source_model.metadata,&source_model.weights,&source_model.move_guard};
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_retire_object(objects[i]);if(rc)return rc;}
     for(unsigned i=SOURCE_KERNELS+1;i;i--){rc=source_retire_object(&source_model.program[i-1].object);if(rc)return rc;}
     rc=source_retire_object(&source_model.frames);if(rc)return rc;
