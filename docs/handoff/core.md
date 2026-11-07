@@ -198,3 +198,33 @@ pre-push hook still runs SHA through unconverted framework/test paths, which
 quote140 forbids. Own no-SHA changes remove imports/return values used by
 those paths; the three lane migrations need a jointly testable integration
 before the required hook can run. No forbidden test or bypassed push was used.
+
+
+### Single-tree Image binding and preparation retry
+
+All core work now uses `/workspaces/repository` on main. Quote140 cleanup
+and Step-owned descriptors are integrated; no SHA calls remain in core's
+three assigned areas. Image descriptor binding pushed `6895a301`: native
+program/tensor tables, byte bounds and numerical device settings are held
+by each Instance. Same-Image rebinding is idempotent; switching a retained
+or partially loaded state to another descriptor is rejected. Two host states
+resolve the same tensor name through different tables. No actual second
+model activation follows from this metadata check.
+
+Post-push full unit, canonical build and CPU passed. CPU receipt:
+`/workspaces/modelos/jobs/core-image-binding-cpu-r1/done.json` (source e2be4f26).
+`core-m5-image-binding-r1` failed during preparation, before any guest:
+SHA-free immutable inputs are referenced at their fixed paths, but the
+source-pack helper still required `storage/image.raw`. Cleanup removed
+4503801856 exclusive allocated snapshot bytes. The next framework change
+passes the actual canonical Image and owned firmware paths in `owner.json`;
+its host test references an external immutable Image and checks owned cleanup.
+The original source pack remains intact. Retry exactly one core GPU job.
+
+Own/trim-inherited finished cargo caches were checked for main references and
+active process use before removal:2082091008+17123676160 bytes reclaimed;
+receipts `/workspaces/core/reclaimed-shared-results-caches.json` and
+`/workspaces/core/reclaimed-inherited-trim-caches.json`. Test result envelopes
+and cited experiment files remain. Next actual multi-Instance blocker is
+independent VA reservation within the producer's declared interval; use the
+existing range allocator, preserve hardware/MMU fences and never infer VRAM.

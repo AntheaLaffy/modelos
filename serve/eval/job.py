@@ -907,6 +907,10 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
 
             boot_disk = prepare(job / "bzImage", owned_storage / "uefi.raw", frozen)
             build = dict(build, raw_disk=str(frozen), disk=str(boot_disk))
+        save(
+            owned_storage / "owner.json",
+            dict(job=str(job), image=str(frozen), firmware=str(boot_disk) if uefi else None),
+        )
         inputs = dict(
             uefi=uefi,
             nvme=uefi,

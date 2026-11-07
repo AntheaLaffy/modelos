@@ -199,11 +199,13 @@ def freeze_source_pack(config, storage, context):
     target = source  # Immutable timing pack is referenced by its fixed path.
     # The diagnostic native context predates the unified captured/native
     # image. A source-pack gate must boot the complete queued Image instead.
-    image = storage / "image.raw"
+    if not owner.get("image") or not owner.get("firmware"):
+        raise ValueError("Missing queued canonical boot paths for source-pack boot")
+    image = Path(owner["image"])
     if not image.is_file():
         raise ValueError("Missing queued canonical Image for source-pack boot")
-    firmware = storage / "uefi.raw"
-    if not firmware.is_file():
+    firmware = Path(owner["firmware"])
+    if not firmware.is_file() or not firmware.resolve().is_relative_to(storage.resolve()):
         raise ValueError("Missing queued canonical ESP for source-pack boot")
     return dict(disk=str(target), catalog=catalog, image_disk=str(image), firmware_disk=str(firmware), profile='offload', boundary='queued complete canonical Image; original immutable timing pack and additional NVMe boot adapter; source component, not offload forward')
 
