@@ -46,7 +46,8 @@ valid=['python','-m','sglang.launch_server','--attention-backend','triton','--tr
 assert m.control_maximum(json.dumps(valid))==2
 n=from_command(json.dumps(valid))
 assert validate(n)==n and oracle_arguments(n)==valid[-4:]
-for key,value in [('max_kv_splits', 8), ('original_command', json.dumps(valid) + '\n')]:
+assert validate(dict(n,original_command=json.dumps(valid)+'\n'))['max_kv_splits']==2
+for key,value in [('max_kv_splits', 8), ('backend', 'flashinfer')]:
  bad=dict(n);bad[key]=value
  try:validate(bad)
  except ValueError:pass
