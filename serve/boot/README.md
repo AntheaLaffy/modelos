@@ -86,3 +86,10 @@ kernel/disk pins, argv, memory ranges, vectors and traces are in each job's
 receipts. Earlier `uefi-gpu-ovmf-r1/r2` failed on missing tool PATH/frozen
 Python dependencies; r2 reached GPU readiness and passed stock CUDA health,
 but supplied no GPU exact result. r3 supersedes those attempts.
+
+The final default CPU invocation (without boot-mode flags) passed in
+`cpu-1794022039852285908`: both complete CPU fixture boots, including the
+separate immutable timing-device adapter, and all seven malformed/missing
+Image boots. Every launcher receipt uses OVMF/NVMe without kernel/loader
+injection or GPU access. The primary fixture reached its first exact token
+in 2.718763021 s from QEMU start; this is another single diagnostic sample.
