@@ -1253,3 +1253,14 @@ Final ELF retains18 Instance+23 offload=41 APIs; proof
 under post-qmd-control-r1; no real full Flash-Next graph launch claimed.
 Only own queuedGPU is core-qmd-control-gpu-r1; wrapper will write .exit on
 all outcomes. Keep current model-data/VA binding task active after it finishes.
+
+
+### QMD control post-push full default regression PASS
+
+core-qmd-control-cpu/gpu-r1 both PASS. Canonical captured/native exact tokens
+16644 each; source retained16644 +uncaptured243. Private parking counts/bytes
+and RSS are recorded in results/index.jsonl from the actual job receipt. Unit80
++Rust/build/final41 API checks also PASS. This qualifies default regression
+and linking only: full Flash-Next GPU data/VA binding and Model2 remain OPEN.
+Next work owns exact Image VA spans under the actual private root; no invented
+physical arena or restoration of whole expert banks.
