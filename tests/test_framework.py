@@ -899,6 +899,16 @@ except BlockingIOError:sys.exit(7)
     def test_kernel_registry_scopes_actual_rust_c_instance_entrypoints(self):
         self._native_owner_contract(True)
 
+    def test_expert_inputs_publish_only_after_typed_move_cpu_and_release_fences(self):
+        repo = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temporary:
+            executable = Path(temporary) / "expert-input"
+            subprocess.run([
+                "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
+                "-I", str(repo), str(repo / "tests/expert-input.c"), "-o", str(executable),
+            ], check=True)
+            subprocess.run([str(executable)], check=True)
+
     def test_offload_window_orders_owner_inputs_cpu_children_and_ple_fences(self):
         repo = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as temporary:

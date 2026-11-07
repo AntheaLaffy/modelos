@@ -847,7 +847,7 @@ plus the real layer47 parent arithmetic gate, not a fullIQ3S forward claim.
 core-window-cpu-r1 and GPU-r1 PASS at runtime/frameworkc27c19bf. Unit75
 plus Rust contracts passed. Actual finalELF contains18 Instance+5 offload
 APIs. Canonical captured16644/native16644 IDs/text; native source16644+243;
-reloads and33 private objects each way1933717504B passed. Source coordinator
+reloads and33 private objects each way1934503936B passed. Source coordinator
 proof records TWO distinct tickets44/45, each102400B of production layer47
 expert output EXACT, owner input Moves then CPU parent and row children, two
 resident-reuse rounds from5324800B original IQ3_S expert data. No AP disk
