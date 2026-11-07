@@ -25,9 +25,19 @@ fn set(q: &mut [u32; 96], hi: usize, lo: usize, value: u64) -> Result<()> {
     if hi - lo < 63 && value >> (hi - lo + 1) != 0 {
         return Err(Error::Bounds);
     }
-    for bit in lo..=hi {
-        q[bit / 32] = (q[bit / 32] & !(1 << (bit % 32)))
-            | ((((value >> (bit - lo)) & 1) as u32) << (bit % 32));
+    // A launch writes hundreds of descriptor bits. Update each touched word
+    // once instead of read/modify/write for every bit on every decode kernel.
+    let mut at = lo;
+    let mut remaining = hi - lo + 1;
+    let mut source = value;
+    while remaining != 0 {
+        let shift = at % 32;
+        let bits = remaining.min(32 - shift);
+        let mask = u32::MAX >> (32 - bits);
+        q[at / 32] = (q[at / 32] & !(mask << shift)) | ((source as u32 & mask) << shift);
+        source >>= bits;
+        remaining -= bits;
+        at += bits;
     }
     Ok(())
 }
@@ -304,4 +314,33 @@ pub fn local_pushbuffer(local: &LocalStorage) -> Result<[u32; 7]> {
         per_tpc,
         0x1ff,
     ])
+}
+
+#[cfg(test)]
+mod field_tests {
+    use super::set;
+    #[test]
+    fn word_updates_match_bit_contract_at_every_alignment_and_width() {
+        // Include 64-bit fields across three words and preserve all neighbors.
+        for width in 1..=64 {
+            let mask = u64::MAX >> (64 - width);
+            for lo in 0..=96 * 32 - width {
+                for value in [0, mask, 0x9e37_79b9_a5c3_5a3c & mask] {
+                    let mut actual = [0xa5c3_5a3c; 96];
+                    let mut expected = actual;
+                    for bit in lo..lo + width {
+                        expected[bit / 32] = (expected[bit / 32] & !(1 << (bit % 32)))
+                            | ((((value >> (bit - lo)) & 1) as u32) << (bit % 32));
+                    }
+                    set(&mut actual, lo + width - 1, lo, value).unwrap();
+                    assert_eq!(actual, expected, "lo={lo} width={width}");
+                }
+            }
+        }
+        for width in 1..64 {
+            let mut q = [0xa5c3_5a3c; 96];
+            assert!(set(&mut q, 31 + width - 1, 31, 1 << width).is_err());
+            assert_eq!(q, [0xa5c3_5a3c; 96]);
+        }
+    }
 }
