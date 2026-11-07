@@ -973,7 +973,7 @@ int modelos_serve_worker(unsigned int cpu) {
                 profile_flushes++;
             profile_since(FLUSH, stage_start);
         }
-        bool quiet = !model_loading && !unload_requested && !mos_in_flight() && text_connection < 0;
+        bool quiet = !model_loading && !unload_requested && !park_requested && !model_placing && !mos_in_flight() && text_connection < 0;
         if (quiet) {
             struct mos_accounting a;
             mos_stats(&a);

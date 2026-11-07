@@ -274,7 +274,7 @@ def placement_summary(log):
     return dict(records=records, parked_weight_tickets=demotions)
 
 
-def placement_cycle(vm, case, directory, request):
+def placement_cycle(vm, case, directory, request, *, autonomous=False):
     """One real HTTP park/restore; same model and exact request on each side."""
     import http.client
     import time
@@ -301,6 +301,27 @@ def placement_cycle(vm, case, directory, request):
                 raise AssertionError(('Placement did not fence', state, value))
             time.sleep(0.01)
 
+    log = directory / 'eval-boot.log'
+
+    def wait_fence(offset, resident):
+        if not autonomous:
+            return
+        deadline = time.monotonic() + 90
+        tail = b''
+        expression = rb'M5_NATIVE_PLACEMENT_PASS step=[0-9]+ resident=' + str(resident).encode() + b' '
+        while True:
+            with log.open('rb') as stream:
+                stream.seek(offset)
+                block = stream.read(65536)
+            offset += len(block)
+            visible = tail + block
+            if re.search(expression, visible):
+                return
+            tail = visible[-512:]
+            if vm.poll() is not None or time.monotonic() > deadline:
+                raise AssertionError('Placement needed client polling to complete its fences')
+            time.sleep(0.01)
+
     connection = http.client.HTTPConnection(vm.host, 8000, timeout=15)
     try:
         connection.request('POST', '/modelos_gpu_path/native', body=b'')
@@ -313,20 +334,24 @@ def placement_cycle(vm, case, directory, request):
     before = wait('ready')
     if before['live'] or before['queued'] or before['running']:
         raise AssertionError('Placement baseline still owns Requests')
-    control('POST', 'park'); parked = wait('retained')
+    offset = log.stat().st_size if autonomous else 0
+    control('POST', 'park'); wait_fence(offset, 0)
+    parked = wait('retained')
     if parked['admission_open'] or not parked['drained']:
         raise AssertionError('Retained model admitted work before activation')
     moved = parked['bytes']['ram'][0] - before['bytes']['ram'][0]
     if moved <= 0 or before['bytes']['vram'][0] - parked['bytes']['vram'][0] != moved:
         raise AssertionError('Parking did not transfer actual tensor storage')
-    control('POST', 'load'); restored = wait('ready')
+    offset = log.stat().st_size if autonomous else 0
+    control('POST', 'load'); wait_fence(offset, 1)
+    restored = wait('ready')
     if not restored['admission_open']:
         raise AssertionError('Activation did not reopen admission')
     for tier in ('ram', 'vram'):
         if restored['bytes'][tier][:2] != before['bytes'][tier][:2]:
             raise AssertionError('Activation did not restore tensor/KV capacity')
     last = request(vm.host, case, observed_path=directory / 'placement-after-observed.json')
-    result = dict(pass_=True, tensor_bytes_moved_each_way=moved, before=before,
+    result = dict(pass_=True, autonomous_progress=True if autonomous else None, tensor_bytes_moved_each_way=moved, before=before,
                   retained=parked, restored=restored, exact_before=first, exact_after=last,
                   boundary='actual drained empty-batch Step; tensor RAM/VRAM counters; copy/MMU guards; exact model IDs/text on both sides; programs/scratch/captured banks retained')
     (directory / 'placement-cycle.json').write_text(json.dumps(result, indent=2) + chr(10))
@@ -571,7 +596,7 @@ def replay(job, config, oracle_result, cold=False):
                             result["full_native_step"] = True
                             result["boundary"] = "source-native full forward exact on retained and explicit uncaptured batch/length cases; no captured whole programs"
                         if build.get("gpu_placement_steps") and not cold:
-                            result["placement"] = placement_cycle(vm, cases[0], root, controller.request)
+                            result["placement"] = placement_cycle(vm, cases[0], root, controller.request, autonomous=bool(build.get("gpu_placement_progress")))
                         if build.get("gpu_relocation"):
                             current = (root / "eval-boot.log").read_text(errors="replace")
                             result["relocation"] = relocation_summary(current, full=not cold)

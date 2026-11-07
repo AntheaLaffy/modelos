@@ -331,6 +331,7 @@ receipt.write_text(
             source_native=False,
             gpu_relocation=True,
             gpu_placement_steps=True,
+            gpu_placement_progress=True,
             gpu_admission_budget=True,
             native_kernel=native,
             native_model=model,
