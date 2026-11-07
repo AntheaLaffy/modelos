@@ -513,3 +513,33 @@ Item 10 shared-tree acceptance at `ccae7fa9`: `uefi-single-tree-cpu-r2` passes b
 - `perfaudit-20261107-single-tree-r6-native-B1`: complete HTTP/SSE128/128 4770.253570 ms [4768.369581, 4916.163237], five exact-gated repeats; raw `/workspaces/modelos/jobs/perfaudit-single-tree-perf-20261107-r6/done.json`, runtime `21e80fa2`, framework `ccae7fa9`.
 
 - `perfaudit-20261107-single-tree-r6-native-B64`: complete HTTP/SSE128/128 1663.976082 ms [1655.427879, 1833.393969], five exact-gated repeats; raw `/workspaces/modelos/jobs/perfaudit-single-tree-perf-20261107-r6/done.json`, runtime `21e80fa2`, framework `ccae7fa9`.
+
+
+## Owner idle diagnostic (item 4)
+
+The same EFI Image (`0e27d600`) passed CPU `uefi-idle-cpu-r3` and GPU
+`uefi-idle-gpu-r4` through the canonical suites; framework `3209bb10` and its
+full unit suite passed. The owner and retained workers use HLT only when quiet,
+with the existing vector `0xf1`; busy completion remains polled. Each 60-second
+window was repeated three times. CPU HLT consumed 0.01/0/0 vCPU seconds against
+spin 119.92/119.85/119.91; GPU HLT consumed 0/0/0 against 59.86/58.84/59.91.
+CPU first-token HLT medians after 1/10/60 seconds idle were
+8.410/12.071/5.954 ms; GPU auto-path medians were 3.843/39.829/38.848 ms.
+All responses passed exact token and text checks.
+
+| GPU path / batch | Spin TPOT median (ms) | HLT TPOT median (ms) | Total request median change |
+|---|---:|---:|---:|
+| captured / B1 | 1.316737 | 1.317627 | +0.029% |
+| captured / B64 | 2.372835 | 2.376019 | +0.300% |
+| native / B1 | 3.343012 | 3.342018 | -0.047% |
+| native / B64 | 12.615056 | 12.540451 | -0.512% |
+
+Five loaded repeats per mode/path/batch are diagnostic. Captured TPOT difference
+intervals include zero; no busy-decode regression was detected in this pair.
+The small increase in captured total request time includes waking between
+requests. Native improvement is not assigned to HLT. Neither the small sample
+nor the sequential noisy-host pair establishes a tail or final performance
+bound. Both GPU modes passed 33,288 standard exact tokens/text, each passed
+fenced park/load with 1,214,251,008 tensor bytes moved each way, and HLT also
+passed three reload cycles. The index rows retain these boundaries and link
+all raw measurements, including earlier failed attempts.
