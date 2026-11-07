@@ -37,6 +37,26 @@ int mos_init(u32 round_robin);
 int mos_admit(u64 session,u32 id,const u32 *prompt,u32 count,u32 budget,u64 now,struct mos_handle *h);
 struct mos_submission {const u32 *prompt;u32 id,count,budget;};
 int mos_engine_admit_check(u32 count,const struct mos_submission *items);
+/* Owner execution carries private model state. The unscoped declarations
+ * above also name the captured-provider template's generated bindings. */
+struct engine_instance;
+int mos_engine_instance_create(struct engine_instance **context);
+int mos_engine_instance_load(struct engine_instance *context);
+int mos_engine_instance_path(struct engine_instance *context,u32 mode);
+bool mos_engine_instance_ready(struct engine_instance *context);
+int mos_engine_instance_profile(struct engine_instance *context,u32 op,u64 *out);
+int mos_engine_instance_reserve(struct engine_instance *context,const struct mos_work *work,const u32 *prompt);
+int mos_engine_instance_reserve_budget(struct engine_instance *context,const struct mos_work *work,const u32 *prompt,u32 budget);
+int mos_engine_instance_admit_check(struct engine_instance *context,u32 count,const struct mos_submission *items);
+int mos_engine_instance_release(struct engine_instance *context,const struct mos_work *work);
+int mos_engine_instance_prefix(struct engine_instance *context,u32 op,const struct mos_work *work);
+int mos_engine_instance_prefill_quantum(struct engine_instance *context,u32 requested,u32 count,const struct mos_work *work);
+int mos_engine_instance_submit(struct engine_instance *context,u32 phase,u32 count,const struct mos_work *work);
+int mos_engine_instance_poll(struct engine_instance *context,u32 *out);
+int mos_engine_instance_batch(struct engine_instance *context,u32 phase,u32 count,const struct mos_work *work,u32 *out);
+int mos_engine_instance_placement_post(struct engine_instance *context,u32 resident,u64 step);
+int mos_engine_instance_placement_poll(struct engine_instance *context,u64 step);
+int mos_engine_instance_unload(struct engine_instance *context);
 int mos_admit_batch(u64 session,u32 count,const struct mos_submission *items,u64 now,struct mos_handle *handles);
 u32 mos_admission_capacity(void);
 int mos_advance(struct mos_event *event);
