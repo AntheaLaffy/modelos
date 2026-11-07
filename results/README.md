@@ -567,3 +567,11 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-gpu-dependency-scope-native-B1`: complete HTTP/SSE128/128 336.488517 ms [334.799869, 463.709073], five exact repeats; raw `/workspaces/modelos/jobs/perfaudit-scope-perf-20261107-r2/done.json`, runtime/framework `5a0756fd`.
 
 - `perfaudit-20261107-gpu-dependency-scope-native-B64`: complete HTTP/SSE128/128 1575.718813 ms [1571.357094, 1577.241338], five exact repeats; raw `/workspaces/modelos/jobs/perfaudit-scope-perf-20261107-r2/done.json`, runtime/framework `5a0756fd`.
+
+- `perfaudit-20261107-instruction-cache-captured-B1`: 128/128 complete HTTP/SSE captured B1, median 170.492734 ms [169.714390, 172.732817], five uninstrumented exact-gated repeats; runtime/framework3d84732b; raw `/workspaces/modelos/jobs/perfaudit-icache-perf-20261107-r1/done.json`.
+
+- `perfaudit-20261107-instruction-cache-captured-B64`: 128/128 complete HTTP/SSE captured B64, median 354.446118 ms [352.386799, 364.404031], five uninstrumented exact-gated repeats; runtime/framework3d84732b; raw `/workspaces/modelos/jobs/perfaudit-icache-perf-20261107-r1/done.json`.
+
+- `perfaudit-20261107-instruction-cache-native-B1`: 128/128 complete HTTP/SSE native B1, median 340.641972 ms [339.323024, 467.991314], five uninstrumented exact-gated repeats; runtime/framework3d84732b; raw `/workspaces/modelos/jobs/perfaudit-icache-perf-20261107-r1/done.json`.
+
+- `perfaudit-20261107-instruction-cache-native-B64`: 128/128 complete HTTP/SSE native B64, median 1559.860841 ms [1558.942853, 1563.321629], five uninstrumented exact-gated repeats; runtime/framework3d84732b; raw `/workspaces/modelos/jobs/perfaudit-icache-perf-20261107-r1/done.json`.
