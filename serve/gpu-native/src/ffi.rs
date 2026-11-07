@@ -546,14 +546,36 @@ pub unsafe extern "C" fn mos_native_qmd(
 /// # Safety
 /// qmd names 96 writable u32s in unpublished owner staging. The caller owns
 /// the consumer QMD at the aligned GPU VA and retains both descriptors,
-/// programs and bindings until the tail's real GPU release.
+/// programs and bindings until the tail's real GPU release. dependent is a
+/// disjoint 96-word writable consumer QMD at consumer's GPU VA. Set
+/// system_dependency=1 for any producer writes to RAM, 0 only for GPU data.
 #[no_mangle]
-pub unsafe extern "C" fn mos_native_chain_qmd(qmd: *mut u32, consumer: u64) -> i32 {
+pub unsafe extern "C" fn mos_native_chain_qmd(
+    qmd: *mut u32,
+    consumer: u64,
+    dependent: *mut u32,
+    system_dependency: u32,
+) -> i32 {
     status((|| {
-        if qmd.is_null() {
+        if qmd.is_null() || dependent.is_null() || system_dependency > 1 {
             return Err(Error::Invalid);
         }
-        launch::chain(unsafe { &mut *qmd.cast::<[u32; 96]>() }, consumer)
+        let a = (qmd as usize).checked_add(384).ok_or(Error::Bounds)?;
+        let b = (dependent as usize).checked_add(384).ok_or(Error::Bounds)?;
+        if (qmd as usize) < b && (dependent as usize) < a {
+            return Err(Error::Invalid);
+        }
+        let child = unsafe { &mut *dependent.cast::<[u32; 96]>() };
+        if (child[14] >> 20) & 15 != 5 || (child[19] >> 16) & 3 != 1 || child[9] & 1 == 0 {
+            return Err(Error::Invalid);
+        }
+        launch::chain(unsafe { &mut *qmd.cast::<[u32; 96]>() }, consumer)?;
+        // clcec0qmd.h CWD L1_MEMBAR=3 for GPU-only producer data;
+        // RAM producers keep L1_SYSMEMBAR=1. Tail FE_SYSMEMBAR is unchanged.
+        if system_dependency == 0 {
+            child[19] |= 2 << 16;
+        }
+        Ok(())
     })())
 }
 

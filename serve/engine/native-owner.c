@@ -56,7 +56,7 @@ struct source_instance {
     struct source_program program[SOURCE_KERNELS+1];
     struct mos_native_forward forward;
     unsigned frames_used,words,ops,quantum,count,chain_frame;
-    bool chainable;
+    bool chainable,chain_system;
     u32 release;
     u32 last[64],owners[64],positions[64],prompt[64][1024],slot[64][SOURCE_SEQUENCE];
     u32 credits[64],reserved_slots;
@@ -178,12 +178,18 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
             /* Completion schedules the adjacent consumer directly. The last
              * QMD still publishes the SYS release before any copy/CPU user.
              * Local-arena rebinds and every copy retain explicit root waits. */
-            rc=mos_native_chain_qmd((u32 *)(source_frame(model,model->chain_frame)+2048),bank_va+2048);
+            rc=mos_native_chain_qmd((u32 *)(source_frame(model,model->chain_frame)+2048),
+                bank_va+2048,(u32 *)(bank+2048),model->chain_system);
             if(rc)return rc;
         } else {
             rc=mos_native_pushbuffer_with_windows(bank_va+2048,&model->windows,push+cursor);if(rc)return rc;
             cursor+=14;
         }
+        /* Source metadata/argmax write owner RAM; private KV may be parked
+         * there too. All other forward outputs live in owned GPU objects.
+         * Roots/copy boundaries retain their original system ordering. */
+        model->chain_system=op->role==MOS_NATIVE_METADATA_ROLE || op->role==MOS_NATIVE_ARGMAX_ROLE ||
+            (op->role==MOS_NATIVE_KV_ROLE && model->kv.allocated && !model->kv.tier);
         model->chain_frame=frame;model->chainable=!l.local_bytes;model->frames_used++;
     } else return -EINVAL;
     model->words=cursor;model->ops++;model->release=release;return 0;

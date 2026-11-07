@@ -113,11 +113,11 @@ int mos_native_acquire_pushbuffer(uint64_t p,uint32_t value,uint32_t *out){memse
 static bool compute_mock;
 static unsigned chained;
 int mos_native_rebind(const struct mos_native_prepared *p,uint64_t a,uint8_t *b,size_t c,const uint8_t *v,size_t n,const struct mos_native_windows *w,struct mos_native_prepared *out){if(!compute_mock)return -EINVAL;*out=*p;return 0;}
-int mos_native_qmd(const struct mos_native_launch *l,uint32_t *q,uint8_t *b,size_t n){if(!compute_mock)return -EINVAL;memset(q,0,96*4);q[9]=9;q[14]=5U<<20;q[17]=l->release_value;return 0;}
+int mos_native_qmd(const struct mos_native_launch *l,uint32_t *q,uint8_t *b,size_t n){if(!compute_mock)return -EINVAL;memset(q,0,96*4);q[9]=9;q[14]=5U<<20;q[17]=l->release_value;q[19]=1U<<16;return 0;}
 int mos_native_qmd_with_local(const struct mos_native_launch *l,const struct mos_native_local *m,uint32_t *q,uint8_t *b,size_t n){return mos_native_qmd(l,q,b,n);}
 int mos_native_local_pushbuffer(const struct mos_native_local *l,uint32_t *p){if(!compute_mock)return -EINVAL;memset(p,0,7*4);return 0;}
 int mos_native_pushbuffer_with_windows(uint64_t a,const struct mos_native_windows *w,uint32_t *p){if(!compute_mock)return -EINVAL;memset(p,0,14*4);return 0;}
-int mos_native_chain_qmd(uint32_t *q,uint64_t next){assert(compute_mock && q[9]&1 && !(q[10]&(1U<<16)));q[9]&=~1U;q[10]|=7U<<16;q[12]=next>>8;chained++;return 0;}
+int mos_native_chain_qmd(uint32_t *q,uint64_t next,uint32_t *child,uint32_t system){assert(compute_mock && q[9]&1 && !(q[10]&(1U<<16)));q[9]&=~1U;q[10]|=7U<<16;q[12]=next>>8;if(!system)child[19]|=2U<<16;chained++;return 0;}
 int mos_native_post(struct mos_native_channel *c,uint64_t p,uint32_t n,uint32_t *release,uint32_t value,uint64_t *ticket){assert(c==&channel_model->channel);assert(n==17*copy_count+6*(copy_count-1));posts++;*ticket=1;return 0;}
 int mos_native_poll(struct mos_native_channel *c,uint64_t ticket){
     assert(ticket==1);
@@ -238,6 +238,7 @@ static void adjacent_compute_dependencies(void) {
     assert(source_emit(model,&kernel)==0 && model->words==14 && model->release==2 && chained==1);
     u32 *first=(void *)(source_frame(model,0)+2048),*second=(void *)(source_frame(model,1)+2048);
     assert(!(first[9]&1) && first[12]==(model->frames.va+4096+2048)>>8 && second[9]&1);
+    assert((first[19]>>16&3)==1 && (second[19]>>16&3)==3);
     struct mos_native_model_op copy={.kind=1,.source=0x4200000000,.destination=0x4300000000,.copy_bytes=8};
     assert(source_emit(model,&copy)==0 && model->words==37 && !model->chainable);
     assert(source_emit(model,&kernel)==0 && model->words==57 && chained==1);
@@ -250,6 +251,17 @@ static void adjacent_compute_dependencies(void) {
     assert(source_emit(model,&kernel)==0 && model->words==106 && chained==3);
     assert(source_reset_stream(model)==0 && !model->chainable);
     assert(source_emit(model,&kernel)==0 && model->words==14 && chained==3);
+    /* A RAM-writing metadata producer keeps the consumer SYS barrier.
+     * The same rule applies to an actually RAM-resident private KV object. */
+    for(unsigned i=0;i<2;i++) {
+        unsigned role=i?MOS_NATIVE_KV_ROLE:MOS_NATIVE_METADATA_ROLE;
+        model->program[role]=model->program[0];
+        model->kv.allocated=true;model->kv.tier=0;
+        assert(source_reset_stream(model)==0);
+        kernel.role=role;assert(source_emit(model,&kernel)==0 && model->chain_system);
+        kernel.role=0;assert(source_emit(model,&kernel)==0);
+        assert((((u32 *)(source_frame(model,1)+2048))[19]>>16&3)==1);
+    }
     compute_mock=false;copy_count=0;
     free(role_va(model->metadata.physical));free(role_va(model->frames.physical));
     free(role_va(model->frame_input.physical));free(model);

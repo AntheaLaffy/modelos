@@ -254,14 +254,93 @@ fn dependent_compute_chain_keeps_only_the_tail_completion_and_rejects_bad_links(
         },
     ] {
         let before = invalid;
+        let mut child = tail;
         assert_ne!(
-            unsafe { mos_native_chain_qmd(invalid.as_mut_ptr(), 0x4500001800) },
+            unsafe {
+                mos_native_chain_qmd(invalid.as_mut_ptr(), 0x4500001800, child.as_mut_ptr(), 1)
+            },
             0
         );
         assert_eq!(invalid, before);
     }
     assert_ne!(
-        unsafe { mos_native_chain_qmd(core::ptr::null_mut(), 0x4500000800) },
+        unsafe {
+            mos_native_chain_qmd(
+                core::ptr::null_mut(),
+                0x4500000800,
+                core::ptr::null_mut(),
+                1,
+            )
+        },
         0
     );
+}
+
+#[test]
+fn chained_gpu_dependencies_keep_device_barriers_and_ram_dependencies_keep_system_barriers() {
+    use modelos_gpu_native::ffi::mos_native_chain_qmd;
+    let mut launch = Launch {
+        program: 0x4200000000,
+        code_bytes: 640,
+        registers: 24,
+        shared_bytes: 1024,
+        local_bytes: 0,
+        grid: [37, 1, 1],
+        block: [64, 1, 1],
+        constants: [ConstantBank::default(); 8],
+        release_address: 0x4300000000,
+        release_value: 17,
+    };
+    launch.constants[0] = ConstantBank {
+        address: 0x4400000000,
+        bytes: 1024,
+    };
+    let original = qmd(&launch).unwrap();
+    for system in [0, 1] {
+        let mut parent = original;
+        let mut child = original;
+        assert_eq!(
+            unsafe {
+                mos_native_chain_qmd(
+                    parent.as_mut_ptr(),
+                    0x4500000800,
+                    child.as_mut_ptr(),
+                    system,
+                )
+            },
+            0
+        );
+        let mut expected = original;
+        if system == 0 {
+            expected[19] |= 2 << 16;
+        }
+        assert_eq!(child, expected); // all bindings, geometry and final SYS release unchanged
+        assert_eq!(field(&child, 624, 2), if system == 0 { 3 } else { 1 });
+        assert_eq!(field(&child, 291, 1), 1);
+    }
+    for (scope, bad_child) in [
+        (2, original),
+        (0, {
+            let mut x = original;
+            x[14] = 0;
+            x
+        }),
+    ] {
+        let mut parent = original;
+        let mut child = bad_child;
+        assert_ne!(
+            unsafe {
+                mos_native_chain_qmd(parent.as_mut_ptr(), 0x4500000800, child.as_mut_ptr(), scope)
+            },
+            0
+        );
+        assert_eq!(parent, original);
+        assert_eq!(child, bad_child);
+    }
+    let mut alias = original;
+    assert_ne!(
+        unsafe { mos_native_chain_qmd(alias.as_mut_ptr(), 0x4500000800, alias.as_mut_ptr(), 0) },
+        0
+    );
+    assert_eq!(alias, original);
 }
