@@ -694,7 +694,7 @@ int main(void) {
            source_commands(&source_model)[18]==~0U && source_commands(&source_model)[23]==1);
     assert(copies[1].source==source_model.frame_input.va &&
            copies[1].destination==source_model.frames.va && copies[1].bytes==source_qmd_offset(1));
-    assert(source_post(&source_model)==0);completion=1;assert(source_poll_stream(&source_model)==1);
+    assert(source_post(&source_model)==0 && !source_model.frame_constants_ready);completion=1;assert(source_poll_stream(&source_model)==1);
     assert(!memcmp(role_va(source_model.frames.physical),source_frame(&source_model,0),source_qmd_offset(1)));
     assert(source_model.frame_constants_ready && !source_model.frame_upload_pending);
     assert(source_reset_stream(&source_model)==0);
@@ -702,9 +702,9 @@ int main(void) {
     memset(role_va(source_model.frames.physical+source_qmd_offset(0)),0xa5,SOURCE_QMD_BYTES);
     memset(source_frame(&source_model,0),0x7c,SOURCE_CONSTANT_BYTES); /* Not uploaded on a hit. */
     assert(source_emit(&source_model,&final)==0);source_model.frames_used=1;
-    assert(source_upload_frames(&source_model)==0 && copies[3].bytes==SOURCE_QMD_BYTES);
-    assert(copies[3].source==source_model.frame_input.va+SOURCE_QMD_OFFSET &&
-           copies[3].destination==source_model.frames.va+SOURCE_QMD_OFFSET);
+    assert(source_upload_frames(&source_model)==0 && copies[1].bytes==SOURCE_QMD_BYTES);
+    assert(copies[1].source==source_model.frame_input.va+SOURCE_QMD_OFFSET &&
+           copies[1].destination==source_model.frames.va+SOURCE_QMD_OFFSET);
     assert(source_post(&source_model)==0);assert(source_poll_stream(&source_model)==1);
     assert(*(u8 *)role_va(source_model.frames.physical)==0x5a);
     assert(!memcmp(role_va(source_model.frames.physical+source_qmd_offset(0)),
