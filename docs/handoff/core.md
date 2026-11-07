@@ -548,3 +548,42 @@ in each parking direction pass. This proves default combined-Image behavior
 is preserved after681b2795. Private Image GPU activation and fullIQ3S remain
 unqualified. Next: carry the native C state with each Rust Gpu Instance, then
 connect per-Image acquisition and actual distinct model activation.
+
+
+### Native engine storage now follows each Rust Gpu Instance
+
+c980bc2a removes the C static source_model/fixture/path state: an engine_instance
+RAM Program object now holds it. Rust Gpu retains the context pointer and every
+reserve/release/batch/post/poll/placement call carries that explicit context.
+Only legacy service controls/admission keep a compatibility pointer to the one
+public SERVICE. Captured/native providers stay in the same Image. Context RAM
+is released only after model, Request, Step, copy/MMU and VA retirement fences;
+failed retirement retains it. a8b4ff09 declares the typed C ABI. An unsupported
+Image identity is rejected before allocation, rather than loading default
+weights for an arbitrary Image. Public registry/Image reader remain pending.
+
+The actual Rust adapter also treats channel Busy as an unposted retained Step;
+its poll retries that SAME Instance before consuming a completion. The host
+contract blocks B behind A, then confirms each exact context and copied batch.
+The actual C ABI host test allocates two independent contexts, uses the same
+Request slot in each CPU fixture, checks cross-instance pending/slot isolation,
+and refuses to free a live/pending owner. This is fixture/ownership evidence,
+not two different GPU models. Runtime allocator remains ObjectMemory, no heap,
+process or thread abstraction was introduced.
+
+45e96484 releases clean context RAM when load is rejected and retains uncertain
+partial GPU work. Old sequential wrapper r1 was stopped BEFORE GPU submission
+to batch this failure-path correction into the requested GPU check; its healthy
+CPU worker was left running. Any wrapper exit0 is NOT a GPU pass. Core's r1
+GPU directory was absent at stop; the replacement checks for a submission race
+and waits for a terminal receipt if one exists, never duplicates the queue.
+
+Full unit r1/header/r2 PASS; latest
+`/workspaces/core/unit-instance-engine-r2/result.json` at45e96484,71 framework
+cases plus Rust/C. Initial canonical build PASS ata8b4ff09. CURRENT pipeline
+`/workspaces/core/post-instance-engine-r2.sh`, log same basename.log, all-outcome
+marker `.exit`; it waits for old CPU accounting then rebuilds latest and runs
+CPU core-instance-engine-cpu-r2 and ONE GPU core-instance-engine-gpu-r2 using
+existing full original-pack/native+canonical config. Old r1 wrapper is stopped.
+The r1 CPU result and r2 CPU/GPU need actual terminal receipts before claiming
+qualification. FullIQ3S/many models/public per-Image loading remain unfinished.
