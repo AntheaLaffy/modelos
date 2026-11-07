@@ -2181,10 +2181,10 @@ except BlockingIOError:sys.exit(7)
                     self.assertFalse(marker.exists())
 
     def test_native_protocol(self):
-        def stream(reason="length", coalesced=False, done=True, changed=False):
+        def stream(reason="length", coalesced=False, done=True, changed=False, ahead=False, extra_terminal=False):
             rows = []
             for n in [3] if coalesced else [1, 2, 3]:
-                tokens = list(range(n))
+                tokens = list(range(n + int(ahead and n < 3 or extra_terminal and n == 3)))
                 if changed and n == 3:
                     tokens[0] = 9
                 rows.append(
@@ -2204,11 +2204,14 @@ except BlockingIOError:sys.exit(7)
             return rows + ([b"data: [DONE]"] if done else [])
 
         self.assertEqual(boundary.parse_stream(stream(), 1, 3, "sglang")[0], [[0, 1, 2]])
+        self.assertEqual(boundary.parse_stream(stream(ahead=True), 1, 3, "sglang")[0], [[0, 1, 2]])
         for invalid in [
             stream(reason="abort"),
             stream(coalesced=True),
             stream(done=False),
             stream(changed=True),
+            stream(ahead=True, changed=True),
+            stream(extra_terminal=True),
         ]:
             with self.subTest(stream=invalid), self.assertRaises(AssertionError):
                 boundary.parse_stream(invalid, 1, 3, "sglang")

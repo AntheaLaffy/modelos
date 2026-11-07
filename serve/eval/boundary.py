@@ -123,9 +123,16 @@ def parse_stream(lines, streams, output_len, backend, token_ids=True):
             count = data["meta_info"]["completion_tokens"]
             tokens = data.get("output_ids", [])
             before = outputs[index]
-            if len(tokens) == count:
+            require(type(count) is int and counts[index] <= count <= output_len,
+                    "Invalid or regressing completion count")
+            if len(tokens) >= count:
+                # Stock SGLang may serialize an already-extended cumulative
+                # list beside an earlier event's completion count. Credit only
+                # that count's prefix; terminal output must still be complete.
+                require(data["meta_info"].get("finish_reason") is None or len(tokens) == count,
+                        "Terminal token/count mismatch")
                 require(tokens[: len(before)] == before, "Cumulative token prefix changed")
-                outputs[index] = tokens
+                outputs[index] = tokens[:count]
             else:
                 require(len(before) + len(tokens) == count, "Token/count mismatch")
                 outputs[index].extend(tokens)

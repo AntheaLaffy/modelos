@@ -69,7 +69,16 @@ static void sse(Request&r,const std::string&line){
  J o=json_tokener_parse(payload.c_str());if(!o){r.error="Malformed SSE JSON";return;}NS stamp=now();
  if(get(o,"error")){r.error="Server SSE error";json_object_put(o);return;}
  if(protocol=="sglang"){
-  if(J a=get(o,"output_ids")){auto next=ids(a);if(next.size()<r.tokens.size()||!std::equal(r.tokens.begin(),r.tokens.end(),next.begin()))r.error="Cumulative token prefix changed";r.tokens=std::move(next);r.token_ids=true;observed(r,r.tokens.size(),stamp);}
+  if(J a=get(o,"output_ids")){
+   auto next=ids(a);J meta=get(o,"meta_info"),count_value=get(meta,"completion_tokens");
+   auto count=count_value?integer(count_value):int64_t(next.size());
+   // A nonterminal cumulative array may already contain later IDs. Timing
+   // and exact output credit use only the event's declared completed prefix.
+   if(count<0||uint64_t(count)>r.c->budget||uint64_t(count)>next.size()||uint64_t(count)<r.tokens.size())r.error="Token/count mismatch";
+   else if(get(meta,"finish_reason")&&uint64_t(count)!=next.size())r.error="Terminal token/count mismatch";
+   else if(!std::equal(r.tokens.begin(),r.tokens.end(),next.begin()))r.error="Cumulative token prefix changed";
+   else{next.resize(count);r.tokens=std::move(next);r.token_ids=true;observed(r,count,stamp);}
+  }
   if(J t=get(o,"text"))r.text=str(t);
   J meta=get(o,"meta_info");if(J reason=get(meta,"finish_reason")){r.terminal=true;std::string type=json_object_is_type(reason,json_type_object)?str(get(reason,"type")):str(reason);if(type!="length"&&type!="stop")r.error="Server aborted stream";}
  }else{

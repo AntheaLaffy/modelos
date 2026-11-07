@@ -51,9 +51,10 @@ async def main():
                 tokens.append(token)
                 if kind == "sglang":
                     data = dict(
-                        output_ids=tokens.copy(),
+                        output_ids=tokens.copy() + ([i + 11] if i < count - 1 and i % 3 == 0 else []),
                         text="a" * (i + 1),
                         meta_info=dict(
+                            completion_tokens=i + 1,
                             finish_reason={"type": "length"} if i == count - 1 else None
                         ),
                     )
