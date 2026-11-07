@@ -11,6 +11,7 @@ import shlex
 import shutil
 import subprocess
 import time
+import urllib.request
 
 from serve.eval.artifacts import freeze_perf
 from serve.eval.guest import launch, client_affinity, vendor, STOP
@@ -69,6 +70,23 @@ def execute(job, config):
         with Path("/workspaces/gpu.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             with launch(payload, root, profile="offload", timing_disk=disk, lock_held=True) as vm:
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                ready = time.monotonic() + 1200
+                while True:
+                    try:
+                        request = urllib.request.Request(f"http://{vm.host}:8095/health",
+                            headers={"Authorization": "Bearer modelos-local-benchmark"})
+                        with opener.open(request, timeout=2) as response:
+                            if response.status == 200:
+                                break
+                    except OSError:
+                        pass
+                    if vm.poll() is not None or time.monotonic() > ready:
+                        raise RuntimeError("Strata HTTP readiness failed; see eval-boot.log")
+                    time.sleep(.2)
+                # Verify the shared launcher before any measured request. The
+                # client asks the production server to exit after its last gate.
+                vm.verify()
                 with (root / "client.log").open("w") as log, client_affinity():
                     client = [config["client"]["python"], str(root / "strata-http-client.py"),
                               "--out", str(root), "--url", f"http://{vm.host}:8095",
@@ -81,7 +99,6 @@ def execute(job, config):
                             time.sleep(.1)
                         if child.returncode:
                             raise RuntimeError("Strata HTTP client gate failed; see client.log")
-                vm.verify()
                 rows = json.loads((root / "http-matrix.json").read_text())
                 if len(rows) != len(SHAPES) * 3:
                     raise ValueError("Incomplete Q4 three-repeat matrix")
