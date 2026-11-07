@@ -53,13 +53,14 @@ static u64 next_move=1000;
 static struct mos_native_dma copies[8];
 static unsigned copy_count;
 int mos_role_gpu_move_post(u64 ticket,u32 tier,u64 alias,u64 *out) {
-    assert(alias==channel_model->move_va && !channel_model->pending);
+    assert(!channel_model->pending);
     moving=NULL;
     for(unsigned i=0;i<SOURCE_PLACEMENT_OBJECTS;i++) {
         struct source_object *o=source_moving_object(channel_model,i);
         if(o->allocated && o->map==ticket){assert(!moving);moving=o;}
     }
     assert(moving && tier!=moving->tier);
+    assert(alias==channel_model->move_va+(moving->bytes<(2ULL<<20)?2ULL<<30:0));
     move_from=role_va(moving->physical);move_to=malloc(moving->bytes);assert(move_to);
     target_tier=tier;moving_committed=false;moving_ready=false;*out=++next_move;return 0;
 }
@@ -74,7 +75,7 @@ int mos_role_gpu_poll(u64 ticket) {
 }
 int mos_role_gpu_move_copy(u64 ticket,u64 *from,u64 *to,u64 *bytes) {
     assert(ticket==next_move && moving_ready && !moving_committed);
-    *from=moving->va;*to=channel_model->move_va;*bytes=moving->bytes;return 0;
+    *from=moving->va;*to=channel_model->move_alias;*bytes=moving->bytes;return 0;
 }
 int mos_role_gpu_move_commit(u64 ticket) {
     assert(ticket==next_move && !channel_model->pending && completion);
@@ -96,7 +97,7 @@ static u8 *copy_address(u64 va,u32 bytes) {
     }
     struct source_object *guard=&channel_model->move_guard;
     if(va>=guard->va && va-guard->va<=guard->bytes && bytes<=guard->bytes-(va-guard->va))return (u8 *)role_va(guard->physical)+va-guard->va;
-    if(va>=channel_model->move_va && va-channel_model->move_va<=moving->bytes && bytes<=moving->bytes-(va-channel_model->move_va))return move_to+va-channel_model->move_va;
+    if(va>=channel_model->move_alias && va-channel_model->move_alias<=moving->bytes && bytes<=moving->bytes-(va-channel_model->move_alias))return move_to+va-channel_model->move_alias;
     assert(va>=moving->va && va-moving->va<=moving->bytes && bytes<=moving->bytes-(va-moving->va));
     return (moving_committed?move_to:move_from)+va-moving->va;
 }

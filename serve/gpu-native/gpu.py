@@ -382,9 +382,12 @@ def placement_cycle(vm, case, directory, request, *, autonomous=False):
     restored = wait('ready')
     if not restored['admission_open']:
         raise AssertionError('Activation did not reopen admission')
+    # The page-table writer deliberately retains private directory objects
+    # (Kind::Program). Program residency is checked by the complete fenced
+    # inventory, not an equality that would reject newly retained directories.
     for tier in ('ram', 'vram'):
-        if restored['bytes'][tier] != before['bytes'][tier]:
-            raise AssertionError('Activation did not restore object capacity')
+        if restored['bytes'][tier][:2] != before['bytes'][tier][:2]:
+            raise AssertionError('Activation did not restore tensor/KV capacity')
     last = request(vm.host, case, observed_path=directory / 'placement-after-observed.json')
     result = dict(pass_=True, autonomous_progress=True if autonomous else None, tensor_bytes_moved_each_way=moved, before=before,
                   retained=parked, restored=restored, exact_before=first, exact_after=last,

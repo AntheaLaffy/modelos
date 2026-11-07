@@ -60,11 +60,14 @@ static int source_move_next(struct source_instance *model) {
         if(!o->allocated || o->tier==tier)continue;
         if(!o->mapped || !model->move_guard.mapped ||
            !model->move_va || !o->bytes || o->bytes>2ULL<<30)return -EINVAL;
-        u64 ticket;
-        int rc=mos_role_gpu_move_post(o->map,tier,model->move_va,&ticket);
+        /* Small program mappings retain their4KiB directory after retirement.
+         * Keep them outside the2GiB large-object alias: its2MiB leaf slots
+         * cannot later reuse a retained small-leaf directory. */
+        u64 alias=model->move_va+(o->bytes<(2ULL<<20)?2ULL<<30:0),ticket;
+        int rc=mos_role_gpu_move_post(o->map,tier,alias,&ticket);
         if(rc)return rc;
         o->map=ticket;
-        model->move_ticket=ticket;model->move_stage=1;
+        model->move_alias=alias;model->move_ticket=ticket;model->move_stage=1;
         model->move_index=i;model->move_tier=tier;
         model->move_bytes=o->bytes;model->move_started=role_now_ns();
         memset(role_va(model->move_guard.physical),0xa5,model->move_guard.bytes);
@@ -85,7 +88,7 @@ static int source_move_poll(struct source_instance *model) {
         rc=mos_role_gpu_poll(model->move_ticket);if(rc!=1)return rc;
         u64 source,destination,bytes;
         rc=mos_role_gpu_move_copy(model->move_ticket,&source,&destination,&bytes);if(rc)return rc;
-        if(source!=o->va || destination!=model->move_va || bytes!=o->bytes || bytes<4096 || bytes>~0U)return -EINVAL;
+        if(source!=o->va || destination!=model->move_alias || bytes!=o->bytes || bytes<4096 || bytes>~0U)return -EINVAL;
         rc=source_reset_stream(model);if(rc)return rc;
         /* Copy independent boundary samples from the still-live old mapping,
          * then all bytes into the reserved destination on the same CAB5. */

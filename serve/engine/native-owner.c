@@ -12,6 +12,7 @@
 #define SOURCE_FRAMES 512U
 #define SOURCE_FRAME_BYTES 4096U
 #define SOURCE_COMMAND_BYTES 65536U
+#define SOURCE_COPY_ALIAS_BYTES ((2ULL<<30)+(2ULL<<20))
 #define SOURCE_ROWS 8192U
 #define SOURCE_KV_SLOTS 16385U
 #ifdef MOS_CAPTURED_KV_SLOTS
@@ -50,7 +51,7 @@ struct source_instance {
     u64 lease,next_va,ticket;
     u64 va_lease,va_base,va_bytes;
     struct source_object weights,kv,scratch,frames,frame_input,metadata,image,local,move_guard,staging;
-    u64 move_va,move_ticket,move_bytes,move_started;
+    u64 move_va,move_alias,move_ticket,move_bytes,move_started;
     u32 move_stage,move_index,move_tier,wanted_tier;
     struct mos_native_local local_storage;
     struct source_program program[SOURCE_KERNELS+1];
@@ -361,7 +362,7 @@ static int source_va_add(u64 *total,u64 bytes) {
 }
 static int source_reserve_addresses(struct source_instance *model,size_t *staging_bytes) {
     if(model->va_lease)return -EBUSY;
-    u64 total=2ULL<<30;int rc;
+    u64 total=SOURCE_COPY_ALIAS_BYTES;int rc;
     *staging_bytes=0;
     for(unsigned i=0;i<model->input->program_count;i++) {
         const struct mos_native_program_source *input=&model->input->programs[i];size_t bytes;
@@ -394,7 +395,7 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
         int put=mos_role_gpu_va_release(ticket);return put?put:-EINVAL;
     }
     model->va_lease=ticket;model->va_base=base;model->va_bytes=total;
-    model->next_va=base;model->move_va=base+total-(2ULL<<30);
+    model->next_va=base;model->move_va=base+total-SOURCE_COPY_ALIAS_BYTES;
     pr_info("M5_NATIVE_VA_RESERVED ticket=%llu base=%llx bytes=%llu copy_alias=%llx\n",ticket,base,total,model->move_va);
     return 0;
 }
