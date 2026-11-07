@@ -418,8 +418,8 @@ static void adjacent_compute_dependencies(void) {
     compute_mock=true;chained=0;reused_qmd=0;
     assert(source_emit(model,&kernel)==0 && model->words==14 && model->release==1);
     assert(source_emit(model,&kernel)==0 && model->words==14 && model->release==2 && chained==1);
-    u32 *first=(void *)(source_frame(model,0)+2048),*second=(void *)(source_frame(model,1)+2048);
-    assert(!(first[9]&1) && first[12]==(model->frames.va+SOURCE_FRAME_BYTES+2048)>>8 && second[9]&1);
+    u32 *first=source_frame_qmd(model,0),*second=source_frame_qmd(model,1);
+    assert(!(first[9]&1) && first[12]==(model->frames.va+source_qmd_offset(1))>>8 && second[9]&1);
     assert((first[19]>>16&3)==1 && (second[19]>>16&3)==3);
     assert(first[14]&(1U<<28));assert(!(second[14]&(1U<<28)));
     assert(first[14]&(1U<<29));assert(!(second[14]&(1U<<29)));
@@ -447,18 +447,18 @@ static void adjacent_compute_dependencies(void) {
         assert(source_reset_stream(model)==0);
         kernel.role=role;assert(source_emit(model,&kernel)==0 && model->chain_system==(bool)i);
         kernel.role=0;assert(source_emit(model,&kernel)==0);
-        assert((((u32 *)(source_frame(model,1)+2048))[19]>>16&3)==(i?1:3));
+        assert(((source_frame_qmd(model,1))[19]>>16&3)==(i?1:3));
     }
     /* Profiling uses its own second release; release0/dependencies stay real.
      * Missing/out-of-order/stale records must reject the whole diagnostic Step. */
     assert(source_reset_stream(model)==0);model->profile_step=true;model->profile_roles=true;
     assert(source_emit(model,&kernel)==0 && source_emit(model,&kernel)==0);
-    first=(void *)(source_frame(model,0)+2048);second=(void *)(source_frame(model,1)+2048);
+    first=source_frame_qmd(model,0);second=source_frame_qmd(model,1);
     assert(!(first[9]&1) && (second[9]&1));
     assert((first[9]>>16&15)==9 && (second[9]>>16&15)==9);
-    assert((((u64)first[25]<<32)|first[24])==model->frame_input.va+SOURCE_PROFILE_OFFSET);
+    assert((((u64)first[25]<<32)|first[24])==model->frame_input.va+source_qmd_offset(0)+SOURCE_PROFILE_OFFSET);
     assert(first[26]==1 && second[26]==2);
-    u32 *r0=(void *)(source_frame(model,0)+SOURCE_PROFILE_OFFSET),*r1=(void *)(source_frame(model,1)+SOURCE_PROFILE_OFFSET);
+    u32 *r0=(void *)((u8 *)source_frame_qmd(model,0)+SOURCE_PROFILE_OFFSET),*r1=(void *)((u8 *)source_frame_qmd(model,1)+SOURCE_PROFILE_OFFSET);
     assert(!r0[0] && !r1[0]);model->gpu_start=100;
     r0[0]=1;r0[2]=110;r1[0]=2;r1[2]=130;
     source_profile_collect(model,140);
@@ -470,7 +470,7 @@ static void adjacent_compute_dependencies(void) {
     assert(model->role_invalid==3 && model->role_steps==1);
     source_profile_control(model,1);assert(!model->role_steps && !model->role_invalid && !model->role_count[0] && !model->role_ns[0]);
     model->profile_step=false;model->profile_roles=false;assert(source_reset_stream(model)==0 && source_emit(model,&kernel)==0);
-    assert(!(((u32 *)(source_frame(model,0)+2048))[9]>>16));
+    assert(!((source_frame_qmd(model,0))[9]>>16));
     compute_mock=false;copy_count=0;
     free(role_va(model->scratch.physical));free(role_va(model->metadata.physical));free(role_va(model->frames.physical));
     free(role_va(model->frame_input.physical));free(model);
@@ -492,7 +492,7 @@ static void prepared_compute_reuse(void) {
     assert(source_emit(model,&kernel)==0 && source_emit(model,&kernel)==0);
     source_compute_cache_save(model,&f,pw,po,pr);assert(model->compiled.valid);
     unsigned end_words=model->words,end_release=model->release;
-    u32 cpu_qmd[96];memcpy(cpu_qmd,source_frame(model,0)+2048,sizeof(cpu_qmd));
+    u32 cpu_qmd[96];memcpy(cpu_qmd,source_frame_qmd(model,0),sizeof(cpu_qmd));
     memset(role_va(model->frames.physical),0xa5,model->frames.bytes);
     assert(source_reset_stream(model)==0);input.copy_bytes=16;assert(source_emit(model,&input)==0);
     source_commands(model)[8]=16; /* Current prefix length, not the retained prefix. */
@@ -500,7 +500,7 @@ static void prepared_compute_reuse(void) {
     assert(source_compute_cache_reuse(model,&f));
     assert(source_commands(model)[8]==16 && *(u32 *)role_va(model->metadata.physical)==77);
     assert(model->words==end_words && model->release==end_release && model->frames_used==2);
-    assert(!memcmp(cpu_qmd,source_frame(model,0)+2048,sizeof(cpu_qmd)));
+    assert(!memcmp(cpu_qmd,source_frame_qmd(model,0),sizeof(cpu_qmd)));
     assert(!memcmp(source_commands(model)+pw,model->compiled.push,model->compiled.words*4));
     assert(source_reset_stream(model)==0 && source_emit(model,&input)==0);
     f.head+=64;assert(!source_compute_cache_reuse(model,&f));f=model->forward;
@@ -508,7 +508,7 @@ static void prepared_compute_reuse(void) {
     assert(source_emit(model,&input)==0 && !source_compute_cache_reuse(model,&f));
     assert(source_reset_stream(model)==0 && source_emit(model,&input)==0);
     model->profiling=true;assert(!source_compute_cache_reuse(model,&f));model->profiling=false;
-    assert(source_emit(model,&kernel)==0 && !model->compiled.valid);
+    assert(source_emit(model,&kernel)==0 && !model->compiled.valid && !model->frame_constants_ready);
     struct mos_native_model_op write={.kind=2,.destination=model->metadata.va,.copy_bytes=4,.parameters={1,2,3,4}};
     assert(source_emit(model,&write)==0 && model->round_cpu_write);
     source_compute_cache_save(model,&f,pw,po,pr);assert(!model->compiled.valid);
@@ -682,7 +682,8 @@ int main(void) {
     assert(source_emit(&source_model,&metadata)==-EINVAL);source_model.pending=false;
     /* Uploaded frames must precede the original stream and be held behind
      * their own non-stale acquire. A host mock proves ownership/order only. */
-    memset(source_frame(&source_model,0),0x5a,SOURCE_FRAME_BYTES);
+    memset(source_frame(&source_model,0),0x5a,SOURCE_CONSTANT_BYTES);
+    memset(source_frame_qmd(&source_model,0),0x6b,SOURCE_QMD_BYTES);
     struct mos_native_model_op final={.kind=1,.source=0x4200000000,.destination=0x4300000000,.copy_bytes=8};
     assert(source_take_channel(&source_model)==0 && source_emit(&source_model,&final)==0);
     source_model.frames_used=SOURCE_FRAMES+1;
@@ -692,11 +693,25 @@ int main(void) {
     assert(source_commands(&source_model)[0]==2 && source_commands(&source_model)[17]==0x20050017 &&
            source_commands(&source_model)[18]==~0U && source_commands(&source_model)[23]==1);
     assert(copies[1].source==source_model.frame_input.va &&
-           copies[1].destination==source_model.frames.va && copies[1].bytes==SOURCE_FRAME_BYTES);
+           copies[1].destination==source_model.frames.va && copies[1].bytes==source_qmd_offset(1));
     assert(source_post(&source_model)==0);completion=1;assert(source_poll_stream(&source_model)==1);
-    assert(!memcmp(role_va(source_model.frames.physical),source_frame(&source_model,0),SOURCE_FRAME_BYTES));
+    assert(!memcmp(role_va(source_model.frames.physical),source_frame(&source_model,0),source_qmd_offset(1)));
+    assert(source_model.frame_constants_ready && !source_model.frame_upload_pending);
+    assert(source_reset_stream(&source_model)==0);
+    source_model.compiled.valid=true; /* Identical prepared bindings. */
+    memset(role_va(source_model.frames.physical+source_qmd_offset(0)),0xa5,SOURCE_QMD_BYTES);
+    memset(source_frame(&source_model,0),0x7c,SOURCE_CONSTANT_BYTES); /* Not uploaded on a hit. */
+    assert(source_emit(&source_model,&final)==0);source_model.frames_used=1;
+    assert(source_upload_frames(&source_model)==0 && copies[3].bytes==SOURCE_QMD_BYTES);
+    assert(copies[3].source==source_model.frame_input.va+SOURCE_QMD_OFFSET &&
+           copies[3].destination==source_model.frames.va+SOURCE_QMD_OFFSET);
+    assert(source_post(&source_model)==0);assert(source_poll_stream(&source_model)==1);
+    assert(*(u8 *)role_va(source_model.frames.physical)==0x5a);
+    assert(!memcmp(role_va(source_model.frames.physical+source_qmd_offset(0)),
+                   source_frame_qmd(&source_model,0),SOURCE_QMD_BYTES));
     assert(source_drop_channel(&source_model)==0 && source_reset_stream(&source_model)==0);
-    posts=0;completion=0;
+    source_model.compiled.valid=false;
+    posts=0;completion=0;copy_count=0;
     struct mos_work w={.handle={.slot=0},.request=1,.count=3};uint32_t prompt[]={10,20,30},out[1];
     assert(source_reserve(&source_model,&w,prompt)==0);assert(source_reserve(&source_model,&w,prompt)==-EINVAL);
     assert(source_model.reserved_slots==130);

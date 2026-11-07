@@ -11,8 +11,11 @@
 #define SOURCE_KERNELS 28U
 #define SOURCE_FRAMES 512U
 #define SOURCE_FRAME_BYTES 2560U
-#define SOURCE_PROFILE_OFFSET (2048U+96U*4U)
-static_assert(SOURCE_PROFILE_OFFSET+16<=SOURCE_FRAME_BYTES,"frame staging extents");
+#define SOURCE_CONSTANT_BYTES 2048U
+#define SOURCE_QMD_BYTES (SOURCE_FRAME_BYTES-SOURCE_CONSTANT_BYTES)
+#define SOURCE_QMD_OFFSET (SOURCE_FRAMES*SOURCE_CONSTANT_BYTES)
+#define SOURCE_PROFILE_OFFSET (96U*4U)
+static_assert(SOURCE_QMD_BYTES==512 && SOURCE_PROFILE_OFFSET+16<=SOURCE_QMD_BYTES,"frame staging extents");
 #define SOURCE_COMMAND_BYTES 65536U
 /* Each retained leaf type needs its own object-sized copy interval. A large
  * object can still use4KiB leaves when producer directories already exist. */
@@ -101,6 +104,7 @@ struct source_instance {
     struct mos_native_forward forward;
     unsigned frames_used,words,ops,quantum,count,chain_frame;
     bool chainable,chain_system,round_cpu_write;
+    bool frame_constants_ready,frame_upload_pending;
     struct source_compute_cache compiled;
     u32 release;
     u32 last[64],owners[64],positions[64],prompt[64][1024],slot[64][SOURCE_SEQUENCE];
@@ -209,8 +213,14 @@ static int source_alloc(struct source_instance *model,struct source_object *o,u3
     if(!tier)memset(role_va(o->physical),0,o->bytes);
     return 0;
 }
-static u8 *source_frame(struct source_instance *model,unsigned index) {return role_va(model->frame_input.physical+(u64)index*SOURCE_FRAME_BYTES);}
-static u32 *source_commands(struct source_instance *model) {return (void *)source_frame(model,SOURCE_FRAMES);}
+/* CB0 is immutable across an identical prepared Step. QMDs are hardware
+ * owned after submission and must always be restored from CPU input. Keep
+ * these sections contiguous in the same allocation so reuse uploads only
+ * QMDs, without new mappings, objects or a different native serving path. */
+static u8 *source_frame(struct source_instance *model,unsigned index) {return role_va(model->frame_input.physical+(u64)index*SOURCE_CONSTANT_BYTES);}
+static u64 source_qmd_offset(unsigned index) {return SOURCE_QMD_OFFSET+(u64)index*SOURCE_QMD_BYTES;}
+static u32 *source_frame_qmd(struct source_instance *model,unsigned index) {return role_va(model->frame_input.physical+source_qmd_offset(index));}
+static u32 *source_commands(struct source_instance *model) {return role_va(model->frame_input.physical+(u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES);}
 static u64 source_signal_va(struct source_instance *model) {return model->frame_input.va+(u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES;}
 static u32 *source_signal(struct source_instance *model) {return role_va(model->frame_input.physical+(u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES+SOURCE_COMMAND_BYTES);}
 /* QMDv5 RELEASE1 four-word timestamp; official clcec0qmd.h indexed
@@ -218,8 +228,8 @@ static u32 *source_signal(struct source_instance *model) {return role_va(model->
  * The normal release0/dependent links and final completion stay unchanged.
  * This extra SYS release exists only in untimed diagnostic Steps. */
 static void source_profile_qmd(struct source_instance *model,unsigned frame,unsigned role,u32 *qmd) {
-    u64 va=model->frame_input.va+(u64)frame*SOURCE_FRAME_BYTES+SOURCE_PROFILE_OFFSET;
-    memset(source_frame(model,frame)+SOURCE_PROFILE_OFFSET,0,16);
+    u64 va=model->frame_input.va+source_qmd_offset(frame)+SOURCE_PROFILE_OFFSET;
+    memset((u8 *)source_frame_qmd(model,frame)+SOURCE_PROFILE_OFFSET,0,16);
     qmd[9]|=(1U<<16)|(1U<<19); /* enable1, FOUR_WORDS=0, FE_SYSMEMBAR=1 */
     qmd[24]=va;qmd[25]=va>>32;qmd[26]=frame+1;qmd[27]=0;
     model->profile_role[frame]=role;
@@ -230,7 +240,7 @@ static void source_profile_collect(struct source_instance *model,u64 finish) {
     /* Reject the entire Step on stale/missing/reordered/out-of-range records,
      * so an absent timestamp cannot look like an inexpensive kernel class. */
     for(unsigned i=0;i<model->frames_used;i++) {
-        const u32 *r=(void *)(source_frame(model,i)+SOURCE_PROFILE_OFFSET);
+        const u32 *r=(void *)((u8 *)source_frame_qmd(model,i)+SOURCE_PROFILE_OFFSET);
         u64 stamp=((u64)r[3]<<32)|r[2];
         if(r[0]!=i+1 || r[1] || stamp<=previous || stamp>finish ||
            model->profile_role[i]>=SOURCE_KERNELS)goto invalid;
@@ -238,7 +248,7 @@ static void source_profile_collect(struct source_instance *model,u64 finish) {
     }
     previous=model->gpu_start;
     for(unsigned i=0;i<model->frames_used;i++) {
-        const u32 *r=(void *)(source_frame(model,i)+SOURCE_PROFILE_OFFSET);
+        const u32 *r=(void *)((u8 *)source_frame_qmd(model,i)+SOURCE_PROFILE_OFFSET);
         u64 stamp=((u64)r[3]<<32)|r[2];unsigned role=model->profile_role[i];
         model->role_ns[role]+=stamp-previous;model->role_count[role]++;previous=stamp;
     }
@@ -261,7 +271,7 @@ static void source_profile_control(struct source_instance *model,u32 op) {
 static int source_reset_stream(struct source_instance *model) {
     if(model->pending)return -EBUSY;
     model->frames_used=model->words=model->ops=model->release=0;
-    model->chainable=model->round_cpu_write=false;return 0;
+    model->chainable=model->round_cpu_write=model->frame_upload_pending=false;return 0;
 }
 /* Entry resources/programs/nonzero constant banks are immutable per loaded
  * Instance. Cache only kernel geometry, not arguments or a Step graph.
@@ -310,8 +320,9 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
         if(!program->ready || op->parameter_bytes!=program->entry.parameter_bytes ||
            program->entry.constant0_bytes>2048)return -EINVAL;
         unsigned frame=model->frames_used;
-        u8 *bank=source_frame(model,frame);u64 bank_va=model->frames.va+(u64)frame*SOURCE_FRAME_BYTES;
-        model->compiled.valid=false; /* Fresh kernels replace retained CPU frames. */
+        u8 *bank=source_frame(model,frame);u64 bank_va=model->frames.va+(u64)frame*SOURCE_CONSTANT_BYTES;
+        u32 *qmd=source_frame_qmd(model,frame);u64 qmd_va=model->frames.va+source_qmd_offset(frame);
+        model->compiled.valid=false;model->frame_constants_ready=false; /* Fresh bindings require a full upload. */
         memcpy(bank,program->bank,program->entry.constant0_bytes);
         struct mos_native_prepared p;
         rc=mos_native_rebind(&program->entry,bank_va,bank,2048,op->parameters,op->parameter_bytes,&model->windows,&p);
@@ -322,20 +333,20 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
         memcpy(l.constants,p.constants,sizeof(l.constants));memcpy(l.grid,op->grid,sizeof(l.grid));memcpy(l.block,op->block,sizeof(l.block));
         if(l.local_bytes) {
             if(!model->local.allocated || !model->local.mapped)return -EINVAL;
-            rc=mos_native_qmd_with_local(&l,&model->local_storage,(u32 *)(bank+2048),bank,2048);if(rc)return rc;
+            rc=mos_native_qmd_with_local(&l,&model->local_storage,qmd,bank,2048);if(rc)return rc;
             /* Bind the same pinned arena after earlier dependencies complete. */
             push[cursor++]=0x20012000;push[cursor++]=0xcec0;
             rc=mos_native_local_pushbuffer(&model->local_storage,push+cursor);if(rc)return rc;cursor+=7;
-        } else {rc=source_qmd(program,&l,(u32 *)(bank+2048),bank);if(rc)return rc;}
+        } else {rc=source_qmd(program,&l,qmd,bank);if(rc)return rc;}
         if(chain) {
             /* Completion schedules the adjacent consumer directly. The last
              * QMD still publishes the SYS release before any copy/CPU user.
              * Local-arena rebinds and every copy retain explicit root waits. */
-            rc=mos_native_chain_qmd((u32 *)(source_frame(model,model->chain_frame)+2048),
-                bank_va+2048,(u32 *)(bank+2048),model->chain_system);
+            rc=mos_native_chain_qmd(source_frame_qmd(model,model->chain_frame),
+                qmd_va,qmd,model->chain_system);
             if(rc)return rc;
         } else {
-            rc=mos_native_pushbuffer_with_windows(bank_va+2048,&model->windows,push+cursor);if(rc)return rc;
+            rc=mos_native_pushbuffer_with_windows(qmd_va,&model->windows,push+cursor);if(rc)return rc;
             cursor+=14;
         }
         /* Split metadata now writes GPU scratch; argmax still writes owner
@@ -343,7 +354,7 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
          * retain their original system ordering. */
         model->chain_system=op->role==MOS_NATIVE_ARGMAX_ROLE ||
             (op->role==MOS_NATIVE_KV_ROLE && model->kv.allocated && !model->kv.tier);
-        if(model->profile_roles)source_profile_qmd(model,frame,op->role,(u32 *)(bank+2048));
+        if(model->profile_roles)source_profile_qmd(model,frame,op->role,qmd);
         model->chain_frame=frame;model->chainable=!l.local_bytes;model->frames_used++;
     } else return -EINVAL;
     model->words=cursor;model->ops++;model->release=release;return 0;
@@ -364,28 +375,31 @@ static int source_emit(void *context,const struct mos_native_model_op *op) {
     }
     return rc;
 }
-/* CPU builds each round in coherent RAM. GPU QMD/constant reads use cached
- * VID instead of hundreds of fine-grained uncached SYS reads. One leading
- * copy and acquire orders all new frames before any launch in the same post.
+/* CPU builds in coherent RAM; GPU QMD/constant reads use cached VID.
+ * Fresh bindings upload both sections. An identical prepared Step retains
+ * read-only GPU CB0 and restores only the hardware-mutated QMD section.
+ * Actual completion must have qualified the preceding full upload. One
+ * leading copy/acquire still orders fresh QMDs before every launch.
  * MAX is outside the bounded per-round release sequence and differs from the
  * zero that channel.post writes before publication. It cannot be a stale match. */
 static int source_upload_frames(struct source_instance *model) {
     if(!model->frames_used)return 0;
-    u64 bytes=(u64)model->frames_used*SOURCE_FRAME_BYTES;
+    u64 offset=model->compiled.valid && model->frame_constants_ready?SOURCE_QMD_OFFSET:0;
+    u64 end=source_qmd_offset(model->frames_used),bytes=end-offset;
     if(model->pending || model->frames_used>SOURCE_FRAMES ||
        !model->frames.mapped || !model->frame_input.mapped ||
-       bytes>model->frames.bytes || bytes>model->frame_input.bytes ||
+       end>model->frames.bytes || end>model->frame_input.bytes ||
        !model->ops || model->release==~0U ||
        model->words>SOURCE_COMMAND_BYTES/4-23)return -EINVAL;
     u32 prefix[23];
-    struct mos_native_dma copy={model->frame_input.va,model->frames.va,
+    struct mos_native_dma copy={model->frame_input.va+offset,model->frames.va+offset,
         source_signal_va(model),bytes,~0U};
     int rc=mos_native_dma_pushbuffer(&copy,prefix);if(rc)return rc;
     rc=mos_native_acquire_pushbuffer(source_signal_va(model),~0U,prefix+17);if(rc)return rc;
     u32 *push=source_commands(model);
     memmove(push+23,push,model->words*4);
     memcpy(push,prefix,sizeof(prefix));
-    model->words+=23;model->ops++;
+    model->words+=23;model->ops++;model->frame_upload_pending=true;
     if(model->profile_step){model->times[11]+=bytes;model->times[12]++;}
     return 0;
 }
@@ -408,7 +422,11 @@ static int source_poll_stream(struct source_instance *model) {
     u64 begin=model->profile_step?role_now_ns():0;
     int rc=mos_native_poll(&model->channel,model->ticket);
     if(begin)model->times[7]+=role_now_ns()-begin;
-    if(rc==1)model->pending=false;
+    if(rc==1) {
+        model->pending=false;
+        if(model->frame_upload_pending)model->frame_constants_ready=true;
+        model->frame_upload_pending=false;
+    }
     return rc;
 }
 static int source_copy_sync(struct source_instance *model,u64 from,u64 to,u32 bytes) {
@@ -542,7 +560,7 @@ static int source_image_present(void) {
     int put=input->put(input->reader);return rc?rc:put?put:present;
 }
 static int source_program_load(struct source_instance *model,unsigned index,const struct mos_native_program_source *input,u64 fault) {
-    model->compiled.valid=false;
+    model->compiled.valid=false;model->frame_constants_ready=false;
     if(input->offset>model->input->bytes || input->bytes>model->input->bytes-input->offset)return -EINVAL;
     const u8 *elf=role_va(model->image.physical+input->offset);size_t bytes;
     int rc=mos_native_module_bytes(elf,input->bytes,&bytes);if(rc)return rc;
