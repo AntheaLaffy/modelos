@@ -11,9 +11,12 @@ static int graph_fail(struct mos_strata_graph *g,int rc)
  else g->state=MOS_GRAPH_FAILED;
  return g->result;
 }
+static mos_u64 graph_fence_value(const struct mos_strata_graph_fence *f)
+{return f->width==4?__atomic_load_n((const volatile mos_u32 *)f->cpu,__ATOMIC_ACQUIRE):
+    __atomic_load_n((const volatile mos_u64 *)f->cpu,__ATOMIC_ACQUIRE);}
 GRAPH_API int mos_strata_graph_start(struct mos_strata_graph *g,const struct mos_strata_graph_binding *b)
 {
- if(!g||!b||!b->submissions||!b->count||b->cpu.layers!=48||!b->cpu.rows||b->cpu.rows>8)return -22;
+ if(!g||!b||!b->submissions||!b->count||!b->fences||!b->fence_count||b->cpu.layers!=48||!b->cpu.rows||b->cpu.rows>8)return -22;
  if(g->state!=MOS_GRAPH_IDLE)return -16;
  mos_u32 work=0;
  for(mos_u32 n=0;n<b->count;n++){
@@ -24,6 +27,17 @@ GRAPH_API int mos_strata_graph_start(struct mos_strata_graph *g,const struct mos
   work|=s->work;
  }
  if(!work)return -22;
+ for(mos_u32 n=0;n<b->fence_count;n++){
+  const struct mos_strata_graph_fence *f=b->fences+n;
+  unsigned long address=(unsigned long)f->cpu;
+  if(!address||(f->width!=4&&f->width!=8)||(address&(f->width-1))||
+     address>~0UL-f->width||(f->width==4&&f->value>0xffffffffULL))return -22;
+  for(mos_u32 k=0;k<b->count;k++){
+   unsigned long release=(unsigned long)b->submissions[k].release;
+   if(release<=~0UL-4&&address<release+4&&release<address+f->width)return -22;
+  }
+  if(graph_fence_value(f)==f->value)return -84;
+ }
  struct mos_strata_window window={0};
  int rc=mos_strata_window_start(&window,&b->cpu);if(rc)return rc;
  *g=(struct mos_strata_graph){.binding=*b,.window=window,.state=MOS_GRAPH_POST};return 0;
@@ -41,6 +55,11 @@ GRAPH_API int mos_strata_graph_poll(struct mos_strata_graph *g)
  }
  if(g->cursor==g->binding.count){
   if(!g->cpu_complete)return 0;
+  if(g->fence_cursor<g->binding.fence_count){
+   const struct mos_strata_graph_fence *f=g->binding.fences+g->fence_cursor;
+   if(graph_fence_value(f)!=f->value)return 0;
+   g->fence_cursor++;return 0;
+  }
   g->state=MOS_GRAPH_COMPLETE;return 1;
  }
  const struct mos_strata_graph_submission *s=g->binding.submissions+g->cursor;

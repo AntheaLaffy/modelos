@@ -11,6 +11,9 @@ static int (*cpu_task)(void *,mos_u32);
 static void *cpu_context;
 static mos_u64 cpu_ticket;
 static struct mos_strata_graph_submission submissions[2];
+static mos_u32 model_tail;
+static mos_u64 model_tail64;
+static struct mos_strata_graph_fence fences[2];
 int mos_native_post(struct mos_native_channel *c,mos_u64 push,mos_u32 n,mos_u32 *r,mos_u32 v,mos_u64 *t)
 {
  assert(c&&push&&n&&r&&v&&!pending);*t=0;
@@ -47,13 +50,15 @@ static int inputs(void *p,mos_u32 layer){assert(p&&layer==puts);return 0;}
 static int ready(void *p,mos_u32 layer){assert(p&&layer==puts);borrowed=1;return 1;}
 static int put(void *p,mos_u32 layer){assert(p&&layer==puts&&borrowed&&!cpu_ticket);borrowed=0;puts++;return 0;}
 static void reset(void)
-{memset((void *)words,0,sizeof(words));pending=cpu_ticket=0;posts=polls=computes=puts=0;busy=post_error=poll_error=cpu_error=borrowed=tail_delay=early_tail=0;}
+{memset((void *)words,0,sizeof(words));pending=cpu_ticket=0;posts=polls=computes=puts=0;busy=post_error=poll_error=cpu_error=borrowed=tail_delay=early_tail=0;model_tail=model_tail64=0;}
 static struct mos_strata_graph_binding binding(void)
 {
  static float data;static int ids;static mos_u32 releases[2];
  submissions[0]=(struct mos_strata_graph_submission){(void *)1,4096,8,releases,1,0};
  submissions[1]=(struct mos_strata_graph_submission){(void *)2,8192,8,releases+1,2,1};
- return (struct mos_strata_graph_binding){submissions,2,{
+ fences[0]=(struct mos_strata_graph_fence){&model_tail,9,4};
+ fences[1]=(struct mos_strata_graph_fence){&model_tail64,11,8};
+ return (struct mos_strata_graph_binding){submissions,2,fences,2,{
   .dispatch=(void *)1,.seq=words,.flag=words+1,.a=words+2,.b=words+3,
   .input=&data,.ids=&ids,.output=&data,.layers=48,.rows=1,.owner=&data,
   .bind=bind,.inputs_post=inputs,.inputs_poll=ready,.inputs_put=put}};
@@ -62,6 +67,10 @@ int main(void)
 {
  reset();struct mos_strata_graph g={0};struct mos_strata_graph_binding b=binding();
  struct mos_strata_graph_binding bad=b;bad.count=0;assert(mos_strata_graph_start(&g,&bad)==-22);
+ bad=b;bad.fence_count=0;assert(mos_strata_graph_start(&g,&bad)==-22);
+ model_tail=9;assert(mos_strata_graph_start(&g,&b)==-84);model_tail=0;
+ const volatile void *saved=fences[0].cpu;fences[0].cpu=submissions[1].release;
+ assert(mos_strata_graph_start(&g,&b)==-22);fences[0].cpu=saved;
  submissions[1].push=1ULL<<40;assert(mos_strata_graph_start(&g,&b)==-22);
  submissions[1].push=8192;submissions[1].words=1U<<21;assert(mos_strata_graph_start(&g,&b)==-22);
  submissions[1].words=8;
@@ -69,7 +78,12 @@ int main(void)
  busy=-11;tail_delay=3;assert(!mos_strata_graph_poll(&g)&&posts==0&&g.cursor==0);
  busy=-16;assert(!mos_strata_graph_poll(&g)&&posts==0&&g.cursor==0);
  assert(mos_strata_graph_retire(&g)==-16);
- int rc=0;for(unsigned i=0;i<2000&&!rc;i++)rc=mos_strata_graph_poll(&g);
+ int rc=0;for(unsigned i=0;i<2000&&(!g.cpu_complete||g.cursor<2);i++)assert(!mos_strata_graph_poll(&g));
+ assert(g.cpu_complete&&g.cursor==2&&!pending&&!cpu_ticket);
+ assert(!mos_strata_graph_poll(&g)&&mos_strata_graph_retire(&g)==-16);
+ model_tail=9;assert(!mos_strata_graph_poll(&g)&&g.fence_cursor==1);
+ assert(!mos_strata_graph_poll(&g)&&mos_strata_graph_retire(&g)==-16);
+ model_tail64=11;assert(!mos_strata_graph_poll(&g));rc=mos_strata_graph_poll(&g);
  assert(rc==1&&posts==2&&computes==48&&puts==48&&!pending&&!cpu_ticket&&!borrowed);
  assert(g.cpu_complete&&g.cursor==2&&words[1]==48);
  assert(!mos_strata_graph_retire(&g)&&g.state==MOS_GRAPH_IDLE);
@@ -78,7 +92,10 @@ int main(void)
  assert(!mos_strata_graph_start(&g,&b));
  while(g.cursor<2)assert(!mos_strata_graph_poll(&g));
  assert(!pending&&!g.cpu_complete&&mos_strata_graph_retire(&g)==-16);
- rc=0;for(unsigned i=0;i<2000&&!rc;i++)rc=mos_strata_graph_poll(&g);
+ rc=0;for(unsigned i=0;i<2000&&!rc;i++){
+  if(g.cpu_complete){model_tail=9;model_tail64=11;}
+  rc=mos_strata_graph_poll(&g);
+ }
  assert(rc==1&&computes==48&&puts==48&&!cpu_ticket&&!borrowed);
  assert(!mos_strata_graph_retire(&g));
  for(unsigned scenario=0;scenario<4;scenario++){

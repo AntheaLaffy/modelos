@@ -12,9 +12,19 @@ struct mos_strata_graph_submission {
  mos_u64 push;
  mos_u32 words,*release,value,work;
 };
+/* Independently observed MODEL graph releases, distinct from per-publication
+ * queue fences. Native post resets its release word; it must never overwrite
+ * these model-owned counters. Provider resets them only after a prior fence. */
+struct mos_strata_graph_fence {
+ const volatile void *cpu;
+ mos_u64 value;
+ mos_u32 width;
+};
 struct mos_strata_graph_binding {
  const struct mos_strata_graph_submission *submissions;
  mos_u32 count;
+ const struct mos_strata_graph_fence *fences;
+ mos_u32 fence_count;
  struct mos_strata_window_binding cpu;
 };
 enum mos_strata_graph_state {MOS_GRAPH_IDLE,MOS_GRAPH_POST,MOS_GRAPH_POLL,
@@ -24,7 +34,7 @@ struct mos_strata_graph {
  struct mos_strata_graph_binding binding;
  struct mos_strata_window window;
  mos_u64 ticket;
- mos_u32 cursor,window_live,cpu_complete;
+ mos_u32 cursor,window_live,cpu_complete,fence_cursor;
  enum mos_strata_graph_state state;
  int result,cpu_error,gpu_error;
 };
