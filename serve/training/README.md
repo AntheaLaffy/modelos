@@ -227,3 +227,12 @@ the existing `/workspaces/venvs/perf-sglang/bin/python`, inside the shared
 4 GiB admission; keep the build and suite launcher on the system Python.
 This is a host preparation failure, with no forward numerical result. Raw log:
 `/workspaces/uefi/training-lora-forward-r1.log`.
+
+Forward matrix r2 passes the complete CPU/GPU suite at Image and framework
+`ba9dd7df`: all 168 forward, 224 backward and 280 AdamW components are byte-exact
+with identical CUDA binaries and pass their predeclared PyTorch gates. Forward
+maximum absolute error is 0.00390625. Every forward output has actual compute/MMU
+retirement. Raw receipts:
+`/workspaces/modelos/jobs/uefi-training-lora-forward-{cpu,gpu}-r2/done.json`.
+This accepts the matrices only; LoRA scale/add, production forward integration,
+full backbone backward, the engine Job and eight native losses remain open.
