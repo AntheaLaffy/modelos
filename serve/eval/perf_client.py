@@ -218,7 +218,9 @@ try:
         import shutil
 
         shutil.copyfile(cfg["reference_corpus"], job / "reference-corpus.jsonl")
-    else:
+    elif cfg.get("open_shapes", [cfg.get("open_shape", "128/128")]):
+        # Closed-only interleaved turns already obtained their independent
+        # original-worker outputs above; do not generate an unused open pool.
         with (job / "reference-corpus.jsonl").open("w") as dest:
             for shape in ["128/128", "64/1", "512/1", "1024/1"]:
                 cases = pools[shape][:reference_cases]

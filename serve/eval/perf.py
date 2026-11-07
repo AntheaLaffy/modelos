@@ -98,7 +98,13 @@ def guest(job):
             cfg.get("reference_corpus") or cfg.get("replay") or cfg.get("replays")
         ):
             raise ValueError("ModelOS perf requires own original-worker reference_corpus")
-        config = dict(cfg, open_repeats=3, closed_repeats=5)
+        config = dict(cfg)
+        # A same-session interleaved pair may use one repeat per guest turn;
+        # the ordinary plan run retains five closed and three open repeats.
+        for name, default in (("open_repeats", 3), ("closed_repeats", 5)):
+            repeats = config.setdefault(name, default)
+            if type(repeats) is not int or repeats < 1:
+                raise ValueError("Perf repeat count must be a positive integer: " + name)
         if cfg["engine"] == "modelos" and not cfg.get("payload"):
             config.setdefault("gpu_paths", inputs["build"].get("gpu_paths", []))
         config.setdefault("open_shapes", ["128/128", "mixed"])
