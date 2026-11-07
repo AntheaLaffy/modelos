@@ -14,7 +14,7 @@ typedef uint64_t u64;
 #define __aligned(n) __attribute__((aligned(n)))
 #define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
 #define ALIGN(v,a) (((v)+(a)-1)&~((a)-1))
-#define pr_info(...) ((void)0)
+static void pr_info(const char *format,...){(void)format;}
 #include "serve/offload/moves.h"
 struct mos_object_id {u64 namespace;u32 slot,generation;};
 struct mos_strata_disk {int open;};
@@ -103,37 +103,37 @@ int main(void) {
         slots[i].allocated=true;native_planned[i]=true;
     }
     struct mos_object_id id={0};u64 bytes=0;
-    assert(role_model_image_acquire(0,&id,&bytes)==-EINVAL && !id.namespace && !bytes);
-    assert(role_model_image_restore_post(6)==-EINVAL && !opens);
-    assert(role_model_image_restore_post(5)==0);
+    assert(role_image_source_acquire(0,&id,&bytes)==-EINVAL && !id.namespace && !bytes);
+    assert(role_image_source_restore_post(6)==-EINVAL && !opens);
+    assert(role_image_source_restore_post(5)==0);
     assert(native_active_slot==5 && !reserves && disk.open && bound);
-    assert(role_model_image_restore_post(1)==-EBUSY);
-    assert(role_model_image_restore_poll(1)==-ESTALE && !polls);
-    assert(role_model_image_restore_poll(5)==0 && polls==1);
-    complete=true;assert(role_model_image_restore_poll(5)==1 && polls==2);
+    assert(role_image_source_restore_post(1)==-EBUSY);
+    assert(role_image_source_restore_poll(1)==-ESTALE && !polls);
+    assert(role_image_source_restore_poll(5)==0 && polls==1);
+    complete=true;assert(role_image_source_restore_poll(5)==1 && polls==2);
     assert(!disk.open && !native_planned[5] && native_planned[1]);
-    assert(role_model_image_acquire(5,&id,&bytes)==0 && id.slot==5 && bytes==24576);
-    assert(role_model_image_acquire(5,&id,&bytes)==-EBUSY && opens==1);
-    assert(role_model_image_put(1)==-EINVAL && !put_counts[5]);
-    assert(role_model_image_release(5)==-EBUSY && slots[5].held);
-    assert(role_model_image_put(5)==0 && put_counts[5]==1);
-    assert(role_model_image_release(5)==0 && !slots[5].allocated && slots[1].allocated);
+    assert(role_image_source_acquire(5,&id,&bytes)==0 && id.slot==5 && bytes==24576);
+    assert(role_image_source_acquire(5,&id,&bytes)==-EBUSY && opens==1);
+    assert(role_image_source_put(1)==-EINVAL && !put_counts[5]);
+    assert(role_image_source_release(5)==-EBUSY && slots[5].held);
+    assert(role_image_source_put(5)==0 && put_counts[5]==1);
+    assert(role_image_source_release(5)==0 && !slots[5].allocated && slots[1].allocated);
     /* Only this Image owns the terminal result if unbind must be retried. */
     assert(role_gpu_image_restore_post()==0);unbind_broken=true;
     assert(role_gpu_image_restore_poll()==-EIO && native_result==1 && disk.open && bound);
     unsigned terminal_polls=polls;
-    assert(role_model_image_restore_poll(5)==-ESTALE && polls==terminal_polls);
-    assert(role_model_image_restore_post(5)==-EBUSY);
+    assert(role_image_source_restore_poll(5)==-ESTALE && polls==terminal_polls);
+    assert(role_image_source_restore_post(5)==-EBUSY);
     unbind_broken=false;assert(role_gpu_image_restore_poll()==1 && polls==terminal_polls);
     assert(role_gpu_image_acquire(&id,&bytes)==0 && id.slot==1 && !slots[5].held);
     assert(role_gpu_image_put()==0 && role_gpu_image_release()==0);
     /* A rejected post retains only its own reserved destination for retry. */
-    post_error=-ENOSPC;assert(role_model_image_restore_post(5)==-ENOSPC);
+    post_error=-ENOSPC;assert(role_image_source_restore_post(5)==-ENOSPC);
     assert(reserves==1 && native_planned[5] && !native_disk && !bound);
-    post_error=0;assert(role_model_image_restore_post(5)==0 && reserves==1);
-    crc_broken=true;assert(role_model_image_restore_poll(5)==-EIO && !slots[5].resident);
+    post_error=0;assert(role_image_source_restore_post(5)==0 && reserves==1);
+    crc_broken=true;assert(role_image_source_restore_poll(5)==-EIO && !slots[5].resident);
     assert(!native_disk && !slots[1].allocated && slots[5].allocated);
-    assert(role_model_image_release(5)==0 && !slots[5].allocated);
+    assert(role_image_source_release(5)==0 && !slots[5].allocated);
     assert(opens==closes);
     puts("IMAGE_SOURCE_HOST_PASS selected Image slots, foreign completion rejection, borrower isolation and terminal unbind retry; no GPU arithmetic");
 }

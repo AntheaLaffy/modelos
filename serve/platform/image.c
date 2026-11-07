@@ -118,7 +118,7 @@ static int native_image_crc(void *context,mos_u32 first) {
 static bool native_source_slot(u32 slot) {
     return slot<image.segments && image.segment[slot].kind==6;
 }
-int role_model_image_restore_post(u32 slot) {
+int role_image_source_restore_post(u32 slot) {
     if(!native_source_slot(slot))return -EINVAL;
     if(native_disk)return -EBUSY;
     u64 address,bytes;
@@ -147,7 +147,7 @@ close:
     mos_strata_disk_close(native_disk);native_disk=NULL;
     native_active_slot=-1;native_result=0;return rc;
 }
-int role_model_image_restore_poll(u32 slot) {
+int role_image_source_restore_poll(u32 slot) {
     if(!native_source_slot(slot) || !native_disk || native_active_slot!=(int)slot)return -ESTALE;
     if(!native_result) {
         native_result=mos_offload_image_poll();if(!native_result)return 0;
@@ -158,12 +158,11 @@ int role_model_image_restore_poll(u32 slot) {
     if(mos_offload_image_unbind())return -EIO;
     mos_strata_disk_close(native_disk);native_disk=NULL;
     native_active_slot=-1;native_result=0;
-    if(rc>0)pr_info("ROLE_NATIVE_IMAGE_RESTORE_PASS slot=%u source_bytes=%llu move_ops=1 crc_cpu_ops=1 fenced=1
-",
+    if(rc>0)pr_info("ROLE_NATIVE_IMAGE_RESTORE_PASS slot=%u source_bytes=%llu move_ops=1 crc_cpu_ops=1 fenced=1\n",
                    slot,image.segment[slot].bytes);
     return rc;
 }
-int role_model_image_acquire(u32 slot,struct mos_object_id *object,u64 *bytes) {
+int role_image_source_acquire(u32 slot,struct mos_object_id *object,u64 *bytes) {
     if(!native_source_slot(slot) || !object || !bytes)return -EINVAL;
     int rc=role_gpu_image_wait();if(rc)return rc;
     rc=mos_offload_image_acquire(slot,object);
@@ -171,51 +170,50 @@ int role_model_image_acquire(u32 slot,struct mos_object_id *object,u64 *bytes) {
         /* Another borrower is not permission to overwrite resident bytes. */
         u64 address,capacity;
         if(!mos_offload_image_location(slot,&address,&capacity))return rc;
-        rc=role_model_image_restore_post(slot);if(rc)return rc;
-        do {rc=role_model_image_restore_poll(slot);if(!rc)role_pause();} while(!rc);
+        rc=role_image_source_restore_post(slot);if(rc)return rc;
+        do {rc=role_image_source_restore_poll(slot);if(!rc)role_pause();} while(!rc);
         if(rc<0)return rc;
         rc=mos_offload_image_acquire(slot,object);
     }
     if(!rc)*bytes=image.segment[slot].bytes;
     return rc;
 }
-int role_model_image_put(u32 slot) {
+int role_image_source_put(u32 slot) {
     return native_source_slot(slot)?mos_offload_image_put(slot):-EINVAL;
 }
-int role_model_image_release(u32 slot) {
+int role_image_source_release(u32 slot) {
     if(!native_source_slot(slot))return -EINVAL;
     if(native_disk || native_planned[slot])return -EBUSY;
     u64 before=mos_role_memory_free_bytes();
     int rc=mos_offload_image_release(slot);if(rc)return rc;
     u64 freed=mos_role_memory_free_bytes()-before;
     if(freed!=ALIGN(image.segment[slot].bytes,512))return -EIO;
-    pr_info("ROLE_NATIVE_IMAGE_RELEASE bytes=%llu free_delta=%llu all_users_fenced=1
-",
+    pr_info("ROLE_NATIVE_IMAGE_RELEASE bytes=%llu free_delta=%llu all_users_fenced=1\n",
             image.segment[slot].bytes,freed);
     return 0;
 }
 /* Legacy calls name only the default Image. Other descriptors carry an
  * explicit slot through acquire, restore completion, put and retirement. */
 int role_gpu_image_restore_post(void) {
-    return native_slot<0?-EBUSY:role_model_image_restore_post(native_slot);
+    return native_slot<0?-EBUSY:role_image_source_restore_post(native_slot);
 }
 int role_gpu_image_restore_poll(void) {
-    return native_slot<0?-EINVAL:role_model_image_restore_poll(native_slot);
+    return native_slot<0?-EINVAL:role_image_source_restore_poll(native_slot);
 }
 int role_gpu_image_acquire(struct mos_object_id *object,u64 *bytes) {
-    if(native_slot>=0)return role_model_image_acquire(native_slot,object,bytes);
+    if(native_slot>=0)return role_image_source_acquire(native_slot,object,bytes);
     if(!object || !bytes || prefetch_slot<0)return -EINVAL;
     int rc=role_gpu_image_wait();if(rc)return rc;
     rc=mos_offload_image_acquire(prefetch_slot,object);
     if(!rc)*bytes=image.segment[prefetch_slot].bytes;return rc;
 }
 int role_gpu_image_put(void) {
-    return native_slot>=0?role_model_image_put(native_slot):
+    return native_slot>=0?role_image_source_put(native_slot):
         prefetch_slot<0?-EINVAL:mos_offload_image_put(prefetch_slot);
 }
 /* Captured bootstrap bytes remain resident for graph resume. */
 int role_gpu_image_release(void) {
-    return native_slot<0?0:role_model_image_release(native_slot);
+    return native_slot<0?0:role_image_source_release(native_slot);
 }
 /* An additional boot-device adapter may carry the canonical metadata while
  * vda remains the immutable model timing pack. Common single-disk boots do

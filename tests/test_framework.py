@@ -911,7 +911,7 @@ except BlockingIOError:sys.exit(7)
             (root / "image-source-under-test.h").write_text(state + port)
             executable = root / "check"
             subprocess.run([
-                "cc", "-std=gnu11", "-O1", "-g", "-fsanitize=address,undefined",
+                "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
                 "-I", str(root), "-I", str(repo), str(repo / "tests/image-source.c"),
                 "-o", str(executable),
             ], check=True)
