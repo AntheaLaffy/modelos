@@ -978,3 +978,30 @@ GPU programs/channels and actual graph fences to window.c; source input and PLE
 providers are now usable for that composition. Factory remains key1/Qwen28.
 Actual fullIQ3S forward, load-driven expert GPU placement and a different model
 activation remain unfinished M5 work. Do not restore all static banks/experts.
+
+
+### Nonblocking inputs and all48 typed source admission full gate PASS
+
+core-layer-sources-cpu-r1 and GPU-r1 PASS runtime/framework0af555e7. Unit77
+plus Rust contracts passed atf3d8503f. Canonical code-only build retains final
+18 Instance+11 offload APIs after explicit default visibility. Original-pack
+log confirms all48 mixed-quant expert layers,144 typed objects,512 experts per
+layer admitted before source Moves. Production PLE nonblocking hash/16 cold
+rows/decode10240B EXACT; two source-backed expert coordinator tickets45/46
+each102400B EXACT after6 typed part Moves,5324800B source input, resident reuse.
+Canonical captured16644/native16644 IDs/text and source16644+243, reloads
+and private parking passed. Measured bytes/RSS are in the index and raw receipts.
+Host81383424B/tree34683658240B sampled peak, watchdog fallback; no kernel child
+cgroup memory.max claim. Final proof job/layer-input-source-gate.json.
+
+Predecessor core-ple-input-gpu-r2 alsoPASS, runtime8d31f5bd/framework283bbbd7,
+its ple-expert-input-source-gate.json confirms actual new inputs before the
+all-layer change. No remaining pending old wrapper; failedr1 export wrappers
+are superseded and must never be restarted.
+
+These gates qualify all-layer source geometry and actual PLE/layer47 component
+arithmetic through the one image. They are NOT full48-layer model forward.
+Next connect live per-layer route words to an Instance-owned working set, using
+these typed source objects and input Steps, then full graph/Image binding with
+real GPU programs and completion fences. Actual hot-expert GPU placement and
+different-model activation remain open; factory still key1/Qwen28.
