@@ -17,6 +17,88 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_training_inputs_freeze_and_reject_changed_model_or_labels(self):
+        from serve.training import reference
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source, storage = root / "inputs", root / "storage"
+            (source / "model").mkdir(parents=True)
+            storage.mkdir()
+            for name in (
+                "config.json",
+                "model.safetensors",
+                "tokenizer.json",
+                "tokenizer_config.json",
+            ):
+                (source / "model" / name).write_text(name)
+            (source / "text.txt").write_text("public text")
+            ids = list(range(65))
+            reference.write(source / "inputs.json", dict(input_ids=[ids[:-1]], labels=[ids[1:]]))
+            meta = dict(
+                settings=reference.recipe(),
+                runtime_files={},
+                model_files={p.name: reference.digest(p) for p in (source / "model").iterdir()},
+                files={
+                    name: reference.digest(source / name) for name in ("text.txt", "inputs.json")
+                },
+            )
+            manifest = source / "reference.json"
+            reference.write(manifest, meta)
+            config = dict(manifest=str(manifest), sha256=reference.digest(manifest))
+            frozen = reference.freeze(config, storage)
+            self.assertEqual(reference.verify(frozen), meta)
+            # Hardlinked immutable bytes must be rechecked, including model weights.
+            (source / "model/model.safetensors").write_text("changed")
+            with self.assertRaisesRegex(ValueError, "Training model changed"):
+                reference.verify(frozen)
+            (source / "model/model.safetensors").write_text("model.safetensors")
+            reference.write(source / "inputs.json", dict(input_ids=[ids[:-1]], labels=[ids[:-1]]))
+            meta["files"]["inputs.json"] = reference.digest(source / "inputs.json")
+            reference.write(manifest, meta)
+            config["sha256"] = reference.digest(manifest)
+            with self.assertRaisesRegex(ValueError, "next token"):
+                reference.verify(config)
+
+    def test_training_inventory_correlates_actual_kernel_shapes_and_rejects_empty_trace(self):
+        from serve.training.reference import inventory
+
+        trace = dict(
+            traceEvents=[
+                dict(
+                    cat="cpu_op",
+                    name="aten::mm",
+                    args={"External id": 7, "Input Dims": [[64, 8], [8, 1024]]},
+                ),
+                dict(
+                    cat="kernel",
+                    name="cublas",
+                    dur=5,
+                    args={"External id": 7, "grid": [4, 1, 1], "block": [128, 1, 1]},
+                ),
+            ]
+        )
+        actual = inventory(trace)
+        self.assertEqual(actual[0]["operator"], "aten::mm")
+        self.assertEqual(actual[0]["input_shapes"], [[64, 8], [8, 1024]])
+        with self.assertRaisesRegex(ValueError, "geometry"):
+            inventory(dict(traceEvents=[]))
+
+    def test_training_job_freezes_its_worker_recipe_and_queue_adapter(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            inputs = dict(training_reference=dict(manifest="fixture", sha256="0" * 64))
+            with patch.object(job.subprocess, "call", return_value=0):
+                self.assertEqual(job.enqueue(root, inputs, True, "fixture"), 0)
+            frozen = json.loads((root / "inputs.json").read_text())
+            for name in [
+                "serve/training/reference.py",
+                "serve/training/job.py",
+                "serve/training/recipe.json",
+                "serve/training/text.txt",
+            ]:
+                self.assertEqual(job.digest(root / "source" / name), frozen["source_sha256"][name])
+
     def test_offload_runtime_mountpoint_and_reuse_preserve_immutable_source(self):
         from serve.offload import oracle
 

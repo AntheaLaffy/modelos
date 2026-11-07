@@ -353,6 +353,14 @@ def main():
         type=Path,
         help="Build and queue paired offline native GPU input production under DIR",
     )
+    mode.add_argument(
+        "--training",
+        type=Path,
+        help="Pin the Qwen3-0.6B LoRA training reference inputs under DIR",
+    )
+    parser.add_argument(
+        "--training-model", type=Path, default=Path("/workspaces/models/qwen3-0.6b/hf")
+    )
     parser.add_argument("--firmware-dir", type=Path, help="Local extracted capture firmware root")
     parser.add_argument("--ptxas", type=Path, help="Explicit local SM120 PTX assembler")
     parser.add_argument("--wait", action="store_true", help="Wait for a queued producer check")
@@ -367,6 +375,19 @@ def main():
     )
     args = parser.parse_args()
     try:
+        if args.training:
+            # Tokenization is CPU-only, in the pinned existing Python environment.
+            run(
+                "/workspaces/venvs/perf-sglang/bin/python",
+                "-c",
+                "import sys,json;sys.path.insert(0,sys.argv[1]);"
+                "from serve.training.reference import prepare;"
+                "print(json.dumps(prepare(sys.argv[2],sys.argv[3])))",
+                ROOT,
+                args.training,
+                args.training_model,
+            )
+            return 0
         if args.capture_producer:
             if not args.firmware_dir or not args.ptxas:
                 raise ValueError("--capture-producer requires --firmware-dir and --ptxas")

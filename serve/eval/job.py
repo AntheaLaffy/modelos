@@ -444,6 +444,10 @@ def run(job):
                     from serve.offload.oracle import execute as source_oracle
 
                     r["offload_oracle"] = source_oracle(job, inputs["offload_oracle"])
+                if inputs.get("training_reference"):
+                    from serve.training.job import execute as training_reference
+
+                    r["training_reference"] = training_reference(job, inputs["training_reference"])
                 if suite == "perf":
                     from serve.eval.perf import execute
 
@@ -587,6 +591,10 @@ def enqueue(job, inputs, wait, commit):
         "tests/owner.py",
         "tests/test_boundary.py",
     ]
+    if inputs.get("training_reference"):
+        names += ["serve/training/reference.py", "serve/training/job.py",
+                  "serve/training/recipe.json", "serve/training/text.txt",
+                  "serve/eval/baselines.py"]
     if inputs.get("native_kernel"):
         names += [
             "serve/gpu-native/gpu.py",
@@ -735,6 +743,11 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, uefi
             inputs["perf"] = freeze_perf(json.loads(config.read_text()), owned_storage, job)
         if suite == "gpu" and config is not None:
             capabilities = json.loads(config.read_text())
+            training_config = capabilities.pop("training_reference", None)
+            if training_config is not None:
+                from serve.training.reference import freeze as freeze_training
+
+                inputs["training_reference"] = freeze_training(training_config, owned_storage)
             offload_config = capabilities.pop("offload_oracle", None)
             if offload_config is not None:
                 if STOP.exists():
@@ -750,7 +763,7 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0, uefi
 
                 native = importlib.import_module("serve.gpu-native.gpu")
                 inputs["native_kernel"] = native.freeze(native_config, owned_storage)
-            if capabilities or (native_config is None and offload_config is None):
+            if capabilities or (native_config is None and offload_config is None and training_config is None):
                 inputs["capabilities"] = freeze_capabilities(capabilities, owned_storage, job)
         return enqueue(job, inputs, wait, r["repo_commit"])
     except BaseException as error:
