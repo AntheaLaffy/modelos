@@ -163,3 +163,182 @@ class BuildPeak:
         temporary.write_text(json.dumps(self.report, indent=2) + "\n")
         temporary.replace(BUILD_PROFILE)
         return self.report
+
+
+def worker_limit():
+    """Bound host-side allocations, including preparation before any guest.
+
+    Keep the hard limit so the shared launcher can explicitly exempt QEMU's
+    large virtual PCI aperture. The supervisor still counts all QEMU RSS.
+    """
+    import resource
+
+    group = os.environ.get("MODELOS_JOB_CGROUP")
+    if group:
+        (Path(group) / "cgroup.procs").write_text("0")
+    maximum = int(os.environ["MODELOS_JOB_HOST_LIMIT"])
+    _, hard = resource.getrlimit(resource.RLIMIT_AS)
+    resource.setrlimit(resource.RLIMIT_AS, (maximum, hard))
+
+
+def job_cgroup(budget):
+    """Use a delegated child; never relocate the agent or other lanes."""
+    group = None
+    try:
+        relative = next(line[3:] for line in Path("/proc/self/cgroup").read_text().splitlines()
+                        if line.startswith("0::"))
+        parent = Path("/sys/fs/cgroup") / relative.lstrip("/")
+        if "memory" not in (parent / "cgroup.subtree_control").read_text().split():
+            # With resident container processes this correctly fails EBUSY.
+            # Enabling it would require moving foreign processes, so fall back.
+            (parent / "cgroup.subtree_control").write_text("+memory")
+        group = parent / ("modelos-job-" + str(os.getpid()))
+        group.mkdir()
+        (group / "memory.max").write_text(str(budget))
+        (group / "memory.oom.group").write_text("1")
+        return group, dict(mode="cgroup-v2", path=str(group), memory_max=budget)
+    except (OSError, StopIteration) as error:
+        if group is not None and group.exists():
+            group.rmdir()
+        return None, dict(mode="rss-watchdog", cgroup_error=repr(error),
+                          kernel_memory_limit=False)
+
+
+def process_rows(root):
+    """One row per process, not per thread; include reparented job children."""
+    rows = {}
+    for path in Path("/proc").iterdir():
+        if not path.name.isdigit():
+            continue
+        try:
+            stat = (path / "stat").read_text().rsplit(")", 1)[1].split()
+            values = {}
+            for line in (path / "status").read_text().splitlines():
+                name, value = line.split(":", 1)
+                if name in ("VmRSS", "RssAnon", "VmSize"):
+                    values[name] = int(value.split()[0]) * 1024
+            name = (path / "comm").read_text().strip()
+            rows[int(path.name)] = dict(pid=int(path.name), parent=int(stat[1]),
+                                       start=stat[19], name=name,
+                                       rss=values.get("VmRSS", 0),
+                                       anonymous=values.get("RssAnon", 0),
+                                       virtual=values.get("VmSize", 0),
+                                       guest=name.startswith("qemu-system-"))
+        except (OSError, ValueError, IndexError):
+            continue
+    owned, pending = [], [root]
+    while pending:
+        parent = pending.pop()
+        for row in rows.values():
+            if row["parent"] == parent and row["pid"] != root:
+                owned.append(row)
+                pending.append(row["pid"])
+    return owned
+
+
+def supervise(job, command, *, budget_mib, host_mib=8192, env=None, cwd=None):
+    """Stay outside the job's cgroup, retain RSS evidence and reap its tree.
+
+    Without delegation this is a sampled RSS guard, not a kernel RSS limit.
+    A separate inherited RLIMIT_AS rejects large host reads immediately; only
+    the canonical QEMU launcher lifts that virtual-address-space limit.
+    """
+    import signal
+    import subprocess
+    from serve.eval.process import own_descendants
+    from serve.eval.result import save
+
+    own_descendants()
+    job = Path(job)
+    group, report = job_cgroup(budget_mib * MIB)
+    report.update(budget_bytes=budget_mib * MIB, host_budget_bytes=host_mib * MIB,
+                  peak_tree_rss_bytes=0, peak_host_rss_bytes=0, peak_guest_rss_bytes=0,
+                  interval_ms=100, samples=0,
+                  boundary="sum of process RSS; shared pages counted conservatively; QEMU RAM included")
+    environment = dict(os.environ if env is None else env,
+                       MODELOS_JOB_HOST_LIMIT=str(host_mib * MIB))
+    if group:
+        environment["MODELOS_JOB_CGROUP"] = str(group)
+    else:
+        environment.pop("MODELOS_JOB_CGROUP", None)
+    child = None
+    previous = {}
+    peaks = {}
+    code = 1
+
+    def interrupted(number, frame):
+        raise SystemExit("job supervisor interrupted by signal " + str(number))
+
+    try:
+        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            previous[number] = signal.signal(number, interrupted)
+        save(job / "memory.json", report)
+        child = subprocess.Popen(command, env=environment, cwd=cwd, start_new_session=True)
+        with (job / "process-rss.jsonl").open("w", buffering=1) as trace:
+            while True:
+                rows = process_rows(os.getpid())
+                total = sum(row["rss"] for row in rows)
+                host = sum(row["rss"] for row in rows if not row["guest"])
+                report["samples"] += 1
+                for name, value in (("tree", total), ("host", host), ("guest", total - host)):
+                    key = "peak_" + name + "_rss_bytes"
+                    report[key] = max(report[key], value)
+                for row in rows:
+                    key = row["pid"], row["start"]
+                    if row["rss"] >= peaks.get(key, {}).get("rss", 0):
+                        peaks[key] = row
+                trace.write(json.dumps(dict(monotonic_ns=time.monotonic_ns(),
+                                            total_rss=total, host_rss=host, processes=rows)) + "\n")
+                if total > report["budget_bytes"] or host > report["host_budget_bytes"]:
+                    report["error"] = "Job process-tree RSS exceeded its admitted budget"
+                    break
+                if child.poll() is not None:
+                    code = child.returncode
+                    break
+                time.sleep(0.1)
+    except BaseException as error:
+        report["error"] = repr(error)
+    finally:
+        # The subreaper owns only this job. Include clients that started their
+        # own session and children reparented after an OOM-killed worker.
+        for number, grace in ((signal.SIGTERM, 2), (signal.SIGKILL, 2)):
+            deadline = time.monotonic() + grace
+            while rows := process_rows(os.getpid()):
+                for row in reversed(rows):
+                    try:
+                        os.kill(row["pid"], number)
+                    except ProcessLookupError:
+                        pass
+                if child is not None:
+                    child.poll()
+                while True:
+                    try:
+                        pid, _ = os.waitpid(-1, os.WNOHANG)
+                    except ChildProcessError:
+                        break
+                    if not pid:
+                        break
+                if time.monotonic() >= deadline:
+                    break
+                time.sleep(0.02)
+        if remaining := process_rows(os.getpid()):
+            report["error"] = "Job descendants survived teardown"
+            report["remaining_processes"] = remaining
+        if child is not None:
+            if child.returncode is None:
+                child.wait(timeout=3)
+            report["worker_returncode"] = child.returncode
+        if group:
+            report["cgroup_events"] = (group / "memory.events").read_text()
+            events = dict(line.split() for line in report["cgroup_events"].splitlines())
+            if int(events.get("oom_kill", 0)):
+                report["error"] = "Job child cgroup reached memory.max and was OOM-killed"
+            try:
+                group.rmdir()
+            except OSError as error:
+                report["cgroup_cleanup_error"] = repr(error)
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+        report["process_peaks"] = list(peaks.values())
+        save(job / "memory.json", report)
+    return (1 if report.get("error") else code), report

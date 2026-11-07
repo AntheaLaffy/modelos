@@ -99,6 +99,96 @@ class FrameworkReview(unittest.TestCase):
             ]:
                 self.assertEqual(job.digest(root / "source" / name), frozen["source_sha256"][name])
 
+    def test_recorded_guest_command_retains_normalization_with_host_limit_exemption(self):
+        from serve.eval.guest import normalize
+
+        command = ["qemu-system-x86_64", "-kernel", "fixture"]
+        recorded = ["taskset", "-c", "20-23", "prlimit", "--as=unlimited", "--", *command]
+        self.assertEqual(normalize(recorded), normalize(command))
+
+    def test_large_native_digest_streams_under_a_small_address_space_limit(self):
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / "pack.raw"
+            with source.open("wb") as stream:
+                stream.truncate(256 << 20)
+            expected = hashlib.sha256()
+            for _ in range(256):
+                expected.update(bytes(1 << 20))
+            script = """
+import importlib,resource,sys
+resource.setrlimit(resource.RLIMIT_AS,(96<<20,resource.RLIM_INFINITY))
+print(importlib.import_module('serve.gpu-native.fixtures').digest(sys.argv[1]))
+"""
+            actual = subprocess.check_output([sys.executable, "-c", script, str(source)], text=True)
+            self.assertEqual(actual.strip(), expected.hexdigest())
+
+    def test_job_rss_guard_reaps_nested_sessions_and_preserves_other_processes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            # This sibling belongs to the test, outside the supervised process.
+            with client_group([sys.executable, "-c", "import time;time.sleep(60)"]) as canary:
+                (root / "hog.py").write_text(
+                    "import time\nx=[]\nfor i in range(128):\n x.append(bytearray(1<<20));time.sleep(.02)\n")
+                (root / "worker.py").write_text(
+                    "import subprocess,sys,time\nfrom serve.eval.memory import worker_limit\n"
+                    "worker_limit()\nsubprocess.Popen([sys.executable,sys.argv[1]],start_new_session=True)\n"
+                    "time.sleep(60)\n")
+                script = """
+import sys
+from pathlib import Path
+from serve.eval import memory
+memory.job_cgroup=lambda budget:(None,dict(mode='rss-watchdog',kernel_memory_limit=False))
+code,report=memory.supervise(Path(sys.argv[1]),[sys.executable,sys.argv[2],sys.argv[3]],budget_mib=64,host_mib=96)
+assert code==1 and 'budget' in report['error'],report
+assert not memory.process_rows(__import__('os').getpid())
+"""
+                subprocess.run([sys.executable, "-c", script, str(root), str(root / "worker.py"),
+                                str(root / "hog.py")], check=True, timeout=20,
+                               env=dict(os.environ, PYTHONPATH=str(job.REPO)))
+                self.assertIsNone(canary.poll())
+            report = json.loads((root / "memory.json").read_text())
+            self.assertGreater(report["peak_tree_rss_bytes"], 64 << 20)
+            self.assertGreaterEqual(len(report["process_peaks"]), 2)
+            samples = [json.loads(line) for line in (root / "process-rss.jsonl").read_text().splitlines()]
+            self.assertGreater(len(samples), 1)
+            self.assertTrue(any(row["anonymous"] for sample in samples for row in sample["processes"]))
+
+    def test_worker_address_space_limit_rejects_a_bulk_host_allocation(self):
+        script = """
+import os
+from serve.eval.memory import worker_limit
+os.environ['MODELOS_JOB_HOST_LIMIT']=str(64<<20)
+worker_limit()
+try: bytearray(128<<20)
+except MemoryError: print('rejected')
+else: raise AssertionError('unbounded host allocation')
+"""
+        self.assertEqual(subprocess.check_output([sys.executable, "-c", script], text=True).strip(), "rejected")
+
+    def test_supervisor_records_killed_preparation_and_cleans_only_its_snapshot(self):
+        from serve.eval import memory
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            output, storage = root / "job", root / "snapshots"
+            output.mkdir()
+            (storage / "submission-owned").mkdir(parents=True)
+            (storage / "submission-foreign").mkdir()
+            result.save(output / "submission.json", dict(suite="gpu"))
+            result.save(storage / "submission-owned/owner.json", dict(job=str(output)))
+            result.save(storage / "submission-foreign/owner.json", dict(job="another-job"))
+            with patch.object(job, "DISK_BASE", storage), patch.object(
+                memory, "supervise", return_value=(1, dict(worker_returncode=-9, mode="rss-watchdog"))
+            ):
+                self.assertEqual(job.supervise(output), 1)
+            receipt = json.loads((output / "done.json").read_text())
+            self.assertFalse(receipt["pass_"])
+            self.assertEqual(receipt["memory"]["worker_returncode"], -9)
+            self.assertFalse((storage / "submission-owned").exists())
+            self.assertTrue((storage / "submission-foreign").exists())
+
     def test_host_memory_lock_covers_the_complete_lifetime(self):
         from serve.eval import memory
 
@@ -1133,7 +1223,7 @@ except BlockingIOError:sys.exit(7)
                 patch.object(job.subprocess, "call", return_value=0),
             ):
                 self.assertEqual(
-                    job.submit(
+                    job.prepare_submission(
                         output, "gpu", wait=True, build_dir=root / "missing", config=config
                     ),
                     0,
@@ -1753,7 +1843,7 @@ except BlockingIOError:sys.exit(7)
                 ) as boot_media,
             ):
                 self.assertEqual(
-                    job.submit(output, "gpu", wait=True, build_dir=build, config=config), 0
+                    job.prepare_submission(output, "gpu", wait=True, build_dir=build, config=config), 0
                 )
             inputs = json.loads((output / "inputs.json").read_text())
             boot_media.assert_called_once()
@@ -1771,7 +1861,7 @@ except BlockingIOError:sys.exit(7)
             ):
                 blocked = base / "blocked"
                 self.assertEqual(
-                    job.submit(blocked, "gpu", wait=True, build_dir=build, config=config), 1
+                    job.prepare_submission(blocked, "gpu", wait=True, build_dir=build, config=config), 1
                 )
                 source_freeze.assert_not_called()
             failure = json.loads((blocked / "done.json").read_text())
@@ -2015,7 +2105,7 @@ except BlockingIOError:sys.exit(7)
                 patch.object(job, "DISK_BASE", disks),
                 patch.object(job, "snapshot_file", side_effect=RuntimeError("copy failure")),
             ):
-                self.assertEqual(job.submit(base / "b/same", "cpu", build_dir=build), 1)
+                self.assertEqual(job.prepare_submission(base / "b/same", "cpu", build_dir=build), 1)
             self.assertTrue(foreign.exists())
             self.assertEqual(foreign.stat().st_size, 11 * (1 << 30))
 

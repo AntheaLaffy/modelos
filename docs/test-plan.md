@@ -62,6 +62,30 @@ again. Build receipts retain the measurement; the host's maximum is kept in
 `/workspaces/modelos/build-memory.json`. This lock is distinct from temporary
 outer `guest.lock` wrappers, which may themselves wait on the job queue.
 
+Each job now has an external supervisor spanning preparation, input hashing,
+snapshot freezing and execution. Where the container delegates the memory
+controller, the worker and all descendants join a child cgroup with
+`memory.max` equal to the guest admission budget (RAM plus2GiB) and
+`memory.oom.group=1`; the supervisor remains outside it to write the failure
+receipt and clean the owned snapshot. The present Workspace cannot enable
+its child memory controller (`EBUSY`, resident agent/lane processes). It uses
+the reported RSS-watchdog fallback, rather than claiming a kernel RSS limit.
+
+The supervisor samples each process's RSS, anonymous RSS and virtual size
+every100ms into `process-rss.jsonl`; `memory.json` retains the budget, per-process
+peaks, return status and cgroup/fallback evidence. It reaps the entire job tree,
+including clients in separate sessions, on a budget failure. Host workers
+also inherit an8GiB address-space ceiling, which rejects a single oversized
+allocation immediately. Only the shared QEMU launcher lifts that address-space
+ceiling for the guest's large PCI aperture; QEMU RSS still counts toward the
+whole-job budget. Measurements must report these peaks before increasing the
+host allowance. Without cgroup delegation the RSS guard remains sampled;
+the address-space ceiling is per process, not a kernel tree-memory limit.
+Large immutable pack SHA checks stream their input and never materialize
+the pack in host anonymous memory. `done.json` is published by the supervisor
+after teardown and memory accounting; intermediate worker results use
+`worker-done.json`.
+
 ## Jobs and evidence
 
 VM jobs live only in `/workspaces/modelos/jobs/NAME/`. `--output` chooses NAME;

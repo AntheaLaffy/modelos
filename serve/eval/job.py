@@ -427,6 +427,12 @@ def interrupted(signum, frame):
     raise SystemExit(f"terminated by signal {signum}")
 
 
+def terminal_marker(job):
+    # The supervisor publishes done.json only after accounting and teardown.
+    name = "worker-done.json" if os.environ.get("MODELOS_SUPERVISED_JOB") == str(job) else "done.json"
+    return job / name
+
+
 def run(job):
     import signal
 
@@ -574,7 +580,7 @@ def run(job):
                 r["cleanup"] = cleanup(inputs["owned_storage"], job)
             except Exception as error:
                 r.update(pass_=False, cleanup_error=repr(error))
-        save(job / "done.json", r)
+        save(terminal_marker(job), r)
     return 0 if r["pass_"] else 1
 
 
@@ -650,6 +656,9 @@ def enqueue(job, inputs, wait, commit):
         MODELOS_GATE_LIBRARY=str(job / "libmodelos_gate.so"),
     )
     command = [sys.executable, str(source / "serve/eval/job.py"), "run", str(job)]
+    if os.environ.get("MODELOS_SUPERVISED_JOB") == str(job):
+        os.chdir(source)
+        os.execve(sys.executable, command, env)
     if wait:
         code = subprocess.call(command, env=env, cwd=source)
         print(job / "done.json", flush=True)
@@ -673,6 +682,75 @@ def enqueue(job, inputs, wait, commit):
 
 
 def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
+    """Supervise preparation as well as execution, before hashing large inputs."""
+    BASE.mkdir(parents=True, exist_ok=True)
+    job = BASE / (suite + "-" + str(time.time_ns())) if str(job) == "auto" else job.resolve()
+    if not job.is_relative_to(BASE.resolve()):
+        raise ValueError("VM jobs must be under " + str(BASE))
+    job.mkdir(exist_ok=False)
+    save(job / "submission.json", dict(suite=suite, build_dir=str(build_dir.resolve()),
+                                      config=str(config.resolve()) if config else None,
+                                      loss=loss))
+    command = [sys.executable, str(Path(__file__).resolve()), "supervise", str(job)]
+    if wait:
+        code = subprocess.call(command)
+    else:
+        with (job / "job.log").open("wb") as log:
+            child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log,
+                                     stderr=subprocess.STDOUT, start_new_session=True)
+        save(job / "queued.json", dict(pid=child.pid, marker=str(job / "done.json"),
+                                       source_commit=record(suite)["repo_commit"]))
+        code = 0
+    print(job / "done.json", flush=True)
+    return code
+
+
+def supervise(job):
+    from serve.eval.memory import supervise as bounded
+    request = json.loads((job / "submission.json").read_text())
+    suite = request["suite"]
+    code, memory = bounded(job, [sys.executable, str(Path(__file__).resolve()), "prepare", str(job)],
+                           budget_mib=(26624 if suite == "cpu" else 32768) + 2048)
+    marker = job / "done.json"
+    worker_marker = job / "worker-done.json"
+    r = json.loads(worker_marker.read_text()) if worker_marker.exists() else record(
+        suite, configuration=request, error="Job worker exited before a terminal receipt")
+    if code:
+        r.update(pass_=False, error=memory.get("error") or r.get("error") or
+                 "Job worker exited with status " + str(memory.get("worker_returncode", code)))
+    r["memory"] = memory
+    if code:
+        r["tap_recovery"] = []
+        for manifest in [*job.glob("*/launcher.json"), *job.glob("*/*/launcher.json")]:
+            launch = json.loads(manifest.read_text())
+            tap = launch.get("tap", "")
+            if not launch.get("tap_removed") and re.fullmatch(r"mev[0-9a-f]{1,12}", tap):
+                deletion = subprocess.run(["ip", "link", "del", tap], capture_output=True)
+                r["tap_recovery"].append(dict(tap=tap, returncode=deletion.returncode))
+    # A kernel OOM kill cannot execute the worker's finally. Retain the
+    # supervisor and remove only storage bearing this exact job's ownership.
+    for owner in DISK_BASE.glob("submission-*/owner.json"):
+        if json.loads(owner.read_text()).get("job") == str(job):
+            try:
+                r["cleanup"] = cleanup(owner.parent, job)
+            except Exception as error:
+                r.update(pass_=False, cleanup_error=repr(error))
+    save(marker, r)
+    return 0 if r["pass_"] else 1
+
+
+def prepare(job):
+    from serve.eval.memory import worker_limit
+    worker_limit()
+    request = json.loads((job / "submission.json").read_text())
+    request["build_dir"] = Path(request["build_dir"])
+    if request["config"]:
+        request["config"] = Path(request["config"])
+    os.environ["MODELOS_SUPERVISED_JOB"] = str(job)
+    return prepare_submission(job, wait=True, **request)
+
+
+def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
     # Offline GPU producers use the same gpu entry point and queue, before a
     # serving image exists. Their pinned manifest identifies input production.
     if (
@@ -688,7 +766,7 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
     job = (BASE / (suite + "-" + str(time.time_ns()))) if str(job) == "auto" else job.resolve()
     if not job.is_relative_to(BASE.resolve()):
         raise ValueError("VM jobs must be under " + str(BASE))
-    job.mkdir(exist_ok=False)
+    job.mkdir(exist_ok=os.environ.get("MODELOS_SUPERVISED_JOB") == str(job))
     r = record(
         suite,
         boundary="CPU protocol fixture"
@@ -812,19 +890,26 @@ def submit(job, suite, wait=False, *, build_dir=BUILD, config=None, loss=0):
                 r["cleanup"] = cleanup(owned_storage, job)
             except Exception as cleanup_error:
                 r["cleanup_error"] = repr(cleanup_error)
-        save(job / "done.json", r)
+        save(terminal_marker(job), r)
         print(job / "done.json", flush=True)
         return 1
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["run", "guest"])
+    p.add_argument("action", choices=["run", "guest", "supervise", "prepare"])
     p.add_argument("job", type=Path)
     p.add_argument("--side", choices=["modelos", "current", "cpu"])
     p.add_argument("--cold", action="store_true")
     p.add_argument("--boot-adapter", action="store_true")
     a = p.parse_args()
+    if a.action == "supervise":
+        raise SystemExit(supervise(a.job))
+    if a.action == "prepare":
+        raise SystemExit(prepare(a.job))
     if a.action == "run":
+        if os.environ.get("MODELOS_JOB_HOST_LIMIT"):
+            from serve.eval.memory import worker_limit
+            worker_limit()
         raise SystemExit(run(a.job))
     raise SystemExit(0 if guest(a.job, a.side, a.cold, boot_adapter=a.boot_adapter)["pass_"] else 1)

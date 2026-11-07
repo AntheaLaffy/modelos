@@ -74,6 +74,8 @@ def normalize(command):
     """Keep only boot payload/shares from an old argv; strip all setup policy."""
     if command and Path(command[0]).name == "taskset":
         command = command[3:]
+    if command and Path(command[0]).name == "prlimit" and command[1:3] == ["--as=unlimited", "--"]:
+        command = command[3:]
     result = []
     disk = None
     i = 1
@@ -424,7 +426,12 @@ class Guest:
             # Preboot only: the parent/lock owner keeps running. No active GPU process
             # is suspended. CPUs are released immediately after their initial pinning.
             self.command += ["-S"]
-            execution = ["taskset", "-c", "20-23", *self.command]
+            # Host workers have an inherited virtual-address-space ceiling.
+            # QEMU needs large PCI apertures; its actual RSS remains charged
+            # to the job cgroup/watchdog and the host-wide guest admission.
+            bounded = bool(os.environ.get("MODELOS_JOB_HOST_LIMIT"))
+            prefix = ["prlimit", "--as=unlimited", "--"] if bounded else []
+            execution = ["taskset", "-c", "20-23", *prefix, *self.command]
             self.record.update(
                 command=execution,
                 qemu_argv=self.command,
