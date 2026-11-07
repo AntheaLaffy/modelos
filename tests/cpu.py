@@ -85,17 +85,9 @@ def traffic(vm, job, root, case, loss=0):
 
 
 def control(host, action="stats"):
-    import http.client
+    from serve.client import control as owner_control
 
-    conn = http.client.HTTPConnection(host, 8000, timeout=30)
-    try:
-        conn.request("GET" if action == "stats" else "POST", "/modelos/control/" + action)
-        response = conn.getresponse()
-        result = json.loads(response.read())
-        assert response.status in (200, 202), (response.status, result)
-        return result
-    finally:
-        conn.close()
+    return owner_control(action, f"http://{host}:8000")
 
 
 def wait_state(host, state):
@@ -117,8 +109,15 @@ def management(host, case):
 
     before = control(host)
     conn = http.client.HTTPConnection(host, 8000, timeout=30)
-    body = json.dumps(dict(text=[case["text"]] * 64, stream=True,
-        sampling_params=dict(temperature=0, max_new_tokens=128, ignore_eos=True, stream_interval=1)))
+    body = json.dumps(
+        dict(
+            text=[case["text"]] * 64,
+            stream=True,
+            sampling_params=dict(
+                temperature=0, max_new_tokens=128, ignore_eos=True, stream_interval=1
+            ),
+        )
+    )
     conn.request("POST", "/generate", body, {"Content-Type": "application/json"})
     response = conn.getresponse()
     assert response.status == 200
@@ -145,7 +144,7 @@ def management(host, case):
             i = row.get("index", 0)
             assert 0 <= i < 64 and i not in terminal, row
             ids = row["output_ids"]
-            assert ids[:len(tokens[i])] == tokens[i]
+            assert ids[: len(tokens[i])] == tokens[i]
             assert len(tokens[i]) <= len(ids) <= len(tokens[i]) + 1
             # Only a terminal event may repeat the final cumulative token list.
             reason = row.get("meta_info", {}).get("finish_reason")
@@ -208,8 +207,15 @@ def gpu_management(host, cases, request):
     after = [request(host, c) for _ in range(5) for c in b64]
     final = control(host)
     assert final["admitted"] == final["done"]
-    return dict(loaded=loaded, unloaded=unloaded, restored=restored, final=final,
-        exact_after_reload=exact_after_reload, b64_before=before, b64_after=after,
+    return dict(
+        loaded=loaded,
+        unloaded=unloaded,
+        restored=restored,
+        final=final,
+        exact_after_reload=exact_after_reload,
+        b64_before=before,
+        b64_after=after,
         b64_before_median_ms=statistics.median(x["complete_ms"] for x in before),
         b64_after_median_ms=statistics.median(x["complete_ms"] for x in after),
-        boundary="same-image B64 before/after unload+load; counter increment overhead is not isolated")
+        boundary="same-image B64 before/after unload+load; counter increment overhead is not isolated",
+    )

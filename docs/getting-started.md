@@ -152,7 +152,7 @@ means the operation continues in the owner; read stats until the model state is
 `drained`, `unloaded` or `ready`. Load requires a fully unloaded model, drives
 the disk Image Move/CRC and the existing native restore, then opens admission.
 A failed Move/restore keeps admission closed and reports `failed`; recovery is
-explicit, with no automatic reuse of uncertain objects. 
+explicit, with no automatic reuse of uncertain objects.
 
 Stats are lifetime counters across reloads. `queued` and `running` partition
 admitted live Requests; running includes fenced output awaiting stream release.

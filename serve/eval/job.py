@@ -336,6 +336,18 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                     json.loads((job / "inputs.json").read_text()).get("loss", 0),
                 )
                 r["management"] = management(vm.host, ORACLE.cases[0])
+                cli = subprocess.check_output(
+                    [
+                        sys.executable,
+                        str(REPO / "modelos"),
+                        "control",
+                        "stats",
+                        "--url",
+                        f"http://{vm.host}:8000",
+                    ],
+                    text=True,
+                )
+                assert json.loads(cli)["admitted"] == r["management"]["final"]["admitted"]
             if role:
                 log = (root / "eval-boot.log").read_text(errors="replace")
                 if not cpu:
@@ -623,6 +635,8 @@ def enqueue(job, inputs, wait, commit):
             "replay.py",
         ]
     ] + [
+        "modelos",
+        "serve/client.py",
         "tests/__init__.py",
         "tests/cpu.py",
         "tests/image.py",
