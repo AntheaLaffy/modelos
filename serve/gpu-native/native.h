@@ -91,6 +91,13 @@ int mos_native_prepare(const u8 *cubin, size_t cubin_bytes,
 /* Populates bank0 blockDim/gridDim and QMD geometry from the same Launch. */
 int mos_native_qmd(const struct mos_native_launch *, u32 qmd[96],
                    u8 *constant0, size_t constant0_bytes);
+/* Reuse a pristine per-kernel QMD from mos_native_qmd(), never a descriptor
+ * modified by chaining/profiling/hardware. Geometry/resources/programs and
+ * nonzero banks keep their leases. Rebind fresh bank0 address and release,
+ * writing geometry into bank0 and 96 words into disjoint fresh staging.
+ * All regions are valid/aligned/disjoint and retained through completion. */
+int mos_native_qmd_reuse(const u32 prototype[96],u64 bank0,u32 release,
+                         u32 qmd[96],u8 *constant0,size_t constant0_bytes);
 /* Adjacent compute dependency, published only after both complete QMDs are
  * uploaded. The producer's own release is replaced by hardware dependent0;
  * the chain tail keeps its SYS release for copy/CPU consumers. No live edits. */

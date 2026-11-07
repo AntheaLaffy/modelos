@@ -544,6 +544,28 @@ pub unsafe extern "C" fn mos_native_qmd(
 }
 
 /// # Safety
+/// prototype names 96 immutable words from mos_native_qmd(), never a live or
+/// chained descriptor. Programs/resources and all banks except bank0 retain
+/// their original leases. prototype, qmd (96 writable words), and constant0
+/// (constant0_bytes writable bytes) are valid/aligned/disjoint owner regions.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_qmd_reuse(
+    prototype: *const u32, bank0: u64, release: u32, qmd: *mut u32,
+    constant0: *mut u8, constant0_bytes: usize,
+) -> i32 {
+    status((|| {
+        if prototype.is_null() || qmd.is_null() { return Err(Error::Invalid); }
+        let a=(prototype as usize).checked_add(384).ok_or(Error::Bounds)?;
+        let b=(qmd as usize).checked_add(384).ok_or(Error::Bounds)?;
+        if (prototype as usize)<b && (qmd as usize)<a { return Err(Error::Invalid); }
+        let bank=unsafe {output(constant0,constant0_bytes)?};
+        let words=launch::reuse(unsafe {&*prototype.cast::<[u32;96]>()},bank0,release,bank)?;
+        unsafe {ptr::copy_nonoverlapping(words.as_ptr(),qmd,96)};
+        Ok(())
+    })())
+}
+
+/// # Safety
 /// qmd names 96 writable u32s in unpublished owner staging. The caller owns
 /// the consumer QMD at the aligned GPU VA and retains both descriptors,
 /// programs and bindings until the tail's real GPU release. dependent is a

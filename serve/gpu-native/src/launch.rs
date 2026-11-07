@@ -159,6 +159,29 @@ fn qmd_bound(launch: &Launch, local_capacity: u32) -> Result<[u32; 96]> {
     }
     Ok(q)
 }
+/// Rebind a pristine, caller-owned launch template made by qmd(). Its
+/// geometry, programs, nonzero constant banks and resources remain immutable.
+/// This is a kernel descriptor, never a cached Step or hardware-owned QMD.
+/// The caller copies the result into fresh staging and retains every lease.
+pub fn reuse(q: &[u32; 96], bank0: u64, release: u32, bank: &mut [u8]) -> Result<[u32; 96]> {
+    if (q[14] >> 20) & 15 != 5
+        || q[9] != 11 // release0 enabled, one word, FE_SYSMEMBAR; no release1
+        || q[10] & ((1 << 16) | (1 << 24)) != 0
+        || q[58] & 1 == 0
+        || bank0 == 0 || bank0 & 63 != 0 || bank0 >= 1 << 57 || release == 0
+    {
+        return Err(Error::Invalid);
+    }
+    if bank.len() < 0x380 { return Err(Error::Bounds); }
+    let mut words = *q;
+    set(&mut words, 1375, 1344, (bank0 >> 6) as u32 as u64)?;
+    set(&mut words, 1394, 1376, bank0 >> 38)?;
+    set(&mut words, 575, 544, release as u64)?;
+    let block = [q[34] & 65535, q[34] >> 16, q[35] & 255];
+    let grid = [q[39], q[40] & 65535, q[41] & 65535];
+    write_geometry(bank, block, grid)?;
+    Ok(words)
+}
 /// Link two adjacent compute Ops at the producer's hardware completion.
 /// NVIDIA clcec0qmd.h QMDv5 dependent0 INVALIDATE_COPY_SCHEDULE refreshes
 /// the newly uploaded consumer descriptor. Only a chain tail publishes the
@@ -257,7 +280,10 @@ pub fn constant_geometry(bank: &mut [u8], config: &Launch) -> Result<()> {
     if bank.len() < 0x380 {
         return Err(Error::Bounds);
     }
-    for (base, dims) in [(0x360, config.block), (0x370, config.grid)] {
+    write_geometry(bank, config.block, config.grid)
+}
+fn write_geometry(bank: &mut [u8], block: [u32;3], grid: [u32;3]) -> Result<()> {
+    for (base, dims) in [(0x360, block), (0x370, grid)] {
         for (i, value) in dims.into_iter().enumerate() {
             bank[base + i * 4..base + i * 4 + 4].copy_from_slice(&value.to_le_bytes());
         }
@@ -342,5 +368,39 @@ mod field_tests {
             assert!(set(&mut q, 31 + width - 1, 31, 1 << width).is_err());
             assert_eq!(q, [0xa5c3_5a3c; 96]);
         }
+    }
+}
+
+#[cfg(test)]
+mod template_tests {
+    use super::*;
+    #[test]
+    fn reused_descriptor_matches_fresh_addresses_geometry_and_releases() {
+        let mut l=Launch {program:0x12345678000, code_bytes:640,registers:24,
+            shared_bytes:21504,local_bytes:0,grid:[37,3,2],block:[64,2,1],
+            constants:[ConstantBank::default();8],release_address:0x1abcde000,release_value:73};
+        l.constants[0]=ConstantBank{address:0x543210000,bytes:916};
+        l.constants[3]=ConstantBank{address:0x643210000,bytes:128};
+        let template=qmd(&l).unwrap();
+        for address in [0x543211000,0x1abcde001000, (1u64<<57)-4096] {
+            for release in [1,73,u32::MAX] {
+                l.constants[0].address=address;l.release_value=release;
+                let mut bank=[0xa5;1024];let mut expected=bank;
+                let words=reuse(&template,address,release,&mut bank).unwrap();
+                constant_geometry(&mut expected,&l).unwrap();
+                assert_eq!(words,qmd(&l).unwrap());assert_eq!(bank,expected);
+            }
+        }
+        for (address,release) in [(0,1),(3,1),(1u64<<57,1),(0x543210000,0)] {
+            let mut bank=[0xa5;1024];assert!(reuse(&template,address,release,&mut bank).is_err());
+            assert_eq!(bank,[0xa5;1024]);
+        }
+        for word in [9,10,14,58] {
+            let mut modified=template;
+            match word {9=>modified[9]|=1<<16,10=>modified[10]|=1<<16,14=>modified[14]&=!(15<<20),_=>modified[58]&=!1};
+            let mut bank=[0xa5;1024];assert!(reuse(&modified,0x543210000,1,&mut bank).is_err());
+            assert_eq!(bank,[0xa5;1024]);
+        }
+        assert!(reuse(&template,0x543210000,1,&mut [0;64]).is_err());
     }
 }

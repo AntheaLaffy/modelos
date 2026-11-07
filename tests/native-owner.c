@@ -139,6 +139,12 @@ static bool compute_mock;
 static unsigned chained;
 int mos_native_rebind(const struct mos_native_prepared *p,uint64_t a,uint8_t *b,size_t c,const uint8_t *v,size_t n,const struct mos_native_windows *w,struct mos_native_prepared *out){if(!compute_mock)return -EINVAL;*out=*p;return 0;}
 int mos_native_qmd(const struct mos_native_launch *l,uint32_t *q,uint8_t *b,size_t n){if(!compute_mock)return -EINVAL;memset(q,0,96*4);q[9]=9;q[14]=(5U<<20)|(1U<<28);q[17]=l->release_value;q[19]=1U<<16;return 0;}
+static unsigned reused_qmd;
+int mos_native_qmd_reuse(const uint32_t *prototype,uint64_t bank0,uint32_t release,uint32_t *q,uint8_t *bank,size_t bytes) {
+    assert(compute_mock && prototype!=q && prototype[9]&1 && !(prototype[10]&(1U<<16)));
+    assert(!(prototype[9]&(1U<<16))); /* Never cache a diagnostic release. */
+    memcpy(q,prototype,96*4);q[17]=release;reused_qmd++;return 0;
+}
 int mos_native_qmd_with_local(const struct mos_native_launch *l,const struct mos_native_local *m,uint32_t *q,uint8_t *b,size_t n){return mos_native_qmd(l,q,b,n);}
 int mos_native_local_pushbuffer(const struct mos_native_local *l,uint32_t *p){if(!compute_mock)return -EINVAL;memset(p,0,7*4);return 0;}
 int mos_native_pushbuffer_with_windows(uint64_t a,const struct mos_native_windows *w,uint32_t *p){if(!compute_mock)return -EINVAL;memset(p,0,14*4);return 0;}
@@ -341,13 +347,16 @@ static void adjacent_compute_dependencies(void) {
     initialize_test_instance(model,0x6500000000);assert(source_reset_stream(model)==0);
     model->program[0].ready=true;model->program[0].entry.constant0_bytes=1024;
     struct mos_native_model_op kernel={.kind=0,.role=0};
-    compute_mock=true;chained=0;
+    compute_mock=true;chained=0;reused_qmd=0;
     assert(source_emit(model,&kernel)==0 && model->words==14 && model->release==1);
     assert(source_emit(model,&kernel)==0 && model->words==14 && model->release==2 && chained==1);
     u32 *first=(void *)(source_frame(model,0)+2048),*second=(void *)(source_frame(model,1)+2048);
     assert(!(first[9]&1) && first[12]==(model->frames.va+4096+2048)>>8 && second[9]&1);
     assert((first[19]>>16&3)==1 && (second[19]>>16&3)==3);
     assert(first[14]&(1U<<28));assert(!(second[14]&(1U<<28)));
+    assert(reused_qmd==1 && first[17]==1 && second[17]==2);
+    assert(model->program[0].qmd[0].words[9]&1); /* Pristine cache survives live chaining. */
+    assert(!(model->program[0].qmd[0].words[10]&(1U<<16)));
     struct mos_native_model_op copy={.kind=1,.source=0x4200000000,.destination=0x4300000000,.copy_bytes=8};
     assert(source_emit(model,&copy)==0 && model->words==37 && !model->chainable);
     assert(source_emit(model,&kernel)==0 && model->words==57 && chained==1);

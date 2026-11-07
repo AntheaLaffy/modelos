@@ -34,7 +34,9 @@ extern int mos_gpu_kv(u32,u64 *,u64 *);
 #define SOURCE_INPUT_QO (SOURCE_INPUT_LENGTHS+SOURCE_ROWS*4U)
 #define SOURCE_ATTN_BYTES (SOURCE_INPUT_QO+4096U)
 struct source_object {struct mos_object_id id;u64 physical,bytes,va,map;u32 tier;bool allocated,mapped;};
-struct source_program {struct source_object object;struct mos_native_prepared entry;u8 bank[2048];bool ready;};
+struct source_qmd_template {u32 grid[3],block[3],shared,words[96];bool valid;};
+struct source_program {struct source_object object;struct mos_native_prepared entry;u8 bank[2048];bool ready;
+    struct source_qmd_template qmd[8];unsigned next_qmd;};
 /* Immutable producer descriptors belong to an Image, not to the device or
  * the current request. Keep this descriptor and its tables through unload. */
 struct source_image {
@@ -234,6 +236,22 @@ static int source_reset_stream(struct source_instance *model) {
     if(model->pending)return -EBUSY;
     model->frames_used=model->words=model->ops=model->release=0;model->chainable=false;return 0;
 }
+/* Entry resources/programs/nonzero constant banks are immutable per loaded
+ * Instance. Cache only kernel geometry, not arguments or a Step graph.
+ * Every hit rebinds into fresh CPU staging before upload; hardware-owned
+ * descriptors and their dependent/profiling mutations never enter this cache. */
+static int source_qmd(struct source_program *program,const struct mos_native_launch *l,u32 *qmd,u8 *bank) {
+    for(unsigned i=0;i<ARRAY_SIZE(program->qmd);i++) {
+        const struct source_qmd_template *t=&program->qmd[i];
+        if(t->valid && t->shared==l->shared_bytes && !memcmp(t->grid,l->grid,sizeof(t->grid)) &&
+           !memcmp(t->block,l->block,sizeof(t->block)))
+            return mos_native_qmd_reuse(t->words,l->constants[0].address,l->release_value,qmd,bank,2048);
+    }
+    int rc=mos_native_qmd(l,qmd,bank,2048);if(rc)return rc;
+    struct source_qmd_template *t=&program->qmd[program->next_qmd++%ARRAY_SIZE(program->qmd)];
+    memcpy(t->grid,l->grid,sizeof(t->grid));memcpy(t->block,l->block,sizeof(t->block));
+    t->shared=l->shared_bytes;memcpy(t->words,qmd,sizeof(t->words));t->valid=true;return 0;
+}
 static int source_emit_inner(struct source_instance *model,const struct mos_native_model_op *op) {
     if(op->kind==2) {
         u64 va=op->destination;
@@ -279,7 +297,7 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
             /* Bind the same pinned arena after earlier dependencies complete. */
             push[cursor++]=0x20012000;push[cursor++]=0xcec0;
             rc=mos_native_local_pushbuffer(&model->local_storage,push+cursor);if(rc)return rc;cursor+=7;
-        } else {rc=mos_native_qmd(&l,(u32 *)(bank+2048),bank,2048);if(rc)return rc;}
+        } else {rc=source_qmd(program,&l,(u32 *)(bank+2048),bank);if(rc)return rc;}
         if(chain) {
             /* Completion schedules the adjacent consumer directly. The last
              * QMD still publishes the SYS release before any copy/CPU user.
