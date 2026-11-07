@@ -65,18 +65,26 @@ static int source_map(struct source_object *o,u64 va) {
        o->bytes>source_model.placement.va_bytes-(va-source_model.placement.va) ||
        (source_model.move_va && (va>source_model.move_va || o->bytes>source_model.move_va-va)))return -EINVAL;
     int rc=mos_role_gpu_map(o->id,va,&o->map);if(rc)return rc;
-    o->mapped=true;o->va=va;return source_wait_map(o->map);
+    o->mapped=true;o->va=va;rc=source_wait_map(o->map);if(rc)return rc;
+    if(o==&source_model.weights) {
+        int granule=mos_role_gpu_mapping_granule(o->map);if(granule<0)return granule;
+        pr_info("M5_NATIVE_OBJECT_MAP object=weights bytes=%llu granule=%d stable_va=%llx\n",o->bytes,granule,o->va);
+    }
+    return 0;
 }
 static int source_alloc(struct source_object *o,u32 tier,u32 kind,u64 bytes) {
     if(o->allocated || !bytes || bytes>~0ULL-4095)return -EINVAL;
-    bytes=ALIGN(bytes,4096);
-    int rc=tier?mos_role_vram_alloc(kind,bytes,4096,&o->id):mos_role_ram_alloc(kind,bytes,4096,&o->id);
+    u64 alignment=bytes>=2ULL<<20?2ULL<<20:4096;
+    if(bytes>~0ULL-(alignment-1))return -EINVAL;
+    bytes=ALIGN(bytes,alignment);
+    int rc=tier?mos_role_vram_alloc(kind,bytes,alignment,&o->id):mos_role_ram_alloc(kind,bytes,alignment,&o->id);
     if(rc)return rc;o->allocated=true;
     rc=mos_role_object_location(o->id,&o->physical,&o->bytes,&o->tier);if(rc)return rc;
     if(o->tier!=tier || o->bytes<bytes)return -EINVAL;
     if(tier && (o->physical<source_model.placement.vram ||
        o->physical-source_model.placement.vram>source_model.placement.vram_bytes ||
        o->bytes>source_model.placement.vram_bytes-(o->physical-source_model.placement.vram)))return -EINVAL;
+    source_model.next_va=ALIGN(source_model.next_va,alignment);
     rc=source_map(o,source_model.next_va);if(rc)return rc;
     source_model.next_va+=o->bytes;
     if(!tier)memset(role_va(o->physical),0,o->bytes);
@@ -320,7 +328,7 @@ static int source_load(void) {
      * otherwise consume its bounded directory despite little live storage. */
     u64 temporary=ALIGN(source_model.next_va,2ULL<<20);
     rc=source_map(&source_model.image,temporary);if(rc)return rc;
-    pr_info("M6_NATIVE_MODEL_UPLOAD bytes=%llu source=%llx destination=%llx\n",weight_bytes,temporary+header->weights_offset,source_model.weights.va);
+    pr_info("M6_NATIVE_MODEL_UPLOAD bytes=%llu source=%llx destination=%llx owned_bytes=%llu\n",weight_bytes,temporary+header->weights_offset,source_model.weights.va,source_model.weights.bytes);
     rc=source_copy_sync(temporary+header->weights_offset,source_model.weights.va,weight_bytes);if(rc)return rc;
     rc=mos_role_gpu_unmap(source_model.image.map);if(rc)return rc;
     rc=source_wait_map(source_model.image.map);if(rc)return rc;source_model.image.mapped=false;

@@ -54,6 +54,7 @@ int mos_role_gpu_move_post(u64 ticket,u32 tier,u64 alias,u64 *out) {
     move_from=role_va(moving->physical);move_to=malloc(moving->bytes);assert(move_to);
     target_tier=tier;moving_committed=false;moving_ready=false;*out=++next_move;return 0;
 }
+int mos_role_gpu_mapping_granule(u64 ticket) {return 4096;}
 int mos_role_gpu_poll(u64 ticket) {
     assert(ticket==next_move);
     if(!moving_ready)return 0;

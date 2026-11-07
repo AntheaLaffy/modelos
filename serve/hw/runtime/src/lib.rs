@@ -12,6 +12,7 @@ mod relocation;
 pub use relocation::{CopyComplete, PendingCopyDestination, PendingRelocation, Relocation};
 
 const PAGE: u64 = 4096;
+const LARGE: u64 = 2 << 20;
 const ADDRESS: u64 = 0x000f_ffff_ffff_f000;
 
 /// An MMU completion is distinct from a work completion. The caller must
@@ -180,8 +181,11 @@ fn aperture(tier: Tier) -> Result<u64, Error> {
     }
 }
 // A directory walk is reused for every consecutive entry in this 2MiB
-// leaf. The 4KiB hardware granule stays private to this driver.
-fn leaf_count(va: u64, bytes: u64) -> usize {
+// leaf. Both hardware granules stay private to this driver.
+fn leaf_count(va: u64, bytes: u64, granule: u64) -> usize {
+    if granule == LARGE {
+        return 1;
+    }
     core::cmp::min((bytes / PAGE) as usize, 512 - ((va / PAGE) & 511) as usize)
 }
 fn at(tier: Tier, address: u64) -> Location {
@@ -209,8 +213,9 @@ fn child(entry: u64, alignment: u64) -> Result<Location, Error> {
 
 /// A managed user-VA interval excludes firmware/server reserved addresses.
 /// Placement and batch membership can change every round. Only the root and
-/// hardware format are inherited from bring-up. Initial support is 4KiB PTEs;
-/// encountering an existing large mapping is an error, never a silent split.
+/// hardware format are inherited from bring-up. Aligned whole objects use
+/// 2MiB PDE0 PTEs; other objects keep4KiB leaves. Existing mappings and
+/// directory topology are never silently split or replaced.
 pub struct PageTables<const TABLES: usize> {
     root: Location,
     managed: Range,
@@ -280,6 +285,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
         hw: &mut H,
         va: u64,
         create: bool,
+        granule: u64,
     ) -> Result<Option<Location>, Error> {
         let mut table = self.root;
         for (depth, shift) in [56, 47, 38, 29, 21].iter().enumerate() {
@@ -296,9 +302,21 @@ impl<const TABLES: usize> PageTables<TABLES> {
                 table.address + index * if depth == 4 { 16 } else { 8 },
             );
             let entry = hw.read(slot)?;
+            if depth == 4 && granule == LARGE {
+                // VER3's128-bit PD0 slot is a2MiB PTE when bit0 is set.
+                // Its small-leaf half must remain zero. A retired4KiB
+                // directory stays owned; select4KiB for that whole object.
+                if hw.read(at(slot.tier, slot.address + 8))? != 0 {
+                    return Err(Error::Busy);
+                }
+                if entry != 0 && entry & 1 == 0 {
+                    return Err(Error::Invalid);
+                }
+                return Ok(Some(slot));
+            }
             if entry & 1 != 0 {
                 return Err(Error::Invalid);
-            } // large PTE
+            }
             let selected = if depth == 4 {
                 if (entry >> 1) & 3 != 0 {
                     let big = child(entry, 256)?;
@@ -375,14 +393,29 @@ impl<const TABLES: usize> PageTables<TABLES> {
         {
             return Err(Error::Invalid);
         }
+        let mut granule = PAGE;
+        if (va | object.location.address | object.bytes) & (LARGE - 1) == 0 {
+            granule = LARGE;
+            for offset in (0..object.bytes).step_by(LARGE as usize) {
+                match self.slot(memory, hw, va + offset, false, LARGE) {
+                    Ok(_) => {}
+                    Err(Error::Busy) => {
+                        granule = PAGE;
+                        break;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        }
         let lease = memory.pin(id)?;
-        let result = self.map_backing(memory, hw, object.location, object.bytes, va);
+        let result = self.map_backing(memory, hw, object.location, object.bytes, va, granule);
         match result {
             Ok(fence) => Ok(PendingMap {
                 mapping: Mapping {
                     id,
                     va,
                     bytes: object.bytes,
+                    granule,
                     root: self.root,
                     lease,
                 },
@@ -405,8 +438,13 @@ impl<const TABLES: usize> PageTables<TABLES> {
         location: Location,
         bytes: u64,
         va: u64,
+        granule: u64,
     ) -> Result<Option<H::Fence>, Error> {
         self.check(va, bytes)?;
+        if !matches!(granule, PAGE | LARGE) || (va | location.address | bytes) & (granule - 1) != 0
+        {
+            return Err(Error::Invalid);
+        }
         if location.tier == Tier::Disk
             || location.address & (PAGE - 1) != 0
             || location
@@ -427,14 +465,14 @@ impl<const TABLES: usize> PageTables<TABLES> {
             let mut entries = [0; 512];
             while off < bytes {
                 let slot = self
-                    .slot(memory, &mut prepared, va + off, true)?
+                    .slot(memory, &mut prepared, va + off, true, granule)?
                     .ok_or(Error::Invalid)?;
-                let count = leaf_count(va + off, bytes - off);
+                let count = leaf_count(va + off, bytes - off, granule);
                 prepared.read_entries(slot, &mut entries[..count])?;
                 if entries[..count].iter().any(|v| *v != 0) {
                     return Err(Error::Busy);
                 }
-                off += count as u64 * PAGE;
+                off += count as u64 * granule;
             }
             Ok(())
         })();
@@ -456,14 +494,17 @@ impl<const TABLES: usize> PageTables<TABLES> {
             let mut entries = [0; 512];
             while off < bytes {
                 let slot = self
-                    .slot(memory, hw, va + off, false)?
+                    .slot(memory, hw, va + off, false, granule)?
                     .ok_or(Error::Invalid)?;
-                let count = leaf_count(va + off, bytes - off);
+                let count = leaf_count(va + off, bytes - off, granule);
                 for (i, entry) in entries[..count].iter_mut().enumerate() {
-                    *entry = pte(at(location.tier, location.address + off + i as u64 * PAGE));
+                    *entry = pte(at(
+                        location.tier,
+                        location.address + off + i as u64 * granule,
+                    ));
                 }
                 hw.write_entries(slot, &entries[..count])?;
-                off += count as u64 * PAGE;
+                off += count as u64 * granule;
             }
             hw.flush()?;
             match hw.invalidate(self.root) {
@@ -495,11 +536,11 @@ impl<const TABLES: usize> PageTables<TABLES> {
             let zeros = [0; 512];
             while off < mapping.bytes {
                 let slot = self
-                    .slot(memory, hw, mapping.va + off, false)?
+                    .slot(memory, hw, mapping.va + off, false, mapping.granule)?
                     .ok_or(Error::Invalid)?;
-                let count = leaf_count(mapping.va + off, mapping.bytes - off);
+                let count = leaf_count(mapping.va + off, mapping.bytes - off, mapping.granule);
                 hw.write_entries(slot, &zeros[..count])?;
-                off += count as u64 * PAGE;
+                off += count as u64 * mapping.granule;
             }
             hw.flush()?;
             match hw.invalidate(self.root) {
@@ -523,6 +564,7 @@ pub struct Mapping {
     id: ObjectId,
     va: u64,
     bytes: u64,
+    granule: u64,
     root: Location,
     lease: Lease,
 }
@@ -532,6 +574,10 @@ impl Mapping {
     }
     pub fn virtual_address(&self) -> u64 {
         self.va
+    }
+    /// Hardware granule admitted for this whole mapping, including relocation.
+    pub fn granule_bytes(&self) -> u64 {
+        self.granule
     }
     pub fn bytes(&self) -> u64 {
         self.bytes
@@ -698,6 +744,172 @@ mod tests {
         (m, pt, Device::new(), unsafe {
             Quiescent::after_work_fence()
         })
+    }
+    fn large_word(hw: &Device, root: u64, va: u64) -> (u64, u64) {
+        let mut table = root;
+        for (depth, shift) in [56, 47, 38, 29].into_iter().enumerate() {
+            let index = (va >> shift) & if depth == 0 { 1 } else { 511 };
+            let word = hw.words[&(Tier::Vram as u32, table + index * 8)];
+            assert_eq!(word & 7, 2); // VID directory, not a large PTE
+            table = word & 0x000f_ffff_ffff_f000;
+        }
+        let at = table + ((va >> 21) & 255) * 16;
+        (
+            hw.words[&(Tier::Vram as u32, at)],
+            hw.words[&(Tier::Vram as u32, at + 8)],
+        )
+    }
+    #[test]
+    fn large_expert_bank_maps_and_moves_with_bounded_metadata() {
+        let mut m = ObjectMemory::<96, 128>::new(91);
+        m.add_range(
+            Tier::Vram,
+            Range {
+                address: 0x200000,
+                bytes: 20 << 30,
+            },
+        )
+        .unwrap();
+        // An unaligned free range verifies the relocation's2MiB alignment.
+        m.add_range(
+            Tier::Ram,
+            Range {
+                address: 0x100001000,
+                bytes: 16 << 30,
+            },
+        )
+        .unwrap();
+        let va = 0x4000000000;
+        let alias = va + (16 << 30);
+        let mut pt = PageTables::<64>::new(
+            at(Tier::Vram, 0x80000),
+            Range {
+                address: va,
+                bytes: 32 << 30,
+            },
+        )
+        .unwrap();
+        let mut hw = Device::new();
+        let q = unsafe { Quiescent::after_work_fence() };
+        let id = pt
+            .allocate(&mut m, Kind::Expert, 12 << 30, 2 << 20)
+            .unwrap();
+        let original = m.get(id).unwrap();
+        let pending = pt.map(&mut m, &mut hw, id, va, &q).ok().unwrap();
+        let (error, pending) = pending.finish(&mut pt, &mut hw).err().unwrap();
+        assert_eq!(error, Error::Busy);
+        assert_eq!(m.free(id), Err(Error::Busy));
+        hw.ready = true;
+        let mapping = pending.finish(&mut pt, &mut hw).ok().unwrap();
+        assert_eq!(mapping.granule, 2 << 20);
+        assert!(pt.tables.iter().flatten().count() < 32);
+        for offset in [0, 512 << 20, (12 << 30) - (2 << 20)] {
+            assert_eq!(
+                large_word(&hw, 0x80000, va + offset),
+                ((original.location.address + offset) | 1, 0)
+            );
+        }
+        let writes = hw.writes;
+        assert_eq!(pt.map(&mut m, &mut hw, id, va, &q).err(), Some(Error::Busy));
+        let small = pt.allocate(&mut m, Kind::Tensor, 4096, 4096).unwrap();
+        assert_eq!(
+            pt.map(&mut m, &mut hw, small, va + 4096, &q).err(),
+            Some(Error::Invalid)
+        );
+        assert_eq!(hw.writes, writes);
+        m.free(small).unwrap();
+        let movement = pt
+            .begin_relocation(&mut m, mapping, Tier::Ram, &q)
+            .ok()
+            .unwrap();
+        let destination = movement.destination();
+        assert_eq!(destination.address & ((2 << 20) - 1), 0);
+        let (error, movement) = movement
+            .map_copy_destination(&mut m, &mut pt, &mut hw, alias + 4096, &q)
+            .err()
+            .unwrap();
+        assert_eq!(error, Error::Invalid);
+        let pending = movement
+            .map_copy_destination(&mut m, &mut pt, &mut hw, alias, &q)
+            .ok()
+            .unwrap();
+        let movement = pending.finish(&mut m, &mut pt, &mut hw).ok().unwrap();
+        assert_eq!(
+            large_word(&hw, 0x80000, alias),
+            (destination.address | 13, 0)
+        );
+        // Metadata/ownership test only: the data-copy proof is simulated.
+        let copied = unsafe { movement.after_copy_fence() };
+        hw.ready = false;
+        let pending = copied.publish(&mut m, &mut pt, &mut hw, &q).ok().unwrap();
+        let (error, pending) = pending.finish(&mut m, &mut pt, &mut hw).err().unwrap();
+        assert_eq!(error, Error::Busy);
+        assert_eq!(m.get(id).unwrap(), original);
+        assert_eq!(m.free(id), Err(Error::Busy));
+        hw.ready = true;
+        let mapping = pending.finish(&mut m, &mut pt, &mut hw).ok().unwrap();
+        assert_eq!(m.get(id).unwrap().location, destination);
+        assert_eq!(mapping.granule, 2 << 20);
+        for offset in [0, 512 << 20, (12 << 30) - (2 << 20)] {
+            assert_eq!(
+                large_word(&hw, 0x80000, va + offset),
+                ((destination.address + offset) | 13, 0)
+            );
+            assert_eq!(large_word(&hw, 0x80000, alias + offset), (0, 0));
+        }
+        let pending = pt.unmap(&mut m, &mut hw, mapping, &q).ok().unwrap();
+        pending.finish(&mut m, &mut pt, &mut hw).ok().unwrap();
+        m.free(id).unwrap();
+        assert!(!pt.uncertain());
+    }
+    #[test]
+    fn large_object_reuses_a_retired_small_directory_without_replacing_it() {
+        let mut m = ObjectMemory::<32, 64>::new(92);
+        m.add_range(
+            Tier::Vram,
+            Range {
+                address: 0x200000,
+                bytes: 16 << 20,
+            },
+        )
+        .unwrap();
+        let va = 0x4000000;
+        let mut pt = PageTables::<16>::new(
+            at(Tier::Vram, 0x80000),
+            Range {
+                address: va,
+                bytes: 8 << 20,
+            },
+        )
+        .unwrap();
+        let mut hw = Device::new();
+        hw.ready = true;
+        let q = unsafe { Quiescent::after_work_fence() };
+        let small = pt.allocate(&mut m, Kind::Program, 4096, 4096).unwrap();
+        let mapping = pt
+            .map(&mut m, &mut hw, small, va, &q)
+            .ok()
+            .unwrap()
+            .finish(&mut pt, &mut hw)
+            .ok()
+            .unwrap();
+        let pending = pt.unmap(&mut m, &mut hw, mapping, &q).ok().unwrap();
+        pending.finish(&mut m, &mut pt, &mut hw).ok().unwrap();
+        m.free(small).unwrap();
+        let count = pt.tables.iter().flatten().count();
+        let id = pt.allocate(&mut m, Kind::Expert, 2 << 20, 2 << 20).unwrap();
+        let mapping = pt
+            .map(&mut m, &mut hw, id, va, &q)
+            .ok()
+            .unwrap()
+            .finish(&mut pt, &mut hw)
+            .ok()
+            .unwrap();
+        assert_eq!(mapping.granule, 4096);
+        assert_eq!(pt.tables.iter().flatten().count(), count);
+        let pending = pt.unmap(&mut m, &mut hw, mapping, &q).ok().unwrap();
+        pending.finish(&mut m, &mut pt, &mut hw).ok().unwrap();
+        m.free(id).unwrap();
     }
     #[test]
     fn map_unmap_waits_for_device_fence_and_reuses_object_range() {
@@ -923,7 +1135,10 @@ mod tests {
         for off in (0..8192).step_by(8) {
             hw.words
                 .insert((Tier::Vram as u32, original.location.address + off), 0xdead);
-            let slot = pt.slot(&mut m, &mut hw, va + off, false).unwrap().unwrap();
+            let slot = pt
+                .slot(&mut m, &mut hw, va + off, false, PAGE)
+                .unwrap()
+                .unwrap();
             let entry = hw.read(slot).unwrap();
             assert_eq!(entry & 0xfff, 1 | (2 << 1) | (1 << 3));
             let backing = (entry & ADDRESS) + (off & 4095);
@@ -1096,7 +1311,7 @@ mod tests {
                 value,
             );
             let slot = pt
-                .slot(&mut m, &mut hw, alias + offset, false)
+                .slot(&mut m, &mut hw, alias + offset, false, PAGE)
                 .unwrap()
                 .unwrap();
             let entry = hw.read(slot).unwrap();
@@ -1120,12 +1335,12 @@ mod tests {
         assert_eq!(m.stats(Tier::Vram).allocated_bytes, allocated - 8192);
         for offset in [0, 4088, 4096, 8184] {
             let slot = pt
-                .slot(&mut m, &mut hw, alias + offset, false)
+                .slot(&mut m, &mut hw, alias + offset, false, PAGE)
                 .unwrap()
                 .unwrap();
             assert_eq!(hw.read(slot).unwrap(), 0);
             let slot = pt
-                .slot(&mut m, &mut hw, va + offset, false)
+                .slot(&mut m, &mut hw, va + offset, false, PAGE)
                 .unwrap()
                 .unwrap();
             let entry = hw.read(slot).unwrap();

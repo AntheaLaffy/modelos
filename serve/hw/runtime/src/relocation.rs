@@ -4,12 +4,17 @@
 use super::*;
 use modelos_core::memory::{Move, Object};
 
+// All admitted VAs are below2^57. This sentinel also preserves valid VA0,
+// and keeps the retained error proof compact without heap allocation.
+const NO_ALIAS: u64 = u64::MAX;
+
 #[must_use = "Retain the relocation until copied and rebound, or cancel after all users fence"]
 pub struct Relocation {
     plan: Move,
     va: u64,
     root: Location,
-    copy_alias: Option<u64>,
+    granule: u64,
+    copy_alias: u64,
 }
 
 /// A completion consumes its relocation. It cannot be detached, reused after
@@ -53,9 +58,10 @@ impl<const T: usize> PageTables<T> {
             va,
             bytes,
             root,
+            granule,
             lease,
         } = mapping;
-        let plan = match memory.begin_move_from_lease(lease, tier, PAGE) {
+        let plan = match memory.begin_move_from_lease(lease, tier, granule) {
             Ok(plan) => plan,
             Err((error, lease)) => {
                 return Err((
@@ -65,6 +71,7 @@ impl<const T: usize> PageTables<T> {
                         va,
                         bytes,
                         root,
+                        granule,
                         lease,
                     },
                 ))
@@ -89,6 +96,7 @@ impl<const T: usize> PageTables<T> {
                     va,
                     bytes,
                     root,
+                    granule,
                     lease,
                 },
             ));
@@ -97,7 +105,8 @@ impl<const T: usize> PageTables<T> {
             plan,
             va,
             root,
-            copy_alias: None,
+            granule,
+            copy_alias: NO_ALIAS,
         })
     }
 }
@@ -106,7 +115,7 @@ impl Relocation {
     /// Available after map_copy_destination's MMU completion. The returned
     /// alias is exclusively owned by this move, not an independent allocation.
     pub fn copy_destination(&self) -> Option<u64> {
-        self.copy_alias
+        (self.copy_alias != NO_ALIAS).then_some(self.copy_alias)
     }
 
     pub fn map_copy_destination<const O: usize, const R: usize, const T: usize, H: Hardware>(
@@ -124,12 +133,12 @@ impl Relocation {
             return Err((error, self));
         }
         let bytes = self.plan.object().bytes;
-        if self.copy_alias.is_some() || va < self.va + bytes && self.va < va + bytes {
+        if self.copy_alias != NO_ALIAS || va < self.va + bytes && self.va < va + bytes {
             return Err((Error::Busy, self));
         }
-        match tables.map_backing(memory, hw, self.plan.destination(), bytes, va) {
+        match tables.map_backing(memory, hw, self.plan.destination(), bytes, va, self.granule) {
             Ok(fence) => {
-                self.copy_alias = Some(va);
+                self.copy_alias = va;
                 Ok(PendingCopyDestination {
                     movement: self,
                     fence,
@@ -137,7 +146,7 @@ impl Relocation {
             }
             Err(error) => {
                 if tables.uncertain {
-                    self.copy_alias = Some(va);
+                    self.copy_alias = va;
                     memory
                         .quarantine(&self.plan)
                         .expect("retained copy alias invariant");
@@ -156,7 +165,7 @@ impl Relocation {
         hw: &mut H,
         quiescent: &Quiescent,
     ) -> Result<PendingRelocation<H::Fence>, (Error, Self)> {
-        if self.copy_alias.is_none() {
+        if self.copy_alias == NO_ALIAS {
             return Err((Error::Invalid, self));
         }
         self.update(memory, tables, hw, quiescent, false)
@@ -196,13 +205,14 @@ impl Relocation {
         if let Err(error) = self.check(tables) {
             return Err((error, self));
         }
-        if self.copy_alias.is_some() {
+        if self.copy_alias != NO_ALIAS {
             return Err((Error::Busy, self));
         }
         let Self {
             plan,
             va,
             root,
+            granule,
             copy_alias,
         } = self;
         let object = plan.object();
@@ -213,6 +223,7 @@ impl Relocation {
                     plan,
                     va,
                     root,
+                    granule,
                     copy_alias,
                 },
             ));
@@ -225,6 +236,7 @@ impl Relocation {
             va,
             root,
             bytes: object.bytes,
+            granule,
             lease,
         })
     }
@@ -253,7 +265,8 @@ impl Relocation {
         let preflight = (|| {
             for (va, location) in [
                 Some((self.va, object.location)),
-                self.copy_alias.map(|va| (va, self.plan.destination())),
+                self.copy_destination()
+                    .map(|va| (va, self.plan.destination())),
             ]
             .into_iter()
             .flatten()
@@ -262,21 +275,21 @@ impl Relocation {
                 let mut entries = [0; 512];
                 while offset < object.bytes {
                     let slot = tables
-                        .slot(memory, hw, va + offset, false)?
+                        .slot(memory, hw, va + offset, false, self.granule)?
                         .ok_or(Error::Invalid)?;
-                    let count = leaf_count(va + offset, object.bytes - offset);
+                    let count = leaf_count(va + offset, object.bytes - offset, self.granule);
                     hw.read_entries(slot, &mut entries[..count])?;
                     for (index, entry) in entries[..count].iter().enumerate() {
                         if *entry
                             != pte(at(
                                 location.tier,
-                                location.address + offset + index as u64 * PAGE,
+                                location.address + offset + index as u64 * self.granule,
                             ))
                         {
                             return Err(Error::Stale);
                         }
                     }
-                    offset += count as u64 * PAGE;
+                    offset += count as u64 * self.granule;
                 }
             }
             Ok(())
@@ -287,7 +300,7 @@ impl Relocation {
         let result = (|| {
             for (va, location) in [
                 publish_destination.then_some((self.va, Some(self.plan.destination()))),
-                self.copy_alias.map(|va| (va, None)),
+                self.copy_destination().map(|va| (va, None)),
             ]
             .into_iter()
             .flatten()
@@ -296,19 +309,19 @@ impl Relocation {
                 let mut entries = [0; 512];
                 while offset < object.bytes {
                     let slot = tables
-                        .slot(memory, hw, va + offset, false)?
+                        .slot(memory, hw, va + offset, false, self.granule)?
                         .ok_or(Error::Invalid)?;
-                    let count = leaf_count(va + offset, object.bytes - offset);
+                    let count = leaf_count(va + offset, object.bytes - offset, self.granule);
                     for (index, entry) in entries[..count].iter_mut().enumerate() {
                         *entry = location.map_or(0, |location| {
                             pte(at(
                                 location.tier,
-                                location.address + offset + index as u64 * PAGE,
+                                location.address + offset + index as u64 * self.granule,
                             ))
                         });
                     }
                     hw.write_entries(slot, &entries[..count])?;
-                    offset += count as u64 * PAGE;
+                    offset += count as u64 * self.granule;
                 }
             }
             hw.flush()?;
@@ -434,6 +447,7 @@ impl<F> PendingRelocation<F> {
             plan,
             va,
             root,
+            granule,
             copy_alias: _,
         } = self.movement;
         let object = plan.object();
@@ -451,6 +465,7 @@ impl<F> PendingRelocation<F> {
             va,
             root,
             bytes: object.bytes,
+            granule,
             lease,
         })
     }

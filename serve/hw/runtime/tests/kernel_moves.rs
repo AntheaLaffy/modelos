@@ -92,8 +92,10 @@ fn actual_kernel_move_abi_retains_both_ranges_and_rejects_old_tickets() {
             let mut ticket = 0;
             assert_eq!(gpu::mos_role_gpu_map(id, va, &mut ticket), 0);
             assert_eq!(gpu::mos_role_gpu_poll(ticket), 0);
+            assert_eq!(gpu::mos_role_gpu_mapping_granule(ticket), -11);
             READY.store(true, Ordering::SeqCst);
             assert_eq!(gpu::mos_role_gpu_poll(ticket), 1);
+            assert_eq!(gpu::mos_role_gpu_mapping_granule(ticket), 4096);
             let old_ticket = ticket;
             // Aliases or other users prevent exchanging the mapping lease.
             let user = memory().pin(id).unwrap();
@@ -112,6 +114,7 @@ fn actual_kernel_move_abi_retains_both_ranges_and_rejects_old_tickets() {
             ticket = next;
             assert_ne!(ticket, old_ticket);
             assert_eq!(gpu::mos_role_gpu_poll(old_ticket), -116);
+            assert_eq!(gpu::mos_role_gpu_mapping_granule(old_ticket), -116);
             assert_eq!(gpu::mos_role_object_free(id), -11);
             assert_eq!(gpu::mos_role_gpu_poll(ticket), 0);
             let (mut source, mut destination, mut bytes) = (0, 0, 0);

@@ -196,6 +196,29 @@ pub unsafe extern "C" fn mos_role_gpu_map(id: ObjectId, va: u64, ticket: *mut u6
     }
 }
 
+/// Hardware granule for a fenced live mapping; pending updates remain busy.
+/// # Safety
+/// Serialize this call with the device owner and retain the mapping ticket.
+#[no_mangle]
+pub unsafe extern "C" fn mos_role_gpu_mapping_granule(ticket: u64) -> i32 {
+    let o = match owner() {
+        Ok(o) => o,
+        Err(e) => return e,
+    };
+    match o
+        .slots
+        .iter()
+        .find(|s| s.ticket == ticket && !matches!(s.state, State::Empty))
+    {
+        Some(Slot {
+            state: State::Live(mapping),
+            ..
+        }) => mapping.granule_bytes() as i32,
+        Some(_) => -11,
+        None => -116,
+    }
+}
+
 /// Exactly as map: the owner proves the virtual interval is quiescent.
 #[no_mangle]
 pub unsafe extern "C" fn mos_role_gpu_unmap(ticket: u64) -> i32 {

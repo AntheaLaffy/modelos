@@ -294,7 +294,14 @@ def relocation_summary(log, full=True):
     upload = re.search(r"M6_NATIVE_MODEL_UPLOAD bytes=(\d+) ", log)
     if not capacity or not upload:
         raise AssertionError("Missing source object extents for relocation")
-    expected = {name: size for name, size in {"kv": int(capacity[1]), "weights": int(upload[1])}.items() if size}
+    owned = re.search(r"M6_NATIVE_MODEL_UPLOAD [^\n]*owned_bytes=(\d+)", log)
+    weight_bytes = int(owned[1]) if owned else int(upload[1])
+    if owned and not 0 <= weight_bytes - int(upload[1]) < 2 << 20:
+        raise AssertionError("Invalid weight-object padding")
+    large = re.search(r"M5_NATIVE_OBJECT_MAP object=weights bytes=(\d+) granule=2097152 stable_va=([0-9a-f]+)", log)
+    if owned and (not large or int(large[1]) != weight_bytes):
+        raise AssertionError("Missing admitted large weight mapping")
+    expected = {name: size for name, size in {"kv": int(capacity[1]), "weights": weight_bytes}.items() if size}
     expression = (r"M2_NATIVE_RELOCATE_PASS object=(kv|weights) tier=([01]) bytes=(\d+) ticket=(\d+) "
                   r"sampled_bytes=8192 guard_bytes=(\d+) copy_fenced=1 mmu_fenced=1 "
                   r"stable_va=([0-9a-f]+) elapsed_ns=(\d+)")
@@ -316,7 +323,10 @@ def relocation_summary(log, full=True):
     required = {(name, tier) for name in expected for tier in ([0, 1] if full else [0])}
     if not required.issubset(directions):
         raise AssertionError("Missing live KV/weight residency direction")
+    if owned and addresses.get("weights") != int(large[2], 16):
+        raise AssertionError("Changed large weight mapping VA")
     return dict(pass_=True, records=records, directions=sorted(directions),
+                weight_granule_bytes=2097152 if owned else None,
                 boundary="actual serving CAB5 copy and MMU fences;8192 sampled bytes/object plus guards; full workload independently ID/text gated")
 
 

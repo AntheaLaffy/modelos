@@ -508,6 +508,25 @@ except BlockingIOError:sys.exit(7)
             with self.assertRaises(AssertionError):
                 check(header + "".join(bad))
 
+        padded_header = header.replace("destination=2", "destination=2 owned_bytes=2097152")
+        large_rows = [
+            row.replace("weights tier=0 bytes=8192", "weights tier=0 bytes=2097152").replace(
+                "weights tier=1 bytes=8192", "weights tier=1 bytes=2097152"
+            )
+            for row in rows
+        ]
+        mapping = "M5_NATIVE_OBJECT_MAP object=weights bytes=2097152 granule=2097152 stable_va=4300000000\n"
+        padded = padded_header + mapping + "".join(large_rows)
+        self.assertEqual(check(padded)["weight_granule_bytes"], 2097152)
+        for bad in (
+            padded.replace(mapping, ""),
+            padded.replace("granule=2097152", "granule=4096"),
+            padded.replace("owned_bytes=2097152", "owned_bytes=4194304"),
+            padded.replace(mapping, mapping.replace("4300000000", "4400000000")),
+        ):
+            with self.assertRaises(AssertionError):
+                check(bad)
+
     def test_native_worker_script_uses_the_actual_baseline_command_return_contract(self):
         import importlib
 

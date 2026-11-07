@@ -28,6 +28,8 @@ int mos_role_memory_contains(u64 physical, u64 bytes);
 int mos_role_gpu_map(struct mos_object_id id, u64 va, u64 *ticket);
 int mos_role_gpu_unmap(u64 ticket);
 int mos_role_gpu_poll(u64 ticket);
+/* Fenced live mapping:4096 or2097152; pending/stale returns negative errno. */
+int mos_role_gpu_mapping_granule(u64 ticket);
 /* Relocate a uniquely mapped object at a work fence. The fresh ticket replaces
  * the old mapping ticket. Poll its temporary alias's MMU fence before reading
  * copy operands; copy ALL bytes with an actual data fence, then commit. Poll

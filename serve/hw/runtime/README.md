@@ -7,8 +7,17 @@ at run time. The allocator has no process/page-fault interface.
 
 PageTables inherits a root and a user VA envelope from bring-up. It allocates
 missing directory nodes as pinned driver-private Program objects and writes
-VER3 PITCH 4KiB PTEs. Existing large/sparse mappings are rejected. It does not
-silently split captured production mappings or guess which GPU memory is free.
+VER3 PITCH PTEs. Whole objects aligned to2MiB use PDE0 large PTEs;
+other objects use4KiB leaves. A retired small-leaf directory stays owned and
+is reused at4KiB. Existing occupied large/sparse mappings are rejected; the
+writer never silently splits or replaces captured mappings or guesses free VRAM.
+Relocations preserve the admitted granule, including destination alignment and
+temporary aliases. The native owner aligns/pads large objects and reports the
+fenced weight mapping's actual granule; the GPU gate checks its stable VA and
+owned byte count through both relocation directions. The new host metadata
+case maps/moves a12GiB Expert bank with64 directory slots and checks raw VER3
+entries plus busy/stale/alias fences. This is simulated copy evidence; live
+large-mapping numerical qualification requires its own queued GPU result.
 
 Fence all device/worker Ops using the range before constructing Quiescent.
 map returns PendingMap;only its completed MMU fence yields a usable Mapping.
@@ -33,8 +42,9 @@ the unchanged checked cubin from a Program object behind the new VA;that
 execution check passed:32/32 outputs matched and release1 completed at fresh
 VA0x4000000. Production Qwen now serves without RM,including its B1/B64
 guest text HTTP gates. This fixture does not qualify live Qwen KV/expert
-relocation:only new/rebound4KiB PITCH mappings are covered. Large/sparse
-formats and general M4 RAM registration remain explicit interface limits.
+relocation:that historical fixture covers new/rebound4KiB PITCH mappings.
+The new2MiB path needs its own numerical gate. Other large/sparse formats
+remain unsupported.
 
 The unified role image exposes the single-owner C binding in
 `serve/platform/objects.h`, implemented by `kernel/role/gpu.rs`. It uses the
