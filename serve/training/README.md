@@ -173,3 +173,11 @@ output already retains both moments. Export failures retain actual candidate
 names/configuration counts and generated source. Both numerical tolerance and
 causal BF16 intermediate transport remain unchanged. Raw receipt:
 `/workspaces/modelos/jobs/uefi-training-optimizer-prepare-gpu-r7/done.json`.
+
+The eighth preparation passed all 280 stock CUDA calls with unchanged tolerance,
+maximum absolute difference 4.656612873077393e-10 and 255 byte-exact cases.
+The complete enclosing GPU suite also passed (framework `09489c6e`, Image
+`20018b7b`). The two exported kernels and their semantic ABIs are retained in
+`/workspaces/modelos/jobs/uefi-training-optimizer-prepare-gpu-r8/training-reference/data`.
+This accepts stock compiled AdamW components, not native optimizer execution
+or a full training loss curve.
