@@ -929,8 +929,7 @@ if __name__ == "__main__":
     p.add_argument("--boot-adapter", action="store_true")
     a = p.parse_args()
     if a.action == "supervise":
-        with client_affinity():
-            raise SystemExit(supervise(a.job))
+        raise SystemExit(supervise(a.job))
     if a.action == "prepare":
         raise SystemExit(prepare(a.job))
     if a.action == "run":

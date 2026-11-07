@@ -140,6 +140,9 @@ import sys
 from pathlib import Path
 from serve.eval import memory
 memory.job_cgroup=lambda budget:(None,dict(mode='rss-watchdog',kernel_memory_limit=False))
+import contextlib
+from serve.eval import guest
+guest.client_affinity=contextlib.nullcontext
 code,report=memory.supervise(Path(sys.argv[1]),[sys.executable,sys.argv[2],sys.argv[3]],budget_mib=64,host_mib=96)
 assert code==1 and 'budget' in report['error'],report
 assert not memory.process_rows(__import__('os').getpid())

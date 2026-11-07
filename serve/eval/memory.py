@@ -246,6 +246,7 @@ def supervise(job, command, *, budget_mib, host_mib=8192, env=None, cwd=None):
     import signal
     import subprocess
     from serve.eval.process import own_descendants
+    from serve.eval.guest import client_affinity
     from serve.eval.result import save
 
     own_descendants()
@@ -275,7 +276,11 @@ def supervise(job, command, *, budget_mib, host_mib=8192, env=None, cwd=None):
             previous[number] = signal.signal(number, interrupted)
         save(job / "memory.json", report)
         child = subprocess.Popen(command, env=environment, cwd=cwd, start_new_session=True)
-        with (job / "process-rss.jsonl").open("w", buffering=1) as trace:
+        # Pin only after spawning. Inheriting the monitor's restricted mask
+        # would hide the guest vCPU set from the launcher's setup validation.
+        with client_affinity(), (job / "process-rss.jsonl").open("w", buffering=1) as trace:
+            report["host_cpus"] = sorted(os.sched_getaffinity(0))
+            save(job / "memory.json", report)
             while True:
                 rows = process_rows(os.getpid())
                 total = sum(row["rss"] for row in rows)
