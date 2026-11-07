@@ -183,7 +183,7 @@ def management(host, case):
     return dict(before=before, draining=draining, drained=drained, reloads=32, final=control(host))
 
 
-def gpu_management(host, cases, request):
+def gpu_management(host, cases, request, paths=()):
     """The same GPU guest and exact predicate, across full Image retirement."""
     import statistics
 
@@ -193,16 +193,31 @@ def gpu_management(host, cases, request):
     request(host, b64[0])
     before = [request(host, c) for _ in range(5) for c in b64]
     loaded = control(host)
-    control(host, "unload")
-    unloaded = wait_state(host, "unloaded")
-    assert unloaded["live"] == unloaded["queued"] == unloaded["running"] == 0
-    assert unloaded["objects"] < loaded["objects"]
-    assert sum(unloaded["bytes"]["vram"]) < sum(loaded["bytes"]["vram"])
-    control(host, "load")
-    restored = wait_state(host, "ready")
-    assert restored["objects"] == loaded["objects"]
-    assert restored["bytes"] == loaded["bytes"]
-    exact_after_reload = [request(host, c) for c in cases]
+    cycles, exact_after_reload = [], []
+    for cycle in range(3):
+        control(host, "unload")
+        unloaded = wait_state(host, "unloaded")
+        assert unloaded["live"] == unloaded["queued"] == unloaded["running"] == 0
+        assert unloaded["objects"] < loaded["objects"]
+        assert sum(unloaded["bytes"]["vram"]) < sum(loaded["bytes"]["vram"])
+        control(host, "load")
+        restored = wait_state(host, "ready")
+        assert restored["objects"] == loaded["objects"]
+        assert restored["bytes"] == loaded["bytes"]
+        checked = {}
+        for path in paths or [None]:
+            if path is not None:
+                import urllib.request
+
+                command = urllib.request.Request(
+                    f"http://{host}:8000/modelos_gpu_path/{path}", data=b"", method="POST"
+                )
+                with urllib.request.urlopen(command, timeout=10) as reply:
+                    assert json.load(reply) == {}
+            rows = [request(host, case) for case in cases]
+            exact_after_reload.extend(rows)
+            checked[path or "default"] = rows
+        cycles.append(dict(cycle=cycle, unloaded=unloaded, restored=restored, paths=checked))
     request(host, b64[0])
     after = [request(host, c) for _ in range(5) for c in b64]
     final = control(host)
@@ -212,6 +227,8 @@ def gpu_management(host, cases, request):
         unloaded=unloaded,
         restored=restored,
         final=final,
+        reloads=len(cycles),
+        cycles=cycles,
         exact_after_reload=exact_after_reload,
         b64_before=before,
         b64_after=after,

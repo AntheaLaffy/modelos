@@ -324,7 +324,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
             if not cpu and role and not cold:
                 from tests.cpu import gpu_management
 
-                r["management"] = gpu_management(vm.host, cases, request)
+                r["management"] = gpu_management(vm.host, cases, request, paths)
             if cpu:
                 from tests.cpu import traffic, management
 
