@@ -113,6 +113,12 @@ def freeze(config, storage):
     for name in meta["model_files"]:
         os.link(source / "model" / name, target / "model" / name)
     frozen = dict(manifest=str(target / "reference.json"))
+    if "optimizer" in config:
+        from serve.training.optimizer import validate_config
+        mode = validate_config(config)
+        snapshot = storage / "training-step.safetensors"
+        os.link(mode["snapshot"], snapshot)
+        frozen["optimizer"] = dict(snapshot=str(snapshot), producer_commit=mode["producer_commit"])
     verify(frozen)
     return frozen
 

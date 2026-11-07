@@ -1,0 +1,198 @@
+"""Compile the pinned PyTorch AdamW pointwise graph for the native interface.
+
+Runs only in the canonical stock CUDA guest. Operations follow torch.optim's
+noncapturable, unfused, non-foreach AdamW, preserving each BF16 cast. No GPU
+kernel source is authored here; TorchInductor generates the Triton program.
+"""
+
+import json
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from serve.training.reference import recipe, verify, versions, write
+
+BLOCK = 8192
+TOLERANCE = dict(absolute=1e-8, relative=0.01)
+
+
+def validate_config(config):
+    verify(config)
+    mode = config["optimizer"]
+    path = Path(mode["snapshot"])
+    if not path.is_absolute() or not path.is_file() or path.is_symlink():
+        raise ValueError("Require the fixed retained optimizer tensor snapshot")
+    if not re.fullmatch(r"[0-9a-f]{40}", mode["producer_commit"]):
+        raise ValueError("Require the reference producer Git commit")
+    return mode
+
+
+def pointwise_step(packed, settings, step):
+    import torch
+
+    p, g, m, v = packed.unbind(0)
+    beta1, beta2 = settings["betas"]
+    # torch/optim/adam.py:_single_tensor_adam, decoupled_weight_decay=True,
+    # noncapturable, real-valued, amsgrad=False. Keep its operation boundaries.
+    p = p * (1 - settings["lr"] * settings["weight_decay"])
+    m = torch.lerp(m, g, 1 - beta1)
+    v = torch.addcmul(v * beta2, g, g, value=1 - beta2)
+    denominator = v.sqrt() / ((1 - beta2**step) ** 0.5)
+    denominator = denominator + settings["eps"]
+    p = torch.addcdiv(p, m, denominator, value=-settings["lr"] / (1 - beta1**step))
+    return torch.stack((p, m, v))
+
+
+def comparison(actual, expected):
+    import torch
+
+    a, b = actual.float(), expected.float()
+    difference = (a - b).abs()
+    valid = torch.isfinite(a) & torch.isfinite(b)
+    valid &= difference <= TOLERANCE["absolute"] + TOLERANCE["relative"] * b.abs()
+    valid &= (b != 0) | (a == 0)
+    result = dict(
+        pass_=bool(valid.all()),
+        failures=int((~valid).sum()),
+        elements=actual.numel(),
+        max_absolute=float(difference.max()),
+        exact=bool(torch.equal(actual, expected)),
+        tolerance=TOLERANCE,
+    )
+    return result
+
+
+def run(config, output):
+    mode = validate_config(config)
+    import torch
+    from safetensors import safe_open
+    from torch._inductor import codecache
+    from torch._inductor import config as compiler_config
+    from serve.eval.result import source_identity
+
+    if versions() != recipe()["packages"] or not torch.cuda.is_available():
+        raise ValueError("Pinned stock training CUDA environment unavailable")
+    output = Path(output)
+    output.mkdir()
+    settings = recipe()["optimizer"]
+    cases = []
+    torch.set_num_threads(4)
+    compiled = torch.compile(
+        lambda packed: pointwise_step(packed, settings, 2), fullgraph=True, dynamic=False
+    )
+    artifact = None
+    with compiler_config.patch(emulate_precision_casts=True, compile_threads=1):
+        with safe_open(mode["snapshot"], framework="pt", device="cpu") as snapshot:
+            for layer in range(28):
+                for target in ("q", "v"):
+                    adapter = f"model.layers.{layer}.self_attn.{target}_proj"
+                    for parameter in ("a", "b"):
+                        prefix = adapter + "." + parameter
+                        tensors = [snapshot.get_tensor(prefix + suffix).flatten() for suffix in (
+                            ".before", ".gradient", ".optimizer_before.exp_avg", ".optimizer_before.exp_avg_sq",
+                            ".after", ".optimizer_after.exp_avg", ".optimizer_after.exp_avg_sq",
+                        )]
+                        before = snapshot.get_tensor(prefix + ".optimizer_before.step").item()
+                        after = snapshot.get_tensor(prefix + ".optimizer_after.step").item()
+                        if before != 1 or after != 2 or any(t.dtype != torch.bfloat16 for t in tensors):
+                            raise ValueError("Changed second-Step AdamW snapshot")
+                        count = tensors[0].numel()
+                        if count % BLOCK or any(t.numel() != count for t in tensors):
+                            raise ValueError("Changed adapter optimizer extent")
+                        for start in range(0, count, BLOCK):
+                            index = len(cases)
+                            packed = torch.stack([t[start:start+BLOCK] for t in tensors[:4]])
+                            expected = torch.stack([t[start:start+BLOCK] for t in tensors[4:]])
+                            device_input = packed.cuda()
+                            actual = compiled(device_input)
+                            torch.cuda.synchronize()
+                            if artifact is None:
+                                artifact = extract(codecache, compiled, device_input, actual, output)
+                            actual = actual.cpu()
+                            for name, tensor in [("input", packed), ("reference", expected), ("cuda", actual)]:
+                                (output / f"optimizer-{index}-{name}.bin").write_bytes(tensor.contiguous().view(torch.uint16).numpy().tobytes())
+                            cases.append(dict(index=index, adapter=adapter, parameter=parameter, offset=start,
+                                              elements=BLOCK, comparison=comparison(actual, expected)))
+    passed = all(c["comparison"]["pass_"] for c in cases)
+    manifest = dict(format="modelos-adamw-compiled-v1", producer_commit=source_identity()["commit"],
+                    reference_snapshot=mode["snapshot"], reference_producer_commit=mode["producer_commit"],
+                    torch_source=str(Path(torch.__file__).parent / "optim/adam.py"), settings=settings,
+                    step=2, tolerance=TOLERANCE, kernel=artifact, cases=cases,
+                    boundary="TorchInductor AdamW component on actual second-Step tensors; no native optimizer or training loss curve")
+    write(output / "optimizer.json", manifest)
+    done = dict(pass_=passed, cases=len(cases), kernel_count=1, tolerance=TOLERANCE,
+                max_absolute=max(c["comparison"]["max_absolute"] for c in cases),
+                exact_cases=sum(c["comparison"]["exact"] for c in cases),
+                artifacts={"optimizer.json":None,"optimizer.cubin":None,"optimizer-triton.py":None},
+                boundary=manifest["boundary"])
+    write(output / "done.json", done)
+    if not passed:
+        failed = next(c for c in cases if not c["comparison"]["pass_"])
+        raise AssertionError("Compiled AdamW differs from PyTorch: " + json.dumps(failed))
+    return done
+
+
+def extract(codecache, compiled, device_input, output_tensor, output):
+    candidates = []
+    for module in codecache.PyCodeCache.modules:
+        for value in vars(module).values():
+            if getattr(value, "compile_results", None) and getattr(value, "fn", None):
+                if all(value is not other for other in candidates):
+                    candidates.append(value)
+    if len(candidates) != 1 or len(candidates[0].compile_results) != 1:
+        raise ValueError("Expected one generated pointwise optimizer kernel")
+    runner = candidates[0]
+    result = runner.compile_results[0]
+    kernel = result.kernel
+    captured = []
+    original = runner.run
+
+    def inspect_arguments(*args, **kwargs):
+        captured.append(args)
+        return original(*args, **kwargs)
+
+    runner.run = inspect_arguments
+    try:
+        second = compiled(device_input)
+        import torch
+        torch.cuda.synchronize()
+    finally:
+        runner.run = original
+    if len(captured) != 1:
+        raise ValueError("Expected one optimizer call in the compiled wrapper")
+    parameters = []
+    extent = None
+    for arg in captured[0]:
+        if isinstance(arg, torch.Tensor):
+            if arg.data_ptr() == device_input.data_ptr():
+                parameters.append(dict(buffer="input", bytes=8))
+            elif arg.data_ptr() == second.data_ptr():
+                parameters.append(dict(buffer="output", add=128, bytes=8))
+            else:
+                raise ValueError("Unexpected hidden optimizer tensor operand")
+        elif type(arg) is int:
+            if arg not in (BLOCK, 3*BLOCK):
+                raise ValueError("Unexpected optimizer pointwise extent")
+            parameters.append(dict(i32=arg, bytes=4))
+            extent = arg
+        else:
+            raise ValueError("Unexpected optimizer ABI argument")
+    if extent is None or sum("buffer" in x for x in parameters) != 2:
+        raise ValueError("Optimizer ABI must have one input and one output")
+    block = result.config.kwargs["XBLOCK"]
+    (output / "optimizer.cubin").write_bytes(kernel.asm["cubin"])
+    # Only generated kernel source, never compiler cache keys/metadata.
+    (output / "optimizer-triton.py").write_text(runner.fn.src + "\n")
+    return dict(entry=kernel.metadata.name, cubin="optimizer.cubin", parameters=parameters,
+                grid=[(extent+block-1)//block,1,1], block=[kernel.metadata.num_warps*32,1,1],
+                dynamic_shared=kernel.metadata.shared, elements=BLOCK,
+                input_bytes=4*BLOCK*2, output_bytes=3*BLOCK*2,
+                bf16_intermediate_casts=True)
+
+
+if __name__ == "__main__":
+    config = json.loads(Path(sys.argv[1]).read_text())
+    print(json.dumps(run(config, Path(sys.argv[2]))))

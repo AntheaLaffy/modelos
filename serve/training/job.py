@@ -16,6 +16,10 @@ from serve.training.reference import verify
 
 def execute(job, config):
     verify(config)
+    optimizer = config.get("optimizer") is not None
+    if optimizer:
+        from serve.training.optimizer import validate_config
+        validate_config(config)
     root = job / "training-reference"
     root.mkdir()
     result = dict(pass_=False, boundary="stock PyTorch LoRA reference; native training pending")
@@ -25,10 +29,17 @@ def execute(job, config):
                          Path(__file__).resolve().parents[2])
         for name in ("home", "tmp", "triton", "inductor"):
             (cache / name).mkdir(parents=True, exist_ok=True)
-        env.update(TMPDIR=str(cache / "tmp"), PYTHONDONTWRITEBYTECODE="1",
+        env.update(TORCHINDUCTOR_COMPILE_THREADS="1", OMP_NUM_THREADS="4",
+                   TMPDIR=str(cache / "tmp"), PYTHONDONTWRITEBYTECODE="1",
                    CUBLAS_WORKSPACE_CONFIG=":4096:8", TOKENIZERS_PARALLELISM="false")
+        worker = "optimizer.py" if optimizer else "reference.py"
+        argument = config["manifest"]
+        if optimizer:
+            manifest = root / "optimizer-input.json"
+            manifest.write_text(json.dumps(config, indent=2) + "\n")
+            argument = str(manifest)
         argv = ["/workspaces/venvs/perf-sglang/bin/python",
-                str(Path(__file__).with_name("reference.py")), config["manifest"],
+                str(Path(__file__).with_name(worker)), argument,
                 str(root / "data")]
         (root / "guest.sh").write_text("set -eu\nexec env " + shlex.join(
             [key + "=" + value for key, value in env.items()] + argv) + "\n")
@@ -53,6 +64,8 @@ def execute(job, config):
                 raise ValueError("Training output changed: " + name)
         verify(config)
         result.update(pass_=True, reference=actual)
+        if optimizer:
+            result["boundary"] = "stock compiled AdamW component; native optimizer and loss curve pending"
         return result
     except BaseException as error:
         result["error"] = repr(error)

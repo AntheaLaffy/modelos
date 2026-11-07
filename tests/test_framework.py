@@ -102,6 +102,7 @@ class FrameworkReview(unittest.TestCase):
                 self.assertEqual(job.enqueue(root, inputs, True, "fixture"), 0)
             for name in [
                 "serve/training/reference.py",
+                "serve/training/optimizer.py",
                 "serve/training/job.py",
                 "serve/training/recipe.json",
                 "serve/training/text.txt",

@@ -102,3 +102,15 @@ management reload cycles and private placement fences. Raw receipts:
 `/workspaces/modelos/jobs/uefi-training-backward-{cpu,gpu}-r3/done.json`.
 This accepts adapter backward components only: the full transformer backward,
 optimizer and eight-Step ModelOS training curve remain open.
+
+AdamW preparation now compiles the pinned PyTorch pointwise update graph with
+TorchInductor, preserving intermediate BF16 casts. It uses the actual second
+Step's parameters, gradients and moments, divided into 8,192-element chunks
+(140 cases). Before its first CUDA run, acceptance is fixed at absolute 1e-8
+plus relative 0.01 on every finite output, with exact zeros preserved, for
+weights and both moments. Native-vs-identical-CUDA bytes will remain exact.
+The graph follows `torch/optim/adam.py:_single_tensor_adam`'s noncapturable,
+real-valued, non-AMSGrad, decoupled-weight-decay path. No GPU kernel is written
+by hand. This preparation mode uses the existing `training_reference` queue
+adapter with an `optimizer` snapshot/producer entry; it does not rerun the
+reference curve or qualify native optimizer execution.
