@@ -138,3 +138,22 @@ host78761984B, whole-tree34678226944B. No kernel cgroup memory limit is claimed.
 Cleanup released4503838720 exclusive allocated snapshot bytes and retained
 original pack. The12GiB bank check remains metadata simulation; no larger
 physical arena has been admitted. Full IQ3S forward and multiple models remain open.
+
+
+### Native Image restore and input RAM release qualified
+
+`core-m5-native-image-r1` PASS at source `ed1e0809`. Dedicated native
+input stays on Disk until activation; one actual Move followed by a CPU
+CRC Op restores1296367616 bytes. After upload and all user/MMU fences,
+ObjectMemory releases exactly1296367616 guest RAM bytes. Captured reset
+payload stays resident. This does not reduce the pinned32GiB VFIO guest.
+Native16644 retained+243 uncaptured IDs/final texts, canonical captured
+and native16644 each, seven2MiB-granule weight relocations and original-pack
+demand expert/PLE components all pass. Evidence: job `done.json`,
+`native-context/done.json`, `memory.json` and `process-rss.jsonl`.
+7418 RSS-watchdog samples: host78393344B, tree34676129792B; cgroup memory
+controller delegation remains unavailable (EBUSY), so no kernel limit is
+claimed. Snapshot cleanup reclaimed4503838720 exclusive allocated bytes,
+retaining the original100GiB pack. Full IQ3S forward, hot GPU experts and
+actual second-model activation remain open. Native owner and Rust SERVICE
+are still singletons; Image post/poll is groundwork, not a multi-model gate.
