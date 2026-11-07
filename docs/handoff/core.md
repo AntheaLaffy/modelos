@@ -597,3 +597,11 @@ not a runtime regression. Reuse the successful45e96484 unit receipt; continue
 with `/workspaces/core/post-instance-engine-r3.sh`, `.log` and `.exit` marker,
 CPU core-instance-engine-cpu-r3 then ONE GPU core-instance-engine-gpu-r3. r1/r2
 wrappers are terminal and must not be rerun or treated as GPU receipts.
+
+
+Latest owned-context canonical build PASS (producer ff6f18fe6f41bf6c9a6bf8848f8cccf14ac600fd) and
+core-instance-engine-cpu-r3 PASS. ONE core-instance-engine-gpu-r3 is now
+submitted by post-instance-engine-r3.sh. Read its real parent/native-context
+receipts on wake; marker /workspaces/core/post-instance-engine-r3.exit.
+No GPU acceptance yet for the owned C context step. All own code pushed and
+working tree clean; current free space remains above80GB.
