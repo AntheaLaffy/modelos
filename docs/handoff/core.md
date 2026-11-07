@@ -878,3 +878,51 @@ Fix marks the three function definitions used/retain, preserving their ABI
 names through ThinLTO. A fresh final-ELF proof and full CPU/GPU gates are required.
 Prepared PLE async dependency scripts are local only and MUST NOT be applied
 until this regression is fixed. FullIQ3S graph/model activation remain open.
+
+
+### Nonblocking Expert and PLE input dependencies, latest unit PASS
+
+ffdb219e fixes the ThinLTO public-name regression with used/retain on Expert
+input definitions. A real clang19 ThinLTO/GC host link now retains all3 names
+as globalT. bdbf6596 adds ple-input.c/.h with the same attributes: production
+history/hash CPU parent -> typed90B cold row Moves -> production IQ4_NL CPU
+decode. Up to8 token/128 rows, all metadata in the owning Instance. No new
+process, queue, disk reader, workspace or full-pack copy. Persistent history
+commits only after every decoded row and scratch retirement; partial failure
+does not advance history. Unknown CPU/disk ownership retains operands/context.
+Its3 public names also remain globalT under the actual clang19 ThinLTO link.
+Proof /workspaces/core/input-public-thinlto-r1.json. This verifies the mechanism;
+the current final bare ELF still requires its own canonical proof.
+
+The original timing-pack component now uses this PLE post/poll path before
+the nonblocking typed Expert restores and coordinator row arithmetic. Existing
+retained10240B PLE and102400B expert oracles remain the gates. New marker
+ROLE_OFFLOAD_PLE_INPUTS_PASS records this actual path; the other input marker
+requires6 typed Expert parts. CPU boot fixture retains its bounded boot reader.
+Unit77 plus Rust contracts PASS atbdbf6596. Actual state-machine host tests
+cover pending/hash/data fences,8-token token snapshot,128 output rows/guards,
+terminal-release retry without double-poll, partial failure leaving history
+unchanged, invalid source/rows and quarantined CPU ownership.
+
+Latest wrapper PID1055422 /workspaces/core/post-ple-input-r1.sh, log/.exit.
+It runs canonical code-only build, same fixed input disk, final18 Instance+11
+offload APIs, core-ple-input-cpu-r1 then ONE core-ple-input-gpu-r1. It additionally
+requires actual Expert/Ple async-input markers and TWO distinct coordinator
+exact-output tickets in native-context/eval-boot.log. Final explicit proof is
+job/ple-expert-input-source-gate.json. Read all receipts before claiming success.
+Previous post-expert-input-r1.exit=1 is the known LOCAL-symbol gate failure;
+no CPU/GPU job was submitted there and it must not be restarted. Latest wrapper
+includes its ABI fix and both dependency ports in one full check. Cargo caches
+reclaimed only after unit completion/ref/process checks; raw receipts retained.
+
+FullIQ3S graph/Image binding remains next. Current generated source keys select
+only layer47, whereas captured strata_image_formats already has48 production
+layer formats (mixed quant types, not one guessed IQ layout). The typed catalog
+has all model source objects. Bind per-layer gate/up/down keys from that admitted
+catalog and validate full geometry before planning live routed Expert inputs;
+never populate every expert or blindly restore static26.67GB host/32.80GB GPU
+banks. The owner window input/PLE callback signatures now have actual usable
+nonblocking dependencies; its full graph must still supply live GPU route words,
+admitted plan pointers, channels/programs and real completion fences. Factory
+is still key1/Qwen28, different-model activation and hot-expert GPU placement
+remain open. A component or host48-layer handshake never counts as full forward.
