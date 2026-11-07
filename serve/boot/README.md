@@ -14,7 +14,7 @@ command line. This is the sole boot path for the canonical CPU, GPU and
 ModelOS perf suites. The Image is read by the polled NVMe driver.
 
 First firmware gate, 2026-11-06: `/workspaces/bare/efi-stage1/done.json` and
-`launcher.json`, kernel SHA256 `c4010e32c2d0c6a0d9881eba772b55ad3157965d7407e3a540ee2a92e5c6af00`.
+`launcher.json`,.
 OVMF read the EFI executable from NVMe, entered the role platform and served
 8 requests / 1,024 exact token IDs and final texts over the existing CPU fixture
 and polled TCP stack. No Linux ran before ModelOS. Model payload reads at this
@@ -78,8 +78,7 @@ result. No reservation adjustment was needed with this OVMF/VFIO map.
 | Later native-source GPU image, OVMF/NVMe, `uefi-gpu-ovmf-r3` | 26.284956841 |
 
 These are individual diagnostic startup observations, without page eviction
-or a quiet-host performance claim. The first two use identical kernel SHA256
-`29804434b5f2e132800fddcf7ff3914757bf78d62b88d2294d7a11589b1f2d98`.
+or a quiet-host performance claim. The first two use identical.
 The GPU image has since changed with native model serving; its resume-to-first
 exact token was 15.080969816 s and QEMU-to-ready was 22.366188269 s. Raw
 kernel/disk pins, argv, memory ranges, vectors and traces are in each job's

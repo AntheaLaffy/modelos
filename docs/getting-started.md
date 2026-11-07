@@ -43,7 +43,7 @@ The current prepared integration uses:
 - Tokenizer `/workspaces/models/qwen3-0.6b/hf/tokenizer.json`, independent
   text/ID oracle `/workspaces/hw/eval-image/text-reference.json`, and the pinned
   Rust/WABT/native compiler inputs. The build compiles `serve/cpu-text` from
-  current sources and records source/tool/object digests; it does not copy a
+  current sources and records source, tool and object paths; it does not copy a
   frozen AOT object from another lane.
 
 Canonical asset packaging and portable source acquisition remain integration
@@ -63,9 +63,9 @@ RM is absent from the resulting service image.
 ```
 
 A successful build writes `build-done.json` in the output directory with kernel,
-kernel SHA-256, disk, repository commit and Linux commit. The kernel is
+kernel path, disk, repository commit and Linux commit. The kernel is
 `/workspaces/modelos/build/arch/x86/boot/bzImage`; its paired disk is
-`/workspaces/modelos/images/<sha256>.raw`, named in the manifest. Build output `image.raw` is a symlink,
+`/workspaces/modelos/images/<generation>.raw`, named in the manifest. Build output `image.raw` is a symlink,
 not another copy. Submission stages the same EFI-stub bzImage and Image on a
 GPT disk with an ESP. OVMF boots it from emulated NVMe; the polled NVMe reader
 loads the Image, without `-kernel` or QEMU loader injection. See

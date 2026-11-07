@@ -8,7 +8,7 @@ boundaries. Do not combine their rates or claim an OS gain from them.
 | Index | Contents / authority |
 |---|---|
 | [historical.jsonl](historical.jsonl) | 10,624 numeric report rows at `ef8171b`: every numeric Markdown table/prose row in 378 project reports/guides; exact source line and all numeric tokens |
-| [artifacts.jsonl](artifacts.jsonl) | 2,403 retained JSON artifacts: canonical/original path, SHA256, every numeric leaf covered, and direct metadata pointers where present |
+| [artifacts.jsonl](artifacts.jsonl) | 2,403 retained JSON artifacts: canonical/original path, every numeric leaf covered, and direct metadata pointers where present |
 | [reports.json](reports.json) | Per-report table boundary/provenance fields, source snapshot/content commit, status and explicit missing fields |
 | [index.jsonl](index.jsonl) | Append-only lane measurements going forward; initially empty |
 | [dispositions.json](dispositions.json) | Explicit superseded/void claim boundaries; failure counts remain valid observations |
@@ -59,17 +59,17 @@ Each lane commits **one JSON object per result** to `index.jsonl`, together
 with the matching table row. Use these fields:
 
 ```json
-{"id":"UTC-lane-shape-repeat","table":"q1-serving","boundary":"exact measured endpoints","date":"UTC timestamp","commit":"40-hex source revision","command":["exact","argv"],"configuration":{"plan_version":2,"model":"...","guest":"...","launcher_manifest":"...","quiet_host_receipt":"..."},"raw_data":[{"location":"durable path or URL","sha256":"..."}],"status":"current","setup":"plan-v2","values":{"metric":0}}
+{"id":"UTC-lane-shape-repeat","table":"q1-serving","boundary":"exact measured endpoints","date":"UTC timestamp","commit":"40-hex source revision","command":["exact","argv"],"configuration":{"plan_version":2,"model":"...","guest":"...","launcher_manifest":"...","quiet_host_receipt":"..."},"raw_data":[{"location":"durable path or URL",}],"status":"current","setup":"plan-v2","values":{"metric":0}}
 ```
 
 The snippet is a field example, not a measurement. Include client dispatch
-error, actual vCPU/I/O placement, environment/model/image hashes, repeats,
+error, actual vCPU/I/O placement, environment/model/image paths and producer commits, repeats,
 token failures and literal qualification status where required. All final rows
 need the shared launcher and quiet-host receipts. Use `superseded` with
 `superseded_by` pointing to the replacement **result id**, or `void` with
 `void_reason`; preserve the original number. Do not rewrite another lane's row
 to disguise a failed stream, changed setup or missing raw artifact. Large data
-stays outside Git, with durable locations and hashes in the row.
+stays outside Git, with durable locations and producer commits in the row.
 
 `tools/index_results.py` reproduces the frozen historical numeric inventory;
 it does not generate experimental provenance or promote a result. Input-bearing
@@ -84,7 +84,7 @@ remain where frozen code reads them, as explained in the archive index.
 one small metadata line for `index.jsonl`. Include that line in the lane commit;
 raw responses, console logs, disks and per-run evidence stay outside Git.
 The commit/configuration records distinguish framework source from system-image
-source and retain input/source hashes. Pre-M5 runs stay **diagnostic** and do not
+source and retain input paths and producing commits. Pre-M5 runs stay **diagnostic** and do not
 populate final plan tables. A failed gate remains a failed observation even if
 a subsequent stock CUDA health guest passes. Hosted unit/lint and required local CPU acceptance are separate receipts.
 
