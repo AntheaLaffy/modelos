@@ -3,6 +3,7 @@
  * same Move/CPU port used at boot. The fixture's source-engine bytes are the
  * oracle; neither this catalog nor a successful row probe is a full forward. */
 #include "catalog.h"
+#include "expert-set.h"
 #include "../platform/objects.h"
 static const struct mos_source_catalog *offload_source;
 static const struct offload_ple_header *offload_source_ple;
