@@ -53,7 +53,7 @@ int role_offload_source_probe(bool timing_adapter)
   unsigned entry=0;for(;entry<16;entry++)if(mos_offload_ple_rows[entry]==hash.rows[row])break;
   if(entry==16||hash.rows[row]>=ple->shape[1])return -ENODATA;
   u64 offset=ple->logical+(u64)hash.rows[row]*90,address,length;
-  if(mos_offload_image_reserve(7,offset,0,90)||mos_offload_image_target(7,&address,&length)||length!=90)return -EIO;
+  if(mos_offload_image_reserve_typed(7,offset,0,90,0)||mos_offload_image_target(7,&address,&length)||length!=90)return -EIO;
   struct offload_ple_decode decode={role_va(address),raw+entry*90,offload_ple_output+row*160};
   u64 fence;rc=mos_offload_image_load_cpu(7,offload_ple_decode_task,&decode,&fence);
   if(rc)return rc;

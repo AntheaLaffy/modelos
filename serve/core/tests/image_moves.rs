@@ -207,9 +207,16 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         );
         assert_eq!(mos_offload_image_post(5), -16); // Wrong source, no DMA.
         assert_eq!(mos_offload_image_reserve(3, 1536, 0x2000, 1), -22);
-        assert_eq!(mos_offload_image_reserve(3, 0, 0x2000, 1536), 0);
+        assert_eq!(mos_offload_image_reserve_typed(3, 0, 0x2000, 1536, 99), -22);
+        assert_eq!(mos_offload_image_reserve_typed(3, 0, 0x2000, 1536, 0), 0);
         let first = READ_COUNT;
         assert_eq!(mos_offload_image_load(3), 0);
+        assert_eq!(mos_offload_image_acquire(3, &mut object), 0);
+        assert_eq!(
+            memory().get(object).unwrap().kind,
+            modelos_core::memory::Kind::Tensor
+        );
+        assert_eq!(mos_offload_image_put(3), 0);
         let count = READ_COUNT;
         assert_eq!(count, first + 3);
         let reads = *addr_of_mut!(READS);

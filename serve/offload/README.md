@@ -99,3 +99,19 @@ unopened; the existing4096-byte two-device selector fixture does not pretend to
 be the production pack. This source check is a component diagnostic. Full
 offload forward, load-driven expert placement and second-model activation still
 require their own gates.
+
+The existing `gpu --config` native capability accepts an optional
+`native_kernel.context.source_pack` with `disk`, `sha256` and an explicit
+`immutable: true` producer promise. The pinned context manifest must carry the
+same `source_catalog` disk identity/capacity. Submission hardlinks the pack and
+uses the existing boot packager with the queued canonical kernel and metadata;
+execution uses the frozen offload profile and the shared launcher. It verifies
+all inputs before/after the guest and requires the actual pack source marker.
+The same guest then runs the small-model native gates. These gates remain
+distinct from a full offload forward; small-profile performance pairing is
+rejected for this component configuration. The sole queue removes its owned
+hardlink and small boot artifact at termination.
+
+`mos_offload_image_reserve_typed` preserves the shared tensor/KV/expert/gradient/
+program kind through cold-object activation. The legacy Image reservation still
+selects program objects. Neither entry creates another memory owner or Move.

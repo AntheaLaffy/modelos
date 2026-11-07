@@ -203,7 +203,7 @@ def freeze_context(config, storage):
                 raise ValueError("Native model segment hash mismatch")
     target = storage / "native-context.raw"
     os.link(disk, target)
-    return dict(
+    result = dict(
         disk=str(target),
         sha256=meta["disk_sha256"],
         producer_receipt_sha256=meta["producer_receipt_sha256"],
@@ -212,6 +212,40 @@ def freeze_context(config, storage):
         paired_control=paired,
         control_warm=control_cache,
     )
+    if config.get("source_pack") is not None:
+        if paired or control_cache is not None or model is None:
+            raise ValueError("Source-pack component boot cannot use a small-profile performance pair")
+        result["source_pack"] = freeze_source_pack(config["source_pack"], storage, meta)
+    return result
+
+
+def freeze_source_pack(config, storage, context):
+    """Reference the original timing disk and stage the admitted boot adapter.
+
+    This runs during submission, using the existing boot-device packager. Its
+    kernel is the queued canonical kernel, not one supplied by this capability.
+    The shared job owns and removes the resulting small boot disk and hardlink.
+    """
+    from serve.eval.artifacts import snapshot_file
+    from serve.boot.disk import prepare
+
+    source = Path(config["disk"]).resolve()
+    catalog = context.get("source_catalog", {})
+    if (config.get("immutable") is not True or catalog.get("disk_sha256") != config["sha256"]
+        or catalog.get("disk_bytes") != source.stat().st_size
+        or not re.fullmatch(r"[0-9a-f]{64}", catalog.get("sha256", ""))):
+        raise ValueError("Source pack differs from the admitted immutable object catalog")
+    owner = json.loads((storage / "owner.json").read_text())
+    kernel = Path(owner["job"]) / "bzImage"
+    if not kernel.is_file():
+        raise ValueError("Missing queued canonical kernel for the source boot adapter")
+    target = storage / "source-pack.raw"
+    snapshot_file(source, target, config["sha256"], immutable=True)
+    firmware = prepare(kernel, storage / "source-boot.raw", Path(context["disk"]))
+    return dict(disk=str(target), sha256=config["sha256"], catalog=catalog,
+                firmware_disk=str(firmware), firmware_sha256=fixture_module().digest(firmware),
+                kernel_sha256=fixture_module().digest(kernel), profile="offload",
+                boundary="same canonical kernel; original immutable timing pack and existing additional NVMe boot adapter; source component, not offload forward")
 
 
 def admission_check(vm, cases):
@@ -283,6 +317,15 @@ def replay(job, config, oracle_result, cold=False):
     disk = Path(context["disk"])
     if fixture_module().digest(disk) != context["sha256"]:
         raise ValueError("Frozen native context disk changed")
+    pack = context.get("source_pack")
+    if pack:
+        if cold or context.get("paired_control"):
+            raise ValueError("Source-pack component boot is not a small-profile cold/performance pair")
+        for path, pin in [(pack["disk"], pack["sha256"]),
+                          (pack["firmware_disk"], pack["firmware_sha256"]),
+                          (job / "bzImage", pack["kernel_sha256"])]:
+            if fixture_module().digest(Path(path)) != pin:
+                raise ValueError("Frozen source-pack boot input changed")
     root = job / ("native-cold" if cold else "native-context")
     root.mkdir()
     result = dict(
@@ -300,10 +343,11 @@ def replay(job, config, oracle_result, cold=False):
         with Path("/workspaces/gpu.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             with launch(
-                ["qemu-system-x86_64", "-kernel", str(job / "bzImage"), "-append", "nokaslr"],
+                ["qemu-system-x86_64"] if pack else ["qemu-system-x86_64", "-kernel", str(job / "bzImage"), "-append", "nokaslr"],
                 root,
-                profile="small",
-                timing_disk=disk,
+                profile="offload" if pack else "small",
+                timing_disk=Path(pack["disk"]) if pack else disk,
+                firmware_disk=Path(pack["firmware_disk"]) if pack else None,
                 lock_held=True,
             ) as vm:
                 started = True
@@ -320,6 +364,7 @@ def replay(job, config, oracle_result, cold=False):
                             "ROLE_EXCEPTION",
                             "ROLE_GPU_IMAGE_ERROR",
                             "M3_BOOT_END status=-",
+                            "ROLE_OFFLOAD_SOURCE_ERROR",
                         )
                     ):
                         raise RuntimeError("Native context replay fault: " + log[-4000:])
@@ -327,6 +372,14 @@ def replay(job, config, oracle_result, cold=False):
                         raise RuntimeError("Native context replay timeout: " + log[-4000:])
                     time.sleep(0.01)
                 vm.verify()
+                if pack:
+                    marker = ("ROLE_OFFLOAD_SOURCE_PASS raw_bytes=" + str(pack["catalog"]["disk_bytes"])
+                              + " rows=16 source_bytes=1440 decoded_bytes=10240 source_exact=1 "
+                              "hash_cpu_ops=1 move_ops=16 decode_cpu_ops=16 freed=1 model_forward=0")
+                    if marker not in log or "ROLE_IMAGE_BOOT_ADAPTER timing_preserved=1 metadata=nvme" not in log:
+                        raise AssertionError("Actual immutable timing-pack Move/CPU source check missing")
+                    result["source_pack"] = dict(pass_=True, **pack, source_exact_bytes=1440,
+                                               decoded_exact_bytes=10240, rows=16, full_offload_forward=False)
                 if not re.search(
                     r"M3_NATIVE_CONTEXT_INHERIT channel=[0-9a-f]+ compute=cec0 copy=cab5 put=0 captured_model_work=0",
                     log,
@@ -407,6 +460,9 @@ def replay(job, config, oracle_result, cold=False):
                         controller.ORACLE = previous
         if fixture_module().digest(disk) != context["sha256"]:
             raise ValueError("Native context disk changed during replay")
+        if pack and any(fixture_module().digest(Path(pack[path])) != pack[pin] for path, pin in
+                        [("disk", "sha256"), ("firmware_disk", "firmware_sha256")]):
+            raise ValueError("Immutable source-pack boot input changed during replay")
         from serve.eval.guest import vendor
 
         result["vendor_after"] = hex(vendor())

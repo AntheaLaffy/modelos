@@ -206,6 +206,27 @@ pub unsafe extern "C" fn mos_offload_image_reserve(
     destination: u64,
     bytes: u64,
 ) -> i32 {
+    mos_offload_image_reserve_typed(slot, source, destination, bytes, Kind::Program as u32)
+}
+
+/// Semantic cold objects use the same table and Move as Image payloads.
+/// kind follows the shared object ABI: tensor/KV/expert/gradient/program.
+#[no_mangle]
+pub unsafe extern "C" fn mos_offload_image_reserve_typed(
+    slot: u32,
+    source: u64,
+    destination: u64,
+    bytes: u64,
+    kind: u32,
+) -> i32 {
+    let kind = match kind {
+        0 => Kind::Tensor,
+        1 => Kind::KvBlock,
+        2 => Kind::Expert,
+        3 => Kind::Gradient,
+        4 => Kind::Program,
+        _ => return -22,
+    };
     if (*addr_of_mut!(ACTIVE)).is_some() {
         return -16;
     }
@@ -225,7 +246,7 @@ pub unsafe extern "C" fn mos_offload_image_reserve(
     }
     let memory = super::memory();
     let id = match memory.import(
-        Kind::Program,
+        kind,
         Tier::Disk,
         Range {
             address: source,

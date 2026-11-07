@@ -16,6 +16,8 @@ struct mos_disk_extent { mos_u64 logical,physical,bytes; };
 int mos_offload_image_bind_view(struct mos_strata_disk *,mos_u32 source,
     const unsigned char identity[32],const struct mos_disk_extent *,mos_u32 count);
 int mos_offload_image_reserve(mos_u32,mos_u64 source,mos_u64 destination,mos_u64 bytes);
+/* Same reservation/Move; kind0=tensor,1=KV,2=expert,3=gradient,4=program. */
+int mos_offload_image_reserve_typed(mos_u32,mos_u64 source,mos_u64 destination,mos_u64 bytes,mos_u32 kind);
 int mos_offload_image_load(mos_u32);
 /* The same serialized owner can overlap device bring-up with this Move.
  * post returns0 on admission; poll returns0 pending,1 committed,<0 failure.
