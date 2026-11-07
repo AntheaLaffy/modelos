@@ -258,3 +258,12 @@ The same causal splice is applied to the identical CUDA binary. All 56 calls
 require byte-exact native/CUDA outputs, the unchanged predeclared forward
 tolerance and real compute/MMU retirement. The base projection still comes
 from the stock component; this candidate does not integrate training.
+
+Native scale/add r1 prepared, built and passed the complete CPU suite at
+Image/framework `2525b0d4`. Its wrapper stopped before GPU submission because
+82,783,326,208 bytes free did not meet the old 84.5 GB snapshot guard. There
+is no native numerical result from that attempt. The coordinator lowered the
+retained free-space floor to 50 GB at 16:45 UTC; the continuation reuses this
+accepted Image and CPU result, reserving 50 GB plus snapshot headroom. Raw:
+`/workspaces/modelos/jobs/uefi-training-lora-pointwise-native-cpu-r1/done.json`,
+`/workspaces/uefi/training-lora-pointwise-native-r1.log`.
