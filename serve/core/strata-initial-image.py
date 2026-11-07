@@ -107,6 +107,52 @@ def prepare(run,disk,output):
     return result
 
 
+def logical_sources(image,catalog):
+    """Use the existing immutable source1 Move view, without another reader.
+
+    Keep physical positions as provenance and independently invert the
+    admitted catalog. Duplicate logical aliases of the same physical bytes
+    are equivalent; no byte or model identity is inferred from an address.
+    """
+    from serve.offload.catalog import HEADER,EXTENT,OBJECT
+    catalog=Path(catalog)
+    if not HEADER.size<=catalog.stat().st_size<=HEADER.size+8192*EXTENT.size+4096*OBJECT.size:
+        raise ValueError('Invalid source catalog size')
+    data=catalog.read_bytes();h=HEADER.unpack_from(data)
+    magic,version,header,size,capacity,logical,count,objects,at,object_at,*reserved=h
+    if magic!=b'MOSCAT02' or version!=2 or header!=128 or size!=len(data) or at!=128 or \
+            not 0<count<=8192 or not 0<objects<=4096 or object_at!=at+count*EXTENT.size or \
+            object_at+objects*OBJECT.size!=size or any(any(x) for x in reserved) or \
+            capacity!=Path(image['source_pack']).stat().st_size:
+        raise ValueError('Source view identity/geometry differs')
+    extents=[EXTENT.unpack_from(data,at+i*EXTENT.size) for i in range(count)]
+    end=0
+    for lo,physical,n in extents:
+        if lo!=end or not n or n>logical-end or physical>capacity or n>capacity-physical:
+            raise ValueError('Invalid source catalog coverage')
+        end+=n
+    if end!=logical:raise ValueError('Incomplete source catalog')
+    output=[]
+    for span in image['spans']:
+        if span['kind']!='pack':output.append(dict(span));continue
+        remaining=span['bytes'];physical=span['source'];destination=span['offset']
+        while remaining:
+            matches=[(lo,pa,n) for lo,pa,n in extents if pa<=physical<pa+n]
+            if not matches:raise ValueError('Initial file source outside the existing Move view')
+            lo,pa,n=max(matches,key=lambda e:e[1]+e[2])
+            take=min(remaining,pa+n-physical);mapped=lo+physical-pa
+            # Round-trip exact physical source and destination, not a digest.
+            if not lo<=mapped or mapped+take>lo+n or pa+mapped-lo!=physical:
+                raise ValueError('Initial source-view translation differs')
+            output.append(dict(span,offset=destination,bytes=take,source=physical,logical=mapped))
+            remaining-=take;physical+=take;destination+=take
+    result=dict(image,spans=output,source_catalog=str(catalog.resolve()),source_view=1,
+                source_logical_bytes=logical)
+    if sum(s['bytes'] for s in output)!=image['bytes']:
+        raise ValueError('Initial source-view coverage differs')
+    return result
+
+
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--run',type=Path,required=True);p.add_argument('--disk',type=Path,required=True);p.add_argument('--out',type=Path,required=True)
