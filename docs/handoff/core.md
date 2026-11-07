@@ -385,3 +385,27 @@ Exact end marker `/workspaces/core/post-parking-progress-r2.exit`.
 Read actual results on wake; do not duplicate either GPU or build. The source
 end-check and no-client-polling gates are not yet qualified by the old failed
 parent job. Programs/scratch/captured banks and actual second model remain open.
+
+
+### Autonomous parking qualified on the combined Image
+
+`core-m5-parking-progress-r2` PASS overall: runtime source1f864c93,
+frozen framework530555dd. Unit/build and full CPU fixture passed separately
+(`/workspaces/core/unit-parking-progress-r2/result.json` and
+`/workspaces/modelos/jobs/core-parking-progress-cpu-r2/done.json`).
+The native source gate passes16644 retained plus243 uncaptured tokens/text,
+actual1214251008B weight parking and restoration, and exact128-output Requests
+before and after. Console completion is observed before ANY status GET:
+placement is advanced by the owner, without control-client polling.
+The same Image subsequently passes canonical captured16644 and native16644
+exact tokens/final texts. Original-pack16 PLE rows and two CPU expert
+activations/hits remain exact; these are component gates, not full offload.
+
+Raw evidence: `/workspaces/modelos/jobs/core-m5-parking-progress-r2/done.json`,
+`native-context/done.json`, `memory.json` and `process-rss.jsonl` beneath it.
+Sampled host peak81276928B, whole tree34680381440B; watchdog fallback,
+not kernel child-cgroup isolation. Owned snapshot4503838720B cleaned;
+original immutable100GiB input retained. Runtime private scratch/programs
+and captured banks still consume VRAM while retained. Next M5 work must
+release private object residency and remove singleton activation ownership;
+full IQ3S forward/load-driven expert GPU placement/many models are not done.
