@@ -222,12 +222,11 @@ def freeze_context(config, storage):
 def freeze_source_pack(config, storage, context):
     """Reference the original timing disk and stage the admitted boot adapter.
 
-    This runs during submission, using the existing boot-device packager. Its
-    kernel is the queued canonical kernel, not one supplied by this capability.
-    The shared job owns and removes the resulting small boot disk and hardlink.
+    This runs during submission and reuses the queued canonical boot disk.
+    Its kernel and complete Image were already frozen by the one controller.
+    The shared job owns and removes that boot disk and the source hardlink.
     """
     from serve.eval.artifacts import snapshot_file
-    from serve.boot.disk import prepare
 
     source = Path(config["disk"]).resolve()
     catalog = context.get("source_catalog", {})
@@ -246,7 +245,9 @@ def freeze_source_pack(config, storage, context):
     image = storage / "image.raw"
     if not image.is_file():
         raise ValueError("Missing queued canonical Image for source-pack boot")
-    firmware = prepare(kernel, storage / "source-boot.raw", image)
+    firmware = storage / "uefi.raw"
+    if not firmware.is_file():
+        raise ValueError("Missing queued canonical ESP for source-pack boot")
     return dict(disk=str(target), sha256=config["sha256"], catalog=catalog,
                 image_disk=str(image), image_sha256=fixture_module().digest(image),
                 firmware_disk=str(firmware), firmware_sha256=fixture_module().digest(firmware),

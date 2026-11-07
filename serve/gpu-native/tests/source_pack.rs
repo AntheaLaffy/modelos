@@ -4,7 +4,6 @@ fn original_source_pack_uses_owned_boot_media_and_immutable_reference() {
     let code = r#"
 import hashlib,importlib,json,tempfile
 from pathlib import Path
-from unittest.mock import patch
 from serve.eval.artifacts import cleanup
 m=importlib.import_module('serve.gpu-native.gpu')
 digest=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
@@ -16,10 +15,6 @@ with tempfile.TemporaryDirectory() as tmp:
  catalog=dict(disk_sha256=digest(source),disk_bytes=source.stat().st_size,sha256='7'*64)
  context=dict(source_catalog=catalog,disk=str(metadata),sha256=digest(metadata))
  config=dict(disk=str(source),sha256=digest(source),immutable=True)
- calls=[]
- def prepare(k,out,image):
-  assert k==kernel and image==storage/'image.raw'
-  calls.append((k,out,image));out.write_bytes(k.read_bytes()+image.read_bytes());return out
  for bad,c in [(dict(config,immutable=False),context),
                (dict(config,sha256='1'*64),context),
                (config,dict(context,source_catalog=dict(catalog,disk_bytes=1))),
@@ -27,10 +22,11 @@ with tempfile.TemporaryDirectory() as tmp:
   try:m.freeze_source_pack(bad,storage,c)
   except ValueError:pass
   else:raise AssertionError('unowned/changed pack admitted')
-  assert not calls and list(storage.iterdir())==[storage/'owner.json']
+  assert list(storage.iterdir())==[storage/'owner.json']
  (storage/'image.raw').write_bytes(b'complete canonical Image with both GPU providers')
- with patch('serve.boot.disk.prepare',prepare):frozen=m.freeze_source_pack(config,storage,context)
- assert len(calls)==1 and frozen['profile']=='offload'
+ (storage/'uefi.raw').write_bytes(kernel.read_bytes()+(storage/'image.raw').read_bytes())
+ frozen=m.freeze_source_pack(config,storage,context)
+ assert frozen['profile']=='offload' and Path(frozen['firmware_disk'])==storage/'uefi.raw'
  target=Path(frozen['disk']);assert target.stat().st_ino==source.stat().st_ino
  assert frozen['firmware_sha256']==digest(Path(frozen['firmware_disk']))
  assert frozen['kernel_sha256']==digest(kernel) and digest(source)==config['sha256']
