@@ -1057,3 +1057,24 @@ keys to expert numbers; the full Image can generate logical layer/expert binding
 directly. Cache currently owns RAM placement; actual hot Expert GPU placement and
 different-model activation remain open, factory still key1/Qwen28. No fake
 full-model claim from component or host geometry tests.
+
+
+### Instance-owned Expert set first full gate PASS
+
+core-expert-set-cpu-r1 and GPU-r1 PASS runtime9755fba2/frameworkd4636ee2.
+Unit78 passed. Actual final18 Instance+18 offload APIs; all48 typed source
+layers, PLE10240B and two expert coordinator outputs102400B each EXACT.
+New working-set marker confirms2 real Expert objects,2 loads, warm reuse,
+borrowed CPU views and exact memory recovery. Both captured/native canonical
+paths and source retained/uncaptured/reload/parking regressions passed.
+Measured bytes/RSS in index; raw proof job/expert-set-source-gate.json.
+
+After that build, d4636ee2 fixes boot stack ownership on unknown input CPU
+fences: source Expert/PLE probes halt in their owning frame instead of unwinding
+a still-borrowed context. Generic Instance-owned APIs already retain it. Latest
+post-expert-set-r2.sh runs fresh unit/build/CPU/GPU; do not infer actual fault
+injection coverage from the normal-path full gate. Its runtime gates are pending.
+
+Operator146 updates goal: after item3, Q3 many-model and Q4 offload ModelOS
+scenes come before6/9/11. Actual different-model activation and fullIQ3S remain
+item3's immediate target, not more component-only completion claims.
