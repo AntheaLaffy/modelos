@@ -80,6 +80,43 @@ class BringupProgram(unittest.TestCase):
         data = next(program.operations(self.output))[3]
         self.assertEqual(struct.unpack_from("<I", data, 12)[0], 104)
 
+    def test_one_image_emits_named_boot_without_opening_recorded_plan(self):
+        from serve.image.captured import prepare
+
+        owner = [1, 0x20000000, 4 << 30, 0x4000000000, 32 << 30, 1, 2, 3]
+        rows = list(program.operations(self.capture))
+        with self.capture.open("wb") as out:
+            for kind, address, value, data in rows:
+                if kind == 29:
+                    data = struct.pack("<8Q", *owner)
+                if kind == 0:
+                    out.write(program.OP.pack(27, 0, 4096, 1))
+                out.write(program.OP.pack(kind, len(data), address, value) + data)
+        bundle = self.root / "dual-named"
+        program.import_capture(self.capture, bundle, self.driver)
+        expected = self.capture.read_bytes()
+        self.capture.unlink()
+        files = ["plan.bin", "memory.bin", "state-data.h", "family-data.h", "bringup-aliases.h"]
+        for name in files[1:]:
+            (self.root / name).write_bytes(b"retained serving input")
+        (self.root / "input.json").write_text(json.dumps(dict(
+            format="modelos-dual-path-input-v1", files=files,
+            owner=owner, captured_device_bytes=0,
+        )))
+        config = dict(directory=str(self.root), program=dict(directory=str(bundle)))
+        plan, payload, report = prepare(config, self.root / "build")
+        self.assertEqual(plan.read_bytes(), expected)
+        self.assertEqual(payload, self.root / "memory.bin")
+        self.assertEqual(report["owner"]["channel"], 3)
+        self.assertNotIn(str(self.root / "plan.bin"), report["files"])
+        self.assertEqual(report["named_program"]["operations"], 7)
+        metadata = json.loads((self.root / "input.json").read_text())
+        metadata["owner"][-1] = 4
+        (self.root / "input.json").write_text(json.dumps(metadata))
+        with self.assertRaisesRegex(ValueError, "ownership"):
+            prepare(config, self.root / "build")
+        self.assertFalse(plan.exists())
+
     def test_changed_payload_and_truncation_are_rejected(self):
         (self.bundle / "data.bin").write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "Changed named program"):

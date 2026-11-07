@@ -27,6 +27,7 @@ HERE = REPO / "serve/platform"
 p = argparse.ArgumentParser()
 p.add_argument("--out", type=Path, default=Path("/workspaces/modelos/build"))
 p.add_argument("--code-only", action="store_true")
+p.add_argument("--inputs", type=Path, default=REPO / "serve/image/inputs.json")
 p.add_argument("--linux-source", type=Path, default=os.environ.get("MODELOS_LINUX_SOURCE"))
 a = p.parse_args()
 memory_admission = Admission(build_need, "build").acquire()
@@ -69,9 +70,12 @@ pins = dict(
     for line in (REPO / "serve/sources.env").read_text().splitlines()
     if line and not line.startswith("#")
 )
-image_inputs = json.loads((REPO / "serve/image/inputs.json").read_text())
+image_inputs = json.loads(a.inputs.read_text())
 captured = image_inputs["captured"]
 boot_plan, captured_payload, boot_report = prepare_captured(captured, GPU)
+from serve.hw.m3.program import DEFAULTS, hardware_header
+bringup = boot_report.get("named_program", dict(parameters=DEFAULTS))
+hardware_header(bringup["parameters"], GPU / "bringup-parameters.h")
 native = image_inputs["native_kernel"]
 model = image_inputs["native_model"]
 model_dir = Path(model["directory"])
@@ -174,7 +178,7 @@ segments = [
     (1, 0x300000000, Path("/workspaces/models/qwen3-0.6b/hf/tokenizer.json")),
     (2, 0x9800000, OUT / "fixture.bin"),
     (3, 0x100000000, captured_payload),
-    (4, 0x200000000, boot_plan),
+    (4, bringup["parameters"]["plan_base"], boot_plan),
     (5, 0x600000000, offload_payload),
     (6, 0x380000000, model_dir / model_manifest["payload"]["file"]),
 ]
@@ -319,6 +323,8 @@ receipt.write_text(
             text_component=text_provenance,
             offload_component=offload_provenance,
             placement_component=boot_report,
+            image_inputs=str(a.inputs.resolve()),
+            bringup_component=boot_report.get("named_program"),
             captured=captured,
             gpu_paths=["captured", "native"],
             native_gpu=True,

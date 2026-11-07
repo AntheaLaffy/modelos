@@ -7,6 +7,7 @@
  */
 #include "objects.h"
 #include "runtime.h"
+#include "bringup-parameters.h"
 extern const u8 *m3_boot_begin, *m3_boot_end;
 extern int m3_generic_start(struct pci_dev *);
 struct operation {
@@ -68,7 +69,7 @@ static int table_read(u64 physical, u32 aperture, u64 *value) {
         *value = READ_ONCE(*(u64 *)__va(physical));
         return 0;
     }
-    if (aperture == 1 && physical < (32ULL << 30) && !(physical & 7)) {
+    if (aperture == 1 && physical < M3_VRAM_BYTES && !(physical & 7)) {
         u32 saved = readl(bar + 0x10fd40), lo, hi;
         writel(physical >> 16, bar + 0x10fd40);
         readl(bar + 0x10fd40);
@@ -83,7 +84,7 @@ static int table_read(u64 physical, u32 aperture, u64 *value) {
 }
 static int vram_write(u64 physical, const u8 *data, u32 bytes) {
     u32 saved;
-    if (physical >= (32ULL << 30) || bytes > (32ULL << 30) - physical)
+    if (physical >= M3_VRAM_BYTES || bytes > M3_VRAM_BYTES - physical)
         return -EINVAL;
     saved = readl(bar + 0x10fd40);
     for (u32 off = 0; off < bytes;) {
@@ -114,10 +115,10 @@ static int physical_copy(u64 destination, const u8 *meta, u32 bytes) {
     dst_vram = get_unaligned_le64(meta + 24);
     if (src_vram > 1 || dst_vram > 1)
         return -EINVAL;
-    if (src_vram ? (source >= (32ULL << 30) || size > (32ULL << 30) - source)
+    if (src_vram ? (source >= M3_VRAM_BYTES || size > M3_VRAM_BYTES - source)
                  : !arena(source, size))
         return -EINVAL;
-    if (dst_vram ? (destination >= (32ULL << 30) || size > (32ULL << 30) - destination)
+    if (dst_vram ? (destination >= M3_VRAM_BYTES || size > M3_VRAM_BYTES - destination)
                  : !arena(destination, size))
         return -EINVAL;
     backwards = src_vram == dst_vram && destination > source && destination - source < size;
@@ -352,7 +353,7 @@ int m3_gpu_read_words(u64 address, u32 tier, u64 *values, u32 count) {
         memcpy(values, __va(address), bytes);
         return 0;
     }
-    if (address >= (32ULL << 30) || bytes > (32ULL << 30) - address)
+    if (address >= M3_VRAM_BYTES || bytes > M3_VRAM_BYTES - address)
         return -EINVAL;
     u32 saved = readl(bar + 0x10fd40), cursor = 0;
     while (cursor < count) {
@@ -670,7 +671,7 @@ int m3_role_boot(void) {
     const u8 *p = m3_boot_begin;
     u64 index = 0;
     int rc = -ENODEV;
-    for_each_pci_dev(gpu) if (gpu->vendor == 0x10de && gpu->device == 0x2b85) break;
+    for_each_pci_dev(gpu) if (gpu->vendor == 0x10de && gpu->device == M3_GPU_DEVICE_ID) break;
     if (!gpu)
         goto out;
     rc = pci_enable_device(gpu);
@@ -690,6 +691,8 @@ int m3_role_boot(void) {
     }
     pr_info("M3_BOOT_BEGIN pci=%s bar0=%llx bytes=%llu rm_linked=0\n", pci_name(gpu),
             (u64)pci_resource_start(gpu, 0), (u64)(m3_boot_end - m3_boot_begin));
+    pr_info("M3_BOOT_PROGRAM gpu=%x vram=%llu firmware=%s\n",
+            M3_GPU_DEVICE_ID, M3_VRAM_BYTES, M3_FIRMWARE_VERSION);
     while (p < m3_boot_end) {
         if (!(index & 255)) {
             rc = role_gpu_image_progress();
@@ -923,7 +926,7 @@ int m3_role_boot(void) {
             if (m->version != M3_OWNER_PLACEMENT_VERSION || !m->physical_handle ||
                 !m->virtual_handle || !m->channel || !m->vram_bytes || !m->va_bytes ||
                 ((m->vram | m->vram_bytes | m->va | m->va_bytes) & 4095) ||
-                m->vram >= (32ULL << 30) || m->vram_bytes > (32ULL << 30) - m->vram ||
+                m->vram >= M3_VRAM_BYTES || m->vram_bytes > M3_VRAM_BYTES - m->vram ||
                 m->va >= (1ULL << 57) || m->va_bytes > (1ULL << 57) - m->va) {
                 rc = -EINVAL;
                 break;

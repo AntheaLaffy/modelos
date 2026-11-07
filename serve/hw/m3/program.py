@@ -460,6 +460,7 @@ def emit(directory, output, parameters=None, header=None):
         phases={},
         bytes=output.stat().st_size,
         rm_commit=manifest["rm_commit"],
+        producer_commit=manifest.get("producer_commit"),
     )
     report["unexplained"] = report["operations"] - report["explained"]
     for key, count in counts.items():
@@ -469,10 +470,15 @@ def emit(directory, output, parameters=None, header=None):
         phase["unexplained"] += 0 if definition["explained"] else count
     output.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n")
     if header:
-        Path(header).write_text(
-            "/* Named bring-up hardware inputs. */\n"
-            f"#define M3_GPU_DEVICE_ID {params['gpu_id']}U\n"
-            f"#define M3_VRAM_BYTES {params['vram_bytes']}ULL\n"
-            f'#define M3_FIRMWARE_VERSION "{params["firmware"]}"\n'
-        )
+        hardware_header(params, header)
     return report
+
+
+def hardware_header(parameters, output):
+    """One hardware input set for the emitted stream and runtime guards."""
+    Path(output).write_text(
+        "/* Named bring-up hardware inputs. */\n"
+        f"#define M3_GPU_DEVICE_ID {parameters['gpu_id']}U\n"
+        f"#define M3_VRAM_BYTES {parameters['vram_bytes']}ULL\n"
+        f'#define M3_FIRMWARE_VERSION "{parameters["firmware"]}"\n'
+    )
