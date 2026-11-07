@@ -55,7 +55,6 @@ static u64 cancellations;
 static u64 admitted_total, done_total, tokens_in, tokens_out, refused_total;
 static u64 step_started, step_histogram[8];
 static bool drain_requested, unload_requested, model_loading, control_failed;
-extern int mos_engine_can_unload(void);
 extern int role_model_image_release(void), role_model_image_post(void), role_model_image_poll(void);
 extern int mos_owner_text_core(void);
 static u64 max_busy_poll_ns, max_encode_ns, max_busy_encode_ns, max_event_ns,
@@ -260,9 +259,6 @@ static void control(unsigned index) {
         bool unload = !strncmp(head, "POST /modelos/control/unload ", 29);
         if (model_loading) {
             control_response(index, 409, "{\"error\":\"model loading\"}"); return;
-        }
-        if (unload && !mos_engine_can_unload()) {
-            control_response(index, 409, "{\"error\":\"Image backend cannot retire objects\"}"); return;
         }
         if (m[0] == 0) { control_stats(index, 200); return; }
         int rc = mos_quiesce();
