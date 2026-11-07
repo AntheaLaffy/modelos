@@ -22,7 +22,7 @@ This file is the exact goal of the local Codex lane `core`, which took over from
 11. 多租户隔离（第 41 条曾说暂不考虑，所以放最后）。
 然后：优化，以 docs/osdi/workload.md 的排序和每日性能审核为依据。
 
-论文优先（第 146 条“这些都要去做, 现在就去”）：第 3 项先做出真正在运行中激活另一个不同模型，以及完整 IQ3_S offload；然后做多模型场景（Q3：激活、停放代价、能停多少、冷启动）和 offload（Q4）的 ModelOS 一侧；再做第 6、9、11 项。对手一侧由 uefi 测，原生性能和 Q1 由 perfaudit 测。
+论文优先（第 146 条“这些都要去做, 现在就去”）：第 3 项先做出在运行中把 Qwen3.8-Flash-Next 激活到 Qwen3-0.6B 旁边，也就是完整 IQ3_S offload（第 150 条：不要找莫名其妙的模型，不用 SmolLM2 或 Base 变体）；然后做多模型场景（Q3：激活、停放代价、能停多少、冷启动）和 offload（Q4）的 ModelOS 一侧；再做第 6、9、11 项。对手一侧由 uefi 测，原生性能和 Q1 由 perfaudit 测。
 
 并行（第 133、139 条）：最多三条线，都在本地 Codex 上。你是 core，做关键路径：第 3、6、9、11 项，然后优化；第 1、2 项已于 2026-11-06 通过。perfaudit 让两种 GPU 路径都可用（第 137 条“两种路径应该都要支持”：捕获程序和原生 Step 都在唯一镜像里，按形状逐 Step 选择），并追回原生 Step 的性能；不要再删除捕获路径。uefi 做完第 5 项后按 10、4、8、7 接手停下的线。别的线改到你在改的文件时，以 main 为准 rebase。先做设计要求的事，场景放在后面（第 138 条）。
 
