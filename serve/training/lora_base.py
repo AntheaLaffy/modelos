@@ -7,13 +7,18 @@ import struct
 from serve.training import backward, lora_pointwise_native
 
 
-def prepare(base, compiled, output):
+def prepare(base, compiled, model_input, output):
     from serve.eval.result import source_identity
 
     base, compiled, output = map(Path, (base, compiled, output))
     source = json.loads((compiled / "lora-pointwise.json").read_text())
-    model = Path(source["model"])
-    pins = json.loads((model.parent.parent / "reference.json").read_text())
+    from serve.training.reference import verify
+
+    model_input = Path(model_input)
+    pins = verify(dict(manifest=str(model_input)))
+    if pins["settings"] != source["settings"]:
+        raise ValueError("Changed pinned model/training inputs")
+    model = model_input.parent / "model" / "model.safetensors"
     shutil.copytree(base, output)
     manifest = json.loads((output / "fixture.json").read_text())
     first = 5 + sum(
@@ -99,6 +104,7 @@ def prepare(base, compiled, output):
         cases=cases,
         producer_commit=source_identity()["commit"],
         model_source=str(model),
+        model_input_manifest=str(model_input),
         model_input_producer_commit=pins["producer_commit"],
         source_base_bundle=str(base.resolve()),
         compiled_source=str(compiled.resolve()),
