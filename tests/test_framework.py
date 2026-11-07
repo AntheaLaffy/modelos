@@ -891,27 +891,29 @@ except BlockingIOError:sys.exit(7)
                 "static const u8 native_expected_header[216];\n"
             )
             repo = Path(__file__).resolve().parents[1]
-            subprocess.run(
-                [
-                    "cc",
-                    "-std=gnu11",
-                    "-O1",
-                    "-g",
-                    "-ffunction-sections",
-                    "-fdata-sections",
-                    "-Wl,--gc-sections",
-                    "-fsanitize=address,undefined",
-                    "-I",
-                    str(root),
-                    "-I",
-                    str(repo),
-                    str(repo / "tests/native-owner.c"),
-                    "-o",
-                    str(root / "check"),
-                ],
-                check=True,
-            )
-            subprocess.run([str(root / "check")], check=True)
+            for captured in (False, True):
+                subprocess.run(
+                    [
+                        "cc",
+                        *(["-DMOS_CAPTURED_KV_SLOTS=73729"] if captured else []),
+                        "-std=gnu11",
+                        "-O1",
+                        "-g",
+                        "-ffunction-sections",
+                        "-fdata-sections",
+                        "-Wl,--gc-sections",
+                        "-fsanitize=address,undefined",
+                        "-I",
+                        str(root),
+                        "-I",
+                        str(repo),
+                        str(repo / "tests/native-owner.c"),
+                        "-o",
+                        str(root / "check"),
+                    ],
+                    check=True,
+                )
+                subprocess.run([str(root / "check")], check=True)
 
     def test_linear_fixture_uses_the_actual_forward_abi_and_staging(self):
         import ctypes

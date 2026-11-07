@@ -172,12 +172,61 @@ static u64 initialize_test_instance(struct source_instance *model,u64 base) {
 }
 /* Exercise two independent caller-owned states through the production native
  * methods. One device lease is shared; no GPU arithmetic is supplied here. */
+static unsigned captured_kv_reads;
+int mos_gpu_kv(u32 layer,u64 *k,u64 *v) {
+    assert(layer<28);captured_kv_reads++;
+    *k=0x2500000000+(u64)layer*0x10000000;*v=*k+0x8000000;return 0;
+}
+/* An unexpected real object retirement in this metadata-only test is an
+ * explicit fence error, never a manufactured successful GPU unmap/free. */
+int mos_role_gpu_unmap(u64 ticket){return -EIO;}
+int mos_role_object_free(struct mos_object_id id){return -EIO;}
+int mos_role_gpu_va_release(u64 ticket){return -EIO;}
+int role_gpu_image_put(void){return -EIO;}
+static void instance_kv_bindings(void) {
+    struct source_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b));assert(a && b);
+    struct source_image input=source_default_image;input.captured_kv=false;
+    assert(source_bind_image(a,&input)==0 && source_bind_image(b,&input)==0);
+    u64 bytes=(u64)28*2*SOURCE_KV_SLOTS*2048;
+    a->kv=(struct source_object){.allocated=true,.mapped=true,.va=0x6900000000,.bytes=bytes};
+    b->kv=(struct source_object){.allocated=true,.mapped=true,.va=a->kv.va+(2ULL<<30),.bytes=bytes};
+    for(u32 i=0;i<28;i++) {
+        u64 ak,av,bk,bv;assert(source_kv_layer(a,i,&ak,&av)==0 && source_kv_layer(b,i,&bk,&bv)==0);
+        assert(ak>=a->kv.va && av+(u64)SOURCE_KV_SLOTS*2048<=a->kv.va+bytes);
+        assert(bk>=b->kv.va && bv+(u64)SOURCE_KV_SLOTS*2048<=b->kv.va+bytes);
+        assert(bk-ak==(2ULL<<30) && bv-av==(2ULL<<30));
+    }
+    assert(source_kv_slots(a)==SOURCE_KV_SLOTS && source_kv_slots(b)==SOURCE_KV_SLOTS && !captured_kv_reads);
+    u64 k,v;a->kv.bytes=bytes-1;assert(source_kv_layer(a,0,&k,&v)==-EINVAL);
+    a->kv.bytes=bytes;assert(source_kv_layer(a,28,&k,&v)==-EINVAL);
+    free(a);free(b);
+#ifdef MOS_CAPTURED_KV_SLOTS
+    a=calloc(1,sizeof(*a));b=calloc(1,sizeof(*b));assert(a && b);
+    assert(source_bind_image(a,&source_default_image)==0 && source_captured_owner==a);
+    assert(source_bind_image(b,&source_default_image)==-EBUSY && !b->input);
+    input.captured_kv=true;assert(source_bind_image(b,&input)==-EOPNOTSUPP && !b->input);
+    assert(source_kv_slots(a)==MOS_CAPTURED_KV_SLOTS);
+    assert(source_kv_layer(a,27,&k,&v)==0 && captured_kv_reads==1);
+    a->pending=true;assert(source_unload(a)==-EBUSY && source_captured_owner==a);a->pending=false;
+    a->frames.mapped=true;assert(source_unload(a)==-EIO && source_captured_owner==a);
+    assert(source_bind_image(b,&source_default_image)==-EBUSY);
+    a->frames.mapped=false;assert(source_unload(a)==0 && !source_captured_owner);
+    assert(source_bind_image(b,&source_default_image)==0 && source_captured_owner==b);
+    assert(source_unload(b)==0 && !source_captured_owner);
+    free(a);free(b);
+#else
+    a=calloc(1,sizeof(*a));input.captured_kv=true;
+    assert(source_bind_image(a,&input)==-EOPNOTSUPP && !a->input);free(a);
+#endif
+    captured_kv_reads=0;
+}
 static void instance_states(void) {
     struct source_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b));
     assert(a && b);
     const struct mos_native_tensor_source tensor_a={.name="weight",.offset=4096+128,.bytes=64};
     const struct mos_native_tensor_source tensor_b={.name="weight",.offset=4096+256,.bytes=64};
     struct source_image image_a=source_default_image,image_b=source_default_image;
+    image_a.captured_kv=image_b.captured_kv=false;
     image_a.tensors=&tensor_a;image_a.tensor_count=1;
     image_b.tensors=&tensor_b;image_b.tensor_count=1;
     assert(source_bind_image(a,NULL)==-EINVAL && !a->input);
@@ -372,6 +421,7 @@ static void parking_states(void) {
     channel_model=NULL;moving=NULL;move_to=NULL;completion=posts=copy_count=0;
 }
 int main(void) {
+    instance_kv_bindings();
     parking_states();
     instance_mapping_bounds();adjacent_compute_dependencies();
     instance_states();

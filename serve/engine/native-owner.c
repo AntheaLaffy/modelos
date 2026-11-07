@@ -37,11 +37,15 @@ struct source_image {
     const struct mos_native_tensor_source *tensors;
     const struct mos_native_program_source *programs;
     u32 tensor_count,program_count,device_cores,attention_maximum;
+    bool captured_kv;
 };
 static const struct source_image source_default_image={
     .bytes=MOS_NATIVE_IMAGE_BYTES,.tensors=native_tensor_sources,.programs=native_program_sources,
     .tensor_count=ARRAY_SIZE(native_tensor_sources),.program_count=ARRAY_SIZE(native_program_sources),
     .device_cores=MOS_NATIVE_DEVICE_CORES,.attention_maximum=MOS_NATIVE_ATTENTION_MAXIMUM,
+#ifdef MOS_CAPTURED_KV_SLOTS
+    .captured_kv=true,
+#endif
 };
 /* All mutable model state is caller-owned. The device channel is still one
  * serialized lease; the emit callback carries this same Instance explicitly. */
@@ -84,12 +88,50 @@ struct source_instance {
     u64 role_steps,role_invalid,role_tail_ns;
     bool profiling,profile_step,profile_timestamp;
 };
+/* The captured provider exposes one fixed KV bank set. This is a device
+ * resource lease, not the mutable state of another model Instance. */
+static struct source_instance *source_captured_owner;
+static bool source_uses_captured_kv(const struct source_instance *model) {
+    return model->input && model->input->captured_kv;
+}
+static u32 source_kv_slots(const struct source_instance *model) {
+#ifdef MOS_CAPTURED_KV_SLOTS
+    if(source_uses_captured_kv(model))return MOS_CAPTURED_KV_SLOTS;
+#endif
+    return SOURCE_KV_SLOTS;
+}
+static int source_kv_layer(struct source_instance *model,u32 layer,u64 *k,u64 *v) {
+    if(layer>=28 || !k || !v || !model->input)return -EINVAL;
+    if(source_uses_captured_kv(model)) {
+#ifdef MOS_CAPTURED_KV_SLOTS
+        if(source_captured_owner!=model)return -EBUSY;
+        return mos_gpu_kv(layer,k,v);
+#else
+        return -EOPNOTSUPP;
+#endif
+    }
+    u64 bytes=(u64)28*2*SOURCE_KV_SLOTS*2048;
+    if(!model->kv.allocated || !model->kv.mapped || model->kv.bytes<bytes ||
+       model->kv.va>~0ULL-bytes)return -EINVAL;
+    *k=model->kv.va+(u64)layer*2*SOURCE_KV_SLOTS*2048;*v=*k+(u64)SOURCE_KV_SLOTS*2048;
+    return 0;
+}
 static int source_bind_image(struct source_instance *model,const struct source_image *input) {
     if(!input || input->bytes<4096 || !input->tensors || !input->tensor_count ||
        !input->programs || !input->program_count || !input->device_cores || input->device_cores>65535 ||
        !input->attention_maximum)return -EINVAL;
     /* A partially loaded or retained Instance keeps its original Image too. */
     if(model->input && model->input!=input)return -EBUSY;
+    if(input->captured_kv) {
+#ifndef MOS_CAPTURED_KV_SLOTS
+        return -EOPNOTSUPP;
+#else
+        /* Only this Image has a qualified provider in the current capture. */
+        if(input!=&source_default_image)return -EOPNOTSUPP;
+        if(source_captured_owner && source_captured_owner!=model)return -EBUSY;
+        source_captured_owner=model;
+#endif
+    }
     model->input=input;return 0;
 }
 static int source_retire_object(struct source_object *o);
@@ -462,11 +504,11 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
         (u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES,*staging_bytes,weights,
         (u64)SOURCE_ROWS*(SOURCE_SEQUENCE*8+128)+65536,5*4096,
         model->image.bytes,512ULL<<20,64ULL<<20,
-#ifndef MOS_CAPTURED_KV_SLOTS
-        (u64)28*2*SOURCE_KV_SLOTS*2048,
-#endif
     };
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_va_add(&total,objects[i]);if(rc)return rc;}
+    if(!source_uses_captured_kv(model)) {
+        rc=source_va_add(&total,(u64)28*2*SOURCE_KV_SLOTS*2048);if(rc)return rc;
+    }
     if(total>~0ULL-((2ULL<<20)-1))return -EOVERFLOW;
     total=ALIGN(total,2ULL<<20);
     u64 ticket,base;
@@ -540,9 +582,9 @@ static int source_load(struct source_instance *model,const struct source_image *
     rc=source_wait_map(model->image.map);if(rc)return rc;model->image.mapped=false;
     model->next_va=temporary;
     pr_info("M6_NATIVE_MODEL_UPLOAD_PASS bytes=%llu release=%u\n",weight_bytes,*source_signal(model));
-#ifndef MOS_CAPTURED_KV_SLOTS
-    rc=source_alloc(model,&model->kv,1,1,(u64)28*2*SOURCE_KV_SLOTS*2048);if(rc)return rc;
-#endif
+    if(!source_uses_captured_kv(model)) {
+        rc=source_alloc(model,&model->kv,1,1,(u64)28*2*SOURCE_KV_SLOTS*2048);if(rc)return rc;
+    }
     rc=source_alloc(model,&model->scratch,1,0,512ULL<<20);if(rc)return rc;
     /* Upstream extend attention spills32B/lane. Reserve a complete arena for
      * 512 TPC slots * 2 SM * 64 warps * 32 lanes, before accepting any launch.
@@ -551,7 +593,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     rc=source_alloc(model,&model->local,1,0,64ULL<<20);if(rc)return rc;
     model->local_storage=(struct mos_native_local){model->local.va,model->local.bytes,32,512};
     struct mos_native_forward *f=&model->forward;
-    f->kv_slots=SOURCE_STORAGE_SLOTS;f->max_sequences=8192;f->metadata_shared=16;
+    f->kv_slots=source_kv_slots(model);f->max_sequences=8192;f->metadata_shared=16;
     /* Keep SGLang's live split policy on the producer's checked device
      * resources. A one-unit substitute changes the numerical reduction. */
     f->device_cores=model->input->device_cores;f->down_splits=8;f->epsilon_bits=0x358637bd;f->attention_maximum=model->input->attention_maximum;
@@ -566,11 +608,7 @@ static int source_load(struct source_instance *model,const struct source_image *
         SOURCE_WEIGHT(output_weight,"self_attn.o_proj.weight");SOURCE_WEIGHT(post_norm,"post_attention_layernorm.weight");
         SOURCE_WEIGHT(gate_up_weight,"mlp.gate_up_proj.weight");SOURCE_WEIGHT(down_weight,"mlp.down_proj.weight");
 #undef SOURCE_WEIGHT
-#ifdef MOS_CAPTURED_KV_SLOTS
-        rc=mos_gpu_kv(i,&l->k,&l->v);if(rc)return rc;
-#else
-        l->k=model->kv.va+(u64)i*2*SOURCE_KV_SLOTS*2048;l->v=l->k+(u64)SOURCE_KV_SLOTS*2048;
-#endif
+        rc=source_kv_layer(model,i,&l->k,&l->v);if(rc)return rc;
     }
     u64 cursor=0;
 #define SOURCE_BUFFER(field,bytes) do {f->field=source_scratch(model,&cursor,bytes);if(!f->field)return -ENOSPC;} while(0)
@@ -628,8 +666,8 @@ static int source_reserve_budget(struct source_instance *model,const struct mos_
     model->credits[owner]=need;model->reserved_slots+=need;
     memcpy(model->prompt[owner],prompt,w->count*4);model->owners[owner]=w->request;
 #ifdef MOS_CAPTURED_KV_SLOTS
-    /* Both programs address the same Request bank; no KV copy on a switch. */
-    for(u32 p=0;p<need;p++) {
+    /* Only the qualified captured Image borrows its fixed Request banks. */
+    if(source_uses_captured_kv(model))for(u32 p=0;p<need;p++) {
         u32 slot=owner*SOURCE_SEQUENCE+p+1;
         model->slot[owner][p]=slot;model->used[slot]=true;
     }
@@ -647,7 +685,7 @@ static int source_release(struct source_instance *model,const struct mos_work *w
             if(model->work[i].handle.slot==owner)return -EBUSY;
     for(unsigned i=0;i<SOURCE_SEQUENCE;i++) {
         u32 slot=model->slot[owner][i];
-        if(slot) {if(slot>=SOURCE_STORAGE_SLOTS || !model->used[slot])return -EINVAL;
+        if(slot) {if(slot>=source_kv_slots(model) || !model->used[slot])return -EINVAL;
             model->used[slot]=false;model->slot[owner][i]=0;}
     }
     if(!model->credits[owner] || model->credits[owner]>model->reserved_slots)return -EINVAL;
@@ -802,5 +840,7 @@ static int source_unload(struct source_instance *model) {
     rc=source_retire_object(&model->frame_input);if(rc)return rc;
     if(model->image_held){rc=role_gpu_image_put();if(rc)return rc;model->image_held=false;}
     if(model->va_lease){rc=mos_role_gpu_va_release(model->va_lease);if(rc)return rc;}
+    /* Release shared banks only after every private mapping/VA fence too. */
+    if(source_captured_owner==model)source_captured_owner=NULL;
     memset(model,0,sizeof(*model));return 0;
 }
