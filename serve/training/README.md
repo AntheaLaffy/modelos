@@ -220,3 +220,10 @@ native/CUDA output. Larger forward receipts are admitted only for the new
 forward kinds, bounded at 524,544 bytes and the existing RAM interval. These
 matrices still need scale/add, integration with the production forward, full
 backbone backward and the eight-Step loss curve; they do not close item 7.
+
+The first forward preparation stopped before build or GPU submission: its
+system Python has no PyTorch. All 74 unit checks passed. Prepare tensors with
+the existing `/workspaces/venvs/perf-sglang/bin/python`, inside the shared
+4 GiB admission; keep the build and suite launcher on the system Python.
+This is a host preparation failure, with no forward numerical result. Raw log:
+`/workspaces/uefi/training-lora-forward-r1.log`.
