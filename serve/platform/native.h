@@ -23,4 +23,6 @@ int m3_native_channel_acquire(struct mos_native_aliases *aliases, u64 *lease);
  * producer's ring index before allowing captured work to resume. Busy/error
  * retains exclusive ownership; neither a timeout nor a stale lease frees it. */
 int m3_native_channel_release(u64 lease, u32 put);
+/* Existing PTIMER clock in device nanoseconds; zero means unavailable. */
+u64 mos_gpu_clock(void);
 #endif

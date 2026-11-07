@@ -88,6 +88,7 @@ static u64 state_gpu_time(struct l1_context *c) {
     } while (high != again);
     return ((u64)(high & 0x1fffffff) << 32) | (low & 0xffffffe0);
 }
+u64 mos_gpu_clock(void) { return state_gpu_time(NULL); }
 struct state_resource {
     NvU32 old_handle, parent, cls, size;
     unsigned char params[376];

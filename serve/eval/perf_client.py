@@ -302,6 +302,59 @@ try:
                 if "open_loop" not in result:
                     result["open_loop"] = row
                 save(job / "client-progress.json", result)
+    # Run diagnostics only after every latency/trace series. They never enter
+    # the uninstrumented timing populations above and retain identical gates.
+    if cfg.get("component_profiles"):
+        if engine != "modelos":
+            raise ValueError("Component counters require the ModelOS owner")
+        result["component_profiles"] = []
+        for gpu_path in paths:
+            select_path(gpu_path)
+            for batch in (1, 64):
+                group = [c for c in pools["128/128"] if c.get("batch", batch) == batch][:batch]
+                if len(group) != batch:
+                    raise ValueError("Missing diagnostic batch-specific corpus")
+                expected = [dict(c, **c["references"][engine]) for c in group]
+                request = urllib.request.Request(
+                    base + "/modelos_profile/reset", method="POST", data=b""
+                )
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                with opener.open(request, timeout=10) as reply:
+                    if reply.status != 200:
+                        raise ValueError("Component counter reset failed")
+                measured, outputs = measure(
+                    base,
+                    expected,
+                    128,
+                    128,
+                    job / "component-harness.jsonl",
+                    f"component-{gpu_path}-B{batch}",
+                    **options,
+                )
+                with opener.open(base + "/modelos_stats", timeout=10) as reply:
+                    stats = json.load(reply)
+                qualified = (
+                    measured["exact_streams"] == batch
+                    and measured["protocol_completed"]
+                    and measured["per_token_sse_qualified"]
+                )
+                row = dict(
+                    gpu_path=gpu_path,
+                    batch=batch,
+                    shape="128/128",
+                    decode_steps=127,
+                    qualified=qualified,
+                    stats=stats,
+                    boundary="untimed diagnostic; native v5 counters cover decode only; emit nested in compose; GPU interval includes semaphore and memory stalls",
+                    actual_ids=outputs,
+                    expected_ids=[c["output_ids"] for c in expected],
+                    actual_texts=measured["output_texts"],
+                    expected_texts=[c["output_text"] for c in expected],
+                )
+                save(job / f"component-{gpu_path}-B{batch}.json", row)
+                result["component_profiles"].append(row)
+                if not qualified:
+                    raise ValueError("Component request exact gate failed")
     result["closed_exact_qualified"] = all(r["qualified"] for r in result["closed_loops"])
     result["qualified"] = all(r["gate_policy"]["pass_"] for r in result["closed_loops"]) and all(
         r["gate_policy"]["pass_"] and r["dispatch_qualified"] and r["per_token_sse_qualified"]

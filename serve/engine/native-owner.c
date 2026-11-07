@@ -41,7 +41,13 @@ static struct {
     u32 credits[64],reserved_slots;
     struct mos_work work[64];u32 ends[64];
     bool used[SOURCE_STORAGE_SLOTS];
-    u64 times[16];
+    /* Optional decode-only v5 counters. CPU emit is nested in compose;
+     * device time includes kernel, semaphore and memory stalls, not pure math.
+     * [1]post-observed [2]steps [3]metadata [4]compose [5]emit [6]post [7]poll
+     * [8]Move elapsed [9]Move bytes [10]kernels [11]DMA bytes [12]acquires
+     * [13]valid device clocks [14]device elapsed [15]invalid device clocks. */
+    u64 times[16],posted_ns,gpu_start;
+    bool profiling,profile_step,profile_timestamp;
 } source_model;
 static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm","rope","kv_store",
     "attention1","attention2","add_rms_norm","silu","splitk","metadata","argmax","cast","prefill_attention",
@@ -83,7 +89,7 @@ static int source_reset_stream(void) {
     if(source_model.pending)return -EBUSY;
     source_model.frames_used=source_model.words=source_model.ops=source_model.release=0;return 0;
 }
-static int source_emit(void *unused,const struct mos_native_model_op *op) {
+static int source_emit_inner(void *unused,const struct mos_native_model_op *op) {
     if(op->kind==2) {
         u64 va=op->destination;
         if(source_model.pending || !source_model.metadata.mapped || !op->copy_bytes ||
@@ -131,16 +137,39 @@ static int source_emit(void *unused,const struct mos_native_model_op *op) {
     } else return -EINVAL;
     source_model.words=cursor;source_model.ops++;source_model.release=release;return 0;
 }
+static int source_emit(void *unused,const struct mos_native_model_op *op) {
+    u64 begin=source_model.profile_step?role_now_ns():0;
+    unsigned before=source_model.ops;
+    int rc=source_emit_inner(unused,op);
+    if(begin) {
+        source_model.times[5]+=role_now_ns()-begin;
+        if(!rc) {
+            if(op->kind==0)source_model.times[10]++;
+            if(op->kind==1)source_model.times[11]+=op->copy_bytes;
+            if(op->kind!=2 && before)source_model.times[12]++;
+        }
+    }
+    return rc;
+}
 static int source_post(void) {
     if(!source_model.ops || source_model.pending)return -EINVAL;
+    u64 begin=source_model.profile_step?role_now_ns():0;
+    if(begin) {
+        source_signal()[2]=source_signal()[3]=0;
+        source_model.posted_ns=begin;
+        source_model.gpu_start=mos_gpu_clock();
+    }
     wmb();
     int rc=mos_native_post(&source_model.channel,source_model.frames.va+(u64)SOURCE_FRAMES*SOURCE_FRAME_BYTES,
         source_model.words,source_signal(),source_model.release,&source_model.ticket);
+    if(begin)source_model.times[6]+=role_now_ns()-begin;
     if(!rc)source_model.pending=true;return rc;
 }
 static int source_poll_stream(void) {
     if(!source_model.pending)return -EINVAL;
+    u64 begin=source_model.profile_step?role_now_ns():0;
     int rc=mos_native_poll(&source_model.channel,source_model.ticket);
+    if(begin)source_model.times[7]+=role_now_ns()-begin;
     if(rc==1)source_model.pending=false;
     return rc;
 }
@@ -387,7 +416,9 @@ static int source_prefill_quantum(u32 requested,u32 count,const struct mos_work 
     source_model.quantum=min_t(u32,requested,SOURCE_ROWS/count);return source_model.quantum;
 }
 static int source_submit(u32 phase,u32 count,const struct mos_work *w) {
+    u64 begin=source_model.profiling && phase==1?role_now_ns():0;
     if(!source_model.live || source_model.step_queued)return -EBUSY;
+    source_model.profile_step=false;
     if(!w || !count || count>64 || phase>1 || (!phase && !source_model.quantum))return -EINVAL;
     struct mos_native_forward *f=&source_model.forward;unsigned rows=0;bool seen[64]={0};
     for(unsigned i=0;i<count;i++) {
@@ -447,6 +478,7 @@ static int source_submit(u32 phase,u32 count,const struct mos_work *w) {
     /* Current work determines residency, with one decision per Step. A sparse
      * batch uses shared RAM; wide batches or a large prefill make both objects
      * GPU-resident. This is an initial policy, not a tuned performance claim. */
+    if(begin)source_model.times[3]+=role_now_ns()-begin;
     source_model.wanted_tier=count>=8 || rows>=512;
     rc=source_move_next();if(rc<0)return rc;
     if(rc>0){source_model.step_queued=true;return 0;}
@@ -467,7 +499,16 @@ static int source_poll(u32 *out) {
     for(unsigned i=0;i<source_model.count;i++) {
         out[i]=tokens[i];unsigned owner=source_model.work[i].handle.slot;source_model.positions[owner]=source_model.ends[i];
     }
-    source_model.times[1]+=role_now_ns()-source_model.times[0];source_model.times[2]++;
+    if(source_model.profile_step) {
+        u64 elapsed=role_now_ns()-source_model.posted_ns;
+        u64 timestamp=((u64)source_signal()[3]<<32)|source_signal()[2];
+        source_model.times[1]+=elapsed;source_model.times[2]++;
+        if(source_model.profile_timestamp && source_model.gpu_start &&
+           timestamp>source_model.gpu_start && timestamp-source_model.gpu_start<=elapsed+1000000) {
+            source_model.times[13]++;source_model.times[14]+=timestamp-source_model.gpu_start;
+        } else source_model.times[15]++;
+        source_model.profile_step=false;
+    }
     source_model.step_queued=false;
     rc=source_drop_channel();return rc?rc:1;
 }

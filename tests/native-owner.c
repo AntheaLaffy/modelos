@@ -21,6 +21,7 @@
 static void *role_va(uint64_t p){return (void *)(uintptr_t)p;}
 static uint64_t role_now_ns(void){static uint64_t t;return ++t;}
 static void role_pause(void){}
+uint64_t mos_gpu_clock(void){return 0;}
 #include "serve/core/core.h"
 struct mos_object_id;
 int role_gpu_image_acquire(struct mos_object_id *,uint64_t *);
@@ -168,12 +169,18 @@ int main(void) {
     completion=1;*(uint64_t *)source_meta_cpu(f->tokens)=123;
     assert(source_poll(out)==1 && out[0]==123 && source_model.positions[0]==3);
     assert(source_submit(0,1,&w)==-EINVAL && posts==1);
-    w.position=3;w.token=123;completion=0;
+    w.position=3;w.token=123;completion=0;source_model.profiling=true;
     assert(source_submit(1,1,&w)==0 && posts==2 && source_model.pending);
     assert(f->phase==1 && f->rows==1 && f->outputs==1);
     assert(indptr[0]==0 && indptr[1]==4);
     for(unsigned i=0;i<4;i++)assert(indices[i]==source_model.slot[0][i]);
+    assert(source_model.profile_step && source_submit(1,1,&w)==-EBUSY && source_model.profile_step);
     completion=1;assert(source_poll(out)==1 && source_model.positions[0]==4);
+    /* A host mock cannot qualify device clocks; never report its zero clock
+     * as valid GPU execution time. The accepted decode still retires once. */
+    assert(source_model.times[2]==1 && source_model.times[13]==0 && source_model.times[15]==1);
+    assert(source_model.times[3]>0 && source_model.times[4]>=source_model.times[5]);
+    source_model.profiling=false;
     assert(source_release(&w)==0);
     assert(source_model.reserved_slots==0 && source_admit_check(64,batch)==0);
     struct mos_work short_request={.handle={.slot=2},.request=10,.count=3};

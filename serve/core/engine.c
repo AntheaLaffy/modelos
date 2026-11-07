@@ -35,8 +35,12 @@ int mos_engine_prefix_start(void) { return 0; }
 int mos_engine_profile(u32 op, u64 *out) {
     if(role_has_gpu) {
         mos_gpu_profile(op,NULL);
+        if(op<=1) {
+            memset(source_model.times,0,sizeof(source_model.times));
+            source_model.times[0]=5;source_model.profiling=op==1;
+            source_model.profile_step=false;
+        }
         if(last_captured)return mos_gpu_profile(op,out);
-        if(op<=1)memset(source_model.times,0,sizeof(source_model.times));
         if(out)memcpy(out,source_model.times,sizeof(source_model.times));return 0;
     }
     if (out)

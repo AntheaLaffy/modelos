@@ -5,10 +5,24 @@ static struct source_object *source_moving_object(unsigned index) {
     return index?&source_model.weights:&source_model.kv;
 }
 static int source_compute_post(void) {
+    source_model.profile_step=source_model.profiling && source_model.forward.phase==1;
+    u64 begin=source_model.profile_step?role_now_ns():0;
     int rc=source_reset_stream();if(rc)return rc;
     rc=mos_native_model_forward(&source_model.forward,source_model.last,source_model.count,NULL,source_emit);
     if(rc){source_model.ops=0;return rc;}
-    source_model.times[0]=role_now_ns();rc=source_post();
+    source_model.profile_timestamp=false;
+    if(begin) {
+        /* Model forward ends in a CAB5 output copy. Change only that final
+         * release to the hardware four-word timestamp form for diagnostics. */
+        u32 *push=source_commands();
+        if(source_model.words>=17 && push[source_model.words-2]==0x200180c0 &&
+           ((push[source_model.words-1]>>3)&3)==1) {
+            push[source_model.words-1]=(push[source_model.words-1]&~(3U<<3))|(2U<<3);
+            source_model.profile_timestamp=true;
+        }
+        source_model.times[4]+=role_now_ns()-begin;
+    }
+    rc=source_post();
     if(!rc)pr_info("M6_NATIVE_STEP_POST phase=%u rows=%u requests=%u kernels=%u ops=%u words=%u release=%u\n",
         source_model.forward.phase,source_model.forward.rows,source_model.count,
         source_model.frames_used,source_model.ops,source_model.words,source_model.release);
@@ -80,6 +94,10 @@ static int source_move_poll(void) {
                 "sampled_bytes=8192 guard_bytes=%llu copy_fenced=1 mmu_fenced=1 stable_va=%llx elapsed_ns=%llu\n",
             source_model.move_index?"weights":"kv",o->tier,o->bytes,o->map,
             guard->bytes-16384,o->va,role_now_ns()-source_model.move_started);
+        if(source_model.profiling) {
+            source_model.times[8]+=role_now_ns()-source_model.move_started;
+            source_model.times[9]+=source_model.move_bytes;
+        }
         source_model.move_stage=0;return 1;
     }
     default:return -EINVAL;
