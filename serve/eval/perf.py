@@ -18,7 +18,7 @@ from serve.eval.process import stop_group, own_descendants
 def served_model(base, cfg):
     """Use the canonical owner's readiness contract, not an unsupported API."""
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    if cfg["engine"] == "modelos":
+    if cfg["engine"] in ("modelos", "modelos-control"):
         model = cfg.get("served_model")
         if not isinstance(model, str) or not model:
             raise ValueError("ModelOS perf requires pinned served_model in the manifest")

@@ -2131,10 +2131,11 @@ except BlockingIOError:sys.exit(7)
         thread.start()
         try:
             base = f"http://127.0.0.1:{server.server_port}"
-            self.assertEqual(
-                perf.served_model(base, dict(engine="modelos", served_model="pinned")), "pinned"
-            )
-            self.assertEqual(paths, ["/server_info"])
+            for engine in ("modelos", "modelos-control"):
+                self.assertEqual(
+                    perf.served_model(base, dict(engine=engine, served_model="pinned")), "pinned"
+                )
+            self.assertEqual(paths, ["/server_info", "/server_info"])
             with self.assertRaises(ValueError):
                 perf.served_model(base, dict(engine="modelos"))
         finally:

@@ -44,7 +44,9 @@ try:
         time.sleep(0.1)
     activation = json.loads((job / "client-start.json").read_text())
     base = activation["base"]
-    engine = cfg["engine"]
+    # The frozen pre-UEFI control keeps its pinned payload and production
+    # ModelOS protocol/oracle. Canonical ModelOS still boots its one NVMe ESP.
+    engine = "modelos" if cfg["engine"] == "modelos-control" else cfg["engine"]
     backend = "sglang" if engine.startswith("sglang") or engine == "modelos" else "vllm"
     token_ids = engine != "trtllm"
     from serve.eval.boundary import measure
