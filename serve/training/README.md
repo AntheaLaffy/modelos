@@ -41,3 +41,13 @@ suite failed later on a historical Python module import. The reference
 component passed; the complete job and ModelOS training did not.
 The original loss tolerance remains unchanged. No native loss curve is
 available yet.
+
+
+`modelos_core::training` now binds caller-owned BF16 adapter and Adam moment
+objects and allocates `Kind::Gradient` objects for each update graph. It uses
+the existing Step/Device scheduler. All mutable operands stay pinned until
+accepted GPU Ops are fenced, including cancellation; uncertain ownership
+keeps pins and Job admission closed. Admission failure rolls back its own
+allocations. A failed/cancelled update requires checkpoint recovery before
+another update. These host contract tests do not execute native backward,
+AdamW, or a loss curve; GPU kernel/engine integration is still pending.
