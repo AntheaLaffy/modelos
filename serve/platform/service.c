@@ -1,6 +1,28 @@
 /* SPDX-License-Identifier: MIT */
 #include "platform.h"
 #include "../hw/m3/runtime.h"
+/* Ring-zero programs use these public core entrypoints. Preserve their
+ * references in the final Image as well as in the partial Rust archive. */
+static const void *const instance_api[] __attribute__((used,retain)) = {
+    (const void *)mos_ack_for,
+    (const void *)mos_activate_for,
+    (const void *)mos_admit_for,
+    (const void *)mos_advance_for,
+    (const void *)mos_cancel_for,
+    (const void *)mos_in_flight_for,
+    (const void *)mos_instance_create,
+    (const void *)mos_instance_default,
+    (const void *)mos_instance_destroy,
+    (const void *)mos_instance_next,
+    (const void *)mos_park_for,
+    (const void *)mos_placement_poll_for,
+    (const void *)mos_poll_for,
+    (const void *)mos_quiesce_for,
+    (const void *)mos_reload_for,
+    (const void *)mos_stats_for,
+    (const void *)mos_stop_for,
+    (const void *)mos_submit_for,
+};
 int modelos_serve_prepare(void);
 int modelos_serve_worker(unsigned);
 int mos_native_fixture_run(void);
