@@ -1,0 +1,139 @@
+/* SPDX-License-Identifier: MIT */
+/* Actual platform source-port code, with explicit host-only Move completions. */
+#include <stdint.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+#include <assert.h>
+#include <errno.h>
+typedef uint8_t u8;
+typedef uint32_t u32;
+typedef uint64_t u64;
+#define __packed __attribute__((packed))
+#define __aligned(n) __attribute__((aligned(n)))
+#define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
+#define ALIGN(v,a) (((v)+(a)-1)&~((a)-1))
+#define pr_info(...) ((void)0)
+#include "serve/offload/moves.h"
+struct mos_object_id {u64 namespace;u32 slot,generation;};
+struct mos_strata_disk {int open;};
+static struct mos_strata_disk disk;
+static struct {bool allocated,resident,held;u64 address,bytes,source;} slots[8];
+static bool bound,complete,crc_broken,unbind_broken;
+static int post_error,posted_slot=-1;
+static unsigned polls,opens,closes,reserves,put_counts[8];
+static int (*continuation)(void *,mos_u32);
+static void *continuation_context;
+static void *role_va(u64 p){return (void *)(uintptr_t)p;}
+static void role_pause(void){}
+int role_gpu_image_wait(void){return 0;}
+u64 mos_role_memory_free_bytes(void);
+static u32 crc32(const void *,u64);
+int mos_strata_disk_open(const char *,struct mos_strata_disk **);
+void mos_strata_disk_close(struct mos_strata_disk *);
+/* Both declarations/state and functions below come from production image.c. */
+#include "image-source-under-test.h"
+static u32 crc32(const void *p,u64 bytes) {
+    for(unsigned i=0;i<8;i++)if((uintptr_t)p==slots[i].address && bytes==image.segment[i].bytes)
+        return image.segment[i].crc32+(crc_broken?1:0);
+    assert(0);return 0;
+}
+u64 mos_role_memory_free_bytes(void) {
+    u64 free=1ULL<<30;
+    for(unsigned i=0;i<8;i++)if(slots[i].allocated)free-=slots[i].bytes;
+    return free;
+}
+int mos_strata_disk_open(const char *name,struct mos_strata_disk **out) {
+    assert(!strcmp(name,"vda") && !disk.open);disk.open=1;*out=&disk;opens++;return 0;
+}
+void mos_strata_disk_close(struct mos_strata_disk *p) {
+    assert(p==&disk && disk.open && !bound);disk.open=0;closes++;
+}
+int mos_offload_image_bind(struct mos_strata_disk *p) {
+    assert(p==&disk && disk.open && !bound);bound=true;return 0;
+}
+int mos_offload_image_unbind(void) {
+    assert(bound && posted_slot<0);
+    if(unbind_broken)return -EIO;
+    bound=false;return 0;
+}
+int mos_offload_image_location(mos_u32 slot,mos_u64 *address,mos_u64 *bytes) {
+    if(!slots[slot].resident)return -ENOENT;
+    *address=slots[slot].address;*bytes=slots[slot].bytes;return 0;
+}
+int mos_offload_image_target(mos_u32 slot,mos_u64 *address,mos_u64 *bytes) {
+    assert(bound && slots[slot].allocated);
+    *address=slots[slot].address;*bytes=slots[slot].bytes;return 0;
+}
+int mos_offload_image_reserve(mos_u32 slot,mos_u64 source,mos_u64 destination,mos_u64 bytes) {
+    assert(bound && !slots[slot].allocated && !destination);
+    assert(source==image.segment[slot].sector*512 && bytes==ALIGN(image.segment[slot].bytes,512));
+    slots[slot].source=source;slots[slot].bytes=bytes;slots[slot].allocated=true;reserves++;return 0;
+}
+int mos_offload_image_post_cpu(mos_u32 slot,int (*run)(void *,mos_u32),void *ctx) {
+    assert(bound && posted_slot<0 && slots[slot].allocated && !slots[slot].resident);
+    if(post_error)return post_error;
+    continuation=run;continuation_context=ctx;posted_slot=slot;return 0;
+}
+int mos_offload_image_poll(void) {
+    assert(posted_slot>=0);polls++;
+    if(!complete)return 0;
+    int rc=continuation(continuation_context,0);
+    if(!rc)slots[posted_slot].resident=true;
+    posted_slot=-1;return rc?rc:1;
+}
+int mos_offload_image_acquire(mos_u32 slot,struct mos_object_id *out) {
+    if(!slots[slot].resident || slots[slot].held)return -EBUSY;
+    slots[slot].held=true;*out=(struct mos_object_id){7,slot,1};return 0;
+}
+int mos_offload_image_put(mos_u32 slot) {
+    if(!slots[slot].held)return -EINVAL;
+    slots[slot].held=false;put_counts[slot]++;return 0;
+}
+int mos_offload_image_release(mos_u32 slot) {
+    if(slots[slot].held || posted_slot>=0)return -EBUSY;
+    assert(slots[slot].allocated);slots[slot].allocated=false;slots[slot].resident=false;return 0;
+}
+int main(void) {
+    image.segments=6;prefetch_slot=0;native_slot=1;
+    for(unsigned i=1;i<=5;i+=4) {
+        image.segment[i]=(struct segment){.kind=6,.bytes=4096*(i+1),.sector=8*(i+1),.crc32=i*11};
+        slots[i].address=0x100000+i*0x10000;slots[i].bytes=image.segment[i].bytes;
+        slots[i].allocated=true;native_planned[i]=true;
+    }
+    struct mos_object_id id={0};u64 bytes=0;
+    assert(role_model_image_acquire(0,&id,&bytes)==-EINVAL && !id.namespace && !bytes);
+    assert(role_model_image_restore_post(6)==-EINVAL && !opens);
+    assert(role_model_image_restore_post(5)==0);
+    assert(native_active_slot==5 && !reserves && disk.open && bound);
+    assert(role_model_image_restore_post(1)==-EBUSY);
+    assert(role_model_image_restore_poll(1)==-ESTALE && !polls);
+    assert(role_model_image_restore_poll(5)==0 && polls==1);
+    complete=true;assert(role_model_image_restore_poll(5)==1 && polls==2);
+    assert(!disk.open && !native_planned[5] && native_planned[1]);
+    assert(role_model_image_acquire(5,&id,&bytes)==0 && id.slot==5 && bytes==24576);
+    assert(role_model_image_acquire(5,&id,&bytes)==-EBUSY && opens==1);
+    assert(role_model_image_put(1)==-EINVAL && !put_counts[5]);
+    assert(role_model_image_release(5)==-EBUSY && slots[5].held);
+    assert(role_model_image_put(5)==0 && put_counts[5]==1);
+    assert(role_model_image_release(5)==0 && !slots[5].allocated && slots[1].allocated);
+    /* Only this Image owns the terminal result if unbind must be retried. */
+    assert(role_gpu_image_restore_post()==0);unbind_broken=true;
+    assert(role_gpu_image_restore_poll()==-EIO && native_result==1 && disk.open && bound);
+    unsigned terminal_polls=polls;
+    assert(role_model_image_restore_poll(5)==-ESTALE && polls==terminal_polls);
+    assert(role_model_image_restore_post(5)==-EBUSY);
+    unbind_broken=false;assert(role_gpu_image_restore_poll()==1 && polls==terminal_polls);
+    assert(role_gpu_image_acquire(&id,&bytes)==0 && id.slot==1 && !slots[5].held);
+    assert(role_gpu_image_put()==0 && role_gpu_image_release()==0);
+    /* A rejected post retains only its own reserved destination for retry. */
+    post_error=-ENOSPC;assert(role_model_image_restore_post(5)==-ENOSPC);
+    assert(reserves==1 && native_planned[5] && !native_disk && !bound);
+    post_error=0;assert(role_model_image_restore_post(5)==0 && reserves==1);
+    crc_broken=true;assert(role_model_image_restore_poll(5)==-EIO && !slots[5].resident);
+    assert(!native_disk && !slots[1].allocated && slots[5].allocated);
+    assert(role_model_image_release(5)==0 && !slots[5].allocated);
+    assert(opens==closes);
+    puts("IMAGE_SOURCE_HOST_PASS selected Image slots, foreign completion rejection, borrower isolation and terminal unbind retry; no GPU arithmetic");
+}

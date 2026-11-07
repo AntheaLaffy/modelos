@@ -899,6 +899,24 @@ except BlockingIOError:sys.exit(7)
     def test_kernel_registry_scopes_actual_rust_c_instance_entrypoints(self):
         self._native_owner_contract(True)
 
+    def test_platform_image_sources_keep_slot_and_terminal_completion_ownership(self):
+        repo = Path(__file__).resolve().parents[1]
+        source = (repo / "serve/platform/image.c").read_text()
+        # Compile the actual production declarations and reader port, with
+        # explicit host completions instead of a VM/disk/GPU implementation.
+        state = source[source.index("struct segment {"):source.index("static u32 crc32(")]
+        port = source[source.index("static int native_image_crc("):source.index("/* An additional boot-device adapter")]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "image-source-under-test.h").write_text(state + port)
+            executable = root / "check"
+            subprocess.run([
+                "cc", "-std=gnu11", "-O1", "-g", "-fsanitize=address,undefined",
+                "-I", str(root), "-I", str(repo), str(repo / "tests/image-source.c"),
+                "-o", str(executable),
+            ], check=True)
+            subprocess.run([str(executable)], check=True)
+
     def _native_owner_contract(self, registry):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

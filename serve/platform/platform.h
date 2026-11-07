@@ -90,6 +90,13 @@ int role_gpu_image_put(void);
 int role_gpu_image_restore_post(void);
 int role_gpu_image_restore_poll(void);
 int role_gpu_image_release(void);
+/* Each model input keeps its boot descriptor slot through the shared Move/CPU
+ * port. Polling a foreign slot never consumes another Image's completion. */
+int role_model_image_restore_post(u32 slot);
+int role_model_image_restore_poll(u32 slot);
+int role_model_image_acquire(u32 slot,struct mos_object_id *,u64 *bytes);
+int role_model_image_put(u32 slot);
+int role_model_image_release(u32 slot);
 int role_offload_source_prepare(void);
 int mos_native_model_input_present(void);
 int role_cpu_post(unsigned, void (*)(void *), void *, u64);
