@@ -249,7 +249,7 @@ try:
         subprocess.run([str(job / "loadgen"), str(path)], check=True)
         return json.loads(Path(config["output"]).read_text())
 
-    for shape in cfg.get("open_shapes") or [cfg.get("open_shape", "128/128")]:
+    for shape in cfg.get("open_shapes", [cfg.get("open_shape", "128/128")]):
         for rate in rates:
             load.update(rate=rate, shape=shape)
             tag = shape.replace("/", "-") + f"-{rate}"
