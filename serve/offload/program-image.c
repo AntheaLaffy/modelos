@@ -10,6 +10,7 @@ extern void *mos_owner_ram_address(struct mos_object_id,mos_u64);
 static int program_error(struct mos_program_image *p,int error,int uncertain) {
  p->error=error;p->phase=uncertain?MOS_PROGRAM_UNCERTAIN:MOS_PROGRAM_FAILED;return error;
 }
+__attribute__((used,retain,visibility("default")))
 int mos_program_image_start(struct mos_program_image *p,const struct mos_program_source *s,
  mos_u32 slot,struct mos_program_resident *banks,mos_u32 capacity,
  struct mos_program_mapping *maps,mos_u32 map_capacity) {
@@ -35,6 +36,7 @@ int mos_program_image_start(struct mos_program_image *p,const struct mos_program
  *p=(struct mos_program_image){.source=s,.banks=banks,.maps=maps,.slot=slot,.phase=MOS_PROGRAM_RESTORE};
  return 0;
 }
+__attribute__((used,retain,visibility("default")))
 int mos_program_image_poll(struct mos_program_image *p) {
  if(!p||!p->source)return -22;
  const struct mos_program_source *s=p->source;int rc;mos_u64 address,bytes;
@@ -83,6 +85,7 @@ int mos_program_image_poll(struct mos_program_image *p) {
  default:return -16;
  }
 }
+__attribute__((used,retain,visibility("default")))
 int mos_program_image_retire(struct mos_program_image *p) {
  if(!p)return -22;if(!p->phase)return 1;
  if(p->phase==MOS_PROGRAM_UNCERTAIN)return p->error;
