@@ -211,9 +211,12 @@ int mos_gpu_kv(u32 layer,u64 *k,u64 *v) {
 /* An unexpected real object retirement in this metadata-only test is an
  * explicit fence error, never a manufactured successful GPU unmap/free. */
 int mos_role_gpu_unmap(u64 ticket){return -EIO;}
+static unsigned reject_registry_free;
 int mos_role_object_free(struct mos_object_id id){
     if(id.namespace!=CONTEXT_NAMESPACE)return -EIO;
     if(id.slot>=ARRAY_SIZE(context_objects) || id.generation!=context_objects[id.slot].generation || !context_objects[id.slot].data)return -ESTALE;
+    bool engine=context_objects[id.slot].bytes==sizeof(struct engine_instance);
+    if((reject_registry_free==1 && engine) || (reject_registry_free==2 && !engine))return -EIO;
     free(context_objects[id.slot].data);context_objects[id.slot].data=NULL;return 0;
 }
 int mos_role_gpu_va_release(u64 ticket){return -EIO;}
@@ -515,6 +518,20 @@ static void kernel_registry_states(void) {
     u64 rejected=0;role_fixture_outputs=0;
     assert(mos_instance_create(1,0,&rejected)<0 && !rejected);role_fixture_outputs=2;
     assert(mos_instance_next(0,&info)==1 && info.id==b);
+    /* A failed engine retirement OR rejected metadata free must retain a
+     * discoverable failed owner, which can be retried without losing a lease. */
+    for(unsigned failure=1;failure<=2;failure++) {
+        role_fixture_outputs=0;reject_registry_free=failure;
+        assert(mos_instance_create(1,0,&rejected)<0 && !rejected);
+        assert(mos_instance_next(0,&info)==1 && info.state==4 && info.image==1);
+        u64 failed=info.id;struct mos_accounting unavailable;
+        assert(mos_stats_for(failed,&unavailable)==-EIO);
+        assert(mos_instance_destroy(failed)==-EIO);
+        assert(mos_instance_next(0,&info)==1 && info.id==failed);
+        reject_registry_free=0;role_fixture_outputs=2;
+        assert(mos_instance_destroy(failed)==0);
+        assert(mos_instance_next(0,&info)==1 && info.id==b);
+    }
     struct mos_handle ha,hb;struct mos_accounting stats;
     assert(mos_admit(9,7,role_fixture_input,3,2,0,&ha)==0);
     assert(mos_admit_for(b,9,7,role_fixture_input,3,2,0,&hb)==0);

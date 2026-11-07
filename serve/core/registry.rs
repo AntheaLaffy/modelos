@@ -53,7 +53,7 @@ pub unsafe fn create(image_key:u64, image:Image, policy:Policy)->Result<u64> {
     addr_of_mut!((*p).ready).write(false);addr_of_mut!(NEXT).write(id);
     let mut engine=Gpu::new();
     if let Err(error)=engine.load(&image) {
-        if engine.context.is_null() {let _=mos_role_object_free(owner);return Err(error);}
+        if engine.context.is_null() && mos_role_object_free(owner)==0 {return Err(error);}
         // Accepted/uncertain hardware still has an explicit owner even though
         // no usable Instance was published. Management can see and retire it.
         addr_of_mut!((*p).failed).write(MaybeUninit::new(engine));
