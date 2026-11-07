@@ -504,3 +504,34 @@ borrowed KV and GPU page-table objects remain resident. Granule-based alias
 fix5a0756fd is qualified in the core full-source/canonical integration.
 Next multi-model work must give noncaptured Images private KV, rather than
 borrowing the same captured Request banks in every Instance.
+
+
+### Per-Image KV ownership, before public many-model activation
+
+681b2795 moves KV selection from a compile-wide captured/native decision to
+an immutable source Image binding. The default qualified captured Image keeps
+its original Request banks and exact per-Step path switching. Other native
+Image descriptors reserve/admit/map their own KV object, use its own layer
+VAs and private slot domain even when compiled beside the captured provider.
+The fixed captured bank set now has one Instance lease: a second borrower is
+Busy; unsupported descriptors cannot claim the first Image's capture. Partial
+load/unload or a failed unmap retains the lease until every retirement fence.
+This is resource ownership, not a second mutable model singleton.
+
+Full unit `/workspaces/core/unit-image-kv-r1/result.json` PASS at681b2795.
+The existing ASan/UBSan C host contract now compiles/runs BOTH with and without
+the captured provider. It checks all28 private KV layer bindings for two
+independent states, rejects undersized extents, rejects shared-bank overlap,
+and holds/reacquires the captured lease across pending/failed/complete unload.
+These are host contracts, not actual private-model GPU arithmetic.
+
+Canonical validation pipeline `/workspaces/core/post-image-kv-r1.sh` is active;
+all-outcome marker `/workspaces/core/post-image-kv-r1.exit`, log same basename.
+CPU job core-image-kv-cpu-r1 then ONE GPU core-image-kv-gpu-r1, existing full
+source+canonical config. It qualifies the default combined Image after this
+change; private Image loading/activation and fullIQ3S remain unfinished. The
+public Rust SERVICE/C engine state/platform reader still require per-Instance
+and per-Image integration. Do not call this step many-model acceptance.
+
+Offload README input-integrity prose now follows the named immutable path /
+producer commit protocol; model-native PLE hashing and oracle CRC remain.

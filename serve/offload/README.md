@@ -10,7 +10,7 @@ passes a shared role boundary and changes worker count between drained phases.
 The canonical `./modelos build` includes the retained layer-47 IQ expert
 component in the same disk and image. `prepare.py` rebuilds the unchanged
 production dispatch/math objects and validates the retained oracle's CRC and
-hashes. CPU acceptance checks 102400 output bytes through actual AP mailboxes,
+payload structure. CPU acceptance checks 102400 output bytes through actual AP mailboxes,
 plus a 16-row port check at one and two workers. The independent source inputs
 live under `/workspaces/build/core-step/role-expert`; no weights enter Git.
 `expert-probe.c` reports each row phase's selected worker count and wall time;
@@ -52,8 +52,8 @@ The local timing pack now belongs under `/workspaces`, not the evicted pod's
 `/var/tmp`. Reference preparation accepts `--immutable-disk` as an explicit
 producer promise of no host writes while queued/running. The existing unified
 queue then refers to the fixed immutable pack path in its submission,
-uses it read-only and rechecks its hash after execution. It never copies100GiB
-as a fallback on a filesystem without reflink. Mutable inputs remain separate;
+uses its fixed immutable path read-only, named with the producer commit.
+Mutable inputs remain separate;
 large mutable inputs require a real reflink or fail before a physical copy.
 
 Model-object disk reads now have a source-extent transport under the same
