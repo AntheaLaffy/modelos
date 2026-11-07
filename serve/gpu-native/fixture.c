@@ -15,7 +15,7 @@ struct native_case {
     const struct native_input *inputs; u32 input_count;
     const struct native_argument *args; u32 argc, guard, output_bytes, kind;
     const u32 *shape;
-    u32 result_slot, prior_slot;
+    u32 result_slot, prior_slot, prior_prefix;
 };
 #include "native-fixture-data.h"
 
@@ -162,7 +162,7 @@ static const u8 *input_data(const struct native_case *c, unsigned index) {
     u64 physical, bytes; u32 tier;
     if (slot >= ARRAY_SIZE(native_results) || !native_result_live[slot] ||
         mos_role_object_location(native_results[slot], &physical, &bytes, &tier) ||
-        tier || c->inputs[index].bytes + 256 > bytes)
+        tier || c->prior_prefix > c->inputs[index].bytes || c->inputs[index].bytes - c->prior_prefix + 256 > bytes)
         return NULL;
     return (const u8 *)role_va(physical) + 128;
 }
@@ -173,9 +173,10 @@ static int check_inputs(const struct native_run *r, const struct native_case *c,
         const u8 *actual = role_va(o->physical), *expected = input_data(c, i);
         if (!expected) return -EINVAL;
         for (size_t at = 0; at < c->inputs[i].bytes; at++) {
-            if (actual[at] == expected[at]) continue;
+            u8 value = c->prior_slot && !i && at < c->prior_prefix ? c->inputs[i].data[at] : expected[at - (c->prior_slot && !i ? c->prior_prefix : 0)];
+            if (actual[at] == value) continue;
             pr_err("M6_NATIVE_INPUT_MISMATCH phase=%s buffer=%u byte=%zu actual=%u expected=%u "
-                   "physical=%llx va=%llx\n", phase, i, at, actual[at], expected[at],
+                   "physical=%llx va=%llx\n", phase, i, at, actual[at], value,
                    o->physical, o->va);
             return -EIO;
         }
@@ -239,11 +240,13 @@ static int run_case(struct native_run *r, const struct native_case *c) {
         memset(role_va(input->physical), 0, input->bytes);
         const u8 *source = input_data(c, i);
         if (!source) return -EINVAL;
-        memcpy(role_va(input->physical), source, c->inputs[i].bytes);
+        u32 prefix = c->prior_slot && !i ? c->prior_prefix : 0;
+        if (prefix) memcpy(role_va(input->physical), c->inputs[i].data, prefix);
+        memcpy((u8 *)role_va(input->physical)+prefix, source, c->inputs[i].bytes-prefix);
     }
     bool chain = c->kind == 0 && r->windows.local;
     struct native_object *output, *observed;
-    rc = allocate(r, chain, c->result_slot ? 3 : 0, c->guard * 2 + c->output_bytes, &output); if (rc) return rc;
+    rc = allocate(r, chain, c->result_slot && c->kind != 6 ? 3 : 0, c->guard * 2 + c->output_bytes, &output); if (rc) return rc;
     observed = output;
     if (chain) {
         rc = allocate(r, false, 0, output->bytes, &observed); if (rc) return rc;
@@ -386,7 +389,7 @@ static int run_case(struct native_run *r, const struct native_case *c) {
         if (chain) pr_info("M6_NATIVE_CHAIN_PASS kernels=1 copies=1 releases=2 posts=1 gpu_wait=1\n");
     } else {
         unsigned total = c->guard * 2 + c->output_bytes;
-        const char *tag = c->result_slot ? "M7_NATIVE_BACKWARD" : c->kind == 4 ? "M6_NATIVE_ARGMAX" : c->kind == 2 ? "M6_NATIVE_WMMA" : "M6_NATIVE_STAGE2";
+        const char *tag = c->kind == 6 ? "M7_NATIVE_OPTIMIZER" : c->result_slot ? "M7_NATIVE_BACKWARD" : c->kind == 4 ? "M6_NATIVE_ARGMAX" : c->kind == 2 ? "M6_NATIVE_WMMA" : "M6_NATIVE_STAGE2";
         pr_info("%s_BEGIN bytes=%u cubin=%s\n", tag, total, c->source);
         if (result_slot >= ARRAY_SIZE(native_results) || native_result_live[result_slot] || total > 65536)
             return -EINVAL;
@@ -410,7 +413,9 @@ static int run_case(struct native_run *r, const struct native_case *c) {
      * any error above retains all storage/leases until device-reset recovery. */
     rc = retire(r); if (rc) return rc;
     rc = mos_role_object_free(stage_id);
-    if (!rc && c->result_slot)
+    if (!rc && c->kind == 6)
+        pr_info("M7_OPTIMIZER_RETIRED slot=%u kind=0 release=%u compute_fenced=1 mmu_fenced=1\n", result_slot, final_release);
+    if (!rc && c->result_slot && c->kind != 6)
         pr_info("M7_GRADIENT_RETIRED slot=%u kind=3 release=%u compute_fenced=1 mmu_fenced=1\n",
                 result_slot, final_release);
     pr_info("M6_NATIVE_TIME kind=%u allocate_ns=%llu pack_ns=%llu upload_ns=%llu "
