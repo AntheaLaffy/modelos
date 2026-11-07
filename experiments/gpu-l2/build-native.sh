@@ -82,7 +82,7 @@ case ${1:-nonames} in
 esac
 src=$base/linux; nv=$base/nvidia; out=$base/build
 inputs_pin=5d306454ca2906e3ff6b3b1b084e657180d541ab
-if [ ! -d "$src/.git" ]; then git clone --depth 1 --branch modelos/l2-native-v6.18.57 https://github.com/yunwei37/linux.git "$src"; fi
+if [ ! -d "$src/.git" ]; then git clone --depth 1 --branch archive/modelos/l2-native-v6.18.57 https://github.com/yunwei37/linux.git "$src"; fi
 if [ ! -d "$nv/.git" ]; then git clone --depth 16 --branch "$driver_branch" https://github.com/yunwei37/open-gpu-kernel-modules.git "$nv"; fi
 # Refuse to overwrite an experiment's tracked changes.
 for tree in "$src" "$nv"; do git -C "$tree" diff --exit-code; git -C "$tree" diff --cached --exit-code; done

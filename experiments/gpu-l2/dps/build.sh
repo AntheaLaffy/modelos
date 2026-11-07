@@ -10,7 +10,7 @@ driver=12ed68d72f890316f4a211d7235f670d3ede3640
 mkdir -p "$base" "$out/init/modelos_l1"
 for item in linux nvidia; do
  if [ "$item" = linux ]; then
-  tree=$src; pin=$kernel; url=https://github.com/yunwei37/linux.git; branch=modelos/l2-dma-v6.18.57
+  tree=$src; pin=$kernel; url=https://github.com/yunwei37/linux.git; branch=archive/modelos/l2-dma-v6.18.57
  else
   tree=$nv; pin=$driver; url=https://github.com/yunwei37/open-gpu-kernel-modules.git; branch=modelos/l2-dispatch-615.78.08
  fi
