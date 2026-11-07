@@ -306,8 +306,8 @@ int main(void) {
     memset(source_model.used,1,sizeof(source_model.used));
     assert(source_submit(&source_model,0,1,&w)==-ENOSPC && posts==4 && !source_model.pending);
     assert(source_model.positions[0]==0);
-    /* The actual provider defers the accepted Step through two MMU fences and
-     * a copy semaphore per object, then launches the same model forward. */
+    /* A sparse Step moves KV through two MMU fences and a copy semaphore,
+     * retains hot weights on the GPU, then launches the same model forward. */
     assert(source_release(&source_model,&w)==0);memset(source_model.used,0,sizeof(source_model.used));source_model.used[0]=true;
     source_model.move_va=0x4700000000;
     source_model.move_guard=(struct source_object){.allocated=true,.mapped=true,.tier=0,.bytes=5*4096,.va=0x4800000000,.physical=(uintptr_t)malloc(5*4096)};
@@ -323,10 +323,10 @@ int main(void) {
     move_until_forward();
     completion=1;assert(source_poll(&source_model,out)==1);assert(source_release(&source_model,&w)==0);
     for(unsigned j=0;j<2;j++) {
-        assert(objects[j]->tier==0);
+        assert(objects[j]->tier==(j?1U:0U));
         for(unsigned i=0;i<8192;i++)assert(((u8 *)role_va(objects[j]->physical))[i]==(u8)(i*13+j*71));
     }
-    /* A wider prefill changes residency in the opposite direction. */
+    /* A wider prefill restores KV; hot weights remain GPU-resident. */
     uint32_t large[512];for(unsigned i=0;i<512;i++)large[i]=i;
     w=(struct mos_work){.handle={.slot=0},.request=5,.count=512};
     completion=0;assert(source_reserve(&source_model,&w,large)==0);assert(source_prefill_quantum(&source_model,512,1,&w)==512);

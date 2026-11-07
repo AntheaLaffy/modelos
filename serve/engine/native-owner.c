@@ -563,9 +563,8 @@ static int source_submit(struct source_instance *model,u32 phase,u32 count,const
      * fences. Never clear them while a preceding Step can still write them. */
     memset(source_meta_cpu(model,f->counter_zero),0,4096);
     memcpy(model->work,w,count*sizeof(*w));model->count=count;
-    /* Current work determines residency, with one decision per Step. A sparse
-     * batch uses shared RAM; wide batches or a large prefill make both objects
-     * GPU-resident. This is an initial policy, not a tuned performance claim. */
+    /* Current work determines KV residency once per Step. Hot immutable
+     * weights retain their already-admitted GPU storage for every shape. */
     if(begin)model->times[3]+=role_now_ns()-begin;
     model->wanted_tier=count>=8 || rows>=512;
     rc=source_move_next(model);if(rc<0)return rc;

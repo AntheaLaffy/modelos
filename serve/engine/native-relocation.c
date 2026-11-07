@@ -36,15 +36,20 @@ static int source_move_next(struct source_instance *model) {
     if(model->move_stage || model->pending)return -EBUSY;
     for(unsigned i=0;i<2;i++) {
         struct source_object *o=source_moving_object(model,i);
-        if(!o->allocated || o->tier==model->wanted_tier)continue;
+        /* Every decode Step reads the immutable weights, even at B1. Their
+         * GPU capacity is already reserved at activation; demoting them for a
+         * sparse batch replaces cached device reads with PCIe reads per token.
+         * KV alone retains the initial work-dependent residency policy. */
+        u32 tier=i?1U:model->wanted_tier;
+        if(!o->allocated || o->tier==tier)continue;
         if(!o->allocated || !o->mapped || !model->move_guard.mapped ||
            !model->move_va || !o->bytes || o->bytes>2ULL<<30)return -EINVAL;
         u64 ticket;
-        int rc=mos_role_gpu_move_post(o->map,model->wanted_tier,model->move_va,&ticket);
+        int rc=mos_role_gpu_move_post(o->map,tier,model->move_va,&ticket);
         if(rc)return rc;
         o->map=ticket;
         model->move_ticket=ticket;model->move_stage=1;
-        model->move_index=i;model->move_tier=model->wanted_tier;
+        model->move_index=i;model->move_tier=tier;
         model->move_bytes=o->bytes;model->move_started=role_now_ns();
         memset(role_va(model->move_guard.physical),0xa5,model->move_guard.bytes);
         return 1;
