@@ -1003,7 +1003,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("action", choices=["run", "guest", "supervise", "prepare"])
     p.add_argument("job", type=Path)
-    p.add_argument("--side", choices=["modelos", "current", "cpu"])
+    p.add_argument("--side", choices=["modelos", "current", "cpu", "modelos-spin", "cpu-spin"])
     p.add_argument("--cold", action="store_true")
     p.add_argument("--boot-adapter", action="store_true")
     a = p.parse_args()
