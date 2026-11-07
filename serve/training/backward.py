@@ -16,12 +16,14 @@ TOLERANCE = dict(absolute=1e-6, relative=0.02)
 ROLES = ("a_gradient", "b_gradient_transposed", "z_gradient_transposed")
 
 
-def prepare(base, snapshot, output):
+def prepare(base, snapshot, output, reference_commit):
     import torch
     from safetensors import safe_open
     from serve.eval.result import source_identity
 
     base, snapshot, output = Path(base), Path(snapshot), Path(output)
+    if not re.fullmatch(r"[0-9a-f]{40}", reference_commit):
+        raise ValueError("Require the reference producer Git commit")
     shutil.copytree(base, output)
     manifest = json.loads((output / "fixture.json").read_text())
     wmma = manifest["wmma"]
@@ -94,6 +96,8 @@ def prepare(base, snapshot, output):
     manifest["training_backward"] = dict(
         format="modelos-lora-backward-fixture-v1",
         reference_snapshot=str(snapshot.resolve()),
+        reference_producer_commit=reference_commit,
+        source_base_bundle=str(base.resolve()),
         producer_commit=source_identity()["commit"],
         tolerance=TOLERANCE,
         cases=cases,
@@ -300,8 +304,9 @@ if __name__ == "__main__":
     parser.add_argument("base", type=Path)
     parser.add_argument("snapshot", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--reference-commit", required=True)
     args = parser.parse_args()
-    result = prepare(args.base, args.snapshot, args.output)
+    result = prepare(args.base, args.snapshot, args.output, args.reference_commit)
     print(
         json.dumps(
             dict(
