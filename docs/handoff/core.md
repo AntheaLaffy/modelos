@@ -1264,3 +1264,65 @@ and RSS are recorded in results/index.jsonl from the actual job receipt. Unit80
 and linking only: full Flash-Next GPU data/VA binding and Model2 remain OPEN.
 Next work owns exact Image VA spans under the actual private root; no invented
 physical arena or restoration of whole expert banks.
+
+
+### Actual private-root Image domain and real Flash-Next program objects
+
+0fafff56 indexed core-qmd-control-cpu/GPU-r1 PASS: canonical captured/native
+16644 tokens each, source16644+243,32 private objects1933709312B each direction.
+HostRSS82022400B/tree34678751232B; RSSwatchdog, not kernel memory.max.
+
+f4a085b0/945f49ef derive the scope of the actual selected PRIVATE VAS from
+paired successful typed constructor/PDB RPCs. This is NOT a claim that request
+vaSize is a returned parameter: pinned vaspace_api.c and gpu_vaspace.c retain
+the explicit nonzero base and base+size-1 for the exact index0/flags0 constructor;
+unsupported/shared/ATS/resized/replaced cases reject. Both live success replies
+and the selected PDB must match. Scope4096..2^47, protected server PDE interval
+4GiB+512MiB; root262144,VID. No extra physical VRAM is inferred or added.
+
+8b0447b2 adds exact Image VA leases to the EXISTING owner/ObjectMemory/PTE
+writer. Primary first-fit24GiB and its full original32GiB reservation remain
+separate; generic local/shared windows and server PDE range cannot be leased.
+Outside-primary maps/move aliases require a live Image lease. Existing PTEs
+reject before publication, and pending/aliased/uncertain mappings hold leases.
+Actual role C ABI tests cover high source VA0x7fa527600000, forbidden intervals,
+unleased mapping, PTE collision without writes, and fenced/stale retirement.
+
+6d4fab1e observes actual submitted RPCs and LIVE successful firmware replies
+in boot.c, then adopts the domain only for the selected PDB. Old named programs
+already preserve these complete fields, so no 4GiB input disk copy is needed.
+Optional typed op31 from future compile_boot output must equal that live proof.
+The original default captured/native inputs stay intact. The unused derived
+named asset bringup-dual-image-domain-r1 is a host roundtrip proof, not active.
+Compiled C decoder agrees with offline derivation on BOTH actual retained
+bootstrap sequences:253 requests/269 replies each. These are host receipts;
+new LIVE hardware domain adoption is still pending in the full regression.
+
+Unit81+Rust PASS. First canonical build completed but final ELF check found
+unused mos_role_gpu_va_acquire_at discarded. cdb36c4e retains it in service.c's
+public table; r1 log/failure is indexed, no GPU was submitted for r1. New
+post-private-domain-r2 wrapper runs unit/build/CPU/oneGPU, preserving the fixed
+numerical inputs while perfaudit's newer native Image remains main's default.
+Its final log collector used a root-only boot glob; private-domain-finish-r2.sh
+collects existing nested guest receipts without rerunning any suite. Wait for
+/workspaces/core/private-domain-finish-r2.exit, then inspect ALL raw results.
+
+52d932e1/2314f663 materialize real linked program banks from the actual full
+decode/prefill graphs, preserving WHOLE banks and every GPU alias. Final
+/workspaces/modelos/assets/qwen38-iq3s-program-banks-r2/image.json +programs.bin:
+20 objects,73 entries,41943040B. Every bank is byte-equal before/after BOTH
+templates, including banks referenced only by one; host reads bounded64KiB.
+No expert bank shadows, shader stubs, or inferred device-callee/data closure.
+r1 was an intermediate reference-only template check; use r2 as the input.
+
+NEXT: bind these ACTUAL program objects and the full source data/parameters to
+Image-owned VA leases, then instantiate the actual48-layer graph on the same
+engine (kernel registry still key1 only), 128/128 C1 exact HTTP pair and Model2
+activation. M5 NOT DONE. Source program entries alone do not prove every
+device-call target or tensor/CB binding. Do not restore25.1GB GPU expert cache
+or25.6GB CPU cold bank. Existing CPU inputs_put/graph MODEL-tail fences and
+bounded source catalog remain the production route. A small additional model
+program disk may avoid copying the existing OS input disk: strata-storage.c
+currently has ONE serialized disk handle and only boot/vda selection; actual
+multi-Image source binding needs intentional device selection, not a second
+runtime/standalone runner. Both default GPU paths must remain supported.
