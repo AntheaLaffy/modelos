@@ -316,3 +316,12 @@ zero staging and row copies use the ordinary Copy Ops, and an emission error
 requires discarding the private round. The new host graph tests do not qualify
 this combined forward on GPU. Engine binding, Job/backward integration and
 the eight native loss values remain open.
+
+Forward-builder regression r1 passes full CPU/GPU suites (Image `4c0749e6`,
+GPU framework `ffdb219e`) with default serving and the 784 accepted adapter
+components. The combined LoRA graph has host tests only; it is not activated
+by this run. Raw receipts:
+`/workspaces/modelos/jobs/uefi-training-lora-builder-{cpu,gpu}-r1/done.json`.
+The row-copy implementation exceeds the current owner's staging budget.
+The next stock preparation learns a compiled in-place q/v slice update so
+the combined forward can use direct live QKV and delta operands.
