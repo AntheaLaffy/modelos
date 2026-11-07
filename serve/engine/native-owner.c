@@ -41,6 +41,9 @@ static const struct source_image source_default_image={
 struct source_instance {
     const struct source_image *input;
     bool live,pending,image_held,context,step_queued;
+    bool retained,placement_queued;
+    u32 placement_target;
+    u64 placement_id;
     struct m3_owner_placement placement;
     struct mos_native_windows windows;
     struct mos_native_channel channel;
@@ -501,7 +504,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     return 0;
 }
 static int source_admit_check(struct source_instance *model,u32 count,const struct mos_submission *items) {
-    if(!model->live || !count || count>64 || !items)return -EINVAL;
+    if(!model->live || model->retained || model->placement_queued || !count || count>64 || !items)return -EINVAL;
     u64 need=0;
     for(unsigned i=0;i<count;i++) {
         if(!items[i].count || items[i].count>1024 || !items[i].budget || items[i].budget>128)return -EINVAL;
@@ -512,7 +515,7 @@ static int source_admit_check(struct source_instance *model,u32 count,const stru
 }
 static int source_reserve_budget(struct source_instance *model,const struct mos_work *w,const u32 *prompt,u32 budget) {
     unsigned owner=w->handle.slot;
-    if(!model->live || owner>=64 || !w->request || model->owners[owner] ||
+    if(!model->live || model->retained || model->placement_queued || owner>=64 || !w->request || model->owners[owner] ||
        !w->count || w->count>1024 || !prompt || !budget || budget>128)return -EINVAL;
     for(unsigned i=0;i<w->count;i++)if(prompt[i]>=151936)return -EINVAL;
     u32 need=w->count+budget-1;
@@ -553,7 +556,7 @@ static int source_prefill_quantum(struct source_instance *model,u32 requested,u3
 }
 static int source_submit(struct source_instance *model,u32 phase,u32 count,const struct mos_work *w) {
     u64 begin=model->profiling && phase==1?role_now_ns():0;
-    if(!model->live || model->step_queued)return -EBUSY;
+    if(!model->live || model->retained || model->placement_queued || model->step_queued)return -EBUSY;
     model->profile_step=false;
     if(!w || !count || count>64 || phase>1 || (!phase && !model->quantum))return -EINVAL;
     struct mos_native_forward *f=&model->forward;unsigned rows=0;bool seen[64]={0};
@@ -647,6 +650,30 @@ static int source_poll(struct source_instance *model,u32 *out) {
     model->step_queued=false;
     rc=source_drop_channel(model);return rc?rc:1;
 }
+/* Empty-batch lifecycle work. Active immutable weights stay hot; only an
+ * explicitly drained parking Step demotes them through the shared Move/PTE
+ * writer. No arithmetic or token completion is manufactured by this path. */
+static int source_placement_post(struct source_instance *model,u32 resident,u64 step) {
+    if(resident>1 || !model->live || !step)return -EINVAL;
+    if(step<=model->placement_id)return -ESTALE;
+    if(model->pending || model->step_queued || model->placement_queued || model->move_stage)return -EBUSY;
+    for(unsigned i=0;i<64;i++)if(model->owners[i])return -EBUSY;
+    if(model->reserved_slots)return -EBUSY;
+    int rc=source_take_channel(model);if(rc)return rc;
+    model->placement_id=step;model->placement_target=resident;model->placement_queued=true;
+    pr_info("M5_NATIVE_PLACEMENT_POST step=%llu resident=%u empty_batch=1 owners=0 weights_tier=%u\n",step,resident,model->weights.tier);
+    return 0;
+}
+static int source_placement_poll(struct source_instance *model,u64 step) {
+    if(!model->placement_queued || step!=model->placement_id)return -ESTALE;
+    if(model->move_stage) {int rc=source_move_poll(model);if(rc!=1)return rc;}
+    int rc=source_move_next(model);if(rc<0)return rc;if(rc>0)return 0;
+    rc=source_drop_channel(model);if(rc)return rc;
+    model->retained=!model->placement_target;model->placement_queued=false;
+    pr_info("M5_NATIVE_PLACEMENT_PASS step=%llu resident=%u weights_tier=%u private_kv=%u kv_tier=%u copy_fenced=1 mmu_fenced=1\n",
+        step,model->placement_target,model->weights.tier,model->kv.allocated,model->kv.tier);
+    return 1;
+}
 static int source_retire_object(struct source_object *o) {
     if(o->mapped) {int rc=mos_role_gpu_unmap(o->map);if(rc)return rc;
         rc=source_wait_map(o->map);if(rc)return rc;o->mapped=false;}
@@ -654,7 +681,7 @@ static int source_retire_object(struct source_object *o) {
     return 0;
 }
 static int source_unload(struct source_instance *model) {
-    if(model->pending || model->step_queued || model->move_stage)return -EBUSY;
+    if(model->pending || model->step_queued || model->placement_queued || model->move_stage)return -EBUSY;
     for(unsigned i=0;i<64;i++)if(model->owners[i])return -EBUSY;
     int rc=source_drop_channel(model);if(rc)return rc;
     struct source_object *objects[]={&model->image,&model->staging,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weights,&model->move_guard};

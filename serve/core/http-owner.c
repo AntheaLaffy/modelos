@@ -55,6 +55,7 @@ static u64 cancellations;
 static u64 admitted_total, done_total, tokens_in, tokens_out, refused_total;
 static u64 step_started, step_histogram[8];
 static bool drain_requested, unload_requested, model_loading, control_failed;
+static bool park_requested, model_placing;
 extern int role_model_image_release(void), role_model_image_post(void), role_model_image_poll(void);
 extern int mos_owner_text_core(void);
 static u64 max_busy_poll_ns, max_encode_ns, max_busy_encode_ns, max_event_ns,
@@ -190,7 +191,7 @@ static void refuse(unsigned index) {
 }
 static const char *control_state(u64 state) {
     static const char *const names[] = {"unloaded", "ready", "quiescing", "drained",
-                                        "failed", "retained", "restoring"};
+                                        "failed", "retained", "restoring", "parking"};
     return control_failed ? "failed" : model_loading ? "loading" :
         state < ARRAY_SIZE(names) ? names[state] : "failed";
 }
@@ -208,7 +209,7 @@ static void control_stats(unsigned index, unsigned status) {
         "\"object_kinds\":[\"tensor\",\"kv\",\"expert\",\"gradient\",\"program\"],"
         "\"bytes\":{", admitted_total, m[1], m[2], done_total, a.live, refused_total,
         cancellations, tokens_in, tokens_out, drain_requested ? "false" : "true",
-        drain_requested && !control_failed && !a.live && text_connection < 0 && !model_loading ? "true" : "false",
+        drain_requested && !control_failed && !a.live && text_connection < 0 && !model_loading && !model_placing && !park_requested ? "true" : "false",
         role_has_gpu ? "Qwen3-0.6B" : "checked-CPU-fixture", control_state(m[0]), objects);
     static const char *const tiers[] = {"ram", "vram", "disk"};
     for (unsigned tier = 0; tier < 3; tier++) {
@@ -239,6 +240,19 @@ static void poll_control(void) {
         unload_requested = false;
         if (rc) control_failed = true;
     }
+    if (park_requested && admitted_total == done_total && text_connection < 0) {
+        int rc = mos_park(); park_requested = false;
+        if (rc) { control_failed = true; return; }
+        model_placing = true;
+    }
+    if (model_placing) {
+        int rc = mos_placement_poll();
+        if (!rc) return;
+        model_placing = false;
+        if (rc < 0) { control_failed = true; return; }
+        u64 state[3]; mos_management(state);
+        if (state[0] == 1) drain_requested = false;
+    }
     if (model_loading) {
         int rc = role_model_image_poll();
         if (!rc) return;
@@ -258,10 +272,20 @@ static void control(unsigned index) {
     if (control_failed) {
         control_response(index, 503, "{\"error\":\"model failed; recovery required\"}"); return;
     }
+    if (!strncmp(head, "POST /modelos/control/park ", 27)) {
+        if (!role_has_gpu || model_loading || unload_requested || model_placing || m[0] == 0) {
+            control_response(index, 409, "{\"error\":\"model cannot park now\"}"); return;
+        }
+        if (m[0] == 5) { control_stats(index, 200); return; }
+        int rc = mos_quiesce();
+        if (rc) { control_response(index, 409, "{\"error\":\"model cannot quiesce\"}"); return; }
+        drain_requested = true; park_requested = true;
+        poll_control(); control_stats(index, 202); return;
+    }
     if (!strncmp(head, "POST /modelos/control/drain ", 28) ||
         !strncmp(head, "POST /modelos/control/unload ", 29)) {
         bool unload = !strncmp(head, "POST /modelos/control/unload ", 29);
-        if (model_loading) {
+        if (model_loading || model_placing || park_requested) {
             control_response(index, 409, "{\"error\":\"model loading\"}"); return;
         }
         if (m[0] == 0) { control_stats(index, 200); return; }
@@ -272,7 +296,13 @@ static void control(unsigned index) {
         poll_control();
         control_stats(index, admitted_total == done_total && text_connection < 0 ? 200 : 202);
     } else if (!strncmp(head, "POST /modelos/control/load ", 27)) {
-        if (model_loading) { control_stats(index, 202); return; }
+        if (model_loading || model_placing) { control_stats(index, 202); return; }
+        if (park_requested) { control_response(index, 409, "{\"error\":\"parking not complete\"}"); return; }
+        if (m[0] == 5) {
+            int rc = mos_activate();
+            if (rc) { control_failed = true; control_stats(index, 503); return; }
+            model_placing = true; control_stats(index, 202); return;
+        }
         if (m[0] == 1 && !unload_requested) { control_stats(index, 200); return; }
         if (m[0] != 0 || unload_requested || text_connection >= 0) {
             control_response(index, 409, "{\"error\":\"unload must finish before load\"}"); return;

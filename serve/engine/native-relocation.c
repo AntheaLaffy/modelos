@@ -40,7 +40,7 @@ static int source_move_next(struct source_instance *model) {
          * GPU capacity is already reserved at activation; demoting them for a
          * sparse batch replaces cached device reads with PCIe reads per token.
          * KV alone retains the initial work-dependent residency policy. */
-        u32 tier=i?1U:model->wanted_tier;
+        u32 tier=model->placement_queued?model->placement_target:(i?1U:model->wanted_tier);
         if(!o->allocated || o->tier==tier)continue;
         if(!o->allocated || !o->mapped || !model->move_guard.mapped ||
            !model->move_va || !o->bytes || o->bytes>2ULL<<30)return -EINVAL;

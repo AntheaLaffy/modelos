@@ -24,10 +24,13 @@ static DECODE_STEP: [Node<'static>; 1] = [Node {
 extern "C" {
     fn mos_engine_submit(phase: u32, count: u32, work: *const Work) -> i32;
     fn mos_engine_poll(output: *mut u32) -> i32;
+    fn mos_engine_placement_post(resident: u32, step: u64) -> i32;
+    fn mos_engine_placement_poll(step: u64) -> i32;
 }
 struct GpuDevice<'a> {
     ticket: &'a mut Option<Ticket>,
     output: &'a mut [u32],
+    placement: bool,
 }
 impl Device for GpuDevice<'_> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, batch: &[Work]) -> Result<Posted> {
@@ -39,11 +42,26 @@ impl Device for GpuDevice<'_> {
                 program,
                 segment: 0,
                 bindings: 0,
-            } if *program <= 1 => *program,
+            } if *program <= 3 => *program,
             _ => return Err(Error::Invalid),
         };
         // Native post copies the descriptors before publishing the doorbell.
-        checked(unsafe { mos_engine_submit(phase as u32, batch.len() as u32, batch.as_ptr()) })?;
+        if self.placement {
+            if phase < 2 || !batch.is_empty() {
+                return Err(Error::Invalid);
+            }
+            match unsafe { mos_engine_placement_post((phase - 2) as u32, ticket.step) } {
+                -11 | -16 => return Ok(Posted::Busy),
+                status => checked(status)?,
+            }
+        } else {
+            if phase > 1 || batch.is_empty() {
+                return Err(Error::Invalid);
+            }
+            checked(unsafe {
+                mos_engine_submit(phase as u32, batch.len() as u32, batch.as_ptr())
+            })?;
+        }
         *self.ticket = Some(ticket);
         Ok(Posted::Accepted)
     }
@@ -51,7 +69,13 @@ impl Device for GpuDevice<'_> {
         if self.ticket.is_none() {
             return Ok(None);
         }
-        let status = unsafe { mos_engine_poll(self.output.as_mut_ptr()) };
+        let status = unsafe {
+            if self.placement {
+                mos_engine_placement_poll(self.ticket.unwrap().step)
+            } else {
+                mos_engine_poll(self.output.as_mut_ptr())
+            }
+        };
         if status < 0 {
             return Err(Error::Engine);
         }
@@ -69,6 +93,7 @@ pub(crate) struct Gpu {
     ticket: Option<Ticket>,
     serial: u64,
     count: usize,
+    placement: bool,
 }
 impl Gpu {
     pub(crate) const fn new() -> Self {
@@ -77,6 +102,7 @@ impl Gpu {
             ticket: None,
             serial: 0,
             count: 0,
+            placement: false,
         }
     }
     pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work]) -> Result<bool> {
@@ -88,6 +114,7 @@ impl Gpu {
         }
         self.serial = self.serial.checked_add(1).ok_or(Error::Capacity)?;
         self.count = work.len();
+        self.placement = false;
         // Each Instance owns its immutable round descriptors with the Task.
         // C copies them during post; the Step retains its own copy until the
         // final fence, including quarantine, without a global batch buffer.
@@ -103,6 +130,7 @@ impl Gpu {
         let mut device = GpuDevice {
             ticket: &mut self.ticket,
             output: &mut [],
+            placement: self.placement,
         };
         let posted = self.task.as_mut().unwrap().post_ready(&mut [&mut device])?;
         if posted != 1 {
@@ -110,7 +138,55 @@ impl Gpu {
         }
         Ok(false)
     }
+    pub(crate) fn post_placement_step(&mut self, resident: bool) -> Result<u64> {
+        if self.task.is_some() || self.ticket.is_some() {
+            return Err(Error::State);
+        }
+        self.serial = self.serial.checked_add(1).ok_or(Error::Capacity)?;
+        self.count = 0;
+        self.placement = true;
+        let nodes = [Node {
+            device: 0,
+            op: Op::Gpu {
+                program: 2 + u64::from(resident),
+                segment: 0,
+                bindings: 0,
+            },
+            after: &[],
+        }];
+        self.task = Some(Step::new_owned(self.serial, &nodes, &[])?);
+        let mut device = GpuDevice {
+            ticket: &mut self.ticket,
+            output: &mut [],
+            placement: true,
+        };
+        self.task.as_mut().unwrap().post_ready(&mut [&mut device])?;
+        Ok(self.serial)
+    }
+    pub(crate) fn poll_placement_step(&mut self, ticket: u64) -> Result<bool> {
+        if !self.placement || self.serial != ticket || self.task.is_none() {
+            return Err(Error::Stale);
+        }
+        if self.ticket.is_none() {
+            let mut device = GpuDevice {
+                ticket: &mut self.ticket,
+                output: &mut [],
+                placement: true,
+            };
+            self.task.as_mut().unwrap().post_ready(&mut [&mut device])?;
+            if self.ticket.is_none() {
+                return Ok(false);
+            }
+        }
+        self.poll_task(&mut [])
+    }
     pub(crate) fn poll_gpu(&mut self, output: &mut [u32]) -> Result<bool> {
+        if self.placement {
+            return Err(Error::State);
+        }
+        self.poll_task(output)
+    }
+    fn poll_task(&mut self, output: &mut [u32]) -> Result<bool> {
         if output.len() != self.count {
             return Err(Error::Invalid);
         }
@@ -118,6 +194,7 @@ impl Gpu {
         let mut device = GpuDevice {
             ticket: &mut self.ticket,
             output,
+            placement: self.placement,
         };
         match device.poll() {
             Ok(Some(completion)) => task.complete(0, completion)?,

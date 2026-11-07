@@ -52,5 +52,6 @@ void mos_stats(struct mos_accounting *out);
 int mos_stop(void);
 int mos_quiesce(void);
 int mos_reload(void);
+int mos_park(void), mos_activate(void), mos_placement_poll(void);
 void mos_management(u64 out[3]);
 #endif

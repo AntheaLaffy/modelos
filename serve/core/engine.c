@@ -136,6 +136,14 @@ int mos_engine_batch(u32 phase, u32 count, const struct mos_work *w, u32 *out) {
     } while (!rc);
     return rc == 1 ? 0 : rc;
 }
+int mos_engine_placement_post(u32 resident,u64 step) {
+    if(!role_has_gpu)return -ENODEV;
+    if(captured_pending)return -EBUSY;
+    return source_placement_post(&source_model,resident,step);
+}
+int mos_engine_placement_poll(u64 step) {
+    return role_has_gpu?source_placement_poll(&source_model,step):-ENODEV;
+}
 int mos_engine_unload(void) {
     if(role_has_gpu)return source_unload(&source_model);
     if (fixture_pending)

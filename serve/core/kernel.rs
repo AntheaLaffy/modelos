@@ -65,6 +65,8 @@ impl Engine for Gpu {
     fn prefix(&mut self, op: PrefixOp, w: Work) -> Result<()> {
         checked(unsafe { mos_engine_prefix(op as u32, &w) })
     }
+    fn post_placement(&mut self, resident: bool) -> Result<u64> { self.post_placement_step(resident) }
+    fn poll_placement(&mut self, ticket: u64) -> Result<bool> { self.poll_placement_step(ticket) }
     fn unload(&mut self) -> Result<()> {
         checked(unsafe { mos_engine_unload() })
     }
@@ -269,8 +271,16 @@ pub unsafe extern "C" fn mos_stats(out: *mut Accounting) {
 #[no_mangle]
 pub unsafe extern "C" fn mos_quiesce() -> i32 {
     let s = service();
-    if matches!(s.state(), InstanceState::Quiescing | InstanceState::Drained) { return 0; }
+    if matches!(s.state(), InstanceState::Quiescing | InstanceState::Drained | InstanceState::Retained) { return 0; }
     errno(s.quiesce())
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_park() -> i32 { errno(service().park()) }
+#[no_mangle]
+pub unsafe extern "C" fn mos_activate() -> i32 { errno(service().activate()) }
+#[no_mangle]
+pub unsafe extern "C" fn mos_placement_poll() -> i32 {
+    match service().poll_placement() { Ok(true) => 1, Ok(false) => 0, Err(e) => errno::<()>(Err(e)) }
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_reload() -> i32 { errno(service().reload()) }
@@ -282,7 +292,7 @@ pub unsafe extern "C" fn mos_management(out: *mut u64) {
         InstanceState::Retired => 0, InstanceState::Ready => 1,
         InstanceState::Quiescing => 2, InstanceState::Drained => 3,
         InstanceState::Failed => 4, InstanceState::Retained => 5,
-        InstanceState::Restoring => 6,
+        InstanceState::Restoring => 6, InstanceState::Parking => 7,
     };
     let (queued, running) = s.request_counts();
     out.write(state); out.add(1).write(queued); out.add(2).write(running);

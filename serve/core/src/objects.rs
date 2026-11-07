@@ -61,6 +61,7 @@ pub enum InstanceState {
     Retired,
     Retained,
     Restoring,
+    Parking,
 }
 /// Completion view of an activation Step; no dependency on a particular device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -230,6 +231,15 @@ pub trait Engine {
     }
     fn release(&mut self, work: Work) -> Result<()>;
     fn unload(&mut self) -> Result<()>;
+    /// Owner-issued empty-batch placement Step. Accepted moves remain owned
+    /// until poll reports every copy and mapping fence, even on failure.
+    fn post_placement(&mut self, _resident: bool) -> Result<u64> {
+        Err(Error::State)
+    }
+    fn poll_placement(&mut self, _ticket: u64) -> Result<bool> {
+        Err(Error::State)
+    }
+
     /// Fenced, typed KV transfer. Prefix storage is private to this Instance.
     /// Reserve must roll back on failure; uncertain copies are quarantined.
     fn prefix(&mut self, op: PrefixOp, work: Work) -> Result<()>;
@@ -320,6 +330,7 @@ pub struct Instance<E: Engine> {
     flight: Option<Flight>,
     budget: StepBudget,
     activation: Option<u64>,
+    engine_activation: bool,
     batch: [Work; SLOTS],
     output: [u32; SLOTS],
     admission_cursor: usize,
@@ -387,6 +398,7 @@ impl<E: Engine> Instance<E> {
             decode_batch: b.max_batch,
         });
         core::ptr::addr_of_mut!((*storage).activation).write(None);
+        core::ptr::addr_of_mut!((*storage).engine_activation).write(false);
         let batch = core::ptr::addr_of_mut!((*storage).batch).cast::<Work>();
         let output = core::ptr::addr_of_mut!((*storage).output).cast::<u32>();
         for index in 0..SLOTS {
@@ -519,6 +531,73 @@ impl<E: Engine> Instance<E> {
         self.state = InstanceState::Retained;
         Ok(())
     }
+    /// Park only after Request/output work has drained. The engine's actual
+    /// empty-batch Step owns placement; metadata alone cannot complete it.
+    pub fn park(&mut self) -> Result<()> {
+        if self.state != InstanceState::Drained
+            || self.accounting.live != 0
+            || self.flight.is_some()
+            || self.activation.is_some()
+        {
+            return Err(Error::State);
+        }
+        let ticket = self.engine.post_placement(false)?;
+        if ticket == 0 {
+            self.state = InstanceState::Failed;
+            return Err(Error::Quarantined);
+        }
+        self.activation = Some(ticket);
+        self.engine_activation = true;
+        self.state = InstanceState::Parking;
+        Ok(())
+    }
+    pub fn activate(&mut self) -> Result<()> {
+        if self.state != InstanceState::Retained || self.activation.is_some() {
+            return Err(Error::State);
+        }
+        let ticket = self.engine.post_placement(true)?;
+        if ticket == 0 {
+            self.state = InstanceState::Failed;
+            return Err(Error::Quarantined);
+        }
+        if let Some(cache) = self.prefix.as_mut() {
+            cache.key = None;
+        }
+        self.activation = Some(ticket);
+        self.engine_activation = true;
+        self.state = InstanceState::Restoring;
+        Ok(())
+    }
+    pub fn poll_placement(&mut self) -> Result<bool> {
+        if !self.engine_activation
+            || !matches!(
+                self.state,
+                InstanceState::Parking | InstanceState::Restoring
+            )
+        {
+            return Err(Error::State);
+        }
+        match self
+            .engine
+            .poll_placement(self.activation.ok_or(Error::State)?)
+        {
+            Ok(false) => Ok(false),
+            Ok(true) => {
+                self.activation = None;
+                self.engine_activation = false;
+                self.state = if self.state == InstanceState::Parking {
+                    InstanceState::Retained
+                } else {
+                    InstanceState::Ready
+                };
+                Ok(true)
+            }
+            Err(_) => {
+                self.state = InstanceState::Failed;
+                Err(Error::Quarantined)
+            }
+        }
+    }
     /// Bind an empty-batch disk/DMA Step before rematerializing this Image.
     /// No Request may enter until the entire activation graph has fenced.
     pub fn begin_restore(&mut self, step: &impl ActivationStep) -> Result<()> {
@@ -536,7 +615,10 @@ impl<E: Engine> Instance<E> {
         Ok(())
     }
     pub fn poll_restore(&mut self, step: &impl ActivationStep) -> Result<bool> {
-        if self.state != InstanceState::Restoring || self.activation != Some(step.activation_id()) {
+        if self.engine_activation
+            || self.state != InstanceState::Restoring
+            || self.activation != Some(step.activation_id())
+        {
             return Err(Error::Stale);
         }
         match step.activation_state() {

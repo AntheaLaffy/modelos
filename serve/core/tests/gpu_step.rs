@@ -17,12 +17,14 @@ struct Backend {
     ready: bool,
     fail: bool,
     phase: u32,
+    placement: Option<(u64, u32)>,
 }
 static BACKEND: Mutex<Backend> = Mutex::new(Backend {
     work: None,
     ready: false,
     fail: false,
     phase: 0,
+    placement: None,
 });
 #[no_mangle]
 unsafe extern "C" fn mos_engine_submit(phase: u32, count: u32, work: *const Work) -> i32 {
@@ -49,9 +51,126 @@ unsafe extern "C" fn mos_engine_poll(output: *mut u32) -> i32 {
     backend.ready = false;
     1
 }
+#[no_mangle]
+unsafe extern "C" fn mos_engine_placement_post(resident: u32, step: u64) -> i32 {
+    let mut backend = BACKEND.lock().unwrap();
+    assert!(step != 0 && resident <= 1);
+    if backend.fail {
+        return -5;
+    }
+    if backend.work.is_some() || backend.placement.is_some() {
+        return -16;
+    }
+    backend.placement = Some((step, resident));
+    backend.ready = false;
+    0
+}
+#[no_mangle]
+unsafe extern "C" fn mos_engine_placement_poll(step: u64) -> i32 {
+    let mut backend = BACKEND.lock().unwrap();
+    if backend.placement.map(|v| v.0) != Some(step) {
+        return -116;
+    }
+    if backend.fail {
+        return -5;
+    }
+    if !backend.ready {
+        return 0;
+    }
+    backend.placement = None;
+    backend.ready = false;
+    1
+}
+impl modelos_core::Engine for gpu_step::Gpu {
+    fn load(&mut self, _: &modelos_core::Image) -> Result<()> {
+        Ok(())
+    }
+    fn reserve(&mut self, _: Work, _: &[u32], _: u32) -> Result<()> {
+        Err(Error::State)
+    }
+    fn run_batch(&mut self, _: Phase, _: &[Work], _: &mut [u32]) -> Result<()> {
+        Err(Error::State)
+    }
+    fn release(&mut self, _: Work) -> Result<()> {
+        Ok(())
+    }
+    fn prefix(&mut self, _: modelos_core::PrefixOp, _: Work) -> Result<()> {
+        Ok(())
+    }
+    fn unload(&mut self) -> Result<()> {
+        Ok(())
+    }
+    fn post_placement(&mut self, resident: bool) -> Result<u64> {
+        self.post_placement_step(resident)
+    }
+    fn poll_placement(&mut self, ticket: u64) -> Result<bool> {
+        self.poll_placement_step(ticket)
+    }
+}
+fn placement_lifecycle() {
+    use modelos_core::{Envelope, Identity, Image, Instance, InstanceState, Policy};
+    let id = Identity {
+        weights: [1; 32],
+        code: [2; 32],
+        layout: 1,
+        platform: 1,
+        adapter: 0,
+    };
+    let mut image = Image::candidate(
+        id,
+        Envelope {
+            host: 100,
+            device: 100,
+            weights_host: 20,
+            weights_device: 20,
+            request_host: 10,
+            request_device: 10,
+            max_prompt: 16,
+            max_output: 16,
+            max_sequence: 32,
+            vocab: 100,
+            max_batch: 8,
+            prefill_quantum: 16,
+        },
+    );
+    image.validate(id).unwrap();
+    let mut instance = Instance::load(image, gpu_step::Gpu::new(), Policy::Deadline).unwrap();
+    assert_eq!(instance.park(), Err(Error::State));
+    instance.quiesce().unwrap();
+    instance.park().unwrap();
+    assert_eq!(instance.state(), InstanceState::Parking);
+    assert_eq!(BACKEND.lock().unwrap().placement, Some((1, 0)));
+    assert_eq!(instance.activate(), Err(Error::State));
+    assert_eq!(instance.retire(), Err(Error::State));
+    assert_eq!(instance.poll_placement(), Ok(false));
+    BACKEND.lock().unwrap().ready = true;
+    assert_eq!(instance.poll_placement(), Ok(true));
+    assert_eq!(instance.state(), InstanceState::Retained);
+    assert_eq!(instance.poll_placement(), Err(Error::State));
+    instance.activate().unwrap();
+    assert_eq!(instance.state(), InstanceState::Restoring);
+    assert_eq!(BACKEND.lock().unwrap().placement, Some((2, 1)));
+    let fake = step::Step::<0>::new(2, &[], &[]).unwrap();
+    assert_eq!(instance.poll_restore(&fake), Err(Error::Stale));
+    assert_eq!(instance.poll_placement(), Ok(false));
+    BACKEND.lock().unwrap().ready = true;
+    assert_eq!(instance.poll_placement(), Ok(true));
+    assert_eq!(instance.state(), InstanceState::Ready);
+    instance.quiesce().unwrap();
+    instance.park().unwrap();
+    BACKEND.lock().unwrap().fail = true;
+    assert_eq!(instance.poll_placement(), Err(Error::Quarantined));
+    assert_eq!(instance.state(), InstanceState::Failed);
+    assert_eq!(instance.retire(), Err(Error::State));
+    let mut backend = BACKEND.lock().unwrap();
+    backend.fail = false;
+    backend.placement = None;
+    backend.ready = false;
+}
 #[test]
 fn actual_adapter_owns_each_round_and_retains_uncertain_tasks() {
     use modelos_core::Handle;
+    placement_lifecycle();
     let mut a = gpu_step::Gpu::new();
     let mut b = gpu_step::Gpu::new();
     let mut work = [Work {

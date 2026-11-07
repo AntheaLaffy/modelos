@@ -235,7 +235,48 @@ static void instance_mapping_bounds(void) {
     assert(source_va_add(&total,~0ULL)==-EINVAL);
     free(a);free(b);
 }
+static void parking_states(void) {
+    struct source_instance *model=calloc(1,sizeof(*model));assert(model);
+    initialize_test_instance(model,0x6500000000);
+    model->move_va=0x6a00000000;
+    model->weights=(struct source_object){.id={.namespace=1,.slot=17,.generation=1},.physical=(uintptr_t)malloc(8192),.bytes=8192,.va=0x6900000000,.map=77,.tier=1,.allocated=true,.mapped=true};
+    model->move_guard=(struct source_object){.physical=(uintptr_t)malloc(5*4096),.bytes=5*4096,.va=0x6800000000,.allocated=true,.mapped=true};
+    assert(model->weights.physical && model->move_guard.physical);
+    u8 expected[8192];for(unsigned i=0;i<8192;i++)expected[i]=i*13;
+    memcpy(role_va(model->weights.physical),expected,8192);
+    model->owners[0]=7;assert(source_placement_post(model,0,1)==-EBUSY);model->owners[0]=0;
+    assert(source_placement_post(model,0,0)==-EINVAL);
+    for(unsigned resident=0;resident<2;resident++) {
+        u64 step=resident+1;
+        assert(source_placement_post(model,resident,step)==0);
+        assert(source_placement_poll(model,step+1)==-ESTALE);
+        assert(source_placement_post(model,resident,step+2)==-EBUSY);
+        unsigned cycles=0;int rc;
+        do {
+            unsigned stage=model->move_stage;
+            if(stage==1 || stage==3) {
+                moving_ready=false;assert(source_placement_poll(model,step)==0 && model->move_stage==stage);
+                moving_ready=true;
+            } else if(stage==2 || stage==4) {
+                completion=0;assert(source_placement_poll(model,step)==0 && model->move_stage==stage);
+                completion=1;
+            }
+            rc=source_placement_poll(model,step);assert(rc==0 || rc==1);
+            if(stage==3){free(move_from);move_from=NULL;}
+            assert(++cycles<16);
+        } while(!rc);
+        assert(model->weights.tier==resident && model->retained==!resident);
+        assert(!channel_held && !model->placement_queued && !model->pending && !model->move_stage);
+        assert(!memcmp(role_va(model->weights.physical),expected,8192));
+        assert(source_placement_poll(model,step)==-ESTALE);
+        assert(source_placement_post(model,resident,step)==-ESTALE);
+    }
+    free(role_va(model->weights.physical));free(role_va(model->move_guard.physical));
+    free(role_va(model->metadata.physical));free(role_va(model->frames.physical));free(role_va(model->frame_input.physical));free(model);
+    channel_model=NULL;move_to=NULL;completion=posts=copy_count=0;
+}
 int main(void) {
+    parking_states();
     instance_mapping_bounds();
     instance_states();
     struct mos_native_forward *f=&source_model.forward;

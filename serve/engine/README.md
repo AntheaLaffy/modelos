@@ -44,3 +44,15 @@ operation overlaps, and stale tickets cannot release a reused address.
 This changes VA ownership only: physical capacity still comes from the one
 ObjectMemory pool. Production still supplies one Image and one Rust SERVICE;
 full IQ3S forward and actual second-model activation remain unqualified.
+
+Parking the drained native Instance now posts an empty-batch Step through
+its production GPU adapter. The Step retains its generation through the C
+boundary and owns the existing fenced relocation state machine. Weights and
+private KV move to RAM on park and to VRAM on activation; active serving still
+keeps weights hot. The Instance remains Parking/Restoring until every copy,
+MMU update and guard check completes; uncertainty keeps its Step quarantined.
+The shared HTTP control adds POST /modelos/control/park; POST /modelos/control/load
+activates a retained Instance. Existing captured/native selection remains.
+Programs, scratch and captured banks remain allocated. This is partial object
+parking, not full physical eviction, IQ3S offload or a second real model.
+Host tests use simulated GPU fences and do not qualify device arithmetic.
