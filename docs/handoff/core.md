@@ -1457,3 +1457,23 @@ complete retirement. Actual389 backings/389 whole aliases need metadata512
 and exact7770808320B retired; raw543482912B uses existing Image Move/CRC borrow.
 Default Qwen guest skips this probe when it has no Flash source-pack adapter.
 Post-push qualification pending; still NO full Flash graph/model2 activation.
+
+Data Image production loader + canonical kind8 integration pushed9a876768.
+Its first sanitizer compile found a C tag conflict (enum/struct shared name),
+fixedda96e525; unit84+Rust PASS in /workspaces/core/unit-data-image-r2/result.json.
+New wrapper /workspaces/core/post-data-image-r1.sh waits for successful R4
+program-image GPU marker, then full build with data-image-inputs-r1.json,
+CPU/GPU jobs core-data-image-{cpu,gpu}-r1. Final end-marker .exit. At mostone
+core GPU job; canonical disk4.406GB+new raw543MB, full build admission46.5GB;
+CPU/GPU frozen snapshot admission51GB. No actual data GPU result yet.
+
+Independent reachable CB audit found the NEXT closure requirement explicitly:
+1948 decode QMDs and2093 prefill QMDs have all enabled constant buffers in
+nonmodel driver allocations3,15,550,551 (2+2+4+4MiB). They are not covered
+by the389 fresh model Tensor sources or20 program banks. Decode uses all4;
+prefill uses3,15,550. Actual descriptors/offsets/bytes are in
+/workspaces/core/reachable-cb-audit-r1.json; this is geometry, not proof of
+initialization/immutability or transitive device-call closure. Admit immutable
+CB regions and replay real setup/parameter writes as owner Steps, preserving
+token/position staging and live routing; never import captured activations.
+Full48-layer128/128C1 and Flash tokenizer/key2/HTTP activation remain OPEN.
