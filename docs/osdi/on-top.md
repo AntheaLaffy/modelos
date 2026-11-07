@@ -10,7 +10,7 @@ complete-request boundary in [the plan](plan.md#2-one-boundary).
 | Target capability | Strongest relevant on-top answer | Retained evidence and its boundary | Cost or obstacle to test |
 |---|---|---|---|
 | Image/Instance lifecycle and parking | [vLLM sleep](https://docs.vllm.ai/en/stable/features/sleep_mode/), [CUDA/CRIU](https://www.criu.org/GPU_Checkpointing); [Prism](https://arxiv.org/html/2505.04021v3) is cited | Qwen level2 reload: median617.008ms, range609.178�619.189ms, n=3; already-booted CRIU: median5631.735ms, range5572.723�6280.734ms, n=3. Legacy diagnostics only; no ModelOS ratio. | Keep process/context, weights and KV costs separate. CRIU preserves host process resources and vendor GPU state; it is a stronger alternative than a fresh engine. Measure20tap samples and5fresh guests before a lifecycle claim. |
-| Model-object placement follows load | vLLM sleep; Prism elastic tensors; [Aegaeon](https://ennanzhai.github.io/pub/sosp25-aegaeon.pdf), cited | Legacy level1 allocator backups: Qwen1,266,679,808B and Smol291,504,128B. Level2 measured virtio reads1,503,301,632B per Qwen activation. These are backup/logical disk accounting, not PCIe traffic or per-model RSS. | Linux can explicitly move model tensors without page faults. Measure retained RSS, VRAM, contexts and actual capacity; distinguish explicit copies from page-cache residency. No measured capacity bound yet. |
+| Model-object placement follows load | vLLM sleep; Prism elastic tensors; [Aegaeon](https://ennanzhai.github.io/pub/sosp25-aegaeon.pdf), cited | Legacy level1 allocator backups: Qwen1,266,679,808B. Level2 measured virtio reads1,503,301,632B per Qwen activation. These are backup/logical disk accounting, not PCIe traffic or per-model RSS. | Linux can explicitly move model tensors without page faults. Measure retained RSS, VRAM, contexts and actual capacity; distinguish explicit copies from page-cache residency. No measured capacity bound yet. |
 | Step composed each round from Requests and routing | SGLang scheduling; Aegaeon token-level pooling; Prism load-aware placement, cited | No matched scheduling-cost measurement yet. The existing native gates establish arithmetic and fences, not this comparison. | Retaining an engine does not imply a fixed graph. Compare owner/engine scheduling, launch submission and dependency costs under the same admitted load. |
 | One owner includes TCP, HTTP and tokenizer | SGLang/vLLM complete-request service; a single Linux event loop is also feasible | No same-boundary syscall/thread/RSS attribution yet. Legacy loopback activation cannot answer this row. | Measure process/thread counts, CPU seconds, syscalls and copies; do not infer an unavoidable multi-thread penalty from a particular Python server. Use the same upstream one_batch_server client. |
 | OS programs GPU work and placement | [LithOS](https://www.pdl.cmu.edu/PDL-FTP/BigLearning/lithos_sosp25.pdf), cited | LithOS interposes CUDA Driver APIs and uses MPS. Its published GPU/SLO results are not rerun or divided into g485 timings. | Closed driver interfaces constrain access, but the paper demonstrates substantial scheduling control above the driver. Measure which launch/mapping costs remain; retaining CUDA alone is not evidence that these policies are impossible. |
@@ -39,7 +39,7 @@ measured cost and inferred architectural obstacles are separate claims.
 
 The first canonical adapter is `serve/eval/lifecycle.py`, selected by
 `perf.lifecycle` in the existing perf manifest and executed by the same job
-queue and stock guest. Its first supported cell is vLLM level1 RAM activation:
+queue and stock guest. Its first draft covered vLLM level1 RAM activation:
 20 distinct128/1 prompts per model, engine-own untimed references, A exact
 request before parking, then A park+B wake to the first token of a completed
 exact HTTP/SSE request. The upstream client remains unchanged; optional SSE
@@ -52,3 +52,13 @@ The same adapter is also selected by the `lifecycle` capability of
 `./modelos test gpu`, so this lane's GPU work stays in that one queue. Its
 model directories and corpora go through the existing declared-input freezer;
 no separate runner or mutable broad-directory snapshot is used.
+
+Operator150 fixes the many-model scene to Qwen3-0.6B and
+Qwen3.8-Flash-Next. Qwen3.8 uses its actual mixed IQ3_S/IQ4_NL pack and
+Strata0.1.45.3, as a fresh process or through CRIU; it is never substituted
+by a second small dense model or routed through an unqualified vLLM adapter.
+The obsolete pair producer and prepared inputs were removed, and its retry
+was cancelled before lifecycle GPU enqueue. The mixed-engine adapter still
+requires qualification; there is no accepted canonical activation sample.
+The historical CRIU row used the wrong active companion and is superseded
+for this scene. Qwen-only historical observations retain their stated scope.

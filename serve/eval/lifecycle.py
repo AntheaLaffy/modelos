@@ -13,6 +13,17 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 
+def validate_models(mode):
+    models = mode["models"]
+    if {m["name"] for m in models} != {"Qwen3-0.6B", "Qwen3.8-Flash-Next"} or len(models) != 2:
+        raise ValueError("Q3 requires Qwen3-0.6B and Qwen3.8-Flash-Next (operator150)")
+    for model in models:
+        required = "strata" if model["name"] == "Qwen3.8-Flash-Next" else "vllm"
+        if model.get("engine") != required:
+            raise ValueError("Q3 model requires its qualified engine: " + model["name"])
+    return models
+
+
 def control(base, path):
     request = urllib.request.Request(base + path, data=b"", method="POST")
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
@@ -30,6 +41,7 @@ def servers(job):
 
     inputs = json.loads((job / "inputs.json").read_text())
     cfg = (inputs.get("perf") or inputs["lifecycle"])["lifecycle"]
+    validate_models(cfg)
     import importlib.metadata
 
     if importlib.metadata.version("vllm") != "0.32.0":
@@ -91,6 +103,7 @@ def run(job, cfg, activation):
     from urllib.parse import urlsplit
 
     mode = cfg["lifecycle"]
+    validate_models(mode)
     if mode["engine"] != "vllm" or mode["level"] != 1 or len(mode["models"]) != 2:
         raise ValueError("This adapter currently covers vLLM level1 RAM activation")
     root = job / "lifecycle"
@@ -181,67 +194,6 @@ def run(job, cfg, activation):
     )
 
 
-def prepare(output, model_paths):
-    """Pin existing models and distinct text prompts without downloading weights."""
-    from transformers import AutoTokenizer
-    from serve.eval.result import source_identity, save
-
-    output.mkdir(parents=True, exist_ok=False)
-    producer = source_identity()["commit"]
-    text = (ROOT / "serve/training/text.txt").read_text()
-    models = []
-    for name, path in zip(("SmolLM2-135M", "Qwen3-0.6B"), model_paths):
-        tokenizer = AutoTokenizer.from_pretrained(path, local_files_only=True, use_fast=True)
-        cases = []
-        for index in range(20):
-            full = f"Request {index + 1} for {name}. " + text * 4
-            for end in range(1, len(full) + 1):
-                prompt = full[:end]
-                ids = tokenizer.encode(prompt, add_special_tokens=True)
-                if len(ids) == 128:
-                    cases.append(
-                        dict(
-                            case_id=f"q3-{name}-{index}",
-                            text=prompt,
-                            input_ids=ids,
-                            output_tokens=1,
-                        )
-                    )
-                    break
-            else:
-                raise ValueError("Cannot construct exact128-token prompt")
-        corpus = output / (name + ".jsonl")
-        corpus.write_text("".join(json.dumps(c) + "\n" for c in cases))
-        models.append(dict(name=name, path=str(path.resolve()), corpus=str(corpus.resolve())))
-    environment = "/workspaces/venvs/perf-sglang"
-    paths = [environment, environment + "/bin/python", *[m["path"] for m in models], *[m["corpus"] for m in models]]
-    config = dict(
-        engine="vllm",
-        python=environment + "/bin/python",
-        client_environment=environment,
-        corpus=models[1]["corpus"],
-        profile="small",
-        input_producer_commit=producer,
-        oracle_provenance=dict(
-            engine="vLLM0.32.0", boundary="Own untimed original worker before each timed activation"
-        ),
-        lifecycle=dict(
-            engine="vllm",
-            level=1,
-            models=models,
-            workload="Public Gettysburg diagnostic text; not a final shared trace",
-        ),
-        artifacts=[dict(path=path, immutable=True) for path in paths],
-    )
-    save(
-        output / "inputs.json",
-        dict(producer_commit=producer, models=models, public_text="serve/training/text.txt"),
-    )
-    save(output / "gpu.json", dict(lifecycle=config))
-
 
 if __name__ == "__main__":
-    if len(sys.argv) > 2 and sys.argv[1] == "prepare":
-        prepare(Path(sys.argv[2]), [Path(p) for p in sys.argv[3:]])
-    else:
-        servers(Path(sys.argv[1]))
+    servers(Path(sys.argv[1]))

@@ -45,38 +45,6 @@
       ]
     },
     {
-      "id": "legacy-vllm-sleep-ram-wake-http-prefill-smollm2-135m",
-      "system": "vLLM",
-      "model": "SmolLM2-135M",
-      "metric": "activation_ram",
-      "mode": "ram-wake-http-prefill",
-      "status": "diagnostic",
-      "plan_eligible": false,
-      "samples": 3,
-      "required_samples": 20,
-      "median_ms": 23.414316,
-      "min_ms": 21.164322,
-      "max_ms": 24.934543,
-      "exact_samples": 3,
-      "disk_bytes_per_activation": null,
-      "allocator_backup_bytes": [
-        291504128,
-        291504128,
-        291504128
-      ],
-      "raw_data": [
-        "/workspaces/multi/vllm-sleep/result.json"
-      ],
-      "producer_commit": null,
-      "boundary": "vLLM HTTP/SSE loopback TCP, prompt text tokenization and fresh prefill included, max_tokens=1. RAM timing starts before wake_up HTTP; resident timing starts before generation HTTP. Level-1 backup bytes come from the allocator, exclude request-path copies and bus overhead. Wake wrapper writes its small accounting file before HTTP returns. This is not matched to ModelOS stock-prefill-snapshot internal decode timing; no ratio claimed.",
-      "limitations": [
-        "Original producer revision absent from retained result; historical diagnostic only",
-        "No same-session ModelOS pair; no ratio",
-        "Only3samples, not20",
-        "65-token loopback request; not the128/1 tap boundary"
-      ]
-    },
-    {
       "id": "legacy-vllm-activate-disk-level2-qwen3-0.6b",
       "system": "vLLM",
       "model": "Qwen3-0.6B",
@@ -146,7 +114,7 @@
       "model": "Qwen3-0.6B",
       "metric": "activation_disk",
       "mode": "already-booted-restore",
-      "status": "diagnostic",
+      "status": "superseded",
       "plan_eligible": false,
       "samples": 3,
       "required_samples": 20,
@@ -169,7 +137,8 @@
         "Original producer revision absent from retained result; historical diagnostic only",
         "No same-session ModelOS pair; no ratio",
         "Only3samples, not20",
-        "See raw boundary for loopback/control overhead and quiet-host limitations"
+        "See raw boundary for loopback/control overhead and quiet-host limitations",
+        "Wrong active companion model under operator150; excluded from corrected many-model scene"
       ]
     }
   ],
@@ -178,6 +147,11 @@
     "Canonical20sample activation per model/tier via same upstream client over tap/vhost TCP",
     "One parked model RSS/VRAM/context measurement and observed capacity",
     "SGLang and CRIU cold start5fresh guests; QEMU-inclusive and QEMU-subtracted",
-    "vLLM0.32 sleep1RAM and sleep2NVMe reload; fresh SGLang; booted-guest CUDA/CRIU restore"
+    "vLLM0.32 sleep1RAM and sleep2NVMe reload; fresh SGLang; booted-guest CUDA/CRIU restore",
+    "Qwen3.8-Flash-Next IQ3_S: real Strata fresh process and CRIU restore beside Qwen3-0.6B; no model stand-in"
+  ],
+  "models": [
+    "Qwen3-0.6B",
+    "Qwen3.8-Flash-Next"
   ]
 }
