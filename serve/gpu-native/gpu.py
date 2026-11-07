@@ -319,7 +319,7 @@ def placement_cycle(vm, case, directory, request, *, autonomous=False):
                 return
             tail = visible[-512:]
             if vm.poll() is not None or time.monotonic() > deadline:
-                raise AssertionError('Placement needed client polling to complete its fences')
+                raise AssertionError('Placement did not fence without control polling')
             time.sleep(0.01)
 
     connection = http.client.HTTPConnection(vm.host, 8000, timeout=15)

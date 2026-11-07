@@ -2399,6 +2399,47 @@ except BlockingIOError:sys.exit(7)
                 self.assertEqual(request.call_args_list[1].kwargs["observed_path"],
                                  directory / "placement-after-observed.json")
 
+    def test_placement_fences_complete_before_any_control_status_poll(self):
+        import importlib
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        native = importlib.import_module("serve.gpu-native.gpu")
+        ready = dict(models=[dict(state="ready")], admission_open=True, drained=False,
+                     live=0, queued=0, running=0, bytes=dict(ram=[0, 128], vram=[8192, 256]))
+        retained = dict(ready, models=[dict(state="retained")], admission_open=False,
+                        drained=True, bytes=dict(ram=[8192, 128], vram=[0, 256]))
+        for complete in (True, False):
+            with tempfile.TemporaryDirectory() as temporary, patch("http.client.HTTPConnection") as http:
+                directory = Path(temporary); log = directory / "eval-boot.log"
+                log.write_text("old M5_NATIVE_PLACEMENT_PASS step=1 resident=0 "+chr(10))
+                requests = []
+                pending = []
+                def send(method, path, **kwargs):
+                    if method == "GET" and pending:
+                        self.fail("status request attempted to advance an unfinished Step")
+                    requests.append(path)
+                    if path.endswith(("/park", "/load")):
+                        pending.append(path)
+                        if complete:
+                            target = int(path.endswith("/load"))
+                            with log.open("a") as stream:
+                                stream.write("M5_NATIVE_PLACEMENT_PASS step=2 resident="+str(target)+" weights_tier="+str(target)+" private_kv=0 kv_tier=0 copy_fenced=1 mmu_fenced=1"+chr(10))
+                            pending.clear()
+                connection = http.return_value; connection.request.side_effect = send
+                responses = [{}, ready, {}, retained, {}, ready]
+                connection.getresponse.side_effect = [SimpleNamespace(status=200, read=lambda row=row:json.dumps(row).encode()) for row in responses]
+                exact = Mock(return_value=dict(exact_tokens=True, exact_text=True))
+                vm = SimpleNamespace(host="guest", poll=lambda:1)
+                if complete:
+                    result = native.placement_cycle(vm, {}, directory, exact, autonomous=True)
+                    self.assertTrue(result["autonomous_progress"])
+                    self.assertEqual(exact.call_count, 2)
+                else:
+                    with self.assertRaisesRegex(AssertionError, "without control polling"):
+                        native.placement_cycle(vm, {}, directory, exact, autonomous=True)
+                    self.assertEqual(requests, ["/modelos_gpu_path/native", "/modelos/control/stats", "/modelos/control/park"])
+                    self.assertFalse((directory / "placement-cycle.json").exists())
+
     def test_placement_steps_cannot_hide_serving_demotions_or_unfenced_work(self):
         import importlib
         native = importlib.import_module('serve.gpu-native.gpu')
