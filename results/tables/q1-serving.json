@@ -397,6 +397,162 @@
         "stock_max_ms": null,
         "approx_speedup": 1.5112814526320075
       }
+    },
+    {
+      "date": "2026-11-07T20:28:34.782226+00:00",
+      "commit": "4ce2610068461a78e8e04e62da3769eb28f59451",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/native-2026-11-07/component-paths.json",
+        "--output",
+        "/workspaces/modelos/jobs/perfaudit-frame-sections-perf-20261107-r1",
+        "--wait"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "captured",
+        "batch": 1,
+        "shape": "128/128",
+        "runtime_commit": "861fb41e7899ebfc378561a925abed9420dc7189",
+        "framework_commit": "4ce2610068461a78e8e04e62da3769eb28f59451"
+      },
+      "status": "current",
+      "id": "perfaudit-20261107-frame-sections-captured-B1",
+      "table": "q1-serving",
+      "boundary": "128/128 complete upstream-client HTTP/SSE; exact IDs/final text/terminal/per-token SSE; five uninstrumented repeats, initial request included; diagnostic samples excluded",
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-frame-sections-perf-20261107-r1/perf-done.json"
+        }
+      ],
+      "setup": "Native split CB0/QMD staging; diagnostic frozen setup",
+      "values": {
+        "latency_median_ms": 170.32439104514197,
+        "latency_min_ms": 169.74607901647687,
+        "latency_max_ms": 420.7187810097821
+      }
+    },
+    {
+      "date": "2026-11-07T20:28:34.782226+00:00",
+      "commit": "4ce2610068461a78e8e04e62da3769eb28f59451",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/native-2026-11-07/component-paths.json",
+        "--output",
+        "/workspaces/modelos/jobs/perfaudit-frame-sections-perf-20261107-r1",
+        "--wait"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "captured",
+        "batch": 64,
+        "shape": "128/128",
+        "runtime_commit": "861fb41e7899ebfc378561a925abed9420dc7189",
+        "framework_commit": "4ce2610068461a78e8e04e62da3769eb28f59451"
+      },
+      "status": "current",
+      "id": "perfaudit-20261107-frame-sections-captured-B64",
+      "table": "q1-serving",
+      "boundary": "128/128 complete upstream-client HTTP/SSE; exact IDs/final text/terminal/per-token SSE; five uninstrumented repeats, initial request included; diagnostic samples excluded",
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-frame-sections-perf-20261107-r1/perf-done.json"
+        }
+      ],
+      "setup": "Native split CB0/QMD staging; diagnostic frozen setup",
+      "values": {
+        "latency_median_ms": 355.1142439828254,
+        "latency_min_ms": 351.7113230191171,
+        "latency_max_ms": 361.7671059910208
+      }
+    },
+    {
+      "date": "2026-11-07T20:28:34.782226+00:00",
+      "commit": "4ce2610068461a78e8e04e62da3769eb28f59451",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/native-2026-11-07/component-paths.json",
+        "--output",
+        "/workspaces/modelos/jobs/perfaudit-frame-sections-perf-20261107-r1",
+        "--wait"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "batch": 1,
+        "shape": "128/128",
+        "runtime_commit": "861fb41e7899ebfc378561a925abed9420dc7189",
+        "framework_commit": "4ce2610068461a78e8e04e62da3769eb28f59451"
+      },
+      "status": "current",
+      "id": "perfaudit-20261107-frame-sections-native-B1",
+      "table": "q1-serving",
+      "boundary": "128/128 complete upstream-client HTTP/SSE; exact IDs/final text/terminal/per-token SSE; five uninstrumented repeats, initial request included; diagnostic samples excluded",
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-frame-sections-perf-20261107-r1/perf-done.json"
+        }
+      ],
+      "setup": "Native split CB0/QMD staging; diagnostic frozen setup",
+      "values": {
+        "latency_median_ms": 185.24020200129598,
+        "latency_min_ms": 185.16106001334265,
+        "latency_max_ms": 319.01300698518753
+      }
+    },
+    {
+      "date": "2026-11-07T20:28:34.782226+00:00",
+      "commit": "4ce2610068461a78e8e04e62da3769eb28f59451",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/native-2026-11-07/component-paths.json",
+        "--output",
+        "/workspaces/modelos/jobs/perfaudit-frame-sections-perf-20261107-r1",
+        "--wait"
+      ],
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "batch": 64,
+        "shape": "128/128",
+        "runtime_commit": "861fb41e7899ebfc378561a925abed9420dc7189",
+        "framework_commit": "4ce2610068461a78e8e04e62da3769eb28f59451"
+      },
+      "status": "current",
+      "id": "perfaudit-20261107-frame-sections-native-B64",
+      "table": "q1-serving",
+      "boundary": "128/128 complete upstream-client HTTP/SSE; exact IDs/final text/terminal/per-token SSE; five uninstrumented repeats, initial request included; diagnostic samples excluded",
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-frame-sections-perf-20261107-r1/perf-done.json"
+        }
+      ],
+      "setup": "Native split CB0/QMD staging; diagnostic frozen setup",
+      "values": {
+        "latency_median_ms": 386.500027962029,
+        "latency_min_ms": 386.4589249715209,
+        "latency_max_ms": 389.602717012167
+      }
     }
   ],
   "notes": [
