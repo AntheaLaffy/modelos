@@ -1642,6 +1642,13 @@ except BlockingIOError:sys.exit(7)
             self.assertEqual(result["stage"], "compile")
             self.assertFalse(result["pass_"])
 
+    def test_fresh_data_input_cpu_and_move_fences_preserve_uninitialized_gaps(self):
+        root=Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            executable=Path(directory)/"data-input"
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-Wno-misleading-indentation","-fsanitize=address,undefined","-fno-omit-frame-pointer","-I",str(root),str(root/"tests/data-input.c"),"-o",str(executable)],check=True)
+            subprocess.run([str(executable)],check=True)
+
     def test_actual_program_image_move_mapping_and_retirement_lifetimes(self):
         ROOT=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
