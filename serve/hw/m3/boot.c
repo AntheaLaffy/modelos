@@ -784,6 +784,8 @@ int m3_role_boot(void) {
             value = get_unaligned_le64(p + 8);
             if (bdf !=
                 ((u64)pci_domain_nr(gpu->bus) << 32 | ((u64)gpu->bus->number << 8) | gpu->devfn)) {
+                pr_err("M3_BOOT_PCI_IDENTITY_FAIL op=%llu captured=%llx actual=%x\n",
+                       index, bdf, (gpu->bus->number << 8) | gpu->devfn);
                 rc = -ENODEV;
                 break;
             }

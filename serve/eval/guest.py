@@ -409,6 +409,13 @@ class Guest:
                     "virtio-blk-pci,drive=eval-disk,iothread=eval-disk-io,num-queues=4,queue-size=1024"
                 )
                 self.command[i] = "nvme,drive=eval-disk,serial=modelos-image,bootindex=1"
+            if self.firmware_disk:
+                self.record.update(boot="UEFI NVMe ESP", firmware_disk=str(self.firmware_disk))
+            if not self.cpu_only:
+                for device in DEVICES if self.gpu else ():
+                    self.command += ["-device", "vfio-pci,host=" + device]
+            # Preserve the captured GPU BDF. An extra metadata adapter must
+            # follow the frozen VFIO devices rather than consume their slot.
             if self.firmware_disk and self.firmware_disk != self.disk:
                 self.command += [
                     "-drive",
@@ -416,11 +423,6 @@ class Guest:
                     "-device",
                     "nvme,drive=efi-boot,serial=modelos-efi,bootindex=1",
                 ]
-            if self.firmware_disk:
-                self.record.update(boot="UEFI NVMe ESP", firmware_disk=str(self.firmware_disk))
-            if not self.cpu_only:
-                for device in DEVICES if self.gpu else ():
-                    self.command += ["-device", "vfio-pci,host=" + device]
             if self.cpu_only:
                 self.record.update(gpu_passthrough=False, gpu_lock=False, firmware="OVMF UEFI")
             # Preboot only: the parent/lock owner keeps running. No active GPU process

@@ -38,3 +38,11 @@
 - 原生forward与train的ModelOp ABI未改；所有build提交均注明 ./modelos build 与 build-done.json 的disk路径。
 - 显存/VA只用真实producer-owned handoff（当前4GiB/32GiB）；不得把未证明空闲显存当新池。
 - 第6/9/11项尚未实现；先完成M5，不用组件门禁替代完整请求和多模型激活。
+
+## Local core update, 2026-11-07
+
+- Memory fix `2406ccdb`/`4baa289a` is on main: streaming SHA replaces the100GiB host `read_bytes`; supervision covers preparation and execution. Unit55 framework tests/build/fullCPU passed. CPU receipt: `/workspaces/modelos/jobs/cpu-1794027383813423956/done.json`.
+- The container cannot enable the child memory controller (`EBUSY` with resident agent/lane processes). The available backend is explicitly an RSS watchdog plus per-worker address-space bound, not a kernel tree-memory limit. Delegation evidence: `/workspaces/core/job-cgroup-delegation.json`.
+- Real-pack retry `core-m5-actual-pack-r3` terminated normally with FAIL, not OOM. Sampled whole-tree/host/QEMU peaks were34690105344/78508032/34656542720B across5052 samples. Native CUDA oracle and post-failure stock CUDA health PASS. Its owned snapshot cleanup released3153358848 allocated bytes; the original pack is retained.
+- This gate stopped at M3 operation4, before real-pack source checks: kind11 expects captured GPU BDF0x18, but the additional NVMe metadata adapter was inserted ahead of the VFIO devices. Retain identity validation and append this optional adapter after the frozen devices. Failure evidence: `/workspaces/modelos/jobs/core-m5-actual-pack-r3/done.json`, `native-context/eval-boot.log`, `memory.json` and `process-rss.jsonl` under that job. No real-pack source or complete M5 acceptance follows from this failure.
+- Six Linux branches are archived and removed; see `docs/maintenance/linux-branch-retirement.md`. Full IQ3S forward/128-output pairing, load-driven expert placement and second-model activation remain open.
