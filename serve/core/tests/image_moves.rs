@@ -313,6 +313,8 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         for slot in 0..8 {
             assert_eq!(mos_offload_image_target(slot,&mut address,&mut bytes),0);
             assert_eq!((address,bytes),(0x2000+u64::from(slot)*512,512));
+            assert_eq!(mos_offload_image_release(slot),-16); // Parked Move still owns both ranges.
+            assert_eq!(mos_offload_image_load(slot),0);
             assert_eq!(mos_offload_image_release(slot),0);
         }
         assert_eq!(mos_offload_image_unbind(),0);

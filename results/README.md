@@ -875,3 +875,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-splitk-native-r1-build-failure`: unit passes; build fails on missing `role_strata_data_image_probe` declaration; guest runs=0, no new serving sample; raw `/workspaces/perfaudit/native-2026-11-07/splitk-native-pair-r1-build.log` and `unit-splitk-native-pair-r1/result.json`.
 
 - `perfaudit-20261107-splitk-r2-cpu-source-slot-collision`: unit/build pass; CPU boot fails before serving, GPU runs=0; eight source descriptors consume slots0..7, while PLE scratch still requests slot7; raw `/workspaces/modelos/jobs/perfaudit-splitk-native-pair-cpu-20261107-r2/done.json`. No B16 token/performance conclusion.
+
+- `perfaudit-20261107-scratch-r3-fixture-release-failure`: slot8 load/release and parked-source target checks pass; new fixture incorrectly releases an unfinished Move, rejected with-16; guest runs=0. Raw `/workspaces/perfaudit/native-2026-11-07/unit-splitk-native-pair-r3/result.json`.
