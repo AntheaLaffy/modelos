@@ -398,7 +398,11 @@ static int run_case(struct native_run *r, const struct native_case *c) {
                 c->entry, i, o->tier, o->physical, o->bytes, o->va);
     }
     rc = check_inputs(r, c, first_input, "before"); if (rc) return rc;
-    if (!native_guard(role_va(observed->physical), observed->bytes)) return -EIO;
+    if (c->kind == 11) {
+        const u8 *data=role_va(observed->physical);
+        if (!native_guard(data,c->guard) || !native_guard(data+c->guard+c->output_bytes,
+            observed->bytes-c->guard-c->output_bytes)) return -EIO;
+    } else if (!native_guard(role_va(observed->physical), observed->bytes)) return -EIO;
     u64 ticket;
     u32 *release = role_va(signal->physical);
     pr_info("M6_NATIVE_POST entry=%s program=%llx qmd=%llx push=%llx program_tier=%u "

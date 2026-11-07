@@ -357,3 +357,12 @@ compiled programs specialize the fixed 64-row recipe; other row counts are
 rejected before staging. Causal Request count and all-token logits remain
 separate. Host composition and native component gates do not qualify the
 combined forward until its owner binds and runs the new programs.
+
+Native strided r1 passed the full CPU suite, then failed before posting its
+first in-place kernel: the old output-only preflight required the initialized
+QKV payload to contain guard bytes. The existing full input comparison passed.
+For this in-place kind the preflight now checks both guard regions, while
+the independent input check verifies the initial payload; post-compute
+checks still verify guards, untouched columns and readonly delta. Stock CUDA
+health passed and vendor remained0x10de. Raw failed native receipt:
+`/workspaces/modelos/jobs/uefi-training-lora-strided-native-gpu-r1/done.json`.
