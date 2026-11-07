@@ -25,7 +25,9 @@ def main():
     parser.add_argument("--config", type=Path, help="Perf manifest; see docs/test-plan.md")
     parser.add_argument("--wait", action="store_true", help="Foreground execution for CI")
     parser.add_argument("--loss", type=float, default=0, help="CPU TCP netem loss percentage")
-    parser.add_argument("--idle", action="store_true", help="Same-image spin/HLT idle diagnostic for CPU or GPU")
+    parser.add_argument(
+        "--idle", action="store_true", help="Same-image spin/HLT idle diagnostic for CPU or GPU"
+    )
     args = parser.parse_args()
     if args.idle and args.suite not in ("cpu", "gpu"):
         parser.error("--idle requires the cpu or gpu suite")

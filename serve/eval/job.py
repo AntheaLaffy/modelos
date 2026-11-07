@@ -146,7 +146,9 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
     spin = side.endswith("-spin")
     settings = json.loads((job / "inputs.json").read_text())
     idle = settings.get("idle", False) and not boot_adapter and (suite == "cpu" or not cpu)
-    idle_control = ["-fw_cfg", "name=opt/modelos/idle-test,string=" + ("2" if spin else "1")] if idle else []
+    idle_control = (
+        ["-fw_cfg", "name=opt/modelos/idle-test,string=" + ("2" if spin else "1")] if idle else []
+    )
     ORACLE = Oracle(job / "oracle.json", job / "libmodelos_gate.so")
     r = record(
         suite,
@@ -241,7 +243,9 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                     raise RuntimeError("Boot fault: " + log[-3000:])
                 time.sleep(0.01)
             if idle:
-                assert f"ROLE_IDLE_MODE spin={int(spin)} vector=0xf1" in log, "Missing firmware idle selector"
+                assert f"ROLE_IDLE_MODE spin={int(spin)} vector=0xf1" in log, (
+                    "Missing firmware idle selector"
+                )
             ready = time.monotonic_ns()
             vm.verify()
             assert vm.record["vhost_verified"]
@@ -356,7 +360,10 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 assert json.loads(cli)["admitted"] == r["management"]["final"]["admitted"]
             if idle:
                 from tests.idle import measure
-                r["idle"] = measure(vm, root, cases, request, ticks, spin=spin, cpu=cpu, paths=paths)
+
+                r["idle"] = measure(
+                    vm, root, cases, request, ticks, spin=spin, cpu=cpu, paths=paths
+                )
             if role:
                 log = (root / "eval-boot.log").read_text(errors="replace")
                 if not cpu:
@@ -405,7 +412,9 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 if cpu:
                     if not spin:
                         assert r["idle_vcpu_ticks"]["0"] <= 2, r["idle_vcpu_ticks"]
-                        assert all(x == 0 for c, x in r["idle_vcpu_ticks"].items() if c != "0"), r["idle_vcpu_ticks"]
+                        assert all(x == 0 for c, x in r["idle_vcpu_ticks"].items() if c != "0"), r[
+                            "idle_vcpu_ticks"
+                        ]
                     vm.qmp("inject-nmi")
                     deadline = time.monotonic() + 3
                     while time.monotonic() < deadline:
@@ -513,9 +522,23 @@ def run(job):
 
                     r["measurements"] = execute(job, inputs)
                 else:
-                    sides = ([("cpu-spin", "cpu-spin", False), ("cpu", "cpu", False)] if suite == "cpu"
-                             else [("cpu", "cpu", False), ("modelos-spin", "modelos-spin", False), ("modelos", "modelos", False)]) if inputs.get("idle") else (
-                        [("cpu", "cpu", False)] if suite == "cpu" else [("cpu", "cpu", False), ("modelos", "modelos", False)])
+                    sides = (
+                        (
+                            [("cpu-spin", "cpu-spin", False), ("cpu", "cpu", False)]
+                            if suite == "cpu"
+                            else [
+                                ("cpu", "cpu", False),
+                                ("modelos-spin", "modelos-spin", False),
+                                ("modelos", "modelos", False),
+                            ]
+                        )
+                        if inputs.get("idle")
+                        else (
+                            [("cpu", "cpu", False)]
+                            if suite == "cpu"
+                            else [("cpu", "cpu", False), ("modelos", "modelos", False)]
+                        )
+                    )
                     if suite == "cpu" and inputs.get("uefi"):
                         sides.append(("cpu", "cpu-boot-adapter", True))
                     for side, label, boot_adapter in sides:
@@ -594,6 +617,7 @@ def run(job):
                                 )
                     if inputs.get("idle"):
                         from tests.idle import compare
+
                         r["idle_comparison"] = compare(r["guests"])
                     if suite == "cpu":
                         from tests.image import negative_images

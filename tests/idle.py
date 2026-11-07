@@ -26,6 +26,7 @@ def measure(vm, root, cases, request, ticks, *, spin, cpu, paths=()):
         key: props.get(key) for key in ("monitor", "mwait", "waitpkg", "tsc-deadline", "kvm")
     }
     result["host_clock_ticks_per_s"] = hz = os.sysconf("SC_CLK_TCK")
+
     def select(path):
         conn = http.client.HTTPConnection(vm.host, 8000, timeout=10)
         try:
@@ -79,13 +80,23 @@ def measure(vm, root, cases, request, ticks, *, spin, cpu, paths=()):
             for selected in paths or ["auto"]:
                 select(selected)
                 for batch in (1, 64):
-                    case = next(c for c in cases if c["batch"] == batch and c["input_length"] == c["outputs"] == 128)
+                    case = next(
+                        c
+                        for c in cases
+                        if c["batch"] == batch and c["input_length"] == c["outputs"] == 128
+                    )
                     with vm.client_affinity():
                         request(vm.host, case)
                         rows = [request(vm.host, case) for _ in range(5)]
-                    result["loaded"].append(dict(path=selected,batch=batch,responses=rows,
-                        complete_ms_median=statistics.median(r["complete_ms"] for r in rows),
-                        tpot_ms_median=statistics.median(r["tpot_ms"] for r in rows)))
+                    result["loaded"].append(
+                        dict(
+                            path=selected,
+                            batch=batch,
+                            responses=rows,
+                            complete_ms_median=statistics.median(r["complete_ms"] for r in rows),
+                            tpot_ms_median=statistics.median(r["tpot_ms"] for r in rows),
+                        )
+                    )
                     save()
         result["pass_"] = True
         return result
@@ -110,7 +121,11 @@ def compare(guests):
         rows.append(row)
     loaded = []
     for baseline in modes["spin"]["loaded"]:
-        candidate = next(x for x in modes["hlt"]["loaded"] if x["batch"] == baseline["batch"] and x["path"] == baseline["path"])
+        candidate = next(
+            x
+            for x in modes["hlt"]["loaded"]
+            if x["batch"] == baseline["batch"] and x["path"] == baseline["path"]
+        )
         loaded.append(
             dict(
                 batch=baseline["batch"],
