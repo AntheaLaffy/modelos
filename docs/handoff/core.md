@@ -1477,3 +1477,20 @@ initialization/immutability or transitive device-call closure. Admit immutable
 CB regions and replay real setup/parameter writes as owner Steps, preserving
 token/position staging and live routing; never import captured activations.
 Full48-layer128/128C1 and Flash tokenizer/key2/HTTP activation remain OPEN.
+
+Program-image R4 complete CPU/GPU suite PASS. Parser fix49647fee accepts
+the actual native source lifecycle while Flash program source precedes it.
+BOTH canonical serving and source-context guests passed20 objects/20 aliases,
+41943040B,40 live endpoint translations, all source Move/CRC/MMU fences and
+41943040B retirement. Proof core-program-image-gpu-r4/program-image-gate.json
+and done.json. No full Flash forward or model2 claim. R4 wrapperexit0 let
+post-data-image-r1.sh start the next canonical full build, currently running.
+
+CB version comparison /workspaces/core/cb-bank-versions-r1.json: bank15 is
+identical at fresh initial/decode/prefill before/after. Bank3 differs by3635B
+between fresh/prefill anddecode; bank550 differs1126B, and prefill writes
+change exactly1126B. Bank551 decode differs1624B from initial. NONE of these
+CB-bank updates are in stream writes (RM-managed GPU/driver updates), so do
+not assume the existing host journal fully constructs their live parameters.
+Only bank15 currently has a common observed version. Need typed per-template
+CB initialization and actual dynamic parameter rules before launching Flash.
