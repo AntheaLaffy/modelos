@@ -2,7 +2,7 @@
 import os
 
 if os.getenv('MODELOS_KERNEL_CAPTURE'):
-    import hashlib
+    
     import ctypes
     import json
     from pathlib import Path
@@ -55,15 +55,7 @@ if os.getenv('MODELOS_KERNEL_CAPTURE'):
                     if isinstance(value, (int, float, bool, str)) or value is None:
                         return value
                     return repr(value)
-                row = {'name': self.name, 'hash': self.hash, 'phase': phase,
-                       'function':int(self.function),'module_id':module_id,'module_load_events':event_count,
-                       'source': fn.fn.__code__.co_filename, 'line': fn.fn.__code__.co_firstlineno,
-                       'grid': list(args[:3]), 'block': [self.metadata.num_warps*32, 1, 1],
-                       'registers': self.n_regs, 'shared': self.metadata.shared,
-                       'cubin_sha256': hashlib.sha256(self.asm['cubin']).hexdigest(),
-                       'signature': {str(k): v for k, v in self.src.signature.items()},
-                       'constants': {str(k): describe(v) for k, v in self.src.constants.items()},
-                       'arguments': {name: describe(v) for name, v in zip(fn.arg_names, runtime)}}
+                row = {'name': self.name, 'hash': self.hash, 'phase': phase, 'function': int(self.function), 'module_id': module_id, 'module_load_events': event_count, 'source': fn.fn.__code__.co_filename, 'line': fn.fn.__code__.co_firstlineno, 'grid': list(args[:3]), 'block': [self.metadata.num_warps * 32, 1, 1], 'registers': self.n_regs, 'shared': self.metadata.shared, 'signature': {str(k): v for k, v in self.src.signature.items()}, 'constants': {str(k): describe(v) for k, v in self.src.constants.items()}, 'arguments': {name: describe(v) for name, v in zip(fn.arg_names, runtime)}}
                 (target/'metadata.json').write_text(json.dumps(self.metadata._asdict(), default=str, indent=2)+'\n')
                 with (root/('triton-%s.jsonl'%os.getpid())).open('a') as f:
                     f.write(json.dumps(row)+'\n')

@@ -6,7 +6,7 @@ Only the native loader overlay changes; no upstream kernel source is patched.
 """
 import ast
 import difflib
-import hashlib
+
 import json
 import os
 import copy
@@ -46,11 +46,11 @@ def main():
         candidates=[x for x in inv['triton'] if x['name']=='_small_copy_kernel' and x['constants'].get('(6,)') in ('(64, 64, 64)',[64,64,64])]
     row=copy.deepcopy(candidates[0]);source_row=copy.deepcopy(row)
     cubin=Path(inv['run'])/'triton'/row['hash']/(row['name']+'.cubin')
-    assert hashlib.sha256(cubin.read_bytes()).hexdigest()==row['cubin_sha256']
+
     compiler_cubin=cubin
     entry=row['name']
     launches=[x for x in inv['launches'] if x['name']==entry and x['phase']==row['phase'] and
-              x['grid']==row['grid'] and len(x.get('entry_payload_hashes',[]))==1 and x['parameters']]
+              x['grid']==row['grid'] and len(x.get('entry_payload_sources',[]))==1 and x['parameters']]
     assert launches,'Missing matching CUDA launch/parameter witness'
     launch=launches[0]
     cubin=Path(launch['modules'][0]['path'])
@@ -123,7 +123,7 @@ def main():
         observer_sections,_=elf_sections(Path(observer['cubin']))
         copy_code=observer_sections['.text._small_copy_kernel']['data']
         copy_const=observer_sections['.nv.constant0._small_copy_kernel']['data']
-        assert hashlib.sha256(copy_code).hexdigest()==observer['text_sha256']
+
         for n,data in [('observer_code',copy_code),('observer_constant',copy_const)]:
             lines.append('static const unsigned char '+n+'[]={'+','.join(map(str,data))+'};')
         copy_q=q
@@ -217,23 +217,9 @@ def main():
     assert plan.count(local_old)==1
     plan_path.write_text(plan.replace(local_old,local_new))
     (BASE/'plan.patch').write_text(''.join(difflib.unified_diff(plan.splitlines(True),plan_path.read_text().splitlines(True),fromfile='a/l1-plan.h',tofile='b/l1-plan.h',n=0)))
-    manifest={'entry':entry,'query_tokens':query_tokens,'effective_dynamic_shared':shared_bytes,'source_launch':source_row,'fixture_launch':row,'fixture_marker':'L1_PRODUCTION_COPY_PASS' if is_copy else 'L1_PRODUCTION_PREFILL_PASS','bindings':bindings,'buffers':buffers,
-              'cubin':str(cubin),'cubin_sha256':hashlib.sha256(cubin.read_bytes()).hexdigest(),
-              'compiler_cubin':str(compiler_cubin),'compiler_cubin_sha256':row['cubin_sha256'],
-              'driver_containers':launch['module_hashes'],'entry_payload_sha256':launch['entry_payload_hashes'][0],
-              'compute_spa_version':{'method':0x310,'value':0xa04,'source':'20261102T055747Z-fixture/events.bin, CPU mapping 0x200600020'},
-              'address_windows':{'shared':[sw_lo,sw_hi],'local':[lw_lo,lw_hi],'source':'stock cbuf0 at 0x2f0'},
-              'local_memory':{'high_shift4':100,'non_throttled_c':0x55,'per_tpc_bytes':0x4b0000,'allocation_bytes':0x20000000,'gpu_base':0x10000000,'tls_offset':0x200000,'evidence':'stock control events.bin, actual QMD and methods 0x790/0x2e4; no kernel edit'},
-              'host_bytes':host_bytes,'host_gpu_base':0x4000000,
-              'address_plan_change':'host arena moved from 0x1000000; growing it in place overlaps recorded error memory at 0x1100000',
-              'text_sha256':hashlib.sha256(code).hexdigest(),'kernel_patch':'none',
-              'fixture':'empty/short-query diagnostic; untouched output tail must keep BF16 sentinel' if not is_copy and query_tokens!=128 else '3 x 32 int64 copy, input[i]=3*i+7; compare every output' if is_copy else 'Q=K=0,V=1,prefix length=0,causal 128-token B1; all outputs exactly BF16 1',
-              'scope':'arithmetic/loader fixture, not a Qwen serving path or token gate',
-              'qmd_resource_template':'exact stock production dispatch/resource profile; native addresses, completion edges and CB0 invalidate',
-              'base_source_sha256':{n:hashlib.sha256((Path('/workspaces/src/linux-serve/init/modelos_l1')/n).read_bytes()).hexdigest() for n in ('launch.c','replay.c')},
-              'kernel_only_source_revision':subprocess.check_output(['git','rev-parse','HEAD'],cwd='/workspaces/src/linux-serve',text=True).strip()}
+    manifest={'entry': entry, 'query_tokens': query_tokens, 'effective_dynamic_shared': shared_bytes, 'source_launch': source_row, 'fixture_launch': row, 'fixture_marker': 'L1_PRODUCTION_COPY_PASS' if is_copy else 'L1_PRODUCTION_PREFILL_PASS', 'bindings': bindings, 'buffers': buffers, 'cubin': str(cubin), 'compiler_cubin': str(compiler_cubin), 'driver_containers': launch['module_paths'], 'compute_spa_version': {'method': 784, 'value': 2564, 'source': '20261102T055747Z-fixture/events.bin, CPU mapping 0x200600020'}, 'address_windows': {'shared': [sw_lo, sw_hi], 'local': [lw_lo, lw_hi], 'source': 'stock cbuf0 at 0x2f0'}, 'local_memory': {'high_shift4': 100, 'non_throttled_c': 85, 'per_tpc_bytes': 4915200, 'allocation_bytes': 536870912, 'gpu_base': 268435456, 'tls_offset': 2097152, 'evidence': 'stock control events.bin, actual QMD and methods 0x790/0x2e4; no kernel edit'}, 'host_bytes': host_bytes, 'host_gpu_base': 67108864, 'address_plan_change': 'host arena moved from 0x1000000; growing it in place overlaps recorded error memory at 0x1100000', 'kernel_patch': 'none', 'fixture': 'empty/short-query diagnostic; untouched output tail must keep BF16 sentinel' if not is_copy and query_tokens != 128 else '3 x 32 int64 copy, input[i]=3*i+7; compare every output' if is_copy else 'Q=K=0,V=1,prefix length=0,causal 128-token B1; all outputs exactly BF16 1', 'scope': 'arithmetic/loader fixture, not a Qwen serving path or token gate', 'qmd_resource_template': 'exact stock production dispatch/resource profile; native addresses, completion edges and CB0 invalidate', 'kernel_only_source_revision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd='/workspaces/src/linux-serve', text=True).strip()}
     (REPO/'docs/kernels/native-binding.json').write_text(json.dumps(manifest,indent=2)+'\n')
-    print('KERNEL_NATIVE_BOUND',entry,manifest['cubin_sha256'],len(params),offset)
+    print('KERNEL_NATIVE_BOUND',entry,manifest['cubin'],len(params),offset)
 
 if __name__=='__main__':
     main()

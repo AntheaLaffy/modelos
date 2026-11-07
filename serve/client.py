@@ -2,7 +2,7 @@
 """Workspace tokenizer/gateway and acceptance tests; nothing here runs in guest."""
 import argparse
 import os
-import hashlib
+
 import re
 import subprocess
 import concurrent.futures
@@ -206,11 +206,7 @@ def run_tests():
         remaining=[line for line in symbols.splitlines() if re.search(forbidden,line)]
         assert not remaining, remaining
         vm=json.loads((BUILD/'vm.json').read_text())
-        results['binary_checks']={'forbidden_user_entry_symbols':remaining,
-                                 'config_sha256':hashlib.sha256(config.encode()).hexdigest(),
-                                 'bzImage_bytes':(KERNEL/'arch/x86/boot/bzImage').stat().st_size,
-                                 'vmlinux_bytes':(KERNEL/'vmlinux').stat().st_size,
-                                 'image_sha256':vm['image_sha256']}
+        results['binary_checks']={'forbidden_user_entry_symbols': remaining, 'bzImage_bytes': (KERNEL / 'arch/x86/boot/bzImage').stat().st_size, 'vmlinux_bytes': (KERNEL / 'vmlinux').stat().st_size}
         results['ring0_no_userspace']=True
         results['pass']=True
         print('S5_ALL_PASS',json.dumps(results['final']),flush=True)

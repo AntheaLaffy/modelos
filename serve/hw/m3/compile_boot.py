@@ -10,7 +10,7 @@ Secure/system timer values are never replayed as old time.
 
 import argparse
 import collections
-import hashlib
+
 import json
 import struct
 from pathlib import Path
@@ -493,21 +493,7 @@ def compile(
         else:
             raise ValueError("No first GSP event")
         op(0)
-    meta = dict(
-        role="RM-free protocol diagnostic; not cubin checkpoint",
-        full_protocol=full,
-        omitted_optional_sequences=sorted(omitted),
-        watchdog_clients=[hex(c) for c in sorted(watchdog_clients)],
-        snapshot_invariant_missing_bytes=missing_input_bytes,
-        ignored_unmap_observation_bytes=ignored_unmap_bytes,
-        literal_mmio_reads=literal_reads,
-        fault_capture=fault_capture,
-        native_context=native,
-        input_sha256=hashlib.sha256(tape.read_bytes()).hexdigest(),
-        operations=ops,
-        op_counts=stats,
-        bytes=out.stat().st_size,
-    )
+    meta = dict(role='RM-free protocol diagnostic; not cubin checkpoint', full_protocol=full, omitted_optional_sequences=sorted(omitted), watchdog_clients=[hex(c) for c in sorted(watchdog_clients)], snapshot_invariant_missing_bytes=missing_input_bytes, ignored_unmap_observation_bytes=ignored_unmap_bytes, literal_mmio_reads=literal_reads, fault_capture=fault_capture, native_context=native, operations=ops, op_counts=stats, bytes=out.stat().st_size)
     out.with_suffix(".json").write_text(json.dumps(meta, indent=2) + "\n")
     return meta
 

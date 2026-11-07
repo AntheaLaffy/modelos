@@ -14,7 +14,7 @@ GPU addresses and returned work tokens are not recorded process constants.
 ## Envelope and symbols
 
 The envelope has `format: "modelos-l1-rm"`, `version: 1`, `driver`, `gpu_class`,
-`source_raw_sha256`, `symbols`, `external_symbols`, `defaults`, `templates`
+`source_raw`, `symbols`, `external_symbols`, `defaults`, `templates`
 and an ordered `operations` array. `adaptations` lists deliberate translations
 from the ordinary CUDA environment to a kernel-only client.
 

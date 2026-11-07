@@ -2,7 +2,7 @@
 """Join witnessed launches to exact ELF modules; never infer execution from cache."""
 import argparse
 from collections import Counter
-import hashlib
+
 import json
 from pathlib import Path
 import struct
@@ -30,9 +30,8 @@ def entry_payload(sections,name):
         relevant=key in ('.text.'+name,'.nv.info.'+name,'.nv.shared.'+name)
         relevant|=key.startswith('.nv.global') or (key.startswith('.nv.constant') and (key.endswith('.'+name) or key.rsplit('.',1)[-1].startswith('constant')))
         if relevant:
-            selected[key]={'bytes':value['bytes'],'type':value['header'][1],
-                           'sha256':hashlib.sha256(value['data']).hexdigest()}
-    return hashlib.sha256(json.dumps(selected,sort_keys=True).encode()).hexdigest()
+            selected[key]=(value['header'][1],value['data'])
+    return tuple(sorted(selected.items()))
 
 def parameter_layout(sections,name):
     data=sections.get('.nv.info.'+name,{}).get('data',b'')
@@ -66,8 +65,7 @@ def main():
     layouts={}
     for path in sorted(a.run.glob('module-*.cubin')):
         sections,relocs=elf_sections(path)
-        sha=hashlib.sha256(path.read_bytes()).hexdigest()
-        modules[path.name]={'sha256':sha,'bytes':path.stat().st_size,'relocations':relocs}
+        modules[path.name]={'bytes': path.stat().st_size, 'relocations': relocs}
         for name in sections:
             if name.startswith('.text.'):
                 names.setdefault(name[6:],[]).append(path.name)
@@ -113,15 +111,16 @@ def main():
             assert path in candidates,(row['name'],path,candidates)
             candidates=[path];row['module_identity_evidence']='single module-loaded callback during exact Triton function initialization'
         row['observation']=row.get('observation','driver launch call')
-        row['name_candidate_hashes']=sorted(set(modules[name]['sha256'] for name in candidates))
+        row['name_candidates']=[str(a.run/name) for name in candidates]
         if row['parameters']:
             witness=[(p['index'],p['offset'],p['size']) for p in row['parameters']]
             candidates=[name for name in candidates if layouts[name,row['name']]==witness]
-        row['modules']=[{'path':str(a.run/name),'entry_payload_sha256':payloads[name,row['name']], **modules[name]} for name in candidates]
-        row['module_hashes']=sorted(set(modules[name]['sha256'] for name in candidates))
-        row['entry_payload_hashes']=sorted(set(payloads[name,row['name']] for name in candidates))
-        row['identity']='exact module' if len(row['module_hashes'])==1 else 'unknown' if not candidates else 'ambiguous'
-        if len(row['module_hashes'])>1 and len(row['entry_payload_hashes'])==1:
+        row['modules']=[{'path': str(a.run / name), **modules[name]} for name in candidates]
+        row['module_paths']=[str(a.run/name) for name in candidates]
+        row['entry_payload_sources']=[str(a.run/name)+':'+row['name'] for name in candidates]
+        same_payload=len({payloads[name,row['name']] for name in candidates})==1
+        row['identity']='exact module' if len(row['module_paths'])==1 else 'unknown' if not candidates else 'ambiguous'
+        if len(row['module_paths'])>1 and same_payload:
             row['identity']='identical entry payload; distinct containers'
         launches.append(row)
     output=Path(__file__).resolve().parents[2]/'docs/kernels'

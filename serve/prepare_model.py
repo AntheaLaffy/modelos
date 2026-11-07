@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Pin Qwen3-0.6B, export lossless checkpoint BF16, and run HF FP32 greedy."""
-import hashlib
+
 import json
 import os
 from pathlib import Path
@@ -31,12 +31,7 @@ PROMPTS = [
 ]
 
 
-def sha256(path):
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for block in iter(lambda: f.read(8 * 1024 * 1024), b""):
-            h.update(block)
-    return h.hexdigest()
+
 
 
 def export(checkpoint, config):
@@ -126,11 +121,7 @@ def main():
         cases.append(case)
         print("REFERENCE", len(cases), len(ids), output[:8], case["reference_seconds"], flush=True)
     smoke = dict(input_ids=[config["bos_token_id"]], output_ids=greedy([config["bos_token_id"]], 1))
-    report = dict(model="Qwen/Qwen3-0.6B", revision=revision, torch=torch.__version__,
-                  transformers=transformers.__version__, dtype="FP32", attention="eager",
-                  threads=4, stop="fixed budget, no EOS early stop", flat_bytes=flat.stat().st_size,
-                  flat_sha256=sha256(flat), checkpoint_sha256=sha256(snapshot / "model.safetensors"),
-                  config=config, cases=cases, smoke=smoke)
+    report = dict(model='Qwen/Qwen3-0.6B', revision=revision, torch=torch.__version__, transformers=transformers.__version__, dtype='FP32', attention='eager', threads=4, stop='fixed budget, no EOS early stop', flat_bytes=flat.stat().st_size, config=config, cases=cases, smoke=smoke)
     (REPORT / "reference.json").write_text(json.dumps(report, indent=2) + "\n")
     print("S1_REFERENCE_READY", revision, flush=True)
 

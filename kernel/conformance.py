@@ -6,7 +6,7 @@ boundaries and can inline across subsystems. Unclassified bytes stay visible.
 """
 import argparse
 import datetime
-import hashlib
+
 import json
 import re
 import subprocess
@@ -31,12 +31,7 @@ def command(*args):
     return subprocess.check_output(args, text=True)
 
 
-def digest(path):
-    h = hashlib.sha256()
-    with path.open('rb') as stream:
-        for block in iter(lambda: stream.read(1 << 20), b''):
-            h.update(block)
-    return h.hexdigest()
+
 
 
 def report(elf, system_map, label):
@@ -88,13 +83,7 @@ def report(elf, system_map, label):
         matches = sorted(n for n in names | map_names if n == name or n.startswith(name + '.'))
         checks[name] = dict(status='present' if matches else 'absent: gone or inlined (LTO)', matches=matches,
                             in_elf=any(n in names for n in matches), in_system_map=any(n in map_names for n in matches))
-    return dict(date=datetime.datetime.now(datetime.timezone.utc).date().isoformat(), label=label,
-                vmlinux=str(elf.resolve()), system_map=str(system_map.resolve()),
-                sha256=digest(elf), system_map_sha256=digest(system_map),
-                method='Executable SHF_EXECINSTR section bytes, interval union of nm sized text/weak symbols; exclusive name heuristics; padding/unsized and unclassified explicit. Includes boot/init text. Not source ownership; inlining crosses groups.',
-                executable_sections={n:s for n,a,s in sections}, text_bytes=sum(s for n,a,s in sections),
-                classification_rules={k:r.pattern for k,r in RULES.items()}, subsystem_bytes=groups, alias_classification_conflicts=ambiguities, symbols=checks,
-                symbol_sets_disagree=sorted((names ^ map_names) & set(CHECK)))
+    return dict(date=datetime.datetime.now(datetime.timezone.utc).date().isoformat(), label=label, vmlinux=str(elf.resolve()), system_map=str(system_map.resolve()), method='Executable SHF_EXECINSTR section bytes, interval union of nm sized text/weak symbols; exclusive name heuristics; padding/unsized and unclassified explicit. Includes boot/init text. Not source ownership; inlining crosses groups.', executable_sections={n: s for n, a, s in sections}, text_bytes=sum((s for n, a, s in sections)), classification_rules={k: r.pattern for k, r in RULES.items()}, subsystem_bytes=groups, alias_classification_conflicts=ambiguities, symbols=checks, symbol_sets_disagree=sorted((names ^ map_names) & set(CHECK)))
 
 
 def markdown(rows):
@@ -111,7 +100,7 @@ def markdown(rows):
         out.append('| `'+name+'` | '+' | '.join('present' if r['symbols'][name]['status']=='present' else 'gone or inlined (LTO)' for r in rows)+' |')
     out += ['', 'Image identities:', '']
     for row in rows:
-        out += ['- '+row['label']+': `'+row['vmlinux']+'`; SHA-256 `'+row['sha256']+'`.']
+        out += ['- '+row['label']+': `'+row['vmlinux']+'`.']
     return '\n'.join(out)+'\n'
 
 

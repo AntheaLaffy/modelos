@@ -7,7 +7,7 @@ import socket
 import subprocess
 import time
 
-from guest import BASE, DEVICES, REPO, STOP, devices, sha
+from guest import BASE, DEVICES, REPO, STOP, devices
 
 def quit_guest(path):
     with socket.socket(socket.AF_UNIX) as s:
@@ -42,10 +42,7 @@ def main():
          '-drive',f'if=pflash,format=raw,unit=1,file={run}/vars.fd']
     for d in DEVICES:
         cmd+=['-device','vfio-pci,host='+d]
-    manifest={'command':cmd,'before':before,'image_sha256':sha(image),
-              'binding':binding,
-              'config_sha256':sha(BASE/'native/.config'),
-              'entry_audit':json.loads((BASE/'native-entry-audit.json').read_text())}
+    manifest={'command': cmd, 'before': before, 'binding': binding, 'entry_audit': json.loads((BASE / 'native-entry-audit.json').read_text())}
     boot=run/'boot.log';begin=time.monotonic()
     print('KERNEL_NATIVE_START',run,flush=True)
     try:
@@ -67,7 +64,7 @@ def main():
         manifest['after']=devices();manifest['wall_seconds']=time.monotonic()-begin
         if manifest['after'][DEVICES[0]]['vendor']=='0xffff':
             STOP.write_text('GPU vendor 0xffff after copied-kernel fixture; stop GPU work.\n')
-        manifest['boot_sha256']=sha(boot)
+        pass
         manifest['pass']=text.count(manifest['binding'].get('fixture_marker','L1_PRODUCTION_PREFILL_PASS'))==3 and 'L1_RM_CONTEXT cpl=0 mm=none' in text and 'MODELOS_READY' in text and manifest.get('qemu_exit')==0 and before==manifest['after']
         (run/'result.json').write_text(json.dumps(manifest,indent=2)+'\n')
         shutil.copyfile(run/'result.json',REPO/('docs/kernels/native-'+case+'-result.json'))

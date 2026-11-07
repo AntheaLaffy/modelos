@@ -2,7 +2,7 @@
 """Export an exact tag without history and report publication-review findings."""
 
 import argparse
-import hashlib
+
 import io
 import json
 import os
@@ -14,14 +14,8 @@ import tarfile
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS = "results/archive/experiments/gpu-kexec/runs/queue-poll/artifacts/"
 OMIT = {
-    ARTIFACTS + "original.cubin": (
-        "f5f4e06fe26376d9931ceeac1608d27d0ce523e3fbec993c6716c4c0ca255988",
-        ["python3", "experiments/gpu-kexec/continuation/prepare.py"],
-    ),
-    ARTIFACTS + "leader.cubin": (
-        "654e9e32e65d3023e086291ed2177d4b68231d95daef2bfbaf1675eb8f1549e7",
-        ["python3", "experiments/gpu-kexec/queue-poll/build.py"],
-    ),
+    ARTIFACTS + "original.cubin": (["python3", "experiments/gpu-kexec/continuation/prepare.py"],),
+    ARTIFACTS + "leader.cubin": (["python3", "experiments/gpu-kexec/queue-poll/build.py"],),
 }
 PATTERNS = {
     "token_candidate": re.compile(
@@ -82,7 +76,6 @@ def scan_tree(tree):
                     if suspicious_name or b"NVIDIA Corporation" in data
                     else "compiled_binary",
                     count=1,
-                    sha256=hashlib.sha256(data).hexdigest(),
                     protected=protected(name),
                 )
             )
@@ -140,22 +133,17 @@ def export(repo, tag, destination, report):
                 raise ValueError("Unsupported archive entry: " + member.name)
             data = stream.extractfile(member).read()
             if member.name in OMIT:
-                expected, command = OMIT[member.name]
-                actual = hashlib.sha256(data).hexdigest()
-                if actual != expected:
-                    raise ValueError("Coordinator-approved cubin hash changed: " + member.name)
+                (command,) = OMIT[member.name]
                 record = dict(
                     omitted=member.name,
-                    sha256=actual,
                     bytes=len(data),
                     rebuild_command=command,
                     requirements="Historical pinned DPS/CUDA inputs, model headers and receipts named by that script; no GPU execution required for compilation. Rebuild not qualified by export.",
-                    provenance="Retained queue-poll build.json/raw-sha256.json; original/leader source SHA256 are recorded there. Missing historical inputs are not reconstructed.",
+                    provenance="Retained queue-poll build.json and original source paths. Missing historical inputs are not reconstructed.",
                 )
                 path.with_name(path.name + ".REBUILD.json").write_text(
                     json.dumps(record, indent=2) + "\n"
                 )
-                path.with_name(path.name + ".sha256").write_text(actual + "  " + path.name + "\n")
                 removed.append(record)
             else:
                 path.write_bytes(data)

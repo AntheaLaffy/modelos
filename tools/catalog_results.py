@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Catalog retained numeric JSON evidence without duplicating its payloads."""
 
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -78,7 +77,6 @@ def main():
                 table=str(Path(name).parent),
                 source_snapshot=snapshot,
                 bytes=len(data),
-                sha256=hashlib.sha256(data).hexdigest(),
                 numeric_leaves=count,
                 boundary=boundary,
                 date=stamp,

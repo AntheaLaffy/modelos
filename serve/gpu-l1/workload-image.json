@@ -10,8 +10,6 @@
     }
   },
   "format": 1,
-  "raw_sha256": "0c33fc445e39233d76cc3759c509ecb3acda693985c4394207b4114bbbb65ef4",
-  "cubin_sha256": "8972ab55092914b25b0f7f8317bcf88ef598e76a7765d3236c863221824fb447",
   "classes": {
     "memory": 64,
     "system": 62,

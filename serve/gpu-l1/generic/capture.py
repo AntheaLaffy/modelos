@@ -2,7 +2,7 @@
 """Reference-guest capture of coupled production programs in one address space."""
 
 import asyncio
-import hashlib
+
 import json
 import os
 import secrets
@@ -108,6 +108,7 @@ async def main():
                             break
                 except (aiohttp.ClientError, asyncio.TimeoutError):
                     pass
+
                 await asyncio.sleep(1)
             extra = fixture.get("family_cases", [])
             cases = [fixture["warmup"], *fixture["capture"], *extra]
@@ -137,9 +138,8 @@ async def main():
                     else json.dumps(case["input_ids"])
                 )
 
-            profile = hashlib.sha256(
-                json.dumps(
-                    dict(
+            profile = (
+                dict(
                         version=1,
                         command=command,
                         environment=fixture.get("environment", {}),
@@ -155,10 +155,8 @@ async def main():
                             )
                             for c in cases
                         ],
-                    ),
-                    sort_keys=True,
-                ).encode()
-            ).hexdigest()
+                )
+            )
             compatible = isinstance(supplied, dict) and supplied.get("profile") == profile
             if os.environ.get("MODELOS_FAMILY_REFERENCE_REQUIRED") == "1":
                 assert compatible, (

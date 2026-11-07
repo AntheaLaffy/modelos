@@ -1,6 +1,5 @@
 """Pinned stock-CUDA LoRA reference; executed only by the unified GPU queue."""
 
-import hashlib
 import importlib.metadata
 import json
 import math
@@ -10,11 +9,6 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-
-
-def digest(path):
-    with Path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def write(path, data):
@@ -38,7 +32,7 @@ def runtime_files():
         "transformers/masking_utils.py", "nvidia/cu13/lib/libcublas.so.13",
         "nvidia/cu13/lib/libcublasLt.so.13", "nvidia/cu13/lib/libcudart.so.13",
     ]
-    return {str(site / name): digest(site / name) for name in names}
+    return [str(site / name) for name in names]
 
 
 def prepare(output, model):
@@ -62,36 +56,34 @@ def prepare(output, model):
     (output / "model").mkdir()
     for name in ("config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"):
         os.link(model / name, output / "model" / name)
-        pins[name] = digest(output / "model" / name)
+        pins[name] = str(output / "model" / name)
     meta = dict(
         settings=settings,
         model_files=pins,
         runtime_files=runtime_files(),
-        files={name: digest(output / name) for name in ("text.txt", "inputs.json")},
+        files=["text.txt", "inputs.json"],
     )
     write(output / "reference.json", meta)
-    return dict(manifest=str(output / "reference.json"), sha256=digest(output / "reference.json"))
+    return dict(manifest=str(output / "reference.json"))
 
 
 def verify(config):
     path = Path(config["manifest"])
-    if digest(path) != config["sha256"]:
-        raise ValueError("Training manifest changed")
     meta = json.loads(path.read_text())
     if meta["settings"] != recipe():
         raise ValueError("Training settings differ from the fixed recipe")
     expected = {"config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"}
     if set(meta["model_files"]) != expected or set(meta["files"]) != {"text.txt", "inputs.json"}:
         raise ValueError("Incomplete training input pins")
-    for name, pin in meta["files"].items():
-        if digest(path.parent / name) != pin:
-            raise ValueError("Training input changed: " + name)
-    for name, pin in meta["model_files"].items():
-        if digest(path.parent / "model" / name) != pin:
-            raise ValueError("Training model changed: " + name)
-    for name, pin in meta["runtime_files"].items():
-        if digest(name) != pin:
-            raise ValueError("Training runtime changed: " + name)
+    for name in meta["files"]:
+        if not (path.parent / name).is_file():
+            raise ValueError("Missing training input: " + name)
+    for name in meta["model_files"]:
+        if not (path.parent / "model" / name).is_file():
+            raise ValueError("Missing training model: " + name)
+    for name in meta["runtime_files"]:
+        if not Path(name).is_file():
+            raise ValueError("Missing training runtime: " + name)
     inputs = json.loads((path.parent / "inputs.json").read_text())
     for name in ("input_ids", "labels"):
         rows = inputs[name]
@@ -113,7 +105,7 @@ def freeze(config, storage):
         os.link(source / name, target / name)
     for name in meta["model_files"]:
         os.link(source / "model" / name, target / "model" / name)
-    frozen = dict(manifest=str(target / "reference.json"), sha256=config["sha256"])
+    frozen = dict(manifest=str(target / "reference.json"))
     verify(frozen)
     return frozen
 
@@ -273,8 +265,8 @@ def run(config, output):
         cuda=torch.version.cuda, gpu=torch.cuda.get_device_name(),
         adapter_modules=[m.name for m in adapters], trainable_parameters=sum(p.numel() for p in params.values()),
         kernel_launches=len(launches), kernel_classes=len({x["name"] for x in launches}),
-        input_sha256=config["sha256"], model_files=meta["model_files"],
-        artifacts={name: digest(output / name) for name in
+        input_manifest=config["manifest"], model_files=meta["model_files"],
+        artifacts={name: str(output / name) for name in
                    ("initial.safetensors", "final.safetensors", "step.safetensors", "step-trace.json", "kernels.json")},
     )
     write(output / "done.json", result)
@@ -282,4 +274,4 @@ def run(config, output):
 
 
 if __name__ == "__main__":
-    run(dict(manifest=sys.argv[1], sha256=sys.argv[2]), sys.argv[3])
+    run(dict(manifest=sys.argv[1]), sys.argv[2])

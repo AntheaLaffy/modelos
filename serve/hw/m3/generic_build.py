@@ -5,7 +5,7 @@ Does not open capture/evidence directories or run the image compiler. Shared
 cache files are read only under its lock. The existing payload is symlinked,
 never duplicated. This is initialization capture, not checkpoint (b).
 """
-import fcntl,hashlib,json,os,re,shutil,subprocess,time
+import fcntl, json, os, re, shutil, subprocess, time
 from pathlib import Path
 HERE=Path(__file__).resolve().parent
 BASE=Path('/workspaces/hw/m3');SRC=BASE/'generic-linux'
@@ -61,7 +61,7 @@ def main():
     shutil.copyfile(CACHE/'linux/init/modelos_serve/core.h',OUT/'init/modelos_serve/core.h')
   n=int(re.search(r'#define STATE_IMAGE_BYTES (\d+)ULL',(target/'state-data.h').read_text())[1])
   assert PAYLOAD.stat().st_size==n,('Payload/layout mismatch',n,PAYLOAD.stat().st_size)
-  result.update(payload=str(PAYLOAD),payload_bytes=n,headers={p.name:hashlib.sha256(p.read_bytes()).hexdigest()for p in target.glob('*.h')if p.name in ['family-data.h','state-data.h','generic-engine.h','image-restore.h']})
+  result.update(payload=str(PAYLOAD),payload_bytes=n,headers=[str(p) for p in target.glob('*.h') if p.name in ['family-data.h','state-data.h','generic-engine.h','image-restore.h']])
   # Do not retain the old integer test or call a service scheduler. Construct
   # the existing generic provider, with its existing production setup packets.
   p=target/'image-restore.h';s=p.read_text();anchor=' if(status==NV_OK)status=generic_attach(c,source);';assert s.count(anchor)==1
@@ -88,7 +88,7 @@ def main():
   for args in [['olddefconfig'],['-j4','prepare']]:subprocess.run(['make','-C',str(SRC),'O='+str(OUT),'LLVM=1',*args],env=env,check=True)
   nv=BASE/'driver';flags=subprocess.check_output(['sh',str(nv/'kernel-open/conftest.sh'),'clang','x86_64',str(SRC),str(OUT),'build_cflags'],env=env,text=True).strip()+f' -I{OUT}/drivers/modelos-nvidia -I{nv}/kernel-open'
   subprocess.run(['make','-C',str(SRC),'O='+str(OUT),'LLVM=1','-j4','IGNORE_CC_MISMATCH=1','NV_CFLAGS_FROM_CONFTEST='+flags,'bzImage','vmlinux'],env=env,check=True)
-  kernel=OUT/'arch/x86/boot/bzImage';result.update(pass_=True,kernel=str(kernel),kernel_sha256=hashlib.sha256(kernel.read_bytes()).hexdigest())
+  kernel=OUT/'arch/x86/boot/bzImage';result.update(pass_=True, kernel=str(kernel))
  except BaseException as e:result['error']=repr(e)
  finally:result['end']=time.time();STATUS.write_text(json.dumps(result,indent=2)+'\n')
  return 0 if result['pass_']else 1

@@ -3,7 +3,6 @@
   "version": 1,
   "driver": "615.78.08",
   "gpu_class": "SM120",
-  "source_raw_sha256": "0c33fc445e39233d76cc3759c509ecb3acda693985c4394207b4114bbbb65ef4",
   "external_symbols": [
     "client",
     "device",

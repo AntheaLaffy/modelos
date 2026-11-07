@@ -11,7 +11,7 @@ Address excerpt, actual next-token IDs and `recipe.json` before GPU use:
 ./modelos bootstrap --training /workspaces/train/reference-input-r1
 ```
 
-Pass the printed manifest and SHA-256 as `training_reference` in the existing
+Pass the printed manifest path as `training_reference` in the existing
 GPU config and run `./modelos test gpu --config CONFIG`. The accepted stock
 CUDA guest runs PyTorch 2.14.1, Transformers 5.19.0, BF16 eager attention,
 seed 1337, batch 1, 64 tokens, 8 Steps. Every q_proj/v_proj in 28 layers has

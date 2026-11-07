@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Invoke only through record.sh, which holds the shared GPU flock."""
 import argparse
-import hashlib
+
 import json
 from pathlib import Path
 import subprocess
@@ -67,10 +67,10 @@ if options.omit_control:
     args[args.index('-append')+1]+=' l1_omit_control='+','.join(hex(c) for c in options.omit_control)
 record={'classification':'temporary full-stack L1 recording reference',
         'before':before,'command':args,'raw_directory':str(RAW),
-        'artifacts':(BUILD/'SHA256SUMS').read_text().splitlines(),
+        'artifacts':[str(x) for x in BUILD.iterdir() if x.is_file()],
         'omit_controls':[hex(c) for c in options.omit_control]}
 record['recording']=not options.reference_root or options.record_full
-if options.variant:record['variant_sha256']=hashlib.sha256(options.variant.read_bytes()).hexdigest()
+if options.variant:record['variant']=str(options.variant)
 started=time.monotonic()
 with (RAW/'boot.log').open('w',buffering=1) as log:
     log.write('L1_REFERENCE_QEMU '+json.dumps(args)+'\n')
@@ -91,7 +91,7 @@ record['persistent_pass']=options.expect in boot and 'L1_REFERENCE_EXIT=0' in bo
 record['reference_pass']=record['persistent_pass'] and record['qemu_exit']==0
 trace=RAW/'events.bin'
 record['trace_bytes']=trace.stat().st_size
-record['trace_sha256']=hashlib.sha256(trace.read_bytes()).hexdigest()
+
 (RAW/'result.json').write_text(json.dumps(record,indent=2)+'\n')
 (REPORT/(name+'-result.json')).write_text(json.dumps(record,indent=2)+'\n')
 (REPORT/(name+'-boot.log')).write_text(boot)

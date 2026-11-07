@@ -7,7 +7,7 @@ witness.json. Never infer semantic irrelevance from an absent graph edge.
 """
 import argparse
 from collections import Counter
-import hashlib
+
 import json
 from pathlib import Path
 import re
@@ -139,9 +139,7 @@ def main(raw,output):
                     if target:
                         patches.append({'offset':offset,'width':8,'symbol':target});blob[offset:offset+8]=bytes(8)
                     else:unresolved.append({'call':call['seq'],'role':role,'field_offset':offset,'reason':'unknown pointee schema'})
-                entry={'symbol':f'buffer_{call["seq"]}_{role}',
-                       'direction':direction,'role':role,'bytes':len(blob),
-                       'sha256':hashlib.sha256(buffer['data']).hexdigest(),'relocations':patches}
+                entry={'symbol': f"buffer_{call['seq']}_{role}", 'direction': direction, 'role': role, 'bytes': len(blob), 'relocations': patches}
                 if role==0:entry['hex']=blob.hex()
                 else:entry['opaque_body_requires_schema']=True
                 buffers.append(entry)
@@ -184,12 +182,7 @@ def main(raw,output):
     clean_maps=[]
     for mapping in maps.values():
         clean_maps.append({k:v for k,v in mapping.items() if k!='raw_address'})
-    result={'format':1,'replay_ready':False,
-            'status':'candidate; opaque alloc/control bodies and memory dependencies still require schemas and replay validation',
-            'raw_sha256':hashlib.sha256(raw.read_bytes()).hexdigest(),'target':{'gpu':'RTX 5090','sm':120,'driver':'615.78.08'},
-            'objects':objects,'mappings':clean_maps,'phases':phases,'ioctls':program,
-            'doorbell_writes':doorbells,'launch_descriptor':launch,
-            'unresolved':unresolved,'opaque_body_count':sum(b.get('opaque_body_requires_schema',False) for c in program for b in c['buffers'])}
+    result={'format': 1, 'replay_ready': False, 'status': 'candidate; opaque alloc/control bodies and memory dependencies still require schemas and replay validation', 'target': {'gpu': 'RTX 5090', 'sm': 120, 'driver': '615.78.08'}, 'objects': objects, 'mappings': clean_maps, 'phases': phases, 'ioctls': program, 'doorbell_writes': doorbells, 'launch_descriptor': launch, 'unresolved': unresolved, 'opaque_body_count': sum((b.get('opaque_body_requires_schema', False) for c in program for b in c['buffers']))}
     output.write_text(json.dumps(result,indent=2)+'\n')
     (raw.parent/'witness.json').write_text(json.dumps(witness,indent=2)+'\n')
     print(json.dumps({'objects':len(objects),'calls':len(program),'mappings':len(maps),

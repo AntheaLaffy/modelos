@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from guest import BASE, DEVICES, STOP, devices, sha
+from guest import BASE, DEVICES, STOP, devices
 
 ROOT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else BASE / 'composed'
 
@@ -39,7 +39,7 @@ def main():
            '-device', f'loader,file={ROOT}/modules.bin,addr={binding["modules_phys"]},force-raw=on']
     for device in DEVICES:
         cmd += ['-device', 'vfio-pci,host=' + device]
-    manifest = {'command': cmd, 'before': before, 'image_sha256': sha(image), 'snapshot': binding['snapshot']}
+    manifest = {'command': cmd, 'before': before, 'snapshot': binding['snapshot']}
     boot = run / 'boot.log'
     begin = time.monotonic()
     budget = max(300, binding['data_bytes'] // (16 * 1024 * 1024) + 180)

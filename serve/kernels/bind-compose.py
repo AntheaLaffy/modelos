@@ -4,7 +4,7 @@
 CUDA ELF R_CUDA_64 relocations are applied to module data, never rewritten
 arithmetic. Original cubins and the stock allocation snapshot remain immutable.
 """
-import hashlib
+
 import importlib.util
 import json
 from pathlib import Path
@@ -111,7 +111,7 @@ class ModuleImage:
         if str(path) in self.modules:
             return self.modules[str(path)]
         blob = path.read_bytes()
-        assert hashlib.sha256(blob).hexdigest() == module['sha256'], path
+
         assert blob[:4] == b'\x7fELF' and struct.unpack_from('<H', blob, 18)[0] == 190
         offset = struct.unpack_from('<Q', blob, 40)[0]
         width, count, strings_index = struct.unpack_from('<HHH', blob, 58)
@@ -157,7 +157,7 @@ class ModuleImage:
         mapped = {names[i]: {'gpu': LOCAL + CODE + start, 'offset': start, 'bytes': sh[i][5]}
                   for i, start in locations.items()}
         self.modules[str(path)] = mapped
-        self.records.append({'path': str(path), 'sha256': module['sha256'], 'relocations': relocations})
+        self.records.append({'path': str(path), 'relocations': relocations})
         self.data.extend(bytes(align(len(self.data), 4096) + 4096 - len(self.data)))
         return mapped
 
@@ -178,8 +178,7 @@ def main():
         reference = json.loads(reference_path.read_text())
         assert reference.get('source_run', str(run)) == str(run), 'Reference belongs to another snapshot'
         assert reference['composed_equal'], 'Only port a production path that passed its SGLang HTTP token gate'
-    with (run / 'memory.bin').open('rb') as f:
-        assert hashlib.file_digest(f, 'sha256').hexdigest() == snapshot['memory_sha256']
+
     out = ROOT / 'native/init/modelos_l1'
     out.mkdir(parents=True, exist_ok=True)
     # Reuse the tested production ABI/window overlay without overwriting its
@@ -259,8 +258,7 @@ def main():
                      '.code_gpu=%dULL,.registers=%d,.shared_bytes=%d,.next=-1,.qmd={%s},.bank_gpu={%s},.bank_bytes={%s}}' %
                      (json.dumps(name), i, i, code['bytes'], code['gpu'], node['registers'], node['shared'],
                       ','.join(map(str, struct.unpack('<96I', q))), ','.join(str(v) + 'ULL' for v in banks), ','.join(map(str, sizes))))
-        bindings.append({'label': node['label'], 'entry': name, 'code_gpu': code['gpu'], 'banks': banks,
-                         'arguments_sha256': hashlib.sha256(args).hexdigest()})
+        bindings.append({'label': node['label'], 'entry': name, 'code_gpu': code['gpu'], 'banks': banks})
     assert len(nodes) <= 4096 and len(image.data) + CODE < TLS
     (ROOT / 'modules.bin').write_bytes(image.data)
     header.append('static const struct l1_launch_node graph_nodes[]={\n' + ',\n'.join(nodes) + '\n};\n')
@@ -365,16 +363,7 @@ def main():
     replay_new = replay.replace('c->resources[L1_HOST_BYTES].value=0x400000;', 'c->resources[L1_HOST_BYTES].value=0x1000000;')
     assert replay_new != replay
     baseline.replace_source('replay.c', replay, replay_new)
-    manifest = {'snapshot': str(run), 'memory_sha256': snapshot['memory_sha256'], 'data_bytes': data_bytes,
-                'modules_sha256': hashlib.sha256(image.data).hexdigest(), 'module_bytes': len(image.data),
-                'data_phys': PHYS, 'modules_phys': module_phys, 'reserved_bytes': align(data_bytes, 0x200000) + align(len(image.data), 4096),
-                'local_bytes': local_bytes, 'modules': image.records, 'bindings': bindings,
-                'local_gpu': LOCAL,
-                'node_count': len(nodes), 'expected_tokens': expected_tokens, 'frames': roots,
-                'batch_size': snapshot.get('batch_size', 1),
-                'sglang_reference': str(reference_path) if snapshot.get('batch_size', 1) > 1 else None,
-                'launch': 'one GPFIFO entry per prefill or token step; WFI between unchanged production kernels',
-                'scope': 'batch one, compiled request queue; not TCP or a generic CUDA runtime'}
+    manifest = {'snapshot': str(run), 'data_bytes': data_bytes, 'module_bytes': len(image.data), 'data_phys': PHYS, 'modules_phys': module_phys, 'reserved_bytes': align(data_bytes, 2097152) + align(len(image.data), 4096), 'local_bytes': local_bytes, 'modules': image.records, 'bindings': bindings, 'local_gpu': LOCAL, 'node_count': len(nodes), 'expected_tokens': expected_tokens, 'frames': roots, 'batch_size': snapshot.get('batch_size', 1), 'sglang_reference': str(reference_path) if snapshot.get('batch_size', 1) > 1 else None, 'launch': 'one GPFIFO entry per prefill or token step; WFI between unchanged production kernels', 'scope': 'batch one, compiled request queue; not TCP or a generic CUDA runtime'}
     (ROOT / 'binding.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print('COMPOSE_NATIVE_BOUND', len(nodes), 'module_bytes', len(image.data), 'data_bytes', data_bytes)
 

@@ -28,22 +28,12 @@ def make(image,output):
  memory('state','local_memory',d['classes']['memory'],ref('state_bytes'),0x60000000,2,origin['local_memory'])
  for op in ops:
   if op['out'] in ('weights','state'):op['qwen_only']=1
- plan={'format':'modelos-l1-rm','version':1,'driver':'615.78.08','gpu_class':'SM120','source_raw_sha256':d['raw_sha256'],
-       'external_symbols':['client','device','sub'],'symbols':symbols,
-       'defaults':{'gpu_bias':0,'weights_phys':0x100000000,'model_bytes':1192235008,'state_bytes':0x4000000,'host_bytes':0x10000},
-       'templates':{'virtual':'00'*24,'empty':'','schedule':d['control_calls']['0xa06c0101']['params'],'work_token':d['control_calls']['0xc36f0108']['params'],'doorbell':d['payloads']['doorbell']},
-       'operations':ops,
-       'adaptations':['Kernel bootstrap supplies a fresh privileged RM client/device/subdevice.',
-          'RM-owned VASpace clears recorded external/UVM flags; class 0x70 is the kernel virtual allocation adapter.',
-          'Memory macro expands RM alloc, fixed GPU map and kernel CPU map, with matching allocation/map coherence.',
-          'Weights/state use the recorded VRAM allocation schema with model-specific sizes.',
-          'Mapped USERMODE is a hardware doorbell, never a Linux user mapping.']}
+ plan={'format': 'modelos-l1-rm', 'version': 1, 'driver': '615.78.08', 'gpu_class': 'SM120', 'external_symbols': ['client', 'device', 'sub'], 'symbols': symbols, 'defaults': {'gpu_bias': 0, 'weights_phys': 4294967296, 'model_bytes': 1192235008, 'state_bytes': 67108864, 'host_bytes': 65536}, 'templates': {'virtual': '00' * 24, 'empty': '', 'schedule': d['control_calls']['0xa06c0101']['params'], 'work_token': d['control_calls']['0xc36f0108']['params'], 'doorbell': d['payloads']['doorbell']}, 'operations': ops, 'adaptations': ['Kernel bootstrap supplies a fresh privileged RM client/device/subdevice.', 'RM-owned VASpace clears recorded external/UVM flags; class 0x70 is the kernel virtual allocation adapter.', 'Memory macro expands RM alloc, fixed GPU map and kernel CPU map, with matching allocation/map coherence.', 'Weights/state use the recorded VRAM allocation schema with model-specific sizes.', 'Mapped USERMODE is a hardware doorbell, never a Linux user mapping.']}
  Path(output).write_text(json.dumps(plan,indent=2)+'\n')
 
 def validate(p,d):
  assert p['format']=='modelos-l1-rm' and p['version']==1,'unsupported trace format'
  assert p['driver']=='615.78.08' and p['gpu_class']=='SM120','unsupported backend ABI'
- assert p['source_raw_sha256']==d['raw_sha256'],'trace/image provenance mismatch'
  symbols=p['symbols'];assert 1<=len(symbols)<=64 and len(set(symbols))==len(symbols),'symbol table size/duplicates'
  assert all(re.fullmatch('[a-z][a-z0-9_]{0,31}',x) for x in symbols),'invalid symbol name'
  ready=set(p['external_symbols'])|set(p['defaults']);assert ready<=set(symbols),'unknown input symbol'

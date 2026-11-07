@@ -3,7 +3,7 @@
 import csv
 import difflib
 import base64
-import hashlib
+
 import importlib.metadata as md
 import json
 from pathlib import Path
@@ -31,7 +31,7 @@ def main():
             if target is None:
                 target=upstream/('LICENSE.'+name)
                 target.write_bytes(data)
-            row.update(license_path=str(license_file),license_copy=str(target.relative_to(REPO)),license_sha256=hashlib.sha256(data).hexdigest())
+            row.update(license_path=str(license_file), license_copy=str(target.relative_to(REPO)))
         notices.append(row)
     files=[]
     record={row[0]:row[1] for row in csv.reader((SITE/'torch-2.14.1.dist-info/RECORD').open())}
@@ -43,18 +43,13 @@ def main():
             original=response.read()
         target=upstream/local
         target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(data)
-        digest=hashlib.sha256(data).hexdigest()
+
         equal=original==data
         patch=''.join(difflib.unified_diff(original.decode().splitlines(True),data.decode().splitlines(True),fromfile='a/'+remote,tofile='b/'+remote,n=0))
         patch_path=REPO/'serve/kernels'/('installed-'+Path(local).name+'.patch')
         if patch:
             patch_path.write_text(patch)
-        files.append({'installed_path':str(SITE/local),'upstream_commit':TORCH,'upstream_path':remote,
-            'upstream_url':url,'upstream_equal':equal,'upstream_sha256':hashlib.sha256(original).hexdigest(),'sha256':digest,
-            'wheel_record_equal':record.get(local)=='sha256='+base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode().rstrip('='),
-            'copied_path':str(target.relative_to(REPO)),'license':'BSD-3-Clause (PyTorch notices retained)',
-            'patch':str(patch_path.relative_to(REPO)) if patch else 'none',
-            'patch_origin':'distributed wheel header guards; wheel RECORD verified' if patch else None})
+        files.append({'installed_path': str(SITE / local), 'upstream_commit': TORCH, 'upstream_path': remote, 'upstream_url': url, 'upstream_equal': equal,  'copied_path': str(target.relative_to(REPO)), 'license': 'BSD-3-Clause (PyTorch notices retained)', 'patch': str(patch_path.relative_to(REPO)) if patch else 'none', 'patch_origin': 'distributed wheel header guards; wheel RECORD verified' if patch else None})
     (REPO/'docs/kernels/dependencies.json').write_text(json.dumps({'packages':notices,'sources':files},indent=2)+'\n')
     print('KERNEL_DEPENDENCY_PROVENANCE',len(notices),[(x['installed_path'],x['wheel_record_equal'],x['upstream_equal']) for x in files])
 

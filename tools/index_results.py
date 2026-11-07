@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Index reported Markdown numbers, retaining missing provenance as null."""
 
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -42,7 +41,7 @@ def main():
         source = subprocess.check_output(["git", "show", f"{baseline}:{path}"], cwd=ROOT).decode(
             errors="replace"
         )
-        rid = hashlib.sha256(path.encode()).hexdigest()[:12]
+        rid = path
         source_commit = subprocess.check_output(
             ["git", "log", "-1", "--format=%H", baseline, "--", path], cwd=ROOT, text=True
         ).strip()

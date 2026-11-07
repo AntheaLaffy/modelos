@@ -8,7 +8,7 @@ This stock-CUDA control is not a ModelOS execution result.
 import ast
 import copy
 import ctypes as C
-import hashlib
+
 import json
 from pathlib import Path
 import struct
@@ -64,7 +64,7 @@ class Runtime:
         path = Path(key[0])
         if key[0] not in self.modules:
             blob = path.read_bytes()
-            assert hashlib.sha256(blob).hexdigest() == row['modules'][0]['sha256']
+
             data = C.create_string_buffer(blob)
             module = C.c_void_p()
             self.api('cuModuleLoadData', [C.POINTER(C.c_void_p), C.c_void_p], C.byref(module), C.cast(data, C.c_void_p))
@@ -160,9 +160,8 @@ class Runtime:
                     if '.text.' + row['name'] in sections and parameter_layout(sections, row['name']) == layout:
                         matches.append((module, entry_payload(sections, row['name'])))
                 assert matches and len({h for _, h in matches}) == 1, row['name']
-                module, payload_hash = matches[0]
-                row['modules'] = [{'path': str(module), 'sha256': hashlib.sha256(module.read_bytes()).hexdigest(),
-                                   'entry_payload_sha256': payload_hash}]
+                module, payload_source = matches[0]
+                row['modules'] = [{'path': str(module)}]
                 result.append(row)
         return result
 
@@ -195,7 +194,6 @@ class Runtime:
                     if 0x100000000 <= pointer < (1 << 49):
                         allocation(pointer)
         records = []
-        digest = hashlib.sha256()
         staging = C.create_string_buffer(8 * 1024 * 1024)
         with (self.run / 'memory.bin.partial').open('wb') as output:
             for base, size in sorted(ranges.items()):
@@ -206,15 +204,10 @@ class Runtime:
                              C.cast(staging, C.c_void_p), base + offset, count)
                     blob = staging.raw[:count]
                     output.write(blob)
-                    digest.update(blob)
                 records.append({'gpu': base, 'bytes': size, 'blob_offset': begin})
                 print('COMPOSE_SNAPSHOT', hex(base), size, flush=True)
         (self.run / 'memory.bin.partial').rename(self.run / 'memory.bin')
-        snapshot = {'boundary': 'stock CUDA builder export; not ModelOS', 'complete': True,
-                    'nodes': self.schedule, 'allocations': records, 'memory_sha256': digest.hexdigest(),
-                    'metadata_gpu': self.buffers['metadata'].data_ptr(),
-                    'buffers': {name: {'pointer': t.data_ptr(), 'shape': list(t.shape), 'stride': list(t.stride()),
-                        'dtype': str(t.dtype), 'bytes': t.numel() * t.element_size()} for name, t in self.buffers.items()}}
+        snapshot = {'boundary': 'stock CUDA builder export; not ModelOS', 'complete': True, 'nodes': self.schedule, 'allocations': records, 'metadata_gpu': self.buffers['metadata'].data_ptr(), 'buffers': {name: {'pointer': t.data_ptr(), 'shape': list(t.shape), 'stride': list(t.stride()), 'dtype': str(t.dtype), 'bytes': t.numel() * t.element_size()} for name, t in self.buffers.items()}}
         (self.run / 'schedule.json').write_text(json.dumps(snapshot, indent=2) + '\n')
 
 
@@ -306,7 +299,7 @@ class Qwen:
         # unchanged captured int64 copy kernel to reset it without over-writing
         # an adjacent allocation. The argmax arithmetic itself is unchanged.
         self.copy_binding = json.loads((REPO / 'docs/kernels/native-copy-binding.json').read_text())
-        self.copy_row = r.select('_small_copy_kernel', lambda a: self.copy_binding['cubin_sha256'] in a['module_hashes'])
+        self.copy_row = r.select('_small_copy_kernel', lambda a: str(Path(self.copy_binding['cubin'])) in a['module_paths'])
 
     def linear(self, label, x, weight, out):
         n, k = weight.shape

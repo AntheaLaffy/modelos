@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """Bounds-check a new fixed-RAM producer pair; never certify replay by equality."""
-import argparse,collections,hashlib,json,struct
+import argparse, collections, json, struct
 from pathlib import Path
 HEADER=struct.Struct('<QQQII')
 RANGES=[(0x40000000,512<<20),(0x400000000,2<<30)]
 def owned(pa):return any(base<=pa<base+size for base,size in RANGES)
 def load(path):
- counts=collections.Counter();alloc=[];rpc=[];mmio=[];markers=[];pages=[];snapshots=[];frames=[];resources=[];previous=0;cpu_write_bytes=0;input_snapshot_bytes=0;sha=hashlib.sha256()
+ counts=collections.Counter();alloc=[];rpc=[];mmio=[];markers=[];pages=[];snapshots=[];frames=[];resources=[];previous=0;cpu_write_bytes=0;input_snapshot_bytes=0
  with path.open('rb')as f:
   while True:
    h=f.read(HEADER.size)
    if not h:break
    assert len(h)==HEADER.size
    seq,time,address,kind,size=HEADER.unpack(h);assert seq==previous+1 and size<=512<<20;(previous:=seq)
-   data=f.read(size);assert len(data)==size;sha.update(h);sha.update(data);counts[kind]+=1
+   data=f.read(size);assert len(data)==size;counts[kind]+=1
    if kind==13:
     assert size==32 and owned(address);alloc.append((address,*struct.unpack('<4Q',data)))
    elif kind==8:
@@ -21,12 +21,12 @@ def load(path):
    elif kind in(1,2,9,10):rpc.append((kind,data))
    elif kind in(3,4):mmio.append((kind,address,data))
    elif kind==11:markers.append((seq,data.decode(errors='replace')))
-   elif kind==15:snapshots.append(dict(serial=seq,physical=address,bytes=size,sha256=hashlib.sha256(data).hexdigest()))
+   elif kind==15:snapshots.append(dict(serial=seq, physical=address, bytes=size))
    elif kind==16:frames.append((address,data))
    elif kind==18:resources.append(list(struct.unpack('<24Q',data)))
    elif kind==20:cpu_write_bytes+=size
    elif kind==22:input_snapshot_bytes+=size
- return dict(bytes=path.stat().st_size,sha256=sha.hexdigest(),records=previous,kinds=dict(counts),alloc=alloc,rpc=rpc,mmio=mmio,markers=markers,physical_pages=len(pages),outside_arena_pages=sorted(set(x for x in pages if not owned(x))),boot_ram_chunks=snapshots,frames=frames,resources=resources,cpu_write_bytes=cpu_write_bytes,input_snapshot_bytes=input_snapshot_bytes)
+ return dict(bytes=path.stat().st_size, records=previous, kinds=dict(counts), alloc=alloc, rpc=rpc, mmio=mmio, markers=markers, physical_pages=len(pages), outside_arena_pages=sorted(set((x for x in pages if not owned(x)))), boot_ram_chunks=snapshots, frames=frames, resources=resources, cpu_write_bytes=cpu_write_bytes, input_snapshot_bytes=input_snapshot_bytes)
 def main():
  p=argparse.ArgumentParser();p.add_argument('left',type=Path);p.add_argument('right',type=Path);p.add_argument('--output',type=Path,required=True);a=p.parse_args();x,y=load(a.left),load(a.right)
  summary={};hidden={'alloc','rpc','mmio','boot_ram_chunks','frames'}

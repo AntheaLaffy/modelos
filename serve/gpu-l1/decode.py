@@ -2,7 +2,7 @@
 """Inspect the framing and coverage of a raw L1 recording, without a GPU."""
 import argparse
 from collections import Counter
-import hashlib
+
 import json
 from pathlib import Path
 import struct
@@ -38,7 +38,7 @@ def inspect(path):
             call=calls.get(r['seq'])
             if call is not None:
                 key=('input' if r['kind']==11 else 'output')+f":{r['c']}"
-                call['buffers'][key]={'bytes':len(r['data']),'sha256':hashlib.sha256(r['data']).hexdigest()}
+                call['buffers'][key]={'bytes': len(r['data'])}
                 if r['c']==0 and call['command']=='0x2b' and len(r['data']) in (32,48):
                     call['root'],call['parent'],call['object'],call['class']=struct.unpack_from('<4I',r['data'])
         elif r['kind']==2:

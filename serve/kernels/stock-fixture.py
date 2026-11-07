@@ -86,15 +86,13 @@ call('cuMemcpyDtoH_v2',[ptr,u64,c.c_size_t],c.cast(code_with_prefix,ptr),base.va
 prefix=bytes(code_with_prefix)[:128];code=bytes(code_with_prefix)[128:]
 (run/'runtime-code-prefix.bin').write_bytes(prefix)
 (run/'runtime-text.bin').write_bytes(bytes(code))
-import hashlib
-runtime_text={'prefix_hex':prefix.hex(),'gpu_address':code_gpu,'bytes':len(code),'cubin_text_sha256':hashlib.sha256(text).hexdigest(),
-              'gpu_text_sha256':hashlib.sha256(bytes(code)).hexdigest(),'equal':bytes(code)==text,
-              'different_byte_count':sum(a!=b for a,b in zip(bytes(code),text))}
+
+runtime_text={'prefix_hex': prefix.hex(), 'gpu_address': code_gpu, 'bytes': len(code), 'equal': bytes(code) == text, 'different_byte_count': sum((a != b for a, b in zip(bytes(code), text)))}
 (run/'runtime-abi.json').write_text(json.dumps({'runtime_text':runtime_text,'cbuf_gpu':cb_gpu,'qmd_hex':qmd.hex(),'fixture_base':base.value,'uniform_descriptor_0x358':struct.unpack_from('<Q',bytes(cb),0x358)[0]},indent=2)+'\n')
 o=binding['buffers']['O_Extend'];out=(c.c_uint16*(o['bytes']//2))()
 call('cuMemcpyDtoH_v2',[ptr,u64,c.c_size_t],c.cast(out,ptr),base.value+o['offset'],o['bytes'])
 bad=[(i,x) for i,x in enumerate(out) if x!=0x3f80]
-result={'pass':not bad,'words':len(out),'bad_count':len(bad),'bad_first':bad[:8],'binding':binding['cubin_sha256'],'boundary':'stock CUDA control; not ModelOS'}
+result={'pass':not bad,'words':len(out),'bad_count':len(bad),'bad_first':bad[:8],'binding':binding['cubin'],'boundary':'stock CUDA control; not ModelOS'}
 (run/'result.json').write_text(json.dumps(result,indent=2)+'\n');print(result,flush=True)
 call('cuModuleUnload',[ptr],copy_module);call('cuModuleUnload',[ptr],module);call('cuMemFree_v2',[u64],base);call('cuCtxDestroy_v2',[ptr],ctx)
 checkpoint(b'released')

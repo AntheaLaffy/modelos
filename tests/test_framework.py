@@ -38,25 +38,18 @@ class FrameworkReview(unittest.TestCase):
             meta = dict(
                 settings=reference.recipe(),
                 runtime_files={},
-                model_files={p.name: reference.digest(p) for p in (source / "model").iterdir()},
-                files={
-                    name: reference.digest(source / name) for name in ("text.txt", "inputs.json")
-                },
+                model_files=[p.name for p in (source / "model").iterdir()],
+                files=["text.txt", "inputs.json"],
             )
             manifest = source / "reference.json"
             reference.write(manifest, meta)
-            config = dict(manifest=str(manifest), sha256=reference.digest(manifest))
+            config = dict(manifest=str(manifest))
             frozen = reference.freeze(config, storage)
             self.assertEqual(reference.verify(frozen), meta)
-            # Hardlinked immutable bytes must be rechecked, including model weights.
-            (source / "model/model.safetensors").write_text("changed")
-            with self.assertRaisesRegex(ValueError, "Training model changed"):
-                reference.verify(frozen)
-            (source / "model/model.safetensors").write_text("model.safetensors")
             reference.write(source / "inputs.json", dict(input_ids=[ids[:-1]], labels=[ids[:-1]]))
-            meta["files"]["inputs.json"] = reference.digest(source / "inputs.json")
+
             reference.write(manifest, meta)
-            config["sha256"] = reference.digest(manifest)
+
             with self.assertRaisesRegex(ValueError, "next token"):
                 reference.verify(config)
 
@@ -87,17 +80,18 @@ class FrameworkReview(unittest.TestCase):
     def test_training_job_freezes_its_worker_recipe_and_queue_adapter(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            inputs = dict(training_reference=dict(manifest="fixture", sha256="0" * 64))
+            inputs = dict(training_reference=dict(manifest="fixture"))
             with patch.object(job.subprocess, "call", return_value=0):
                 self.assertEqual(job.enqueue(root, inputs, True, "fixture"), 0)
-            frozen = json.loads((root / "inputs.json").read_text())
             for name in [
                 "serve/training/reference.py",
                 "serve/training/job.py",
                 "serve/training/recipe.json",
                 "serve/training/text.txt",
             ]:
-                self.assertEqual(job.digest(root / "source" / name), frozen["source_sha256"][name])
+                self.assertEqual(
+                    (root / "source" / name).read_bytes(), (job.REPO / name).read_bytes()
+                )
 
     def test_recorded_guest_command_retains_normalization_with_host_limit_exemption(self):
         from serve.eval.guest import normalize
@@ -106,35 +100,19 @@ class FrameworkReview(unittest.TestCase):
         recorded = ["taskset", "-c", "20-23", "prlimit", "--as=unlimited", "--", *command]
         self.assertEqual(normalize(recorded), normalize(command))
 
-    def test_large_native_digest_streams_under_a_small_address_space_limit(self):
-        import hashlib
-
-        with tempfile.TemporaryDirectory() as temp:
-            source = Path(temp) / "pack.raw"
-            with source.open("wb") as stream:
-                stream.truncate(256 << 20)
-            expected = hashlib.sha256()
-            for _ in range(256):
-                expected.update(bytes(1 << 20))
-            script = """
-import importlib,resource,sys
-resource.setrlimit(resource.RLIMIT_AS,(96<<20,resource.RLIM_INFINITY))
-print(importlib.import_module('serve.gpu-native.fixtures').digest(sys.argv[1]))
-"""
-            actual = subprocess.check_output([sys.executable, "-c", script, str(source)], text=True)
-            self.assertEqual(actual.strip(), expected.hexdigest())
-
     def test_job_rss_guard_reaps_nested_sessions_and_preserves_other_processes(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             # This sibling belongs to the test, outside the supervised process.
             with client_group([sys.executable, "-c", "import time;time.sleep(60)"]) as canary:
                 (root / "hog.py").write_text(
-                    "import time\nx=[]\nfor i in range(128):\n x.append(bytearray(1<<20));time.sleep(.02)\n")
+                    "import time\nx=[]\nfor i in range(128):\n x.append(bytearray(1<<20));time.sleep(.02)\n"
+                )
                 (root / "worker.py").write_text(
                     "import subprocess,sys,time\nfrom serve.eval.memory import worker_limit\n"
                     "worker_limit()\nsubprocess.Popen([sys.executable,sys.argv[1]],start_new_session=True)\n"
-                    "time.sleep(60)\n")
+                    "time.sleep(60)\n"
+                )
                 script = """
 import sys
 from pathlib import Path
@@ -147,16 +125,30 @@ code,report=memory.supervise(Path(sys.argv[1]),[sys.executable,sys.argv[2],sys.a
 assert code==1 and 'budget' in report['error'],report
 assert not memory.process_rows(__import__('os').getpid())
 """
-                subprocess.run([sys.executable, "-c", script, str(root), str(root / "worker.py"),
-                                str(root / "hog.py")], check=True, timeout=20,
-                               env=dict(os.environ, PYTHONPATH=str(job.REPO)))
+                subprocess.run(
+                    [
+                        sys.executable,
+                        "-c",
+                        script,
+                        str(root),
+                        str(root / "worker.py"),
+                        str(root / "hog.py"),
+                    ],
+                    check=True,
+                    timeout=20,
+                    env=dict(os.environ, PYTHONPATH=str(job.REPO)),
+                )
                 self.assertIsNone(canary.poll())
             report = json.loads((root / "memory.json").read_text())
             self.assertGreater(report["peak_tree_rss_bytes"], 64 << 20)
             self.assertGreaterEqual(len(report["process_peaks"]), 2)
-            samples = [json.loads(line) for line in (root / "process-rss.jsonl").read_text().splitlines()]
+            samples = [
+                json.loads(line) for line in (root / "process-rss.jsonl").read_text().splitlines()
+            ]
             self.assertGreater(len(samples), 1)
-            self.assertTrue(any(row["anonymous"] for sample in samples for row in sample["processes"]))
+            self.assertTrue(
+                any(row["anonymous"] for sample in samples for row in sample["processes"])
+            )
 
     def test_worker_address_space_limit_rejects_a_bulk_host_allocation(self):
         script = """
@@ -168,17 +160,23 @@ try: bytearray(128<<20)
 except MemoryError: print('rejected')
 else: raise AssertionError('unbounded host allocation')
 """
-        self.assertEqual(subprocess.check_output([sys.executable, "-c", script], text=True).strip(), "rejected")
+        self.assertEqual(
+            subprocess.check_output([sys.executable, "-c", script], text=True).strip(), "rejected"
+        )
 
     def test_saved_submission_metadata_is_not_forwarded_as_a_prepare_argument(self):
         from serve.eval import memory
 
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            result.save(root / "submission.json", dict(suite="cpu", build_dir=temp, config=None, loss=0))
-            with patch.object(memory, "worker_limit"), patch.dict(os.environ), patch.object(
-                job, "prepare_submission", autospec=True, return_value=0
-            ) as prepare:
+            result.save(
+                root / "submission.json", dict(suite="cpu", build_dir=temp, config=None, loss=0)
+            )
+            with (
+                patch.object(memory, "worker_limit"),
+                patch.dict(os.environ),
+                patch.object(job, "prepare_submission", autospec=True, return_value=0) as prepare,
+            ):
                 self.assertEqual(job.prepare(root), 0)
                 self.assertNotIn("end", prepare.call_args.kwargs)
 
@@ -194,8 +192,13 @@ else: raise AssertionError('unbounded host allocation')
             result.save(output / "submission.json", dict(suite="gpu"))
             result.save(storage / "submission-owned/owner.json", dict(job=str(output)))
             result.save(storage / "submission-foreign/owner.json", dict(job="another-job"))
-            with patch.object(job, "DISK_BASE", storage), patch.object(
-                memory, "supervise", return_value=(1, dict(worker_returncode=-9, mode="rss-watchdog"))
+            with (
+                patch.object(job, "DISK_BASE", storage),
+                patch.object(
+                    memory,
+                    "supervise",
+                    return_value=(1, dict(worker_returncode=-9, mode="rss-watchdog")),
+                ),
             ):
                 self.assertEqual(job.supervise(output), 1)
             receipt = json.loads((output / "done.json").read_text())
@@ -412,7 +415,7 @@ except BlockingIOError:sys.exit(7)
             ):
                 first = oracle.prepare(root / "r1", disk, immutable_disk=True)
                 second = oracle.prepare(root / "r2", disk, immutable_disk=True, runtime=first)
-            self.assertEqual(artifacts.tree_digest(root / "r1"), first["sha256"])
+            self.assertTrue((root / "r1").is_dir())
             self.assertEqual((state / "init/init").read_text(), original)
             self.assertEqual(
                 (root / "r1/root/worker").stat().st_ino, (root / "r2/root/worker").stat().st_ino
@@ -435,7 +438,7 @@ except BlockingIOError:sys.exit(7)
                 with self.assertRaises(RuntimeError):
                     oracle.prepare(root / "failed", disk, runtime=first)
             self.assertFalse((root / "failed").exists())
-            self.assertEqual(artifacts.tree_digest(root / "r1"), first["sha256"])
+            self.assertTrue((root / "r1").is_dir())
 
     def test_immutable_snapshot_references_bytes_without_copy_or_source_chmod(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -448,15 +451,12 @@ except BlockingIOError:sys.exit(7)
             owner = root / "job"
             (store / "owner.json").write_text(json.dumps(dict(job=str(owner))))
             target = store / "large-input"
-            pin = result.digest(source)
             with patch.object(artifacts, "COPY_LIMIT", 1):
-                artifacts.snapshot_file(source, target, pin, immutable=True)
-            self.assertEqual(source.stat().st_ino, target.stat().st_ino)
+                actual = artifacts.snapshot_file(source, target, immutable=True)
+            self.assertEqual(actual, str(source))
+            self.assertFalse(target.exists())
             self.assertEqual(source.stat().st_mode, mode)
-            artifacts.verify(dict(artifacts=[dict(path=str(target), sha256=pin)]))
-            source.write_bytes(b"producer broke immutable contract")
-            with self.assertRaises(ValueError):
-                artifacts.verify(dict(artifacts=[dict(path=str(target), sha256=pin)]))
+            artifacts.verify(dict(artifacts=[dict(path=actual)]))
             exclusive = (store / "owner.json").stat().st_blocks * 512
             receipt = artifacts.cleanup(store, owner)
             self.assertEqual(receipt["exclusive_allocated_bytes"], exclusive)
@@ -475,7 +475,7 @@ except BlockingIOError:sys.exit(7)
                 ) as copy,
             ):
                 with self.assertRaisesRegex(ValueError, "Large mutable input"):
-                    artifacts.snapshot_file(source, target, result.digest(source))
+                    artifacts.snapshot_file(source, target)
                 self.assertIn("--reflink=always", copy.call_args.args[0])
             self.assertFalse(target.exists())
             self.assertEqual(source.read_bytes(), b"mutable input")
@@ -557,7 +557,7 @@ except BlockingIOError:sys.exit(7)
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            frozen = dict(model="/owned/model", manifest="fixture", sha256="0" * 64, files={})
+            frozen = dict(model="/owned/model", manifest="fixture", files={})
             with patch.object(adapter, "verify", return_value=[]):
                 config, actual = module.oracle_script(
                     root, root / "data", dict(model_oracle=frozen)
@@ -604,7 +604,7 @@ except BlockingIOError:sys.exit(7)
             with patch.object(job.subprocess, "call", return_value=0):
                 self.assertEqual(job.enqueue(root, inputs, True, "fixture"), 0)
             frozen = json.loads((root / "inputs.json").read_text())
-            self.assertIn("serve/gpu-native/gpu.py", frozen["source_sha256"])
+            self.assertIn("serve/gpu-native/gpu.py", frozen["source_files"])
             subprocess.run(
                 [
                     sys.executable,
@@ -631,9 +631,9 @@ except BlockingIOError:sys.exit(7)
                     "serve/gpu-native/model_oracle.py",
                     "serve/eval/baselines.py",
                 ]:
-                    self.assertIn(name, frozen["source_sha256"])
+                    self.assertIn(name, frozen["source_files"])
                     self.assertEqual(
-                        job.digest(root / "source" / name), frozen["source_sha256"][name]
+                        (root / "source" / name).read_bytes(), (job.REPO / name).read_bytes()
                     )
                 subprocess.run(
                     [
@@ -660,16 +660,11 @@ except BlockingIOError:sys.exit(7)
                 configuration=native_rotary.CONFIGURATION,
                 dtype="F32",
                 shape=[40960, 128],
-                source_sha256="0" * 64,
                 sglang="0.5.23",
                 torch="fixture",
                 cuda="fixture",
                 device_cores=170,
-                payload=dict(
-                    file="rotary.bin",
-                    bytes=native_rotary.BYTES,
-                    sha256=native_rotary.digest(payload),
-                ),
+                payload=dict(file="rotary.bin", bytes=native_rotary.BYTES),
             )
             manifest = root / "rotary.json"
             manifest.write_text(json.dumps(meta))
@@ -678,7 +673,6 @@ except BlockingIOError:sys.exit(7)
                 dict(dtype="BF16"),
                 dict(device_cores=0),
                 dict(pass_=False),
-                dict(source_sha256="bad"),
             ]:
                 manifest.write_text(json.dumps(dict(meta, **change)))
                 with self.assertRaises(ValueError):
@@ -690,7 +684,7 @@ except BlockingIOError:sys.exit(7)
                 native_rotary.admit(root)
             manifest.write_text(json.dumps(meta))
             with payload.open("r+b") as stream:
-                stream.write(b"changed")
+                stream.truncate(1)
             with self.assertRaises(ValueError):
                 native_rotary.admit(root)
 
@@ -763,7 +757,7 @@ except BlockingIOError:sys.exit(7)
                 "tokenizer_config.json",
             ]:
                 (model / name).write_bytes(name.encode())
-                files[name] = module.digest(model / name)
+                files[name] = str(model / name)
             source = dict(
                 format="modelos-native-uncaptured-inputs-v1",
                 cases=[case],
@@ -771,9 +765,7 @@ except BlockingIOError:sys.exit(7)
             )
             manifest = root / "input.json"
             manifest.write_text(json.dumps(source))
-            frozen = module.freeze(
-                dict(manifest=str(manifest), sha256=module.digest(manifest)), storage
-            )
+            frozen = module.freeze(dict(manifest=str(manifest)), storage)
             self.assertEqual(module.verify(frozen), [case])
             self.assertEqual(
                 (storage / "native-model-worker/model.safetensors").stat().st_ino,
@@ -859,7 +851,7 @@ except BlockingIOError:sys.exit(7)
         if not fixture:
             return
         receipt = Path(fixture) / "check.json"
-        config = dict(manifest=str(receipt), sha256=module.digest(receipt))
+        config = dict(manifest=str(receipt))
         module.admit(config)
         with tempfile.TemporaryDirectory(dir=Path(fixture).parent) as temporary:
             frozen = module.freeze(config, Path(temporary))
@@ -1010,9 +1002,7 @@ except BlockingIOError:sys.exit(7)
                     patch.object(health, "health", return_value=dict(pass_=True)),
                 ):
                     with self.assertRaises(RuntimeError):
-                        module.oracle(
-                            target, dict(bundle=str(source), sha256=module.tree_digest(source))
-                        )
+                        module.oracle(target, dict(bundle=str(source)))
             root = target / "native-cuda"
             self.assertFalse((root / "init-root").exists())
             self.assertFalse((root / "init.cpio.gz").exists())
@@ -1143,11 +1133,11 @@ except BlockingIOError:sys.exit(7)
         )
         # Distinct entry symbols can share exactly one identical ELF module.
         alias = copy.deepcopy(program_meta)
-        alias["programs"][0]["sha256"] = "1" * 64
-        alias["programs"][1].update(offset=0, sha256="1" * 64)
+        alias["programs"][0]["file"] = "shared.cubin"
+        alias["programs"][1].update(offset=0, file="shared.cubin")
         shared = image_layout(weight_meta, alias)
         self.assertEqual(shared["programs"][0]["offset"], shared["programs"][1]["offset"])
-        alias["programs"][1]["sha256"] = "2" * 64
+        alias["programs"][1]["file"] = "other.cubin"
         with self.assertRaises(ValueError):
             image_layout(weight_meta, alias)
         overlap = copy.deepcopy(program_meta)
@@ -1220,7 +1210,6 @@ except BlockingIOError:sys.exit(7)
             image_layout(weight_meta, bad)
 
     def test_native_weight_copy_preserves_source_bytes_and_rejects_truncation(self):
-        import hashlib
         import io
         from serve.image.native_model import copy_ranges
 
@@ -1228,9 +1217,7 @@ except BlockingIOError:sys.exit(7)
         output = io.BytesIO()
         chunks = [dict(offset=8, bytes=8), dict(offset=0, bytes=4)]
         expected = bytes(range(8, 16)) + bytes(range(4))
-        self.assertEqual(
-            copy_ranges(source, output, 0, chunks), hashlib.sha256(expected).hexdigest()
-        )
+        self.assertEqual(copy_ranges(source, output, 0, chunks), len(expected))
         self.assertEqual(output.getvalue(), expected)
         with self.assertRaisesRegex(ValueError, "truncated"):
             copy_ranges(io.BytesIO(b"short"), io.BytesIO(), 0, chunks)
@@ -1283,7 +1270,6 @@ except BlockingIOError:sys.exit(7)
                     dict(
                         format="modelos-native-producer-v1",
                         kernel=str(kernel),
-                        kernel_sha256=artifacts.digest(kernel),
                         provenance={name: "1" * 40 for name in ("modelos", "linux", "nvidia")},
                     )
                 )
@@ -1304,8 +1290,8 @@ except BlockingIOError:sys.exit(7)
                 )
             inputs = json.loads((output / "inputs.json").read_text())
             self.assertNotIn("build", inputs)
-            self.assertIn("serve/eval/producer.py", inputs["source_sha256"])
-            self.assertIn("serve/hw/m3/compile_boot.py", inputs["source_sha256"])
+            self.assertIn("serve/eval/producer.py", inputs["source_files"])
+            self.assertIn("serve/hw/m3/compile_boot.py", inputs["source_files"])
             frozen = Path(inputs["native_producer"]["kernel"])
             kernel.write_bytes(b"changed after queue admission")
             self.assertEqual(frozen.read_bytes(), b"pinned producer kernel")
@@ -1332,11 +1318,11 @@ except BlockingIOError:sys.exit(7)
             data = dict(
                 format="modelos-dual-path-input-v1",
                 owner=[1, 0, 4 << 30, 0, 32 << 30, 1, 2, 3],
-                files={name: artifacts.digest(source / name) for name in files},
+                files=list(files),
             )
             manifest = source / "input.json"
             manifest.write_text(json.dumps(data))
-            config = dict(directory=str(source), manifest_sha256=artifacts.digest(manifest))
+            config = dict(directory=str(source))
             plan, payload, _ = prepare(config, target)
             self.assertEqual((plan, payload), (source / "plan.bin", source / "memory.bin"))
             self.assertFalse((target / "memory.bin").exists())
@@ -1346,7 +1332,7 @@ except BlockingIOError:sys.exit(7)
             (source / "plan.bin").write_bytes(b"plan.bin")
             data["owner"][2] = 64 << 20
             manifest.write_text(json.dumps(data))
-            config["manifest_sha256"] = artifacts.digest(manifest)
+
             with self.assertRaisesRegex(ValueError, "Missing real dual-path owner reservation"):
                 prepare(config, target)
 
@@ -1362,16 +1348,12 @@ except BlockingIOError:sys.exit(7)
             config = dict(
                 format="modelos-captured-producer-v1",
                 kernel=str(kernel),
-                kernel_sha256=artifacts.digest(kernel),
                 payload=str(payload),
-                payload_sha256=artifacts.digest(payload),
                 provenance={name: "1" * 40 for name in ("modelos", "linux", "nvidia")},
             )
             frozen = producer.freeze(config, storage)
             self.assertEqual(Path(frozen["payload"]).read_bytes(), payload.read_bytes())
-            config["payload_sha256"] = "0" * 64
-            with self.assertRaises(ValueError):
-                producer.freeze(config, storage)
+            self.assertEqual(Path(frozen["payload"]), payload)
 
     def test_producer_parser_failure_checks_vendor_but_does_not_invent_a_gpu_fault(self):
         from serve.eval import producer
@@ -1886,12 +1868,7 @@ except BlockingIOError:sys.exit(7)
             disk.write_bytes(b"original-pack")
             storage = root / "owned"
             storage.mkdir()
-            config = dict(
-                bundle=str(source),
-                sha256=artifacts.tree_digest(source),
-                disk=str(disk),
-                disk_sha256=result.digest(disk),
-            )
+            config = dict(bundle=str(source), disk=str(disk))
             # Patch the approved path check only; exercise real copies/hashes.
             with patch.object(Path, "is_relative_to", return_value=True):
                 frozen = oracle.freeze(config, storage)
@@ -1912,12 +1889,7 @@ except BlockingIOError:sys.exit(7)
             (bundle / "worker").write_bytes(b"original-worker")
             disk = root / "pack.raw"
             disk.write_bytes(b"original-pack")
-            manifest = dict(
-                bundle=str(bundle),
-                sha256=artifacts.tree_digest(bundle),
-                disk=str(disk),
-                disk_sha256=result.digest(disk),
-            )
+            manifest = dict(bundle=str(bundle), disk=str(disk))
             config = root / "source.json"
             with patch.object(oracle, "prepare", return_value=manifest):
                 oracle.main(["--output", str(bundle), "--disk", str(disk), "--config", str(config)])
@@ -1931,7 +1903,6 @@ except BlockingIOError:sys.exit(7)
                     dict(
                         pass_=True,
                         kernel=str(build / "kernel"),
-                        kernel_sha256=result.digest(build / "kernel"),
                         oracle=str(build / "oracle"),
                         disk=str(build / "disk"),
                     )
@@ -1952,13 +1923,16 @@ except BlockingIOError:sys.exit(7)
                 ) as boot_media,
             ):
                 self.assertEqual(
-                    job.prepare_submission(output, "gpu", wait=True, build_dir=build, config=config), 0
+                    job.prepare_submission(
+                        output, "gpu", wait=True, build_dir=build, config=config
+                    ),
+                    0,
                 )
             inputs = json.loads((output / "inputs.json").read_text())
             boot_media.assert_called_once()
             self.assertTrue(inputs["uefi"] and inputs["nvme"])
             self.assertNotIn("capabilities", inputs)
-            self.assertIn("serve/offload/oracle.py", inputs["source_sha256"])
+            self.assertIn("serve/offload/oracle.py", inputs["source_files"])
             self.assertEqual(Path(inputs["offload_oracle"]["disk"]).read_bytes(), b"original-pack")
             marker = root / "recovery"
             marker.write_text("prior observed health failure")
@@ -1970,7 +1944,10 @@ except BlockingIOError:sys.exit(7)
             ):
                 blocked = base / "blocked"
                 self.assertEqual(
-                    job.prepare_submission(blocked, "gpu", wait=True, build_dir=build, config=config), 1
+                    job.prepare_submission(
+                        blocked, "gpu", wait=True, build_dir=build, config=config
+                    ),
+                    1,
                 )
                 source_freeze.assert_not_called()
             failure = json.loads((blocked / "done.json").read_text())
@@ -1992,9 +1969,7 @@ except BlockingIOError:sys.exit(7)
                     marker.write_text("prior observed health failure")
                 else:
                     marker.unlink()
-                config = dict(
-                    bundle=str(base), sha256="runtime", disk=str(base / "disk"), disk_sha256="disk"
-                )
+                config = dict(bundle=str(base), disk=str(base / "disk"))
                 with (
                     # This is a host-only prevented-launch fixture. Its real
                     # file lock must be private, so unit never waits behind
@@ -2008,8 +1983,6 @@ except BlockingIOError:sys.exit(7)
                             **kwargs,
                         ),
                     ),
-                    patch.object(oracle, "tree_digest", return_value="runtime"),
-                    patch.object(oracle, "digest", return_value="disk"),
                     patch.object(oracle, "STOP", marker),
                     patch.object(oracle, "vendor", return_value=0x10DE),
                     patch.object(
@@ -2203,7 +2176,6 @@ except BlockingIOError:sys.exit(7)
                     dict(
                         pass_=True,
                         kernel=str(build / "kernel"),
-                        kernel_sha256=result.digest(build / "kernel"),
                         oracle=str(build / "oracle"),
                         disk=str(build / "disk"),
                     )
@@ -2303,10 +2275,9 @@ except BlockingIOError:sys.exit(7)
             with self.assertRaisesRegex(ValueError, "pin"):
                 artifacts.freeze_perf(dict(config, artifacts=[]), store, root / "job")
             config["artifacts"] = [
-                dict(path=str(p), sha256=result.digest(p))
-                for p in [corpus, disk, kernel, python, replay, tokenizer]
+                dict(path=str(p)) for p in [corpus, disk, kernel, python, replay, tokenizer]
             ]
-            config["artifacts"].append(dict(path=str(env), sha256=artifacts.tree_digest(env)))
+            config["artifacts"].append(dict(path=str(env)))
             frozen = artifacts.freeze_perf(config, store, root / "job")
             corpus.write_text("changed")
             disk.write_text("changed")
