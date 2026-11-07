@@ -49,8 +49,16 @@ static int offload_ram(void *owner,mos_u32 allocation,mos_u64 offset,mos_u64 byt
  }
  return -ENODATA;
 }
+struct offload_expert_dispatch {struct mos_strata_dispatch *dispatch;};
+static int offload_expert_dispatch_task(void *context,mos_u32 first)
+{
+ struct offload_expert_dispatch *work=context;
+ if(first)return -EINVAL;
+ return mos_strata_dispatch_cpu(work->dispatch,MOS_DISPATCH_LAYER,(const float *)mos_dispatch_input,
+     mos_dispatch_ids,MOS_DISPATCH_TOKENS,10,offload_output);
+}
 static int offload_expert_execute(const void *expected,void *backing,
-    int (*ram)(void *,mos_u32,mos_u64,mos_u64,const void **))
+    int (*ram)(void *,mos_u32,mos_u64,mos_u64,const void **),bool coordinator)
 {
  if(mos_offload_bind(2))return -EINVAL;
  /* The previous dispatch has drained its row workers before its arena can
@@ -62,11 +70,23 @@ static int offload_expert_execute(const void *expected,void *backing,
  struct mos_strata_dispatch_ops ops={NULL,offload_allocate,offload_release,offload_now,offload_fatal,offload_batch,offload_tasks,2};
  struct mos_strata_dispatch *dispatch=mos_strata_dispatch_create(&instance,&ops);
  if(!dispatch)return -ENOMEM;
- rc=mos_strata_dispatch_cpu(dispatch,MOS_DISPATCH_LAYER,(const float *)mos_dispatch_input,mos_dispatch_ids,MOS_DISPATCH_TOKENS,10,offload_output);
+ struct offload_expert_dispatch work={dispatch};u64 ticket=0;
+ if(coordinator){
+  /* Only the owner posts. All source Moves and ObjectMemory lookups have
+   * already fenced; the AP borrows pinned views and its private arena. */
+  rc=mos_offload_coordinator_post(offload_expert_dispatch_task,&work,&ticket);
+  if(rc==-117)offload_fatal(NULL,"uncertain coordinator post; retaining expert workspace");
+  if(!rc){
+   do{rc=mos_offload_coordinator_poll(ticket);if(!rc)role_pause();}while(!rc);
+   if(rc!=1&&rc!=-5)offload_fatal(NULL,"uncertain coordinator fence; retaining expert workspace");
+   if(rc==1)rc=0;
+  }
+ }else rc=offload_expert_dispatch_task(&work,0);
  mos_strata_dispatch_destroy(dispatch);
  if(mos_offload_stop())offload_fatal(NULL,"expert stop did not fence");
  if(!rc&&memcmp(offload_output,expected,sizeof(offload_output)))rc=-EILSEQ;
  mos_strata_tier_unbind(&instance);
+ if(!rc&&coordinator)pr_info("ROLE_OFFLOAD_COORDINATOR_PASS layer=47 ticket=%llu output_bytes=102400 exact=1 parent_cpu=1 child_rows=1 owner_inputs=1\n",ticket);
  if(!rc)pr_info("ROLE_CPU_EXPERT_PASS layer=47 bytes=102400 mailbox=1 fpu=boot no_kthreads=1 arena_used=%llu\n",offload_used);
  return rc;
 }
@@ -77,7 +97,7 @@ static int offload_expert_probe(const void *data,u64 bytes)
  if(bytes<512||memcmp(p->magic,"MOSEXP1",8)||p->weights!=MOS_DISPATCH_FIXTURE_BYTES||
     p->expected!=MOS_DISPATCH_OUTPUT_BYTES||p->weights>bytes-512||
     p->expected_offset<512+p->weights||p->expected_offset>bytes||p->expected>bytes-p->expected_offset)return -EINVAL;
- return offload_expert_execute((const char *)data+p->expected_offset,(char *)data+512,offload_ram);
+ return offload_expert_execute((const char *)data+p->expected_offset,(char *)data+512,offload_ram,false);
 }
 char *mos_strata_getenv(const char *name){return NULL;}
 long mos_strata_strtol(const char *s,char **end,int base){offload_fatal(NULL,"unexpected parser");__builtin_unreachable();}

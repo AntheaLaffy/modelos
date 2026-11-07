@@ -39,7 +39,7 @@ struct offload_source_experts {
  u8 *weights;
  struct mos_source_expert_part parts[ARRAY_SIZE(mos_offload_source_experts)][3];
  u64 base[ARRAY_SIZE(mos_offload_source_experts)],source_bytes;
- bool loaded[ARRAY_SIZE(mos_offload_source_experts)];
+ bool loaded[ARRAY_SIZE(mos_offload_source_experts)],pinned;
  u32 activations,hits;
 };
 static int offload_source_expert_ram(void *opaque,mos_u32 allocation,mos_u64 offset,
@@ -51,6 +51,9 @@ static int offload_source_expert_ram(void *opaque,mos_u32 allocation,mos_u64 off
   const struct mos_strata_residency *entry=&strata_image_initial[MOS_DISPATCH_LAYER*512+mos_offload_source_experts[e]];
   if(allocation!=entry->ram_allocation||offset!=entry->ram_offset||bytes!=format->blob_bytes)continue;
   if(source->loaded[e]){source->hits++;*out=source->weights+source->base[e];return 0;}
+  /* Once handed to the coordinator, a resolver is read-only with respect
+   * to disk/ObjectMemory. A missed pin is a fenced failure, never AP I/O. */
+  if(source->pinned)return -ENODATA;
   for(unsigned r=0;r<3;r++){
    const struct mos_source_expert_part *part=&source->parts[e][r];
    u64 address,length;
@@ -67,6 +70,22 @@ static int offload_source_expert_ram(void *opaque,mos_u32 allocation,mos_u64 off
   *out=source->weights+source->base[e];return 0;
  }
  return -ENODATA;
+}
+static int offload_source_expert_prepare(struct offload_source_experts *source)
+{
+ /* The real routing input of this retained component is already available
+  * on the owner. Resolve only its RAM experts, before any CPU parent posts.
+  * A future full graph supplies its live GPU route words at the same fence. */
+ for(unsigned n=0;n<MOS_DISPATCH_TOKENS*10;n++){
+  int expert=mos_dispatch_ids[n];const void *view;
+  if(expert<0||expert>=512)return -EINVAL;
+  const struct mos_strata_residency *r=&strata_image_initial[MOS_DISPATCH_LAYER*512+expert];
+  if(!(r->flags&MOS_STRATA_RAM))continue;
+  int rc=offload_source_expert_ram(source,r->ram_allocation,r->ram_offset,
+      strata_image_formats[MOS_DISPATCH_LAYER].blob_bytes,&view);
+  if(rc)return rc;
+ }
+ source->pinned=true;return 0;
 }
 static int offload_source_expert_probe(void)
 {
@@ -96,12 +115,14 @@ static int offload_source_expert_probe(void)
  int rc=mos_role_ram_alloc(2,MOS_DISPATCH_FIXTURE_BYTES,64,&object);if(rc)return rc;
  if(mos_role_object_location(object,&physical,&bytes,&tier)||tier||bytes<MOS_DISPATCH_FIXTURE_BYTES)return -EINVAL;
  source.weights=role_va(physical);
- rc=offload_expert_execute(offload_source_expected,&source,offload_source_expert_ram);if(rc)return rc;
+ rc=offload_source_expert_prepare(&source);if(rc)return rc;
+ rc=offload_expert_execute(offload_source_expected,&source,offload_source_expert_ram,true);if(rc)return rc;
  if(source.activations!=ARRAY_SIZE(mos_offload_source_experts)||source.source_bytes!=MOS_DISPATCH_FIXTURE_BYTES||
     memcmp(source.weights,offload_source_weights,MOS_DISPATCH_FIXTURE_BYTES))return -EILSEQ;
  /* A second routed phase reuses the resident object, with no new source Move. */
  u32 hits=source.hits;
- rc=offload_expert_execute(offload_source_expected,&source,offload_source_expert_ram);if(rc)return rc;
+ rc=offload_source_expert_prepare(&source);if(rc)return rc;
+ rc=offload_expert_execute(offload_source_expected,&source,offload_source_expert_ram,true);if(rc)return rc;
  if(source.activations!=ARRAY_SIZE(mos_offload_source_experts)||source.source_bytes!=MOS_DISPATCH_FIXTURE_BYTES||
     source.hits-hits<ARRAY_SIZE(mos_offload_source_experts))return -EILSEQ;
  if(mos_role_object_free(object)||mos_role_memory_free_bytes()!=before)return -EIO;
