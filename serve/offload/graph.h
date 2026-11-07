@@ -38,6 +38,18 @@ struct mos_strata_graph {
  enum mos_strata_graph_state state;
  int result,cpu_error,gpu_error;
 };
+/* Producer-sorted immutable actual descriptors. Provider acquires a real
+ * GPU VA lease for count512-byte slots, retains every other Image binding,
+ * and publishes these staging bytes only after successful preparation.
+ * Only enabled dependent pointers and framed PCAS/inline-QMD references move;
+ * programs, constants, counters and opaque data parameters are preserved.
+ * Source/output intervals must be valid and disjoint. Invalid input leaves
+ * output untouched. This is preparation, never ownership or launch proof. */
+struct mos_strata_qmd_source {mos_u64 address;mos_u32 words[96];};
+int mos_strata_graph_qmds(const struct mos_strata_qmd_source *,mos_u32,
+ mos_u64,void *,mos_u64);
+int mos_strata_graph_push(const struct mos_strata_qmd_source *,mos_u32,
+ mos_u64,const void *,mos_u32,void *,mos_u64);
 int mos_strata_graph_start(struct mos_strata_graph *,const struct mos_strata_graph_binding *);
 /* Bounded owner progress of BOTH the canonical native GPU port and CPU
  * parent/children.1 means all GPU tails AND all48 CPU windows have fenced.

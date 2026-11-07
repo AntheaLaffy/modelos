@@ -969,6 +969,17 @@ except BlockingIOError:sys.exit(7)
             ], check=True)
             subprocess.run([str(executable)], check=True)
 
+    def test_offload_control_relocation_preserves_graph_and_opaque_kernel_words(self):
+        repo = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temporary:
+            executable = Path(temporary) / "relocate"
+            subprocess.run([
+                "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
+                "-I", str(repo), str(repo / "serve/offload/graph-relocate.c"),
+                str(repo / "tests/graph-relocate.c"), "-o", str(executable),
+            ], check=True)
+            subprocess.run([str(executable)], check=True)
+
     def test_platform_image_sources_keep_slot_and_terminal_completion_ownership(self):
         repo = Path(__file__).resolve().parents[1]
         source = (repo / "serve/platform/image.c").read_text()

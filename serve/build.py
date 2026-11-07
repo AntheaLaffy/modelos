@@ -257,6 +257,7 @@ run(
 roots = "mos_init mos_admit mos_admit_batch mos_admission_capacity mos_advance mos_submit mos_poll mos_in_flight mos_step_budget mos_ready_work mos_cancel mos_ack mos_stats mos_stop mos_quiesce mos_reload mos_management mos_park mos_activate mos_placement_poll mos_prefix_configure mos_prefix_layout mos_prefix_flush mos_prefix_stats".split()
 roots += ['mos_strata_window_start', 'mos_strata_window_poll', 'mos_strata_window_retire']
 roots += ['mos_strata_graph_start', 'mos_strata_graph_poll', 'mos_strata_graph_retire']
+roots += ['mos_strata_graph_qmds', 'mos_strata_graph_push']
 # Preserve the public per-Instance ABI through the partial Rust archive link.
 roots += ['mos_ack_for', 'mos_activate_for', 'mos_admit_for', 'mos_advance_for', 'mos_cancel_for', 'mos_in_flight_for', 'mos_instance_create', 'mos_instance_default', 'mos_instance_destroy', 'mos_instance_next', 'mos_park_for', 'mos_placement_poll_for', 'mos_poll_for', 'mos_quiesce_for', 'mos_reload_for', 'mos_stats_for', 'mos_stop_for', 'mos_submit_for']
 run(
