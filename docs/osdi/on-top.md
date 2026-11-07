@@ -1,0 +1,38 @@
+# Adding model abstractions above Linux and CUDA
+
+Evidence map for quote 84; diagnostic, not a final comparison. The question is
+which costs survive a strong implementation above the existing stack. The
+existence of processes or a vendor driver does not establish a performance
+penalty. An on-top system matching ModelOS bounds the claimed benefit; it is
+not excluded for retaining Linux. New measurements use the frozen setup and
+complete-request boundary in [the plan](plan.md#2-one-boundary).
+
+| Target capability | Strongest relevant on-top answer | Retained evidence and its boundary | Cost or obstacle to test |
+|---|---|---|---|
+| Image/Instance lifecycle and parking | [vLLM sleep](https://docs.vllm.ai/en/stable/features/sleep_mode/), [CUDA/CRIU](https://www.criu.org/GPU_Checkpointing); [Prism](https://arxiv.org/html/2505.04021v3) is cited | Qwen level2 reload: median617.008ms, range609.178�619.189ms, n=3; already-booted CRIU: median5631.735ms, range5572.723�6280.734ms, n=3. Legacy diagnostics only; no ModelOS ratio. | Keep process/context, weights and KV costs separate. CRIU preserves host process resources and vendor GPU state; it is a stronger alternative than a fresh engine. Measure20tap samples and5fresh guests before a lifecycle claim. |
+| Model-object placement follows load | vLLM sleep; Prism elastic tensors; [Aegaeon](https://ennanzhai.github.io/pub/sosp25-aegaeon.pdf), cited | Legacy level1 allocator backups: Qwen1,266,679,808B and Smol291,504,128B. Level2 measured virtio reads1,503,301,632B per Qwen activation. These are backup/logical disk accounting, not PCIe traffic or per-model RSS. | Linux can explicitly move model tensors without page faults. Measure retained RSS, VRAM, contexts and actual capacity; distinguish explicit copies from page-cache residency. No measured capacity bound yet. |
+| Step composed each round from Requests and routing | SGLang scheduling; Aegaeon token-level pooling; Prism load-aware placement, cited | No matched scheduling-cost measurement yet. The existing native gates establish arithmetic and fences, not this comparison. | Retaining an engine does not imply a fixed graph. Compare owner/engine scheduling, launch submission and dependency costs under the same admitted load. |
+| One owner includes TCP, HTTP and tokenizer | SGLang/vLLM complete-request service; a single Linux event loop is also feasible | No same-boundary syscall/thread/RSS attribution yet. Legacy loopback activation cannot answer this row. | Measure process/thread counts, CPU seconds, syscalls and copies; do not infer an unavoidable multi-thread penalty from a particular Python server. Use the same upstream one_batch_server client. |
+| OS programs GPU work and placement | [LithOS](https://www.pdl.cmu.edu/PDL-FTP/BigLearning/lithos_sosp25.pdf), cited | LithOS interposes CUDA Driver APIs and uses MPS. Its published GPU/SLO results are not rerun or divided into g485 timings. | Closed driver interfaces constrain access, but the paper demonstrates substantial scheduling control above the driver. Measure which launch/mapping costs remain; retaining CUDA alone is not evidence that these policies are impossible. |
+| CPU Ops on worker cores, sharing placement/routing decisions | Packaged Strata0.1.45.3; SGLang/vLLM CPU offload where applicable | [Q4](../../results/tables/q4-offload.json) remains not_run. The current [source oracle](../../serve/offload/oracle.py) is an untimed token-ID pipe, not HTTP/SSE performance. | Measure workers, synchronization, routed expert reads, disk traffic and CPU cost at C1/C4 and4x8Kslots. Separate an unfinished ModelOS offload port from OS overhead. |
+
+The numeric observations above are imported with their exact raw paths and
+limitations in [Q3](../../results/tables/q3-lifecycle.json). They are historical
+three-sample diagnostics, without a recorded producer revision, and do not
+satisfy the20sample protocol. The RAM observations also use65-token loopback
+requests. They motivate the matched rerun; they establish no ModelOS speedup.
+The legacy fresh-process row is vLLM, not the requested SGLang baseline.
+
+For the canonical rerun, acquire each engine's own untimed original-worker
+reference first. Start activation with A serving, include any required A park
+and B wake/reload/restore, and end at the first token of a completed exact
+128/1 HTTP/SSE request. Measure RAM and cold local-NVMe activation separately;
+exclude checkpoint creation. CRIU cold start additionally includes QEMU, with
+its boot interval reported separately. Record controller dispatch overhead,
+process/thread counts, QEMU RSS, guest process-tree RSS, VRAM and contexts;
+never treat process RSS as unique physical memory. Capacity means an observed
+number of simultaneously parked models, not division by one model's size.
+
+The decisive question remains empirical: whether the common owner removes
+measured costs after these alternatives are tuned. Mechanism availability,
+measured cost and inferred architectural obstacles are separate claims.

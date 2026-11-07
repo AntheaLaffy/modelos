@@ -3,7 +3,7 @@
   "question": "Q3 lifecycle",
   "plan": "docs/osdi/plan.md",
   "plan_version": 2,
-  "status": "not_run",
+  "status": "diagnostic",
   "boundary": "Cold VM-to-first exact token and QEMU-subtracted separately; activation starts with another model serving; local disk/RAM",
   "required_metrics": [
     "cold_start",
@@ -11,5 +11,173 @@
     "activation_ram",
     "idle_cost"
   ],
-  "rows": []
+  "rows": [
+    {
+      "id": "legacy-vllm-sleep-ram-wake-http-prefill-qwen3-0.6b",
+      "system": "vLLM",
+      "model": "Qwen3-0.6B",
+      "metric": "activation_ram",
+      "mode": "ram-wake-http-prefill",
+      "status": "diagnostic",
+      "plan_eligible": false,
+      "samples": 3,
+      "required_samples": 20,
+      "median_ms": 45.176101,
+      "min_ms": 44.353121,
+      "max_ms": 46.504054,
+      "exact_samples": 3,
+      "disk_bytes_per_activation": null,
+      "allocator_backup_bytes": [
+        1266679808,
+        1266679808,
+        1266679808
+      ],
+      "raw_data": [
+        "/workspaces/multi/vllm-sleep/result.json"
+      ],
+      "producer_commit": null,
+      "boundary": "vLLM HTTP/SSE loopback TCP, prompt text tokenization and fresh prefill included, max_tokens=1. RAM timing starts before wake_up HTTP; resident timing starts before generation HTTP. Level-1 backup bytes come from the allocator, exclude request-path copies and bus overhead. Wake wrapper writes its small accounting file before HTTP returns. This is not matched to ModelOS stock-prefill-snapshot internal decode timing; no ratio claimed.",
+      "limitations": [
+        "Original producer revision absent from retained result; historical diagnostic only",
+        "No same-session ModelOS pair; no ratio",
+        "Only3samples, not20",
+        "65-token loopback request; not the128/1 tap boundary"
+      ]
+    },
+    {
+      "id": "legacy-vllm-sleep-ram-wake-http-prefill-smollm2-135m",
+      "system": "vLLM",
+      "model": "SmolLM2-135M",
+      "metric": "activation_ram",
+      "mode": "ram-wake-http-prefill",
+      "status": "diagnostic",
+      "plan_eligible": false,
+      "samples": 3,
+      "required_samples": 20,
+      "median_ms": 23.414316,
+      "min_ms": 21.164322,
+      "max_ms": 24.934543,
+      "exact_samples": 3,
+      "disk_bytes_per_activation": null,
+      "allocator_backup_bytes": [
+        291504128,
+        291504128,
+        291504128
+      ],
+      "raw_data": [
+        "/workspaces/multi/vllm-sleep/result.json"
+      ],
+      "producer_commit": null,
+      "boundary": "vLLM HTTP/SSE loopback TCP, prompt text tokenization and fresh prefill included, max_tokens=1. RAM timing starts before wake_up HTTP; resident timing starts before generation HTTP. Level-1 backup bytes come from the allocator, exclude request-path copies and bus overhead. Wake wrapper writes its small accounting file before HTTP returns. This is not matched to ModelOS stock-prefill-snapshot internal decode timing; no ratio claimed.",
+      "limitations": [
+        "Original producer revision absent from retained result; historical diagnostic only",
+        "No same-session ModelOS pair; no ratio",
+        "Only3samples, not20",
+        "65-token loopback request; not the128/1 tap boundary"
+      ]
+    },
+    {
+      "id": "legacy-vllm-activate-disk-level2-qwen3-0.6b",
+      "system": "vLLM",
+      "model": "Qwen3-0.6B",
+      "metric": "activation_disk",
+      "mode": "disk-level2",
+      "status": "diagnostic",
+      "plan_eligible": false,
+      "samples": 3,
+      "required_samples": 20,
+      "median_ms": 617.008059,
+      "min_ms": 609.178448,
+      "max_ms": 619.189362,
+      "exact_samples": 3,
+      "disk_bytes_per_activation": [
+        1503301632,
+        1503301632,
+        1503301632
+      ],
+      "allocator_backup_bytes": null,
+      "raw_data": [
+        "/workspaces/multi/vllm-activate/result.json"
+      ],
+      "producer_commit": null,
+      "boundary": "Already booted guest, A serves before activation. Timer includes A level-1 parking, B level-2 wake plus original reload_weights from local ext4/virtio disk or fresh process/context/engine, 128/1 text HTTP/SSE loopback TCP including server tokenizer/detokenizer and prefill. Context8192, memory fraction .85, max requests128. Shared hw launcher/tap/pinning/quiet-host and final20 samples pending. Disk bytes are virtio sectors; logical weight bytes are production model parameter sizes, not PCIe traffic. No ratio to unequal native decode diagnostic.",
+      "limitations": [
+        "Original producer revision absent from retained result; historical diagnostic only",
+        "No same-session ModelOS pair; no ratio",
+        "Only3samples, not20",
+        "See raw boundary for loopback/control overhead and quiet-host limitations"
+      ]
+    },
+    {
+      "id": "legacy-vllm-activate-disk-fresh-qwen3-0.6b",
+      "system": "vLLM",
+      "model": "Qwen3-0.6B",
+      "metric": "activation_disk",
+      "mode": "disk-fresh",
+      "status": "diagnostic",
+      "plan_eligible": false,
+      "samples": 3,
+      "required_samples": 20,
+      "median_ms": 25797.170071,
+      "min_ms": 24584.288786,
+      "max_ms": 28100.969699,
+      "exact_samples": 3,
+      "disk_bytes_per_activation": [
+        1503301632,
+        1503301632,
+        1503301632
+      ],
+      "allocator_backup_bytes": null,
+      "raw_data": [
+        "/workspaces/multi/vllm-activate/result.json"
+      ],
+      "producer_commit": null,
+      "boundary": "Already booted guest, A serves before activation. Timer includes A level-1 parking, B level-2 wake plus original reload_weights from local ext4/virtio disk or fresh process/context/engine, 128/1 text HTTP/SSE loopback TCP including server tokenizer/detokenizer and prefill. Context8192, memory fraction .85, max requests128. Shared hw launcher/tap/pinning/quiet-host and final20 samples pending. Disk bytes are virtio sectors; logical weight bytes are production model parameter sizes, not PCIe traffic. No ratio to unequal native decode diagnostic.",
+      "limitations": [
+        "Original producer revision absent from retained result; historical diagnostic only",
+        "No same-session ModelOS pair; no ratio",
+        "Only3samples, not20",
+        "See raw boundary for loopback/control overhead and quiet-host limitations"
+      ]
+    },
+    {
+      "id": "legacy-criu-restore-restore-qwen3-0.6b",
+      "system": "CUDA/CRIU",
+      "model": "Qwen3-0.6B",
+      "metric": "activation_disk",
+      "mode": "already-booted-restore",
+      "status": "diagnostic",
+      "plan_eligible": false,
+      "samples": 3,
+      "required_samples": 20,
+      "median_ms": 5631.734879,
+      "min_ms": 5572.723311,
+      "max_ms": 6280.733817,
+      "exact_samples": 3,
+      "disk_bytes_per_activation": [
+        5067345920,
+        5067243520,
+        5067239424
+      ],
+      "allocator_backup_bytes": null,
+      "raw_data": [
+        "/workspaces/multi/criu-restore/result.json"
+      ],
+      "producer_commit": null,
+      "boundary": "Shared launcher: 8 pinned vCPUs/32GiB, tap/vhost, host client CPUs20-23. Already-booted guest serving Smol A -> park A -> public CUDA/CRIU Qwen B restore from cold local ext4/virtio read-only raw cache=none io_uring -> first exact HTTP/SSE text token. Full 128/1 request, tokenizer/detokenizer and fresh prefill server side, context8192 .85 fraction max128. Host timer includes file-control dispatch/polling; its residual is reported separately. Dump/staging/boot/RM excluded. Diagnostic: no quiet-host window, only three samples, no matched ModelOS ratio.",
+      "limitations": [
+        "Original producer revision absent from retained result; historical diagnostic only",
+        "No same-session ModelOS pair; no ratio",
+        "Only3samples, not20",
+        "See raw boundary for loopback/control overhead and quiet-host limitations"
+      ]
+    }
+  ],
+  "plan_complete": false,
+  "pending": [
+    "Canonical20sample activation per model/tier via same upstream client over tap/vhost TCP",
+    "One parked model RSS/VRAM/context measurement and observed capacity",
+    "SGLang and CRIU cold start5fresh guests; QEMU-inclusive and QEMU-subtracted",
+    "vLLM0.32 sleep1RAM and sleep2NVMe reload; fresh SGLang; booted-guest CUDA/CRIU restore"
+  ]
 }
