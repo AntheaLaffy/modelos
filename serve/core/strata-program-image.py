@@ -60,8 +60,9 @@ def prepare(run, disk, output):
                         raise ValueError('Program entry is not in a bounded dedicated bank')
                     aliases = [dict(va=m['va'], bytes=m['bytes'], offset=m['offset'])
                                for m in pre.plan['mappings'] if m['allocation']==allocation]
-                    if not aliases or any((a['va']|a['bytes']|a['offset']) & 4095 or
-                        a['offset']+a['bytes']>size for a in aliases):
+                    if not aliases or any(a['va']<=0 or a['bytes']<=0 or a['offset']<0 or
+                        (a['va']|a['bytes']|a['offset']) & 4095 or
+                        a['va']+a['bytes']>1<<47 or a['offset']+a['bytes']>size for a in aliases):
                         raise ValueError('Invalid program-bank aliases')
                     fresh = allocation not in banks
                     start = data.tell() if fresh else banks[allocation]['source_offset']
@@ -85,6 +86,24 @@ def prepare(run, disk, output):
                             source_offset=start, aliases=aliases, checked_templates=[template])
                     else:
                         banks[allocation]['checked_templates'].append(template)
+    # A single resident program Image must also preserve banks not referenced
+    # by one template: do not combine incompatible prefill/decode versions.
+    with payload.open('rb') as stored:
+        for template, filename in [('decode','strata-stream.json'),('prefill','strata-stream-prefill.json')]:
+            stream=json.loads((run/'capture'/filename).read_text())
+            with reader.ImageReader(run,stream['before'],disk=disk) as pre, reader.ImageReader(run,stream['after'],disk=disk) as post:
+                for allocation, bank in sorted(banks.items()):
+                    if template in bank['checked_templates']:
+                        continue
+                    for at in range(0,bank['bytes'],65536):
+                        n=min(65536,bank['bytes']-at)
+                        stored.seek(bank['source_offset']+at)
+                        block=stored.read(n)
+                        if block!=pre.read(allocation,at,n) or block!=post.read(allocation,at,n):
+                            raise ValueError('A program bank needs per-template versions')
+                    bank['checked_templates'].append(template)
+                for bank in banks.values():
+                    bank['checked_templates'].sort()
     commit = subprocess.check_output(['git','-C',str(ROOT),'rev-parse','HEAD'],text=True).strip()
     manifest = dict(format='modelos-strata-program-objects-v1', model='Qwen3.8-Flash-Next IQ3_S',
         producer_commit=commit, source_run=str(run), source_pack=str(disk.resolve(strict=True)),
