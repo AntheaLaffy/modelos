@@ -10,13 +10,16 @@ eight-step native loss curve remain pending.
 Post-attention norm backward now uses an immutable Image launch descriptor:
 the compiler supplies its grid, scalar arguments and logical buffer bindings;
 the owner binds its current leased objects and allocates a separate Gradient.
-Unit97/build77/CPU/full serving GPU completed. The first native output differs
-from stock CUDA in 99.7177% of its 65,536 BF16 elements; retained operands and
-both upstream gradients match. CPU reconstruction reproduces that output
-exactly when the weight-file base subtraction is omitted. The binder read an
-Image header after backing release; its file base is now retained in the
-Instance and shared with normal weight lookup. The corrected GPU run is
-pending. The stock export includes normalized-output and residual-output gradients.
+Corrected retry3 completes unit97/build78/CPU/full serving GPU. Its65,536
+BF16 elements equal stock CUDA and eager autograd, with zero maximum absolute
+error. The first native output differed in99.7177% of elements because its
+binder read an Image header after backing release. The file base is now
+retained in the Instance and shared with normal weight lookup. Its Gradient
+is compute/readback fenced and MMU retired; serving completes33,288 tokens
+with zero ID mismatch. Raw:
+`/workspaces/modelos/jobs/uefi-training-native-post-norm-gpu-r3/modelos/training-post-norm-gradient.json`.
+The stock export includes normalized-output and residual-output gradients.
+Attention/full backbone, native optimizer and eight-step curve remain pending.
 
 Current comparison policy reports numeric differences without rejecting
 completed work. Historical qualification outcomes below retain their original
