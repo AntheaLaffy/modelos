@@ -720,3 +720,14 @@ Observation-policy r4 stops at host compilation: the fallback uses `max`,
 while this portable fixture provides `max_t`. It now uses `max_t(u32)`;
 helper operand/dispatch behavior is unchanged. No build/guest ran. Raw:
 `/workspaces/uefi/unit-training-observations-r4/result.json`.
+
+
+Observation-policy r5 completes unit, build, CPU and GPU suites. GPU serves
+33,288 output tokens with zero ID mismatch; the retained Image uses its original
+QK/RoPE/KV helpers. Actual native loss derivative matches the stock CUDA output
+byte for byte, with maximum eager difference 2.384185791015625e-7. One Gradient
+object is compute/readback fenced and retired. Comparisons are observations.
+Image/framework commit: 6c0f27ebdf80ae03434a1baee9b1f137bdbb3114. Raw:
+`/workspaces/modelos/jobs/uefi-training-observations-gpu-r5/done.json`.
+Full backbone backward, native optimizer transitions and eight-step loss curve
+remain unimplemented.
