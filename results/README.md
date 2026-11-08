@@ -1320,3 +1320,6 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261108-trtllm-open-mixed-224`:3418/13440complete; TTFTP99 per-trace medianunavailable/censoredms, TPOTP99 medianunavailable/censoredms; CPUunavailable/censoreds/1000 output tokens; SLO interactive/server0/3;0/3; final-text mismatch0.418958; raw `/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/client-done.json`; FD-limited before-run.
 - `perfaudit-20261108-trtllm-slo-128-128`:highest tested all-three interactive/server96/128req/s; inherited-FD-limit confound retained; raw `/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/client-done.json`.
 - `perfaudit-20261108-trtllm-slo-mixed`:highest tested all-three interactive/server128/160req/s; inherited-FD-limit confound retained; raw `/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/client-done.json`.
+
+- `perfaudit-20261108-baseline-nofile-unit`:97 Python tests pass at022bb53e; raw `/workspaces/perfaudit/open-2026-11-08/unit-nofile/result.json`.
+- `perfaudit-20261108-trtllm-nofile-startup`:actual guest nofile1024/4096 ->1048576/1048576 soft/hard; no requests measured because MPI stale-session Exists(-14) prevents readiness; raw `/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r2/guest/eval-boot.log`.
