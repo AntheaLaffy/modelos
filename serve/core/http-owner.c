@@ -189,6 +189,15 @@ static void poll_flash_control(void) {
     if (flash_unload && flash_instance && !flash_placing) {
         struct mos_accounting a;
         if (mos_stats_for(flash_instance,&a)||a.live||text_connection>=0) return;
+        /* Complete the drained placement Step before retiring metadata. */
+        if (flash_state()==3) {
+            int rc=mos_park_for(flash_instance);
+            if(rc) {
+                pr_err("MODEL_RETIRE_ERROR instance=%llu stage=placement status=%d\n",flash_instance,rc);
+                flash_failed=true;
+            } else flash_placing=true;
+            return;
+        }
         int rc=mos_stop_for(flash_instance);
         if (!rc) rc=mos_instance_destroy(flash_instance);
         if (!rc) {
