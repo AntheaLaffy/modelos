@@ -576,8 +576,11 @@ static void poll_text(void) {
             max_busy_encode_ns = elapsed;
             max_busy_encode_bytes = c->length;
         }
-        if (finish_body(index, bytes))
+        int status=finish_body(index,bytes);
+        if (status) {
+            pr_info("ROLE_HTTP_TEXT_ERROR instance=%llu status=%d\n",c->instance,status);
             lose_connection(index);
+        }
     }
 }
 static int parse_body(unsigned index) {

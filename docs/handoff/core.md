@@ -2416,3 +2416,19 @@ Q3/Q4 and6/9/11. Defaultdrain/unload stillusesglobaladmitted/done totals
 (textanddefaultcontrolcompatibility), so scopeitbeforeclaimingindependent
 perModelmanagement whileanotherModel hasliveRequests. SixLinuxbranches
 alreadyarchived/removed, donotrepeat. NoadditionalGPUjobqueued.
+
+R28 consumed: CPU-r20 PASS518b3989, GPU-r23 FAIL08a1ac92 beforeFlash
+HTTPheaders, notGPUarithmetic. Flashactualactivation+Rustregistryadopt
+completed in35464340172ns whileQwenlive=1. Qwen128/128 completed during
+activation andagainalongsideFlash; latterreference mismatch0. Flashstream
+0tokens/curl56/HTTP0. Host81526784B, stockCUDAhealthPASS. WarmFlashRequest
+andunloadsceneneverreached. Raw native-context/many-model/{done,both-models-128,
+qwen-during-activation} plusobservedJSONL underjobcore-joint-forward-gpu-r23.
+
+Hostactualcurrent C/AOT-Wasm repro ofsamefailedFlashbody provesimage=2,
+prepare540B/128tokens succeeds, owneradopt returns-7. Rootcause: adoption
+stillhardcodeddefaultQwen151936 bound despiteModel-scopedtokenizer. Use
+selectedtokenizer vocabsize there, matchingearlierpreparefix. Reproreceipt
+/workspaces/core/http-r23-text-repro.json. Errorlog onfailedtextadoption
+nowrecordsInstance/status ratherthansilentconnectiondrop. Notyetqualified
+postfix; rerunactualbodywithrebuiltAOT, thenoneGPUscene.

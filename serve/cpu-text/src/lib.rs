@@ -377,7 +377,7 @@ pub unsafe extern "C" fn mos_text_http_adopt(wire: *mut u8, bytes: usize) -> i32
             return -1;
         }
         let end = at + 3 + tokens;
-        if (at + 3..end).any(|i| word(i) >= 151936) {
+        if (at + 3..end).any(|i| word(i) >= tokenizer.get_vocab_size(true)) {
             return -7;
         }
         *row = (at, budget);
