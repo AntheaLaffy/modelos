@@ -9,6 +9,7 @@
 #include "../gpu-native/native.h"
 #include "native-image.h"
 #include "../memory/placement.h"
+#include "../memory/move.h"
 #include "native-forward.h"
 #include "native-image-data.h"
 #include "training-state-data.h"
@@ -156,6 +157,7 @@ struct source_instance {
     struct source_object weights,kv,scratch,frames,frame_input,metadata,image,local,move_guard,staging;
     u64 move_va,move_alias,move_ticket,move_bytes,move_started;
     u32 move_stage,move_index,move_tier,wanted_tier;
+    struct mos_move_op move_op;struct mos_move_item move_item;
     struct mos_native_local local_storage;
     struct source_program program[SOURCE_PROGRAM_ROLES+1];
     struct mos_native_forward forward;

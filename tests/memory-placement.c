@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <assert.h>
 #include "serve/memory/placement.h"
+#include "serve/memory/move.h"
 int main(void)
 {
  const struct mos_group_image routed={.name="routed",.rows=2,.members=3,.stride=4096,.variants=~0U};
@@ -23,5 +24,23 @@ int main(void)
  assert(!mos_group_select(&ga,0,~0U,&s)&&s.variant==MOS_SELECT_WAIT);
  assert(mos_group_select(&ga,ga.count,~0U,&s)==-22);
  assert(mos_group_bind(&ga,&routed,a,sizeof(a)-1,0)==-28);
+ b[1].moving=0;
+ struct mos_move_item items[2]={{.group=&ga,.key=1,.target=a[1]}, {.group=&gb,.key=1,.target=b[1]}};
+ items[0].target.flags=MOS_MEMORY_RAM;items[0].target.gpu_va=0;items[0].target.ram_gpu_va=0x60000;
+ items[1].target.flags=MOS_MEMORY_GPU;items[1].target.gpu_va=0x70000;
+ struct mos_move_op op={0};
+ assert(!mos_group_acquire(&ga,1,&s));
+ assert(mos_move_begin(&op,items,2)==-16&&!op.active&&!b[1].moving);
+ assert(!mos_group_release(&ga,1,s.epoch));
+ assert(!mos_move_begin(&op,items,2)&&a[1].moving&&b[1].moving);
+ assert(a[1].gpu_va==0x30000&&b[1].ram_gpu_va==0x40000);
+ assert(mos_group_acquire(&ga,1,&s)==-11);
+ assert(!mos_move_finish(&op,0)&&!a[1].moving&&!b[1].moving);
+ assert(a[1].gpu_va==0&&a[1].ram_gpu_va==0x60000&&a[1].epoch==1);
+ assert(b[1].gpu_va==0x70000&&b[1].epoch==1);
+ assert(!mos_move_begin(&op,items,2));
+ assert(mos_move_finish(&op,-5)==-5&&b[1].gpu_va==0x70000&&b[1].epoch==1);
+ items[1]=items[0];
+ assert(mos_move_begin(&op,items,2)==-16&&!a[1].moving&&!op.active);
  return 0;
 }

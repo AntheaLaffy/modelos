@@ -173,8 +173,13 @@ static int source_move_next(struct source_instance *model) {
         if(granule<0)return granule;
         if(granule!=4096 && granule!=(2<<20))return -EINVAL;
         u64 alias=model->move_va+(granule==4096?2ULL<<30:0),ticket;
-        int rc=mos_role_gpu_move_post(o->map,tier,alias,&ticket);
-        if(rc)return rc;
+        model->move_item=(struct mos_move_item){.group=&o->group,.key=0,.target=o->resident};
+        struct mos_residency *target=&model->move_item.target;
+        target->flags=tier?MOS_MEMORY_GPU:MOS_MEMORY_RAM;
+        target->gpu_va=tier?o->va:0;target->ram_gpu_va=tier?0:o->va;target->cpu=0;
+        int rc=mos_move_begin(&model->move_op,&model->move_item,1);if(rc)return rc;
+        rc=mos_role_gpu_move_post(o->map,tier,alias,&ticket);
+        if(rc){mos_move_finish(&model->move_op,rc);return rc;}
         o->map=ticket;
         model->move_alias=alias;model->move_ticket=ticket;model->move_stage=1;
         model->move_index=i;model->move_tier=tier;
@@ -217,7 +222,7 @@ static int source_move_poll(struct source_instance *model) {
         rc=mos_role_gpu_poll(model->move_ticket);if(rc!=1)return rc;
         rc=mos_role_object_location(o->id,&o->physical,&o->bytes,&o->tier);if(rc)return rc;
         if(o->tier!=model->move_tier || o->bytes!=model->move_bytes)return -EINVAL;
-        source_residency_publish(o);
+        model->move_item.target.cpu=o->tier?0:(u64)(unsigned long)role_va(o->physical);
         rc=source_reset_stream(model);if(rc)return rc;
         rc=source_move_emit(model,o->va,guard->va+8192,4096);if(rc)return rc;
         rc=source_move_emit(model,o->va+o->bytes-4096,guard->va+12288,4096);if(rc)return rc;
@@ -237,6 +242,7 @@ static int source_move_poll(struct source_instance *model) {
             model->times[MOS_PROFILE_MOVE_NS]+=role_now_ns()-model->move_started;
             model->times[MOS_PROFILE_MOVE_BYTES]+=model->move_bytes;
         }
+        rc=mos_move_finish(&model->move_op,0);if(rc)return rc;
         model->move_stage=0;return 1;
     }
     default:return -EINVAL;

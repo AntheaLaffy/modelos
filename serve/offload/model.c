@@ -4,6 +4,7 @@
  * shared scratch, retained for later native contexts until device shutdown. */
 #include "instance.h"
 #include "model.h"
+#include "../memory/move.h"
 #include "../core/core.h"
 #include "../cpu-text/bridge.h"
 void get_random_bytes(void *,size_t);
@@ -38,6 +39,7 @@ struct joint_owner {
  u64 expert_stride,placement_cpu_ticket,placement_dma_ticket;
  u32 expert_slots,placement_phase,placement_entry,placement_slot,placement_work;
  int placement_error;
+ struct mos_move_op placement_move;struct mos_move_item placement_items[2];
  u64 arena_used,qb,channel_lease,window_lease;
  u32 trace_qmd[64],trace_count;
  u64 context_ticket,step_began,context_began;
@@ -204,7 +206,21 @@ static int expert_placement_poll(struct joint_owner *o) {
    }
   }
   if(candidate==o->instance.experts.capacity){o->placement_phase=5;return 0;}
-  o->placement_entry=candidate;o->placement_slot=chosen;o->placement_phase=1;return 0;
+  o->placement_entry=candidate;o->placement_slot=chosen;
+  struct mos_group *group=&o->instance.tier.group;
+  u32 old=o->expert_keys[chosen],count=1;
+  o->placement_items[0]=(struct mos_move_item){.group=group,.key=o->placement_key,.target=o->residency[o->placement_key]};
+  struct mos_residency *target=&o->placement_items[0].target;
+  target->flags=MOS_MEMORY_GPU;target->slot=chosen;target->gpu_va=o->expert_pool.va+o->expert_offsets[chosen];
+  target->gpu_offset=o->expert_offsets[chosen];target->gpu_allocation=o->expert_pool.id.slot;target->cpu=0;
+  if(old) {
+   o->placement_items[1]=(struct mos_move_item){.group=group,.key=old-1,.target=o->residency[old-1]};
+   target=&o->placement_items[1].target;target->flags=MOS_MEMORY_RAM;target->slot=-1;target->gpu_va=0;
+   target->cpu=(u64)(unsigned long)o->entries[candidate].ram;target->ram_gpu_va=0;
+   count++;
+  }
+  rc=mos_move_begin(&o->placement_move,o->placement_items,count);if(rc)return rc;
+  o->placement_phase=1;return 0;
  }
  case 1:case 5:case 8:
   /* The CPU may start after this owner advances to its poll phase. Keep
@@ -236,10 +252,11 @@ static int expert_placement_poll(struct joint_owner *o) {
   rc=mos_native_poll(&o->channel,o->placement_dma_ticket);if(rc!=1)return rc;
   o->placement_dma_ticket=0;
   u32 slot=o->placement_slot,old=o->expert_keys[slot];
-  if(old){struct mos_strata_residency *r=o->residency+old-1;r->flags=MOS_STRATA_RAM;r->slot=-1;r->gpu_va=0;}
+  
   struct mos_expert_entry *entry=o->entries+o->placement_entry;
   if(!old){entry->state=MOS_EXPERT_ENTRY_EMPTY;entry->age=0;entry->selected=0;}
-  expert_publish(o,slot,o->placement_key);o->placement_phase=0;return 0;
+  rc=mos_move_finish(&o->placement_move,0);if(rc)return rc;
+  o->expert_keys[slot]=o->placement_key+1;o->placement_phase=0;return 0;
  }
  default:return -EINVAL;
  }
