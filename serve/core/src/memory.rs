@@ -183,7 +183,7 @@ impl<const R: usize> RangeAllocator<R> {
     pub fn stats(&self) -> Stats { self.stats_aligned(1) }
     /// Free extents usable by an allocation with this alignment. Other
     /// accounting remains physical bytes, including unusable prefix slack.
-    pub fn stats_aligned(&self, alignment: u64) -> Stats {
+    fn stats_aligned(&self, alignment: u64) -> Stats {
         let align = |address: u64| address.checked_add(alignment - 1)
             .map(|n| n & !(alignment - 1)).unwrap_or(u64::MAX);
         let total_bytes = self.regions[..self.region_count]
@@ -1017,7 +1017,7 @@ mod tests {
     #[test]
     fn aligned_capacity_matches_actual_placement() {
         let mut memory=ObjectMemory::<8,8>::new(9);
-        memory.add_ram(Range {address:3,bytes:10000}).unwrap();
+        memory.add_range(Tier::Ram,Range {address:3,bytes:10000}).unwrap();
         let capacity=memory.largest_free_aligned(Tier::Ram,4096).unwrap();
         assert_eq!(capacity,5907);
         let object=memory.allocate(Kind::Expert,Tier::Ram,capacity,4096).unwrap();
