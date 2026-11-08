@@ -2050,3 +2050,15 @@ same6 legacy test_native_protocol strict-rejection expectations; continue
 runtime suites without making those stream checks a run gate. Active wrapper
 post-joint-forward-r10, CPU/GPU core-joint-forward-{cpu,gpu}-r8. Disk floor15GB
 plus job needs now applies, not earlier40/50GB. root20%/memory admission remain.
+
+
+R10 stopped beforeGPU: CPU r8 fails old reject-expert-crc negative-boot
+expectation, because the new policy correctly reports CRC mismatch and boots
+toSERVE_READY. RealPLE mismatch0, samefreebytes. Jobdone retained asFAIL;
+ordinaryCPU fixture runs before this negative stage retained. No GPU r8
+submitted yet. Tests/image.py old corruption-rejection assertions are uefi's
+policy area; do not restore startup fingerprint failures to satisfythem.
+Proceed actualGPU r8 with existingbuild51, no redundant CPU/measurement run.
+New wrapper post-joint-forward-r11 writes its own exit marker. Lastbadd877c
+is source log-only labeling; build51 already compiles functionalreport-only
+fixtures. Required legacy test results remain honestFAILuntilmigration.
