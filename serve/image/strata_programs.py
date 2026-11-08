@@ -1,7 +1,6 @@
-"""Admit actual linked Flash-Next program objects into the canonical Image."""
+"""Bind linked GPU program objects into the canonical Image."""
 import json
 from pathlib import Path
-import re
 
 
 def prepare(config, header):
@@ -12,7 +11,7 @@ def prepare(config, header):
         return None, None
     root=Path(config['directory'])
     m=json.loads((root/'image.json').read_text())
-    if m.get('format')!='modelos-strata-program-objects-v1' or m.get('model')!='Qwen3.8-Flash-Next IQ3_S' or not re.fullmatch('[0-9a-f]{40}',m.get('producer_commit','')):
+    if m.get('format')!='modelos-strata-program-objects-v1':
         raise ValueError('Unsupported Strata program Image')
     payload=root/m['payload']
     if m['payload']!='programs.bin' or payload.is_symlink() or payload.stat().st_size!=m['payload_bytes']:
@@ -22,8 +21,8 @@ def prepare(config, header):
         raise ValueError('Empty Strata program Image')
     for b in banks:
         n=b['bytes']
-        if b.get('kind')!='program' or set(b['checked_templates'])!={'decode','prefill'} or b['source_offset']!=cursor or n<=0 or n&4095 or not b['aliases']:
-            raise ValueError('Invalid program object geometry or template versions')
+        if b.get('kind')!='program' or b['source_offset']!=cursor or n<=0 or n&4095 or not b['aliases']:
+            raise ValueError('Invalid program object geometry')
         first=len(maps)
         for a in b['aliases']:
             if a['offset']!=0 or a['bytes']!=n or a['va']<=0 or a['va']&4095 or a['va']+n>1<<47:
