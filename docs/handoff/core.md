@@ -2672,3 +2672,12 @@ ActualStepfailures nowreport originalCengine status/image/post-or-poll,
 plusownerInstance/status/stage beforeexistingquarantine. No addedrefusal,
 retry ordiagnosticmode; successfulpost/pollunchanged. PriorR29lostthis
 information; freshbuild/singleGPUretryneededtoidentifythefailingport.
+
+CurrentR35 PID2585683 unit-step-errors-r1 PASS95; rebuilding samecore/build
+thenCPU-r27 andsoleGPU-r30 full128pair+coldpark config. Endmarker
+/workspaces/core/post-joint-forward-r35.exit. R29healthscriptunusedimport
+wasfixedcd488da0: its ModuleNotFoundError happenedbeforeCUDA, noactualCUDA
+healthverdict;10devendor. No hostrecoveryactiontakenorclaimed. Current
+Cengine/ownererrorlogs37c059e8 willpreservewhichInstance/port failed.
+Top-k10/sourcegeometrygenerator andoneprovider-memoryloop48 remainknown
+engineeringwork; doafterfreshbuild/snapshot, no mixed-generationbinary.
