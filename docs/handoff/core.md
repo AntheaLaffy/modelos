@@ -2690,3 +2690,13 @@ showsunusedtools.pathsimportfailedbeforeCUDA, fixedcd488da0. Currentvendor
 Coordinator musthealth-requalify andresolve marker; core.blocked namesit.
 Then reuseCPU-qualifiedbuild66 forsoleGPU-r31 (not submitted),samefull
 128pair+coldpark scene. Runtimefunctional37c059e8; CPUframeworkceefce15.
+
+CoordinatorstockCUDAhealth-r1 PASS/vendor10de, oldr29setup markerremoved.
+SoleGPU-r31 queued fromCPU-qualifiedbuild66, nootherownGPU.
+Image roleID Tensor geometry nowprovides routeTopK toInstance/window/CPU
+dispatch, replacingtop10refusal andfixed80selected-IDstack. Caller-owned
+selectionstorage hasactualcapacity; Instance validates realrow*topKbounds.
+Providerstorage/memoryestimate useactualImage arrays. Buildproducerlayer
+coverage derivesfromcapturebindings, not48. RemainingCPU/PLEarity/facts
+stillpending; no genericarchitectureacceptanceclaim. R31binarypredates
+thisroutingmetadatachange; newunit/build/CPU/GPUchecksrequiredafterpush.

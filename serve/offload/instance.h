@@ -11,7 +11,7 @@ struct mos_strata_live_io {
  int *tokens,*steps,*positions,*commit,*output,*ids,*gpu_slots;
  float *input,*cpu_output,*ple;
  volatile mos_u32 *seq,*flag,*a,*b;
- mos_u64 shape[9],slot_bytes,ple_bytes;mos_u32 max_tokens;
+ mos_u64 shape[9],slot_bytes,ple_bytes;mos_u32 max_tokens,top_k;
 };
 struct mos_strata_instance_binding {
  struct mos_strata_live_io io;
@@ -20,6 +20,7 @@ struct mos_strata_instance_binding {
  struct mos_strata_residency *residency;mos_u64 residency_bytes;
  const struct mos_expert_layer *layers;
  struct mos_expert_entry *entries;mos_u32 entry_count,scratch_slot;
+ int *selected;mos_u32 selected_capacity;
  const struct mos_source_object *ple_source;
  struct mos_strata_dispatch_ops ops;
 };

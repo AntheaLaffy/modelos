@@ -246,7 +246,7 @@ extern "C" int mos_strata_dispatch_run(mos_strata_dispatch *runtime,mos_u32 laye
     const float *activation,const int *ids,mos_u32 tokens,mos_u32 top,float *output,
     mos_strata_dispatch_plan *plan)
 {
-    if(!runtime || mos_active_ops || !activation || !ids || !output || !tokens || tokens>8 || top!=10 ||
+    if(!runtime || mos_active_ops || !activation || !ids || !output || !tokens || tokens>sizeof(mos_strata_dispatch_job{}.activation)/sizeof(void *) || !top ||
        layer>=runtime->instance->image->layers)return -22;
     if(plan && (!plan->counts || !plan->start || !plan->dst || !plan->tok || !plan->ptr ||
        !plan->ptr2 || !plan->start2 || !plan->publish || !plan->fetch_complete ||

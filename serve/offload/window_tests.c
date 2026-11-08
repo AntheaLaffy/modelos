@@ -59,7 +59,7 @@ static struct mos_strata_window_binding binding(volatile mos_u32 *words,float *o
  static float activation;static int ids;
  return (struct mos_strata_window_binding){
   .dispatch=(void *)1,.seq=words,.flag=words+1,.a=words+2,.b=words+3,
-  .input=&activation,.ids=&ids,.output=output,.layers=48,.rows=1,.owner=output,
+  .input=&activation,.ids=&ids,.output=output,.layers=48,.rows=1,.top_k=10,.owner=output,
   .bind=bind_plan,.inputs_post=inputs_post,.inputs_poll=inputs_poll,.inputs_put=inputs_put,
   .ple_post=ple_post,.ple_poll=ple_poll};
 }

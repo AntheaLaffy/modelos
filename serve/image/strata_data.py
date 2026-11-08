@@ -229,19 +229,21 @@ def live_roles(model, aliases):
         raise ValueError('Overlapping live CPU roles')
     bindings = [p for p in image['plan_bindings'] if p['info'][0] == roles['x']['va'] and p['info'][1] == roles['ids']['va'] and p['info'][2] == roles['ymiss']['va']]
     owners = {p['info'][16] for p in bindings}
-    if len(owners) != 1 or {p['layer'] for p in bindings} != set(range(48)):
+    if len(owners) != 1 or {p['layer'] for p in bindings} != {p['layer'] for p in image['plan_bindings']}:
         raise ValueError('Live role/CPU plan owner or layer geometry differs')
     contexts = [c for c in image['window_contexts'] if c['owner'] in owners]
     shapes = {tuple(c['info'][4:13]) for c in contexts if c['info'][0] == 1 and len(c['info']) == 16}
     if len(shapes) != 1 or not contexts:
         raise ValueError('Ambiguous live QSA shape')
     shape = next(iter(shapes));max_t = roles['tok']['bytes']//4
+    top_k = roles['ids']['bytes']//(max_t*4)
     if (not 0 < max_t <= 8 or roles['tok']['bytes'] != max_t*4 or
             roles['step']['bytes'] != max_t*4*4 or roles['pos']['bytes'] != max_t*(shape[0]+shape[1]+shape[4])*4 or
             roles['commit']['bytes'] < (2+max_t)*4):
         raise ValueError('Live token/position/commit role geometry differs')
     lines = ['#define MOS_STRATA_LIVE_MAX_T %dU' % max_t,
              '#define MOS_IMAGE_EXPERT_CAPACITY %dU' % (roles['ids']['bytes']//4),
+             '#define MOS_IMAGE_ROUTE_TOP_K %dU' % top_k,
              'static const mos_u64 strata_live_shape[9]={'+','.join('%dULL'%n for n in shape)+'};',
              'enum strata_live_role {']
     lines += ['MOS_STRATA_ROLE_'+name.upper()+',' for name in names]
@@ -253,7 +255,7 @@ def live_roles(model, aliases):
     plans={tuple(p['info'][4:16]+p['info'][17:]) for p in bindings}
     if len(plans)!=1:raise ValueError('Live CPU plan requires distinct per-layer descriptors')
     plan=next(iter(plans));cap,staging_cap=plan[10],plan[9]
-    if cap!=max_t*10 or staging_cap<=0 or staging_cap>64 or plan[11] not in (1,2):
+    if cap>roles['ids']['bytes']//4 or staging_cap<=0 or staging_cap>64 or plan[11] not in (1,2):
         raise ValueError('Unsupported live CPU plan geometry')
     sizes=(16,(cap+1)*4,cap*4,cap*4,cap*8,cap*8,(cap+1)*4,staging_cap*8)
     for va,size in zip(plan[:8],sizes):

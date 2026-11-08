@@ -61,7 +61,7 @@ static int tasks(void *p,void *q,mos_u32 n,int (*fn)(void *,mos_u32)){return -1;
 struct fixture {
  struct mos_strata_instance instance;
  struct mos_strata_residency residency[48*512];struct mos_expert_entry entries[10];
- int slots[48*512],tok,step,pos,commit,out,ids[10],plan[128];
+ int slots[48*512],tok,step,pos,commit,out,ids[10],selected[10],plan[128];
  float input,output,ple[2560];mos_u32 words[4],native[2],model[2];
 };
 static struct fixture first,second;
@@ -70,8 +70,8 @@ static struct mos_strata_instance_binding binding(struct fixture *f)
  static struct mos_strata_tier_image images[]={{.layers=48,.experts=512},{.layers=3,.experts=7}};
  struct mos_strata_tier_image *image=images+(f==&second);
  static struct mos_expert_layer layers[48];static struct mos_source_object ple;
- return (struct mos_strata_instance_binding){.image=image,.residency=f->residency,.residency_bytes=sizeof(f->residency),.layers=layers,.entries=f->entries,.entry_count=10,.ple_source=&ple,
- .io={.tokens=&f->tok,.steps=&f->step,.positions=&f->pos,.commit=&f->commit,.output=&f->out,.ids=f->ids,.gpu_slots=f->slots,.input=&f->input,.cpu_output=&f->output,.ple=f->ple,.seq=f->words,.flag=f->words+1,.a=f->words+2,.b=f->words+3,.shape={[6]=4},.slot_bytes=sizeof(f->slots),.ple_bytes=sizeof(f->ple),.max_tokens=1},
+ return (struct mos_strata_instance_binding){.image=image,.residency=f->residency,.residency_bytes=sizeof(f->residency),.layers=layers,.entries=f->entries,.entry_count=10,.selected=f->selected,.selected_capacity=10,.ple_source=&ple,
+ .io={.tokens=&f->tok,.steps=&f->step,.positions=&f->pos,.commit=&f->commit,.output=&f->out,.ids=f->ids,.gpu_slots=f->slots,.input=&f->input,.cpu_output=&f->output,.ple=f->ple,.seq=f->words,.flag=f->words+1,.a=f->words+2,.b=f->words+3,.shape={[6]=4},.slot_bytes=sizeof(f->slots),.ple_bytes=sizeof(f->ple),.max_tokens=1,.top_k=10},
  .plan={.counts=f->plan,.start=f->plan,.dst=f->plan,.tok=f->plan,.ptr=(void *)f->plan,.ptr2=(void *)f->plan,.start2=f->plan,.dst2=(void *)f->plan,.staging=4096,.cache_base=8192,.cache_blob=16,.staging_cap=2,.cap=10,.pcie_mode=2},
  .ops={f,allocate,release,now,fatal,NULL,tasks,2}};
 }

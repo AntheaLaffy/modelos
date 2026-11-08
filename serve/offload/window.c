@@ -18,7 +18,7 @@ static int compute(void *opaque,mos_u32 first)
 {
  struct mos_strata_window *w=opaque;struct mos_strata_window_binding *b=&w->binding;
  int rc=first?-22:mos_strata_dispatch_run(b->dispatch,w->served,b->input,b->ids,
-     b->rows,10,b->output,&w->plan);
+     b->rows,b->top_k,b->output,&w->plan);
  w->cpu_result=rc;return rc;
 }
 static int failed(struct mos_strata_window *w,int rc)
@@ -32,7 +32,7 @@ int mos_strata_window_start(struct mos_strata_window *w,const struct mos_strata_
  if(!w||!b)return -22;
  if(w->state!=MOS_WINDOW_IDLE)return -16;
  if(!b->dispatch||!b->seq||!b->flag||!b->a||!b->b||!b->input||!b->ids||!b->output||
-    !b->layers||b->layers==~0U||!b->rows||b->rows>8||!b->bind||
+    !b->layers||b->layers==~0U||!b->rows||!b->top_k||!b->bind||
     (!!b->inputs_post!=!!b->inputs_poll)|| (!!b->inputs_post!=!!b->inputs_put)||
     (!!b->ple_post!=!!b->ple_poll))return -22;
  volatile mos_u32 *words[]={b->seq,b->flag,b->a,b->b};

@@ -60,7 +60,7 @@ static struct mos_strata_graph_binding binding(void)
  fences[1]=(struct mos_strata_graph_fence){&model_tail64,11,8};
  return (struct mos_strata_graph_binding){submissions,2,fences,2,{
   .dispatch=(void *)1,.seq=words,.flag=words+1,.a=words+2,.b=words+3,
-  .input=&data,.ids=&ids,.output=&data,.layers=48,.rows=1,.owner=&data,
+  .input=&data,.ids=&ids,.output=&data,.layers=48,.rows=1,.top_k=10,.owner=&data,
   .bind=bind,.inputs_post=inputs,.inputs_poll=ready,.inputs_put=put}};
 }
 static unsigned prepare_calls[3],commit_calls;

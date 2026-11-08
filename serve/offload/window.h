@@ -16,7 +16,7 @@ struct mos_strata_window_binding {
  const float *input;
  const int *ids;
  float *output;
- mos_u32 layers,rows;
+ mos_u32 layers,rows,top_k;
  void *owner;
  int (*bind)(void *,mos_u32,struct mos_strata_dispatch_plan *);
  int (*inputs_post)(void *,mos_u32);
