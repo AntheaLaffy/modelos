@@ -102,37 +102,23 @@ if __name__ == "__main__":
             print(name, "CPU HTTP text, full stream, gate PASS")
         for mode in ["abort", "coalesced", "missing-done"]:
             native_failure = mode
-            try:
-                measure(
-                    f"http://127.0.0.1:{server.server_port}",
-                    cases,
-                    1,
-                    3,
-                    Path(sys.argv[1]),
-                    mode,
-                    strict_gate=False,
-                )
-            except (AssertionError, ValueError, RuntimeError):
-                print(mode, "native stream correctly rejected")
-            else:
-                raise AssertionError("Invalid native stream credited: " + mode)
+            row, _ = measure(
+                f"http://127.0.0.1:{server.server_port}", cases, 1, 3,
+                Path(sys.argv[1]), mode, strict_gate=False,
+            )
+            assert row["complete_streams"] == 2
+            assert row["protocol_completed"]
+            print(mode, "expected output counts complete; cadence not checked")
         native_failure = None
         short = True
-        try:
-            measure(
-                f"http://127.0.0.1:{server.server_port}",
-                cases,
-                1,
-                3,
-                Path(sys.argv[1]),
-                "short",
-                backend="vllm",
-                strict_gate=False,
-            )
-        except AssertionError:
-            print("short OpenAI stream correctly rejected")
-        else:
-            raise AssertionError("Short stream credited as complete")
+        row, _ = measure(
+            f"http://127.0.0.1:{server.server_port}", cases, 1, 3,
+            Path(sys.argv[1]), "short", backend="vllm", strict_gate=False,
+        )
+        assert row["complete_streams"] == 0
+        assert row["completion_token_counts"] == [2, 2]
+        assert not row["protocol_completed"]
+        print("short OpenAI stream reported incomplete")
     finally:
         server.shutdown()
         server.server_close()

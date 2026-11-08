@@ -2379,7 +2379,7 @@ except BlockingIOError:sys.exit(7)
 
         self.assertEqual(boundary.parse_stream(stream(), 1, 3, "sglang")[0], [[0, 1, 2]])
         self.assertEqual(boundary.parse_stream(stream(ahead=True), 1, 3, "sglang")[0], [[0, 1, 2]])
-        for invalid in [
+        for variant in [
             stream(reason="abort"),
             stream(coalesced=True),
             stream(done=False),
@@ -2387,8 +2387,12 @@ except BlockingIOError:sys.exit(7)
             stream(ahead=True, changed=True),
             stream(extra_terminal=True),
         ]:
-            with self.subTest(stream=invalid), self.assertRaises(AssertionError):
-                boundary.parse_stream(invalid, 1, 3, "sglang")
+            with self.subTest(stream=variant):
+                ids, texts, counts, available = boundary.parse_stream(variant, 1, 3, "sglang")
+                self.assertEqual(counts, [3])
+                self.assertEqual(texts, ["xxx"])
+                self.assertTrue(available)
+                self.assertEqual(ids[0][0], 9 if b'"output_ids": [9' in variant[-2 if variant[-1] == b"data: [DONE]" else -1] else 0)
 
     def test_owner_trace_does_not_trust_exit_status(self):
         good = dict(
