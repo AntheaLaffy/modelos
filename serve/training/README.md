@@ -12,8 +12,11 @@ the compiler supplies its grid, scalar arguments and logical buffer bindings;
 the owner binds its current leased objects and allocates a separate Gradient.
 Unit97/build77/CPU/full serving GPU completed. The first native output differs
 from stock CUDA in 99.7177% of its 65,536 BF16 elements; retained operands and
-both upstream gradients match. Binding/numeric diagnosis is in progress. The
-stock export includes both normalized-output and residual-output gradients.
+both upstream gradients match. CPU reconstruction reproduces that output
+exactly when the weight-file base subtraction is omitted. The binder read an
+Image header after backing release; its file base is now retained in the
+Instance and shared with normal weight lookup. The corrected GPU run is
+pending. The stock export includes normalized-output and residual-output gradients.
 
 Current comparison policy reports numeric differences without rejecting
 completed work. Historical qualification outcomes below retain their original
