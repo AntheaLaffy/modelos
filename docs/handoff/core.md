@@ -2558,3 +2558,13 @@ This avoids treatingpolledImageunmap pending asfatalEngine::unload error:
 actualModelRAM/CPU/MMUclosure finishes throughparkStep, thenalreadyRetained
 enginecontextretires synchronously. SameSteps/tickets, no busy-errorignore
 or newlifecycleflag. Failurereportsstage/Instance/status. Hardwarepending.
+
+Engineering: movedsharedModel lifecycle scene outofruntime offload into
+tests/model_lifecycle.py; existingGPUjob hook/frozen-source list updated.
+This isthesamecompiledclient/VMframework, no copiedimplementation or new
+runner. Productionprovider/probesseparation andgenericcatalogrouting still
+remain; keepcurrentfactsboundarypartial.
+
+Clarification:8523acd1 onlyaddedmetadatafailurelog/documentation; spacing
+preventedtheplacementbranchreplace. Followupactualsourcechange nowposts
+parkStep atDrainedbeforefinalretire. Bothalreadyonmain; no unpushedwork.

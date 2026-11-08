@@ -652,7 +652,7 @@ def replay(job, config, oracle_result, cold=False):
                             result["full_native_step"] = True
                             result["boundary"] = "source-native full forward exact on retained and explicit uncaptured batch/length cases; no captured whole programs"
                         if context.get("http_scene") and not cold:
-                            from serve.offload.http_scene import execute as http_scene
+                            from tests.model_lifecycle import execute as http_scene
                             qwen_case = next(case for case in cases if case["batch"] == 1 and case["input_length"] == 128 and case["outputs"] == 128)
                             result["many_model_http"] = http_scene(vm, job, root, context["http_scene"], qwen_case)
                         if build.get("gpu_placement_steps") and not cold:

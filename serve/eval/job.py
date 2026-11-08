@@ -720,7 +720,7 @@ def enqueue(job, inputs, wait, commit):
             "serve/eval/baselines.py",
         ]
         if native_inputs.get("context", {}).get("http_scene"):
-            names += ["serve/offload/http_scene.py"]
+            names += ["tests/model_lifecycle.py"]
         if native_inputs.get("attention_inventory"):
             names += ["serve/gpu-native/attention_inventory.py"]
         if native_inputs.get("linear_check"):
