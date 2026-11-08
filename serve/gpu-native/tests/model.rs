@@ -627,28 +627,3 @@ fn exact_contiguous_hidden_view_needs_no_selection_dma() {
     assert_eq!(f.build(&[3,2], |_| Ok(())), Err(Error::Invalid));
 }
 
-#[test]
-fn fp32_partials_keep_each_b16_linear_and_reduction_adjacent() {
-    let f=forward(16,16,8);let last:Vec<_>=(0..16).collect();
-    let (mut pending,mut starts,mut finishes)=(false,0,0);
-    f.build(&last,|op| {
-        if let Op::Kernel(k)=op {
-            if k.role==Role::Fp32Partial {
-                assert!(!pending);pending=true;starts+=1;
-                assert_eq!(k.grid,[16,16,1]);assert_eq!(k.block,[128,1,1]);
-                assert_eq!(k.shared,10240);assert_eq!(k.parameters.len(),56);
-                assert_eq!(word(k.parameters,24),16);assert_eq!(word(k.parameters,28),1024);
-                assert!(matches!(word(k.parameters,32),2048|3072));
-                assert_eq!(wide(k.parameters,16),f.partial);
-                assert!(k.parameters[36..].iter().all(|x|*x==0));
-            } else if k.role==Role::Fp32Reduce {
-                assert!(pending);pending=false;finishes+=1;
-                assert_eq!(wide(k.parameters,0),f.partial);assert_eq!(wide(k.parameters,8),f.hidden);
-                assert_eq!(word(k.parameters,16),16384);assert_eq!(k.grid,[64,1,1]);
-                assert_eq!(k.shared,0);assert!(k.parameters[20..].iter().all(|x|*x==0));
-            } else {assert!(!pending);}
-        }
-        Ok(())
-    }).unwrap();
-    assert_eq!((starts,finishes),(56,56));assert!(!pending);
-}

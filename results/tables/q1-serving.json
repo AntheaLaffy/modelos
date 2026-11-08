@@ -1649,6 +1649,432 @@
         "observed_single_cold_gate_request_ms": 449.34431795263663,
         "latency_population": null
       }
+    },
+    {
+      "id": "perfaudit-20261107-fp32-trial-128-128-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP with server text; five uninstrumented repeats; unchanged exact token/text/terminal/per-token SSE gate. B16 failed and is unqualified; not a speedup.",
+      "date": "2026-11-08T00:06:16.236305+00:00",
+      "commit": "94dbf8f5ec1dd9da3e397d7d5c9b8be7f83597ce",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 1,
+        "image_commit": "9ff87c77",
+        "trial_commit": "f943da87",
+        "qualification": true
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "exact_streams": 5,
+        "streams": 5,
+        "qualified": true,
+        "token_gate_per_repeat": [
+          "128/128",
+          "128/128",
+          "128/128",
+          "128/128",
+          "128/128"
+        ],
+        "latency_population": "five complete requests; initial promotion remains in population",
+        "latency_ms_median": 185.76971499715,
+        "latency_ms_min": 185.67967601120472,
+        "latency_ms_max": 319.6856619906612,
+        "latency_ms_samples": [
+          319.6856619906612,
+          185.75837998650968,
+          185.67967601120472,
+          185.7996400212869,
+          185.76971499715
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261107-fp32-trial-128-128-B4",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP with server text; five uninstrumented repeats; unchanged exact token/text/terminal/per-token SSE gate. B16 failed and is unqualified; not a speedup.",
+      "date": "2026-11-08T00:06:16.236305+00:00",
+      "commit": "94dbf8f5ec1dd9da3e397d7d5c9b8be7f83597ce",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 4,
+        "image_commit": "9ff87c77",
+        "trial_commit": "f943da87",
+        "qualification": true
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "exact_streams": 20,
+        "streams": 20,
+        "qualified": true,
+        "token_gate_per_repeat": [
+          "512/512",
+          "512/512",
+          "512/512",
+          "512/512",
+          "512/512"
+        ],
+        "latency_population": "five complete requests; initial promotion remains in population",
+        "latency_ms_median": 237.8164650290273,
+        "latency_ms_min": 237.64147999463603,
+        "latency_ms_max": 238.11514000408351,
+        "latency_ms_samples": [
+          238.11514000408351,
+          237.77999897720292,
+          237.8164650290273,
+          238.11116896104068,
+          237.64147999463603
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261107-fp32-trial-128-128-B16",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP with server text; five uninstrumented repeats; unchanged exact token/text/terminal/per-token SSE gate. B16 failed and is unqualified; not a speedup.",
+      "date": "2026-11-08T00:06:16.236305+00:00",
+      "commit": "94dbf8f5ec1dd9da3e397d7d5c9b8be7f83597ce",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 16,
+        "image_commit": "9ff87c77",
+        "trial_commit": "f943da87",
+        "qualification": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "exact_streams": 35,
+        "streams": 80,
+        "qualified": false,
+        "token_gate_per_repeat": [
+          "1259/2048",
+          "1259/2048",
+          "1259/2048",
+          "1259/2048",
+          "1259/2048"
+        ],
+        "latency_population": "five complete requests; initial promotion remains in population",
+        "observed_unqualified_latency_ms_median": 240.09872000897303,
+        "observed_unqualified_latency_ms_min": 240.01646600663662,
+        "observed_unqualified_latency_ms_max": 241.08145496575162,
+        "observed_unqualified_latency_ms_samples": [
+          241.08145496575162,
+          240.01646600663662,
+          240.08818401489407,
+          240.09872000897303,
+          240.22280203644186
+        ],
+        "first_divergence_zero_based": 7,
+        "withdrawn": true
+      }
+    },
+    {
+      "id": "perfaudit-20261107-fp32-trial-128-128-B32",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP with server text; five uninstrumented repeats; unchanged exact token/text/terminal/per-token SSE gate. B16 failed and is unqualified; not a speedup.",
+      "date": "2026-11-08T00:06:16.236305+00:00",
+      "commit": "94dbf8f5ec1dd9da3e397d7d5c9b8be7f83597ce",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 32,
+        "image_commit": "9ff87c77",
+        "trial_commit": "f943da87",
+        "qualification": true
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "exact_streams": 160,
+        "streams": 160,
+        "qualified": true,
+        "token_gate_per_repeat": [
+          "4096/4096",
+          "4096/4096",
+          "4096/4096",
+          "4096/4096",
+          "4096/4096"
+        ],
+        "latency_population": "five complete requests; initial promotion remains in population",
+        "latency_ms_median": 294.6465539862402,
+        "latency_ms_min": 294.3495099898428,
+        "latency_ms_max": 295.44042999623343,
+        "latency_ms_samples": [
+          295.44042999623343,
+          294.4852799992077,
+          294.6633319952525,
+          294.6465539862402,
+          294.3495099898428
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261107-fp32-trial-128-128-B64",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP with server text; five uninstrumented repeats; unchanged exact token/text/terminal/per-token SSE gate. B16 failed and is unqualified; not a speedup.",
+      "date": "2026-11-08T00:06:16.236305+00:00",
+      "commit": "94dbf8f5ec1dd9da3e397d7d5c9b8be7f83597ce",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 64,
+        "image_commit": "9ff87c77",
+        "trial_commit": "f943da87",
+        "qualification": true
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "exact_streams": 320,
+        "streams": 320,
+        "qualified": true,
+        "token_gate_per_repeat": [
+          "8192/8192",
+          "8192/8192",
+          "8192/8192",
+          "8192/8192",
+          "8192/8192"
+        ],
+        "latency_population": "five complete requests; initial promotion remains in population",
+        "latency_ms_median": 388.59048997983336,
+        "latency_ms_min": 386.65244402363896,
+        "latency_ms_max": 389.78097698418424,
+        "latency_ms_samples": [
+          388.59048997983336,
+          386.9305709959008,
+          389.78097698418424,
+          386.65244402363896,
+          388.95972399041057
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261107-fp32-trial-64-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP with server text; five uninstrumented repeats; unchanged exact token/text/terminal/per-token SSE gate. B16 failed and is unqualified; not a speedup.",
+      "date": "2026-11-08T00:06:16.236305+00:00",
+      "commit": "94dbf8f5ec1dd9da3e397d7d5c9b8be7f83597ce",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "input_tokens": 64,
+        "output_tokens": 1,
+        "batch": 1,
+        "image_commit": "9ff87c77",
+        "trial_commit": "f943da87",
+        "qualification": true
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "exact_streams": 5,
+        "streams": 5,
+        "qualified": true,
+        "token_gate_per_repeat": [
+          "1/1",
+          "1/1",
+          "1/1",
+          "1/1",
+          "1/1"
+        ],
+        "latency_population": "five complete requests; initial promotion remains in population",
+        "latency_ms_median": 2.4207799579016864,
+        "latency_ms_min": 2.371951995883137,
+        "latency_ms_max": 2.7521380106918514,
+        "latency_ms_samples": [
+          2.7521380106918514,
+          2.371951995883137,
+          2.4161619949154556,
+          2.4207799579016864,
+          2.5194670306518674
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261107-fp32-trial-512-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP with server text; five uninstrumented repeats; unchanged exact token/text/terminal/per-token SSE gate. B16 failed and is unqualified; not a speedup.",
+      "date": "2026-11-08T00:06:16.236305+00:00",
+      "commit": "94dbf8f5ec1dd9da3e397d7d5c9b8be7f83597ce",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "input_tokens": 512,
+        "output_tokens": 1,
+        "batch": 1,
+        "image_commit": "9ff87c77",
+        "trial_commit": "f943da87",
+        "qualification": true
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "exact_streams": 5,
+        "streams": 5,
+        "qualified": true,
+        "token_gate_per_repeat": [
+          "1/1",
+          "1/1",
+          "1/1",
+          "1/1",
+          "1/1"
+        ],
+        "latency_population": "five complete requests; initial promotion remains in population",
+        "latency_ms_median": 5.916566995438188,
+        "latency_ms_min": 5.901384982280433,
+        "latency_ms_max": 6.36321195634082,
+        "latency_ms_samples": [
+          6.36321195634082,
+          5.904205027036369,
+          6.0864799888804555,
+          5.901384982280433,
+          5.916566995438188
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261107-fp32-trial-1024-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP with server text; five uninstrumented repeats; unchanged exact token/text/terminal/per-token SSE gate. B16 failed and is unqualified; not a speedup.",
+      "date": "2026-11-08T00:06:16.236305+00:00",
+      "commit": "94dbf8f5ec1dd9da3e397d7d5c9b8be7f83597ce",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "input_tokens": 1024,
+        "output_tokens": 1,
+        "batch": 1,
+        "image_commit": "9ff87c77",
+        "trial_commit": "f943da87",
+        "qualification": true
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "exact_streams": 5,
+        "streams": 5,
+        "qualified": true,
+        "token_gate_per_repeat": [
+          "1/1",
+          "1/1",
+          "1/1",
+          "1/1",
+          "1/1"
+        ],
+        "latency_population": "five complete requests; initial promotion remains in population",
+        "latency_ms_median": 9.786398033611476,
+        "latency_ms_min": 9.736735024489462,
+        "latency_ms_max": 10.149383975658566,
+        "latency_ms_samples": [
+          10.149383975658566,
+          9.736735024489462,
+          9.786398033611476,
+          9.808418981265277,
+          9.782324021216482
+        ]
+      }
     }
   ],
   "notes": [

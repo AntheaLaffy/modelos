@@ -352,7 +352,6 @@ pub fn linear_recipe(m: u32, n: u32, k: u32, down_hint: u32) -> Result<(Role, u3
     if m == 1 {
         return Ok((Gemv, 1, false));
     }
-    if m==16 && (kind==1 || kind==3) {return Ok((Fp32Partial,16,false));}
     if m <= 16 {
         let splits = if kind == 3 {
             if m == 3 {
@@ -477,13 +476,6 @@ fn gemm(
     sink: &mut impl FnMut(Op<'_>) -> Result<()>,
 ) -> Result<()> {
     let (role, splits, serial) = linear_recipe(rows, n, k, down_hint)?;
-    if role == Role::Fp32Partial {
-        let p = crate::precision::Matrix {rows,columns:n,inner:k,input,weight,
-            output,partial}.build()?;
-        emit(Role::Fp32Partial,&p.partial,p.grid,[128,1,1],crate::precision::SHARED,sink)?;
-        emit(Role::Fp32Reduce,&p.reduction,p.reduction_grid,[128,1,1],0,sink)?;
-        return Ok(());
-    }
     if role == Role::Gemv {
         let l = Gemv {
             columns: n,
