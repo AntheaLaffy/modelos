@@ -35,7 +35,12 @@ under the canonical jobs directory, producer93c577d0.
 The resulting native Image completes build80 and CPU. GPU retry2 stopped
 before enqueue/guest: an empty config selected the default capability freezer
 without its client environment. Retry3 uses the existing training-reference
-configuration with this Image; native execution remains pending. Earlier
+configuration with this Image and completes the GPU suite:131,072 BF16 output
+Gradient elements equal stock CUDA/eager, with exact upstream input, zero
+maximum absolute error, and compute/readback/MMU fences. Serving completes
+33,288 tokens with zero mismatch. Raw:
+`/workspaces/modelos/jobs/uefi-training-native-output-gpu-r3/modelos/training-output-gradient.json`,
+frameworkb5f89532. Attention inner backward is next. Earlier
 preparation retry1 stopped on the emitter return interface, now fixed. An
 intermediate role-table declaration was corrected and unit97 passed.
 
