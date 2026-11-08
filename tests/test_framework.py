@@ -1645,7 +1645,7 @@ except BlockingIOError:sys.exit(7)
             self.assertFalse(result["pass_"])
 
     def test_driver_templates_share_one_source_without_model_alias_overlap(self):
-        from serve.image.strata_data import prepare
+        from serve.image.strata_data import prepare, live_roles
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);(root/"raw.bin").write_bytes(b"R"*128)
             (root/"pack.bin").write_bytes(b"P"*100);(root/"catalog.bin").write_bytes(b"catalog")
@@ -1680,7 +1680,13 @@ except BlockingIOError:sys.exit(7)
             self.assertEqual(payload.read_bytes(),b"R"*128+b"D"*4096+b"P"*4096)
             self.assertEqual(report["model_raw_bytes"],128);self.assertEqual(report["raw_bytes"],8320)
             self.assertEqual(report["controls"]["bindings"],dict(decode=1,prefill=1))
-            self.assertEqual(len(report["live_roles"]["roles"]),18);self.assertEqual(report["live_roles"]["max_t"],1)
+            self.assertNotIn("live_roles",report) # data-only restoration has no graph dependency
+            role_lines,roles=live_roles(model,[(0,0x700000000000,4096)])
+            self.assertEqual(len(roles["roles"]),18);self.assertEqual(roles["max_t"],1)
+            self.assertIn("#define MOS_STRATA_LIVE_MAX_T 1U",role_lines)
+            with self.assertRaisesRegex(ValueError,"unique admitted Tensor view"):
+                live_roles(model,[])
+
             header=(root/"data.h").read_text();self.assertIn("strata_control_decode_source",header);self.assertIn("strata_control_prefill_source",header)
             driver["templates"][0]["constant_buffers"][0]["va"]+=64;control_manifest.write_text(json.dumps(driver))
             with self.assertRaisesRegex(ValueError,"Unbound driver"):
