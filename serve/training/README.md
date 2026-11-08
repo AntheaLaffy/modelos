@@ -84,6 +84,28 @@ the actual export; complete attention/backbone backward, optimizer and loss
 curve remain pending.
 
 
+Attention build81 and CPU complete. Submission retry2 then stopped before
+queue/guest on the missing `payload` path in its new configuration branch;
+8f921a0c fixes that interface and freezes the Image before native operands
+exist. Retry3 runs the existing Image through the GPU queue.
+
+Image-authored derivatives now carry every launch and temporary-storage
+extent. The owner allocates one Gradient and its workspace per derivative,
+binds dependencies to current objects, and retires both after fences. Extra
+kernel roles come from generated Image data. Parameter bytes and offsets are
+read from the actual compiler ELF, including ABI padding; no layout is guessed.
+Unit100 passes at the recorded unit commit, including generated descriptors
+compiled against the real C headers. Initializer numeric contents and Adam
+counter differences are observations; linked/file read bounds stay.
+
+`/workspaces/uefi/native-attention-validation-r1.sh` waits for the active stock
+attention export, then imports every compiled module and runs native
+build/CPU/GPU sequentially. At most one lane GPU job is queued at a time.
+Neither a stock attention export nor native attention-inner execution has
+completed yet. Full backbone, native optimizer and the loss curve remain
+pending.
+
+
 Current comparison policy reports numeric differences without rejecting
 completed work. Historical qualification outcomes below retain their original
 labels. None establishes the complete native training curve.
