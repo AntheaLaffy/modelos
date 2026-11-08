@@ -283,6 +283,81 @@ def prepare_graphs(run, disk, output):
     (output/'image.json').write_text(json.dumps(result,indent=2)+'\n');return result
 
 
+def prepare_live_bindings(graphs, kernel_object, output):
+    """Admit a live GPU residency view from the complete production ABI.
+
+    Derive the nine arguments from the source CUDA ELF, match every host
+    output role and geometry, then match ALL512 slots to the independent
+    per-layer placement record. Never infer a table from integer patterns.
+    This establishes typed data bindings, not runtime SASS code identity.
+    """
+    import struct
+    graphs, kernel_object, output = Path(graphs), Path(kernel_object), Path(output)
+    if output.exists() or not output.is_absolute() or not output.resolve().is_relative_to('/workspaces') or output.resolve().is_relative_to(ROOT):
+        raise ValueError('Use a new live binding input directory under /workspaces')
+    m=json.loads((graphs/'image.json').read_text())
+    if m.get('format')!='modelos-strata-graph-inputs-v1' or m['payload']!='graphs.bin':
+        raise ValueError('Live bindings require actual admitted graphs')
+    inventory=module('live_binding_elf',ROOT/'serve/kernels/inventory.py')
+    host,_=inventory.elf_sections(kernel_object)
+    fatbin=host['.nv_fatbin']['data'];at=fatbin.find(b'\x7fELF')
+    if at<0:raise ValueError('Source object has no uncompressed CUDA ELF')
+    output.mkdir(parents=True);cubin=output/'source-kernel.cubin';cubin.write_bytes(fatbin[at:])
+    sections,_=inventory.elf_sections(cubin)
+    names=[name[6:] for name in sections if name.startswith('.text.') and 'doorbell_publish_res_kernel' in name]
+    if len(names)!=1:raise ValueError('Ambiguous production doorbell source ABI')
+    kernel=names[0];layout=inventory.parameter_layout(sections,kernel)
+    if [p[0] for p in layout]!=list(range(9)) or [p[2] for p in layout]!=[8,8,8,4,4,4,8,8,8]:
+        raise ValueError('Unrecognized nine-argument doorbell ABI')
+    argument_bytes=max(offset+size for _,offset,size in layout)
+    run=Path(m['source_run']);image=json.loads((run/'capture/image.json').read_text())
+    plan=json.loads((run/'capture/native-plan.json').read_text());roles={}
+    for r in image['host_roles']:
+        if r['name'].startswith('src/core/verify.cpp:'):
+            name=r['name'].split(':')[-1]
+            if name in roles:raise ValueError('Ambiguous live host role')
+            roles[name]=r['cpu']
+    outputs=tuple(roles[name] for name in ('h_x_','h_ids_','h_seq_'))
+    slots_to_layer={tuple(e['slot'] for e in layer['experts']):i for i,layer in enumerate(plan['tier_map'])}
+    if len(slots_to_layer)!=48 or any(len(slots)!=512 for slots in slots_to_layer):
+        raise ValueError('Placement record needs48 unique512-expert layers')
+    reader=module('live_binding_reader',ROOT/'serve/core/strata-image-reader.py')
+    templates=[];bases=set();programs=set();bindings=set()
+    with (graphs/'graphs.bin').open('rb') as source:
+        for t in m['templates']:
+            found=[];cb_seen=set();source.seek(t['qmd_offset'])
+            descriptors=[struct.unpack('<Q96I',source.read(392)) for _ in range(t['qmds'])]
+            with reader.ImageReader(run,t['before'],disk=m['source_pack']) as pre,reader.ImageReader(run,t['after'],disk=m['source_pack']) as post:
+                for qmd,*words in descriptors:
+                    q=int.from_bytes(struct.pack('<96I',*words),'little');bits=lambda hi,lo:(q>>lo)&((1<<(hi-lo+1))-1)
+                    if not bits(1856,1856):continue
+                    va=(bits(1375,1344)|(bits(1394,1376)<<32))<<6;size=bits(1407,1395)<<4
+                    if (va,size) in cb_seen:continue
+                    cb_seen.add((va,size));data=pre.gpu(va,size)
+                    for base in range(0,len(data)-argument_bytes+1,8):
+                        args=[int.from_bytes(data[base+offset:base+offset+n],'little') for _,offset,n in layout]
+                        if args[3]!=512 or args[4] not in (2560,20480) or args[5]!=args[4]//2560*10 or tuple(args[6:9])!=outputs:continue
+                        if pre.gpu(args[2],2048)!=post.gpu(args[2],2048):raise ValueError('Residency changed inside source graph')
+                        slots=struct.unpack('<512i',pre.gpu(args[2],2048));layer=slots_to_layer.get(slots)
+                        if layer is None:raise ValueError('Typed kernel residency differs from independent placement')
+                        address=args[2]-layer*2048;binding=pre.gpu_binding(address,48*2048)
+                        if binding!=post.gpu_binding(address,48*2048):raise ValueError('Residency mapping changes between checkpoints')
+                        program=(bits(1055,1024)|(bits(1076,1056)<<32))<<4
+                        bases.add(address);bindings.add(binding);programs.add(program)
+                        found.append(dict(layer=layer,qmd=qmd,program=program,cb0=va,param_base=base,rows=args[4]//2560,residency=args[2]))
+            if len(found)!=48 or {r['layer'] for r in found}!=set(range(48)) or len({r['param_base'] for r in found})!=1:
+                raise ValueError('Incomplete or ambiguous48-layer residency argument closure')
+            templates.append(dict(name=t['name'],references=sorted(found,key=lambda r:r['layer'])))
+    if {t['name'] for t in templates}!={'decode','prefill'} or len(bases)!=1 or len(bindings)!=1 or len(programs)!=1:
+        raise ValueError('Both actual graph templates must share the same typed residency')
+    allocation,offset=next(iter(bindings))
+    result=dict(format='modelos-strata-live-bindings-v1',model=m['model'],producer_commit=subprocess.check_output(['git','-C',str(ROOT),'rev-parse','HEAD'],text=True).strip(),
+        source_run=m['source_run'],source_pack=m['source_pack'],graphs=str(graphs),graph_producer_commit=m['producer_commit'],source_object=str(kernel_object),
+        source_kernel=kernel,parameter_layout=layout,residency=dict(va=next(iter(bases)),bytes=48*2048,layers=48,experts=512,allocation=allocation,offset=offset),templates=templates,
+        boundary='Complete typed nine-argument, host-role and48x512 slot-table closure on both original templates; NO SASS code identity, placement mutation, GPU execution or full Flash forward proof')
+    (output/'image.json').write_text(json.dumps(result,indent=2)+'\n');return result
+
+
 if __name__ == '__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--run',type=Path,required=True)
