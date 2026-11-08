@@ -25,6 +25,7 @@ static int source_compute_post(struct source_instance *model) {
      * Step would perturb the device interval used to explain the gap. The
      * remaining Steps retain only the existing final timestamp release. */
     model->profile_roles=model->profile_step && !model->role_steps && !model->role_invalid;
+    if(model->profile_roles)model->profile_rows=model->forward.rows;
     u64 begin=model->profile_step?role_now_ns():0;
     int rc=source_reset_stream(model);if(rc)return rc;
     struct mos_native_forward forward;
@@ -77,7 +78,7 @@ static int source_compute_post(struct source_instance *model) {
     rc=source_upload_frames(model);if(rc){model->ops=0;return rc;}
     if(begin)model->times[4]+=role_now_ns()-begin;
     rc=source_post(model);
-    if(!rc)pr_info("M6_NATIVE_STEP_POST phase=%u rows=%u requests=%u kernels=%u ops=%u words=%u release=%u compiled_reuse=%u\n",
+    if(!rc && !reused)pr_info("M6_NATIVE_STEP_POST phase=%u rows=%u requests=%u kernels=%u ops=%u words=%u release=%u compiled_reuse=%u\n",
         model->forward.phase,model->forward.rows,model->count,
         model->frames_used,model->ops,model->words,model->release,reused?1U:0U);
     return rc;

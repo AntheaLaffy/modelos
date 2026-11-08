@@ -158,6 +158,7 @@ struct source_instance {
     u64 role_ns[SOURCE_PROGRAM_ROLES],role_count[SOURCE_PROGRAM_ROLES];
     u64 role_steps,role_invalid,role_tail_ns;
     bool profiling,profile_step,profile_timestamp,profile_roles;
+    u32 profile_rows;
 };
 /* The captured provider exposes one fixed KV bank set. This is a device
  * resource lease, not the mutable state of another model Instance. */
@@ -360,9 +361,9 @@ static void source_profile_control(struct source_instance *model,u32 op) {
     } else if(op==2 && model->profiling) {
         for(unsigned i=0;i<SOURCE_PROGRAM_ROLES;i++)if(model->role_count[i])
             pr_info("M6_NATIVE_ROLE_PROFILE rows=%u role=%s kernels=%llu ns=%llu valid_steps=%llu invalid_steps=%llu boundary=completion_delta_including_dependencies_and_preceding_copies\n",
-                model->forward.rows,source_roles[i],model->role_count[i],model->role_ns[i],model->role_steps,model->role_invalid);
+                model->profile_rows,source_roles[i],model->role_count[i],model->role_ns[i],model->role_steps,model->role_invalid);
         pr_info("M6_NATIVE_ROLE_TAIL rows=%u ns=%llu valid_steps=%llu invalid_steps=%llu\n",
-            model->forward.rows,model->role_tail_ns,model->role_steps,model->role_invalid);
+            model->profile_rows,model->role_tail_ns,model->role_steps,model->role_invalid);
     }
 }
 static int source_reset_stream(struct source_instance *model) {
