@@ -357,9 +357,14 @@ merged LLVM/WABT/flex/bison tools and `/workspaces/modelos/references/text-refer
 for the text oracle. Retained Strata, llama.cpp/musl and megakernel inputs live
 under `modelos/baselines`; the distinct stock and capture NVIDIA revisions live
 under `modelos/sources`. The suite's unused legacy loader branch was removed;
-ModelOS continues through its one UEFI/NVMe launch path. Migration temporarily
-retains old directories for frozen readers. Their deletion, extra old Linux
-sources/build trees and remaining legacy consumer cleanup are not yet complete.
+ModelOS continues through its one UEFI/NVMe launch path. Old dependency prefixes
+and unused Linux/kernel trees have now been retired after their frozen readers
+finished. A working-directory inventory (excluding immutable snapshots, caches
+and installed dependencies) finds one ModelOS repository and one Linux source.
+Runtime dependencies, boot records and tool payloads are retained under
+`/workspaces/modelos/`. The post-migration CPU and GPU suites completed; the GPU
+run produced 33,288 tokens with zero observed token mismatches. These are
+diagnostic serving checks, not training completion or performance claims.
 The canonical Linux source remains `/workspaces/modelos/sources/linux`; the
 canonical build is `/workspaces/modelos/build`, with at most one current build
 per lane.
