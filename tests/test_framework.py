@@ -1818,7 +1818,7 @@ except BlockingIOError:sys.exit(7)
             self.assertIn("error",cleanup);self.assertTrue(current.exists());self.assertTrue(newer.exists())
             self.assertEqual(cleanup["retained"],[str(current)])
 
-    def test_dual_path_inputs_reject_changed_programs_and_small_owner_reservation(self):
+    def test_dual_path_inputs_preserve_actual_owner_capacity_and_reject_invalid_extents(self):
         from serve.image.captured import prepare
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -1847,6 +1847,16 @@ except BlockingIOError:sys.exit(7)
             data["owner"][2] = 64 << 20
             manifest.write_text(json.dumps(data))
 
+            def compile_owner(directory, plan, parameters):
+                import struct
+                op = lambda kind, payload=b"": struct.pack("<IIQQ", kind, len(payload), 0, 0) + payload
+                plan.write_bytes(op(27) + op(29, struct.pack("<8Q", *data["owner"])) + op(0))
+                return dict(compiler="fixture")
+            with patch("serve.hw.m3.program.emit", side_effect=compile_owner):
+                _, _, report = prepare(config, target)
+            self.assertEqual(report["owner"]["vram_bytes"], 64 << 20)
+            data["owner"][2] = 0
+            manifest.write_text(json.dumps(data))
             with self.assertRaisesRegex(ValueError, "Missing real dual-path owner reservation"):
                 prepare(config, target)
 
