@@ -83,6 +83,15 @@ struct mos_strata_frame_target {
  * initialize model counters/inputs or establish the source context bindings. */
 int mos_strata_frame_prepare(const struct mos_strata_frame_source *,
  const struct mos_strata_frame_target *);
+/* Explicitly scoped MODEL counters, separate from native publication tails.
+ * Sorted unique source addresses; target extents are caller-owned mappings.
+ * The same binding updates enabled QMD releases and their exact inline GPU
+ * clear, preserving payloads, sizes, reduction/barrier controls and all other
+ * opaque bytes. Missing/overlapping/undersized bindings reject atomically. */
+struct mos_strata_counter_binding {mos_u64 source,target;mos_u32 bytes,reserved;};
+int mos_strata_frame_prepare_counters(const struct mos_strata_frame_source *,
+ const struct mos_strata_frame_target *,const struct mos_strata_counter_binding *,mos_u32);
+
 int mos_strata_graph_start(struct mos_strata_graph *,const struct mos_strata_graph_binding *);
 /* Bounded owner progress of BOTH the canonical native GPU port and CPU
  * parent/children.1 means all GPU tails AND all48 CPU windows have fenced.

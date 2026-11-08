@@ -51,9 +51,50 @@ RELOC_API int mos_strata_graph_qmds(const struct mos_strata_qmd_source *s,mos_u3
  for(mos_u32 n=0;n<count;n++)reloc_qmd(s,count,va,n,(unsigned char *)output+(mos_u64)n*512);
  return 0;
 }
-static int reloc_push(const struct mos_strata_qmd_source *s,mos_u32 count,mos_u64 va,
- const unsigned char *input,mos_u32 bytes,unsigned char *output)
+static mos_u32 counter_index(const struct mos_strata_counter_binding *b,mos_u32 count,mos_u64 va)
 {
+ mos_u32 lo=0,hi=count;while(lo<hi){mos_u32 mid=lo+(hi-lo)/2;if(b[mid].source<va)lo=mid+1;else hi=mid;}
+ return lo<count&&b[lo].source==va?lo:count;
+}
+static mos_u32 counter_control(const mos_u32 *q,unsigned k)
+{return q[9+k/2]>>(k%2*16);}
+static mos_u32 counter_span(mos_u32 control)
+{unsigned mode=(control>>1)&3;return mode==0?16:mode==1?4:mode==2?8:0;}
+static mos_u64 counter_address(const mos_u32 *q,unsigned k)
+{static const unsigned low[]={15,24,28};return q[low[k]]|((mos_u64)(q[low[k]+1]&0x1ffffffU)<<32);}
+static int counter_sources(const struct mos_strata_frame_source *s,const struct mos_strata_counter_binding *b,mos_u32 count)
+{
+ if(!b||((unsigned long)b&7)||!count)return -22;
+ for(mos_u32 n=0;n<count;n++) {
+  if(b[n].reserved||(b[n].bytes!=4&&b[n].bytes!=8&&b[n].bytes!=16)||!b[n].source||!b[n].target||
+     (b[n].source&3)||(b[n].target&(b[n].bytes-1))||b[n].source>=(1ULL<<57)-b[n].bytes||
+     b[n].target>=(1ULL<<57)-b[n].bytes||(n&&b[n-1].source>=b[n].source))return -22;
+  for(mos_u32 k=0;k<n;k++)if(b[n].target<b[k].target+b[k].bytes&&b[k].target<b[n].target+b[n].bytes)return -22;
+ }
+ for(mos_u32 n=0;n<s->qmd_count;n++)for(unsigned k=0;k<3;k++) {
+  mos_u32 control=counter_control(s->qmds[n].words,k);if(!(control&1))continue;
+  mos_u32 bytes=counter_span(control),index=counter_index(b,count,counter_address(s->qmds[n].words,k));
+  if(!bytes||index==count||b[index].bytes<bytes||(b[index].target&(bytes-1)))return -22;
+ }
+ return 0;
+}
+static void counter_qmd(void *output,const struct mos_strata_counter_binding *b,mos_u32 count)
+{
+ static const unsigned low[]={15,24,28};unsigned char *q=output;
+ for(unsigned k=0;k<3;k++) {
+  mos_u32 control=reloc_read32(q+(9+k/2)*4)>>(k%2*16);if(!(control&1))continue;
+  mos_u32 high=reloc_read32(q+(low[k]+1)*4);
+  mos_u64 old=reloc_read32(q+low[k]*4)|((mos_u64)(high&0x1ffffffU)<<32);
+  mos_u32 index=counter_index(b,count,old);
+  reloc_write32(q+low[k]*4,b[index].target);
+  reloc_write32(q+(low[k]+1)*4,(high&~0x1ffffffU)|(b[index].target>>32));
+ }
+}
+static int reloc_push(const struct mos_strata_qmd_source *s,mos_u32 count,mos_u64 va,
+ const unsigned char *input,mos_u32 bytes,unsigned char *output,
+ const struct mos_strata_counter_binding *bindings,mos_u32 binding_count)
+{
+ mos_u32 inline_hi=0,inline_lo=0,line=0,lines=0,dma=0,known=0,hi_at=0,lo_at=0,copied=0;
  for(mos_u32 at=0;at<bytes;){
   mos_u32 header=reloc_read32(input+at),op=header>>29;
   mos_u32 sub=(header>>13)&7,method=(header&0x1fff)*4,words=(header>>16)&0x1fff;
@@ -77,10 +118,30 @@ static int reloc_push(const struct mos_strata_qmd_source *s,mos_u32 count,mos_u6
     reloc_write32(output+at+4,(reloc_read32(input+at+4)&~0x1ffU)|(target>>40));
     reloc_write32(output+at+8,target>>8);
     reloc_qmd(s,count,va,index,output+at+12);
+    if(binding_count)counter_qmd(output+at+12,bindings,binding_count);
    }
   }else for(mos_u32 n=0;n<words;n++){
    mos_u32 m=method+4*(op==1?n:op==5?(n?1:0):0);
    if(sub==1&&m>=0x318&&m<=0x49c)return -22;
+   if(binding_count&&sub==1) {
+    mos_u32 value=reloc_read32(input+at+4+n*4),position=at+4+n*4;
+    if(m==0x180){line=value;known|=1;copied=0;}
+    if(m==0x184){lines=value;known|=2;}
+    if(m==0x188){inline_hi=value;hi_at=position;known|=4;copied=0;}
+    if(m==0x18c){inline_lo=value;lo_at=position;known|=8;copied=0;}
+    if(m==0x1b0){dma=value;known|=16;}
+    if(m==0x1b4) {
+     mos_u64 old=((mos_u64)(inline_hi&0x1ffffffU)<<32)|inline_lo;
+     mos_u32 index=counter_index(bindings,binding_count,old);
+     if(index!=binding_count) {
+      if(known!=31||(inline_hi&~0x1ffffffU)||lines!=1||!line||(line&3)||line>bindings[index].bytes||
+         copied>=line||!(dma&1)||(dma&2)||((dma>>4)&3)>1||((dma>>8)&3))return -22;
+      if(output){reloc_write32(output+hi_at,bindings[index].target>>32);reloc_write32(output+lo_at,bindings[index].target);}
+      copied+=4;
+     }
+    }
+   }
+
    if(sub==1&&m==0x2b4){
     mos_u32 index=reloc_index(s,count,(mos_u64)reloc_read32(input+at+4+n*4)<<8);
     if(index==count)return -22;
@@ -99,8 +160,8 @@ RELOC_API int mos_strata_graph_push(const struct mos_strata_qmd_source *s,mos_u3
  if(capacity<bytes)return -28;
  if(!reloc_disjoint(input,bytes,output,bytes)||
     !reloc_disjoint(s,(mos_u64)count*sizeof(*s),output,bytes))return -22;
- rc=reloc_push(s,count,va,input,bytes,0);if(rc)return rc;
- memcpy(output,input,bytes);return reloc_push(s,count,va,input,bytes,output);
+ rc=reloc_push(s,count,va,input,bytes,0,0,0);if(rc)return rc;
+ memcpy(output,input,bytes);return reloc_push(s,count,va,input,bytes,output,0,0);
 }
 
 /* The source's final compute REPORT_SEMAPHORE writes four words, including a
@@ -137,11 +198,12 @@ static int frame_gpu_range(mos_u64 va,mos_u64 bytes,mos_u64 alignment)
 {return va&&bytes&&!(va&(alignment-1))&&va<1ULL<<40&&bytes<=(1ULL<<40)-va;}
 static int frame_gpu_disjoint(mos_u64 a,mos_u64 an,mos_u64 b,mos_u64 bn)
 {return a+an<=b||b+bn<=a;}
-RELOC_API int mos_strata_frame_prepare(const struct mos_strata_frame_source *s,
- const struct mos_strata_frame_target *t)
+static int frame_prepare_bound(const struct mos_strata_frame_source *s,
+ const struct mos_strata_frame_target *t,const struct mos_strata_counter_binding *bindings,mos_u32 binding_count)
 {
  if(!s||!t||!s->count||!s->publications||!t->channel||!t->submissions||t->capacity<s->count)return -22;
  int rc=reloc_sources(s->qmds,s->qmd_count,t->qmd_va);if(rc)return rc;
+ if(binding_count){rc=counter_sources(s,bindings,binding_count);if(rc)return rc;}
  mos_u64 qb=(mos_u64)s->qmd_count*512,rb=(mos_u64)s->count*16,cb=0;
  for(mos_u32 n=0;n<s->count;n++) {
   const struct mos_strata_push_source *p=&s->publications[n];
@@ -156,7 +218,11 @@ RELOC_API int mos_strata_frame_prepare(const struct mos_strata_frame_source *s,
     ((unsigned long)t->submissions&7))return -22;
  const void *outputs[]={t->qmds,t->commands,t->releases,t->submissions};
  mos_u64 lengths[]={qb,cb,rb,(mos_u64)s->count*sizeof(*t->submissions)};
+ for(mos_u32 n=0;n<binding_count;n++)if(!frame_gpu_disjoint(bindings[n].target,bindings[n].bytes,t->qmd_va,qb)||
+    !frame_gpu_disjoint(bindings[n].target,bindings[n].bytes,t->command_va,cb)||
+    !frame_gpu_disjoint(bindings[n].target,bindings[n].bytes,t->release_va,rb))return -22;
  for(unsigned a=0;a<4;a++) {
+  if(binding_count&&!reloc_disjoint(bindings,(mos_u64)binding_count*sizeof(*bindings),outputs[a],lengths[a]))return -22;
   for(unsigned b=0;b<a;b++)if(!reloc_disjoint(outputs[a],lengths[a],outputs[b],lengths[b]))return -22;
   if(!reloc_disjoint(s,sizeof(*s),outputs[a],lengths[a])||
      !reloc_disjoint(t,sizeof(*t),outputs[a],lengths[a])||
@@ -166,16 +232,19 @@ RELOC_API int mos_strata_frame_prepare(const struct mos_strata_frame_source *s,
  }
  for(mos_u32 n=0;n<s->count;n++) {
   const struct mos_strata_push_source *p=&s->publications[n];
-  rc=reloc_push(s->qmds,s->qmd_count,t->qmd_va,p->push,p->bytes,0);if(rc)return rc;
+  rc=reloc_push(s->qmds,s->qmd_count,t->qmd_va,p->push,p->bytes,0,bindings,binding_count);if(rc)return rc;
   rc=graph_tail_source(p->push,p->bytes,p->completion,p->value,t->release_va+(mos_u64)n*16);if(rc)return rc;
  }
  /* Every operation below has been validated, so no partial output escapes. */
  memset(t->qmds,0,qb);memset(t->releases,0,rb);cb=0;
- for(mos_u32 n=0;n<s->qmd_count;n++)reloc_qmd(s->qmds,s->qmd_count,t->qmd_va,n,(unsigned char *)t->qmds+(mos_u64)n*512);
+ for(mos_u32 n=0;n<s->qmd_count;n++){
+  void *out=(unsigned char *)t->qmds+(mos_u64)n*512;reloc_qmd(s->qmds,s->qmd_count,t->qmd_va,n,out);
+  if(binding_count)counter_qmd(out,bindings,binding_count);
+ }
  for(mos_u32 n=0;n<s->count;n++) {
   const struct mos_strata_push_source *p=&s->publications[n];
   unsigned char *out=(unsigned char *)t->commands+cb;
-  memcpy(out,p->push,p->bytes);reloc_push(s->qmds,s->qmd_count,t->qmd_va,p->push,p->bytes,out);
+  memcpy(out,p->push,p->bytes);reloc_push(s->qmds,s->qmd_count,t->qmd_va,p->push,p->bytes,out,bindings,binding_count);
   reloc_write32(out+p->bytes-16,(t->release_va+(mos_u64)n*16)>>32);
   reloc_write32(out+p->bytes-12,t->release_va+(mos_u64)n*16);
   t->submissions[n]=(struct mos_strata_graph_submission){.channel=t->channel,
@@ -184,5 +253,11 @@ RELOC_API int mos_strata_frame_prepare(const struct mos_strata_frame_source *s,
  }
  return 0;
 }
+
+RELOC_API int mos_strata_frame_prepare(const struct mos_strata_frame_source *s,const struct mos_strata_frame_target *t)
+{return frame_prepare_bound(s,t,0,0);}
+RELOC_API int mos_strata_frame_prepare_counters(const struct mos_strata_frame_source *s,const struct mos_strata_frame_target *t,
+ const struct mos_strata_counter_binding *bindings,mos_u32 count)
+{if(!count)return -22;return frame_prepare_bound(s,t,bindings,count);}
 
 #undef RELOC_API
