@@ -1562,8 +1562,8 @@ Graph inputs now prepared at /workspaces/core/flash-graph-inputs-r2 (00ba2d24):
 1/2 independent model fences. Original channel/token/put/native completion
 bindings retained; QMD arrays8-byte aligned. Preparation rejects every driver
 write intersecting exact current engine model-owned intervals. Independent
-graph-write-ownership-r2.json findszerooverlap; prefill's3536?bytes in allocation
-289 are ADJACENT driver padding, so reuse its existing fresh Tensor backing,
+graph-write-ownership-r2.json findszerooverlap; prefill's3544B of recorded writes in allocation
+289 target ADJACENT driver padding, so reuse its existing fresh Tensor backing,
 not a second allocation. Exact recorded total is3544B across writes, not a
 new model initializer. Other journal/completion backings4,5,6,7 are full-view
 2+40+2+2MiB (source GPU VAs around8GiB); late553..568 are CPU-only4KiB views
@@ -1576,3 +1576,13 @@ GPU parameters/copy closure, live CPU routing/inputstaging, Flash tokenizer/key2
 and128/128C1 HTTP activation besideQwen0.6B remain OPEN. Source owner is already
 per-Instance; its captured-owner pointer is a fixed-device KV lease, not a
 second global model. No old branch/worktree/duplicate runner should be revived.
+
+Control R3 canonical build/final ABI and CPU PASS, raw
+/workspaces/core/control-image-build-r3.json and
+/workspaces/modelos/jobs/core-control-image-cpu-r3/done.json. Full GPU
+core-control-image-gpu-r3 submitted, only core GPU. Expected proof includes
+actual fresh data389objects plus both control templates4objects each and
+all3766/4080 CB bindings in BOTH guests, coldsource ram_reserved=0 and full
+fenced retirement. Read original native map/alloc errno and retained_pte_bytes
+if failing; full Flash graph is still NOT launched. Exact endmarker is
+/workspaces/core/post-control-image-r3.exit.
