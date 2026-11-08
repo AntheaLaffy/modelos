@@ -24,7 +24,10 @@ a=p.parse_args()
 op=gzip.open if a.trace.suffix=='.gz' else open
 with op(a.trace,'rt') as f: events=json.load(f)['traceEvents']
 gpu=[e for e in events if e.get('cat') in ('kernel','gpu_memcpy','gpu_memset') and e.get('dur',0)>0]
-assert gpu, 'No GPU activities; cannot report zero GPU time'
+if not gpu:
+    a.out.write_text(json.dumps(dict(available=False, reason='No GPU activities in this capture',
+                                    source=str(a.trace)), indent=2) + '\n')
+    raise SystemExit(0)
 begin=min(e['ts'] for e in gpu); end=max(e['ts']+e['dur'] for e in gpu)
 duration=end-begin
 api=clipped(events,('cuda_runtime','cuda_driver'),begin,end)

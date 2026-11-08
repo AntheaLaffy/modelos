@@ -86,7 +86,7 @@ class Meter:
                 'sample_first_monotonic': r[0]['t'] if r else None,
                 'sample_last_monotonic': r[-1]['t'] if r else None,
                 'nvml_gpu_util_mean_percent': sum(util) / len(util) if util else None,
-                'gpu_busy_fraction': None, 'gpu_busy_note': 'Use trace.py for kernel/memcpy interval union; NVML util is coarse',
+                'gpu_busy_fraction': None, 'gpu_busy_note': 'Use experiments/profile-analysis/trace.py for kernel/memcpy interval union; NVML util is coarse',
                 'error': self.error}
 
 def cpu_tree(pid):
