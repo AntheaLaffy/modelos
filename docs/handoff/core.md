@@ -2111,3 +2111,12 @@ Latest unit-graph-prefetch-r1 PASS on current sharedtree; uefi's00cfa15c removes
 obsolete CPU-corruption negative-fixture blocking. R12build/CPU/GPU pending;
 no extra oracle/proof gates. Earlier6strictstream/CRC failures remain their
 historical receipts, not current unresolved unit failures.
+
+
+Counter evidence clarification: bounded parse of actual decode work PB finds
+inline DATA write to MODELsource8701342396 with value5. Therefore seeing5
+proves only this initialization, NOT an executed model QMD or a completed
+intermediate graph node. Final expected6 remains absent. Raw small receipt
+/workspaces/core/model-counter-initializer-r1.json. First-kernel execution is
+still unproven. Rootprefetch candidate build52 and unit bothPASS; CPU/GPU r9
+continue in post-joint-forward-r12 with ordinary output-count policy.
