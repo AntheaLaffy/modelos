@@ -883,7 +883,8 @@ def supervise(job):
             except Exception as error:
                 r.update(pass_=False, cleanup_error=repr(error))
     from serve.image.disk import retire_superseded
-    r["image_cleanup"] = retire_superseded(Path(request["build_dir"]),finished_job=job)
+    if request.get("build_dir"):
+        r["image_cleanup"] = retire_superseded(request["build_dir"],finished_job=job)
     save(marker, r)
     return 0 if r["pass_"] else 1
 
