@@ -6,7 +6,7 @@
 struct mos_expert_layer {
  const struct mos_strata_expert_format *format;
  const struct mos_source_object *tensors[3];
- mos_u32 experts;
+ mos_u32 experts,ram_slots;
 };
 enum mos_expert_entry_state {MOS_EXPERT_ENTRY_EMPTY,MOS_EXPERT_ENTRY_PLANNED,MOS_EXPERT_ENTRY_REPLACING,MOS_EXPERT_ENTRY_OWNED,MOS_EXPERT_ENTRY_READY};
 struct mos_expert_entry {
@@ -21,7 +21,7 @@ enum mos_expert_set_state {MOS_EXPERT_SET_IDLE,MOS_EXPERT_SET_LOADING,MOS_EXPERT
 /* All metadata belongs to one Instance. The immutable layer descriptors and
  * entry storage outlive this binding. Capacity is admitted caller storage,
  * not a global model/worker count. Planned IDs occupy these same entries.
- * Entries keep real ObjectMemory Expert IDs; different Images/Instances never
+ * Entries are typed views of a Model-owned Object; different Instances never
  * share mutable cache state. No implicit eviction across a live GPU fence. */
 struct mos_expert_set {
  const struct mos_expert_layer *layers;
@@ -34,6 +34,10 @@ struct mos_expert_set {
 };
 int mos_expert_set_bind(struct mos_expert_set *,const struct mos_expert_layer *,mos_u32 layers,
  struct mos_expert_entry *,mos_u32 capacity,mos_u32 scratch_slot);
+/* Bind caller-owned, fenced RAM backing. Layer quotas pack their actual
+ * formats without a maximum-blob stride. Backing outlives clear and every
+ * CPU borrow; the Model releases its one Object only after clear completes. */
+int mos_expert_set_backing(struct mos_expert_set *,struct mos_object_id,void *,mos_u64);
 /* Owner snapshots the selected RAM expert IDs from the live route words.
  * Fully validates capacity before allocation. Empty selection is allowed.
  * Caller supplies the ready-word fence and retains its selected source view. */
@@ -47,8 +51,8 @@ int mos_expert_set_get(const struct mos_expert_set *,mos_u32 layer,mos_u32 exper
  const void **ram,mos_u64 *bytes,struct mos_object_id *object);
 int mos_expert_set_put(struct mos_expert_set *);
 /* At a caller-proven work fence: bounded one-object retirement per call.
- *0 pending,1 empty,<0 retained error. A failed free preserves its exact ID
- * for retry. Quarantined or borrowed sets cannot clear. Caller may drop the
- * binding/metadata only after1; otherwise every owning entry remains live. */
+ *0 pending,1 empty,<0 retained error. Quarantined or borrowed sets cannot
+ * clear. The caller retains the backing Object and may release it only after
+ *1; otherwise the views and every pending reader remain live. */
 int mos_expert_set_clear(struct mos_expert_set *);
 #endif

@@ -97,6 +97,7 @@ u32 mos_admission_capacity(void);
 int mos_advance(struct mos_event *event);
 int mos_submit(void);
 int mos_in_flight(void);
+int mos_request_memory_headroom(u64 out[2]);
 struct mos_ready_work {u32 prefill,decode;};
 int mos_ready_work_for(u64 instance,struct mos_ready_work *out);
 int mos_step_budget_for(u64 instance,u32 prefill_tokens,u32 prefill_batch,u32 decode_batch);

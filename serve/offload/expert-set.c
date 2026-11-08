@@ -24,6 +24,17 @@ EXPERT_SET_API int mos_expert_set_bind(struct mos_expert_set *s,const struct mos
  }
  *s=(struct mos_expert_set){.layers=layers,.layer_count=count,.entries=entries,.capacity=capacity,.slot=slot};return 0;
 }
+EXPERT_SET_API int mos_expert_set_backing(struct mos_expert_set *s,struct mos_object_id object,void *ram,mos_u64 bytes)
+{
+ if(!s||!ram||s->borrowed||s->state!=MOS_EXPERT_SET_IDLE)return -22;
+ mos_u64 at=0;mos_u32 count=0;
+ for(mos_u32 l=0;l<s->layer_count;l++)for(mos_u32 k=0;k<s->layers[l].ram_slots;k++) {
+  mos_u64 n=s->layers[l].format->blob_bytes;
+  if(count==s->capacity||at>bytes||n>bytes-at)return -28;
+  s->entries[count++]=(struct mos_expert_entry){.object=object,.ram=(unsigned char *)ram+at,.bytes=n,.layer=l};at+=n;
+ }
+ s->capacity=count;s->allocated_bytes=bytes;return 0;
+}
 EXPERT_SET_API int mos_expert_set_post(struct mos_expert_set *s,mos_u32 layer,const int *ids,mos_u32 count)
 {
  if(!s||!s->layer_count||layer>=s->layer_count||(!ids&&count))return -22;
@@ -36,7 +47,9 @@ EXPERT_SET_API int mos_expert_set_post(struct mos_expert_set *s,mos_u32 layer,co
   mos_u32 j=0;for(;j<n;j++)if(ids[j]==ids[n])break;
   if(j==n)size++;
  }
- if(size>s->capacity)return -28;
+ mos_u32 available=0;
+ for(mos_u32 n=0;n<s->capacity;n++)available+=s->entries[n].layer==layer;
+ if(size>available)return -28;
  for(mos_u32 n=0;n<s->capacity;n++)s->entries[n].selected=0;
  /* Protect every existing input before choosing a victim: a missing ID
   * early in the route must not evict a later hit in the same route. */
@@ -53,7 +66,7 @@ EXPERT_SET_API int mos_expert_set_post(struct mos_expert_set *s,mos_u32 layer,co
    mos_u32 victim=s->capacity;
    for(mos_u32 k=0;k<s->capacity;k++){
     struct mos_expert_entry *e=s->entries+k;
-    if(e->selected)continue;
+    if(e->selected||e->layer!=layer)continue;
     if(e->state==MOS_EXPERT_ENTRY_EMPTY){victim=k;break;}
     if(victim==s->capacity||s->clock-e->age>s->clock-s->entries[victim].age)victim=k;
    }
@@ -93,19 +106,13 @@ EXPERT_SET_API int mos_expert_set_poll(struct mos_expert_set *s)
  struct mos_expert_entry *e=s->entries+at;
  if(e->state==MOS_EXPERT_ENTRY_READY){s->hits++;s->cursor++;return 0;}
  if(e->state==MOS_EXPERT_ENTRY_REPLACING){
-  int rc=mos_role_object_free(e->object);if(rc)return expert_set_fail(s,rc);
-  s->allocated_bytes-=e->bytes;s->evictions++;
-  e->object=(struct mos_object_id){0};e->ram=0;e->bytes=0;e->state=MOS_EXPERT_ENTRY_PLANNED;return 0;
+  s->evictions++;e->state=MOS_EXPERT_ENTRY_PLANNED;return 0;
  }
  if(e->state!=MOS_EXPERT_ENTRY_PLANNED)return expert_set_fail(s,-5);
  const struct mos_expert_layer *l=s->layers+s->layer;
- struct mos_object_id object;int rc=mos_role_ram_alloc(2,l->format->blob_bytes,64,&object);
- if(rc)return expert_set_fail(s,rc);
- e->object=object;e->bytes=l->format->blob_bytes;e->state=MOS_EXPERT_ENTRY_OWNED;
- s->allocated_bytes+=e->bytes;
- mos_u64 physical,bytes;mos_u32 tier;
- if(mos_role_object_location(object,&physical,&bytes,&tier)||tier||bytes<l->format->blob_bytes)return expert_set_fail(s,-5);
- e->ram=role_va(physical);
+ if(!e->ram||e->bytes!=l->format->blob_bytes)return expert_set_fail(s,-28);
+ e->state=MOS_EXPERT_ENTRY_OWNED;
+ int rc;
  rc=mos_expert_input_start(&s->input,l->tensors,l->format,e->expert,s->slot,e->ram,e->bytes);
  if(rc)return expert_set_fail(s,rc);
  s->active=at+1;return 0;
@@ -133,10 +140,8 @@ EXPERT_SET_API int mos_expert_set_clear(struct mos_expert_set *s)
  if(!s||!s->layer_count)return -22;
  if(s->borrowed||s->state==MOS_EXPERT_SET_LOADING||s->state==MOS_EXPERT_SET_QUARANTINED||s->active)return -16;
  for(mos_u32 n=0;n<s->capacity;n++)if(s->entries[n].state!=MOS_EXPERT_ENTRY_EMPTY){
-  if(s->entries[n].state!=MOS_EXPERT_ENTRY_PLANNED){
-   int rc=mos_role_object_free(s->entries[n].object);if(rc)return rc;
-  }
-  s->allocated_bytes-=s->entries[n].bytes;s->entries[n]=(struct mos_expert_entry){0};return 0;
+  struct mos_expert_entry *e=s->entries+n;
+  e->state=MOS_EXPERT_ENTRY_EMPTY;e->selected=0;e->expert=0;e->age=0;return 0;
  }
  s->state=MOS_EXPERT_SET_IDLE;s->result=0;s->count=s->cursor=0;return 1;
 }

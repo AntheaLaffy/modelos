@@ -946,6 +946,10 @@ impl<E: Engine> Instance<E> {
     pub fn step_in_flight(&self) -> bool {
         self.flight.is_some()
     }
+    pub fn request_memory_headroom(&self) -> [u64; 2] {
+        let free = self.available_admissions() as u64;
+        [free * self.image.bounds.request_host, free * self.image.bounds.request_device]
+    }
     pub fn ready_work(&self) -> ReadyWork {
         let mut ready = ReadyWork::default();
         for r in self.requests.iter().flatten() {

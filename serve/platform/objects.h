@@ -50,4 +50,6 @@ u64 mos_role_object_stats(u64 bytes[15]);
 /* Free backing in the actual admitted physical pools, not a BAR/VA span. */
 u64 mos_role_memory_free_bytes(void);
 u64 mos_role_memory_free_vram_bytes(void);
+u64 mos_role_memory_largest_ram_bytes(void);
+u64 mos_role_memory_largest_vram_bytes(void);
 #endif

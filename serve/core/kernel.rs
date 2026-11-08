@@ -110,6 +110,17 @@ unsafe fn create_instance(image_key:u64,round_robin:u32)->Result<u64> {
     match result {Ok(id)=>{binding?;Ok(id)},Err(e)=>Err(e)}
 }
 #[no_mangle]
+pub unsafe extern "C" fn mos_request_memory_headroom(out:*mut u64)->i32 {
+    if out.is_null() {return -22;}
+    let mut total=[0u64;2];let mut after=0;
+    loop {
+        let info=match registry::next(after) {Ok(Some(v))=>v,Ok(None)=>break,Err(e)=>return errno::<()>(Err(e))};
+        let s=match registry::get(info.id) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
+        let free=s.request_memory_headroom();total[0]+=free[0];total[1]+=free[1];after=info.id;
+    }
+    core::ptr::copy_nonoverlapping(total.as_ptr(),out,2);0
+}
+#[no_mangle]
 pub unsafe extern "C" fn mos_instance_create(image:u64,round_robin:u32,out:*mut u64)->i32 {
     if out.is_null() {return -22;}
     out.write(0);
