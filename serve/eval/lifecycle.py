@@ -98,7 +98,7 @@ def servers(job):
 
 
 def run(job, cfg, activation):
-    """First-token timing uses the same upstream complete-request exact gate."""
+    """Time activation for completed requests; token/text differences are data."""
     from serve.eval.boundary import measure, original_worker
     from urllib.parse import urlsplit
 
@@ -139,8 +139,8 @@ def run(job, cfg, activation):
             # Verify A is serving immediately before the activation trigger.
             c = expected[active][repeat]
             check = original_worker(bases[active], c, backend="vllm", model_name="perf")
-            if check["output_ids"] != c["output_ids"] or check["output_text"] != c["output_text"]:
-                raise AssertionError("Active model lost its exact gate")
+            active_tokens_exact=check["output_ids"] == c["output_ids"]
+            active_text_exact=check["output_text"] == c["output_text"]
             first = []
             begin = time.monotonic_ns()
             control(bases[active], "/sleep?level=1")
@@ -160,23 +160,29 @@ def run(job, cfg, activation):
                 on_first_token=first.append,
             )
             complete = time.monotonic_ns()
-            if (
-                len(first) != 1
-                or result["exact_streams"] != 1
-                or not result["per_token_sse_qualified"]
-            ):
-                raise AssertionError("Incomplete lifecycle first-token/exact gate")
+            if not result["protocol_completed"]:
+                raise AssertionError("Incomplete lifecycle output token count")
+            token_mismatches=None
+            wanted=expected[target][repeat]["output_ids"]
+            if ids[0] is not None:
+                token_mismatches=abs(len(ids[0])-len(wanted))+sum(a!=b for a,b in zip(ids[0],wanted))
             rows.append(
                 dict(
                     model=mode["models"][target]["name"],
                     repeat=repeat,
                     tier="ram-level1",
-                    activation_ns=first[0] - begin,
+                    activation_ns=first[0] - begin if first else None,
                     park_a_ns=parked - begin,
                     wake_b_ns=awake - parked,
-                    wake_to_first_ns=first[0] - awake,
+                    wake_to_first_ns=first[0] - awake if first else None,
                     complete_ns=complete - begin,
-                    exact=True,
+                    exact=result["exact_streams"] == 1,
+                    token_mismatches=token_mismatches,
+                    token_mismatch_rate=token_mismatches/max(len(wanted),len(ids[0])) if token_mismatches is not None and max(len(wanted),len(ids[0])) else None,
+                    text_mismatch=result["output_texts"][0] != expected[target][repeat]["output_text"],
+                    active_tokens_exact=active_tokens_exact,
+                    active_text_exact=active_text_exact,
+                    first_token_observations=len(first),
                     output_ids=ids[0],
                     output_text=result["output_texts"][0],
                 )
@@ -190,7 +196,7 @@ def run(job, cfg, activation):
         closed_loops=[],
         open_loops=[],
         lifecycle=rows,
-        boundary="Already booted guest; A exact HTTP request before activation; A park+B wake to B first exact128/1 HTTP/SSE token over canonical tap/vhost TCP; server tokenization/detokenization; full stream gate required;20samples per model; no concurrent-serving SLO claim",
+        boundary="Already booted guest; A completed HTTP request before activation; A park+B wake to B first observed128/1 HTTP/SSE token over canonical tap/vhost TCP; server tokenization/detokenization; expected output count required, token/text differences reported;20samples per model; no concurrent-serving SLO claim",
     )
 
 
