@@ -2422,6 +2422,37 @@ except BlockingIOError:sys.exit(7)
                     witness.assert_called_once()
                     self.assertFalse(marker.exists())
 
+    def test_health_guest_reports_setup_and_cuda_errors_from_real_python(self):
+        scripts = [
+            ("import builtins\noriginal_import = builtins.__import__\n"
+             "def import_module(name, *args, **kwargs):\n"
+             "    if name == 'torch': raise ModuleNotFoundError('missing torch')\n"
+             "    return original_import(name, *args, **kwargs)\n"
+             "builtins.__import__ = import_module\n", "setup", False),
+            ("import sys, types\nmodule = types.ModuleType('torch')\n"
+             "def failed_cuda(*args, **kwargs): raise RuntimeError('CUDA call failed')\n"
+             "module.full = failed_cuda\nsys.modules['torch'] = module\n", "cuda", True),
+        ]
+        for prefix, stage, entered in scripts:
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                captured = []
+                def capture(run, script, *args, **kwargs):
+                    captured.append(script)
+                    raise health.HealthSetupError("host script inspection")
+                with patch.object(health, "initrd", side_effect=capture):
+                    with self.assertRaises(health.HealthSetupError):
+                        health.health(root)
+                python = captured[0].split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+                child = subprocess.run([sys.executable, "-I", "-c", prefix + python],
+                                       capture_output=True, text=True)
+                self.assertNotEqual(child.returncode, 0)
+                outcome = json.loads((root / "health/health.json").read_text())
+                self.assertEqual(outcome["stage"], stage)
+                self.assertFalse(outcome["pass_"])
+                self.assertEqual((root / "health/cuda-started").exists(), entered)
+                self.assertIn("Error", outcome["error"])
+
     def test_job_health_setup_errors_do_not_block_the_gpu_queue(self):
         scenarios = [
             (health.HealthSetupError("driver inputs unavailable"), 0x10DE, False),

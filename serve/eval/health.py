@@ -126,7 +126,7 @@ try:
 except Exception as error:
     report(pass_=False,stage='setup',error=repr(error))
     raise
-Path('{root}/cuda-started').write_text('stock CUDA operation entered\n')
+Path('{root}/cuda-started').touch()
 try:
     a=torch.full((32,32),2.,device='cuda');b=torch.full((32,32),3.,device='cuda');c=a@b
     torch.cuda.synchronize();assert torch.equal(c.cpu(),torch.full((32,32),192.))
@@ -160,8 +160,8 @@ PY
                     raise HealthSetupError("No CUDA operation was reached. " + detail)
                 time.sleep(0.1)
     result = json.loads((root / "health.json").read_text())
-    if result.get("stage") == "setup":
-        raise HealthSetupError("Stock health Python setup failed: " + str(result.get("error")))
+    if result.get("stage") != "cuda":
+        raise HealthSetupError("Stock health did not report a CUDA outcome: " + str(result.get("error")))
     if not result.get("pass_"):
         raise HealthFailure("Stock CUDA operation failed: " + str(result.get("error")))
     # QEMU has exited. These per-job initrds contain the same large driver files;
