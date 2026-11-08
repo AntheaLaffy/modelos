@@ -31,8 +31,11 @@ def _assemble(source, output, modules, metadata):
                 offset = align(stream.tell())
                 stream.write(bytes(offset - stream.tell()))
                 with Path(path).open("rb") as module:
-                    module.seek(source_offset)
+                    capacity = module.seek(0, 2)
                     remaining = program["bytes"]
+                    if source_offset < 0 or remaining < 0 or source_offset > capacity or remaining > capacity - source_offset:
+                        raise EOFError("Program extent exceeds source file: " + program["role"])
+                    module.seek(source_offset)
                     while remaining:
                         block = module.read(min(remaining, 1 << 20))
                         if not block:
