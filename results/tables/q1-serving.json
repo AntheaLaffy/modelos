@@ -5081,6 +5081,606 @@
         ],
         "qualified": true
       }
+    },
+    {
+      "id": "perfaudit-20261108-cosine-native-128-128-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five samples including first promotion; expected counts determine inclusion and ID/text mismatch is observational. Retained unfused/captured sessions, no interleaving rerun.",
+      "date": "2026-11-08T07:25:28.394818+00:00",
+      "commit": "5cf91700fd972e748c7b86b79a6d899934453a53",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "b84add1d",
+        "input_commit": "f8981803",
+        "image_commit": "0655c51ce03c55239c1d6478aad77031ee88c8ba",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 1,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          315.63290202757344,
+          179.1789919952862,
+          179.24669303465635,
+          179.3534960015677,
+          179.91798801813275
+        ],
+        "latency_ms_median": 179.3534960015677,
+        "latency_ms_min": 179.1789919952862,
+        "latency_ms_max": 315.63290202757344,
+        "before_latency_ms_median": 216.077453980688,
+        "before_latency_ms_min": 185.71639800211415,
+        "before_latency_ms_max": 383.58942104969174,
+        "before_delta_percent": -16.99573801087203,
+        "before_ranges_disjoint": false,
+        "prior_divergent_fusion_ms_median": 180.43163005495444,
+        "prior_divergent_ranges_overlap": true,
+        "captured_reference_id": "perfaudit-20261106-closed-main-128-128-1",
+        "captured_reference_ms_median": 170.01962001086213,
+        "gap_to_captured_percent": 5.489881691365528,
+        "streams": 5,
+        "complete_streams": 5,
+        "exact_streams": 5,
+        "stream_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-cosine-native-128-128-B4",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five samples including first promotion; expected counts determine inclusion and ID/text mismatch is observational. Retained unfused/captured sessions, no interleaving rerun.",
+      "date": "2026-11-08T07:25:28.394818+00:00",
+      "commit": "5cf91700fd972e748c7b86b79a6d899934453a53",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "b84add1d",
+        "input_commit": "f8981803",
+        "image_commit": "0655c51ce03c55239c1d6478aad77031ee88c8ba",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 4,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          197.28885003132746,
+          196.7243819963187,
+          197.13424798101187,
+          196.4993069996126,
+          196.58886099932715
+        ],
+        "latency_ms_median": 196.7243819963187,
+        "latency_ms_min": 196.4993069996126,
+        "latency_ms_max": 197.28885003132746,
+        "before_latency_ms_median": 204.65963700553402,
+        "before_latency_ms_min": 204.33560898527503,
+        "before_latency_ms_max": 205.043455993291,
+        "before_delta_percent": -3.877293600887577,
+        "before_ranges_disjoint": true,
+        "prior_divergent_fusion_ms_median": 196.9131319783628,
+        "prior_divergent_ranges_overlap": true,
+        "captured_reference_id": "perfaudit-20261106-closed-main-128-128-4",
+        "captured_reference_ms_median": 180.7641309860628,
+        "gap_to_captured_percent": 8.829324116014181,
+        "streams": 20,
+        "complete_streams": 20,
+        "exact_streams": 20,
+        "stream_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-cosine-native-128-128-B16",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five samples including first promotion; expected counts determine inclusion and ID/text mismatch is observational. Retained unfused/captured sessions, no interleaving rerun.",
+      "date": "2026-11-08T07:25:28.394818+00:00",
+      "commit": "5cf91700fd972e748c7b86b79a6d899934453a53",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "b84add1d",
+        "input_commit": "f8981803",
+        "image_commit": "0655c51ce03c55239c1d6478aad77031ee88c8ba",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 16,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          226.936660008505,
+          225.8450509980321,
+          225.5723670241423,
+          225.69036297500134,
+          225.99385998910293
+        ],
+        "latency_ms_median": 225.8450509980321,
+        "latency_ms_min": 225.5723670241423,
+        "latency_ms_max": 226.936660008505,
+        "before_latency_ms_median": 234.405766997952,
+        "before_latency_ms_min": 234.1724979924038,
+        "before_latency_ms_max": 235.49643502337858,
+        "before_delta_percent": -3.6520927405317316,
+        "before_ranges_disjoint": true,
+        "prior_divergent_fusion_ms_median": 226.21774399885908,
+        "prior_divergent_ranges_overlap": true,
+        "captured_reference_id": "perfaudit-20261106-closed-main-128-128-16",
+        "captured_reference_ms_median": 207.35760100069456,
+        "gap_to_captured_percent": 8.915732969574442,
+        "streams": 80,
+        "complete_streams": 80,
+        "exact_streams": 80,
+        "stream_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-cosine-native-128-128-B32",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five samples including first promotion; expected counts determine inclusion and ID/text mismatch is observational. Retained unfused/captured sessions, no interleaving rerun.",
+      "date": "2026-11-08T07:25:28.394818+00:00",
+      "commit": "5cf91700fd972e748c7b86b79a6d899934453a53",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "b84add1d",
+        "input_commit": "f8981803",
+        "image_commit": "0655c51ce03c55239c1d6478aad77031ee88c8ba",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 32,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          286.5770799689926,
+          285.7273979461752,
+          285.49748397199437,
+          285.98851297283545,
+          285.61887197429314
+        ],
+        "latency_ms_median": 285.7273979461752,
+        "latency_ms_min": 285.49748397199437,
+        "latency_ms_max": 286.5770799689926,
+        "before_latency_ms_median": 294.496206974145,
+        "before_latency_ms_min": 294.01001799851656,
+        "before_latency_ms_max": 295.2703780028969,
+        "before_delta_percent": -2.9775626375859177,
+        "before_ranges_disjoint": true,
+        "prior_divergent_fusion_ms_median": 286.1469910130836,
+        "prior_divergent_ranges_overlap": true,
+        "captured_reference_id": "perfaudit-20261106-closed-main-128-128-32",
+        "captured_reference_ms_median": 264.46674001635984,
+        "gap_to_captured_percent": 8.03906681365687,
+        "streams": 160,
+        "complete_streams": 160,
+        "exact_streams": 160,
+        "stream_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-cosine-native-128-128-B64",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five samples including first promotion; expected counts determine inclusion and ID/text mismatch is observational. Retained unfused/captured sessions, no interleaving rerun.",
+      "date": "2026-11-08T07:25:28.394818+00:00",
+      "commit": "5cf91700fd972e748c7b86b79a6d899934453a53",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "b84add1d",
+        "input_commit": "f8981803",
+        "image_commit": "0655c51ce03c55239c1d6478aad77031ee88c8ba",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 64,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          379.9021799932234,
+          377.16522702248767,
+          376.9856109865941,
+          388.2764320005663,
+          376.7975089722313
+        ],
+        "latency_ms_median": 377.16522702248767,
+        "latency_ms_min": 376.7975089722313,
+        "latency_ms_max": 388.2764320005663,
+        "before_latency_ms_median": 388.28477304195985,
+        "before_latency_ms_min": 386.51616603601724,
+        "before_latency_ms_max": 390.3048220090568,
+        "before_delta_percent": -2.863760515859981,
+        "before_ranges_disjoint": false,
+        "prior_divergent_fusion_ms_median": 377.70435895072296,
+        "prior_divergent_ranges_overlap": true,
+        "captured_reference_id": "perfaudit-20261106-closed-main-128-128-64",
+        "captured_reference_ms_median": 352.9937559796963,
+        "gap_to_captured_percent": 6.847563344486374,
+        "streams": 320,
+        "complete_streams": 320,
+        "exact_streams": 320,
+        "stream_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-cosine-native-64-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five samples including first promotion; expected counts determine inclusion and ID/text mismatch is observational. Retained unfused/captured sessions, no interleaving rerun.",
+      "date": "2026-11-08T07:25:28.394818+00:00",
+      "commit": "5cf91700fd972e748c7b86b79a6d899934453a53",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "b84add1d",
+        "input_commit": "f8981803",
+        "image_commit": "0655c51ce03c55239c1d6478aad77031ee88c8ba",
+        "input_tokens": 64,
+        "output_tokens": 1,
+        "batch": 1,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          2.8493269928731024,
+          2.4078949936665595,
+          2.355565025936812,
+          2.3301829933188856,
+          2.432271954603493
+        ],
+        "latency_ms_median": 2.4078949936665595,
+        "latency_ms_min": 2.3301829933188856,
+        "latency_ms_max": 2.8493269928731024,
+        "before_latency_ms_median": 2.3879489745013416,
+        "before_latency_ms_min": 2.353504009079188,
+        "before_latency_ms_max": 4.5033509959466755,
+        "before_delta_percent": 0.8352782818310978,
+        "before_ranges_disjoint": false,
+        "prior_divergent_fusion_ms_median": 2.35320400679484,
+        "prior_divergent_ranges_overlap": true,
+        "captured_reference_id": "perfaudit-20261106-closed-main-64-1-1",
+        "captured_reference_ms_median": 2.2799180005677044,
+        "gap_to_captured_percent": 5.613227890958727,
+        "streams": 5,
+        "complete_streams": 5,
+        "exact_streams": 5,
+        "stream_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-cosine-native-512-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five samples including first promotion; expected counts determine inclusion and ID/text mismatch is observational. Retained unfused/captured sessions, no interleaving rerun.",
+      "date": "2026-11-08T07:25:28.394818+00:00",
+      "commit": "5cf91700fd972e748c7b86b79a6d899934453a53",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "b84add1d",
+        "input_commit": "f8981803",
+        "image_commit": "0655c51ce03c55239c1d6478aad77031ee88c8ba",
+        "input_tokens": 512,
+        "output_tokens": 1,
+        "batch": 1,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          9.775885031558573,
+          5.969150981400162,
+          5.539587000384927,
+          5.518455000128597,
+          5.714652012102306
+        ],
+        "latency_ms_median": 5.714652012102306,
+        "latency_ms_min": 5.518455000128597,
+        "latency_ms_max": 9.775885031558573,
+        "before_latency_ms_median": 5.894789996091276,
+        "before_latency_ms_min": 5.645853001624346,
+        "before_latency_ms_max": 9.712005965411663,
+        "before_delta_percent": -3.0558846728792166,
+        "before_ranges_disjoint": false,
+        "prior_divergent_fusion_ms_median": 5.548315006308258,
+        "prior_divergent_ranges_overlap": true,
+        "captured_reference_id": "perfaudit-20261106-closed-main-512-1-1",
+        "captured_reference_ms_median": 5.031843000324443,
+        "gap_to_captured_percent": 13.56975986201947,
+        "streams": 5,
+        "complete_streams": 5,
+        "exact_streams": 5,
+        "stream_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-cosine-native-1024-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five samples including first promotion; expected counts determine inclusion and ID/text mismatch is observational. Retained unfused/captured sessions, no interleaving rerun.",
+      "date": "2026-11-08T07:25:28.394818+00:00",
+      "commit": "5cf91700fd972e748c7b86b79a6d899934453a53",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "b84add1d",
+        "input_commit": "f8981803",
+        "image_commit": "0655c51ce03c55239c1d6478aad77031ee88c8ba",
+        "input_tokens": 1024,
+        "output_tokens": 1,
+        "batch": 1,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-cosine-native-pair-perf-20261108-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          10.35432197386399,
+          9.64607804780826,
+          9.69782000174746,
+          9.795871039386839,
+          9.62499703746289
+        ],
+        "latency_ms_median": 9.69782000174746,
+        "latency_ms_min": 9.62499703746289,
+        "latency_ms_max": 10.35432197386399,
+        "before_latency_ms_median": 9.79849899886176,
+        "before_latency_ms_min": 9.70734201837331,
+        "before_latency_ms_max": 10.635012993589044,
+        "before_delta_percent": -1.0274940797156407,
+        "before_ranges_disjoint": false,
+        "prior_divergent_fusion_ms_median": 9.720565984025598,
+        "prior_divergent_ranges_overlap": true,
+        "captured_reference_id": "perfaudit-20261106-closed-main-1024-1-1",
+        "captured_reference_ms_median": 9.104855998884887,
+        "gap_to_captured_percent": 6.512612642475579,
+        "streams": 5,
+        "complete_streams": 5,
+        "exact_streams": 5,
+        "stream_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
     }
   ],
   "notes": [
