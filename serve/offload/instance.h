@@ -1,0 +1,61 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef MODELOS_STRATA_INSTANCE_H
+#define MODELOS_STRATA_INSTANCE_H
+#include "graph.h"
+#include "expert-set.h"
+#include "ple-input.h"
+/* These are this Instance's admitted READY Tensor views. The caller owns all
+ * mappings/programs/control templates and channel through the MODEL fence. */
+struct mos_strata_live_io {
+ int *tokens,*steps,*positions,*commit,*output,*ids,*gpu_slots;
+ float *input,*cpu_output,*ple;
+ volatile mos_u32 *seq,*flag,*a,*b;
+ mos_u64 shape[9],slot_bytes,ple_bytes;mos_u32 max_tokens;
+};
+struct mos_strata_instance_binding {
+ struct mos_strata_live_io io;
+ struct mos_strata_dispatch_plan plan;
+ const struct mos_strata_tier_image *image;
+ struct mos_strata_residency *residency;mos_u64 residency_bytes;
+ const struct mos_expert_layer *layers;
+ struct mos_expert_entry *entries;mos_u32 entry_count,scratch_slot;
+ const struct mos_source_object *ple_source;
+ struct mos_strata_dispatch_ops ops;
+};
+/* A native FIFO tail is distinct from the forward MODEL release. For a
+ * two-publication prefill, forward_fence names the first publication's real
+ * model counter; its CPU commit must finish before the second publication. */
+struct mos_strata_instance_step {
+ const struct mos_strata_graph_submission *submissions;mos_u32 count;
+ const struct mos_strata_graph_fence *fences;mos_u32 fence_count,forward_fence;
+};
+enum mos_strata_instance_state {MOS_STRATA_INSTANCE_EMPTY,MOS_STRATA_INSTANCE_INIT_POST,
+ MOS_STRATA_INSTANCE_INIT_POLL,MOS_STRATA_INSTANCE_READY,MOS_STRATA_INSTANCE_INPUT_POST,
+ MOS_STRATA_INSTANCE_INPUT_POLL,MOS_STRATA_INSTANCE_GRAPH,MOS_STRATA_INSTANCE_DONE,
+ MOS_STRATA_INSTANCE_CLOSE_POST,MOS_STRATA_INSTANCE_CLOSE_POLL,MOS_STRATA_INSTANCE_CLOSED,
+ MOS_STRATA_INSTANCE_FAILED,MOS_STRATA_INSTANCE_QUARANTINED};
+struct mos_strata_instance {
+ struct mos_strata_instance_binding binding;
+ struct mos_strata_instance_step step;
+ struct mos_strata_tier_instance tier;
+ struct mos_strata_dispatch *dispatch;
+ struct mos_strata_graph graph;
+ struct mos_expert_set experts;
+ struct mos_ple_input ple;
+ mos_u64 ticket,commit_ticket,position;
+ int tokens[8],history[2],cpu_error,result;
+ mos_u32 rows,commit_phase;
+ enum mos_strata_instance_state state;
+};
+/* Only owner progress posts; C++ production setup/staging runs on the existing
+ * coordinator CPU Op, and its children use the supplied shared worker port.
+ * Initial placement is CPU/disk; no captured expert cache is restored. */
+int mos_strata_instance_open(struct mos_strata_instance *,const struct mos_strata_instance_binding *);
+int mos_strata_instance_start(struct mos_strata_instance *,const struct mos_strata_instance_step *,
+ const int *,mos_u32 rows,mos_u64 position);
+/*0 pending,1 READY/DONE/CLOSED,negative failure. Unknown CPU/GPU ownership
+ * quarantines the entire caller-owned context. No synthetic GPU flags. */
+int mos_strata_instance_poll(struct mos_strata_instance *);
+int mos_strata_instance_retire_step(struct mos_strata_instance *);
+int mos_strata_instance_close(struct mos_strata_instance *);
+#endif
