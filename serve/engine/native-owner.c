@@ -200,6 +200,8 @@ static int source_bind_image(struct source_instance *model,const struct source_i
     if(!input || input->bytes<4096 || !input->tensors || !input->tensor_count ||
        !input->programs || !input->program_count || !input->device_cores || input->device_cores>65535 ||
        !input->attention_maximum || !input->acquire || !input->put || !input->release)return -EINVAL;
+    if(input->training_derivative_count>ARRAY_SIZE(model->training_derivatives) ||
+       (input->training_derivative_count && !input->training_derivatives))return -ENOSPC;
     /* A partially loaded or retained Instance keeps its original Image too. */
     if(model->input && model->input!=input)return -EBUSY;
     if(input->captured_kv) {
@@ -224,7 +226,7 @@ static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm"
 static_assert(MOS_NATIVE_LORA_ADD_Q_ROLE==SOURCE_KERNELS,"LoRA role ABI");
 static_assert(MOS_NATIVE_LORA_ADD_V_ROLE==SOURCE_KERNELS+1,"LoRA role ABI");
 static_assert(MOS_NATIVE_UNSPLIT_OUTPUT_ROLE==31 && MOS_NATIVE_UNSPLIT_DOWN_ROLE==32,"unsplit role ABI");
-static_assert(MOS_NATIVE_UNSPLIT_QKV_ROLE==36 && MOS_NATIVE_UNSPLIT_GATE_UP_ROLE==37 && MOS_NATIVE_QKV_FUSION_ROLE==38 && MOS_NATIVE_HEAD_GRADIENT_ROLE==39 && MOS_NATIVE_FINAL_NORM_GRADIENT_ROLE==40 && MOS_NATIVE_MLP_DOWN_GRADIENT_ROLE==41 && MOS_NATIVE_SILU_GRADIENT_ROLE==42 && MOS_NATIVE_GATE_UP_GRADIENT_ROLE+2==SOURCE_PROGRAM_ROLES,"unsplit qkv/gate role ABI");
+static_assert(MOS_NATIVE_UNSPLIT_QKV_ROLE==36 && MOS_NATIVE_UNSPLIT_GATE_UP_ROLE==37 && MOS_NATIVE_QKV_FUSION_ROLE==38 && MOS_NATIVE_HEAD_GRADIENT_ROLE==39 && MOS_NATIVE_FINAL_NORM_GRADIENT_ROLE==40 && MOS_NATIVE_MLP_DOWN_GRADIENT_ROLE==41 && MOS_NATIVE_SILU_GRADIENT_ROLE==42 && MOS_NATIVE_GATE_UP_GRADIENT_ROLE+3==SOURCE_PROGRAM_ROLES,"unsplit qkv/gate role ABI");
 /* Training programs are one optional paired capability of the immutable
  * Image. A partial/duplicate pair fails before acquiring a GPU channel or
  * publishing any object. Ordinary serving Images still load28 roles. */
