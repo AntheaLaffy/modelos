@@ -32,13 +32,16 @@ int mos_strata_dispatch_run(struct mos_strata_dispatch *d,mos_u32 layer,const fl
  struct mos_strata_tier_instance *t=(void *)d;const void *blob=NULL;
  assert(t->backing==active&&layer==active->graph.window.served&&x&&ids&&rows==1&&top==active->binding.io.top_k&&out);
  assert(active->experts.borrowed&&cpu_ticket);
- assert(!t->ram(t->backing,layer*t->image->experts,0,16,&blob)&&blob);
+ if(!(t->residency[layer*t->image->experts].flags&MOS_STRATA_GPU))
+  assert(!t->ram(t->backing,layer*t->image->experts,0,16,&blob)&&blob);
  plan->publish(plan->owner);plan->fetch_complete(plan->owner);computes++;return 0;
 }
 int mos_expert_set_bind(struct mos_expert_set *e,const struct mos_expert_layer *l,mos_u32 n,struct mos_expert_entry *b,mos_u32 c,mos_u32 s)
 {*e=(struct mos_expert_set){.layers=l,.entries=b,.layer_count=n,.capacity=c,.slot=s};return 0;}
 int mos_expert_set_post(struct mos_expert_set *e,mos_u32 l,const int *ids,mos_u32 n)
-{assert(!e->borrowed&&n==active->binding.io.top_k&&ids);e->layer=l;e->state=MOS_EXPERT_SET_LOADING;return 0;}
+{unsigned expected=0;for(unsigned k=0;k<active->rows*active->binding.io.top_k;k++)
+ if(!(active->tier.residency[l*active->binding.image->experts+active->binding.io.ids[k]].flags&MOS_STRATA_GPU))expected++;
+ assert(!e->borrowed&&n==expected&&ids);e->layer=l;e->state=MOS_EXPERT_SET_LOADING;return 0;}
 int mos_expert_set_poll(struct mos_expert_set *e){e->state=MOS_EXPERT_SET_READY;return 1;}
 int mos_expert_set_acquire(struct mos_expert_set *e){assert(!e->borrowed);e->borrowed=1;return 0;}
 int mos_expert_set_get(const struct mos_expert_set *e,mos_u32 l,mos_u32 id,const void **p,mos_u64 *n,struct mos_object_id *o)
@@ -99,6 +102,8 @@ static void execute(struct fixture *f,int token,int prefill)
  assert(rc==1&&active->state==MOS_STRATA_INSTANCE_DONE&&computes==active->binding.image->layers&&!clears);
  assert(f->tok==token&&f->pos==17&&f->words[1]==active->binding.image->layers&&active->history[0]==token);
  assert(posts==(prefill?2:1)&&commits==(unsigned)prefill&&!gpu_ticket&&!cpu_ticket);
+ for(unsigned layer=0;layer<active->binding.image->layers;layer++)
+  assert(f->residency[layer*active->binding.image->experts].last_used>0);
  assert(!mos_strata_instance_retire_step(active));
 }
 int main(void)
@@ -110,6 +115,13 @@ int main(void)
  assert(!mos_strata_instance_poll(&second.instance));assert(mos_strata_instance_poll(&second.instance)==1);
  execute(&first,248045,0);execute(&second,248046,1);execute(&first,248047,0);
  assert(first.tok==248047&&second.tok==248046&&first.instance.dispatch!=second.instance.dispatch);
+ /* GPU hits must keep advancing heat even though they bypass RAM loading.
+  * The other Instance's route clock and placement stay untouched. */
+ mos_u64 first_clock=first.instance.route_clock,second_clock=second.instance.route_clock;
+ second.residency[0].flags=MOS_STRATA_GPU;second.residency[0].slot=0;second.residency[0].gpu_va=8192;
+ execute(&second,248048,0);
+ assert(second.residency[0].last_used>second_clock&&second.instance.route_clock>second_clock);
+ assert(first.instance.route_clock==first_clock&&first.residency[0].slot==-1);
  assert(!mos_strata_instance_close(&first.instance));
  for(unsigned n=0;first.instance.state!=MOS_STRATA_INSTANCE_CLOSED&&n<8;n++)assert(mos_strata_instance_poll(&first.instance)>=0);
  assert(first.instance.state==MOS_STRATA_INSTANCE_CLOSED&&clears==1);
