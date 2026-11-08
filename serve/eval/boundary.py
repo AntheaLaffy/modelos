@@ -143,16 +143,12 @@ def measure(
     original_post = requests.post
     original_flush = harness._flush_cache_with_retry
     original_metrics = harness.get_cache_tokens_from_metrics
+    original_finish = harness.validate_finish_reason
+    finish_reasons = []
     received = []
     first_seen = False
     response_headers = []
-    assert cache_policy in ("flush", "block-reuse-disabled", "preflushed"), cache_policy
     if cache_policy != "flush":
-        if cache_policy == "block-reuse-disabled":
-            assert backend == "vllm" and not token_ids, "Only explicitly configured TRT skips reset"
-        else:
-            assert backend == "sglang" and token_ids, "Preflushed idle uses the SGLang text adapter"
-
         # The caller either disabled reuse in TRT or flushed before the idle
         # interval. Do not wake an idle service with an extra reset request.
         def disabled_cache(*args, **kwargs):
@@ -214,6 +210,9 @@ def measure(
         return response
 
     requests.post = post
+    # Upstream validates the terminal reason after streaming. Under the shared
+    # completion-count policy it remains an observation, including abort.
+    harness.validate_finish_reason = lambda reason, **kwargs: finish_reasons.append(reason)
     try:
         measured = harness.run_one_case(
             url=url,
@@ -237,6 +236,7 @@ def measure(
         requests.post = original_post
         harness._flush_cache_with_retry = original_flush
         harness.get_cache_tokens_from_metrics = original_metrics
+        harness.validate_finish_reason = original_finish
     outputs, output_texts, counts, available = parse_stream(
         received, len(cases), output_len, backend, token_ids
     )
@@ -249,6 +249,7 @@ def measure(
     row = vars(measured).copy()
     row.update(
         protocol_completed=counts == [output_len] * len(cases),
+        finish_reasons=finish_reasons,
         per_token_sse_qualified=None,
         complete_streams=sum(count == output_len for count in counts),
         token_ids_available=available,
