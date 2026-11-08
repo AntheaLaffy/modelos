@@ -814,7 +814,7 @@ def run(config, output):
             (output / "progress.json").write_text(json.dumps(results, indent=2) + "\n")
             del x, expected, actual, partial, counters, zero
         del weight
-    alternatives = precision_candidates(directory,library,api,functions,output)
+    alternatives = unsplit_candidates(directory,library,api,functions,output)
     admit(config)
     del anchor, keep
     result = dict(
