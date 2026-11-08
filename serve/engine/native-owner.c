@@ -457,7 +457,7 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
 static int source_emit(void *,const struct mos_native_model_op *);
 /* Retained Images already own the three original helpers. Newer Images
  * keep their fused launch; absence of the optional ELF selects these. */
-static int __attribute__((noinline)) source_emit_legacy_qkv(struct source_instance *model,
+static int __attribute__((__noinline__)) source_emit_legacy_qkv(struct source_instance *model,
         const struct mos_native_model_op *fused) {
     u64 b[8],slots;u32 rows,epsilon;
     memcpy(b,fused->parameters,sizeof(b));memcpy(&rows,fused->parameters+64,4);

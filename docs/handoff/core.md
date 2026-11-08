@@ -2134,3 +2134,11 @@ arithmetic/parameters. Both private descriptor and inline copy patched.
 No report becomes an acceptance condition or retirement fence; onlylogsmask.
 This distinguishes unexecuted emptyroot from later stalled chains. Fullmodel
 suite still the only GPU job; no backing-only/standalone graph test.
+
+
+R13exit1 consumed: unit-graph-trace-r1 PASS, build fails before CPU/GPU.
+Incoming source_emit_legacy_qkv uses __attribute__((noinline)); Linux macro
+noinline expands inside the attribute to nested __attribute__, causing
+undeclared __noinline__ token. Replace with __attribute__((__noinline__))
+only, preserving perfaudit helper behavior. No GPU r10 submitted; restart
+same trace candidate after build repair. Actual last hardware result stillr9.
