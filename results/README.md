@@ -1420,3 +1420,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261108-faultable-root-producer-attempt`: unit/buildpass; real two-entry external SYS root bound, then RM map-gpu returns0x56because external VA is owner-managed.0faults measured; stockCUDAhealthpass. [Raw](/workspaces/modelos/jobs/perfaudit-faultable-owner-producer-20261108-r1/native-producer/done.json). Incomplete overlay withdrawn;31.44GiBcapacity producer remains supported.
 
 - `perfaudit-20261108-dual-producer-loader-budget`: build/unitpass; pre-boot QEMU crosses36507222016-byte budget at36540772352-byte treeRSS, guest36514107392/host26664960bytes; unused loader payload2876921392bytes. [Raw](/workspaces/modelos/jobs/perfaudit-granted-dual-producer-20261108-r1/memory.json). Job-only memory stop, no allocation/GPU result.
+
+- `perfaudit-20261108-dual-producer-wrong-entry`: no-payload boot reaches pure-native handoff with33759952896-byte owner at6291456; captured handoff absent,0captured pairs, stockCUDAhealthpass. [Raw](/workspaces/modelos/jobs/perfaudit-granted-dual-producer-20261108-r2/native-producer/done.json). Wrong entry hook corrected; no dual-path capacity claim.
