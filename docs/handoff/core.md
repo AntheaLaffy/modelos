@@ -2062,3 +2062,17 @@ Proceed actualGPU r8 with existingbuild51, no redundant CPU/measurement run.
 New wrapper post-joint-forward-r11 writes its own exit marker. Lastbadd877c
 is source log-only labeling; build51 already compiles functionalreport-only
 fixtures. Required legacy test results remain honestFAILuntilmigration.
+
+
+GPU r8 consumed: build51 context487985ns completes/prefixff, native tail233,
+MODEL5/6 and CPUseq0 persist90s. StockhealthPASS/host86515712B. Explicit SKED
+and WFI instruction/data/constant invalidation did not advance this stop;
+no cache-cause claim. No complete Flash request. Previous CPU r8 legacy
+corrupt-CRC rejection failure remains honestFAIL; actual GPU run independent.
+
+Next investigation found capture extraction chooses pre-window setups only
+when they contain configuration methods. Earlier standalone PCAS graph
+initialization can therefore be absent from the retained setup list. Audit
+all source publications before the window, bounded host page references,
+without restoring old work or reading expert weights into a host shadow.
+Diagnostic full-scheduler-history-r1 output under core, no GPU queued.
