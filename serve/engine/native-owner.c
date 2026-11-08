@@ -678,9 +678,10 @@ static int source_image_acquire(struct source_instance *model) {
     /* The byte count is logical input size, distinct from the rounded object. */
     if(bytes!=model->input->bytes || bytes<sizeof(struct mos_native_model_header))return -EINVAL;
     const struct mos_native_model_header *h=role_va(o->physical);
-    if(memcmp(h->magic,"MOSNAT01",8) || h->version!=2 || h->header_bytes!=4096 ||
+    if(memcmp(h->magic,"MOSNAT01",8) || h->version!=2 ||
+       h->header_bytes<sizeof(*h) || h->header_bytes>bytes ||
        h->attention_backend!=1 || h->attention_maximum!=model->input->attention_maximum ||
-       h->bytes!=bytes || h->weights_offset!=4096 || h->tensors!=model->input->tensor_count ||
+       h->bytes!=bytes || h->weights_offset<h->header_bytes || h->tensors!=model->input->tensor_count ||
        h->programs!=model->input->program_count || h->programs_offset>bytes ||
        h->programs_bytes>bytes-h->programs_offset || bytes-h->programs_offset-h->programs_bytes>=4096 || h->rope_offset<h->weights_offset ||
        h->rope_offset-h->weights_offset<h->weights_bytes || h->rope_offset>h->programs_offset ||
