@@ -2755,3 +2755,13 @@ single-tokenport; worstbackingchargedtoModelbudget, notephemeralRequest.
 Thisisload-driven disk/RAMplacementfoundation, NOT GPUexpertplacement
 completion. Existingtests exerciseLRUacrosslayers, latehitprotection,
 unique-capacityfailureunchanged andretirement; hardwarepending.
+
+Expert-residencyunit-r1 PASS97 after5825a0ce. ActualhosttestLRUloads4/
+hits3/evictions2 acrosslayers, fullincoming-routehitsprotected, another
+Instanceisolated. StartsR37 freshsamecore/build thenCPU-r29/GPU-r33 with
+full128pair+coldpark; no newgate/runner. Existing16wordModelstats lacks
+publiccachehitfield; do notclaimhardwarecachehit/readreductionbefore
+evidence. FutureGPUpromotionmustrespectrealVRAM/Objectmetadata capacity
+andmove/MMUfences. CurrentkernelObjectslots4096, mappedobjects512;
+RAMcache480slots (actualtopK10*48layers), not3840. Cacheworstbacking
+chargedtoModel, selectedinputbufferremainsactual80IDTensorextent.
