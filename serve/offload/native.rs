@@ -78,6 +78,12 @@ unsafe fn port() -> &'static mut MailboxDevice<'static, Native, WORKERS> {
     &mut *addr_of_mut!(PORT).cast()
 }
 
+/// Capacity of the actual booted worker set, bounded by the mailbox slots.
+#[no_mangle]
+pub unsafe extern "C" fn mos_offload_capacity() -> u32 {
+    WORKERS.min(role_cpus.saturating_sub(2) as usize) as u32
+}
+
 /// Serialized owner binding. Core 0 owns the engine, core 1 can coordinate an
 /// outer CPU Op; rows use the remaining distinct booted cores, on demand.
 #[no_mangle]

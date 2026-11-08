@@ -11,7 +11,7 @@ roots=(mos_role_sort_u32 mos_role_high_ram_probe mos_role_dma_alloc mos_role_dma
        mos_role_move_begin mos_role_move_finish mos_role_memory_add_vram
        mos_role_gpu_va_acquire mos_role_gpu_va_acquire_at mos_role_gpu_image_domain mos_role_gpu_va_release
        mos_role_gpu_init mos_role_vram_alloc mos_role_ram_alloc mos_role_object_free mos_role_gpu_map
-       mos_offload_bind mos_offload_workers mos_offload_tasks
+       mos_offload_capacity mos_offload_bind mos_offload_workers mos_offload_tasks
        mos_offload_stop mos_offload_stopped
        mos_offload_coordinator_post mos_offload_coordinator_poll
        mos_offload_image_bind mos_offload_image_bind_view mos_offload_image_reserve mos_offload_image_reserve_typed mos_offload_image_load

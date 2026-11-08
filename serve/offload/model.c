@@ -285,7 +285,9 @@ static mos_u64 joint_now(void *opaque){return role_now_ns();}
 static void joint_fatal(void *opaque,const char *message){pr_err("ROLE_STRATA_JOINT_CPU_FATAL %s\n",message);role_panic("STRATA joint CPU ownership retained\n");}
 static int joint_batch(void *owner,const struct mos_strata_dispatch_job *jobs,mos_u32 count){return -EINVAL;}
 static int joint_tasks(void *owner,void *context,mos_u32 count,int (*fn)(void *,mos_u32)) {
- u32 available=2,workers=mos_strata_dispatch_phase_rows(context)>2048?available:1;
+ struct joint_owner *o=owner;
+ u32 workers=min_t(u32,o->instance.binding.ops.workers,count);
+ if(!count)return 0;
  if(mos_offload_workers(workers,role_next_boundary()))return -117;
  int rc=mos_offload_tasks(owner,context,count,fn);if(rc==-117)return rc;
  return mos_offload_workers(0,role_next_boundary())?-117:rc;
@@ -549,7 +551,7 @@ static int joint_bind_poll(struct joint_owner *o) {
    .input=JV(X),.cpu_output=JV(YMISS),.ple=JV(PLE),.seq=JV(SEQ),.flag=JV(FLAG),.a=JV(FLAGA),.b=JV(FLAGB),.slot_bytes=o->slots.bytes,.ple_bytes=o->views[MOS_STRATA_ROLE_PLE].bytes,.max_tokens=MOS_STRATA_LIVE_MAX_T,.top_k=MOS_IMAGE_ROUTE_TOP_K},
   .plan={.counts=o->plans[0].cpu,.start=o->plans[1].cpu,.dst=o->plans[2].cpu,.tok=o->plans[3].cpu,.ptr=o->plans[4].cpu,.ptr2=o->plans[5].cpu,.start2=o->plans[6].cpu,.dst2=o->plans[7].cpu,
    .staging=strata_live_plan.staging,.cache_base=strata_live_plan.cache_base,.cache_blob=strata_live_plan.cache_blob,.staging_cap=strata_live_plan.staging_cap,.cap=strata_live_plan.cap,.pcie_mode=strata_live_plan.pcie_mode,.pcie_num=strata_live_plan.pcie_num},
-  .ops={o,joint_allocate,joint_release,joint_now,joint_fatal,joint_batch,joint_tasks,2}};
+  .ops={o,joint_allocate,joint_release,joint_now,joint_fatal,joint_batch,joint_tasks,mos_offload_capacity()}};
 #undef JV
  memcpy(binding.io.shape,strata_live_shape,sizeof(binding.io.shape));
  JOINT_CHECK(mos_offload_bind(binding.ops.workers));JOINT_CHECK(mos_strata_instance_open(&o->instance,&binding));

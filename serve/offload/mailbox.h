@@ -6,6 +6,7 @@
  * workers on CPUs 2..count+1 (CPU 0 owner, CPU 1 available as coordinator).
  * Resize only after the previous phase fenced. boundary comes from the
  * platform's role_next_boundary(), shared with all other role users. */
+mos_u32 mos_offload_capacity(void);
 int mos_offload_bind(mos_u32 count);
 int mos_offload_workers(mos_u32 count,mos_u64 boundary);
 /* Same production row callback signature as ExpertDispatch::cpu_tasks.
