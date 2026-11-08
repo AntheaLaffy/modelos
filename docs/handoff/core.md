@@ -1921,3 +1921,34 @@ replays register-only setups, whose allowlist includes CWD_REF_COUNTER;
 its device-counter semantics should be considered if a real handback stalls.
 Do not change perfaudit code blindly; current fix addresses observed core
 prefix only. NEXT full graph gate post-joint-forward-r7, jobs r5CPU/GPU.
+
+M5 text ownership component DONE (ffeb5cbd/cdc47bdc). New explicit model
+API in cpu-text/bridge.h takes caller-owned64B-aligned model metadata; kernel
+initialization binds model-owned linear/table RAM regions, no model-count
+table. Per-model owner+encoder modules, heaps/tables/guards, vocabulary,
+HTTPIDs and decoder state; default wrappers remain compatible. Rust live
+Request count prevents close after terminal publication until explicit drop.
+Caller must first fence CPU/network users; then module destruction permits
+RAM-object retirement. Kernel initialization binding is serialized; later
+grow uses the module's descriptor, not global allocation counters.
+
+Current-source standard component build /workspaces/core/text-models-r1 PASS
+(host control +kernel text-aot.o); unit-text-models-r1 PASS89+Rust. Existing
+http-lifetime.py now qualifies optional real second vocab. ActualQwen0.6B +
+twoFlash owners +legacydefault PASS five distinct-vocab cases, scoped sameID1,
+terminal close rejection, independent retirement, reinit caller metadata to
+the other real vocab, default stillusable. Peak1311551488B host,8GiBVA cap.
+Receipt text-models-gate-r1.json. This is HOST C/AOT-Wasm component evidence;
+kernel custom-region path and actual GPU/HTTP-network model registration
+are not yet qualified. Canonical build/CPU/GPU next include these sources.
+
+Correction to prior GPU inference: inherited-CWD retry build#48/CPU r5 PASS,
+GPU r5 FAIL90s, prefix_mask3e (previous7e), no QMD HWchange. Removing CWD
+replay did NOT resolve the stop; moving observed stop means a specific CWD
+register stall was too strong an attribution. Device-owned counter policy
+still stands; command visibility/pipeline ordering needs evidence. Same MMU
+snapshot/no validbit, notifier0; host81522688B, stockhealthPASS/vendor10de.
+Raw core-joint-forward-gpu-r5, framework snapshotcleaned. Next separate
+context configuration into its own actual native Op/fence before any model
+publication, page-aligned private command span, final SYS flush enabled.
+Keep source model PB/tailflags unchanged and all owning objects through both.
