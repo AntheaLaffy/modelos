@@ -2552,3 +2552,9 @@ refusebyModelname orcaptureinitiallabel; nativeImage no hardcodedrotary40960
 or arbitraryweight/programbyteceilings, retainingactualextentbounds.
 HTTP/Rustmodelnames/IDs andotherlayerfactsstilltorefactor, no complete
 engineeringmigrationclaim. No newlygeneratedsourcefile committed.
+
+HTTPunload nowcomposesdrainedplacementStep beforefinalmetadataretire.
+This avoids treatingpolledImageunmap pending asfatalEngine::unload error:
+actualModelRAM/CPU/MMUclosure finishes throughparkStep, thenalreadyRetained
+enginecontextretires synchronously. SameSteps/tickets, no busy-errorignore
+or newlifecycleflag. Failurereportsstage/Instance/status. Hardwarepending.

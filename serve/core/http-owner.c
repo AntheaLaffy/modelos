@@ -195,7 +195,7 @@ static void poll_flash_control(void) {
             if (step_cursor==flash_instance) step_cursor=0;
             flash_instance=0;flash_unload=false;
         }
-        else if (rc!=-EBUSY) flash_failed=true;
+        else if (rc!=-EBUSY) {pr_err("MODEL_RETIRE_ERROR instance=%llu stage=metadata status=%d\n",flash_instance,rc);flash_failed=true;}
     }
 }
 static void release_request(unsigned id) {
