@@ -120,3 +120,19 @@ impl SiluGradient {
             grid:[768,1,1],block:[256,1,1],shared:0})
     }
 }
+
+/// Frozen last-layer gate/up projection: d_input = d_gate_up * gate_up_weight.
+#[repr(C)]
+pub struct GateUpGradient {pub upstream:u64,pub weight:u64,pub gradient:u64}
+impl GateUpGradient {
+    pub const BYTES:u64=64*1024*2;
+    pub fn build(&self,mut sink:impl FnMut(Kernel<'_>)->Result<()>)->Result<()> {
+        let mut parameters=[0u8;40];
+        for (i,address) in [self.upstream,self.weight,self.gradient].iter().enumerate() {
+            parameters[i*8..i*8+8].copy_from_slice(&address.to_le_bytes());
+        }
+        sink(Kernel {role:Role::GateUpGradient,parameters:&parameters,
+            grid:[64,1,1],block:[64,1,1],shared:2048})
+    }
+}
+

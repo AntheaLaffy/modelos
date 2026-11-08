@@ -59,6 +59,7 @@ pub enum Role {
     FinalNormGradient,
     MlpDownGradient,
     SiluGradient,
+    GateUpGradient,
 }
 impl Role {
     pub fn name(self) -> &'static str {
@@ -106,6 +107,7 @@ impl Role {
             Self::FinalNormGradient => "final_norm_gradient",
             Self::MlpDownGradient => "mlp_down_gradient",
             Self::SiluGradient => "silu_gradient",
+            Self::GateUpGradient => "gate_up_gradient",
         }
     }
 }
@@ -148,7 +150,7 @@ pub struct Lora {
 pub struct LoraTape {
     pub address: u64,
     pub bytes: u64,
-    /// Optional separate Tensor: final fused norm input and residual, BF16.
+    /// Optional separate Tensor: final norm pair, then last post-norm pair, BF16.
     pub final_inputs: u64,
 }
 impl LoraTape {
@@ -848,6 +850,12 @@ impl Forward {
                 f.partial,
                 &mut sink,
             )?;
+            if layer==27 {
+                if let Some(t)=tape.filter(|t| t.final_inputs!=0) {
+                    sink(Op::Copy {source:f.hidden,destination:t.final_inputs+262144,bytes:131072})?;
+                    sink(Op::Copy {source:f.residual,destination:t.final_inputs+393216,bytes:131072})?;
+                }
+            }
             helper(
                 ADD_RMS_NORM,
                 Role::AddRms,
