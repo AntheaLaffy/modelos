@@ -14991,6 +14991,3030 @@
         "server_slo_highest_all_three_tested_rps": 224,
         "server_upper_tested_rate_passes": true
       }
+    },
+    {
+      "id": "perfaudit-20261108-trtllm-open-128-128-32",
+      "table": "q1-serving",
+      "date": "2026-11-08T13:59:12.242672+00:00",
+      "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "trtllm",
+        "version": "1.2.1",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "128/128",
+        "offered_rate_rps": 32,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+        "loadgen_commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+        "profile": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+        "fd_limit": "inherited, not recorded; accept() Errno24 observed"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/launcher.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/reference-corpus.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-32-0.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-32-1.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-32-2.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "requests": [
+          672,
+          613,
+          619
+        ],
+        "complete": [
+          672,
+          613,
+          619
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          227,
+          205,
+          199
+        ],
+        "mismatch_rate_complete": [
+          0.6622023809523809,
+          0.6655791190864601,
+          0.678513731825525
+        ],
+        "complete_output_tokens": [
+          86016,
+          78464,
+          79232
+        ],
+        "ttft_p50_ms": [
+          16.402496,
+          15.630961,
+          15.498205
+        ],
+        "ttft_p99_ms": [
+          34.905052,
+          37.181339,
+          31.524077
+        ],
+        "tpot_p50_ms": [
+          2.7579904803149606,
+          2.7383483937007873,
+          2.7589224173228346
+        ],
+        "tpot_p99_ms": [
+          3.096398960629921,
+          3.088396031496063,
+          3.050582157480315
+        ],
+        "complete_latency_p50_ms": [
+          372.834298,
+          369.117156,
+          370.912803
+        ],
+        "complete_latency_p99_ms": [
+          432.863635,
+          435.880186,
+          436.325982
+        ],
+        "dispatch_p999_us": [
+          5.172,
+          4.679,
+          4.472
+        ],
+        "guest_host_cpu_seconds": [
+          36.639999999999986,
+          36.20999999999998,
+          36.90999999999997
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.42596726190476175,
+          0.4614855220228382,
+          0.4658471324717282
+        ],
+        "generator_cpu_seconds": [
+          60.48484,
+          60.496209,
+          60.506366
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 33.6,
+            "goodput_rps_with_exact": 11.35,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.33779761904761907,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 30.65,
+            "goodput_rps_with_exact": 10.25,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.33442088091353994,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 30.95,
+            "goodput_rps_with_exact": 9.95,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.32148626817447495,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 33.6,
+            "goodput_rps_with_exact": 11.35,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.33779761904761907,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 30.65,
+            "goodput_rps_with_exact": 10.25,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.33442088091353994,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 30.95,
+            "goodput_rps_with_exact": 9.95,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.32148626817447495,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "cpu_accounting_version": 2,
+        "all_requests_complete": true,
+        "completion_policy": "Expected final counts; mismatches/dispatch report-only. Failed/short streams excluded from goodput, retained as failures; missing quantiles not zero.",
+        "per_trace_summary": {
+          "ttft_p99_ms": {
+            "median": 34.905052,
+            "min": 31.524077,
+            "max": 37.181339,
+            "observed_finite_count": 3
+          },
+          "tpot_p99_ms": {
+            "median": 3.088396031496063,
+            "min": 3.050582157480315,
+            "max": 3.096398960629921,
+            "observed_finite_count": 3
+          },
+          "guest_host_cpu_seconds_per_1000_output_tokens": {
+            "median": 0.4614855220228382,
+            "min": 0.42596726190476175,
+            "max": 0.4658471324717282,
+            "observed_finite_count": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261108-trtllm-open-128-128-64",
+      "table": "q1-serving",
+      "date": "2026-11-08T13:59:12.242672+00:00",
+      "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "trtllm",
+        "version": "1.2.1",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "128/128",
+        "offered_rate_rps": 64,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+        "loadgen_commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+        "profile": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+        "fd_limit": "inherited, not recorded; accept() Errno24 observed"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/launcher.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/reference-corpus.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-64-0.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-64-1.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-64-2.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "requests": [
+          1302,
+          1254,
+          1237
+        ],
+        "complete": [
+          1302,
+          1254,
+          1237
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          429,
+          455,
+          414
+        ],
+        "mismatch_rate_complete": [
+          0.6705069124423964,
+          0.6371610845295056,
+          0.6653193209377526
+        ],
+        "complete_output_tokens": [
+          166656,
+          160512,
+          158336
+        ],
+        "ttft_p50_ms": [
+          28.69405,
+          27.987093,
+          28.033884
+        ],
+        "ttft_p99_ms": [
+          220.091437,
+          182.931359,
+          216.374983
+        ],
+        "tpot_p50_ms": [
+          8.4495928503937,
+          8.299938417322835,
+          8.251198881889765
+        ],
+        "tpot_p99_ms": [
+          8.899601645669291,
+          8.831450409448818,
+          9.170856456692913
+        ],
+        "complete_latency_p50_ms": [
+          1106.91956,
+          1087.707865,
+          1078.009952
+        ],
+        "complete_latency_p99_ms": [
+          1259.471708,
+          1232.570509,
+          1322.995121
+        ],
+        "dispatch_p999_us": [
+          18.576,
+          18.286,
+          1754.165
+        ],
+        "guest_host_cpu_seconds": [
+          42.96999999999997,
+          42.77999999999997,
+          41.710000000000036
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.25783650153609816,
+          0.2665221291866027,
+          0.2634271422797092
+        ],
+        "generator_cpu_seconds": [
+          61.288894000000006,
+          61.079832,
+          61.157705
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 65.1,
+            "goodput_rps_with_exact": 21.45,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3294930875576037,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 62.7,
+            "goodput_rps_with_exact": 22.75,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3628389154704944,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 61.85,
+            "goodput_rps_with_exact": 20.7,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.33468067906224735,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 65.1,
+            "goodput_rps_with_exact": 21.45,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3294930875576037,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 62.7,
+            "goodput_rps_with_exact": 22.75,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3628389154704944,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 61.85,
+            "goodput_rps_with_exact": 20.7,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.33468067906224735,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "cpu_accounting_version": 2,
+        "all_requests_complete": true,
+        "completion_policy": "Expected final counts; mismatches/dispatch report-only. Failed/short streams excluded from goodput, retained as failures; missing quantiles not zero.",
+        "per_trace_summary": {
+          "ttft_p99_ms": {
+            "median": 216.374983,
+            "min": 182.931359,
+            "max": 220.091437,
+            "observed_finite_count": 3
+          },
+          "tpot_p99_ms": {
+            "median": 8.899601645669291,
+            "min": 8.831450409448818,
+            "max": 9.170856456692913,
+            "observed_finite_count": 3
+          },
+          "guest_host_cpu_seconds_per_1000_output_tokens": {
+            "median": 0.2634271422797092,
+            "min": 0.25783650153609816,
+            "max": 0.2665221291866027,
+            "observed_finite_count": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261108-trtllm-open-128-128-96",
+      "table": "q1-serving",
+      "date": "2026-11-08T13:59:12.242672+00:00",
+      "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "trtllm",
+        "version": "1.2.1",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "128/128",
+        "offered_rate_rps": 96,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+        "loadgen_commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+        "profile": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+        "fd_limit": "inherited, not recorded; accept() Errno24 observed"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/launcher.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/reference-corpus.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-96-0.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-96-1.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-96-2.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "requests": [
+          1941,
+          1923,
+          1929
+        ],
+        "complete": [
+          1941,
+          1923,
+          1929
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          685,
+          704,
+          678
+        ],
+        "mismatch_rate_complete": [
+          0.6470891293147862,
+          0.6339053562142486,
+          0.6485225505443235
+        ],
+        "complete_output_tokens": [
+          248448,
+          246144,
+          246912
+        ],
+        "ttft_p50_ms": [
+          41.590715,
+          36.398091,
+          38.185783
+        ],
+        "ttft_p99_ms": [
+          428.482594,
+          418.688265,
+          428.337455
+        ],
+        "tpot_p50_ms": [
+          9.297780118110236,
+          9.224729275590551,
+          9.094026952755906
+        ],
+        "tpot_p99_ms": [
+          11.522219511811024,
+          11.606923488188977,
+          11.141630559055118
+        ],
+        "complete_latency_p50_ms": [
+          1220.305823,
+          1213.308476,
+          1194.41208
+        ],
+        "complete_latency_p99_ms": [
+          1495.323448,
+          1512.213084,
+          1501.151946
+        ],
+        "dispatch_p999_us": [
+          3535.454,
+          32.331,
+          35.883
+        ],
+        "guest_host_cpu_seconds": [
+          50.870000000000005,
+          50.68999999999994,
+          52.219999999999914
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.20475109479649667,
+          0.20593636245449795,
+          0.21149235355106238
+        ],
+        "generator_cpu_seconds": [
+          61.52923199999999,
+          61.617616,
+          61.500824
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 97.05,
+            "goodput_rps_with_exact": 34.25,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3529108706852138,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 96.15,
+            "goodput_rps_with_exact": 35.2,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3660946437857514,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 96.3,
+            "goodput_rps_with_exact": 33.85,
+            "fraction_slo_without_exact": 0.9984447900466563,
+            "fraction_slo_with_exact": 0.3509590461378953,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 97.05,
+            "goodput_rps_with_exact": 34.25,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3529108706852138,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 96.15,
+            "goodput_rps_with_exact": 35.2,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3660946437857514,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 96.45,
+            "goodput_rps_with_exact": 33.9,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3514774494556765,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "cpu_accounting_version": 2,
+        "all_requests_complete": true,
+        "completion_policy": "Expected final counts; mismatches/dispatch report-only. Failed/short streams excluded from goodput, retained as failures; missing quantiles not zero.",
+        "per_trace_summary": {
+          "ttft_p99_ms": {
+            "median": 428.337455,
+            "min": 418.688265,
+            "max": 428.482594,
+            "observed_finite_count": 3
+          },
+          "tpot_p99_ms": {
+            "median": 11.522219511811024,
+            "min": 11.141630559055118,
+            "max": 11.606923488188977,
+            "observed_finite_count": 3
+          },
+          "guest_host_cpu_seconds_per_1000_output_tokens": {
+            "median": 0.20593636245449795,
+            "min": 0.20475109479649667,
+            "max": 0.21149235355106238,
+            "observed_finite_count": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261108-trtllm-open-128-128-128",
+      "table": "q1-serving",
+      "date": "2026-11-08T13:59:12.242672+00:00",
+      "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "trtllm",
+        "version": "1.2.1",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "128/128",
+        "offered_rate_rps": 128,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+        "loadgen_commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+        "profile": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+        "fd_limit": "inherited, not recorded; accept() Errno24 observed"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/launcher.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/reference-corpus.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-128-0.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-128-1.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-128-2.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "requests": [
+          2595,
+          2574,
+          2594
+        ],
+        "complete": [
+          2595,
+          2574,
+          2594
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          922,
+          891,
+          934
+        ],
+        "mismatch_rate_complete": [
+          0.6447013487475916,
+          0.6538461538461539,
+          0.6399383191981496
+        ],
+        "complete_output_tokens": [
+          332160,
+          329472,
+          332032
+        ],
+        "ttft_p50_ms": [
+          133.278224,
+          103.284095,
+          218.217337
+        ],
+        "ttft_p99_ms": [
+          640.093877,
+          587.911218,
+          645.542203
+        ],
+        "tpot_p50_ms": [
+          7.184836440944882,
+          7.2427132204724405,
+          7.529802133858268
+        ],
+        "tpot_p99_ms": [
+          9.712859275590551,
+          10.126549291338582,
+          10.041170874015748
+        ],
+        "complete_latency_p50_ms": [
+          1086.509516,
+          1062.895533,
+          1160.027375
+        ],
+        "complete_latency_p99_ms": [
+          1467.301266,
+          1435.30377,
+          1610.985462
+        ],
+        "dispatch_p999_us": [
+          40.77,
+          47.521,
+          42.533
+        ],
+        "guest_host_cpu_seconds": [
+          62.379999999999995,
+          61.26999999999998,
+          63.57999999999993
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.18780105973025046,
+          0.18596420940170935,
+          0.1914875674633768
+        ],
+        "generator_cpu_seconds": [
+          61.433662000000005,
+          62.044812,
+          61.94455
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 123.25,
+            "goodput_rps_with_exact": 44.0,
+            "fraction_slo_without_exact": 0.9499036608863198,
+            "fraction_slo_with_exact": 0.33911368015414256,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 125.15,
+            "goodput_rps_with_exact": 43.4,
+            "fraction_slo_without_exact": 0.9724164724164724,
+            "fraction_slo_with_exact": 0.3372183372183372,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 120.0,
+            "goodput_rps_with_exact": 43.1,
+            "fraction_slo_without_exact": 0.9252120277563608,
+            "fraction_slo_with_exact": 0.3323053199691596,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 129.75,
+            "goodput_rps_with_exact": 46.1,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3552986512524085,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 128.7,
+            "goodput_rps_with_exact": 44.55,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.34615384615384615,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 129.7,
+            "goodput_rps_with_exact": 46.7,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3600616808018504,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "cpu_accounting_version": 2,
+        "all_requests_complete": true,
+        "completion_policy": "Expected final counts; mismatches/dispatch report-only. Failed/short streams excluded from goodput, retained as failures; missing quantiles not zero.",
+        "per_trace_summary": {
+          "ttft_p99_ms": {
+            "median": 640.093877,
+            "min": 587.911218,
+            "max": 645.542203,
+            "observed_finite_count": 3
+          },
+          "tpot_p99_ms": {
+            "median": 10.041170874015748,
+            "min": 9.712859275590551,
+            "max": 10.126549291338582,
+            "observed_finite_count": 3
+          },
+          "guest_host_cpu_seconds_per_1000_output_tokens": {
+            "median": 0.18780105973025046,
+            "min": 0.18596420940170935,
+            "max": 0.1914875674633768,
+            "observed_finite_count": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261108-trtllm-open-128-128-160",
+      "table": "q1-serving",
+      "date": "2026-11-08T13:59:12.242672+00:00",
+      "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "trtllm",
+        "version": "1.2.1",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "128/128",
+        "offered_rate_rps": 160,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+        "loadgen_commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+        "profile": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+        "fd_limit": "inherited, not recorded; accept() Errno24 observed"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/launcher.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/reference-corpus.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-160-0.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-160-1.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-160-2.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "requests": [
+          3252,
+          3187,
+          3252
+        ],
+        "complete": [
+          3252,
+          3187,
+          3252
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          1190,
+          1152,
+          1121
+        ],
+        "mismatch_rate_complete": [
+          0.6340713407134071,
+          0.6385315343583308,
+          0.6552890528905289
+        ],
+        "complete_output_tokens": [
+          416256,
+          407936,
+          416256
+        ],
+        "ttft_p50_ms": [
+          1210.376559,
+          3607.812812,
+          1612.304659
+        ],
+        "ttft_p99_ms": [
+          2166.819699,
+          27698.841859,
+          3333.264146
+        ],
+        "tpot_p50_ms": [
+          6.326584433070866,
+          8.193839503937008,
+          6.870595188976378
+        ],
+        "tpot_p99_ms": [
+          9.112996086614173,
+          120.59689658267718,
+          9.79662162992126
+        ],
+        "complete_latency_p50_ms": [
+          1980.45285,
+          4628.494831,
+          2438.296979
+        ],
+        "complete_latency_p99_ms": [
+          2769.427195,
+          28100.233248,
+          4179.709659
+        ],
+        "dispatch_p999_us": [
+          92.752,
+          272.07,
+          126.128
+        ],
+        "guest_host_cpu_seconds": [
+          70.52999999999997,
+          105.27999999999997,
+          76.76999999999998
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.16943899907749072,
+          0.25807969877627857,
+          0.18442977398523983
+        ],
+        "generator_cpu_seconds": [
+          64.63088299999998,
+          115.285729,
+          67.980917
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 15.0,
+            "goodput_rps_with_exact": 5.15,
+            "fraction_slo_without_exact": 0.09225092250922509,
+            "fraction_slo_with_exact": 0.03167281672816728,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 13.95,
+            "goodput_rps_with_exact": 4.8,
+            "fraction_slo_without_exact": 0.08754314402259178,
+            "fraction_slo_with_exact": 0.030122372136805773,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 14.75,
+            "goodput_rps_with_exact": 5.35,
+            "fraction_slo_without_exact": 0.09071340713407135,
+            "fraction_slo_with_exact": 0.03290282902829028,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 158.55,
+            "goodput_rps_with_exact": 58.05,
+            "fraction_slo_without_exact": 0.9750922509225092,
+            "fraction_slo_with_exact": 0.3570110701107011,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 49.0,
+            "goodput_rps_with_exact": 17.95,
+            "fraction_slo_without_exact": 0.3074992155632256,
+            "fraction_slo_with_exact": 0.11264512080326326,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 94.9,
+            "goodput_rps_with_exact": 32.9,
+            "fraction_slo_without_exact": 0.5836408364083641,
+            "fraction_slo_with_exact": 0.2023370233702337,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "cpu_accounting_version": 2,
+        "all_requests_complete": true,
+        "completion_policy": "Expected final counts; mismatches/dispatch report-only. Failed/short streams excluded from goodput, retained as failures; missing quantiles not zero.",
+        "per_trace_summary": {
+          "ttft_p99_ms": {
+            "median": 3333.264146,
+            "min": 2166.819699,
+            "max": 27698.841859,
+            "observed_finite_count": 3
+          },
+          "tpot_p99_ms": {
+            "median": 9.79662162992126,
+            "min": 9.112996086614173,
+            "max": 120.59689658267718,
+            "observed_finite_count": 3
+          },
+          "guest_host_cpu_seconds_per_1000_output_tokens": {
+            "median": 0.18442977398523983,
+            "min": 0.16943899907749072,
+            "max": 0.25807969877627857,
+            "observed_finite_count": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261108-trtllm-open-128-128-192",
+      "table": "q1-serving",
+      "date": "2026-11-08T13:59:12.242672+00:00",
+      "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "trtllm",
+        "version": "1.2.1",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "128/128",
+        "offered_rate_rps": 192,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+        "loadgen_commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+        "profile": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+        "fd_limit": "inherited, not recorded; accept() Errno24 observed"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/launcher.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/reference-corpus.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-192-0.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-192-1.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-192-2.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "requests": [
+          3937,
+          3817,
+          3873
+        ],
+        "complete": [
+          2974,
+          0,
+          0
+        ],
+        "failed_or_short": [
+          963,
+          3817,
+          3873
+        ],
+        "exact_streams": [
+          1031,
+          0,
+          0
+        ],
+        "mismatch_rate_complete": [
+          0.6533288500336247,
+          null,
+          null
+        ],
+        "complete_output_tokens": [
+          380672,
+          0,
+          0
+        ],
+        "ttft_p50_ms": [
+          3792.425988,
+          null,
+          null
+        ],
+        "ttft_p99_ms": [
+          null,
+          null,
+          null
+        ],
+        "tpot_p50_ms": [
+          5.323214551181102,
+          null,
+          null
+        ],
+        "tpot_p99_ms": [
+          82.09971547244095,
+          null,
+          null
+        ],
+        "complete_latency_p50_ms": [
+          4679.373493,
+          30001.255523,
+          30001.007629
+        ],
+        "complete_latency_p99_ms": [
+          30000.782491,
+          30001.787781,
+          30001.512531
+        ],
+        "dispatch_p999_us": [
+          508.491,
+          1153.941,
+          5233.981
+        ],
+        "guest_host_cpu_seconds": [
+          101.78999999999996,
+          76.86999999999989,
+          79.55000000000018
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.26739555312710145,
+          null,
+          null
+        ],
+        "generator_cpu_seconds": [
+          120.012367,
+          119.951662,
+          119.920209
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 9.3,
+            "goodput_rps_with_exact": 3.5,
+            "fraction_slo_without_exact": 0.047244094488188976,
+            "fraction_slo_with_exact": 0.01778003556007112,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 0.0,
+            "goodput_rps_with_exact": 0.0,
+            "fraction_slo_without_exact": 0.0,
+            "fraction_slo_with_exact": 0.0,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 0.0,
+            "goodput_rps_with_exact": 0.0,
+            "fraction_slo_without_exact": 0.0,
+            "fraction_slo_with_exact": 0.0,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 46.6,
+            "goodput_rps_with_exact": 16.55,
+            "fraction_slo_without_exact": 0.23672847345694692,
+            "fraction_slo_with_exact": 0.08407416814833629,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 0.0,
+            "goodput_rps_with_exact": 0.0,
+            "fraction_slo_without_exact": 0.0,
+            "fraction_slo_with_exact": 0.0,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 0.0,
+            "goodput_rps_with_exact": 0.0,
+            "fraction_slo_without_exact": 0.0,
+            "fraction_slo_with_exact": 0.0,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "cpu_accounting_version": 2,
+        "all_requests_complete": false,
+        "completion_policy": "Expected final counts; mismatches/dispatch report-only. Failed/short streams excluded from goodput, retained as failures; missing quantiles not zero.",
+        "per_trace_summary": {
+          "ttft_p99_ms": {
+            "median": null,
+            "min": null,
+            "max": null,
+            "observed_finite_count": 0
+          },
+          "tpot_p99_ms": {
+            "median": null,
+            "min": 82.09971547244095,
+            "max": null,
+            "observed_finite_count": 1
+          },
+          "guest_host_cpu_seconds_per_1000_output_tokens": {
+            "median": null,
+            "min": 0.26739555312710145,
+            "max": null,
+            "observed_finite_count": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261108-trtllm-open-128-128-224",
+      "table": "q1-serving",
+      "date": "2026-11-08T13:59:12.242672+00:00",
+      "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "trtllm",
+        "version": "1.2.1",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "128/128",
+        "offered_rate_rps": 224,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+        "loadgen_commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+        "profile": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+        "fd_limit": "inherited, not recorded; accept() Errno24 observed"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/launcher.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/reference-corpus.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-224-0.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-224-1.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-128-128-224-2.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "requests": [
+          4584,
+          4473,
+          4523
+        ],
+        "complete": [
+          0,
+          0,
+          0
+        ],
+        "failed_or_short": [
+          4584,
+          4473,
+          4523
+        ],
+        "exact_streams": [
+          0,
+          0,
+          0
+        ],
+        "mismatch_rate_complete": [
+          null,
+          null,
+          null
+        ],
+        "complete_output_tokens": [
+          0,
+          0,
+          0
+        ],
+        "ttft_p50_ms": [
+          null,
+          null,
+          null
+        ],
+        "ttft_p99_ms": [
+          null,
+          null,
+          null
+        ],
+        "tpot_p50_ms": [
+          null,
+          null,
+          null
+        ],
+        "tpot_p99_ms": [
+          null,
+          null,
+          null
+        ],
+        "complete_latency_p50_ms": [
+          30001.30449,
+          30001.153995,
+          30001.164492
+        ],
+        "complete_latency_p99_ms": [
+          30001.825558,
+          30001.609604,
+          30001.622391
+        ],
+        "dispatch_p999_us": [
+          1047.13,
+          1628.932,
+          1045.12
+        ],
+        "guest_host_cpu_seconds": [
+          78.60000000000014,
+          77.61999999999989,
+          76.80000000000018
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          null,
+          null,
+          null
+        ],
+        "generator_cpu_seconds": [
+          119.996171,
+          119.994661,
+          120.004807
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 0.0,
+            "goodput_rps_with_exact": 0.0,
+            "fraction_slo_without_exact": 0.0,
+            "fraction_slo_with_exact": 0.0,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 0.0,
+            "goodput_rps_with_exact": 0.0,
+            "fraction_slo_without_exact": 0.0,
+            "fraction_slo_with_exact": 0.0,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 0.0,
+            "goodput_rps_with_exact": 0.0,
+            "fraction_slo_without_exact": 0.0,
+            "fraction_slo_with_exact": 0.0,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 0.0,
+            "goodput_rps_with_exact": 0.0,
+            "fraction_slo_without_exact": 0.0,
+            "fraction_slo_with_exact": 0.0,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 0.0,
+            "goodput_rps_with_exact": 0.0,
+            "fraction_slo_without_exact": 0.0,
+            "fraction_slo_with_exact": 0.0,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 0.0,
+            "goodput_rps_with_exact": 0.0,
+            "fraction_slo_without_exact": 0.0,
+            "fraction_slo_with_exact": 0.0,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "cpu_accounting_version": 2,
+        "all_requests_complete": false,
+        "completion_policy": "Expected final counts; mismatches/dispatch report-only. Failed/short streams excluded from goodput, retained as failures; missing quantiles not zero.",
+        "per_trace_summary": {
+          "ttft_p99_ms": {
+            "median": null,
+            "min": null,
+            "max": null,
+            "observed_finite_count": 0
+          },
+          "tpot_p99_ms": {
+            "median": null,
+            "min": null,
+            "max": null,
+            "observed_finite_count": 0
+          },
+          "guest_host_cpu_seconds_per_1000_output_tokens": {
+            "median": null,
+            "min": null,
+            "max": null,
+            "observed_finite_count": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261108-trtllm-open-mixed-32",
+      "table": "q1-serving",
+      "date": "2026-11-08T13:59:12.242672+00:00",
+      "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "trtllm",
+        "version": "1.2.1",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "mixed",
+        "offered_rate_rps": 32,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+        "loadgen_commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+        "profile": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+        "fd_limit": "inherited, not recorded; accept() Errno24 observed"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/launcher.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/reference-corpus.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-32-0.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-32-1.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-32-2.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "requests": [
+          660,
+          601,
+          625
+        ],
+        "complete": [
+          0,
+          601,
+          625
+        ],
+        "failed_or_short": [
+          660,
+          0,
+          0
+        ],
+        "exact_streams": [
+          0,
+          359,
+          356
+        ],
+        "mismatch_rate_complete": [
+          null,
+          0.40266222961730447,
+          0.4304
+        ],
+        "complete_output_tokens": [
+          0,
+          51147,
+          49901
+        ],
+        "ttft_p50_ms": [
+          null,
+          21.933203,
+          17.017142
+        ],
+        "ttft_p99_ms": [
+          null,
+          5166.68631,
+          43.436152
+        ],
+        "tpot_p50_ms": [
+          null,
+          2.4460395354330706,
+          2.2617805669291338
+        ],
+        "tpot_p99_ms": [
+          null,
+          9.826487834645668,
+          3.026240181102362
+        ],
+        "complete_latency_p50_ms": [
+          30000.010001,
+          350.924474,
+          307.187622
+        ],
+        "complete_latency_p99_ms": [
+          30000.073955,
+          6179.418667,
+          436.127323
+        ],
+        "dispatch_p999_us": [
+          130.135,
+          29.248,
+          3.977
+        ],
+        "guest_host_cpu_seconds": [
+          71.04000000000019,
+          36.52999999999997,
+          33.180000000000064
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          null,
+          0.7142158875398356,
+          0.6649165347387841
+        ],
+        "generator_cpu_seconds": [
+          119.99629399999999,
+          60.374175,
+          60.333528
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 0.0,
+            "goodput_rps_with_exact": 0.0,
+            "fraction_slo_without_exact": 0.0,
+            "fraction_slo_with_exact": 0.0,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 22.6,
+            "goodput_rps_with_exact": 13.45,
+            "fraction_slo_without_exact": 0.7520798668885191,
+            "fraction_slo_with_exact": 0.4475873544093178,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 31.25,
+            "goodput_rps_with_exact": 17.8,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5696,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 0.0,
+            "goodput_rps_with_exact": 0.0,
+            "fraction_slo_without_exact": 0.0,
+            "fraction_slo_with_exact": 0.0,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 24.65,
+            "goodput_rps_with_exact": 14.7,
+            "fraction_slo_without_exact": 0.8202995008319468,
+            "fraction_slo_with_exact": 0.4891846921797005,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 31.25,
+            "goodput_rps_with_exact": 17.8,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5696,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "cpu_accounting_version": 2,
+        "all_requests_complete": false,
+        "completion_policy": "Expected final counts; mismatches/dispatch report-only. Failed/short streams excluded from goodput, retained as failures; missing quantiles not zero.",
+        "per_trace_summary": {
+          "ttft_p99_ms": {
+            "median": null,
+            "min": 43.436152,
+            "max": null,
+            "observed_finite_count": 2
+          },
+          "tpot_p99_ms": {
+            "median": null,
+            "min": 3.026240181102362,
+            "max": null,
+            "observed_finite_count": 2
+          },
+          "guest_host_cpu_seconds_per_1000_output_tokens": {
+            "median": null,
+            "min": 0.6649165347387841,
+            "max": null,
+            "observed_finite_count": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261108-trtllm-open-mixed-64",
+      "table": "q1-serving",
+      "date": "2026-11-08T13:59:12.242672+00:00",
+      "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "trtllm",
+        "version": "1.2.1",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "mixed",
+        "offered_rate_rps": 64,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+        "loadgen_commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+        "profile": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+        "fd_limit": "inherited, not recorded; accept() Errno24 observed"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/launcher.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/reference-corpus.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-64-0.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-64-1.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-64-2.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "requests": [
+          1296,
+          1271,
+          1327
+        ],
+        "complete": [
+          1296,
+          1271,
+          1327
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          755,
+          730,
+          752
+        ],
+        "mismatch_rate_complete": [
+          0.4174382716049383,
+          0.42564909520062943,
+          0.43330821401657876
+        ],
+        "complete_output_tokens": [
+          107595,
+          107824,
+          108007
+        ],
+        "ttft_p50_ms": [
+          21.791275,
+          22.473507,
+          21.910974
+        ],
+        "ttft_p99_ms": [
+          44.059062,
+          277.635478,
+          44.302704
+        ],
+        "tpot_p50_ms": [
+          2.925587220472441,
+          2.9270555511811027,
+          2.9509693307086615
+        ],
+        "tpot_p99_ms": [
+          3.659356968503937,
+          7.595167677165354,
+          3.883004362204724
+        ],
+        "complete_latency_p50_ms": [
+          404.835842,
+          405.500656,
+          408.998884
+        ],
+        "complete_latency_p99_ms": [
+          501.192931,
+          990.764514,
+          543.082727
+        ],
+        "dispatch_p999_us": [
+          6.497,
+          10.505,
+          8.209
+        ],
+        "guest_host_cpu_seconds": [
+          40.00999999999999,
+          41.0,
+          40.26999999999998
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.37185742831915974,
+          0.380249295147648,
+          0.3728462044126768
+        ],
+        "generator_cpu_seconds": [
+          60.579483,
+          61.01917,
+          60.60593
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 64.8,
+            "goodput_rps_with_exact": 37.75,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5825617283950617,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 63.55,
+            "goodput_rps_with_exact": 36.5,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5743509047993706,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 66.35,
+            "goodput_rps_with_exact": 37.6,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5666917859834213,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 64.8,
+            "goodput_rps_with_exact": 37.75,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5825617283950617,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 63.55,
+            "goodput_rps_with_exact": 36.5,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5743509047993706,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 66.35,
+            "goodput_rps_with_exact": 37.6,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5666917859834213,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "cpu_accounting_version": 2,
+        "all_requests_complete": true,
+        "completion_policy": "Expected final counts; mismatches/dispatch report-only. Failed/short streams excluded from goodput, retained as failures; missing quantiles not zero.",
+        "per_trace_summary": {
+          "ttft_p99_ms": {
+            "median": 44.302704,
+            "min": 44.059062,
+            "max": 277.635478,
+            "observed_finite_count": 3
+          },
+          "tpot_p99_ms": {
+            "median": 3.883004362204724,
+            "min": 3.659356968503937,
+            "max": 7.595167677165354,
+            "observed_finite_count": 3
+          },
+          "guest_host_cpu_seconds_per_1000_output_tokens": {
+            "median": 0.3728462044126768,
+            "min": 0.37185742831915974,
+            "max": 0.380249295147648,
+            "observed_finite_count": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261108-trtllm-open-mixed-96",
+      "table": "q1-serving",
+      "date": "2026-11-08T13:59:12.242672+00:00",
+      "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "trtllm",
+        "version": "1.2.1",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "mixed",
+        "offered_rate_rps": 96,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+        "loadgen_commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+        "profile": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+        "fd_limit": "inherited, not recorded; accept() Errno24 observed"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/launcher.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/reference-corpus.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-96-0.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-96-1.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-96-2.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "requests": [
+          1966,
+          1903,
+          1997
+        ],
+        "complete": [
+          1966,
+          1903,
+          1997
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          1116,
+          1121,
+          1175
+        ],
+        "mismatch_rate_complete": [
+          0.4323499491353001,
+          0.41093011035207566,
+          0.4116174261392088
+        ],
+        "complete_output_tokens": [
+          163637,
+          159383,
+          162525
+        ],
+        "ttft_p50_ms": [
+          41.443523,
+          41.278976,
+          41.661277
+        ],
+        "ttft_p99_ms": [
+          217.348323,
+          338.049493,
+          346.539002
+        ],
+        "tpot_p50_ms": [
+          8.031734590551181,
+          8.044122685039369,
+          8.08249288976378
+        ],
+        "tpot_p99_ms": [
+          9.176956299212598,
+          9.25254520472441,
+          9.409916377952756
+        ],
+        "complete_latency_p50_ms": [
+          1056.498487,
+          1056.88235,
+          1066.601097
+        ],
+        "complete_latency_p99_ms": [
+          1200.378247,
+          1296.288032,
+          1397.46132
+        ],
+        "dispatch_p999_us": [
+          20.796,
+          21.432,
+          1893.926
+        ],
+        "guest_host_cpu_seconds": [
+          47.070000000000164,
+          46.36000000000013,
+          46.51999999999998
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.28764888136546235,
+          0.29087167389244856,
+          0.2862328872481156
+        ],
+        "generator_cpu_seconds": [
+          61.547919,
+          61.239051,
+          61.392655
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 98.3,
+            "goodput_rps_with_exact": 55.8,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5676500508646999,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 95.15,
+            "goodput_rps_with_exact": 56.05,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5890698896479243,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 99.85,
+            "goodput_rps_with_exact": 58.75,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5883825738607912,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 98.3,
+            "goodput_rps_with_exact": 55.8,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5676500508646999,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 95.15,
+            "goodput_rps_with_exact": 56.05,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5890698896479243,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 99.85,
+            "goodput_rps_with_exact": 58.75,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5883825738607912,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "cpu_accounting_version": 2,
+        "all_requests_complete": true,
+        "completion_policy": "Expected final counts; mismatches/dispatch report-only. Failed/short streams excluded from goodput, retained as failures; missing quantiles not zero.",
+        "per_trace_summary": {
+          "ttft_p99_ms": {
+            "median": 338.049493,
+            "min": 217.348323,
+            "max": 346.539002,
+            "observed_finite_count": 3
+          },
+          "tpot_p99_ms": {
+            "median": 9.25254520472441,
+            "min": 9.176956299212598,
+            "max": 9.409916377952756,
+            "observed_finite_count": 3
+          },
+          "guest_host_cpu_seconds_per_1000_output_tokens": {
+            "median": 0.28764888136546235,
+            "min": 0.2862328872481156,
+            "max": 0.29087167389244856,
+            "observed_finite_count": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261108-trtllm-open-mixed-128",
+      "table": "q1-serving",
+      "date": "2026-11-08T13:59:12.242672+00:00",
+      "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "trtllm",
+        "version": "1.2.1",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "mixed",
+        "offered_rate_rps": 128,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+        "loadgen_commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+        "profile": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+        "fd_limit": "inherited, not recorded; accept() Errno24 observed"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/launcher.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/reference-corpus.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-128-0.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-128-1.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-128-2.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "requests": [
+          2602,
+          2568,
+          2581
+        ],
+        "complete": [
+          2602,
+          2568,
+          2581
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          1513,
+          1509,
+          1499
+        ],
+        "mismatch_rate_complete": [
+          0.41852421214450425,
+          0.41238317757009346,
+          0.4192173576133282
+        ],
+        "complete_output_tokens": [
+          216724,
+          214658,
+          212385
+        ],
+        "ttft_p50_ms": [
+          42.024102,
+          42.056041,
+          41.850564
+        ],
+        "ttft_p99_ms": [
+          424.496125,
+          412.381023,
+          421.564765
+        ],
+        "tpot_p50_ms": [
+          8.457966811023622,
+          8.845292031496063,
+          8.803628685039369
+        ],
+        "tpot_p99_ms": [
+          10.854680039370079,
+          10.887612606299212,
+          10.93448588976378
+        ],
+        "complete_latency_p50_ms": [
+          1143.069695,
+          1161.778752,
+          1161.458229
+        ],
+        "complete_latency_p99_ms": [
+          1506.06772,
+          1510.475532,
+          1571.284194
+        ],
+        "dispatch_p999_us": [
+          29.767,
+          6383.112,
+          30.264
+        ],
+        "guest_host_cpu_seconds": [
+          54.51000000000022,
+          53.59999999999991,
+          53.23999999999978
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.25151805983647507,
+          0.2496995220303921,
+          0.2506768368764262
+        ],
+        "generator_cpu_seconds": [
+          61.42867,
+          61.496506,
+          61.423218
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 130.1,
+            "goodput_rps_with_exact": 75.65,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5814757878554958,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 128.25,
+            "goodput_rps_with_exact": 75.4,
+            "fraction_slo_without_exact": 0.9988317757009346,
+            "fraction_slo_with_exact": 0.5872274143302181,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 129.0,
+            "goodput_rps_with_exact": 74.9,
+            "fraction_slo_without_exact": 0.9996125532739248,
+            "fraction_slo_with_exact": 0.5803951956605967,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 130.1,
+            "goodput_rps_with_exact": 75.65,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5814757878554958,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 128.4,
+            "goodput_rps_with_exact": 75.45,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5876168224299065,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 129.05,
+            "goodput_rps_with_exact": 74.95,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5807826423866719,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "cpu_accounting_version": 2,
+        "all_requests_complete": true,
+        "completion_policy": "Expected final counts; mismatches/dispatch report-only. Failed/short streams excluded from goodput, retained as failures; missing quantiles not zero.",
+        "per_trace_summary": {
+          "ttft_p99_ms": {
+            "median": 421.564765,
+            "min": 412.381023,
+            "max": 424.496125,
+            "observed_finite_count": 3
+          },
+          "tpot_p99_ms": {
+            "median": 10.887612606299212,
+            "min": 10.854680039370079,
+            "max": 10.93448588976378,
+            "observed_finite_count": 3
+          },
+          "guest_host_cpu_seconds_per_1000_output_tokens": {
+            "median": 0.2506768368764262,
+            "min": 0.2496995220303921,
+            "max": 0.25151805983647507,
+            "observed_finite_count": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261108-trtllm-open-mixed-160",
+      "table": "q1-serving",
+      "date": "2026-11-08T13:59:12.242672+00:00",
+      "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "trtllm",
+        "version": "1.2.1",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "mixed",
+        "offered_rate_rps": 160,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+        "loadgen_commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+        "profile": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+        "fd_limit": "inherited, not recorded; accept() Errno24 observed"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/launcher.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/reference-corpus.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-160-0.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-160-1.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-160-2.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "requests": [
+          3217,
+          3224,
+          3167
+        ],
+        "complete": [
+          3217,
+          3224,
+          3167
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          1886,
+          1888,
+          1856
+        ],
+        "mismatch_rate_complete": [
+          0.4137395088591856,
+          0.4143920595533499,
+          0.4139564256394064
+        ],
+        "complete_output_tokens": [
+          266234,
+          267511,
+          260850
+        ],
+        "ttft_p50_ms": [
+          47.283346,
+          107.5225,
+          45.369698
+        ],
+        "ttft_p99_ms": [
+          473.48633,
+          690.101411,
+          479.655201
+        ],
+        "tpot_p50_ms": [
+          7.889870496062992,
+          8.08600205511811,
+          8.033862700787402
+        ],
+        "tpot_p99_ms": [
+          11.298950960629922,
+          11.171184330708662,
+          11.265878299212599
+        ],
+        "complete_latency_p50_ms": [
+          1124.674081,
+          1121.285625,
+          1085.366731
+        ],
+        "complete_latency_p99_ms": [
+          1516.157848,
+          1720.437657,
+          1530.040728
+        ],
+        "dispatch_p999_us": [
+          39.175,
+          4602.393,
+          9503.725
+        ],
+        "guest_host_cpu_seconds": [
+          57.720000000000255,
+          58.88999999999987,
+          58.529999999999745
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.21680176085699143,
+          0.22014048020455185,
+          0.2243818286371468
+        ],
+        "generator_cpu_seconds": [
+          61.661105,
+          61.378930999999994,
+          61.606452
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 160.45,
+            "goodput_rps_with_exact": 94.05,
+            "fraction_slo_without_exact": 0.9975132110662107,
+            "fraction_slo_with_exact": 0.5847062480571962,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 153.15,
+            "goodput_rps_with_exact": 89.5,
+            "fraction_slo_without_exact": 0.950062034739454,
+            "fraction_slo_with_exact": 0.5552109181141439,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 157.75,
+            "goodput_rps_with_exact": 92.45,
+            "fraction_slo_without_exact": 0.996210925165772,
+            "fraction_slo_with_exact": 0.583833280707294,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 160.85,
+            "goodput_rps_with_exact": 94.3,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5862604911408145,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 161.2,
+            "goodput_rps_with_exact": 94.4,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5856079404466501,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 158.35,
+            "goodput_rps_with_exact": 92.8,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5860435743605936,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "cpu_accounting_version": 2,
+        "all_requests_complete": true,
+        "completion_policy": "Expected final counts; mismatches/dispatch report-only. Failed/short streams excluded from goodput, retained as failures; missing quantiles not zero.",
+        "per_trace_summary": {
+          "ttft_p99_ms": {
+            "median": 479.655201,
+            "min": 473.48633,
+            "max": 690.101411,
+            "observed_finite_count": 3
+          },
+          "tpot_p99_ms": {
+            "median": 11.265878299212599,
+            "min": 11.171184330708662,
+            "max": 11.298950960629922,
+            "observed_finite_count": 3
+          },
+          "guest_host_cpu_seconds_per_1000_output_tokens": {
+            "median": 0.22014048020455185,
+            "min": 0.21680176085699143,
+            "max": 0.2243818286371468,
+            "observed_finite_count": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261108-trtllm-open-mixed-192",
+      "table": "q1-serving",
+      "date": "2026-11-08T13:59:12.242672+00:00",
+      "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "trtllm",
+        "version": "1.2.1",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "mixed",
+        "offered_rate_rps": 192,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+        "loadgen_commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+        "profile": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+        "fd_limit": "inherited, not recorded; accept() Errno24 observed"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/launcher.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/reference-corpus.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-192-0.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-192-1.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-192-2.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "requests": [
+          3871,
+          3835,
+          3832
+        ],
+        "complete": [
+          3871,
+          3835,
+          3832
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          2257,
+          2249,
+          2219
+        ],
+        "mismatch_rate_complete": [
+          0.4169465254456213,
+          0.4135593220338983,
+          0.42092901878914407
+        ],
+        "complete_output_tokens": [
+          321117,
+          316382,
+          315744
+        ],
+        "ttft_p50_ms": [
+          797.076556,
+          2030.285197,
+          554.439976
+        ],
+        "ttft_p99_ms": [
+          1884.910139,
+          3836.374992,
+          1379.698823
+        ],
+        "tpot_p50_ms": [
+          7.59479379527559,
+          9.035493669291338,
+          7.406196787401575
+        ],
+        "tpot_p99_ms": [
+          10.667778559055117,
+          11.762355244094488,
+          10.905161070866141
+        ],
+        "complete_latency_p50_ms": [
+          1574.795087,
+          2895.941368,
+          1347.436327
+        ],
+        "complete_latency_p99_ms": [
+          2808.21797,
+          4919.253548,
+          2218.46214
+        ],
+        "dispatch_p999_us": [
+          2832.157,
+          184.207,
+          1025.683
+        ],
+        "guest_host_cpu_seconds": [
+          68.06999999999971,
+          70.55000000000018,
+          66.73000000000002
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.2119788114612422,
+          0.22298992989487448,
+          0.2113420999290565
+        ],
+        "generator_cpu_seconds": [
+          64.974865,
+          69.265159,
+          63.640725
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 34.6,
+            "goodput_rps_with_exact": 20.2,
+            "fraction_slo_without_exact": 0.1787651769568587,
+            "fraction_slo_with_exact": 0.10436579695169207,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 26.0,
+            "goodput_rps_with_exact": 15.4,
+            "fraction_slo_without_exact": 0.13559322033898305,
+            "fraction_slo_with_exact": 0.0803129074315515,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 76.35,
+            "goodput_rps_with_exact": 44.25,
+            "fraction_slo_without_exact": 0.39848643006263046,
+            "fraction_slo_with_exact": 0.2309498956158664,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 193.55,
+            "goodput_rps_with_exact": 112.85,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5830534745543787,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 92.75,
+            "goodput_rps_with_exact": 54.8,
+            "fraction_slo_without_exact": 0.48370273794002605,
+            "fraction_slo_with_exact": 0.28578878748370273,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 191.6,
+            "goodput_rps_with_exact": 110.95,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.579070981210856,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "cpu_accounting_version": 2,
+        "all_requests_complete": true,
+        "completion_policy": "Expected final counts; mismatches/dispatch report-only. Failed/short streams excluded from goodput, retained as failures; missing quantiles not zero.",
+        "per_trace_summary": {
+          "ttft_p99_ms": {
+            "median": 1884.910139,
+            "min": 1379.698823,
+            "max": 3836.374992,
+            "observed_finite_count": 3
+          },
+          "tpot_p99_ms": {
+            "median": 10.905161070866141,
+            "min": 10.667778559055117,
+            "max": 11.762355244094488,
+            "observed_finite_count": 3
+          },
+          "guest_host_cpu_seconds_per_1000_output_tokens": {
+            "median": 0.2119788114612422,
+            "min": 0.2113420999290565,
+            "max": 0.22298992989487448,
+            "observed_finite_count": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261108-trtllm-open-mixed-224",
+      "table": "q1-serving",
+      "date": "2026-11-08T13:59:12.242672+00:00",
+      "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+      "boundary": "TensorRT-LLM1.2.1 normal text HTTP/SSE, compiled shared Poisson client,20s arrival+drain, three seeds,5s warmup and cache flush; KV reuse off; same-TRT B64 text reference, IDs unavailable. All42 traces execute but overload reaches inherited FD limit and contaminates recovery traces; no completed data discarded. CPU-v2 excludes generator; quantile summaries require all three finite observations. Shared-host diagnostic, before shared nofile correction.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "trtllm",
+        "version": "1.2.1",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "mixed",
+        "offered_rate_rps": 224,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+        "loadgen_commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+        "profile": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+        "fd_limit": "inherited, not recorded; accept() Errno24 observed"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/launcher.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/reference-corpus.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-224-0.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-224-1.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/open-trtllm-mixed-224-2.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "requests": [
+          4501,
+          4463,
+          4476
+        ],
+        "complete": [
+          3418,
+          0,
+          0
+        ],
+        "failed_or_short": [
+          1083,
+          4463,
+          4476
+        ],
+        "exact_streams": [
+          1986,
+          0,
+          0
+        ],
+        "mismatch_rate_complete": [
+          0.41895845523698066,
+          null,
+          null
+        ],
+        "complete_output_tokens": [
+          283834,
+          0,
+          0
+        ],
+        "ttft_p50_ms": [
+          2946.74122,
+          null,
+          null
+        ],
+        "ttft_p99_ms": [
+          null,
+          null,
+          null
+        ],
+        "tpot_p50_ms": [
+          0.050644070866141734,
+          null,
+          null
+        ],
+        "tpot_p99_ms": [
+          47.485964149606296,
+          null,
+          null
+        ],
+        "complete_latency_p50_ms": [
+          3809.1759,
+          30001.445211,
+          30001.132565
+        ],
+        "complete_latency_p99_ms": [
+          30000.861332,
+          30002.146132,
+          30001.693688
+        ],
+        "dispatch_p999_us": [
+          736.246,
+          3905.683,
+          2949.044
+        ],
+        "guest_host_cpu_seconds": [
+          97.3100000000004,
+          72.88999999999987,
+          65.41000000000031
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.3428412381885201,
+          null,
+          null
+        ],
+        "generator_cpu_seconds": [
+          119.812843,
+          119.92777699999999,
+          119.888494
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 16.05,
+            "goodput_rps_with_exact": 9.2,
+            "fraction_slo_without_exact": 0.0713174850033326,
+            "fraction_slo_with_exact": 0.04087980448789158,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 0.0,
+            "goodput_rps_with_exact": 0.0,
+            "fraction_slo_without_exact": 0.0,
+            "fraction_slo_with_exact": 0.0,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 0.0,
+            "goodput_rps_with_exact": 0.0,
+            "fraction_slo_without_exact": 0.0,
+            "fraction_slo_with_exact": 0.0,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 80.75,
+            "goodput_rps_with_exact": 47.55,
+            "fraction_slo_without_exact": 0.35880915352143966,
+            "fraction_slo_with_exact": 0.2112863808042657,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 0.0,
+            "goodput_rps_with_exact": 0.0,
+            "fraction_slo_without_exact": 0.0,
+            "fraction_slo_with_exact": 0.0,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 0.0,
+            "goodput_rps_with_exact": 0.0,
+            "fraction_slo_without_exact": 0.0,
+            "fraction_slo_with_exact": 0.0,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "cpu_accounting_version": 2,
+        "all_requests_complete": false,
+        "completion_policy": "Expected final counts; mismatches/dispatch report-only. Failed/short streams excluded from goodput, retained as failures; missing quantiles not zero.",
+        "per_trace_summary": {
+          "ttft_p99_ms": {
+            "median": null,
+            "min": null,
+            "max": null,
+            "observed_finite_count": 0
+          },
+          "tpot_p99_ms": {
+            "median": null,
+            "min": 47.485964149606296,
+            "max": null,
+            "observed_finite_count": 1
+          },
+          "guest_host_cpu_seconds_per_1000_output_tokens": {
+            "median": null,
+            "min": 0.3428412381885201,
+            "max": null,
+            "observed_finite_count": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261108-trtllm-slo-128-128",
+      "table": "q1-serving",
+      "date": "2026-11-08T13:59:12.242672+00:00",
+      "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+      "boundary": "Highest tested offered rate meeting>=99% SLO in all three20s traces, mismatch report-only; before inherited-FD-limit repair, later recovery traces contaminated. Not monotonic capacity or pure device saturation.",
+      "configuration": {
+        "engine": "trtllm",
+        "shape": "128/128",
+        "diagnostic": true,
+        "quiet_host": false,
+        "tested_rates": [
+          32,
+          64,
+          96,
+          128,
+          160,
+          192,
+          224
+        ]
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/eval-boot.log"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "interactive_slo_highest_all_three_tested_rps": 96,
+        "server_slo_highest_all_three_tested_rps": 128
+      }
+    },
+    {
+      "id": "perfaudit-20261108-trtllm-slo-mixed",
+      "table": "q1-serving",
+      "date": "2026-11-08T13:59:12.242672+00:00",
+      "commit": "a6df4dc2bb54d0f30c5cace1ebe01d56eea095f1",
+      "boundary": "Highest tested offered rate meeting>=99% SLO in all three20s traces, mismatch report-only; before inherited-FD-limit repair, later recovery traces contaminated. Not monotonic capacity or pure device saturation.",
+      "configuration": {
+        "engine": "trtllm",
+        "shape": "mixed",
+        "diagnostic": true,
+        "quiet_host": false,
+        "tested_rates": [
+          32,
+          64,
+          96,
+          128,
+          160,
+          192,
+          224
+        ]
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r1/guest/eval-boot.log"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "interactive_slo_highest_all_three_tested_rps": 128,
+        "server_slo_highest_all_three_tested_rps": 160
+      }
     }
   ],
   "notes": [
