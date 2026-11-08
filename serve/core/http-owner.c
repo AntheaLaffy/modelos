@@ -1149,16 +1149,6 @@ int modelos_serve_worker(unsigned int cpu) {
         for (unsigned i = 0; quiet && i < OWNER_CONNECTIONS; i++)
             if (clients[i].used && (clients[i].phase != HEAD || clients[i].have))
                 quiet = false;
-        /* Retain a polling worker only while a bounded encode queue needs it.
-         * Reconsider at device Step boundaries and before going idle; avoid
-         * scanning the full connection table on every GPU busy-poll round. */
-        if ((polled > 0 || quiet) && text_connection < 0) {
-            bool queued = false;
-            for (unsigned i = 0; i < OWNER_CONNECTIONS && !queued; i++)
-                queued = clients[i].used && clients[i].phase == PARSE;
-            if (!queued)
-                mos_owner_text_idle();
-        }
         if (loop_start) {
             profile_since(ACTIVE_LOOP, loop_start);
             profile_loops++;

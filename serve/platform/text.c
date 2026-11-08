@@ -3,6 +3,7 @@
 #include "bridge.h"
 #include "kernel-memory.h"
 #include "platform.h"
+#include "../offload/mailbox.h"
 void *mos_text_reserved_memory(unsigned table) {
     return role_va(table ? role_table_phys : role_linear_phys);
 }
@@ -50,13 +51,13 @@ struct text_call {
 };
 static struct text_call call;
 static bool pending;
-static u64 boundary;
-static int helper_cpu = -1;
+static u64 ticket;
 static bool profiling;
-/* Calls, mailbox-to-entry, execution, completion-to-owner, role commands.
+/* Calls, mailbox-to-entry, execution, completion-to-owner, CPU port admission.
  * The last four values returned by the API are the existing text counters. */
 static u64 accounting[5];
-static void encode(void *p) {
+static int encode(void *p,mos_u32 child) {
+    (void)child;
     struct text_call *c = p;
     if (profiling)
         c->entered = role_now_ns();
@@ -64,50 +65,42 @@ static void encode(void *p) {
         c->image=mos_text_http_image(c->in,c->bytes);
         if (c->image<0 || (c->image==2&&!c->model)) {
             c->result=c->image<0?-EINVAL:-ENODEV;
-            return;
+            goto done;
         }
         if (c->image==1) c->model=NULL;
     }
     c->result = c->model ? mos_text_model_http_prepare(c->model, c->in, c->bytes, c->out, c->capacity)
                          : mos_text_http_prepare(c->in, c->bytes, c->out, c->capacity);
+done:
     if (profiling)
         c->finished = role_now_ns();
+    return 0;
 }
 static int post_open(struct mos_text_model *model, bool routed, const void *in, size_t bytes, void *out, size_t capacity) {
     if (pending)
         return -EBUSY;
-    boundary = role_next_boundary();
-    if (helper_cpu < 0) {
-        u64 begin = profiling ? role_now_ns() : 0;
-        int cpu = role_acquire_worker(boundary);
-        if (cpu < 0)
-            return cpu;
-        helper_cpu = cpu;
-        if (profiling)
-            accounting[4] += role_now_ns() - begin;
-    }
     call = (struct text_call){.model = model, .routed = routed, .image = 1, .in = in, .out = out, .bytes = bytes, .capacity = capacity};
     if (profiling) {
         call.posted = role_now_ns();
     }
-    int rc = 0;
-    if (helper_cpu > 0)
-        rc = role_cpu_post(helper_cpu, encode, &call, boundary);
-    else
-        encode(&call);
+    u64 begin = profiling ? role_now_ns() : 0;
+    int rc = mos_offload_coordinator_post(encode,&call,&ticket);
+    if (profiling) accounting[4] += role_now_ns() - begin;
     if (!rc)
         pending = true;
     return rc;
 }
 bool mos_owner_text_poll_open(int *result) {
-    if (!pending || (helper_cpu > 0 && !role_cpu_done(helper_cpu)))
-        return false;
+    if (!pending) return false;
+    int rc = mos_offload_coordinator_poll(ticket);
+    if (!rc) return false;
+    if (rc != 1) role_panic("MODEL_TEXT_ERROR stage=cpu_poll status=%d ticket=%llu\n",rc,ticket);
     u64 begin = profiling ? role_now_ns() : 0;
     *result = call.result;
     if (*result >= 0)
         *result = call.model ? mos_text_model_http_adopt(call.model, call.out, *result)
                              : mos_text_http_adopt(call.out, *result);
-    pending = false;
+    pending = false;ticket = 0;
     if (profiling) {
         accounting[0]++;
         accounting[1] += call.entered - call.posted;
@@ -115,18 +108,6 @@ bool mos_owner_text_poll_open(int *result) {
         accounting[3] += begin - call.finished;
     }
     return true;
-}
-void mos_owner_text_idle(void) {
-    if (pending || helper_cpu < 0)
-        return;
-    if (helper_cpu > 0) {
-        u64 begin = profiling ? role_now_ns() : 0;
-        if (role_reconfigure(helper_cpu, ROLE_IDLE, role_next_boundary()))
-            role_panic("ROLE_TEXT_IDLE\n");
-        if (profiling)
-            accounting[4] += role_now_ns() - begin;
-    }
-    helper_cpu = -1;
 }
 int mos_owner_text_profile(unsigned op, u64 *out) {
     if (pending)
@@ -150,7 +131,8 @@ int mos_owner_text_event(unsigned id, unsigned op, unsigned value, void *out, si
 void mos_owner_text_drop(unsigned id) { mos_text_http_drop(id); }
 
 /* Snapshot of the live text role, read by the owner without a mailbox Op. */
-int mos_owner_text_core(void) { return helper_cpu; }
+/* The shared CPU port owns coordinator core1 only through its fence. */
+int mos_owner_text_core(void) { return pending ? 1 : -1; }
 
 /* The worker keeps its selected Model through the prepare fence and adopt.
  * Null preserves the compiled default text component's existing ABI. */

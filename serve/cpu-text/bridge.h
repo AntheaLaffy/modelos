@@ -39,7 +39,6 @@ int mos_owner_text_event_for(struct mos_text_model *, unsigned int, unsigned int
 void mos_owner_text_drop_for(struct mos_text_model *, unsigned int);
 int mos_owner_text_post_open(const void *, size_t, void *, size_t);
 bool mos_owner_text_poll_open(int *);
-void mos_owner_text_worker(void);
 int mos_owner_text_event(unsigned int, unsigned int, unsigned int, void *, size_t);
 void mos_owner_text_drop(unsigned int);
 int mos_text_encode(const void *text, size_t bytes, unsigned int *output, size_t capacity);

@@ -2714,3 +2714,15 @@ Independent post-image-routing-build-r1 PID2610990 runsunitthenfreshsame
 core/build, waitinghostadmission asneeded; NO secondGPU/CPUqueuedthere.
 WaitGPUjob/done.json, consumeoriginalStepstatusfrom37c059e8 errorlogs.
 Image-routing change requireslaterCPU/GPUonnewbuild, notcoveredbyr31.
+
+R31FAIL consumed: Image2poll-117, ownerInstance2poll-5 beforefirstFlash
+completedStep; activation32.063038752s, Qwen128complete/mismatch0; stock
+CUDAhealthPASS, hostpeak87588864B. No fullFlash/coldpark/restore result.
+Rootownershipdefect intext.c: independentrole_acquire_worker canlease
+CPU1 retainedwhileoffloadCPUportassumesCPU1exclusive. Textprepare nowposts
+existingmos_offload_coordinator CPUOp; busy returnswithoutownership, same
+fencedticketpollbeforeadopt/drop. Removesbespokehelperrole/idlepath and
+unusedworkerdeclaration. Logicaltextfailures remainresults afterCPUfence;
+unknowncoordinatorfence retainscontext andreportsstatus/ticket. No new
+queue/core orfallback. TopKunit95/build67 PASS separately; freshcombined
+unit/build/CPU/GPUqualificationnext. No hardwarefixclaimuntilactualrun.
