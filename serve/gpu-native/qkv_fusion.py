@@ -75,8 +75,7 @@ def run(directory, library, api, functions, output):
     driver = c.CDLL("libcuda.so.1")
     modules, keep = [], []
     compiled = []
-    for fmad,fast_math,stage,rope_fma in ((True,False,"full","first"),
-                                         (True,False,"full","second")):
+    for fmad,fast_math,stage,rope_fma in ((True,False,"full","compiler"),):
         path = compile_kernel(root,fmad,fast_math,stage,rope_fma)
         binary = c.create_string_buffer(path.read_bytes())
         module, function = c.c_void_p(), c.c_void_p()
@@ -87,7 +86,7 @@ def run(directory, library, api, functions, output):
         if ranges != expected: raise ValueError(f"Unexpected fused source ABI {ranges}")
         compiled.append((function,dict(file=str(path),entry="qkv_norm_rope_store",
             bytes=path.stat().st_size,parameters=ranges,registers=registers,
-            static_shared=shared,dynamic_shared=0,block=[128,1,1],fmad=fmad,fast_math=fast_math,stage=stage,rope_fma=rope_fma,handle_api=handle_api)))
+            static_shared=shared,dynamic_shared=0,block=[128,1,1],fmad=fmad,fast_math=fast_math,stage=stage,rope_fma=rope_fma,production_rope="explicit-cosine-FMA",handle_api=handle_api)))
         modules.append(module);keep.append(binary)
     build = library.modelos_fixture_helper
     build.argtypes = [c.POINTER(Helper),c.c_void_p,linear.CALLBACK]
@@ -191,6 +190,6 @@ def run(directory, library, api, functions, output):
             (Path(output)/"qkv-fusion-progress.json").write_text(json.dumps(results,indent=2)+"\n")
         del inputs,qw,kw,rope,positions,slots,reference,actual,rk,rv,ak,av,expected_qkv,expected_k,expected_v,expected_norm,ops
     result=dict(pass_=all(x["finite"] for x in results),cases=results,
-        boundary="Original Rust helper factories/retained CUDA programs versus source NVRTC fused QK norm/rope/KV store,28 inputs/layers, explicit first-product/second-product RoPE FMA rounding, complete fusion, five CUDA graph samples including identical input reset; complete QKV and K/V bank BF16 comparisons including reserved/untouched slots; no native serving or model-token qualification")
+        boundary="Original Rust helper factories/retained CUDA programs versus source NVRTC fused QK norm/rope/KV store,28 inputs/layers, explicit sine-product rounding then cosine FMA, complete fusion, five CUDA graph samples including identical input reset; complete QKV and K/V bank BF16 comparisons including reserved/untouched slots; no native serving or model-token qualification")
     (Path(output)/"qkv-fusion-candidates.json").write_text(json.dumps(result,indent=2)+"\n")
     return result

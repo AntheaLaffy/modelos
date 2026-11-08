@@ -49,8 +49,12 @@ extern "C" __global__ void qkv_norm_rope_store(
         unsigned dimension=(lane%8)*8+i;
         float cosine=rope[position*128+dimension];
         float sine=rope[position*128+64+dimension];
-        float rotated=lane<8?normalized[i]*cosine-other*sine:
-                            other*sine+normalized[i]*cosine;
+        // The original RoPE rounds the sine product before fusing cosine.
+        // Both halves use the same product as the FMA multiplicand; allowing
+        // the compiler to select it swaps the high-half rounding order.
+        float sine_product=__fmul_rn(other,sine);
+        float rotated=__fmaf_rn(normalized[i],cosine,
+                               lane<8?-sine_product:sine_product);
         x.values[i]=__float2bfloat16_rn(rotated);
     }
     *reinterpret_cast<uint4 *>(input)=x.words;
