@@ -20,7 +20,7 @@ import subprocess
 import sys
 import time
 
-DEVICES = ('0000:02:00.0', '0000:02:00.1', '0000:00:0d.0', '0000:00:0d.2')
+DEVICES = ('0000:02:00.0', '0000:02:00.1')
 STOP = Path('/workspaces/logs/gpu-serve/GPU_NEEDS_HOST_REBOOT')
 LOCAL_DISK = Path('/var/tmp/modelos-disk-tier/pack-9b70ad3f.raw')
 

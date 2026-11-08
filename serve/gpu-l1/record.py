@@ -10,7 +10,7 @@ import time
 BUILD=Path('/workspaces/build/gpu-serve/l1')
 LOG=Path('/workspaces/logs/gpu-serve')
 REPORT=Path('/workspaces/repository/docs/gpu-serve')
-DEVICES=('0000:02:00.0','0000:02:00.1','0000:00:0d.0','0000:00:0d.2')
+DEVICES=('0000:02:00.0','0000:02:00.1')
 RAW=Path('/workspaces/traces/l1')/time.strftime('%Y%m%d-%H%M%S',time.gmtime())
 RAW.mkdir(parents=True,exist_ok=False)
 parser=argparse.ArgumentParser()

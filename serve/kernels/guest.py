@@ -11,7 +11,7 @@ import time
 
 BASE=Path('/workspaces/kernels')
 REPO=Path(__file__).resolve().parents[2]
-DEVICES=('0000:02:00.0','0000:02:00.1','0000:00:0d.0','0000:00:0d.2')
+DEVICES=('0000:02:00.0','0000:02:00.1')
 STOP=Path('/workspaces/logs/gpu-serve/GPU_NEEDS_HOST_REBOOT')
 
 def devices():

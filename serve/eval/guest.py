@@ -26,7 +26,7 @@ from serve.eval.memory import Admission, QEMU_OVERHEAD_MIB, payload_memory_mib
 
 HOST_CPUS = set(range(20, 24))
 PROFILES = {"small": 8, "offload": 20, "cpu-only": 8}
-DEVICES = ("0000:02:00.0", "0000:02:00.1", "0000:00:0d.0", "0000:00:0d.2")
+DEVICES = ("0000:02:00.0", "0000:02:00.1")
 DEFAULT_DISK = paths["default_disk"]
 FIRMWARE = paths["firmware"]
 STOP = paths["gpu_recovery_marker"]
