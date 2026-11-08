@@ -777,3 +777,13 @@ RMSNorm export remain pending in `uefi-training-final-norm-prepare-r1`.
 Training-state preparation uses the current15GB floor and reports reference
 identity differences. Six uncited, inactive unit Cargo build directories were
 removed; result receipts and raw logs remain.
+
+
+Final RMSNorm preparation r1 completes CPU/GPU suites and same-job stock
+autograd/Inductor export on the actual native pre-fusion inputs and head
+gradient. One complete kernel,zero eager differences and exact repeat. It has
+five pointer operands,two32-bit shape scalars,two null scratch pointers;grid64,
+block256,shared32. GPU serves33,288 tokens with zero ID mismatch.
+Framework/Image build run: e4ec4de7f6c93ac9ec41504190f885baa95f653b. Raw:
+`/workspaces/modelos/jobs/uefi-training-final-norm-prepare-gpu-r1/training-reference/data/norm.json`.
+Native norm execution, full backbone backward and optimizer curve are pending.
