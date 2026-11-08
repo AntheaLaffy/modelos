@@ -315,8 +315,8 @@ static void control_stats(unsigned index, unsigned status) {
         n += scnprintf(json+n, BODY_BYTES-n, "]");
     }
     n += scnprintf(json+n, BODY_BYTES-n,
-        "},\"step_time_ns\":{\"upper_bounds\":[100000,500000,1000000,5000000,10000000,"
-        "50000000,100000000,null],\"counts\":[");
+        "},\"free_bytes\":{\"ram\":%llu,\"vram\":%llu},\"step_time_ns\":{\"upper_bounds\":[100000,500000,1000000,5000000,10000000,"
+        "50000000,100000000,null],\"counts\":[",mos_role_memory_free_bytes(),mos_role_memory_free_vram_bytes());
     for (unsigned i = 0; i < ARRAY_SIZE(step_histogram); i++)
         n += scnprintf(json+n, BODY_BYTES-n, "%s%llu", i ? "," : "", step_histogram[i]);
     n += scnprintf(json+n, BODY_BYTES-n, "]},\"cores\":[");

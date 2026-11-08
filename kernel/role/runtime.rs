@@ -66,6 +66,13 @@ pub unsafe extern "C" fn mos_role_memory_import(address: u64, bytes: u64, kind: 
 pub unsafe extern "C" fn mos_role_memory_free_bytes() -> u64 {
     memory().stats(Tier::Ram).free_bytes
 }
+/// Unallocated bytes in the explicitly reserved device allocator pool.
+/// # Safety
+/// The serialized owner reads this with all allocator mutations serialized.
+#[no_mangle]
+pub unsafe extern "C" fn mos_role_memory_free_vram_bytes() -> u64 {
+    memory().stats(Tier::Vram).free_bytes
+}
 /// Validate a SYS-memory hardware access against live model objects, rather
 /// than restricting it to the addresses used by the bring-up recording.
 #[no_mangle]

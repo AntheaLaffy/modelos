@@ -7,7 +7,7 @@ export CARGO_TARGET_DIR="$out/target" RUSTC_BOOTSTRAP=1
 export RUSTFLAGS='-Zunstable-options -Zplt=yes -Cforce-unwind-tables=no -Cpanic=immediate-abort -Crelocation-model=static -Ccode-model=kernel -Cno-redzone=yes -Cjump-tables=no -Cforce-frame-pointers=yes'
 cargo build --release --target=x86_64-unknown-none -Zbuild-std=core --manifest-path="$src/Cargo.toml"
 roots=(mos_role_high_ram_probe mos_role_dma_alloc mos_role_dma_free mos_role_enable_fpu
-       mos_role_memory_add_ram mos_role_memory_import mos_role_memory_free_bytes
+       mos_role_memory_add_ram mos_role_memory_import mos_role_memory_free_bytes mos_role_memory_free_vram_bytes
        mos_role_move_begin mos_role_move_finish mos_role_memory_add_vram
        mos_role_gpu_va_acquire mos_role_gpu_va_acquire_at mos_role_gpu_image_domain mos_role_gpu_va_release
        mos_role_gpu_init mos_role_vram_alloc mos_role_ram_alloc mos_role_object_free mos_role_gpu_map

@@ -2765,3 +2765,13 @@ evidence. FutureGPUpromotionmustrespectrealVRAM/Objectmetadata capacity
 andmove/MMUfences. CurrentkernelObjectslots4096, mappedobjects512;
 RAMcache480slots (actualtopK10*48layers), not3840. Cacheworstbacking
 chargedtoModel, selectedinputbufferremainsactual80IDTensorextent.
+
+R37FULLPASS: build69/CPU-r29/GPU-r33 after5825a0ce. Both128/128 andall
+warm/coldpark/restore/unload complete. SameInstance2; 10551987992RAMbytes/
+903Objects retired onpark (480moreExpertObjects thanr32), restoredcounts.
+ActivationReady35.595323312s, tofirstFlashHTTPtoken573.228520952s; Flash
+TTFT537.427425964s/completion1069.316465878s. Differentdiagnosticruns,
+noisolatedcache-speedup ratio. Flashnumericreferenceabsent/Qwenexact.
+GPUExpertplacementstillopen. Nextbudgetdependency exposesallocatorfree
+RAM/VRAM through SAMEcontrolstats/free_bytes, actualreservedphysicalpools
+only (notBAR/VAspan), no newchecks/gates/secondcounter implementation.

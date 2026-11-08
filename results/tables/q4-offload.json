@@ -604,6 +604,28 @@
         "integer_correct": 0,
         "reference_request_mismatch_rate": 0.3333333333333333
       }
+    },
+    {
+      "id": "core-full-offload-http-128-128-c1-ram-cache-r33",
+      "system": "ModelOS",
+      "model": "Qwen3.8-Flash-Next",
+      "status": "diagnostic",
+      "diagnostic": true,
+      "plan_eligible": false,
+      "producer_commit": "5825a0ce",
+      "input_tokens": 128,
+      "output_tokens": 128,
+      "concurrency": 1,
+      "complete_requests": 1,
+      "ttft_ms": 537427.425964,
+      "complete_latency_ns": 1069316465878,
+      "token_mismatch_rate": null,
+      "text_mismatch_rate": null,
+      "raw_data": [
+        "/workspaces/modelos/jobs/core-joint-forward-gpu-r33/native-context/many-model/done.json",
+        "/workspaces/modelos/jobs/core-joint-forward-gpu-r33/native-context/many-model/both-models-128-observed.jsonl"
+      ],
+      "boundary": "FullIQ3_S/IQ4_NL sharedHTTP besideQwen with RAMExpertLRU. One diagnostic, no paired/quiet-host speedup claim; Flash reference missing. GPUExpert placement/zero-expert-reads/C4 remain."
     }
   ],
   "pending": [
