@@ -10,8 +10,8 @@ import struct
 TOLERANCE = dict(absolute=1e-8, relative=0.01)
 
 
-def parameter_sizes(path, entry):
-    """Read the same CUDA KPARAM_INFO widths as the native ELF loader."""
+def parameter_layout(path, entry):
+    """Read CUDA KPARAM_INFO offsets/widths and the full parameter extent."""
     data = Path(path).read_bytes()
     if data[:6] != b"\x7fELF\x02\x01":
         raise ValueError("Require little-endian ELF64")
@@ -27,6 +27,7 @@ def parameter_sizes(path, entry):
         info = data[row[4] : row[4] + row[5]]
         at = 0
         parameters = {}
+        parameter_bytes = 0
         while at < len(info):
             kind, attribute, value = struct.unpack_from("<BBH", info, at)
             at += 4
@@ -35,9 +36,18 @@ def parameter_sizes(path, entry):
             at += size
             if attribute == 0x17:
                 ordinal = struct.unpack_from("<H", body, 4)[0]
-                parameters[ordinal] = struct.unpack_from("<I", body, 8)[0] >> 18
-        return [parameters[i] for i in range(len(parameters))]
+                parameters[ordinal] = dict(offset=struct.unpack_from("<H", body, 6)[0],
+                    bytes=struct.unpack_from("<I", body, 8)[0] >> 18)
+            elif attribute == 0x19:
+                parameter_bytes = value
+            elif attribute == 0x0a:
+                parameter_bytes = struct.unpack_from("<H", body, 6)[0]
+        return dict(parameters=[parameters[i] for i in range(len(parameters))], bytes=parameter_bytes)
     raise ValueError("Missing optimizer parameter metadata")
+
+
+def parameter_sizes(path, entry):
+    return [parameter["bytes"] for parameter in parameter_layout(path, entry)["parameters"]]
 
 
 def prepare(base, compiled, output):

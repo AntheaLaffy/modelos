@@ -71,7 +71,7 @@ def interpret_launch(runner, args, kwargs, result):
 
 def export(codecache, previous, compiled, inputs, output,
            input_names=("logits", "labels"), output_name="gradient"):
-    from serve.training.optimizer_native import parameter_sizes
+    from serve.training.optimizer_native import parameter_layout
     import torch
 
     modules = [m for m in codecache.PyCodeCache.modules if m not in previous]
@@ -142,7 +142,8 @@ def export(codecache, previous, compiled, inputs, output,
         result = runner.compile_results[0]
         kernel = result.kernel
         args, grid, launcher_grid = interpret_launch(runner, args, kwargs, result)
-        widths = parameter_sizes(output / f"gradient-{index}.cubin", kernel.metadata.name)
+        abi = parameter_layout(output / f"gradient-{index}.cubin", kernel.metadata.name)
+        widths = [parameter["bytes"] for parameter in abi["parameters"]]
         scratch = len(widths) == len(args) + 2 and widths[-2:] == [8, 8]
         if len(widths) != len(args) + 2 * scratch:
             raise ValueError("Gradient CUDA parameter count differs from observed signature")
@@ -169,7 +170,9 @@ def export(codecache, previous, compiled, inputs, output,
                 raise ValueError("Unsupported gradient semantic argument")
         if scratch:
             parameters += [dict(u64=0, bytes=8), dict(u64=0, bytes=8)]
-        observed_calls.append(dict(ordinal=ordinal, program=index, entry=kernel.metadata.name,
+        for parameter, location in zip(parameters, abi["parameters"], strict=True):
+            parameter["offset"] = location["offset"]
+        observed_calls.append(dict(ordinal=ordinal, program=index, parameter_bytes=abi["bytes"], entry=kernel.metadata.name,
             cubin=f"gradient-{index}.cubin", parameters=parameters, grid=list(grid),
             block=[kernel.metadata.num_warps * 32, 1, 1], dynamic_shared=kernel.metadata.shared,
             launcher_grid=launcher_grid))

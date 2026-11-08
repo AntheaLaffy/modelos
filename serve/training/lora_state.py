@@ -283,13 +283,13 @@ def emit(directory, output, forward=None):
            + ",".join(map(str, probe["input_ids"])) + "};\nstatic const u64 training_forward_labels[]={"
            + ",".join(map(str, probe["labels"])) + "};\n" if probe else "#define MOS_TRAINING_FORWARD 0U\n"))
     if probe:
-        from serve.training.loss_image import emit_programs
+        from serve.training.loss_image import emit_programs, program_description
         programs = []
         for name, description in (("post_norm_gradient", "post_norm.json"),
                                   ("attention_output_gradient", "output.json"),
                                   ("attention_gradient", "attention.json")):
             if probe.get(name):
-                programs.append(("attention_backward" if name == "attention_gradient" else name, json.loads((Path(probe[name]["compiled"]) / description).read_text())))
+                programs.append(("attention_backward" if name == "attention_gradient" else name, program_description(probe[name]["compiled"], description)))
         if programs:
             with header.open("a") as stream:
                 stream.write(emit_programs(programs))

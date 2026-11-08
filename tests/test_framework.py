@@ -60,12 +60,19 @@ class FrameworkReview(unittest.TestCase):
 
         buffer = lambda size, shape: dict(bytes=size, shape=shape)
         pointer = lambda name, add=0: dict(buffer=name, add=add, bytes=8)
-        call = lambda program, parameters: dict(program=program, parameters=parameters,
-            grid=[1, 1, 1], block=[32, 1, 1], dynamic_shared=0)
+        def call(program, parameters):
+            cursor = 0
+            for parameter in parameters:
+                size = parameter["bytes"]
+                cursor = (cursor + size - 1) // size * size
+                parameter["offset"] = cursor
+                cursor += size
+            return dict(program=program, parameters=parameters, parameter_bytes=cursor,
+                grid=[1, 1, 1], block=[32, 1, 1], dynamic_shared=0)
         description = dict(buffers=dict(qkv=buffer(16, [2, 4]),
             attention_gradient=buffer(8, [2, 2]), qkv_gradient=buffer(16, [2, 4]),
             **{"temporary-0": buffer(16, [2, 4])}), observed_calls=[
-                call(2, [pointer("qkv", 2), pointer("temporary-0"), dict(u32=7, bytes=4)]),
+                call(2, [pointer("qkv", 2), pointer("temporary-0"), dict(u32=7, bytes=4), dict(u64=0, bytes=8)]),
                 call(5, [pointer("attention_gradient"), pointer("temporary-0"), pointer("qkv_gradient")])])
         table = emit_programs([("attention_backward", description)])
         with tempfile.TemporaryDirectory() as temporary:
@@ -86,8 +93,9 @@ class FrameworkReview(unittest.TestCase):
                 "assert(p->launches[0].bindings[1].source==MOS_TRAINING_WORKSPACE);\n"
                 "assert(p->launches[1].bindings[0].source==MOS_TRAINING_PROGRAM_GRADIENT);\n"
                 "assert(p->launches[1].bindings[2].source==MOS_TRAINING_OUTPUT);\n"
-                "assert(p->launches[0].op->parameter_bytes==20);\n"
+                "assert(p->launches[0].op->parameter_bytes==32);\n"
                 "u32 scalar;memcpy(&scalar,p->launches[0].op->parameters+16,4);assert(scalar==7);\n"
+                "for(unsigned i=20;i<24;i++)assert(p->launches[0].op->parameters[i]==0);\n"
                 "return 0;}\n")
             subprocess.run(["cc", "-std=gnu11", "-I", str(Path(__file__).parents[1]),
                             str(source), "-o", str(root / "check")], check=True)

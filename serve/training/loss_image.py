@@ -142,6 +142,21 @@ def program_operands(description, role):
     }, "attention_gradient", "OUTPUT")}[role]
 
 
+def program_description(directory, name):
+    """Resolve the ABI from each actual compiler module, including padding."""
+    from serve.training.optimizer_native import parameter_layout
+    directory = Path(directory)
+    description = json.loads((directory / name).read_text())
+    for call in description["observed_calls"]:
+        abi = parameter_layout(directory / call["cubin"], call["entry"])
+        call["parameter_bytes"] = abi["bytes"]
+        for parameter, location in zip(call["parameters"], abi["parameters"], strict=True):
+            if parameter["bytes"] != location["bytes"]:
+                raise ValueError("Observed CUDA parameter width differs from its module")
+            parameter["offset"] = location["offset"]
+    return description
+
+
 def compiler_roles(description, role):
     indices = list(dict.fromkeys(call["program"] for call in description["observed_calls"]))
     return {index: role if len(indices) == 1 else f"{role}_{index}" for index in indices}
@@ -164,19 +179,19 @@ def _program_template(description, role):
     vector = lambda values: "{" + ",".join(map(str, values)) + "}"
     for ordinal, call in enumerate(description["observed_calls"]):
         name = f"{symbol}_{ordinal}"
-        parameters, bindings = bytearray(), []
+        parameters, bindings = bytearray(call["parameter_bytes"]), []
         for argument in call["parameters"]:
             if "buffer" in argument:
                 if argument["bytes"] != 8:
                     raise ValueError("CUDA pointer parameter must occupy its eight-byte ABI slot")
                 buffer = argument["buffer"]
                 source, offset, dependency = operands[buffer]
-                bindings.append((len(parameters), source, offset + argument["add"],
+                bindings.append((argument["offset"], source, offset + argument["add"],
                     buffers[buffer]["bytes"] - argument["add"], json.dumps(dependency) if dependency else "NULL"))
-                parameters.extend(bytes(argument["bytes"]))
             else:
                 kind = next(key for key in argument if key in scalar_formats)
-                parameters.extend(struct.pack(scalar_formats[kind], argument[kind]))
+                value = struct.pack(scalar_formats[kind], argument[kind])
+                parameters[argument["offset"]:argument["offset"]+len(value)] = value
         declarations.append("static const struct mos_native_model_op " + name + "_op={.kind=0,.grid=" + vector(call["grid"])
             + ",.block=" + vector(call["block"]) + ",.shared=" + str(call["dynamic_shared"])
             + ",.parameter_bytes=" + str(len(parameters)) + ",.parameters=" + vector(parameters) + "};\n"
