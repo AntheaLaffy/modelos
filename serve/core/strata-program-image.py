@@ -205,15 +205,36 @@ def prepare_graphs(run, disk, output):
     contract=module('graph_input_contract',ROOT/'serve/core/strata-qmd-contract.py')
     packets=module('graph_input_packets',ROOT/'serve/kernels/image-stream.py')
     decoder=module('graph_input_decoder',ROOT/'serve/gpu-l1/normalize.py')
+    image=json.loads((run/'capture/image.json').read_text())
     output.mkdir(parents=True);templates=[]
     with (output/'graphs.bin').open('wb') as data:
         for name, filename in [('decode','strata-stream.json'),('prefill','strata-stream-prefill.json')]:
             stream=json.loads((run/'capture'/filename).read_text())
             with reader.ImageReader(run,stream['before'],disk=disk) as pre, reader.ImageReader(run,stream['after'],disk=disk) as post:
                 seen, releases, fences=contract.admit(stream,pre,post,packets,decoder)
+                # Exact intervals, not a blanket bank-level prohibition:
+                # CUDA data can share a backing with adjacent driver metadata.
+                owned={}
+                for obj in image['model_memory'][stream['before']]:
+                    intervals=[]
+                    if obj['host']:
+                        for n,a in enumerate(pre.plan['allocations']):
+                            if a['cls']!=0x3e:continue
+                            lo=max(obj['address'],a['cpu']);hi=min(obj['address']+obj['bytes'],a['cpu']+a['size'])
+                            if lo<hi:intervals.append((lo,hi));owned.setdefault(n,[]).append((lo-a['cpu'],hi-a['cpu']))
+                    else:
+                        for m in pre.plan['mappings']:
+                            lo=max(obj['address'],m['va']);hi=min(obj['address']+obj['bytes'],m['va']+m['bytes'])
+                            if lo<hi:intervals.append((lo,hi));owned.setdefault(m['allocation'],[]).append((m['offset']+lo-m['va'],m['offset']+hi-m['va']))
+                    cursor=obj['address']
+                    for lo,hi in sorted(intervals):
+                        if lo>cursor:raise ValueError('Unbound model ownership interval')
+                        cursor=max(cursor,hi)
+                    if cursor!=obj['address']+obj['bytes']:raise ValueError('Incomplete model ownership coverage')
                 sources=sorted(seen);addresses=[address for address,qmd in sources]
                 if len(set(addresses))!=len(addresses):
                     raise ValueError('QMD address needs publication-specific versions')
+                data.write(bytes((-data.tell())%8))
                 qmd_offset=data.tell()
                 for address,qmd in sources:
                     if len(qmd)!=384:raise ValueError('Invalid admitted QMD size')
@@ -227,6 +248,10 @@ def prepare_graphs(run, disk, output):
                             allocation=identities[w['memory']]
                             if w['offset']<0 or w['bytes']<=0 or w['bytes']>pre.plan['allocations'][allocation]['size']-w['offset']:
                                 raise ValueError('Invalid driver-write interval')
+                            if w['source']<0 or w['bytes']>len(pre.raw)-w['source']:
+                                raise ValueError('Invalid driver journal source')
+                            if any(w['offset']<hi and lo<w['offset']+w['bytes'] for lo,hi in owned.get(allocation,[])):
+                                raise ValueError('Graph driver write would import model-owned state')
                             start=data.tell();left=w['bytes'];position=w['source']
                             while left:
                                 n=min(left,65536);block=pre.raw[position:position+n]
@@ -240,7 +265,13 @@ def prepare_graphs(run, disk, output):
                             start=data.tell();data.write(block)
                             push.append(dict(source_offset=start,bytes=len(block)))
                         if not push:raise ValueError('Publication has no actual command bytes')
-                        publications.append(dict(seq=launch['seq'],work=work,channel=launch.get('channel'),writes=writes,push=push))
+                        channel=launch['channel'];completion=launch['completion']
+                        if not 0<channel<1<<32 or not completion.get('va') or len(bytes.fromhex(completion['before']))!=16:
+                            raise ValueError('Missing original native completion contract')
+                        allocation,offset=pre.gpu_binding(completion['va'],16)
+                        publications.append(dict(seq=launch['seq'],work=work,channel=channel,
+                            token=launch['token'],previous=launch['previous'],put=launch['put'],
+                            completion=dict(completion,allocation=allocation,offset=offset),writes=writes,push=push))
                 templates.append(dict(name=name,before=stream['before'],after=stream['after'],qmds=len(sources),
                     qmd_offset=qmd_offset,qmd_stride=392,publications=publications,
                     model_releases=[dict(va=va,width=width) for va,width in sorted(releases.items())],
