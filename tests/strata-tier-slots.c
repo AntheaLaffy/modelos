@@ -31,7 +31,7 @@ int main(void)
   if(scenario==1)ar[3].slot=5;
   if(scenario==2){ar[3].flags=MOS_STRATA_GPU;ar[3].slot=5;}
   if(scenario==3){ar[3].flags=MOS_STRATA_GPU;ar[3].gpu_va=0x4200000000ULL;}
-  if(scenario==4){ar[3].flags=4;expected=-61;}
+  if(scenario==4){ar[3].flags=8;expected=-61;}
   if(scenario==5){capacity--;expected=-28;}
   assert(mos_strata_tier_slots(&a,as,capacity)==expected);poison(as);
  }

@@ -1280,6 +1280,7 @@ except BlockingIOError:sys.exit(7)
                         "-I",
                         str(repo),
                         str(repo / "tests/native-owner.c"),
+                        str(repo / "serve/memory/placement.c"),
                         *link,
                         "-o",
                         str(root / "check"),

@@ -286,6 +286,13 @@ static void instance_kv_bindings(void) {
     u64 bytes=(u64)28*2*SOURCE_KV_SLOTS*2048;
     a->kv=(struct source_object){.allocated=true,.mapped=true,.va=0x6900000000,.bytes=bytes};
     b->kv=(struct source_object){.allocated=true,.mapped=true,.va=a->kv.va+(2ULL<<30),.bytes=bytes};
+    struct source_object *banks[]={&a->kv,&b->kv};
+    for(unsigned i=0;i<2;i++) {
+        struct source_object *o=banks[i];
+        o->group_image=(struct mos_group_image){.rows=1,.members=1,.stride=bytes,.variants=~0U};
+        assert(!mos_group_bind(&o->group,&o->group_image,&o->resident,sizeof(o->resident),0));
+        source_residency_publish(o);
+    }
     for(u32 i=0;i<28;i++) {
         u64 ak,av,bk,bv;assert(source_kv_layer(a,i,&ak,&av)==0 && source_kv_layer(b,i,&bk,&bv)==0);
         assert(ak>=a->kv.va && av+(u64)SOURCE_KV_SLOTS*2048<=a->kv.va+bytes);
