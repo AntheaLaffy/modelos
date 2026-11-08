@@ -373,25 +373,29 @@ def collect_native(vm, probe, log):
     return result
 
 
-def collect_native_norm(vm, probe, log):
+def collect_native_norm(vm, probe, log, *, post=False):
     """Report the actual final fused norm derivative without numerical gates."""
     import filecmp
     import math
     import struct
 
-    mode = probe["norm_gradient"]
+    mode = probe["post_norm_gradient" if post else "norm_gradient"]
+    prefix = "post_norm" if post else "norm"
+    wire = "POST_NORM" if post else "FINAL_NORM"
+    stem = "post-norm" if post else "final-norm"
+    upstream = "gate-up" if post else "head"
     root = Path(mode["compiled"])
-    source = json.loads((root / "norm.json").read_text())
-    records = re.findall(r"M7_TRAINING_FINAL_NORM_GRADIENT physical=([0-9a-f]+) bytes=(\d+) rows=(\d+) width=(\d+) dtype=BF16 retained_ram=1 compute_fenced=1",log)
+    source = json.loads((root / f"{prefix}.json").read_text())
+    records = re.findall(rf"M7_TRAINING_{wire}_GRADIENT physical=([0-9a-f]+) bytes=(\d+) rows=(\d+) width=(\d+) dtype=BF16 retained_ram=1 compute_fenced=1",log)
     if not records:
         return dict(completed=False,boundary="No final RMSNorm derivative receipt observed")
     address,size = int(records[0][0],16),int(records[0][1])
     rows,width = int(records[0][2]),int(records[0][3])
-    path = vm.run_dir / "training-final-norm-gradient.bf16"
+    path = vm.run_dir / f"training-{stem}-gradient.bf16"
     vm.qmp("human-monitor-command",{"command-line":
         f"pmemsave 0x{address:x} {size} {json.dumps(str(path))}"})
     actual = path.read_bytes()
-    reference = (root / "norm-reference.bf16").read_bytes()
+    reference = (root / f"{prefix}-reference.bf16").read_bytes()
     failures,differences,compared,maximum = 0,0,0,0.0
     for (a,),(b,) in zip(struct.iter_unpack("<H",actual),struct.iter_unpack("<H",reference)):
         x = struct.unpack("<f",struct.pack("<I",a<<16))[0]
@@ -404,13 +408,17 @@ def collect_native_norm(vm, probe, log):
     result = dict(pass_=True,completed=len(actual)==rows*width*2,file=path.name,bytes=size,
         programs=1,compared_elements=compared,eager_failures=failures,
         eager_mismatch_rate=differences/compared if compared else None,max_absolute=maximum,
-        tolerance=TOLERANCE,native_cuda_exact=filecmp.cmp(path,root / "norm-cuda.bf16",shallow=False),
-        inputs_exact=filecmp.cmp(vm.run_dir / "training-final-norm-inputs.bf16",source["input_source"]["inputs"],shallow=False),
-        head_gradient_input_exact=filecmp.cmp(vm.run_dir / "training-head-gradient.bf16",source["input_source"]["gradient"],shallow=False),
+        tolerance=TOLERANCE,native_cuda_exact=filecmp.cmp(path,root / f"{prefix}-cuda.bf16",shallow=False),
+        inputs_exact=filecmp.cmp(vm.run_dir / f"training-{stem}-inputs.bf16",source["input_source"]["inputs"],shallow=False),
+        head_gradient_input_exact=filecmp.cmp(vm.run_dir / f"training-{upstream}-gradient.bf16",source["input_source"]["gradient"],shallow=False),
         producer_commit=source["producer_commit"],gradient_objects=1,compute_fenced=True,readback_fenced=True,
-        mmu_retired="M7_TRAINING_FINAL_NORM_GRADIENT_RETIRED" in log,
+        mmu_retired=f"M7_TRAINING_{wire}_GRADIENT_RETIRED" in log,
         boundary="Actual native final fused add/RMSNorm derivative after native loss and head backward, using preserved pre-fusion BF16 operands and current norm weight. Its Gradient is fenced and retired. Same derivative feeds both residual branches; full backbone backward, native optimizer transition and eight-step curve pending.")
-    (vm.run_dir / "training-final-norm-gradient.json").write_text(json.dumps(result,indent=2)+"\n")
+    if post:
+        result["gate_up_gradient_input_exact"] = result.pop("head_gradient_input_exact")
+        result["skip_gradient_input_exact"] = filecmp.cmp(vm.run_dir / "training-final-norm-gradient.bf16", source["input_source"]["residual_gradient"], shallow=False)
+        result["boundary"] = "Actual native post-attention fused add/RMSNorm backward, including the residual output branch, chained after native gate/up derivative. Image-authored launch and live owner object bindings; separate Gradient retained through compute/readback and retired through MMU fence. Attention/full backbone, optimizer and eight-step curve pending."
+    (vm.run_dir / f"training-{stem}-gradient.json").write_text(json.dumps(result,indent=2)+"\n")
     return result
 
 
