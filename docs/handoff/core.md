@@ -2391,3 +2391,9 @@ nextQwenStep neverlooks upretiredID. Finalproductiondetokenization replaces
 textwithcomplete decode withoutprefixmismatchfailure. Scene waitsforactual
 Qwenadmissionbeforeload, reportsQwenliveatload (observation, nogate).
 NoSHA operations remainin core/offload/image search.
+
+Compatibility: existing ModelOS perf manifests use served_model=perf as
+transportlabel. Compiledclient leavesselectorabsent for thatlegacydefault;
+explicitQwen/Flash selectors stillsent. No inventedthirdModel/perf payload.
+R27build nowadmitted andAOTcompiling latestowner/text; R28 waitsitsCPUthen
+soleGPU-r23 withsharedHTTPscene. R28unit91PASS beforethissmallclientfix.
