@@ -24,6 +24,26 @@ def control(vm, method, path):
 
 def execute(vm, job, root, scene, qwen_case):
     target = root / "many-model"
+    samples = scene.get("activation_samples", 1)
+    if samples == 1:
+        return execute_sample(vm, job, target, scene, qwen_case)
+    target.mkdir()
+    result = dict(pass_=False, diagnostic=True, samples=[],
+                  boundary="Repeated disk activation, cold park and restore in one already booted guest; each sample serves both models through shared HTTP and the same compiled client. Mismatch observations only. Shared device backing remains resident.")
+    try:
+        for index in range(samples):
+            output = target / str(index)
+            sample = execute_sample(vm, job, output, scene, qwen_case)
+            result["samples"].append(dict(location=str(output / "done.json"),
+                                          **sample))
+            save(target / "progress.json", result)
+        result["pass_"] = True
+        return result
+    finally:
+        save(target / "done.json", result)
+
+
+def execute_sample(vm, job, target, scene, qwen_case):
     target.mkdir()
     boundary = "shared HTTP owner, real Qwen3-0.6B and Flash IQ3_S Instances, compiled client; completion/count acceptance; reference mismatches are observations"
     result = dict(pass_=False, diagnostic=True, boundary=boundary, runs=[],
@@ -66,7 +86,7 @@ def execute(vm, job, root, scene, qwen_case):
             raise RuntimeError(f"Compiled client exited {code}: {output}")
         row = json.loads(output.read_text())
         result["runs"].append(dict(location=str(output), complete=row.get("complete"),
-                                   output_tokens=row.get("output_tokens"),
+                                   output_tokens=row.get("complete_output_tokens"),
                                    mismatch_rate_complete=row.get("mismatch_rate_complete")))
         save(target / "progress.json", result)
         if row.get("complete") != count:
@@ -83,6 +103,7 @@ def execute(vm, job, root, scene, qwen_case):
         reference["output_ids"]=reference["output_ids"][0]
     if isinstance(reference["output_text"], list): reference["output_text"]=reference["output_text"][0]
     _, before=control(vm,"GET","/modelos/control/stats")
+    result["before_activation"] = before
     child, output = start("qwen-during-activation", [qwen])
     children=[child]
     try:
@@ -116,12 +137,14 @@ def execute(vm, job, root, scene, qwen_case):
         first=next(row for row in raw if row["model_id"]==flash["model_id"])
         result["activation_to_first_token_ns"]=int(first["first_token_monotonic_ns"])-started
         # A short second Request uses the same warm Flash Model and fresh reset.
-        warm=dict(flash,case_id="flash-warm-reset",shape="2/2",input_tokens=2,output_tokens=2,text="hello world",references={})
+        warm=dict(scene.get("warm_case", dict(flash,shape="2/2",input_tokens=2,output_tokens=2,text="hello world")),
+                  case_id="flash-warm-reset",arrival_ns=0,references={})
         warm.pop("reference_source", None)
         child, output=start("flash-warm-reset",[warm]);children.append(child)
         finish(child,output,1)
         if scene.get("cold_park"):
             _, before=control(vm,"GET","/modelos/control/stats")
+            park_started=time.monotonic_ns()
             status, response=control(vm,"POST","/modelos/control/park/Qwen3.8-Flash-Next")
             result["park_response"]=dict(status=status,response=response)
             while True:
@@ -130,7 +153,8 @@ def execute(vm, job, root, scene, qwen_case):
                 if model["state"]=="retained":break
                 if model["state"]=="failed":raise RuntimeError("Flash cold parking failed")
                 time.sleep(0.05)
-            result["cold_park"]=dict(before=before,parked=parked,device_scratch_retained=True)
+            result["cold_park"]=dict(before=before,parked=parked,device_scratch_retained=True,
+                                     park_to_retained_ns=time.monotonic_ns()-park_started)
             qwen["case_id"]="qwen-during-flash-restore"
             child, output=start("qwen-during-flash-restore",[qwen]);children.append(child)
             restored_start=time.monotonic_ns()
@@ -147,6 +171,8 @@ def execute(vm, job, root, scene, qwen_case):
             warm["case_id"]="flash-after-cold-restore"
             child, output=start("flash-after-cold-restore",[warm]);children.append(child)
             finish(child,output,1)
+            raw=[json.loads(line) for line in (target/"flash-after-cold-restore-observed.jsonl").read_text().splitlines()]
+            result["cold_park"]["restore_to_first_token_ns"]=int(raw[0]["first_token_monotonic_ns"])-restored_start
         status, response=control(vm,"POST","/modelos/control/unload/Qwen3.8-Flash-Next")
         result["unload_response"]=dict(status=status,response=response)
         while True:
@@ -155,6 +181,7 @@ def execute(vm, job, root, scene, qwen_case):
             if flash.get("state")=="unloaded":break
             if flash.get("state")=="failed":raise RuntimeError("Flash retirement failed")
             time.sleep(0.05)
+        result["after_unload"] = stats
         result["pass_"]=True
         return result
     finally:
