@@ -2372,3 +2372,11 @@ Loadfailure retainspartialcontext andreportsfailed. /v1/models listsactual
 readyFlash; controlstats exposesactivationstate/Instance. Header/bodyread
 timeout remains, activegeneration no longerexpiresat30s. BothGPU paths kept.
 Hardware/sharedHTTP requests unqualified untilpostpush run.
+
+The existing compiled generator now sends ModelOS model selectors and keys
+same-URL ModelOS routes by modelname (stockSGLang route rule unchanged).
+Optionalsourcepack http_scene in sameGPUjob runs Qwen128/128 whileFlash
+activates, bothmodels128/128, secondwarmFlashRequest2/2 thenFlashunload.
+No newVMlauncher/client or profile. ActualFlashtraceprompt retained, missing
+IQ3_S reference explicitlynull/mismatchunavailable; completioncounts decide.
+This scene is diagnostic, notyetQ3 samples/quietmeasurement orfullQ4.

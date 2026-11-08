@@ -320,7 +320,7 @@ static void control(unsigned index) {
     if (!strncmp(head, "GET /modelos/control/stats ", 27)) {
         control_stats(index, 200); return;
     }
-    if (!strncmp(head,"POST /modelos/control/load/Qwen3.8-Flash-Next ",43)) {
+    if (!strncmp(head,"POST /modelos/control/load/Qwen3.8-Flash-Next ",sizeof("POST /modelos/control/load/Qwen3.8-Flash-Next ")-1)) {
         if (flash_failed) {control_response(index,503,"{\"error\":\"Flash activation retained after failure\"}");return;}
         if (!role_has_gpu) {control_response(index,503,"{\"error\":\"GPU unavailable\"}");return;}
         int rc=0;
@@ -330,7 +330,7 @@ static void control(unsigned index) {
             "{\"model\":\"Qwen3.8-Flash-Next\",\"state\":\"ready\"}":
             "{\"model\":\"Qwen3.8-Flash-Next\",\"state\":\"loading\"}");return;
     }
-    if (!strncmp(head,"POST /modelos/control/unload/Qwen3.8-Flash-Next ",45)) {
+    if (!strncmp(head,"POST /modelos/control/unload/Qwen3.8-Flash-Next ",sizeof("POST /modelos/control/unload/Qwen3.8-Flash-Next ")-1)) {
         if (flash_loading||flash_failed) {control_response(index,409,"{\"error\":\"Flash activation not ready\"}");return;}
         if (flash_instance) {
             int rc=mos_quiesce_for(flash_instance);

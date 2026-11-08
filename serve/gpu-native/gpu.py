@@ -63,7 +63,8 @@ def freeze_context(config, storage):
         # This path boots the queued complete Image and its ESP, not the
         # retired small native-context diagnostic disk or producer plan.
         return dict(model=meta.get("model"), paired_control=False, control_warm=None,
-                    source_pack=freeze_source_pack(config["source_pack"], storage, meta))
+                    source_pack=freeze_source_pack(config["source_pack"], storage, meta),
+                    http_scene=config.get("http_scene"))
     receipt = Path(meta["producer_receipt"])
     producer = json.loads(receipt.read_text())
     captures = producer.get("captures", [])
@@ -650,6 +651,10 @@ def replay(job, config, oracle_result, cold=False):
                                 raise AssertionError("Missing explicit uncaptured batch and length gates")
                             result["full_native_step"] = True
                             result["boundary"] = "source-native full forward exact on retained and explicit uncaptured batch/length cases; no captured whole programs"
+                        if context.get("http_scene") and not cold:
+                            from serve.offload.http_scene import execute as http_scene
+                            qwen_case = next(case for case in cases if case["batch"] == 1 and case["input_length"] == 128 and case["outputs"] == 128)
+                            result["many_model_http"] = http_scene(vm, job, root, context["http_scene"], qwen_case)
                         if build.get("gpu_placement_steps") and not cold:
                             result["placement"] = placement_cycle(vm, cases[0], root, controller.request, autonomous=bool(build.get("gpu_placement_progress")))
                         if build.get("gpu_relocation"):

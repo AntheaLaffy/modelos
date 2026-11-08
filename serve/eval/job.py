@@ -717,6 +717,8 @@ def enqueue(job, inputs, wait, commit):
             "serve/kernels/capture-elf.h",
             "serve/eval/baselines.py",
         ]
+        if native_inputs.get("context", {}).get("http_scene"):
+            names += ["serve/offload/http_scene.py"]
         if native_inputs.get("attention_inventory"):
             names += ["serve/gpu-native/attention_inventory.py"]
         if native_inputs.get("linear_check"):
