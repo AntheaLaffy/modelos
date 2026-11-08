@@ -456,7 +456,7 @@ Raw: `/workspaces/modelos/jobs/uefi-training-owner-forward-{cpu,gpu}-r1/done.jso
 and GPU `modelos/training-initial-forward.json`/`training-initial-logits.bf16`.
 
 
-`lora_state --step1` restores the retained state before reference Step1:
+`python3 -m serve.training.lora_state --step 1` restores the retained state before reference Step1:
 112 BF16 weights and224 actual BF16 Adam moments. Every optimizer scalar must
 be1, shapes/extents/finiteness and zero padding are checked, second moments
 must be nonnegative, and a zero-B stand-in is rejected. The one EFI Image
@@ -465,3 +465,11 @@ separate mutable objects and records the restored reference step. The next
 combined forward uses the nonzero adapters and compares its host-derived loss
 with reference loss1 under the unchanged tolerance. This is a restored-state
 forward gate, not a native transition from Step0 or an eight-Step curve.
+
+
+Restored-state CPU preparation r1 passes at producer `721cf3f6`:112 weights,
+224 real Adam moment tensors,688,128 nonzero B elements,36,700,160 padded
+weight bytes and73,400,320 moment bytes. The original eight-loss reference
+producer is `4747a4a9`. Input: `/workspaces/uefi/training-restored-state-r1`.
+This validates input restoration only; the nonzero combined forward is not
+yet qualified and no native optimizer transition is claimed.
