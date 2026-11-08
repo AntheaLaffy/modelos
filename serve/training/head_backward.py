@@ -64,6 +64,22 @@ def freeze(config, storage):
                 producer_commit=mode["producer_commit"], image_producer_commit=mode["image_producer_commit"])
 
 
+def validate_programs(description):
+    # A reduction-only export can pass eager numerics while omitting the
+    # matrix multiply that produced its temporary. Require a closed flat
+    # program over the two semantic inputs and the actual output.
+    expected = {"loss_gradient": ROWS * VOCAB * 2,
+                "head_weight": VOCAB * WIDTH * 2,
+                "hidden_gradient": ROWS * WIDTH * 2}
+    buffers = description["buffers"]
+    calls = description["observed_calls"]
+    operands = [p["buffer"] for call in calls for p in call["parameters"] if "buffer" in p]
+    if (set(buffers) != set(expected) or len(calls) != 1
+            or sorted(operands) != sorted(expected)
+            or any(buffers[name]["bytes"] != size for name, size in expected.items())):
+        raise ValueError("Complete head matrix multiply not exported; reject partial/subgraph evidence")
+
+
 def head_gradient(loss_gradient, head_weight):
     import torch
     return torch.mm(loss_gradient, head_weight)
@@ -103,7 +119,7 @@ def run(config, output):
                 "use_static_cuda_launcher": False, "use_fast_triton_launcher": False,
                 "max_autotune": True, "max_autotune_gemm_backends": "TRITON",
                 "triton.enable_persistent_tma_matmul": False, "triton.enable_host_side_tma": False,
-                "triton.use_block_ptr": False}):
+                "triton.use_block_ptr": False, "triton.num_decompose_k_splits": 0}):
             previous = set(codecache.PyCodeCache.modules)
             actual = compiled(x, weight)
             torch.cuda.synchronize()
@@ -111,6 +127,7 @@ def run(config, output):
             save_tensor(output / "head-cuda.bf16", actual)
             description, repeated = export(codecache, previous, compiled, (x, weight), output,
                 input_names=("loss_gradient", "head_weight"), output_name="hidden_gradient")
+            validate_programs(description)
             error = (actual.float() - expected.float()).abs()
             valid = torch.isfinite(actual) & (error <= TOLERANCE["absolute"] + TOLERANCE["relative"] * expected.float().abs())
             comparison = dict(pass_=bool(valid.all()), failures=int((~valid).sum()),

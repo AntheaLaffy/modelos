@@ -68,6 +68,20 @@ def export(codecache, previous, compiled, inputs, output,
     for index, module in enumerate(modules):
         if callable(getattr(module, "call", None)):
             (output / f"gradient-wrapper-{index}.py").write_text(inspect.getsource(module.call))
+            # Generated subgraph launchers can be sibling functions, absent
+            # from inspect.getsource(call). Retain every live sibling body.
+            pending = [module.call]
+            seen = set()
+            while pending:
+                function = pending.pop()
+                code = getattr(function, "__code__", None)
+                for name in (() if code is None else code.co_names):
+                    child = vars(module).get(name)
+                    if (inspect.isfunction(child) and child.__globals__ is vars(module)
+                            and id(child) not in seen):
+                        seen.add(id(child))
+                        (output / f"gradient-subgraph-{index}-{len(seen)}.py").write_text(inspect.getsource(child))
+                        pending.append(child)
     for index, runner in enumerate(runners):
         (output / f"gradient-{index}-triton.py").write_text(runner.fn.src + "\n")
         if len(runner.compile_results) != 1:

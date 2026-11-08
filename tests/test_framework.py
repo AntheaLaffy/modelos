@@ -114,6 +114,20 @@ class FrameworkReview(unittest.TestCase):
                     (root / "source" / name).read_bytes(), (job.REPO / name).read_bytes()
                 )
 
+    def test_head_export_rejects_reduction_only_and_unbound_temporary(self):
+        from serve.training.head_backward import validate_programs
+        sizes = dict(loss_gradient=19447808, head_weight=311164928, hidden_gradient=131072)
+        complete = dict(buffers={name: dict(bytes=size) for name, size in sizes.items()},
+            observed_calls=[dict(parameters=[dict(buffer=name) for name in sizes])])
+        validate_programs(complete)
+        partial = dict(buffers={**complete["buffers"], "temporary-0": dict(bytes=524288)},
+            observed_calls=[dict(parameters=[dict(buffer="temporary-0"), dict(buffer="hidden_gradient")])])
+        with self.assertRaisesRegex(ValueError, "Complete head"):
+            validate_programs(partial)
+        missing = dict(complete, observed_calls=[dict(parameters=[dict(buffer="head_weight"), dict(buffer="hidden_gradient")])])
+        with self.assertRaisesRegex(ValueError, "Complete head"):
+            validate_programs(missing)
+
     def test_native_loss_collector_is_frozen_without_stock_training_preparation(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

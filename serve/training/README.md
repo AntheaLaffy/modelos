@@ -650,3 +650,16 @@ whole shared framework test file finds18 existing unrelated E702 lines.
 Production training files pass lint; no unit/build/guest ran. The wrapper
 now lints its production sources and runs the full unit suite, keeping the
 shared tests unchanged. Raw: `/workspaces/uefi/training-head-prepare-r1.log`.
+
+
+Head preparation r2 passes full CPU/GPU serving gates (Image `a79f3263`,
+framework `c34b4bf5`) and stock numerical/repeat gates: zero failures, maximum
+absolute error7.62939453125e-6. Its export is incomplete: the wrapper invokes
+a decompose-K subgraph, but only the final reduction ELF is retained. This
+is not a qualified native head input despite the old inner pass marker.
+The compiler now selects a flat Triton matrix multiply without that subgraph;
+a semantic closure check rejects extra/unbound temporary buffers or missing
+gradient/head operands. Live generated sibling function bodies are retained
+for audit, and a regression check rejects the observed reduction-only export.
+Numerical tolerance is unchanged. Raw:
+`/workspaces/modelos/jobs/uefi-training-head-prepare-gpu-r2/training-reference/data/`.
