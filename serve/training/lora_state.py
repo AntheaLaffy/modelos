@@ -272,6 +272,20 @@ def emit(directory, output, forward=None):
     for name in ("head_gradient", "norm_gradient", "down_gradient", "silu_gradient", "gate_up_gradient", "post_norm_gradient", "attention_output_gradient"):
         if probe and forward.get(name):
             probe[name] = dict(forward[name])
+    if probe and forward.get("attention_inputs"):
+        image_path = Path(forward["attention_inputs"]["image"])
+        image = json.loads(image_path.read_text())
+        geometry = image["configuration"]
+        rows = len(probe["input_ids"])
+        q_heads, kv_heads, head_dim = (geometry[key] for key in
+            ("num_attention_heads", "num_key_value_heads", "head_dim"))
+        probe["attention_inputs"] = dict(image=str(image_path),
+            image_producer_commit=image["producer_commit"], rows=rows,
+            query_heads=q_heads, key_value_heads=kv_heads, head_dim=head_dim,
+            views=[dict(name="qkv", source="MOS_TRAINING_FORWARD_QKV", rows=rows,
+                        width=(q_heads+2*kv_heads)*head_dim, bytes=rows*(q_heads+2*kv_heads)*head_dim*2),
+                   dict(name="attention", source="MOS_TRAINING_FORWARD_ATTENTION", rows=rows,
+                        width=q_heads*head_dim, bytes=rows*q_heads*head_dim*2)])
     header.write_text(f"#define MOS_TRAINING_PARAMETERS {len(records)}U\n"
         "extern const u8 mos_training_initial_weights[], mos_training_initial_weights_end[];\n"
         "static const struct mos_training_initial_parameter training_initial_parameters[]={\n"
@@ -291,6 +305,14 @@ def emit(directory, output, forward=None):
         if programs:
             with header.open("a") as stream:
                 stream.write(emit_programs(programs))
+    if probe and probe.get("attention_inputs"):
+        views = probe["attention_inputs"]["views"]
+        with header.open("a") as stream:
+            stream.write(f"#define MOS_TRAINING_VIEWS {len(views)}U\n"
+                "static const struct mos_training_view training_views[]={\n"
+                + "".join('{"%s",%s,%d,%d,%dULL},\n' %
+                    (view["name"], view["source"], view["rows"], view["width"], view["bytes"]) for view in views)
+                + "};\n")
     assembly = output / "training-state.S"
     assembly.write_text('.section .rodata.mos_training,"a",@progbits\n.balign 4096\n'
         '.global mos_training_initial_weights, mos_training_initial_weights_end\n'

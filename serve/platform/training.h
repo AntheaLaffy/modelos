@@ -20,8 +20,10 @@
 enum mos_training_operand {
     MOS_TRAINING_WEIGHT, MOS_TRAINING_NORM_INPUTS,
     MOS_TRAINING_NORM_GRADIENT, MOS_TRAINING_GATE_UP_GRADIENT,
-    MOS_TRAINING_OUTPUT, MOS_TRAINING_PROGRAM_GRADIENT
+    MOS_TRAINING_OUTPUT, MOS_TRAINING_PROGRAM_GRADIENT,
+    MOS_TRAINING_FORWARD_QKV, MOS_TRAINING_FORWARD_ATTENTION
 };
+struct mos_training_view {const char *name;u32 source,rows,width;u64 bytes;};
 struct mos_training_program_binding {u32 parameter,source;u64 offset,bytes;const char *role;};
 struct mos_training_program {
     const char *role,*receipt;
@@ -38,5 +40,5 @@ int mos_role_training_bind(u64 *storage,size_t bytes,const struct mos_object_id 
 int mos_role_training_release(u64 *storage);
 /* Diagnostic immutable CPU receipt, held until VM exit like native fixtures.
  * NULL/0 queries whether the first forward has already been retained. */
-int mos_native_training_receipt(const u8 *data,size_t bytes,const struct mos_training_program *programs,u32 count);
+int mos_native_training_receipt(const u8 *data,size_t bytes,const struct mos_training_program *programs,u32 count,const struct mos_training_view *views,u32 view_count);
 #endif

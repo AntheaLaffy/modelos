@@ -44,7 +44,7 @@ static bool native_result_live[M6_FIXTURE_RESULT_SLOTS];
  * follows the native fixture's existing retain-until-VM-exit ownership. */
 static struct mos_object_id training_forward_receipt;
 static bool training_forward_receipt_live;
-int mos_native_training_receipt(const u8 *data,size_t bytes,const struct mos_training_program *programs,u32 count) {
+int mos_native_training_receipt(const u8 *data,size_t bytes,const struct mos_training_program *programs,u32 count,const struct mos_training_view *views,u32 view_count) {
     if(!data && !bytes)return training_forward_receipt_live?1:0;
     if(!data || bytes<MOS_TRAINING_RECEIPT_BYTES || training_forward_receipt_live)return -EINVAL;
     int rc=mos_role_ram_alloc(0,bytes,4096,&training_forward_receipt);if(rc)return rc;
@@ -79,6 +79,13 @@ int mos_native_training_receipt(const u8 *data,size_t bytes,const struct mos_tra
         pr_info("M7_TRAINING_%s_GRADIENT physical=%llx bytes=%llu rows=%u width=%u dtype=BF16 retained_ram=1 compute_fenced=1\n",
             program->receipt,physical+offset,program->output_bytes,program->rows,program->width);
         offset+=program->output_bytes;
+    }
+    for(unsigned i=0;i<view_count;i++) {
+        const struct mos_training_view *view=&views[i];
+        if(offset>bytes || view->bytes>bytes-offset)return -EINVAL;
+        pr_info("M7_TRAINING_INPUT name=%s physical=%llx bytes=%llu rows=%u width=%u dtype=BF16 retained_ram=1 compute_fenced=1\n",
+            view->name,physical+offset,view->bytes,view->rows,view->width);
+        offset+=view->bytes;
     }
     return 1;
 }

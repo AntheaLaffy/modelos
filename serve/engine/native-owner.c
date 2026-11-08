@@ -63,6 +63,8 @@ struct source_image {
     u32 training_step;
     const struct mos_training_program *training_derivatives;
     u32 training_derivative_count;
+    const struct mos_training_view *training_views;
+    u32 training_view_count;
     const struct mos_training_initial_parameter *training_parameters;
     u32 training_parameter_count;
     const u32 *training_forward_ids;
@@ -98,6 +100,9 @@ static const struct source_image source_default_image={
 #endif
 #if MOS_TRAINING_PROGRAMS
     .training_derivatives=training_programs,.training_derivative_count=MOS_TRAINING_PROGRAMS,
+#endif
+#if MOS_TRAINING_VIEWS
+    .training_views=training_views,.training_view_count=MOS_TRAINING_VIEWS,
 #endif
 #ifdef MOS_CAPTURED_KV_SLOTS
     .captured_kv=true,
@@ -251,9 +256,10 @@ static int source_loss_programs(const struct source_image *input) {
 }
 static_assert(MOS_NATIVE_LOSS_PARTIAL_ROLE==33 && MOS_NATIVE_LOSS_GRADIENT_ROLE==35,"loss role ABI");
 static u64 source_training_receipt_bytes(const struct source_instance *model) {
-    if(model->input->training_derivative_count) {
+    if(model->input->training_derivative_count || model->input->training_view_count) {
         u64 bytes=MOS_TRAINING_GATE_UP_RECEIPT_BYTES;
         for(unsigned i=0;i<model->input->training_derivative_count;i++)bytes+=model->input->training_derivatives[i].output_bytes;
+        for(unsigned i=0;i<model->input->training_view_count;i++)bytes+=model->input->training_views[i].bytes;
         return bytes;
     }
     if(model->training_gate_up_program)return MOS_TRAINING_GATE_UP_RECEIPT_BYTES;
@@ -1288,7 +1294,7 @@ static int source_unload(struct source_instance *model) {
  * and all maps still belong to this Instance and retire normally. */
 static int source_training_probe(struct source_instance *model) {
     if(!model->input->training_forward_ids)return 0;
-    int rc=mos_native_training_receipt(NULL,0,model->input->training_derivatives,model->input->training_derivative_count);if(rc<0)return rc;
+    int rc=mos_native_training_receipt(NULL,0,model->input->training_derivatives,model->input->training_derivative_count,model->input->training_views,model->input->training_view_count);if(rc<0)return rc;
     /* Reload allocates the same activation Tensor as initial load. A retained
      * receipt skips compute, so retire its unused Tensor too before ready;
      * otherwise reload changes object accounting and parks extra VRAM. */
@@ -1343,9 +1349,22 @@ static int source_training_probe(struct source_instance *model) {
             model->training_readback.va+derivative_offset,bytes);if(rc)return rc;
         derivative_offset+=bytes;
     }
+    for(unsigned i=0;i<model->input->training_view_count;i++) {
+        const struct mos_training_view *view=&model->input->training_views[i];
+        u64 address;
+        switch(view->source) {
+        case MOS_TRAINING_FORWARD_QKV:address=model->forward.qkv;break;
+        case MOS_TRAINING_FORWARD_ATTENTION:address=model->forward.attention;break;
+        default:return -EINVAL;
+        }
+        if(!model->scratch.mapped || address<model->scratch.va || address-model->scratch.va>model->scratch.bytes ||
+           view->bytes>model->scratch.bytes-(address-model->scratch.va))return -EINVAL;
+        rc=source_copy_sync(model,address,model->training_readback.va+derivative_offset,view->bytes);if(rc)return rc;
+        derivative_offset+=view->bytes;
+    }
     rc=source_drop_channel(model);if(rc)return rc;
     rc=source_release(model,&work);if(rc)return rc;
-    rc=mos_native_training_receipt(role_va(model->training_readback.physical),source_training_receipt_bytes(model),model->input->training_derivatives,model->input->training_derivative_count);
+    rc=mos_native_training_receipt(role_va(model->training_readback.physical),source_training_receipt_bytes(model),model->input->training_derivatives,model->input->training_derivative_count,model->input->training_views,model->input->training_view_count);
     if(rc<0)return rc;
     /* All submitted diagnostic derivative consumers have completed. Retire
      * their objects only after compute/readback and MMU fences; keep CPU receipts. */
