@@ -2001,3 +2001,15 @@ Correct only this encoding; retain model/source flags, independent context
 fence and all operands. Partial non-WFI progress markers do not establish a
 specific last failing register. Post-fix full GPU required; no root-cause or
 Flash forward/HTTP claim until actual hardware result.
+
+
+Cache encoding repair b45cc847 advances actual GPU r7: context Op completes
+503962ns, prefixff, native tail233, privateMODELcounter5 of expected6.
+No first CPU doorbell/layer; forward still times out90s. Build50/unit89/CPU
+PASS, stockhealthPASS; memory.json retains sampled hostpeak. Context failure
+is resolved, remaining graph progress is separate. No completed Flash request.
+
+Apply quotes157/158: legacy Strata HTTP clients now require completion/count,
+report reference request mismatch rate and resident expert reads without
+failing; removed positiveTTFT and per-frame magic/ID check. Prompt reference
+mismatch is reported. Existing archived exact results retain their boundaries.
