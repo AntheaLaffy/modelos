@@ -2013,3 +2013,22 @@ Apply quotes157/158: legacy Strata HTTP clients now require completion/count,
 report reference request mismatch rate and resident expert reads without
 failing; removed positiveTTFT and per-frame magic/ID check. Prompt reference
 mismatch is reported. Existing archived exact results retain their boundaries.
+
+
+Post-policy unit-report-only-r2 fails6 legacy strict-stream expectations in
+FrameworkReview.test_native_protocol: parser now accepts streams the old tests
+expect to throw. Syntax passes for all6 edited Python scripts. These tests
+belong to uefi's policy migration; no new stream check was added. First unit
+attempt lacked JSON_C_PREFIX; r2 used prepared tools and reached actual tests.
+
+Next actual Flash retry drops SKED cached QMD state after binding freshly
+relocated descriptors (NVCEC0_INVALIDATE_SKED_CACHES0x298 value0) and uses the
+same WFI instruction/data/constant invalidation as canonical native launches
+(0x21c,0x1011). Prior context used only NO_WFI constant invalidation. Source
+work PB/QMD arithmetic/parameters remain unchanged. Scheduler-cache retention
+is a hypothesis, not a proven diagnosis. Bounded audit graph-dependency-audit-
+r1.json shows empty root decrements first real node withdep2; graph-scheduler-
+maintenance-r1.json shows40decode/45prefill roots use PCASdecrement7 and no
+scheduler cache initialization within the retained maintenance window.
+No extra acceptance/proof assertions in next wrapper: only ordinary unit,
+build/CPU/GPU, output count under new policy; disk15GB+job/root20% retained.

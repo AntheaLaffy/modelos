@@ -119,7 +119,14 @@ static u32 joint_context_prefix(struct joint_owner *o,u32 *p) {
  /* NVCEC0_INVALIDATE_SHADER_CACHES_NO_WFI_CONSTANT is bit12.
   * Bit2 is reserved, not the report semaphore FLUSH_DISABLE flag. The
   * retained source prefill also emits 0x1000 for this method. */
- JOINT_REG(0x1698,1U<<12);JOINT_MARK(0);
+ JOINT_REG(0x1698,1U<<12);
+ /* These QMD addresses now name freshly prepared model frames and program
+  * backing, rather than the previous channel borrower's descriptors. Drop
+  * SKED's old QMD cache and use the canonical native-launch WFI cache
+  * invalidation for instruction/data/constants before publishing the graph.
+  * Neither operation rewinds device-owned CWD reference counters. */
+ JOINT_REG(0x298,0);
+ JOINT_REG(0x21c,0x1011);JOINT_MARK(0);
 #undef JOINT_MARK
 #undef JOINT_REG
  return at;
