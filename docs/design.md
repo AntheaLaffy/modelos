@@ -55,6 +55,16 @@ Operator: "我们肯定是要有分层并且允许不同的调度 policy" (170);
 4. **Select Ops.** The graph has one data-dependent Op: `Select(group, keys)`. Each key picks an execution variant by residency: GPU on VRAM, GPU over PCIe, CPU in place, or wait for a Move. The compiler generates the variants from the same Op. MoE routing, N-gram lookup, per-Request adapters and KV windows are all Select.
 5. **Policies.** Hooks over read-only counters, run by the owner between Steps, with no call on the token path: `fill` (initial placement), `observe` (decayed counters), `plan` (moves within a copy budget, prefetch), `route` (variant split by measured cost), `batch` (which Requests and models enter this Step). Built in: profile, decayed frequency, LRU, router prefetch, cost-based split, priority. Each Instance names its policies, and the control interface changes them at a drain. The profile is recorded by the framework itself and stored in the Image. A recorded Select trace replays through any policy offline, so policies are chosen without GPU time.
 
+**Hardware mechanisms (quote 173: "有一些比如 pagefault 之类的或者别的硬件机制可以利用上的话可以考虑用上").** Each gets one probe and is used where it pays, always behind the mechanism above, so policies and models stay unaware of it.
+- GPU replayable faults: a touch of an unplaced member enters `Move`; first-touch backing for KV and captured device memory; N-gram rows on demand.
+- GPU access counters: hotness for `observe`, in place of counting on the CPU.
+- GPU large pages: fewer TLB misses for a whole bank mapped at once.
+- Several copy engines at once: `Move` overlaps compute and fills PCIe.
+- Full-VRAM BAR: small moves by direct CPU writes, and NVMe peer-to-peer reads straight into VRAM, which skips the RAM stop for cold data.
+- GPU runlist priorities and compute preemption: a long Step of one model yields to another, which answers the Flash and Qwen stall.
+- CPU wait on a memory address (`UMWAIT`, `MWAITX`, where the CPU has them): workers and the owner wait for a GPU fence cheaply and wake at once.
+- Device-written semaphores as the single completion signal for GPU, copy and NVMe work.
+
 **Per-model code.** A model is one catalog entry: weights source, tensor-name rules mapping to groups, quantization formats, and the structure read from its config. Kernels come from the compiler. Placement, moves, routing and policy contain no model names. The test of generality is Qwen3.6-35B-A3B, a second routed model, added by a catalog entry alone.
 
 **How this beats Strata.**
