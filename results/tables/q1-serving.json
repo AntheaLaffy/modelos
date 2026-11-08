@@ -3575,6 +3575,76 @@
         "attributed_speedup": false,
         "withdrawn": true
       }
+    },
+    {
+      "id": "perfaudit-20261107-restored-qmd-B4-exact",
+      "table": "q1-serving",
+      "boundary": "Single correctness request at B4/B16 after QMD trial withdrawal; B4 includes first model promotion. No repeated/warmed latency population or performance-pair claim.",
+      "date": "2026-11-08T04:12:24.937347+00:00",
+      "commit": "8109eb65c10ad5834a793fd1cf626c557fd5d06d",
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "image_commit": "c7c6be6a5943714d4723b9412bc4c33f639b6b90",
+        "rollback_commit": "c7c6be6a",
+        "gpu_path": "native",
+        "batch": 4,
+        "shape": "128/128"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-restore-qmd-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-restore-qmd-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-restore-qmd-perf-20261107-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "qualified": true,
+        "exact_streams": 4,
+        "token_gate": "512/512",
+        "observed_single_gate_request_ms": 342.76015002978966,
+        "latency_population": null
+      }
+    },
+    {
+      "id": "perfaudit-20261107-restored-qmd-B16-exact",
+      "table": "q1-serving",
+      "boundary": "Single correctness request at B4/B16 after QMD trial withdrawal; B4 includes first model promotion. No repeated/warmed latency population or performance-pair claim.",
+      "date": "2026-11-08T04:12:24.937347+00:00",
+      "commit": "8109eb65c10ad5834a793fd1cf626c557fd5d06d",
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "image_commit": "c7c6be6a5943714d4723b9412bc4c33f639b6b90",
+        "rollback_commit": "c7c6be6a",
+        "gpu_path": "native",
+        "batch": 16,
+        "shape": "128/128"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-restore-qmd-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-restore-qmd-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-restore-qmd-perf-20261107-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "qualified": true,
+        "exact_streams": 16,
+        "token_gate": "2048/2048",
+        "observed_single_gate_request_ms": 235.23738095536828,
+        "latency_population": null
+      }
     }
   ],
   "notes": [

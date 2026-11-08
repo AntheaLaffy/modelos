@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: Apache-2.0
+// Adapted from SGLang0.5.23 installed kernels/jit/csrc/elementwise/
+// qknorm.cuh, rope.cuh and kvcache.cuh. No serving dispatch is defined here.
+#include <cuda_bf16.h>
+#include <stdint.h>
+union Packed8 {uint4 words; __nv_bfloat16 values[8];};
+extern "C" __global__ void qkv_norm_rope_store(
+    __nv_bfloat16 *qkv,const __nv_bfloat16 *qw,const __nv_bfloat16 *kw,
+    const float *rope,const int64_t *positions,const int64_t *slots,
+    __nv_bfloat16 *keys,__nv_bfloat16 *values,unsigned rows,
+    uint64_t kv_slots,float epsilon) {
+    unsigned lane=threadIdx.x%16;
+    unsigned row=blockIdx.x*8+threadIdx.x/16;
+    if(row>=rows*24)return;
+    unsigned token=row/24,head=row%24;
+    auto input=qkv+token*4096+head*128+lane*8;
+    Packed8 x,w;
+    x.words=*reinterpret_cast<const uint4 *>(input);
+    w.words=*reinterpret_cast<const uint4 *>((head<16?qw:kw)+lane*8);
+    float part[2]={0.0f,0.0f};
+#pragma unroll
+    for(unsigned i=0;i<8;i++) {
+        float v=__bfloat162float(x.values[i]);
+        part[i/4]+=v*v;
+    }
+#pragma unroll
+    for(unsigned mask=8;mask;mask>>=1) {
+        part[0]+=__shfl_xor_sync(0xffffffff,part[0],mask,16);
+        part[1]+=__shfl_xor_sync(0xffffffff,part[1],mask,16);
+    }
+    float factor=rsqrtf((part[0]+part[1])/128.0f+epsilon);
+    float normalized[8];
+#pragma unroll
+    for(unsigned i=0;i<8;i++) {
+        // Preserve the original norm's intermediate BF16 store, even though
+        // this fused kernel does not round-trip through global memory.
+        normalized[i]=__bfloat162float(__float2bfloat16_rn(
+            __bfloat162float(x.values[i])*factor*__bfloat162float(w.values[i])));
+    }
+    int64_t position=positions[token],slot=slots[token];
+    if(position<0 || position>=40960 || slot<0 || uint64_t(slot)>=kv_slots) {
+        asm volatile("trap;");return;
+    }
+#pragma unroll
+    for(unsigned i=0;i<8;i++) {
+        float other=__shfl_xor_sync(0xffffffff,normalized[i],8,16);
+        unsigned dimension=(lane%8)*8+i;
+        float cosine=rope[position*128+dimension];
+        float sine=rope[position*128+64+dimension];
+        float rotated=lane<8?normalized[i]*cosine-other*sine:
+                            other*sine+normalized[i]*cosine;
+        x.values[i]=__float2bfloat16_rn(rotated);
+    }
+    *reinterpret_cast<uint4 *>(input)=x.words;
+    if(head>=16 && slot!=0) {
+        *reinterpret_cast<uint4 *>(keys+slot*1024+(head-16)*128+lane*8)=x.words;
+        // V is neither normalized nor rotated; copy the original BF16 bytes.
+        Packed8 v;v.words=*reinterpret_cast<const uint4 *>(qkv+token*4096+3072+(head-16)*128+lane*8);
+        *reinterpret_cast<uint4 *>(values+slot*1024+(head-16)*128+lane*8)=v.words;
+    }
+}

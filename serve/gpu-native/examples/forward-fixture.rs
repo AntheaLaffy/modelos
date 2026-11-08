@@ -192,3 +192,23 @@ pub unsafe extern "C" fn modelos_fixture_matrix(
     })();
     match result { Ok(()) => 0, Err(Error::Busy) => -16, Err(_) => -22 }
 }
+
+/// Original helper factory for the isolated fused-QKV component comparison.
+/// # Safety
+/// Borrowed helper/CPU callback data only, matching the other host fixtures.
+#[no_mangle]
+pub unsafe extern "C" fn modelos_fixture_helper(
+    helper: *const modelos_gpu_native::helpers::Helper,
+    context: *mut c_void,
+    callback: Option<unsafe extern "C" fn(*mut c_void,*const ModelOp)->i32>,
+) -> i32 {
+    if helper.is_null() || callback.is_none() {return -22;}
+    let h=unsafe {&*helper};
+    let role=match h.kind {2=>3,3=>4,4=>5,_=>return -22};
+    let l=match h.build() {Ok(l)=>l,Err(_)=>return -22};
+    let n=l.ranges[..l.count as usize].iter().map(|r|(r[0]+r[1]) as usize).max().unwrap_or(0);
+    let mut op=ModelOp {kind:0,role,grid:l.grid,block:l.block,shared:l.dynamic_shared,
+        parameter_bytes:n as u32,source:0,destination:0,copy_bytes:0,reserved:0,parameters:[0;1064]};
+    op.parameters[..n].copy_from_slice(&l.data[..n]);
+    if unsafe {callback.unwrap()(context,&op)}==0 {0} else {-16}
+}

@@ -1017,3 +1017,7 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-pristine-qmd-512-1-B1`: 5.738916 ms [5.692202,6.358527], all 5 streams exact/five full HTTP/SSE requests; before 5.894790 ms, overlapping ranges/no attributed gain; pristine-QMD storage withdrawn; raw `/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/client-done.json`.
 
 - `perfaudit-20261107-pristine-qmd-1024-1-B1`: 9.908518 ms [9.751621,10.368283], all 5 streams exact/five full HTTP/SSE requests; before 9.798499 ms, overlapping ranges/no attributed gain; pristine-QMD storage withdrawn; raw `/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-restored-qmd-B4-exact`: 4 streams/512/512 tokens exact, single correctness request 342.760150 ms; no latency population or speedup claim. Raw `/workspaces/modelos/jobs/perfaudit-restore-qmd-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-restored-qmd-B16-exact`: 16 streams/2048/2048 tokens exact, single correctness request 235.237381 ms; no latency population or speedup claim. Raw `/workspaces/modelos/jobs/perfaudit-restore-qmd-perf-20261107-r1/client-done.json`.

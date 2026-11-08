@@ -90,6 +90,8 @@ def sources():
         base / "examples/forward-fixture.rs",
         base / "linear_check.py",
         base / "splitk.py",
+        base / "qkv_fusion.py",
+        base / "qkv_fusion.cu",
         base / "model_check.py",
         base / "flashinfer_check.py",
         ROOT / "serve/image/native_numerics.py",
@@ -770,7 +772,7 @@ def run(config, output):
     anchor = torch.empty((1,), device="cuda")
     torch.cuda.synchronize()
     library = c.CDLL(str(directory / "forward.so"))
-    api, functions, keep = load_cuda(directory, {ROLES[i] for i in LINEAR_ROLES | REDUCTION_ROLES})
+    api, functions, keep = load_cuda(directory, {ROLES[i] for i in LINEAR_ROLES | REDUCTION_ROLES} | {"qk_norm","rope","kv_store"})
     results = []
     for kind, (name, n, k) in enumerate(LINEARS):
         weight = torch.randn((n, k), device="cuda", dtype=torch.bfloat16)
@@ -835,12 +837,14 @@ def run(config, output):
             (output / "progress.json").write_text(json.dumps(results, indent=2) + "\n")
             del x, expected, actual, partial, counters, zero
         del weight
-    alternatives = unsplit_candidates(directory,library,api,functions,output)
+    import importlib
+    alternatives = importlib.import_module("serve.gpu-native.qkv_fusion").run(
+        directory,library,api,functions,output)
     admit(config)
     del anchor, keep
     result = dict(
         pass_=len(results) == 4 * len(ROWS) + 7 and all(r["mismatches"] == 0 for r in results),
-        unsplit_candidates=alternatives,
+        qkv_fusion=alternatives,
         cases=results,
         torch=torch.__version__,
         cuda=torch.version.cuda,
