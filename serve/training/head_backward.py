@@ -26,7 +26,7 @@ def validate_config(config):
         norm = next(t for t in image["layout"]["tensors"] if t["name"] == "model.norm.weight")
         return dict(mode, payload=str(image_path.parent / image["payload"]["file"]), norm=norm)
     paths = {key: Path(mode[key]) for key in ("gradient", "receipt", "qualification", "image")}
-    heads = [t for t in image["layout"]["tensors"] if t["name"] == "lm_head.weight"]
+    heads = [t for t in image["layout"]["tensors"] if t["name"] == mode.get("weight", "lm_head.weight")]
     head = heads[0]
     payload = paths["image"].parent / image["payload"]["file"]
     return dict(mode, payload=str(payload), head=head)
@@ -44,15 +44,18 @@ def freeze(config, storage):
                       ("qualification", "qualification.json"), ("image", "image.json"),
                       ("payload", Path(mode["payload"]).name)):
         os.link(mode[key], target / name)
-    return dict(gradient=str(target / "gradient.bf16"), receipt=str(target / "receipt.json"),
+    frozen = dict(gradient=str(target / "gradient.bf16"), receipt=str(target / "receipt.json"),
                 qualification=str(target / "qualification.json"), image=str(target / "image.json"),
                 producer_commit=mode["producer_commit"], image_producer_commit=mode["image_producer_commit"])
+    for name in ("operation", "weight"):
+        if name in mode:frozen[name] = mode[name]
+    return frozen
 
 
-def validate_programs(description):
+def validate_programs(description, expected=None):
     # Report whether the export covers the complete matrix multiply, including
     # its semantic inputs. A partial export remains evidence about that subgraph.
-    expected = {"loss_gradient": ROWS * VOCAB * 2,
+    expected = expected or {"loss_gradient": ROWS * VOCAB * 2,
                 "head_weight": VOCAB * WIDTH * 2,
                 "hidden_gradient": ROWS * WIDTH * 2}
     buffers = description["buffers"]
@@ -80,21 +83,24 @@ def run(config, output):
     from torch._inductor import config as compiler_config
 
     mode = validate_config(config)
+    head = mode["head"]
+    inner,width = head["shape"]
+    prefix = mode.get("operation", "head")
+    input_names,output_name = (("hidden_gradient","down_weight"),"activation_gradient") if prefix == "down" else (("loss_gradient","head_weight"),"hidden_gradient")
     output = Path(output)
     output.mkdir()
     result = dict(pass_=False, tolerance=TOLERANCE, packages=versions(), expected_packages=recipe()["packages"],
-        boundary="Stock compiled head derivative on actual native loss gradients and immutable native head weights; no native head/backbone backward or optimizer")
+        boundary=f"Stock compiled {prefix} projection derivative on actual native upstream gradient and immutable native weights; full native backbone backward and optimizer pending")
     try:
         torch.set_num_threads(4)
         torch.use_deterministic_algorithms(True)
         torch.backends.cuda.matmul.allow_tf32 = False
-        x = torch.from_file(mode["gradient"], shared=False, size=ROWS * VOCAB,
-                            dtype=torch.bfloat16).reshape(ROWS, VOCAB).cuda()
-        # mmap the immutable file, then transfer only the311MB head extent.
-        head = mode["head"]
+        x = torch.from_file(mode["gradient"], shared=False, size=ROWS * inner,
+                            dtype=torch.bfloat16).reshape(ROWS, inner).cuda()
+        # mmap the immutable prefix, then transfer only this projection extent.
         mapped = torch.from_file(mode["payload"], shared=False,
                     size=(head["offset"] + head["bytes"]) // 2, dtype=torch.bfloat16)
-        weight = mapped[head["offset"] // 2:].reshape(VOCAB, WIDTH).cuda()
+        weight = mapped[head["offset"] // 2:].reshape(inner,width).cuda()
         expected = head_gradient(x, weight)
         expected_finite = bool(torch.isfinite(expected).all())
         compiled = torch.compile(head_gradient, fullgraph=True, dynamic=False)
@@ -106,21 +112,22 @@ def run(config, output):
             previous = set(codecache.PyCodeCache.modules)
             actual = compiled(x, weight)
             torch.cuda.synchronize()
-            save_tensor(output / "head-reference.bf16", expected)
-            save_tensor(output / "head-cuda.bf16", actual)
+            save_tensor(output / f"{prefix}-reference.bf16", expected)
+            save_tensor(output / f"{prefix}-cuda.bf16", actual)
             description, repeated = export(codecache, previous, compiled, (x, weight), output,
-                input_names=("loss_gradient", "head_weight"), output_name="hidden_gradient")
-            export_observation = validate_programs(description)
+                input_names=input_names, output_name=output_name)
+            export_observation = validate_programs(description,{
+                input_names[0]:ROWS*inner*2,input_names[1]:inner*width*2,output_name:ROWS*width*2})
             error = (actual.float() - expected.float()).abs()
             valid = torch.isfinite(actual) & (error <= TOLERANCE["absolute"] + TOLERANCE["relative"] * expected.float().abs())
             comparison = dict(pass_=bool(valid.all()), failures=int((~valid).sum()),
                 max_absolute=float(error.max()), exact=bool(torch.equal(actual, expected)),
                 repeated_exact=bool(torch.equal(actual, repeated)), tolerance=TOLERANCE)
-        manifest = dict(format="modelos-head-gradient-compiled-v1", producer_commit=source_identity()["commit"],
+        manifest = dict(format=f"modelos-{prefix}-gradient-compiled-v1", producer_commit=source_identity()["commit"],
             native_gradient_producer_commit=mode["producer_commit"], image_producer_commit=mode["image_producer_commit"],
-            export_observation=export_observation, head=head, input_shapes=[[ROWS,VOCAB],[VOCAB,WIDTH]], output_shape=[ROWS,WIDTH],
+            export_observation=export_observation, head=head, input_shapes=[[ROWS,inner],[inner,width]], output_shape=[ROWS,width],
             input_dtype="BF16", output_dtype="BF16", comparison=comparison, **description)
-        write(output / "head.json", manifest)
+        write(output / f"{prefix}.json", manifest)
         result.update(pass_=True, comparison=comparison, expected_finite=expected_finite,
             programs=description["programs"], artifacts={p.name: None for p in output.iterdir() if p.is_file()})
         write(output / "done.json", result)
