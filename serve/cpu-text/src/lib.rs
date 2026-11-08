@@ -474,9 +474,6 @@ pub unsafe extern "C" fn mos_text_http_event(
                 Ok(value) => value,
                 Err(_) => return -6,
             };
-            if !complete.starts_with(&request.text) {
-                return -6;
-            }
             request.text = complete;
         }
         account(1, start);

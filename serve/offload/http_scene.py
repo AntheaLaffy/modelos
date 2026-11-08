@@ -69,10 +69,16 @@ def execute(vm, job, root, scene, qwen_case):
     if reference["output_ids"] and isinstance(reference["output_ids"][0], list):
         reference["output_ids"]=reference["output_ids"][0]
     if isinstance(reference["output_text"], list): reference["output_text"]=reference["output_text"][0]
+    _, before=control(vm,"GET","/modelos/control/stats")
     child, output = start("qwen-during-activation", [qwen])
     children=[child]
-    started=time.monotonic_ns()
     try:
+        while True:
+            _, active=control(vm,"GET","/modelos/control/stats")
+            if active.get("admitted",0)>before.get("admitted",0) or child.poll() is not None:break
+            time.sleep(0.001)
+        result["qwen_live_at_load"]=active.get("live",0)
+        started=time.monotonic_ns()
         status, response = control(vm, "POST", "/modelos/control/load/Qwen3.8-Flash-Next")
         save(target / "load-response.json", dict(status=status, response=response))
         if status not in (200, 202): raise RuntimeError("Flash activation did not start")

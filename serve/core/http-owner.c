@@ -157,7 +157,10 @@ static void poll_flash_control(void) {
         if (mos_stats_for(flash_instance,&a)||a.live||text_connection>=0) return;
         int rc=mos_stop_for(flash_instance);
         if (!rc) rc=mos_instance_destroy(flash_instance);
-        if (!rc) {flash_instance=0;flash_unload=false;}
+        if (!rc) {
+            if (step_cursor==flash_instance) step_cursor=0;
+            flash_instance=0;flash_unload=false;
+        }
         else if (rc!=-EBUSY) flash_failed=true;
     }
 }
@@ -197,8 +200,6 @@ static void lose_connection(unsigned index) {
                 release_request(id);
             else if (mos_cancel_for(r->instance,r->session, r->handle))
                 panic("owner cancel id=%u", id);
-        } else if (!c->admitted) {
-            mos_owner_text_drop_for(c->text,c->ids[j]);
         }
     }
     if (!c->live)

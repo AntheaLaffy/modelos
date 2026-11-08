@@ -2385,3 +2385,9 @@ Sharedclient rawrows now retainexisting firsttoken monotonic timestamp.
 Activation-to-first-token uses that absolutehosttime minusloadpost time,
 including anywaitbetweenREADYandrequestdispatch; never sumunrelatedTTFT.
 Unit-http-two-model-r1 PASS91; buildR27 stillwaitingserializedadmission.
+
+HTTP followup: resetfairnesscursor when itsFlashInstanceis destroyed, so
+nextQwenStep neverlooks upretiredID. Finalproductiondetokenization replaces
+textwithcomplete decode withoutprefixmismatchfailure. Scene waitsforactual
+Qwenadmissionbeforeload, reportsQwenliveatload (observation, nogate).
+NoSHA operations remainin core/offload/image search.
