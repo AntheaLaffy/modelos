@@ -799,3 +799,14 @@ Full unit passes at 30c7fedf653fefdcf2b8a9c94f4774cadc31a175. The immutable inpu
 Build/CPU/GPU execution remains pending in `uefi-training-native-final-norm-r1`.
 Full backbone backward, native optimizer transitions and eight-step curve remain
 pending.
+
+
+Native final fused add/RMSNorm backward r1 completes CPU/GPU suites. Its
+65,536 BF16 elements match both stock CUDA and eager autograd byte for byte:
+zero mismatches and maximum absolute difference0. The actual input operands
+and head gradient also match the stock preparation inputs. Its independent
+Gradient is compute/readback fenced and MMU retired. GPU serves33,288 tokens
+with zero ID mismatch. Framework commit 0655c51ce03c55239c1d6478aad77031ee88c8ba. Raw:
+`/workspaces/modelos/jobs/uefi-training-native-final-norm-gpu-r1/modelos/training-final-norm-gradient.json`.
+Full backbone backward, native optimizer transition and eight-step curve remain
+pending.
