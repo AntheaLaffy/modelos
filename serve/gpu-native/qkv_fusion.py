@@ -16,7 +16,7 @@ class Helper(c.Structure):
                 ("epsilon_bits",c.c_uint32),("reserved",c.c_uint32)]
 
 
-def compile_kernel(output, fmad, fast_math=False, stage="full"):
+def compile_kernel(output, fmad, fast_math=False, stage="full", rope_fma="compiler"):
     import torch
     base = Path(torch.__file__).resolve().parent.parent / "nvidia/cu13"
     rtc = c.CDLL(str(base / "lib/libnvrtc.so.13"))
@@ -29,6 +29,13 @@ def compile_kernel(output, fmad, fast_math=False, stage="full"):
     *reinterpret_cast<uint4 *>(input)=x.words;
     return;
     int64_t position=positions[token],slot=slots[token];""")
+    if rope_fma != "compiler":
+        original = b"float rotated=lane<8?normalized[i]*cosine-other*sine:\n                            other*sine+normalized[i]*cosine;"
+        expressions = {
+            "first": b"float rotated=lane<8?__fmaf_rn(normalized[i],cosine,-__fmul_rn(other,sine)):\n                            __fmaf_rn(other,sine,__fmul_rn(normalized[i],cosine));",
+            "second": b"float rotated=lane<8?__fmaf_rn(-other,sine,__fmul_rn(normalized[i],cosine)):\n                            __fmaf_rn(normalized[i],cosine,__fmul_rn(other,sine));",
+        }
+        source = source.replace(original,expressions[rope_fma])
     program = c.c_void_p()
     rtc.nvrtcCreateProgram.argtypes = [c.POINTER(c.c_void_p),c.c_char_p,c.c_char_p,c.c_int,c.c_void_p,c.c_void_p]
     rc = rtc.nvrtcCreateProgram(c.byref(program),source,b"qkv_fusion.cu",0,None,None)
@@ -45,7 +52,7 @@ def compile_kernel(output, fmad, fast_math=False, stage="full"):
         rtc.nvrtcGetProgramLogSize(program,c.byref(size))
         log = c.create_string_buffer(size.value)
         rtc.nvrtcGetProgramLog(program,log)
-        tag = ("fmad" if fmad else "no-fmad") + ("-fast-math" if fast_math else "") + ("-norm" if stage == "norm" else "")
+        tag = ("fmad" if fmad else "no-fmad") + ("-fast-math" if fast_math else "") + ("-norm" if stage == "norm" else "") + ("-rope-"+rope_fma if rope_fma != "compiler" else "")
         (output / (tag+"-compile.log")).write_bytes(log.value)
         if rc: raise RuntimeError(f"NVRTC {rc}: {log.value.decode()}")
         rtc.nvrtcGetCUBINSize(program,c.byref(size))
@@ -68,10 +75,9 @@ def run(directory, library, api, functions, output):
     driver = c.CDLL("libcuda.so.1")
     modules, keep = [], []
     compiled = []
-    for fmad,fast_math,stage in ((True,False,"full"),(False,False,"full"),
-                                (True,True,"full"),(True,False,"norm"),
-                                (False,False,"norm"),(True,True,"norm")):
-        path = compile_kernel(root,fmad,fast_math,stage)
+    for fmad,fast_math,stage,rope_fma in ((True,False,"full","first"),
+                                         (True,False,"full","second")):
+        path = compile_kernel(root,fmad,fast_math,stage,rope_fma)
         binary = c.create_string_buffer(path.read_bytes())
         module, function = c.c_void_p(), c.c_void_p()
         api("cuModuleLoadData",[c.POINTER(c.c_void_p),c.c_void_p],c.byref(module),binary)
@@ -81,7 +87,7 @@ def run(directory, library, api, functions, output):
         if ranges != expected: raise ValueError(f"Unexpected fused source ABI {ranges}")
         compiled.append((function,dict(file=str(path),entry="qkv_norm_rope_store",
             bytes=path.stat().st_size,parameters=ranges,registers=registers,
-            static_shared=shared,dynamic_shared=0,block=[128,1,1],fmad=fmad,fast_math=fast_math,stage=stage,handle_api=handle_api)))
+            static_shared=shared,dynamic_shared=0,block=[128,1,1],fmad=fmad,fast_math=fast_math,stage=stage,rope_fma=rope_fma,handle_api=handle_api)))
         modules.append(module);keep.append(binary)
     build = library.modelos_fixture_helper
     build.argtypes = [c.POINTER(Helper),c.c_void_p,linear.CALLBACK]
@@ -132,7 +138,7 @@ def run(directory, library, api, functions, output):
             for op in seq[1:]:linear.launch_cuda(api,functions,op)
         expected_qkv=reference.clone();expected_k=rk.clone();expected_v=rv.clone()
         canonical={}
-        for stage in ("full","norm"):
+        for stage in dict.fromkeys(meta["stage"] for _,meta in compiled):
             def ordinary(stream):
                 for i,seq in enumerate(ops):
                     reference[i].copy_(inputs[i])
@@ -160,6 +166,17 @@ def run(directory, library, api, functions, output):
                 indices=(a.view(torch.int16)!=b.view(torch.int16)).nonzero()[:8].tolist()
                 examples[name]=[dict(index=index,actual=float(a[tuple(index)].item()),
                     expected=float(b[tuple(index)].item())) for index in indices]
+                if name == "qkv" and not norm_only:
+                    for example in examples[name]:
+                        layer,token,dimension=example["index"]
+                        low=dimension//128*128+dimension%64
+                        position=int(positions[token].item())
+                        example["rope_operands"]=dict(
+                            norm_low=float(expected_norm[layer,token,low].item()),
+                            norm_high=float(expected_norm[layer,token,low+64].item()),
+                            cosine=float(rope[position,dimension%64].item()),
+                            sine=float(rope[position,64+dimension%64].item()),
+                            output_half="low" if dimension%128<64 else "high")
             finite=all(bool(torch.isfinite(x).all().item()) for x in (actual,ak,av))
             item=dict(rows=m,layers=count,positions=[0,127,128,511,1024,40959][:m],
                 includes_reserved_slot_zero=True,cache_slots=limit,mismatches=mismatch,difference_examples=examples,
@@ -174,6 +191,6 @@ def run(directory, library, api, functions, output):
             (Path(output)/"qkv-fusion-progress.json").write_text(json.dumps(results,indent=2)+"\n")
         del inputs,qw,kw,rope,positions,slots,reference,actual,rk,rv,ak,av,expected_qkv,expected_k,expected_v,expected_norm,ops
     result=dict(pass_=all(x["finite"] for x in results),cases=results,
-        boundary="Original Rust helper factories/retained CUDA programs versus source NVRTC fused QK norm/rope/KV store,28 inputs/layers, default/fmad-disabled/fast-math compiler choices, norm-only diagnostic cut and complete fusion, five CUDA graph samples including identical input reset; complete QKV and K/V bank BF16 comparisons including reserved/untouched slots; no native serving or model-token qualification")
+        boundary="Original Rust helper factories/retained CUDA programs versus source NVRTC fused QK norm/rope/KV store,28 inputs/layers, explicit first-product/second-product RoPE FMA rounding, complete fusion, five CUDA graph samples including identical input reset; complete QKV and K/V bank BF16 comparisons including reserved/untouched slots; no native serving or model-token qualification")
     (Path(output)/"qkv-fusion-candidates.json").write_text(json.dumps(result,indent=2)+"\n")
     return result
