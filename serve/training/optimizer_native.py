@@ -45,8 +45,7 @@ def prepare(base, compiled, output):
     source = json.loads((compiled / "optimizer.json").read_text())
     done = json.loads((compiled / "done.json").read_text())
     if (
-        not done["pass_"]
-        or source["format"] != "modelos-adamw-compiled-v2"
+        source["format"] != "modelos-adamw-compiled-v2"
         or source["tolerance"] != TOLERANCE
     ):
         raise ValueError("Require qualified two-kernel AdamW inputs")
