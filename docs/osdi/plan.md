@@ -55,13 +55,13 @@ Decode-only rates, ID-boundary tables and no-TCP numbers are diagnostics. They d
 | Small model | **Stock SGLang 0.5.23**, graph limit 64 at B64 | The 2x target (quote 56). Its default is 3x slower at B64; since stock can set this, it is not credited |
 | Small model | **SGLang with the best exact flags found** (`mega`) | Kernel flags are available to SGLang, so this is what we must beat to claim anything beyond flags |
 | Small model | **vLLM 0.32.0**, **TensorRT-LLM 1.2.1** with detokenization on | Their own best documented settings, one pass. Settles the old 27267 line |
-| Offload | **Strata 0.1.45.3** | Best Linux engine (quote 65) |
+| Offload, and Flash-Next in the many-model scene | **Strata 0.1.45.3** and **llama.cpp b12032** | Strata is the best Linux engine (quote 65). llama.cpp is the common GGUF engine and runs the public Flash-Next GGUF with its experts placed on the CPU (quote 159) |
 | Activation, idle cost | **vLLM sleep levels 1 and 2**, **SGLang fresh process**, **CUDA/CRIU restore into an already booted guest** | Aegaeon and Prism are cited, not rerun |
 | Cold start | **SGLang**, **CUDA/CRIU** | As above |
 
 **No attribution column (quote 97).** The system is compared as a whole against production. A rewrite counts as our system, and what Rust gained is not separated from what the OS gained.
 
-**Dropped, no more time:** llama.cpp, AlpinDale hybrid, DPS, the composed provider, SGLang's auto48 default, more clock and power trials, kernel replacement. Existing numbers stay in the repository as history.
+**Dropped, no more time:** AlpinDale hybrid, DPS, the composed provider, SGLang's auto48 default, more clock and power trials, kernel replacement. Existing numbers stay in the repository as history.
 
 ## 4. Analysis: where each claim stands
 
