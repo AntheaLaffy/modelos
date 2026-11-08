@@ -65,6 +65,25 @@ actual inputs, with fixed physical-offset and duplicate-receipt refusals
 removed. Raw validation and audit results are under `/workspaces/uefi/`.
 
 
+Attention preparation retry1 stopped during kernel compilation: its generated
+`gpu/image.c` retained an include of the removed `source-probe.c`. No CPU/GPU
+execution or stock attention export came from that attempt. The current
+builder already emits the remaining production sources. Retry2 reuses the
+prepared Image and runs current unit/build/CPU/GPU in
+`/workspaces/uefi/attention-prepare-validation-r2.sh`; no obsolete file is
+restored.
+
+Training Image assembly now has one bounded stream-copy implementation for
+loss programs, derivatives and serving-kernel catalogs. Compiler entry names
+come from observations. A derivative import retains every distinct exported
+kernel and its logical role mapping, instead of selecting only the first
+call. A binary-file regression checks retained weight bytes, all module
+extents/header counts and truncated-source cleanup. Unit98 passes after this
+change. Native multi-kernel attention Step/workspace binding still requires
+the actual export; complete attention/backbone backward, optimizer and loss
+curve remain pending.
+
+
 Current comparison policy reports numeric differences without rejecting
 completed work. Historical qualification outcomes below retain their original
 labels. None establishes the complete native training curve.
