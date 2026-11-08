@@ -130,8 +130,8 @@ void cpu::MosNativePool::run_phase(int mode,int tasks)
 }
 static cpu::NativeFmt mos_native_format(const mos_strata_expert_format &f)
 {
-    if(f.hadamard || f.n_embd!=2560 || f.n_ff!=640)
-        mos_dispatch_fatal("unsupported dispatcher geometry/rotation");
+    if(f.hadamard)
+        mos_dispatch_fatal("unsupported dispatcher rotation");
     cpu::NativeFmt n;
     n.gu_type=f.gu_type;n.d_type=f.down_type;n.gu_act=15;n.d_act=8;
     n.n_embd=f.n_embd;n.n_ff=f.n_ff;n.gu_row=f.gu_row;n.d_row=f.down_row;
