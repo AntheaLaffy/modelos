@@ -24,8 +24,9 @@ def validate_config(config):
     image = json.loads(image_path.read_text())
     geometry = image["configuration"]
     last_layer = geometry["num_hidden_layers"] - 1
-    if mode.get("operation") == "gate_up":
-        head=next(t for t in image["layout"]["tensors"] if t["name"]==f"model.layers.{last_layer}.mlp.gate_up_proj.weight")
+    if mode.get("operation") in ("gate_up", "output"):
+        name = mode["weight"] if mode["operation"] == "output" else f"model.layers.{last_layer}.mlp.gate_up_proj.weight"
+        head = next(t for t in image["layout"]["tensors"] if t["name"] == name)
         from serve.eval.result import source_identity
         return dict(mode,payload=str(image_path.parent/image["payload"]["file"]),head=head,
             image_producer_commit=image["producer_commit"],producer_commit=source_identity()["commit"])
@@ -48,10 +49,11 @@ def freeze(config, storage):
     mode = validate_config(config)
     target = storage / "training-head"
     target.mkdir()
-    if mode.get("operation") in ("final_norm", "post_norm", "silu", "gate_up"):
+    if mode.get("operation") in ("final_norm", "post_norm", "silu", "gate_up", "output"):
         os.link(mode["image"], target / "image.json")
         os.link(mode["payload"], target / Path(mode["payload"]).name)
-        return dict(operation=mode["operation"], image=str(target / "image.json"))
+        return dict(operation=mode["operation"], image=str(target / "image.json"),
+                    **({"weight": mode["weight"]} if "weight" in mode else {}))
     for key, name in (("gradient", "gradient.bf16"), ("receipt", "receipt.json"),
                       ("qualification", "qualification.json"), ("image", "image.json"),
                       ("payload", Path(mode["payload"]).name)):
@@ -102,6 +104,7 @@ def run(config, output):
         "head":(("loss_gradient","head_weight"),"hidden_gradient"),
         "down":(("hidden_gradient","down_weight"),"activation_gradient"),
         "gate_up":(("gate_up_gradient","gate_up_weight"),"mlp_input_gradient"),
+        "output":(("hidden_gradient", "output_weight"), "attention_gradient"),
     }[prefix]
     output = Path(output)
     output.mkdir()

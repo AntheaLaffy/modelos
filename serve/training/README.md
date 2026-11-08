@@ -19,7 +19,10 @@ is compute/readback fenced and MMU retired; serving completes33,288 tokens
 with zero ID mismatch. Raw:
 `/workspaces/modelos/jobs/uefi-training-native-post-norm-gpu-r3/modelos/training-post-norm-gradient.json`.
 The stock export includes normalized-output and residual-output gradients.
-Attention/full backbone, native optimizer and eight-step curve remain pending.
+The shared projection compiler now also accepts an Image-selected attention
+output weight and the same job's native post-norm gradient. Its actual CUDA
+export and native execution are not yet measured. Attention/full backbone,
+native optimizer and eight-step curve remain pending.
 
 Current comparison policy reports numeric differences without rejecting
 completed work. Historical qualification outcomes below retain their original

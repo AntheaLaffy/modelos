@@ -37,6 +37,7 @@ def execute(job, config):
         gradient,inputs={
             "silu":("training-down-gradient.bf16","training-final-gate-up.bf16"),
             "gate_up":("training-silu-gradient.bf16",None),
+            "output":("training-post-norm-gradient.bf16", None),
             "final_norm":("training-head-gradient.bf16","training-final-norm-inputs.bf16"),
             "post_norm":("training-gate-up-gradient.bf16","training-post-norm-inputs.bf16"),
         }[operation]
