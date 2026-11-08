@@ -2598,3 +2598,21 @@ ImagefactsAPI namedmos_offload_image_describe: metadata belongs toImage,
 notliveModel, so no unusedModelargument orhistoricalenginename innewAPI.
 Generateddescriptor symboloffload_image_description; olddescribeentry
 removed, no compatibilitycopy. Contextownsitscopythroughlifecycle.
+
+Finalcurrentvalidation chain R33 PID2522322: unit-image-api-r1 PASS93
+afterImageAPInamingchange, thenfreshsamecore/build, CPU-r25, soleGPU-r28
+withhttp-cold-park-gpu-r1 (full128pair+warm/coldpark/restore/unload).
+Wait /workspaces/core/post-joint-forward-r33.exit. R32ownedbuildwasstopped
+beforeCPU/GPU becausegeneratedheaderpredatedAPIrename, nohandpatch of
+generatedoutput; reasonpost-joint-forward-r32-cancel.txt. Thisisnotan
+externalGPUfailure. R31failedsyntaxbeforeCPU/GPU; R32noGPUsubmitted.
+Do notmistakeunusedGPU-r26/r27 numbersfororphanedjobs.
+
+Engineeringremaining: server/textselectorstillhaveModelnamesandtwoModel
+controlglobals; kerneladapter/identitydispatch notcatalogdriven; provider
+48/512 geometry andbootprobe mixedwithruntime stillneedImage/architecture
+separation. Removeadhocchecks inobjects/kernel/expert-set withactual
+physicalownershipbounds preserved. Do notreplaceidentitydispatch witha
+catchallnativepayload (wouldaliasdifferentmodels). NeedgenericImagecatalog/
+providerOps routing, no newModel-special-cases. Readengineering.md every
+resumeuntilmigrationdone. M5load-drivenGPUexpertplacement stillopen.
