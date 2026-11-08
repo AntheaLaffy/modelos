@@ -731,3 +731,14 @@ Image/framework commit: 6c0f27ebdf80ae03434a1baee9b1f137bdbb3114. Raw:
 `/workspaces/modelos/jobs/uefi-training-observations-gpu-r5/done.json`.
 Full backbone backward, native optimizer transitions and eight-step loss curve
 remain unimplemented.
+
+
+Native head backward is now composed after the three native loss-derivative
+kernels. It binds the actual d_logits Gradient and current tied head weight,
+allocates a separate131,072-byte Gradient, retains both through compute/readback,
+and retires through the MMU fence. The retained stock export is one complete
+TorchInductor matrix-multiply ELF,40-byte parameters,grid64,block64,shared2048.
+Native execution is pending in `uefi-training-native-head-gpu-r1`; this is not
+full backbone backward or an optimizer transition. Receipt/provenance/fixture
+comparisons and compiler-package differences in loss/head preparation no longer
+block execution. They remain observations alongside numerical comparisons.

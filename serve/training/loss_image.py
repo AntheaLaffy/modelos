@@ -6,8 +6,6 @@ import shutil
 
 from serve.image.native_image import HEADER, PAGE, align
 from serve.image.native_model import producer_commit
-from serve.training.loss_backward import ROWS, VOCAB, TOLERANCE
-from serve.training.optimizer_native import parameter_sizes
 
 ENTRIES = ["triton_red_fused__to_copy_prepare_softmax_online_0",
            "triton_per_fused__to_copy_prepare_softmax_online_1",
