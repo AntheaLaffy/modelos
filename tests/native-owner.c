@@ -585,7 +585,7 @@ static void prepared_compute_reuse(void) {
     assert(!source_compute_cache_reuse(model,&f)); /* Old uncounted preparation. */
     model->profile_roles=true;assert(!source_compute_cache_reuse(model,&f));
     model->profile_roles=false;
-    u64 prefix_bytes=model->times[11],prefix_acquires=model->times[12];
+    u64 prefix_bytes=model->times[MOS_PROFILE_DMA_BYTES],prefix_acquires=model->times[MOS_PROFILE_ACQUIRES];
     assert(source_emit(model,&kernel)==0);
     struct mos_native_model_op middle=input;middle.copy_bytes=32;
     assert(source_emit(model,&middle)==0 && source_emit(model,&kernel)==0);
@@ -593,9 +593,9 @@ static void prepared_compute_reuse(void) {
     assert(model->compiled.valid && model->compiled.profiled);
     assert(model->compiled.copy_bytes==32 && model->compiled.acquires==3);
     assert(source_reset_stream(model)==0 && source_emit(model,&input)==0);
-    u64 kernels=model->times[10],copies=model->times[11],acquires=model->times[12];
+    u64 kernels=model->times[MOS_PROFILE_KERNELS],copies=model->times[MOS_PROFILE_DMA_BYTES],acquires=model->times[MOS_PROFILE_ACQUIRES];
     assert(source_compute_cache_reuse(model,&f));
-    assert(model->times[10]==kernels+2 && model->times[11]==copies+32 && model->times[12]==acquires+3);
+    assert(model->times[MOS_PROFILE_KERNELS]==kernels+2 && model->times[MOS_PROFILE_DMA_BYTES]==copies+32 && model->times[MOS_PROFILE_ACQUIRES]==acquires+3);
     assert(!(source_frame_qmd(model,0)[9]&(1U<<16))); /* No diagnostic QMD retained. */
     model->profile_roles=true;
     assert(source_reset_stream(model)==0 && source_emit(model,&input)==0);
