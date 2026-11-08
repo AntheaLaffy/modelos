@@ -619,3 +619,15 @@ external production objects are copied. No CPU/GPU job ran. Concurrent source
 changes leave the failed build revision unspecified. Raw:
 `/workspaces/uefi/training-native-loss-r4.log` and
 `/workspaces/uefi/unit-training-native-loss-r4/result.json`.
+
+
+Native loss r5 passes unit, build, full CPU/GPU serving and lifecycle gates
+(Image/GPU framework `d98d77b0`,33,288 exact tokens). The actual three-program
+native loss derivative is byte-exact with CUDA; eager comparison has zero
+failures and maximum absolute error2.384185791015625e-7 under unchanged
+abs1e-8 plus rel0.02. Its19,447,808-byte Gradient object lives through real
+compute/readback fences and MMU retirement. Raw:
+`/workspaces/modelos/jobs/uefi-training-native-loss-gpu-r5/modelos/training-loss-gradient.json`
+and matching BF16 bytes; full CPU/GPU receipts retained. This qualifies the
+loss derivative only, not full backbone backward, AdamW, a training Round or
+the eight-loss curve.
