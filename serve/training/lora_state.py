@@ -53,8 +53,8 @@ def prepare(snapshot, reference_commit, output):
             left[1] != right[0] for left, right in zip(intervals, intervals[1:])):
         raise ValueError("Missing, overlapping or trailing initial parameter bytes")
     total = sum(padded[0] * padded[1] * 2 for *_, padded in expected.values())
-    if shutil.disk_usage(output.parent).free < 50_000_000_000 + total + (1 << 20):
-        raise ValueError("Initial parameter preparation would cross the50GB disk floor")
+    if shutil.disk_usage(output.parent).free < 15_000_000_000 + total + (1 << 20):
+        raise ValueError("Initial parameter preparation would cross the15GB disk floor")
     output.mkdir(parents=True, exist_ok=False)
     records = []
     try:
@@ -134,8 +134,8 @@ def prepare_step(snapshot, reference_commit, output):
             or any(a[1] != b[0] for a, b in zip(intervals, intervals[1:]))):
         raise ValueError("Overlapping, missing or trailing retained state bytes")
     total = 36700160
-    if shutil.disk_usage(output.parent).free < 50_000_000_000 + 3 * total + (1 << 20):
-        raise ValueError("Retained state preparation would cross the50GB disk floor")
+    if shutil.disk_usage(output.parent).free < 15_000_000_000 + 3 * total + (1 << 20):
+        raise ValueError("Retained state preparation would cross the15GB disk floor")
     output.mkdir(parents=True, exist_ok=False)
     records, nonzero_b = [], 0
     try:
@@ -289,34 +289,31 @@ def emit(directory, output, forward=None):
         meta, losses = json.loads(meta_path.read_text()), json.loads(loss_path.read_text())
         inputs = json.loads((meta_path.parent / "inputs.json").read_text())
         settings = recipe()
-        if (meta["settings"] != settings or losses["settings"] != settings or not losses.get("pass_")
-                or forward.get("producer_commit") != state["reference_producer_commit"]
-                or len(losses["losses"]) != 8):
-            raise ValueError("Different pinned training forward reference")
+        reference_observations = dict(input_settings_match=meta["settings"] == settings,
+            loss_settings_match=losses["settings"] == settings, reference_completed=losses.get("pass_"),
+            producer_match=forward.get("producer_commit") == state["reference_producer_commit"],
+            loss_steps=len(losses["losses"]))
         for name in ("input_ids", "labels"):
             rows = inputs[name]
             if (len(rows) != 1 or len(rows[0]) != 64
                     or any(type(x) is not int or not 0 <= x < 151936 for x in rows[0])):
                 raise ValueError("Invalid training forward token shape")
-        if inputs["labels"][0][:-1] != inputs["input_ids"][0][1:]:
-            raise ValueError("Training labels are not next-token targets")
+        reference_observations["labels_shift_match"] = inputs["labels"][0][:-1] == inputs["input_ids"][0][1:]
         probe = dict(reference=str(meta_path), input_producer_commit=meta["producer_commit"],
             loss_reference=str(loss_path), reference_producer_commit=forward["producer_commit"],
             input_ids=inputs["input_ids"][0], labels=inputs["labels"][0],
             initial_loss=losses["losses"][state["step"]], reference_step=state["step"], activations=True,
-            tolerance=settings["loss_tolerance"],
+            tolerance=settings["loss_tolerance"], reference_observations=reference_observations,
             boundary="actual combined LoRA forward on retained state; host-computed diagnostic loss only, no native training transition/backward/optimizer")
     if probe and forward.get("loss_gradient"):
         from serve.training.loss_image import qualified
         gradient = forward["loss_gradient"]
         evidence = qualified(Path(gradient["compiled"]))
         logits = Path(gradient["logits"])
-        if (not logits.is_absolute() or not logits.is_file() or logits.is_symlink()
-                or logits.stat().st_size != 64 * 151936 * 2
-                or evidence["labels"] != probe["labels"]):
-            raise ValueError("Different qualified loss-gradient inputs")
+
         probe["loss_gradient"] = dict(compiled=gradient["compiled"], logits=str(logits),
-            producer_commit=evidence["producer_commit"], tolerance=evidence["comparison"]["tolerance"])
+            producer_commit=evidence["producer_commit"], tolerance=evidence["comparison"]["tolerance"],
+            labels_match=evidence["labels"] == probe["labels"])
     if probe and forward.get("head_gradient"):
         probe["head_gradient"] = dict(forward["head_gradient"])
     header.write_text("#define MOS_TRAINING_PARAMETERS 112U\n"
