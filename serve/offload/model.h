@@ -3,6 +3,14 @@
 #define MODELOS_STRATA_MODEL_H
 #include "data-image.h"
 struct mos_text_model;
+/* Image activation is an owner-driven sequence of disk/CPU/MMU Ops.
+ * Create Programs first, then post this activation; bind the provider after
+ * poll reaches READY. Retire the provider before retiring this activation. */
+int mos_strata_image_post(void **activation);
+int mos_strata_image_poll(void *activation);
+int mos_strata_image_view(void *activation,struct mos_data_image **data,
+                          const void **raw,mos_u64 *raw_bytes);
+int mos_strata_image_retire(void *activation);
 /* Create loads Programs before the caller binds the expert source disk.
  * Bind then borrows a READY data activation and its raw source through close. The returned owner retains its own programs,
  * controls, CPU state, text and frame, including a failed/uncertain open.

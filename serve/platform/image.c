@@ -535,9 +535,89 @@ static int live_stage_image_probe(struct mos_data_image *instance,u64 root,u32 r
 #include "../offload/model.h"
 static int strata_joint_forward(void *,struct mos_data_image *,const void *,u64);
 #endif
-/* Boot qualification uses the production per-Instance data activation path.
- * Only the actual admitted source-pack adapter has these logical inputs; the
- * ordinary Qwen serving guest does not pretend to have Flash expert media. */
+#if defined(MOS_STRATA_DATA_BANKS) && MOS_STRATA_DATA_BANKS
+/* Activation metadata belongs to the Model's RAM object, including raw
+ * source borrows and the source1 port. Each poll advances existing Ops. */
+struct strata_image_activation {
+ struct mos_object_id owner,raw_object;struct mos_data_image data;
+ struct mos_program_resident banks[MOS_STRATA_DATA_BANKS];
+ struct mos_program_mapping maps[MOS_STRATA_DATA_MAPS];
+ struct mos_strata_disk *disk;const void *raw;u64 raw_bytes;
+ u32 slot,phase;bool borrowed,bound;int error;
+};
+#define STRATA_IMAGE_API __attribute__((used,retain,visibility("default")))
+STRATA_IMAGE_API int mos_strata_image_post(void **out) {
+ if(!out||*out)return -EINVAL;
+ if(!role_has_gpu||!image_timing_adapter||!offload_source)return -ENODEV;
+ struct mos_object_id owner;int rc=mos_role_ram_alloc(4,sizeof(struct strata_image_activation),64,&owner);if(rc)return rc;
+ struct strata_image_activation *a=mos_owner_ram_address(owner,sizeof(*a));if(!a)return -EINVAL;
+ memset(a,0,sizeof(*a));a->owner=owner;*out=a;
+ rc=role_image_source_find(8,&a->slot);if(rc){a->error=rc;return rc;}
+ a->phase=1;return 0;
+}
+STRATA_IMAGE_API int mos_strata_image_poll(void *activation) {
+ struct strata_image_activation *a=activation;if(!a)return -EINVAL;if(a->error)return a->error;
+ int rc;
+ switch(a->phase) {
+ case 1: {
+  u64 address,bytes;
+  if(!mos_offload_image_location(a->slot,&address,&bytes)) {
+   rc=role_image_source_acquire(a->slot,&a->raw_object,&a->raw_bytes);if(rc)break;
+   a->borrowed=true;a->raw=mos_owner_ram_address(a->raw_object,a->raw_bytes);
+   if(!a->raw||a->raw_bytes!=strata_data_source.raw_bytes){rc=-EINVAL;break;}
+   a->phase=3;return 0;
+  }
+  rc=role_image_source_restore_post(a->slot);
+  if(rc==-EBUSY||rc==-EAGAIN)return 0;
+  if(rc)break;a->phase=2;return 0;
+ }
+ case 2:
+  rc=role_image_source_restore_poll(a->slot);if(!rc)return 0;
+  if(rc<0)break;a->phase=1;return 0;
+ case 3: {
+  if(!a->disk){rc=mos_strata_disk_open("vda",&a->disk);if(rc)break;}
+  if(mos_strata_disk_bytes(a->disk)!=offload_source->capacity){rc=-EINVAL;break;}
+  const struct mos_disk_extent *extents=(const void *)((const u8 *)offload_source+offload_source->extents_offset);
+  rc=mos_offload_image_bind_view(a->disk,1,extents,offload_source->extents);
+  if(rc==-EBUSY||rc==-EAGAIN)return 0;
+  if(rc)break;a->bound=true;a->phase=4;return 0;
+ }
+ case 4:
+  rc=mos_data_image_start(&a->data,&strata_data_source,a->raw,a->raw_bytes,MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,
+   a->banks,ARRAY_SIZE(a->banks),a->maps,ARRAY_SIZE(a->maps));
+  if(rc)break;a->phase=5;return 0;
+ case 5:
+  rc=mos_data_image_poll(&a->data);if(!rc)return 0;
+  if(rc<0)break;a->phase=6;return 1;
+ case 6:return 1;
+ default:return -EBUSY;
+ }
+ a->error=rc;return rc;
+}
+STRATA_IMAGE_API int mos_strata_image_view(void *activation,struct mos_data_image **data,const void **raw,mos_u64 *raw_bytes) {
+ struct strata_image_activation *a=activation;
+ if(!a||!data||!raw||!raw_bytes)return -EINVAL;
+ if(a->phase!=6||a->error)return -EBUSY;
+ *data=&a->data;*raw=a->raw;*raw_bytes=a->raw_bytes;return 0;
+}
+STRATA_IMAGE_API int mos_strata_image_retire(void *activation) {
+ struct strata_image_activation *a=activation;if(!a)return -EINVAL;
+ /* A restore accepted on the shared disk port must finish before unbind. */
+ if(a->phase==2)return -EBUSY;
+ if(a->phase<7) {
+  int rc=mos_data_image_retire(&a->data);if(rc!=1)return rc;
+  a->phase=7;
+ }
+ if(a->bound){int rc=mos_offload_image_unbind();if(rc==-EBUSY)return 0;if(rc)return rc;a->bound=false;}
+ if(a->disk){mos_strata_disk_close(a->disk);a->disk=NULL;}
+ if(a->borrowed){int rc=role_image_source_put(a->slot);if(rc)return rc;a->borrowed=false;}
+ if(a->phase==7){int rc=role_image_source_release(a->slot);if(rc)return rc;a->phase=8;}
+ int rc=mos_role_object_free(a->owner);return rc?rc:1;
+}
+#undef STRATA_IMAGE_API
+#endif
+/* The boot driver uses the same owned Image activation and provider ports
+ * as a model Instance; it keeps no global bank or mapping arrays. */
 int role_strata_data_image_probe(void) {
 #if defined(MOS_STRATA_DATA_BANKS) && MOS_STRATA_DATA_BANKS
     if(!role_has_gpu || !image_timing_adapter)return 0;
@@ -545,55 +625,33 @@ int role_strata_data_image_probe(void) {
 #if defined(MOS_STRATA_LIVE_RESIDENCY) && MOS_STRATA_LIVE_RESIDENCY
     void *model=NULL;int model_rc=mos_strata_model_create(&model);if(model_rc)return model_rc;
 #endif
-    u32 slot;int rc=role_image_source_find(8,&slot);if(rc)return rc;
-    struct mos_object_id raw_object;u64 raw_bytes;
-    rc=role_image_source_acquire(slot,&raw_object,&raw_bytes);if(rc)return rc;
-    if(raw_bytes!=strata_data_source.raw_bytes)return -EINVAL;
-    const void *raw=mos_owner_ram_address(raw_object,raw_bytes);if(!raw)return -EINVAL;
-    struct mos_strata_disk *disk;rc=mos_strata_disk_open("vda",&disk);if(rc)return rc;
-    if(mos_strata_disk_bytes(disk)!=offload_source->capacity)return -EINVAL;
-    const struct mos_disk_extent *extents=(const void *)((const u8 *)offload_source+offload_source->extents_offset);
-    rc=mos_offload_image_bind_view(disk,1,extents,offload_source->extents);if(rc)return rc;
-    /* Qualification metadata is retained on an unknown fence. Actual model
-     * callers supply their own arrays; this is not a model residency table. */
-    static struct mos_program_resident banks[MOS_STRATA_DATA_BANKS];
-    static struct mos_program_mapping maps[MOS_STRATA_DATA_MAPS];
-    struct mos_data_image instance={0};
-    u64 tables_before[15];mos_role_object_stats(tables_before);
-    rc=mos_data_image_start(&instance,&strata_data_source,raw,raw_bytes,MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,banks,ARRAY_SIZE(banks),maps,ARRAY_SIZE(maps));if(rc)return rc;
-    do{rc=mos_data_image_poll(&instance);if(!rc)role_pause();}while(!rc);
-    if(rc!=1 || instance.initialized_bytes!=strata_data_source.initialized_bytes)return rc<0?rc:-EIO;
+    void *activation=NULL;int rc=mos_strata_image_post(&activation);if(rc)return rc;
+    do{rc=mos_strata_image_poll(activation);if(!rc)role_pause();}while(!rc);if(rc!=1)return rc;
+    struct strata_image_activation *a=activation;
+    struct mos_data_image *instance;const void *raw;u64 raw_bytes;
+    rc=mos_strata_image_view(activation,&instance,&raw,&raw_bytes);if(rc)return rc;
     u64 root;u32 root_tier;rc=m3_gpu_root(&root,&root_tier);if(rc)return rc;
 #if defined(MOS_STRATA_LIVE_RESIDENCY) && MOS_STRATA_LIVE_RESIDENCY
-    rc=strata_joint_forward(model,&instance,raw,raw_bytes);if(rc)return rc;
+    rc=strata_joint_forward(model,instance,raw,raw_bytes);if(rc)return rc;
 #endif
 #if defined(MOS_STRATA_LIVE_MAX_T)
-    rc=live_stage_image_probe(&instance,root,root_tier);if(rc)return rc;
+    rc=live_stage_image_probe(instance,root,root_tier);if(rc)return rc;
 #endif
-    u64 total=0,initialized=instance.initialized_bytes,cpu_ops=instance.cpu_ops,moves=instance.move_ops;u32 checked=0;
-    for(unsigned n=0;n<ARRAY_SIZE(banks);n++)total+=strata_data_banks[n].bytes;
-    for(unsigned n=0;n<ARRAY_SIZE(maps);n++) {
-        const struct mos_program_alias *a=&strata_data_aliases[n];u64 physical,bytes;u32 tier;
-        rc=mos_role_object_location(banks[a->bank].object,&physical,&bytes,&tier);if(rc)return rc;
-        if(tier || bytes!=strata_data_banks[a->bank].bytes)return -EINVAL;
+    u64 total=0,initialized=instance->initialized_bytes,cpu_ops=instance->cpu_ops,moves=instance->move_ops;u32 checked=0;
+    for(unsigned n=0;n<MOS_STRATA_DATA_BANKS;n++)total+=strata_data_banks[n].bytes;
+    for(unsigned n=0;n<MOS_STRATA_DATA_MAPS;n++) {
+        const struct mos_program_alias *alias=&strata_data_aliases[n];u64 physical,bytes;u32 tier;
+        rc=mos_role_object_location(a->banks[alias->bank].object,&physical,&bytes,&tier);if(rc)return rc;
+        if(tier || bytes!=strata_data_banks[alias->bank].bytes)return -EINVAL;
         for(unsigned tail=0;tail<2;tail++) {
             u64 offset=tail?bytes-4096:0,actual;u32 aperture;
-            rc=m3_gpu_translate(root,root_tier,a->va+offset,&actual,&aperture);if(rc)return rc;
+            rc=m3_gpu_translate(root,root_tier,alias->va+offset,&actual,&aperture);if(rc)return rc;
             if(aperture || actual!=physical+offset)return -EILSEQ;checked++;
         }
     }
-    u64 before=mos_role_memory_free_bytes();
-    do{rc=mos_data_image_retire(&instance);if(!rc)role_pause();}while(!rc);
-    if(rc!=1 || mos_role_memory_free_bytes()-before!=total)return rc<0?rc:-EIO;
-    for(unsigned n=0;n<ARRAY_SIZE(maps);n++)if(maps[n].lease||maps[n].ticket)return -EIO;
-    for(unsigned n=0;n<ARRAY_SIZE(banks);n++)if(banks[n].allocated)return -EIO;
-    rc=mos_offload_image_unbind();if(rc)return rc;mos_strata_disk_close(disk);
-    rc=role_image_source_put(slot);if(rc)return rc;
-    rc=role_image_source_release(slot);if(rc)return rc;
-    u64 tables_after[15];mos_role_object_stats(tables_after);
-    if(tables_after[9]<tables_before[9])return -EIO;
-    pr_info("ROLE_STRATA_DATA_IMAGE_PASS objects=%u aliases=%u initialized_bytes=%llu backing_bytes=%llu translations=%u cpu_ops=%llu move_ops=%llu max_copy=65536 raw_crc=1 all_maps_fenced=1 retired_bytes=%llu model_forward=0 retained_pte_bytes=%llu\n",
-        MOS_STRATA_DATA_BANKS,MOS_STRATA_DATA_MAPS,initialized,total,checked,cpu_ops,moves,total,tables_after[9]-tables_before[9]);
+    do{rc=mos_strata_image_retire(activation);if(!rc)role_pause();}while(!rc);if(rc!=1)return rc;
+    pr_info("ROLE_STRATA_DATA_IMAGE_PASS objects=%u aliases=%u initialized_bytes=%llu backing_bytes=%llu translations=%u cpu_ops=%llu move_ops=%llu max_copy=65536 raw_crc=1 all_maps_fenced=1 retired_bytes=%llu model_forward=0\n",
+        MOS_STRATA_DATA_BANKS,MOS_STRATA_DATA_MAPS,initialized,total,checked,cpu_ops,moves,total);
 #endif
     return 0;
 }

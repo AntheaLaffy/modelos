@@ -2263,3 +2263,15 @@ activation and passes it into sameproviderbind. No singleton restored.
 Without this correction a coldprogramrestore whileexpertportbound could
 waitforever; previous017 extraction had moved it too late. R21mayhave
 compiled earlierport; latestsourceordering must be included in validation.
+
+Imageactivation is now an owned RAMobject with per-Model bank/map arrays,
+rawsource borrow, expert-disk binding and dataImage. Publicpost/poll/view/
+retire inmodel.h advances existing diskrestore, CPUinitialization, map/MMU
+Ops onepoll atatime. Modelcaller createsPrograms first, activation thenREADY,
+providerbind next; provider mustclose before Imageactivationretirement.
+Bootdriver uses this exactpublicpath; removedstaticdata bank/map arrays.
+Acceptedrawrestore cannotretire beforeitsfence; uncertaindataimage retains
+metadata/source/port, retirementretries preserveindividualborrow ownership.
+No newprofile/segment/runner or referencegate. Next registry context can
+own thisactivation+providerpair ratherthan reachinto boot locals. Hardware
+qualification pending inR22 withsameprogram/data/tokenizer inputsr3.
