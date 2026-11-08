@@ -39,6 +39,7 @@ struct mos_submission {const u32 *prompt;u32 id,count,budget;};
 int mos_engine_admit_check(u32 count,const struct mos_submission *items);
 /* Owner execution carries private model state. The unscoped declarations
  * above also name the captured-provider template's generated bindings. */
+struct mos_model_description {const char *name;u64 context;u32 vocab;};
 struct engine_instance;
 struct mos_object_id;
 void *mos_owner_ram_address(struct mos_object_id id,u64 need);

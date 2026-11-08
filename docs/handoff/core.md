@@ -2542,3 +2542,13 @@ inputIDs mustfitwireu32; bufferlength/capacitychecks stay. ActualImage
 embedding/context bounds remaininInstance admission (singlemodel/device
 capacity boundary). No numericreferencegate. Modelnames/factsinserverand
 engine stillmigratingintoImage; no claimengineeringcleanupcomplete.
+
+Engineering/firstImagefactsstep: immutable modeldescription(name/context/
+vocab) nowemittedinbuildoutput fromactualtokenizerImage+captureconfig,
+returnedbyprovider andownedbyengineInstance. Reserve/submit/descriptorbounds
+andRequestmemorybudget readit; removedengine8192/248320 literals. Single
+Work portstillT1physicaladapterarity. Tensor/graphsourcegenerators no longer
+refusebyModelname orcaptureinitiallabel; nativeImage no hardcodedrotary40960
+or arbitraryweight/programbyteceilings, retainingactualextentbounds.
+HTTP/Rustmodelnames/IDs andotherlayerfactsstilltorefactor, no complete
+engineeringmigrationclaim. No newlygeneratedsourcefile committed.

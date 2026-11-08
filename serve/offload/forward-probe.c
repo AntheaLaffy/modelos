@@ -119,8 +119,8 @@ static int joint_text_allocate(struct joint_owner *o,const void *raw,u64 bytes) 
  o->text_json=(const u8 *)raw+MOS_STRATA_TEXT_OFFSET;return 0;
 }
 static void joint_text_ready(struct joint_owner *o) {
- pr_info("ROLE_STRATA_TEXT_READY vocab=248320 source_bytes=%llu model_owned_ram=%llu cpu_op=1 model2_http=0\n",
-  (u64)MOS_STRATA_TEXT_BYTES,o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes);
+ pr_info("ROLE_STRATA_TEXT_READY vocab=%u source_bytes=%llu model_owned_ram=%llu cpu_op=1 model2_http=0\n",
+  strata_model_description.vocab,(u64)MOS_STRATA_TEXT_BYTES,o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes);
 }
 #endif
 static int joint_device_initialize(struct joint_owner *o) {
@@ -528,6 +528,14 @@ FLASH_API int mos_strata_model_create(void **out) {
  if(!out||*out)return -EINVAL;
  struct joint_owner *o=NULL;int rc=joint_program_start(&o);*out=o;return rc;
 }
+FLASH_API int mos_strata_model_describe(void *model,struct mos_model_description *description) {
+ if(!model||!description)return -EINVAL;
+#if defined(MOS_MODEL_DESCRIPTION)
+ *description=strata_model_description;return 0;
+#else
+ return -ENODATA;
+#endif
+}
 FLASH_API int mos_strata_model_prepare_poll(void *model) {return model?joint_program_poll(model):-EINVAL;}
 FLASH_API int mos_strata_model_bind(void *model,struct mos_data_image *data,const void *raw,mos_u64 raw_bytes) {
  if(!model||!data||data->phase!=MOS_DATA_IMAGE_READY)return -EINVAL;
@@ -590,7 +598,10 @@ FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  out[0]+=joint_device.headers.bytes+joint_device.samplers.bytes;
  out[1]=joint_device.local.bytes+joint_device.valid.bytes;out[2]=0;
  for(u32 n=0;n<48;n++)if(o->layers[n].format->blob_bytes>out[2])out[2]=o->layers[n].format->blob_bytes;
- out[2]=out[2]*o->instance.binding.entry_count+8192ULL*4;return 0;
+ out[2]=out[2]*o->instance.binding.entry_count;
+#if defined(MOS_MODEL_DESCRIPTION)
+ out[2]+=strata_model_description.context*sizeof(mos_u32);
+#endifreturn 0;
 }
 FLASH_API struct mos_text_model *mos_strata_model_text(void *model) {
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES

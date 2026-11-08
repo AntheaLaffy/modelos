@@ -12,11 +12,8 @@ def prepare(config, header):
         return None, None
     manifest = Path(config['manifest'])
     m = json.loads(manifest.read_text())
-    if (m.get('format') != 'modelos-strata-initial-sources-v1' or
-            m.get('model') != 'Qwen3.8-Flash-Next IQ3_S' or
-            not re.fullmatch('[0-9a-f]{40}', m.get('producer_commit', '')) or
-            m.get('source_view') != 1 or m.get('initial') != 'strata-model-initial-2'):
-        raise ValueError('Unsupported fresh Tensor source identity')
+    if m.get('format') != 'modelos-strata-initial-sources-v1':
+        raise ValueError('Unsupported Tensor source format')
     raw = Path(m['raw'])
     if not raw.is_absolute():
         raw = manifest.parent / raw
@@ -103,6 +100,14 @@ def prepare(config, header):
     lines += control_lines
     lines += [f'#define MOS_STRATA_TEXT_BYTES {text_bytes}ULL',
               f'#define MOS_STRATA_TEXT_OFFSET {text_offset}ULL']
+    if text_meta is not None:
+        settings = json.loads((Path(m['source_run'])/'config.json').read_text())
+        arguments = settings['args']
+        context = int(arguments[arguments.index('--max-context')+1])
+        lines += ['#define MOS_MODEL_DESCRIPTION 1',
+                  '#include "../core/core.h"',
+                  'static const struct mos_model_description strata_model_description={' +
+                  json.dumps(text_meta['model']) + ',%dULL,%dU};' % (context,text_meta['vocab'])]
     header.write_text('\n'.join(lines)+'\n')
     return payload, dict(manifest=str(manifest), controls=control_report,
                      tokenizer=dict(directory=str(text_directory), bytes=text_bytes, offset=text_offset,

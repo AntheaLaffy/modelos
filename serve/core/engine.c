@@ -11,6 +11,7 @@ extern int mos_gpu_profile(u32,u64 *),mos_gpu_supports(u32,u32,const struct mos_
  * provider ports from the same canonical Image translation unit. */
 struct mos_data_image;struct mos_text_model;
 extern int mos_strata_model_create(void **) __attribute__((weak));
+extern int mos_strata_model_describe(void *,struct mos_model_description *) __attribute__((weak));
 extern int mos_strata_model_prepare_poll(void *) __attribute__((weak));
 extern int mos_strata_model_bind(void *,struct mos_data_image *,const void *,u64) __attribute__((weak));
 extern int mos_strata_model_bind_poll(void *) __attribute__((weak));
@@ -33,7 +34,7 @@ extern int mos_strata_image_retire(void *) __attribute__((weak));
 struct engine_instance {
     struct mos_object_id owner;
     struct source_instance model;
-    u64 image_key;void *flash,*flash_image;
+    u64 image_key;struct mos_model_description description;void *flash,*flash_image;
     u32 load_phase,flash_phase,flash_position,flash_prompt_count;int load_error;
     u64 flash_placement;u32 flash_placement_mode,flash_placement_phase;
     struct mos_object_id flash_prompt_owner;u32 *flash_prompt;
@@ -59,10 +60,11 @@ int mos_engine_instance_create(struct engine_instance **out) {
     *out=c;return 0;
 }
 int mos_engine_image_post(u64 image,struct engine_instance **out) {
- if(image!=2||!role_has_gpu||!mos_strata_model_create||!mos_strata_image_post)return -ENODEV;
+ if(image!=2||!role_has_gpu||!mos_strata_model_create||!mos_strata_image_post||!mos_strata_model_describe)return -ENODEV;
  int rc=mos_engine_instance_create(out);if(rc)return rc;
  struct engine_instance *c=*out;c->image_key=2;
  rc=mos_strata_model_create(&c->flash);
+ if(!rc)rc=mos_strata_model_describe(c->flash,&c->description);
  if(rc){c->load_error=rc;return rc;}c->load_phase=1;return 0;
 }
 int mos_engine_image_poll(struct engine_instance *c) {
@@ -93,7 +95,10 @@ int mos_engine_instance_bounds(struct engine_instance *c,u64 out[12]) {
  out[0]=model[0]+image[0]+model[2];out[1]=model[1]+image[1];
  out[2]=model[0]+image[0];out[3]=model[1]+image[1];
  out[4]=model[2];out[5]=0;
- out[6]=8191;out[7]=8191;out[8]=8192;out[9]=248320;out[10]=1;out[11]=1;
+ out[6]=c->description.context-1;out[7]=c->description.context-1;
+ out[8]=c->description.context;out[9]=c->description.vocab;
+ /* This provider posts one token/sequence through its single Work port. */
+ out[10]=1;out[11]=1;
  return 0;
 }
 struct mos_text_model *mos_engine_instance_text(struct engine_instance *c) {
@@ -104,7 +109,7 @@ static bool flash_request_matches(struct engine_instance *c,const struct mos_wor
   w->handle.generation==c->flash_request.handle.generation && w->request==c->flash_request.request;
 }
 static int flash_reserve(struct engine_instance *c,const struct mos_work *w,const u32 *prompt,u32 budget) {
- if(c->load_phase!=4||!w||!prompt||!w->count||!budget||w->count>=8192||budget>8192-w->count)return -EINVAL;
+ if(c->load_phase!=4||!w||!prompt||!w->count||!budget||w->count>=c->description.context||budget>c->description.context-w->count)return -EINVAL;
  if(c->flash_owned||c->flash_phase)return -ENOSPC;
  struct mos_object_id owner;int rc=mos_role_ram_alloc(4,(u64)w->count*4,64,&owner);if(rc)return rc;
  u32 *copy=mos_owner_ram_address(owner,(u64)w->count*4);
@@ -116,7 +121,7 @@ static int flash_reserve(struct engine_instance *c,const struct mos_work *w,cons
 static int flash_submit(struct engine_instance *c,u32 phase,u32 count,const struct mos_work *w) {
  if(!w||count!=1||phase>1||!flash_request_matches(c,w)||c->load_phase!=4)return -EINVAL;
  if(c->flash_phase)return -EBUSY;
- if(w->position!=c->flash_position||w->position>=8192||
+ if(w->position!=c->flash_position||w->position>=c->description.context||
   (!phase&&w->position>=c->flash_prompt_count)||(phase&&w->position<c->flash_prompt_count))return -EINVAL;
  c->flash_work=*w;
  if(c->flash_new) {
@@ -219,7 +224,7 @@ int mos_engine_instance_reserve_budget(struct engine_instance *c,const struct mo
 }
 int mos_engine_instance_admit_check(struct engine_instance *c,u32 count,const struct mos_submission *items) {
     if(!c)return -ENODEV;
-    if(c->image_key==2)return count==1&&items&&items->count<8192&&items->budget<=8192-items->count?0:-EMSGSIZE;
+    if(c->image_key==2)return count==1&&items&&items->count<c->description.context&&items->budget<=c->description.context-items->count?0:-EMSGSIZE;
     return role_has_gpu?source_admit_check(&c->model,count,items):0;
 }
 int mos_engine_instance_release(struct engine_instance *c,const struct mos_work *w) {

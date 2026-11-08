@@ -12,10 +12,9 @@ def prepare(config, header):
         return None
     directory=Path(config['directory']);m=json.loads((directory/'image.json').read_text())
     if (m.get('format')!='modelos-strata-graph-inputs-v1' or
-            m.get('model')!='Qwen3.8-Flash-Next IQ3_S' or
-            not re.fullmatch('[0-9a-f]{40}',m.get('producer_commit','')) or m['payload']!='graphs.bin'):
+            not re.fullmatch('[0-9a-f]{40}',m.get('producer_commit',''))):
         raise ValueError('Unsupported graph input identity')
-    payload=directory/'graphs.bin'
+    payload=directory/m['payload']
     if payload.is_symlink() or payload.stat().st_size!=m['payload_bytes']:
         raise ValueError('Changed graph input size')
     live_path=config.get('live_bindings');live=None;contracts={}

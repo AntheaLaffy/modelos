@@ -47,17 +47,15 @@ def layout(weights, programs):
         raise ValueError("Unsupported native model input")
     config = weights["configuration"]
     expected = groups(config)
-    if config.get("max_position_embeddings") != 40960:
-        raise ValueError("Unsupported rotary-cache position bound")
     weight_bytes, program_bytes = (
         weights["payload"]["bytes"],
         programs["payload"]["bytes"],
     )
     if (
         type(weight_bytes) is not int
-        or not 0 < weight_bytes < 2 << 30
+        or weight_bytes <= 0
         or type(program_bytes) is not int
-        or not 0 < program_bytes < 128 << 20
+        or program_bytes <= 0
     ):
         raise ValueError("Unsupported native model input capacity")
     objects = weights["objects"]
