@@ -2334,3 +2334,12 @@ thatFlashdescriptor onlywithits existingpreparedcontext. Outeradmission
 no longerimposes Qwen's promptlimit on anotherImage (coreusesownbounds).
 Adoption doesnot switchdefaultservice orregisterunfinishedImage. HTTPowner
 stillmust driveactivation/adopt andscopeRequests/text/polling; notwiredyet.
+
+R24 buildfailure beforeCPU/GPU: sourceconsolidation removedoldmuslpath,
+but retainedcpu-production/musl config.mak skippedconfigure andMakefile
+symlink stillnamedretireddependencies. Builder nowreconfigureswhenmissing/
+retiredsrcdir/Makefile, usescentralmodelos/baselines/musl-1.2.5 andcleans
+ONLYownedmathcache generateddependencies (whichalsoembedoldsrcdir).
+Finalproduction.o andallresult receipts retained. No acceptancegate added,
+no newsource copy. R24unit91PASS; R25unit91PASS atregistrycandidate; their
+build failures remainhistorical. R26rebuildsactualcommonengine+registry.
