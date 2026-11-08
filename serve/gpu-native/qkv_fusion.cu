@@ -2,7 +2,9 @@
 // Adapted from SGLang0.5.23 installed kernels/jit/csrc/elementwise/
 // qknorm.cuh, rope.cuh and kvcache.cuh. No serving dispatch is defined here.
 #include <cuda_bf16.h>
-#include <stdint.h>
+// NVRTC has CUDA builtin types but no host libc include search path.
+using int64_t = long long;
+using uint64_t = unsigned long long;
 union Packed8 {uint4 words; __nv_bfloat16 values[8];};
 extern "C" __global__ void qkv_norm_rope_store(
     __nv_bfloat16 *qkv,const __nv_bfloat16 *qw,const __nv_bfloat16 *kw,
