@@ -1779,3 +1779,37 @@ tracking; actual cross-Instance stale-context regression remains host-tested.
 No Flash QMD/forward or Model2 HTTP. Continue JOINT provider and full forward,
 not another standalone backing restoration gate. Current main perfaudit uses
 unsplit-image-r1; preserve its descriptor changes when preparing new inputs.
+
+Joint full-forward provider now on main (172c3648/60ce7121/04101dea/2f3561ed/
+cfe46ff1). instance.c joins actual production CPU routing, selected-expert
+Moves/borrow/clear, PLE and graph MODEL fences; prefill stages commit only
+after its explicitly selected forward MODEL counter and48CPU windows. No
+new device queue. Live CPU plan arrays are admitted against real role bounds.
+
+Correction to earlier context audit: QMD local LOW=0 does NOT mean no local
+storage. HIGH=114 across4041QMDs; final context-share maintenance changes
+backing after initial work-channel setup. Final source backing480247808B,
+perunit0x560000/count85, local generic window0x7fb8a9000000 (not4GiB-aligned),
+shared0x7fb900000000. Native provider allocates fresh device execution storage,
+zeros it using real fenced CE copies and programs typed final context fields.
+Validspan4MiB and texture pools2MiB each are all zero at initial, both decode
+endpoints and prefill endpoint: bounded ImageReader audit at
+/workspaces/core/texture-pools-cold-zero-r1.json. No warm model state imported.
+Full source audit /workspaces/core/final-context-share-r1.json. Device scratch
+is retained through following contexts, not claimed as a parked model cost.
+
+cfe46ff1 adds canonical source-context one-BOS-token actual Flash decode with
+all1948MODEL QMDs and48CPU windows. It holds program/data/control objects
+jointly; loads only routed CPU experts; retains all ownership on ambiguity.
+Runs only the existing explicit source-pack timing adapter guest, not default
+Qwen serving. Expected markers JOINT_FORWARD_PASS + JOINT_RETIRE_PASS. Output
+token is observed only, NO exact oracle/HTTP/key2/128-128 acceptance yet.
+
+Postpush unit-joint-forward-r1 PASS87+Rust. First wrapper stopped before GPU:
+code-only disk reuse correctly refused newer perfaudit unsplit model inputs.
+R2 performs full bounded disk build with current frozen joint-forward-inputs-
+r1.json, preserving the shared main descriptors. ACTIVE wrapper
+/workspaces/core/post-joint-forward-r2.sh/.log/.exit. Jobs planned
+core-joint-forward-{cpu,gpu}-r1, at most one own GPU. No reason to repeat
+prior metadata-only gates. Next consume actual full-forward failure/result,
+then real Flash descriptor/tokenizer/registry and128/128 HTTP besideQwen.
