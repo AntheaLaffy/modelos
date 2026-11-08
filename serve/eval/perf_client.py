@@ -261,6 +261,7 @@ try:
 
     load = dict(
         engine=engine,
+        reference_engine=cfg.get("reference_engine", engine),
         protocol="sglang" if backend == "sglang" else "openai",
         model=activation["served_model"],
         url=base + ("/generate" if backend == "sglang" else "/v1/completions"),

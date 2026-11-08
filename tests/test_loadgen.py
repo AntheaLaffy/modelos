@@ -99,7 +99,8 @@ async def main():
                 },
             )
             f.write(json.dumps(row) + "\n")
-    for engine, protocol in [("sglang-stock", "sglang"), ("vllm", "openai"), ("trtllm", "openai")]:
+    for engine, protocol in [("sglang-stock", "sglang"), ("vllm", "openai"), ("trtllm", "openai"),
+                             ("modelos", "sglang"), ("unreferenced", "openai")]:
         output = a.output / (engine + ".json")
         raw = a.output / (engine + ".jsonl")
         config = a.output / (engine + "-config.json")
@@ -107,6 +108,7 @@ async def main():
             json.dumps(
                 dict(
                     engine=engine,
+                    reference_engine="sglang-stock" if engine == "modelos" else engine,
                     protocol=protocol,
                     model="CPU-fixture",
                     url=f"http://127.0.0.1:{port}/generate",
@@ -140,7 +142,11 @@ async def main():
             result["guest_host_cpu_seconds"] >= 0
             and result["guest_host_cpu_seconds_per_1000_output_tokens"] >= 0
         )
-        if engine == "trtllm":
+        if engine == "unreferenced":
+            assert result["exact_gate_unavailable"] == result["complete"]
+            assert result["mismatch_rate_complete"] is None
+            assert result["interactive_slo"]["goodput_rps_with_exact"] is None
+        elif engine == "trtllm":
             assert result["exact_gate"] == "final_text" and result["exact_gate_unavailable"] == 0
             assert result["exact_streams"] == sum(x == "good" for x in expected.values())
             assert result["mismatched_complete_streams"] == sum(

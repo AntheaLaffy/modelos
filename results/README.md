@@ -1362,3 +1362,6 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261108-sglang-best-slo-mixed`:highest all-three tested interactive/server96/96req/s; fixed high preset, no interpolation; raw `/workspaces/modelos/jobs/perfaudit-sglang-best-open-20261108-r1/client-done.json`.
 
 - `perfaudit-20261108-symbol-policy-unit-initial`:native FFI suite5pass/1fail at6c374adf, obsolete duplicate rejection expectation; no Python/GPU result. Raw `/workspaces/perfaudit/symbol-admission/unit.log`; existing test updated to actual slice bound and first-match relocation bytes.
+
+- `perfaudit-20261108-symbol-policy-unit-pass`:native Rust suite and97Python tests pass afterd0e95b1c; raw `/workspaces/perfaudit/symbol-admission/unit-retry/result.json`; FFI fresh build/GPU still pending.
+- `perfaudit-20261108-modelos-open-reference-bootstrap`:0 measured traces, warmup refuses original stock reference under engine-key mismatch; shared5000long cases retained rather than replacing with older2336-case pool. Raw `/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r1/client.log`.

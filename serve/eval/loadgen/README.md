@@ -53,9 +53,10 @@ Every JSONL corpus row has `case_id`, `shape`, `text` and engine-specific
 The example reference is schematic; a real vector must have the requested
 output length. `corpus.py` streams the existing ShareGPT file and freezes exact
 length, unique text inputs. It selects only by input text and tokenizer round
-trip. It leaves references empty: original-worker outputs must be supplied for
-each engine. `allow_missing_reference=true` permits explicitly labelled
-preparation/diagnostics; it never certifies an exact gate. `capture_reference`
+trip. It leaves references empty. `reference_engine` selects the original-worker
+entry independently of the measured engine; by default it uses the measured
+engine's name. A missing reference is reported as unavailable and never blocks
+completion-count measurements. It does not certify an exact match. `capture_reference`
 retains complete output IDs/text in raw rows for untimed original-worker
 reference preparation. Never derive a corpus exclusion from measured responses.
 
