@@ -13444,6 +13444,486 @@
         "qkv_values_compared": 7340032,
         "qkv_difference_rate": 5.994524274553571e-06
       }
+    },
+    {
+      "id": "perfaudit-20261108-fusion-cosine-B1",
+      "table": "q2-gpu-time",
+      "boundary": "Source full fusion with sine product rounded then cosine FMA versus original three helpers; 28 layer inputs; five CUDA graph device samples including identical reset; complete QKV/K/V-bank comparison, mismatch observational; not serving latency.",
+      "date": "2026-11-08T06:52:39.299396+00:00",
+      "commit": "e4ec4de7f6c93ac9ec41504190f885baa95f653b",
+      "configuration": {
+        "diagnostic": true,
+        "rows": 1,
+        "layers": 28,
+        "program": {
+          "file": "/workspaces/modelos/jobs/perfaudit-fusion-cosine-gpu-20261108-r1/native-cuda/data/linear-check/qkv-fusion-programs/fmad.cubin",
+          "entry": "qkv_norm_rope_store",
+          "bytes": 11680,
+          "parameters": [
+            0,
+            8,
+            8,
+            8,
+            16,
+            8,
+            24,
+            8,
+            32,
+            8,
+            40,
+            8,
+            48,
+            8,
+            56,
+            8,
+            64,
+            4,
+            72,
+            8,
+            80,
+            4
+          ],
+          "registers": 38,
+          "static_shared": 0,
+          "dynamic_shared": 0,
+          "block": [
+            128,
+            1,
+            1
+          ],
+          "fmad": true,
+          "fast_math": false,
+          "stage": "full",
+          "rope_fma": "compiler",
+          "production_rope": "explicit-cosine-FMA",
+          "handle_api": "cuFunc"
+        },
+        "source_kernel_commit": "b84add1d"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fusion-cosine-gpu-20261108-r1/native-cuda/data/linear-check/qkv-fusion-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fusion-cosine-gpu-20261108-r1/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.0020377142354846,
+        "device_ms_min": 0.002009142855448382,
+        "device_ms_max": 0.0021405713632702827,
+        "device_ms_samples": [
+          0.0021405713632702827,
+          0.002045714296400547,
+          0.0020377142354846,
+          0.002009142855448382,
+          0.002009142855448382
+        ],
+        "mismatches": {
+          "qkv": 0,
+          "k_cache": 0,
+          "v_cache": 0
+        },
+        "finite": true,
+        "exact_bf16": true,
+        "canonical_device": {
+          "device_ms_median": 0.003473142960241863,
+          "device_ms_min": 0.0034559999725648333,
+          "device_ms_max": 0.0034925714135169983,
+          "device_ms_samples": [
+            0.0034925714135169983,
+            0.0034559999725648333,
+            0.0034720000943967272,
+            0.003473142960241863,
+            0.0034799998892205103
+          ]
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261108-fusion-cosine-B4",
+      "table": "q2-gpu-time",
+      "boundary": "Source full fusion with sine product rounded then cosine FMA versus original three helpers; 28 layer inputs; five CUDA graph device samples including identical reset; complete QKV/K/V-bank comparison, mismatch observational; not serving latency.",
+      "date": "2026-11-08T06:52:39.299396+00:00",
+      "commit": "e4ec4de7f6c93ac9ec41504190f885baa95f653b",
+      "configuration": {
+        "diagnostic": true,
+        "rows": 4,
+        "layers": 28,
+        "program": {
+          "file": "/workspaces/modelos/jobs/perfaudit-fusion-cosine-gpu-20261108-r1/native-cuda/data/linear-check/qkv-fusion-programs/fmad.cubin",
+          "entry": "qkv_norm_rope_store",
+          "bytes": 11680,
+          "parameters": [
+            0,
+            8,
+            8,
+            8,
+            16,
+            8,
+            24,
+            8,
+            32,
+            8,
+            40,
+            8,
+            48,
+            8,
+            56,
+            8,
+            64,
+            4,
+            72,
+            8,
+            80,
+            4
+          ],
+          "registers": 38,
+          "static_shared": 0,
+          "dynamic_shared": 0,
+          "block": [
+            128,
+            1,
+            1
+          ],
+          "fmad": true,
+          "fast_math": false,
+          "stage": "full",
+          "rope_fma": "compiler",
+          "production_rope": "explicit-cosine-FMA",
+          "handle_api": "cuFunc"
+        },
+        "source_kernel_commit": "b84add1d"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fusion-cosine-gpu-20261108-r1/native-cuda/data/linear-check/qkv-fusion-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fusion-cosine-gpu-20261108-r1/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.002237714294876371,
+        "device_ms_min": 0.002219428574400289,
+        "device_ms_max": 0.00230857144509043,
+        "device_ms_samples": [
+          0.00230857144509043,
+          0.002237714294876371,
+          0.0022388571607215063,
+          0.002219428574400289,
+          0.0022354285631861004
+        ],
+        "mismatches": {
+          "qkv": 0,
+          "k_cache": 0,
+          "v_cache": 0
+        },
+        "finite": true,
+        "exact_bf16": true,
+        "canonical_device": {
+          "device_ms_median": 0.0036434286407061984,
+          "device_ms_min": 0.0036057143339088987,
+          "device_ms_max": 0.0037188572543007986,
+          "device_ms_samples": [
+            0.0037188572543007986,
+            0.003649142969931875,
+            0.0036057143339088987,
+            0.0036434286407061984,
+            0.003620571323803493
+          ]
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261108-fusion-cosine-B16",
+      "table": "q2-gpu-time",
+      "boundary": "Source full fusion with sine product rounded then cosine FMA versus original three helpers; 28 layer inputs; five CUDA graph device samples including identical reset; complete QKV/K/V-bank comparison, mismatch observational; not serving latency.",
+      "date": "2026-11-08T06:52:39.299396+00:00",
+      "commit": "e4ec4de7f6c93ac9ec41504190f885baa95f653b",
+      "configuration": {
+        "diagnostic": true,
+        "rows": 16,
+        "layers": 28,
+        "program": {
+          "file": "/workspaces/modelos/jobs/perfaudit-fusion-cosine-gpu-20261108-r1/native-cuda/data/linear-check/qkv-fusion-programs/fmad.cubin",
+          "entry": "qkv_norm_rope_store",
+          "bytes": 11680,
+          "parameters": [
+            0,
+            8,
+            8,
+            8,
+            16,
+            8,
+            24,
+            8,
+            32,
+            8,
+            40,
+            8,
+            48,
+            8,
+            56,
+            8,
+            64,
+            4,
+            72,
+            8,
+            80,
+            4
+          ],
+          "registers": 38,
+          "static_shared": 0,
+          "dynamic_shared": 0,
+          "block": [
+            128,
+            1,
+            1
+          ],
+          "fmad": true,
+          "fast_math": false,
+          "stage": "full",
+          "rope_fma": "compiler",
+          "production_rope": "explicit-cosine-FMA",
+          "handle_api": "cuFunc"
+        },
+        "source_kernel_commit": "b84add1d"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fusion-cosine-gpu-20261108-r1/native-cuda/data/linear-check/qkv-fusion-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fusion-cosine-gpu-20261108-r1/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.0023142857743161066,
+        "device_ms_min": 0.0022811429308993475,
+        "device_ms_max": 0.002335999959281513,
+        "device_ms_samples": [
+          0.0023142857743161066,
+          0.002335999959281513,
+          0.002335999959281513,
+          0.0022811429308993475,
+          0.002303999981709889
+        ],
+        "mismatches": {
+          "qkv": 0,
+          "k_cache": 0,
+          "v_cache": 0
+        },
+        "finite": true,
+        "exact_bf16": true,
+        "canonical_device": {
+          "device_ms_median": 0.0036948570715529577,
+          "device_ms_min": 0.003642285774861063,
+          "device_ms_max": 0.003791999870112964,
+          "device_ms_samples": [
+            0.003791999870112964,
+            0.003738285707575934,
+            0.003642285774861063,
+            0.0036937142057078226,
+            0.0036948570715529577
+          ]
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261108-fusion-cosine-B32",
+      "table": "q2-gpu-time",
+      "boundary": "Source full fusion with sine product rounded then cosine FMA versus original three helpers; 28 layer inputs; five CUDA graph device samples including identical reset; complete QKV/K/V-bank comparison, mismatch observational; not serving latency.",
+      "date": "2026-11-08T06:52:39.299396+00:00",
+      "commit": "e4ec4de7f6c93ac9ec41504190f885baa95f653b",
+      "configuration": {
+        "diagnostic": true,
+        "rows": 32,
+        "layers": 28,
+        "program": {
+          "file": "/workspaces/modelos/jobs/perfaudit-fusion-cosine-gpu-20261108-r1/native-cuda/data/linear-check/qkv-fusion-programs/fmad.cubin",
+          "entry": "qkv_norm_rope_store",
+          "bytes": 11680,
+          "parameters": [
+            0,
+            8,
+            8,
+            8,
+            16,
+            8,
+            24,
+            8,
+            32,
+            8,
+            40,
+            8,
+            48,
+            8,
+            56,
+            8,
+            64,
+            4,
+            72,
+            8,
+            80,
+            4
+          ],
+          "registers": 38,
+          "static_shared": 0,
+          "dynamic_shared": 0,
+          "block": [
+            128,
+            1,
+            1
+          ],
+          "fmad": true,
+          "fast_math": false,
+          "stage": "full",
+          "rope_fma": "compiler",
+          "production_rope": "explicit-cosine-FMA",
+          "handle_api": "cuFunc"
+        },
+        "source_kernel_commit": "b84add1d"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fusion-cosine-gpu-20261108-r1/native-cuda/data/linear-check/qkv-fusion-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fusion-cosine-gpu-20261108-r1/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.0023074285792452948,
+        "device_ms_min": 0.0022937141891036716,
+        "device_ms_max": 0.00236228560762746,
+        "device_ms_samples": [
+          0.00236228560762746,
+          0.0023211429693869184,
+          0.0023074285792452948,
+          0.0023028571158647537,
+          0.0022937141891036716
+        ],
+        "mismatches": {
+          "qkv": 0,
+          "k_cache": 0,
+          "v_cache": 0
+        },
+        "finite": true,
+        "exact_bf16": true,
+        "canonical_device": {
+          "device_ms_median": 0.00377942861190864,
+          "device_ms_min": 0.003686857010637011,
+          "device_ms_max": 0.0038091428577899933,
+          "device_ms_samples": [
+            0.0038091428577899933,
+            0.003786285806979452,
+            0.003686857010637011,
+            0.003754285829407828,
+            0.00377942861190864
+          ]
+        }
+      }
+    },
+    {
+      "id": "perfaudit-20261108-fusion-cosine-B64",
+      "table": "q2-gpu-time",
+      "boundary": "Source full fusion with sine product rounded then cosine FMA versus original three helpers; 28 layer inputs; five CUDA graph device samples including identical reset; complete QKV/K/V-bank comparison, mismatch observational; not serving latency.",
+      "date": "2026-11-08T06:52:39.299396+00:00",
+      "commit": "e4ec4de7f6c93ac9ec41504190f885baa95f653b",
+      "configuration": {
+        "diagnostic": true,
+        "rows": 64,
+        "layers": 28,
+        "program": {
+          "file": "/workspaces/modelos/jobs/perfaudit-fusion-cosine-gpu-20261108-r1/native-cuda/data/linear-check/qkv-fusion-programs/fmad.cubin",
+          "entry": "qkv_norm_rope_store",
+          "bytes": 11680,
+          "parameters": [
+            0,
+            8,
+            8,
+            8,
+            16,
+            8,
+            24,
+            8,
+            32,
+            8,
+            40,
+            8,
+            48,
+            8,
+            56,
+            8,
+            64,
+            4,
+            72,
+            8,
+            80,
+            4
+          ],
+          "registers": 38,
+          "static_shared": 0,
+          "dynamic_shared": 0,
+          "block": [
+            128,
+            1,
+            1
+          ],
+          "fmad": true,
+          "fast_math": false,
+          "stage": "full",
+          "rope_fma": "compiler",
+          "production_rope": "explicit-cosine-FMA",
+          "handle_api": "cuFunc"
+        },
+        "source_kernel_commit": "b84add1d"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fusion-cosine-gpu-20261108-r1/native-cuda/data/linear-check/qkv-fusion-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-fusion-cosine-gpu-20261108-r1/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.00253257155418396,
+        "device_ms_min": 0.002486857186470713,
+        "device_ms_max": 0.002553142873304231,
+        "device_ms_samples": [
+          0.002537142751472337,
+          0.002553142873304231,
+          0.002521142895732607,
+          0.002486857186470713,
+          0.00253257155418396
+        ],
+        "mismatches": {
+          "qkv": 0,
+          "k_cache": 0,
+          "v_cache": 0
+        },
+        "finite": true,
+        "exact_bf16": true,
+        "canonical_device": {
+          "device_ms_median": 0.004065142944455147,
+          "device_ms_min": 0.004022857174277306,
+          "device_ms_max": 0.004083428531885147,
+          "device_ms_samples": [
+            0.004065142944455147,
+            0.004083428531885147,
+            0.004022857174277306,
+            0.004071999873433795,
+            0.004042285627552441
+          ]
+        }
+      }
     }
   ],
   "notes": [
