@@ -937,3 +937,19 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-static-unsplit-r5-B16-output`: 5.649143 us [5.565714,5.716571], canonical 12.116572 us [12.075428,12.228572], 0/458752 BF16 differences; five CUDA graph device samples, no native serving claim; raw `/workspaces/modelos/jobs/perfaudit-unsplit-matrix-gpu-20261107-r5/native-cuda/data/linear-check/unsplit-candidates.json`.
 
 - `perfaudit-20261107-static-unsplit-r5-B16-down`: 8.010286 us [7.936000,8.054857], canonical 17.506285 us [17.498286,17.540572], 0/458752 BF16 differences; five CUDA graph device samples, no native serving claim; raw `/workspaces/modelos/jobs/perfaudit-unsplit-matrix-gpu-20261107-r5/native-cuda/data/linear-check/unsplit-candidates.json`.
+
+- `perfaudit-20261107-unsplit-native-128-128-B1`: 185.933773 ms [185.815816,321.468787], five full HTTP/SSE requests, all 5 streams exact; versus before 185.803527 ms (+0.07%, disjoint ranges=False); captured 170.019620 ms; raw `/workspaces/modelos/jobs/perfaudit-unsplit-native-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-unsplit-native-128-128-B4`: 213.850537 ms [213.352853,214.105145], five full HTTP/SSE requests, all 20 streams exact; versus before 237.782798 ms (-10.06%, disjoint ranges=True); captured 180.764131 ms; raw `/workspaces/modelos/jobs/perfaudit-unsplit-native-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-unsplit-native-128-128-B16`: 245.211289 ms [244.905939,246.430948], five full HTTP/SSE requests, all 80 streams exact; versus before 303.998359 ms (-19.34%, disjoint ranges=True); captured 207.357601 ms; raw `/workspaces/modelos/jobs/perfaudit-unsplit-native-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-unsplit-native-128-128-B32`: 294.227723 ms [293.985825,305.520290], five full HTTP/SSE requests, all 160 streams exact; versus before 294.153516 ms (+0.03%, disjoint ranges=False); captured 264.466740 ms; raw `/workspaces/modelos/jobs/perfaudit-unsplit-native-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-unsplit-native-128-128-B64`: 387.040500 ms [386.191842,388.921222], five full HTTP/SSE requests, all 320 streams exact; versus before 388.856648 ms (-0.47%, disjoint ranges=False); captured 352.993756 ms; raw `/workspaces/modelos/jobs/perfaudit-unsplit-native-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-unsplit-native-64-1-B1`: 2.390616 ms [2.352735,3.499493], five full HTTP/SSE requests, all 5 streams exact; versus before 2.570284 ms (-6.99%, disjoint ranges=False); captured 2.279918 ms; raw `/workspaces/modelos/jobs/perfaudit-unsplit-native-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-unsplit-native-512-1-B1`: 5.610323 ms [5.519111,6.270051], five full HTTP/SSE requests, all 5 streams exact; versus before 5.967772 ms (-5.99%, disjoint ranges=False); captured 5.031843 ms; raw `/workspaces/modelos/jobs/perfaudit-unsplit-native-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-unsplit-native-1024-1-B1`: 10.005636 ms [9.894630,10.357722], five full HTTP/SSE requests, all 5 streams exact; versus before 9.987065 ms (+0.19%, disjoint ranges=False); captured 9.104856 ms; raw `/workspaces/modelos/jobs/perfaudit-unsplit-native-pair-perf-20261107-r1/client-done.json`.

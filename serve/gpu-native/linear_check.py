@@ -613,7 +613,7 @@ def matrix_candidates(directory, library, api, functions, output):
 
 
 def unsplit_candidates(directory, library, api, functions, output):
-    """Test fixed-N/K unsplit accumulation; no serving change."""
+    """Test remaining fixed-N/K QKV, gate/up and head; no serving change."""
     import importlib
     import statistics
     import torch
@@ -660,8 +660,8 @@ def unsplit_candidates(directory, library, api, functions, output):
                     device_ms_samples=samples)
 
     for m in (4,16):
-        for kind, name, n, k in ((1,"output",1024,2048),(3,"down",1024,3072)):
-            count = 28
+        for kind, name, n, k in ((0,"qkv",4096,1024),(2,"gate_up",6144,1024),(4,"head",151936,1024)):
+            count = 1 if kind == 4 else 28
             weights = torch.randn((count,n,k),device="cuda",dtype=torch.bfloat16)
             x = torch.randn((m,k),device="cuda",dtype=torch.bfloat16)
             expected = [functional.linear(x,w) for w in weights]
@@ -685,8 +685,8 @@ def unsplit_candidates(directory, library, api, functions, output):
                                 synchronize=False,configure=False)
 
             reference_time = measure(ordinary,count)
-            for bn in (16,32,64):
-                for bk in (32,64,128):
+            for bn in (32,64,128):
+                for bk in (64,128):
                     for stages in (2,3):
                         mismatches = 0
                         finite = True
@@ -717,7 +717,7 @@ def unsplit_candidates(directory, library, api, functions, output):
                         (output / "unsplit-progress.json").write_text(json.dumps(results,indent=2)+"\n")
             del weights,x,expected,actual,baseline_workspace,counters,zero
     result = dict(pass_=all(v["finite"] for v in results),cases=results,
-                  boundary="Source-compiled unsplit FP32 accumulation kernels on random BF16 inputs through stock CUDA;28 rotating layer weights, five graph device samples; intermediate mismatches retained. No native-OS serving recipe or full-model token/text qualification.")
+                  boundary="Source-compiled unsplit FP32 accumulation kernels on random BF16 inputs through stock CUDA;28 rotating layer weights or one vocabulary weight, five graph device samples; intermediate mismatches retained. No native-OS serving recipe or full-model token/text qualification.")
     (output / "unsplit-candidates.json").write_text(json.dumps(result,indent=2)+"\n")
     return result
 
