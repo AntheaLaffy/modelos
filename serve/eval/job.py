@@ -712,7 +712,7 @@ def enqueue(job, inputs, wait, commit):
             "serve/training/attention_backward.py",
             "serve/training/loss_backward.py",
             "serve/training/optimizer_native.py",
-            "serve/training/lora_forward.py",
+            "tests/gpu_native/lora_forward.py",
             "serve/training/lora_pointwise_native.py",
             "serve/training/lora_base.py",
             "serve/training/lora_strided_native.py",

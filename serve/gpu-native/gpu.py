@@ -1182,7 +1182,7 @@ def compare(log, config, oracle_result, output_dir=None):
         result["training_backward"] = compare_backward(Path(config["bundle"]), manifest,
                                                        oracle_result["training_backward"], output_dir)
     if "training_lora_forward" in manifest:
-        from serve.training.lora_forward import compare as compare_forward
+        from tests.gpu_native.lora_forward import compare as compare_forward
         result["training_lora_forward"]=compare_forward(Path(config["bundle"]),manifest,oracle_result["training_lora_forward"],output_dir)
     if "training_lora_strided" in manifest:
         from serve.training.lora_strided_native import compare as compare_strided
