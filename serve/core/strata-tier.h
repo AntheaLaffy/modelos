@@ -2,14 +2,11 @@
 #ifndef MODELOS_STRATA_TIER_H
 #define MODELOS_STRATA_TIER_H
 #include "strata-cpu.h"
-#define MOS_STRATA_RAM 1U
-#define MOS_STRATA_GPU 2U
-struct mos_strata_residency {
-	mos_u32 flags,ram_allocation,gpu_allocation;
-	int slot;
-	mos_u64 ram_offset,gpu_offset,gpu_va,ram_gpu_va;
-	mos_u64 last_used;
-};
+#include "../memory/placement.h"
+#define MOS_STRATA_RAM MOS_MEMORY_RAM
+#define MOS_STRATA_GPU MOS_MEMORY_GPU
+/* Retained producer ABI spelling; the table is the shared group mechanism. */
+#define mos_strata_residency mos_residency
 /* Immutable Image identity and initial tier map, compiled from production state. */
 struct mos_strata_tier_image {
 	mos_u32 layers,experts;
@@ -20,6 +17,8 @@ struct mos_strata_tier_image {
 /* Each Instance owns its mutable residency and all associated backing/fences.
  * The owner drains workers/GPU before unbinding or releasing RM allocations. */
 struct mos_strata_tier_instance {
+	struct mos_group_image group_image;
+	struct mos_group group;
 	const struct mos_strata_tier_image *image;
 	struct mos_strata_residency *residency;
 	void *backing;

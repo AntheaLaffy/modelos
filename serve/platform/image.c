@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "kernel-memory.h"
+#include "../memory/placement.c"
 #include "platform.h"
 #include "../hw/m3/runtime.h"
 #include "strata-storage.h"

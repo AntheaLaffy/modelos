@@ -217,6 +217,7 @@ static int source_move_poll(struct source_instance *model) {
         rc=mos_role_gpu_poll(model->move_ticket);if(rc!=1)return rc;
         rc=mos_role_object_location(o->id,&o->physical,&o->bytes,&o->tier);if(rc)return rc;
         if(o->tier!=model->move_tier || o->bytes!=model->move_bytes)return -EINVAL;
+        source_residency_publish(o);
         rc=source_reset_stream(model);if(rc)return rc;
         rc=source_move_emit(model,o->va,guard->va+8192,4096);if(rc)return rc;
         rc=source_move_emit(model,o->va+o->bytes-4096,guard->va+12288,4096);if(rc)return rc;

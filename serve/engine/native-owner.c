@@ -8,6 +8,7 @@
 #include "../hw/m3/runtime.h"
 #include "../gpu-native/native.h"
 #include "native-image.h"
+#include "../memory/placement.h"
 #include "native-forward.h"
 #include "native-image-data.h"
 #include "training-state-data.h"
@@ -49,7 +50,8 @@ extern int mos_gpu_kv(u32,u64 *,u64 *);
 #define SOURCE_INPUT_LENGTHS (SOURCE_INPUT_SLOTS+SOURCE_ROWS*8U)
 #define SOURCE_INPUT_QO (SOURCE_INPUT_LENGTHS+SOURCE_ROWS*4U)
 #define SOURCE_ATTN_BYTES (SOURCE_INPUT_QO+4096U)
-struct source_object {struct mos_object_id id;u64 physical,bytes,va,map;u32 tier;bool allocated,mapped;};
+struct source_object {struct mos_object_id id;u64 physical,bytes,va,map;u32 tier;bool allocated,mapped;
+ struct mos_group_image group_image;struct mos_group group;struct mos_residency resident;};
 struct source_qmd_template {u32 grid[3],block[3],shared,words[96];bool valid;};
 struct source_program {struct source_object object;struct mos_native_prepared entry;u8 bank[2048];bool ready;
     struct source_qmd_template qmd[8];unsigned next_qmd;};
@@ -205,7 +207,9 @@ static int source_kv_layer(struct source_instance *model,u32 layer,u64 *k,u64 *v
     u64 bytes=(u64)28*2*SOURCE_KV_SLOTS*2048;
     if(!model->kv.allocated || !model->kv.mapped || model->kv.bytes<bytes ||
        model->kv.va>~0ULL-bytes)return -EINVAL;
-    *k=model->kv.va+(u64)layer*2*SOURCE_KV_SLOTS*2048;*v=*k+(u64)SOURCE_KV_SLOTS*2048;
+    struct mos_selection selected;int rc=mos_group_select(&model->kv.group,0,~0U,&selected);if(rc)return rc;
+    if(selected.variant==MOS_SELECT_WAIT)return -EAGAIN;
+    *k=selected.gpu+(u64)layer*2*SOURCE_KV_SLOTS*2048;*v=*k+(u64)SOURCE_KV_SLOTS*2048;
     return 0;
 }
 static int source_bind_image(struct source_instance *model,const struct source_image *input) {
@@ -298,6 +302,11 @@ static int source_wait_map(u64 ticket) {
     for (;;) {int rc=mos_role_gpu_poll(ticket);if(rc<0)return rc;if(rc==1)return 0;
         if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();}
 }
+static void source_residency_publish(struct source_object *o) {
+ o->resident=(struct mos_residency){.flags=o->tier?MOS_MEMORY_GPU:MOS_MEMORY_RAM,
+  .slot=-1,.gpu_va=o->tier?o->va:0,.ram_gpu_va=o->tier?0:o->va,.bytes=o->bytes,
+  .cpu=o->tier?0:(u64)(unsigned long)role_va(o->physical),.epoch=o->resident.epoch+1};
+}
 static int source_map(struct source_instance *model,struct source_object *o,u64 va) {
     if(!model->va_lease || o->mapped || o->bytes&4095 || o->physical&4095 ||
        va<model->va_base || va-model->va_base>model->va_bytes ||
@@ -309,6 +318,10 @@ static int source_map(struct source_instance *model,struct source_object *o,u64 
             o->bytes,o->tier,va,rc,objects,stats[9]);return rc;
     }
     o->mapped=true;o->va=va;rc=source_wait_map(o->map);if(rc)return rc;
+ o->group_image=(struct mos_group_image){.rows=1,.members=1,.stride=o->bytes,
+  .variants=MOS_VARIANT(MOS_SELECT_GPU)|MOS_VARIANT(MOS_SELECT_PCIE)};
+ rc=mos_group_bind(&o->group,&o->group_image,&o->resident,sizeof(o->resident),0);if(rc)return rc;
+ source_residency_publish(o);
     if(o==&model->weights || o==&model->frames) {
         int granule=mos_role_gpu_mapping_granule(o->map);if(granule<0)return granule;
         pr_info("M5_NATIVE_OBJECT_MAP object=%s bytes=%llu granule=%d stable_va=%llx\n",
@@ -693,7 +706,9 @@ static u64 source_weight_address(struct source_instance *model,u64 offset,u64 by
     if(offset<model->weight_file_offset)return 0;
     offset-=model->weight_file_offset;
     if(offset>model->weights.bytes || bytes>model->weights.bytes-offset)return 0;
-    return model->weights.va+offset;
+    struct mos_selection selected;
+    if(mos_group_select(&model->weights.group,0,~0U,&selected)||selected.variant==MOS_SELECT_WAIT)return 0;
+    return selected.gpu+offset;
 }
 #include "native-relocation.c"
 static int source_image_acquire(struct source_instance *model) {

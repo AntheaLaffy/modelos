@@ -1979,11 +1979,18 @@ except BlockingIOError:sys.exit(7)
                 prepare(config,root/"overlap.h")
             self.assertEqual(payload.read_bytes(),b"R"*128+b"D"*4096+b"P"*4096)
 
+    def test_group_selection_and_leases_share_the_same_residency_mechanism(self):
+        root=Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            executable=Path(directory)/"placement"
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined","-I",str(root),str(root/"serve/memory/placement.c"),str(root/"tests/memory-placement.c"),"-o",str(executable)],check=True)
+            subprocess.run([str(executable)],check=True)
+
     def test_instance_gpu_slot_table_follows_actual_placement_atomically(self):
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
             executable=Path(directory)/"tier-slots"
-            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined","-I",str(root),str(root/"serve/core/strata-tier.c"),str(root/"tests/strata-tier-slots.c"),"-o",str(executable)],check=True)
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined","-I",str(root),str(root/"serve/core/strata-tier.c"),str(root/"serve/memory/placement.c"),str(root/"tests/strata-tier-slots.c"),"-o",str(executable)],check=True)
             subprocess.run([str(executable)],check=True)
 
     def test_fresh_tensor_views_wait_for_cpu_and_retire_all_mmu_fences(self):

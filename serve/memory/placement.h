@@ -1,0 +1,50 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef MODELOS_MEMORY_PLACEMENT_H
+#define MODELOS_MEMORY_PLACEMENT_H
+#ifdef __KERNEL__
+#include <linux/types.h>
+typedef u64 mos_mem_u64;
+typedef u32 mos_mem_u32;
+#else
+#include <stdint.h>
+typedef uint64_t mos_mem_u64;
+typedef uint32_t mos_mem_u32;
+#endif
+/* Bits describe available backings, not a preferred execution policy. */
+enum { MOS_MEMORY_RAM=1, MOS_MEMORY_GPU=2, MOS_MEMORY_DISK=4 };
+enum mos_select_variant { MOS_SELECT_WAIT, MOS_SELECT_GPU, MOS_SELECT_PCIE, MOS_SELECT_CPU };
+#define MOS_VARIANT(v) (1U<<(v))
+struct mos_group_extent { mos_mem_u64 member,offset,source,bytes; };
+/* Image-owned geometry. A zero stride uses the member's typed byte extent. */
+struct mos_group_image {
+ const char *name;
+ mos_mem_u64 rows,members,stride;
+ const struct mos_group_extent *extents;
+ mos_mem_u32 extent_count,variants;
+};
+/* Caller-owned, GPU-mappable table. No process pointers are followed by GPU
+ * code; gpu_va/ram_gpu_va and slot are the published device operands. */
+struct mos_residency {
+ mos_mem_u32 flags,ram_allocation,gpu_allocation;
+ int slot;
+ mos_mem_u64 ram_offset,gpu_offset,gpu_va,ram_gpu_va,last_used;
+ mos_mem_u64 bytes,cpu,epoch;
+ mos_mem_u32 readers,moving,preferred,reserved;
+};
+struct mos_group { const struct mos_group_image *image;struct mos_residency *table;mos_mem_u64 count,table_va; };
+/* Filled from a device grant and boot measurements; zero cost means unknown,
+ * not a guessed speed. The policy owns the interpretation of measured costs. */
+struct mos_memory_tier { mos_mem_u64 capacity,used,bytes_per_second,latency_ns;mos_mem_u32 kind; };
+struct mos_selection { mos_mem_u64 key,cpu,gpu,bytes,epoch;int slot;enum mos_select_variant variant; };
+#ifdef __cplusplus
+extern "C" {
+#endif
+int mos_group_bind(struct mos_group *,const struct mos_group_image *,struct mos_residency *,mos_mem_u64 capacity,mos_mem_u64 table_va);
+int mos_group_select(const struct mos_group *,mos_mem_u64 key,mos_mem_u32 variants,struct mos_selection *);
+int mos_group_acquire(struct mos_group *,mos_mem_u64 key,struct mos_selection *);
+int mos_group_release(struct mos_group *,mos_mem_u64 key,mos_mem_u64 epoch);
+int mos_group_slots(const struct mos_group *,int *,mos_mem_u64 bytes);
+#ifdef __cplusplus
+}
+#endif
+#endif
