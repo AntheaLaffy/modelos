@@ -172,15 +172,15 @@ class FrameworkReview(unittest.TestCase):
 
     def test_head_export_observes_reduction_only_and_unbound_temporary(self):
         from serve.training.head_backward import validate_programs
-        sizes = dict(loss_gradient=19447808, head_weight=311164928, hidden_gradient=131072)
+        sizes = dict(loss_gradient=12, head_weight=24, hidden_gradient=16)
         complete = dict(buffers={name: dict(bytes=size) for name, size in sizes.items()},
             observed_calls=[dict(parameters=[dict(buffer=name) for name in sizes])])
-        self.assertTrue(validate_programs(complete)["complete"])
+        self.assertTrue(validate_programs(complete, sizes)["complete"])
         partial = dict(buffers={**complete["buffers"], "temporary-0": dict(bytes=524288)},
             observed_calls=[dict(parameters=[dict(buffer="temporary-0"), dict(buffer="hidden_gradient")])])
-        self.assertFalse(validate_programs(partial)["complete"])
+        self.assertFalse(validate_programs(partial, sizes)["complete"])
         missing = dict(complete, observed_calls=[dict(parameters=[dict(buffer="head_weight"), dict(buffer="hidden_gradient")])])
-        self.assertFalse(validate_programs(missing)["complete"])
+        self.assertFalse(validate_programs(missing, sizes)["complete"])
 
     def test_native_loss_collector_is_frozen_without_stock_training_preparation(self):
         with tempfile.TemporaryDirectory() as temporary:
