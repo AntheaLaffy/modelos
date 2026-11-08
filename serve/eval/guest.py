@@ -27,7 +27,7 @@ HOST_CPUS = set(range(20, 24))
 PROFILES = {"small": 8, "offload": 20, "cpu-only": 8}
 DEVICES = ("0000:02:00.0", "0000:02:00.1", "0000:00:0d.0", "0000:00:0d.2")
 DEFAULT_DISK = Path("/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw")
-FIRMWARE = Path("/workspaces/serve/toolchain/usr/share/OVMF")
+FIRMWARE = Path("/workspaces/modelos/toolchain/usr/share/OVMF")
 STOP = Path("/workspaces/logs/gpu-serve/GPU_NEEDS_HOST_REBOOT")
 
 

@@ -28,7 +28,6 @@ REPO = Path(__file__).resolve().parents[2]
 BASE = Path("/workspaces/modelos/jobs")
 BUILD = Path("/workspaces/modelos/build")
 DISK_BASE = Path("/workspaces/modelos/snapshots")
-CURRENT = Path("/workspaces/hw/eval-image")
 ORACLE = None
 
 
@@ -165,29 +164,10 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
         else "Qwen3-0.6B BF16 text HTTP/SSE; original SGLang programs",
     )
     try:
-        kernel = job / "bzImage" if role else CURRENT / "bzImage"
-        if role:
-            command = ["qemu-system-x86_64", *idle_control]
-            disk = Path(json.loads((job / "inputs.json").read_text())["build"]["disk"])
-            files = [kernel, disk]
-        else:
-            payload = CURRENT / "memory.bin"
-            asset = Path("/workspaces/models/qwen3-0.6b/hf/tokenizer.json")
-            binding = json.loads((CURRENT / "binding.json").read_text())
-            pa = binding.get("text_asset_phys", 0x300000000)
-            command = [
-                "qemu-system-x86_64",
-                "-kernel",
-                str(kernel),
-                "-append",
-                f"console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 keep_bootcon efi=noruntime nokaslr ip=10.0.2.15::10.0.2.2:255.255.255.0:modelos:eth0:off memmap={(payload.stat().st_size + 4095) // 4096 * 4}K$0x100000000 memmap={(asset.stat().st_size + 4095) // 4096 * 4}K$0x{pa:x}",
-                "-device",
-                f"loader,file={payload},addr=0x100000000,force-raw=on",
-                "-device",
-                f"loader,file={asset},addr=0x{pa:x},force-raw=on",
-            ]
-            disk = None
-            files = [kernel, payload, asset]
+        kernel = job / "bzImage"
+        command = ["qemu-system-x86_64", *idle_control]
+        disk = Path(json.loads((job / "inputs.json").read_text())["build"]["disk"])
+        files = [kernel, disk]
         r["kernel"] = str(kernel)
         if cpu:
             import serve.eval.guest as launcher
@@ -199,8 +179,8 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
         if cold:
             r["cold_files"] = [evict(p) for p in files]
         boot = json.loads((job / "inputs.json").read_text())
-        firmware_disk = disk if role else None
-        timing_disk, nvme = disk, role
+        firmware_disk = disk
+        timing_disk, nvme = disk, True
         if boot_adapter:
             if not cpu or not boot.get("uefi"):
                 raise ValueError("The separate boot-device fixture is CPU/UEFI-only")
@@ -221,7 +201,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
             deadline = boot_started + 90
             while True:
                 log = (root / "eval-boot.log").read_text(errors="replace")
-                if ("SERVE_READY port=8000" if role else "TEXT_GATEWAY_READY port=8000") in log:
+                if "SERVE_READY port=8000" in log:
                     break
                 if time.monotonic() > boot_started + 15 and "boot_debug" not in r:
                     r["boot_debug"] = vm.qmp(
@@ -971,7 +951,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
         if not build["pass_"]:
             raise ValueError("Run ./modelos build --out DIR first")
         shutil.copyfile(build["kernel"], job / "bzImage")
-        oracle = Path(build.get("oracle", "/workspaces/hw/eval-image/text-reference.json"))
+        oracle = Path(build.get("oracle", "/workspaces/modelos/references/text-reference.json"))
         shutil.copyfile(oracle, job / "oracle.json")
         for name, key in [("libmodelos_gate.so", "gate_library"), ("loadgen", "loadgen")]:
             source = Path(build.get(key, build_dir / "client" / name))

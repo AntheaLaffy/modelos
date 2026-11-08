@@ -11,7 +11,7 @@ mkdir -p "$out" "$TMPDIR"
 export CARGO_TARGET_DIR="$out/wasm" RUSTC_BOOTSTRAP=1
 export RUSTFLAGS='--cfg getrandom_backend="custom"'
 cargo build --locked --release --target wasm32-unknown-unknown -Zbuild-std=std,panic_abort --manifest-path "$source_dir/Cargo.toml"
-toolchain=${MODELOS_TEXT_TOOLCHAIN:-/workspaces/serve/toolchain}
+toolchain=${MODELOS_TEXT_TOOLCHAIN:-/workspaces/modelos/toolchain}
 test "$("$toolchain/usr/bin/wasm2c" --version)" = 1.0.36
 # Debian's WABT package omits these two runtime includes. Use the matching
 # upstream release, preserving its copyright/license headers, in the output.

@@ -83,7 +83,7 @@ def main():
   for key in ['MTRR','X86_PAT']:
    subprocess.run([str(config),'--file',str(OUT/'.config'),'--enable',key],check=True)
   for p in target.glob('*.o'):p.unlink()
-  tc='/workspaces/serve/toolchain';tools='/workspaces/build/core-strata/root';lib=tc+'/usr/lib/x86_64-linux-gnu'
+  tc='/workspaces/modelos/toolchain';tools='/workspaces/build/core-strata/root';lib=tc+'/usr/lib/x86_64-linux-gnu'
   env=dict(os.environ,PATH=f'{tc}/usr/lib/llvm-19/bin:{tc}/usr/bin:{tools}/usr/bin:/usr/local/cargo/bin:/usr/bin:/bin',LD_LIBRARY_PATH=f'{lib}:{tools}/usr/lib/x86_64-linux-gnu',HOSTCFLAGS=f'-I{tc}/usr/include',HOSTLDFLAGS=f'-L{lib}',C_INCLUDE_PATH=f'{tc}/usr/include:{tc}/usr/include/x86_64-linux-gnu',LIBRARY_PATH=lib,TMPDIR=str(BASE),BISON_PKGDATADIR=f'{tools}/usr/share/bison')
   for args in [['olddefconfig'],['-j4','prepare']]:subprocess.run(['make','-C',str(SRC),'O='+str(OUT),'LLVM=1',*args],env=env,check=True)
   nv=BASE/'driver';flags=subprocess.check_output(['sh',str(nv/'kernel-open/conftest.sh'),'clang','x86_64',str(SRC),str(OUT),'build_cflags'],env=env,text=True).strip()+f' -I{OUT}/drivers/modelos-nvidia -I{nv}/kernel-open'

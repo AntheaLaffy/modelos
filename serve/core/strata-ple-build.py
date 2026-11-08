@@ -75,7 +75,7 @@ extern "C" int mos_strata_commit_stage(int *h_commit_,mos_u32 max_t_,mos_u32 n_k
  # Removing its initializer reference lets section GC discard it and all
  # process-only file/thread/table methods. IQ4_NL has no runtime initializer.
  subprocess.run(['objcopy','--remove-section=.init_array','--remove-section=.init_array.*',str(obj)],check=True)
- subprocess.run(['/workspaces/serve/toolchain/usr/lib/llvm-19/bin/ld.lld','-r','--gc-sections','-u','mos_strata_ple_rows','-u','mos_strata_ple_decode_iq4','-u','mos_strata_token_stage','-u','mos_strata_tokens_stage','-u','mos_strata_commit_stage',str(obj),'-o',str(linked)],check=True)
+ subprocess.run(['/workspaces/modelos/toolchain/usr/lib/llvm-19/bin/ld.lld','-r','--gc-sections','-u','mos_strata_ple_rows','-u','mos_strata_ple_decode_iq4','-u','mos_strata_token_stage','-u','mos_strata_tokens_stage','-u','mos_strata_commit_stage',str(obj),'-o',str(linked)],check=True)
  undefined=subprocess.check_output(['nm','-u',str(linked)],text=True)
  assert {line.split()[-1] for line in undefined.splitlines()}<={'memcpy','memset'},undefined
  sections=subprocess.check_output(['readelf','-SW',str(linked)],text=True)

@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-_local=Path('/workspaces/serve/toolchain')
+_local=Path('/workspaces/modelos/toolchain')
 _firmware=_local/'usr/share/OVMF'
 FIRMWARE=Path(os.environ.get('MODELOS_FIRMWARE_ROOT',str(_firmware if _firmware.is_dir() else Path('/usr/share/OVMF'))))
 OVMF_CODE=FIRMWARE/'OVMF_CODE_4M.fd'

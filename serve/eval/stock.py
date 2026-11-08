@@ -60,7 +60,7 @@ def payload(job):
     return [
         "qemu-system-x86_64",
         "-kernel",
-        "/workspaces/serve/toolchain/boot/vmlinuz-6.12.113+deb13-amd64",
+        "/workspaces/modelos/toolchain/boot/vmlinuz-6.12.113+deb13-amd64",
         "-initrd",
         str(job / "init.cpio.gz"),
         "-append",

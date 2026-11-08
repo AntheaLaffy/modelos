@@ -11,7 +11,7 @@ def prepare(repo, output):
     source = repo / "serve/cpu-text"
     output.mkdir(parents=True, exist_ok=True)
     toolchain = Path(
-        os.environ.get("MODELOS_TEXT_TOOLCHAIN", "/workspaces/serve/toolchain")
+        os.environ.get("MODELOS_TEXT_TOOLCHAIN", "/workspaces/modelos/toolchain")
     )
     provenance = dict(
         source=str(source.resolve()),

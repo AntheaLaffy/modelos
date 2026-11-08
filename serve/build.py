@@ -47,16 +47,9 @@ fcntl.flock(output_lock, fcntl.LOCK_EX)
 DATA = OUT / "init/modelos_role"
 GPU = DATA / "gpu"
 GPU.mkdir(parents=True, exist_ok=True)
-tc = Path("/workspaces/serve/toolchain/usr")
-os.environ["PATH"] = (
-    "/workspaces/trim/toolchain/usr/bin:"
-    + str(tc / "lib/llvm-19/bin")
-    + ":"
-    + str(tc / "bin")
-    + ":"
-    + os.environ["PATH"]
-)
-os.environ["BISON_PKGDATADIR"] = "/workspaces/trim/toolchain/usr/share/bison"
+tc = Path("/workspaces/modelos/toolchain/usr")
+os.environ["PATH"] = str(tc / "lib/llvm-19/bin") + ":" + str(tc / "bin") + ":" + os.environ["PATH"]
+os.environ["BISON_PKGDATADIR"] = "/workspaces/modelos/toolchain/usr/share/bison"
 os.environ["HOSTCFLAGS"] = "-I" + str(tc / "include")
 os.environ["HOSTLDFLAGS"] = "-L" + str(tc / "lib/x86_64-linux-gnu")
 
@@ -239,7 +232,7 @@ if strata_data_report and Path(strata_data_report["source_catalog"]).resolve() !
     + '"\n'
 )
 # The disk contains tokenizer, semantic weights/programs and bootstrap only.
-reference = json.loads(Path("/workspaces/hw/eval-image/text-reference.json").read_text())[0]
+reference = json.loads(Path("/workspaces/modelos/references/text-reference.json").read_text())[0]
 inputs = reference["input_ids"]
 outputs = reference["output_ids"]
 fixture = (
@@ -381,7 +374,7 @@ run(
 build_client(OUT / "client")
 restore_role_source()
 atexit.unregister(restore_role_source)
-oracle = Path("/workspaces/hw/eval-image/text-reference.json")
+oracle = Path("/workspaces/modelos/references/text-reference.json")
 # The prepared reference predates the complete provenance schema. Preserve its
 # known origin and disclose missing worker/configuration pins, rather than
 # inventing them. The framework must label this image diagnostic.

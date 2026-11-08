@@ -74,7 +74,7 @@ with (state/'cpu-build.lock').open('a') as lock:
     subprocess.run(['make', '-C', str(math_out), '-j2', *targets], env=math_env, check=True)
     objects.extend(math_out/name for name in targets)
     linked = out/'production.o'
-    subprocess.run(['/workspaces/serve/toolchain/usr/lib/llvm-19/bin/ld.lld', '-r',
+    subprocess.run(['/workspaces/modelos/toolchain/usr/lib/llvm-19/bin/ld.lld', '-r',
         '--gc-sections', '-u', 'mos_strata_expert_nvfp4', '-u', 'mos_strata_expert_iq', '-u', 'mos_strata_expert_iq_quantized', '-u', 'mos_strata_iq_hidden_bytes', '-u', 'mos_strata_pool_claim', '-u', 'mos_strata_pool_publish', '-u', 'mos_strata_iq_gate_rows', '-u', 'mos_strata_iq_down_rows', '-u', 'mos_strata_iq_quant_hidden', '-u', 'mos_strata_q2_down_rows',
         *(str(x) for x in objects),
         '-o', str(linked)], check=True, env=env)

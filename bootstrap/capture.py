@@ -62,14 +62,14 @@ def build(output, firmware, ptxas):
         raise ValueError("Unclaimed producer working tree exists: " + str(working))
     working.mkdir()
     try:
-        tools = Path("/workspaces/serve/toolchain/usr")
+        tools = Path("/workspaces/modelos/toolchain/usr")
         env = dict(os.environ)
         env.update(
-            PATH=f"{tools}/lib/llvm-19/bin:{tools}/bin:/workspaces/trim/toolchain/usr/bin:"
+            PATH=f"{tools}/lib/llvm-19/bin:{tools}/bin:"
             + env["PATH"],
             HOSTCFLAGS=f"-I{tools}/include",
             HOSTLDFLAGS=f"-L{tools}/lib/x86_64-linux-gnu",
-            BISON_PKGDATADIR="/workspaces/trim/toolchain/usr/share/bison",
+            BISON_PKGDATADIR="/workspaces/modelos/toolchain/usr/share/bison",
         )
         fw = {}
         for name in ("gsp_ga10x.bin", "ucodes_ga10x.bin"):
