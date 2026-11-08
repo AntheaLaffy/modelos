@@ -516,22 +516,16 @@ except BlockingIOError:sys.exit(7)
                 (state / directory).mkdir(parents=True, exist_ok=True)
             (state / "tools/boot/vmlinuz-6.12.113+deb13-amd64").write_bytes(b"kernel")
             original = (
-                "mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose workspace /sysroot/workspaces || poweroff -f\n"
-                "chroot /sysroot /bin/bash /workspaces/build/core-strata/job.sh\n"
+                f"mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose workspace /sysroot{oracle.paths['workspace']} || poweroff -f\n"
+                f"chroot /sysroot /bin/bash {state / 'job.sh'}\n"
             )
             (state / "init/init").write_text(original)
             model = root / "model-config.json"
             model.write_text("{}")
             disk = root / "disk"
             disk.write_bytes(b"immutable pack")
-            remap = {
-                "/workspaces/build/core-strata": state,
-                "/workspaces/modelos/baselines/stock-root": source,
-                "/workspaces/models/strata-resident/iq3_s/model-config.json": model,
-            }
-
-            def path(value):
-                return remap.get(str(value), Path(value))
+            configured = dict(offload_legacy_state=state, stock_root=source,
+                              offload_model_config=model)
 
             def archive(command, **kwargs):
                 init, output = Path(command[-2]), Path(command[-1])
@@ -542,7 +536,7 @@ except BlockingIOError:sys.exit(7)
                 output.write_bytes(script.encode())
 
             with (
-                patch.object(oracle, "Path", side_effect=path),
+                patch.dict(oracle.paths, configured),
                 patch.object(oracle.subprocess, "run", side_effect=archive),
             ):
                 first = oracle.prepare(root / "r1", disk, immutable_disk=True)
@@ -564,7 +558,7 @@ except BlockingIOError:sys.exit(7)
                 oracle.prepare(foreign, disk)
             self.assertTrue((foreign / "keep").exists())
             with (
-                patch.object(oracle, "Path", side_effect=path),
+                patch.dict(oracle.paths, configured),
                 patch.object(oracle.subprocess, "run", side_effect=RuntimeError("archive failed")),
             ):
                 with self.assertRaises(RuntimeError):
@@ -2297,8 +2291,10 @@ except BlockingIOError:sys.exit(7)
             self.assertEqual(Path(frozen["disk"]), disk)
             self.assertEqual(Path(frozen["bundle"]), source)
             disk.unlink()
-            with self.assertRaises(ValueError):
-                oracle.freeze(config, root / "other")
+            # freeze records producer-owned paths; execution reports missing inputs.
+            missing = oracle.freeze(config, root / "other")
+            self.assertEqual(Path(missing["disk"]), disk)
+            self.assertFalse(disk.exists())
 
     def test_source_oracle_producer_config_enters_canonical_submission(self):
         from serve.offload import oracle
