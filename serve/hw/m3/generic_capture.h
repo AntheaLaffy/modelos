@@ -57,6 +57,9 @@ static NV_STATUS m3_generic_capture(struct l1_context *c)
   u64 resource[3]={state_resources[i].old_handle,state_handles[i],state_tokens[i]};
   l2_record(40,i+1,resource,sizeof(resource));
  }
+ /* Owner VA/physical reservation can allocate more RM page-table inputs.
+  * Snapshot only after that allocation and all alias metadata are complete. */
+ modelos_m3_snapshot_inputs();
  l2_record(11,0,"ready-to-submit",15);
  l2_counts_dump();
  pr_info("M3_GENERIC_LAYOUT allocations=%zu resources=%zu rm_linked=1 no_token_gate=1\n",ARRAY_SIZE(state_memory),ARRAY_SIZE(state_resources));

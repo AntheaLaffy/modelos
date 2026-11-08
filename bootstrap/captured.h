@@ -25,9 +25,6 @@ static int capture_model_resources(struct modelos_nv *c)
     NV_STATUS status=state_restore_allocations(input);
     if(status==NV_OK)status=state_restore_channels(input);
     if(status!=NV_OK)return rm_status("captured-resources",status);
-    /* Include queue cursors and all actual RM inputs in the same recording.
-     * The serving consumer restores opaque model contents after this handoff. */
-    modelos_m3_snapshot_inputs();
     status=m3_generic_capture(input);
     if(status!=NV_OK)return rm_status("captured-owner",status);
     pr_info("M3_GENERIC_CAPTURE_PASS rm_linked=1 model_launches=0\n");
