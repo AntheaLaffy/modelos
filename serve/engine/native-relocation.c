@@ -57,6 +57,11 @@ static int source_compute_post(struct source_instance *model) {
                             const struct mos_native_down_gradient down={model->training_norm_gradient.va,
                                 forward.layers[27].down_weight,model->training_down_gradient.va};
                             rc=mos_native_training_down_gradient(&down,model,source_emit);
+                            if(!rc && model->training_silu_program) {
+                                const struct mos_native_silu_gradient silu={model->training_down_gradient.va,
+                                    forward.gate_up,model->training_silu_gradient.va};
+                                rc=mos_native_training_silu_gradient(&silu,model,source_emit);
+                            }
                         }
                     }
                 }

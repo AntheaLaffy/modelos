@@ -1223,3 +1223,24 @@ pub unsafe extern "C" fn mos_native_training_down_gradient(
     }));
     if rejected != 0 {rejected} else {rc}
 }
+
+/// Build only the source SiLU-gradient Step into private owner staging.
+/// The owner leases all operands until the real final GPU/readback fence.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_training_silu_gradient(
+    loss: *const crate::loss::SiluGradient,
+    context: *mut core::ffi::c_void,
+    emit: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const ModelOp) -> i32>,
+) -> i32 {
+    if loss.is_null() || emit.is_none() {return -22;}
+    let mut rejected = 0;
+    let rc = status(unsafe {&*loss}.build(|k| {
+        let mut record = ModelOp {kind:0,role:k.role as u32,grid:k.grid,block:k.block,
+            shared:k.shared,parameter_bytes:k.parameters.len() as u32,
+            source:0,destination:0,copy_bytes:0,reserved:0,parameters:[0;1064]};
+        record.parameters[..k.parameters.len()].copy_from_slice(k.parameters);
+        rejected = unsafe {emit.unwrap()(context,&record)};
+        if rejected == 0 {Ok(())} else {Err(Error::Busy)}
+    }));
+    if rejected != 0 {rejected} else {rc}
+}

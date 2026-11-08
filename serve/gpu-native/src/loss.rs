@@ -104,3 +104,19 @@ impl MlpDownGradient {
             grid:[192,1,1],block:[64,1,1],shared:2048})
     }
 }
+
+/// Autograd derivative of the actual FP32 SiLU/multiply, stored as BF16.
+#[repr(C)]
+pub struct SiluGradient {pub upstream:u64,pub gate_up:u64,pub gradient:u64}
+impl SiluGradient {
+    pub const BYTES:u64=64*6144*2;
+    pub fn build(&self,mut sink:impl FnMut(Kernel<'_>)->Result<()>)->Result<()> {
+        let mut parameters=[0u8;48];
+        for (i,address) in [self.upstream,self.gate_up,self.gradient].iter().enumerate() {
+            parameters[i*8..i*8+8].copy_from_slice(&address.to_le_bytes());
+        }
+        parameters[24..28].copy_from_slice(&393216u32.to_le_bytes());
+        sink(Kernel {role:Role::SiluGradient,parameters:&parameters,
+            grid:[768,1,1],block:[256,1,1],shared:0})
+    }
+}

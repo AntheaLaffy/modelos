@@ -58,6 +58,7 @@ pub enum Role {
     HeadGradient,
     FinalNormGradient,
     MlpDownGradient,
+    SiluGradient,
 }
 impl Role {
     pub fn name(self) -> &'static str {
@@ -104,6 +105,7 @@ impl Role {
             Self::HeadGradient => "head_gradient",
             Self::FinalNormGradient => "final_norm_gradient",
             Self::MlpDownGradient => "mlp_down_gradient",
+            Self::SiluGradient => "silu_gradient",
         }
     }
 }

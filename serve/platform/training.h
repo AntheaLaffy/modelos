@@ -15,6 +15,7 @@
 #define MOS_TRAINING_DOWN_GRADIENT_BYTES (64U*3072U*2U)
 #define MOS_TRAINING_GATE_UP_BYTES (64U*6144U*2U)
 #define MOS_TRAINING_DOWN_RECEIPT_BYTES (MOS_TRAINING_FINAL_NORM_RECEIPT_BYTES+MOS_TRAINING_DOWN_GRADIENT_BYTES+MOS_TRAINING_GATE_UP_BYTES)
+#define MOS_TRAINING_SILU_RECEIPT_BYTES (MOS_TRAINING_DOWN_RECEIPT_BYTES+MOS_TRAINING_GATE_UP_BYTES)
 /* Caller-owned opaque Rust Job storage; role binding asserts size/alignment.
  * Exactly112 weight/moment1/moment2 triples. Serialize on the single owner. */
 struct mos_training_job { u64 storage[680]; bool bound; };

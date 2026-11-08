@@ -46,7 +46,7 @@ static struct mos_object_id training_forward_receipt;
 static bool training_forward_receipt_live;
 int mos_native_training_receipt(const u8 *data,size_t bytes) {
     if(!data && !bytes)return training_forward_receipt_live?1:0;
-    if(!data || (bytes!=MOS_TRAINING_RECEIPT_BYTES && bytes!=MOS_TRAINING_LOSS_RECEIPT_BYTES && bytes!=MOS_TRAINING_HEAD_RECEIPT_BYTES && bytes!=MOS_TRAINING_NORM_RECEIPT_BYTES && bytes!=MOS_TRAINING_FINAL_NORM_RECEIPT_BYTES && bytes!=MOS_TRAINING_DOWN_RECEIPT_BYTES) || training_forward_receipt_live)return -EINVAL;
+    if(!data || (bytes!=MOS_TRAINING_RECEIPT_BYTES && bytes!=MOS_TRAINING_LOSS_RECEIPT_BYTES && bytes!=MOS_TRAINING_HEAD_RECEIPT_BYTES && bytes!=MOS_TRAINING_NORM_RECEIPT_BYTES && bytes!=MOS_TRAINING_FINAL_NORM_RECEIPT_BYTES && bytes!=MOS_TRAINING_DOWN_RECEIPT_BYTES && bytes!=MOS_TRAINING_SILU_RECEIPT_BYTES) || training_forward_receipt_live)return -EINVAL;
     int rc=mos_role_ram_alloc(0,bytes,4096,&training_forward_receipt);if(rc)return rc;
     u64 physical,capacity;u32 tier;
     rc=mos_role_object_location(training_forward_receipt,&physical,&capacity,&tier);if(rc)return rc;
@@ -62,10 +62,12 @@ int mos_native_training_receipt(const u8 *data,size_t bytes) {
         pr_info("M7_TRAINING_FINAL_NORM_INPUTS physical=%llx bytes=%u rows=64 width=1024 dtype=BF16 retained_ram=1 compute_fenced=1\n",physical+MOS_TRAINING_HEAD_RECEIPT_BYTES,MOS_TRAINING_NORM_INPUTS_BYTES);
     if(bytes>=MOS_TRAINING_FINAL_NORM_RECEIPT_BYTES)
         pr_info("M7_TRAINING_FINAL_NORM_GRADIENT physical=%llx bytes=%u rows=64 width=1024 dtype=BF16 retained_ram=1 compute_fenced=1\n",physical+MOS_TRAINING_NORM_RECEIPT_BYTES,MOS_TRAINING_HEAD_BYTES);
-    if(bytes==MOS_TRAINING_DOWN_RECEIPT_BYTES) {
+    if(bytes>=MOS_TRAINING_DOWN_RECEIPT_BYTES) {
         pr_info("M7_TRAINING_DOWN_GRADIENT physical=%llx bytes=%u rows=64 width=3072 dtype=BF16 retained_ram=1 compute_fenced=1\n",physical+MOS_TRAINING_FINAL_NORM_RECEIPT_BYTES,MOS_TRAINING_DOWN_GRADIENT_BYTES);
         pr_info("M7_TRAINING_GATE_UP physical=%llx bytes=%u rows=64 width=6144 dtype=BF16 retained_ram=1 compute_fenced=1\n",physical+MOS_TRAINING_FINAL_NORM_RECEIPT_BYTES+MOS_TRAINING_DOWN_GRADIENT_BYTES,MOS_TRAINING_GATE_UP_BYTES);
     }
+    if(bytes>=MOS_TRAINING_SILU_RECEIPT_BYTES)
+        pr_info("M7_TRAINING_SILU_GRADIENT physical=%llx bytes=%u rows=64 width=6144 dtype=BF16 retained_ram=1 compute_fenced=1\n",physical+MOS_TRAINING_DOWN_RECEIPT_BYTES,MOS_TRAINING_GATE_UP_BYTES);
     return 1;
 }
 static int map_wait(u64 ticket) {
