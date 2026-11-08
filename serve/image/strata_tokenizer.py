@@ -5,7 +5,6 @@ HF tokenizers implements BPE/byte decoding; the qwen35 split expression is
 the production llama.cpp3cf03257 src/llama-vocab.cpp QWEN35 expression.
 """
 import argparse
-import importlib.util
 import json
 from pathlib import Path
 import struct
@@ -61,11 +60,8 @@ class MetadataReader:
 
 
 def metadata(run, pack):
-    path = Path(__file__).resolve().parents[1] / 'core/strata-image-reader.py'
-    spec = importlib.util.spec_from_file_location('flash_tokenizer_source', path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    with module.ImageReader(run, 'strata-model-initial-2', allow_late=True, disk=pack) as source:
+    from serve.image.extents import ExtentReader
+    with ExtentReader(run, pack) as source:
         candidates = [int(k) for k, f in source.plan['files'].items()
                       if f['path'].endswith('00001-of-00002.gguf')]
         if len(candidates) != 1:
