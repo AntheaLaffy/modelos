@@ -675,3 +675,18 @@ positive fixed-grid scalars and preserving their separate observations.
 Unknown extras still fail. A regression check covers this exact distinction.
 No ModelOS GPU, native head or loss-curve qualification occurred. Raw:
 `/workspaces/modelos/jobs/uefi-training-head-prepare-gpu-r3/training-reference/data/`.
+
+
+Head preparation r4 completed the full CPU/GPU suites and exported the
+complete flat Triton matrix program (Image `51e808fb`, framework `5153373f`).
+Maximum absolute difference from eager is7.62939453125e-6, with identical
+repeat output. Raw: `/workspaces/modelos/jobs/uefi-training-head-prepare-gpu-r4/training-reference/data/head.json`.
+No native head/backbone backward or optimizer transition has run.
+
+Operator quotes157/158 change comparison policy: token/text differences and
+training numerical differences are observations, never a reason to fail a
+completed run. The canonical HTTP fixture now accepts coalesced cumulative
+responses and reports token/text mismatch rates; only incomplete expected
+output counts fail. Owner traces no longer require exact IDs or per-token
+stream formatting. Loss/head numeric observations no longer set run failure.
+Further old fixture/provenance blockers are being removed in small steps.

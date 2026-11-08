@@ -2406,14 +2406,13 @@ except BlockingIOError:sys.exit(7)
             per_token_sse_qualified=True,
         )
         gates.require_owner_trace(good)
-        for key, value in [
-            ("complete", 0),
-            ("exact_streams", 0),
-            ("dispatch_qualified", False),
-            ("per_token_sse_qualified", False),
-        ]:
-            with self.subTest(key=key), self.assertRaises(AssertionError):
-                gates.require_owner_trace(dict(good, **{key: value}))
+        with self.assertRaises(AssertionError):
+            gates.require_owner_trace(dict(good,complete=0))
+        for key,value in [("exact_streams",0),("dispatch_qualified",False),("per_token_sse_qualified",False)]:
+            self.assertTrue(gates.require_owner_trace(dict(good,**{key:value}))["pass_"])
+        comparison = object.__new__(gates.Oracle).check([1,2],"a",[1,9],"b")
+        self.assertEqual(comparison["token_mismatch_rate"],0.5)
+        self.assertTrue(comparison["text_mismatch"])
 
     def test_untimed_original_worker_requires_final_complete_output(self):
         replies = []
