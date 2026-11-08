@@ -36,7 +36,7 @@ struct joint_owner {
  u32 gpu_layer_slots[ARRAY_SIZE(strata_image_formats)],warm_cursor,warm_layer,placement_key;
  struct mos_expert_input warm_input;
  u64 expert_stride,placement_cpu_ticket,placement_dma_ticket;
- u32 expert_slots,placement_phase,placement_entry,placement_slot;
+ u32 expert_slots,placement_phase,placement_entry,placement_slot,placement_work;
  int placement_error;
  u64 arena_used,qb,channel_lease,window_lease;
  u32 trace_qmd[64],trace_count;
@@ -163,14 +163,14 @@ static void expert_publish(struct joint_owner *o,u32 slot,u32 key) {
 }
 static int expert_placement_cpu(void *opaque,mos_u32 child) {
  struct joint_owner *o=opaque;if(child)return -EINVAL;
- if(o->placement_phase==8) {
+ if(o->placement_work==8) {
   struct mos_expert_entry *entry=o->entries+o->placement_entry;
   u32 old=o->expert_keys[o->placement_slot]-1;
   memcpy(entry->ram,(u8 *)o->expert_stage.cpu+o->expert_stride,entry->bytes);
   entry->expert=old%o->instance.binding.image->experts;entry->age=0;entry->selected=0;
   return o->placement_error=0;
  }
- if(o->placement_phase==1) {
+ if(o->placement_work==1) {
   const struct mos_expert_entry *entry=o->entries+o->placement_entry;
   memcpy(o->expert_stage.cpu,entry->ram,entry->bytes);
   memset((u8 *)o->expert_stage.cpu+entry->bytes,0,o->expert_stride-entry->bytes);
@@ -207,6 +207,9 @@ static int expert_placement_poll(struct joint_owner *o) {
   o->placement_entry=candidate;o->placement_slot=chosen;o->placement_phase=1;return 0;
  }
  case 1:case 5:case 8:
+  /* The CPU may start after this owner advances to its poll phase. Keep
+   * the accepted task immutable until its matching coordinator fence. */
+  o->placement_work=o->placement_phase;
   o->placement_error=0;o->placement_cpu_ticket=0;
   rc=mos_offload_coordinator_post(expert_placement_cpu,o,&o->placement_cpu_ticket);
   if((rc==-EBUSY||rc==-EAGAIN)&&!o->placement_cpu_ticket)return 0;
