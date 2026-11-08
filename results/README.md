@@ -1323,3 +1323,5 @@ all raw measurements, including earlier failed attempts.
 
 - `perfaudit-20261108-baseline-nofile-unit`:97 Python tests pass at022bb53e; raw `/workspaces/perfaudit/open-2026-11-08/unit-nofile/result.json`.
 - `perfaudit-20261108-trtllm-nofile-startup`:actual guest nofile1024/4096 ->1048576/1048576 soft/hard; no requests measured because MPI stale-session Exists(-14) prevents readiness; raw `/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r2/guest/eval-boot.log`.
+
+- `perfaudit-20261108-trtllm-isolated-startup`:0 measured requests; per-start MPI isolation works but its long temporary prefix exceeds Unix socket107-character capacity; nofile remains1048576/1048576. Raw `/workspaces/modelos/jobs/perfaudit-trtllm-open-20261108-r3/guest/eval-boot.log`.
