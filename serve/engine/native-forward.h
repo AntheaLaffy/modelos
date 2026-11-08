@@ -29,7 +29,7 @@ enum mos_native_role { MOS_NATIVE_EMBEDDING_ROLE,MOS_NATIVE_RMS_ROLE,MOS_NATIVE_
     MOS_NATIVE_METADATA_ROLE,MOS_NATIVE_ARGMAX_ROLE,MOS_NATIVE_CAST_ROLE,MOS_NATIVE_PREFILL_ROLE,
     MOS_NATIVE_PREFILL_QKV_ROLE,MOS_NATIVE_PREFILL_OUTPUT_ROLE,MOS_NATIVE_PREFILL_GATE_UP_ROLE,MOS_NATIVE_PREFILL_DOWN_ROLE,
     MOS_NATIVE_GEMV_ROLE,MOS_NATIVE_WMMA32_K128_ROLE,MOS_NATIVE_WMMA32_K64_ROLE,MOS_NATIVE_WMMA16_STAGE1_ROLE,
-    MOS_NATIVE_T64_K32_S6_ROLE,MOS_NATIVE_T128X64_K64_ROLE,MOS_NATIVE_T128X64_K32_ROLE,MOS_NATIVE_T64X128_K64_ROLE,MOS_NATIVE_T128X256_K32_ROLE,MOS_NATIVE_LORA_ADD_Q_ROLE,MOS_NATIVE_LORA_ADD_V_ROLE,MOS_NATIVE_T64X256_K32_ROLE,MOS_NATIVE_UNSPLIT_OUTPUT_ROLE,MOS_NATIVE_UNSPLIT_DOWN_ROLE };
+    MOS_NATIVE_T64_K32_S6_ROLE,MOS_NATIVE_T128X64_K64_ROLE,MOS_NATIVE_T128X64_K32_ROLE,MOS_NATIVE_T64X128_K64_ROLE,MOS_NATIVE_T128X256_K32_ROLE,MOS_NATIVE_LORA_ADD_Q_ROLE,MOS_NATIVE_LORA_ADD_V_ROLE,MOS_NATIVE_T64X256_K32_ROLE,MOS_NATIVE_UNSPLIT_OUTPUT_ROLE,MOS_NATIVE_UNSPLIT_DOWN_ROLE,MOS_NATIVE_LOSS_PARTIAL_ROLE,MOS_NATIVE_LOSS_REDUCE_ROLE,MOS_NATIVE_LOSS_GRADIENT_ROLE };
 struct mos_native_model_op {
     u32 kind,role,grid[3],block[3],shared,parameter_bytes;
     u64 source,destination;
@@ -52,4 +52,7 @@ int mos_native_model_lora_forward(const struct mos_native_forward *,const struct
  * fence contract. Existing forward descriptors and entries remain unchanged. */
 int mos_native_model_lora_tape_forward(const struct mos_native_forward *,const struct mos_native_lora *,
     const struct mos_native_lora_tape *,const u32 *,size_t,void *,int (*emit)(void *,const struct mos_native_model_op *));
+struct mos_native_loss_gradient {u64 logits,labels,gradient,workspace;};
+int mos_native_training_loss_gradient(const struct mos_native_loss_gradient *,void *,
+    int (*emit)(void *,const struct mos_native_model_op *));
 #endif

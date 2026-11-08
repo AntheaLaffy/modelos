@@ -569,3 +569,15 @@ Raw: `/workspaces/modelos/jobs/uefi-training-loss-gradient-prepare-gpu-r4/`
 This qualifies stock compiled preparation and symbolic calling conventions;
 no native loss-gradient/backbone backward/optimizer Step or eight-loss curve
 has executed yet.
+
+
+The optional loss-gradient Image capability contains the three qualified
+TorchInductor ELFs as a complete group. Source composition binds current
+native logits, fixed next-token labels, one actual Gradient object and bounded
+workspace, then appends those kernels to the real forward stream. Objects
+remain mapped through compute and readback, then retire through MMU fences;
+reload skips retire fresh auxiliary objects too. The diagnostic training graph
+cannot seed the serving graph cache. The canonical collector requires exact
+native/CUDA bytes and the original eager tolerance on identical logits.
+This integration is unqualified until its native GPU gate passes. It adds no
+full backbone backward, AdamW transition, training Round or eight-loss curve.

@@ -1004,6 +1004,9 @@ def collect_training_forward(vm, config):
         result["activation_tape"] = dict(file=tape.name, bytes=count, layers=layers,
             model_objects=1, views=84, compute_fenced=True, readback_fenced=True, mmu_retired=True,
             boundary="Actual native x/z from all28 layers, separate owner Tensor with84 views; finite and padded ranks checked. No reference activations, backward or gradients substituted.")
+    if probe.get("loss_gradient"):
+        from serve.training.loss_backward import collect_native
+        result["loss_gradient"] = collect_native(vm,probe,path,physical,log)
     if step == 0:
         result.update(native_initial_loss=loss, reference_initial_loss=reference)
     save(vm.run_dir / ("training-initial-forward.json" if step == 0 else "training-restored-forward.json"), result)

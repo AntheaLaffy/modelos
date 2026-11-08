@@ -753,6 +753,14 @@ int main(void) {
         retained_training_receipt=true;
         assert(source_training_probe(&reloaded)==0);
         assert(!reloaded.training_tape.allocated && !context_objects[id.slot].data);
+        /* Reload also retires all fresh loss auxiliary objects on the skip. */
+        struct source_object *aux[]={&reloaded.training_gradient,&reloaded.training_loss_workspace,&reloaded.training_labels};
+        for(unsigned i=0;i<3;i++) {
+            assert(!mos_role_ram_alloc(i?0:3,128,64,&id));
+            aux[i]->id=id;aux[i]->allocated=true;
+        }
+        assert(!source_training_probe(&reloaded));
+        for(unsigned i=0;i<3;i++)assert(!aux[i]->allocated && !context_objects[aux[i]->id.slot].data);
         retained_training_receipt=false;memset(&reloaded,0,sizeof(reloaded));
     }
 
@@ -766,6 +774,17 @@ int main(void) {
     lora_image.program_count=3;assert(source_lora_programs(&lora_image)==1);
     lora_inputs[0].role="lora_add_q";assert(source_lora_programs(&lora_image)==-EINVAL);
     assert(source_lora_programs(NULL)==-EINVAL);
+    struct mos_native_program_source loss_inputs[]={ {.role="loss_partial"},{.role="loss_reduce"},
+        {.role="loss_gradient"},{.role="lora_add_q"},{.role="lora_add_v"} };
+    const u32 ids[64]={0};const u64 labels[64]={0};
+    struct source_image loss_image={.programs=loss_inputs,.program_count=1,
+        .training_forward_ids=ids,.training_forward_labels=labels};
+    assert(source_loss_programs(&loss_image)==-EINVAL);
+    loss_image.program_count=5;assert(source_loss_programs(&loss_image)==1);
+    loss_inputs[1].role="loss_partial";assert(source_loss_programs(&loss_image)==-EINVAL);
+    loss_inputs[1].role="loss_reduce";loss_image.training_forward_labels=NULL;
+    assert(source_loss_programs(&loss_image)==-EINVAL);
+
 #ifdef KERNEL_REGISTRY_TEST
     kernel_registry_states();return 0;
 #endif

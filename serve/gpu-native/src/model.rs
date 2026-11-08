@@ -49,6 +49,9 @@ pub enum Role {
     Tensor64x256K32FourStage,
     UnsplitOutput,
     UnsplitDown,
+    LossPartial,
+    LossReduce,
+    LossGradient,
 }
 impl Role {
     pub fn name(self) -> &'static str {
@@ -86,6 +89,9 @@ impl Role {
             Self::Tensor64x256K32FourStage => "gemm_t64x256_k32",
             Self::UnsplitOutput => "gemm_unsplit_output",
             Self::UnsplitDown => "gemm_unsplit_down",
+            Self::LossPartial => "loss_partial",
+            Self::LossReduce => "loss_reduce",
+            Self::LossGradient => "loss_gradient",
         }
     }
 }

@@ -306,6 +306,17 @@ def emit(directory, output, forward=None):
             initial_loss=losses["losses"][state["step"]], reference_step=state["step"], activations=True,
             tolerance=settings["loss_tolerance"],
             boundary="actual combined LoRA forward on retained state; host-computed diagnostic loss only, no native training transition/backward/optimizer")
+    if probe and forward.get("loss_gradient"):
+        from serve.training.loss_image import qualified
+        gradient = forward["loss_gradient"]
+        evidence = qualified(Path(gradient["compiled"]))
+        logits = Path(gradient["logits"])
+        if (not logits.is_absolute() or not logits.is_file() or logits.is_symlink()
+                or logits.stat().st_size != 64 * 151936 * 2
+                or evidence["labels"] != probe["labels"]):
+            raise ValueError("Different qualified loss-gradient inputs")
+        probe["loss_gradient"] = dict(compiled=gradient["compiled"], logits=str(logits),
+            producer_commit=evidence["producer_commit"], tolerance=evidence["comparison"]["tolerance"])
     header.write_text("#define MOS_TRAINING_PARAMETERS 112U\n"
         "extern const u8 mos_training_initial_weights[], mos_training_initial_weights_end[];\n"
         "static const struct mos_training_initial_parameter training_initial_parameters[]={\n"
@@ -313,7 +324,8 @@ def emit(directory, output, forward=None):
         + "};\n#define MOS_TRAINING_RESTORE_STEP " + str(state["step"]) + "U\n"
         + ("extern const u8 mos_training_moments[], mos_training_moments_end[];\n" if moment_payload else "")
         + ("#define MOS_TRAINING_FORWARD 1U\nstatic const u32 training_forward_ids[]={"
-           + ",".join(map(str, probe["input_ids"])) + "};\n" if probe else "#define MOS_TRAINING_FORWARD 0U\n"))
+           + ",".join(map(str, probe["input_ids"])) + "};\nstatic const u64 training_forward_labels[]={"
+           + ",".join(map(str, probe["labels"])) + "};\n" if probe else "#define MOS_TRAINING_FORWARD 0U\n"))
     assembly = output / "training-state.S"
     assembly.write_text('.section .rodata.mos_training,"a",@progbits\n.balign 4096\n'
         '.global mos_training_initial_weights, mos_training_initial_weights_end\n'

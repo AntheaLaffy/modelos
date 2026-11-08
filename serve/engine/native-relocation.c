@@ -35,6 +35,13 @@ static int source_compute_post(struct source_instance *model) {
             u32 selected[64];for(unsigned i=0;i<64;i++)selected[i]=i;
             forward.selected=forward.hidden;
             rc=mos_native_model_lora_tape_forward(&forward,&model->lora,&model->tape,selected,64,model,source_emit);
+            if(!rc && model->training_loss_programs) {
+                if(!model->training_labels.mapped || !model->training_gradient.mapped ||
+                   !model->training_loss_workspace.mapped)return -EINVAL;
+                const struct mos_native_loss_gradient loss={forward.logits,model->training_labels.va,
+                    model->training_gradient.va,model->training_loss_workspace.va};
+                rc=mos_native_training_loss_gradient(&loss,model,source_emit);
+            }
         } else rc=mos_native_model_forward(&forward,model->last,model->count,model,source_emit);
         if(rc){model->ops=0;return rc;}
         source_compute_cache_save(model,&forward,prefix_words,prefix_ops,prefix_release,
