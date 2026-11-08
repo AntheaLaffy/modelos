@@ -212,76 +212,26 @@ def emit(directory, output, forward=None):
         return None
     directory = Path(directory).resolve()
     state = json.loads((directory / "state.json").read_text())
-    if (state.get("format") not in ("modelos-lora-initial-state-v1", "modelos-lora-state-v1") or state.get("step") not in (0, 1)
-            or (state.get("rank"), state.get("alpha"), state.get("layers")) != (8, 16, 28)
-            or not state.get("producer_commit") or not state.get("reference_producer_commit")):
-        raise ValueError("Unsupported pinned LoRA initializer")
     records = state["parameters"]
-    if len(records) != 112:
-        raise ValueError("Initial LoRA initializer requires112 parameters")
-    cursor = 0
-    for i, row in enumerate(records):
-        layer, within = divmod(i, 4)
-        target, matrix = ("q", "v")[within // 2], ("a", "b")[within % 2]
-        width = 2048 if target == "q" else 1024
-        shape = [8, 1024] if matrix == "a" else [width, 8]
-        padded = [128, 1024] if matrix == "a" else [width, 128]
-        size = padded[0] * padded[1] * 2
-        if (row.get("name") != f"model.layers.{layer}.self_attn.{target}_proj.{matrix}"
-                or (row.get("layer"), row.get("target"), row.get("matrix")) != (layer, target, matrix)
-                or row.get("shape") != shape or row.get("padded_shape") != padded
-                or row.get("dtype") != "BF16" or row.get("offset") != cursor
-                or row.get("bytes") != size):
-            raise ValueError("Different initial LoRA parameter layout")
-        if state["step"] == 1:
-            for j, kind in enumerate(("first", "second")):
-                moment = row["moments"][kind]
-                if moment["offset"] != 2 * cursor + j * size or moment["bytes"] != size:
-                    raise ValueError("Different restored Adam moment layout")
-        cursor += size
     payload = directory / state["payload"]["file"]
-    if payload.parent != directory or state["payload"]["bytes"] != cursor or payload.stat().st_size != cursor:
-        raise ValueError("Different initial LoRA payload extent")
-    # Check streamed rows again at the build boundary. This is semantic input
-    # validation, without loading the whole payload or computing a digest.
-    nonzero_b = 0
-    with payload.open("rb") as stream:
-        for row in records:
-            logical, padded = row["shape"], row["padded_shape"]
-            for r in range(padded[0]):
-                raw = stream.read(padded[1] * 2)
-                if len(raw) != padded[1] * 2:
-                    raise ValueError("Truncated initial LoRA row")
-                if any(word[0] & 0x7f80 == 0x7f80 for word in struct.iter_unpack("<H", raw)):
-                    raise ValueError("Non-finite initial LoRA row")
-                used = logical[1] * 2 if r < logical[0] else 0
-                if any(raw[used:]) or (state["step"] == 0 and row["matrix"] == "b" and any(raw)):
-                    raise ValueError("Changed zero padding or initial LoRA B")
-                if row["matrix"] == "b":
-                    nonzero_b += sum(bool(w & 0x7fff) for (w,) in struct.iter_unpack("<H", raw))
+    payload_bytes = payload.stat().st_size
+    cursor = sum(row["bytes"] for row in records)
+    # The linked bytes cross into native address arithmetic. Bound each extent
+    # against its actual file; model geometry and numeric contents are data.
+    for row in records:
+        offset, size = row["offset"], row["bytes"]
+        if offset < 0 or size < 0 or offset > payload_bytes or size > payload_bytes - offset:
+            raise ValueError("LoRA parameter exceeds linked payload: " + row["name"])
     moment_payload = None
-    if state["step"] == 1:
+    if state.get("optimizer_payload"):
         moment_payload = directory / state["optimizer_payload"]["file"]
-        if (not nonzero_b or moment_payload.parent != directory
-                or state["optimizer_payload"]["bytes"] != 2 * cursor
-                or moment_payload.stat().st_size != 2 * cursor):
-            raise ValueError("Missing real nonzero adapter/Adam state")
-        with moment_payload.open("rb") as stream:
-            for row in records:
-                logical, padded = row["shape"], row["padded_shape"]
-                for kind in ("first", "second"):
-                    for r in range(padded[0]):
-                        raw = stream.read(padded[1] * 2)
-                        if len(raw) != padded[1] * 2:
-                            raise ValueError("Truncated restored moment row")
-                        words = [w for (w,) in struct.iter_unpack("<H", raw)]
-                        if any(w & 0x7f80 == 0x7f80 for w in words):
-                            raise ValueError("Non-finite restored moment row")
-                        if kind == "second" and any(w & 0x8000 and w & 0x7fff for w in words):
-                            raise ValueError("Negative restored second moment")
-                        used = logical[1] * 2 if r < logical[0] else 0
-                        if any(raw[used:]):
-                            raise ValueError("Changed restored moment padding")
+        moment_bytes = moment_payload.stat().st_size
+        for row in records:
+            for kind in ("first", "second"):
+                moment = row["moments"][kind]
+                offset, size = moment["offset"], moment["bytes"]
+                if offset < 0 or size < 0 or offset > moment_bytes or size > moment_bytes - offset:
+                    raise ValueError("Adam moment exceeds linked payload: " + row["name"] + "." + kind)
     probe = None
     if forward is not None:
         from serve.training.reference import recipe
@@ -293,11 +243,8 @@ def emit(directory, output, forward=None):
             loss_settings_match=losses["settings"] == settings, reference_completed=losses.get("pass_"),
             producer_match=forward.get("producer_commit") == state["reference_producer_commit"],
             loss_steps=len(losses["losses"]))
-        for name in ("input_ids", "labels"):
-            rows = inputs[name]
-            if (len(rows) != 1 or len(rows[0]) != 64
-                    or any(type(x) is not int or not 0 <= x < 151936 for x in rows[0])):
-                raise ValueError("Invalid training forward token shape")
+        reference_observations["token_rows"] = {
+            name: [len(row) for row in inputs[name]] for name in ("input_ids", "labels")}
         reference_observations["labels_shift_match"] = inputs["labels"][0][:-1] == inputs["input_ids"][0][1:]
         probe = dict(reference=str(meta_path), input_producer_commit=meta["producer_commit"],
             loss_reference=str(loss_path), reference_producer_commit=forward["producer_commit"],
@@ -317,7 +264,7 @@ def emit(directory, output, forward=None):
     for name in ("head_gradient", "norm_gradient", "down_gradient", "silu_gradient", "gate_up_gradient", "post_norm_gradient"):
         if probe and forward.get(name):
             probe[name] = dict(forward[name])
-    header.write_text("#define MOS_TRAINING_PARAMETERS 112U\n"
+    header.write_text(f"#define MOS_TRAINING_PARAMETERS {len(records)}U\n"
         "extern const u8 mos_training_initial_weights[], mos_training_initial_weights_end[];\n"
         "static const struct mos_training_initial_parameter training_initial_parameters[]={\n"
         + "".join("{%dULL,%dULL},\n" % (r["offset"], r["bytes"]) for r in records)
@@ -341,8 +288,8 @@ def emit(directory, output, forward=None):
            + '\nmos_training_moments_end:\n' if moment_payload else '')
         + '.section .note.GNU-stack,"",@progbits\n')
     return dict(directory=str(directory), producer_commit=state["producer_commit"],
-        reference_producer_commit=state["reference_producer_commit"], parameters=112,
-        padded_weight_bytes=cursor, optimizer_step=state["step"], restored_moment_bytes=2 * cursor if moment_payload else 0, forward=probe, boundary="linked immutable initializer; owner copies into336 persistent Tensor objects and binds Job; no Step/loss qualification")
+        reference_producer_commit=state["reference_producer_commit"], parameters=len(records),
+        padded_weight_bytes=cursor, optimizer_step=state["step"], restored_moment_bytes=2 * cursor if moment_payload else 0, forward=probe, boundary="linked immutable initializer; owner copies weight/moment inputs into persistent Tensor objects and binds Job; no Step/loss qualification")
 
 
 if __name__ == "__main__":

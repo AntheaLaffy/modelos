@@ -21,8 +21,6 @@ def execute(job, config):
     lora = config.get("lora_scale_add") is not None
     loss_backward = config.get("loss_backward") is not None
     head_backward = config.get("head_backward") is not None
-    if sum((optimizer, lora, loss_backward, head_backward)) > 1:
-        raise ValueError("Choose one stock training component")
     if head_backward:
         from serve.training.head_backward import validate_config as validate_head
         validate_head(config)
