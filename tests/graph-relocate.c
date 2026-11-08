@@ -122,5 +122,51 @@ int main(void)
   unchanged(output,sizeof(output));unchanged(push_out,sizeof(push_out));unchanged(releases,sizeof(releases));unchanged((void *)submissions,sizeof(submissions));
   pubs[1].value=233;
  }
+ /* MODEL release addresses and explicit GPU clears share one binding.
+  * All physical write extents (4/8/16B) and opaque high bits survive. */
+ clean();
+ for(unsigned n=0;n<3;n++){source[n].words[9]&=~0x00010001U;source[n].words[10]&=~1U;}
+ source[0].words[9]=(source[0].words[9]&~0x1fff1fffU)|3U|(5U<<16);
+ source[0].words[10]=(source[0].words[10]&~0x1fffU)|1U;
+ source[0].words[15]=0x06010000;source[0].words[16]=0xa0000002U;
+ source[0].words[24]=0x06010008;source[0].words[25]=0xc0000002U;
+ source[0].words[28]=0x06010010;source[0].words[29]=0xe0000002U;
+ struct mos_strata_counter_binding counters[]={
+  {0x206010000ULL,0x4200060000ULL,4,0},
+  {0x206010008ULL,0x4200060010ULL,8,0},
+  {0x206010010ULL,0x4200060020ULL,16,0}};
+ mos_u32 private_push[112]={0x20042060,4,1,2,0x06010000,0x2002206c,1,0,0x206220c6,0,0x100};
+ memcpy(private_push+11,source[0].words,384);
+ memcpy(private_push+107,publication+99,20);private_push[111]=4;
+ struct mos_strata_push_source private_pub={private_push,0x20600fff0ULL,sizeof(private_push),233};
+ struct mos_strata_frame_source private_source={source,&private_pub,3,1};
+ assert(!mos_strata_frame_prepare_counters(&private_source,&target,counters,3));
+ assert(word(push_out+12)==0x42&&word(push_out+16)==0x60000&&word(push_out+28)==0);
+ unsigned positions[]={15,24,28};
+ for(unsigned k=0;k<3;k++)for(unsigned copy=0;copy<2;copy++){
+  const unsigned char *q=copy?push_out+44:output;
+  assert(word(q+positions[k]*4)==(mos_u32)counters[k].target);
+  assert(word(q+(positions[k]+1)*4)==((source[0].words[positions[k]+1]&~0x1ffffffU)|(counters[k].target>>32)));
+ }
+ for(unsigned k=0;k<96;k++)if(k!=12&&k!=13&&k!=15&&k!=16&&k!=24&&k!=25&&k!=28&&k!=29)
+  assert(word(output+k*4)==source[0].words[k]&&word(push_out+44+k*4)==source[0].words[k]);
+ assert(word(push_out+432)==target.release_va>>32&&word(push_out+436)==(mos_u32)target.release_va);
+ for(unsigned scenario=0;scenario<8;scenario++){
+  struct mos_strata_counter_binding bad[3];memcpy(bad,counters,sizeof(bad));
+  unsigned count=3;mos_u32 saved=private_push[1];
+  memset(output,0xa5,sizeof(output));memset(push_out,0xa5,sizeof(push_out));
+  memset(releases,0xa5,sizeof(releases));memset(submissions,0xa5,sizeof(submissions));
+  if(scenario==0)count=0;
+  if(scenario==1)count=2;
+  if(scenario==2)bad[1].target=bad[0].target;
+  if(scenario==3)bad[2].target=target.qmd_va;
+  if(scenario==4)bad[2].bytes=4;
+  if(scenario==5)bad[1].source=bad[0].source;
+  if(scenario==6)private_push[1]=8; /* clear escapes the four-byte release */
+  if(scenario==7)bad[2].source=bad[1].source+4; /* overlapping source extents */
+  assert(mos_strata_frame_prepare_counters(&private_source,&target,bad,count)==-22);
+  unchanged(output,sizeof(output));unchanged(push_out,sizeof(push_out));unchanged(releases,sizeof(releases));unchanged((void *)submissions,sizeof(submissions));
+  private_push[1]=saved;
+ }
  return 0;
 }

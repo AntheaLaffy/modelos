@@ -67,8 +67,8 @@ static int counter_sources(const struct mos_strata_frame_source *s,const struct 
  if(!b||((unsigned long)b&7)||!count)return -22;
  for(mos_u32 n=0;n<count;n++) {
   if(b[n].reserved||(b[n].bytes!=4&&b[n].bytes!=8&&b[n].bytes!=16)||!b[n].source||!b[n].target||
-     (b[n].source&3)||(b[n].target&(b[n].bytes-1))||b[n].source>=(1ULL<<57)-b[n].bytes||
-     b[n].target>=(1ULL<<57)-b[n].bytes||(n&&b[n-1].source>=b[n].source))return -22;
+     (b[n].source&3)||(b[n].target&(b[n].bytes-1))||b[n].source>(1ULL<<57)-b[n].bytes||
+     b[n].target>(1ULL<<57)-b[n].bytes||(n&&b[n-1].source+b[n-1].bytes>b[n].source))return -22;
   for(mos_u32 k=0;k<n;k++)if(b[n].target<b[k].target+b[k].bytes&&b[k].target<b[n].target+b[n].bytes)return -22;
  }
  for(mos_u32 n=0;n<s->qmd_count;n++)for(unsigned k=0;k<3;k++) {
