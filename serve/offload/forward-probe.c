@@ -390,7 +390,7 @@ static int joint_bind_poll(struct joint_owner *o) {
   for(unsigned k=0;k<3;k++){o->layers[l].tensors[k]=mos_source_object_find(offload_source,mos_offload_expert_source_keys[l][k]);if(!o->layers[l].tensors[k]){rc=-ENODATA;goto failed;}}
  }
  const struct mos_source_object *ple=mos_source_object_find(offload_source,mos_offload_ple_source_key);if(!ple){rc=-ENODATA;goto failed;}
- stage="frame";const struct mos_strata_frame_source *source=&strata_graph_decode_source;
+ const struct mos_strata_frame_source *source=&strata_graph_decode_source;
  o->qb=ALIGN((u64)source->qmd_count*512,4096);JOINT_CHECK(joint_object_new(&o->frame,0,o->qb+65536+4096,4096));
   o->load_phase=4;return 0;
  }
