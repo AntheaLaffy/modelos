@@ -1547,3 +1547,32 @@ and original mapping/allocation errno/object counts on native-owner failure.
 Capacity pressure is a diagnosis to verify with the next complete gate; no
 blind metadata enlargement. Control R1 wrapper correctly ended before build
 when predecessor R2 failed. Next gate batches this fix and control templates.
+
+Control retry R3 is /workspaces/core/post-control-image-r3.sh/.log/.exit,
+PID1556546. Unit85+Rust PASS at unit-driver-control-r4/result.json; preceding
+unitr3 failed solely because native-owner diagnostic introduced object_stats
+and its host fixture lacked a mock (fixed10fa0f89). R3 batches94dbf8f5 large
+alignment, control templates, and lazy kind7/8 RAM reservation. Builds complete
+new initialization source568648736B, then CPU/GPU core-control-image-{cpu,gpu}-r3.
+No other core GPU queued. Report actual retained_pte_bytes and any original
+native map/alloc errno; do not promote R2 component PASS to full suite PASS.
+
+Graph inputs now prepared at /workspaces/core/flash-graph-inputs-r2 (00ba2d24):
+98437800B actual QMD/PB/driver journal bytes,1948/2093 QMDs,12/13 publications,
+1/2 independent model fences. Original channel/token/put/native completion
+bindings retained; QMD arrays8-byte aligned. Preparation rejects every driver
+write intersecting exact current engine model-owned intervals. Independent
+graph-write-ownership-r2.json findszerooverlap; prefill's3536?bytes in allocation
+289 are ADJACENT driver padding, so reuse its existing fresh Tensor backing,
+not a second allocation. Exact recorded total is3544B across writes, not a
+new model initializer. Other journal/completion backings4,5,6,7 are full-view
+2+40+2+2MiB (source GPU VAs around8GiB); late553..568 are CPU-only4KiB views
+sharing host banks148/147/146. See graph-driver-views-r1.json. Do not blindly
+map/overwrite driver-low VAs: canonical existing PTEs/channels must be checked
+and required semaphore/copy/control fields bound through typed native ports.
+Source commands may already carry these updates; inspect actual methods before
+assuming every original driver write still needs a map. Full graph provider,
+GPU parameters/copy closure, live CPU routing/inputstaging, Flash tokenizer/key2
+and128/128C1 HTTP activation besideQwen0.6B remain OPEN. Source owner is already
+per-Instance; its captured-owner pointer is a fixed-device KV lease, not a
+second global model. No old branch/worktree/duplicate runner should be revived.
