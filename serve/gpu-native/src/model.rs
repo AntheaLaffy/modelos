@@ -7,7 +7,7 @@ use crate::{
     extend::ExtendAttention,
     gemm::{WmmaGemm, WmmaVariant},
     gemv::Gemv,
-    helpers::{Helper, ADD_RMS_NORM, KV_STORE, QK_NORM, RMS_NORM, ROPE, SILU_MUL},
+    helpers::{Helper, ADD_RMS_NORM, RMS_NORM, SILU_MUL},
     tensor::{TensorKernel, ARGMAX, CAST_LOGITS, EMBEDDING},
     tensor_gemm::{TensorMatrix, Variant},
     Error, Result,
@@ -54,6 +54,7 @@ pub enum Role {
     LossGradient,
     UnsplitQkv,
     UnsplitGateUp,
+    QkvFusion,
 }
 impl Role {
     pub fn name(self) -> &'static str {
@@ -96,6 +97,7 @@ impl Role {
             Self::LossGradient => "loss_gradient",
             Self::UnsplitQkv => "gemm_unsplit_qkv",
             Self::UnsplitGateUp => "gemm_unsplit_gate_up",
+            Self::QkvFusion => "qkv_norm_rope_store",
         }
     }
 }
@@ -752,30 +754,18 @@ impl Forward {
             if let Some(lora) = adapters {
                 lora.emit_layer(i, f, tape, &mut sink)?;
             }
-            helper(
-                QK_NORM,
-                Role::Qk,
-                f.rows,
-                [f.qkv, l.q_norm, l.k_norm, 0, 0],
-                f,
-                &mut sink,
-            )?;
-            helper(
-                ROPE,
-                Role::Rope,
-                f.rows,
-                [f.qkv, f.rope, f.positions, 0, 0],
-                f,
-                &mut sink,
-            )?;
-            helper(
-                KV_STORE,
-                Role::Kv,
-                f.rows,
-                [f.qkv, l.k, l.v, f.slots, 0],
-                f,
-                &mut sink,
-            )?;
+            // One source launch retains norm BF16 rounding and the original
+            // rotary table, and writes this round's owned K/V slots directly.
+            let mut fused = [0u8; 84];
+            for (i, pointer) in [f.qkv, l.q_norm, l.k_norm, f.rope,
+                f.positions, f.slots, l.k, l.v].iter().enumerate() {
+                fused[i * 8..i * 8 + 8].copy_from_slice(&pointer.to_le_bytes());
+            }
+            fused[64..68].copy_from_slice(&f.rows.to_le_bytes());
+            fused[72..80].copy_from_slice(&f.kv_slots.to_le_bytes());
+            fused[80..84].copy_from_slice(&f.epsilon_bits.to_le_bytes());
+            emit(Role::QkvFusion, &fused, [3 * f.rows, 1, 1],
+                [128, 1, 1], 0, &mut sink)?;
             if f.phase == 0 {
                 let a = ExtendAttention {
                     rows: f.rows,

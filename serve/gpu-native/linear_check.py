@@ -57,6 +57,7 @@ ROLES = (
     "loss_gradient",
     "gemm_unsplit_qkv",
     "gemm_unsplit_gate_up",
+    "qkv_norm_rope_store",
     "fi_ragged16",
     "fi_ragged64",
     "fi_ragged128",

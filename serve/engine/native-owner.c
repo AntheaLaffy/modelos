@@ -11,7 +11,7 @@
 #include "native-image-data.h"
 #include "training-state-data.h"
 #define SOURCE_KERNELS 28U
-#define SOURCE_PROGRAM_ROLES (SOURCE_KERNELS+10U)
+#define SOURCE_PROGRAM_ROLES (SOURCE_KERNELS+11U)
 #define SOURCE_FAULT_ROLE SOURCE_PROGRAM_ROLES
 #define SOURCE_FRAMES 512U
 #define SOURCE_TRAINING_FRAMES 1024U
@@ -211,11 +211,11 @@ static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm"
     "prefill_qkv_gemm","prefill_output_gemm","prefill_gate_up_gemm","prefill_down_gemm",
     "gemv","gemm_w32_k128","gemm_w32_k64","gemm_w16_stage1","gemm_t64_k32_s6",
     "gemm_t128x64_k64","gemm_t128x64_k32","gemm_t64x128_k64","gemm_t128x256_k32",
-    "lora_add_q","lora_add_v","gemm_t64x256_k32","gemm_unsplit_output","gemm_unsplit_down","loss_partial","loss_reduce","loss_gradient","gemm_unsplit_qkv","gemm_unsplit_gate_up"};
+    "lora_add_q","lora_add_v","gemm_t64x256_k32","gemm_unsplit_output","gemm_unsplit_down","loss_partial","loss_reduce","loss_gradient","gemm_unsplit_qkv","gemm_unsplit_gate_up","qkv_norm_rope_store"};
 static_assert(MOS_NATIVE_LORA_ADD_Q_ROLE==SOURCE_KERNELS,"LoRA role ABI");
 static_assert(MOS_NATIVE_LORA_ADD_V_ROLE==SOURCE_KERNELS+1,"LoRA role ABI");
 static_assert(MOS_NATIVE_UNSPLIT_OUTPUT_ROLE==31 && MOS_NATIVE_UNSPLIT_DOWN_ROLE==32,"unsplit role ABI");
-static_assert(MOS_NATIVE_UNSPLIT_QKV_ROLE==36 && MOS_NATIVE_UNSPLIT_GATE_UP_ROLE+1==SOURCE_PROGRAM_ROLES,"unsplit qkv/gate role ABI");
+static_assert(MOS_NATIVE_UNSPLIT_QKV_ROLE==36 && MOS_NATIVE_UNSPLIT_GATE_UP_ROLE==37 && MOS_NATIVE_QKV_FUSION_ROLE+1==SOURCE_PROGRAM_ROLES,"unsplit qkv/gate role ABI");
 /* Training programs are one optional paired capability of the immutable
  * Image. A partial/duplicate pair fails before acquiring a GPU channel or
  * publishing any object. Ordinary serving Images still load28 roles. */

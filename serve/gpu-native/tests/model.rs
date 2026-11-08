@@ -71,7 +71,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
     for (rows, outputs, splits) in [(1, 1, 1), (5, 5, 8), (65, 5, 8), (513, 1, 8), (8192, 64, 1)] {
         let f = forward(rows, outputs, splits);
         let last: Vec<_> = (0..outputs).map(|i| (i + 1) * rows / outputs - 1).collect();
-        let mut seen = [0u32; 28];
+        let mut seen = [0u32; Role::QkvFusion as usize + 1];
         let mut copies = 0;
         let mut linears = 0;
         let mut resets = 0;
@@ -92,7 +92,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                             | Role::Wmma32K64
                             | Role::Wmma16OneStage
                     ) || k.role as u32 >= Role::PrefillQkv as u32
-                        && k.role != Role::Prefill;
+                        && !matches!(k.role, Role::Prefill | Role::QkvFusion);
                     if linear {
                         linears += 1;
                         let expected_rows = if linears == 113 { outputs } else { rows };
@@ -113,6 +113,18 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                             assert_eq!(word(k.parameters, 32), f.device_cores);
                             assert_eq!(word(k.parameters, 28), 2);
                             assert_eq!(k.shared, 16);
+                        }
+                        Role::QkvFusion => {
+                            assert_eq!(k.parameters.len(),84);
+                            assert_eq!(wide(k.parameters,0),f.qkv);
+                            assert_eq!(wide(k.parameters,24),f.rope);
+                            assert_eq!(wide(k.parameters,32),f.positions);
+                            assert_eq!(wide(k.parameters,40),f.slots);
+                            assert_eq!(word(k.parameters,64),rows);
+                            assert_eq!(word(k.parameters,68),0);
+                            assert_eq!(wide(k.parameters,72),f.kv_slots);
+                            assert_eq!(word(k.parameters,80),f.epsilon_bits);
+                            assert_eq!(k.grid,[3*rows,1,1]);
                         }
                         Role::Attention1 => {
                             assert_eq!(k.grid,[f.rows,8,f.attention_maximum]);
@@ -150,9 +162,10 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
         assert_eq!(copies, outputs as usize);
         assert_eq!(seen[Role::Embedding as usize], 1);
         assert_eq!(seen[Role::Rms as usize], 1);
-        assert_eq!(seen[Role::Qk as usize], 28);
-        assert_eq!(seen[Role::Rope as usize], 28);
-        assert_eq!(seen[Role::Kv as usize], 28);
+        assert_eq!(seen[Role::QkvFusion as usize], 28);
+        assert_eq!(seen[Role::Qk as usize], 0);
+        assert_eq!(seen[Role::Rope as usize], 0);
+        assert_eq!(seen[Role::Kv as usize], 0);
         assert_eq!(seen[Role::AddRms as usize], 56);
         assert_eq!(seen[Role::Silu as usize], 28);
         assert_eq!(seen[Role::Metadata as usize], f.phase);
@@ -557,7 +570,7 @@ fn training_lora_precedes_qk_and_selects_all_rows_of_one_causal_request() {
                 assert_eq!(wide(k.parameters, 32), 0);
                 assert_eq!(wide(k.parameters, 40), 0);
             }
-            Op::Kernel(k) if k.role == Role::Qk => {
+            Op::Kernel(k) if k.role == Role::QkvFusion => {
                 layers += 1;
                 assert_eq!(adds, 2 * layers);
             }

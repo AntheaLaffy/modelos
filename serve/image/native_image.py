@@ -109,6 +109,8 @@ def layout(weights, programs):
         if not set(unsplit_more).issubset(names):
             raise ValueError("Unsplit Image requires qkv and gate/up programs")
         expected_programs.update(unsplit_more)
+    if "qkv_norm_rope_store" in names:
+        expected_programs["qkv_norm_rope_store"] = "qkv_norm_rope_store"
     lora = {"lora_add_q", "lora_add_v"}
     if lora.intersection(names):
         if not lora.issubset(names):

@@ -6,7 +6,7 @@
     "bundle": "/workspaces/modelos/assets/native-kernels-r1"
   },
   "native_model": {
-    "directory": "/workspaces/perfaudit/native-2026-11-07/qkv-gate-image-r1"
+    "directory": "/workspaces/perfaudit/native-2026-11-07/fusion-image-r1"
   },
   "native_boot": {
     "directory": "/workspaces/modelos/assets/native-bootstrap-r1"
