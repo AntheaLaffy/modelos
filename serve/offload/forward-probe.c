@@ -111,7 +111,11 @@ static u32 joint_context_prefix(struct joint_owner *o,u32 *p) {
  JOINT_REG(0x200,joint_device.valid.va>>32);JOINT_REG(0x204,joint_device.valid.va);JOINT_REG(0x208,strata_graph_context.valid_bytes);JOINT_MARK(5);
  JOINT_REG(0x1574,joint_device.headers.va>>32);JOINT_REG(0x1578,joint_device.headers.va);JOINT_REG(0x157c,strata_graph_context.header_limit);
  JOINT_REG(0x155c,joint_device.samplers.va>>32);JOINT_REG(0x1560,joint_device.samplers.va);JOINT_REG(0x1564,strata_graph_context.sampler_limit);JOINT_MARK(6);
- for(unsigned n=0;n<ARRAY_SIZE(strata_graph_context_cwd);n++)JOINT_REG(0x248,strata_graph_context_cwd[n]);JOINT_MARK(7);
+ /* CWD reference counters belong to the adopted device context, not this
+  * model. Native fixtures/Steps already used group63; replaying another
+  * context's initialization here stalls the FE (witness prefix_mask7e).
+  * Keep inherited scheduler accounting while rebinding model storage. */
+ JOINT_MARK(7);
  JOINT_REG(0x1698,4);JOINT_MARK(0); /* actual constant-cache invalidation */
 #undef JOINT_MARK
 #undef JOINT_REG

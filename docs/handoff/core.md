@@ -1901,3 +1901,23 @@ running in post-joint-forward-r6 wrapper. Consume prefix_mask (bit1versions,
 2windows,3localbase,4nonthrottle,5validspan,6textures,7CWD,0complete) before
 editing. New model/control commands first48KiB and zeroCE last16KiB are
 disjoint in same Frame, no opaque shader changes. Wait marker R6.exit.
+
+Joint-forward CPU r4 PASS/build#47 PASS, GPU r4 FAIL. Command regions now
+disjoint. Prefix mask7e: actualSYS markers prove class/versions, generic
+windows, localbase/nonthrottled, validspan andtextures ALL executed. No7/0,
+so FE stalls in64CWD_REF_COUNTER writes, before model graph. QMD HWchange0,
+sameMMU info validbitunset; notifier0. Host81702912B, stockhealthPASS/vendor10de.
+Raw core-joint-forward-gpu-r4, snapshotcleaned. This replaces earlier broad
+GPU/QMD/cache hypotheses with a specific context initialization stall.
+
+Fix preserves inherited device CWD counters during Flash model binding.
+Native fixture QMDs already use group63 (launch.rs149:144=63), so source
+CUDA context's counter initialization is not mutable model state to replay
+after those real Steps. Keep original source metadata for provenance, emit
+no0x248 in model prefix. Marker7 now witnesses inherited accounting preserved,
+other model storage/context bindings unchanged. Full native/captured paths
+remain. Warning for later cross-path work: generic mos_gpu_resume still
+replays register-only setups, whose allowlist includes CWD_REF_COUNTER;
+its device-counter semantics should be considered if a real handback stalls.
+Do not change perfaudit code blindly; current fix addresses observed core
+prefix only. NEXT full graph gate post-joint-forward-r7, jobs r5CPU/GPU.
