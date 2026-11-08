@@ -10,8 +10,10 @@ eight-step native loss curve remain pending.
 Post-attention norm backward now uses an immutable Image launch descriptor:
 the compiler supplies its grid, scalar arguments and logical buffer bindings;
 the owner binds its current leased objects and allocates a separate Gradient.
-Its host unit suite passes; native GPU execution is pending. The stock export
-includes both the normalized-output gradient and residual-output gradient.
+Unit97/build77/CPU/full serving GPU completed. The first native output differs
+from stock CUDA in 99.7177% of its 65,536 BF16 elements; retained operands and
+both upstream gradients match. Binding/numeric diagnosis is in progress. The
+stock export includes both normalized-output and residual-output gradients.
 
 Current comparison policy reports numeric differences without rejecting
 completed work. Historical qualification outcomes below retain their original
