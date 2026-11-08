@@ -1670,3 +1670,11 @@ activation only on a miss (elementwise.cu341). Identify its typed kernel
 argument/view, never patch arbitrary matching integers or import50GB caches.
 Demand expert-set inputs/CPU parent+children and eviction after CPU borrow
 fence are already available. Registry/tokenizer/key2/HTTP still absent.
+
+Live binding R3 FAILED at final kernel link: production C++ token/commit
+staging symbols were discarded by the partial archive GC despite their
+final C references. Unit85+Rust PASS, no CPU/GPU jobs started. Consumed log
+/workspaces/core/post-live-bindings-r3.log, result index core-live-bindings-
+build-r3. Shared main7ff22a97 already adds both partial-link roots; preserve
+that fix. RetryR4 uses same frozen inputs and existing canonical build path,
+not another codebase/image. First diagnose any new failure before proceeding.
