@@ -6681,6 +6681,746 @@
         ],
         "qualified": true
       }
+    },
+    {
+      "id": "perfaudit-20261108-vllm-closed-128-128-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP, server tokenizer/detokenizer, warm vLLM0.32.0, reset prefix cache each request, five samples. Expected output counts determine inclusion, ID/text mismatch report-only; fresh same-vLLM worker reference per repeat and retained stock SGLang output compared separately.",
+      "date": "2026-11-08T09:31:37.572407+00:00",
+      "commit": "bc3ad40adbb67c04cab37186cd05bcf5f9556038",
+      "configuration": {
+        "diagnostic": true,
+        "engine": "vllm",
+        "version": "0.32.0",
+        "model": "Qwen3-0.6B BF16",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 1,
+        "quiet_host": false,
+        "profile": "8 P-core vCPUs,32768MiB guest; shared GPU/memory admission",
+        "flags": "max_model_len8192 max_num_seqs128 gpu_memory_utilization0.85 max_num_batched_tokens8192",
+        "model_path": "/workspaces/models/qwen3-0.6b/hf"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/reference-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-stock-closed-20261108-r2/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          209.86790902679786,
+          209.65540001634508,
+          209.52715195016935,
+          209.22829303890467,
+          209.54923197859898
+        ],
+        "latency_ms_median": 209.54923197859898,
+        "latency_ms_min": 209.22829303890467,
+        "latency_ms_max": 209.86790902679786,
+        "streams": 5,
+        "complete_streams": 5,
+        "exact_streams": 5,
+        "same_engine_stream_mismatch_rate": 0.0,
+        "same_engine_token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "cross_sglang_reference": {
+          "compared_streams": 5,
+          "token_matches": 140,
+          "token_values": 640,
+          "id_exact_streams": 0,
+          "text_exact_streams": 0,
+          "token_mismatch_rate": 0.78125
+        },
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-vllm-closed-128-128-B4",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP, server tokenizer/detokenizer, warm vLLM0.32.0, reset prefix cache each request, five samples. Expected output counts determine inclusion, ID/text mismatch report-only; fresh same-vLLM worker reference per repeat and retained stock SGLang output compared separately.",
+      "date": "2026-11-08T09:31:37.572407+00:00",
+      "commit": "bc3ad40adbb67c04cab37186cd05bcf5f9556038",
+      "configuration": {
+        "diagnostic": true,
+        "engine": "vllm",
+        "version": "0.32.0",
+        "model": "Qwen3-0.6B BF16",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 4,
+        "quiet_host": false,
+        "profile": "8 P-core vCPUs,32768MiB guest; shared GPU/memory admission",
+        "flags": "max_model_len8192 max_num_seqs128 gpu_memory_utilization0.85 max_num_batched_tokens8192",
+        "model_path": "/workspaces/models/qwen3-0.6b/hf"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/reference-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-stock-closed-20261108-r2/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          242.15656000887975,
+          241.016938991379,
+          243.89629100915045,
+          241.4017309783958,
+          249.16338303592056
+        ],
+        "latency_ms_median": 242.15656000887975,
+        "latency_ms_min": 241.016938991379,
+        "latency_ms_max": 249.16338303592056,
+        "streams": 20,
+        "complete_streams": 20,
+        "exact_streams": 17,
+        "same_engine_stream_mismatch_rate": 0.15000000000000002,
+        "same_engine_token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.458984375,
+          0.0,
+          0.0
+        ],
+        "cross_sglang_reference": {
+          "compared_streams": 20,
+          "token_matches": 1386,
+          "token_values": 2560,
+          "id_exact_streams": 4,
+          "text_exact_streams": 4,
+          "token_mismatch_rate": 0.45859375
+        },
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-vllm-closed-128-128-B16",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP, server tokenizer/detokenizer, warm vLLM0.32.0, reset prefix cache each request, five samples. Expected output counts determine inclusion, ID/text mismatch report-only; fresh same-vLLM worker reference per repeat and retained stock SGLang output compared separately.",
+      "date": "2026-11-08T09:31:37.572407+00:00",
+      "commit": "bc3ad40adbb67c04cab37186cd05bcf5f9556038",
+      "configuration": {
+        "diagnostic": true,
+        "engine": "vllm",
+        "version": "0.32.0",
+        "model": "Qwen3-0.6B BF16",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 16,
+        "quiet_host": false,
+        "profile": "8 P-core vCPUs,32768MiB guest; shared GPU/memory admission",
+        "flags": "max_model_len8192 max_num_seqs128 gpu_memory_utilization0.85 max_num_batched_tokens8192",
+        "model_path": "/workspaces/models/qwen3-0.6b/hf"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/reference-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-stock-closed-20261108-r2/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          324.5695249643177,
+          320.1515590189956,
+          319.7717550210655,
+          320.4369980376214,
+          321.1812649969943
+        ],
+        "latency_ms_median": 320.4369980376214,
+        "latency_ms_min": 319.7717550210655,
+        "latency_ms_max": 324.5695249643177,
+        "streams": 80,
+        "complete_streams": 80,
+        "exact_streams": 45,
+        "same_engine_stream_mismatch_rate": 0.4375,
+        "same_engine_token_mismatch_rate_per_repeat": [
+          0.40234375,
+          0.21923828125,
+          0.126953125,
+          0.44677734375,
+          0.0
+        ],
+        "cross_sglang_reference": {
+          "compared_streams": 80,
+          "token_matches": 6078,
+          "token_values": 10240,
+          "id_exact_streams": 26,
+          "text_exact_streams": 26,
+          "token_mismatch_rate": 0.40644531250000004
+        },
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-vllm-closed-128-128-B32",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP, server tokenizer/detokenizer, warm vLLM0.32.0, reset prefix cache each request, five samples. Expected output counts determine inclusion, ID/text mismatch report-only; fresh same-vLLM worker reference per repeat and retained stock SGLang output compared separately.",
+      "date": "2026-11-08T09:31:37.572407+00:00",
+      "commit": "bc3ad40adbb67c04cab37186cd05bcf5f9556038",
+      "configuration": {
+        "diagnostic": true,
+        "engine": "vllm",
+        "version": "0.32.0",
+        "model": "Qwen3-0.6B BF16",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 32,
+        "quiet_host": false,
+        "profile": "8 P-core vCPUs,32768MiB guest; shared GPU/memory admission",
+        "flags": "max_model_len8192 max_num_seqs128 gpu_memory_utilization0.85 max_num_batched_tokens8192",
+        "model_path": "/workspaces/models/qwen3-0.6b/hf"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/reference-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-stock-closed-20261108-r2/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          315.92408602591604,
+          317.54610600182787,
+          312.9846890224144,
+          312.71647004177794,
+          317.7108420059085
+        ],
+        "latency_ms_median": 315.92408602591604,
+        "latency_ms_min": 312.71647004177794,
+        "latency_ms_max": 317.7108420059085,
+        "streams": 160,
+        "complete_streams": 160,
+        "exact_streams": 134,
+        "same_engine_stream_mismatch_rate": 0.16249999999999998,
+        "same_engine_token_mismatch_rate_per_repeat": [
+          0.112060546875,
+          0.1865234375,
+          0.177734375,
+          0.1123046875,
+          0.0
+        ],
+        "cross_sglang_reference": {
+          "compared_streams": 160,
+          "token_matches": 12767,
+          "token_values": 20480,
+          "id_exact_streams": 66,
+          "text_exact_streams": 66,
+          "token_mismatch_rate": 0.376611328125
+        },
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-vllm-closed-128-128-B64",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP, server tokenizer/detokenizer, warm vLLM0.32.0, reset prefix cache each request, five samples. Expected output counts determine inclusion, ID/text mismatch report-only; fresh same-vLLM worker reference per repeat and retained stock SGLang output compared separately.",
+      "date": "2026-11-08T09:31:37.572407+00:00",
+      "commit": "bc3ad40adbb67c04cab37186cd05bcf5f9556038",
+      "configuration": {
+        "diagnostic": true,
+        "engine": "vllm",
+        "version": "0.32.0",
+        "model": "Qwen3-0.6B BF16",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 64,
+        "quiet_host": false,
+        "profile": "8 P-core vCPUs,32768MiB guest; shared GPU/memory admission",
+        "flags": "max_model_len8192 max_num_seqs128 gpu_memory_utilization0.85 max_num_batched_tokens8192",
+        "model_path": "/workspaces/models/qwen3-0.6b/hf"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/reference-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-stock-closed-20261108-r2/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          381.6391190048307,
+          385.045648959931,
+          386.4337850245647,
+          386.96260395227,
+          386.58208498964086
+        ],
+        "latency_ms_median": 386.4337850245647,
+        "latency_ms_min": 381.6391190048307,
+        "latency_ms_max": 386.96260395227,
+        "streams": 320,
+        "complete_streams": 320,
+        "exact_streams": 271,
+        "same_engine_stream_mismatch_rate": 0.15312499999999996,
+        "same_engine_token_mismatch_rate_per_repeat": [
+          0.0625,
+          0.393310546875,
+          0.0299072265625,
+          0.0,
+          0.038330078125
+        ],
+        "cross_sglang_reference": {
+          "compared_streams": 320,
+          "token_matches": 23855,
+          "token_values": 40960,
+          "id_exact_streams": 108,
+          "text_exact_streams": 108,
+          "token_mismatch_rate": 0.4176025390625
+        },
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-vllm-closed-64-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP, server tokenizer/detokenizer, warm vLLM0.32.0, reset prefix cache each request, five samples. Expected output counts determine inclusion, ID/text mismatch report-only; fresh same-vLLM worker reference per repeat and retained stock SGLang output compared separately.",
+      "date": "2026-11-08T09:31:37.572407+00:00",
+      "commit": "bc3ad40adbb67c04cab37186cd05bcf5f9556038",
+      "configuration": {
+        "diagnostic": true,
+        "engine": "vllm",
+        "version": "0.32.0",
+        "model": "Qwen3-0.6B BF16",
+        "input_tokens": 64,
+        "output_tokens": 1,
+        "batch": 1,
+        "quiet_host": false,
+        "profile": "8 P-core vCPUs,32768MiB guest; shared GPU/memory admission",
+        "flags": "max_model_len8192 max_num_seqs128 gpu_memory_utilization0.85 max_num_batched_tokens8192",
+        "model_path": "/workspaces/models/qwen3-0.6b/hf"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/reference-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-stock-closed-20261108-r2/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          5.435233993921429,
+          5.394320003688335,
+          5.725170020014048,
+          4.6861430164426565,
+          5.196591024287045
+        ],
+        "latency_ms_median": 5.394320003688335,
+        "latency_ms_min": 4.6861430164426565,
+        "latency_ms_max": 5.725170020014048,
+        "streams": 5,
+        "complete_streams": 5,
+        "exact_streams": 5,
+        "same_engine_stream_mismatch_rate": 0.0,
+        "same_engine_token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "cross_sglang_reference": {
+          "compared_streams": 5,
+          "token_matches": 5,
+          "token_values": 5,
+          "id_exact_streams": 5,
+          "text_exact_streams": 5,
+          "token_mismatch_rate": 0.0
+        },
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-vllm-closed-512-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP, server tokenizer/detokenizer, warm vLLM0.32.0, reset prefix cache each request, five samples. Expected output counts determine inclusion, ID/text mismatch report-only; fresh same-vLLM worker reference per repeat and retained stock SGLang output compared separately.",
+      "date": "2026-11-08T09:31:37.572407+00:00",
+      "commit": "bc3ad40adbb67c04cab37186cd05bcf5f9556038",
+      "configuration": {
+        "diagnostic": true,
+        "engine": "vllm",
+        "version": "0.32.0",
+        "model": "Qwen3-0.6B BF16",
+        "input_tokens": 512,
+        "output_tokens": 1,
+        "batch": 1,
+        "quiet_host": false,
+        "profile": "8 P-core vCPUs,32768MiB guest; shared GPU/memory admission",
+        "flags": "max_model_len8192 max_num_seqs128 gpu_memory_utilization0.85 max_num_batched_tokens8192",
+        "model_path": "/workspaces/models/qwen3-0.6b/hf"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/reference-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-stock-closed-20261108-r2/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          12.106448994018137,
+          8.847368997521698,
+          8.355508965905756,
+          8.425508975051343,
+          8.09167098486796
+        ],
+        "latency_ms_median": 8.425508975051343,
+        "latency_ms_min": 8.09167098486796,
+        "latency_ms_max": 12.106448994018137,
+        "streams": 5,
+        "complete_streams": 5,
+        "exact_streams": 5,
+        "same_engine_stream_mismatch_rate": 0.0,
+        "same_engine_token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "cross_sglang_reference": {
+          "compared_streams": 5,
+          "token_matches": 5,
+          "token_values": 5,
+          "id_exact_streams": 5,
+          "text_exact_streams": 5,
+          "token_mismatch_rate": 0.0
+        },
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-vllm-closed-1024-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP, server tokenizer/detokenizer, warm vLLM0.32.0, reset prefix cache each request, five samples. Expected output counts determine inclusion, ID/text mismatch report-only; fresh same-vLLM worker reference per repeat and retained stock SGLang output compared separately.",
+      "date": "2026-11-08T09:31:37.572407+00:00",
+      "commit": "bc3ad40adbb67c04cab37186cd05bcf5f9556038",
+      "configuration": {
+        "diagnostic": true,
+        "engine": "vllm",
+        "version": "0.32.0",
+        "model": "Qwen3-0.6B BF16",
+        "input_tokens": 1024,
+        "output_tokens": 1,
+        "batch": 1,
+        "quiet_host": false,
+        "profile": "8 P-core vCPUs,32768MiB guest; shared GPU/memory admission",
+        "flags": "max_model_len8192 max_num_seqs128 gpu_memory_utilization0.85 max_num_batched_tokens8192",
+        "model_path": "/workspaces/models/qwen3-0.6b/hf"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/reference-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-stock-closed-20261108-r2/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          12.287392979487777,
+          12.654908001422882,
+          12.150111957453191,
+          12.997476034797728,
+          12.952318007592112
+        ],
+        "latency_ms_median": 12.654908001422882,
+        "latency_ms_min": 12.150111957453191,
+        "latency_ms_max": 12.997476034797728,
+        "streams": 5,
+        "complete_streams": 5,
+        "exact_streams": 5,
+        "same_engine_stream_mismatch_rate": 0.0,
+        "same_engine_token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "cross_sglang_reference": {
+          "compared_streams": 5,
+          "token_matches": 5,
+          "token_values": 5,
+          "id_exact_streams": 5,
+          "text_exact_streams": 5,
+          "token_mismatch_rate": 0.0
+        },
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-vllm-closed-2048-128-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP, server tokenizer/detokenizer, warm vLLM0.32.0, reset prefix cache each request, five samples. Expected output counts determine inclusion, ID/text mismatch report-only; fresh same-vLLM worker reference per repeat and retained stock SGLang output compared separately.",
+      "date": "2026-11-08T09:31:37.572407+00:00",
+      "commit": "bc3ad40adbb67c04cab37186cd05bcf5f9556038",
+      "configuration": {
+        "diagnostic": true,
+        "engine": "vllm",
+        "version": "0.32.0",
+        "model": "Qwen3-0.6B BF16",
+        "input_tokens": 2048,
+        "output_tokens": 128,
+        "batch": 1,
+        "quiet_host": false,
+        "profile": "8 P-core vCPUs,32768MiB guest; shared GPU/memory admission",
+        "flags": "max_model_len8192 max_num_seqs128 gpu_memory_utilization0.85 max_num_batched_tokens8192",
+        "model_path": "/workspaces/models/qwen3-0.6b/hf"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/reference-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-stock-closed-20261108-r2/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          238.4312089998275,
+          238.90311701688915,
+          238.64579398650676,
+          238.59011998865753,
+          240.66830397350714
+        ],
+        "latency_ms_median": 238.64579398650676,
+        "latency_ms_min": 238.4312089998275,
+        "latency_ms_max": 240.66830397350714,
+        "streams": 5,
+        "complete_streams": 5,
+        "exact_streams": 5,
+        "same_engine_stream_mismatch_rate": 0.0,
+        "same_engine_token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "cross_sglang_reference": {
+          "compared_streams": 5,
+          "token_matches": 640,
+          "token_values": 640,
+          "id_exact_streams": 5,
+          "text_exact_streams": 5,
+          "token_mismatch_rate": 0.0
+        },
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-vllm-closed-2048-128-B16",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP, server tokenizer/detokenizer, warm vLLM0.32.0, reset prefix cache each request, five samples. Expected output counts determine inclusion, ID/text mismatch report-only; fresh same-vLLM worker reference per repeat and retained stock SGLang output compared separately.",
+      "date": "2026-11-08T09:31:37.572407+00:00",
+      "commit": "bc3ad40adbb67c04cab37186cd05bcf5f9556038",
+      "configuration": {
+        "diagnostic": true,
+        "engine": "vllm",
+        "version": "0.32.0",
+        "model": "Qwen3-0.6B BF16",
+        "input_tokens": 2048,
+        "output_tokens": 128,
+        "batch": 16,
+        "quiet_host": false,
+        "profile": "8 P-core vCPUs,32768MiB guest; shared GPU/memory admission",
+        "flags": "max_model_len8192 max_num_seqs128 gpu_memory_utilization0.85 max_num_batched_tokens8192",
+        "model_path": "/workspaces/models/qwen3-0.6b/hf"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/closed-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-vllm-closed-20261108-r1/reference-harness.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-stock-closed-20261108-r2/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          828.3693580306135,
+          828.8949059788138,
+          830.5384090053849,
+          830.1025800174102,
+          829.9536560080014
+        ],
+        "latency_ms_median": 829.9536560080014,
+        "latency_ms_min": 828.3693580306135,
+        "latency_ms_max": 830.5384090053849,
+        "streams": 80,
+        "complete_streams": 80,
+        "exact_streams": 44,
+        "same_engine_stream_mismatch_rate": 0.44999999999999996,
+        "same_engine_token_mismatch_rate_per_repeat": [
+          0.337890625,
+          0.39013671875,
+          0.39013671875,
+          0.3388671875,
+          0.1025390625
+        ],
+        "cross_sglang_reference": {
+          "compared_streams": 80,
+          "token_matches": 6333,
+          "token_values": 10240,
+          "id_exact_streams": 38,
+          "text_exact_streams": 38,
+          "token_mismatch_rate": 0.38154296875000004
+        },
+        "qualified": true
+      }
     }
   ],
   "notes": [
