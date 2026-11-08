@@ -2640,3 +2640,8 @@ Imagegeometryunit-r1 exposed graph_start stillrefusingnon48layerImages.
 Removedthatmodel-shaperefusal andduplicaterowchecks; window_start already
 validatesitsactualoperands/ABI. Unit-r1failedonehosttest, nohardwareclaim.
 Expert-route-storageunit-r1 precedingit PASS94. Freshcombinedunit-r2next.
+
+Removeduncalledimplicit-budget engineReserveAPI/native-offload128budget
+branches. Onlybudget-bearingRequestadmission remainsforactualModels; CPU
+suiteoperandhelperprivate, slotboundfromitsactualstorage. NopublicABI
+callerusedremovedentry. No additionaltest/gate introduced.

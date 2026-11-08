@@ -213,11 +213,8 @@ int mos_engine_instance_profile(struct engine_instance *c,u32 op, u64 *out) {
         memset(out, 0, MOS_PROFILE_WORDS * sizeof(*out));
     return 0;
 }
-int mos_engine_instance_reserve(struct engine_instance *c,const struct mos_work *w, const u32 *prompt) {
-    if(!c)return -ENODEV;
-    if(c->image_key==2)return flash_reserve(c,w,prompt,128);
-    if(role_has_gpu)return reserve_both(c,w,prompt,128);
-    if (w->handle.slot >= 64 || c->fixture_slots[w->handle.slot] || w->count != role_fixture_inputs ||
+static int fixture_reserve(struct engine_instance *c,const struct mos_work *w,const u32 *prompt) {
+    if (w->handle.slot >= ARRAY_SIZE(c->fixture_slots) || c->fixture_slots[w->handle.slot] || w->count != role_fixture_inputs ||
         memcmp(prompt, role_fixture_input, w->count * 4))
         return -EINVAL;
     c->fixture_slots[w->handle.slot] = true;
@@ -226,7 +223,7 @@ int mos_engine_instance_reserve(struct engine_instance *c,const struct mos_work 
 int mos_engine_instance_reserve_budget(struct engine_instance *c,const struct mos_work *w,const u32 *prompt,u32 budget) {
     if(!c)return -ENODEV;
     if(c->image_key==2)return flash_reserve(c,w,prompt,budget);
-    return role_has_gpu?reserve_both(c,w,prompt,budget):mos_engine_instance_reserve(c,w,prompt);
+    return role_has_gpu?reserve_both(c,w,prompt,budget):fixture_reserve(c,w,prompt);
 }
 int mos_engine_instance_admit_check(struct engine_instance *c,u32 count,const struct mos_submission *items) {
     if(!c)return -ENODEV;

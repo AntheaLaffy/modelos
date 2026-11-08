@@ -79,7 +79,6 @@ int mos_engine_instance_load(struct engine_instance *context);
 int mos_engine_instance_path(struct engine_instance *context,u32 mode);
 bool mos_engine_instance_ready(struct engine_instance *context);
 int mos_engine_instance_profile(struct engine_instance *context,u32 op,u64 *out);
-int mos_engine_instance_reserve(struct engine_instance *context,const struct mos_work *work,const u32 *prompt);
 int mos_engine_instance_reserve_budget(struct engine_instance *context,const struct mos_work *work,const u32 *prompt,u32 budget);
 int mos_engine_instance_admit_check(struct engine_instance *context,u32 count,const struct mos_submission *items);
 int mos_engine_instance_release(struct engine_instance *context,const struct mos_work *work);
