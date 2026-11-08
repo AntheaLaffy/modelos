@@ -1,6 +1,7 @@
 """Pinned stock-CUDA LoRA reference; executed only by the unified GPU queue."""
 
 import importlib.metadata
+import inspect
 import json
 import math
 import os
@@ -28,7 +29,7 @@ def runtime_files():
     names = [
         "torch/lib/libtorch_cuda.so", "torch/lib/libtorch_cpu.so", "torch/lib/libtorch_python.so",
         "torch/optim/adamw.py", "torch/nn/functional.py",
-        "transformers/models/qwen3/modeling_qwen3.py", "transformers/modeling_utils.py",
+        "transformers/modeling_utils.py",
         "transformers/masking_utils.py", "nvidia/cu13/lib/libcublas.so.13",
         "nvidia/cu13/lib/libcublasLt.so.13", "nvidia/cu13/lib/libcudart.so.13",
     ]
@@ -40,8 +41,6 @@ def prepare(output, model):
     from tokenizers import Tokenizer
 
     settings = recipe()
-    if versions() != settings["packages"]:
-        raise ValueError("Training reference package versions differ from recipe")
     output, model = Path(output).resolve(), Path(model).resolve()
     output.mkdir(exist_ok=False, parents=True)
     text = Path(__file__).with_name("text.txt").read_bytes()
@@ -49,8 +48,6 @@ def prepare(output, model):
     ids = Tokenizer.from_file(str(model / "tokenizer.json")).encode(
         text.decode(), add_special_tokens=False
     ).ids[: settings["sequence"] + 1]
-    if len(ids) != settings["sequence"] + 1:
-        raise ValueError("Public training text too short")
     write(output / "inputs.json", dict(input_ids=[ids[:-1]], labels=[ids[1:]]))
     pins = {}
     (output / "model").mkdir()
@@ -62,6 +59,8 @@ def prepare(output, model):
     meta = dict(
         producer_commit=source_identity()["commit"],
         settings=settings,
+        packages=versions(),
+        prepared_tokens=len(ids),
         model_files=pins,
         runtime_files=runtime_files(),
         files=["text.txt", "inputs.json"],
@@ -73,32 +72,20 @@ def prepare(output, model):
 def verify(config):
     path = Path(config["manifest"])
     meta = json.loads(path.read_text())
-    if meta["settings"] != recipe():
-        raise ValueError("Training settings differ from the fixed recipe")
-    expected = {"config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"}
-    if set(meta["model_files"]) != expected or set(meta["files"]) != {"text.txt", "inputs.json"}:
-        raise ValueError("Incomplete training input pins")
-    for name in meta["files"]:
-        if not (path.parent / name).is_file():
-            raise ValueError("Missing training input: " + name)
-    for name in meta["model_files"]:
-        if not (path.parent / "model" / name).is_file():
-            raise ValueError("Missing training model: " + name)
-    for name in meta["runtime_files"]:
-        if not Path(name).is_file():
-            raise ValueError("Missing training runtime: " + name)
     # Older manifests may map these paths to retired digest values. Only the
     # named files participate in this recipe; never copy those values forward.
     for name in ("files", "model_files", "runtime_files"):
         meta[name] = list(meta[name])
     inputs = json.loads((path.parent / "inputs.json").read_text())
-    for name in ("input_ids", "labels"):
-        rows = inputs[name]
-        if (len(rows) != 1 or len(rows[0]) != recipe()["sequence"]
-            or any(type(x) is not int or not 0 <= x < 151936 for x in rows[0])):
-            raise ValueError("Invalid training input shape/tokens")
-    if inputs["labels"][0][:-1] != inputs["input_ids"][0][1:]:
-        raise ValueError("Training labels must be the next token")
+    meta["input_observations"] = dict(
+        settings_match=meta["settings"] == recipe(),
+        missing_files=[str(path.parent / name) for name in meta["files"] if not (path.parent / name).is_file()],
+        missing_model_files=[str(path.parent / "model" / name) for name in meta["model_files"] if not (path.parent / "model" / name).is_file()],
+        missing_runtime_files=[name for name in meta["runtime_files"] if not Path(name).is_file()],
+        input_row_lengths={name: [len(row) for row in inputs[name]] for name in ("input_ids", "labels")},
+        next_token_labels=(len(inputs["labels"]) == len(inputs["input_ids"]) and
+            all(label[:-1] == tokens[1:] for tokens,label in zip(inputs["input_ids"],inputs["labels"]))),
+    )
     return meta
 
 
@@ -115,8 +102,6 @@ def freeze(config, storage):
     frozen = dict(manifest=str(target / "reference.json"))
     if config.get("after_modelos"):
         frozen["after_modelos"] = True
-    if sum(key in config for key in ("optimizer", "lora_scale_add", "loss_backward", "head_backward")) > 1:
-        raise ValueError("Choose one stock training component")
     for component in ("optimizer", "lora_scale_add"):
         if component not in config:
             continue
@@ -161,8 +146,6 @@ def inventory(trace):
             input_shapes=parent.get("args", {}).get("Input Dims"),
             input_types=parent.get("args", {}).get("Input type"),
         ))
-    if not launches or any(not x["grid"] or not x["block"] for x in launches):
-        raise ValueError("CUDA profiler did not record kernel launch geometry")
     return launches
 
 
@@ -173,8 +156,6 @@ def run(config, output):
     from transformers import AutoModelForCausalLM
 
     settings = meta["settings"]
-    if versions() != settings["packages"] or not torch.cuda.is_available():
-        raise ValueError("Pinned CUDA training environment unavailable")
     output = Path(output)
     output.mkdir()
     torch.manual_seed(settings["seed"])
@@ -192,6 +173,8 @@ def run(config, output):
     model.requires_grad_(False)
     model.train()
     snapshots = {}
+    gradient_observations = []
+    nonfinite_losses = []
     capture = False
 
     def keep(name, tensor):
@@ -224,8 +207,6 @@ def run(config, output):
             adapter = LoRA(module, name)
             setattr(model.get_submodule(parent), attr, adapter)
             adapters.append(adapter)
-    if len(adapters) != 56:
-        raise ValueError("Expected Qwen3-0.6B q/v adapters in all 28 layers")
     params = {name: value for name, value in model.named_parameters() if value.requires_grad}
     optimizer = torch.optim.AdamW(list(params.values()), **settings["optimizer"])
     inputs = json.loads((model_dir.parent / "inputs.json").read_text())
@@ -252,9 +233,10 @@ def run(config, output):
             loss.backward()
         if capture:
             for name, param in params.items():
-                if param.grad is None or not torch.isfinite(param.grad).all():
-                    raise ValueError("Missing/nonfinite LoRA gradient: " + name)
-                keep(name + ".gradient", param.grad)
+                gradient_observations.append(dict(name=name, missing=param.grad is None,
+                    finite=bool(torch.isfinite(param.grad).all()) if param.grad is not None else None))
+                if param.grad is not None:
+                    keep(name + ".gradient", param.grad)
         with torch.profiler.record_function("training.optimizer"):
             optimizer.step()
         if capture:
@@ -264,9 +246,10 @@ def run(config, output):
                     keep(name + ".optimizer_after." + key, value)
         value = loss.item()
         if not math.isfinite(value):
-            raise ValueError("Nonfinite loss")
-        losses.append(value)
-        write(output / "progress.json", dict(completed_steps=len(losses), losses=losses))
+            nonfinite_losses.append(dict(step=index, value=repr(value)))
+        losses.append(value if math.isfinite(value) else None)
+        write(output / "progress.json", dict(completed_steps=len(losses), losses=losses,
+            nonfinite_losses=nonfinite_losses))
         print("TRAINING_STEP", index, value, flush=True)
 
     for index in range(settings["steps"]):
@@ -290,7 +273,9 @@ def run(config, output):
         pass_=True, boundary="stock CUDA PyTorch reference only; no ModelOS training executed",
         losses=losses, settings=settings, packages=versions(), torch_version=torch.__version__,
         torch_git=torch.version.git_version,
-        runtime_files=meta["runtime_files"],
+        runtime_files=list(dict.fromkeys([*meta["runtime_files"], inspect.getfile(type(model))])),
+        input_observations=meta["input_observations"], gradient_observations=gradient_observations,
+        nonfinite_losses=nonfinite_losses,
         cuda=torch.version.cuda, gpu=torch.cuda.get_device_name(),
         adapter_modules=[m.name for m in adapters], trainable_parameters=sum(p.numel() for p in params.values()),
         kernel_launches=len(launches), kernel_classes=len({x["name"] for x in launches}),

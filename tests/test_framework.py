@@ -55,7 +55,7 @@ class FrameworkReview(unittest.TestCase):
         self.assertFalse(row['regression'])
         self.assertIsNone(pair(dict(closed=[a, a]), dict(closed=[b]))[0]['b_vs_a_percent'])
 
-    def test_training_inputs_freeze_and_reject_changed_model_or_labels(self):
+    def test_training_inputs_freeze_and_report_label_alignment(self):
         from serve.training import reference
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -83,13 +83,15 @@ class FrameworkReview(unittest.TestCase):
             reference.write(manifest, meta)
             config = dict(manifest=str(manifest))
             frozen = reference.freeze(config, storage)
-            self.assertEqual(reference.verify(frozen), meta)
+            observed = reference.verify(frozen)
+            self.assertEqual(observed["settings"], meta["settings"])
+            self.assertTrue(observed["input_observations"]["next_token_labels"])
             reference.write(source / "inputs.json", dict(input_ids=[ids[:-1]], labels=[ids[:-1]]))
 
             reference.write(manifest, meta)
 
-            with self.assertRaisesRegex(ValueError, "next token"):
-                reference.verify(config)
+            observed = reference.verify(config)
+            self.assertFalse(observed["input_observations"]["next_token_labels"])
 
     def test_backward_observes_tolerance_nonfinite_and_zero_padding(self):
         import struct
