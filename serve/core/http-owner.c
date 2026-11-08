@@ -798,7 +798,9 @@ static int post_instance(u64 instance) {
     struct mos_ready_work ready;
     if (mos_ready_work_for(instance,&ready)) return -EINVAL;
     if (!ready.prefill&&!ready.decode) return 0;
-    if (mos_step_budget_for(instance,ready.decode ? 128 : OWNER_PROMPT, ready.decode ? 4 : OWNER_BATCH,
+    /* The Image clamps an unrestricted owner preference to its actual
+     * prompt/quantum bounds. Decode competition still selects short chunks. */
+    if (mos_step_budget_for(instance,ready.decode ? 128 : ~0U, ready.decode ? 4 : OWNER_BATCH,
                         OWNER_BATCH))
         return -EINVAL;
     u64 start = component_timers ? ktime_get_ns() : 0;
@@ -807,7 +809,7 @@ static int post_instance(u64 instance) {
      * plan has accepted no GPU Op; retry one Request with its available frame.
      * An uncertain submitted Op stays in flight and must never be retried. */
     if (status == -EINVAL && !mos_in_flight_for(instance) && ready.decode) {
-        if (mos_step_budget_for(instance,OWNER_PROMPT, 1, OWNER_BATCH))
+        if (mos_step_budget_for(instance,~0U, 1, OWNER_BATCH))
             return -EINVAL;
         status = mos_submit_for(instance);
     }
