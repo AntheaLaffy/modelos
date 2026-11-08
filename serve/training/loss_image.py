@@ -84,7 +84,8 @@ def prepare(source, compiled, output):
             image["bytes"] = align(stream.tell())
             stream.write(bytes(image["bytes"]-stream.tell()))
             values[3],values[9],values[14] = image["bytes"],image["programs_bytes"],len(image["programs"])
-            stream.seek(0);stream.write(HEADER.pack(*values))
+            stream.seek(0)
+            stream.write(HEADER.pack(*values))
         manifest.update(producer_commit=producer_commit(),source_image=str(source/"image.json"),
             payload=dict(file="image.bin",bytes=image["bytes"]),
             loss_gradient_programs=dict(compiled=str(compiled),producer_commit=evidence["producer_commit"],

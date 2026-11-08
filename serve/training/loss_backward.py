@@ -245,11 +245,15 @@ def collect_native(vm, probe, logits, physical, log):
             values=[]
             for stream in (actual,eager):
                 raw=stream.read(VOCAB*2)
-                if len(raw) != VOCAB*2:raise AssertionError("Incomplete loss-gradient row")
+                if len(raw) != VOCAB*2:
+                    raise AssertionError("Incomplete loss-gradient row")
                 bits=array.array("I",(w<<16 for (w,) in struct.iter_unpack("<H",raw)))
-                row=array.array("f");row.frombytes(bits.tobytes());values.append(row)
+                row=array.array("f")
+                row.frombytes(bits.tobytes())
+                values.append(row)
             for a,b in zip(*values):
-                error=abs(a-b);max_absolute=max(max_absolute,error)
+                error=abs(a-b)
+                max_absolute=max(max_absolute,error)
                 failures += int(not math.isfinite(a) or error > TOLERANCE["absolute"]+TOLERANCE["relative"]*abs(b) or (b==0 and a!=0))
     exact=filecmp.cmp(path,root/"gradient-cuda.bf16",shallow=False)
     result=dict(pass_=failures==0 and exact,file=path.name,bytes=size,programs=3,
@@ -258,5 +262,6 @@ def collect_native(vm, probe, logits, physical, log):
         readback_fenced=True,mmu_retired=True,
         boundary="Actual native loss derivative from current native logits; one Step-lived Gradient object. No full backbone backward, optimizer transition or eight-loss curve.")
     (vm.run_dir/"training-loss-gradient.json").write_text(json.dumps(result,indent=2)+"\n")
-    if not result["pass_"]:raise AssertionError("Native loss derivative differs from qualified CUDA/eager gates")
+    if not result["pass_"]:
+        raise AssertionError("Native loss derivative differs from qualified CUDA/eager gates")
     return result
