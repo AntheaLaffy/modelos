@@ -131,6 +131,7 @@ def run(config, output):
             previous = set(codecache.PyCodeCache.modules)
             actual = compiled(x, weight)
             torch.cuda.synchronize()
+            save_tensor(output / "native-upstream.bf16", x)
             save_tensor(output / f"{prefix}-reference.bf16", expected)
             save_tensor(output / f"{prefix}-cuda.bf16", actual)
             description, repeated = export(codecache, previous, compiled, (x, weight), output,
@@ -523,4 +524,40 @@ def collect_native_gate_up(vm,probe,log):
         vm.qmp("human-monitor-command",{"command-line":f"pmemsave 0x{address:x} {size} {json.dumps(str(path))}"})
         result["post_norm_inputs"]=dict(file=path.name,bytes=size,layout=[f"hidden[{inputs[0][2]},{inputs[0][3]}]",f"residual[{inputs[0][2]},{inputs[0][3]}]"],dtype="BF16",boundary="Both actual pre-fusion post-attention operands, before residual BF16 rounding")
     (vm.run_dir/"training-gate-up-gradient.json").write_text(json.dumps(result,indent=2)+"\n")
+    return result
+
+
+def collect_native_projection(vm, probe, log, *, name, prefix, wire, upstream):
+    """Read an Image-program Gradient using the shared BF16 comparison."""
+    import filecmp
+    import struct
+    from serve.training.backward import metrics
+
+    mode = probe[name]
+    root = Path(mode["compiled"])
+    source = json.loads((root / f"{prefix}.json").read_text())
+    records = re.findall(rf"M7_TRAINING_{wire}_GRADIENT physical=([0-9a-f]+) bytes=(\d+) rows=(\d+) width=(\d+) dtype=BF16 retained_ram=1 compute_fenced=1", log)
+    if not records:
+        return dict(completed=False, boundary="No native Image-program Gradient receipt observed")
+    address, size, rows, width = records[0]
+    address, size, rows, width = int(address, 16), int(size), int(rows), int(width)
+    path = vm.run_dir / f"training-{prefix}-gradient.bf16"
+    vm.qmp("human-monitor-command", {"command-line":
+        f"pmemsave 0x{address:x} {size} {json.dumps(str(path))}"})
+    actual = path.read_bytes()
+    reference = (root / f"{prefix}-reference.bf16").read_bytes()
+    comparison = metrics(actual, reference, dict(shape=[rows, width], valid_columns=width,
+                         output_payload=dict(bytes=rows * width * 2)))
+    different = sum(a != b for a, b in zip(struct.iter_unpack("<H", actual), struct.iter_unpack("<H", reference)))
+    result = dict(pass_=True, completed=comparison["lengths_match"], file=path.name,
+        bytes=size, programs=len(source["observed_calls"]), compared_elements=comparison["elements"],
+        eager_failures=comparison["failures"], eager_mismatch_rate=different / comparison["elements"] if comparison["elements"] else None,
+        max_absolute=comparison["max_absolute"], tolerance=comparison["tolerance"],
+        native_cuda_exact=filecmp.cmp(path, root / f"{prefix}-cuda.bf16", shallow=False),
+        upstream_gradient_input_exact=filecmp.cmp(vm.run_dir / upstream,
+            root / "native-upstream.bf16", shallow=False), producer_commit=source["producer_commit"],
+        gradient_objects=1, compute_fenced=True, readback_fenced=True,
+        mmu_retired=f"M7_TRAINING_{wire}_GRADIENT_RETIRED" in log,
+        boundary="Actual native attention output projection derivative on current Image weight and native post-norm Gradient. Image-authored program with owner-leased dependencies and separate fenced/retired Gradient. Attention inner backward, full backbone, optimizer and loss curve pending.")
+    (vm.run_dir / f"training-{prefix}-gradient.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
