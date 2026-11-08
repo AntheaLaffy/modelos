@@ -3,6 +3,7 @@
  * Object and retired after its graph/CPU fences. Device execution backing is
  * shared scratch, retained for later native contexts until device shutdown. */
 #include "instance.h"
+#include <linux/sort.h>
 #include "model.h"
 #include "../core/core.h"
 #include "../cpu-text/bridge.h"
@@ -73,6 +74,13 @@ static int joint_object_retire(struct joint_object *o) {
 /* Activation posts one map at a time. The pool is bounded by the actual
  * admitted physical VRAM and this Image's routed working set, never its VA
  * cache span. A zero-slot pool simply has no placement work. */
+static int expert_rank_compare(const void *a,const void *b,const void *opaque) {
+ const struct mos_strata_tier_image *image=opaque;
+ u32 x=*(const u32 *)a-1,y=*(const u32 *)b-1;
+ int sx=image->initial[x].slot,sy=image->initial[y].slot;
+ u32 rx=sx<0?~0U:(u32)sx,ry=sy<0?~0U:(u32)sy;
+ return rx==ry?cmp_int(x,y):cmp_int(rx,ry);
+}
 static int expert_pool_start(struct joint_owner *o) {
  const struct mos_strata_tier_image *image=o->instance.binding.image;
  u64 bank=0;u32 ranked=0;
@@ -83,10 +91,9 @@ static int expert_pool_start(struct joint_owner *o) {
  o->expert_stride=ALIGN(o->expert_stride,4096);
  /* Preserve the captured bank's ranked profile as a placement starting point.
   * Unranked keys follow it; every count and blob size comes from this Image. */
- for(u32 key=0;key<ARRAY_SIZE(o->residency);key++)if(image->initial[key].slot>=0) {
-  u32 rank=image->initial[key].slot;o->expert_profile[rank]=key+1;ranked=max(ranked,rank+1);
- }
- for(u32 key=0;key<ARRAY_SIZE(o->residency);key++)if(image->initial[key].slot<0)o->expert_profile[ranked++]=key+1;
+ ranked=ARRAY_SIZE(o->residency);
+ for(u32 key=0;key<ranked;key++)o->expert_profile[key]=key+1;
+ sort_r(o->expert_profile,ranked,sizeof(*o->expert_profile),expert_rank_compare,NULL,image);
  u64 budget=min_t(u64,bank,(mos_role_memory_largest_vram_bytes(2ULL<<20)&~((2ULL<<20)-1)));
  struct joint_object *pool=&o->expert_pool;
  for(u32 n=0;n<ranked;n++) {
@@ -182,15 +189,17 @@ static int expert_placement_poll(struct joint_owner *o) {
  switch(o->placement_phase) {
  case 0: {
   u32 candidate=o->instance.experts.capacity,chosen=0;u64 gain=0;
+  u32 cold_slots[ARRAY_SIZE(o->layers)];u64 cold_ages[ARRAY_SIZE(o->layers)];
+  for(u32 l=0;l<ARRAY_SIZE(o->layers);l++){cold_slots[l]=o->expert_slots;cold_ages[l]=~0ULL;}
+  for(u32 k=0;k<o->expert_slots;k++) {
+   u32 l=o->expert_layers[k],old=o->expert_keys[k];u64 age=old?o->residency[old-1].last_used:0;
+   if(cold_slots[l]==o->expert_slots||age<cold_ages[l]){cold_slots[l]=k;cold_ages[l]=age;}
+  }
   for(u32 n=0;n<o->instance.experts.capacity;n++) {
    const struct mos_expert_entry *entry=o->entries+n;if(entry->state!=MOS_EXPERT_ENTRY_READY)continue;
    u32 key=entry->layer*o->instance.binding.image->experts+entry->expert;
    const struct mos_strata_residency *r=o->residency+key;if(r->flags&MOS_STRATA_GPU)continue;
-   u32 slot=o->expert_slots;u64 cold=~0ULL;
-   for(u32 k=0;k<o->expert_slots;k++)if(o->expert_layers[k]==entry->layer) {
-    u32 old=o->expert_keys[k];u64 age=old?o->residency[old-1].last_used:0;
-    if(slot==o->expert_slots||age<cold){slot=k;cold=age;}if(!old)break;
-   }
+   u32 slot=cold_slots[entry->layer];u64 cold=cold_ages[entry->layer];
    if(slot<o->expert_slots&&r->last_used>cold&&r->last_used-cold>gain) {
     gain=r->last_used-cold;candidate=n;chosen=slot;o->placement_key=key;
    }

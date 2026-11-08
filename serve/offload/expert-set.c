@@ -4,10 +4,15 @@
 #define EXPERT_SET_API __attribute__((used,retain,visibility("default")))
 static int expert_set_fail(struct mos_expert_set *s,int rc)
 {rc=rc<0?rc:-5;s->result=rc;s->state=rc==-117?MOS_EXPERT_SET_QUARANTINED:MOS_EXPERT_SET_FAILED;return rc;}
+static void expert_set_bounds(const struct mos_expert_set *s,mos_u32 layer,mos_u32 *first,mos_u32 *end)
+{
+ *first=0;for(mos_u32 l=0;l<layer;l++)*first+=s->layers[l].ram_slots;
+ *end=*first+s->layers[layer].ram_slots;
+}
 static mos_u32 expert_set_find(const struct mos_expert_set *s,mos_u32 layer,mos_u32 expert)
 {
- for(mos_u32 n=0;n<s->capacity;n++)if(s->entries[n].state!=MOS_EXPERT_ENTRY_EMPTY&&
-     s->entries[n].layer==layer&&s->entries[n].expert==expert)return n;
+ mos_u32 first,end;expert_set_bounds(s,layer,&first,&end);
+ for(mos_u32 n=first;n<end;n++)if(s->entries[n].state!=MOS_EXPERT_ENTRY_EMPTY&&s->entries[n].expert==expert)return n;
  return s->capacity;
 }
 EXPERT_SET_API int mos_expert_set_bind(struct mos_expert_set *s,const struct mos_expert_layer *layers,
@@ -47,10 +52,9 @@ EXPERT_SET_API int mos_expert_set_post(struct mos_expert_set *s,mos_u32 layer,co
   mos_u32 j=0;for(;j<n;j++)if(ids[j]==ids[n])break;
   if(j==n)size++;
  }
- mos_u32 available=0;
- for(mos_u32 n=0;n<s->capacity;n++)available+=s->entries[n].layer==layer;
- if(size>available)return -28;
- for(mos_u32 n=0;n<s->capacity;n++)s->entries[n].selected=0;
+ mos_u32 first,end;expert_set_bounds(s,layer,&first,&end);
+ if(size>end-first)return -28;
+ for(mos_u32 n=first;n<end;n++)s->entries[n].selected=0;
  /* Protect every existing input before choosing a victim: a missing ID
   * early in the route must not evict a later hit in the same route. */
  for(mos_u32 n=0;n<count;n++){
@@ -64,7 +68,7 @@ EXPERT_SET_API int mos_expert_set_post(struct mos_expert_set *s,mos_u32 layer,co
   mos_u32 at=expert_set_find(s,layer,ids[n]);
   if(at==s->capacity){
    mos_u32 victim=s->capacity;
-   for(mos_u32 k=0;k<s->capacity;k++){
+   for(mos_u32 k=first;k<end;k++){
     struct mos_expert_entry *e=s->entries+k;
     if(e->selected||e->layer!=layer)continue;
     if(e->state==MOS_EXPERT_ENTRY_EMPTY){victim=k;break;}
@@ -100,9 +104,9 @@ EXPERT_SET_API int mos_expert_set_poll(struct mos_expert_set *s)
   e->state=MOS_EXPERT_ENTRY_READY;s->loads++;s->source_bytes+=e->bytes;s->cursor++;s->active=0;return 0;
  }
  if(s->cursor==s->count){s->state=MOS_EXPERT_SET_READY;return 1;}
- mos_u32 at=0;
- for(;at<s->capacity;at++)if(s->entries[at].selected==s->cursor+1)break;
- if(at==s->capacity)return expert_set_fail(s,-5);
+ mos_u32 at,end;expert_set_bounds(s,s->layer,&at,&end);
+ for(;at<end;at++)if(s->entries[at].selected==s->cursor+1)break;
+ if(at==end)return expert_set_fail(s,-5);
  struct mos_expert_entry *e=s->entries+at;
  if(e->state==MOS_EXPERT_ENTRY_READY){s->hits++;s->cursor++;return 0;}
  if(e->state==MOS_EXPERT_ENTRY_REPLACING){
