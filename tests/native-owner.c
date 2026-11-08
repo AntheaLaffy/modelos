@@ -756,12 +756,15 @@ int main(void) {
         assert(!reloaded.training_tape.allocated && !context_objects[id.slot].data);
         /* Reload also retires all fresh loss auxiliary objects on the skip. */
         struct source_object *aux[]={&reloaded.training_gradient,&reloaded.training_loss_workspace,&reloaded.training_labels};
+        struct mos_object_id backing[3];
         for(unsigned i=0;i<3;i++) {
-            assert(!mos_role_ram_alloc(i?0:3,128,64,&id));
-            aux[i]->id=id;aux[i]->allocated=true;
+            /* This structural fixture allocates only mock RAM Program backing;
+             * real Gradient kind/mapping/fences belong to the full GPU gate. */
+            assert(!mos_role_ram_alloc(4,128,64,&backing[i]));
+            aux[i]->id=backing[i];aux[i]->allocated=true;
         }
         assert(!source_training_probe(&reloaded));
-        for(unsigned i=0;i<3;i++)assert(!aux[i]->allocated && !context_objects[aux[i]->id.slot].data);
+        for(unsigned i=0;i<3;i++)assert(!aux[i]->allocated && !context_objects[backing[i].slot].data);
         retained_training_receipt=false;memset(&reloaded,0,sizeof(reloaded));
     }
 

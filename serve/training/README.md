@@ -581,3 +581,12 @@ cannot seed the serving graph cache. The canonical collector requires exact
 native/CUDA bytes and the original eager tolerance on identical logits.
 This integration is unqualified until its native GPU gate passes. It adds no
 full backbone backward, AdamW transition, training Round or eight-loss curve.
+
+
+Native loss r1 passes the new Rust composition tests, then fails two host
+checks because the added reload test asks the Program-only RAM mock to
+allocate Tensor/Gradient kinds. The structural test now uses its existing
+mock backing and retains each original ID when checking actual retirement.
+Production Gradient kinds and full GPU lifetime gates are unchanged. No build,
+CPU or GPU job ran. Raw: `/workspaces/uefi/unit-training-native-loss-r1/result.json`
+and `/workspaces/uefi/training-native-loss-r1.log`.
