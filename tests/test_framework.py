@@ -113,6 +113,19 @@ class FrameworkReview(unittest.TestCase):
                     (root / "source" / name).read_bytes(), (job.REPO / name).read_bytes()
                 )
 
+    def test_native_loss_collector_is_frozen_without_stock_training_preparation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            inputs = dict(build=dict(gpu_relocation=True, training_state=dict(
+                forward=dict(loss_gradient=dict(compiled="fixture")))))
+            with patch.object(job.subprocess, "call", return_value=0):
+                self.assertEqual(job.enqueue(root, inputs, True, "fixture"), 0)
+            frozen = root / "source/serve/training/loss_backward.py"
+            self.assertEqual(frozen.read_bytes(), (job.REPO / "serve/training/loss_backward.py").read_bytes())
+            code = "import serve.training.loss_backward as m; print(m.__file__)"
+            imported = subprocess.check_output([sys.executable, "-c", code], cwd=root / "source", text=True)
+            self.assertEqual(Path(imported.strip()), frozen)
+
     def test_recorded_guest_command_retains_normalization_with_host_limit_exemption(self):
         from serve.eval.guest import normalize
 

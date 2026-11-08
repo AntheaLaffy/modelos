@@ -598,3 +598,15 @@ disk inputs; a full disk build is required when appending the ELFs. No CPU/GPU
 job ran and no native derivative execution is claimed. Raw:
 `/workspaces/uefi/training-native-loss-r2.log` and
 `/workspaces/uefi/unit-training-native-loss-r2/result.json`.
+
+
+Native loss r3 passes build and the full CPU suite (Image `b10bf328`). GPU
+framework `172c3648` checks33,288 serving tokens; guest logs show the three
+loss programs, real readback and Gradient/MMU retirement. Host comparison
+then fails importing `serve.training.loss_backward`: native-only jobs omitted
+that collector from their frozen source. The native source closure now
+includes it even without stock training preparation, with a frozen-directory
+import regression check. Numerical comparison did not run, so native gradient
+qualification remains pending. Stock health passes. Raw:
+`/workspaces/modelos/jobs/uefi-training-native-loss-gpu-r3/done.json`,
+`modelos/eval-boot.log`; matching CPU job retained.
