@@ -2092,3 +2092,22 @@ kernels/decrementing dependencies; original work still uses7. Context prefix
 is250words within its existing256word buffer/page, no new Op/channel/object,
 no arithmetic/params/sourcegraph ordering changes. This removes reliance on
 source SKED residency; actual full model progress remains to be observed.
+
+
+While first-forward retry runs, load-driven placement path traced in retained
+production source: src/core/expert_cache.cpp ExpertCache::fill_slot675..693
+copies the existing packed host expert blob with cudaMemcpyAsync; no separate
+CPU->GPU quantization is required on that path. Actual source GPU cache is
+allocation311,25107103744bytes,12317 resident expert identities across48layers;
+this cache and CPU complement312 are intentionally excluded from the fresh
+7.77GB initializer. Thus later placement must own actual cache backing and
+its slot offsets, not mark GPU bits against an absent source arena. Slots
+are variable-sized (slot4372 offset8958028800 vs1260 offset2613760000), so
+never infer offset=slot*one global blobsize. Reuse production per-slot geometry,
+copy selected cold expert blobs as Moves, then publish slot table after fences.
+This is source-path investigation only; no load-driven GPU placement claimed.
+
+Latest unit-graph-prefetch-r1 PASS on current sharedtree; uefi's00cfa15c removes
+obsolete CPU-corruption negative-fixture blocking. R12build/CPU/GPU pending;
+no extra oracle/proof gates. Earlier6strictstream/CRC failures remain their
+historical receipts, not current unresolved unit failures.
