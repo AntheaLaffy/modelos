@@ -111,6 +111,18 @@ static u32 joint_context_prefix(u32 *p) {
 #undef JOINT_REG
  return at;
 }
+static void joint_progress(struct joint_owner *o,u64 began) {
+ struct mos_strata_instance *m=&o->instance;struct mos_strata_live_io *io=&m->binding.io;
+ struct m3_native_context n;u32 errors[4]={0};
+ if(!m3_gpu_native_context(&n)){
+  const u32 *p=role_va(n.error_physical);
+  for(unsigned k=0;k<4;k++)errors[k]=READ_ONCE(p[k]);
+ }
+ pr_info("ROLE_STRATA_JOINT_PROGRESS elapsed_ns=%llu instance=%u graph=%u window=%u served=%u cursor=%u cpu_ticket=%llu gpu_ticket=%llu seq=%u flag=%u a=%u b=%u model=%u native=%u expert_state=%u expert_cursor=%u arena_used=%llu notifier=%08x:%08x:%08x:%08x\n",
+  role_now_ns()-began,m->state,m->graph.state,m->graph.window.state,m->graph.window.served,m->graph.cursor,m->ticket,m->graph.ticket,
+  READ_ONCE(*io->seq),READ_ONCE(*io->flag),READ_ONCE(*io->a),READ_ONCE(*io->b),READ_ONCE(*(const u32 *)o->fences[0].cpu),
+  READ_ONCE(*o->submissions[0].release),m->experts.state,m->experts.cursor,o->arena_used,errors[0],errors[1],errors[2],errors[3]);
+}
 static int strata_joint_forward(struct mos_data_image *data,const void *raw,u64 raw_bytes) {
  struct joint_owner *o=joint_qualification;if(!o)return -EINVAL;int rc;const char *stage="controls";
 #define JOINT_CHECK(expr) do{rc=(expr);if(rc)goto failed;}while(0)
@@ -157,9 +169,11 @@ static int strata_joint_forward(struct mos_data_image *data,const void *raw,u64 
  int token=248045;binding.io.output[0]=-1;
  struct mos_strata_instance_step step={.submissions=o->submissions,.count=1,.fences=o->fences,.fence_count=1,.forward_fence=0};
  stage="forward";JOINT_CHECK(mos_strata_instance_start(&o->instance,&step,&token,1,0));
- u64 end=role_now_ns()+90000000000ULL;u32 served=~0U;
+ u64 began=role_now_ns(),end=began+90000000000ULL,report=began;u32 served=~0U,state=~0U;
  do{
   rc=mos_strata_instance_poll(&o->instance);
+  u32 current=o->instance.state|(o->instance.graph.state<<8)|(o->instance.graph.window.state<<16);
+  if(current!=state||role_now_ns()>=report){joint_progress(o,began);state=current;report=role_now_ns()+1000000000ULL;}
   if(o->instance.graph.window.served!=served){served=o->instance.graph.window.served;pr_info("ROLE_STRATA_JOINT_LAYER served=%u seq=%u flag=%u graph=%u cpu=%u\n",served,READ_ONCE(*binding.io.seq),READ_ONCE(*binding.io.flag),o->instance.graph.state,o->instance.graph.window.state);}
   if(!rc){if(role_now_ns()>=end){rc=-ETIMEDOUT;goto failed;}role_pause();}
  }while(!rc);

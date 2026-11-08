@@ -1823,3 +1823,15 @@ JSON_C_PREFIX was missing; no code failure, r3 restores prepared dependency
 prefix. No GPU arithmetic claim. Source grep in offload/image/core found no
 SHA implementation remnants. Joint-forward full build#44 now completed and
 core-joint-forward-cpu-r1 is running; GPU follows in same wrapper.
+
+Joint-forward CPU r1 PASS. GPU r1 FAIL native-context outer90s readiness
+timeout, zero completed CPU layers. Last log after input post shows graph0;
+that line is printed only when served changes, so it cannot locate the final
+stall. Actual device480247808B local+4MiBvalid+4MiBtexture storage initialized
+with116fencedCEcopies. Host peak81760256B, no OOM. Vendor10de and stockhealth
+PASS, framework cleaned its owned snapshot. New retry logs Instance/graph/
+window transitions and1s heartbeat, native/MODEL counters, CPU/GPU tickets,
+live handshake and channel error notifier. Source-pack framework readiness
+allows preparation before its full Step's independent90s deadline (180s);
+recognizes actual loader/joint errors immediately instead of timeout masking.
+Next actual retry remains full graph, no separate backing-only probe.

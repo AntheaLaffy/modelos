@@ -513,7 +513,9 @@ def replay(job, config, oracle_result, cold=False):
                 lock_held=True,
             ) as vm:
                 started = True
-                deadline = time.monotonic() + 90
+                # Source-pack readiness includes fresh multi-GiB Tensor loading
+                # before the joint model Step's own90s execution deadline.
+                deadline = time.monotonic() + (180 if pack else 90)
                 while True:
                     log = (root / "eval-boot.log").read_text(errors="replace")
                     ready = "SERVE_READY port=8000" if pack else "ROLE_NATIVE_COMPONENTS_READY full_step=0"
@@ -528,6 +530,11 @@ def replay(job, config, oracle_result, cold=False):
                             "ROLE_GPU_IMAGE_ERROR",
                             "M3_BOOT_END status=-",
                             "ROLE_OFFLOAD_SOURCE_ERROR",
+                            "ROLE_STRATA_JOINT_ERROR",
+                            "ROLE_STRATA_PROGRAM_IMAGE_ERROR",
+                            "ROLE_STRATA_DATA_IMAGE_ERROR",
+                            "ROLE_STRATA_CONTROL_IMAGE_ERROR",
+                            "ROLE_STRATA_GRAPH_FRAME_ERROR",
                         )
                     ):
                         raise RuntimeError("Native context replay fault: " + log[-4000:])
