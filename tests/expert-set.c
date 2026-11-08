@@ -11,7 +11,7 @@ static void *role_va(mos_u64 address){return (void *)(uintptr_t)address;}
 #include "serve/offload/expert-input.c"
 #include "serve/offload/expert-set.c"
 static struct {void *ram;mos_u64 bytes;} objects[16];
-static unsigned last,live,free_calls,free_error,location_error;
+static unsigned last,live,free_calls,free_error,location_error,allocation_error;
 static unsigned char disk[192],scratch[16];
 static bool reserved,resident,active;
 static int disk_error,post_error;
@@ -22,6 +22,7 @@ static void *context;
 int mos_role_ram_alloc(u32 kind,u64 bytes,u64 alignment,struct mos_object_id *out)
 {
  assert(kind==2&&bytes==48&&alignment==64&&last<16);
+ if(allocation_error)return -12;
  unsigned n=last++;objects[n].ram=aligned_alloc(64,64);assert(objects[n].ram);
  objects[n].bytes=bytes;memset(objects[n].ram,0xcc,64);
  *out=(struct mos_object_id){123,n+1,1};live++;return 0;
@@ -101,8 +102,13 @@ int main(void)
  assert(mos_expert_set_get(&a,1,0,&ap,&bytes,0)==-61);
  assert(mos_expert_set_clear(&a)==-16&&mos_expert_set_post(&a,0,&one,1)==-16&&!free_calls);
  assert(!mos_expert_set_put(&a)&&!mos_expert_set_put(&b));assert(mos_expert_set_put(&a)==-116);
- int selected[2]={0,1};unsigned before=reads;
- assert(!mos_expert_set_post(&a,0,selected,2));ready(&a);
+ /* Routing multiplicity is independent of admitted distinct-expert storage.
+  * A late invalid ID must leave the previous ready plan and owners intact. */
+ int selected[96];for(unsigned n=0;n<96;n++)selected[n]=n%2;
+ unsigned before=reads;selected[95]=2;
+ assert(mos_expert_set_post(&a,0,selected,96)==-22&&a.state==MOS_EXPERT_SET_READY&&live==3);
+ selected[95]=1;assert(!mos_expert_set_post(&a,0,selected,96));
+ memset(selected,0xff,sizeof(selected));ready(&a);
  assert(a.loads==2&&a.hits==2&&a.source_bytes==96&&a.allocated_bytes==96&&reads==before);
  one=1;assert(mos_expert_set_post(&b,0,&one,1)==-28&&b.state==MOS_EXPERT_SET_READY&&live==3);
  assert(!mos_expert_set_acquire(&b));assert(!mos_expert_set_get(&b,0,0,&bp,&bytes,0));expected(bp,1,0);assert(!mos_expert_set_put(&b));
@@ -111,7 +117,10 @@ int main(void)
  do{rc=mos_expert_set_clear(&b);}while(!rc);assert(rc==1&&!live);
  /* Allocation metadata survives a location failure and can retire exactly. */
  struct mos_expert_set c={0};struct mos_expert_entry ce[1]={0};one=0;
- assert(!mos_expert_set_bind(&c,images,1,ce,1,7));assert(!mos_expert_set_post(&c,0,&one,1));location_error=1;
+ assert(!mos_expert_set_bind(&c,images,1,ce,1,7));assert(!mos_expert_set_post(&c,0,&one,1));allocation_error=1;
+ unsigned frees=free_calls;assert(mos_expert_set_poll(&c)==-12&&!live&&!c.allocated_bytes);
+ do{rc=mos_expert_set_clear(&c);}while(!rc);assert(rc==1&&free_calls==frees);
+ allocation_error=0;assert(!mos_expert_set_post(&c,0,&one,1));location_error=1;
  assert(mos_expert_set_poll(&c)==-5&&ce[0].state==MOS_EXPERT_ENTRY_OWNED&&c.allocated_bytes==48&&live==1);
  location_error=0;do{rc=mos_expert_set_clear(&c);}while(!rc);assert(rc==1&&!live&&!c.allocated_bytes);
  assert(!mos_expert_set_post(&c,0,&one,1));disk_error=1;

@@ -26,22 +26,32 @@ EXPERT_SET_API int mos_expert_set_bind(struct mos_expert_set *s,const struct mos
 }
 EXPERT_SET_API int mos_expert_set_post(struct mos_expert_set *s,mos_u32 layer,const int *ids,mos_u32 count)
 {
- if(!s||!s->layer_count||layer>=s->layer_count||count>80||(!ids&&count))return -22;
+ if(!s||!s->layer_count||layer>=s->layer_count||(!ids&&count))return -22;
  if(s->borrowed||(s->state!=MOS_EXPERT_SET_IDLE&&s->state!=MOS_EXPERT_SET_READY))return -16;
- /* Plan in local metadata first; a capacity/route failure changes no cache
-  * state and cannot evict an object still referenced by an earlier graph. */
- mos_u32 unique[80],size=0,missing=0,free=0;
+ /* Validate the entire route before changing cache metadata. Duplicate IDs
+  * consume one admitted entry regardless of the number of routing rows. */
+ mos_u32 missing=0,free=0;
  for(mos_u32 n=0;n<count;n++){
   if(ids[n]<0||(mos_u32)ids[n]>=s->layers[layer].experts)return -22;
-  mos_u32 j=0;for(;j<size;j++)if(unique[j]==(mos_u32)ids[n])break;
-  if(j!=size)continue;
-  unique[size++]=ids[n];if(expert_set_find(s,layer,ids[n])==s->capacity)missing++;
+  mos_u32 j=0;for(;j<n;j++)if(ids[j]==ids[n])break;
+  if(j==n&&expert_set_find(s,layer,ids[n])==s->capacity)missing++;
  }
  for(mos_u32 n=0;n<s->capacity;n++)if(s->entries[n].state==MOS_EXPERT_ENTRY_EMPTY)free++;
  if(missing>free)return -28;
- memcpy(s->ids,unique,size*sizeof(mos_u32));s->count=size;s->cursor=0;s->active=0;
+ for(mos_u32 n=0;n<s->capacity;n++)s->entries[n].selected=0;
+ mos_u32 size=0;
+ for(mos_u32 n=0;n<count;n++){
+  mos_u32 at=expert_set_find(s,layer,ids[n]);
+  if(at==s->capacity){
+   for(at=0;s->entries[at].state!=MOS_EXPERT_ENTRY_EMPTY;at++);
+   s->entries[at]=(struct mos_expert_entry){.layer=layer,.expert=ids[n],.state=MOS_EXPERT_ENTRY_PLANNED};
+  }
+  if(!s->entries[at].selected)s->entries[at].selected=++size;
+ }
+ s->count=size;s->cursor=0;s->active=0;
  s->layer=layer;s->result=0;s->state=MOS_EXPERT_SET_LOADING;return 0;
 }
+
 EXPERT_SET_API int mos_expert_set_poll(struct mos_expert_set *s)
 {
  if(!s||!s->layer_count)return -22;
@@ -60,23 +70,21 @@ EXPERT_SET_API int mos_expert_set_poll(struct mos_expert_set *s)
   e->state=MOS_EXPERT_ENTRY_READY;s->loads++;s->source_bytes+=e->bytes;s->cursor++;s->active=0;return 0;
  }
  if(s->cursor==s->count){s->state=MOS_EXPERT_SET_READY;return 1;}
- mos_u32 expert=s->ids[s->cursor],at=expert_set_find(s,s->layer,expert);
- if(at!=s->capacity){
-  if(s->entries[at].state!=MOS_EXPERT_ENTRY_READY)return expert_set_fail(s,-5);
-  s->hits++;s->cursor++;return 0;
- }
- for(at=0;at<s->capacity;at++)if(s->entries[at].state==MOS_EXPERT_ENTRY_EMPTY)break;
- if(at==s->capacity)return expert_set_fail(s,-28);
+ mos_u32 at=0;
+ for(;at<s->capacity;at++)if(s->entries[at].selected==s->cursor+1)break;
+ if(at==s->capacity)return expert_set_fail(s,-5);
+ struct mos_expert_entry *e=s->entries+at;
+ if(e->state==MOS_EXPERT_ENTRY_READY){s->hits++;s->cursor++;return 0;}
+ if(e->state!=MOS_EXPERT_ENTRY_PLANNED)return expert_set_fail(s,-5);
  const struct mos_expert_layer *l=s->layers+s->layer;
  struct mos_object_id object;int rc=mos_role_ram_alloc(2,l->format->blob_bytes,64,&object);
  if(rc)return expert_set_fail(s,rc);
- struct mos_expert_entry *e=s->entries+at;
- *e=(struct mos_expert_entry){.object=object,.layer=s->layer,.expert=expert,.bytes=l->format->blob_bytes,.state=MOS_EXPERT_ENTRY_OWNED};
+ e->object=object;e->bytes=l->format->blob_bytes;e->state=MOS_EXPERT_ENTRY_OWNED;
  s->allocated_bytes+=e->bytes;
  mos_u64 physical,bytes;mos_u32 tier;
  if(mos_role_object_location(object,&physical,&bytes,&tier)||tier||bytes<l->format->blob_bytes)return expert_set_fail(s,-5);
  e->ram=role_va(physical);
- rc=mos_expert_input_start(&s->input,l->tensors,l->format,expert,s->slot,e->ram,e->bytes);
+ rc=mos_expert_input_start(&s->input,l->tensors,l->format,e->expert,s->slot,e->ram,e->bytes);
  if(rc)return expert_set_fail(s,rc);
  s->active=at+1;return 0;
 }
@@ -103,7 +111,9 @@ EXPERT_SET_API int mos_expert_set_clear(struct mos_expert_set *s)
  if(!s||!s->layer_count)return -22;
  if(s->borrowed||s->state==MOS_EXPERT_SET_LOADING||s->state==MOS_EXPERT_SET_QUARANTINED||s->active)return -16;
  for(mos_u32 n=0;n<s->capacity;n++)if(s->entries[n].state!=MOS_EXPERT_ENTRY_EMPTY){
-  int rc=mos_role_object_free(s->entries[n].object);if(rc)return rc;
+  if(s->entries[n].state!=MOS_EXPERT_ENTRY_PLANNED){
+   int rc=mos_role_object_free(s->entries[n].object);if(rc)return rc;
+  }
   s->allocated_bytes-=s->entries[n].bytes;s->entries[n]=(struct mos_expert_entry){0};return 0;
  }
  s->state=MOS_EXPERT_SET_IDLE;s->result=0;s->count=s->cursor=0;return 1;
