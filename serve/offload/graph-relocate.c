@@ -102,4 +102,27 @@ RELOC_API int mos_strata_graph_push(const struct mos_strata_qmd_source *s,mos_u3
  rc=reloc_push(s,count,va,input,bytes,0);if(rc)return rc;
  memcpy(output,input,bytes);return reloc_push(s,count,va,input,bytes,output);
 }
+
+/* The source's final compute REPORT_SEMAPHORE writes four words, including a
+ * timestamp. Rebind only that explicit native Op completion to a caller-owned
+ * 16-byte coherent extent. Do not confuse it with QMD/model completion words.
+ * Framing/QMD admission is separately performed by graph_push. */
+RELOC_API int mos_strata_graph_tail(const void *input,mos_u32 bytes,
+ mos_u64 source,mos_u32 value,mos_u64 target,void *output,mos_u64 capacity)
+{
+ if(!input||bytes<20||(bytes&3)||!source||(source&15)||source>=1ULL<<57||
+    !target||(target&15)||target>=(1ULL<<57)-15)return -22;
+ if(capacity<bytes)return -28;
+ if(!reloc_disjoint(input,bytes,output,bytes))return -22;
+ const unsigned char *tail=(const unsigned char *)input+bytes-20;
+ mos_u32 hi=reloc_read32(tail+4),lo=reloc_read32(tail+8),flags=reloc_read32(tail+16);
+ if(reloc_read32(tail)!=0x200426c0U || (hi&~0x1ffffffU) ||
+    (((mos_u64)hi<<32)|lo)!=source || reloc_read32(tail+12)!=value ||
+    (flags&11U))return -22;
+ memcpy(output,input,bytes);
+ unsigned char *to=(unsigned char *)output+bytes-20;
+ reloc_write32(to+4,target>>32);reloc_write32(to+8,target);
+ return 0;
+}
+
 #undef RELOC_API

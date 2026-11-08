@@ -50,6 +50,13 @@ int mos_strata_graph_qmds(const struct mos_strata_qmd_source *,mos_u32,
  mos_u64,void *,mos_u64);
 int mos_strata_graph_push(const struct mos_strata_qmd_source *,mos_u32,
  mos_u64,const void *,mos_u32,void *,mos_u64);
+/* After graph_push, bind the explicit final compute four-word native tail.
+ * Source/target16-byte intervals are real admitted mappings; retain the entire
+ * target (timestamp included) through the GPU fence. Payload/flags and every
+ * earlier word, including inline QMD/model releases, stay byte-identical.
+ * Invalid input leaves output untouched; no ownership or launch is implied. */
+int mos_strata_graph_tail(const void *,mos_u32,mos_u64 source,mos_u32 value,
+ mos_u64 target,void *,mos_u64);
 int mos_strata_graph_start(struct mos_strata_graph *,const struct mos_strata_graph_binding *);
 /* Bounded owner progress of BOTH the canonical native GPU port and CPU
  * parent/children.1 means all GPU tails AND all48 CPU windows have fenced.
