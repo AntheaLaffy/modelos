@@ -536,3 +536,12 @@ required live Verifier roles. The fixture now supplies18 bounded roles,
 48 layer plans and one consistent QSA context in its admitted synthetic bank.
 Production checks remain unchanged. Raw:
 `/workspaces/uefi/unit-training-loss-gradient-prepare-r1/result.json`.
+
+
+Loss-gradient preparation r2 passes the full unit suite, then stops before
+any CPU/GPU submission at the final kernel link: the intermediate core archive
+link discarded newly referenced `mos_strata_tokens_stage` and
+`mos_strata_commit_stage`. The canonical build now preserves those existing
+production staging entry points; their implementation is unchanged. Concurrent
+source changes mean no successful build revision is attributed to this failure.
+Raw: `/workspaces/uefi/training-loss-gradient-prepare-r2.log`.
