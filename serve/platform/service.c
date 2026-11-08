@@ -134,8 +134,6 @@ void __noreturn role_service(void) {
         role_panic("ROLE_OFFLOAD_SOURCE_ERROR %d\n", rc);
     if ((rc = role_strata_program_image_probe()))
         role_panic("ROLE_STRATA_PROGRAM_IMAGE_ERROR %d\n", rc);
-    if ((rc = role_strata_data_image_probe()))
-        role_panic("ROLE_STRATA_DATA_IMAGE_ERROR %d\n", rc);
     if ((rc = role_strata_control_image_probe()))
         role_panic("ROLE_STRATA_CONTROL_IMAGE_ERROR %d\n", rc);
     if ((rc = role_strata_graph_frame_probe()))

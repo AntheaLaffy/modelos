@@ -404,7 +404,7 @@ out:
     return rc;
 }
 int role_offload_source_prepare(void) {
-    return role_offload_source_probe(image_timing_adapter);
+    return role_has_gpu?role_gpu_image_wait():0;
 }
 
 /* Runtime model Image lifetime, independent of tokenizer/boot/fixture Images.
@@ -533,7 +533,6 @@ static int live_stage_image_probe(struct mos_data_image *instance,u64 root,u32 r
 
 #if defined(MOS_STRATA_LIVE_RESIDENCY) && MOS_STRATA_LIVE_RESIDENCY
 #include "../offload/model.h"
-static int strata_joint_engine(void);
 #endif
 #if defined(MOS_STRATA_DATA_BANKS) && MOS_STRATA_DATA_BANKS
 /* Activation metadata belongs to the Model's RAM object, including raw
@@ -624,14 +623,6 @@ STRATA_IMAGE_API int mos_strata_image_retire(void *activation) {
 }
 #undef STRATA_IMAGE_API
 #endif
-/* The existing boot driver calls the public engine Instance lifecycle. */
-int role_strata_data_image_probe(void) {
-#if defined(MOS_STRATA_LIVE_RESIDENCY) && MOS_STRATA_LIVE_RESIDENCY
- if(role_has_gpu&&image_timing_adapter)return strata_joint_engine();
-#endif
- return 0;
-}
-
 /* A control template is a driver-owned Tensor version, not model data. The
  * next graph must still stage actual tokens/positions and execute its own GPU
  * copies/CPU routing. This proves source bytes and PTE bindings only. */

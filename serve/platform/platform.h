@@ -100,7 +100,6 @@ int role_image_source_put(u32 slot);
 int role_image_source_release(u32 slot);
 int role_offload_source_prepare(void);
 int role_strata_program_image_probe(void);
-int role_strata_data_image_probe(void);
 int role_strata_control_image_probe(void);
 int role_strata_graph_frame_probe(void);
 int mos_native_model_input_present(void);

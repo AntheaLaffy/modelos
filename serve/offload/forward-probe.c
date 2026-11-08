@@ -826,8 +826,6 @@ FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  out[0]+=joint_device.headers.bytes+joint_device.samplers.bytes;
  out[0]+=o->expert_stage.bytes+o->expert_ram.bytes;
  out[1]=joint_device.local.bytes+joint_device.valid.bytes+o->expert_pool.bytes;out[2]=0;
- for(u32 n=0;n<ARRAY_SIZE(o->layers);n++)if(o->layers[n].format->blob_bytes>out[2])out[2]=o->layers[n].format->blob_bytes;
- out[2]=0;
 #if defined(MOS_MODEL_DESCRIPTION)
  out[2]+=offload_image_description.context*sizeof(mos_u32);
 #endif
@@ -841,83 +839,3 @@ FLASH_API struct mos_text_model *mos_strata_model_text(void *model) {
 #endif
 }
 #undef FLASH_API
-/* Existing same-image boot driver now exercises the public engine Instance
- * ABI. Its Request text/workspaces are owned separately from the model. */
-struct flash_driver {
- struct mos_text_model *text;u32 phase,token,final,emitted,event_bytes;
- int result;u32 wire[1024];char output[4096];
-};
-static int flash_driver_text_cpu(void *opaque,mos_u32 child) {
- struct flash_driver *d=opaque;int rc;if(child)return -EINVAL;
- if(d->phase==1) {
-  static const char body[]="{\"text\":\"hello world\",\"stream\":true,\"sampling_params\":{\"temperature\":0,\"max_new_tokens\":2,\"ignore_eos\":true}}";
-  rc=mos_text_model_http_open(d->text,body,sizeof(body)-1,d->wire,sizeof(d->wire));
-  d->result=rc<0?rc:0;return d->result;
- }
- rc=mos_text_model_http_event(d->text,d->wire[4],16,d->token,d->output,sizeof(d->output));
- if(rc>=0) {
-  d->event_bytes+=rc;d->emitted++;rc=0;
-  if(d->final) {
-   rc=mos_text_model_http_event(d->text,d->wire[4],17,0,d->output,sizeof(d->output));
-   if(rc>=0){d->event_bytes+=rc;mos_text_model_http_drop(d->text,d->wire[4]);rc=0;}
-  }
- }
- return d->result=rc;
-}
-static int flash_driver_text(struct flash_driver *d,u32 phase) {
- d->phase=phase;u64 ticket=0;int rc;
- do{rc=mos_offload_coordinator_post(flash_driver_text_cpu,d,&ticket);if(rc==-EBUSY&&!ticket)role_pause();}while(rc==-EBUSY&&!ticket);
- if(rc)return rc;
- do{rc=mos_offload_coordinator_poll(ticket);if(!rc)role_pause();}while(!rc);
- return rc==1?d->result:rc;
-}
-static int strata_joint_engine(void) {
- struct engine_instance *engine=NULL;int rc=mos_engine_image_post(2,&engine);const char *stage="activate";
- if(rc)goto failed;
- do{rc=mos_engine_image_poll(engine);if(!rc)role_pause();}while(!rc);if(rc!=1)goto failed;
- struct mos_object_id request_owner;rc=mos_role_ram_alloc(4,sizeof(struct flash_driver),64,&request_owner);if(rc)goto failed;
- struct flash_driver *d=mos_owner_ram_address(request_owner,sizeof(*d));if(!d){rc=-EINVAL;goto failed;}
- memset(d,0,sizeof(*d));d->text=mos_engine_instance_text(engine);
- stage="text-request";rc=flash_driver_text(d,1);if(rc)goto failed;
- u32 prompt=d->wire[5],budget=d->wire[6];
- if(!prompt||prompt>ARRAY_SIZE(d->wire)-7||!budget){rc=-EINVAL;goto failed;}
- pr_info("ROLE_STRATA_TEXT_REQUEST prompt_tokens=%u output_budget=%u engine_instance=1 model2_http=0\n",prompt,budget);
- struct mos_work work={.handle={.slot=0,.generation=1},.request=d->wire[4],.position=0,.token=d->wire[7],.count=prompt};
- stage="reserve";rc=mos_engine_instance_reserve_budget(engine,&work,d->wire+7,budget);if(rc)goto failed;
- u32 output=0;
- for(u32 position=0;position<prompt+budget-1;position++) {
-  work.position=position;work.token=output;
-  stage="submit";rc=mos_engine_instance_submit(engine,position<prompt?0:1,1,&work);if(rc)goto failed;
-  u64 began=role_now_ns(),report=began;
-  stage="forward";
-  do {
-   rc=mos_engine_instance_poll(engine,&output);
-   if(!rc) {
-    u64 now=role_now_ns();
-    if(now>=report) {
-     u64 stats[16];mos_engine_instance_profile(engine,2,stats);
-     pr_info("ROLE_STRATA_ENGINE_PROGRESS position=%u elapsed_ns=%llu steps=%llu seq=%llu flag=%llu model=%llu reset=%llu\n",
-      position,now-began,stats[0],stats[8],stats[9],stats[10],stats[14]);report=now+1000000000ULL;
-    }
-    if(now-began>=90000000000ULL){rc=-ETIMEDOUT;goto failed;}role_pause();
-   }
-  }while(!rc);
-  if(rc!=1)goto failed;
-  u64 stats[16];rc=mos_engine_instance_profile(engine,2,stats);if(rc)goto failed;
-  pr_info("ROLE_STRATA_JOINT_FORWARD_PASS input_token=%llu position=%u output_token=%u layers=%llu expert_loads=%llu expert_bytes=%llu actual_model_qmds=%llu engine_instance=1 exact_oracle=0 model2_http=0\n",
-   stats[6],position,output,stats[1],stats[2],stats[3],stats[4]);
-  if(position+1>=prompt) {
-   d->token=output;d->final=position+1==prompt+budget-1;
-   stage="text-event";rc=flash_driver_text(d,2);if(rc)goto failed;
-  }
- }
- stage="release";rc=mos_engine_instance_release(engine,&work);if(rc)goto failed;
- pr_info("ROLE_STRATA_TEXT_REQUEST_PASS generated_tokens=%u text_event_bytes=%u engine_instance=1 model2_http=0\n",d->emitted,d->event_bytes);
- stage="unload";
- do{rc=mos_engine_instance_unload(engine);if(rc==-EBUSY)role_pause();}while(rc==-EBUSY);
- if(rc)goto failed;
- return mos_role_object_free(request_owner);
-failed:
- pr_err("ROLE_STRATA_JOINT_ERROR stage=%s status=%d engine_objects_retained=1\n",stage,rc);
- return rc<0?rc:-EIO;
-}

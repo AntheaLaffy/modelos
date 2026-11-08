@@ -208,7 +208,7 @@ if strata_data_report and Path(strata_data_report["source_catalog"]).resolve() !
     + str(REPO / "serve/offload/expert-set.c")
     + '"\n'
     + '#include "'
-    + str(REPO / "serve/offload/source-probe.c")
+    + str(REPO / "serve/offload/source.c")
     + '"\n'
     + '#include "'
     + str(REPO / "serve/offload/data-input.c")
