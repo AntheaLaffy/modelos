@@ -201,11 +201,17 @@ for n in json.load(open(pathlib.Path(sys.argv[1])/'inventory.json'))['launches']
             8,
         )
         .unwrap();
-        let unsplit=matches!(f[0],"4"|"16") && f[1]=="1024" && f[2]=="2048";
-        let down=f[0]=="16" && f[1]=="1024" && f[2]=="3072";
-        if unsplit || down {
-            assert_eq!(role.name(),if down {"gemm_unsplit_down"} else {"gemm_unsplit_output"},"{line}");
-            assert_eq!(splits,1);assert!(!serial);
+        let measured=if matches!(f[0],"4"|"16") {
+            match (f[1],f[2]) {
+                ("4096","1024")=>Some("gemm_unsplit_qkv"),
+                ("6144","1024")=>Some("gemm_unsplit_gate_up"),
+                ("1024","2048")=>Some("gemm_unsplit_output"),
+                ("1024","3072") if f[0]=="16"=>Some("gemm_unsplit_down"),
+                _=>None,
+            }
+        } else {None};
+        if let Some(name)=measured {
+            assert_eq!(role.name(),name,"{line}");assert_eq!(splits,1);assert!(!serial);
         } else {
             assert_eq!(role.name(), f[3], "{line}");
             assert_eq!(splits.to_string(), f[4], "{line}");

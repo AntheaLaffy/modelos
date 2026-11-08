@@ -953,3 +953,15 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-unsplit-native-512-1-B1`: 5.610323 ms [5.519111,6.270051], five full HTTP/SSE requests, all 5 streams exact; versus before 5.967772 ms (-5.99%, disjoint ranges=False); captured 5.031843 ms; raw `/workspaces/modelos/jobs/perfaudit-unsplit-native-pair-perf-20261107-r1/client-done.json`.
 
 - `perfaudit-20261107-unsplit-native-1024-1-B1`: 10.005636 ms [9.894630,10.357722], five full HTTP/SSE requests, all 5 streams exact; versus before 9.987065 ms (+0.19%, disjoint ranges=False); captured 9.104856 ms; raw `/workspaces/modelos/jobs/perfaudit-unsplit-native-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-remaining-matrix-r3-B4-qkv`: fastest 6.406857 us [6.344000,6.489143], canonical 7.973714 us [7.946286,8.026286], all 458752 BF16 elements exact, five CUDA graph samples; native model gate pending for QKV/gate-up, head unchanged; raw `/workspaces/modelos/jobs/perfaudit-remaining-matrix-gpu-20261107-r3/native-cuda/data/linear-check/unsplit-candidates.json`.
+
+- `perfaudit-20261107-remaining-matrix-r3-B4-gate_up`: fastest 8.744000 us [8.699429,8.826286], canonical 9.683428 us [9.582857,9.712000], all 688128 BF16 elements exact, five CUDA graph samples; native model gate pending for QKV/gate-up, head unchanged; raw `/workspaces/modelos/jobs/perfaudit-remaining-matrix-gpu-20261107-r3/native-cuda/data/linear-check/unsplit-candidates.json`.
+
+- `perfaudit-20261107-remaining-matrix-r3-B4-head`: fastest 187.199995 us [186.655998,189.760000], canonical 189.408004 us [188.160002,192.000002], all 607744 BF16 elements exact, five CUDA graph samples; native model gate pending for QKV/gate-up, head unchanged; raw `/workspaces/modelos/jobs/perfaudit-remaining-matrix-gpu-20261107-r3/native-cuda/data/linear-check/unsplit-candidates.json`.
+
+- `perfaudit-20261107-remaining-matrix-r3-B16-qkv`: fastest 6.344000 us [6.294857,6.489143], canonical 7.820572 us [7.747429,7.849143], all 1835008 BF16 elements exact, five CUDA graph samples; native model gate pending for QKV/gate-up, head unchanged; raw `/workspaces/modelos/jobs/perfaudit-remaining-matrix-gpu-20261107-r3/native-cuda/data/linear-check/unsplit-candidates.json`.
+
+- `perfaudit-20261107-remaining-matrix-r3-B16-gate_up`: fastest 8.798857 us [8.764571,8.858286], canonical 9.473143 us [9.448000,9.625143], all 2752512 BF16 elements exact, five CUDA graph samples; native model gate pending for QKV/gate-up, head unchanged; raw `/workspaces/modelos/jobs/perfaudit-remaining-matrix-gpu-20261107-r3/native-cuda/data/linear-check/unsplit-candidates.json`.
+
+- `perfaudit-20261107-remaining-matrix-r3-B16-head`: fastest 189.408004 us [188.544005,194.399998], canonical 191.903993 us [191.456005,195.104003], all 2430976 BF16 elements exact, five CUDA graph samples; native model gate pending for QKV/gate-up, head unchanged; raw `/workspaces/modelos/jobs/perfaudit-remaining-matrix-gpu-20261107-r3/native-cuda/data/linear-check/unsplit-candidates.json`.

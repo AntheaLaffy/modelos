@@ -674,8 +674,32 @@ fn unsplit_linears_bind_the_measured_static_shape_abi() {
         }).unwrap();
         assert_eq!(output,28);assert_eq!(down,if rows==16 {28} else {0});
     }
-    let mut m=modelos_gpu_native::unsplit::Matrix {rows:16,inner:3072,
+    let mut m=modelos_gpu_native::unsplit::Matrix {rows:16,columns:1024,inner:3072,
         input:0x10000000,weight:0x20000000,output:0x30000000};
     assert!(m.build().is_ok());m.output=m.input;assert!(m.build().is_err());
     m.output=0x30000000;m.rows=4;assert!(m.build().is_err());
+}
+
+#[test]
+fn unsplit_qkv_and_gate_up_preserve_live_outputs_and_geometry() {
+    for rows in [4,16] {
+        let f=forward(rows,rows,8);let last:Vec<_>=(0..rows).collect();
+        let (mut qkv,mut gate)=(0,0);
+        f.build(&last,|op| {
+            if let Op::Kernel(k)=op {
+                if matches!(k.role,Role::UnsplitQkv|Role::UnsplitGateUp) {
+                    let q=k.role==Role::UnsplitQkv;
+                    if q {qkv+=1;} else {gate+=1;}
+                    assert_eq!(k.grid,if q {[128,1,1]} else {[96,1,1]});
+                    assert_eq!(k.block,[128,1,1]);assert_eq!(k.shared,if q {24576} else {20480});
+                    assert_eq!(k.parameters.len(),48);assert_eq!(word(k.parameters,24),rows);
+                    assert_eq!(wide(k.parameters,0),f.hidden);
+                    assert_eq!(wide(k.parameters,16),if q {f.qkv} else {f.gate_up});
+                    assert!(k.parameters[28..].iter().all(|x|*x==0));
+                }
+            }
+            Ok(())
+        }).unwrap();
+        assert_eq!((qkv,gate),(28,28));
+    }
 }

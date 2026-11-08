@@ -178,5 +178,5 @@ fn immutable_entry_template_matches_fresh_elf_binding_byte_for_byte() {
         compare(&data[offset..offset + bytes], f[3]);
         count += 1;
     }
-    assert!(count == 28 || count == 29 || count == 31);
+    assert!(count == 28 || count == 29 || count == 31 || count == 33);
 }

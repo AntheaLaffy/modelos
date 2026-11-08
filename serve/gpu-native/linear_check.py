@@ -52,6 +52,11 @@ ROLES = (
     "gemm_t64x256_k32",
     "gemm_unsplit_output",
     "gemm_unsplit_down",
+    "loss_partial",
+    "loss_reduce",
+    "loss_gradient",
+    "gemm_unsplit_qkv",
+    "gemm_unsplit_gate_up",
     "fi_ragged16",
     "fi_ragged64",
     "fi_ragged128",
@@ -62,9 +67,9 @@ ROLES = (
     "fi_reduce",
     "fi_merge",
 )
-LINEAR_ROLES = {2, *range(15, 28), 30, 31, 32}
+LINEAR_ROLES = {2, *range(15, 28), 30, 31, 32, 36, 37}
 REDUCTION_ROLES = {10}
-STAGING_BYTES = 6*1024*1024 + 16*(1024+2048+3072)*2
+STAGING_BYTES = 12*1024*1024 + 16*(1024+2048+3072+4096+6144)*2
 ROWS = (1, 3, 4, 5, 16, 32, 64, 65, 128, 129, 325, 387, 513, 1024, 2048, 4096, 8192)
 LINEARS = (
     ("qkv", 4096, 1024),
@@ -352,13 +357,17 @@ def linear_ops(library, kind, m, x, weight, output, partial, counters, zero):
     # the tiny zero placeholder; none of those unselected Ops is executed.
     if m in (4,16):
         staging_weight = zero
-        f.hidden = staging_weight + 6*1024*1024
+        f.hidden = staging_weight + 12*1024*1024
         f.attention = f.hidden + m*1024*2
         f.activation = f.attention + m*2048*2
+        f.qkv = f.activation + m*3072*2
+        f.gate_up = f.qkv + m*4096*2
     for layer in f.layers:
         for name, _ in Layer._fields_:
             setattr(layer, name, weight)
         if m in (4,16):
+            layer.qkv = weight if kind == 0 else staging_weight
+            layer.gate_up = weight if kind == 2 else staging_weight
             layer.output = weight if kind == 1 else staging_weight
             layer.down = weight if kind == 3 else staging_weight
     if kind == 0:

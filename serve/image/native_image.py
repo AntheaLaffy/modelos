@@ -104,6 +104,11 @@ def layout(weights, programs):
         if not set(precision).issubset(names):
             raise ValueError("Unsplit Image requires output and down programs")
         expected_programs.update(precision)
+    unsplit_more = {"gemm_unsplit_qkv":"unsplit", "gemm_unsplit_gate_up":"unsplit"}
+    if set(unsplit_more).intersection(names):
+        if not set(unsplit_more).issubset(names):
+            raise ValueError("Unsplit Image requires qkv and gate/up programs")
+        expected_programs.update(unsplit_more)
     lora = {"lora_add_q", "lora_add_v"}
     if lora.intersection(names):
         if not lora.issubset(names):

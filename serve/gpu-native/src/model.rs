@@ -52,6 +52,8 @@ pub enum Role {
     LossPartial,
     LossReduce,
     LossGradient,
+    UnsplitQkv,
+    UnsplitGateUp,
 }
 impl Role {
     pub fn name(self) -> &'static str {
@@ -92,6 +94,8 @@ impl Role {
             Self::LossPartial => "loss_partial",
             Self::LossReduce => "loss_reduce",
             Self::LossGradient => "loss_gradient",
+            Self::UnsplitQkv => "gemm_unsplit_qkv",
+            Self::UnsplitGateUp => "gemm_unsplit_gate_up",
         }
     }
 }
@@ -394,6 +398,8 @@ pub fn linear_recipe(m: u32, n: u32, k: u32, down_hint: u32) -> Result<(Role, u3
     if m == 1 {
         return Ok((Gemv, 1, false));
     }
+    if matches!(m,4|16) && kind==0 {return Ok((UnsplitQkv,1,false));}
+    if matches!(m,4|16) && kind==2 {return Ok((UnsplitGateUp,1,false));}
     if matches!(m,4|16) && kind==1 {return Ok((UnsplitOutput,1,false));}
     if m==16 && kind==3 {return Ok((UnsplitDown,1,false));}
     if m <= 16 {
@@ -520,9 +526,9 @@ fn gemm(
     sink: &mut impl FnMut(Op<'_>) -> Result<()>,
 ) -> Result<()> {
     let (role, splits, serial) = linear_recipe(rows, n, k, down_hint)?;
-    if matches!(role,Role::UnsplitOutput|Role::UnsplitDown) {
-        let l=crate::unsplit::Matrix {rows,inner:k,input,weight,output}.build()?;
-        emit(role,&l.parameters,l.grid,[128,1,1],crate::unsplit::SHARED,sink)?;
+    if matches!(role,Role::UnsplitOutput|Role::UnsplitDown|Role::UnsplitQkv|Role::UnsplitGateUp) {
+        let l=crate::unsplit::Matrix {rows,columns:n,inner:k,input,weight,output}.build()?;
+        emit(role,&l.parameters,l.grid,[128,1,1],l.shared,sink)?;
         return Ok(());
     }
     if role == Role::Gemv {
