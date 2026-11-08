@@ -2887,3 +2887,36 @@ except BlockingIOError:sys.exit(7)
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SourceExtentReaderReview(unittest.TestCase):
+    def test_source_file_reads_cross_real_disk_extents_and_sparse_ranges(self):
+        from serve.image.extents import ExtentReader
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'capture').mkdir()
+            pack = root / 'pack.raw'
+            pack.write_bytes(b'ABCD' + bytes(508) + b'WXYZ' + bytes(508))
+            catalog = root / 'catalog.json'
+            catalog.write_text(json.dumps({'files': {'/shard.gguf': {
+                'bytes': 10, 'extents': [
+                    {'offset': 0, 'bytes': 4, 'sector': 0},
+                    {'offset': 4, 'bytes': 2, 'sector': (1 << 64) - 1},
+                    {'offset': 6, 'bytes': 4, 'sector': 1},
+                ]}}}))
+            (root / 'capture/native-plan.json').write_text(json.dumps({
+                'file_extents': str(catalog), 'files': {'7': {'path': '/model/shard.gguf'}}}))
+            with ExtentReader(root, pack) as source:
+                self.assertEqual(source.file_read(7, 2, 7), b'CD\0\0WXY')
+                self.assertEqual(source.file_read(7, 10, 0), b'')
+                with self.assertRaises(ValueError):
+                    source.file_read(7, 9, 2)
+                with self.assertRaises(ValueError):
+                    source.file_read(7, -1, 1)
+            pack.write_bytes(b'ABCD')
+            with self.assertRaises(ValueError):
+                ExtentReader(root, pack)
