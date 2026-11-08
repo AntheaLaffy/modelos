@@ -17,6 +17,14 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_perf_worker_bootstrap_from_foreign_cwd(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = str(Path(perf.__file__).resolve())
+            command = [sys.executable, '-I', '-c',
+                       'import runpy,sys; runpy.run_path(sys.argv[1])', script]
+            imported = subprocess.run(command, cwd=folder, capture_output=True, text=True)
+            self.assertEqual(imported.returncode, 0, imported.stderr)
+
     def test_profile_layouts_keep_overlaps_and_unmeasured_fields(self):
         from serve.eval.counters import decode
 

@@ -3,13 +3,13 @@
 import json
 import os
 from pathlib import Path
-from tools.paths import paths
 import subprocess
 import sys
 import time
 import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.paths import paths
 from serve.eval.guest import launch, client_affinity, vendor, STOP
 from serve.eval.result import save
 from serve.eval.artifacts import verify
