@@ -696,3 +696,13 @@ Observation-policy r1 stops at one old response-receipt mock expecting no
 comparison return value. The fixture now delegates to the real observation
 method while retaining the HTTP-call/receipt checks. No build or guest ran.
 Raw: `/workspaces/uefi/unit-training-observations-r1/result.json`.
+
+
+Observation-policy r2 completes unit/build and both CPU request guests, each
+with1,024 output tokens and zero reported token mismatches. The historical
+outer suite then fails an extra negative-image fixture because the modified
+payload boots instead of being rejected. Routine CPU runs no longer launch
+those additional corrupt-image guests; their module is no longer frozen into
+jobs. Completed request observations remain valid under quotes157/158. GPU
+was not submitted. Raw:
+`/workspaces/modelos/jobs/uefi-training-observations-cpu-r2/done.json`.

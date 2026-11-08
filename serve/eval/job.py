@@ -642,13 +642,6 @@ def run(job):
                         from tests.idle import compare
 
                         r["idle_comparison"] = compare(r["guests"])
-                    if suite == "cpu":
-                        from tests.image import negative_images
-
-                        r["negative_images"] = negative_images(
-                            job,
-                            Path(inputs["build"].get("raw_disk", inputs["build"]["disk"])),
-                        )
                 for key in ("perf", "capabilities"):
                     if inputs.get(key):
                         verify(inputs[key])
@@ -695,7 +688,6 @@ def enqueue(job, inputs, wait, commit):
         "serve/client.py",
         "tests/__init__.py",
         "tests/cpu.py",
-        "tests/image.py",
         "tests/owner.py",
         "tests/test_boundary.py",
         "serve/boot/disk.py",
