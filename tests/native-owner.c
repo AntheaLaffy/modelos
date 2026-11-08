@@ -652,7 +652,7 @@ static void parking_states(void) {
         *o=(struct source_object){.id={.namespace=1,.slot=i,.generation=1},
             .physical=(uintptr_t)malloc(bytes),.bytes=bytes,.va=0x6900000000+(u64)i*0x10000,
             .map=77+i,.tier=1,.allocated=true,.mapped=true};
-        assert(o->physical);
+        assert(o->physical);bind_object_group(o);
         for(unsigned j=0;j<bytes;j++)((u8 *)role_va(o->physical))[j]=j*13+i;
     }
     model->move_guard=(struct source_object){.physical=(uintptr_t)malloc(5*4096),.bytes=5*4096,.va=0x6800000000,.allocated=true,.mapped=true};
