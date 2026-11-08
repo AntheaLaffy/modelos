@@ -2228,3 +2228,17 @@ and frees alltextregions afterCPUfence. No token/reference/streamformat gate.
 This is ring0component/tokenflow, NOT networkHTTPmodel2. New fixedprompt
 just drives actual provider buildingblocks; actual128/128HTTP stillpending.
 Hardware qualification awaits build/CPU/GPU with inputsr3.
+
+R19 GPU-r15 FULLSUITE PASS dc1e42e4: sameFlashInstance248045->846->198,
+two actual1948QMD/48CPUlayer Steps andretirement. Host81465344B.
+R20 build56 +CPU-r13PASS dfccbedd; GPU-r16 FULLSUITE PASS cc92510e:
+actualmodel-ownedtokenizer19997320B vocab248320, metadata+linear/table
+1082130752B RAMobjects, hello-worldprompt[14556,1814], outputs[271,9419]
+after3actual48layerforwards. Generated2tokens and371productiontexteventbytes,
+terminal/drop/CPUfencedtextretirement andallmodelobjectretirementPASS.
+Host81870848B. OneleadingpromptStep predicted11, discardedwhileconsuming
+remainingprompt. No numericaloracle used, noFlashnetworkHTTP/performanceclaim.
+Allfirstforward/reusableowner/model-ownedtext prerequisites nowhardwarePASS.
+Next move exactsameconstructor/Step/retirement into provider callableby
+core engineInstance and actualregistrykey2/sharedHTTPperModeltext. Exclusive
+devicechannel must be returned betweenSteps, reacquired/rebound beforeeach.
