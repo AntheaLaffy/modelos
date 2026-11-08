@@ -17,6 +17,10 @@ class HealthSetupError(RuntimeError):
     """The health guest could not be prepared; no GPU verdict was observed."""
 
 
+class HealthFailure(RuntimeError):
+    """The stock guest reached CUDA and observed a failure or stopped responding."""
+
+
 BASE = paths["jobs"]
 ROOT = paths["stock_root"]
 INIT = paths["stock_init"]
@@ -110,14 +114,26 @@ def health(job, *, recovery=False):
     script = f"""set -eu
 export LD_LIBRARY_PATH={libs}/nvidia/cu13/lib:{libs}/torch/lib:/usr/lib
 {paths['venvs']}/perf-sglang/bin/python - <<'PY'
-import torch,json
+import json
 from pathlib import Path
-a=torch.full((32,32),2.,device='cuda');b=torch.full((32,32),3.,device='cuda');c=a@b
-torch.cuda.synchronize();assert torch.equal(c.cpu(),torch.full((32,32),192.))
 witness=Path('{root}/health.json')
-partial=witness.with_name(witness.name+'.next')
-partial.write_text(json.dumps({{'pass_':True}}))
-partial.replace(witness)
+def report(**value):
+    partial=witness.with_name(witness.name+'.next')
+    partial.write_text(json.dumps(value))
+    partial.replace(witness)
+try:
+    import torch
+except Exception as error:
+    report(pass_=False,stage='setup',error=repr(error))
+    raise
+Path('{root}/cuda-started').write_text('stock CUDA operation entered\n')
+try:
+    a=torch.full((32,32),2.,device='cuda');b=torch.full((32,32),3.,device='cuda');c=a@b
+    torch.cuda.synchronize();assert torch.equal(c.cpu(),torch.full((32,32),192.))
+except Exception as error:
+    report(pass_=False,stage='cuda',error=repr(error))
+    raise
+report(pass_=True,stage='cuda')
 PY
 """
     try:
@@ -138,9 +154,16 @@ PY
             deadline = time.monotonic() + 90
             while not (root / "health.json").exists():
                 if vm.poll() is not None or time.monotonic() > deadline:
-                    raise RuntimeError("Stock CUDA health failed")
+                    detail = "Stock health guest exited or timed out; see " + str(root / "eval-boot.log")
+                    if (root / "cuda-started").exists():
+                        raise HealthFailure(detail)
+                    raise HealthSetupError("No CUDA operation was reached. " + detail)
                 time.sleep(0.1)
     result = json.loads((root / "health.json").read_text())
+    if result.get("stage") == "setup":
+        raise HealthSetupError("Stock health Python setup failed: " + str(result.get("error")))
+    if not result.get("pass_"):
+        raise HealthFailure("Stock CUDA operation failed: " + str(result.get("error")))
     # QEMU has exited. These per-job initrds contain the same large driver files;
     # keep the small health witness and regenerate the initrd if needed again.
     if result.get("pass_") and root.resolve().is_relative_to(BASE):

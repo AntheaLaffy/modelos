@@ -594,19 +594,27 @@ def run(job):
                         r["guests"].append(row)
                         if code or not row["pass_"]:
                             if not side.startswith("cpu") and row.get("vendor_after") != "0xffff":
-                                from serve.eval.health import health, HealthSetupError
+                                from serve.eval.health import health, HealthSetupError, HealthFailure
 
                                 try:
                                     r["health"] = health(job)
                                 except HealthSetupError as error:
                                     r["health_not_run"] = str(error)
-                                except Exception as error:
+                                except HealthFailure as error:
                                     r["health_error"] = repr(error)
                                     STOP.write_text(
                                         "ModelOS stock CUDA health failed; last guest "
                                         + str(root)
                                         + "\n"
                                     )
+                                except Exception as error:
+                                    r["health_error"] = repr(error)
+                                try:
+                                    r["health_vendor_after"] = hex(vendor())
+                                    if r["health_vendor_after"] == "0xffff":
+                                        STOP.write_text("Stock health real vendor ffff; last guest " + str(root) + "\n")
+                                except OSError as error:
+                                    r["health_vendor_error"] = repr(error)
                             raise RuntimeError(row.get("error", "guest failed"))
                         if row.get("vendor_after") == "0xffff":
                             raise RuntimeError("Real vendor ffff")

@@ -2422,6 +2422,54 @@ except BlockingIOError:sys.exit(7)
                     witness.assert_called_once()
                     self.assertFalse(marker.exists())
 
+    def test_job_health_setup_errors_do_not_block_the_gpu_queue(self):
+        scenarios = [
+            (health.HealthSetupError("driver inputs unavailable"), 0x10DE, False),
+            (ModuleNotFoundError("health script dependency"), 0x10DE, False),
+            (health.HealthFailure("CUDA operation failed"), 0x10DE, True),
+            (RuntimeError("health witness unreadable"), 0xFFFF, True),
+        ]
+        for error, device, blocked in scenarios:
+            with self.subTest(error=error, vendor=device), tempfile.TemporaryDirectory() as temp:
+                base = Path(temp)
+                root = base / "job"
+                root.mkdir()
+                for name in ("disk", "oracle.json", "libmodelos_gate.so", "loadgen", "bzImage"):
+                    (root / name).write_bytes(b"input")
+                (root / "inputs.json").write_text(json.dumps(dict(
+                    suite="gpu", boundary="host controller failure classification",
+                    build=dict(disk=str(root / "disk")),
+                )))
+                marker = base / "recovery"
+
+                class Child:
+                    def __init__(self, command):
+                        guest = Path(command[command.index("guest") + 1])
+                        guest.mkdir()
+                        self.code = int(guest.name != "cpu")
+                        (guest / "done.json").write_text(json.dumps(dict(
+                            pass_=not self.code, vendor_after="0x10de", error="workload failed")))
+                    def __enter__(self):
+                        return self
+                    def __exit__(self, *args):
+                        return False
+                    def wait(self):
+                        return self.code
+
+                with (
+                    patch.object(job, "BASE", base),
+                    patch.object(job, "STOP", marker),
+                    patch.object(job, "record", side_effect=lambda *a, **k: dict(pass_=False, **k)),
+                    patch.object(job.subprocess, "Popen", side_effect=Child),
+                    patch.object(job, "vendor", return_value=device),
+                    patch.object(health, "health", side_effect=error),
+                ):
+                    self.assertEqual(job.run(root), 1)
+                row = json.loads((root / "done.json").read_text())
+                self.assertEqual(marker.exists(), blocked)
+                self.assertIn("health_not_run" if isinstance(error, health.HealthSetupError) else "health_error", row)
+                self.assertIn("workload failed", row["error"])
+
     def test_native_protocol(self):
         def stream(reason="length", coalesced=False, done=True, changed=False, ahead=False, extra_terminal=False):
             rows = []
