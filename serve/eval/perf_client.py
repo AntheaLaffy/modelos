@@ -314,26 +314,24 @@ try:
         if engine != "modelos":
             raise ValueError("Component counters require the ModelOS owner")
         result["component_profiles"] = []
-        batches = cfg.get("component_batches", [1, 64])
-        if (not isinstance(batches, list) or not batches or
-            any(type(b) is not int or not 1 <= b <= 64 for b in batches) or
-            len(set(batches)) != len(batches)):
-            raise ValueError("Invalid diagnostic batch list")
+        diagnostic_shapes = cfg.get("component_shapes", [
+            ["128/128",batch] for batch in cfg.get("component_batches",[1,64])
+        ])
         for gpu_path in paths:
             select_path(gpu_path)
-            for batch in batches:
-                group = [c for c in pools["128/128"] if c.get("batch", batch) == batch][:batch]
-                if len(group) != batch:
-                    raise ValueError("Missing diagnostic batch-specific corpus")
+            for shape,batch in diagnostic_shapes:
+                input_len,output_len=map(int,shape.split("/"))
+                tag=f"B{batch}" if shape=="128/128" else f"{input_len}-{output_len}-B{batch}"
+                group = [c for c in pools[shape] if c.get("batch", batch) == batch][:batch]
                 expected = [dict(c, **c["references"][engine]) for c in group]
                 # Qualify and warm this provider/shape before resetting clocks.
                 # This request is excluded from every latency population.
                 warm, warm_outputs = measure(
-                    base, expected, 128, 128, job / "component-warmup-harness.jsonl",
-                    f"component-warmup-{gpu_path}-B{batch}", **options,
+                    base, expected, input_len, output_len, job / "component-warmup-harness.jsonl",
+                    f"component-warmup-{gpu_path}-{tag}", **options,
                 )
                 warm_ok = warm["complete_streams"] == batch
-                save(job / f"component-warmup-{gpu_path}-B{batch}.json",
+                save(job / f"component-warmup-{gpu_path}-{tag}.json",
                      dict(gpu_path=gpu_path, batch=batch, qualified=warm_ok,
                           actual_ids=warm_outputs, expected_ids=[c["output_ids"] for c in expected],
                           boundary="untimed shape qualification/warmup, excluded from latency populations"))
@@ -347,10 +345,10 @@ try:
                 measured, outputs = measure(
                     base,
                     expected,
-                    128,
-                    128,
+                    input_len,
+                    output_len,
                     job / "component-harness.jsonl",
-                    f"component-{gpu_path}-B{batch}",
+                    f"component-{gpu_path}-{tag}",
                     **options,
                 )
                 with opener.open(base + "/modelos_stats", timeout=10) as reply:
@@ -359,17 +357,17 @@ try:
                 row = dict(
                     gpu_path=gpu_path,
                     batch=batch,
-                    shape="128/128",
-                    decode_steps=127,
+                    shape=shape,
+                    decode_steps=output_len-1,
                     qualified=qualified,
                     stats=stats,
-                    boundary="untimed diagnostic after exact shape warmup; native v6 retains warm preparation except one detailed Step and first counted build; decode-only counters; emit nested in compose; device interval includes semaphore/memory/copies, poll overlaps device",
+                    boundary="untimed diagnostic after shape warmup; native v7 counts prefill and decode, v6/captured v4 count decode only; one detailed Step then counted rebuild and warm preparation; emit nested in compose; device interval includes semaphore/memory/copies, poll overlaps device",
                     actual_ids=outputs,
                     expected_ids=[c["output_ids"] for c in expected],
                     actual_texts=measured["output_texts"],
                     expected_texts=[c["output_text"] for c in expected],
                 )
-                save(job / f"component-{gpu_path}-B{batch}.json", row)
+                save(job / f"component-{gpu_path}-{tag}.json", row)
                 result["component_profiles"].append(row)
     result["closed_exact_qualified"] = all(r["exact_streams"] == r["batch"] for r in result["closed_loops"])
     result["qualified"] = all(r["gate_policy"]["pass_"] for r in result["closed_loops"]) and all(

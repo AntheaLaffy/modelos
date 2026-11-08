@@ -1083,7 +1083,7 @@ static int source_prefill_quantum(struct source_instance *model,u32 requested,u3
     model->quantum=min_t(u32,requested,SOURCE_ROWS/count);return model->quantum;
 }
 static int source_submit(struct source_instance *model,u32 phase,u32 count,const struct mos_work *w) {
-    u64 begin=model->profiling && phase==1?role_now_ns():0;
+    u64 begin=model->profiling?role_now_ns():0;
     if(!model->live || model->retained || model->placement_queued || model->step_queued)return -EBUSY;
     model->profile_step=false;
     if(!w || !count || count>64 || phase>1 || (!phase && !model->quantum))return -EINVAL;

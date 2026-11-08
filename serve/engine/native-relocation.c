@@ -17,7 +17,10 @@ static const char *source_moving_name(unsigned index) {
     return index<5?data[index]:(index-5<SOURCE_PROGRAM_ROLES?source_roles[index-5]:"assertfail");
 }
 static int source_compute_post(struct source_instance *model) {
-    model->profile_step=model->profiling && model->forward.phase==1;
+    model->profile_step=model->profiling;
+    /* v7 counts prefill as well as decode, so one-token requests expose their
+     * real Step costs. Unprofiled requests retain the existing path. */
+    if(model->profiling)model->times[0]=7;
     /* One detailed Step per reset; hundreds of extra SYS releases on every
      * Step would perturb the device interval used to explain the gap. The
      * remaining Steps retain only the existing final timestamp release. */
