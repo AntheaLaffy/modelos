@@ -2652,3 +2652,10 @@ provider48/512/80storagefacts; bindingreadsImageexperts. SourceLayerbinding
 readsexpertaxisfromTensorcatalog andusesactualfirst/lastentryvalidation;
 u32descriptorwidth/typedsourceextentchecksremain. Legacybootprobesother
 literalsanddispatchtop-k/tokenaritystilltoseparate/migrate.
+
+R34 build64/CPU-r26 PASS at8d61988a. SoleGPU-r29 snapshotisfixed and
+queued; fullFlash/Qwen128pair+coldpark/restore/unload. Itsbinary predates
+42d6/17ce/5307/1374/f9bb Imagecapacitycleanup; donotattributeGPUresultto
+thosechanges. Three cleanupunits PASS94; providerfollowupunit/buildnext.
+Freshsamecore/build build-only pipeline proceedswhileGPUqueued/running;
+CPU/GPUfornewcleanupwillbesubmittedonlyafterconsumingR29result.
