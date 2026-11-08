@@ -5,6 +5,7 @@
 #include "instance.h"
 #include "model.h"
 #include "../memory/move.h"
+#include "../memory/policy.h"
 #include "../core/core.h"
 #include "../cpu-text/bridge.h"
 void get_random_bytes(void *,size_t);
@@ -40,6 +41,7 @@ struct joint_owner {
  u32 expert_slots,placement_phase,placement_entry,placement_slot,placement_work;
  int placement_error;
  struct mos_move_op placement_move;struct mos_move_item placement_items[2];
+ const struct mos_policy_hooks *policy;
  u64 arena_used,qb,channel_lease,window_lease;
  u32 trace_qmd[64],trace_count;
  u64 context_ticket,step_began,context_began;
@@ -181,6 +183,12 @@ static int expert_placement_cpu(void *opaque,mos_u32 child) {
  return o->placement_error=mos_strata_tier_slots(&o->instance.tier,
   o->instance.binding.io.gpu_slots,o->instance.binding.io.slot_bytes);
 }
+static int expert_policy_candidate(const void *context,mos_mem_u32 index,mos_mem_u64 *key) {
+ const struct joint_owner *o=context;const struct mos_expert_entry *entry=o->entries+index;
+ if(entry->state!=MOS_EXPERT_ENTRY_READY)return 0;
+ *key=(u64)entry->layer*o->instance.binding.image->experts+entry->expert;return 1;
+}
+static const struct mos_policy_hooks joint_policy={.plan=mos_policy_recency_plan};
 /* CPU staging and real CE copies share the same owner ports as the graph.
  * The channel/frame, source Expert and both mappings remain owned on errors.
  * GPU residency is published only after every copy's observed release. */
@@ -189,23 +197,13 @@ static int expert_placement_poll(struct joint_owner *o) {
  if(!o->expert_slots)return 1;
  switch(o->placement_phase) {
  case 0: {
-  u32 candidate=o->instance.experts.capacity,chosen=0;u64 gain=0;
-  u32 cold_slots[ARRAY_SIZE(o->layers)];u64 cold_ages[ARRAY_SIZE(o->layers)];
-  for(u32 l=0;l<ARRAY_SIZE(o->layers);l++){cold_slots[l]=o->expert_slots;cold_ages[l]=~0ULL;}
-  for(u32 k=0;k<o->expert_slots;k++) {
-   u32 l=o->expert_layers[k],old=o->expert_keys[k];u64 age=old?o->residency[old-1].last_used:0;
-   if(cold_slots[l]==o->expert_slots||age<cold_ages[l]){cold_slots[l]=k;cold_ages[l]=age;}
-  }
-  for(u32 n=0;n<o->instance.experts.capacity;n++) {
-   const struct mos_expert_entry *entry=o->entries+n;if(entry->state!=MOS_EXPERT_ENTRY_READY)continue;
-   u32 key=entry->layer*o->instance.binding.image->experts+entry->expert;
-   const struct mos_strata_residency *r=o->residency+key;if(r->flags&MOS_STRATA_GPU)continue;
-   u32 slot=cold_slots[entry->layer];u64 cold=cold_ages[entry->layer];
-   if(slot<o->expert_slots&&r->last_used>cold&&r->last_used-cold>gain) {
-    gain=r->last_used-cold;candidate=n;chosen=slot;o->placement_key=key;
-   }
-  }
-  if(candidate==o->instance.experts.capacity){o->placement_phase=5;return 0;}
+  struct mos_policy_row rows[ARRAY_SIZE(o->layers)];struct mos_policy_move move;
+  struct mos_policy_view view={.group=&o->instance.tier.group,.slot_keys=o->expert_keys,
+   .slot_rows=o->expert_layers,.slot_count=o->expert_slots,.candidate_count=o->instance.experts.capacity,
+   .context=o,.candidate=expert_policy_candidate};
+  rc=o->policy->plan(o,&view,~0ULL,rows,ARRAY_SIZE(rows),&move);if(rc<0)return rc;
+  if(!rc){o->placement_phase=5;return 0;}
+  u32 candidate=move.candidate,chosen=move.slot;o->placement_key=move.key;
   o->placement_entry=candidate;o->placement_slot=chosen;
   struct mos_group *group=&o->instance.tier.group;
   u32 old=o->expert_keys[chosen],count=1;
@@ -284,7 +282,7 @@ static int joint_native_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
 static int joint_program_start(struct joint_owner **out) {
  struct mos_object_id id;u64 bytes=ALIGN(sizeof(struct joint_owner),4096);
  int rc=mos_role_ram_alloc(4,bytes,4096,&id);if(rc)return rc;
- struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,sizeof(*o));o->id=id;*out=o;
+ struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,sizeof(*o));o->id=id;o->policy=&joint_policy;*out=o;
  u32 slot;rc=role_image_source_find(7,&slot);if(rc)return rc;
  rc=mos_program_image_start(&o->programs,&strata_program_source,slot,o->program_banks,ARRAY_SIZE(o->program_banks),o->program_maps,ARRAY_SIZE(o->program_maps));if(rc)return rc;
  return 0;

@@ -2,6 +2,9 @@
 #include <assert.h>
 #include "serve/memory/placement.h"
 #include "serve/memory/move.h"
+#include "serve/memory/policy.h"
+static int candidate(const void *p,mos_mem_u32 n,mos_mem_u64 *key)
+{const mos_mem_u32 *keys=p;*key=keys[n];return 1;}
 int main(void)
 {
  const struct mos_group_image routed={.name="routed",.rows=2,.members=3,.stride=4096,.variants=~0U};
@@ -42,5 +45,14 @@ int main(void)
  assert(mos_move_finish(&op,-5)==-5&&b[1].gpu_va==0x70000&&b[1].epoch==1);
  items[1]=items[0];
  assert(mos_move_begin(&op,items,2)==-16&&!a[1].moving&&!op.active);
+ a[0]=(struct mos_residency){.flags=MOS_MEMORY_GPU,.gpu_va=0x80000,.slot=0,.last_used=1,.bytes=4096};
+ a[1]=(struct mos_residency){.flags=MOS_MEMORY_RAM,.last_used=9,.bytes=4096};
+ a[4]=(struct mos_residency){.flags=MOS_MEMORY_RAM,.last_used=100,.bytes=4096};
+ const mos_mem_u32 keys[]={1,4},slot_keys[]={1},slot_rows[]={0};
+ struct mos_policy_view view={&ga,slot_keys,slot_rows,1,2,keys,candidate};
+ struct mos_policy_row rows[2];struct mos_policy_move move;
+ assert(mos_policy_recency_plan(0,&view,8192,rows,2,&move)==1&&move.key==1&&move.slot==0);
+ assert(mos_policy_recency_plan(0,&view,4096,rows,2,&move)==0);
+ a[1].readers=1;assert(mos_policy_recency_plan(0,&view,8192,rows,2,&move)==0);
  return 0;
 }
