@@ -2183,3 +2183,12 @@ andexpert component receipts, inheritedchannel/chain/DMA reference checks
 to observations under quotes157/158; no new gate. Suite repair reruns once
 against existing canonical build. Next implement reusable Flash provider,
 retained per-Instance objects/controls, fullrequest token flow/realtext owner.
+
+Next reusable-forward step: rebuild private QMD dependencies/native tails only
+after prior MODEL+native+CPU fences; keep actual Instance/Tensors/KV/programs/
+PLEhistory across two consecutive autoregressive positions. Existing same-image
+probe now feeds first actual output as next input, no cold model reset/standin.
+Frame reconstruction factored for later HTTPprovider use. Hardware continuation
+pending; firsttoken r11 proof remains independent. Suite r12 was preparationFAIL
+before anyGPU: wrapper omitted existing toolsPATH; its unit omitted JSON_C_PREFIX.
+R17 restores both existing env values and runs unit-r2/GPU-r13. No host failure.

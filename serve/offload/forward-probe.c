@@ -155,6 +155,8 @@ static u32 joint_context_prefix(struct joint_owner *o,u32 *p) {
 /* Observe the first dependent chain in the actual graph, without changing
  * any arithmetic, dependency, existing release, or acceptance condition. */
 static void joint_trace_prepare(struct joint_owner *o) {
+ o->trace_count=0;
+ memset((u8 *)o->frame.cpu+o->frame.bytes-4096+2048,0,sizeof(o->trace_qmd));
  u32 *work=(void *)((u8 *)o->frame.cpu+o->qb+4096);
  if(work[0]!=0x206220c6U)return;
  u64 root=(((u64)(work[1]&0x1ff)<<32)|work[2])<<8;
@@ -176,6 +178,21 @@ static void joint_trace_prepare(struct joint_owner *o) {
   index=(next-o->frame.va)/512;
  }
  pr_info("ROLE_STRATA_JOINT_TRACE_BIND nodes=%u one_word_sys_reports=1 diagnostic_only=1\n",o->trace_count);
+}
+/* Rebuild only after the prior MODEL, native tail and CPU window fences.
+ * The GPU mutates dependency state in QMDs; a Request's next Step receives
+ * fresh descriptors while its Tensor, KV, programs and PLE history stay owned. */
+static int joint_frame_prepare(struct joint_owner *o) {
+ const struct mos_strata_frame_source *source=&strata_graph_decode_source;
+ u64 signal=o->frame.va+o->frame.bytes-4096;u8 *cpu=o->frame.cpu,*release=cpu+o->frame.bytes-4096;
+ struct mos_strata_frame_target target={.qmds=cpu,.commands=cpu+o->qb+4096,.releases=release+64,.qmd_va=o->frame.va,.command_va=o->frame.va+o->qb+4096,.release_va=signal+64,
+  .qmd_bytes=o->qb,.command_bytes=49152-4096,.release_bytes=256,.channel=&o->channel,.submissions=o->submissions,.capacity=ARRAY_SIZE(o->submissions)};
+ if(ARRAY_SIZE(strata_graph_decode_counters)!=1)return -EINVAL;
+ struct mos_strata_counter_binding counter=strata_graph_decode_counters[0];counter.target=signal+1024;
+ int rc=mos_strata_frame_prepare_counters(source,&target,&counter,1);if(rc)return rc;
+ joint_trace_prepare(o);
+ o->fences[0]=strata_graph_decode_fences[0];o->fences[0].cpu=release+1024;
+ return 0;
 }
 static void joint_progress(struct joint_owner *o,u64 began) {
  struct mos_strata_instance *m=&o->instance;struct mos_strata_live_io *io=&m->binding.io;
@@ -231,14 +248,7 @@ static int strata_joint_forward(struct mos_data_image *data,const void *raw,u64 
  if(strata_graph_context.local_window>=strata_graph_context.shared_window){rc=-EINVAL;goto failed;}
  JOINT_CHECK(mos_role_gpu_va_acquire_at(strata_graph_context.local_window,strata_graph_context.shared_window-strata_graph_context.local_window+(1ULL<<32),&o->window_lease));
  u64 signal=o->frame.va+o->frame.bytes-4096;u8 *cpu=o->frame.cpu,*release=cpu+o->frame.bytes-4096;
- struct mos_strata_frame_target target={.qmds=cpu,.commands=cpu+o->qb+4096,.releases=release+64,.qmd_va=o->frame.va,.command_va=o->frame.va+o->qb+4096,.release_va=signal+64,
-  .qmd_bytes=o->qb,.command_bytes=49152-4096,.release_bytes=256,.channel=&o->channel,.submissions=o->submissions,.capacity=ARRAY_SIZE(o->submissions)};
- struct mos_strata_counter_binding counters[MOS_STRATA_GRAPH_COUNTERS_MAX];
- if(ARRAY_SIZE(strata_graph_decode_counters)!=1){rc=-EINVAL;goto failed;}
- counters[0]=strata_graph_decode_counters[0];counters[0].target=signal+1024;
- JOINT_CHECK(mos_strata_frame_prepare_counters(source,&target,counters,1));
- joint_trace_prepare(o);
- o->fences[0]=strata_graph_decode_fences[0];o->fences[0].cpu=release+1024;
+ JOINT_CHECK(joint_frame_prepare(o));
  u32 prefix[256],prefix_words=joint_context_prefix(o,prefix);if(prefix_words*4>4096){rc=-E2BIG;goto failed;}
  /* Configuration is a separate device Op in its own page-aligned span.
   * Its final SYS flush/fence must complete before any model publication.
@@ -269,9 +279,14 @@ static int strata_joint_forward(struct mos_data_image *data,const void *raw,u64 
   role_pause();
  }while(1);
  pr_info("ROLE_STRATA_JOINT_CONTEXT_PASS ticket=%llu elapsed_ns=%llu separate_op=1 before_model_publication=1\n",context_ticket,role_now_ns()-context_began);
- int token=248045;binding.io.output[0]=-1;
+ int token=248045;
+ /* Exercise the same live Instance across consecutive autoregressive Steps.
+  * These are actual generated tokens, not repeated cold first-token probes. */
+ for(u32 position=0;position<2;position++) {
+  if(position)JOINT_CHECK(joint_frame_prepare(o));
+  binding.io.output[0]=-1;
  struct mos_strata_instance_step step={.submissions=o->submissions,.count=1,.fences=o->fences,.fence_count=1,.forward_fence=0};
- stage="forward";JOINT_CHECK(mos_strata_instance_start(&o->instance,&step,&token,1,0));
+ stage="forward";JOINT_CHECK(mos_strata_instance_start(&o->instance,&step,&token,1,position));
  u64 began=role_now_ns(),end=began+90000000000ULL,report=began;u32 served=~0U,state=~0U;
  do{
   rc=mos_strata_instance_poll(&o->instance);
@@ -282,9 +297,11 @@ static int strata_joint_forward(struct mos_data_image *data,const void *raw,u64 
  }while(!rc);
  if(rc!=1)goto failed;
  int output=READ_ONCE(binding.io.output[0]);if(output<0){rc=-EILSEQ;goto failed;}
- pr_info("ROLE_STRATA_JOINT_FORWARD_PASS input_token=%u position=0 output_token=%u layers=%u expert_loads=%llu expert_bytes=%llu live_graph_steps=1 native_graphs=1 actual_model_qmds=%u exact_oracle=0 model2_http=0\n",
-  token,output,o->instance.graph.window.served,o->instance.experts.loads,o->instance.experts.source_bytes,source->qmd_count);
- stage="retire";JOINT_CHECK(mos_strata_instance_retire_step(&o->instance));JOINT_CHECK(mos_strata_instance_close(&o->instance));
+ pr_info("ROLE_STRATA_JOINT_FORWARD_PASS input_token=%u position=%u output_token=%u layers=%u expert_loads=%llu expert_bytes=%llu live_graph_steps=1 native_graphs=1 actual_model_qmds=%u exact_oracle=0 model2_http=0\n",
+  token,position,output,o->instance.graph.window.served,o->instance.experts.loads,o->instance.experts.source_bytes,source->qmd_count);
+  JOINT_CHECK(mos_strata_instance_retire_step(&o->instance));token=output;
+ }
+ stage="retire";JOINT_CHECK(mos_strata_instance_close(&o->instance));
  do{rc=mos_strata_instance_poll(&o->instance);if(!rc)role_pause();}while(!rc);if(rc!=1)goto failed;
  JOINT_CHECK(mos_offload_stop());JOINT_CHECK(m3_native_channel_release(o->channel_lease,mos_native_put(&o->channel)));o->channel_lease=0;
  JOINT_CHECK(mos_role_gpu_va_release(o->window_lease));o->window_lease=0;JOINT_CHECK(joint_object_retire(&o->frame));
