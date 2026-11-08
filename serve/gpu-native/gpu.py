@@ -113,32 +113,31 @@ def freeze_context(config, storage):
         )
     ]
     expected = struct.pack("<36Q", *raw)
-    count, preceding = (0, None)
+    count = 0
     with plan.open("rb") as stream:
+        extent = os.fstat(stream.fileno()).st_size
         while header := stream.read(24):
             if len(header) != 24:
                 raise ValueError("Truncated native replay operation")
             kind, size, address, value = struct.unpack("<IIQQ", header)
-            if size > 32 << 20:
-                raise ValueError("Unbounded native replay operation")
-            data = stream.read(size)
-            if len(data) != size:
+            if size > extent - stream.tell():
                 raise ValueError("Truncated native replay data")
             if kind == 30:
-                if count or preceding != 27 or address or value or data != expected:
-                    raise ValueError("Unpaired or misplaced native context record")
+                if count or address or value or size != len(expected) or stream.read(size) != expected:
+                    raise ValueError("Unpaired native context record")
                 count += 1
             else:
-                if preceding == 30 and kind != 28:
-                    raise ValueError("Native context does not precede handoff")
-            preceding = kind
+                # Root/domain/ownership records are emitted by the compiler;
+                # their adjacency is not part of the context ABI. Unneeded
+                # payloads are skipped without an allocation or a size policy.
+                stream.seek(size, os.SEEK_CUR)
     if count != 1:
         raise ValueError("Native replay changed admitted operations")
     disk = Path(meta["disk"]).resolve()
     if (
         not disk.is_file()
     ):
-        raise ValueError("Require an intact hash-named native context disk")
+        raise ValueError("Missing native context disk")
     model = meta.get("model")
     paired = config.get("paired_control", False)
     if type(paired) is not bool or paired and model is None:
