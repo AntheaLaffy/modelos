@@ -236,11 +236,11 @@ def live_roles(model, aliases):
     if len(shapes) != 1 or not contexts:
         raise ValueError('Ambiguous live QSA shape')
     shape = next(iter(shapes));max_t = roles['tok']['bytes']//4
-    top_k = roles['ids']['bytes']//(max_t*4)
     if (not 0 < max_t <= 8 or roles['tok']['bytes'] != max_t*4 or
             roles['step']['bytes'] != max_t*4*4 or roles['pos']['bytes'] != max_t*(shape[0]+shape[1]+shape[4])*4 or
             roles['commit']['bytes'] < (2+max_t)*4):
         raise ValueError('Live token/position/commit role geometry differs')
+    top_k = roles['ids']['bytes']//(max_t*4)
     lines = ['#define MOS_STRATA_LIVE_MAX_T %dU' % max_t,
              '#define MOS_IMAGE_EXPERT_CAPACITY %dU' % (roles['ids']['bytes']//4),
              '#define MOS_IMAGE_ROUTE_TOP_K %dU' % top_k,
@@ -255,7 +255,7 @@ def live_roles(model, aliases):
     plans={tuple(p['info'][4:16]+p['info'][17:]) for p in bindings}
     if len(plans)!=1:raise ValueError('Live CPU plan requires distinct per-layer descriptors')
     plan=next(iter(plans));cap,staging_cap=plan[10],plan[9]
-    if cap>roles['ids']['bytes']//4 or staging_cap<=0 or staging_cap>64 or plan[11] not in (1,2):
+    if staging_cap<=0 or staging_cap>64 or plan[11] not in (1,2):
         raise ValueError('Unsupported live CPU plan geometry')
     sizes=(16,(cap+1)*4,cap*4,cap*4,cap*8,cap*8,(cap+1)*4,staging_cap*8)
     for va,size in zip(plan[:8],sizes):

@@ -2700,3 +2700,9 @@ Providerstorage/memoryestimate useactualImage arrays. Buildproducerlayer
 coverage derivesfromcapturebindings, not48. RemainingCPU/PLEarity/facts
 stillpending; no genericarchitectureacceptanceclaim. R31binarypredates
 thisroutingmetadatachange; newunit/build/CPU/GPUchecksrequiredafterpush.
+
+RoutinghosttesttwoImages nowdifferinwidth10vs2 aswellas48x512vs3x7,
+assertingactualInstancewidth arrivesatCPUdispatch/inputplanning. Producer
+noarbitrarycomparisonbetweenplanallocatedcapacity andIDTensorcapacity;
+actualplanarrayviewextents stillvalidated andruntimechecksroutecount fits
+planstorage. Positive tokenextentvalidatedbeforetopKdivision.

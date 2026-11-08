@@ -30,7 +30,7 @@ void mos_strata_dispatch_destroy(struct mos_strata_dispatch *d){assert(d);destro
 int mos_strata_dispatch_run(struct mos_strata_dispatch *d,mos_u32 layer,const float *x,const int *ids,mos_u32 rows,mos_u32 top,float *out,struct mos_strata_dispatch_plan *plan)
 {
  struct mos_strata_tier_instance *t=(void *)d;const void *blob=NULL;
- assert(t->backing==active&&layer==active->graph.window.served&&x&&ids&&rows==1&&top==10&&out);
+ assert(t->backing==active&&layer==active->graph.window.served&&x&&ids&&rows==1&&top==active->binding.io.top_k&&out);
  assert(active->experts.borrowed&&cpu_ticket);
  assert(!t->ram(t->backing,layer*t->image->experts,0,16,&blob)&&blob);
  plan->publish(plan->owner);plan->fetch_complete(plan->owner);computes++;return 0;
@@ -38,7 +38,7 @@ int mos_strata_dispatch_run(struct mos_strata_dispatch *d,mos_u32 layer,const fl
 int mos_expert_set_bind(struct mos_expert_set *e,const struct mos_expert_layer *l,mos_u32 n,struct mos_expert_entry *b,mos_u32 c,mos_u32 s)
 {*e=(struct mos_expert_set){.layers=l,.entries=b,.layer_count=n,.capacity=c,.slot=s};return 0;}
 int mos_expert_set_post(struct mos_expert_set *e,mos_u32 l,const int *ids,mos_u32 n)
-{assert(!e->borrowed&&n==10&&ids);e->layer=l;e->state=MOS_EXPERT_SET_LOADING;return 0;}
+{assert(!e->borrowed&&n==active->binding.io.top_k&&ids);e->layer=l;e->state=MOS_EXPERT_SET_LOADING;return 0;}
 int mos_expert_set_poll(struct mos_expert_set *e){e->state=MOS_EXPERT_SET_READY;return 1;}
 int mos_expert_set_acquire(struct mos_expert_set *e){assert(!e->borrowed);e->borrowed=1;return 0;}
 int mos_expert_set_get(const struct mos_expert_set *e,mos_u32 l,mos_u32 id,const void **p,mos_u64 *n,struct mos_object_id *o)
@@ -71,7 +71,7 @@ static struct mos_strata_instance_binding binding(struct fixture *f)
  struct mos_strata_tier_image *image=images+(f==&second);
  static struct mos_expert_layer layers[48];static struct mos_source_object ple;
  return (struct mos_strata_instance_binding){.image=image,.residency=f->residency,.residency_bytes=sizeof(f->residency),.layers=layers,.entries=f->entries,.entry_count=10,.selected=f->selected,.selected_capacity=10,.ple_source=&ple,
- .io={.tokens=&f->tok,.steps=&f->step,.positions=&f->pos,.commit=&f->commit,.output=&f->out,.ids=f->ids,.gpu_slots=f->slots,.input=&f->input,.cpu_output=&f->output,.ple=f->ple,.seq=f->words,.flag=f->words+1,.a=f->words+2,.b=f->words+3,.shape={[6]=4},.slot_bytes=sizeof(f->slots),.ple_bytes=sizeof(f->ple),.max_tokens=1,.top_k=10},
+ .io={.tokens=&f->tok,.steps=&f->step,.positions=&f->pos,.commit=&f->commit,.output=&f->out,.ids=f->ids,.gpu_slots=f->slots,.input=&f->input,.cpu_output=&f->output,.ple=f->ple,.seq=f->words,.flag=f->words+1,.a=f->words+2,.b=f->words+3,.shape={[6]=4},.slot_bytes=sizeof(f->slots),.ple_bytes=sizeof(f->ple),.max_tokens=1,.top_k=f==&second?2:10},
  .plan={.counts=f->plan,.start=f->plan,.dst=f->plan,.tok=f->plan,.ptr=(void *)f->plan,.ptr2=(void *)f->plan,.start2=f->plan,.dst2=(void *)f->plan,.staging=4096,.cache_base=8192,.cache_blob=16,.staging_cap=2,.cap=10,.pcie_mode=2},
  .ops={f,allocate,release,now,fatal,NULL,tasks,2}};
 }
