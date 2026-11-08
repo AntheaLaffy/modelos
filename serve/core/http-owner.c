@@ -11,11 +11,12 @@ void get_random_bytes(void *, size_t);
 #define OWNER_CONNECTIONS MOS_NET_SLOTS
 #define OWNER_REQUESTS 128
 #define OWNER_BATCH 64
-#define OWNER_PROMPT 1024
 #define HEAD_BYTES (16U << 10)
 #define BODY_BYTES (128U << 10)
 #define EVENT_BYTES (64U << 10)
-#define WIRE_WORDS (4 + OWNER_BATCH * (3 + OWNER_PROMPT))
+/* Encoded token storage follows the admitted HTTP body capacity. Model
+ * context limits belong to its Image; no per-request prompt limit lives here. */
+#define WIRE_WORDS (4 + OWNER_BATCH * 3 + BODY_BYTES)
 #define RAW_EVENTS 129
 struct raw_event {
     u32 op, value;
@@ -604,7 +605,7 @@ static int finish_body(unsigned index, int bytes) {
         if (at + 3 > (unsigned)bytes / 4)
             return -EINVAL;
         unsigned id = wire[at], tokens = wire[at + 1];
-        if (!id || id > OWNER_REQUESTS || !tokens || tokens > OWNER_PROMPT ||
+        if (!id || id > OWNER_REQUESTS || !tokens ||
             tokens > (unsigned)bytes / 4 - at - 3 || request_slot(c->instance,c->session,id))
             return -EINVAL;
         c->ids[j] = id;
