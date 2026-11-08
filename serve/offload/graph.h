@@ -59,6 +59,30 @@ int mos_strata_graph_push(const struct mos_strata_qmd_source *,mos_u32,
  * Invalid input leaves output untouched; no ownership or launch is implied. */
 int mos_strata_graph_tail(const void *,mos_u32,mos_u64 source,mos_u32 value,
  mos_u64 target,void *,mos_u64);
+/* Immutable actual work publications; driver setup/channel adoption is a
+ * separate typed binding. Only a caller with all source data/program/control
+ * objects bound may execute the resulting submissions. */
+struct mos_strata_push_source {
+ const void *push;mos_u64 completion;mos_u32 bytes,value;
+};
+struct mos_strata_frame_source {
+ const struct mos_strata_qmd_source *qmds;
+ const struct mos_strata_push_source *publications;
+ mos_u32 qmd_count,count;
+};
+struct mos_strata_frame_target {
+ void *qmds,*commands,*releases;
+ mos_u64 qmd_va,command_va,release_va;
+ mos_u64 qmd_bytes,command_bytes,release_bytes;
+ struct mos_native_channel *channel;
+ struct mos_strata_graph_submission *submissions;mos_u32 capacity;
+};
+/* Prepare caller/Instance-owned coherent staging. All CPU/GPU used ranges
+ * must be disjoint, mapped and held through the final graph fence. A failure
+ * leaves all outputs unchanged. This does not acquire a channel, publish work,
+ * initialize model counters/inputs or establish the source context bindings. */
+int mos_strata_frame_prepare(const struct mos_strata_frame_source *,
+ const struct mos_strata_frame_target *);
 int mos_strata_graph_start(struct mos_strata_graph *,const struct mos_strata_graph_binding *);
 /* Bounded owner progress of BOTH the canonical native GPU port and CPU
  * parent/children.1 means all GPU tails AND all48 CPU windows have fenced.

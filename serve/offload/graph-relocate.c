@@ -110,21 +110,78 @@ RELOC_API int mos_strata_graph_push(const struct mos_strata_qmd_source *s,mos_u3
  * FIFO tail before the model graph finishes. graph_poll separately joins all
  * independent MODEL fences and CPU windows; this tail is never a retirement
  * fence for their operands. Framing/QMD admission is by graph_push. */
-RELOC_API int mos_strata_graph_tail(const void *input,mos_u32 bytes,
- mos_u64 source,mos_u32 value,mos_u64 target,void *output,mos_u64 capacity)
+static int graph_tail_source(const void *input,mos_u32 bytes,mos_u64 source,
+ mos_u32 value,mos_u64 target)
 {
  if(!input||bytes<20||(bytes&3)||!source||(source&15)||source>=1ULL<<57||
     !target||(target&15)||target>=(1ULL<<57)-15)return -22;
- if(capacity<bytes)return -28;
- if(!reloc_disjoint(input,bytes,output,bytes))return -22;
  const unsigned char *tail=(const unsigned char *)input+bytes-20;
  mos_u32 hi=reloc_read32(tail+4),lo=reloc_read32(tail+8),flags=reloc_read32(tail+16);
  if(reloc_read32(tail)!=0x200426c0U || (hi&~0x1ffffffU) ||
     (((mos_u64)hi<<32)|lo)!=source || reloc_read32(tail+12)!=value ||
     (flags&~4U))return -22;
+ return 0;
+}
+RELOC_API int mos_strata_graph_tail(const void *input,mos_u32 bytes,
+ mos_u64 source,mos_u32 value,mos_u64 target,void *output,mos_u64 capacity)
+{
+ if(capacity<bytes)return -28;
+ if(!reloc_disjoint(input,bytes,output,bytes))return -22;
+ int rc=graph_tail_source(input,bytes,source,value,target);if(rc)return rc;
  memcpy(output,input,bytes);
  unsigned char *to=(unsigned char *)output+bytes-20;
  reloc_write32(to+4,target>>32);reloc_write32(to+8,target);
+ return 0;
+}
+static int frame_gpu_range(mos_u64 va,mos_u64 bytes,mos_u64 alignment)
+{return va&&bytes&&!(va&(alignment-1))&&va<1ULL<<40&&bytes<=(1ULL<<40)-va;}
+static int frame_gpu_disjoint(mos_u64 a,mos_u64 an,mos_u64 b,mos_u64 bn)
+{return a+an<=b||b+bn<=a;}
+RELOC_API int mos_strata_frame_prepare(const struct mos_strata_frame_source *s,
+ const struct mos_strata_frame_target *t)
+{
+ if(!s||!t||!s->count||!s->publications||!t->channel||!t->submissions||t->capacity<s->count)return -22;
+ int rc=reloc_sources(s->qmds,s->qmd_count,t->qmd_va);if(rc)return rc;
+ mos_u64 qb=(mos_u64)s->qmd_count*512,rb=(mos_u64)s->count*16,cb=0;
+ for(mos_u32 n=0;n<s->count;n++) {
+  const struct mos_strata_push_source *p=&s->publications[n];
+  if(!p->push||p->bytes<20||(p->bytes&3)||p->bytes/4>=1U<<21)return -22;
+  cb+=p->bytes;
+ }
+ if(qb>t->qmd_bytes||cb>t->command_bytes||rb>t->release_bytes)return -28;
+ if(!frame_gpu_range(t->qmd_va,qb,256)||!frame_gpu_range(t->command_va,cb,4)||
+    !frame_gpu_range(t->release_va,rb,16)||!frame_gpu_disjoint(t->qmd_va,qb,t->command_va,cb)||
+    !frame_gpu_disjoint(t->qmd_va,qb,t->release_va,rb)||!frame_gpu_disjoint(t->command_va,cb,t->release_va,rb)||
+    ((unsigned long)t->qmds&7)||((unsigned long)t->commands&3)||((unsigned long)t->releases&15)||
+    ((unsigned long)t->submissions&7))return -22;
+ const void *outputs[]={t->qmds,t->commands,t->releases,t->submissions};
+ mos_u64 lengths[]={qb,cb,rb,(mos_u64)s->count*sizeof(*t->submissions)};
+ for(unsigned a=0;a<4;a++) {
+  for(unsigned b=0;b<a;b++)if(!reloc_disjoint(outputs[a],lengths[a],outputs[b],lengths[b]))return -22;
+  if(!reloc_disjoint(s,sizeof(*s),outputs[a],lengths[a])||
+     !reloc_disjoint(t,sizeof(*t),outputs[a],lengths[a])||
+     !reloc_disjoint(s->qmds,(mos_u64)s->qmd_count*sizeof(*s->qmds),outputs[a],lengths[a])||
+     !reloc_disjoint(s->publications,(mos_u64)s->count*sizeof(*s->publications),outputs[a],lengths[a]))return -22;
+  for(mos_u32 n=0;n<s->count;n++)if(!reloc_disjoint(s->publications[n].push,s->publications[n].bytes,outputs[a],lengths[a]))return -22;
+ }
+ for(mos_u32 n=0;n<s->count;n++) {
+  const struct mos_strata_push_source *p=&s->publications[n];
+  rc=reloc_push(s->qmds,s->qmd_count,t->qmd_va,p->push,p->bytes,0);if(rc)return rc;
+  rc=graph_tail_source(p->push,p->bytes,p->completion,p->value,t->release_va+(mos_u64)n*16);if(rc)return rc;
+ }
+ /* Every operation below has been validated, so no partial output escapes. */
+ memset(t->qmds,0,qb);memset(t->releases,0,rb);cb=0;
+ for(mos_u32 n=0;n<s->qmd_count;n++)reloc_qmd(s->qmds,s->qmd_count,t->qmd_va,n,(unsigned char *)t->qmds+(mos_u64)n*512);
+ for(mos_u32 n=0;n<s->count;n++) {
+  const struct mos_strata_push_source *p=&s->publications[n];
+  unsigned char *out=(unsigned char *)t->commands+cb;
+  memcpy(out,p->push,p->bytes);reloc_push(s->qmds,s->qmd_count,t->qmd_va,p->push,p->bytes,out);
+  reloc_write32(out+p->bytes-16,(t->release_va+(mos_u64)n*16)>>32);
+  reloc_write32(out+p->bytes-12,t->release_va+(mos_u64)n*16);
+  t->submissions[n]=(struct mos_strata_graph_submission){.channel=t->channel,
+   .push=t->command_va+cb,.words=p->bytes/4,.release=(mos_u32 *)((unsigned char *)t->releases+(mos_u64)n*16),.value=p->value,.work=1};
+  cb+=p->bytes;
+ }
  return 0;
 }
 

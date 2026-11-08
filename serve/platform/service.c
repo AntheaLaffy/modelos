@@ -42,6 +42,7 @@ static const void *const instance_api[] __attribute__((used,retain)) = {
     (const void *)mos_strata_graph_qmds,
     (const void *)mos_strata_graph_push,
     (const void *)mos_strata_graph_tail,
+    (const void *)mos_strata_frame_prepare,
     (const void *)mos_role_gpu_va_acquire_at,
     (const void *)mos_data_input_start,
     (const void *)mos_data_input_poll,
