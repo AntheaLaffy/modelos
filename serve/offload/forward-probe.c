@@ -116,7 +116,10 @@ static u32 joint_context_prefix(struct joint_owner *o,u32 *p) {
   * must not rewind another context's scheduler initialization.
   * Keep inherited scheduler accounting while rebinding model storage. */
  JOINT_MARK(7);
- JOINT_REG(0x1698,4);JOINT_MARK(0); /* actual constant-cache invalidation */
+ /* NVCEC0_INVALIDATE_SHADER_CACHES_NO_WFI_CONSTANT is bit12.
+  * Bit2 is reserved, not the report semaphore FLUSH_DISABLE flag. The
+  * retained source prefill also emits 0x1000 for this method. */
+ JOINT_REG(0x1698,1U<<12);JOINT_MARK(0);
 #undef JOINT_MARK
 #undef JOINT_REG
  return at;

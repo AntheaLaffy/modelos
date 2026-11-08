@@ -1988,3 +1988,16 @@ caches after exact origin/main reference and activeprocess checks. All
 unit result/log receipts retained. Audit reclaimed-terminal-unit-caches-r1.json.
 Disk was53.0GB aftercleanup; keepfloor40GB/root>20%. No modelpack/build
 input or foreign output removed.
+
+
+Independent context Op retry (build49, CPU/GPU r6): unit89+Rust/build/CPU
+PASS; GPU fails10s in context before ANY model publication. Prefix3e,
+unchanged MMU/no valid fault, notifier0, host81448960B; stockhealthPASS.
+Framework removed its owned snapshot. Thus separating configuration alone
+did not resolve the failure. Invalid cache command encoding found:
+NVCEC0_INVALIDATE_SHADER_CACHES_NO_WFI(0x1698) CONSTANT is bit12=0x1000;
+our4 sets reserved bit2. Retained original prefill also emits0x1000.
+Correct only this encoding; retain model/source flags, independent context
+fence and all operands. Partial non-WFI progress markers do not establish a
+specific last failing register. Post-fix full GPU required; no root-cause or
+Flash forward/HTTP claim until actual hardware result.
