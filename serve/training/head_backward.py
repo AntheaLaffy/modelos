@@ -336,14 +336,14 @@ def collect_native(vm, probe, log):
     failures, maximum, compared, different = 0, 0.0, 0, 0
     with path.open("rb") as native, (root / "head-reference.bf16").open("rb") as reference:
         for _ in range(rows):
-            rows = []
+            paired = []
             for stream in (native, reference):
                 raw = stream.read(width * 2)
                 bits = array.array("I", (word << 16 for (word,) in struct.iter_unpack("<H", raw)))
                 values = array.array("f")
                 values.frombytes(bits.tobytes())
-                rows.append(values)
-            for actual, expected in zip(*rows):
+                paired.append(values)
+            for actual, expected in zip(*paired):
                 error = abs(actual - expected)
                 maximum = max(maximum, error)
                 failures += int(not math.isfinite(actual) or error > TOLERANCE["absolute"] + TOLERANCE["relative"] * abs(expected))
