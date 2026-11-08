@@ -13,6 +13,7 @@ struct engine_instance {
     struct mos_object_id owner;
     struct source_instance model;
     u32 gpu_path; /* 0=qualified capture/native fallback,1=captured,2=native. */
+    u64 captured_epoch;
     bool captured_pending,last_captured,fixture_slots[64],fixture_pending;
     struct mos_work fixture_work[64];
     unsigned fixture_count,fixture_phase;
@@ -127,6 +128,13 @@ int mos_engine_instance_prefill_quantum(struct engine_instance *c,u32 requested,
     }
     return w->position == 0 && requested >= role_fixture_inputs ? (int)role_fixture_inputs : -EINVAL;
 }
+/* The device, not an individual Instance's last-path flag, decides whether
+ * its captured compute register state still belongs to this execution. */
+static int engine_restore_captured(struct engine_instance *c) {
+    u64 epoch=m3_native_channel_epoch();
+    if(c->last_captured && epoch!=~0ULL && c->captured_epoch==epoch)return 0;
+    int rc=mos_gpu_resume();if(!rc)c->captured_epoch=epoch;return rc;
+}
 int mos_engine_instance_submit(struct engine_instance *c,u32 phase, u32 count, const struct mos_work *w) {
     if(!c)return -ENODEV;
     if(role_has_gpu) {
@@ -137,7 +145,7 @@ int mos_engine_instance_submit(struct engine_instance *c,u32 phase, u32 count, c
             c->last_captured=false;return source_submit(&c->model,phase,count,w);
         }
         int rc=source_drop_channel(&c->model);if(rc)return rc;
-        if(!c->last_captured){rc=mos_gpu_resume();if(rc)return rc;}
+        rc=engine_restore_captured(c);if(rc)return rc;
         rc=mos_gpu_submit(phase,count,w);if(rc)return rc;
         memcpy(c->model.work,w,count*sizeof(*w));c->model.count=count;
         for(unsigned i=0;i<count;i++)c->model.ends[i]=w[i].position+(phase?1:min(w[i].count-w[i].position,c->model.quantum));

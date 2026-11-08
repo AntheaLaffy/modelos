@@ -233,6 +233,14 @@ static bool state_setup_register_only(const u8 *source) {
 static bool native_channel_held;
 static u32 native_channel_index;
 static u64 native_channel_lease, next_native_lease;
+static u64 native_context_epoch;
+u64 m3_native_channel_epoch(void) {return native_context_epoch;}
+static void native_channel_returned(void) {
+    native_channel_held = false;
+    /* Saturation is safe: captured owners always restore at the sentinel. */
+    if (native_context_epoch != ~0ULL) native_context_epoch++;
+}
+
 static bool native_context_ready;
 static struct mos_native_aliases native_context_aliases;
 static u32 native_context_fenced_put;
@@ -497,7 +505,7 @@ int m3_native_channel_release(u64 lease, u32 put) {
             return -EBUSY;
         native_context_fenced_put = put;
         wmb();
-        native_channel_held = false;
+        native_channel_returned();
         return 0;
     }
     const struct state_channel *q = &state_channels[native_channel_index];
@@ -509,7 +517,7 @@ int m3_native_channel_release(u64 lease, u32 put) {
     state_put[native_channel_index] = put;
     state_fenced[native_channel_index] = put;
     wmb();
-    native_channel_held = false;
+    native_channel_returned();
     return 0;
 }
 static int start_object_owner(void) {

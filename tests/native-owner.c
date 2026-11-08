@@ -43,6 +43,10 @@ static struct source_instance source_model;
 static struct source_instance *channel_model;
 static bool channel_held;
 static u64 channel_generation;
+static u64 context_epoch;
+u64 m3_native_channel_epoch(void){return context_epoch;}
+static int resume_calls,resume_error;
+int mos_gpu_resume(void){resume_calls++;return resume_error;}
 int m3_native_channel_acquire(struct mos_native_aliases *aliases,u64 *lease) {
     if(channel_held)return -EBUSY;
     channel_model=(void *)((u8 *)lease-offsetof(struct source_instance,lease));
@@ -51,7 +55,7 @@ int m3_native_channel_acquire(struct mos_native_aliases *aliases,u64 *lease) {
 }
 int m3_native_channel_release(u64 lease,u32 put) {
     assert(channel_held && lease==channel_generation && !channel_model->pending && !channel_model->step_queued);
-    channel_held=false;return 0;
+    channel_held=false;if(context_epoch!=~0ULL)context_epoch++;return 0;
 }
 int mos_native_channel_init(struct mos_native_channel *channel,const struct mos_native_channel_aliases *aliases) {return 0;}
 u32 mos_native_put(const struct mos_native_channel *channel) {return 0;}
@@ -713,7 +717,29 @@ static void kernel_registry_states(void) {
     puts("KERNEL_REGISTRY_HOST_PASS actual Rust/C multi-Instance API, scoped handles, default compatibility, retirement and no ID reuse; no GPU arithmetic");
 }
 #endif
+static void captured_context_handback(void) {
+    struct engine_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b));
+    struct source_instance *native=calloc(1,sizeof(*native));assert(a&&b&&native);
+    a->last_captured=b->last_captured=true;
+    assert(!engine_restore_captured(a)&&!resume_calls);
+    struct mos_native_aliases aliases;
+    assert(!m3_native_channel_acquire(&aliases,&native->lease));
+    assert(!m3_native_channel_release(native->lease,0)&&context_epoch==1);
+    assert(!engine_restore_captured(a)&&resume_calls==1&&a->captured_epoch==1);
+    assert(!engine_restore_captured(a)&&resume_calls==1);
+    /* A second Instance has its own cached provenance, despite its identical
+     * last_captured flag. Neither borrows the other's successful restore. */
+    assert(!engine_restore_captured(b)&&resume_calls==2&&b->captured_epoch==1);
+    assert(!m3_native_channel_acquire(&aliases,&native->lease));
+    assert(!m3_native_channel_release(native->lease,0)&&context_epoch==2);
+    resume_error=-5;assert(engine_restore_captured(a)==-5&&a->captured_epoch==1);
+    resume_error=0;assert(!engine_restore_captured(a)&&a->captured_epoch==2&&resume_calls==4);
+    context_epoch=~0ULL;unsigned before=resume_calls;
+    assert(!engine_restore_captured(a)&&!engine_restore_captured(a)&&resume_calls==before+2);
+    free(native);free(a);free(b);context_epoch=0;resume_calls=resume_error=0;
+}
 int main(void) {
+    captured_context_handback();
     /* A retained diagnostic skips forward on reload, but cannot leave the
      * fresh activation Tensor behind. Real mapped/MMU retirement is covered
      * by the unchanged full GPU lifecycle gate. This host case checks backing. */

@@ -23,6 +23,11 @@ int m3_native_channel_acquire(struct mos_native_aliases *aliases, u64 *lease);
  * producer's ring index before allowing captured work to resume. Busy/error
  * retains exclusive ownership; neither a timeout nor a stale lease frees it. */
 int m3_native_channel_release(u64 lease, u32 put);
+/* Device context provenance advances after every successful native lease
+ * return, across Instances. A captured owner compares this before reuse;
+ * a native FIFO tail still does not establish a model completion fence. */
+u64 m3_native_channel_epoch(void);
+
 /* Existing PTIMER clock in device nanoseconds; zero means unavailable. */
 u64 mos_gpu_clock(void);
 #endif
