@@ -1001,3 +1001,19 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-post-matrix-profile-native-B32`: device 2062.859087 us/Step over127 warmed decode Steps, no min/max population; exact diagnostic, GPU includes memory/fences/copies; raw `/workspaces/modelos/jobs/perfaudit-post-matrix-profile-perf-20261107-r1/component-native-B32.json`.
 
 - `perfaudit-20261107-post-matrix-profile-native-B64`: device 2577.442772 us/Step over127 warmed decode Steps, no min/max population; exact diagnostic, GPU includes memory/fences/copies; raw `/workspaces/modelos/jobs/perfaudit-post-matrix-profile-perf-20261107-r1/component-native-B64.json`.
+
+- `perfaudit-20261107-pristine-qmd-128-128-B1`: 185.850086 ms [185.282482,323.136836], all 5 streams exact/five full HTTP/SSE requests; before 216.077454 ms, overlapping ranges/no attributed gain; pristine-QMD storage withdrawn; raw `/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-pristine-qmd-128-128-B4`: 204.149317 ms [203.827673,204.747274], all 20 streams exact/five full HTTP/SSE requests; before 204.659637 ms, overlapping ranges/no attributed gain; pristine-QMD storage withdrawn; raw `/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-pristine-qmd-128-128-B16`: 233.976533 ms [233.807499,235.203334], all 80 streams exact/five full HTTP/SSE requests; before 234.405767 ms, overlapping ranges/no attributed gain; pristine-QMD storage withdrawn; raw `/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-pristine-qmd-128-128-B32`: 294.085960 ms [293.799058,295.188783], all 160 streams exact/five full HTTP/SSE requests; before 294.496207 ms, overlapping ranges/no attributed gain; pristine-QMD storage withdrawn; raw `/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-pristine-qmd-128-128-B64`: 388.503380 ms [386.434099,397.745386], all 320 streams exact/five full HTTP/SSE requests; before 388.284773 ms, overlapping ranges/no attributed gain; pristine-QMD storage withdrawn; raw `/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-pristine-qmd-64-1-B1`: 2.816966 ms [2.350975,3.831906], all 5 streams exact/five full HTTP/SSE requests; before 2.387949 ms, overlapping ranges/no attributed gain; pristine-QMD storage withdrawn; raw `/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-pristine-qmd-512-1-B1`: 5.738916 ms [5.692202,6.358527], all 5 streams exact/five full HTTP/SSE requests; before 5.894790 ms, overlapping ranges/no attributed gain; pristine-QMD storage withdrawn; raw `/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-pristine-qmd-1024-1-B1`: 9.908518 ms [9.751621,10.368283], all 5 streams exact/five full HTTP/SSE requests; before 9.798499 ms, overlapping ranges/no attributed gain; pristine-QMD storage withdrawn; raw `/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/client-done.json`.

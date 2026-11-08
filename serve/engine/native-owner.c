@@ -98,9 +98,8 @@ static const struct source_image source_default_image={
 #endif
 };
 /* Owner-generated CPU staging is reusable only for an identical complete
- * semantic launch descriptor and row order. GPU descriptors are restored
- * every Step from CPU input or its private unexecuted VID template; the
- * hardware-owned copy is never retained for replay. */
+ * semantic launch descriptor and row order. GPU descriptors are overwritten
+ * from this CPU input every Step; the hardware-owned copy is never read back. */
 struct source_compute_cache {
     struct mos_native_forward forward;
     u32 last[64],push[SOURCE_COMMAND_BYTES/4];
@@ -306,17 +305,10 @@ static unsigned source_stream_frames(const struct source_instance *model) {
 static unsigned source_stream_commands(const struct source_instance *model) {
     return model->training_programs?2U*SOURCE_COMMAND_BYTES:SOURCE_COMMAND_BYTES;
 }
-static u64 source_pristine_qmd_offset(const struct source_instance *model) {
-    return (u64)source_stream_frames(model)*SOURCE_FRAME_BYTES;
-}
-static u64 source_gpu_frame_bytes(const struct source_instance *model) {
-    return source_pristine_qmd_offset(model)+(model->training_programs?0:
-        (u64)source_stream_frames(model)*SOURCE_QMD_BYTES);
-}
 /* CB0 is immutable across an identical prepared Step. QMDs are hardware
- * owned after submission and must always be restored in full. The private
- * frame tail retains an unexecuted pristine copy of an identical prepared
- * Step; warm restores stay in VID without new objects or launch targets. */
+ * owned after submission and must always be restored from CPU input. Keep
+ * these sections contiguous in the same allocation so reuse uploads only
+ * QMDs, without new mappings, objects or a different native serving path. */
 static u8 *source_frame(struct source_instance *model,unsigned index) {return role_va(model->frame_input.physical+(u64)index*SOURCE_CONSTANT_BYTES);}
 static u64 source_qmd_offset(struct source_instance *model,unsigned index) {return (u64)source_stream_frames(model)*SOURCE_CONSTANT_BYTES+(u64)index*SOURCE_QMD_BYTES;}
 static u32 *source_frame_qmd(struct source_instance *model,unsigned index) {return role_va(model->frame_input.physical+source_qmd_offset(model,index));}
@@ -478,42 +470,32 @@ static int source_emit(void *context,const struct mos_native_model_op *op) {
     }
     return rc;
 }
-/* Fresh CPU descriptors upload before first use. A cacheable preparation
- * seeds a private VID template BEFORE any QMD executes. Completed identical
- * hits restore every active QMD byte from that unexecuted template; hardware
- * writeback is never reused. Each copy has its own non-stale acquire. */
+/* CPU builds in coherent RAM; GPU QMD/constant reads use cached VID.
+ * Fresh bindings upload both sections. An identical prepared Step retains
+ * read-only GPU CB0 and restores only the hardware-mutated QMD section.
+ * Actual completion must have qualified the preceding full upload. One
+ * leading copy/acquire still orders fresh QMDs before every launch.
+ * MAX is outside the bounded per-round release sequence and differs from the
+ * zero that channel.post writes before publication. It cannot be a stale match. */
 static int source_upload_frames(struct source_instance *model) {
     if(!model->frames_used)return 0;
-    bool reuse=model->compiled.valid && model->frame_constants_ready;
-    bool seed=model->compiled.valid && !reuse;
-    u64 offset=reuse?source_qmd_offset(model,0):0;
+    u64 offset=model->compiled.valid && model->frame_constants_ready?source_qmd_offset(model,0):0;
     u64 end=source_qmd_offset(model,model->frames_used),bytes=end-offset;
-    u64 pristine=source_pristine_qmd_offset(model);
-    u64 qmd_bytes=(u64)model->frames_used*SOURCE_QMD_BYTES;
-    unsigned prefix_words=seed?46:23;
     if(model->pending || model->frames_used>source_stream_frames(model) ||
        !model->frames.mapped || !model->frame_input.mapped ||
        end>model->frames.bytes || end>model->frame_input.bytes ||
-       ((reuse || seed) && (model->training_programs || pristine>model->frames.bytes ||
-            qmd_bytes>model->frames.bytes-pristine)) ||
        !model->ops || model->release==~0U ||
-       model->words>source_stream_commands(model)/4-prefix_words)return -EINVAL;
-    u32 prefix[46];
-    struct mos_native_dma copy={reuse?model->frames.va+pristine:model->frame_input.va+offset,
-        model->frames.va+offset,source_signal_va(model),bytes,~0U};
+       model->words>source_stream_commands(model)/4-23)return -EINVAL;
+    u32 prefix[23];
+    struct mos_native_dma copy={model->frame_input.va+offset,model->frames.va+offset,
+        source_signal_va(model),bytes,~0U};
     int rc=mos_native_dma_pushbuffer(&copy,prefix);if(rc)return rc;
     rc=mos_native_acquire_pushbuffer(source_signal_va(model),~0U,prefix+17);if(rc)return rc;
-    if(seed) {
-        struct mos_native_dma save={model->frames.va+source_qmd_offset(model,0),
-            model->frames.va+pristine,source_signal_va(model),qmd_bytes,~0U-1};
-        rc=mos_native_dma_pushbuffer(&save,prefix+23);if(rc)return rc;
-        rc=mos_native_acquire_pushbuffer(source_signal_va(model),~0U-1,prefix+40);if(rc)return rc;
-    }
     u32 *push=source_commands(model);
-    memmove(push+prefix_words,push,model->words*4);
-    memcpy(push,prefix,prefix_words*4);
-    model->words+=prefix_words;model->ops+=seed?2:1;model->frame_upload_pending=true;
-    if(model->profile_step){model->times[11]+=bytes+(seed?qmd_bytes:0);model->times[12]+=seed?2:1;}
+    memmove(push+23,push,model->words*4);
+    memcpy(push,prefix,sizeof(prefix));
+    model->words+=23;model->ops++;model->frame_upload_pending=true;
+    if(model->profile_step){model->times[11]+=bytes;model->times[12]++;}
     return 0;
 }
 static int source_post(struct source_instance *model) {
@@ -764,7 +746,7 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
     u64 weights=header->programs_offset-header->weights_offset;
     const u64 objects[]={
         (u64)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096,
-        source_gpu_frame_bytes(model),*staging_bytes,weights,
+        (u64)source_stream_frames(model)*SOURCE_FRAME_BYTES,*staging_bytes,weights,
         (u64)SOURCE_ROWS*(SOURCE_SEQUENCE*8+128)+65536,5*4096,
         model->image.bytes,512ULL<<20,64ULL<<20,
     };
@@ -892,7 +874,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     rc=source_reserve_addresses(model,&staging_bytes);if(rc)return rc;
     rc=source_take_channel(model);if(rc)return rc;
     rc=source_alloc(model,&model->frame_input,0,4,(u64)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096);if(rc)return rc;
-    rc=source_alloc(model,&model->frames,1,4,source_gpu_frame_bytes(model));if(rc)return rc;
+    rc=source_alloc(model,&model->frames,1,4,(u64)source_stream_frames(model)*SOURCE_FRAME_BYTES);if(rc)return rc;
     rc=source_alloc(model,&model->staging,0,4,staging_bytes);if(rc)return rc;
     const struct mos_native_program_source *fault=NULL;
     for(unsigned i=0;i<model->input->program_count;i++)if(!strcmp(model->input->programs[i].role,"assertfail"))fault=&model->input->programs[i];

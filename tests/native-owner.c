@@ -209,8 +209,8 @@ static u64 initialize_test_instance(struct source_instance *model,u64 base) {
         .physical=(uintptr_t)calloc(1,(uint64_t)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096),
         .va=base+(1ULL<<30),.bytes=(uint64_t)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096};
     model->frames=(struct source_object){.allocated=true,.mapped=true,.tier=1,
-        .physical=(uintptr_t)calloc(1,source_gpu_frame_bytes(model)),
-        .va=base+(2ULL<<30),.bytes=source_gpu_frame_bytes(model)};
+        .physical=(uintptr_t)calloc(1,(uint64_t)source_stream_frames(model)*SOURCE_FRAME_BYTES),
+        .va=base+(2ULL<<30),.bytes=(uint64_t)source_stream_frames(model)*SOURCE_FRAME_BYTES};
     model->scratch=(struct source_object){.allocated=true,.mapped=true,.tier=1,
         .physical=(uintptr_t)calloc(1,SOURCE_ATTN_BYTES),.va=base+(3ULL<<30),.bytes=SOURCE_ATTN_BYTES};
     model->attention_metadata=model->scratch.va;
@@ -817,39 +817,27 @@ int main(void) {
     assert(source_take_channel(&source_model)==0 && source_emit(&source_model,&final)==0);
     source_model.frames_used=SOURCE_FRAMES+1;
     assert(source_upload_frames(&source_model)==-EINVAL && source_model.words==17);
-    source_model.compiled.valid=true;source_model.frames_used=1;assert(source_upload_frames(&source_model)==0);
-    assert(source_model.words==63 && source_model.ops==3 && source_model.release==1);
+    source_model.frames_used=1;assert(source_upload_frames(&source_model)==0);
+    assert(source_model.words==40 && source_model.ops==2 && source_model.release==1);
     assert(source_commands(&source_model)[0]==2 && source_commands(&source_model)[17]==0x20050017 &&
-           source_commands(&source_model)[18]==~0U && source_commands(&source_model)[23]==3 &&
-           source_commands(&source_model)[40]==0x20050017 && source_commands(&source_model)[41]==~0U-1 &&
-           source_commands(&source_model)[46]==1);
+           source_commands(&source_model)[18]==~0U && source_commands(&source_model)[23]==1);
     assert(copies[1].source==source_model.frame_input.va &&
            copies[1].destination==source_model.frames.va && copies[1].bytes==source_qmd_offset(&source_model,1));
-    assert(copies[2].source==source_model.frames.va+source_qmd_offset(&source_model,0) &&
-           copies[2].destination==source_model.frames.va+source_pristine_qmd_offset(&source_model) &&
-           copies[2].bytes==SOURCE_QMD_BYTES);
-    assert(source_post(&source_model)==0 && !source_model.frame_constants_ready);
-    completion=0;assert(!source_poll_stream(&source_model) && !source_model.frame_constants_ready);
-    completion=1;assert(source_poll_stream(&source_model)==1);
+    assert(source_post(&source_model)==0 && !source_model.frame_constants_ready);completion=1;assert(source_poll_stream(&source_model)==1);
     assert(!memcmp(role_va(source_model.frames.physical),source_frame(&source_model,0),source_qmd_offset(&source_model,1)));
     assert(source_model.frame_constants_ready && !source_model.frame_upload_pending);
     assert(source_reset_stream(&source_model)==0);
     source_model.compiled.valid=true; /* Identical prepared bindings. */
     memset(role_va(source_model.frames.physical+source_qmd_offset(&source_model,0)),0xa5,SOURCE_QMD_BYTES);
     memset(source_frame(&source_model,0),0x7c,SOURCE_CONSTANT_BYTES); /* Not uploaded on a hit. */
-    memset(source_frame_qmd(&source_model,0),0xd4,SOURCE_QMD_BYTES); /* Warm GPU restore cannot depend on SYS. */
     assert(source_emit(&source_model,&final)==0);source_model.frames_used=1;
     assert(source_upload_frames(&source_model)==0 && copies[1].bytes==SOURCE_QMD_BYTES);
-    assert(copies[1].source==source_model.frames.va+source_pristine_qmd_offset(&source_model) &&
+    assert(copies[1].source==source_model.frame_input.va+SOURCE_QMD_OFFSET &&
            copies[1].destination==source_model.frames.va+SOURCE_QMD_OFFSET);
     assert(source_post(&source_model)==0);assert(source_poll_stream(&source_model)==1);
     assert(*(u8 *)role_va(source_model.frames.physical)==0x5a);
     assert(!memcmp(role_va(source_model.frames.physical+source_qmd_offset(&source_model,0)),
-                   role_va(source_model.frames.physical+source_pristine_qmd_offset(&source_model)),SOURCE_QMD_BYTES));
-    for(unsigned i=0;i<SOURCE_QMD_BYTES;i++) {
-        assert(((u8 *)role_va(source_model.frames.physical+source_qmd_offset(&source_model,0)))[i]==0x6b);
-        assert(((u8 *)source_frame_qmd(&source_model,0))[i]==0xd4);
-    }
+                   source_frame_qmd(&source_model,0),SOURCE_QMD_BYTES));
     assert(source_drop_channel(&source_model)==0 && source_reset_stream(&source_model)==0);
     source_model.compiled.valid=false;
     posts=0;completion=0;copy_count=0;

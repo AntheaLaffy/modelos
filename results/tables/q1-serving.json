@@ -3135,6 +3135,446 @@
         "gap_to_captured_percent": 7.618385178872722,
         "attribution": "QKV/gate-up recipe applies only B4/B16; B1 variation has overlapping before range and is not attributed to the change"
       }
+    },
+    {
+      "id": "perfaudit-20261107-pristine-qmd-128-128-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five uninstrumented requests; exact token/text/terminal/per-token SSE. Overlapping ranges, no attributed improvement. Extra pristine-QMD storage trial withdrawn.",
+      "date": "2026-11-08T03:54:32.935223+00:00",
+      "commit": "8f4de6ddfad55f91f178ad9aff04eb906a58e592",
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "gpu_path": "native",
+        "implementation_commit": "8f4de6dd",
+        "image_commit": "8f4de6ddfad55f91f178ad9aff04eb906a58e592",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 1
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "qualified": true,
+        "exact_streams": 5,
+        "streams": 5,
+        "latency_ms_median": 185.85008598165587,
+        "latency_ms_min": 185.2824820089154,
+        "latency_ms_max": 323.1368359993212,
+        "latency_ms_samples": [
+          323.1368359993212,
+          185.85008598165587,
+          185.7912290142849,
+          185.89222198352218,
+          185.2824820089154
+        ],
+        "before_latency_ms_median": 216.077453980688,
+        "before_latency_ms_min": 185.71639800211415,
+        "before_latency_ms_max": 383.58942104969174,
+        "before_delta_percent": -13.989135581787126,
+        "before_ranges_disjoint": false,
+        "attributed_speedup": false,
+        "withdrawn": true
+      }
+    },
+    {
+      "id": "perfaudit-20261107-pristine-qmd-128-128-B4",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five uninstrumented requests; exact token/text/terminal/per-token SSE. Overlapping ranges, no attributed improvement. Extra pristine-QMD storage trial withdrawn.",
+      "date": "2026-11-08T03:54:32.935223+00:00",
+      "commit": "8f4de6ddfad55f91f178ad9aff04eb906a58e592",
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "gpu_path": "native",
+        "implementation_commit": "8f4de6dd",
+        "image_commit": "8f4de6ddfad55f91f178ad9aff04eb906a58e592",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 4
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "qualified": true,
+        "exact_streams": 20,
+        "streams": 20,
+        "latency_ms_median": 204.14931705454364,
+        "latency_ms_min": 203.82767298724502,
+        "latency_ms_max": 204.74727399414405,
+        "latency_ms_samples": [
+          204.74727399414405,
+          204.14931705454364,
+          203.82767298724502,
+          204.27298202412203,
+          204.09181801369414
+        ],
+        "before_latency_ms_median": 204.65963700553402,
+        "before_latency_ms_min": 204.33560898527503,
+        "before_latency_ms_max": 205.043455993291,
+        "before_delta_percent": -0.24935056001129663,
+        "before_ranges_disjoint": false,
+        "attributed_speedup": false,
+        "withdrawn": true
+      }
+    },
+    {
+      "id": "perfaudit-20261107-pristine-qmd-128-128-B16",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five uninstrumented requests; exact token/text/terminal/per-token SSE. Overlapping ranges, no attributed improvement. Extra pristine-QMD storage trial withdrawn.",
+      "date": "2026-11-08T03:54:32.935223+00:00",
+      "commit": "8f4de6ddfad55f91f178ad9aff04eb906a58e592",
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "gpu_path": "native",
+        "implementation_commit": "8f4de6dd",
+        "image_commit": "8f4de6ddfad55f91f178ad9aff04eb906a58e592",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 16
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "qualified": true,
+        "exact_streams": 80,
+        "streams": 80,
+        "latency_ms_median": 233.97653305437416,
+        "latency_ms_min": 233.80749899661168,
+        "latency_ms_max": 235.20333401393145,
+        "latency_ms_samples": [
+          235.20333401393145,
+          233.8626300333999,
+          234.09562499728054,
+          233.80749899661168,
+          233.97653305437416
+        ],
+        "before_latency_ms_median": 234.405766997952,
+        "before_latency_ms_min": 234.1724979924038,
+        "before_latency_ms_max": 235.49643502337858,
+        "before_delta_percent": -0.1831157778561021,
+        "before_ranges_disjoint": false,
+        "attributed_speedup": false,
+        "withdrawn": true
+      }
+    },
+    {
+      "id": "perfaudit-20261107-pristine-qmd-128-128-B32",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five uninstrumented requests; exact token/text/terminal/per-token SSE. Overlapping ranges, no attributed improvement. Extra pristine-QMD storage trial withdrawn.",
+      "date": "2026-11-08T03:54:32.935223+00:00",
+      "commit": "8f4de6ddfad55f91f178ad9aff04eb906a58e592",
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "gpu_path": "native",
+        "implementation_commit": "8f4de6dd",
+        "image_commit": "8f4de6ddfad55f91f178ad9aff04eb906a58e592",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 32
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "qualified": true,
+        "exact_streams": 160,
+        "streams": 160,
+        "latency_ms_median": 294.0859600203112,
+        "latency_ms_min": 293.799058010336,
+        "latency_ms_max": 295.1887829694897,
+        "latency_ms_samples": [
+          295.1887829694897,
+          293.9821230247617,
+          294.08735397737473,
+          294.0859600203112,
+          293.799058010336
+        ],
+        "before_latency_ms_median": 294.496206974145,
+        "before_latency_ms_min": 294.01001799851656,
+        "before_latency_ms_max": 295.2703780028969,
+        "before_delta_percent": -0.13930466475239323,
+        "before_ranges_disjoint": false,
+        "attributed_speedup": false,
+        "withdrawn": true
+      }
+    },
+    {
+      "id": "perfaudit-20261107-pristine-qmd-128-128-B64",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five uninstrumented requests; exact token/text/terminal/per-token SSE. Overlapping ranges, no attributed improvement. Extra pristine-QMD storage trial withdrawn.",
+      "date": "2026-11-08T03:54:32.935223+00:00",
+      "commit": "8f4de6ddfad55f91f178ad9aff04eb906a58e592",
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "gpu_path": "native",
+        "implementation_commit": "8f4de6dd",
+        "image_commit": "8f4de6ddfad55f91f178ad9aff04eb906a58e592",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 64
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "qualified": true,
+        "exact_streams": 320,
+        "streams": 320,
+        "latency_ms_median": 388.50338000338525,
+        "latency_ms_min": 386.43409905489534,
+        "latency_ms_max": 397.74538599886,
+        "latency_ms_samples": [
+          388.2034499547444,
+          397.74538599886,
+          386.43409905489534,
+          392.4872850184329,
+          388.50338000338525
+        ],
+        "before_latency_ms_median": 388.28477304195985,
+        "before_latency_ms_min": 386.51616603601724,
+        "before_latency_ms_max": 390.3048220090568,
+        "before_delta_percent": 0.05630067842030684,
+        "before_ranges_disjoint": false,
+        "attributed_speedup": false,
+        "withdrawn": true
+      }
+    },
+    {
+      "id": "perfaudit-20261107-pristine-qmd-64-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five uninstrumented requests; exact token/text/terminal/per-token SSE. Overlapping ranges, no attributed improvement. Extra pristine-QMD storage trial withdrawn.",
+      "date": "2026-11-08T03:54:32.935223+00:00",
+      "commit": "8f4de6ddfad55f91f178ad9aff04eb906a58e592",
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "gpu_path": "native",
+        "implementation_commit": "8f4de6dd",
+        "image_commit": "8f4de6ddfad55f91f178ad9aff04eb906a58e592",
+        "input_tokens": 64,
+        "output_tokens": 1,
+        "batch": 1
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "qualified": true,
+        "exact_streams": 5,
+        "streams": 5,
+        "latency_ms_median": 2.816965978126973,
+        "latency_ms_min": 2.3509750026278198,
+        "latency_ms_max": 3.831906011328101,
+        "latency_ms_samples": [
+          3.831906011328101,
+          3.388634999282658,
+          2.816965978126973,
+          2.366286003962159,
+          2.3509750026278198
+        ],
+        "before_latency_ms_median": 2.3879489745013416,
+        "before_latency_ms_min": 2.353504009079188,
+        "before_latency_ms_max": 4.5033509959466755,
+        "before_delta_percent": 17.965920051336948,
+        "before_ranges_disjoint": false,
+        "attributed_speedup": false,
+        "withdrawn": true
+      }
+    },
+    {
+      "id": "perfaudit-20261107-pristine-qmd-512-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five uninstrumented requests; exact token/text/terminal/per-token SSE. Overlapping ranges, no attributed improvement. Extra pristine-QMD storage trial withdrawn.",
+      "date": "2026-11-08T03:54:32.935223+00:00",
+      "commit": "8f4de6ddfad55f91f178ad9aff04eb906a58e592",
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "gpu_path": "native",
+        "implementation_commit": "8f4de6dd",
+        "image_commit": "8f4de6ddfad55f91f178ad9aff04eb906a58e592",
+        "input_tokens": 512,
+        "output_tokens": 1,
+        "batch": 1
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "qualified": true,
+        "exact_streams": 5,
+        "streams": 5,
+        "latency_ms_median": 5.738915991969407,
+        "latency_ms_min": 5.6922020157799125,
+        "latency_ms_max": 6.358526996336877,
+        "latency_ms_samples": [
+          6.358526996336877,
+          5.712451005820185,
+          5.738915991969407,
+          5.6922020157799125,
+          5.845254985615611
+        ],
+        "before_latency_ms_median": 5.894789996091276,
+        "before_latency_ms_min": 5.645853001624346,
+        "before_latency_ms_max": 9.712005965411663,
+        "before_delta_percent": -2.644267297481795,
+        "before_ranges_disjoint": false,
+        "attributed_speedup": false,
+        "withdrawn": true
+      }
+    },
+    {
+      "id": "perfaudit-20261107-pristine-qmd-1024-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five uninstrumented requests; exact token/text/terminal/per-token SSE. Overlapping ranges, no attributed improvement. Extra pristine-QMD storage trial withdrawn.",
+      "date": "2026-11-08T03:54:32.935223+00:00",
+      "commit": "8f4de6ddfad55f91f178ad9aff04eb906a58e592",
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "gpu_path": "native",
+        "implementation_commit": "8f4de6dd",
+        "image_commit": "8f4de6ddfad55f91f178ad9aff04eb906a58e592",
+        "input_tokens": 1024,
+        "output_tokens": 1,
+        "batch": 1
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-pristine-qmd-pair-perf-20261107-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "qualified": true,
+        "exact_streams": 5,
+        "streams": 5,
+        "latency_ms_median": 9.908517997246236,
+        "latency_ms_min": 9.751620993483812,
+        "latency_ms_max": 10.368283023126423,
+        "latency_ms_samples": [
+          10.368283023126423,
+          9.908517997246236,
+          9.751620993483812,
+          9.875344985630363,
+          10.02274896018207
+        ],
+        "before_latency_ms_median": 9.79849899886176,
+        "before_latency_ms_min": 9.70734201837331,
+        "before_latency_ms_max": 10.635012993589044,
+        "before_delta_percent": 1.1228148147716999,
+        "before_ranges_disjoint": false,
+        "attributed_speedup": false,
+        "withdrawn": true
+      }
     }
   ],
   "notes": [
