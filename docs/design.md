@@ -41,6 +41,31 @@ This section states what the OS is. Where another section differs, this one wins
 
 If M3 is not ready for the freeze, RM stays as boot-time code that is never called after bring-up, and the paper says so. M6 comes right after the merge and before M5; until it lands, serving replays captured programs, and the paper says which. The other milestones do not wait for it. Scenes and final tables come after M5.
 
+### Memory tiers and scheduling policies: one framework (quotes 170 to 172)
+
+Operator: "我们肯定是要有分层并且允许不同的调度 policy" (170); "怎样设计最好最通用? 先有一个通用框架...性能也要最好的? 不要过于 adhoc, 每个模型的适配代码也应该尽可能少" (171); "性能肯定要比 strate 好" (172).
+
+**What Strata 0.1.45.3 does** (its docs, source and run log on g485). Three tiers. VRAM holds 12317 of 24576 Experts (23.38 GiB) and the GPU computes them, with the hit decided on the device. Pinned RAM holds the rest (23.89 GiB) and 18 AVX-2 workers compute them in place, at the same time as the GPU. The SSD holds only the N-gram table. Initial placement comes from a saved profile ranked by routing frequency. An adaptive tier swaps Experts between VRAM and RAM between decode windows. The next layer's router drives prefetch. Part of the misses run on the GPU over PCIe (`pcie_frac` 0.55). The MTP draft layer proposes tokens and one pass over 48 layers checks them. In its 128/128 run a window takes about 8.3 ms, of which 6.7 to 7.0 ms is GPU wait, and 98.2% to 99.8% of routed entries are in VRAM. All of this lives in one 6243-line `expert_source.cpp` written for this model family, with policy chosen by flags and environment variables.
+
+**The framework.** Five parts, and none of them names a model.
+
+1. **Object groups.** The Image declares groups as data: name, shape (`layer x member`, `row`, `slot x block`), stride, source extents, and which Ops read them. Experts, KV blocks, N-gram rows, LoRA adapters and plain tensors are all groups.
+2. **Tiers.** VRAM, pinned RAM and disk, with capacity from what the device actually grants and bandwidth and latency measured at boot.
+3. **One mechanism.** A residency table per group gives each member's tier and address, mapped so GPU programs read it. `Move(set, from, to)` is an Op in the Step graph: batched into one copy pushbuffer, overlapping compute, published at its fence. A swap rotates buffers and copies one way. A fault on an unplaced member enters the same Move path (quote 169). Leases keep a member in place while an Op reads it.
+4. **Select Ops.** The graph has one data-dependent Op: `Select(group, keys)`. Each key picks an execution variant by residency: GPU on VRAM, GPU over PCIe, CPU in place, or wait for a Move. The compiler generates the variants from the same Op. MoE routing, N-gram lookup, per-Request adapters and KV windows are all Select.
+5. **Policies.** Hooks over read-only counters, run by the owner between Steps, with no call on the token path: `fill` (initial placement), `observe` (decayed counters), `plan` (moves within a copy budget, prefetch), `route` (variant split by measured cost), `batch` (which Requests and models enter this Step). Built in: profile, decayed frequency, LRU, router prefetch, cost-based split, priority. Each Instance names its policies, and the control interface changes them at a drain. The profile is recorded by the framework itself and stored in the Image. A recorded Select trace replays through any policy offline, so policies are chosen without GPU time.
+
+**Per-model code.** A model is one catalog entry: weights source, tensor-name rules mapping to groups, quantization formats, and the structure read from its config. Kernels come from the compiler. Placement, moves, routing and policy contain no model names. The test of generality is Qwen3.6-35B-A3B, a second routed model, added by a catalog entry alone.
+
+**How this beats Strata.**
+- Parity first, with the same policies: whole bank resident, profile fill, adaptive swaps, prefetch, GPU hits, draft-head speculation.
+- GPU wait is about 80% of a Strata window, so the GPU program is the target for one stream: fused layers and no launch gaps, measured kernel by kernel.
+- Concurrency: Strata's total at 4 clients (255.1 tok/s) sits below its total at 1 (281.8). A Step batches across Requests and computes an Expert shared by several Requests once. This is the largest opening.
+- More VRAM for Experts (31.44 GiB granted by RM against 26 GiB free under Strata), and polled workers in place of host-callback threads on misses.
+- Several models share the tiers under one policy, which Strata does not attempt.
+
+**Order.** Fix the wrong Flash output. Build the framework with two users at once, Flash Experts and Qwen KV and tensors. Run Strata's policies on it and compare. Then speculation, then the items above. KV on first touch and N-gram rows by fault follow as more users of the same mechanism.
+
 ## 0. Performance focus (quote 41, 2026-11-01)
 
 The operator's current goal: **the best performance, with a significant
