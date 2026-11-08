@@ -39,7 +39,19 @@ def prepare(job):
     script = script.replace(
         " NVreg_DynamicPowerManagement=0x00 NVreg_RestrictProfilingToAdminUsers=0", ""
     )
-    script = re.sub(r"(?m)^chroot /sysroot /bin/bash .+$", "chroot /sysroot /bin/bash " + str(job / "guest.sh"), script)
+    # A baseline's open-loop queue must not inherit init's small descriptor
+    # allowance. Use the guest kernel's actual capacity for every Linux worker,
+    # and retain both limits in its boot log for before/after attribution.
+    script = re.sub(
+        r"(?m)^chroot /sysroot /bin/bash .+$",
+        lambda _: (
+            'printf "BASELINE_NOFILE before soft=%s hard=%s\\n" "$(ulimit -Sn)" "$(ulimit -Hn)"\n'
+            'ulimit -n "$(cat /proc/sys/fs/nr_open)"\n'
+            'printf "BASELINE_NOFILE after soft=%s hard=%s\\n" "$(ulimit -Sn)" "$(ulimit -Hn)"\n'
+            "chroot /sysroot /bin/bash " + str(job / "guest.sh")
+        ),
+        script,
+    )
     (root / "init").unlink()
     (root / "init").write_text(script)
     (root / "init").chmod(0o755)
