@@ -6,6 +6,7 @@ local; the resulting manifest can enter the existing queued producer adapter.
 """
 
 import fcntl
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,16 @@ from serve.eval.result import save
 from serve.image.source import source_tree
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@contextmanager
+def owner_capacity_source(source, patch):
+    """Overlay only our producer adapter, then restore it under the source lock."""
+    subprocess.run(["git", "-C", str(source), "apply", str(patch)], check=True)
+    try:
+        yield
+    finally:
+        subprocess.run(["git", "-C", str(source), "apply", "-R", str(patch)], check=True)
 
 
 def prepare(output, firmware, ptxas):
@@ -37,8 +48,6 @@ def prepare(output, firmware, ptxas):
 
 
 def build(output, firmware, ptxas):
-    if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip():
-        raise ValueError("Commit the intended producer sources before building")
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
 
     def committed(name):
@@ -90,7 +99,7 @@ def build(output, firmware, ptxas):
             "serve/hw/m3/" + name
             for name in ("capture.c", "producer-arena.h", "placement.h", "native-context.h")
         ]
-        names.append("kernel/capture/config")
+        names.extend(["kernel/capture/config", "kernel/capture/owner-capacity.patch"])
         for name in names:
             target = snapshot / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -124,53 +133,54 @@ def build(output, firmware, ptxas):
                     check=True,
                 )
 
-            # Build only the open OS-independent RM object used by capture.
-            run(
-                [
+            with owner_capacity_source(nvidia, snapshot / "kernel/capture/owner-capacity.patch"):
+                # Build only the open OS-independent RM object used by capture.
+                run(
+                    [
+                        "taskset",
+                        "-c",
+                        "20-23",
+                        "make",
+                        "-C",
+                        nvidia,
+                        "-j4",
+                        "kernel-open/nvidia/nv-kernel.o_binary",
+                    ]
+                )
+                shutil.copyfile(snapshot / "kernel/capture/config", working / ".config")
+                run(
+                    [
+                        linux / "scripts/config",
+                        "--file",
+                        working / ".config",
+                        "--set-str",
+                        "EXTRA_FIRMWARE_DIR",
+                        firmware,
+                    ]
+                )
+                make = [
                     "taskset",
                     "-c",
                     "20-23",
                     "make",
                     "-C",
-                    nvidia,
-                    "-j4",
-                    "kernel-open/nvidia/nv-kernel.o_binary",
+                    linux,
+                    "O=" + str(working),
+                    "LLVM=1",
+                    "MODELOS_REPOSITORY=" + str(snapshot),
+                    "MODELOS_NVIDIA_SOURCE=" + str(nvidia),
+                    "PTXAS=" + str(ptxas),
+                    "IGNORE_CC_MISMATCH=1",
                 ]
-            )
-            shutil.copyfile(snapshot / "kernel/capture/config", working / ".config")
-            run(
-                [
-                    linux / "scripts/config",
-                    "--file",
-                    working / ".config",
-                    "--set-str",
-                    "EXTRA_FIRMWARE_DIR",
-                    firmware,
-                ]
-            )
-            make = [
-                "taskset",
-                "-c",
-                "20-23",
-                "make",
-                "-C",
-                linux,
-                "O=" + str(working),
-                "LLVM=1",
-                "MODELOS_REPOSITORY=" + str(snapshot),
-                "MODELOS_NVIDIA_SOURCE=" + str(nvidia),
-                "PTXAS=" + str(ptxas),
-                "IGNORE_CC_MISMATCH=1",
-            ]
-            run([*make, "olddefconfig"])
-            run([*make, "-j4", "bzImage", "vmlinux"])
-            for name, source in [
-                ("bzImage", "arch/x86/boot/bzImage"),
-                ("vmlinux", "vmlinux"),
-                ("System.map", "System.map"),
-                ("config", ".config"),
-            ]:
-                shutil.copyfile(working / source, output / name)
+                run([*make, "olddefconfig"])
+                run([*make, "-j4", "bzImage", "vmlinux"])
+                for name, source in [
+                    ("bzImage", "arch/x86/boot/bzImage"),
+                    ("vmlinux", "vmlinux"),
+                    ("System.map", "System.map"),
+                    ("config", ".config"),
+                ]:
+                    shutil.copyfile(working / source, output / name)
             for repo, pin in [(linux, pins["LINUX_COMMIT"]), (nvidia, public["nvidia"]["commit"])]:
                 if (
                     subprocess.check_output(

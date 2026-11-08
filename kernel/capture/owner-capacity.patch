@@ -1,0 +1,42 @@
+--- a/kernel-open/nvidia/modelos-submit.c
++++ b/kernel-open/nvidia/modelos-submit.c
+@@ -23,6 +23,7 @@
+ #include "ctrl/ctrl0000/ctrl0000gpu.h"
+ #include "ctrl/ctrl0080/ctrl0080gpu.h"
+ #include "ctrl/ctrl2080/ctrl2080gr.h"
++#include "ctrl/ctrl2080/ctrl2080fb.h"
+ #include <linux/elf.h>
+ #include <linux/unaligned.h>
+ #include <linux/io.h>
+@@ -562,6 +563,22 @@
+ #include "producer-arena.h"
+ #include "native-context.h"
+ static struct modelos_nv *capture_context;
++static NV_STATUS capture_capacity(void *context, u64 *base, u64 *bytes, u64 *total)
++{
++    struct modelos_nv *c = context;
++    NV2080_CTRL_FB_GET_INFO_V2_PARAMS info = { .fbInfoListSize = 3 };
++    info.fbInfoList[0].index = NV2080_CTRL_FB_INFO_INDEX_LARGEST_FREE_REGION_BASE_KB;
++    info.fbInfoList[1].index = NV2080_CTRL_FB_INFO_INDEX_LARGEST_FREE_REGION_SIZE_KB;
++    info.fbInfoList[2].index = NV2080_CTRL_FB_INFO_INDEX_TOTAL_RAM_SIZE;
++    NV_STATUS status = modelos_rm_control(c->stack, c->client, c->subdevice,
++        NV2080_CTRL_CMD_FB_GET_INFO_V2, &info, sizeof(info));
++    if (status != NV_OK) return status;
++    *base = (u64)info.fbInfoList[0].data << 10;
++    *bytes = (u64)info.fbInfoList[1].data << 10;
++    *total = (u64)info.fbInfoList[2].data << 10;
++    return NV_OK;
++}
++
+ static NV_STATUS capture_allocate(void *context, NvHandle parent, NvHandle *handle,
+                                   unsigned cls, void *params, unsigned bytes)
+ {
+@@ -606,7 +623,7 @@
+     ret = make_channel(c); if (ret) goto cleanup;
+     {
+         const struct m3_owner_allocator allocator = {
+-            c->client, c->device, c->vaspace, c->channel, c, capture_allocate
++            c->client, c->device, c->vaspace, c->channel, c, capture_allocate, capture_capacity
+         };
+         ret = rm_status("owner-arenas", m3_reserve_owner_arena(&allocator));
+         if (ret) goto cleanup;

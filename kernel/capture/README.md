@@ -18,14 +18,17 @@ With the documented toolchain prefixes prepared and locally extracted NVIDIA
 The firmware directory contains `nvidia/615.78.08/gsp_ga10x.bin` and
 `nvidia/615.78.08/ucodes_ga10x.bin`. No vendor binaries enter Git. The command
 freezes committed recorder sources, builds the open RM object and capture
-kernel, retains the kernel/ELF/config/log and input hashes, and removes its
+kernel, retains the kernel/ELF/config/log and source revisions, and removes its
 transient kernel build on success or failure. It then queues two captures in
 the existing VM controller and prints that job's `done.json`. `--wait` is
 available for a foreground diagnostic. Submission inputs are removed when the
 job ends, while recordings and receipts remain.
 
 The producer creates a fresh idle CEC0 compute channel and requests real RM
-VRAM and VA reservations. It loads no model graph and posts no GPU kernel.
+VRAM and VA reservations. VA metadata is allocated first; the physical pool
+uses the RM-reported largest contiguous region, aligned inside the returned
+bounds, instead of a fixed4GiB request. The adapter patch is applied only under
+the capture source lock and reversed before releasing it. It loads no model graph and posts no GPU kernel.
 Record41 describes the returned reservations; record42 contains the actual
 channel, work token and page-resolved queue/error/doorbell backing. The compiler
 requires equal paired records, actual CPU allocations/mappings and a recorded

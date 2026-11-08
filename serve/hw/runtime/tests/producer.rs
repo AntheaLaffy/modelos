@@ -40,35 +40,41 @@ typedef uint64_t u64; typedef uint32_t NvHandle; typedef int NV_STATUS;
 #define L1_VA 0
 #define pr_info(...) do {} while (0)
 typedef struct { u64 owner,type,flags,attr,size,alignment,offset,hVASpace; int numaNode; } NV_MEMORY_ALLOCATION_PARAMS;
-static unsigned calls,records,mode;
+static unsigned calls,records,mode,queries;
 static unsigned char record[128];
 static void l2_record(unsigned kind,u64 address,const void *data,unsigned bytes) {
  assert(kind==41 && address==0 && bytes<=sizeof(record));
  records++; memcpy(record,data,bytes);
+}
+static NV_STATUS capacity(void *context,u64 *base,u64 *bytes,u64 *total) {
+ assert(context==(void *)0x1234);queries++;
+ if(mode==5)return 98;
+ *base=4ULL<<30;*bytes=12ULL<<30;*total=32ULL<<30;
+ if(mode==6)*bytes=0;
+ if(mode==4)*bytes=32ULL<<30;
+ return NV_OK;
 }
 static NV_STATUS allocate(void *context,NvHandle parent,NvHandle *handle,unsigned cls,void *p,unsigned bytes) {
  NV_MEMORY_ALLOCATION_PARAMS *a=p;
  assert(context==(void *)0x1234 && parent==2 && bytes==sizeof(*a)); calls++;
  assert(a->owner==1 && a->alignment==(2ULL<<20) && a->numaNode==-1);
  if(calls==1) {
-  assert(cls==0x40 && a->size==(4ULL<<30));
-  assert(a->flags==(NVOS32_ALLOC_FLAGS_ALIGNMENT_FORCE|NVOS32_ALLOC_FLAGS_NO_SCANOUT));
-  if(mode==1)return 99;
-  *handle=11; a->offset=4ULL<<30;
-  if(mode==2)a->size-=4096;
-  if(mode==3)a->offset++;
-  if(mode==4)a->offset=31ULL<<30;
-  if(mode==5)a->attr=0;
-  if(mode==6)*handle=0;
- } else {
-  assert(calls==2 && cls==0x50a0 && a->size==(32ULL<<30));
+  assert(cls==0x50a0 && a->size==(32ULL<<30));
   assert(a->hVASpace==3 && a->offset==0x4000000000ULL);
   assert(a->flags==(1|4|8|16|32));
-  if(mode==7)return 98;
+  if(mode==1)return 99;
   *handle=12;
-  if(mode==8)a->offset+=4096;
-  if(mode==9)a->size-=4096;
-  if(mode==10)*handle=0;
+  if(mode==2)a->offset+=4096;
+  if(mode==3)a->size-=4096;
+ } else {
+  assert(calls==2 && cls==0x40 && a->size==(12ULL<<30) && a->offset==(4ULL<<30));
+  assert(a->flags==(NVOS32_ALLOC_FLAGS_ALIGNMENT_FORCE|NVOS32_ALLOC_FLAGS_NO_SCANOUT|NVOS32_ALLOC_FLAGS_FIXED_ADDRESS_ALLOCATE));
+  if(mode==7)return 97;
+  *handle=11;
+  if(mode==8)a->size-=4096;
+  if(mode==9)a->offset++;
+  if(mode==10)a->attr=0;
+  if(mode==11)*handle=0;
  }
  return NV_OK;
 }
@@ -76,14 +82,14 @@ static NV_STATUS allocate(void *context,NvHandle parent,NvHandle *handle,unsigne
 #include "native-context.h"
 _Static_assert(sizeof(struct m3_native_context)==288,"record42 ABI");
 int main(void) {
- struct m3_owner_allocator c={1,2,3,7,(void *)0x1234,allocate};
- for(mode=0;mode<=10;mode++) {
-  calls=records=0; memset(record,0,sizeof(record));
+ struct m3_owner_allocator c={1,2,3,7,(void *)0x1234,allocate,capacity};
+ for(mode=0;mode<=11;mode++) {
+  calls=records=queries=0; memset(record,0,sizeof(record));
   int rc=m3_reserve_owner_arena(&c);
   if(mode) { assert(rc && !records); continue; }
-  assert(!rc && records==1 && calls==2);
+  assert(!rc && records==1 && calls==2 && queries==2);
   struct m3_owner_placement p; memcpy(&p,record,sizeof(p));
-  assert(p.version==1 && p.vram==(4ULL<<30) && p.vram_bytes==(4ULL<<30));
+  assert(p.version==1 && p.vram==(4ULL<<30) && p.vram_bytes==(12ULL<<30));
   assert(p.va==0x4000000000ULL && p.va_bytes==(32ULL<<30));
   assert(p.physical_handle==11 && p.virtual_handle==12 && p.channel==7);
  }
