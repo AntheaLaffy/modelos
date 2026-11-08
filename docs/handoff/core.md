@@ -2568,3 +2568,11 @@ remain; keepcurrentfactsboundarypartial.
 Clarification:8523acd1 onlyaddedmetadatafailurelog/documentation; spacing
 preventedtheplacementbranchreplace. Followupactualsourcechange nowposts
 parkStep atDrainedbeforefinalretire. Bothalreadyonmain; no unpushedwork.
+
+Engineering: removedunusedQwen-shapedportableFPengine serve/qwen.h and
+qwen_fp.c, plusitsonlylegacyhostdriver/check_host script. No canonical
+build/CLI/test callerusedthem; productionnative/captured andoffloadCPU
+kernelsunchanged. TheirhistoricalimplementationremainsinGit, no duplicate
+archivecopy. Unit-image-description-r1 PASS93 after4d8c4dd2 changes.
+R31build/CPU-r23/GPU-r26 pipeline running; includescold_park inexisting
+scene and fullinitial128pair. No hardwareacceptanceclaimyet.
