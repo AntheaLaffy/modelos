@@ -92,6 +92,14 @@ int mos_role_gpu_move_commit(u64 ticket) {
 }
 #define CONTEXT_NAMESPACE 0xc0710ULL
 static struct {void *data;u64 bytes;u32 generation;} context_objects[8];
+/* This fixture owns RAM Program contexts only; it has no real GPU PTEs. */
+u64 mos_role_object_stats(u64 bytes[15]) {
+    memset(bytes,0,15*sizeof(*bytes));u64 count=0;
+    for(unsigned i=0;i<ARRAY_SIZE(context_objects);i++)if(context_objects[i].data) {
+        bytes[4]+=context_objects[i].bytes;count++;
+    }
+    return count;
+}
 int mos_role_ram_alloc(u32 kind,u64 bytes,u64 alignment,struct mos_object_id *id) {
     assert(kind==4 && bytes>=64 && alignment && !(alignment&(alignment-1)) && alignment<=64);
     for(unsigned i=0;i<ARRAY_SIZE(context_objects);i++)if(!context_objects[i].data) {
