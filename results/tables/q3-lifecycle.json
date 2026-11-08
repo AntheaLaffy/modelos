@@ -199,6 +199,105 @@
       "vram_object_bytes_released": 1277952000,
       "objects_released": 905,
       "restore_to_ready_ns": 42422512643
+    },
+    {
+      "id": "core-20261108-existing-disk-lifecycle-five",
+      "system": "ModelOS",
+      "model": "Qwen3.8-Flash-Next",
+      "metric": "activation_disk",
+      "status": "diagnostic",
+      "diagnostic": true,
+      "plan_eligible": false,
+      "producer_commit": "f164748c",
+      "samples": 5,
+      "input_tokens": 128,
+      "output_tokens": 1,
+      "values": [
+        {
+          "location": "/workspaces/modelos/jobs/core-lifecycle-activation-gpu-r1/native-context/many-model/0/done.json",
+          "pass_": true,
+          "instance": 2,
+          "activation_to_ready_ns": 37477300683,
+          "activation_to_first_token_ns": 553402969616,
+          "park_to_retained_ns": 337436617,
+          "restore_to_ready_ns": 36994907230,
+          "restore_to_first_token_ns": 152519893156,
+          "flash_output_tokens": 1,
+          "flash_output_ids": [
+            321
+          ],
+          "flash_output_text": " and"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/core-lifecycle-activation-gpu-r1/native-context/many-model/1/done.json",
+          "pass_": true,
+          "instance": 3,
+          "activation_to_ready_ns": 36900975505,
+          "activation_to_first_token_ns": 152377218953,
+          "park_to_retained_ns": 384923280,
+          "restore_to_ready_ns": 37106583690,
+          "restore_to_first_token_ns": 152414929584,
+          "flash_output_tokens": 1,
+          "flash_output_ids": [
+            0
+          ],
+          "flash_output_text": "!"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/core-lifecycle-activation-gpu-r1/native-context/many-model/2/done.json",
+          "pass_": true,
+          "instance": 4,
+          "activation_to_ready_ns": 36617420536,
+          "activation_to_first_token_ns": 152062121871,
+          "park_to_retained_ns": 385522821,
+          "restore_to_ready_ns": 36724074467,
+          "restore_to_first_token_ns": 152107159968,
+          "flash_output_tokens": 1,
+          "flash_output_ids": [
+            0
+          ],
+          "flash_output_text": "!"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/core-lifecycle-activation-gpu-r1/native-context/many-model/3/done.json",
+          "pass_": true,
+          "instance": 5,
+          "activation_to_ready_ns": 36797929798,
+          "activation_to_first_token_ns": 152371622649,
+          "park_to_retained_ns": 386330735,
+          "restore_to_ready_ns": 37211310159,
+          "restore_to_first_token_ns": 153016005730,
+          "flash_output_tokens": 1,
+          "flash_output_ids": [
+            0
+          ],
+          "flash_output_text": "!"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/core-lifecycle-activation-gpu-r1/native-context/many-model/4/done.json",
+          "pass_": true,
+          "instance": 6,
+          "activation_to_ready_ns": 37169059721,
+          "activation_to_first_token_ns": 153066476365,
+          "park_to_retained_ns": 678520098,
+          "restore_to_ready_ns": 38670212261,
+          "restore_to_first_token_ns": 154839336120,
+          "flash_output_tokens": 1,
+          "flash_output_ids": [
+            0
+          ],
+          "flash_output_text": "!"
+        }
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/core-lifecycle-activation-gpu-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/core-lifecycle-activation-gpu-r1/native-context/many-model/done.json"
+        }
+      ],
+      "boundary": "Completed existing build72 five-sample128/1 disk-backed lifecycle run left running as instructed. All five raw samples retained. Flash output quality is exposed, not a count-acceptance failure. Shared host and prior480-slot algorithm, now being replaced; no new lifecycle samples queued and no independent numerical oracle or RAM-preserving park claim."
     }
   ],
   "plan_complete": false,
