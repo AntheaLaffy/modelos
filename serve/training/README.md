@@ -751,3 +751,15 @@ with the established json-c prefix passes. These are launcher environment
 failures, not native arithmetic failures. Current full-unit receipt:
 `/workspaces/uefi/unit-training-native-head-final-r1/result.json`. Pending pipeline end marker:
 `/workspaces/uefi/training-native-head-r1.exit`.
+
+
+Native head backward r1 completes CPU/GPU suites. Its65,536 BF16 elements
+match the identical stock CUDA kernel byte for byte. Against eager PyTorch,
+4.30450439453125% of elements differ, maximum absolute difference
+7.62939453125e-6; zero exceed the reported comparison tolerance. Both source
+loss derivative and head derivative use current owner objects and retain them
+through compute/readback before MMU retirement. GPU serves33,288 output tokens
+with zero ID mismatch. Framework commit 202eb46ac94a9f1a80366b390e13505c0e2ba3f9.
+Raw: `/workspaces/modelos/jobs/uefi-training-native-head-gpu-r1/modelos/training-head-gradient.json`.
+This is the head projection only; final RMSNorm/backbone backward and native
+optimizer transitions/eight-step loss curve are still pending.
