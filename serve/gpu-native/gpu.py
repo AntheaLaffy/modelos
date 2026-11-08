@@ -975,6 +975,35 @@ def collect_training_forward(vm, config):
         tolerance=tolerance, row_losses=row_losses, logits_file=path.name,
         reference_producer_commit=probe["reference_producer_commit"],
         boundary="Full actual native LoRA forward on retained reference state; loss derived on host from fenced BF16 logits. State restoration is not a native optimizer transition; no Round, gradient, full backward/optimizer or eight-step curve qualification.")
+    if probe.get("activations"):
+        records = re.findall(r"M7_TRAINING_ACTIVATIONS physical=([0-9a-f]+) bytes=(\d+) layers=28 rows=64 width=1024 rank=8 padded_rank=128 retained_ram=1 compute_fenced=1", log)
+        if len(records) != 1 or "M7_TRAINING_ACTIVATIONS_RETIRED layers=28 views=84 model_objects=1 mmu_fenced=1" not in log:
+            raise AssertionError("Activation Tensor completion/retirement missing")
+        address, count = int(records[0][0], 16), int(records[0][1])
+        if address != physical + size or count != 28 * 163840:
+            raise AssertionError("Different activation receipt extent")
+        tape = vm.run_dir / "training-activations.bf16"
+        if tape.exists():
+            raise AssertionError("Duplicate activation receipt")
+        reply = vm.qmp("human-monitor-command", {"command-line":
+            f"pmemsave 0x{address:x} {count} {json.dumps(str(tape))}"})
+        if reply or not tape.is_file() or tape.stat().st_size != count:
+            raise AssertionError("Incomplete activation receipt")
+        layers = []
+        with tape.open("rb") as stream:
+            for layer in range(28):
+                for view, size_ in (("x", 131072), ("zq", 16384), ("zv", 16384)):
+                    raw = stream.read(size_)
+                    words = array.array("H")
+                    words.frombytes(raw)
+                    if len(raw) != size_ or any(w & 0x7f80 == 0x7f80 for w in words):
+                        raise AssertionError("Nonfinite/incomplete native activation")
+                    if view != "x" and any(words[r * 128 + c] & 0x7fff for r in range(64) for c in range(8, 128)):
+                        raise AssertionError("Nonzero padded activation rank")
+                layers.append(dict(layer=layer, finite=True, padded_z_zero=True))
+        result["activation_tape"] = dict(file=tape.name, bytes=count, layers=layers,
+            model_objects=1, views=84, compute_fenced=True, readback_fenced=True, mmu_retired=True,
+            boundary="Actual native x/z from all28 layers, separate owner Tensor with84 views; finite and padded ranks checked. No reference activations, backward or gradients substituted.")
     if step == 0:
         result.update(native_initial_loss=loss, reference_initial_loss=reference)
     save(vm.run_dir / ("training-initial-forward.json" if step == 0 else "training-restored-forward.json"), result)

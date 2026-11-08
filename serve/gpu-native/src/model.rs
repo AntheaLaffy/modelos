@@ -121,6 +121,31 @@ pub struct Lora {
     pub delta: u64,   // 64*2048 BF16
     pub layers: [LoraLayer; 28],
 }
+/// Owner-held Tensor storage for actual forward activations needed by LoRA
+/// backward. Per layer: x[64,1024], zq[64,128], zv[64,128], all BF16.
+/// It is a current-round operand, never part of an immutable launch graph.
+#[repr(C)]
+pub struct LoraTape {
+    pub address: u64,
+    pub bytes: u64,
+}
+impl LoraTape {
+    pub const LAYER_BYTES: u64 = 163840;
+    pub const BYTES: u64 = 28 * Self::LAYER_BYTES;
+    fn validate(&self, lora: &Lora) -> Result<()> {
+        let end = self.address.checked_add(self.bytes).ok_or(Error::Bounds)?;
+        if self.address == 0 || self.address & 15 != 0 || self.bytes != Self::BYTES || end > 1 << 57 {
+            return Err(Error::Bounds);
+        }
+        let overlaps = |a: u64, n: u64| self.address < a + n && a < end;
+        if overlaps(lora.partial, 131072) || overlaps(lora.z, 16384) || overlaps(lora.delta, 262144)
+            || lora.layers.iter().any(|l| [(l.a_q,262144),(l.b_q,524288),(l.a_v,262144),(l.b_v,262144)]
+                .iter().any(|&(a,n)| overlaps(a,n))) {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+}
 impl Lora {
     fn validate(&self, rows: u32) -> Result<()> {
         // These two source-compiled slice binaries have fixed64-row extents.
@@ -166,14 +191,19 @@ impl Lora {
         &self,
         layer: usize,
         f: &Forward,
+        tape: Option<&LoraTape>,
         sink: &mut impl FnMut(Op<'_>) -> Result<()>,
     ) -> Result<()> {
         let l = &self.layers[layer];
-        for (a, b, columns, role) in [
+        let base = tape.map(|t| t.address + layer as u64 * LoraTape::LAYER_BYTES);
+        if let Some(destination) = base {
+            sink(Op::Copy { source: f.hidden, destination, bytes: 131072 })?;
+        }
+        for (projection, (a, b, columns, role)) in [
             (l.a_q, l.b_q, 2048u32, Role::LoraAddQ),
             (l.a_v, l.b_v, 1024, Role::LoraAddV),
-        ] {
-            for g in [
+        ].into_iter().enumerate() {
+            for (stage, g) in [
                 WmmaGemm {
                     rows: f.rows,
                     columns: 128,
@@ -194,7 +224,7 @@ impl Lora {
                     source: self.delta,
                     output: self.delta,
                 },
-            ] {
+            ].into_iter().enumerate() {
                 let p = g.build()?;
                 emit(
                     Role::Gemm,
@@ -207,6 +237,12 @@ impl Lora {
                 if g.splits > 1 {
                     let p = g.reduction()?;
                     emit(Role::SplitK, &p.parameters, p.grid, [32, 16, 1], 0, sink)?;
+                }
+                if stage == 0 {
+                    if let Some(base) = base {
+                        sink(Op::Copy { source: self.z,
+                            destination: base + 131072 + projection as u64 * 16384, bytes: 16384 })?;
+                    }
                 }
             }
             // Actual learned ABI: input QKV, delta, SAME output QKV,
@@ -585,11 +621,25 @@ impl Forward {
         &self,
         last_rows: &[u32],
         adapters: Option<&Lora>,
+        sink: impl FnMut(Op<'_>) -> Result<()>,
+    ) -> Result<()> {
+        self.build_with_lora_tape(last_rows, adapters, None, sink)
+    }
+    /// Preserve real x/z before scratch reuse, through ordered Copy Ops.
+    /// Caller holds the separate activation Tensor until its consumers fence.
+    pub fn build_with_lora_tape(
+        &self,
+        last_rows: &[u32],
+        adapters: Option<&Lora>,
+        tape: Option<&LoraTape>,
         mut sink: impl FnMut(Op<'_>) -> Result<()>,
     ) -> Result<()> {
         let f = self;
         if let Some(lora) = adapters {
             lora.validate(f.rows)?;
+        }
+        if let Some(tape) = tape {
+            tape.validate(adapters.ok_or(Error::Invalid)?)?;
         }
         let outputs = last_rows.len() as u32;
         if f.phase > 1
@@ -681,7 +731,7 @@ impl Forward {
                 &mut sink,
             )?;
             if let Some(lora) = adapters {
-                lora.emit_layer(i, f, &mut sink)?;
+                lora.emit_layer(i, f, tape, &mut sink)?;
             }
             helper(
                 QK_NORM,

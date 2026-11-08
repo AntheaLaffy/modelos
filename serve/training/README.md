@@ -484,3 +484,14 @@ is a forward from retained stock state, with zero native optimizer transitions;
 no training Round, full native backward/Adam graph or eight-loss curve passes.
 Raw: `/workspaces/modelos/jobs/uefi-training-restored-forward-{cpu,gpu}-r1/done.json`
 and GPU `modelos/training-restored-forward.json`/`training-restored-logits.bf16`.
+
+
+The combined owner forward now records actual native x and reduced zq/zv
+before scratch reuse: one4,587,520-byte Tensor with84 views across28 layers.
+Ordered Copy Ops run in the same private stream, with real compute and DMA
+fences. The diagnostic retains an immutable CPU receipt and retires the GPU
+activation Tensor through its MMU fence after readback; no backward consumer
+exists yet. The canonical GPU gate checks all views are finite and every
+unused padded z rank is zero, alongside the unchanged loss and serving gates.
+This replaces no activation with a PyTorch capture and qualifies no gradient,
+full backward/optimizer transition or eight-Step loss curve.

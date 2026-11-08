@@ -627,3 +627,29 @@ fn exact_contiguous_hidden_view_needs_no_selection_dma() {
     assert_eq!(f.build(&[3,2], |_| Ok(())), Err(Error::Invalid));
 }
 
+
+
+#[test]
+fn training_tape_preserves_x_and_each_reduced_z_before_scratch_reuse() {
+    let f=forward(64,1,8);let lora=adapters();
+    let tape=LoraTape{address:0x9000000000,bytes:LoraTape::BYTES};
+    let mut views=0;let mut last_role=None;
+    f.build_with_lora_tape(&(0..64).collect::<Vec<_>>(),Some(&lora),Some(&tape),|op| {
+        match op {
+            Op::Kernel(k)=>last_role=Some(k.role),
+            Op::Copy {source,destination,bytes} if destination>=tape.address && destination<tape.address+tape.bytes=>{
+                assert_eq!(destination,tape.address+(views/3) as u64*LoraTape::LAYER_BYTES+match views%3 {0=>0,1=>131072,_=>147456});
+                assert_eq!(source,if views%3==0 {f.hidden} else {lora.z});
+                assert_eq!(bytes,if views%3==0 {131072} else {16384});
+                if views%3!=0 {assert_eq!(last_role,Some(Role::SplitK));}
+                views+=1;
+            }
+            _=>{}
+        }
+        Ok(())
+    }).unwrap();
+    assert_eq!(views,84);
+    let alias=LoraTape{address:lora.z,bytes:LoraTape::BYTES};let mut staged=0;
+    assert_eq!(f.build_with_lora_tape(&[63],Some(&lora),Some(&alias),|_|{staged+=1;Ok(())}),Err(Error::Invalid));
+    assert_eq!(staged,0);
+}

@@ -36,6 +36,7 @@ static const u32 role_fixture_input[]={10,20,30},role_fixture_output[]={101,102}
 int mos_role_training_bind(u64 *storage,size_t bytes,const struct mos_object_id *ids,size_t count) {abort();}
 int mos_role_training_release(u64 *storage) {abort();}
 int mos_native_training_receipt(const u8 *data,size_t bytes) {if(!data && !bytes)return 0;abort();}
+int mos_native_model_lora_tape_forward(const struct mos_native_forward *f,const struct mos_native_lora *l,const struct mos_native_lora_tape *t,const u32 *rows,size_t count,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
 int mos_native_model_lora_forward(const struct mos_native_forward *f,const struct mos_native_lora *l,const u32 *rows,size_t count,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
 static struct source_instance source_model;
 static struct source_instance *channel_model;

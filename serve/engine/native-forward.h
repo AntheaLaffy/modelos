@@ -22,6 +22,7 @@ struct mos_native_lora {
     u64 partial,z,delta;
     struct mos_native_lora_layer layers[28];
 };
+struct mos_native_lora_tape {u64 address,bytes;};
 enum mos_native_role { MOS_NATIVE_EMBEDDING_ROLE,MOS_NATIVE_RMS_ROLE,MOS_NATIVE_GEMM_ROLE,
     MOS_NATIVE_QK_ROLE,MOS_NATIVE_ROPE_ROLE,MOS_NATIVE_KV_ROLE,MOS_NATIVE_ATTN1_ROLE,
     MOS_NATIVE_ATTN2_ROLE,MOS_NATIVE_ADD_RMS_ROLE,MOS_NATIVE_SILU_ROLE,MOS_NATIVE_SPLITK_ROLE,
@@ -47,4 +48,8 @@ int mos_native_model_forward(const struct mos_native_forward *,const u32 *,size_
  * Programs include lora_add_q/v from the stock-qualified TorchInductor binaries. */
 int mos_native_model_lora_forward(const struct mos_native_forward *,const struct mos_native_lora *,
                                  const u32 *,size_t,void *,int (*emit)(void *,const struct mos_native_model_op *));
+/* Activation storage is an owner-allocated Tensor; same private staging and
+ * fence contract. Existing forward descriptors and entries remain unchanged. */
+int mos_native_model_lora_tape_forward(const struct mos_native_forward *,const struct mos_native_lora *,
+    const struct mos_native_lora_tape *,const u32 *,size_t,void *,int (*emit)(void *,const struct mos_native_model_op *));
 #endif

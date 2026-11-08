@@ -303,7 +303,7 @@ def emit(directory, output, forward=None):
         probe = dict(reference=str(meta_path), input_producer_commit=meta["producer_commit"],
             loss_reference=str(loss_path), reference_producer_commit=forward["producer_commit"],
             input_ids=inputs["input_ids"][0], labels=inputs["labels"][0],
-            initial_loss=losses["losses"][state["step"]], reference_step=state["step"],
+            initial_loss=losses["losses"][state["step"]], reference_step=state["step"], activations=True,
             tolerance=settings["loss_tolerance"],
             boundary="actual combined LoRA forward on retained state; host-computed diagnostic loss only, no native training transition/backward/optimizer")
     header.write_text("#define MOS_TRAINING_PARAMETERS 112U\n"

@@ -1,6 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 #ifndef MODELOS_TRAINING_OBJECTS_H
 #define MODELOS_TRAINING_OBJECTS_H
+/* Actual64-row Qwen LoRA activation geometry: x plus padded q/v z per layer. */
+#define MOS_TRAINING_LOGITS_BYTES (64U*151936U*2U)
+#define MOS_TRAINING_LAYER_BYTES (131072U+2U*16384U)
+#define MOS_TRAINING_TAPE_BYTES (28U*MOS_TRAINING_LAYER_BYTES)
+#define MOS_TRAINING_RECEIPT_BYTES (MOS_TRAINING_LOGITS_BYTES+MOS_TRAINING_TAPE_BYTES)
 /* Caller-owned opaque Rust Job storage; role binding asserts size/alignment.
  * Exactly112 weight/moment1/moment2 triples. Serialize on the single owner. */
 struct mos_training_job { u64 storage[680]; bool bound; };

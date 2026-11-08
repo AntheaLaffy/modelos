@@ -34,7 +34,7 @@ static int source_compute_post(struct source_instance *model) {
             if(!model->training_job.bound || forward.rows!=64 || forward.outputs!=1)return -EINVAL;
             u32 selected[64];for(unsigned i=0;i<64;i++)selected[i]=i;
             forward.selected=forward.hidden;
-            rc=mos_native_model_lora_forward(&forward,&model->lora,selected,64,model,source_emit);
+            rc=mos_native_model_lora_tape_forward(&forward,&model->lora,&model->tape,selected,64,model,source_emit);
         } else rc=mos_native_model_forward(&forward,model->last,model->count,model,source_emit);
         if(rc){model->ops=0;return rc;}
         source_compute_cache_save(model,&forward,prefix_words,prefix_ops,prefix_release,

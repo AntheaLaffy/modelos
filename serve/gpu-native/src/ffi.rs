@@ -1002,6 +1002,7 @@ pub unsafe extern "C" fn mos_native_model_forward(
         model_forward(
             forward,
             core::ptr::null(),
+            core::ptr::null(),
             last_rows,
             outputs,
             context,
@@ -1025,11 +1026,28 @@ pub unsafe extern "C" fn mos_native_model_lora_forward(
     if lora.is_null() {
         return -22;
     }
-    unsafe { model_forward(forward, lora, last_rows, outputs, context, emit) }
+    unsafe { model_forward(forward, lora, core::ptr::null(), last_rows, outputs, context, emit) }
+}
+/// # Safety
+/// Same complete-object/private-staging contract as the LoRA entry, plus an
+/// owner-held, disjoint activation Tensor that lives through all consumers.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_model_lora_tape_forward(
+    forward: *const crate::model::Forward,
+    lora: *const crate::model::Lora,
+    tape: *const crate::model::LoraTape,
+    last_rows: *const u32,
+    outputs: usize,
+    context: *mut core::ffi::c_void,
+    emit: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const ModelOp) -> i32>,
+) -> i32 {
+    if lora.is_null() || tape.is_null() { return -22; }
+    unsafe { model_forward(forward, lora, tape, last_rows, outputs, context, emit) }
 }
 unsafe fn model_forward(
     forward: *const crate::model::Forward,
     lora: *const crate::model::Lora,
+    tape: *const crate::model::LoraTape,
     last_rows: *const u32,
     outputs: usize,
     context: *mut core::ffi::c_void,
@@ -1062,7 +1080,7 @@ unsafe fn model_forward(
     };
     let mut previous_bytes = 0;
     let adapters = unsafe { lora.as_ref() };
-    let rc = status(f.build_with_lora(rows, adapters, |op| {
+    let rc = status(f.build_with_lora_tape(rows, adapters, unsafe { tape.as_ref() }, |op| {
         record.kind = 0;
         record.role = 0;
         record.grid = [0; 3];
