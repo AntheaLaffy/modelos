@@ -412,6 +412,9 @@ pub fn linear_recipe(m: u32, n: u32, k: u32, down_hint: u32) -> Result<(Role, u3
     if matches!(m,4|16) && kind==2 {return Ok((UnsplitGateUp,1,false));}
     if matches!(m,4|16) && kind==1 {return Ok((UnsplitOutput,1,false));}
     if m==16 && kind==3 {return Ok((UnsplitDown,1,false));}
+    // The coarse gate/up tile underfills this shape; the measured64x64
+    // six-stage variant exposes more CTAs without rounded split partials.
+    if m == 512 && kind == 2 { return Ok((Tensor64K32SixStage, 1, false)); }
     if m <= 16 {
         let splits = if kind == 3 {
             if m == 3 {

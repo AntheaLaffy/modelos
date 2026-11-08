@@ -15736,6 +15736,1912 @@
         "boundary_of_post": "Accumulated wall time inside owner CORE_POST calls; GPU execution overlaps it; not task-clock CPU seconds",
         "compared_outputs_match": true
       }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-canonical_forward-s0",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "canonical_forward",
+        "splits": null,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.04964114086968558,
+        "device_ms_min": 0.049610286951065063,
+        "device_ms_max": 0.04977028710501535,
+        "device_ms_samples": [
+          0.04977028710501535,
+          0.04971542954444885,
+          0.04964114086968558,
+          0.04964114086968558,
+          0.049610286951065063
+        ],
+        "elements": 88080384,
+        "mismatches": 0,
+        "exact_bf16": true,
+        "finite": true,
+        "actual_roles": [
+          "prefill_gate_up_gemm"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm-s1",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm",
+        "splits": 1,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.11403428656714303,
+        "device_ms_min": 0.11396685668400355,
+        "device_ms_max": 0.11408228533608573,
+        "device_ms_samples": [
+          0.11408228533608573,
+          0.1140640037400382,
+          0.1140022873878479,
+          0.11396685668400355,
+          0.11403428656714303
+        ],
+        "elements": 88080384,
+        "mismatches": 0,
+        "exact_bf16": true,
+        "finite": true,
+        "actual_roles": [
+          "gemm"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm-s4",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm",
+        "splits": 4,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.13753828832081386,
+        "device_ms_min": 0.1375085711479187,
+        "device_ms_max": 0.1376091412135533,
+        "device_ms_samples": [
+          0.1376091412135533,
+          0.13753828832081386,
+          0.13753257478986466,
+          0.13754286084856307,
+          0.1375085711479187
+        ],
+        "elements": 88080384,
+        "mismatches": 35436083,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "gemm",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm-s8",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm",
+        "splits": 8,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.16780800478799002,
+        "device_ms_min": 0.16761485167912074,
+        "device_ms_max": 0.16785599504198348,
+        "device_ms_samples": [
+          0.16785599504198348,
+          0.16781714984348842,
+          0.167722293308803,
+          0.16780800478799002,
+          0.16761485167912074
+        ],
+        "elements": 88080384,
+        "mismatches": 36458467,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "gemm",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_w32_k128-s1",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_w32_k128",
+        "splits": 1,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.06503771458353315,
+        "device_ms_min": 0.06498285702296666,
+        "device_ms_max": 0.06505600043705531,
+        "device_ms_samples": [
+          0.06504342811448234,
+          0.06505600043705531,
+          0.06503771458353315,
+          0.06502856952803475,
+          0.06498285702296666
+        ],
+        "elements": 88080384,
+        "mismatches": 0,
+        "exact_bf16": true,
+        "finite": true,
+        "actual_roles": [
+          "gemm_w32_k128"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_w32_k128-s4",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_w32_k128",
+        "splits": 4,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.08887885298047747,
+        "device_ms_min": 0.08879999603543963,
+        "device_ms_max": 0.08895428691591535,
+        "device_ms_samples": [
+          0.08895428691591535,
+          0.0889154246875218,
+          0.08883999926703316,
+          0.08879999603543963,
+          0.08887885298047747
+        ],
+        "elements": 88080384,
+        "mismatches": 35436083,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "gemm_w32_k128",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_w32_k128-s8",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_w32_k128",
+        "splits": 8,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.11622399943215507,
+        "device_ms_min": 0.11607314007622856,
+        "device_ms_max": 0.1162685751914978,
+        "device_ms_samples": [
+          0.11625713961465019,
+          0.11621942690440587,
+          0.1162685751914978,
+          0.11607314007622856,
+          0.11622399943215507
+        ],
+        "elements": 88080384,
+        "mismatches": 36458467,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "gemm_w32_k128",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_w32_k64-s1",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_w32_k64",
+        "splits": 1,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.06291999987193517,
+        "device_ms_min": 0.06268800156457084,
+        "device_ms_max": 0.06299085702214922,
+        "device_ms_samples": [
+          0.06291999987193517,
+          0.06288571442876544,
+          0.06293942672865731,
+          0.06299085702214922,
+          0.06268800156457084
+        ],
+        "elements": 88080384,
+        "mismatches": 0,
+        "exact_bf16": true,
+        "finite": true,
+        "actual_roles": [
+          "gemm_w32_k64"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_w32_k64-s4",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_w32_k64",
+        "splits": 4,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.0784262844494411,
+        "device_ms_min": 0.07836228609085083,
+        "device_ms_max": 0.0785165684563773,
+        "device_ms_samples": [
+          0.0785165684563773,
+          0.07846399715968541,
+          0.07836228609085083,
+          0.07840800285339355,
+          0.0784262844494411
+        ],
+        "elements": 88080384,
+        "mismatches": 35436083,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "gemm_w32_k64",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_w32_k64-s8",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_w32_k64",
+        "splits": 8,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.08758514268057686,
+        "device_ms_min": 0.08749599967684064,
+        "device_ms_max": 0.08773714303970337,
+        "device_ms_samples": [
+          0.08758514268057686,
+          0.08749599967684064,
+          0.08773714303970337,
+          0.08762856892177037,
+          0.08757485662187849
+        ],
+        "elements": 88080384,
+        "mismatches": 36458467,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "gemm_w32_k64",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-prefill_qkv_gemm-s1",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "prefill_qkv_gemm",
+        "splits": 1,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.05178514122962952,
+        "device_ms_min": 0.051754287311009,
+        "device_ms_max": 0.05182057193347386,
+        "device_ms_samples": [
+          0.05182057193347386,
+          0.051754287311009,
+          0.051769141639981954,
+          0.05178514122962952,
+          0.05181028587477548
+        ],
+        "elements": 88080384,
+        "mismatches": 0,
+        "exact_bf16": true,
+        "finite": true,
+        "actual_roles": [
+          "prefill_qkv_gemm"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-prefill_qkv_gemm-s4",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "prefill_qkv_gemm",
+        "splits": 4,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.05501371622085571,
+        "device_ms_min": 0.0549645721912384,
+        "device_ms_max": 0.05505942872592381,
+        "device_ms_samples": [
+          0.05505942872592381,
+          0.054966858455113,
+          0.05501371622085571,
+          0.0549645721912384,
+          0.05502057075500488
+        ],
+        "elements": 88080384,
+        "mismatches": 35436083,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "prefill_qkv_gemm",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-prefill_qkv_gemm-s8",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "prefill_qkv_gemm",
+        "splits": 8,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.06409257224627904,
+        "device_ms_min": 0.0640022839818682,
+        "device_ms_max": 0.06420228736741203,
+        "device_ms_samples": [
+          0.06420114210673741,
+          0.06420228736741203,
+          0.06404000094958714,
+          0.0640022839818682,
+          0.06409257224627904
+        ],
+        "elements": 88080384,
+        "mismatches": 36458467,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "prefill_qkv_gemm",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-prefill_output_gemm-s1",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "prefill_output_gemm",
+        "splits": 1,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.03852685860225132,
+        "device_ms_min": 0.03848914163453238,
+        "device_ms_max": 0.03902399965694973,
+        "device_ms_samples": [
+          0.038587429693767,
+          0.038523427077702115,
+          0.03902399965694973,
+          0.03852685860225132,
+          0.03848914163453238
+        ],
+        "elements": 88080384,
+        "mismatches": 0,
+        "exact_bf16": true,
+        "finite": true,
+        "actual_roles": [
+          "prefill_output_gemm"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-prefill_output_gemm-s4",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "prefill_output_gemm",
+        "splits": 4,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.06762514369828361,
+        "device_ms_min": 0.06752228736877441,
+        "device_ms_max": 0.06773599982261658,
+        "device_ms_samples": [
+          0.06773599982261658,
+          0.06764114328793117,
+          0.06762514369828361,
+          0.06760685784476143,
+          0.06752228736877441
+        ],
+        "elements": 88080384,
+        "mismatches": 35436083,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "prefill_output_gemm",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-prefill_output_gemm-s8",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "prefill_output_gemm",
+        "splits": 8,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.0866582819393703,
+        "device_ms_min": 0.08660456963947841,
+        "device_ms_max": 0.0868182863507952,
+        "device_ms_samples": [
+          0.0868182863507952,
+          0.0866582819393703,
+          0.08669600316456386,
+          0.08660456963947841,
+          0.08664571387427193
+        ],
+        "elements": 88080384,
+        "mismatches": 36458467,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "prefill_output_gemm",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-prefill_gate_up_gemm-s1",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "prefill_gate_up_gemm",
+        "splits": 1,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.04967885783740452,
+        "device_ms_min": 0.049630859068461826,
+        "device_ms_max": 0.04969942995480129,
+        "device_ms_samples": [
+          0.04967885783740452,
+          0.04969942995480129,
+          0.049630859068461826,
+          0.049675430570329936,
+          0.04969257116317749
+        ],
+        "elements": 88080384,
+        "mismatches": 0,
+        "exact_bf16": true,
+        "finite": true,
+        "actual_roles": [
+          "prefill_gate_up_gemm"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-prefill_gate_up_gemm-s4",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "prefill_gate_up_gemm",
+        "splits": 4,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.05922514200210571,
+        "device_ms_min": 0.059108572346823554,
+        "device_ms_max": 0.0592354280608041,
+        "device_ms_samples": [
+          0.05922971452985491,
+          0.0592354280608041,
+          0.05922514200210571,
+          0.059108572346823554,
+          0.05919542908668518
+        ],
+        "elements": 88080384,
+        "mismatches": 35436083,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "prefill_gate_up_gemm",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-prefill_gate_up_gemm-s8",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "prefill_gate_up_gemm",
+        "splits": 8,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.06358399987220764,
+        "device_ms_min": 0.06353142857551575,
+        "device_ms_max": 0.06369371499334063,
+        "device_ms_samples": [
+          0.06369371499334063,
+          0.06369256973266602,
+          0.06358399987220764,
+          0.06357028654643468,
+          0.06353142857551575
+        ],
+        "elements": 88080384,
+        "mismatches": 36458467,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "prefill_gate_up_gemm",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-prefill_down_gemm-s1",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "prefill_down_gemm",
+        "splits": 1,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.040414857012884955,
+        "device_ms_min": 0.04037599904196603,
+        "device_ms_max": 0.040466287306376865,
+        "device_ms_samples": [
+          0.040414857012884955,
+          0.04037599904196603,
+          0.04040685721806118,
+          0.040419429540634155,
+          0.040466287306376865
+        ],
+        "elements": 88080384,
+        "mismatches": 0,
+        "exact_bf16": true,
+        "finite": true,
+        "actual_roles": [
+          "prefill_down_gemm"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-prefill_down_gemm-s4",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "prefill_down_gemm",
+        "splits": 4,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.07097714287894112,
+        "device_ms_min": 0.07088685887200492,
+        "device_ms_max": 0.07101942811693464,
+        "device_ms_samples": [
+          0.07101942811693464,
+          0.0709954287324633,
+          0.07094171217509679,
+          0.07097714287894112,
+          0.07088685887200492
+        ],
+        "elements": 88080384,
+        "mismatches": 35436083,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "prefill_down_gemm",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-prefill_down_gemm-s8",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "prefill_down_gemm",
+        "splits": 8,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.08874400172914777,
+        "device_ms_min": 0.08867885385240827,
+        "device_ms_max": 0.08882171767098564,
+        "device_ms_samples": [
+          0.08874400172914777,
+          0.08874057020459857,
+          0.08882171767098564,
+          0.08875199726649693,
+          0.08867885385240827
+        ],
+        "elements": 88080384,
+        "mismatches": 36458467,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "prefill_down_gemm",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_t64_k32_s6-s1",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_t64_k32_s6",
+        "splits": 1,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.03555428556033543,
+        "device_ms_min": 0.035434286509241374,
+        "device_ms_max": 0.035657141889844625,
+        "device_ms_samples": [
+          0.035657141889844625,
+          0.035531429307801385,
+          0.035434286509241374,
+          0.03555428556033543,
+          0.035638858165059774
+        ],
+        "elements": 88080384,
+        "mismatches": 0,
+        "exact_bf16": true,
+        "finite": true,
+        "actual_roles": [
+          "gemm_t64_k32_s6"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_t64_k32_s6-s4",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_t64_k32_s6",
+        "splits": 4,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.048947427953992574,
+        "device_ms_min": 0.04884343062128339,
+        "device_ms_max": 0.048977140869413106,
+        "device_ms_samples": [
+          0.048947427953992574,
+          0.04884343062128339,
+          0.048968000071389337,
+          0.048977140869413106,
+          0.04889600191797529
+        ],
+        "elements": 88080384,
+        "mismatches": 35436083,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "gemm_t64_k32_s6",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_t64_k32_s6-s8",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_t64_k32_s6",
+        "splits": 8,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.05955314210483006,
+        "device_ms_min": 0.05954056978225708,
+        "device_ms_max": 0.05958742754799979,
+        "device_ms_samples": [
+          0.05958742754799979,
+          0.05954056978225708,
+          0.05955314210483006,
+          0.059541715042931695,
+          0.05957142795835223
+        ],
+        "elements": 88080384,
+        "mismatches": 36458467,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "gemm_t64_k32_s6",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_t128x64_k64-s1",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_t128x64_k64",
+        "splits": 1,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.041434283767427714,
+        "device_ms_min": 0.041414856910705566,
+        "device_ms_max": 0.04147428699902126,
+        "device_ms_samples": [
+          0.041445715086800713,
+          0.04147428699902126,
+          0.041427429233278544,
+          0.041414856910705566,
+          0.041434283767427714
+        ],
+        "elements": 88080384,
+        "mismatches": 0,
+        "exact_bf16": true,
+        "finite": true,
+        "actual_roles": [
+          "gemm_t128x64_k64"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_t128x64_k64-s4",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_t128x64_k64",
+        "splits": 4,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.057755427701132636,
+        "device_ms_min": 0.05772114225796291,
+        "device_ms_max": 0.057818285056522915,
+        "device_ms_samples": [
+          0.057818285056522915,
+          0.057755427701132636,
+          0.05779428567205157,
+          0.05775200043405805,
+          0.05772114225796291
+        ],
+        "elements": 88080384,
+        "mismatches": 35436083,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "gemm_t128x64_k64",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_t128x64_k64-s8",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_t128x64_k64",
+        "splits": 8,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.07387999977384295,
+        "device_ms_min": 0.07378857476370675,
+        "device_ms_max": 0.07393371207373482,
+        "device_ms_samples": [
+          0.07393371207373482,
+          0.07389371735709054,
+          0.07378857476370675,
+          0.07380914688110352,
+          0.07387999977384295
+        ],
+        "elements": 88080384,
+        "mismatches": 36458467,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "gemm_t128x64_k64",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_t128x64_k32-s1",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_t128x64_k32",
+        "splits": 1,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.04071199893951416,
+        "device_ms_min": 0.04067428622926984,
+        "device_ms_max": 0.04077714255877903,
+        "device_ms_samples": [
+          0.04077714255877903,
+          0.04073028479303632,
+          0.04071199893951416,
+          0.04067428622926984,
+          0.04068457228796823
+        ],
+        "elements": 88080384,
+        "mismatches": 0,
+        "exact_bf16": true,
+        "finite": true,
+        "actual_roles": [
+          "gemm_t128x64_k32"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_t128x64_k32-s4",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_t128x64_k32",
+        "splits": 4,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.056876569986343384,
+        "device_ms_min": 0.05678514497620719,
+        "device_ms_max": 0.05696685825075422,
+        "device_ms_samples": [
+          0.05696685825075422,
+          0.05688685604504177,
+          0.056876569986343384,
+          0.056845716067722867,
+          0.05678514497620719
+        ],
+        "elements": 88080384,
+        "mismatches": 35436083,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "gemm_t128x64_k32",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_t128x64_k32-s8",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_t128x64_k32",
+        "splits": 8,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.07099314246858869,
+        "device_ms_min": 0.07088228634425572,
+        "device_ms_max": 0.07110399859292167,
+        "device_ms_samples": [
+          0.07110399859292167,
+          0.0710834264755249,
+          0.07097485661506653,
+          0.07088228634425572,
+          0.07099314246858869
+        ],
+        "elements": 88080384,
+        "mismatches": 36458467,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "gemm_t128x64_k32",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_t64x128_k64-s1",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_t64x128_k64",
+        "splits": 1,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.04143542902810233,
+        "device_ms_min": 0.0414034298488072,
+        "device_ms_max": 0.04149600011961801,
+        "device_ms_samples": [
+          0.04149257285254342,
+          0.04143542902810233,
+          0.041419429438454766,
+          0.04149600011961801,
+          0.0414034298488072
+        ],
+        "elements": 88080384,
+        "mismatches": 0,
+        "exact_bf16": true,
+        "finite": true,
+        "actual_roles": [
+          "gemm_t64x128_k64"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_t64x128_k64-s4",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_t64x128_k64",
+        "splits": 4,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.058447999613625665,
+        "device_ms_min": 0.058445713349751065,
+        "device_ms_max": 0.05854742867606027,
+        "device_ms_samples": [
+          0.05854742867606027,
+          0.058445713349751065,
+          0.058481144053595405,
+          0.05844685861042568,
+          0.058447999613625665
+        ],
+        "elements": 88080384,
+        "mismatches": 35436083,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "gemm_t64x128_k64",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_t64x128_k64-s8",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_t64x128_k64",
+        "splits": 8,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.07601028680801392,
+        "device_ms_min": 0.07593371186937604,
+        "device_ms_max": 0.07601485933576312,
+        "device_ms_samples": [
+          0.07601256881441389,
+          0.07600228275571551,
+          0.07601028680801392,
+          0.07593371186937604,
+          0.07601485933576312
+        ],
+        "elements": 88080384,
+        "mismatches": 36458467,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "gemm_t64x128_k64",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_t128x256_k32-s1",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_t128x256_k32",
+        "splits": 1,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.04959656936781747,
+        "device_ms_min": 0.04952914374215262,
+        "device_ms_max": 0.049682285104479106,
+        "device_ms_samples": [
+          0.049682285104479106,
+          0.049630859068461826,
+          0.04959656936781747,
+          0.0495897148336683,
+          0.04952914374215262
+        ],
+        "elements": 88080384,
+        "mismatches": 0,
+        "exact_bf16": true,
+        "finite": true,
+        "actual_roles": [
+          "gemm_t128x256_k32"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_t128x256_k32-s4",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_t128x256_k32",
+        "splits": 4,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.059061714581080844,
+        "device_ms_min": 0.05895542672702244,
+        "device_ms_max": 0.0591394305229187,
+        "device_ms_samples": [
+          0.0591394305229187,
+          0.05909942729132516,
+          0.059061714581080844,
+          0.05895542672702244,
+          0.058967999049595425
+        ],
+        "elements": 88080384,
+        "mismatches": 35436083,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "gemm_t128x256_k32",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_t128x256_k32-s8",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_t128x256_k32",
+        "splits": 8,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.06401942883219038,
+        "device_ms_min": 0.06394057188715253,
+        "device_ms_max": 0.06412685768944877,
+        "device_ms_samples": [
+          0.06412228516169957,
+          0.06412685768944877,
+          0.0639565714768001,
+          0.06401942883219038,
+          0.06394057188715253
+        ],
+        "elements": 88080384,
+        "mismatches": 36458467,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "gemm_t128x256_k32",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_t64x256_k32-s1",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_t64x256_k32",
+        "splits": 1,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.05229599986757551,
+        "device_ms_min": 0.052228569984436035,
+        "device_ms_max": 0.0523531436920166,
+        "device_ms_samples": [
+          0.0523531436920166,
+          0.05226742795535496,
+          0.05229599986757551,
+          0.05234171237264361,
+          0.052228569984436035
+        ],
+        "elements": 88080384,
+        "mismatches": 0,
+        "exact_bf16": true,
+        "finite": true,
+        "actual_roles": [
+          "gemm_t64x256_k32"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_t64x256_k32-s4",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_t64x256_k32",
+        "splits": 4,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.0552102838243757,
+        "device_ms_min": 0.05516114405223301,
+        "device_ms_max": 0.055272000176565986,
+        "device_ms_samples": [
+          0.055272000176565986,
+          0.0552102838243757,
+          0.05517485737800598,
+          0.05522171514374869,
+          0.05516114405223301
+        ],
+        "elements": 88080384,
+        "mismatches": 35436083,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "gemm_t64x256_k32",
+          "splitk"
+        ]
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-gemm_t64x256_k32-s8",
+      "table": "q2-gpu-time",
+      "boundary": "Actual512x6144x1024 BF16 gate/up, existing Rust production factories and pinned CUDA ELF programs,28 rotating weights, five CUDA graph device samples; element differences versus ordinary Torch linear are reported, not a serving gate or native-OS latency claim.",
+      "date": "2026-11-08T08:51:52.050549+00:00",
+      "commit": "64658bc899ffac05edac3fb4d166fe57cc5c8545",
+      "configuration": {
+        "diagnostic": true,
+        "shape": [
+          512,
+          6144,
+          1024
+        ],
+        "role": "gemm_t64x256_k32",
+        "splits": 8,
+        "weight_rotations": 28,
+        "source_commit": "c9c72989"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/native-cuda/data/linear-check/matrix-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-gpu-20261108-r2/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "device_ms_median": 0.06591542703764779,
+        "device_ms_min": 0.06590171371187482,
+        "device_ms_max": 0.06607542719159808,
+        "device_ms_samples": [
+          0.06607542719159808,
+          0.06594285794666835,
+          0.06590171371187482,
+          0.06591542703764779,
+          0.06590399997574943
+        ],
+        "elements": 88080384,
+        "mismatches": 36458467,
+        "exact_bf16": false,
+        "finite": true,
+        "actual_roles": [
+          "gemm_t64x256_k32",
+          "splitk"
+        ]
+      }
     }
   ],
   "notes": [
