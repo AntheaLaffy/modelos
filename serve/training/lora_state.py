@@ -208,7 +208,9 @@ def emit(directory, output, forward=None):
     output = Path(output)
     header = output / "training-state-data.h"
     if directory is None:
-        header.write_text("#define MOS_TRAINING_PARAMETERS 0U\n#define MOS_TRAINING_FORWARD 0U\n")
+        if probe and forward.get("head_gradient"):
+        probe["head_gradient"] = dict(forward["head_gradient"])
+    header.write_text("#define MOS_TRAINING_PARAMETERS 0U\n#define MOS_TRAINING_FORWARD 0U\n")
         return None
     directory = Path(directory).resolve()
     state = json.loads((directory / "state.json").read_text())
@@ -317,6 +319,8 @@ def emit(directory, output, forward=None):
             raise ValueError("Different qualified loss-gradient inputs")
         probe["loss_gradient"] = dict(compiled=gradient["compiled"], logits=str(logits),
             producer_commit=evidence["producer_commit"], tolerance=evidence["comparison"]["tolerance"])
+    if probe and forward.get("head_gradient"):
+        probe["head_gradient"] = dict(forward["head_gradient"])
     header.write_text("#define MOS_TRAINING_PARAMETERS 112U\n"
         "extern const u8 mos_training_initial_weights[], mos_training_initial_weights_end[];\n"
         "static const struct mos_training_initial_parameter training_initial_parameters[]={\n"

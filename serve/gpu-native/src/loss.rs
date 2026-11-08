@@ -42,3 +42,25 @@ impl LossGradient {
         Ok(())
     }
 }
+
+/// Frozen output projection derivative: d_hidden = d_logits * tied_head.
+/// The owner supplies its current mapped objects and retains both gradients
+/// until the compute and readback releases have completed.
+#[repr(C)]
+pub struct HeadGradient {
+    pub loss_gradient: u64,
+    pub head_weight: u64,
+    pub hidden_gradient: u64,
+}
+impl HeadGradient {
+    pub const BYTES: u64 = 64 * 1024 * 2;
+    pub fn build(&self, mut sink: impl FnMut(Kernel<'_>) -> Result<()>) -> Result<()> {
+        let mut parameters = [0u8; 40];
+        for (i, address) in [self.loss_gradient, self.head_weight, self.hidden_gradient].iter().enumerate() {
+            parameters[i*8..i*8+8].copy_from_slice(&address.to_le_bytes());
+        }
+        // The last two arguments are the compiler's null scratch pointers.
+        sink(Kernel {role: Role::HeadGradient, parameters: &parameters,
+            grid: [64,1,1], block: [64,1,1], shared: 2048})
+    }
+}

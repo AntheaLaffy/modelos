@@ -55,6 +55,7 @@ pub enum Role {
     UnsplitQkv,
     UnsplitGateUp,
     QkvFusion,
+    HeadGradient,
 }
 impl Role {
     pub fn name(self) -> &'static str {
@@ -98,6 +99,7 @@ impl Role {
             Self::UnsplitQkv => "gemm_unsplit_qkv",
             Self::UnsplitGateUp => "gemm_unsplit_gate_up",
             Self::QkvFusion => "qkv_norm_rope_store",
+            Self::HeadGradient => "head_gradient",
         }
     }
 }

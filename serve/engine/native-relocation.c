@@ -41,6 +41,11 @@ static int source_compute_post(struct source_instance *model) {
                 const struct mos_native_loss_gradient loss={forward.logits,model->training_labels.va,
                     model->training_gradient.va,model->training_loss_workspace.va};
                 rc=mos_native_training_loss_gradient(&loss,model,source_emit);
+                if(!rc && model->training_head_program) {
+                    const struct mos_native_head_gradient head={model->training_gradient.va,
+                        forward.head,model->training_hidden_gradient.va};
+                    rc=mos_native_training_head_gradient(&head,model,source_emit);
+                }
             }
         } else rc=mos_native_model_forward(&forward,model->last,model->count,model,source_emit);
         if(rc){model->ops=0;return rc;}

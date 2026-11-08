@@ -22,7 +22,7 @@ roots=(mos_role_high_ram_probe mos_role_dma_alloc mos_role_dma_free mos_role_ena
 roots+=(mos_role_training_bind mos_role_training_release)
 roots+=(mos_native_requirements mos_native_prepare mos_native_qmd mos_native_pushbuffer
         mos_native_module_bytes mos_native_function_offset mos_native_load mos_native_bind
-        mos_native_entry_template mos_native_rebind mos_native_model_forward mos_native_model_lora_forward mos_native_model_lora_tape_forward mos_native_training_loss_gradient
+        mos_native_entry_template mos_native_rebind mos_native_model_forward mos_native_model_lora_forward mos_native_model_lora_tape_forward mos_native_training_loss_gradient mos_native_training_head_gradient
         mos_native_channel_init mos_native_post mos_native_poll mos_native_put
         mos_native_wmma_parameters mos_native_splitk_parameters mos_native_helper_parameters
         mos_native_attention_parameters mos_native_metadata_parameters mos_native_tensor_parameters
