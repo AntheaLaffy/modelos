@@ -19,6 +19,7 @@ extern int mos_strata_model_reset_poll(void *) __attribute__((weak));
 extern int mos_strata_model_post(void *,u32,u32) __attribute__((weak));
 extern int mos_strata_model_poll(void *,u32 *) __attribute__((weak));
 extern int mos_strata_model_close(void *) __attribute__((weak));
+extern int mos_strata_model_close_poll(void *) __attribute__((weak));
 extern struct mos_text_model *mos_strata_model_text(void *) __attribute__((weak));
 extern int mos_strata_model_stats(void *,u64 *) __attribute__((weak));
 extern int mos_strata_model_memory(void *,u64 *) __attribute__((weak));
@@ -34,6 +35,7 @@ struct engine_instance {
     struct source_instance model;
     u64 image_key;void *flash,*flash_image;
     u32 load_phase,flash_phase,flash_position,flash_prompt_count;int load_error;
+    u64 flash_placement;u32 flash_placement_mode,flash_placement_phase;
     struct mos_object_id flash_prompt_owner;u32 *flash_prompt;
     struct mos_work flash_work,flash_request;
     bool flash_owned,flash_new;
@@ -318,20 +320,49 @@ int mos_engine_instance_batch(struct engine_instance *c,u32 phase, u32 count, co
 }
 int mos_engine_instance_placement_post(struct engine_instance *c,u32 resident,u64 step) {
     if(!c)return -ENODEV;
-    if(c->image_key==2)return -EOPNOTSUPP;
+    if(c->image_key==2) {
+        if(!step||resident>1)return -EINVAL;
+        if(c->flash_placement||c->flash_owned||c->flash_phase)return -EBUSY;
+        if(!resident) {
+            if(c->load_phase!=4||!c->flash||!c->flash_image||!mos_strata_model_close_poll)return -EBUSY;
+        } else {
+            if(c->load_phase!=5||c->flash||c->flash_image)return -EBUSY;
+            c->load_error=0;
+            int rc=mos_strata_model_create(&c->flash);
+            if(rc){c->load_error=rc;return rc;}
+            c->load_phase=1;
+        }
+        c->flash_placement=step;c->flash_placement_mode=resident;
+        c->flash_placement_phase=1;return 0;
+    }
     if(!role_has_gpu)return -ENODEV;
     if(c->captured_pending)return -EBUSY;
     return source_placement_post(&c->model,resident,step);
 }
 int mos_engine_instance_placement_poll(struct engine_instance *c,u64 step) {
     if(!c)return -ENODEV;
-    if(c->image_key==2)return -EOPNOTSUPP;
+    if(c->image_key==2) {
+        if(!step||step!=c->flash_placement)return -ESTALE;
+        int rc;
+        if(c->flash_placement_mode) {
+            rc=mos_engine_image_poll(c);if(rc!=1)return rc;
+        } else {
+            if(c->flash_placement_phase==1) {
+                rc=mos_strata_model_close_poll(c->flash);if(rc!=1)return rc;
+                c->flash=NULL;c->flash_placement_phase=2;return 0;
+            }
+            rc=mos_strata_image_retire(c->flash_image);if(rc!=1)return rc;
+            c->flash_image=NULL;c->load_phase=5;
+        }
+        pr_info("ROLE_FLASH_PLACEMENT_PASS step=%llu resident=%u instance_retained=1 cold_disk=%u device_scratch_retained=1\n",step,c->flash_placement_mode,!c->flash_placement_mode);
+        c->flash_placement=0;c->flash_placement_phase=0;return 1;
+    }
     return role_has_gpu?source_placement_poll(&c->model,step):-ENODEV;
 }
 int mos_engine_instance_unload(struct engine_instance *c) {
     if(!c)return -ENODEV;
     if(c->image_key==2) {
-        if(c->load_phase!=4||c->flash_owned||c->flash_phase)return -EBUSY;
+        if((c->load_phase!=4&&c->load_phase!=5)||c->flash_owned||c->flash_phase||c->flash_placement)return -EBUSY;
         if(c->flash){int rc=mos_strata_model_close(c->flash);if(rc)return rc;c->flash=NULL;}
         if(c->flash_image){int rc=mos_strata_image_retire(c->flash_image);if(rc!=1)return rc?rc:-EBUSY;c->flash_image=NULL;}
     } else if(role_has_gpu) {int rc=source_unload(&c->model);if(rc)return rc;}

@@ -2491,3 +2491,13 @@ Polledclose followup: closingblocksnewStep/reset/textborrow andstatscannot
 readalreadyretiredviews. Workerstop nowitsownphase, neverrepeatedwhenframe
 unmaptemporarilybusy. Supersededblockingtext-retire helpersremoved; old
 publicblockingclose onlydrivesnewpollstate. No claimedasyncparkingyet.
+
+CengineFlashplacement nowusesexistingemptybatch Step ABI: drainedcoldpark
+pollsproviderCPU/MMUretirement anddataImageunmap, freesimmutableRAMbacking/
+rawsource/diskbinding, retainsenginecontext+RustInstance/Imageidentity. Load
+phase5isparked; actualactivationpostcreatesProgramsfirst thenexisting
+imagepoll restoresData/CPU/text, placementfence returnsREADY. Step ticket
+scoped/stalechecked; allpending/uncertainownersretained. Fullyparkedcontext
+canunloadwithoutfakeproviderclose. Deviceexecution scratch stillretained
+globally. This iscolddiskparking, NOT RAM-preservingparking orVRAMsavings
+claim. HTTPcontrolsnotwiredyet; postpushvalidationpending.
