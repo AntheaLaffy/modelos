@@ -31,5 +31,5 @@ python3 serve/eval/loadgen/smoke.py "$O/loadgen" --output "$O/client-smoke"
 合并先将 `serve/net/{fixture.c,install-fixture.py,build-fixture.sh,run-fixture.py,prepare-corpus.py}` 的必要测试语义接入唯一 eval/CPU fixture，再删这些 lane 专用入口，禁止并行维护两套。
 `serve/net/build.sh` 接入统一 Kbuild 后删独立入口；`serve/eval/{guest.py,loadgen/}` 保留为唯一 launcher/负载器，net 不再分叉。
 删除 Linux `init/modelos_net_fixture/` 的重复源码副本（只允许构建时生成），以及 `/workspaces/net/{make.sh,final-sweep.py,quiet-knee.py,pinned-sweep.py,clean-sweep.py}` 临时编排；生成输出/日志不进代码合并。
-历史 `serve/net/results/`、REPORT.md 仅作证据，不能把失败探测曲线当饱和上限；本次没有重跑任何测试或作业。
+历史 `results/archive/network/`、REPORT.md 仅作证据，不能把失败探测曲线当饱和上限；本次没有重跑任何测试或作业。
 `/workspaces/worktrees/net` 和 `/workspaces/net/linux` 推送后移除，无 worktree 需保留；外部工具/资产缓存仍可供上述命令使用。
