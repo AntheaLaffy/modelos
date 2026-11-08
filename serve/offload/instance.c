@@ -10,8 +10,9 @@ static int instance_fail(struct mos_strata_instance *m,int rc,int unknown)
 static int instance_ram(void *opaque,mos_u32 allocation,mos_u64 offset,mos_u64 bytes,const void **out)
 {
  struct mos_strata_instance *m=opaque;mos_u64 actual;
- if(offset||allocation>=48U*512U)return -22;
- int rc=mos_expert_set_get(&m->experts,allocation/512,allocation%512,out,&actual,0);
+ const struct mos_strata_tier_image *image=m->binding.image;
+ if(offset||allocation>=(mos_u64)image->layers*image->experts)return -22;
+ int rc=mos_expert_set_get(&m->experts,allocation/image->experts,allocation%image->experts,out,&actual,0);
  return rc?rc:actual==bytes?0:-22;
 }
 static int instance_init_cpu(void *opaque,mos_u32 child)
@@ -19,7 +20,7 @@ static int instance_init_cpu(void *opaque,mos_u32 child)
  struct mos_strata_instance *m=opaque;struct mos_strata_instance_binding *b=&m->binding;int rc;
  if(child)return -22;
  rc=mos_strata_tier_bind(&m->tier,b->image,b->residency,b->residency_bytes,m,instance_ram);if(rc)return m->cpu_error=rc;
- for(mos_u32 n=0;n<48U*512U;n++)b->residency[n]=(struct mos_strata_residency){.flags=MOS_STRATA_RAM,.ram_allocation=n,.slot=-1};
+ for(mos_u32 n=0;n<(mos_u64)b->image->layers*b->image->experts;n++)b->residency[n]=(struct mos_strata_residency){.flags=MOS_STRATA_RAM,.ram_allocation=n,.slot=-1};
  rc=mos_strata_tier_slots(&m->tier,b->io.gpu_slots,b->io.slot_bytes);if(rc)return m->cpu_error=rc;
  m->dispatch=mos_strata_dispatch_create(&m->tier,&b->ops);return m->cpu_error=m->dispatch?0:-12;
 }
@@ -49,13 +50,13 @@ static int instance_close_cpu(void *opaque,mos_u32 child)
  if(m->dispatch)mos_strata_dispatch_destroy(m->dispatch);m->dispatch=0;mos_strata_tier_unbind(&m->tier);return m->cpu_error=0;
 }
 static int instance_plan(void *opaque,mos_u32 layer,struct mos_strata_dispatch_plan *plan)
-{struct mos_strata_instance *m=opaque;if(layer>=48)return -22;*plan=m->binding.plan;return 0;}
+{struct mos_strata_instance *m=opaque;if(layer>=m->binding.image->layers)return -22;*plan=m->binding.plan;return 0;}
 static int instance_inputs_post(void *opaque,mos_u32 layer)
 {
  struct mos_strata_instance *m=opaque;int selected[80];mos_u32 count=0;
  for(mos_u32 n=0;n<m->rows*10;n++){
-  int id=m->binding.io.ids[n];if(id<0||id>=512)return -22;
-  if(!(m->tier.residency[layer*512+id].flags&MOS_STRATA_GPU))selected[count++]=id;
+  int id=m->binding.io.ids[n];if(id<0||(mos_u32)id>=m->binding.image->experts)return -22;
+  if(!(m->tier.residency[(mos_u64)layer*m->binding.image->experts+id].flags&MOS_STRATA_GPU))selected[count++]=id;
  }
  return mos_expert_set_post(&m->experts,layer,selected,count);
 }
@@ -97,17 +98,18 @@ static int instance_publication_prepare(void *opaque,mos_u32 cursor)
 }
 INSTANCE_API int mos_strata_instance_open(struct mos_strata_instance *m,const struct mos_strata_instance_binding *b)
 {
- if(!m||!b||m->state||!b->image||b->image->layers!=48||b->image->experts!=512||
-    !b->residency||b->residency_bytes<48ULL*512*sizeof(*b->residency)||!b->layers||!b->entries||!b->entry_count||!b->ple_source||
+ if(!m||!b||m->state||!b->image||!b->image->layers||!b->image->experts||
+    (mos_u64)b->image->layers*b->image->experts>~(mos_u32)0||
+    !b->residency||(mos_u64)b->image->layers*b->image->experts>b->residency_bytes/sizeof(*b->residency)||!b->layers||!b->entries||!b->entry_count||!b->ple_source||
     !b->io.tokens||!b->io.steps||!b->io.positions||!b->io.commit||!b->io.output||!b->io.ids||!b->io.input||!b->io.cpu_output||!b->io.ple||
-    !b->io.seq||!b->io.flag||!b->io.a||!b->io.b||!b->io.gpu_slots||b->io.slot_bytes<48ULL*512*4||
+    !b->io.seq||!b->io.flag||!b->io.a||!b->io.b||!b->io.gpu_slots||(mos_u64)b->image->layers*b->image->experts>b->io.slot_bytes/sizeof(*b->io.gpu_slots)||
     !b->io.max_tokens||b->io.max_tokens>8||!b->io.shape[6]||b->io.ple_bytes<(mos_u64)b->io.max_tokens*2560*4||
     b->entry_count<b->io.max_tokens*10||!b->plan.counts||!b->plan.start||!b->plan.dst||!b->plan.tok||!b->plan.ptr||!b->plan.ptr2||!b->plan.start2||!b->plan.dst2||
     b->plan.cap<b->io.max_tokens*10||b->plan.cap>128||!b->plan.staging_cap||b->plan.staging_cap>64||!b->plan.cache_base||!b->plan.cache_blob||
     (b->plan.pcie_mode!=1&&b->plan.pcie_mode!=2)||b->plan.pcie_num>256||
     !b->ops.allocate||!b->ops.release||!b->ops.now_ns||!b->ops.fatal||!b->ops.cpu_tasks||!b->ops.workers||b->ops.workers>18)return -22;
  *m=(struct mos_strata_instance){.binding=*b,.history={-1,-1},.state=MOS_STRATA_INSTANCE_INIT_POST};
- int rc=mos_expert_set_bind(&m->experts,b->layers,48,b->entries,b->entry_count,b->scratch_slot);
+ int rc=mos_expert_set_bind(&m->experts,b->layers,b->image->layers,b->entries,b->entry_count,b->scratch_slot);
  return rc?instance_fail(m,rc,0):0;
 }
 INSTANCE_API int mos_strata_instance_start(struct mos_strata_instance *m,const struct mos_strata_instance_step *s,
@@ -143,7 +145,7 @@ INSTANCE_API int mos_strata_instance_poll(struct mos_strata_instance *m)
    struct mos_strata_graph_binding b={.submissions=m->step.submissions,.count=m->step.count,
     .fences=m->step.fences,.fence_count=m->step.fence_count,
     .cpu={.dispatch=m->dispatch,.seq=io->seq,.flag=io->flag,.a=io->a,.b=io->b,.input=io->input,.ids=io->ids,.output=io->cpu_output,
-     .layers=48,.rows=m->rows,.owner=m,.bind=instance_plan,.inputs_post=instance_inputs_post,.inputs_poll=instance_inputs_poll,.inputs_put=instance_inputs_put,
+     .layers=m->binding.image->layers,.rows=m->rows,.owner=m,.bind=instance_plan,.inputs_post=instance_inputs_post,.inputs_poll=instance_inputs_poll,.inputs_put=instance_inputs_put,
      .ple_post=instance_ple_post,.ple_poll=instance_ple_poll},
     .publication_prepare=instance_publication_prepare,.publication_owner=m};
    rc=mos_strata_graph_start(&m->graph,&b);if(rc)return instance_fail(m,rc,0);

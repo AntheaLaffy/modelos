@@ -2628,3 +2628,10 @@ validationbeforemutation andfencedretirement. Plannedmetadata ownsnoObject;
 failedallocationcanretireitwithoutfreeingafakeID. Provider/Instance other
 geometryliteralsstillremain. Hostregressionuses96routeIDs/twoExperts and
 lateinvalidID toexercisecapacity/atomicplan, notanewacceptancegate.
+
+OffloadInstance nowreads layer/expertcounts fromitsboundtierImage for
+allocationIDs, residencybytes/slotcapacity, CPUwindowlayers andexpertIDs.
+Deleted48/512shape-refusal; realmetadata/slotstorage andu32allocationABI
+boundsremain. Existingtwoownerhosttest nowusesdifferent48x512and3x7
+Images ratherthantwoidenticalshapes. Providerstorage/CPUtop-kstillpending,
+so thisisnotgenericarchitectureacceptance.

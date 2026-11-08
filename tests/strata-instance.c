@@ -20,9 +20,9 @@ int mos_native_post(struct mos_native_channel *c,mos_u64 p,mos_u32 n,mos_u32 *r,
 int mos_native_poll(struct mos_native_channel *c,mos_u64 t)
 {assert(c&&t==gpu_ticket);gpu_ticket=0;return 1;}
 int mos_strata_tier_bind(struct mos_strata_tier_instance *t,const struct mos_strata_tier_image *i,struct mos_strata_residency *r,mos_u64 n,void *p,int (*fn)(void *,mos_u32,mos_u64,mos_u64,const void **))
-{assert(n>=48ULL*512*sizeof(*r));*t=(struct mos_strata_tier_instance){i,r,p,fn};return 0;}
+{assert(n>=(mos_u64)i->layers*i->experts*sizeof(*r));*t=(struct mos_strata_tier_instance){i,r,p,fn};return 0;}
 int mos_strata_tier_slots(const struct mos_strata_tier_instance *t,int *p,mos_u64 bytes)
-{assert(bytes==48*512*4);for(unsigned n=0;n<48*512;n++){assert(t->residency[n].slot==-1);p[n]=-1;}return 0;}
+{assert(bytes==48*512*4);for(unsigned n=0;n<t->image->layers*t->image->experts;n++){assert(t->residency[n].slot==-1);p[n]=-1;}return 0;}
 void mos_strata_tier_unbind(struct mos_strata_tier_instance *t){memset(t,0,sizeof(*t));}
 struct mos_strata_dispatch *mos_strata_dispatch_create(struct mos_strata_tier_instance *t,const struct mos_strata_dispatch_ops *o)
 {assert(o->workers);return (void *)t;}
@@ -32,7 +32,7 @@ int mos_strata_dispatch_run(struct mos_strata_dispatch *d,mos_u32 layer,const fl
  struct mos_strata_tier_instance *t=(void *)d;const void *blob=NULL;
  assert(t->backing==active&&layer==active->graph.window.served&&x&&ids&&rows==1&&top==10&&out);
  assert(active->experts.borrowed&&cpu_ticket);
- assert(!t->ram(t->backing,layer*512,0,16,&blob)&&blob);
+ assert(!t->ram(t->backing,layer*t->image->experts,0,16,&blob)&&blob);
  plan->publish(plan->owner);plan->fetch_complete(plan->owner);computes++;return 0;
 }
 int mos_expert_set_bind(struct mos_expert_set *e,const struct mos_expert_layer *l,mos_u32 n,struct mos_expert_entry *b,mos_u32 c,mos_u32 s)
@@ -52,7 +52,7 @@ int mos_ple_input_retire(struct mos_ple_input *p){assert(p->state==MOS_PLE_READY
 int mos_strata_tokens_stage(int *tok,int *step,int *pos,mos_u32 max,const int *input,mos_u32 n,mos_u64 p,const mos_u64 shape[9])
 {assert(max==1&&n==1&&shape[6]);*tok=*input;*pos=p;*step=n;return 0;}
 int mos_strata_commit_stage(int *c,mos_u32 max,mos_u32 n,mos_u64 p)
-{assert(max==1&&n==1&&active->graph.cpu_complete&&computes==48);*c=p;commits++;return 0;}
+{assert(max==1&&n==1&&active->graph.cpu_complete&&computes==active->binding.image->layers);*c=p;commits++;return 0;}
 static void *allocate(void *p,mos_u64 n,mos_u64 a){return p;}
 static void release(void *p,void *q){}
 static mos_u64 now(void *p){return 1;}
@@ -67,9 +67,10 @@ struct fixture {
 static struct fixture first,second;
 static struct mos_strata_instance_binding binding(struct fixture *f)
 {
- static struct mos_strata_tier_image image={.layers=48,.experts=512};
+ static struct mos_strata_tier_image images[]={{.layers=48,.experts=512},{.layers=3,.experts=7}};
+ struct mos_strata_tier_image *image=images+(f==&second);
  static struct mos_expert_layer layers[48];static struct mos_source_object ple;
- return (struct mos_strata_instance_binding){.image=&image,.residency=f->residency,.residency_bytes=sizeof(f->residency),.layers=layers,.entries=f->entries,.entry_count=10,.ple_source=&ple,
+ return (struct mos_strata_instance_binding){.image=image,.residency=f->residency,.residency_bytes=sizeof(f->residency),.layers=layers,.entries=f->entries,.entry_count=10,.ple_source=&ple,
  .io={.tokens=&f->tok,.steps=&f->step,.positions=&f->pos,.commit=&f->commit,.output=&f->out,.ids=f->ids,.gpu_slots=f->slots,.input=&f->input,.cpu_output=&f->output,.ple=f->ple,.seq=f->words,.flag=f->words+1,.a=f->words+2,.b=f->words+3,.shape={[6]=4},.slot_bytes=sizeof(f->slots),.ple_bytes=sizeof(f->ple),.max_tokens=1},
  .plan={.counts=f->plan,.start=f->plan,.dst=f->plan,.tok=f->plan,.ptr=(void *)f->plan,.ptr2=(void *)f->plan,.start2=f->plan,.dst2=(void *)f->plan,.staging=4096,.cache_base=8192,.cache_blob=16,.staging_cap=2,.cap=10,.pcie_mode=2},
  .ops={f,allocate,release,now,fatal,NULL,tasks,2}};
@@ -87,7 +88,7 @@ static void execute(struct fixture *f,int token,int prefill)
  int rc=0;
  for(unsigned spin=0;spin<4000&&!rc;spin++){
   if(active->state==MOS_STRATA_INSTANCE_GRAPH&&posts){
-   if(f->words[1]<48)f->words[0]=f->words[1]+1;
+   if(f->words[1]<active->binding.image->layers)f->words[0]=f->words[1]+1;
    if(active->graph.cpu_complete){
     if(prefill){assert(posts==1||commits==1);f->model[1]=9;if(posts==2)f->model[0]=11;}
     else f->model[0]=11;
@@ -95,8 +96,8 @@ static void execute(struct fixture *f,int token,int prefill)
   }
   rc=mos_strata_instance_poll(active);
  }
- assert(rc==1&&active->state==MOS_STRATA_INSTANCE_DONE&&computes==48&&clears==48);
- assert(f->tok==token&&f->pos==17&&f->words[1]==48&&active->history[0]==token);
+ assert(rc==1&&active->state==MOS_STRATA_INSTANCE_DONE&&computes==active->binding.image->layers&&clears==active->binding.image->layers);
+ assert(f->tok==token&&f->pos==17&&f->words[1]==active->binding.image->layers&&active->history[0]==token);
  assert(posts==(prefill?2:1)&&commits==(unsigned)prefill&&!gpu_ticket&&!cpu_ticket);
  assert(!mos_strata_instance_retire_step(active));
 }
