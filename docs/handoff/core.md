@@ -2380,3 +2380,8 @@ activates, bothmodels128/128, secondwarmFlashRequest2/2 thenFlashunload.
 No newVMlauncher/client or profile. ActualFlashtraceprompt retained, missing
 IQ3_S reference explicitlynull/mismatchunavailable; completioncounts decide.
 This scene is diagnostic, notyetQ3 samples/quietmeasurement orfullQ4.
+
+Sharedclient rawrows now retainexisting firsttoken monotonic timestamp.
+Activation-to-first-token uses that absolutehosttime minusloadpost time,
+including anywaitbetweenREADYandrequestdispatch; never sumunrelatedTTFT.
+Unit-http-two-model-r1 PASS91; buildR27 stillwaitingserializedadmission.

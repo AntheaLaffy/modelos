@@ -94,7 +94,7 @@ def execute(vm, job, root, scene, qwen_case):
         summary=finish(child, output, 2)
         raw=[json.loads(line) for line in (target/"both-models-128-observed.jsonl").read_text().splitlines()]
         first=next(row for row in raw if row["model_id"]==flash["model_id"])
-        result["activation_to_first_token_ns"]=int(result["activation_to_ready_ns"]+first["ttft_ms"]*1e6)
+        result["activation_to_first_token_ns"]=int(first["first_token_monotonic_ns"])-started
         # A short second Request uses the same warm Flash Model and fresh reset.
         warm=dict(flash,case_id="flash-warm-reset",shape="2/2",input_tokens=2,output_tokens=2,text="hello world")
         child, output=start("flash-warm-reset",[warm]);children.append(child)
