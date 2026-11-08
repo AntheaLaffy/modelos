@@ -1,3 +1,4 @@
+from tools.paths import paths
 """Host memory admission shared by every guest and canonical system build.
 
 Hold one host-wide lock for the complete lifetime, including lazy QEMU RAM
@@ -12,8 +13,8 @@ from pathlib import Path
 import threading
 import time
 
-LOCK = Path("/workspaces/modelos/host-memory.lock")
-BUILD_PROFILE = Path("/workspaces/modelos/build-memory.json")
+LOCK = paths["host_memory_lock"]
+BUILD_PROFILE = paths["build_memory_profile"]
 MIB = 1 << 20
 MARGIN_MIB = 4096
 QEMU_OVERHEAD_MIB = 2048

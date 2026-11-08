@@ -18,6 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from serve.eval.guest import launch, vendor, STOP, client_affinity, require_disk_headroom
 from serve.eval.gates import Oracle
+from tools.paths import paths
 from serve.eval.cold import evict
 from serve.eval.result import record, save
 from serve.eval.process import run_client
@@ -25,9 +26,9 @@ from serve.eval.artifacts import freeze_perf, freeze_capabilities, cleanup, veri
 
 REPO = Path(__file__).resolve().parents[2]
 
-BASE = Path("/workspaces/modelos/jobs")
-BUILD = Path("/workspaces/modelos/build")
-DISK_BASE = Path("/workspaces/modelos/snapshots")
+BASE = paths["jobs"]
+BUILD = paths["build"]
+DISK_BASE = paths["snapshots"]
 ORACLE = None
 
 
@@ -581,7 +582,7 @@ def run(job):
                         if boot_adapter:
                             command.append("--boot-adapter")
                         if side != "cpu":
-                            command = ["flock", "--no-fork", "/workspaces/gpu.lock", *command]
+                            command = ["flock", "--no-fork", str(paths["gpu_lock"]), *command]
                         with subprocess.Popen(command) as child:
                             try:
                                 code = child.wait()
@@ -648,7 +649,7 @@ def enqueue(job, inputs, wait, commit):
     inputs["framework_commit"] = commit
     save(job / "inputs.json", inputs)
     source = job / "source"
-    names = [
+    names = ["paths.toml", "tools/paths.py"] + [
         "serve/eval/" + name
         for name in [
             "job.py",
@@ -954,7 +955,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
         if not build["pass_"]:
             raise ValueError("Run ./modelos build --out DIR first")
         shutil.copyfile(build["kernel"], job / "bzImage")
-        oracle = Path(build.get("oracle", "/workspaces/modelos/references/text-reference.json"))
+        oracle = Path(build.get("oracle", str(paths["references"] / "text-reference.json")))
         shutil.copyfile(oracle, job / "oracle.json")
         for name, key in [("libmodelos_gate.so", "gate_library"), ("loadgen", "loadgen")]:
             source = Path(build.get(key, build_dir / "client" / name))

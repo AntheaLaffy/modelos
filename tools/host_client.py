@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+from tools.paths import paths
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -13,7 +14,7 @@ def build(output):
     output.mkdir(parents=True, exist_ok=True)
     prefix = os.environ.get("JSON_C_PREFIX")
     if prefix and not Path(prefix).is_dir():prefix = None
-    prepared = Path("/workspaces/modelos/tools/host-client/usr")
+    prepared = paths["tools"] / "host-client/usr"
     if not prefix and prepared.is_dir():prefix = str(prepared)
     if prefix:
         prefix = Path(prefix)

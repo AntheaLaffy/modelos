@@ -10,6 +10,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.host_client import build
+from tools.paths import paths
 from serve.eval.result import record, save
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,9 +20,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", choices=["unit", "cpu", "gpu", "perf"])
     parser.add_argument(
-        "--output", type=Path, help="Unit output or VM job under /workspaces/modelos/jobs"
+        "--output", type=Path, help="Unit output or VM job under the configured jobs root"
     )
-    parser.add_argument("--build", type=Path, default=Path("/workspaces/modelos/build"))
+    parser.add_argument("--build", type=Path, default=paths["build"])
     parser.add_argument("--config", type=Path, help="Perf manifest; see docs/test-plan.md")
     parser.add_argument("--wait", action="store_true", help="Foreground execution for CI")
     parser.add_argument("--loss", type=float, default=0, help="CPU TCP netem loss percentage")
@@ -43,7 +44,7 @@ def main():
             loss=args.loss,
             idle=args.idle,
         )
-    base = Path("/workspaces/modelos/results")
+    base = paths["results"]
     base.mkdir(exist_ok=True)
     output = args.output or Path(tempfile.mkdtemp(prefix="unit-", dir=base))
     output.mkdir(parents=True, exist_ok=True)

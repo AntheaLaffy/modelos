@@ -20,13 +20,14 @@ from serve.eval.result import source_identity
 from serve.image.text import prepare as prepare_text
 from serve.eval.memory import Admission, BuildPeak, build_need
 from tools.host_client import build as build_client
+from tools.paths import paths
 from serve.training.lora_state import emit as emit_training_state
 
 os.sched_setaffinity(0, {20, 21, 22, 23})
 REPO = Path(__file__).resolve().parents[1]
 HERE = REPO / "serve/platform"
 p = argparse.ArgumentParser()
-p.add_argument("--out", type=Path, default=Path("/workspaces/modelos/build"))
+p.add_argument("--out", type=Path, default=paths["build"])
 p.add_argument("--code-only", action="store_true")
 p.add_argument("--inputs", type=Path, default=REPO / "serve/image/inputs.json")
 p.add_argument("--linux-source", type=Path, default=os.environ.get("MODELOS_LINUX_SOURCE"))
@@ -47,9 +48,9 @@ fcntl.flock(output_lock, fcntl.LOCK_EX)
 DATA = OUT / "init/modelos_role"
 GPU = DATA / "gpu"
 GPU.mkdir(parents=True, exist_ok=True)
-tc = Path("/workspaces/modelos/toolchain/usr")
+tc = paths["toolchain"] / "usr"
 os.environ["PATH"] = str(tc / "lib/llvm-19/bin") + ":" + str(tc / "bin") + ":" + os.environ["PATH"]
-os.environ["BISON_PKGDATADIR"] = "/workspaces/modelos/toolchain/usr/share/bison"
+os.environ["BISON_PKGDATADIR"] = str(paths["toolchain"] / "usr/share/bison")
 os.environ["HOSTCFLAGS"] = "-I" + str(tc / "include")
 os.environ["HOSTLDFLAGS"] = "-L" + str(tc / "lib/x86_64-linux-gnu")
 
@@ -123,7 +124,7 @@ with (GPU / "native-image-data.h").open("a") as stream:
     stream.write(f"static const u8 native_expected_header[{NATIVE_HEADER.size}]={{" + ",".join(map(str, model_header)) + "};\n")
 # The source cache is shared by system and CI builds. Hold this through the
 # complete build so another builder cannot update HEAD under an active make.
-source_path = Path(a.linux_source or "/workspaces/modelos/sources/linux").resolve()
+source_path = Path(a.linux_source or paths["sources"] / "linux").resolve()
 source_path.parent.mkdir(parents=True, exist_ok=True)
 source_lock = (source_path.parent / ("." + source_path.name + "-build.lock")).open("a")
 fcntl.flock(source_lock, fcntl.LOCK_EX)
@@ -141,7 +142,7 @@ def restore_role_source():
 
 restore_role_source()
 SRC = source_tree(
-    a.linux_source or Path("/workspaces/modelos/sources/linux"),
+    a.linux_source or paths["sources"] / "linux",
     pins,
     explicit=a.linux_source is not None,
 )
@@ -232,7 +233,7 @@ if strata_data_report and Path(strata_data_report["source_catalog"]).resolve() !
     + '"\n'
 )
 # The disk contains tokenizer, semantic weights/programs and bootstrap only.
-reference = json.loads(Path("/workspaces/modelos/references/text-reference.json").read_text())[0]
+reference = json.loads((paths["references"] / "text-reference.json").read_text())[0]
 inputs = reference["input_ids"]
 outputs = reference["output_ids"]
 fixture = (
@@ -244,7 +245,7 @@ if not (fixture_path.is_file() and fixture_path.stat().st_size == len(fixture)
         and fixture_path.read_bytes() == fixture):
     fixture_path.write_bytes(fixture)
 segments = [
-    (1, 0x300000000, Path("/workspaces/models/qwen3-0.6b/hf/tokenizer.json")),
+    (1, 0x300000000, paths["models"] / "qwen3-0.6b/hf/tokenizer.json"),
     (2, 0x310000000, OUT / "fixture.bin"),
     (3, 0x100000000, captured_payload),
     (4, bringup["parameters"]["plan_base"], boot_plan),
@@ -264,7 +265,7 @@ arenas = [
     (0x400000000, 2 << 30, 4),
 ]
 image = prepare_disk(
-    OUT, Path("/workspaces/modelos/images"), segments, arenas, a.code_only
+    OUT, paths["images"], segments, arenas, a.code_only
 )
 shutil.copyfile(REPO / "kernel/modelos.config", OUT / ".config")
 run(
@@ -375,7 +376,7 @@ run(
 build_client(OUT / "client")
 restore_role_source()
 atexit.unregister(restore_role_source)
-oracle = Path("/workspaces/modelos/references/text-reference.json")
+oracle = paths["references"] / "text-reference.json"
 # The prepared reference predates the complete provenance schema. Preserve its
 # known origin and disclose missing worker/configuration pins, rather than
 # inventing them. The framework must label this image diagnostic.

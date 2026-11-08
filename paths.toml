@@ -1,0 +1,20 @@
+# Host roots used by the CLI, builds and queued workers. Paths may refer to
+# other entries with {name}; job submission retains this same configuration.
+[paths]
+workspace = "/workspaces"
+state = "{workspace}/modelos"
+build = "{state}/build"
+jobs = "{state}/jobs"
+snapshots = "{state}/snapshots"
+images = "{state}/images"
+results = "{state}/results"
+toolchain = "{state}/toolchain"
+tools = "{state}/tools"
+references = "{state}/references"
+sources = "{state}/sources"
+baselines = "{state}/baselines"
+models = "{workspace}/models"
+venvs = "{workspace}/venvs"
+gpu_lock = "{workspace}/gpu.lock"
+host_memory_lock = "{state}/host-memory.lock"
+build_memory_profile = "{state}/build-memory.json"
