@@ -24,7 +24,7 @@ struct joint_owner {
  u64 arena_used,qb,channel_lease,window_lease;
  u32 trace_qmd[64],trace_count;
  u64 context_ticket,step_began,context_began;
- u32 step_phase,prefix_words,step_position;int step_token;
+ u32 step_phase,prefix_words,step_position,completed_layers;int step_token;
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
  struct joint_object text_meta,text_linear,text_table;
  struct mos_text_model *text;const void *text_json;
@@ -433,6 +433,7 @@ FLASH_API int mos_strata_model_poll(void *model,mos_u32 *output) {
  if(!model||!output)return -EINVAL;struct joint_owner *o=model;
  int rc=joint_step_poll(o);if(rc!=1)return rc;
  int token=READ_ONCE(o->instance.binding.io.output[0]);if(token<0)return -EIO;
+ o->completed_layers=o->instance.graph.window.served;
  rc=joint_step_retire(o);if(rc)return rc;*output=token;return 1;
 }
 FLASH_API int mos_strata_model_close(void *model) {return model?joint_close(model):-EINVAL;}
@@ -461,18 +462,18 @@ static int strata_joint_forward(struct mos_data_image *data,const void *raw,u64 
   if(position<o->text_prompt_count)token=o->text_prompt[position];
 #endif
  stage="forward";JOINT_CHECK(mos_strata_model_post(o,token,position));
- u64 began=role_now_ns(),end=began+90000000000ULL,report=began;u32 served=~0U,state=~0U;
+ u64 began=role_now_ns(),end=began+90000000000ULL,report=began;u32 served=~0U,state=~0U,actual_output=0;
  do{
-  u32 actual_output;rc=mos_strata_model_poll(o,&actual_output);
+  rc=mos_strata_model_poll(o,&actual_output);
   u32 phase_state=o->instance.state|(o->instance.graph.state<<8)|(o->instance.graph.window.state<<16);
   if(phase_state!=state||role_now_ns()>=report){joint_progress(o,began);state=phase_state;report=role_now_ns()+1000000000ULL;}
   if(o->instance.graph.window.served!=served){served=o->instance.graph.window.served;pr_info("ROLE_STRATA_JOINT_LAYER served=%u seq=%u flag=%u graph=%u cpu=%u\n",served,READ_ONCE(*o->instance.binding.io.seq),READ_ONCE(*o->instance.binding.io.flag),o->instance.graph.state,o->instance.graph.window.state);}
   if(!rc){if(role_now_ns()>=end){rc=-ETIMEDOUT;goto failed;}role_pause();}
  }while(!rc);
  if(rc!=1)goto failed;
- int output=READ_ONCE(o->instance.binding.io.output[0]);if(output<0){rc=-EILSEQ;goto failed;}
+ int output=actual_output;
  pr_info("ROLE_STRATA_JOINT_FORWARD_PASS input_token=%u position=%u output_token=%u layers=%u expert_loads=%llu expert_bytes=%llu live_graph_steps=1 native_graphs=1 actual_model_qmds=%u exact_oracle=0 model2_http=0\n",
-  token,position,output,o->instance.graph.window.served,o->instance.experts.loads,o->instance.experts.source_bytes,strata_graph_decode_source.qmd_count);
+  token,position,output,o->completed_layers,o->instance.experts.loads,o->instance.experts.source_bytes,strata_graph_decode_source.qmd_count);
   token=output;
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
   if(position+1>=o->text_prompt_count) {
