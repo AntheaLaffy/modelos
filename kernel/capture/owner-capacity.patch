@@ -40,3 +40,19 @@
          };
          ret = rm_status("owner-arenas", m3_reserve_owner_arena(&allocator));
          if (ret) goto cleanup;
+--- a/kernel-open/nvidia/build-modelos-test.py
++++ b/kernel-open/nvidia/build-modelos-test.py
+@@ -1,7 +1,6 @@
+ #!/usr/bin/env python3
+ """Build the SM120 store fixture with ptxas; embed only its GPU cubin."""
+ import argparse
+-import hashlib
+ import os
+ from pathlib import Path
+ import struct
+@@ -51,4 +50,4 @@
+ temporary = header.with_suffix(".tmp")
+ temporary.write_text(body)
+ temporary.replace(header)
+-print(f"MODELOS_TEST_CUBIN sm_120 text={text[5]} regs={regs} param_base={base} param_size={size} sha256={hashlib.sha256(b).hexdigest()}")
++print(f"MODELOS_TEST_CUBIN sm_120 text={text[5]} regs={regs} param_base={base} param_size={size}")
