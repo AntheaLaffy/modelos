@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #[test]
-fn context_freeze_requires_the_exact_admitted_plan_and_owned_handoff() {
+fn context_freeze_bounds_records_and_preserves_context_and_owned_disk() {
     let code = r#"
 import importlib, json, tempfile, struct
 from pathlib import Path
@@ -32,13 +32,18 @@ with tempfile.TemporaryDirectory() as temp:
  assert target.stat().st_ino == disk.stat().st_ino
  target.unlink();assert disk.is_file() # Removing the owned snapshot preserves input.
  for data in [before+after,before+op(30,d=raw)+op(30,d=raw)+after,
-              before+op(30,d=raw[:-1])+after,op(30,d=raw)+before+after,
+              before+op(30,d=raw[:-1])+after,
               before+op(30,d=raw)+after+b'bad',
               before+op(30,d=raw[:-8]+struct.pack('<Q',99))+after]:
   try:m.freeze_context(settings(data),storage)
   except ValueError:pass
   else:raise AssertionError('changed/unowned context admitted')
   assert not target.exists() and disk.is_file()
+ # Compiler domain/ownership records can precede or follow the context;
+ # their adjacency does not change the context ABI or snapshot ownership.
+ frozen=m.freeze_context(settings(op(30,d=raw)+before+after),storage)
+ assert Path(frozen['disk']).stat().st_ino == disk.stat().st_ino
+ target.unlink();assert disk.is_file()
  # A model flag cannot upgrade the 8-byte component placeholder. Its exact
  # logical payload extent and all bytes must be present in the pinned disk.
  payload=b'MOSNAT01'+bytes(8184)
