@@ -29,6 +29,12 @@ VRAM and VA reservations. VA metadata is allocated first; the physical pool
 uses the RM-reported largest contiguous region, aligned inside the returned
 bounds, instead of a fixed4GiB request. The adapter patch is applied only under
 the capture source lock and reversed before releasing it. It loads no model graph and posts no GPU kernel.
+The native producer also creates an externally owned, faultable VASpace and
+binds its actual recorder-allocated SYS root before constructing channels. The
+RM page-directory control copies its reserved PDEs and commits that root. Fault
+interrupt ownership is then transferred to the owner before the idle handoff.
+This prepares hardware capability; a consumer must still demonstrate a hole,
+fault entry, mapping, replay and completion before fault servicing is qualified.
 Record41 describes the returned reservations; record42 contains the actual
 channel, work token and page-resolved queue/error/doorbell backing. The compiler
 requires equal paired records, actual CPU allocations/mappings and a recorded

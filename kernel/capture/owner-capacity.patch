@@ -1,14 +1,56 @@
 --- a/kernel-open/nvidia/modelos-submit.c
 +++ b/kernel-open/nvidia/modelos-submit.c
-@@ -23,6 +23,7 @@
+@@ -23,6 +23,12 @@
  #include "ctrl/ctrl0000/ctrl0000gpu.h"
  #include "ctrl/ctrl0080/ctrl0080gpu.h"
  #include "ctrl/ctrl2080/ctrl2080gr.h"
 +#include "ctrl/ctrl2080/ctrl2080fb.h"
++#include "ctrl/ctrl2080/ctrl2080mc.h"
++#include "ctrl/ctrl0080/ctrl0080dma.h"
++#ifdef MODELOS_CAPTURE_PRODUCER
++#include <linux/modelos_m3.h>
++#endif
  #include <linux/elf.h>
  #include <linux/unaligned.h>
  #include <linux/io.h>
-@@ -562,6 +563,22 @@
+@@ -136,10 +142,35 @@
+     sub.subDeviceId = info.subDeviceInstance;
+     RM_TRY("device", alloc(c, c->client, &c->device, NV01_DEVICE_0, &dev, sizeof(dev)));
+     RM_TRY("subdevice", alloc(c, c->device, &c->subdevice, NV20_SUBDEVICE_0, &sub, sizeof(sub)));
+-    /* RM-owned, fully mapped VA; no ATS/external UVM ownership/page faults. */
++    /* The offline producer binds an owner-allocated root before channels are
++     * constructed. All channels then support replayable faults; no UVM driver
++     * or RM remains in the serving consumer. The regular store test is intact. */
++#ifdef MODELOS_CAPTURE_PRODUCER
++    va.flags = NV_VASPACE_ALLOCATION_FLAGS_IS_EXTERNALLY_OWNED |
++               NV_VASPACE_ALLOCATION_FLAGS_ENABLE_PAGE_FAULTING;
++#endif
+     va.vaBase = 0x1000;
+     va.vaSize = (1ULL << 47) - 0x1000;
+     RM_TRY("vaspace", alloc(c, c->device, &c->vaspace, FERMI_VASPACE_A, &va, sizeof(va)));
++#ifdef MODELOS_CAPTURE_PRODUCER
++    {
++        /* GB202 uses a two-entry VER3 root at VA bit56. Its page-aligned RAM
++         * backing comes from the recorder's real owned arena and is snapshotted
++         * with the other bootstrap inputs, not invented from an unused hole. */
++        void *root = modelos_m3_alloc(PAGE_SIZE, PAGE_SIZE, 2, false);
++        if (!root) { ret = -ENOMEM; goto fail; }
++        NV0080_CTRL_DMA_SET_PAGE_DIRECTORY_PARAMS directory = {
++            .physAddress = virt_to_phys(root), .numEntries = 2,
++            .flags = DRF_DEF(0080_CTRL_DMA_SET_PAGE_DIRECTORY, _FLAGS, _APERTURE, _SYSMEM_COH) |
++                     DRF_DEF(0080_CTRL_DMA_SET_PAGE_DIRECTORY, _FLAGS, _ALL_CHANNELS, _TRUE),
++            .hVASpace = c->vaspace, .subDeviceId = c->subindex + 1,
++        };
++        RM_TRY("owner-page-directory", modelos_rm_control(c->stack, c->client, c->device,
++            NV0080_CTRL_CMD_DMA_SET_PAGE_DIRECTORY, &directory, sizeof(directory)));
++        pr_info("M3_OWNER_ROOT physical=%llx entries=%u faultable=1 external=1\n",
++            directory.physAddress, directory.numEntries);
++    }
++#endif
+     vm.hVASpace = c->vaspace;
+     vm.offset = va.vaBase;
+     vm.limit = (1ULL << 47) - 1;
+@@ -562,6 +593,22 @@
  #include "producer-arena.h"
  #include "native-context.h"
  static struct modelos_nv *capture_context;
@@ -31,7 +73,7 @@
  static NV_STATUS capture_allocate(void *context, NvHandle parent, NvHandle *handle,
                                    unsigned cls, void *params, unsigned bytes)
  {
-@@ -606,7 +623,7 @@
+@@ -606,7 +653,7 @@
      ret = make_channel(c); if (ret) goto cleanup;
      {
          const struct m3_owner_allocator allocator = {
@@ -40,6 +82,20 @@
          };
          ret = rm_status("owner-arenas", m3_reserve_owner_arena(&allocator));
          if (ret) goto cleanup;
+@@ -633,6 +680,13 @@
+      * usermode aperture does not traverse the system-memory mapping hook. */
+     l2_map(c->doorbell, context.doorbell_bytes, context.doorbell_physical);
+     l2_record(42, 0, &context, sizeof(context));
++    {
++        NV2080_CTRL_MC_CHANGE_REPLAYABLE_FAULT_OWNERSHIP_PARAMS faults = { .bOwnedByRm = NV_FALSE };
++        ret = rm_status("owner-replayable-faults", modelos_rm_control(c->stack, c->client,
++            c->subdevice, NV2080_CTRL_CMD_MC_CHANGE_REPLAYABLE_FAULT_OWNERSHIP,
++            &faults, sizeof(faults)));
++        if (ret) goto cleanup;
++    }
+     modelos_m3_snapshot_inputs();
+     l2_record(11, 0, "ready-to-submit", 15);
+     pr_info("MODELOS_NATIVE_CONTEXT_READY channel=%x class=%x token=%x put=0 launches=0\n",
 --- a/kernel-open/nvidia/build-modelos-test.py
 +++ b/kernel-open/nvidia/build-modelos-test.py
 @@ -1,7 +1,6 @@
