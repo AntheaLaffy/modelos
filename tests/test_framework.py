@@ -880,6 +880,7 @@ except BlockingIOError:sys.exit(7)
                     b"data: [DONE]\n",
                 ]
                 gate = Mock()
+                gate.check.side_effect = object.__new__(gates.Oracle).check
                 with (
                     patch.object(job.http.client, "HTTPConnection", return_value=connection),
                     patch.object(job, "ORACLE", gate),

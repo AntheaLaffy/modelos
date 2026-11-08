@@ -690,3 +690,9 @@ responses and reports token/text mismatch rates; only incomplete expected
 output counts fail. Owner traces no longer require exact IDs or per-token
 stream formatting. Loss/head numeric observations no longer set run failure.
 Further old fixture/provenance blockers are being removed in small steps.
+
+
+Observation-policy r1 stops at one old response-receipt mock expecting no
+comparison return value. The fixture now delegates to the real observation
+method while retaining the HTTP-call/receipt checks. No build or guest ran.
+Raw: `/workspaces/uefi/unit-training-observations-r1/result.json`.
