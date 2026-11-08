@@ -742,3 +742,12 @@ Native execution is pending in `uefi-training-native-head-gpu-r1`; this is not
 full backbone backward or an optimizer transition. Receipt/provenance/fixture
 comparisons and compiler-package differences in loss/head preparation no longer
 block execution. They remain observations alongside numerical comparisons.
+
+
+Head integration r1: full unit passes at 851e511531f75c4de51ae2c18f72aa9e414a5ce6 and the
+UEFI/NVMe Image builds. CPU and GPU suites remain in progress. Two standalone
+unit launches omitted JSON_C_PREFIX and stopped at dependency lookup; rerunning
+with the established json-c prefix passes. These are launcher environment
+failures, not native arithmetic failures. Current full-unit receipt:
+`/workspaces/uefi/unit-training-native-head-final-r1/result.json`. Pending pipeline end marker:
+`/workspaces/uefi/training-native-head-r1.exit`.
