@@ -2501,3 +2501,12 @@ scoped/stalechecked; allpending/uncertainownersretained. Fullyparkedcontext
 canunloadwithoutfakeproviderclose. Deviceexecution scratch stillretained
 globally. This iscolddiskparking, NOT RAM-preservingparking orVRAMsavings
 claim. HTTPcontrolsnotwiredyet; postpushvalidationpending.
+
+SharedHTTP /park/Flash quiesces/drainsactualRequests thenexistingRustpark
+Step; ownerpollsplacementtoRetained. /load/Flash activatesexistingInstance
+fromRetained throughRestoring/READY; statsreportsactualregistrystate,
+noadmissionwhileparked/restoring. SamecoldparkStep emptiesRAMmodelobjects,
+GPUdeviceexecution scratch staysshared. Optionalcold_park inexistingscene
+recordsobjectbytesbefore/retained/restored, Qwen128duringrestore andactual
+Flash2/2afterrestore, thenunload. No extraVMprofile/client/gate. Pending
+postpush unit/build/CPU/GPU; R30basicHTTPjob remainsfirstnetworkfixrun.

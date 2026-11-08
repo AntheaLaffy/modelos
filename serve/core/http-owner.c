@@ -56,7 +56,7 @@ static unsigned admission_cursor;
 static u64 step_cursor;
 static u64 flash_instance;
 static struct engine_instance *flash_loading;
-static bool flash_failed, flash_unload;
+static bool flash_failed, flash_unload, flash_park_requested, flash_placing;
 static u64 next_session;
 static u64 cancellations;
 static u64 admitted_total, done_total, tokens_in, tokens_out, refused_total;
@@ -141,6 +141,22 @@ static unsigned request_slot(u64 instance,u64 session,unsigned text_id) {
             requests[i].session==session && requests[i].text_id==text_id) return i+1;
     return 0;
 }
+static u64 flash_state(void) {
+    struct mos_instance_info info;u64 after=0;
+    while (mos_instance_next(after,&info)>0) {
+        after=info.id;if(info.id==flash_instance)return info.state;
+    }
+    return 0;
+}
+static const char *flash_state_name(void) {
+    static const char *const names[]={"unloaded","ready","quiescing","drained",
+        "failed","retained","restoring","parking"};
+    if(flash_failed)return "failed";
+    if(flash_loading)return "loading";
+    if(flash_unload)return "quiescing";
+    if(flash_park_requested)return "quiescing";
+    u64 state=flash_state();return state<ARRAY_SIZE(names)?names[state]:"failed";
+}
 static void poll_flash_control(void) {
     if (flash_loading && !flash_failed) {
         int rc=mos_engine_image_poll(flash_loading);
@@ -157,7 +173,20 @@ static void poll_flash_control(void) {
             pr_info("ROLE_FLASH_HTTP_LOAD_ERROR status=%d retained=1\n",rc);
         }
     }
-    if (flash_unload && flash_instance) {
+    if (flash_park_requested && flash_instance && !flash_failed) {
+        struct mos_accounting a;
+        if (!mos_stats_for(flash_instance,&a) && !a.live && text_connection<0) {
+            int rc=mos_park_for(flash_instance);
+            flash_park_requested=false;
+            if(rc)flash_failed=true;else flash_placing=true;
+        }
+    }
+    if (flash_placing && !flash_failed) {
+        int rc=mos_placement_poll_for(flash_instance);
+        if(!rc)return;
+        flash_placing=false;if(rc<0){flash_failed=true;return;}
+    }
+    if (flash_unload && flash_instance && !flash_placing) {
         struct mos_accounting a;
         if (mos_stats_for(flash_instance,&a)||a.live||text_connection>=0) return;
         int rc=mos_stop_for(flash_instance);
@@ -267,7 +296,7 @@ static void control_stats(unsigned index, unsigned status) {
         "\"bytes\":{", admitted_total, m[1], m[2], done_total, a.live, refused_total,
         cancellations, tokens_in, tokens_out, drain_requested ? "false" : "true",
         drain_requested && !control_failed && !a.live && text_connection < 0 && !model_loading && !model_placing && !park_requested ? "true" : "false",
-        role_has_gpu ? "Qwen3-0.6B" : "checked-CPU-fixture", control_state(m[0]), flash_failed?"failed":flash_loading?"loading":flash_unload?"quiescing":flash_instance?"ready":"unloaded",flash_instance,flash.live,flash.steps,objects);
+        role_has_gpu ? "Qwen3-0.6B" : "checked-CPU-fixture", control_state(m[0]), flash_state_name(),flash_instance,flash.live,flash.steps,objects);
     static const char *const tiers[] = {"ram", "vram", "disk"};
     for (unsigned tier = 0; tier < 3; tier++) {
         n += scnprintf(json+n, BODY_BYTES-n, "%s\"%s\":[", tier ? "," : "", tiers[tier]);
@@ -332,15 +361,26 @@ static void control(unsigned index) {
         if (!role_has_gpu) {control_response(index,503,"{\"error\":\"GPU unavailable\"}");return;}
         int rc=0;
         if (!flash_instance && !flash_loading) rc=mos_engine_image_post(2,&flash_loading);
+        else if (flash_instance && flash_state()==5 && !flash_placing) {
+            rc=mos_activate_for(flash_instance);if(!rc)flash_placing=true;
+        }
         if (rc) {flash_failed=true;control_response(index,503,"{\"error\":\"Flash Image activation failed\"}");return;}
-        control_response(index,flash_instance?200:202,flash_instance?
-            "{\"model\":\"Qwen3.8-Flash-Next\",\"state\":\"ready\"}":
-            "{\"model\":\"Qwen3.8-Flash-Next\",\"state\":\"loading\"}");return;
+        control_stats(index,flash_instance&&flash_state()==1&&!flash_park_requested?200:202);return;
+    }
+    if (!strncmp(head,"POST /modelos/control/park/Qwen3.8-Flash-Next ",sizeof("POST /modelos/control/park/Qwen3.8-Flash-Next ")-1)) {
+        if (!flash_instance || flash_failed || flash_loading || flash_unload) {
+            control_response(index,409,"{\"error\":\"Flash is not resident\"}");return;
+        }
+        if (flash_state()==5) {control_stats(index,200);return;}
+        if (flash_park_requested||flash_placing) {control_stats(index,202);return;}
+        int rc=mos_quiesce_for(flash_instance);
+        if (rc) {control_response(index,409,"{\"error\":\"Flash cannot quiesce\"}");return;}
+        flash_park_requested=true;control_stats(index,202);return;
     }
     if (!strncmp(head,"POST /modelos/control/unload/Qwen3.8-Flash-Next ",sizeof("POST /modelos/control/unload/Qwen3.8-Flash-Next ")-1)) {
         if (flash_loading||flash_failed) {control_response(index,409,"{\"error\":\"Flash activation not ready\"}");return;}
         if (flash_instance) {
-            int rc=mos_quiesce_for(flash_instance);
+            int rc=flash_state()==5?0:mos_quiesce_for(flash_instance);
             if (rc) {control_response(index,409,"{\"error\":\"Flash cannot quiesce\"}");return;}
             flash_unload=true;
         }
@@ -491,7 +531,7 @@ static int parse_header(unsigned index) {
         } else if (!strncmp(head, "GET /v1/models ", 15)) {
             response(index,
                      role_has_gpu
-                         ? (flash_instance && !flash_unload ? "{\"object\":\"list\",\"data\":[{\"id\":\"Qwen3-0.6B\",\"object\":\"model\",\"owned_by\":\"modelos\"},{\"id\":\"Qwen3.8-Flash-Next\",\"object\":\"model\",\"owned_by\":\"modelos\"}]}" : "{\"object\":\"list\",\"data\":[{\"id\":\"Qwen3-0.6B\",\"object\":"
+                         ? (flash_instance && flash_state()==1 && !flash_unload && !flash_park_requested ? "{\"object\":\"list\",\"data\":[{\"id\":\"Qwen3-0.6B\",\"object\":\"model\",\"owned_by\":\"modelos\"},{\"id\":\"Qwen3.8-Flash-Next\",\"object\":\"model\",\"owned_by\":\"modelos\"}]}" : "{\"object\":\"list\",\"data\":[{\"id\":\"Qwen3-0.6B\",\"object\":"
                            "\"model\",\"owned_by\":\"modelos\"}]}")
                          : "{\"object\":\"list\",\"data\":[{\"id\":\"checked-CPU-fixture\","
                            "\"object\":\"model\",\"owned_by\":\"modelos\"}]}");
@@ -593,7 +633,7 @@ static int parse_body(unsigned index) {
     if (text_connection >= 0)
         return 0;
     struct owner_connection *c = &clients[index];
-    int status = mos_owner_text_post_open_routed(flash_instance&&!flash_unload?mos_instance_text(flash_instance):NULL,c->body, c->length, c->wire, sizeof(c->wire));
+    int status = mos_owner_text_post_open_routed(flash_instance&&flash_state()==1&&!flash_unload&&!flash_park_requested?mos_instance_text(flash_instance):NULL,c->body, c->length, c->wire, sizeof(c->wire));
     if (status == -EBUSY)
         return 0;
     if (status)
@@ -622,7 +662,7 @@ static int reject_admission(struct owner_connection *c) {
 }
 static int admit(unsigned index) {
     struct owner_connection *c = &clients[index];
-    if ((c->instance==mos_instance_default()&&drain_requested)||(c->instance==flash_instance&&flash_unload)) {refuse(index);return 1;}
+    if ((c->instance==mos_instance_default()&&drain_requested)||(c->instance==flash_instance&&(flash_unload||flash_park_requested||flash_placing))) {refuse(index);return 1;}
     if (c->count > mos_admission_capacity_for(c->instance))
         return reject_admission(c);
     unsigned free_count=0;
@@ -1083,7 +1123,7 @@ int modelos_serve_worker(unsigned int cpu) {
                 profile_flushes++;
             profile_since(FLUSH, stage_start);
         }
-        bool quiet = !flash_loading && !flash_unload && !model_loading && !unload_requested && !park_requested && !model_placing && !any_flight() && text_connection < 0;
+        bool quiet = !flash_loading && !flash_unload && !flash_park_requested && !flash_placing && !model_loading && !unload_requested && !park_requested && !model_placing && !any_flight() && text_connection < 0;
         if (quiet) {
             struct mos_instance_info info;u64 after=0;
             while (mos_instance_next(after,&info)>0) {after=info.id;if(info.live){quiet=false;break;}}

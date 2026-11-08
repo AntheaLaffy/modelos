@@ -117,6 +117,33 @@ def execute(vm, job, root, scene, qwen_case):
         warm=dict(flash,case_id="flash-warm-reset",shape="2/2",input_tokens=2,output_tokens=2,text="hello world")
         child, output=start("flash-warm-reset",[warm]);children.append(child)
         finish(child,output,1)
+        if scene.get("cold_park"):
+            _, before=control(vm,"GET","/modelos/control/stats")
+            status, response=control(vm,"POST","/modelos/control/park/Qwen3.8-Flash-Next")
+            result["park_response"]=dict(status=status,response=response)
+            while True:
+                _, parked=control(vm,"GET","/modelos/control/stats")
+                model=next(row for row in parked["models"] if row["id"]=="Qwen3.8-Flash-Next")
+                if model["state"]=="retained":break
+                if model["state"]=="failed":raise RuntimeError("Flash cold parking failed")
+                time.sleep(0.05)
+            result["cold_park"]=dict(before=before,parked=parked,device_scratch_retained=True)
+            qwen["case_id"]="qwen-during-flash-restore"
+            child, output=start("qwen-during-flash-restore",[qwen]);children.append(child)
+            restored_start=time.monotonic_ns()
+            status,response=control(vm,"POST","/modelos/control/load/Qwen3.8-Flash-Next")
+            result["restore_response"]=dict(status=status,response=response)
+            while True:
+                _, restored=control(vm,"GET","/modelos/control/stats")
+                model=next(row for row in restored["models"] if row["id"]=="Qwen3.8-Flash-Next")
+                if model["state"]=="ready":break
+                if model["state"]=="failed":raise RuntimeError("Flash cold restore failed")
+                time.sleep(0.05)
+            result["cold_park"].update(restored=restored,restore_to_ready_ns=time.monotonic_ns()-restored_start)
+            finish(child,output,1)
+            warm["case_id"]="flash-after-cold-restore"
+            child, output=start("flash-after-cold-restore",[warm]);children.append(child)
+            finish(child,output,1)
         status, response=control(vm,"POST","/modelos/control/unload/Qwen3.8-Flash-Next")
         result["unload_response"]=dict(status=status,response=response)
         while True:
