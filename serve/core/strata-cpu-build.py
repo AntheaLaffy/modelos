@@ -66,7 +66,7 @@ with (state/'cpu-build.lock').open('a') as lock:
     math_env = dict(env, CC='gcc', CFLAGS=' '.join(flags))
     # Use musl's own generated/public/internal headers, not glibc's mutually
     # incompatible internal libm declarations. Build only these production units.
-    if not (math_out/'config.mak').exists():
+    if not (math_out/'config.mak').exists() or not (math_out/'Makefile').exists():
         subprocess.run([str(musl/'configure'), '--disable-shared',
             '--prefix='+str(out/'musl-prefix')], cwd=math_out, env=math_env, check=True)
     names = ('expf', 'exp2f_data', '__math_oflowf', '__math_uflowf', '__math_xflowf')
