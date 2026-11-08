@@ -11,13 +11,15 @@ int mos_strata_image_poll(void *activation);
 int mos_strata_image_view(void *activation,struct mos_data_image **data,
                           const void **raw,mos_u64 *raw_bytes);
 int mos_strata_image_retire(void *activation);
-/* Create loads Programs before the caller binds the expert source disk.
+/* Create/prepare_poll load Programs before binding the expert source disk.
  * Bind then borrows a READY data activation and its raw source through close. The returned owner retains its own programs,
  * controls, CPU state, text and frame, including a failed/uncertain open.
  * Every successful poll joins MODEL/native/CPU fences and returns the exclusive
  * device channel. Owner serializes all calls; there is no model singleton. */
 int mos_strata_model_create(void **model);
+int mos_strata_model_prepare_poll(void *model);
 int mos_strata_model_bind(void *model,struct mos_data_image *,const void *,mos_u64);
+int mos_strata_model_bind_poll(void *model);
 int mos_strata_model_post(void *model,mos_u32 token,mos_u32 position);
 int mos_strata_model_poll(void *model,mos_u32 *output);
 int mos_strata_model_close(void *model);

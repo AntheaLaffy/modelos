@@ -2275,3 +2275,17 @@ metadata/source/port, retirementretries preserveindividualborrow ownership.
 No newprofile/segment/runner or referencegate. Next registry context can
 own thisactivation+providerpair ratherthan reachinto boot locals. Hardware
 qualification pending inR22 withsameprogram/data/tokenizer inputsr3.
+
+R21 GPU-r17 FULLSUITEPASS32705794; R22 build58+CPU-r15PASS70521bc2,
+GPU-r18 FULLSUITEPASS1b7a6159. ActualpublicproviderAPI/channelreturned perStep/
+same3forwards prompt[14556,1814],generated[271,9419],textretire+allobjectretire.
+r18 uses owned Imageactivationmetadata/rawborrows; host83464192B. NoHTTP2.
+
+Next asyncactivationrefactor: Modelcreate startsProgramImage Op, prepare_poll
+advances programcopy/maps; bind starts state, bind_poll advancescontrols,
+views/frame/device setup, CPUdispatch andtextinitializer. GPUchannelreturned
+beforeCPU/textinitialization, so anothermodel canserve whileparse runs.
+Bulkprogram/controlcopy andCPU/textwait loops removed fromprovidercalls;
+bootdriverdrivessamepost/pollfunctions. Boundedmap/device firstbringup and
+close still useexistingfencehelpers. This enables ownerloop activation into
+actualengineInstance next, ratherthanblocking loadwhileQwenserves.

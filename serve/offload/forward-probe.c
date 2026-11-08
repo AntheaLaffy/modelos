@@ -17,6 +17,8 @@ struct joint_owner {
  struct mos_program_resident control_banks[MOS_STRATA_CONTROL_BANKS];
  struct mos_program_mapping control_maps[MOS_STRATA_CONTROL_MAPS];
  struct mos_strata_instance instance;
+ struct mos_data_image *load_data;const void *load_raw;u64 load_raw_bytes,load_ticket;
+ u32 load_phase;int load_error;
  struct mos_strata_residency residency[48*512];
  struct mos_expert_entry entries[80];struct mos_expert_layer layers[48];
  struct mos_data_view views[MOS_STRATA_LIVE_ROLES],plans[8],slots;
@@ -66,9 +68,13 @@ static int joint_program_start(struct joint_owner **out) {
  struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,sizeof(*o));o->id=id;*out=o;
  u32 slot;rc=role_image_source_find(7,&slot);if(rc)return rc;
  rc=mos_program_image_start(&o->programs,&strata_program_source,slot,o->program_banks,ARRAY_SIZE(o->program_banks),o->program_maps,ARRAY_SIZE(o->program_maps));if(rc)return rc;
- do{rc=mos_program_image_poll(&o->programs);if(!rc)role_pause();}while(!rc);if(rc!=1)return rc;
+ return 0;
+}
+static int joint_program_poll(struct joint_owner *o) {
+ if(o->arena.cpu)return 1;
+ int rc=mos_program_image_poll(&o->programs);if(rc!=1)return rc;
  rc=mos_role_ram_alloc(4,64ULL<<20,4096,&o->arena.id);if(rc)return rc;o->arena.bytes=64ULL<<20;
- o->arena.cpu=mos_owner_ram_address(o->arena.id,o->arena.bytes);return o->arena.cpu?0:-EINVAL;
+ o->arena.cpu=mos_owner_ram_address(o->arena.id,o->arena.bytes);return o->arena.cpu?1:-EINVAL;
 }
 static void *joint_allocate(void *opaque,mos_u64 bytes,mos_u64 alignment) {
  struct joint_owner *o=opaque;if(!alignment||(alignment&(alignment-1))||alignment>4096)return NULL;
@@ -129,16 +135,17 @@ static int joint_text_call(struct joint_owner *o,u32 phase) {
  do{rc=mos_offload_coordinator_poll(ticket);if(!rc)role_pause();}while(!rc);
  return rc==1?o->text_result:rc;
 }
-static int joint_text_start(struct joint_owner *o,const void *raw,u64 bytes) {
+static int joint_text_allocate(struct joint_owner *o,const void *raw,u64 bytes) {
  if(MOS_STRATA_TEXT_OFFSET>bytes||MOS_STRATA_TEXT_BYTES>bytes-MOS_STRATA_TEXT_OFFSET)return -EINVAL;
  int rc=joint_text_ram(&o->text_meta,ALIGN(mos_text_model_bytes(),64),64);if(rc)return rc;
  memset(o->text_meta.cpu,0,o->text_meta.bytes);o->text=o->text_meta.cpu;
  rc=joint_text_ram(&o->text_linear,MOS_TEXT_LINEAR_BYTES,65536);if(rc)return rc;
  rc=joint_text_ram(&o->text_table,MOS_TEXT_TABLE_BYTES,64);if(rc)return rc;
- o->text_json=(const u8 *)raw+MOS_STRATA_TEXT_OFFSET;rc=joint_text_call(o,1);if(rc)return rc;
+ o->text_json=(const u8 *)raw+MOS_STRATA_TEXT_OFFSET;return 0;
+}
+static void joint_text_ready(struct joint_owner *o) {
  pr_info("ROLE_STRATA_TEXT_READY vocab=248320 source_bytes=%llu model_owned_ram=%llu cpu_op=1 model2_http=0\n",
   (u64)MOS_STRATA_TEXT_BYTES,o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes);
- return 0;
 }
 static int joint_text_retire(struct joint_owner *o) {
  int rc=joint_text_call(o,3);if(rc)return rc;
@@ -358,12 +365,22 @@ static void joint_progress(struct joint_owner *o,u64 began) {
   READ_ONCE(*io->seq),READ_ONCE(*io->flag),READ_ONCE(*io->a),READ_ONCE(*io->b),READ_ONCE(*(const u32 *)o->fences[0].cpu),
   READ_ONCE(*o->submissions[0].release),m->experts.state,m->experts.cursor,o->arena_used,errors[0],errors[1],errors[2],errors[3]);
 }
-static int joint_open(struct joint_owner *o,struct mos_data_image *data,const void *raw,u64 raw_bytes) {
- int rc;const char *stage="controls";
+/* Activation is polled by the owner. Bulk control initialization, dispatch
+ * construction and text parsing never wait inside a provider bind call. */
+static int joint_bind_poll(struct joint_owner *o) {
+ int rc=0;struct mos_data_image *data=o->load_data;
+ if(o->load_error)return o->load_error;
 #define JOINT_CHECK(expr) do{rc=(expr);if(rc)goto failed;}while(0)
- JOINT_CHECK(mos_data_image_start(&o->controls,&strata_control_decode_source,raw,raw_bytes,MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,o->control_banks,ARRAY_SIZE(o->control_banks),o->control_maps,ARRAY_SIZE(o->control_maps)));
- do{rc=mos_data_image_poll(&o->controls);if(!rc)role_pause();}while(!rc);if(rc!=1)goto failed;
- stage="views";
+ switch(o->load_phase) {
+ case 1:
+  JOINT_CHECK(mos_data_image_start(&o->controls,&strata_control_decode_source,o->load_raw,o->load_raw_bytes,
+   MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,o->control_banks,ARRAY_SIZE(o->control_banks),o->control_maps,ARRAY_SIZE(o->control_maps)));
+  o->load_phase=2;return 0;
+ case 2:
+  rc=mos_data_image_poll(&o->controls);if(!rc)return 0;if(rc!=1)goto failed;
+  o->load_phase=3;return 0;
+ case 3: {
+
  for(unsigned n=0;n<MOS_STRATA_LIVE_ROLES;n++)JOINT_CHECK(mos_data_image_view(data,strata_live_roles[n].va,strata_live_roles[n].bytes,&o->views[n]));
  for(unsigned n=0;n<8;n++)JOINT_CHECK(mos_data_image_view(data,strata_live_plan.arrays[n],strata_live_plan.sizes[n],&o->plans[n]));
  JOINT_CHECK(mos_data_image_view(data,strata_live_residency.va,strata_live_residency.bytes,&o->slots));
@@ -375,10 +392,18 @@ static int joint_open(struct joint_owner *o,struct mos_data_image *data,const vo
  const struct mos_source_object *ple=mos_source_object_find(offload_source,mos_offload_ple_source_key);if(!ple){rc=-ENODATA;goto failed;}
  stage="frame";const struct mos_strata_frame_source *source=&strata_graph_decode_source;
  o->qb=ALIGN((u64)source->qmd_count*512,4096);JOINT_CHECK(joint_object_new(&o->frame,0,o->qb+65536+4096,4096));
- JOINT_CHECK(joint_channel_get(o));
- stage="device";JOINT_CHECK(joint_device_initialize(o));
- if(strata_graph_context.local_window>=strata_graph_context.shared_window){rc=-EINVAL;goto failed;}
- JOINT_CHECK(mos_role_gpu_va_acquire_at(strata_graph_context.local_window,strata_graph_context.shared_window-strata_graph_context.local_window+(1ULL<<32),&o->window_lease));
+  o->load_phase=4;return 0;
+ }
+ case 4:
+  rc=joint_channel_get(o);if(rc==-EBUSY||rc==-EAGAIN)return 0;if(rc)goto failed;
+  JOINT_CHECK(joint_device_initialize(o));
+  if(strata_graph_context.local_window>=strata_graph_context.shared_window){rc=-EINVAL;goto failed;}
+  JOINT_CHECK(mos_role_gpu_va_acquire_at(strata_graph_context.local_window,strata_graph_context.shared_window-strata_graph_context.local_window+(1ULL<<32),&o->window_lease));
+  /* CPU setup and tokenizer parsing do not own a GPU execution interval. */
+  JOINT_CHECK(joint_channel_put(o));o->load_phase=5;return 0;
+ case 5: {
+  const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
+  const struct mos_source_object *ple=mos_source_object_find(offload_source,mos_offload_ple_source_key);
 #define JV(n) (o->views[MOS_STRATA_ROLE_##n].cpu)
  struct mos_strata_instance_binding binding={.image=image,.residency=o->residency,.residency_bytes=sizeof(o->residency),.layers=o->layers,.entries=o->entries,.entry_count=ARRAY_SIZE(o->entries),.scratch_slot=MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,.ple_source=ple,
   .io={.tokens=JV(TOK),.steps=JV(STEP),.positions=JV(POS),.commit=JV(COMMIT),.output=JV(OUT),.ids=JV(IDS),.gpu_slots=o->slots.cpu,
@@ -387,16 +412,42 @@ static int joint_open(struct joint_owner *o,struct mos_data_image *data,const vo
    .staging=strata_live_plan.staging,.cache_base=strata_live_plan.cache_base,.cache_blob=strata_live_plan.cache_blob,.staging_cap=strata_live_plan.staging_cap,.cap=strata_live_plan.cap,.pcie_mode=strata_live_plan.pcie_mode,.pcie_num=strata_live_plan.pcie_num},
   .ops={o,joint_allocate,joint_release,joint_now,joint_fatal,joint_batch,joint_tasks,2}};
 #undef JV
- memcpy(binding.io.shape,strata_live_shape,sizeof(binding.io.shape));stage="open";
+ memcpy(binding.io.shape,strata_live_shape,sizeof(binding.io.shape));
  JOINT_CHECK(mos_offload_bind(binding.ops.workers));JOINT_CHECK(mos_strata_instance_open(&o->instance,&binding));
- do{rc=mos_strata_instance_poll(&o->instance);if(!rc)role_pause();}while(!rc);if(rc!=1)goto failed;
+  o->load_phase=6;return 0;
+ }
+ case 6:
+  rc=mos_strata_instance_poll(&o->instance);if(!rc)return 0;if(rc!=1)goto failed;
+  o->load_phase=7;return 0;
+ case 7:
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
- stage="text";JOINT_CHECK(joint_text_start(o,raw,raw_bytes));
+  JOINT_CHECK(joint_text_allocate(o,o->load_raw,o->load_raw_bytes));o->text_phase=1;o->load_phase=8;return 0;
+#else
+  o->load_phase=10;return 1;
 #endif
- JOINT_CHECK(joint_channel_put(o));return 0;
+ case 8:
+#if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
+  o->load_ticket=0;rc=mos_offload_coordinator_post(joint_text_cpu,o,&o->load_ticket);
+  if((rc==-EBUSY||rc==-EAGAIN)&&!o->load_ticket)return 0;
+  if(rc)goto failed;o->load_phase=9;return 0;
+#else
+  return -EINVAL;
+#endif
+ case 9:
+#if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
+  rc=mos_offload_coordinator_poll(o->load_ticket);if(!rc)return 0;if(rc!=1)goto failed;
+  o->load_ticket=0;rc=o->text_result;if(rc)goto failed;joint_text_ready(o);
+  o->load_phase=10;return 1;
+#else
+  return -EINVAL;
+#endif
+ case 10:return 1;
+ default:return -EBUSY;
+ }
 failed:
- pr_err("ROLE_STRATA_JOINT_ERROR stage=%s status=%d model_objects_retained=1\n",stage,rc);
- return rc<0?rc:-EIO;
+ o->load_error=rc<0?rc:-EIO;
+ pr_err("ROLE_STRATA_JOINT_ERROR stage=bind phase=%u status=%d model_objects_retained=1\n",o->load_phase,o->load_error);
+ return o->load_error;
 #undef JOINT_CHECK
 }
 static int joint_close(struct joint_owner *o) {
@@ -424,10 +475,14 @@ FLASH_API int mos_strata_model_create(void **out) {
  if(!out||*out)return -EINVAL;
  struct joint_owner *o=NULL;int rc=joint_program_start(&o);*out=o;return rc;
 }
+FLASH_API int mos_strata_model_prepare_poll(void *model) {return model?joint_program_poll(model):-EINVAL;}
 FLASH_API int mos_strata_model_bind(void *model,struct mos_data_image *data,const void *raw,mos_u64 raw_bytes) {
  if(!model||!data||data->phase!=MOS_DATA_IMAGE_READY)return -EINVAL;
- return joint_open(model,data,raw,raw_bytes);
+ struct joint_owner *o=model;if(!o->arena.cpu||o->load_phase)return -EBUSY;
+ o->load_data=data;o->load_raw=raw;o->load_raw_bytes=raw_bytes;o->load_phase=1;return 0;
 }
+FLASH_API int mos_strata_model_bind_poll(void *model) {return model?joint_bind_poll(model):-EINVAL;}
+
 FLASH_API int mos_strata_model_post(void *model,mos_u32 token,mos_u32 position) {
  if(!model||token>2147483646U)return -EINVAL;
  return joint_step_start(model,token,position);
@@ -450,7 +505,9 @@ FLASH_API struct mos_text_model *mos_strata_model_text(void *model) {
 #undef FLASH_API
 static int strata_joint_forward(void *model,struct mos_data_image *data,const void *raw,u64 raw_bytes) {
  int rc=mos_strata_model_bind(model,data,raw,raw_bytes);
- if(rc)return rc;struct joint_owner *o=model;const char *stage="forward";
+ if(rc)return rc;
+ do{rc=mos_strata_model_bind_poll(model);if(!rc)role_pause();}while(!rc);if(rc!=1)return rc;
+ struct joint_owner *o=model;const char *stage="forward";
 #define JOINT_CHECK(expr) do{rc=(expr);if(rc)goto failed;}while(0)
  int token=248045;u32 positions=2;
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES

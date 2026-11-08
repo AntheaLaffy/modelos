@@ -624,6 +624,7 @@ int role_strata_data_image_probe(void) {
     if(!offload_source || offload_source->logical_bytes!=strata_data_source.pack_bytes)return -EINVAL;
 #if defined(MOS_STRATA_LIVE_RESIDENCY) && MOS_STRATA_LIVE_RESIDENCY
     void *model=NULL;int model_rc=mos_strata_model_create(&model);if(model_rc)return model_rc;
+    do{model_rc=mos_strata_model_prepare_poll(model);if(!model_rc)role_pause();}while(!model_rc);if(model_rc!=1)return model_rc;
 #endif
     void *activation=NULL;int rc=mos_strata_image_post(&activation);if(rc)return rc;
     do{rc=mos_strata_image_poll(activation);if(!rc)role_pause();}while(!rc);if(rc!=1)return rc;
