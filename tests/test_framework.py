@@ -17,6 +17,28 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_profile_layouts_keep_overlaps_and_unmeasured_fields(self):
+        from serve.eval.counters import decode
+
+        native = decode(dict(engine_profile=[7] + list(range(1, 16))))
+        self.assertEqual(native['engine']['compose_ns'], 4)
+        self.assertEqual(native['engine']['emit_ns'], 5)
+        self.assertIsNone(native['engine']['input_copy_ns'])
+        captured = decode(dict(engine_profile=[4] + list(range(1, 16))))
+        self.assertEqual(captured['engine']['prefill_device_ns'], 14)
+        self.assertEqual(captured['engine']['decode_device_ns'], 15)
+        self.assertIsNone(captured['engine']['compose_ns'])
+
+    def test_perf_pair_retains_paths_and_uses_disjoint_regression_rule(self):
+        from serve.eval.compare import pair
+
+        a = dict(shape='128/128', batch=1, median_ms=100, min_ms=90, max_ms=110)
+        b = dict(a, median_ms=105, min_ms=104, max_ms=112)
+        row = pair(dict(closed=[a]), dict(closed=[b]))[0]
+        self.assertAlmostEqual(row['b_vs_a_percent'], 5)
+        self.assertFalse(row['regression'])
+        self.assertIsNone(pair(dict(closed=[a, a]), dict(closed=[b]))[0]['b_vs_a_percent'])
+
     def test_training_inputs_freeze_and_reject_changed_model_or_labels(self):
         from serve.training import reference
 

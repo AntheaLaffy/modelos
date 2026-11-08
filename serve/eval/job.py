@@ -661,6 +661,7 @@ def enqueue(job, inputs, wait, commit):
             "perf.py",
             "perf_client.py",
             "boundary.py",
+            "counters.py",
             "stock.py",
             "process.py",
             "artifacts.py",

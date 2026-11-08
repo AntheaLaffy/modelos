@@ -1,0 +1,44 @@
+"""Named interpretation of the owner's counters, shared by perf and comparisons.
+
+Durations are elapsed intervals, not task-clock CPU seconds. Emit is nested in
+compose; busy polling, owner work and device execution overlap. Missing fields
+stay null. Historical wire layouts remain readable without changing their data.
+"""
+
+OWNER = ('core_poll', 'core_post', 'text_poll', 'network_poll', 'send', 'event',
+         'receive', 'flush', 'active_loop', 'idle_wait')
+NATIVE = ('post_ns', 'steps', 'metadata_ns', 'compose_ns', 'emit_ns', 'submit_ns',
+          'poll_ns', 'move_ns', 'move_bytes', 'kernels', 'copy_bytes', 'acquires',
+          'device_intervals', 'device_ns', 'invalid_device_intervals')
+
+
+def decode(stats):
+    """Read the actual wire version; never invent an additive time partition."""
+    raw = stats.get('engine_profile', [])
+    version = raw[0] if raw else None
+    engine = dict.fromkeys(NATIVE)
+    engine.update(step_elapsed_ns=None, input_copy_ns=None, output_copy_ns=None,
+                  prefill_device_ns=None, decode_device_ns=None)
+    value = lambda i: raw[i] if i < len(raw) else None
+    scope = None
+    if version in (6, 7):
+        engine.update(zip(NATIVE, raw[1:]))
+        scope = 'prefill and decode' if version == 7 else 'decode only'
+    elif version in (3, 4):
+        engine.update(steps=value(1) + value(2),
+                      step_elapsed_ns=value(3) + value(4),
+                      input_copy_ns=value(5), output_copy_ns=value(6),
+                      submit_ns=value(7), device_ns=value(8),
+                      device_intervals=value(9), prefill_device_ns=value(14),
+                      decode_device_ns=value(15))
+        if version == 4:
+            engine['copy_bytes'] = value(10)
+            engine['reused_input_bytes'] = value(11)
+            engine['copy_ranges'] = value(12)
+        scope = 'prefill and decode'
+    return dict(wire_version=version, scope=scope, engine=engine,
+                owner_ns=dict(zip(OWNER, stats.get('owner_ns', []))),
+                text_handoff=dict(zip(('calls', 'dispatch_ns', 'service_ns',
+                                       'return_ns', 'role_change_ns'),
+                                      stats.get('text_profile', [])[:5])),
+                boundary='elapsed counters; emit nested in compose; poll/owner/device overlap; device includes fences and copies; not additive CPU seconds')

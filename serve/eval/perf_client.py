@@ -14,6 +14,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO))
 from serve.eval.gates import policy  # noqa: E402 (snapshot source root)
+from serve.eval.counters import decode as decode_counters
 
 job = Path(sys.argv[1])
 cfg = json.loads((job / "job.json").read_text())
@@ -361,6 +362,7 @@ try:
                     decode_steps=output_len-1,
                     qualified=qualified,
                     stats=stats,
+                    counters=decode_counters(stats),
                     boundary="untimed diagnostic after shape warmup; native v7 counts prefill and decode, v6/captured v4 count decode only; one detailed Step then counted rebuild and warm preparation; emit nested in compose; device interval includes semaphore/memory/copies, poll overlaps device",
                     actual_ids=outputs,
                     expected_ids=[c["output_ids"] for c in expected],
