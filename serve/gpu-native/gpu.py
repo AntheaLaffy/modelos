@@ -455,6 +455,7 @@ def native_image_summary(log):
 def replay(job, config, oracle_result, cold=False):
     """Same kernel, loader and VM profile; component and source-model gates."""
     context = config["context"]
+    build = json.loads((job / "inputs.json").read_text())["build"]
     pack = context.get("source_pack")
     disk = Path(pack["image_disk"] if pack else context["disk"])
     if pack:
