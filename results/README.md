@@ -1412,3 +1412,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261108-vram-ownership-inventory.bootstrap_explicit_vram_write_highest_end`:33984028688; streamed existing-input ownership inventory, not new GPU timing or proof that undeclared memory is free; raw `/workspaces/modelos/jobs/perfaudit-vram-inventory-20261108/result.json`.
 
 - `perfaudit-20261108-largest-owner-producer-build`:unit97 and actual producer compilation pass atea1fcca8; measured process-tree peak1447239680bytes, transient build removed; raw `/workspaces/perfaudit/flash-vram/producer/build-done.json` and `capacity-build/memory.json`; real GPU reservation pending.
+
+- `perfaudit-20261108-largest-owner-gpu-allocation`: two real idle producer guests return equal 33759952896-byte physical ownership at6291456 (end33766244352), VA34189869056bytes; RMusable34190917632bytes, prior4294967296bytes,7.8603515625x; unitpass. [Raw](/workspaces/modelos/jobs/perfaudit-vram-capacity-producer-20261108-r1/done.json). No serving/Flash speed claim.
