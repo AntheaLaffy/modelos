@@ -152,7 +152,7 @@ def program_operands(description, role):
     }, "attention_gradient", "OUTPUT"
 
 
-def emit_program_template(description, role="post_norm_gradient"):
+def _program_template(description, role):
     """Emit an immutable compiler-authored launch; all addresses stay unbound."""
     import struct
     buffers = description["buffers"]
@@ -188,8 +188,13 @@ def emit_program_template(description, role="post_norm_gradient"):
 
 
 def emit_programs(programs):
-    templates = [emit_program_template(description, role) for role, description in programs]
+    templates = [_program_template(description, role) for role, description in programs]
     return ("#define MOS_TRAINING_PROGRAMS " + str(len(templates)) + "U\n"
         + "".join(declaration for declaration, _ in templates)
         + "static const struct mos_training_program training_programs[]={\n"
         + ",\n".join(initializer for _, initializer in templates) + "};\n")
+
+
+def emit_program_template(description, role="post_norm_gradient"):
+    """Render a single-program Image through the same program-table emitter."""
+    return emit_programs([(role, description)])
