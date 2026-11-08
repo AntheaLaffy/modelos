@@ -21,6 +21,7 @@ def prepare(config, header):
     live_path=config.get('live_bindings');live=None;contracts={}
     if live_path:
         live=json.loads(Path(live_path).read_text())
+    contexts=[]
     temporary=header.with_suffix('.next');rows=[];names=set()
     try:
         with payload.open('rb') as source,temporary.open('w') as out:
@@ -36,6 +37,7 @@ def prepare(config, header):
                 if name not in ('decode','prefill') or name in names or count<=0 or t['qmd_stride']!=392 or t['qmd_offset']&7:
                     raise ValueError('Invalid work template')
                 names.add(name);previous=0;counter_sizes={};contracts[name]={}
+                contexts.append(context(source,t,m,read))
                 out.write(f'static const struct mos_strata_qmd_source strata_graph_{name}_qmds[]={{\n')
                 for i in range(count):
                     values=struct.unpack('<Q96I',read(t['qmd_offset']+i*392,392));va,*words=values
@@ -87,6 +89,12 @@ def prepare(config, header):
                 out.write('};\nstatic const struct mos_strata_frame_source strata_graph_%s_source={strata_graph_%s_qmds,strata_graph_%s_publications,%dU,%dU};\n'%(name,name,name,count,len(descriptors)))
                 rows.append(dict(name=name,qmds=count,publications=len(descriptors),command_bytes=command_bytes,source_channel=next(iter(channels)),model_fences=len(t['model_fences'])))
             if names!={'decode','prefill'}:raise ValueError('Both work templates required')
+            if contexts[0]!=contexts[1]:raise ValueError('Compute context requires per-template storage')
+            ctx=contexts[0]
+            out.write('struct strata_graph_context_binding {mos_u64 local_window,shared_window,local_bytes,valid_bytes,pool_bytes;mos_u32 local_size_hi,local_size_lo,local_count,qmd_version,spa_version,texture_version,header_limit,sampler_limit;};\n')
+            out.write('static const struct strata_graph_context_binding strata_graph_context={'+','.join('%dULL'%ctx[k] for k in ('local_window','shared_window','local_bytes','valid_bytes','pool_bytes'))+','+','.join('%dU'%ctx[k] for k in ('local_size_hi','local_size_lo','local_count','qmd_version','spa_version','texture_version','header_limit','sampler_limit'))+'};\n')
+            out.write('static const mos_u32 strata_graph_context_cwd[]={'+','.join('%dU'%v for v in ctx['cwd'])+'};\n')
+
             if live is not None:
                 if (live.get('format')!='modelos-strata-live-bindings-v1' or live['model']!=m['model'] or
                         not re.fullmatch('[0-9a-f]{40}',live.get('producer_commit','')) or
@@ -122,5 +130,41 @@ def prepare(config, header):
         temporary.unlink(missing_ok=True)
     return dict(directory=str(directory),producer_commit=m['producer_commit'],templates=rows,
         live_bindings=dict(manifest=str(live_path),producer_commit=live['producer_commit'],residency=live['residency']) if live is not None else None,
-        source_run=m['source_run'],source_pack=m['source_pack'],
+        source_run=m['source_run'],source_pack=m['source_pack'],context=contexts[0],
         boundary='Actual work QMDs/PBs and original native tail descriptors; driver configurations excluded; context/window/overflow bindings, model inputs and execution remain caller obligations')
+
+
+def context(source, template, manifest, read):
+    """Fold ALL maintenance on the source context share, not just work's FIFO.
+
+    CUDA configures local backing on its primary channel; other work channels
+    share it. Its LOW QMD size is zero but HIGH is nonzero. Keep real backing
+    geometry and virtual windows; never restore captured stack contents.
+    """
+    state={};cwd=[]
+    for p in sorted(template['publications'],key=lambda p:p['seq']):
+        if p['work']:continue
+        block=b''.join(read(e['source_offset'],e['bytes']) for e in p['push'])
+        words=struct.unpack('<%dI'%(len(block)//4),block);at=0
+        while at<len(words):
+            h=words[at];op=h>>29;sub=(h>>13)&7;method=(h&0x1fff)*4;n=(h>>16)&0x1fff
+            if not h:at+=1;continue
+            if op==4:pairs=[(method,n)]
+            elif op in (1,3,5) and n and at+1+n<=len(words):
+                pairs=[(method+4*(i if op==1 else min(i,1) if op==5 else 0),v) for i,v in enumerate(words[at+1:at+1+n])]
+            else:raise ValueError('Invalid context maintenance packet')
+            for method,value in pairs:
+                if sub==1:
+                    state[method]=value
+                    if method==0x248 and value not in cwd:cwd.append(value)
+            at+=1 if op==4 else n+1
+    required=(0x790,0x794,0x7b0,0x7b4,0x2a0,0x2a4,0x2e4,0x2e8,0x2ec,0x200,0x204,0x208,0x288,0x310,0x7ac,0x157c,0x1564)
+    if any(k not in state for k in required):raise ValueError('Incomplete context-share maintenance')
+    plan=json.loads((Path(manifest['source_run'])/'capture/native-plan.json').read_text())
+    address=state[0x790]<<32|state[0x794]
+    matches=[p for p in plan['mappings'] if p['va']==address and not p['offset']]
+    if len(matches)!=1 or matches[0]['bytes']&((2<<20)-1):raise ValueError('Unbound local backing extent')
+    return dict(local_window=state[0x7b0]<<32|state[0x7b4],shared_window=state[0x2a0]<<32|state[0x2a4],
+        local_bytes=matches[0]['bytes'],valid_bytes=state[0x208],pool_bytes=plan['allocations'][1]['size'],
+        local_size_hi=state[0x2e4],local_size_lo=state[0x2e8],local_count=state[0x2ec],qmd_version=state[0x288],
+        spa_version=state[0x310],texture_version=state[0x7ac],header_limit=state[0x157c],sampler_limit=state[0x1564],cwd=cwd)

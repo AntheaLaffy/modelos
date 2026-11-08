@@ -7,6 +7,9 @@
 #include "../core/strata-tier.c"
 #include "strata-tier-data.h"
 #include "strata-dispatch-data.h"
+__attribute__((used,retain,visibility("default")))
+const struct mos_strata_tier_image *mos_strata_initial_tier_image(void) {return &strata_tier_image;}
+
 static unsigned char offload_arena[16UL<<20] __attribute__((aligned(64)));
 static u64 offload_used;
 static float offload_output[MOS_DISPATCH_OUTPUT_BYTES/4] __attribute__((aligned(64)));
