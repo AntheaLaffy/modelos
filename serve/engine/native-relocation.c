@@ -17,7 +17,7 @@ static const char *source_moving_name(unsigned index) {
     return index<5?data[index]:(index-5<SOURCE_PROGRAM_ROLES?source_roles[index-5]:"assertfail");
 }
 /* Bind compiler-authored parameters to this round's leased model objects. */
-static int source_training_program_post(struct source_instance *model,const struct mos_training_program *program) {
+static int source_training_program_post(struct source_instance *model,const struct mos_training_program *program,struct source_object *output) {
     struct mos_native_model_op op=*program->op;
     if(op.parameter_bytes>sizeof(op.parameters))return -EINVAL;
     unsigned role=0;
@@ -37,7 +37,13 @@ static int source_training_program_post(struct source_instance *model,const stru
         case MOS_TRAINING_NORM_INPUTS:object=&model->training_norm_inputs;break;
         case MOS_TRAINING_NORM_GRADIENT:object=&model->training_norm_gradient;break;
         case MOS_TRAINING_GATE_UP_GRADIENT:object=&model->training_gate_up_gradient;break;
-        case MOS_TRAINING_OUTPUT:object=&model->training_post_norm_gradient;break;
+        case MOS_TRAINING_OUTPUT:object=output;break;
+        case MOS_TRAINING_PROGRAM_GRADIENT: {
+            unsigned j=0;
+            while(j<model->input->training_derivative_count && strcmp(model->input->training_derivatives[j].role,binding->role))j++;
+            if(j==model->input->training_derivative_count)return -EINVAL;
+            object=&model->training_derivatives[j];break;
+        }
         default:return -EINVAL;
         }
         if(!object->mapped || offset>object->bytes || binding->bytes>object->bytes-offset ||
@@ -93,8 +99,8 @@ static int source_compute_post(struct source_instance *model) {
                                     const struct mos_native_gate_up_gradient gate_up={model->training_silu_gradient.va,
                                         forward.layers[27].gate_up_weight,model->training_gate_up_gradient.va};
                                     rc=mos_native_training_gate_up_gradient(&gate_up,model,source_emit);
-                                    if(!rc && model->input->training_post_norm)
-                                        rc=source_training_program_post(model,model->input->training_post_norm);
+                                    for(unsigned i=0;!rc && i<model->input->training_derivative_count;i++)
+                                        rc=source_training_program_post(model,&model->input->training_derivatives[i],&model->training_derivatives[i]);
                                 }
                             }
                         }

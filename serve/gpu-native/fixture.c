@@ -44,7 +44,7 @@ static bool native_result_live[M6_FIXTURE_RESULT_SLOTS];
  * follows the native fixture's existing retain-until-VM-exit ownership. */
 static struct mos_object_id training_forward_receipt;
 static bool training_forward_receipt_live;
-int mos_native_training_receipt(const u8 *data,size_t bytes,const struct mos_training_program *extra) {
+int mos_native_training_receipt(const u8 *data,size_t bytes,const struct mos_training_program *programs,u32 count) {
     if(!data && !bytes)return training_forward_receipt_live?1:0;
     if(!data || bytes<MOS_TRAINING_RECEIPT_BYTES || training_forward_receipt_live)return -EINVAL;
     int rc=mos_role_ram_alloc(0,bytes,4096,&training_forward_receipt);if(rc)return rc;
@@ -72,9 +72,14 @@ int mos_native_training_receipt(const u8 *data,size_t bytes,const struct mos_tra
         pr_info("M7_TRAINING_GATE_UP_GRADIENT physical=%llx bytes=%u rows=64 width=1024 dtype=BF16 retained_ram=1 compute_fenced=1\n",physical+MOS_TRAINING_SILU_RECEIPT_BYTES,MOS_TRAINING_HEAD_BYTES);
         pr_info("M7_TRAINING_POST_NORM_INPUTS physical=%llx bytes=%u rows=64 width=1024 dtype=BF16 retained_ram=1 compute_fenced=1\n",physical+MOS_TRAINING_SILU_RECEIPT_BYTES+MOS_TRAINING_HEAD_BYTES,MOS_TRAINING_NORM_INPUTS_BYTES);
     }
-    if(extra && bytes>=MOS_TRAINING_GATE_UP_RECEIPT_BYTES+extra->output_bytes)
-        pr_info("M7_TRAINING_POST_NORM_GRADIENT physical=%llx bytes=%llu rows=%u width=%u dtype=BF16 retained_ram=1 compute_fenced=1\n",
-            physical+MOS_TRAINING_GATE_UP_RECEIPT_BYTES,extra->output_bytes,extra->rows,extra->width);
+    u64 offset=MOS_TRAINING_GATE_UP_RECEIPT_BYTES;
+    for(unsigned i=0;i<count;i++) {
+        const struct mos_training_program *program=&programs[i];
+        if(offset>bytes || program->output_bytes>bytes-offset)return -EINVAL;
+        pr_info("M7_TRAINING_%s_GRADIENT physical=%llx bytes=%llu rows=%u width=%u dtype=BF16 retained_ram=1 compute_fenced=1\n",
+            program->receipt,physical+offset,program->output_bytes,program->rows,program->width);
+        offset+=program->output_bytes;
+    }
     return 1;
 }
 static int map_wait(u64 ticket) {
