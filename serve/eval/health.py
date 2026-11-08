@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
+from tools.paths import paths
 from serve.eval.guest import launch
 from serve.eval.stock import initial_script
 
@@ -16,11 +17,11 @@ class HealthSetupError(RuntimeError):
     """The health guest could not be prepared; no GPU verdict was observed."""
 
 
-BASE = Path("/workspaces/modelos/jobs")
-ROOT = Path("/workspaces/modelos/baselines/stock-root")
-INIT = Path("/workspaces/modelos/baselines/stock-init")
-KERNEL = "/workspaces/modelos/toolchain/boot/vmlinuz-6.12.113+deb13-amd64"
-DISK = "/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw"
+BASE = paths["jobs"]
+ROOT = paths["stock_root"]
+INIT = paths["stock_init"]
+KERNEL = str(paths["stock_kernel"])
+DISK = str(paths["default_disk"])
 
 
 def initrd(run, script, modules, driver=False, network=None):
@@ -95,7 +96,7 @@ def qemu(run, memory=2048):
         "-virtfs",
         f"local,path={ROOT},mount_tag=perfroot,security_model=none,readonly=on",
         "-virtfs",
-        "local,path=/workspaces,mount_tag=workspace,security_model=none",
+        f"local,path={paths['workspace']},mount_tag=workspace,security_model=none",
         "-virtfs",
         f"local,path={run},mount_tag=perflocal,security_model=none",
     ]
@@ -105,12 +106,13 @@ def health(job, *, recovery=False):
     # Another short stock guest after VFIO reset; no existing guest is resumed.
     root = job / "health"
     root.mkdir()
-    libs = "/workspaces/venvs/perf-sglang/lib/python3.12/site-packages"
+    libs = str(paths["venvs"] / "perf-sglang/lib/python3.12/site-packages")
     script = f"""set -eu
 export LD_LIBRARY_PATH={libs}/nvidia/cu13/lib:{libs}/torch/lib:/usr/lib
-/workspaces/venvs/perf-sglang/bin/python - <<'PY'
+{paths['venvs']}/perf-sglang/bin/python - <<'PY'
 import torch,json
 from pathlib import Path
+from tools.paths import paths
 a=torch.full((32,32),2.,device='cuda');b=torch.full((32,32),3.,device='cuda');c=a@b
 torch.cuda.synchronize();assert torch.equal(c.cpu(),torch.full((32,32),192.))
 witness=Path('{root}/health.json')
@@ -129,7 +131,7 @@ PY
         )
     except (OSError, StopIteration, ValueError, subprocess.CalledProcessError) as error:
         raise HealthSetupError("Missing pinned stock health inputs: " + repr(error)) from error
-    with open("/workspaces/gpu.lock", "a") as lock:
+    with paths["gpu_lock"].open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         with launch(
             qemu(root), root, profile="small", lock_held=True, recovery_health=recovery

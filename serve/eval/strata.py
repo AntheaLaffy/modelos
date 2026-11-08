@@ -7,6 +7,7 @@ It does not prepare another engine, model pack, VM launcher or queue.
 import fcntl
 import json
 from pathlib import Path
+from tools.paths import paths
 import shlex
 import shutil
 import subprocess
@@ -60,8 +61,8 @@ def execute(job, config):
             shutil.copy2(path, references / name)
     command = [
         str(Path("/workspaces") / PYTHON), "/out/bench.py",
-        "--state", "/workspaces/state", "--out", "/out",
-        "--model-config", "/workspaces/model-config.json", "--mode", "http-quality" if quality else "http",
+        "--state", str(paths["guest_state"]), "--out", "/out",
+        "--model-config", str(paths["guest_model_config"]), "--mode", "http-quality" if quality else "http",
         "--resident-required", "--headroom-gib", "0.5", "--prefill", "512",
         "--slots", "4", "--slot-context", "8192", "--context", "8192",
     ]
@@ -89,7 +90,7 @@ def execute(job, config):
         boundary="Packaged Strata production chat HTTP/SSE, server tokenizer/detokenizer, upstream SGLang serving client, canonical tap/vhost; independent B1 original-worker IDs and final text; observer native token counts; no response-token-ID or per-token SSE gate, observer timing overhead retained; diagnostic only",
     )
     try:
-        with Path("/workspaces/gpu.lock").open("a") as lock:
+        with paths["gpu_lock"].open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             with launch(payload, root, profile="offload", timing_disk=disk, lock_held=True) as vm:
                 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))

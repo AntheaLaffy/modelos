@@ -9,6 +9,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+from tools.paths import paths
 import shutil
 import subprocess
 
@@ -62,14 +63,14 @@ def build(output, firmware, ptxas):
         raise ValueError("Unclaimed producer working tree exists: " + str(working))
     working.mkdir()
     try:
-        tools = Path("/workspaces/modelos/toolchain/usr")
+        tools = paths["toolchain"] / "usr"
         env = dict(os.environ)
         env.update(
             PATH=f"{tools}/lib/llvm-19/bin:{tools}/bin:"
             + env["PATH"],
             HOSTCFLAGS=f"-I{tools}/include",
             HOSTLDFLAGS=f"-L{tools}/lib/x86_64-linux-gnu",
-            BISON_PKGDATADIR="/workspaces/modelos/toolchain/usr/share/bison",
+            BISON_PKGDATADIR=str(paths["toolchain"] / "usr/share/bison"),
         )
         fw = {}
         for name in ("gsp_ga10x.bin", "ucodes_ga10x.bin"):
@@ -97,8 +98,8 @@ def build(output, firmware, ptxas):
         result["provenance"]["modelos_source_files"] = {
             name: str(snapshot / name) for name in names
         }
-        linux = Path("/workspaces/modelos/sources/linux")
-        nvidia = Path("/workspaces/modelos/sources/nvidia-capture")
+        linux = paths["sources"] / "linux"
+        nvidia = paths["sources"] / "nvidia-capture"
         linux.parent.mkdir(parents=True, exist_ok=True)
         nvidia.parent.mkdir(parents=True, exist_ok=True)
         with (

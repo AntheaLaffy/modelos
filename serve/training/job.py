@@ -3,6 +3,7 @@
 import fcntl
 import json
 from pathlib import Path
+from tools.paths import paths
 import shlex
 import shutil
 import time
@@ -62,13 +63,13 @@ def execute(job, config):
             manifest = root / "component-input.json"
             manifest.write_text(json.dumps(config, indent=2) + "\n")
             argument = str(manifest)
-        argv = ["/workspaces/venvs/perf-sglang/bin/python",
+        argv = [str(paths["venvs"] / "perf-sglang/bin/python"),
                 str(Path(__file__).with_name(worker)), argument,
                 str(root / "data")]
         (root / "guest.sh").write_text("set -eu\nexec env " + shlex.join(
             [key + "=" + value for key, value in env.items()] + argv) + "\n")
         stock.prepare(root)
-        with Path("/workspaces/gpu.lock").open("a") as reservation:
+        with paths["gpu_lock"].open("a") as reservation:
             fcntl.flock(reservation, fcntl.LOCK_EX)
             with launch(stock.payload(root), root, profile="small", lock_held=True) as vm:
                 deadline = time.monotonic() + 600

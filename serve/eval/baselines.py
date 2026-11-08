@@ -1,6 +1,7 @@
 """Plan-v2 production commands; the shared launcher alone owns guest setup."""
 
 from pathlib import Path
+from tools.paths import paths
 
 
 def command(engine, model, cache, source, batch=1, prefill_graph=False, workload="closed"):
@@ -18,7 +19,7 @@ def command(engine, model, cache, source, batch=1, prefill_graph=False, workload
         TORCHINDUCTOR_CACHE_DIR=str(cache / "inductor"),
     )
     if engine.startswith("sglang"):
-        python = "/workspaces/venvs/perf-sglang/bin/python"
+        python = str(paths["venvs"] / "perf-sglang/bin/python")
         argv = [
             python,
             "-m",
@@ -55,7 +56,7 @@ def command(engine, model, cache, source, batch=1, prefill_graph=False, workload
                 ENGINE_QKV_WARP="1",
                 ENGINE_QK_STOCK_FMA="1",
                 ENGINE_QK_HEADER=str(source / "qknorm_rope_stock_fma.cuh"),
-                PYTHONPATH=str(source) + ":/workspaces/engine/vendor/cutedsl",
+                PYTHONPATH=str(source) + ":" + str(paths["engine_vendor"] / "cutedsl"),
             )
             argv += ["--attention-backend", "triton"]
             if not high:
@@ -63,7 +64,7 @@ def command(engine, model, cache, source, batch=1, prefill_graph=False, workload
         if prefill_graph:
             argv += ["--cuda-graph-backend-prefill", "breakable"]
     elif engine == "vllm":
-        python = "/workspaces/venvs/perf-vllm/bin/python"
+        python = str(paths["venvs"] / "perf-vllm/bin/python")
         env["VLLM_SERVER_DEV_MODE"] = "1"
         argv = [
             python,
@@ -89,9 +90,9 @@ def command(engine, model, cache, source, batch=1, prefill_graph=False, workload
             "8192",
         ]
     elif engine == "trtllm":
-        python = "/workspaces/venvs/perf-trtllm/bin/python"
+        python = str(paths["venvs"] / "perf-trtllm/bin/python")
         argv = [
-            "/workspaces/venvs/perf-trtllm/bin/trtllm-serve",
+            str(paths["venvs"] / "perf-trtllm/bin/trtllm-serve"),
             str(model),
             "--host",
             "0.0.0.0",
@@ -122,13 +123,13 @@ def command(engine, model, cache, source, batch=1, prefill_graph=False, workload
     venv = Path(python).parents[1]
     libs = f"{venv}/lib/python3.12/site-packages"
     env.update(
-        CUDA_HOME="/workspaces/build/perf/cuda/nvidia/cu13",
-        PATH=f"/workspaces/build/perf/cuda/nvidia/cu13/bin:{venv}/bin:/usr/bin:/bin",
+        CUDA_HOME=str(paths["cuda"]),
+        PATH=f"{paths['cuda']}/bin:{venv}/bin:/usr/bin:/bin",
         LD_LIBRARY_PATH=f"{libs}/nvidia/cu13/lib:{libs}/torch/lib:/usr/lib",
     )
     if engine == "trtllm":
         env["LD_LIBRARY_PATH"] = (
-            f"/workspaces/build/perf/mpi/usr/lib/x86_64-linux-gnu:{libs}/tensorrt_libs:{libs}/tensorrt_llm/libs:{libs}/nvidia/nccl/lib:{libs}/nvidia/nvshmem/lib:"
+            f"{paths['mpi']}/usr/lib/x86_64-linux-gnu:{libs}/tensorrt_libs:{libs}/tensorrt_llm/libs:{libs}/nvidia/nccl/lib:{libs}/nvidia/nvshmem/lib:"
             + env["LD_LIBRARY_PATH"]
         )
     return argv, env

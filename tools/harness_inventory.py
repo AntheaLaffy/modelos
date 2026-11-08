@@ -4,6 +4,7 @@
 import argparse
 import json
 from pathlib import Path
+from tools.paths import paths
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,7 +20,7 @@ def inventory(candidates):
             if b"\0" not in data:
                 texts[name] = data.decode(errors="replace")
     queued = {}
-    jobs = Path("/workspaces/modelos/jobs")
+    jobs = paths["jobs"]
     if jobs.exists():
         for job in jobs.iterdir():
             if job.is_dir() and not (job / "done.json").exists():

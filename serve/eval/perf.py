@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+from tools.paths import paths
 import subprocess
 import sys
 import time
@@ -45,7 +46,7 @@ def execute(job, inputs):
         if config.get("lifecycle"):
             import shlex
             worker=Path(__file__).with_name("lifecycle.py")
-            argv=["/workspaces/venvs/perf-vllm/bin/python",str(worker),str(job)]
+            argv=[str(paths["venvs"] / "perf-vllm/bin/python"),str(worker),str(job)]
             (job/"guest.sh").write_text("set -eu\nexec "+shlex.join(argv)+"\n")
         else:
             script = Path(config["server_script"])
@@ -60,7 +61,7 @@ def execute(job, inputs):
     command = [
         "flock",
         "--no-fork",
-        "/workspaces/gpu.lock",
+        str(paths["gpu_lock"]),
         sys.executable,
         str(Path(__file__).resolve()),
         str(job),
