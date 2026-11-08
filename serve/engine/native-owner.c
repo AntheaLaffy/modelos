@@ -228,7 +228,11 @@ static int source_map(struct source_instance *model,struct source_object *o,u64 
        va<model->va_base || va-model->va_base>model->va_bytes ||
        o->bytes>model->va_bytes-(va-model->va_base) ||
        va>model->move_va || o->bytes>model->move_va-va)return -EINVAL;
-    int rc=mos_role_gpu_map(o->id,va,&o->map);if(rc)return rc;
+    int rc=mos_role_gpu_map(o->id,va,&o->map);if(rc) {
+        u64 stats[15],objects=mos_role_object_stats(stats);
+        pr_err("M5_NATIVE_OBJECT_MAP_FAIL bytes=%llu tier=%u va=%llx status=%d objects=%llu vram_program_bytes=%llu\n",
+            o->bytes,o->tier,va,rc,objects,stats[9]);return rc;
+    }
     o->mapped=true;o->va=va;rc=source_wait_map(o->map);if(rc)return rc;
     if(o==&model->weights || o==&model->frames) {
         int granule=mos_role_gpu_mapping_granule(o->map);if(granule<0)return granule;
@@ -243,7 +247,11 @@ static int source_alloc(struct source_instance *model,struct source_object *o,u3
     if(bytes>~0ULL-(alignment-1))return -EINVAL;
     bytes=ALIGN(bytes,alignment);
     int rc=tier?mos_role_vram_alloc(kind,bytes,alignment,&o->id):mos_role_ram_alloc(kind,bytes,alignment,&o->id);
-    if(rc)return rc;o->allocated=true;
+    if(rc) {
+        u64 stats[15],objects=mos_role_object_stats(stats);
+        pr_err("M5_NATIVE_OBJECT_ALLOC_FAIL bytes=%llu alignment=%llu tier=%u kind=%u status=%d objects=%llu vram_program_bytes=%llu\n",
+            bytes,alignment,tier,kind,rc,objects,stats[9]);return rc;
+    }o->allocated=true;
     rc=mos_role_object_location(o->id,&o->physical,&o->bytes,&o->tier);if(rc)return rc;
     if(o->tier!=tier || o->bytes<bytes)return -EINVAL;
     if(tier && (o->physical<model->placement.vram ||

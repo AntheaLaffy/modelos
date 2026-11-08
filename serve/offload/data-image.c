@@ -41,7 +41,13 @@ int mos_data_image_poll(struct mos_data_image *i) {
  case MOS_DATA_IMAGE_ALLOCATE: {
   if(i->bank==s->count){i->phase=MOS_DATA_IMAGE_READY;return 1;}
   const struct mos_data_bank *b=&s->banks[i->bank];
-  rc=mos_role_ram_alloc(0,b->bytes,4096,&i->banks[i->bank].object);if(rc)return data_image_error(i,rc,0);
+  /* Let the existing PTE writer select2MiB leaves for an eligible whole
+   * object. Request matching physical alignment for EVERY original alias;
+   * unaligned views still use4KiB. Do not enlarge the object or VA extent. */
+  mos_u64 alignment=(b->bytes&((2ULL<<20)-1))?4096:2ULL<<20;
+  for(mos_u32 j=b->alias;j<b->alias+b->aliases;j++)
+   if(s->aliases[j].va&((2ULL<<20)-1))alignment=4096;
+  rc=mos_role_ram_alloc(0,b->bytes,alignment,&i->banks[i->bank].object);if(rc)return data_image_error(i,rc,0);
   i->banks[i->bank].allocated=1;void *target=mos_owner_ram_address(i->banks[i->bank].object,b->bytes);
   if(!target)return data_image_error(i,-22,0);
   rc=mos_data_input_start(&i->input,s->spans+b->first,b->count,target,b->bytes,i->raw,s->raw_bytes,s->pack_bytes,i->slot);

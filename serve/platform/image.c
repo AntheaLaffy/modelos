@@ -496,6 +496,7 @@ int role_strata_data_image_probe(void) {
     static struct mos_program_resident banks[MOS_STRATA_DATA_BANKS];
     static struct mos_program_mapping maps[MOS_STRATA_DATA_MAPS];
     struct mos_data_image instance={0};
+    u64 tables_before[15];mos_role_object_stats(tables_before);
     rc=mos_data_image_start(&instance,&strata_data_source,raw,raw_bytes,MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,banks,ARRAY_SIZE(banks),maps,ARRAY_SIZE(maps));if(rc)return rc;
     do{rc=mos_data_image_poll(&instance);if(!rc)role_pause();}while(!rc);
     if(rc!=1 || instance.initialized_bytes!=strata_data_source.initialized_bytes)return rc<0?rc:-EIO;
@@ -520,8 +521,10 @@ int role_strata_data_image_probe(void) {
     rc=mos_offload_image_unbind();if(rc)return rc;mos_strata_disk_close(disk);
     rc=role_image_source_put(slot);if(rc)return rc;
     rc=role_image_source_release(slot);if(rc)return rc;
-    pr_info("ROLE_STRATA_DATA_IMAGE_PASS objects=%u aliases=%u initialized_bytes=%llu backing_bytes=%llu translations=%u cpu_ops=%llu move_ops=%llu max_copy=65536 raw_crc=1 all_maps_fenced=1 retired_bytes=%llu model_forward=0\n",
-        MOS_STRATA_DATA_BANKS,MOS_STRATA_DATA_MAPS,initialized,total,checked,cpu_ops,moves,total);
+    u64 tables_after[15];mos_role_object_stats(tables_after);
+    if(tables_after[9]<tables_before[9])return -EIO;
+    pr_info("ROLE_STRATA_DATA_IMAGE_PASS objects=%u aliases=%u initialized_bytes=%llu backing_bytes=%llu translations=%u cpu_ops=%llu move_ops=%llu max_copy=65536 raw_crc=1 all_maps_fenced=1 retired_bytes=%llu model_forward=0 retained_pte_bytes=%llu\n",
+        MOS_STRATA_DATA_BANKS,MOS_STRATA_DATA_MAPS,initialized,total,checked,cpu_ops,moves,total,tables_after[9]-tables_before[9]);
 #endif
     return 0;
 }

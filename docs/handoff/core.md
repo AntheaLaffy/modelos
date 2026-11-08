@@ -1528,3 +1528,22 @@ RAM is reserved by the actual activation Move, rather than eagerly holding
 native input contract is preserved. Parking logs expose ram_reserved=0 for
 these sources; new control Image gate covers their restore/release cycles.
 This fixes guest RAM accounting for eventual Q3, not a measured Q3 row.
+
+Data Image R2 CPU PASS and actual source-context389-object activation PASS:
+7520911780 initialized,7770808320 backing+retirement,778 endpoints,116027CPU
+Ops/75606Moves. But the COMPLETE GPU suite FAILed during subsequent default
+Qwen source loading after weights mapped; error masked as ROLE_GPU_OWNER_ERROR
+-5, stock healthPASS. No Flash forward claim and no full-suite PASS.
+
+Data initializer had requested only4KiB physical alignment, despite257 whole
+objects/6826229760B and all aliases qualifying for2MiB leaves. The page-table
+writer retains empty directories: all-small geometry needs3801 leaf regions
+plus default native input/serving directories vs4096 capacity. Now request
+matching2MiB physical alignment only when size and ALL aliases permit it,
+without rounding/enlarging the object;132 objects/944578560B still need small
+leaves (546 regions). Sanitizer covers aligned and misaligned-alias cases.
+Log retained PTE byte delta (VRAM Program index9) at actual data retirement
+and original mapping/allocation errno/object counts on native-owner failure.
+Capacity pressure is a diagnosis to verify with the next complete gate; no
+blind metadata enlargement. Control R1 wrapper correctly ended before build
+when predecessor R2 failed. Next gate batches this fix and control templates.
