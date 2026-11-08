@@ -1858,3 +1858,20 @@ Source allmaintenance state contains no CWD_SLOT_COUNT write, so do not
 invent it. PCAS2 source action7=decrementdependence (native simple roots use9);
 source graph dependence counters0/2/3, allgroup63, snapshot hardware counter
 equals dependency baseline. Cold scheduling remains a hypothesis, not fixed.
+
+Joint-forward CPU r3 PASS/build#46 PASS; GPU r3 FAIL90s. New context prefix
+release remained0, QMD hardware-mutated count0. MMU5words unchanged from
+prepublication (00200000:0:e9bc0000:7:00100800; validbit31unset), notifier0.
+Host81727488B, stockhealthPASS/vendor10de. No proof any prefix/model command
+executed. Raw core-joint-forward-gpu-r3, framework removed owned snapshot.
+
+Found real command address reuse:116CEops occupy7888B atframe.qb; model body
+startsqb+4096 and contextprefix justbefore, overlapping the already fetched
+CE span. Fenced CE ownership permits retirement but is not GPU command-cache
+invalidation. Fix reserves final16KiB of existing64KiB command area for CE,
+model+context first48KiB; no new object, source QMD/shader bytes unchanged.
+Cache cause remains unconfirmed. Eight disjoint16B SYS context markers now
+locate prefix groups without ambiguous reuse: maskbit1class/versions,
+2genericwindows,3localbase,4nonthrottled,5validspan,6textures,7CWDrefs,
+0finalcacheinvalidate. Full prefix maskff, finalvalue4a434f4e. Next retry
+same full graph; no separate backing-only hardware run.

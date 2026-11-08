@@ -80,14 +80,17 @@ static int joint_device_initialize(struct joint_owner *o) {
  rc=joint_object_new(&joint_device.headers,0,strata_graph_context.pool_bytes,2ULL<<20);if(rc)return rc;
  rc=joint_object_new(&joint_device.samplers,0,strata_graph_context.pool_bytes,2ULL<<20);if(rc)return rc;
  struct joint_object zero={0};rc=joint_object_new(&zero,0,4ULL<<20,2ULL<<20);if(rc)return rc;
- u32 *commands=(void *)((u8 *)o->frame.cpu+o->qb);u32 words=0,value=0;u64 signal=o->frame.va+o->frame.bytes-4096;
+ /* Keep the already fetched CE pushbuffer away from the later CPU-written
+  * model/context commands. A completed CE release does not invalidate GPU
+  * command/L2 fetch state for an overlapping RAM address. No extra object. */
+ u32 *commands=(void *)((u8 *)o->frame.cpu+o->qb+49152);u32 words=0,value=0;u64 signal=o->frame.va+o->frame.bytes-4096;
  struct joint_object *objects[]={&joint_device.local,&joint_device.valid};
  for(unsigned k=0;k<2;k++)for(u64 at=0;at<objects[k]->bytes;) {
-  u32 n=min_t(u64,zero.bytes,objects[k]->bytes-at);if(words+17>65536/4)return -ENOSPC;
+  u32 n=min_t(u64,zero.bytes,objects[k]->bytes-at);if(words+17>16384/4)return -ENOSPC;
   struct mos_native_dma copy={zero.va,objects[k]->va+at,signal,n,++value};
   rc=mos_native_dma_pushbuffer(&copy,commands+words);if(rc)return rc;words+=17;at+=n;
  }
- u64 ticket;rc=mos_native_post(&o->channel,o->frame.va+o->qb,words,(u32 *)((u8 *)o->frame.cpu+o->frame.bytes-4096),value,&ticket);if(rc)return rc;
+ u64 ticket;rc=mos_native_post(&o->channel,o->frame.va+o->qb+49152,words,(u32 *)((u8 *)o->frame.cpu+o->frame.bytes-4096),value,&ticket);if(rc)return rc;
  rc=joint_native_wait(o,ticket,10000000000ULL);if(rc)return rc;
  rc=joint_object_retire(&zero);if(rc)return rc;joint_device.ready=true;
  pr_info("ROLE_STRATA_JOINT_DEVICE local_bytes=%llu valid_bytes=%llu texture_bytes=%llu zero_copy_ops=%u fenced=1 device_owned=1\n",
@@ -95,25 +98,22 @@ static int joint_device_initialize(struct joint_owner *o) {
  return 0;
 }
 static u32 joint_context_prefix(struct joint_owner *o,u32 *p) {
- u32 at=0;
+ u32 at=0;u64 checkpoint=o->frame.va+o->frame.bytes-4096+128;
 #define JOINT_REG(m,v) do{p[at++]=0x20012000U|((m)/4);p[at++]=(u32)(v);}while(0)
+ /* Disjoint16B SYS releases record context progress, never model readiness. */
+#define JOINT_MARK(n) do{u64 dest=checkpoint+(n)*16;p[at++]=0x200426c0U;p[at++]=dest>>32;p[at++]=dest;p[at++]=(n)?0x4a430000U|(n):0x4a434f4eU;p[at++]=4;}while(0)
  JOINT_REG(0,0xcec0);JOINT_REG(0x288,strata_graph_context.qmd_version);JOINT_REG(0x310,strata_graph_context.spa_version);
- JOINT_REG(0x7ac,strata_graph_context.texture_version);
+ JOINT_REG(0x7ac,strata_graph_context.texture_version);JOINT_MARK(1);
  JOINT_REG(0x2a0,strata_graph_context.shared_window>>32);JOINT_REG(0x2a4,strata_graph_context.shared_window);
- JOINT_REG(0x7b0,strata_graph_context.local_window>>32);JOINT_REG(0x7b4,strata_graph_context.local_window);
- JOINT_REG(0x790,joint_device.local.va>>32);JOINT_REG(0x794,joint_device.local.va);
- JOINT_REG(0x2e4,strata_graph_context.local_size_hi);JOINT_REG(0x2e8,strata_graph_context.local_size_lo);JOINT_REG(0x2ec,strata_graph_context.local_count);
- JOINT_REG(0x200,joint_device.valid.va>>32);JOINT_REG(0x204,joint_device.valid.va);JOINT_REG(0x208,strata_graph_context.valid_bytes);
+ JOINT_REG(0x7b0,strata_graph_context.local_window>>32);JOINT_REG(0x7b4,strata_graph_context.local_window);JOINT_MARK(2);
+ JOINT_REG(0x790,joint_device.local.va>>32);JOINT_REG(0x794,joint_device.local.va);JOINT_MARK(3);
+ JOINT_REG(0x2e4,strata_graph_context.local_size_hi);JOINT_REG(0x2e8,strata_graph_context.local_size_lo);JOINT_REG(0x2ec,strata_graph_context.local_count);JOINT_MARK(4);
+ JOINT_REG(0x200,joint_device.valid.va>>32);JOINT_REG(0x204,joint_device.valid.va);JOINT_REG(0x208,strata_graph_context.valid_bytes);JOINT_MARK(5);
  JOINT_REG(0x1574,joint_device.headers.va>>32);JOINT_REG(0x1578,joint_device.headers.va);JOINT_REG(0x157c,strata_graph_context.header_limit);
- JOINT_REG(0x155c,joint_device.samplers.va>>32);JOINT_REG(0x1560,joint_device.samplers.va);JOINT_REG(0x1564,strata_graph_context.sampler_limit);
- for(unsigned n=0;n<ARRAY_SIZE(strata_graph_context_cwd);n++)JOINT_REG(0x248,strata_graph_context_cwd[n]);
- JOINT_REG(0x1698,4); /* actual source's constant-cache invalidation */
- /* Actual SYS four-word release after context setup, before any model QMD.
-  * Retain this entire16B slot. FLUSH_DISABLE avoids waiting on later model
-  * work; it is evidence of prefix progress, never model completion. */
- u64 checkpoint=o->frame.va+o->frame.bytes-4096+128;
- p[at++]=0x200426c0U;p[at++]=checkpoint>>32;p[at++]=checkpoint;
- p[at++]=0x4a434f4eU;p[at++]=4;
+ JOINT_REG(0x155c,joint_device.samplers.va>>32);JOINT_REG(0x1560,joint_device.samplers.va);JOINT_REG(0x1564,strata_graph_context.sampler_limit);JOINT_MARK(6);
+ for(unsigned n=0;n<ARRAY_SIZE(strata_graph_context_cwd);n++)JOINT_REG(0x248,strata_graph_context_cwd[n]);JOINT_MARK(7);
+ JOINT_REG(0x1698,4);JOINT_MARK(0); /* actual constant-cache invalidation */
+#undef JOINT_MARK
 #undef JOINT_REG
  return at;
 }
@@ -122,6 +122,8 @@ static void joint_progress(struct joint_owner *o,u64 began) {
  struct m3_native_context n;u32 errors[4]={0};
  u32 faults[5]={0};int fault_rc=m3_gpu_fault_snapshot(faults);
  const u32 *checkpoint=(void *)((u8 *)o->frame.cpu+o->frame.bytes-4096+128);
+ u32 prefix_mask=0;
+ for(unsigned k=0;k<8;k++)if(READ_ONCE(checkpoint[k*4])==(k?0x4a430000U|k:0x4a434f4eU))prefix_mask|=1U<<k;
  u32 changed=0,first=~0U,first_words[4]={0};
  for(unsigned i=0;i<strata_graph_decode_source.qmd_count;i++){
   const u32 *q=(void *)((u8 *)o->frame.cpu+(u64)i*512),*src=strata_graph_decode_source.qmds[i].words;
@@ -130,8 +132,8 @@ static void joint_progress(struct joint_owner *o,u64 began) {
    changed++;if(first==~0U){first=i;memcpy(first_words,observed,sizeof(first_words));}
   }
  }
- pr_info("ROLE_STRATA_JOINT_DEVICE_PROGRESS prefix=%08x qmd_changed=%u first=%u hw=%08x:%08x:%08x:%08x fault_rc=%d fault=%08x:%08x:%08x:%08x:%08x put=%u get_observation=%u\n",
-  READ_ONCE(*checkpoint),changed,first,first_words[0],first_words[1],first_words[2],first_words[3],fault_rc,faults[0],faults[1],faults[2],faults[3],faults[4],
+ pr_info("ROLE_STRATA_JOINT_DEVICE_PROGRESS prefix=%08x prefix_mask=%02x qmd_changed=%u first=%u hw=%08x:%08x:%08x:%08x fault_rc=%d fault=%08x:%08x:%08x:%08x:%08x put=%u get_observation=%u\n",
+  READ_ONCE(*checkpoint),prefix_mask,changed,first,first_words[0],first_words[1],first_words[2],first_words[3],fault_rc,faults[0],faults[1],faults[2],faults[3],faults[4],
   READ_ONCE(o->channel.aliases.userd[0x8c/4]),READ_ONCE(o->channel.aliases.userd[0x88/4]));
  if(!m3_gpu_native_context(&n)){
   const u32 *p=role_va(n.error_physical);
@@ -166,7 +168,7 @@ static int strata_joint_forward(struct mos_data_image *data,const void *raw,u64 
  JOINT_CHECK(mos_role_gpu_va_acquire_at(strata_graph_context.local_window,strata_graph_context.shared_window-strata_graph_context.local_window+(1ULL<<32),&o->window_lease));
  u64 signal=o->frame.va+o->frame.bytes-4096;u8 *cpu=o->frame.cpu,*release=cpu+o->frame.bytes-4096;
  struct mos_strata_frame_target target={.qmds=cpu,.commands=cpu+o->qb+4096,.releases=release+64,.qmd_va=o->frame.va,.command_va=o->frame.va+o->qb+4096,.release_va=signal+64,
-  .qmd_bytes=o->qb,.command_bytes=65536-4096,.release_bytes=256,.channel=&o->channel,.submissions=o->submissions,.capacity=ARRAY_SIZE(o->submissions)};
+  .qmd_bytes=o->qb,.command_bytes=49152-4096,.release_bytes=256,.channel=&o->channel,.submissions=o->submissions,.capacity=ARRAY_SIZE(o->submissions)};
  struct mos_strata_counter_binding counters[MOS_STRATA_GRAPH_COUNTERS_MAX];
  if(ARRAY_SIZE(strata_graph_decode_counters)!=1){rc=-EINVAL;goto failed;}
  counters[0]=strata_graph_decode_counters[0];counters[0].target=signal+1024;
