@@ -8,6 +8,7 @@ import statistics
 import subprocess
 
 from serve.eval.counters import decode
+from tools.paths import paths
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -112,7 +113,7 @@ def main():
     report = dict(inputs=args.compare, diagnostic=True, rows=[], build=None,
                   boundary='Complete text HTTP/SSE request latency; expected output counts; mismatch report-only; retain each sample and path. Counters overlap, not an additive partition.')
     if configs:
-        build = args.build or args.output.parent / 'build'
+        build = args.build or paths['build']
         command = [str(ROOT / 'modelos'), 'build', '--out', str(build)]
         with (args.output / 'build.log').open('w') as log:
             code = subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT).returncode
@@ -147,3 +148,7 @@ def main():
         if 'error' in report[side]:
             print(f'{side}: {report[side]["error"]}')
     return 0 if report['execution_completed'] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

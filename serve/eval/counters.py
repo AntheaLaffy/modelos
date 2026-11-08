@@ -40,5 +40,5 @@ def decode(stats):
                 owner_ns=dict(zip(OWNER, stats.get('owner_ns', []))),
                 text_handoff=dict(zip(('calls', 'dispatch_ns', 'service_ns',
                                        'return_ns', 'role_change_ns'),
-                                      stats.get('text_profile', [])[:5])),
+                                      stats.get('text_profile', [])[:5])) if stats.get('text_profile_available', True) else None,
                 boundary='elapsed counters; emit nested in compose; poll/owner/device overlap; device includes fences and copies; not additive CPU seconds')

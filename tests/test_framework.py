@@ -32,6 +32,10 @@ class FrameworkReview(unittest.TestCase):
     def test_perf_pair_retains_paths_and_uses_disjoint_regression_rule(self):
         from serve.eval.compare import pair
 
+        entry = subprocess.run([sys.executable, str(Path(__file__).parents[1] / 'modelos'),
+                                'perf', '--help'], capture_output=True, text=True)
+        self.assertEqual(entry.returncode, 0, entry.stderr)
+        self.assertIn('--compare', entry.stdout)
         a = dict(shape='128/128', batch=1, median_ms=100, min_ms=90, max_ms=110)
         b = dict(a, median_ms=105, min_ms=104, max_ms=112)
         row = pair(dict(closed=[a]), dict(closed=[b]))[0]
