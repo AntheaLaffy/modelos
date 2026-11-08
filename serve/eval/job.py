@@ -694,6 +694,7 @@ def enqueue(job, inputs, wait, commit):
         "tests/owner.py",
         "tests/test_boundary.py",
         "serve/boot/disk.py",
+        "serve/image/disk.py",
     ]
     if (inputs.get("perf") or inputs.get("lifecycle",{})).get("lifecycle"):
         names += ["serve/eval/lifecycle.py","serve/eval/baselines.py"]
@@ -881,6 +882,8 @@ def supervise(job):
                 r["cleanup"] = cleanup(owner.parent, job)
             except Exception as error:
                 r.update(pass_=False, cleanup_error=repr(error))
+    from serve.image.disk import retire_superseded
+    r["image_cleanup"] = retire_superseded(Path(request["build_dir"]),finished_job=job)
     save(marker, r)
     return 0 if r["pass_"] else 1
 
@@ -925,6 +928,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
     )
     frozen = None
     owned_storage = None
+    image_guard = None
     try:
         if r.get("setup_error"):
             raise ValueError(r["setup_error"])
@@ -958,6 +962,10 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
                 raise ValueError("ModelOS perf boots the canonical build from its NVMe ESP")
         uefi = suite in ("cpu", "gpu") or bool(perf_config and perf_config["engine"] == "modelos")
         build_dir = build_dir.resolve()
+        build = json.loads((build_dir / "build-done.json").read_text())
+        from serve.image.disk import retain_images
+        image_guard = retain_images(Path(build["disk"]).parent)
+        # A build may have published between the initial lookup and lease.
         build = json.loads((build_dir / "build-done.json").read_text())
         if not build["pass_"]:
             raise ValueError("Run ./modelos build --out DIR first")
@@ -1041,6 +1049,8 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
         save(terminal_marker(job), r)
         print(job / "done.json", flush=True)
         return 1
+    finally:
+        if image_guard is not None:image_guard.close()
 
 
 if __name__ == "__main__":

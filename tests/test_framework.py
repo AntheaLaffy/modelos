@@ -1631,6 +1631,36 @@ except BlockingIOError:sys.exit(7)
             self.assertEqual(original.stat().st_mtime_ns, timestamp)
             self.assertEqual(len(list(images.glob("image-*.raw"))), 1)
 
+    def test_superseded_images_preserve_queue_users_and_retire_after_completion(self):
+        from serve.image.disk import prepare,retire_superseded,retain_images
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);output=root/"build";images=root/"images";jobs=root/"jobs"
+            output.mkdir();jobs.mkdir();source=root/"input.bin";source.write_bytes(b"first")
+            old=prepare(output,images,[(1,0x100000,source)],[])
+            source.write_bytes(b"new input")
+            current=prepare(output,images,[(1,0x100000,source)],[])
+            queued=jobs/"queued";queued.mkdir()
+            result.save(queued/"inputs.json",dict(build=dict(raw_disk=str(old))))
+            cleanup=retire_superseded(output,directory=images,jobs=jobs)
+            self.assertTrue(old.exists());self.assertTrue(current.exists())
+            self.assertEqual(cleanup["retained"],[str(old)])
+            # Submission publication is protected even before inputs.json exists;
+            # cleanup returns at once rather than blocking a builder.
+            with retain_images(images):
+                cleanup=retire_superseded(output,directory=images,jobs=jobs)
+                self.assertIn("deferred",cleanup)
+            result.save(queued/"done.json",dict(pass_=True))
+            cleanup=retire_superseded(output,directory=images,jobs=jobs)
+            self.assertEqual(cleanup["removed"],[str(old)])
+            self.assertFalse(old.exists());self.assertTrue(current.exists())
+            self.assertEqual(json.loads((output/"image.json").read_text())["superseded"],[])
+            # Reader/metadata trouble is an observation; cleanup never fails a build.
+            source.write_bytes(b"third input")
+            newer=prepare(output,images,[(1,0x100000,source)],[])
+            broken=jobs/"broken";broken.mkdir();(broken/"inputs.json").write_text("{")
+            cleanup=retire_superseded(output,directory=images,jobs=jobs)
+            self.assertIn("error",cleanup);self.assertTrue(current.exists());self.assertTrue(newer.exists())
+
     def test_dual_path_inputs_reject_changed_programs_and_small_owner_reservation(self):
         from serve.image.captured import prepare
 

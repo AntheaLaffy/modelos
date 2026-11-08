@@ -2,6 +2,8 @@
 """Publish one immutable MOSGPU01 disk with CRCs and atomic output."""
 
 import json
+import fcntl
+from contextlib import ExitStack
 import os
 from pathlib import Path
 import struct
@@ -131,8 +133,12 @@ def prepare(output, directory, segments, arenas, reuse_only=False):
                 temporary.rename(disk)
             finally:
                 temporary.unlink(missing_ok=True)
+    superseded = list(cached.get("superseded", [])) if cached else []
+    if old_disk is not None and old_disk != disk:
+        superseded.append(str(old_disk))
     data = dict(
-        segments=layout, arenas=arenas, disk=str(disk), producer_commit=producer_commit
+        segments=layout, arenas=arenas, disk=str(disk), producer_commit=producer_commit,
+        superseded=list(dict.fromkeys(superseded)),
     )
     next_metadata = output / "image.next.json"
     next_metadata.write_text(json.dumps(data, indent=2) + "\n")
@@ -142,3 +148,80 @@ def prepare(output, directory, segments, arenas, reuse_only=False):
     link.symlink_to(disk)
     link.replace(output / "image.raw")
     return disk
+
+
+def retain_images(directory):
+    """Protect submission publication/readers against retirement in this store."""
+    directory = Path(directory)
+    directory.mkdir(parents=True,exist_ok=True)
+    lease = (directory / ".image-use.lock").open("a")
+    fcntl.flock(lease,fcntl.LOCK_SH)
+    return lease
+
+
+def retire_superseded(output, *, directory=Path("/workspaces/modelos/images"),
+        jobs=Path("/workspaces/modelos/jobs"), output_locked=False, finished_job=None):
+    """Best-effort unlink of this build's superseded disks, never a build gate.
+
+    Submission holds a shared store lease while publishing immutable inputs.
+    Cleanup takes it nonblocking, so no disk can disappear in that publication
+    window. Persisted inputs keep queued/running users alive after publication.
+    The output lock also prevents a completion callback racing a newer build.
+    """
+    result = dict(removed=[],retained=[],bytes_removed=0)
+    try:
+        output,directory,jobs = Path(output),Path(directory).resolve(),Path(jobs)
+        metadata = output / "image.json"
+        if not metadata.exists():return result
+        with ExitStack() as held:
+            if not output_locked:
+                lock = held.enter_context((output / ".build.lock").open("a"))
+                try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return dict(result,deferred="build in progress")
+            lease = held.enter_context((directory / ".image-use.lock").open("a"))
+            try:fcntl.flock(lease,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:
+                return dict(result,deferred="image submission or reader in progress")
+            data = json.loads(metadata.read_text())
+            candidates = data.get("superseded",[])
+            if not candidates:return result
+            references = set()
+            def strings(value):
+                if isinstance(value,str):yield value
+                elif isinstance(value,dict):
+                    for member in value.values():yield from strings(member)
+                elif isinstance(value,list):
+                    for member in value:yield from strings(member)
+            for job in jobs.iterdir() if jobs.exists() else ():
+                if not job.is_dir() or job == finished_job or (job / "done.json").exists():continue
+                inputs = job / "inputs.json"
+                if inputs.exists():
+                    references.update(strings(json.loads(inputs.read_text())))
+            current = Path(data["disk"]).resolve()
+            pending = []
+            for name in candidates:
+                disk = Path(name)
+                # Only producer-created direct children of this image store.
+                if (disk.is_symlink() or disk.resolve().parent != directory or
+                        not disk.name.startswith("image-") or disk.suffix != ".raw" or disk.resolve()==current):
+                    pending.append(name);continue
+                if name in references or str(disk.resolve()) in references:
+                    pending.append(name);continue
+                try:
+                    size = disk.stat().st_size
+                    disk.unlink()
+                    result["removed"].append(name)
+                    result["bytes_removed"] += size
+                except FileNotFoundError:pass
+                except OSError as error:
+                    pending.append(name)
+                    result.setdefault("errors",[]).append(dict(path=name,error=repr(error)))
+            data["superseded"] = pending
+            result["retained"] = pending
+            next_metadata = output / "image.next.json"
+            next_metadata.write_text(json.dumps(data,indent=2)+"\n")
+            next_metadata.replace(metadata)
+    except Exception as error:
+        result["error"] = repr(error)
+    return result

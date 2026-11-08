@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 from serve.offload.prepare import prepare as prepare_offload
 from serve.boot.firmware import prepare as prepare_nic_firmware
-from serve.image.disk import prepare as prepare_disk
+from serve.image.disk import prepare as prepare_disk, retire_superseded
 from serve.image.source import source_tree
 from serve.image.native_image import emit_header as emit_native_header, emit_core as emit_native_core, HEADER as NATIVE_HEADER
 from serve.image.captured import prepare as prepare_captured
@@ -398,6 +398,7 @@ oracle_provenance = dict(
 )
 
 identity = source_identity(REPO)
+image_cleanup = retire_superseded(OUT, output_locked=True)
 receipt = OUT / "build-done.json.next"
 receipt.write_text(
     json.dumps(
@@ -405,6 +406,7 @@ receipt.write_text(
             pass_=True,
             kernel=str(OUT / "arch/x86/boot/bzImage"),
             disk=str(image),
+            image_cleanup=image_cleanup,
             oracle=str(oracle),
             oracle_provenance=oracle_provenance,
             loadgen=str(OUT / "client/loadgen"),
