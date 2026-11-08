@@ -2527,3 +2527,18 @@ readcounters; no impliedRAM-preservingpark orGPUcacheplacement. Reuse
 currentbuildifitalreadycontains9795b397; otherwiseupdateonecore/build.
 No coldfactoryreloadfromfullydestroyedInstance implemented, onlyretained
 coldpark/activate; load-drivenexpertGPUplacement stillnext.
+
+R30 consumed: build63/CPU-r22 PASS721991e5. GPU-r25 at5864059a interrupted
+bySIGTERM, notcompleted. Logsrecordno sender/reason, memorywatchdog no
+over-budgeterror (host85258240B). ActualsharedHTTPFlashprogress136Steps
+over840s atlastsample, requeststilllive; no finalFlashoutputcountreceipt.
+Qwen128duringactivationcompleted/mismatch0. No healthreceiptlocatedat
+job/health/health.json, donotclaimcurrentGPUhealthfromthisinterruption.
+Originalsnapshot cleanedbyframework. Rawjob/many-model/progress preserved.
+
+Readengineering.md/quote162. Firstcleanup removescorpus-shaped1024prompt/
+128output limits andduplicatevocabrefusal fromtrustedtokenizerwire. JSON
+inputIDs mustfitwireu32; bufferlength/capacitychecks stay. ActualImage
+embedding/context bounds remaininInstance admission (singlemodel/device
+capacity boundary). No numericreferencegate. Modelnames/factsinserverand
+engine stillmigratingintoImage; no claimengineeringcleanupcomplete.

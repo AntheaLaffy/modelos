@@ -233,7 +233,10 @@ pub unsafe extern "C" fn mos_text_http_prepare(
         };
     let params = &body["sampling_params"];
     let budget = match params["max_new_tokens"].as_u64() {
-        Some(value) if (1..=128).contains(&value) => value as usize,
+        Some(value) => match u32::try_from(value) {
+            Ok(value) if value > 0 => value as usize,
+            _ => return -1,
+        },
         _ => return -1,
     };
     if body["stream"] != true || params["temperature"].as_f64().unwrap_or(0.0) != 0.0 {
@@ -296,8 +299,7 @@ pub unsafe extern "C" fn mos_text_http_prepare(
                     .map(|value| {
                         value
                             .as_u64()
-                            .filter(|value| *value < tokenizer.get_vocab_size(true) as u64)
-                            .map(|value| value as u32)
+                            .and_then(|value| u32::try_from(value).ok())
                     })
                     .collect::<Option<Vec<_>>>()
             })
@@ -308,7 +310,7 @@ pub unsafe extern "C" fn mos_text_http_prepare(
         }
     };
     let start = clock();
-    if encoded.iter().any(|e| e.is_empty() || e.len() > 1024) {
+    if encoded.iter().any(|e| e.is_empty()) {
         return -7;
     }
     let words = 4 + encoded.iter().map(|e| 3 + e.len()).sum::<usize>();
@@ -370,16 +372,13 @@ pub unsafe extern "C" fn mos_text_http_adopt(wire: *mut u8, bytes: usize) -> i32
         let tokens = word(at + 1);
         let budget = word(at + 2);
         if word(at) != 0
-            || !(1..=1024).contains(&tokens)
-            || !(1..=128).contains(&budget)
+            || tokens == 0
+            || budget == 0
             || tokens > words - at - 3
         {
             return -1;
         }
         let end = at + 3 + tokens;
-        if (at + 3..end).any(|i| word(i) >= tokenizer.get_vocab_size(true)) {
-            return -7;
-        }
         *row = (at, budget);
         at = end;
     }
