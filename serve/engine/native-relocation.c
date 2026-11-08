@@ -27,14 +27,13 @@ static int source_training_program_post(struct source_instance *model,const stru
     for(unsigned i=0;i<program->binding_count;i++) {
         const struct mos_training_program_binding *binding=&program->bindings[i];
         struct source_object *object;
-        u64 offset=binding->offset;
+        u64 offset=binding->offset,address=0;
         switch(binding->source) {
-        case MOS_TRAINING_WEIGHT: {
+        case MOS_TRAINING_WEIGHT:
             object=&model->weights;
-            const struct mos_native_model_header *header=role_va(model->image.physical);
-            if(offset<header->weights_offset)return -EINVAL;
-            offset-=header->weights_offset;break;
-        }
+            address=source_weight_address(model,offset,binding->bytes);
+            if(!address)return -EINVAL;
+            offset=address-object->va;break;
         case MOS_TRAINING_NORM_INPUTS:object=&model->training_norm_inputs;break;
         case MOS_TRAINING_NORM_GRADIENT:object=&model->training_norm_gradient;break;
         case MOS_TRAINING_GATE_UP_GRADIENT:object=&model->training_gate_up_gradient;break;
@@ -43,7 +42,7 @@ static int source_training_program_post(struct source_instance *model,const stru
         }
         if(!object->mapped || offset>object->bytes || binding->bytes>object->bytes-offset ||
            binding->parameter>op.parameter_bytes || sizeof(u64)>op.parameter_bytes-binding->parameter)return -EINVAL;
-        u64 address=object->va+offset;
+        address=object->va+offset;
         memcpy(op.parameters+binding->parameter,&address,sizeof(address));
     }
     return source_emit(model,&op);

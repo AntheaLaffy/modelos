@@ -117,6 +117,7 @@ struct source_compute_cache {
  * serialized lease; the emit callback carries this same Instance explicitly. */
 struct source_instance {
     const struct source_image *input;
+    u64 weight_file_offset;
     bool live,pending,image_held,image_release_pending,context,step_queued;
     bool training_programs,training_loss_programs,training_head_program,training_norm_program,training_down_program,training_silu_program,training_gate_up_program;
     struct mos_training_job training_job;
@@ -657,6 +658,14 @@ static void source_compute_cache_save(struct source_instance *model,const struct
     c->chain_frame=model->chain_frame;c->chainable=model->chainable;c->chain_system=model->chain_system;
     c->valid=true;
 }
+/* Image backing is released after upload; retain its coordinate system in
+ * the Instance for every later weight view and training binding. */
+static u64 source_weight_address(struct source_instance *model,u64 offset,u64 bytes) {
+    if(offset<model->weight_file_offset)return 0;
+    offset-=model->weight_file_offset;
+    if(offset>model->weights.bytes || bytes>model->weights.bytes-offset)return 0;
+    return model->weights.va+offset;
+}
 #include "native-relocation.c"
 static int source_image_acquire(struct source_instance *model) {
     if(!model->input || model->image_release_pending)return -EBUSY;
@@ -676,6 +685,7 @@ static int source_image_acquire(struct source_instance *model) {
        h->programs_bytes>bytes-h->programs_offset || bytes-h->programs_offset-h->programs_bytes>=4096 || h->rope_offset<h->weights_offset ||
        h->rope_offset-h->weights_offset<h->weights_bytes || h->rope_offset>h->programs_offset ||
        h->rope_bytes>h->programs_offset-h->rope_offset)return -EINVAL;
+    model->weight_file_offset=h->weights_offset;
     return 0;
 }
 /* Keep a successful put distinct from backing release. A failed release
@@ -728,9 +738,7 @@ static u64 source_tensor(struct source_instance *model,const char *name) {
     for(unsigned i=0;i<model->input->tensor_count;i++) {
         const struct mos_native_tensor_source *s=&model->input->tensors[i];
         if(strcmp(s->name,name))continue;
-        if(s->offset<4096 || s->offset-4096>model->weights.bytes ||
-           s->bytes>model->weights.bytes-(s->offset-4096))return 0;
-        return model->weights.va+s->offset-4096;
+        return source_weight_address(model,s->offset,s->bytes);
     }
     return 0;
 }

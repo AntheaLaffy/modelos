@@ -1005,5 +1005,14 @@ int main(void) {
     free(role_va(source_model.move_guard.physical));
     free(role_va(source_model.scratch.physical));
     free(role_va(source_model.frames.physical));free(role_va(source_model.frame_input.physical));free(role_va(source_model.metadata.physical));
+    /* Resolve weights after Image backing has gone, using the Image's actual
+     * file base rather than a hard-coded header size or stale RAM pointer. */
+    const struct mos_native_tensor_source late_tensor={.name="late-weight",.offset=8224,.bytes=64};
+    const struct source_image late_image={.tensors=&late_tensor,.tensor_count=1};
+    struct source_instance late={.input=&late_image,.weight_file_offset=8192};
+    late.weights.va=0x100000;late.weights.bytes=4096;
+    assert(!late.image.physical && source_tensor(&late,"late-weight")==0x100020);
+    assert(source_weight_address(&late,8191,1)==0);
+    assert(source_weight_address(&late,8192+4096-32,64)==0);
     puts("NATIVE_OWNER_HOST_PASS independent Instance state and serialized channel handoff; causal indices, failed staging, KV admission, pending ownership and exact ticket retirement; no GPU arithmetic");
 }
