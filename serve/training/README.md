@@ -763,3 +763,17 @@ with zero ID mismatch. Framework commit 202eb46ac94a9f1a80366b390e13505c0e2ba3f9
 Raw: `/workspaces/modelos/jobs/uefi-training-native-head-gpu-r1/modelos/training-head-gradient.json`.
 This is the head projection only; final RMSNorm/backbone backward and native
 optimizer transitions/eight-step loss curve are still pending.
+
+
+Final RMSNorm preparation preserves both actual pre-fusion BF16 operands
+(hidden and residual,262,144 bytes) with ordered native Copy Ops, then reads
+them back after the real compute fence. The upstream fused forward normalizes
+their FP32 sum before rounding its residual store; using only that stored BF16
+residual would lose information. A canonical GPU job can now run ModelOS first
+and compile stock autograd on that same job's native head gradient and operands
+after its guest exits. No proxy/reference activations are substituted.
+Full unit passes at f7e867ee5f6e28d38d851f459718eadd5fd188ec. Build/CPU/GPU and stock
+RMSNorm export remain pending in `uefi-training-final-norm-prepare-r1`.
+Training-state preparation uses the current15GB floor and reports reference
+identity differences. Six uncited, inactive unit Cargo build directories were
+removed; result receipts and raw logs remain.
