@@ -1414,3 +1414,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261108-largest-owner-producer-build`:unit97 and actual producer compilation pass atea1fcca8; measured process-tree peak1447239680bytes, transient build removed; raw `/workspaces/perfaudit/flash-vram/producer/build-done.json` and `capacity-build/memory.json`; real GPU reservation pending.
 
 - `perfaudit-20261108-largest-owner-gpu-allocation`: two real idle producer guests return equal 33759952896-byte physical ownership at6291456 (end33766244352), VA34189869056bytes; RMusable34190917632bytes, prior4294967296bytes,7.8603515625x; unitpass. [Raw](/workspaces/modelos/jobs/perfaudit-vram-capacity-producer-20261108-r1/done.json). No serving/Flash speed claim.
+
+- `perfaudit-20261108-largest-owner-native-consumer`: actual33759952896-byte owner inherited by same-kernel RM-free consumer; stage2/WMMA/argmax compare12288/2560/72bytes, DMA20480bytes with0differences, ordered kernel+copy observed; unitpass. [Raw](/workspaces/modelos/jobs/perfaudit-vram-owner-consumer-20261108-r2/done.json). No new-context model text, captured coexistence or Flash performance claim.
