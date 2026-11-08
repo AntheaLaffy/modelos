@@ -2659,3 +2659,11 @@ queued; fullFlash/Qwen128pair+coldpark/restore/unload. Itsbinary predates
 thosechanges. Three cleanupunits PASS94; providerfollowupunit/buildnext.
 Freshsamecore/build build-only pipeline proceedswhileGPUqueued/running;
 CPU/GPUfornewcleanupwillbesubmittedonlyafterconsumingR29result.
+
+R29 consumedFAIL: activation31.651875991s besideQwenlive1; Qwen128complete/
+mismatch0. Then ownerGPUsteperrorbeforeFlashcompletedStep; statsHTTPtimeout.
+NoFlash128receipt/coldpark/restore. Hostpeak82583552B, noOOMwatchdogerror;
+frameworksnapshotcleaned. Healthguest failedunusedtools.pathsimport before
+CUDAexecuted, vendor10de: unavailablehealthverdict, notprovenGPUfailure.
+Deletedunusedguestimport (hostmodulepathconfigurationunchanged). Provider
+storageunit-r1 PASS94, build65 PASS, stillrequiresnewCPU/GPUchecks.

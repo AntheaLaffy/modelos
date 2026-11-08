@@ -112,7 +112,6 @@ export LD_LIBRARY_PATH={libs}/nvidia/cu13/lib:{libs}/torch/lib:/usr/lib
 {paths['venvs']}/perf-sglang/bin/python - <<'PY'
 import torch,json
 from pathlib import Path
-from tools.paths import paths
 a=torch.full((32,32),2.,device='cuda');b=torch.full((32,32),3.,device='cuda');c=a@b
 torch.cuda.synchronize();assert torch.equal(c.cpu(),torch.full((32,32),192.))
 witness=Path('{root}/health.json')
