@@ -1659,9 +1659,12 @@ except BlockingIOError:sys.exit(7)
             # real bounded role/plan metadata in this fixture's admitted bank.
             names=("tok","step","pos","commit","ple","out","nf","x","ids","w","seq","flag","flagA","flagB","plan_err","ymiss","plan","commitb")
             role_va={name:0x700000000000+i*128 for i,name in enumerate(names)}
-            sizes=dict(tok=4,step=16,pos=12,commit=16)
+            role_va["plan"]=0x700000000000+2496
+            sizes=dict(tok=4,step=16,pos=12,commit=16,plan=1024)
             host_roles=[dict(name="src/core/verify.cpp:h_"+name+"_",cpu=role_va[name],bytes=sizes.get(name,16)) for name in names]
             info=[0]*17;info[0:3]=[role_va["x"],role_va["ids"],role_va["ymiss"]];info[16]=1234
+            pb=role_va["plan"];info[4:16]=[pb,pb+16,pb+60,pb+100,pb+144,pb+224,pb+304,pb+352,0x710000000000,2,10,2]
+            info.extend([0x720000000000,48,141])
             capture=dict(host_roles=host_roles,
                 plan_bindings=[dict(layer=layer,info=info) for layer in range(48)],
                 window_contexts=[dict(owner=1234,info=[1,0,0,0]+[1]*9+[0]*3)])

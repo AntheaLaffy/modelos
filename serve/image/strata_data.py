@@ -216,5 +216,17 @@ def live_roles(model, aliases):
               'static const struct strata_live_binding strata_live_roles[MOS_STRATA_LIVE_ROLES]={']
     lines += ['{%dULL,%dULL,%dULL,%dU},' % (roles[name]['va'],roles[name]['bytes'],roles[name]['offset'],roles[name]['bank']) for name in names]
     lines += ['};']
-    return lines, dict(source=str(source), roles=roles, shape=shape, max_t=max_t,
+    plans={tuple(p['info'][4:16]+p['info'][17:]) for p in bindings}
+    if len(plans)!=1:raise ValueError('Live CPU plan requires distinct per-layer descriptors')
+    plan=next(iter(plans));cap,staging_cap=plan[10],plan[9]
+    if cap!=max_t*10 or staging_cap<=0 or staging_cap>64 or plan[11] not in (1,2):
+        raise ValueError('Unsupported live CPU plan geometry')
+    sizes=(16,(cap+1)*4,cap*4,cap*4,cap*8,cap*8,(cap+1)*4,staging_cap*8)
+    for va,size in zip(plan[:8],sizes):
+        if not (roles['plan']['va']<=va and va+size<=roles['plan']['va']+roles['plan']['bytes']):
+            raise ValueError('CPU plan array outside its actual live role')
+    lines += ['struct strata_live_plan_binding {mos_u64 arrays[8],sizes[8],staging,cache_base,cache_blob;mos_u32 staging_cap,cap,pcie_mode,pcie_num;};',
+              'static const struct strata_live_plan_binding strata_live_plan={{'+','.join('%dULL'%n for n in plan[:8])+'},{'+','.join('%dULL'%n for n in sizes)+'},%dULL,%dULL,%dULL,%dU,%dU,%dU,%dU};' % (plan[8],plan[12],plan[13],staging_cap,cap,plan[11],plan[14])]
+    return lines, dict(source=str(source), roles=roles, shape=shape, max_t=max_t, plan=plan,
+
         boundary='Named original CPU role intervals bound to actual fresh Tensor GPU views; no captured token, position, routing, activation or completion values admitted')

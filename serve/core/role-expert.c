@@ -8,6 +8,8 @@
 #include "role-step.h"
 #include "strata-tier-data.h"
 #include "strata-dispatch-data.h"
+__attribute__((used,retain,visibility("default")))
+const struct mos_strata_tier_image *mos_strata_initial_tier_image(void) {return &strata_tier_image;}
 struct component {char magic[8];u64 weights,expected,expected_offset;};
 static const struct component *payload;
 static u64 payload_bytes;

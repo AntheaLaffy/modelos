@@ -45,6 +45,8 @@ int mos_strata_tier_expert(const struct mos_strata_tier_instance *,mos_u32,
  * fenced. No allocation, RAM callback, DMA or publication occurs here.
  * capacity is BYTES. Invalid input leaves the complete output unchanged. */
 int mos_strata_tier_slots(const struct mos_strata_tier_instance *,int *,mos_u64);
+/* The immutable admitted48-layer Image descriptor, not a running model. */
+const struct mos_strata_tier_image *mos_strata_initial_tier_image(void);
 void mos_strata_tier_unbind(struct mos_strata_tier_instance *);
 #ifdef __cplusplus
 }

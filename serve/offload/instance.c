@@ -101,7 +101,11 @@ INSTANCE_API int mos_strata_instance_open(struct mos_strata_instance *m,const st
     !b->residency||b->residency_bytes<48ULL*512*sizeof(*b->residency)||!b->layers||!b->entries||!b->entry_count||!b->ple_source||
     !b->io.tokens||!b->io.steps||!b->io.positions||!b->io.commit||!b->io.output||!b->io.ids||!b->io.input||!b->io.cpu_output||!b->io.ple||
     !b->io.seq||!b->io.flag||!b->io.a||!b->io.b||!b->io.gpu_slots||b->io.slot_bytes<48ULL*512*4||
-    !b->io.max_tokens||b->io.max_tokens>8||b->io.ple_bytes<(mos_u64)b->io.max_tokens*2560*4)return -22;
+    !b->io.max_tokens||b->io.max_tokens>8||!b->io.shape[6]||b->io.ple_bytes<(mos_u64)b->io.max_tokens*2560*4||
+    b->entry_count<b->io.max_tokens*10||!b->plan.counts||!b->plan.start||!b->plan.dst||!b->plan.tok||!b->plan.ptr||!b->plan.ptr2||!b->plan.start2||!b->plan.dst2||
+    b->plan.cap<b->io.max_tokens*10||b->plan.cap>128||!b->plan.staging_cap||b->plan.staging_cap>64||!b->plan.cache_base||!b->plan.cache_blob||
+    (b->plan.pcie_mode!=1&&b->plan.pcie_mode!=2)||b->plan.pcie_num>256||
+    !b->ops.allocate||!b->ops.release||!b->ops.now_ns||!b->ops.fatal||!b->ops.cpu_tasks||!b->ops.workers||b->ops.workers>18)return -22;
  *m=(struct mos_strata_instance){.binding=*b,.state=MOS_STRATA_INSTANCE_INIT_POST};
  int rc=mos_expert_set_bind(&m->experts,b->layers,48,b->entries,b->entry_count,b->scratch_slot);
  return rc?instance_fail(m,rc,0):0;
