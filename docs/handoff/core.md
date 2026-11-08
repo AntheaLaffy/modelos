@@ -2444,3 +2444,25 @@ counters; existing sceneclient samples them every5s whilecompiledclient
 runs, undernative-context/many-model/progress.jsonl. This distinguishes a
 workinglongcoldexpertprefill (nooutputuntil128T1Steps) fromstalledOps, with
 no newdeadline/gate orper-tokenstreamvalidation. IncludedR29 build/run.
+
+R29 validation running PID2392953: unit-http-vocab-r1 PASS91; samecore/build
+code-only inputsjoint-forward-inputs-r3 currentlyAOTcompiling. Thenactual
+failedbodyhostrepro writeshttp-r24-text-repro.json, CPU-r21, soleGPU-r24
+withsamehttp-two-model-gpu-r1 config. Wrappermarker
+/workspaces/core/post-joint-forward-r29.exit. NootherownGPU queued.
+
+Placement investigationfornextstep (noimplementationclaim): production
+ProgramImage banks areRAM-mapped, notVRAM. CurrentFlashdevicefootprintis
+mostlyshared execution scratch, retainedafterModelclose. Do not invent44MiB
+VRAMprogramsavings. Dispatcher alreadyderivesvariable slot_offsets from
+liveresidency gpu_va-cache_base, allowingrealpartialexpertcache; current
+metadata marksallCPU/disk andGPUslots-1. Newhotexpertbacking mustuse
+mos_role_vram_alloc fromexplicitreservedpool, copyactualpackedblob through
+Move/MMUfences andonlythenpublishslot. Neverassumeoriginal25.1GiBcache
+spanisphysicalfreeVRAM orrestorewholepacktohostRAM. Postfencepromotionmust
+retainitsownExpertObjects beyondper-layer expert_set_clear.
+Flashparking currentlyEOPNOTSUPP. A futurecoldparkcanretainregistryidentity/
+enginecontext whileunmappingimmutabledata andretireprovider, thenactual
+factoryloadthrough existingemptybatchplacementStep onactivate. This needs
+polledretirement (joint_close stillblockingboundedfencehelpers) andactual
+footprintreporting; do not relabelunloadasprovenRAMparking.
