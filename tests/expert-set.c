@@ -82,7 +82,8 @@ int main(void)
  }
  for(unsigned n=0;n<sizeof(disk);n++)disk[n]=n+1;
  struct mos_expert_set a={0},b={0};struct mos_expert_entry ae[2]={0},be[1]={0};
- assert(!mos_expert_set_bind(&a,images,1,ae,2,7));assert(!mos_expert_set_bind(&b,images+1,1,be,1,7));
+ struct mos_expert_layer alayers[2]={images[0],images[1]};
+ assert(!mos_expert_set_bind(&a,alayers,2,ae,2,7));assert(!mos_expert_set_bind(&b,images+1,1,be,1,7));
  assert(mos_expert_set_bind(&a,images,1,ae,2,7)==-16);
  int ids[3]={1,0,1},one=0;assert(!mos_expert_set_post(&a,0,ids,3));ids[0]=99;
  assert(!mos_expert_set_post(&b,0,&one,1));
@@ -110,8 +111,19 @@ int main(void)
  selected[95]=1;assert(!mos_expert_set_post(&a,0,selected,96));
  memset(selected,0xff,sizeof(selected));ready(&a);
  assert(a.loads==2&&a.hits==2&&a.source_bytes==96&&a.allocated_bytes==96&&reads==before);
- one=1;assert(mos_expert_set_post(&b,0,&one,1)==-28&&b.state==MOS_EXPERT_SET_READY&&live==3);
- assert(!mos_expert_set_acquire(&b));assert(!mos_expert_set_get(&b,0,0,&bp,&bytes,0));expected(bp,1,0);assert(!mos_expert_set_put(&b));
+ /* Retain the previous Step, replace cold entries on demand, and protect
+  * a cache hit appearing after a miss in the same incoming route. */
+ one=0;assert(!mos_expert_set_post(&a,1,&one,1));ready(&a);
+ int mixed[2]={1,0};assert(!mos_expert_set_post(&a,1,mixed,2));ready(&a);
+ assert(a.loads==4&&a.hits==3&&a.evictions==2&&a.allocated_bytes==96&&live==3);
+ assert(!mos_expert_set_acquire(&a));
+ assert(!mos_expert_set_get(&a,1,0,&ap,&bytes,0));expected(ap,1,0);
+ assert(!mos_expert_set_get(&a,1,1,&ap,&bytes,0));expected(ap,1,1);
+ assert(!mos_expert_set_put(&a));
+ int too_many[2]={0,1};assert(mos_expert_set_post(&b,0,too_many,2)==-28&&b.state==MOS_EXPERT_SET_READY&&live==3);
+ one=1;assert(!mos_expert_set_post(&b,0,&one,1));ready(&b);
+ assert(b.evictions==1&&b.loads==2&&live==3);
+ assert(!mos_expert_set_acquire(&b));assert(!mos_expert_set_get(&b,0,1,&bp,&bytes,0));expected(bp,1,1);assert(!mos_expert_set_put(&b));
  free_error=ae[0].object.slot;assert(mos_expert_set_clear(&a)==-16&&ae[0].object.slot==free_error&&a.allocated_bytes==96);
  free_error=0;int rc;do{rc=mos_expert_set_clear(&a);}while(!rc);assert(rc==1&&!a.allocated_bytes);
  do{rc=mos_expert_set_clear(&b);}while(!rc);assert(rc==1&&!live);

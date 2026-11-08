@@ -2745,3 +2745,13 @@ Objectbytes/423objects, VRAMdelta0; restoresactualcounts/bytes.
 Shareddevicescratch/systemobjectsretained; noabsoluteparkedModelcost or
 RAM-preservingparkclaim. Hostpeak82870272B. Q3/Q4diagnosticrowsrecorded;
 M5load-drivenexpertplacement remainsopen, thencanonicalQ3/Q4/6/9/11.
+
+Nextplacementstep: InstanceExpertObjects retainedacrosslayers/Steps; routed
+hitsreuseRAM, missesreplacecoldunborrowedLRUentries. Wholeincomingroute
+validatedandallhitsprotectedbeforevictimchoice; replacementkeepsoldObject
+ID/bytesuntilfencedfreeinpoll. ModelclosefirstpolledcacheObjectretirement,
+thenCPUdispatchdestructor. CapacityfromactualtopK*ImageLayers forcurrent
+single-tokenport; worstbackingchargedtoModelbudget, notephemeralRequest.
+Thisisload-driven disk/RAMplacementfoundation, NOT GPUexpertplacement
+completion. Existingtests exerciseLRUacrosslayers, latehitprotection,
+unique-capacityfailureunchanged andretirement; hardwarepending.

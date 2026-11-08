@@ -22,7 +22,9 @@ struct joint_owner {
  u32 load_phase,reset_phase,close_phase;int load_error,reset_error,close_error;u64 reset_ticket,close_ticket;
  struct mos_strata_residency residency[ARRAY_SIZE(strata_image_initial)];
  int selected[MOS_IMAGE_EXPERT_CAPACITY];
- struct mos_expert_entry entries[MOS_IMAGE_EXPERT_CAPACITY];struct mos_expert_layer layers[ARRAY_SIZE(strata_image_formats)];
+ /* This provider posts one token at a time: retain one routed working
+  * set per layer. Metadata/maximum backing are charged to this Model. */
+ struct mos_expert_entry entries[MOS_IMAGE_ROUTE_TOP_K*ARRAY_SIZE(strata_image_formats)];struct mos_expert_layer layers[ARRAY_SIZE(strata_image_formats)];
  struct mos_data_view views[MOS_STRATA_LIVE_ROLES],plans[8],slots;
  struct joint_object arena,frame;
  u64 arena_used,qb,channel_lease,window_lease;
@@ -568,7 +570,7 @@ FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  out[0]+=joint_device.headers.bytes+joint_device.samplers.bytes;
  out[1]=joint_device.local.bytes+joint_device.valid.bytes;out[2]=0;
  for(u32 n=0;n<ARRAY_SIZE(o->layers);n++)if(o->layers[n].format->blob_bytes>out[2])out[2]=o->layers[n].format->blob_bytes;
- out[2]=out[2]*o->instance.binding.entry_count;
+ out[0]+=out[2]*o->instance.binding.entry_count;out[2]=0;
 #if defined(MOS_MODEL_DESCRIPTION)
  out[2]+=offload_image_description.context*sizeof(mos_u32);
 #endif

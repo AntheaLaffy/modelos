@@ -70,9 +70,9 @@ static int instance_inputs_put(void *opaque,mos_u32 layer)
 {
  struct mos_strata_instance *m=opaque;if(m->experts.layer!=layer)return -22;
  if(m->experts.borrowed){int rc=mos_expert_set_put(&m->experts);if(rc)return rc;}
- /* CPU-only cold blobs have no GPU alias. The GPU reads the separate CPU
-  * result Tensor; its wait words cannot outlive a read of these weights. */
- int rc=mos_expert_set_clear(&m->experts);return rc==1?0:rc==0?-16:rc;
+ /* The parent/children are fenced. Keep ready Expert objects across
+  * layers/Steps; the next routed set may replace unborrowed cold entries. */
+ return 0;
 }
 static int instance_ple_post(void *opaque)
 {
@@ -128,6 +128,9 @@ INSTANCE_API int mos_strata_instance_poll(struct mos_strata_instance *m)
 {
  if(!m)return -22;int rc;
  switch(m->state){
+ case MOS_INSTANCE_CACHE_RETIRE:
+  rc=mos_expert_set_clear(&m->experts);if(rc<0)return instance_fail(m,rc,rc==-117);
+  if(rc==1)m->state=MOS_STRATA_INSTANCE_CLOSE_POST;return 0;
  case MOS_STRATA_INSTANCE_INIT_POST:case MOS_STRATA_INSTANCE_INPUT_POST:case MOS_STRATA_INSTANCE_CLOSE_POST:{
   int (*fn)(void *,mos_u32)=m->state==MOS_STRATA_INSTANCE_INIT_POST?instance_init_cpu:m->state==MOS_STRATA_INSTANCE_INPUT_POST?instance_input_cpu:instance_close_cpu;
   m->cpu_error=0;m->ticket=0;rc=mos_offload_coordinator_post(fn,m,&m->ticket);
@@ -169,6 +172,6 @@ INSTANCE_API int mos_strata_instance_retire_step(struct mos_strata_instance *m)
 INSTANCE_API int mos_strata_instance_close(struct mos_strata_instance *m)
 {
  if(!m||m->state!=MOS_STRATA_INSTANCE_READY||m->experts.borrowed||m->ticket||m->commit_ticket)return -16;
- m->state=MOS_STRATA_INSTANCE_CLOSE_POST;return 0;
+ m->state=MOS_INSTANCE_CACHE_RETIRE;return 0;
 }
 #undef INSTANCE_API

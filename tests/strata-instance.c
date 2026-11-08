@@ -96,7 +96,7 @@ static void execute(struct fixture *f,int token,int prefill)
   }
   rc=mos_strata_instance_poll(active);
  }
- assert(rc==1&&active->state==MOS_STRATA_INSTANCE_DONE&&computes==active->binding.image->layers&&clears==active->binding.image->layers);
+ assert(rc==1&&active->state==MOS_STRATA_INSTANCE_DONE&&computes==active->binding.image->layers&&!clears);
  assert(f->tok==token&&f->pos==17&&f->words[1]==active->binding.image->layers&&active->history[0]==token);
  assert(posts==(prefill?2:1)&&commits==(unsigned)prefill&&!gpu_ticket&&!cpu_ticket);
  assert(!mos_strata_instance_retire_step(active));
@@ -110,10 +110,12 @@ int main(void)
  assert(!mos_strata_instance_poll(&second.instance));assert(mos_strata_instance_poll(&second.instance)==1);
  execute(&first,248045,0);execute(&second,248046,1);execute(&first,248047,0);
  assert(first.tok==248047&&second.tok==248046&&first.instance.dispatch!=second.instance.dispatch);
- assert(!mos_strata_instance_close(&first.instance));assert(!mos_strata_instance_poll(&first.instance));assert(mos_strata_instance_poll(&first.instance)==1);
+ assert(!mos_strata_instance_close(&first.instance));
+ for(unsigned n=0;first.instance.state!=MOS_STRATA_INSTANCE_CLOSED&&n<8;n++)assert(mos_strata_instance_poll(&first.instance)>=0);
+ assert(first.instance.state==MOS_STRATA_INSTANCE_CLOSED&&clears==1);
  assert(destroys==1&&second.instance.state==MOS_STRATA_INSTANCE_READY);
  assert(!mos_strata_instance_close(&second.instance));assert(!mos_strata_instance_poll(&second.instance));
- uncertain=1;assert(mos_strata_instance_poll(&second.instance)==-117);
+ assert(!mos_strata_instance_poll(&second.instance));uncertain=1;assert(mos_strata_instance_poll(&second.instance)==-117);
  assert(second.instance.ticket&&second.instance.state==MOS_STRATA_INSTANCE_QUARANTINED);
  assert(mos_strata_instance_close(&second.instance)==-16&&destroys==1);
  puts("STRATA_INSTANCE_HOST_PASS two owners, cold expert borrows, MODEL commit ordering, repeated steps and uncertain CPU retention; no GPU math");

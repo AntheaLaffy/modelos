@@ -8,11 +8,11 @@ struct mos_expert_layer {
  const struct mos_source_object *tensors[3];
  mos_u32 experts;
 };
-enum mos_expert_entry_state {MOS_EXPERT_ENTRY_EMPTY,MOS_EXPERT_ENTRY_PLANNED,MOS_EXPERT_ENTRY_OWNED,MOS_EXPERT_ENTRY_READY};
+enum mos_expert_entry_state {MOS_EXPERT_ENTRY_EMPTY,MOS_EXPERT_ENTRY_PLANNED,MOS_EXPERT_ENTRY_REPLACING,MOS_EXPERT_ENTRY_OWNED,MOS_EXPERT_ENTRY_READY};
 struct mos_expert_entry {
  struct mos_object_id object;
  void *ram;
- mos_u64 bytes;
+ mos_u64 bytes,age;
  mos_u32 layer,expert,selected;
  enum mos_expert_entry_state state;
 };
@@ -27,7 +27,7 @@ struct mos_expert_set {
  const struct mos_expert_layer *layers;
  struct mos_expert_entry *entries;
  struct mos_expert_input input;
- mos_u64 loads,hits,source_bytes,allocated_bytes;
+ mos_u64 loads,hits,source_bytes,allocated_bytes,clock,evictions;
  mos_u32 layer_count,capacity,slot,layer,count,cursor,active;
  enum mos_expert_set_state state;
  int borrowed,result;

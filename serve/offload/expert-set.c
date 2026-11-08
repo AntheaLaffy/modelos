@@ -30,23 +30,40 @@ EXPERT_SET_API int mos_expert_set_post(struct mos_expert_set *s,mos_u32 layer,co
  if(s->borrowed||(s->state!=MOS_EXPERT_SET_IDLE&&s->state!=MOS_EXPERT_SET_READY))return -16;
  /* Validate the entire route before changing cache metadata. Duplicate IDs
   * consume one admitted entry regardless of the number of routing rows. */
- mos_u32 missing=0,free=0;
+ mos_u32 size=0;
  for(mos_u32 n=0;n<count;n++){
   if(ids[n]<0||(mos_u32)ids[n]>=s->layers[layer].experts)return -22;
   mos_u32 j=0;for(;j<n;j++)if(ids[j]==ids[n])break;
-  if(j==n&&expert_set_find(s,layer,ids[n])==s->capacity)missing++;
+  if(j==n)size++;
  }
- for(mos_u32 n=0;n<s->capacity;n++)if(s->entries[n].state==MOS_EXPERT_ENTRY_EMPTY)free++;
- if(missing>free)return -28;
+ if(size>s->capacity)return -28;
  for(mos_u32 n=0;n<s->capacity;n++)s->entries[n].selected=0;
- mos_u32 size=0;
+ /* Protect every existing input before choosing a victim: a missing ID
+  * early in the route must not evict a later hit in the same route. */
  for(mos_u32 n=0;n<count;n++){
   mos_u32 at=expert_set_find(s,layer,ids[n]);
+  if(at<s->capacity)s->entries[at].selected=1;
+ }
+ size=0;
+ for(mos_u32 n=0;n<count;n++){
+  mos_u32 j=0;for(;j<n;j++)if(ids[j]==ids[n])break;
+  if(j!=n)continue;
+  mos_u32 at=expert_set_find(s,layer,ids[n]);
   if(at==s->capacity){
-   for(at=0;s->entries[at].state!=MOS_EXPERT_ENTRY_EMPTY;at++);
-   s->entries[at]=(struct mos_expert_entry){.layer=layer,.expert=ids[n],.state=MOS_EXPERT_ENTRY_PLANNED};
+   mos_u32 victim=s->capacity;
+   for(mos_u32 k=0;k<s->capacity;k++){
+    struct mos_expert_entry *e=s->entries+k;
+    if(e->selected)continue;
+    if(e->state==MOS_EXPERT_ENTRY_EMPTY){victim=k;break;}
+    if(victim==s->capacity||s->clock-e->age>s->clock-s->entries[victim].age)victim=k;
+   }
+   at=victim;struct mos_expert_entry *e=s->entries+at;
+   /* A replacement keeps the old Object ID/bytes until poll fences its
+    * retirement. Only the logical lookup key describes the new input. */
+   e->layer=layer;e->expert=ids[n];
+   e->state=e->state==MOS_EXPERT_ENTRY_EMPTY?MOS_EXPERT_ENTRY_PLANNED:MOS_EXPERT_ENTRY_REPLACING;
   }
-  if(!s->entries[at].selected)s->entries[at].selected=++size;
+  s->entries[at].selected=++size;s->entries[at].age=++s->clock;
  }
  s->count=size;s->cursor=0;s->active=0;
  s->layer=layer;s->result=0;s->state=MOS_EXPERT_SET_LOADING;return 0;
@@ -75,6 +92,11 @@ EXPERT_SET_API int mos_expert_set_poll(struct mos_expert_set *s)
  if(at==s->capacity)return expert_set_fail(s,-5);
  struct mos_expert_entry *e=s->entries+at;
  if(e->state==MOS_EXPERT_ENTRY_READY){s->hits++;s->cursor++;return 0;}
+ if(e->state==MOS_EXPERT_ENTRY_REPLACING){
+  int rc=mos_role_object_free(e->object);if(rc)return expert_set_fail(s,rc);
+  s->allocated_bytes-=e->bytes;s->evictions++;
+  e->object=(struct mos_object_id){0};e->ram=0;e->bytes=0;e->state=MOS_EXPERT_ENTRY_PLANNED;return 0;
+ }
  if(e->state!=MOS_EXPERT_ENTRY_PLANNED)return expert_set_fail(s,-5);
  const struct mos_expert_layer *l=s->layers+s->layer;
  struct mos_object_id object;int rc=mos_role_ram_alloc(2,l->format->blob_bytes,64,&object);
