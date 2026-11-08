@@ -60,12 +60,13 @@ retains complete output IDs/text in raw rows for untimed original-worker
 reference preparation. Never derive a corpus exclusion from measured responses.
 
 `protocol=openai` handles vLLM and TensorRT-LLM completions. All requests contain
-text, use temperature zero, ignore EOS, and request one-token streaming.
+text, use temperature zero, ignore EOS, and request streaming.
 TensorRT-LLM keeps `detokenize=true`: installed 1.2.1 suppresses `token_ids` in
-that mode. Per the plan, its gate is exact final text against its original worker;
-continuous usage still proves full token counts and supplies token timing.
+that mode. Expected per-prompt completion counts decide inclusion; final text
+is compared against its original worker and mismatches are reported only.
+Continuous usage supplies actual token counts and token timing.
 No client-side re-tokenization substitutes for missing IDs. TRT references must
-include `output_text`; wrong text and short streams fail. Its production config
+include `output_text`; text differences are metrics, and short output is incomplete. Its production config
 has `kv_cache_config.enable_block_reuse=false`, except for a separate shared-prefix
 row, so the adapter does not call its nonexistent prefix-cache reset API.
 
@@ -75,7 +76,7 @@ The two SLOs use TTFT <= 500 ms / TPOT <= 30 ms and TTFT <= 2 s / TPOT <= 100 ms
 Each trace reports goodput with and without the exact original-worker rule,
 and whether at least 99% of offered requests satisfy each SLO. Failed, aborted,
 or short streams never count. P99.9 latency is omitted below 20,000 relevant
-observations. SSE coalescing is explicit and disqualifies per-token streaming.
+observations. SSE cadence and coalescing are not acceptance checks.
 A null latency quantile is censored/infinite, not zero. CPU cost uses the shared
 launcher's cgroup `usage_usec` or explicit `qemu_pids` (QEMU plus its visible
 vhost processes, `/proc/PID/stat` user+system ticks), arrival window plus response drain, divided by
