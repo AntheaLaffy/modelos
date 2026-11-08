@@ -64,6 +64,7 @@ ROLES = (
 )
 LINEAR_ROLES = {2, *range(15, 28), 30, 31, 32}
 REDUCTION_ROLES = {10}
+STAGING_BYTES = 6*1024*1024 + 16*(1024+2048+3072)*2
 ROWS = (1, 3, 4, 5, 16, 32, 64, 65, 128, 129, 325, 387, 513, 1024, 2048, 4096, 8192)
 LINEARS = (
     ("qkv", 4096, 1024),
@@ -349,19 +350,15 @@ def linear_ops(library, kind, m, x, weight, output, partial, counters, zero):
     # The full production builder validates even unselected linears. Give its
     # unsplit output/down operands real disjoint extents rather than aliasing
     # the tiny zero placeholder; none of those unselected Ops is executed.
-    staging = None
     if m in (4,16):
-        import torch
-        staging = torch.empty((6*1024*1024 + m*(1024+2048+3072)*2,),
-                              device="cuda",dtype=torch.uint8)
-        staging_weight = staging.data_ptr()
+        staging_weight = zero
         f.hidden = staging_weight + 6*1024*1024
         f.attention = f.hidden + m*1024*2
         f.activation = f.attention + m*2048*2
     for layer in f.layers:
         for name, _ in Layer._fields_:
             setattr(layer, name, weight)
-        if staging is not None:
+        if m in (4,16):
             layer.output = weight if kind == 1 else staging_weight
             layer.down = weight if kind == 3 else staging_weight
     if kind == 0:
@@ -556,7 +553,7 @@ def matrix_candidates(directory, library, api, functions, output):
             actual = torch.empty_like(expected[0])
             partial = torch.empty((16 * m * n,), device="cuda", dtype=torch.bfloat16)
             counters = torch.zeros((1024,), device="cuda", dtype=torch.int32)
-            zero = torch.zeros((4096,), device="cuda", dtype=torch.uint8)
+            zero = torch.zeros((STAGING_BYTES,), device="cuda", dtype=torch.uint8)
             candidates = [(None,None)] + [
                 (role, splits) for role in (2,20,21,23,16,18,24)
                 for splits in ((1,) if kind == 4 else (1,4,8,16) if kind == 3 else (1,4,8))]
@@ -683,7 +680,7 @@ def unsplit_candidates(directory, library, api, functions, output):
             actual = torch.empty_like(expected[0])
             baseline_workspace = torch.empty((16*m*n,),device="cuda",dtype=torch.bfloat16)
             counters = torch.zeros((1024,),device="cuda",dtype=torch.int32)
-            zero = torch.zeros((4096,),device="cuda",dtype=torch.uint8)
+            zero = torch.zeros((STAGING_BYTES,),device="cuda",dtype=torch.uint8)
             baseline = []
             for w in weights:
                 baseline.extend(linear_ops(library,kind,m,x.data_ptr(),w.data_ptr(),
@@ -774,7 +771,7 @@ def run(config, output):
             actual = torch.empty_like(expected)
             partial = torch.empty((16 * m * n,), device="cuda", dtype=torch.bfloat16)
             counters = torch.zeros((1024,), device="cuda", dtype=torch.int32)
-            zero = torch.zeros((4096,), device="cuda", dtype=torch.uint8)
+            zero = torch.zeros((STAGING_BYTES,), device="cuda", dtype=torch.uint8)
             torch.cuda.synchronize()
             ops = linear_ops(
                 library,
