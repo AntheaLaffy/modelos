@@ -12,9 +12,9 @@
     "directory": "/workspaces/modelos/assets/native-bootstrap-r1"
   },
   "captured": {
-    "directory": "/workspaces/modelos/assets/qwen3-0.6b-dual-path-r1",
+    "directory": "/workspaces/perfaudit/flash-vram/shared-input",
     "program": {
-      "directory": "/workspaces/modelos/assets/bringup-dual-program-r2"
+      "directory": "/workspaces/perfaudit/flash-vram/shared-input/bringup"
     }
   },
   "offload_programs": {

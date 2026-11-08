@@ -29895,6 +29895,162 @@
         "interactive_slo_highest_all_three_tested_rps": 64,
         "server_slo_highest_all_three_tested_rps": 64
       }
+    },
+    {
+      "id": "perfaudit-20261108-granted-captured-128-128-b1",
+      "date": "2026-11-08T23:43:37.682622+00:00",
+      "commit": "9b4d8c3981aff49e67686be8f576f981d3104be0",
+      "status": "current",
+      "diagnostic": true,
+      "engine": "modelos",
+      "gpu_path": "captured",
+      "mode": "closed",
+      "shape": "128/128",
+      "batch": 1,
+      "boundary": "Upstream text HTTP/SSE complete request, five repeats, first path-promotion sample retained; same Image and session for both paths. Shared host, not quiet-host final table. All samples remain included; reference differences are report-only.",
+      "configuration": {
+        "image_commit": "0766cbf4",
+        "closed_repeats": 5,
+        "quiet_host": false,
+        "owner_bytes": 21000880128
+      },
+      "values": {
+        "median_ms": 169.67210604343563,
+        "min_ms": 169.4810339831747,
+        "max_ms": 171.6187300044112,
+        "samples_ms": [
+          171.6187300044112,
+          169.4810339831747,
+          169.67210604343563,
+          169.55786902690306,
+          169.67814700910822
+        ],
+        "complete_streams": 5,
+        "exact_streams": 5,
+        "output_tokens": 640
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-granted-shared-perf-20261108/client-done.json"
+        }
+      ]
+    },
+    {
+      "id": "perfaudit-20261108-granted-captured-128-128-b64",
+      "date": "2026-11-08T23:43:37.682622+00:00",
+      "commit": "9b4d8c3981aff49e67686be8f576f981d3104be0",
+      "status": "current",
+      "diagnostic": true,
+      "engine": "modelos",
+      "gpu_path": "captured",
+      "mode": "closed",
+      "shape": "128/128",
+      "batch": 64,
+      "boundary": "Upstream text HTTP/SSE complete request, five repeats, first path-promotion sample retained; same Image and session for both paths. Shared host, not quiet-host final table. All samples remain included; reference differences are report-only.",
+      "configuration": {
+        "image_commit": "0766cbf4",
+        "closed_repeats": 5,
+        "quiet_host": false,
+        "owner_bytes": 21000880128
+      },
+      "values": {
+        "median_ms": 352.26918099215254,
+        "min_ms": 352.1250080084428,
+        "max_ms": 356.6678080242127,
+        "samples_ms": [
+          356.6678080242127,
+          352.1250080084428,
+          352.2633609827608,
+          352.26918099215254,
+          352.6925430051051
+        ],
+        "complete_streams": 320,
+        "exact_streams": 320,
+        "output_tokens": 40960
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-granted-shared-perf-20261108/client-done.json"
+        }
+      ]
+    },
+    {
+      "id": "perfaudit-20261108-granted-native-128-128-b1",
+      "date": "2026-11-08T23:43:37.682622+00:00",
+      "commit": "9b4d8c3981aff49e67686be8f576f981d3104be0",
+      "status": "current",
+      "diagnostic": true,
+      "engine": "modelos",
+      "gpu_path": "native",
+      "mode": "closed",
+      "shape": "128/128",
+      "batch": 1,
+      "boundary": "Upstream text HTTP/SSE complete request, five repeats, first path-promotion sample retained; same Image and session for both paths. Shared host, not quiet-host final table. All samples remain included; reference differences are report-only.",
+      "configuration": {
+        "image_commit": "0766cbf4",
+        "closed_repeats": 5,
+        "quiet_host": false,
+        "owner_bytes": 21000880128
+      },
+      "values": {
+        "median_ms": 179.63235697243363,
+        "min_ms": 179.47350698523223,
+        "max_ms": 307.94893199345097,
+        "samples_ms": [
+          307.94893199345097,
+          179.5792969642207,
+          179.74057100946084,
+          179.63235697243363,
+          179.47350698523223
+        ],
+        "complete_streams": 5,
+        "exact_streams": 5,
+        "output_tokens": 640
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-granted-shared-perf-20261108/client-done.json"
+        }
+      ]
+    },
+    {
+      "id": "perfaudit-20261108-granted-native-128-128-b64",
+      "date": "2026-11-08T23:43:37.682622+00:00",
+      "commit": "9b4d8c3981aff49e67686be8f576f981d3104be0",
+      "status": "current",
+      "diagnostic": true,
+      "engine": "modelos",
+      "gpu_path": "native",
+      "mode": "closed",
+      "shape": "128/128",
+      "batch": 64,
+      "boundary": "Upstream text HTTP/SSE complete request, five repeats, first path-promotion sample retained; same Image and session for both paths. Shared host, not quiet-host final table. All samples remain included; reference differences are report-only.",
+      "configuration": {
+        "image_commit": "0766cbf4",
+        "closed_repeats": 5,
+        "quiet_host": false,
+        "owner_bytes": 21000880128
+      },
+      "values": {
+        "median_ms": 377.99405597615987,
+        "min_ms": 377.5348300114274,
+        "max_ms": 378.13303497387096,
+        "samples_ms": [
+          377.5348300114274,
+          378.13303497387096,
+          377.911847026553,
+          377.99405597615987,
+          378.014735004399
+        ],
+        "complete_streams": 320,
+        "exact_streams": 320,
+        "output_tokens": 40960
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-granted-shared-perf-20261108/client-done.json"
+        }
+      ]
     }
   ],
   "notes": [
