@@ -8,19 +8,7 @@
  #include <linux/elf.h>
  #include <linux/unaligned.h>
  #include <linux/io.h>
-@@ -519,6 +520,11 @@
-     if (!nvidia_get_gpuid_list(ids, &count) || gpu_index >= count) { ret = -ENODEV; goto cleanup; }
-     ret = open_gpu(c, ids[gpu_index]); if (ret) goto cleanup;
-     ret = require_blackwell(c, &sass); if (ret) goto cleanup;
-+#ifdef MODELOS_CAPTURED_PRODUCER
-+    ret = capture_model_resources(c); if (ret) goto cleanup;
-+    capture_context = c; c = NULL;
-+    goto cleanup;
-+#endif
-     ret = memory_create(c, &c->arena, ARENA_VA, ARENA_SIZE); if (ret) goto cleanup;
-     ret = memory_create(c, &c->error, ARENA_VA+ARENA_SIZE, 4096); if (ret) goto cleanup;
-     memcpy(c->arena.cpu+CODE_OFF, program.text, program.text_size);
-@@ -562,6 +568,23 @@
+@@ -562,6 +563,23 @@
  #include "producer-arena.h"
  #include "native-context.h"
  static struct modelos_nv *capture_context;
@@ -44,7 +32,17 @@
  static NV_STATUS capture_allocate(void *context, NvHandle parent, NvHandle *handle,
                                    unsigned cls, void *params, unsigned bytes)
  {
-@@ -606,7 +629,7 @@
+@@ -601,12 +619,17 @@
+     c->copy_class = BLACKWELL_DMA_COPY_B;
+     ret = open_gpu(c, ids[gpu_index]); if (ret) goto cleanup;
+     ret = require_blackwell(c, &sass); if (ret) goto cleanup;
++#ifdef MODELOS_CAPTURED_PRODUCER
++    ret = capture_model_resources(c); if (ret) goto cleanup;
++    capture_context = c; c = NULL;
++    goto cleanup;
++#endif
+     ret = memory_create(c, &c->arena, ARENA_VA, ARENA_SIZE); if (ret) goto cleanup;
+     ret = memory_create(c, &c->error, ARENA_VA+ARENA_SIZE, 4096); if (ret) goto cleanup;
      ret = make_channel(c); if (ret) goto cleanup;
      {
          const struct m3_owner_allocator allocator = {
