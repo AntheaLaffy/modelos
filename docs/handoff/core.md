@@ -1952,3 +1952,14 @@ Raw core-joint-forward-gpu-r5, framework snapshotcleaned. Next separate
 context configuration into its own actual native Op/fence before any model
 publication, page-aligned private command span, final SYS flush enabled.
 Keep source model PB/tailflags unchanged and all owning objects through both.
+
+Context binding now posts a separate native GPU Op from the first private
+command page, waits its actual final SYS-flushing report release, THEN posts
+the original model pushbuffer from the next page. Earlier versions prepended
+configuration and model work into one publication. Intermediate markers are
+progress only, final context marker now FLUSH_DISABLE=0; original model tail
+FLUSH_DISABLE remains untouched.10s context fence,90s actual model deadline.
+This makes configuration->model dependency explicit rather than inferring
+register completion from partial non-WFI writes within a busy publication.
+New canonical gate includes model-owned text APIs; require their final kernel
+exports, then CPU/GPU. Kernel custom text-region activation remains later.

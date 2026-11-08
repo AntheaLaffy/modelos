@@ -101,7 +101,7 @@ static u32 joint_context_prefix(struct joint_owner *o,u32 *p) {
  u32 at=0;u64 checkpoint=o->frame.va+o->frame.bytes-4096+128;
 #define JOINT_REG(m,v) do{p[at++]=0x20012000U|((m)/4);p[at++]=(u32)(v);}while(0)
  /* Disjoint16B SYS releases record context progress, never model readiness. */
-#define JOINT_MARK(n) do{u64 dest=checkpoint+(n)*16;p[at++]=0x200426c0U;p[at++]=dest>>32;p[at++]=dest;p[at++]=(n)?0x4a430000U|(n):0x4a434f4eU;p[at++]=4;}while(0)
+#define JOINT_MARK(n) do{u64 dest=checkpoint+(n)*16;p[at++]=0x200426c0U;p[at++]=dest>>32;p[at++]=dest;p[at++]=(n)?0x4a430000U|(n):0x4a434f4eU;p[at++]=(n)?4:0;}while(0)
  JOINT_REG(0,0xcec0);JOINT_REG(0x288,strata_graph_context.qmd_version);JOINT_REG(0x310,strata_graph_context.spa_version);
  JOINT_REG(0x7ac,strata_graph_context.texture_version);JOINT_MARK(1);
  JOINT_REG(0x2a0,strata_graph_context.shared_window>>32);JOINT_REG(0x2a4,strata_graph_context.shared_window);
@@ -112,8 +112,8 @@ static u32 joint_context_prefix(struct joint_owner *o,u32 *p) {
  JOINT_REG(0x1574,joint_device.headers.va>>32);JOINT_REG(0x1578,joint_device.headers.va);JOINT_REG(0x157c,strata_graph_context.header_limit);
  JOINT_REG(0x155c,joint_device.samplers.va>>32);JOINT_REG(0x1560,joint_device.samplers.va);JOINT_REG(0x1564,strata_graph_context.sampler_limit);JOINT_MARK(6);
  /* CWD reference counters belong to the adopted device context, not this
-  * model. Native fixtures/Steps already used group63; replaying another
-  * context's initialization here stalls the FE (witness prefix_mask7e).
+  * model. Native fixtures/Steps already used group63; a model binding
+  * must not rewind another context's scheduler initialization.
   * Keep inherited scheduler accounting while rebinding model storage. */
  JOINT_MARK(7);
  JOINT_REG(0x1698,4);JOINT_MARK(0); /* actual constant-cache invalidation */
@@ -179,7 +179,10 @@ static int strata_joint_forward(struct mos_data_image *data,const void *raw,u64 
  JOINT_CHECK(mos_strata_frame_prepare_counters(source,&target,counters,1));
  o->fences[0]=strata_graph_decode_fences[0];o->fences[0].cpu=release+1024;
  u32 prefix[256],prefix_words=joint_context_prefix(o,prefix);if(prefix_words*4>4096){rc=-E2BIG;goto failed;}
- memcpy((u8 *)target.commands-prefix_words*4,prefix,prefix_words*4);o->submissions[0].push-=prefix_words*4;o->submissions[0].words+=prefix_words;
+ /* Configuration is a separate device Op in its own page-aligned span.
+  * Its final SYS flush/fence must complete before any model publication.
+  * The source model pushbuffer and its tail flags stay unchanged. */
+ memcpy(cpu+o->qb,prefix,prefix_words*4);
 #define JV(n) (o->views[MOS_STRATA_ROLE_##n].cpu)
  struct mos_strata_instance_binding binding={.image=image,.residency=o->residency,.residency_bytes=sizeof(o->residency),.layers=o->layers,.entries=o->entries,.entry_count=ARRAY_SIZE(o->entries),.scratch_slot=MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,.ple_source=ple,
   .io={.tokens=JV(TOK),.steps=JV(STEP),.positions=JV(POS),.commit=JV(COMMIT),.output=JV(OUT),.ids=JV(IDS),.gpu_slots=o->slots.cpu,
@@ -191,6 +194,20 @@ static int strata_joint_forward(struct mos_data_image *data,const void *raw,u64 
  memcpy(binding.io.shape,strata_live_shape,sizeof(binding.io.shape));stage="open";
  JOINT_CHECK(mos_offload_bind(binding.ops.workers));JOINT_CHECK(mos_strata_instance_open(&o->instance,&binding));
  do{rc=mos_strata_instance_poll(&o->instance);if(!rc)role_pause();}while(!rc);if(rc!=1)goto failed;
+ stage="context";
+ u64 context_ticket,context_began=role_now_ns(),context_report=context_began;
+ JOINT_CHECK(mos_native_post(&o->channel,o->frame.va+o->qb,prefix_words,
+  (u32 *)(release+128),0x4a434f4eU,&context_ticket));
+ pr_info("ROLE_STRATA_JOINT_CONTEXT_POST ticket=%llu words=%u separate_op=1 flush_enabled=1\n",context_ticket,prefix_words);
+ do {
+  rc=mos_native_poll(&o->channel,context_ticket);
+  if(rc==1)break;if(rc<0)goto failed;
+  u64 now=role_now_ns();
+  if(now>=context_report){joint_progress(o,context_began);context_report=now+1000000000ULL;}
+  if(now-context_began>=10000000000ULL){rc=-ETIMEDOUT;goto failed;}
+  role_pause();
+ }while(1);
+ pr_info("ROLE_STRATA_JOINT_CONTEXT_PASS ticket=%llu elapsed_ns=%llu separate_op=1 before_model_publication=1\n",context_ticket,role_now_ns()-context_began);
  int token=248045;binding.io.output[0]=-1;
  struct mos_strata_instance_step step={.submissions=o->submissions,.count=1,.fences=o->fences,.fence_count=1,.forward_fence=0};
  stage="forward";JOINT_CHECK(mos_strata_instance_start(&o->instance,&step,&token,1,0));
