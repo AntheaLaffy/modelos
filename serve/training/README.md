@@ -106,6 +106,31 @@ completed yet. Full backbone, native optimizer and the loss curve remain
 pending.
 
 
+Stock attention export now completes. The first9-kernel HF-style expression
+has262,144 BF16 derivatives equal to eager, but its native-forward comparison
+has83.8753% unequal elements. This result is retained in
+`uefi-training-attention-prepare-gpu-r4`. A full CPU reconstruction identifies
+the precision path: native FP32 QK and unnormalized BF16 exponential weights,
+then FP32 PV/division. It differs on only5of131,072 native values, all within
+the original tolerance; no GPU work or parameter sweep was used by that analysis.
+
+The corrected native expression completes in
+`uefi-training-attention-native-expression-gpu-r1`:11kernels,13launches;
+21of262,144 compiled/eager derivative values differ, zero tolerance failures,
+max7.6294e-6 and exact repeat. Native-forward comparison has7unequal values
+of131,072, with1tolerance difference and max0.03125. These differences remain
+observations. Parent CPU/GPU suites complete, serving33,288 tokens with zero
+ID mismatch. Unit100 also passes after updating the obsolete small-owner
+reservation fixture and freezing declared retained operands.
+
+The retired `admission_check` launcher call and its build flag are removed;
+the real host/device memory admission remains. All current native launcher
+calls bind to their module signatures. Native continuation3 imports the
+corrected expression, then runs build/CPU/GPU through the same queue:
+`/workspaces/uefi/native-attention-validation-r3.sh`. No native attention-inner
+result or complete backbone/optimizer/eight-step curve is claimed yet.
+
+
 Current comparison policy reports numeric differences without rejecting
 completed work. Historical qualification outcomes below retain their original
 labels. None establishes the complete native training curve.
