@@ -2486,3 +2486,8 @@ free. Oneboundedphaseperpoll; uncertainfailure retainsowner/tickets. Caller
 keepshandle until1 (freed), errorsstayowned. Oldblockingclose wrapper drives
 samepollABI, preservingexistingboot/unloadcallers. This isneededforparking
 Step integration; noFlashparkingclaimyet. Hardwareclosequalificationpending.
+
+Polledclose followup: closingblocksnewStep/reset/textborrow andstatscannot
+readalreadyretiredviews. Workerstop nowitsownphase, neverrepeatedwhenframe
+unmaptemporarilybusy. Supersededblockingtext-retire helpersremoved; old
+publicblockingclose onlydrivesnewpollstate. No claimedasyncparkingyet.
