@@ -6,6 +6,7 @@ import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
 from tools.paths import paths
 code=Path(__file__).resolve().parents[2]/"serve/core";base=paths['offload_build'];source=paths['offload_source'];out=base/'cpu-ple';out.mkdir(parents=True,exist_ok=True)
+(base/'tmp').mkdir(exist_ok=True)
 with (base/'cpu-build.lock').open('a') as lock:
  fcntl.flock(lock,fcntl.LOCK_EX)
  print('SOURCE_COMMIT',subprocess.check_output(['git','-C',str(source),'rev-parse','HEAD'],text=True).strip(),flush=True)
