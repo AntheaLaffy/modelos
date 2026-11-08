@@ -214,7 +214,7 @@ def run_norm(config, output):
         expected = leaf.grad.detach()
         function=post_norm_gradient if post else final_norm_gradient
         arguments=(upstream,skip,hidden,residual,weight) if post else (upstream,hidden,residual,weight)
-        names=("hidden_gradient","residual_gradient","hidden","residual","norm_weight") if post else ("hidden_gradient","hidden","residual","norm_weight")
+        names=("hidden_gradient","skip_gradient","hidden","residual","norm_weight") if post else ("hidden_gradient","hidden","residual","norm_weight")
         compiled = torch.compile(function, fullgraph=True, dynamic=False)
         with compiler_config.patch(emulate_precision_casts=True, compile_threads=1,
                 use_static_cuda_launcher=False, use_fast_triton_launcher=False):
