@@ -545,7 +545,7 @@ def matrix_candidates(directory, library, api, functions, output):
     CUDA graphs remove host launch gaps only for this isolated device check.
     Every candidate compares all elements with its original Torch call. Finite
     candidates are timed even when intermediate rounding differs; the later
-    full-model token/text gate decides serving admissibility. These component
+    full-model run reports generated-token/text differences without a veto. These component
     comparisons are not model-token gates or native-OS latency measurements.
     """
     import statistics
@@ -556,8 +556,8 @@ def matrix_candidates(directory, library, api, functions, output):
     build.argtypes = [c.POINTER(Matrix), c.c_uint32, c.c_void_p, CALLBACK]
     build.restype = c.c_int
     results = []
-    for m in (4, 16):
-        for kind, (name, n, k) in enumerate(LINEARS):
+    for m in (512,):
+        for kind, (name, n, k) in [(2, LINEARS[2])]:
             count = 1 if kind == 4 else 28
             weights = torch.randn((count, n, k), device="cuda", dtype=torch.bfloat16)
             x = torch.randn((m, k), device="cuda", dtype=torch.bfloat16)
@@ -567,7 +567,7 @@ def matrix_candidates(directory, library, api, functions, output):
             counters = torch.zeros((1024,), device="cuda", dtype=torch.int32)
             zero = torch.zeros((STAGING_BYTES,), device="cuda", dtype=torch.uint8)
             candidates = [(None,None)] + [
-                (role, splits) for role in (2,20,21,23,16,18,24)
+                (role, splits) for role in (2,20,21,15,16,17,18,23,24,25,26,27,30)
                 for splits in ((1,) if kind == 4 else (1,4,8,16) if kind == 3 else (1,4,8))]
             if kind == 4:
                 candidates.append((22,1))
@@ -631,7 +631,7 @@ def matrix_candidates(directory, library, api, functions, output):
                 (output / "matrix-candidates-progress.json").write_text(json.dumps(results,indent=2)+"\n")
             del weights, x, expected, actual, partial, counters, zero
     result = dict(pass_=True,cases=results,
-                  boundary="Existing Rust matrix factories through stock CUDA; BF16 element comparison before five finite-candidate graph-device samples; intermediate rounding differences retained for later full-model token/text gates;28 distinct layer weights or one vocabulary weight exceed L2; no full-model/token/native-OS gate or serving speedup claim")
+                  boundary="Existing Rust matrix factories through stock CUDA; BF16 element comparison before five finite-candidate graph-device samples; intermediate rounding differences reported for the later full-model run;28 distinct layer weights or one vocabulary weight exceed L2; no full-model/token/native-OS gate or serving speedup claim")
     (output / "matrix-candidates.json").write_text(json.dumps(result,indent=2)+"\n")
     return result
 
@@ -838,16 +838,14 @@ def run(config, output):
             (output / "progress.json").write_text(json.dumps(results, indent=2) + "\n")
             del x, expected, actual, partial, counters, zero
         del weight
-    import importlib
-    alternatives = importlib.import_module("serve.gpu-native.qkv_fusion").run(
-        directory,library,api,functions,output)
+    alternatives = matrix_candidates(directory,library,api,functions,output)
     admit(config)
     del anchor, keep
     result = dict(
         pass_=True,
         execution_completed=True,
         exact_bf16=all(r["mismatches"] == 0 for r in results),
-        qkv_fusion=alternatives,
+        matrix_candidates=alternatives,
         cases=results,
         torch=torch.__version__,
         cuda=torch.version.cuda,

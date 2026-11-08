@@ -173,6 +173,12 @@ pub unsafe extern "C" fn modelos_fixture_matrix(
             emit(role, &p.parameters, p.grid, p.block, p.dynamic_shared)?;
         } else {
             let variant = match role {
+                15 => Variant::Tile128x128K32FourStage,
+                17 => Variant::Tile256x128K32ThreeStage,
+                25 => Variant::Tile128x64K32SixStage,
+                26 => Variant::Tile64x128K64ThreeStage,
+                27 => Variant::Tile128x256K32ThreeStage,
+                30 => Variant::Tile64x256K32FourStage,
                 16 => Variant::Tile64x64K32TenStage,
                 18 => Variant::Tile64x64K64SixStage,
                 23 => Variant::Tile64x64K32SixStage,
