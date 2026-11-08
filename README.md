@@ -51,3 +51,8 @@ the newly merged image on a clean machine.
 
 Original ModelOS code uses [MIT](LICENSE), with GPL and third-party exceptions
 in NOTICE. Forks, upstream code and local licensed inputs retain their terms.
+
+Host roots are configured once in [`paths.toml`](paths.toml) and retained with queued jobs.
+`./modelos audit` reports engineering candidates; `--json --details` includes their locations.
+It has no thresholds and never changes build or job admission. Counts are lexical leads,
+not a classification of memory safety checks or proof that code is unused.

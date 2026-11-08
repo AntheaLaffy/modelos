@@ -27,6 +27,7 @@ scripts = {
     "build": "serve/build.py",
     "test": "tools/test_system.py",
     "control": "serve/client.py",
+    "audit": "tools/audit.py",
     "perf": "serve/eval/compare.py",
 }
 script = ROOT / scripts[args.command]
