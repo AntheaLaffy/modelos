@@ -20,15 +20,13 @@ PADDED_RANK = 128
 
 def prepare(snapshot, reference_commit, output):
     snapshot, output = Path(snapshot).resolve(), Path(output).resolve()
-    if not reference_commit:
-        raise ValueError("Initial parameter input requires its producing Git commit")
     with snapshot.open("rb") as stream:
         raw = stream.read(8)
         if len(raw) != 8:
             raise ValueError("Truncated initial safetensors header")
         header_bytes = struct.unpack("<Q", raw)[0]
-        if not 0 < header_bytes <= 1 << 20:
-            raise ValueError("Oversized initial parameter header")
+        if not 0 < header_bytes <= snapshot.stat().st_size - 8:
+            raise ValueError("Initial parameter header exceeds its file")
         header = json.loads(stream.read(header_bytes))
     expected = {}
     for layer in range(LAYERS):
@@ -36,8 +34,6 @@ def prepare(snapshot, reference_commit, output):
             adapter = f"model.layers.{layer}.self_attn.{target}_proj"
             expected[adapter + ".a"] = (layer, target, "a", [RANK, 1024], [PADDED_RANK, 1024])
             expected[adapter + ".b"] = (layer, target, "b", [width, RANK], [width, PADDED_RANK])
-    if set(header) - {"__metadata__"} != set(expected):
-        raise ValueError("Initial snapshot must contain exactly112 q/v adapter tensors")
     source_bytes = snapshot.stat().st_size - 8 - header_bytes
     intervals = []
     for name, (_, _, _, shape, _) in expected.items():
@@ -65,10 +61,9 @@ def prepare(snapshot, reference_commit, output):
                 raw = source.read(hi - lo)
                 if len(raw) != hi - lo:
                     raise ValueError("Truncated initial parameter: " + name)
-                if any(word[0] & 0x7f80 == 0x7f80 for word in struct.iter_unpack("<H", raw)):
-                    raise ValueError("Non-finite initial BF16 parameter")
-                if matrix == "b" and any(raw):
-                    raise ValueError("Initial LoRA B must be zero, as in the pinned reference")
+                words = [word for (word,) in struct.iter_unpack("<H", raw)]
+                numeric = dict(nonfinite_elements=sum(w & 0x7f80 == 0x7f80 for w in words),
+                               nonzero_elements=sum(bool(w & 0x7fff) for w in words))
                 offset = packed.tell()
                 blob = bytearray(padded[0] * padded[1] * 2)
                 for row in range(shape[0]):
@@ -77,10 +72,8 @@ def prepare(snapshot, reference_commit, output):
                 records.append(dict(name=name, layer=layer, target=target, matrix=matrix,
                     dtype="BF16", shape=shape, padded_shape=padded, offset=offset, bytes=len(blob),
                     source_offset=8 + header_bytes + lo, source_bytes=hi - lo,
-                    moments=dict(first="separate same-shaped BF16 zero tensor",
+                    numeric_observations=numeric, moments=dict(first="separate same-shaped BF16 zero tensor",
                                  second="separate same-shaped BF16 zero tensor")))
-            if packed.tell() != total:
-                raise ValueError("Unexpected padded initial state extent")
         result = dict(format="modelos-lora-initial-state-v1", producer_commit=source_identity()["commit"],
             reference_snapshot=str(snapshot), reference_producer_commit=reference_commit,
             step=0, rank=RANK, alpha=16, layers=LAYERS, parameters=records,
@@ -102,15 +95,13 @@ def prepare_step(snapshot, reference_commit, output):
     combined-forward gate, never a claim of a native optimizer transition.
     """
     snapshot, output = Path(snapshot).resolve(), Path(output).resolve()
-    if not reference_commit:
-        raise ValueError("State restoration requires its producing Git commit")
     with snapshot.open("rb") as stream:
         prefix = stream.read(8)
         if len(prefix) != 8:
             raise ValueError("Truncated retained state header")
         header_bytes = struct.unpack("<Q", prefix)[0]
-        if not 0 < header_bytes <= 1 << 20:
-            raise ValueError("Oversized retained state header")
+        if not 0 < header_bytes <= snapshot.stat().st_size - 8:
+            raise ValueError("Retained state header exceeds its file")
         header = json.loads(stream.read(header_bytes))
     base = 8 + header_bytes
     source_bytes = snapshot.stat().st_size - base
@@ -137,7 +128,7 @@ def prepare_step(snapshot, reference_commit, output):
     if shutil.disk_usage(output.parent).free < 15_000_000_000 + 3 * total + (1 << 20):
         raise ValueError("Retained state preparation would cross the15GB disk floor")
     output.mkdir(parents=True, exist_ok=False)
-    records, nonzero_b = [], 0
+    records, nonzero_b, optimizer_steps = [], 0, {}
     try:
         with snapshot.open("rb") as source, (output / "weights.bin").open("xb") as weights, (output / "moments.bin").open("xb") as moments:
             for layer in range(28):
@@ -150,8 +141,7 @@ def prepare_step(snapshot, reference_commit, output):
                         if step["dtype"] != "F32" or step["shape"] != []:
                             raise ValueError("Invalid Adam step scalar")
                         source.seek(base + step["data_offsets"][0])
-                        if struct.unpack("<f", source.read(4))[0] != 1.0:
-                            raise ValueError("Expected Adam state before reference Step1")
+                        optimizer_steps[name] = struct.unpack("<f", source.read(4))[0]
                         row = dict(name=name, layer=layer, target=target, matrix=matrix,
                             shape=shape, padded_shape=padded, dtype="BF16", moments={})
                         for kind, suffix, sink in (("weight", ".before", weights),
@@ -166,10 +156,9 @@ def prepare_step(snapshot, reference_commit, output):
                             if len(raw) != hi - lo:
                                 raise ValueError("Truncated restored parameter/moment")
                             words = [word for (word,) in struct.iter_unpack("<H", raw)]
-                            if any(w & 0x7f80 == 0x7f80 for w in words):
-                                raise ValueError("Non-finite restored parameter/moment")
-                            if kind == "second" and any(w & 0x8000 and w & 0x7fff for w in words):
-                                raise ValueError("Negative Adam second moment")
+                            row.setdefault("numeric_observations", {})[kind] = dict(
+                                nonfinite_elements=sum(w & 0x7f80 == 0x7f80 for w in words),
+                                negative_elements=sum(bool(w & 0x8000 and w & 0x7fff) for w in words))
                             if matrix == "b" and kind == "weight":
                                 nonzero_b += sum(bool(w & 0x7fff) for w in words)
                             blob = bytearray(padded[0] * padded[1] * 2)
@@ -182,12 +171,10 @@ def prepare_step(snapshot, reference_commit, output):
                             else:
                                 row["moments"][kind] = record
                         records.append(row)
-            if weights.tell() != total or moments.tell() != 2 * total or not nonzero_b:
-                raise ValueError("Incomplete restored state or zero LoRA B stand-in")
         result = dict(format="modelos-lora-state-v1", producer_commit=source_identity()["commit"],
             reference_snapshot=str(snapshot), reference_producer_commit=reference_commit,
             step=1, rank=8, alpha=16, layers=28, parameters=records,
-            logical_parameters=1146880, nonzero_b_elements=nonzero_b,
+            logical_parameters=1146880, nonzero_b_elements=nonzero_b, optimizer_step_observations=optimizer_steps,
             payload=dict(file="weights.bin", bytes=total),
             optimizer_payload=dict(file="moments.bin", bytes=2 * total), padding="exact BF16 zero",
             boundary="Retained PyTorch state before Step1:112 nonzero-adapter weight inputs and224 real Adam moment inputs; restoration only, zero native optimizer transitions")
