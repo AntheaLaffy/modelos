@@ -123,3 +123,7 @@ if __name__ == "__main__":
 
 def prepare_silu(source, compiled, output):
     return prepare_derivative(source,compiled,output,description="silu.json",role="silu_gradient")
+
+
+def prepare_gate_up(source, compiled, output):
+    return prepare_derivative(source,compiled,output,description="gate_up.json",role="gate_up_gradient")

@@ -850,7 +850,7 @@ impl Forward {
                 f.partial,
                 &mut sink,
             )?;
-            if layer==27 {
+            if i==27 {
                 if let Some(t)=tape.filter(|t| t.final_inputs!=0) {
                     sink(Op::Copy {source:f.hidden,destination:t.final_inputs+262144,bytes:131072})?;
                     sink(Op::Copy {source:f.residual,destination:t.final_inputs+393216,bytes:131072})?;

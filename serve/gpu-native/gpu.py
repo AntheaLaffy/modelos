@@ -1031,6 +1031,9 @@ def collect_training_forward(vm, config):
     if probe.get("silu_gradient"):
         from serve.training.head_backward import collect_native_silu
         result["silu_gradient"] = collect_native_silu(vm,probe,log)
+    if probe.get("gate_up_gradient"):
+        from serve.training.head_backward import collect_native_gate_up
+        result["gate_up_gradient"] = collect_native_gate_up(vm,probe,log)
     if step == 0:
         result.update(native_initial_loss=loss, reference_initial_loss=reference)
     save(vm.run_dir / ("training-initial-forward.json" if step == 0 else "training-restored-forward.json"), result)

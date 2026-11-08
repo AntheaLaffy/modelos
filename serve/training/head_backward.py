@@ -29,8 +29,9 @@ def validate_config(config):
             image_producer_commit=image["producer_commit"],producer_commit=source_identity()["commit"])
     if mode.get("operation") == "silu":
         return dict(mode,payload=str(image_path.parent / image["payload"]["file"]))
-    if mode.get("operation") == "final_norm":
-        norm = next(t for t in image["layout"]["tensors"] if t["name"] == "model.norm.weight")
+    if mode.get("operation") in ("final_norm", "post_norm"):
+        name="model.layers.27.post_attention_layernorm.weight" if mode.get("operation")=="post_norm" else "model.norm.weight"
+        norm = next(t for t in image["layout"]["tensors"] if t["name"] == name)
         return dict(mode, payload=str(image_path.parent / image["payload"]["file"]), norm=norm)
     paths = {key: Path(mode[key]) for key in ("gradient", "receipt", "qualification", "image")}
     heads = [t for t in image["layout"]["tensors"] if t["name"] == mode.get("weight", "lm_head.weight")]
@@ -43,7 +44,7 @@ def freeze(config, storage):
     mode = validate_config(config)
     target = storage / "training-head"
     target.mkdir()
-    if mode.get("operation") in ("final_norm", "silu", "gate_up"):
+    if mode.get("operation") in ("final_norm", "post_norm", "silu", "gate_up"):
         os.link(mode["image"], target / "image.json")
         os.link(mode["payload"], target / Path(mode["payload"]).name)
         return dict(operation=mode["operation"], image=str(target / "image.json"))
@@ -82,7 +83,7 @@ def head_gradient(loss_gradient, head_weight):
 def run(config, output):
     if config["head_backward"].get("operation") == "silu":
         return run_silu(config, output)
-    if config["head_backward"].get("operation") == "final_norm":
+    if config["head_backward"].get("operation") in ("final_norm", "post_norm"):
         return run_norm(config, output)
     from serve.eval.result import source_identity
     from serve.training.reference import recipe, versions, write
@@ -167,6 +168,16 @@ def final_norm_gradient(hidden_gradient, hidden, residual, weight):
     return pullback(hidden_gradient)[0]
 
 
+def post_norm_forward(hidden,residual,weight):
+    return final_norm(hidden,residual,weight),(hidden.float()+residual.float()).to(hidden.dtype)
+
+
+def post_norm_gradient(upstream,skip,hidden,residual,weight):
+    import torch
+    _,pullback=torch.func.vjp(lambda x:post_norm_forward(x,residual,weight),hidden)
+    return pullback((upstream,skip))[0]
+
+
 def run_norm(config, output):
     from serve.eval.result import source_identity
     from serve.training.reference import recipe, versions, write
@@ -176,6 +187,8 @@ def run_norm(config, output):
     from torch._inductor import config as compiler_config
 
     mode = validate_config(config)
+    post=mode.get("operation")=="post_norm"
+    prefix="post_norm" if post else "norm"
     output = Path(output)
     output.mkdir()
     result = dict(pass_=False, packages=versions(), expected_packages=recipe()["packages"],
@@ -194,30 +207,39 @@ def run_norm(config, output):
             size=(norm["offset"]+norm["bytes"])//2, dtype=torch.bfloat16)
         weight = mapped[norm["offset"]//2:].reshape(WIDTH).cuda()
         leaf = hidden.detach().requires_grad_(True)
-        torch.autograd.backward(final_norm(leaf,residual,weight), upstream)
+        skip=torch.from_file(mode["residual_gradient"],shared=False,size=count,dtype=torch.bfloat16).reshape(ROWS,WIDTH).cuda() if post else None
+        if post:
+            torch.autograd.backward(post_norm_forward(leaf,residual,weight),(upstream,skip))
+        else:torch.autograd.backward(final_norm(leaf,residual,weight), upstream)
         expected = leaf.grad.detach()
-        compiled = torch.compile(final_norm_gradient, fullgraph=True, dynamic=False)
+        function=post_norm_gradient if post else final_norm_gradient
+        arguments=(upstream,skip,hidden,residual,weight) if post else (upstream,hidden,residual,weight)
+        names=("hidden_gradient","residual_gradient","hidden","residual","norm_weight") if post else ("hidden_gradient","hidden","residual","norm_weight")
+        compiled = torch.compile(function, fullgraph=True, dynamic=False)
         with compiler_config.patch(emulate_precision_casts=True, compile_threads=1,
                 use_static_cuda_launcher=False, use_fast_triton_launcher=False):
             previous = set(codecache.PyCodeCache.modules)
-            actual = compiled(upstream,hidden,residual,weight)
+            actual = compiled(*arguments)
             torch.cuda.synchronize()
-            save_tensor(output / "norm-reference.bf16",expected)
-            save_tensor(output / "norm-cuda.bf16",actual)
+            save_tensor(output / f"{prefix}-reference.bf16",expected)
+            save_tensor(output / f"{prefix}-cuda.bf16",actual)
             description,repeated = export(codecache,previous,compiled,
-                (upstream,hidden,residual,weight),output,
-                input_names=("hidden_gradient","hidden","residual","norm_weight"),
+                arguments,output,
+                input_names=names,
                 output_name="residual_gradient")
             error = (actual.float()-expected.float()).abs()
             valid = torch.isfinite(actual) & (error<=TOLERANCE["absolute"]+TOLERANCE["relative"]*expected.float().abs())
             comparison = dict(failures=int((~valid).sum()), max_absolute=float(error.max()),
                 mismatch_rate=float((actual!=expected).float().mean()),
                 exact=bool(torch.equal(actual,expected)),repeated_exact=bool(torch.equal(actual,repeated)),tolerance=TOLERANCE)
-        manifest = dict(format="modelos-final-norm-gradient-compiled-v1",
+        manifest = dict(format=f"modelos-{prefix}-gradient-compiled-v1",
             producer_commit=source_identity()["commit"], input_source=dict(gradient=mode["gradient"],inputs=mode["inputs"]),
             norm=norm, shape=[ROWS,WIDTH], dtype="BF16", epsilon=1e-6,
             comparison=comparison, **description)
-        write(output / "norm.json",manifest)
+        if post:
+            manifest["input_source"]["residual_gradient"]=mode["residual_gradient"]
+            result["boundary"]="Stock post-attention fused add/RMSNorm backward including its residual output branch, on actual native MLP gradient, residual gradient and preserved operands; full native backbone/optimizer pending"
+        write(output / f"{prefix}.json",manifest)
         result.update(pass_=True, comparison=comparison, programs=description["programs"],
             artifacts={p.name:None for p in output.iterdir() if p.is_file()})
         write(output / "done.json",result)
@@ -444,4 +466,38 @@ def collect_native_silu(vm,probe,log):
         boundary="Actual native last-layer SiLU derivative chained after loss/head/final norm/down; independent Gradient is fenced and retired. Native gate-up/attention/full backbone and optimizer curve pending.")
     result["gate_up_input_exact"]=filecmp.cmp(vm.run_dir/"training-final-gate-up.bf16",mode["inputs"],shallow=False)
     (vm.run_dir/"training-silu-gradient.json").write_text(json.dumps(result,indent=2)+"\n")
+    return result
+
+
+def collect_native_gate_up(vm,probe,log):
+    """Read the actual gate/up derivative; retain numerical differences as data."""
+    import filecmp,math,struct
+    mode=probe["gate_up_gradient"];root=Path(mode["compiled"])
+    source=json.loads((root/"gate_up.json").read_text())
+    records=re.findall(r"M7_TRAINING_GATE_UP_GRADIENT physical=([0-9a-f]+) bytes=(\d+) rows=64 width=1024 dtype=BF16 retained_ram=1 compute_fenced=1",log)
+    if not records:return dict(completed=False,boundary="No native gate/up-gradient receipt observed")
+    address,size=int(records[0][0],16),int(records[0][1])
+    path=vm.run_dir/"training-gate-up-gradient.bf16"
+    vm.qmp("human-monitor-command",{"command-line":f"pmemsave 0x{address:x} {size} {json.dumps(str(path))}"})
+    actual=path.read_bytes();reference=(root/"gate_up-reference.bf16").read_bytes()
+    failures,differences,compared,maximum=0,0,0,0.0
+    for (a,),(b,) in zip(struct.iter_unpack("<H",actual),struct.iter_unpack("<H",reference)):
+        x=struct.unpack("<f",struct.pack("<I",a<<16))[0];y=struct.unpack("<f",struct.pack("<I",b<<16))[0]
+        error=abs(x-y);maximum=max(maximum,error)
+        failures+=int(not math.isfinite(x) or error>TOLERANCE["absolute"]+TOLERANCE["relative"]*abs(y))
+        differences+=int(a!=b);compared+=1
+    result=dict(pass_=True,completed=len(actual)==ROWS*1024*2,file=path.name,bytes=size,programs=1,
+        compared_elements=compared,eager_failures=failures,eager_mismatch_rate=differences/compared if compared else None,
+        max_absolute=maximum,tolerance=TOLERANCE,native_cuda_exact=filecmp.cmp(path,root/"gate_up-cuda.bf16",shallow=False),
+        silu_gradient_input_exact=filecmp.cmp(vm.run_dir/"training-silu-gradient.bf16",mode["gradient"],shallow=False),
+        producer_commit=source["producer_commit"],gradient_objects=1,compute_fenced=True,readback_fenced=True,
+        mmu_retired="M7_TRAINING_GATE_UP_GRADIENT_RETIRED" in log,
+        boundary="Actual native last-layer gate/up derivative chained after loss/head/final norm/down/SiLU; independent Gradient is fenced and retired. Post-norm/attention/full backbone and optimizer curve pending.")
+    inputs=re.findall(r"M7_TRAINING_POST_NORM_INPUTS physical=([0-9a-f]+) bytes=(\d+) rows=64 width=1024 dtype=BF16 retained_ram=1 compute_fenced=1",log)
+    if inputs:
+        address,size=int(inputs[0][0],16),int(inputs[0][1])
+        path=vm.run_dir/"training-post-norm-inputs.bf16"
+        vm.qmp("human-monitor-command",{"command-line":f"pmemsave 0x{address:x} {size} {json.dumps(str(path))}"})
+        result["post_norm_inputs"]=dict(file=path.name,bytes=size,layout=["hidden[64,1024]","residual[64,1024]"],dtype="BF16",boundary="Both actual pre-fusion post-attention operands, before residual BF16 rounding")
+    (vm.run_dir/"training-gate-up-gradient.json").write_text(json.dumps(result,indent=2)+"\n")
     return result
