@@ -447,6 +447,163 @@
       "text_mismatch_rate": null,
       "qwen_cohost_complete_latency_ns": 706860131853,
       "boundary": "Real Flash full IQ3_S/IQ4_NL CPU/disk offload through shared HTTP beside one concurrent Qwen128/128. Complete expected128 outputs. Flash numerical reference absent, mismatch unknown; Qwen reference exact. T1 per-token graph, no GPU expert cache, no quiet-host/performance or Strata-pair attribution. Long cohost latency reported; C4/chunked shapes/zero-expert-reads remain."
+    },
+    {
+      "id": "uefi-q4-strata-refactor-128-128-c1-r3",
+      "table": "q4-offload",
+      "system": "Strata0.1.45.3",
+      "model": "Qwen3.8-Flash-Next",
+      "precision": "IQ3_S mixed experts/dense, IQ4_NL PLE, production Q2_0 MTP; INT8 KV; top-10 retained; CJK draft subset",
+      "shape": "128/128",
+      "concurrency": 1,
+      "repeats": 3,
+      "status": "diagnostic",
+      "diagnostic": true,
+      "date": "2026-11-08T15:22:19.550951+00:00",
+      "commit": "76951ecd2f12f0c1273d69a7c97babb64291a448",
+      "boundary": "Packaged Strata production chat HTTP/SSE, server tokenizer/detokenizer, upstream SGLang serving client, canonical tap/vhost; independent B1 original-worker IDs and final text; observer native token counts; no response-token-ID or per-token SSE gate, observer timing overhead retained; diagnostic only Same configured timing workload after runner/path refactor; uncontrolled regression measurements, not a paired performance claim.",
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/uefi-baseline-tools-timing-gpu-r3/strata-baseline/http-matrix.json"
+        }
+      ],
+      "values": {
+        "output_tok_s": {
+          "median": 288.0453337262724,
+          "minimum": 218.65058130406982,
+          "maximum": 320.81129408549674
+        },
+        "reference_request_mismatch_rate": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "expert_file_read_MB_delta": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": "uefi-q4-strata-refactor-128-128-c4-r3",
+      "table": "q4-offload",
+      "system": "Strata0.1.45.3",
+      "model": "Qwen3.8-Flash-Next",
+      "precision": "IQ3_S mixed experts/dense, IQ4_NL PLE, production Q2_0 MTP; INT8 KV; top-10 retained; CJK draft subset",
+      "shape": "128/128",
+      "concurrency": 4,
+      "repeats": 3,
+      "status": "diagnostic",
+      "diagnostic": true,
+      "date": "2026-11-08T15:22:19.550951+00:00",
+      "commit": "76951ecd2f12f0c1273d69a7c97babb64291a448",
+      "boundary": "Packaged Strata production chat HTTP/SSE, server tokenizer/detokenizer, upstream SGLang serving client, canonical tap/vhost; independent B1 original-worker IDs and final text; observer native token counts; no response-token-ID or per-token SSE gate, observer timing overhead retained; diagnostic only Same configured timing workload after runner/path refactor; uncontrolled regression measurements, not a paired performance claim.",
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/uefi-baseline-tools-timing-gpu-r3/strata-baseline/http-matrix.json"
+        }
+      ],
+      "values": {
+        "output_tok_s": {
+          "median": 253.6797652124491,
+          "minimum": 244.54821394239576,
+          "maximum": 263.5798460242108
+        },
+        "reference_request_mismatch_rate": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "expert_file_read_MB_delta": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": "uefi-q4-strata-refactor-2048-16-c4-r3",
+      "table": "q4-offload",
+      "system": "Strata0.1.45.3",
+      "model": "Qwen3.8-Flash-Next",
+      "precision": "IQ3_S mixed experts/dense, IQ4_NL PLE, production Q2_0 MTP; INT8 KV; top-10 retained; CJK draft subset",
+      "shape": "2048/16",
+      "concurrency": 4,
+      "repeats": 3,
+      "status": "diagnostic",
+      "diagnostic": true,
+      "date": "2026-11-08T15:22:19.550951+00:00",
+      "commit": "76951ecd2f12f0c1273d69a7c97babb64291a448",
+      "boundary": "Packaged Strata production chat HTTP/SSE, server tokenizer/detokenizer, upstream SGLang serving client, canonical tap/vhost; independent B1 original-worker IDs and final text; observer native token counts; no response-token-ID or per-token SSE gate, observer timing overhead retained; diagnostic only Same configured timing workload after runner/path refactor; uncontrolled regression measurements, not a paired performance claim.",
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/uefi-baseline-tools-timing-gpu-r3/strata-baseline/http-matrix.json"
+        }
+      ],
+      "values": {
+        "output_tok_s": {
+          "median": 14.451137834746204,
+          "minimum": 14.348437525980902,
+          "maximum": 14.454631630336047
+        },
+        "reference_request_mismatch_rate": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "expert_file_read_MB_delta": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": "uefi-q4-strata-completed-quality-r3",
+      "table": "q4-offload",
+      "system": "Strata0.1.45.3",
+      "model": "Qwen3.8-Flash-Next",
+      "precision": "IQ3_S mixed experts/dense, IQ4_NL PLE, production Q2_0 MTP; INT8 KV; top-10 retained; CJK draft subset",
+      "status": "diagnostic",
+      "diagnostic": true,
+      "date": "2026-11-08T15:22:19.550951+00:00",
+      "commit": "5825a0cead81611150fa390313dd5d4e35549ceb",
+      "boundary": "Strata production chat HTTP/SSE over canonical tap/vhost; C1 with batch disabled for EOG logit bans and public --prompt-cache0 (full fresh prompt each request), same BF16 prompt IDs; requested QA and generation cases completed. Own original-worker IDs/final HTTP text and BF16 agreement are observations; native IDs from observer, not response; no numeric equality gate.",
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/uefi-baseline-tools-quality-gpu-r3/strata-baseline/quality.json"
+        }
+      ],
+      "values": {
+        "cases": 12,
+        "exact_bf16": 1,
+        "integer_correct": 10,
+        "reference_request_mismatch_rate": 0.08333333333333333
+      }
+    },
+    {
+      "id": "uefi-q4-strata-completed-generation-quality-r3",
+      "table": "q4-offload",
+      "system": "Strata0.1.45.3",
+      "model": "Qwen3.8-Flash-Next",
+      "precision": "IQ3_S mixed experts/dense, IQ4_NL PLE, production Q2_0 MTP; INT8 KV; top-10 retained; CJK draft subset",
+      "status": "diagnostic",
+      "diagnostic": true,
+      "date": "2026-11-08T15:22:19.550951+00:00",
+      "commit": "5825a0cead81611150fa390313dd5d4e35549ceb",
+      "boundary": "Strata production chat HTTP/SSE over canonical tap/vhost; C1 with batch disabled for EOG logit bans and public --prompt-cache0 (full fresh prompt each request), same BF16 prompt IDs; requested QA and generation cases completed. Own original-worker IDs/final HTTP text and BF16 agreement are observations; native IDs from observer, not response; no numeric equality gate.",
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/uefi-baseline-tools-quality-gpu-r3/strata-baseline/generation-quality.json"
+        }
+      ],
+      "values": {
+        "cases": 12,
+        "exact_bf16": 6,
+        "integer_correct": 0,
+        "reference_request_mismatch_rate": 0.3333333333333333
+      }
     }
   ],
   "pending": [
