@@ -15304,6 +15304,438 @@
         "detailed_step_phase": "prefill",
         "detailed_step_rows": 8192
       }
+    },
+    {
+      "id": "perfaudit-20261108-quiet-step-profile-64-1-B1",
+      "table": "q2-gpu-time",
+      "boundary": "One untimed native v7 profile after warmup, prefill+decode counts; detailed first-prefill timestamps; previous profile session retained. Device includes dependencies/copies, poll overlaps device, emit nested in compose.",
+      "date": "2026-11-08T08:30:06.078358+00:00",
+      "commit": "868af1d2742349b91d8501130a554a561f90a892",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "shape": "64/1",
+        "batch": 1,
+        "implementation_commit": "1b7a6159"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-prefill-profile-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "engine_profile": [
+          7,
+          1847397,
+          1,
+          1810,
+          171256,
+          126728,
+          3636,
+          103210,
+          0,
+          0,
+          313,
+          1210660,
+          66,
+          1,
+          1844256,
+          0
+        ],
+        "owner_ns": [
+          227196,
+          845578,
+          31782,
+          328446,
+          188539,
+          121599,
+          483102,
+          16875,
+          2443335,
+          3684449
+        ],
+        "text_profile": [
+          1,
+          205,
+          140834,
+          757,
+          161076,
+          128140,
+          2367,
+          12649,
+          1
+        ],
+        "before_core_post_ns": 852077,
+        "core_post_ns": 845578,
+        "core_post_delta_percent": -0.7627244955561552,
+        "max_post_ns": 799563,
+        "boundary_of_post": "Accumulated wall time inside owner CORE_POST calls; GPU execution overlaps it; not task-clock CPU seconds",
+        "compared_outputs_match": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-quiet-step-profile-512-1-B1",
+      "table": "q2-gpu-time",
+      "boundary": "One untimed native v7 profile after warmup, prefill+decode counts; detailed first-prefill timestamps; previous profile session retained. Device includes dependencies/copies, poll overlaps device, emit nested in compose.",
+      "date": "2026-11-08T08:30:06.078358+00:00",
+      "commit": "868af1d2742349b91d8501130a554a561f90a892",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "shape": "512/1",
+        "batch": 1,
+        "implementation_commit": "1b7a6159"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-prefill-profile-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "engine_profile": [
+          7,
+          4764746,
+          1,
+          2728,
+          135732,
+          102832,
+          3385,
+          350604,
+          0,
+          0,
+          257,
+          1194532,
+          66,
+          1,
+          4762464,
+          0
+        ],
+        "owner_ns": [
+          712008,
+          889843,
+          97203,
+          906443,
+          606801,
+          383428,
+          1036295,
+          17994,
+          5308875,
+          3209518
+        ],
+        "text_profile": [
+          1,
+          146,
+          387885,
+          406,
+          34061,
+          375302,
+          2191,
+          9835,
+          1
+        ],
+        "before_core_post_ns": 906996,
+        "core_post_ns": 889843,
+        "core_post_delta_percent": -1.8911880537510695,
+        "max_post_ns": 766271,
+        "boundary_of_post": "Accumulated wall time inside owner CORE_POST calls; GPU execution overlaps it; not task-clock CPU seconds",
+        "compared_outputs_match": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-quiet-step-profile-1024-1-B1",
+      "table": "q2-gpu-time",
+      "boundary": "One untimed native v7 profile after warmup, prefill+decode counts; detailed first-prefill timestamps; previous profile session retained. Device includes dependencies/copies, poll overlaps device, emit nested in compose.",
+      "date": "2026-11-08T08:30:06.078358+00:00",
+      "commit": "868af1d2742349b91d8501130a554a561f90a892",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "shape": "1024/1",
+        "batch": 1,
+        "implementation_commit": "1b7a6159"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-prefill-profile-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "engine_profile": [
+          7,
+          8442636,
+          1,
+          5123,
+          126380,
+          93042,
+          3354,
+          661597,
+          0,
+          0,
+          257,
+          1208868,
+          66,
+          1,
+          8440640,
+          0
+        ],
+        "owner_ns": [
+          1307019,
+          993869,
+          188959,
+          1637388,
+          1138756,
+          706554,
+          1880662,
+          12950,
+          9089957,
+          3001052
+        ],
+        "text_profile": [
+          1,
+          149,
+          716456,
+          263,
+          13712,
+          698245,
+          2335,
+          12091,
+          1
+        ],
+        "before_core_post_ns": 997046,
+        "core_post_ns": 993869,
+        "core_post_delta_percent": -0.3186412663006566,
+        "max_post_ns": 774580,
+        "boundary_of_post": "Accumulated wall time inside owner CORE_POST calls; GPU execution overlaps it; not task-clock CPU seconds",
+        "compared_outputs_match": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-quiet-step-profile-128-128-B1",
+      "table": "q2-gpu-time",
+      "boundary": "One untimed native v7 profile after warmup, prefill+decode counts; detailed first-prefill timestamps; previous profile session retained. Device includes dependencies/copies, poll overlaps device, emit nested in compose.",
+      "date": "2026-11-08T08:30:06.078358+00:00",
+      "commit": "868af1d2742349b91d8501130a554a561f90a892",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "shape": "128/128",
+        "batch": 1,
+        "implementation_commit": "1b7a6159"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-prefill-profile-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "engine_profile": [
+          7,
+          178449216,
+          128,
+          196244,
+          594774,
+          327328,
+          417834,
+          14918286,
+          0,
+          0,
+          36635,
+          21061092,
+          1463,
+          128,
+          178079872,
+          0
+        ],
+        "owner_ns": [
+          28734225,
+          5666744,
+          3876853,
+          33381151,
+          23712505,
+          14960592,
+          36405752,
+          276148,
+          172777946,
+          10688381
+        ],
+        "text_profile": [
+          1,
+          186,
+          216614,
+          792,
+          18919,
+          203382,
+          136866,
+          165170,
+          1
+        ],
+        "before_core_post_ns": 79823499,
+        "core_post_ns": 5666744,
+        "core_post_delta_percent": -92.9009075385182,
+        "max_post_ns": 806659,
+        "boundary_of_post": "Accumulated wall time inside owner CORE_POST calls; GPU execution overlaps it; not task-clock CPU seconds",
+        "compared_outputs_match": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-quiet-step-profile-128-128-B16",
+      "table": "q2-gpu-time",
+      "boundary": "One untimed native v7 profile after warmup, prefill+decode counts; detailed first-prefill timestamps; previous profile session retained. Device includes dependencies/copies, poll overlaps device, emit nested in compose.",
+      "date": "2026-11-08T08:30:06.078358+00:00",
+      "commit": "868af1d2742349b91d8501130a554a561f90a892",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "shape": "128/128",
+        "batch": 16,
+        "implementation_commit": "1b7a6159"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-prefill-profile-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "engine_profile": [
+          7,
+          221833584,
+          128,
+          398706,
+          555824,
+          302380,
+          417207,
+          18139143,
+          0,
+          0,
+          36579,
+          24120896,
+          1224,
+          128,
+          221464608,
+          0
+        ],
+        "owner_ns": [
+          34848728,
+          6754442,
+          4753986,
+          40796830,
+          29302717,
+          23789615,
+          44889796,
+          669289,
+          217324088,
+          16785534
+        ],
+        "text_profile": [
+          1,
+          333,
+          2184489,
+          974,
+          117022,
+          2117742,
+          2113450,
+          2648868,
+          16
+        ],
+        "before_core_post_ns": 83425904,
+        "core_post_ns": 6754442,
+        "core_post_delta_percent": -91.9036633993202,
+        "max_post_ns": 797729,
+        "boundary_of_post": "Accumulated wall time inside owner CORE_POST calls; GPU execution overlaps it; not task-clock CPU seconds",
+        "compared_outputs_match": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-quiet-step-profile-128-128-B64",
+      "table": "q2-gpu-time",
+      "boundary": "One untimed native v7 profile after warmup, prefill+decode counts; detailed first-prefill timestamps; previous profile session retained. Device includes dependencies/copies, poll overlaps device, emit nested in compose.",
+      "date": "2026-11-08T08:30:06.078358+00:00",
+      "commit": "868af1d2742349b91d8501130a554a561f90a892",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "shape": "128/128",
+        "batch": 64,
+        "implementation_commit": "1b7a6159"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-prefill-profile-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "engine_profile": [
+          7,
+          364983142,
+          128,
+          1098643,
+          634288,
+          340184,
+          416153,
+          28590387,
+          0,
+          0,
+          43691,
+          37669120,
+          1328,
+          128,
+          364611808,
+          0
+        ],
+        "owner_ns": [
+          55368988,
+          10148052,
+          7542890,
+          64413787,
+          47067487,
+          54912000,
+          71531653,
+          2239953,
+          363043566,
+          50601665
+        ],
+        "text_profile": [
+          1,
+          267,
+          7386321,
+          877,
+          133535,
+          7121706,
+          8696375,
+          11201338,
+          64
+        ],
+        "before_core_post_ns": 88118727,
+        "core_post_ns": 10148052,
+        "core_post_delta_percent": -88.48366023263137,
+        "max_post_ns": 826326,
+        "boundary_of_post": "Accumulated wall time inside owner CORE_POST calls; GPU execution overlaps it; not task-clock CPU seconds",
+        "compared_outputs_match": true
+      }
     }
   ],
   "notes": [

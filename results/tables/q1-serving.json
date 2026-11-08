@@ -5681,6 +5681,494 @@
         ],
         "qualified": true
       }
+    },
+    {
+      "id": "perfaudit-20261108-quiet-step-128-128-B1",
+      "table": "q1-serving",
+      "boundary": "Five full upstream HTTP/SSE TCP requests with server text; first promotion retained; expected output counts, mismatch report-only; different frozen before/captured sessions.",
+      "date": "2026-11-08T08:30:06.078358+00:00",
+      "commit": "868af1d2742349b91d8501130a554a561f90a892",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "1b7a6159",
+        "image_commit": "1b7a6159d217fb779d4d8692a043723b580eb82c",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 1,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          315.2005409938283,
+          185.8711129752919,
+          236.29826499382034,
+          179.94387197541073,
+          180.34594901837409
+        ],
+        "latency_ms_median": 185.8711129752919,
+        "latency_ms_min": 179.94387197541073,
+        "latency_ms_max": 315.2005409938283,
+        "before_latency_ms_median": 179.3534960015677,
+        "before_latency_ms_min": 179.1789919952862,
+        "before_latency_ms_max": 315.63290202757344,
+        "before_delta_percent": 3.63395033775491,
+        "before_ranges_overlap": true,
+        "captured_reference_ms_median": 170.01962001086213,
+        "gap_to_captured_percent": 9.323331603386166,
+        "complete_streams": 5,
+        "streams": 5,
+        "exact_streams": 5,
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-quiet-step-128-128-B4",
+      "table": "q1-serving",
+      "boundary": "Five full upstream HTTP/SSE TCP requests with server text; first promotion retained; expected output counts, mismatch report-only; different frozen before/captured sessions.",
+      "date": "2026-11-08T08:30:06.078358+00:00",
+      "commit": "868af1d2742349b91d8501130a554a561f90a892",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "1b7a6159",
+        "image_commit": "1b7a6159d217fb779d4d8692a043723b580eb82c",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 4,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          197.42294197203591,
+          196.51552796131,
+          196.67859800392762,
+          196.81171502452344,
+          197.29540502885357
+        ],
+        "latency_ms_median": 196.81171502452344,
+        "latency_ms_min": 196.51552796131,
+        "latency_ms_max": 197.42294197203591,
+        "before_latency_ms_median": 196.7243819963187,
+        "before_latency_ms_min": 196.4993069996126,
+        "before_latency_ms_max": 197.28885003132746,
+        "before_delta_percent": 0.04439359642078866,
+        "before_ranges_overlap": true,
+        "captured_reference_ms_median": 180.7641309860628,
+        "gap_to_captured_percent": 8.87763736694971,
+        "complete_streams": 20,
+        "streams": 20,
+        "exact_streams": 20,
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-quiet-step-128-128-B16",
+      "table": "q1-serving",
+      "boundary": "Five full upstream HTTP/SSE TCP requests with server text; first promotion retained; expected output counts, mismatch report-only; different frozen before/captured sessions.",
+      "date": "2026-11-08T08:30:06.078358+00:00",
+      "commit": "868af1d2742349b91d8501130a554a561f90a892",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "1b7a6159",
+        "image_commit": "1b7a6159d217fb779d4d8692a043723b580eb82c",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 16,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          227.05611499259248,
+          226.12949996255338,
+          225.8959980099462,
+          225.9247400215827,
+          226.32379102287814
+        ],
+        "latency_ms_median": 226.12949996255338,
+        "latency_ms_min": 225.8959980099462,
+        "latency_ms_max": 227.05611499259248,
+        "before_latency_ms_median": 225.8450509980321,
+        "before_latency_ms_min": 225.5723670241423,
+        "before_latency_ms_max": 226.936660008505,
+        "before_delta_percent": 0.12594872602444962,
+        "before_ranges_overlap": true,
+        "captured_reference_ms_median": 207.35760100069456,
+        "gap_to_captured_percent": 9.052910947689806,
+        "complete_streams": 80,
+        "streams": 80,
+        "exact_streams": 80,
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-quiet-step-128-128-B32",
+      "table": "q1-serving",
+      "boundary": "Five full upstream HTTP/SSE TCP requests with server text; first promotion retained; expected output counts, mismatch report-only; different frozen before/captured sessions.",
+      "date": "2026-11-08T08:30:06.078358+00:00",
+      "commit": "868af1d2742349b91d8501130a554a561f90a892",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "1b7a6159",
+        "image_commit": "1b7a6159d217fb779d4d8692a043723b580eb82c",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 32,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          286.64953098632395,
+          285.6217509834096,
+          286.2372749950737,
+          285.76590499142185,
+          287.7013699617237
+        ],
+        "latency_ms_median": 286.2372749950737,
+        "latency_ms_min": 285.6217509834096,
+        "latency_ms_max": 287.7013699617237,
+        "before_latency_ms_median": 285.7273979461752,
+        "before_latency_ms_min": 285.49748397199437,
+        "before_latency_ms_max": 286.5770799689926,
+        "before_delta_percent": 0.178448777598339,
+        "before_ranges_overlap": true,
+        "captured_reference_ms_median": 264.46674001635984,
+        "gap_to_captured_percent": 8.231861207714486,
+        "complete_streams": 160,
+        "streams": 160,
+        "exact_streams": 160,
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-quiet-step-128-128-B64",
+      "table": "q1-serving",
+      "boundary": "Five full upstream HTTP/SSE TCP requests with server text; first promotion retained; expected output counts, mismatch report-only; different frozen before/captured sessions.",
+      "date": "2026-11-08T08:30:06.078358+00:00",
+      "commit": "868af1d2742349b91d8501130a554a561f90a892",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "1b7a6159",
+        "image_commit": "1b7a6159d217fb779d4d8692a043723b580eb82c",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 64,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          379.35357401147485,
+          377.74592504138127,
+          378.3848349703476,
+          387.51238700933754,
+          377.3094280040823
+        ],
+        "latency_ms_median": 378.3848349703476,
+        "latency_ms_min": 377.3094280040823,
+        "latency_ms_max": 387.51238700933754,
+        "before_latency_ms_median": 377.16522702248767,
+        "before_latency_ms_min": 376.7975089722313,
+        "before_latency_ms_max": 388.2764320005663,
+        "before_delta_percent": 0.32336171536491154,
+        "before_ranges_overlap": true,
+        "captured_reference_ms_median": 352.9937559796963,
+        "gap_to_captured_percent": 7.193067458142721,
+        "complete_streams": 320,
+        "streams": 320,
+        "exact_streams": 320,
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-quiet-step-64-1-B1",
+      "table": "q1-serving",
+      "boundary": "Five full upstream HTTP/SSE TCP requests with server text; first promotion retained; expected output counts, mismatch report-only; different frozen before/captured sessions.",
+      "date": "2026-11-08T08:30:06.078358+00:00",
+      "commit": "868af1d2742349b91d8501130a554a561f90a892",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "1b7a6159",
+        "image_commit": "1b7a6159d217fb779d4d8692a043723b580eb82c",
+        "input_tokens": 64,
+        "output_tokens": 1,
+        "batch": 1,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          3.5396749735809863,
+          2.3880170192569494,
+          2.3616820108145475,
+          2.5911839911714196,
+          2.252765989396721
+        ],
+        "latency_ms_median": 2.3880170192569494,
+        "latency_ms_min": 2.252765989396721,
+        "latency_ms_max": 3.5396749735809863,
+        "before_latency_ms_median": 2.4078949936665595,
+        "before_latency_ms_min": 2.3301829933188856,
+        "before_latency_ms_max": 2.8493269928731024,
+        "before_delta_percent": -0.8255332754083855,
+        "before_ranges_overlap": true,
+        "captured_reference_ms_median": 2.2799180005677044,
+        "gap_to_captured_percent": 4.741355551485982,
+        "complete_streams": 5,
+        "streams": 5,
+        "exact_streams": 5,
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-quiet-step-512-1-B1",
+      "table": "q1-serving",
+      "boundary": "Five full upstream HTTP/SSE TCP requests with server text; first promotion retained; expected output counts, mismatch report-only; different frozen before/captured sessions.",
+      "date": "2026-11-08T08:30:06.078358+00:00",
+      "commit": "868af1d2742349b91d8501130a554a561f90a892",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "1b7a6159",
+        "image_commit": "1b7a6159d217fb779d4d8692a043723b580eb82c",
+        "input_tokens": 512,
+        "output_tokens": 1,
+        "batch": 1,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          6.145848019514233,
+          5.558671022299677,
+          5.604988953564316,
+          6.132625043392181,
+          5.740411987062544
+        ],
+        "latency_ms_median": 5.740411987062544,
+        "latency_ms_min": 5.558671022299677,
+        "latency_ms_max": 6.145848019514233,
+        "before_latency_ms_median": 5.714652012102306,
+        "before_latency_ms_min": 5.518455000128597,
+        "before_latency_ms_max": 9.775885031558573,
+        "before_delta_percent": 0.4507706664497624,
+        "before_ranges_overlap": true,
+        "captured_reference_ms_median": 5.031843000324443,
+        "gap_to_captured_percent": 14.08169902543488,
+        "complete_streams": 5,
+        "streams": 5,
+        "exact_streams": 5,
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-quiet-step-1024-1-B1",
+      "table": "q1-serving",
+      "boundary": "Five full upstream HTTP/SSE TCP requests with server text; first promotion retained; expected output counts, mismatch report-only; different frozen before/captured sessions.",
+      "date": "2026-11-08T08:30:06.078358+00:00",
+      "commit": "868af1d2742349b91d8501130a554a561f90a892",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "1b7a6159",
+        "image_commit": "1b7a6159d217fb779d4d8692a043723b580eb82c",
+        "input_tokens": 1024,
+        "output_tokens": 1,
+        "batch": 1,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          10.230100015178323,
+          9.694044012576342,
+          9.9444369552657,
+          10.12310798978433,
+          9.503344015683979
+        ],
+        "latency_ms_median": 9.9444369552657,
+        "latency_ms_min": 9.503344015683979,
+        "latency_ms_max": 10.230100015178323,
+        "before_latency_ms_median": 9.69782000174746,
+        "before_latency_ms_min": 9.62499703746289,
+        "before_latency_ms_max": 10.35432197386399,
+        "before_delta_percent": 2.543014342128469,
+        "before_ranges_overlap": true,
+        "captured_reference_ms_median": 9.104855998884887,
+        "gap_to_captured_percent": 9.221243658149469,
+        "complete_streams": 5,
+        "streams": 5,
+        "exact_streams": 5,
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
     }
   ],
   "notes": [
