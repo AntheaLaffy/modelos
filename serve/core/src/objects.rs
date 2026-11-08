@@ -385,9 +385,10 @@ impl<E: Engine> Instance<E> {
         let device_slots = (b.device - b.weights_device)
             .checked_div(b.request_device)
             .unwrap_or(SLOTS as u64);
-        let request_slots = (host_slots.min(device_slots) as usize)
-            .min(b.max_batch.max(8))
-            .min(SLOTS);
+        // Queued requests consume admitted request backing, independently of
+        // how many the engine can execute in one Step. The storage table is
+        // the remaining physical capacity; max_batch constrains dispatch.
+        let request_slots = host_slots.min(device_slots).min(SLOTS as u64) as usize;
         core::ptr::addr_of_mut!((*storage).image).write(image);
         core::ptr::addr_of_mut!((*storage).engine).write(engine);
         core::ptr::addr_of_mut!((*storage).state).write(InstanceState::Ready);
