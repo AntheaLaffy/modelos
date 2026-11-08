@@ -22,7 +22,9 @@ struct raw_event {
 struct owner_request {
     bool active, retire_ready;
     unsigned connection;
-    u64 session;
+    u64 session, instance;
+    unsigned text_id;
+    struct mos_text_model *text;
     struct mos_handle handle;
     unsigned head, tail;
     struct raw_event events[RAW_EVENTS];
@@ -32,11 +34,12 @@ enum connection_phase { HEAD, BODY, PARSE, TOKENIZE, ADMIT, STREAM, RESPONSE, LO
 struct owner_connection {
     bool used, admitted;
     enum connection_phase phase;
-    u64 session, deadline;
+    u64 session, deadline, instance;
+    struct mos_text_model *text;
     unsigned have, length, body_have, count, live, ended, tx_have, tx_sent, tx_terminal,
         pipeline_have;
     bool tx_final, read_eof;
-    unsigned ids[OWNER_BATCH];
+    unsigned ids[OWNER_BATCH], slots[OWNER_BATCH];
     struct mos_handle handles[OWNER_BATCH];
     char header[HEAD_BYTES + 1], body[BODY_BYTES];
     u32 wire[WIRE_WORDS];
@@ -50,6 +53,10 @@ static struct mos_event completed[OWNER_BATCH];
 static struct mos_submission submissions[OWNER_BATCH];
 static unsigned receive_cursor, event_cursor, write_cursor;
 static unsigned admission_cursor;
+static u64 step_cursor;
+static u64 flash_instance;
+static struct engine_instance *flash_loading;
+static bool flash_failed, flash_unload;
 static u64 next_session;
 static u64 cancellations;
 static u64 admitted_total, done_total, tokens_in, tokens_out, refused_total;
@@ -115,12 +122,51 @@ static int reset_timers(void) {
  * Keep the stable stream API while accepting either hardware boundary. */
 extern void mos_nic_flush(void) __weak;
 void mos_panic(void) { panic("owner core invariant"); }
+static bool any_flight(void) {
+    struct mos_instance_info info; u64 after=0;
+    while (mos_instance_next(after,&info)>0) {
+        after=info.id;
+        if (mos_in_flight_for(info.id)>0) return true;
+    }
+    return false;
+}
+static unsigned request_slot(u64 instance,u64 session,unsigned text_id) {
+    for (unsigned i=0;i<OWNER_REQUESTS;i++)
+        if (requests[i].active && requests[i].instance==instance &&
+            requests[i].session==session && requests[i].text_id==text_id) return i+1;
+    return 0;
+}
+static void poll_flash_control(void) {
+    if (flash_loading && !flash_failed) {
+        int rc=mos_engine_image_poll(flash_loading);
+        if (rc>0) {
+            rc=mos_instance_adopt(2,flash_loading,0,&flash_instance);
+            if (!rc) {
+                flash_loading=NULL;
+                pr_info("ROLE_FLASH_HTTP_READY instance=%llu model=Qwen3.8-Flash-Next\n",flash_instance);
+            }
+        }
+        if (rc<0) {
+            /* Retain a partial activation with every accepted/uncertain Op. */
+            flash_failed=true;
+            pr_info("ROLE_FLASH_HTTP_LOAD_ERROR status=%d retained=1\n",rc);
+        }
+    }
+    if (flash_unload && flash_instance) {
+        struct mos_accounting a;
+        if (mos_stats_for(flash_instance,&a)||a.live||text_connection>=0) return;
+        int rc=mos_stop_for(flash_instance);
+        if (!rc) rc=mos_instance_destroy(flash_instance);
+        if (!rc) {flash_instance=0;flash_unload=false;}
+        else if (rc!=-EBUSY) flash_failed=true;
+    }
+}
 static void release_request(unsigned id) {
     struct owner_request *r = &requests[id - 1];
     struct owner_connection *c = &clients[r->connection];
-    if (mos_ack(r->session, r->handle, ktime_get_ns()))
+    if (mos_ack_for(r->instance,r->session, r->handle, ktime_get_ns()))
         panic("owner release fence id=%u", id);
-    mos_owner_text_drop(id);
+    mos_owner_text_drop_for(r->text,r->text_id);
     if (text_connection >= 0)
         encode_overlap_releases++;
     r->active = false;
@@ -138,17 +184,21 @@ static void lose_connection(unsigned index) {
     c->phase = LOST;
     c->tx_have = c->tx_sent = 0;
     for (unsigned j = 0; j < c->count; j++) {
-        unsigned id = c->ids[j];
+        unsigned id = c->slots[j];
+        if (!c->admitted) {
+            mos_owner_text_drop_for(c->text,c->ids[j]);
+            continue;
+        }
         if (!id || id > OWNER_REQUESTS)
             continue;
         struct owner_request *r = &requests[id - 1];
         if (r->active && r->connection == index && r->session == c->session) {
             if (r->retire_ready)
                 release_request(id);
-            else if (mos_cancel(r->session, r->handle))
+            else if (mos_cancel_for(r->instance,r->session, r->handle))
                 panic("owner cancel id=%u", id);
         } else if (!c->admitted) {
-            mos_owner_text_drop(id);
+            mos_owner_text_drop_for(c->text,c->ids[j]);
         }
     }
     if (!c->live)
@@ -183,7 +233,7 @@ static void control_response(unsigned index, unsigned status, const char *json) 
 static void refuse(unsigned index) {
     struct owner_connection *c = &clients[index];
     if (!c->admitted)
-        for (unsigned j = 0; j < c->count; j++) mos_owner_text_drop(c->ids[j]);
+        for (unsigned j = 0; j < c->count; j++) mos_owner_text_drop_for(c->text,c->ids[j]);
     c->count = 0;
     refused_total++;
     c->read_eof = true;
@@ -205,12 +255,12 @@ static void control_stats(unsigned index, unsigned status) {
         "{\"admitted\":%llu,\"queued\":%llu,\"running\":%llu,\"done\":%llu,"
         "\"live\":%llu,\"refused\":%llu,\"cancelled\":%llu,\"tokens_in\":%llu,"
         "\"tokens_out\":%llu,\"admission_open\":%s,\"drained\":%s,"
-        "\"models\":[{\"id\":\"%s\",\"state\":\"%s\"}],\"objects\":%llu,"
+        "\"models\":[{\"id\":\"%s\",\"state\":\"%s\"},{\"id\":\"Qwen3.8-Flash-Next\",\"state\":\"%s\",\"instance\":%llu}],\"objects\":%llu,"
         "\"object_kinds\":[\"tensor\",\"kv\",\"expert\",\"gradient\",\"program\"],"
         "\"bytes\":{", admitted_total, m[1], m[2], done_total, a.live, refused_total,
         cancellations, tokens_in, tokens_out, drain_requested ? "false" : "true",
         drain_requested && !control_failed && !a.live && text_connection < 0 && !model_loading && !model_placing && !park_requested ? "true" : "false",
-        role_has_gpu ? "Qwen3-0.6B" : "checked-CPU-fixture", control_state(m[0]), objects);
+        role_has_gpu ? "Qwen3-0.6B" : "checked-CPU-fixture", control_state(m[0]), flash_failed?"failed":flash_loading?"loading":flash_unload?"quiescing":flash_instance?"ready":"unloaded",flash_instance,objects);
     static const char *const tiers[] = {"ram", "vram", "disk"};
     for (unsigned tier = 0; tier < 3; tier++) {
         n += scnprintf(json+n, BODY_BYTES-n, "%s\"%s\":[", tier ? "," : "", tiers[tier]);
@@ -233,6 +283,7 @@ static void control_stats(unsigned index, unsigned status) {
     control_response(index, status, json);
 }
 static void poll_control(void) {
+    poll_flash_control();
     if (control_failed) return;
     if (unload_requested && admitted_total == done_total && text_connection < 0) {
         int rc = mos_stop();
@@ -268,6 +319,25 @@ static void control(unsigned index) {
     u64 m[3]; mos_management(m);
     if (!strncmp(head, "GET /modelos/control/stats ", 27)) {
         control_stats(index, 200); return;
+    }
+    if (!strncmp(head,"POST /modelos/control/load/Qwen3.8-Flash-Next ",43)) {
+        if (flash_failed) {control_response(index,503,"{\"error\":\"Flash activation retained after failure\"}");return;}
+        if (!role_has_gpu) {control_response(index,503,"{\"error\":\"GPU unavailable\"}");return;}
+        int rc=0;
+        if (!flash_instance && !flash_loading) rc=mos_engine_image_post(2,&flash_loading);
+        if (rc) {flash_failed=true;control_response(index,503,"{\"error\":\"Flash Image activation failed\"}");return;}
+        control_response(index,flash_instance?200:202,flash_instance?
+            "{\"model\":\"Qwen3.8-Flash-Next\",\"state\":\"ready\"}":
+            "{\"model\":\"Qwen3.8-Flash-Next\",\"state\":\"loading\"}");return;
+    }
+    if (!strncmp(head,"POST /modelos/control/unload/Qwen3.8-Flash-Next ",45)) {
+        if (flash_loading||flash_failed) {control_response(index,409,"{\"error\":\"Flash activation not ready\"}");return;}
+        if (flash_instance) {
+            int rc=mos_quiesce_for(flash_instance);
+            if (rc) {control_response(index,409,"{\"error\":\"Flash cannot quiesce\"}");return;}
+            flash_unload=true;
+        }
+        control_response(index,flash_instance?202:200,"{\"model\":\"Qwen3.8-Flash-Next\",\"state\":\"unloading\"}");return;
     }
     if (control_failed) {
         control_response(index, 503, "{\"error\":\"model failed; recovery required\"}"); return;
@@ -414,8 +484,8 @@ static int parse_header(unsigned index) {
         } else if (!strncmp(head, "GET /v1/models ", 15)) {
             response(index,
                      role_has_gpu
-                         ? "{\"object\":\"list\",\"data\":[{\"id\":\"Qwen3-0.6B\",\"object\":"
-                           "\"model\",\"owned_by\":\"modelos\"}]}"
+                         ? (flash_instance && !flash_unload ? "{\"object\":\"list\",\"data\":[{\"id\":\"Qwen3-0.6B\",\"object\":\"model\",\"owned_by\":\"modelos\"},{\"id\":\"Qwen3.8-Flash-Next\",\"object\":\"model\",\"owned_by\":\"modelos\"}]}" : "{\"object\":\"list\",\"data\":[{\"id\":\"Qwen3-0.6B\",\"object\":"
+                           "\"model\",\"owned_by\":\"modelos\"}]}")
                          : "{\"object\":\"list\",\"data\":[{\"id\":\"checked-CPU-fixture\","
                            "\"object\":\"model\",\"owned_by\":\"modelos\"}]}");
         } else if (!strncmp(head, "POST /flush_cache ", 18)) {
@@ -428,7 +498,6 @@ static int parse_header(unsigned index) {
                                 : "{}");
         return 1;
     }
-    if (drain_requested) { refuse(index); return 1; }
     bool found = false;
     for (char *line = strstr(head, "\r\n"); line && line < head + header - 2;) {
         line += 2;
@@ -479,7 +548,7 @@ static int finish_body(unsigned index, int bytes) {
             return -EINVAL;
         unsigned id = wire[at], tokens = wire[at + 1];
         if (!id || id > OWNER_REQUESTS || !tokens || tokens > OWNER_PROMPT ||
-            tokens > (unsigned)bytes / 4 - at - 3 || requests[id - 1].active)
+            tokens > (unsigned)bytes / 4 - at - 3 || request_slot(c->instance,c->session,id))
             return -EINVAL;
         c->ids[j] = id;
         at += 3 + tokens;
@@ -497,6 +566,8 @@ static void poll_text(void) {
         unsigned index = text_connection;
         struct owner_connection *c = &clients[index];
         text_connection = -1;
+        c->instance=mos_owner_text_image()==2?flash_instance:mos_instance_default();
+        c->text=mos_instance_text(c->instance);
         u64 elapsed = text_started ? ktime_get_ns() - text_started : 0;
         if (text_started)
             max_encode_ns = max(max_encode_ns, elapsed);
@@ -509,24 +580,23 @@ static void poll_text(void) {
     }
 }
 static int parse_body(unsigned index) {
-    if (drain_requested) { refuse(index); return 0; }
     if (text_connection >= 0)
         return 0;
     struct owner_connection *c = &clients[index];
-    int status = mos_owner_text_post_open(c->body, c->length, c->wire, sizeof(c->wire));
+    int status = mos_owner_text_post_open_routed(flash_instance&&!flash_unload?mos_instance_text(flash_instance):NULL,c->body, c->length, c->wire, sizeof(c->wire));
     if (status == -EBUSY)
         return 0;
     if (status)
         return status;
     text_connection = index;
     text_started = component_timers ? ktime_get_ns() : 0;
-    text_started_busy = mos_in_flight();
+    text_started_busy = any_flight();
     c->phase = TOKENIZE;
     return 0;
 }
 static int reject_admission(struct owner_connection *c) {
     for (unsigned j = 0; j < c->count; j++) {
-        mos_owner_text_drop(c->ids[j]);
+        mos_owner_text_drop_for(c->text,c->ids[j]);
     }
     static const char body[] = "{\"error\":\"batch exceeds model admission capacity\"}";
     c->tx_have =
@@ -541,10 +611,14 @@ static int reject_admission(struct owner_connection *c) {
     return 1;
 }
 static int admit(unsigned index) {
-    if (drain_requested) { refuse(index); return 1; }
     struct owner_connection *c = &clients[index];
-    if (c->count > mos_admission_capacity())
+    if ((c->instance==mos_instance_default()&&drain_requested)||(c->instance==flash_instance&&flash_unload)) {refuse(index);return 1;}
+    if (c->count > mos_admission_capacity_for(c->instance))
         return reject_admission(c);
+    unsigned free_count=0;
+    for (unsigned i=0;i<OWNER_REQUESTS && free_count<c->count;i++)
+        if (!requests[i].active) c->slots[free_count++]=i+1;
+    if (free_count<c->count) return 0;
     unsigned at = 4;
     for (unsigned j = 0; j < c->count; j++) {
         u32 *w = c->wire + at;
@@ -553,7 +627,7 @@ static int admit(unsigned index) {
         at += 3 + w[1];
     }
     int status =
-        mos_admit_batch(c->session, c->count, submissions, ktime_get_ns(), c->handles);
+        mos_admit_batch_for(c->instance,c->session, c->count, submissions, ktime_get_ns(), c->handles);
     if (status == -EMSGSIZE)
         return reject_admission(c);
     if (status == -ENOSPC || status == -EBUSY)
@@ -566,11 +640,12 @@ static int admit(unsigned index) {
     c->admitted = true;
     c->phase = STREAM;
     for (unsigned j = 0; j < c->count; j++) {
-        struct owner_request *r = &requests[c->ids[j] - 1];
+        struct owner_request *r = &requests[c->slots[j] - 1];
         memset(r, 0, offsetof(struct owner_request, events));
         r->active = true;
         r->connection = index;
         r->session = c->session;
+        r->instance=c->instance;r->text=c->text;r->text_id=c->ids[j];
         r->handle = c->handles[j];
     }
     static const char headers[] =
@@ -585,20 +660,19 @@ static void raw_push(struct owner_request *r, u32 op, u32 value) {
         panic("owner output bound");
     r->events[r->tail++ % RAW_EVENTS] = (struct raw_event){op, value};
 }
-static int poll_step(void) {
-    if (drain_requested && admitted_total == done_total) return 0;
+static int poll_instance(u64 instance) {
     u64 now = ktime_get_ns();
     if (last_poll_ns) {
         max_poll_gap_ns = max(max_poll_gap_ns, now - last_poll_ns);
-        if (component_timers && mos_in_flight())
+        if (component_timers && mos_in_flight_for(instance))
             max_busy_poll_ns = max(max_busy_poll_ns, now - last_poll_ns);
     }
     last_poll_ns = now;
-    bool was_flight = mos_in_flight();
-    int n = mos_poll(completed);
+    bool was_flight = mos_in_flight_for(instance);
+    int n = mos_poll_for(instance,completed);
     if (n < 0)
         return n;
-    if (was_flight && !mos_in_flight()) {
+    if (was_flight && !mos_in_flight_for(instance)) {
         finished_ns = ktime_get_ns();
         static const u64 bounds[] = {100000,500000,1000000,5000000,10000000,50000000,100000000};
         unsigned bucket = 0;
@@ -613,13 +687,15 @@ static int poll_step(void) {
     /* A failed fence observation proves the full Step was not complete when
      * this poll began. Together with the next post return this bounds the
      * hardware-completion-to-doorbell interval without a new GPU timestamp. */
-    if (component_timers && was_flight && mos_in_flight())
+    if (component_timers && was_flight && mos_in_flight_for(instance))
         last_pending_ns = now;
     for (int j = 0; j < n; j++) {
         struct mos_event *e = completed + j;
         if (!e->request || e->request > OWNER_REQUESTS)
             return -EINVAL;
-        struct owner_request *r = &requests[e->request - 1];
+        unsigned slot=request_slot(instance,e->session,e->request);
+        if (!slot) return -ESTALE;
+        struct owner_request *r = &requests[slot - 1];
         if (!r->active || r->session != e->session ||
             memcmp(&r->handle, &e->handle, sizeof(e->handle)))
             return -ESTALE;
@@ -633,7 +709,7 @@ static int poll_step(void) {
             tokens_out++;
             if (component_timers)
                 profile_tokens++;
-            if (mos_ack(r->session, r->handle, ktime_get_ns()))
+            if (mos_ack_for(r->instance,r->session, r->handle, ktime_get_ns()))
                 return -EIO;
             if (e->terminal) {
                 r->retire_ready = true;
@@ -642,31 +718,31 @@ static int poll_step(void) {
         }
         if (clients[r->connection].phase == LOST) {
             unsigned index = r->connection;
-            release_request(e->request);
+            release_request(slot);
             if (!clients[index].live)
                 clear_client(&clients[index]);
         }
     }
     return n;
 }
-static int post_step(void) {
-    if (drain_requested && admitted_total == done_total) return 0;
-    if (mos_in_flight())
+static int post_instance(u64 instance) {
+    if (mos_in_flight_for(instance))
         return 0;
     struct mos_ready_work ready;
-    mos_ready_work(&ready);
-    if (mos_step_budget(ready.decode ? 128 : OWNER_PROMPT, ready.decode ? 4 : OWNER_BATCH,
+    if (mos_ready_work_for(instance,&ready)) return -EINVAL;
+    if (!ready.prefill&&!ready.decode) return 0;
+    if (mos_step_budget_for(instance,ready.decode ? 128 : OWNER_PROMPT, ready.decode ? 4 : OWNER_BATCH,
                         OWNER_BATCH))
         return -EINVAL;
     u64 start = component_timers ? ktime_get_ns() : 0;
-    int status = mos_submit();
+    int status = mos_submit_for(instance);
     /* Older Images have whole-prefill frames only. An unsupported metadata
      * plan has accepted no GPU Op; retry one Request with its available frame.
      * An uncertain submitted Op stays in flight and must never be retried. */
-    if (status == -EINVAL && !mos_in_flight() && ready.decode) {
-        if (mos_step_budget(OWNER_PROMPT, 1, OWNER_BATCH))
+    if (status == -EINVAL && !mos_in_flight_for(instance) && ready.decode) {
+        if (mos_step_budget_for(instance,OWNER_PROMPT, 1, OWNER_BATCH))
             return -EINVAL;
-        status = mos_submit();
+        status = mos_submit_for(instance);
     }
     if (status > 0) step_started = last_poll_ns;
     if (status > 0 && start) {
@@ -684,6 +760,32 @@ static int post_step(void) {
     if (status == 0)
         finished_ns = 0;
     return status;
+}
+static int poll_step(void) {
+    struct mos_instance_info info;u64 after=0;int total=0;
+    while (mos_instance_next(after,&info)>0) {
+        after=info.id;
+        if (!info.live && !mos_in_flight_for(info.id)) continue;
+        int n=poll_instance(info.id);if(n<0)return n;total+=n;
+    }
+    return total;
+}
+static int post_step(void) {
+    /* A single device Step owns the channel. Rotate Instances at its fence;
+     * neither model can overwrite another's captured or native device state. */
+    if (any_flight()) return 0;
+    struct mos_instance_info info;u64 after=step_cursor,first=0;
+    for (;;) {
+        int found=mos_instance_next(after,&info);
+        if (found<0) return found;
+        if (!found) {after=0;found=mos_instance_next(0,&info);if(found<=0)return found;}
+        if (info.id==first) return 0;
+        if (!first) first=info.id;
+        after=info.id;
+        if (info.state!=1&&info.state!=2) continue;
+        int rc=post_instance(info.id);
+        if (rc) {if(rc>0)step_cursor=info.id;return rc;}
+    }
 }
 static void restart_client(unsigned index) {
     struct owner_connection *c = &clients[index];
@@ -745,9 +847,9 @@ static int event_one(void) {
         if (c->phase == LOST || c->tx_have)
             continue;
         struct raw_event *e = &r->events[r->head % RAW_EVENTS];
-        bool busy = mos_in_flight();
+        bool busy = any_flight();
         u64 start = component_timers ? ktime_get_ns() : 0;
-        int n = mos_owner_text_event(id, e->op, e->value, c->tx + 16, EVENT_BYTES);
+        int n = mos_owner_text_event_for(r->text,r->text_id, e->op, e->value, c->tx + 16, EVENT_BYTES);
         if (n < 0)
             return n;
         if (text_connection >= 0)
@@ -805,7 +907,7 @@ static int receive_one(void) {
          * them before its completion word is acquired. TCP still polls above. */
         if (c->phase == TOKENIZE)
             continue;
-        if (ktime_get_ns() > c->deadline) {
+        if ((c->phase==HEAD||c->phase==BODY) && ktime_get_ns() > c->deadline) {
             lose_connection(index);
             return 1;
         }
@@ -881,8 +983,6 @@ static int receive_one(void) {
     return progress;
 }
 static void admit_boundary(void) {
-    if (mos_in_flight())
-        return;
     unsigned budget = 4;
     for (unsigned k = 0; k < OWNER_CONNECTIONS && budget; k++) {
         unsigned index = admission_cursor++ % OWNER_CONNECTIONS;
@@ -973,11 +1073,10 @@ int modelos_serve_worker(unsigned int cpu) {
                 profile_flushes++;
             profile_since(FLUSH, stage_start);
         }
-        bool quiet = !model_loading && !unload_requested && !park_requested && !model_placing && !mos_in_flight() && text_connection < 0;
+        bool quiet = !flash_loading && !flash_unload && !model_loading && !unload_requested && !park_requested && !model_placing && !any_flight() && text_connection < 0;
         if (quiet) {
-            struct mos_accounting a;
-            mos_stats(&a);
-            quiet = !a.live;
+            struct mos_instance_info info;u64 after=0;
+            while (mos_instance_next(after,&info)>0) {after=info.id;if(info.live){quiet=false;break;}}
         }
         for (unsigned i = 0; quiet && i < OWNER_CONNECTIONS; i++)
             if (clients[i].used && (clients[i].phase != HEAD || clients[i].have))

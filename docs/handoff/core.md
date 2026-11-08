@@ -2362,3 +2362,13 @@ model/model_id with production serde parser and selects actualModel before
 tokenization; missing/unknown Model returns existing error, no payloadalias.
 ExplicitIDs use selected tokenizer vocab bound. HTTP routing/scheduler next.
 unit-http-scoped-text-r1 PASS91 after82c8fd3c.
+
+HTTP owner now routes production model/model_id to selectedtext/Instance,
+uses free globalRequestslots independent of Model-local decoderIDs, scoped
+batch/ack/cancel/event/drop, and fair deviceStep serialization at fullfences.
+POST /modelos/control/load/Qwen3.8-Flash-Next drives asyncfactory+READYadopt
+while defaultQwenserves; matchingunload quiesces/drains/retiresregistryentry.
+Loadfailure retainspartialcontext andreportsfailed. /v1/models listsactual
+readyFlash; controlstats exposesactivationstate/Instance. Header/bodyread
+timeout remains, activegeneration no longerexpiresat30s. BothGPU paths kept.
+Hardware/sharedHTTP requests unqualified untilpostpush run.
