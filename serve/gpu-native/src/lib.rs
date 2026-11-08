@@ -601,4 +601,4 @@ pub mod model;
 pub mod tensor;
 pub mod tensor_gemm;
 
-pub mod precision;
+pub mod unsplit;

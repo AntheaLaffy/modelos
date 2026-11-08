@@ -164,7 +164,7 @@ for n in r['launches']:
 }
 
 #[test]
-fn qwen_matmul_policy_keeps_original_choices() {
+fn qwen_matmul_policy_keeps_original_choices_or_exact_measured_unsplit() {
     let Ok(root) = std::env::var("MODELOS_NATIVE_MATMUL_INVENTORY") else {
         return;
     };
@@ -201,9 +201,16 @@ for n in json.load(open(pathlib.Path(sys.argv[1])/'inventory.json'))['launches']
             8,
         )
         .unwrap();
-        assert_eq!(role.name(), f[3], "{line}");
-        assert_eq!(splits.to_string(), f[4], "{line}");
-        assert_eq!(u32::from(serial).to_string(), f[5], "{line}");
+        let unsplit=matches!(f[0],"4"|"16") && f[1]=="1024" && f[2]=="2048";
+        let down=f[0]=="16" && f[1]=="1024" && f[2]=="3072";
+        if unsplit || down {
+            assert_eq!(role.name(),if down {"gemm_unsplit_down"} else {"gemm_unsplit_output"},"{line}");
+            assert_eq!(splits,1);assert!(!serial);
+        } else {
+            assert_eq!(role.name(), f[3], "{line}");
+            assert_eq!(splits.to_string(), f[4], "{line}");
+            assert_eq!(u32::from(serial).to_string(), f[5], "{line}");
+        }
         count += 1;
     }
     assert!(count == 57 || count == 75, "only retained57 or full plan75 inventory is qualified");

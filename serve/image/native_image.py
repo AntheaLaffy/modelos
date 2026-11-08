@@ -99,10 +99,10 @@ def layout(weights, programs):
     expected_programs.update(
         metadata="get_num_kv_splits_triton", assertfail="__assertfail"
     )
-    precision = {"gemm_fp32_partial":"partial_f32", "gemm_fp32_reduce":"reduce_f32"}
+    precision = {"gemm_unsplit_output":"unsplit", "gemm_unsplit_down":"unsplit"}
     if set(precision).intersection(names):
         if not set(precision).issubset(names):
-            raise ValueError("FP32 partial Image requires its reduction")
+            raise ValueError("Unsplit Image requires output and down programs")
         expected_programs.update(precision)
     lora = {"lora_add_q", "lora_add_v"}
     if lora.intersection(names):

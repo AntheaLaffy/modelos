@@ -929,3 +929,11 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-unsplit-r3-B16-output`: fastest runtime-dimension unsplit 16.708571 us [16.694858,16.834286], canonical 12.121143 us [12.086858,12.182857]; 0/458752 BF16 differences, five CUDA graph samples. Slower, not promoted; raw `/workspaces/modelos/jobs/perfaudit-unsplit-matrix-gpu-20261107-r3/native-cuda/data/linear-check/unsplit-candidates.json`.
 
 - `perfaudit-20261107-unsplit-r3-B16-down`: fastest runtime-dimension unsplit 24.504000 us [24.448001,24.533715], canonical 17.496000 us [17.492571,17.529143]; 0/458752 BF16 differences, five CUDA graph samples. Slower, not promoted; raw `/workspaces/modelos/jobs/perfaudit-unsplit-matrix-gpu-20261107-r3/native-cuda/data/linear-check/unsplit-candidates.json`.
+
+- `perfaudit-20261107-static-unsplit-r5-B4-output`: 5.594285 us [5.563428,5.640000], canonical 12.174858 us [12.083428,12.213714], 0/114688 BF16 differences; five CUDA graph device samples, no native serving claim; raw `/workspaces/modelos/jobs/perfaudit-unsplit-matrix-gpu-20261107-r5/native-cuda/data/linear-check/unsplit-candidates.json`.
+
+- `perfaudit-20261107-static-unsplit-r5-B4-down`: 7.962286 us [7.913143,7.995429], canonical 7.125715 us [7.060571,7.149714], 48262/114688 BF16 differences; five CUDA graph device samples, no native serving claim; raw `/workspaces/modelos/jobs/perfaudit-unsplit-matrix-gpu-20261107-r5/native-cuda/data/linear-check/unsplit-candidates.json`.
+
+- `perfaudit-20261107-static-unsplit-r5-B16-output`: 5.649143 us [5.565714,5.716571], canonical 12.116572 us [12.075428,12.228572], 0/458752 BF16 differences; five CUDA graph device samples, no native serving claim; raw `/workspaces/modelos/jobs/perfaudit-unsplit-matrix-gpu-20261107-r5/native-cuda/data/linear-check/unsplit-candidates.json`.
+
+- `perfaudit-20261107-static-unsplit-r5-B16-down`: 8.010286 us [7.936000,8.054857], canonical 17.506285 us [17.498286,17.540572], 0/458752 BF16 differences; five CUDA graph device samples, no native serving claim; raw `/workspaces/modelos/jobs/perfaudit-unsplit-matrix-gpu-20261107-r5/native-cuda/data/linear-check/unsplit-candidates.json`.

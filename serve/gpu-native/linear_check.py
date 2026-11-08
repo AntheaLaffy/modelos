@@ -50,8 +50,8 @@ ROLES = (
     "lora_add_q",
     "lora_add_v",
     "gemm_t64x256_k32",
-    "gemm_fp32_partial",
-    "gemm_fp32_reduce",
+    "gemm_unsplit_output",
+    "gemm_unsplit_down",
     "fi_ragged16",
     "fi_ragged64",
     "fi_ragged128",
@@ -62,8 +62,8 @@ ROLES = (
     "fi_reduce",
     "fi_merge",
 )
-LINEAR_ROLES = {2, *range(15, 28), 30, 31}
-REDUCTION_ROLES = {10, 32}
+LINEAR_ROLES = {2, *range(15, 28), 30, 31, 32}
+REDUCTION_ROLES = {10}
 ROWS = (1, 3, 4, 5, 16, 32, 64, 65, 128, 129, 325, 387, 513, 1024, 2048, 4096, 8192)
 LINEARS = (
     ("qkv", 4096, 1024),

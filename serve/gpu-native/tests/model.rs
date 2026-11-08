@@ -653,3 +653,29 @@ fn training_tape_preserves_x_and_each_reduced_z_before_scratch_reuse() {
     assert_eq!(f.build_with_lora_tape(&[63],Some(&lora),Some(&alias),|_|{staged+=1;Ok(())}),Err(Error::Invalid));
     assert_eq!(staged,0);
 }
+
+#[test]
+fn unsplit_linears_bind_the_measured_static_shape_abi() {
+    for rows in [4,16] {
+        let f=forward(rows,rows,8);let last:Vec<_>=(0..rows).collect();
+        let (mut output,mut down)=(0,0);
+        f.build(&last,|op| {
+            if let Op::Kernel(k)=op {
+                if matches!(k.role,Role::UnsplitOutput|Role::UnsplitDown) {
+                    if k.role==Role::UnsplitOutput {output+=1;} else {down+=1;}
+                    assert_eq!(k.grid,[64,1,1]);assert_eq!(k.block,[128,1,1]);
+                    assert_eq!(k.shared,16384);assert_eq!(k.parameters.len(),48);
+                    assert_eq!(word(k.parameters,24),rows);
+                    assert_eq!(wide(k.parameters,16),f.hidden);
+                    assert!(k.parameters[28..].iter().all(|x|*x==0));
+                }
+            }
+            Ok(())
+        }).unwrap();
+        assert_eq!(output,28);assert_eq!(down,if rows==16 {28} else {0});
+    }
+    let mut m=modelos_gpu_native::unsplit::Matrix {rows:16,inner:3072,
+        input:0x10000000,weight:0x20000000,output:0x30000000};
+    assert!(m.build().is_ok());m.output=m.input;assert!(m.build().is_err());
+    m.output=0x30000000;m.rows=4;assert!(m.build().is_err());
+}
