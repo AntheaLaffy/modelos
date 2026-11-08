@@ -2201,3 +2201,15 @@ without dropping ownership; context completion, CPU input, graph publication,
 MODEL/native/48CPU fences advance on later polls. No new blocking loop or
 acceptance gate. This is the implementation port for the next HTTPprovider,
 not yet exported model key2. Both existing GPU paths preserved.
+
+R17 GPU-r13: actualfirstFlashdecode+retirePASS again (248045->846,
+48layers/1948QMDs/480expertloads/982272000B); stockhealthPASS, host81776640B.
+Suite failed AFTERforward due our result dict duplicate boundary keyword.
+R18 build55+CPU-r12PASS at0655c51c; GPU-r14 PREPARATIONfailure beforeGPU:
+legacycontextdisk was retired by cleanup. Sourcepack actually boots queued
+canonicalImage+ESP and never consumes that olddisk/plan. freeze_context now
+takes sourcepack directly from actualqueue owner, omits unused legacydisk
+andproducer dependency. Result dict now positionalmapping so observation
+boundary overrides packboundary safely. CompletedStep count reported.
+R19 uses existing canonicalbuild55 for actualtwoStep validation and fullsuite;
+no duplicated kernel build or input copies, no new gate.

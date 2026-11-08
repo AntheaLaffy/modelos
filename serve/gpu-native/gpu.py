@@ -54,11 +54,16 @@ def freeze(config, storage):
 
 
 def freeze_context(config, storage):
-    """Pin the paired handoff and a hash-named immutable diagnostic disk."""
+    """Freeze the actual boot inputs selected by this run."""
     path = Path(config["manifest"])
     meta = json.loads(path.read_text())
     if meta.get("format") != "modelos-native-context-replay-v1":
         raise ValueError("Unsupported native context input")
+    if config.get("source_pack") is not None:
+        # This path boots the queued complete Image and its ESP, not the
+        # retired small native-context diagnostic disk or producer plan.
+        return dict(model=meta.get("model"), paired_control=False, control_warm=None,
+                    source_pack=freeze_source_pack(config["source_pack"], storage, meta))
     receipt = Path(meta["producer_receipt"])
     producer = json.loads(receipt.read_text())
     captures = producer.get("captures", [])
@@ -551,16 +556,17 @@ def replay(job, config, oracle_result, cold=False):
                                 for key, value in re.findall(r"(\w+)=([^ ]+)", match[1])} if match else {}
                     result["native_image"] = native_image_summary(log)
                     result["source_pack"] = dict(
-                        **pack,
+                        pack,
                         ple=receipt("ROLE_OFFLOAD_SOURCE_PASS"),
                         experts=receipt("ROLE_OFFLOAD_SOURCE_EXPERT_PASS"),
                         demand=receipt("ROLE_OFFLOAD_DEMAND_EXPERT_PASS"),
                         reference=receipt("ROLE_OFFLOAD_SOURCE_REFERENCE"),
                         ple_reference=receipt("ROLE_OFFLOAD_PLE_REFERENCE"),
                         forward=receipt("ROLE_STRATA_JOINT_FORWARD_PASS"),
+                        completed_forward_steps=log.count("ROLE_STRATA_JOINT_FORWARD_PASS "),
                         retirement_observed="ROLE_STRATA_JOINT_RETIRE_PASS " in log,
                         full_offload_forward="ROLE_STRATA_JOINT_FORWARD_PASS " in log,
-                        boundary="source-pack component and one-token Flash forward observations; not model2 HTTP")
+                        boundary="source-pack component and completed Flash Step observations; not model2 HTTP")
                 inherited = re.search(
                     r"M3_NATIVE_CONTEXT_INHERIT channel=[0-9a-f]+ compute=cec0 copy=cab5 put=0 captured_model_work=0", log)
                 if pack:
