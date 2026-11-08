@@ -2397,3 +2397,22 @@ transportlabel. Compiledclient leavesselectorabsent for thatlegacydefault;
 explicitQwen/Flash selectors stillsent. No inventedthirdModel/perf payload.
 R27build nowadmitted andAOTcompiling latestowner/text; R28 waitsitsCPUthen
 soleGPU-r23 withsharedHTTPscene. R28unit91PASS beforethissmallclientfix.
+
+Current sharedHTTP validation: build61 PASS and final unit91 PASS at518b3989
+(includesallownfunctionalchanges through e470b3cb). Freshunitreceipt:
+/workspaces/core/unit-http-scene-r2/result.json. An attempted rerun into
+existingunit-http-scene-r1 failed at protocol directory creation (not code);
+thatresult.json wasoverwrittenfailed, so citeR2 forfinalunit evidence.
+R27wrapper /workspaces/core/post-joint-forward-r27.{log,exit} nowwaitsCPU-r20.
+R28wrapper /workspaces/core/post-joint-forward-r28.{log,exit}, PID2369743,
+then submitssoleGPU-r23 using /workspaces/core/http-two-model-gpu-r1.json.
+Scene staysinsideexisting sourcepackVM andsharedcompiledgenerator. Wait
+R28exit; inspect many_model_http andnative-context/many-model/* plusparent
+done. Notyetclaim128/128FlashHTTP, warmreset, activationoverlap orM5done.
+
+Next afterthisactualresult: diagnosefirstfailureorrecordcounts/mismatchdata;
+then load-drivenexpertplacement andretained/restoringFlashparkingSteps,
+Q3/Q4 and6/9/11. Defaultdrain/unload stillusesglobaladmitted/done totals
+(textanddefaultcontrolcompatibility), so scopeitbeforeclaimingindependent
+perModelmanagement whileanotherModel hasliveRequests. SixLinuxbranches
+alreadyarchived/removed, donotrepeat. NoadditionalGPUjobqueued.
