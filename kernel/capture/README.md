@@ -47,3 +47,11 @@ same offline provider restores its actual allocation/mapping/channel resources
 without dispatching model work, then requests the largest remaining real RM
 reservation. Its paired alias/token/owner records enter the same compiler and
 consumer. This builds an input producer, never a second serving Image.
+
+Fresh native-channel inputs query the actual instance allocation through
+FIFO_GET_CHANNEL_MEM_INFO, enable the documented RAMIN TEX/GCC replay bits,
+read them back and record the real physical writes, then transfer replayable
+fault ownership before the final snapshot. The channel remains idle. This
+avoids asking RM to map an externally owned VASpace and supplies the existing
+root/mappings intact. Both the flag handoff and actual fault/replay still need
+consumer execution; no fault latency is inferred from a producer result.

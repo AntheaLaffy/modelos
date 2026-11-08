@@ -99,7 +99,8 @@ def build(output, firmware, ptxas, captured=None):
             "serve/hw/m3/" + name
             for name in ("capture.c", "producer-arena.h", "placement.h", "native-context.h")
         ]
-        names.extend(["kernel/capture/config", "kernel/capture/owner-capacity.patch"])
+        names.extend(["kernel/capture/config", "kernel/capture/owner-capacity.patch",
+                      "bootstrap/channel.h", "bootstrap/replay.h"])
         if captured is not None:
             captured = Path(captured).resolve(strict=True)
             names.extend(["bootstrap/captured.h", "serve/kernels/image-restore.h",
@@ -109,8 +110,9 @@ def build(output, firmware, ptxas, captured=None):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(committed(name))
         adapter = snapshot / "serve/hw/m3/producer-input.h"
-        adapter.write_text("" if captured is None else
-                           '#define MODELOS_CAPTURED_PRODUCER 1\n#include "../../../bootstrap/captured.h"\n')
+        adapter.write_text('#include "../../../bootstrap/replay.h"\n' +
+                           ("" if captured is None else
+                            '#define MODELOS_CAPTURED_PRODUCER 1\n#include "../../../bootstrap/captured.h"\n'))
         if captured is not None:
             shutil.copyfile(captured / "state-data.h", snapshot / "serve/kernels/state-data.h")
             result["provenance"]["captured_resources"] = str(captured)

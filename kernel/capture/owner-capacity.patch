@@ -51,6 +51,14 @@
          };
          ret = rm_status("owner-arenas", m3_reserve_owner_arena(&allocator));
          if (ret) goto cleanup;
+@@ -614,6 +637,7 @@
+     if (READ_ONCE(*(u32 *)(c->arena.cpu+USERD_OFF+offsetof(AmpereAControlGPFifo,GPPut)))) {
+         ret = -EBUSY; goto cleanup;
+     }
++    ret = capture_channel_replay(c); if (ret) goto cleanup;
+     context.version = M3_NATIVE_CONTEXT_VERSION;
+     context.client = c->client; context.device = c->device;
+     context.subdevice = c->subdevice; context.vas = c->vaspace;
 --- a/kernel-open/nvidia/build-modelos-test.py
 +++ b/kernel-open/nvidia/build-modelos-test.py
 @@ -1,7 +1,6 @@

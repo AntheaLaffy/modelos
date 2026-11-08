@@ -4,6 +4,7 @@
  * not reused, so their identities and snapshots remain available to analysis.
  */
 #include <linux/modelos_m3.h>
+#include "../../../bootstrap/channel.h"
 #include <linux/memblock.h>
 #include <linux/spinlock.h>
 #include <linux/ktime.h>
@@ -262,4 +263,46 @@ void modelos_m3_snapshot_inputs(void)
   * structure assignments that do not use MEM_WR/portMemCopy. At replay only
   * bytes identical in both producer boots are admitted. No cubin has run. */
  for(u64 pa=start;pa<end;pa+=65536)l2_record(22,pa,__va(pa),min_t(u64,65536,end-pa));
+}
+
+/* The driver source kern_gmmu_gp100/gv100 sets RAMIN replay TEX/GCC bits4/5
+ * in the legacy PDB at0x200 and64subcontext entries at0x2a0+16*i. Use the
+ * actual instance allocation returned by GET_CHANNEL_MEM_INFO, not a physical
+ * address from a previous run. No work has been posted on this idle channel. */
+int modelos_capture_channel_replay(u64 physical,u64 bytes,u32 tier,u32 *roots)
+{
+ if(!roots||tier>1||(physical&4095)||bytes<0x208||physical>~0ULL-bytes)return -EINVAL;
+ if(!tier&&(!modelos_m3_owned(__va(physical))||!modelos_m3_owned(__va(physical+bytes-1))))return -EINVAL;
+ void __iomem *bar=READ_ONCE(audit_bar);
+ if(tier&&!bar)return -ENODEV;
+ *roots=0;
+ unsigned long irq=l2_mmio_enter();
+ u32 saved=tier?readl(bar+0x10fd40):0;
+ int status=0;
+ for(unsigned i=0;i<65;i++){
+  u64 offset=i?0x2a0+16ULL*(i-1):0x200;
+  if(offset+8>bytes)break;
+  u64 pa=physical+offset,old;
+  if(tier){
+   writel(pa>>16,bar+0x10fd40);readl(bar+0x10fd40);
+   old=readl(bar+0x700000+(pa&65535));
+   old|=(u64)readl(bar+0x700004+(pa&65535))<<32;
+  }else old=READ_ONCE(*(u64 *)__va(pa));
+  if(!(old&0x000ffffffffff000ULL)||(old&3)==1)continue;
+  u64 value=old|0x30ULL,observed;
+  if(tier){
+   writel((u32)value,bar+0x700000+(pa&65535));
+   observed=readl(bar+0x700000+(pa&65535));
+   observed|=(u64)readl(bar+0x700004+(pa&65535))<<32;
+  }else{
+   WRITE_ONCE(*(u64 *)__va(pa),value);clflush_cache_range(__va(pa),8);wmb();
+   observed=READ_ONCE(*(u64 *)__va(pa));
+  }
+  if(observed!=value){status=-EIO;break;}
+  l2_record(tier?34:37,pa,&value,sizeof(value));
+  ++*roots;
+ }
+ if(tier){writel(saved,bar+0x10fd40);readl(bar+0x10fd40);}
+ l2_mmio_exit(irq);
+ return status?status:*roots?0:-EOPNOTSUPP;
 }
