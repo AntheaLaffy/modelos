@@ -37,6 +37,7 @@ int mos_role_training_bind(u64 *storage,size_t bytes,const struct mos_object_id 
 int mos_role_training_release(u64 *storage) {abort();}
 static bool retained_training_receipt;
 int mos_native_training_receipt(const u8 *data,size_t bytes) {if(!data && !bytes)return retained_training_receipt?1:0;abort();}
+int mos_native_training_head_gradient(const struct mos_native_head_gradient *head,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
 int mos_native_training_loss_gradient(const struct mos_native_loss_gradient *loss,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
 int mos_native_model_lora_tape_forward(const struct mos_native_forward *f,const struct mos_native_lora *l,const struct mos_native_lora_tape *t,const u32 *rows,size_t count,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
 int mos_native_model_lora_forward(const struct mos_native_forward *f,const struct mos_native_lora *l,const u32 *rows,size_t count,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
@@ -785,16 +786,16 @@ int main(void) {
         assert(source_training_probe(&reloaded)==0);
         assert(!reloaded.training_tape.allocated && !context_objects[id.slot].data);
         /* Reload also retires all fresh loss auxiliary objects on the skip. */
-        struct source_object *aux[]={&reloaded.training_gradient,&reloaded.training_loss_workspace,&reloaded.training_labels};
-        struct mos_object_id backing[3];
-        for(unsigned i=0;i<3;i++) {
+        struct source_object *aux[]={&reloaded.training_gradient,&reloaded.training_loss_workspace,&reloaded.training_labels,&reloaded.training_hidden_gradient};
+        struct mos_object_id backing[4];
+        for(unsigned i=0;i<4;i++) {
             /* This structural fixture allocates only mock RAM Program backing;
              * real Gradient kind/mapping/fences belong to the full GPU gate. */
             assert(!mos_role_ram_alloc(4,128,64,&backing[i]));
             aux[i]->id=backing[i];aux[i]->allocated=true;
         }
         assert(!source_training_probe(&reloaded));
-        for(unsigned i=0;i<3;i++)assert(!aux[i]->allocated && !context_objects[backing[i].slot].data);
+        for(unsigned i=0;i<4;i++)assert(!aux[i]->allocated && !context_objects[backing[i].slot].data);
         retained_training_receipt=false;memset(&reloaded,0,sizeof(reloaded));
     }
 

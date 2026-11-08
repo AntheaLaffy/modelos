@@ -31,3 +31,21 @@ fn loss_rejects_aliases_and_bad_extents_before_staging() {
 fn loss_propagates_sink_failure_without_emitting_consumers() {
     let mut calls=0;assert_eq!(input().build(|_|{calls+=1;Err(Error::Busy)}),Err(Error::Busy));assert_eq!(calls,1);
 }
+
+#[test]
+fn head_uses_current_object_bindings_and_propagates_owner_rejection() {
+    use modelos_gpu_native::loss::HeadGradient;
+    let head = HeadGradient {loss_gradient:0x21000000,head_weight:0x32000000,hidden_gradient:0x43000000};
+    let mut calls=0;
+    head.build(|kernel| {
+        calls+=1;
+        assert_eq!(kernel.role,Role::HeadGradient);
+        assert_eq!((kernel.grid,kernel.block,kernel.shared),([64,1,1],[64,1,1],2048));
+        let values: Vec<u64> = kernel.parameters.chunks_exact(8)
+            .map(|v|u64::from_le_bytes(v.try_into().unwrap())).collect();
+        assert_eq!(values,[head.loss_gradient,head.head_weight,head.hidden_gradient,0,0]);
+        Ok(())
+    }).unwrap();
+    assert_eq!(calls,1);
+    assert_eq!(head.build(|_|Err(Error::Busy)),Err(Error::Busy));
+}
