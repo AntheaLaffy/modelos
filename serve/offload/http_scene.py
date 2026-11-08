@@ -48,6 +48,18 @@ def execute(vm, job, root, scene, qwen_case):
         return process, output
 
     def finish(child, output, count):
+        # A long all-CPU expert prefill produces no network token yet. Retain
+        # actual Instance Step counts so progress and a stalled Op differ.
+        while child.poll() is None:
+            status, stats=control(vm,"GET","/modelos/control/stats")
+            progress=dict(monotonic_ns=time.monotonic_ns(),status=status,
+                          models=stats.get("models",[]),tokens_out=stats.get("tokens_out"))
+            result["last_progress"]=progress
+            with (target/"progress.jsonl").open("a") as stream:
+                stream.write(json.dumps(progress,separators=(",",":"))+"\n")
+            save(target/"progress.json",result)
+            try:child.wait(timeout=5)
+            except subprocess.TimeoutExpired:pass
         code = child.wait()
         if code:
             raise RuntimeError(f"Compiled client exited {code}: {output}")

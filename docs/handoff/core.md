@@ -2438,3 +2438,9 @@ accounting (whichretainsRequests throughterminalnetworkrelease), rather
 thanglobal allModeladmitted/done totals. AnotherModel cancontinueserving
 whiledefaultdrains; serializedtexthelper stillfencedbeforeImage teardown.
 No additionalcontrolgate ortransport. Includednextpostpush CPU/GPUrun.
+
+Flashcontrolstats nowincludes actualregistry liveRequest andcompletedStep
+counters; existing sceneclient samples them every5s whilecompiledclient
+runs, undernative-context/many-model/progress.jsonl. This distinguishes a
+workinglongcoldexpertprefill (nooutputuntil128T1Steps) fromstalledOps, with
+no newdeadline/gate orper-tokenstreamvalidation. IncludedR29 build/run.

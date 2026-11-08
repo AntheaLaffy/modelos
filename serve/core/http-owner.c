@@ -252,7 +252,8 @@ static const char *control_state(u64 state) {
         state < ARRAY_SIZE(names) ? names[state] : "failed";
 }
 static void control_stats(unsigned index, unsigned status) {
-    struct mos_accounting a; u64 m[3], bytes[15];
+    struct mos_accounting a, flash={0}; u64 m[3], bytes[15];
+    if (flash_instance) mos_stats_for(flash_instance,&flash);
     mos_stats(&a); mos_management(m);
     u64 objects = mos_role_object_stats(bytes);
     /* The control connection has no text Op borrowing its body. */
@@ -261,12 +262,12 @@ static void control_stats(unsigned index, unsigned status) {
         "{\"admitted\":%llu,\"queued\":%llu,\"running\":%llu,\"done\":%llu,"
         "\"live\":%llu,\"refused\":%llu,\"cancelled\":%llu,\"tokens_in\":%llu,"
         "\"tokens_out\":%llu,\"admission_open\":%s,\"drained\":%s,"
-        "\"models\":[{\"id\":\"%s\",\"state\":\"%s\"},{\"id\":\"Qwen3.8-Flash-Next\",\"state\":\"%s\",\"instance\":%llu}],\"objects\":%llu,"
+        "\"models\":[{\"id\":\"%s\",\"state\":\"%s\"},{\"id\":\"Qwen3.8-Flash-Next\",\"state\":\"%s\",\"instance\":%llu,\"live\":%llu,\"steps\":%llu}],\"objects\":%llu,"
         "\"object_kinds\":[\"tensor\",\"kv\",\"expert\",\"gradient\",\"program\"],"
         "\"bytes\":{", admitted_total, m[1], m[2], done_total, a.live, refused_total,
         cancellations, tokens_in, tokens_out, drain_requested ? "false" : "true",
         drain_requested && !control_failed && !a.live && text_connection < 0 && !model_loading && !model_placing && !park_requested ? "true" : "false",
-        role_has_gpu ? "Qwen3-0.6B" : "checked-CPU-fixture", control_state(m[0]), flash_failed?"failed":flash_loading?"loading":flash_unload?"quiescing":flash_instance?"ready":"unloaded",flash_instance,objects);
+        role_has_gpu ? "Qwen3-0.6B" : "checked-CPU-fixture", control_state(m[0]), flash_failed?"failed":flash_loading?"loading":flash_unload?"quiescing":flash_instance?"ready":"unloaded",flash_instance,flash.live,flash.steps,objects);
     static const char *const tiers[] = {"ram", "vram", "disk"};
     for (unsigned tier = 0; tier < 3; tier++) {
         n += scnprintf(json+n, BODY_BYTES-n, "%s\"%s\":[", tier ? "," : "", tiers[tier]);
