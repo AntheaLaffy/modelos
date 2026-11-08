@@ -350,3 +350,16 @@ retire those paths after checking queued/running job inputs. A shared image
 lease protects submission publication; cleanup uses nonblocking locks and
 preserves active readers/current disks. Cleanup errors are observations and do
 not fail or delay admission of a build. This is storage cleanup, not a gate.
+
+
+Dependency consolidation now selects `/workspaces/modelos/toolchain` for the
+merged LLVM/WABT/flex/bison tools and `/workspaces/modelos/references/text-reference.json`
+for the text oracle. Retained Strata, llama.cpp/musl and megakernel inputs live
+under `modelos/baselines`; the distinct stock and capture NVIDIA revisions live
+under `modelos/sources`. The suite's unused legacy loader branch was removed;
+ModelOS continues through its one UEFI/NVMe launch path. Migration temporarily
+retains old directories for frozen readers. Their deletion, extra old Linux
+sources/build trees and remaining legacy consumer cleanup are not yet complete.
+The canonical Linux source remains `/workspaces/modelos/sources/linux`; the
+canonical build is `/workspaces/modelos/build`, with at most one current build
+per lane.
