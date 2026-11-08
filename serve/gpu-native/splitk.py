@@ -39,9 +39,9 @@ def reduce_f32(P, Y, ELEMENTS, PARTS: tl.constexpr, BLOCK: tl.constexpr):
     tl.store(Y + index, acc, index < ELEMENTS)
 
 
-@triton.jit(do_not_specialize=["M", "N", "K"],
-            do_not_specialize_on_alignment=["M", "N", "K"])
-def unsplit(X, W, Y, M, N, K, BN: tl.constexpr, BK: tl.constexpr):
+@triton.jit(do_not_specialize=["M"], do_not_specialize_on_alignment=["M"])
+def unsplit(X, W, Y, M, N: tl.constexpr, K: tl.constexpr,
+            BN: tl.constexpr, BK: tl.constexpr):
     # Each output accumulates K in order in one CTA. No rounded partials or
     # cross-CTA sum; only the final destination store converts to BF16.
     column = tl.program_id(0) * BN + tl.arange(0, BN)

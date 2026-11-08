@@ -921,3 +921,11 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-fp32-trial-1024-1-B1`: 9.786398 ms [9.736735,10.149384], five full HTTP/SSE requests; exact streams 5/5; exact; raw `/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/client-done.json`.
 
 - `perfaudit-20261107-restored-fp32-B16-exact`: one cold B16 correctness request 440.827180 ms,16/16 streams and2048/2048 tokens exact; no repeated/warmed timing claim. Unit/build/CPU/dualGPU pass; raw `/workspaces/modelos/jobs/perfaudit-restore-fp32-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-unsplit-r3-B4-output`: fastest runtime-dimension unsplit 16.616000 us [16.573714,16.693714], canonical 12.134857 us [12.080000,12.206857]; 0/114688 BF16 differences, five CUDA graph samples. Slower, not promoted; raw `/workspaces/modelos/jobs/perfaudit-unsplit-matrix-gpu-20261107-r3/native-cuda/data/linear-check/unsplit-candidates.json`.
+
+- `perfaudit-20261107-unsplit-r3-B4-down`: fastest runtime-dimension unsplit 24.368001 us [24.323429,24.460571], canonical 7.101714 us [7.036572,7.149714]; 48262/114688 BF16 differences, five CUDA graph samples. Slower, not promoted; raw `/workspaces/modelos/jobs/perfaudit-unsplit-matrix-gpu-20261107-r3/native-cuda/data/linear-check/unsplit-candidates.json`.
+
+- `perfaudit-20261107-unsplit-r3-B16-output`: fastest runtime-dimension unsplit 16.708571 us [16.694858,16.834286], canonical 12.121143 us [12.086858,12.182857]; 0/458752 BF16 differences, five CUDA graph samples. Slower, not promoted; raw `/workspaces/modelos/jobs/perfaudit-unsplit-matrix-gpu-20261107-r3/native-cuda/data/linear-check/unsplit-candidates.json`.
+
+- `perfaudit-20261107-unsplit-r3-B16-down`: fastest runtime-dimension unsplit 24.504000 us [24.448001,24.533715], canonical 17.496000 us [17.492571,17.529143]; 0/458752 BF16 differences, five CUDA graph samples. Slower, not promoted; raw `/workspaces/modelos/jobs/perfaudit-unsplit-matrix-gpu-20261107-r3/native-cuda/data/linear-check/unsplit-candidates.json`.

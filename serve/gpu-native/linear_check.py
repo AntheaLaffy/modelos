@@ -613,7 +613,7 @@ def matrix_candidates(directory, library, api, functions, output):
 
 
 def unsplit_candidates(directory, library, api, functions, output):
-    """Test unsplit K accumulation and narrower output tiles; no serving change."""
+    """Test fixed-N/K unsplit accumulation; no serving change."""
     import importlib
     import statistics
     import torch
@@ -699,7 +699,7 @@ def unsplit_candidates(directory, library, api, functions, output):
                             finite = finite and bool(torch.isfinite(actual).all().item())
                             maximum = max(maximum,float((actual.float()-expected[i].float()).abs().max().item()))
                         item = dict(kind=name,shape=[m,n,k],parts=1,tile_columns=bn,
-                                    tile_inner=bk,stages=stages,accumulator_dtype="float32",
+                                    tile_inner=bk,stages=stages,static_dimensions=["N","K"],accumulator_dtype="float32",
                                     weight_rotations=count,elements=count*m*n,
                                     mismatches=mismatches,finite=finite,exact_bf16=mismatches==0,
                                     max_absolute_difference=maximum,canonical_device=reference_time,
@@ -819,7 +819,7 @@ def run(config, output):
     del anchor, keep
     result = dict(
         pass_=len(results) == 4 * len(ROWS) + 7 and all(r["mismatches"] == 0 for r in results),
-        precision_candidates=alternatives,
+        unsplit_candidates=alternatives,
         cases=results,
         torch=torch.__version__,
         cuda=torch.version.cuda,
