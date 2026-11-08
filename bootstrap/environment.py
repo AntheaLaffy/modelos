@@ -318,6 +318,7 @@ def main():
     parser.add_argument(
         "--training-model", type=Path, default=paths["models"] / "qwen3-0.6b/hf"
     )
+    parser.add_argument("--captured-input", type=Path, help="Captured resource metadata for the offline GPU input producer")
     parser.add_argument("--firmware-dir", type=Path, help="Local extracted capture firmware root")
     parser.add_argument("--ptxas", type=Path, help="Explicit local SM120 PTX assembler")
     parser.add_argument("--wait", action="store_true", help="Wait for a queued producer check")
@@ -351,9 +352,9 @@ def main():
             from bootstrap.capture import prepare
             from serve.eval.job import submit
 
-            manifest = prepare(args.capture_producer, args.firmware_dir, args.ptxas)
+            manifest = prepare(args.capture_producer, args.firmware_dir, args.ptxas, args.captured_input)
             return submit(Path("auto"), "producer", args.wait, config=manifest)
-        if args.firmware_dir or args.ptxas or args.wait:
+        if args.firmware_dir or args.ptxas or args.wait or args.captured_input:
             raise ValueError("Producer arguments require --capture-producer")
         if (args.nvidia_installer or args.cublas_dir) and not args.gpu:
             raise ValueError("Firmware/cuBLAS preparation requires --gpu")

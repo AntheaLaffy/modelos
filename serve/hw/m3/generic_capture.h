@@ -2,11 +2,27 @@
 /* Producer-only handoff metadata. Never infer free VRAM from BAR aliases. */
 #include <linux/vmalloc.h>
 #include <linux/modelos_m3.h>
+#include "ctrl/ctrl2080/ctrl2080fb.h"
 #include "producer-arena.h"
 static NV_STATUS m3_generic_allocate(void *context, NvHandle parent, NvHandle *out,
                                     unsigned cls, void *params, unsigned bytes)
 {
  return l1_alloc(context, parent, out, cls, params, bytes);
+}
+static NV_STATUS m3_generic_capacity(void *context,u64 *base,u64 *bytes,u64 *total)
+{
+ struct l1_context *c=context;
+ NV2080_CTRL_FB_GET_INFO_V2_PARAMS info={.fbInfoListSize=3};
+ info.fbInfoList[0].index=NV2080_CTRL_FB_INFO_INDEX_LARGEST_FREE_REGION_BASE_KB;
+ info.fbInfoList[1].index=NV2080_CTRL_FB_INFO_INDEX_LARGEST_FREE_REGION_SIZE_KB;
+ info.fbInfoList[2].index=NV2080_CTRL_FB_INFO_INDEX_TOTAL_RAM_SIZE;
+ NV_STATUS status=modelos_rm_control(c->stack,c->client,c->sub,
+  NV2080_CTRL_CMD_FB_GET_INFO_V2,&info,sizeof(info));
+ if(status!=NV_OK)return status;
+ *base=(u64)info.fbInfoList[0].data<<10;
+ *bytes=(u64)info.fbInfoList[1].data<<10;
+ *total=(u64)info.fbInfoList[2].data<<10;
+ return NV_OK;
 }
 static u64 m3_generic_physical(void *p)
 {
@@ -18,7 +34,7 @@ static NV_STATUS m3_generic_capture(struct l1_context *c)
  for(unsigned i=0;i<ARRAY_SIZE(state_resources);i++)
   if(state_resources[i].cls==0xcec0){channel=state_resources[i].parent;break;}
  const struct m3_owner_allocator allocator={c->client,c->device,c->resources[L1_VA].value,
-                                           channel,c,m3_generic_allocate};
+                                           channel,c,m3_generic_allocate,m3_generic_capacity};
  NV_STATUS owner_status=m3_reserve_owner_arena(&allocator);
  if(owner_status!=NV_OK)return owner_status;
  /* CPU aliases can span noncontiguous device or SYS pages. Record runs rather

@@ -442,7 +442,7 @@ static NV_STATUS state_replay_streams(struct l1_context *c,void *source)
  return NV_OK;
 }
 #endif
-static NV_STATUS state_image_restore(struct l1_context *c)
+static NV_STATUS state_restore_allocations(struct l1_context *c)
 {
  static_assert(sizeof(NV_MEMORY_ALLOCATION_PARAMS)==128);
  for(unsigned order=0;order<ARRAY_SIZE(state_allocations);order++){
@@ -484,9 +484,15 @@ static NV_STATUS state_image_restore(struct l1_context *c)
   pr_info("IMAGE_CPU_MAP allocation=%u bytes=%llu cache=%u status=%x\n",i,state_memory[i].bytes,cache,status);
   if(status!=NV_OK){pr_err("IMAGE_CPU_MAP allocation=%u status=%x\n",i,status);return status;}
  }
+ return NV_OK;
+}
+static NV_STATUS state_image_restore(struct l1_context *c)
+{
+ NV_STATUS status=state_restore_allocations(c);
+ if(status!=NV_OK)return status;
  void *source=memremap(0x100000000ULL,STATE_IMAGE_BYTES,MEMREMAP_WB);
  if(!source)return NV_ERR_NO_MEMORY;
- NV_STATUS status=state_copy_snapshot(source,false);
+ status=state_copy_snapshot(source,false);
 #if STATE_HAS_CHANNELS
  if(status==NV_OK)status=state_restore_channels(c);
 #endif

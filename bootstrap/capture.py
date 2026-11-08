@@ -30,7 +30,7 @@ def owner_capacity_source(source, patch):
         subprocess.run(["git", "-C", str(source), "apply", "-R", str(patch)], check=True)
 
 
-def prepare(output, firmware, ptxas):
+def prepare(output, firmware, ptxas, captured=None):
     output = output.resolve()
     if not output.is_relative_to(Path("/workspaces")):
         raise ValueError("Producer artifacts must stay on the local Workspace volume")
@@ -44,10 +44,10 @@ def prepare(output, firmware, ptxas):
         raise ValueError("Invalid producer artifact ownership marker")
     with (output / ".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        return build(output, firmware.resolve(), ptxas.resolve(strict=True))
+        return build(output, firmware.resolve(), ptxas.resolve(strict=True), captured)
 
 
-def build(output, firmware, ptxas):
+def build(output, firmware, ptxas, captured=None):
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
 
     def committed(name):
@@ -100,10 +100,20 @@ def build(output, firmware, ptxas):
             for name in ("capture.c", "producer-arena.h", "placement.h", "native-context.h")
         ]
         names.extend(["kernel/capture/config", "kernel/capture/owner-capacity.patch"])
+        if captured is not None:
+            captured = Path(captured).resolve(strict=True)
+            names.extend(["bootstrap/captured.h", "serve/kernels/image-restore.h",
+                          "serve/hw/m3/generic_capture.h"])
         for name in names:
             target = snapshot / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(committed(name))
+        adapter = snapshot / "serve/hw/m3/producer-input.h"
+        adapter.write_text("" if captured is None else
+                           '#define MODELOS_CAPTURED_PRODUCER 1\n#include "../../../bootstrap/captured.h"\n')
+        if captured is not None:
+            shutil.copyfile(captured / "state-data.h", snapshot / "serve/kernels/state-data.h")
+            result["provenance"]["captured_resources"] = str(captured)
         result["provenance"]["modelos_source_files"] = {
             name: str(snapshot / name) for name in names
         }
@@ -197,10 +207,12 @@ def build(output, firmware, ptxas):
             kernel=str(output / "bzImage"),
         )
         manifest = dict(
-            format="modelos-native-producer-v1",
+            format="modelos-native-producer-v1" if captured is None else "modelos-captured-producer-v1",
             kernel=result["kernel"],
             provenance=result["provenance"],
         )
+        if captured is not None:
+            manifest["payload"] = str(captured / "memory.bin")
         save(output / "producer.json", manifest)
         return output / "producer.json"
     except BaseException as error:

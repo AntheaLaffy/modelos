@@ -40,3 +40,10 @@ A produced pair is input evidence. It still needs replay and consumer gates,
 and does not qualify native Qwen, a device trap/recovery path, or performance.
 The existing pinned control and its rebuild sources remain intact. The full
 clean-repository bootstrap still has other documented missing input groups.
+
+For the shared captured/native serving input, pass `--captured-input DIR`, the
+fixed resource metadata and opaque memory payload selected by the Image. The
+same offline provider restores its actual allocation/mapping/channel resources
+without dispatching model work, then requests the largest remaining real RM
+reservation. Its paired alias/token/owner records enter the same compiler and
+consumer. This builds an input producer, never a second serving Image.
