@@ -25,7 +25,8 @@ def validate_config(config):
     geometry = image["configuration"]
     last_layer = geometry["num_hidden_layers"] - 1
     if mode.get("operation") == "attention":
-        return dict(mode, configuration=geometry, payload=str(image_path.parent / image["payload"]["file"]))
+        return dict(mode, configuration=geometry, image_producer_commit=image["producer_commit"],
+                    payload=str(image_path.parent / image["payload"]["file"]))
     if mode.get("operation") in ("gate_up", "output"):
         name = mode["weight"] if mode["operation"] == "output" else f"model.layers.{last_layer}.mlp.gate_up_proj.weight"
         head = next(t for t in image["layout"]["tensors"] if t["name"] == name)
@@ -54,8 +55,15 @@ def freeze(config, storage):
     if mode.get("operation") in ("final_norm", "post_norm", "silu", "gate_up", "output", "attention"):
         os.link(mode["image"], target / "image.json")
         os.link(mode["payload"], target / Path(mode["payload"]).name)
-        return dict(operation=mode["operation"], image=str(target / "image.json"),
-                    **({"weight": mode["weight"]} if "weight" in mode else {}))
+        frozen = dict(operation=mode["operation"], image=str(target / "image.json"))
+        for name in ("gradient", "inputs", "residual_gradient", "attention_output"):
+            if name in mode:
+                os.link(mode[name], target / (name + ".bf16"))
+                frozen[name] = str(target / (name + ".bf16"))
+        for name in ("weight", "producer_commit", "image_producer_commit"):
+            if name in mode:
+                frozen[name] = mode[name]
+        return frozen
     for key, name in (("gradient", "gradient.bf16"), ("receipt", "receipt.json"),
                       ("qualification", "qualification.json"), ("image", "image.json"),
                       ("payload", Path(mode["payload"]).name)):

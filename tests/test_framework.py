@@ -112,7 +112,7 @@ class FrameworkReview(unittest.TestCase):
                 model_files=[], runtime_files=[], files=["inputs.json"])))
             geometry = dict(num_hidden_layers=1, num_attention_heads=2,
                             num_key_value_heads=1, head_dim=3)
-            (root / "image.json").write_text(json.dumps(dict(configuration=geometry,
+            (root / "image.json").write_text(json.dumps(dict(configuration=geometry, producer_commit="fixture",
                 payload=dict(file="image.bin"))))
             (root / "image.bin").write_bytes(b"immutable image")
             storage = root / "storage"; storage.mkdir()
@@ -122,6 +122,17 @@ class FrameworkReview(unittest.TestCase):
             self.assertEqual(json.loads(Path(frozen["image"]).read_text())["configuration"], geometry)
             self.assertEqual((storage / "training-head/image.bin").read_bytes(), b"immutable image")
             self.assertFalse((storage / "training-head/gradient.bf16").exists())
+            declared = {}
+            for name in ("gradient", "inputs", "attention_output"):
+                path = root / (name + ".bf16")
+                path.write_bytes(name.encode())
+                declared[name] = str(path)
+            storage = root / "external"; storage.mkdir()
+            frozen = freeze(dict(manifest=str(root / "reference.json"), head_backward=dict(
+                operation="attention", image=str(root / "image.json"), producer_commit="fixture", **declared)), storage)
+            for name, path in declared.items():
+                self.assertEqual(Path(frozen[name]).read_bytes(), Path(path).read_bytes())
+            self.assertEqual(frozen["producer_commit"], "fixture")
 
     def test_training_image_preserves_weights_and_all_compiler_programs(self):
         from serve.image.native_image import HEADER, PAGE

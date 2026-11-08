@@ -36,11 +36,15 @@ def attention(qkv, *, query_heads, key_value_heads, head_dim):
     groups = query_heads // key_value_heads
     k = k.repeat_interleave(groups, dim=0)
     v = v.repeat_interleave(groups, dim=0)
-    scores = torch.matmul(q, k.transpose(-1, -2)) * (head_dim ** -0.5)
+    scores = torch.matmul(q.float(), k.float().transpose(-1, -2)) * (head_dim ** -0.5)
     positions = torch.arange(rows, device=qkv.device)
     scores = scores.masked_fill(positions[None, :] > positions[:, None], -float("inf"))
-    probabilities = torch.softmax(scores.float(), dim=-1).to(qkv.dtype)
-    return torch.matmul(probabilities, v).transpose(0, 1).reshape(rows, q_width)
+    # Match the native causal kernel's unnormalized BF16 probability operand
+    # and FP32 accumulator/divisor, rather than a BF16 materialized score.
+    weights = torch.exp(scores - scores.amax(dim=-1, keepdim=True))
+    numerator = torch.matmul(weights.to(qkv.dtype).float(), v.float())
+    output = (numerator / weights.sum(dim=-1, keepdim=True)).to(qkv.dtype)
+    return output.transpose(0, 1).reshape(rows, q_width)
 
 
 def derivative(qkv, upstream, *, query_heads, key_value_heads, head_dim):
@@ -118,6 +122,9 @@ def run(config, output):
             numeric = comparison(actual, expected, TOLERANCE)
         manifest = dict(format="modelos-attention-gradient-compiled-v1",
             producer_commit=source_identity()["commit"], geometry=dimensions,
+            input_producer_commit=source_identity()["commit"] if config.get("after_modelos") else mode["producer_commit"],
+            image_producer_commit=mode["image_producer_commit"],
+            arithmetic="FP32 QK; unnormalized BF16 exponential weights; FP32 PV/divisor; BF16 output",
             input_source={key: mode[key] for key in ("inputs", "gradient", "attention_output")},
             input_shape=[rows, packed_width], output_shape=[rows, packed_width],
             input_dtype="BF16", output_dtype="BF16", comparison=numeric,
