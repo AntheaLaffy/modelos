@@ -112,7 +112,7 @@ class FrameworkReview(unittest.TestCase):
         self.assertTrue(comparison["pass_"])
         self.assertEqual(comparison["failures"], 1)
 
-    def test_training_inventory_correlates_actual_kernel_shapes_and_rejects_empty_trace(self):
+    def test_training_inventory_correlates_shapes_and_preserves_absent_trace(self):
         from serve.training.reference import inventory
 
         trace = dict(
@@ -133,8 +133,7 @@ class FrameworkReview(unittest.TestCase):
         actual = inventory(trace)
         self.assertEqual(actual[0]["operator"], "aten::mm")
         self.assertEqual(actual[0]["input_shapes"], [[64, 8], [8, 1024]])
-        with self.assertRaisesRegex(ValueError, "geometry"):
-            inventory(dict(traceEvents=[]))
+        self.assertEqual(inventory(dict(traceEvents=[])), [])
 
     def test_training_job_freezes_its_worker_recipe_and_queue_adapter(self):
         with tempfile.TemporaryDirectory() as temporary:

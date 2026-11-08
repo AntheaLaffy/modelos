@@ -394,6 +394,7 @@ static void instance_states(void) {
     assert(source_bind_image(a,&image_b)==-EBUSY && a->input==&image_a);
     struct source_image invalid=image_a;invalid.program_count=0;
     assert(source_bind_image(a,&invalid)==-EINVAL && a->input==&image_a);
+    a->weight_file_offset=b->weight_file_offset=4096;
     a->weights.va=0x6900000000;a->weights.bytes=8192;
     b->weights.va=0x7900000000;b->weights.bytes=8192;
     assert(source_tensor(a,"weight")==0x6900000080 && source_tensor(b,"weight")==0x7900000100);
