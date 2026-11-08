@@ -2782,3 +2782,7 @@ noadditionalgate. Currentshortcapacityscene usesactualr33warm2/2 output
 as explicitlylabelled priorModelOSCPU-pathreference (notindependentStrata
 oracle); sourcefixedpath/5825a0ce. Sourceattributioncarriedinreceipt.
 ThispreparesGPUplacement comparisonusingexistingreferencecontract.
+
+Reference scope: warm/afterrestorechangeinputshape/text to2/2, so they
+doNOTinheritinitialFlashcase references/source. Initialcase callerreferences
+arepreserved; shortwarmcases withouttheir ownoracle remainunknown.

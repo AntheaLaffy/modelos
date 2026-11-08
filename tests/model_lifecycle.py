@@ -116,7 +116,8 @@ def execute(vm, job, root, scene, qwen_case):
         first=next(row for row in raw if row["model_id"]==flash["model_id"])
         result["activation_to_first_token_ns"]=int(first["first_token_monotonic_ns"])-started
         # A short second Request uses the same warm Flash Model and fresh reset.
-        warm=dict(flash,case_id="flash-warm-reset",shape="2/2",input_tokens=2,output_tokens=2,text="hello world")
+        warm=dict(flash,case_id="flash-warm-reset",shape="2/2",input_tokens=2,output_tokens=2,text="hello world",references={})
+        warm.pop("reference_source", None)
         child, output=start("flash-warm-reset",[warm]);children.append(child)
         finish(child,output,1)
         if scene.get("cold_park"):
