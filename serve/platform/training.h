@@ -21,16 +21,21 @@ enum mos_training_operand {
     MOS_TRAINING_WEIGHT, MOS_TRAINING_NORM_INPUTS,
     MOS_TRAINING_NORM_GRADIENT, MOS_TRAINING_GATE_UP_GRADIENT,
     MOS_TRAINING_OUTPUT, MOS_TRAINING_PROGRAM_GRADIENT,
-    MOS_TRAINING_FORWARD_QKV, MOS_TRAINING_FORWARD_ATTENTION
+    MOS_TRAINING_FORWARD_QKV, MOS_TRAINING_FORWARD_ATTENTION, MOS_TRAINING_WORKSPACE
 };
 struct mos_training_view {const char *name;u32 source,rows,width;u64 bytes;};
 struct mos_training_program_binding {u32 parameter,source;u64 offset,bytes;const char *role;};
-struct mos_training_program {
-    const char *role,*receipt;
+struct mos_training_launch {
+    const char *role;
     const struct mos_native_model_op *op;
     const struct mos_training_program_binding *bindings;
-    u32 binding_count,rows,width;
-    u64 output_bytes;
+    u32 binding_count;
+};
+struct mos_training_program {
+    const char *role,*receipt;
+    const struct mos_training_launch *launches;
+    u32 launch_count,rows,width;
+    u64 output_bytes,workspace_bytes;
 };
 /* Caller-owned opaque Rust Job storage; role binding asserts size/alignment.
  * Exactly112 weight/moment1/moment2 triples. Serialize on the single owner. */

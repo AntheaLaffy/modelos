@@ -563,6 +563,6 @@ def collect_native_projection(vm, probe, log, *, name, prefix, wire, upstream):
             root / "native-upstream.bf16", shallow=False), producer_commit=source["producer_commit"],
         gradient_objects=1, compute_fenced=True, readback_fenced=True,
         mmu_retired=f"M7_TRAINING_{wire}_GRADIENT_RETIRED" in log,
-        boundary="Actual native attention output projection derivative on current Image weight and native post-norm Gradient. Image-authored program with owner-leased dependencies and separate fenced/retired Gradient. Attention inner backward, full backbone, optimizer and loss curve pending.")
+        boundary=f"Actual native {prefix} derivative from Image-authored launches with owner-leased dependencies and workspace; separate fenced/retired Gradient. Full backbone, optimizer and loss curve pending.")
     (vm.run_dir / f"training-{prefix}-gradient.json").write_text(json.dumps(result, indent=2) + "\n")
     return result

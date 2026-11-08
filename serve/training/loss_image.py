@@ -77,7 +77,7 @@ def prepare(source, compiled, output):
 def prepare_derivative(source, compiled, output, *, description, role):
     evidence = json.loads((Path(compiled) / description).read_text())
     calls = {call["program"]: call for call in evidence["observed_calls"]}
-    roles = {index: role if len(calls) == 1 else f"{role}_{index}" for index in calls}
+    roles = compiler_roles(evidence, role)
     modules = [_compiled_module(compiled, evidence, call, roles[index]) for index, call in calls.items()]
     return _assemble(source, output, modules, {role + "_program":dict(
         compiled=str(compiled), producer_commit=evidence["producer_commit"],
@@ -129,6 +129,12 @@ def program_operands(description, role):
             "norm_weight": ("MOS_TRAINING_WEIGHT", description["norm"]["offset"], None),
             "residual_gradient": ("MOS_TRAINING_OUTPUT", 0, None),
         }, "residual_gradient", "POST_NORM"
+    if role == "attention_backward":
+        return {
+            "qkv": ("MOS_TRAINING_FORWARD_QKV", 0, None),
+            "attention_gradient": ("MOS_TRAINING_PROGRAM_GRADIENT", 0, "attention_output_gradient"),
+            "qkv_gradient": ("MOS_TRAINING_OUTPUT", 0, None),
+        }, "qkv_gradient", "ATTENTION"
     return {"attention_output_gradient": ({
         "hidden_gradient": ("MOS_TRAINING_PROGRAM_GRADIENT", 0, "post_norm_gradient"),
         "output_weight": ("MOS_TRAINING_WEIGHT", description["head"]["offset"], None),
@@ -136,44 +142,66 @@ def program_operands(description, role):
     }, "attention_gradient", "OUTPUT")}[role]
 
 
+def compiler_roles(description, role):
+    indices = list(dict.fromkeys(call["program"] for call in description["observed_calls"]))
+    return {index: role if len(indices) == 1 else f"{role}_{index}" for index in indices}
+
+
 def _program_template(description, role):
-    """Emit an immutable compiler-authored launch; all addresses stay unbound."""
+    """Describe every launch and scratch extent; bind addresses in the owner."""
     import struct
     buffers = description["buffers"]
     operands, output, receipt = program_operands(description, role)
+    workspace = 0
+    for name, buffer in buffers.items():
+        if name.startswith("temporary-"):
+            operands[name] = ("MOS_TRAINING_WORKSPACE", workspace, None)
+            workspace += align(buffer["bytes"])
     symbol = "training_" + role
-    call = description["observed_calls"][0]
-    parameters, bindings = bytearray(), []
+    roles = compiler_roles(description, role)
+    declarations, launches = [], []
     scalar_formats = dict(i32="<i", u32="<I", i64="<q", u64="<Q", f32="<f", f64="<d")
-    for argument in call["parameters"]:
-        if "buffer" in argument:
-            if argument["bytes"] != 8:
-                raise ValueError("CUDA pointer parameter must occupy its eight-byte ABI slot")
-            name = argument["buffer"]
-            source, offset, dependency = operands[name]
-            bindings.append((len(parameters), source, offset + argument["add"], buffers[name]["bytes"],
-                             json.dumps(dependency) if dependency else "NULL"))
-            parameters.extend(bytes(argument["bytes"]))
-        else:
-            kind = next(key for key in argument if key in scalar_formats)
-            parameters.extend(struct.pack(scalar_formats[kind], argument[kind]))
-    c_vector = lambda values: "{" + ",".join(map(str, values)) + "}"
+    vector = lambda values: "{" + ",".join(map(str, values)) + "}"
+    for ordinal, call in enumerate(description["observed_calls"]):
+        name = f"{symbol}_{ordinal}"
+        parameters, bindings = bytearray(), []
+        for argument in call["parameters"]:
+            if "buffer" in argument:
+                if argument["bytes"] != 8:
+                    raise ValueError("CUDA pointer parameter must occupy its eight-byte ABI slot")
+                buffer = argument["buffer"]
+                source, offset, dependency = operands[buffer]
+                bindings.append((len(parameters), source, offset + argument["add"],
+                    buffers[buffer]["bytes"] - argument["add"], json.dumps(dependency) if dependency else "NULL"))
+                parameters.extend(bytes(argument["bytes"]))
+            else:
+                kind = next(key for key in argument if key in scalar_formats)
+                parameters.extend(struct.pack(scalar_formats[kind], argument[kind]))
+        declarations.append("static const struct mos_native_model_op " + name + "_op={.kind=0,.grid=" + vector(call["grid"])
+            + ",.block=" + vector(call["block"]) + ",.shared=" + str(call["dynamic_shared"])
+            + ",.parameter_bytes=" + str(len(parameters)) + ",.parameters=" + vector(parameters) + "};\n"
+            + "static const struct mos_training_program_binding " + name + "_bindings[]={\n"
+            + "".join("{%d,%s,%dULL,%dULL,%s},\n" % binding for binding in bindings) + "};\n")
+        launches.append("{.role=" + json.dumps(roles[call["program"]]) + ",.op=&" + name
+            + "_op,.bindings=" + name + "_bindings,.binding_count=" + str(len(bindings)) + "}")
+    declarations.append("static const struct mos_training_launch " + symbol + "_launches[]={\n"
+                        + ",\n".join(launches) + "};\n")
     shape = buffers[output]["shape"]
-    declaration = ("static const struct mos_native_model_op " + symbol + "_op={.kind=0,.grid=" + c_vector(call["grid"])
-        + ",.block=" + c_vector(call["block"]) + ",.shared=" + str(call["dynamic_shared"])
-        + ",.parameter_bytes=" + str(len(parameters)) + ",.parameters=" + c_vector(parameters) + "};\n"
-        + "static const struct mos_training_program_binding " + symbol + "_bindings[]={\n"
-        + "".join("{%d,%s,%dULL,%dULL,%s},\n" % binding for binding in bindings) + "};\n")
     initializer = ("{.role=" + json.dumps(role) + ",.receipt=" + json.dumps(receipt)
-        + ",.op=&" + symbol + "_op,.bindings=" + symbol + "_bindings"
-        + ",.binding_count=" + str(len(bindings)) + ",.rows=" + str(shape[0])
-        + ",.width=" + str(shape[1]) + ",.output_bytes=" + str(buffers[output]["bytes"]) + "ULL}")
-    return declaration, initializer
+        + ",.launches=" + symbol + "_launches,.launch_count=" + str(len(launches))
+        + ",.rows=" + str(shape[0]) + ",.width=" + str(shape[1])
+        + ",.output_bytes=" + str(buffers[output]["bytes"]) + "ULL,.workspace_bytes=" + str(workspace) + "ULL}")
+    return "".join(declarations), initializer
 
 
 def emit_programs(programs):
     templates = [_program_template(description, role) for role, description in programs]
+    extras = list(dict.fromkeys(kernel for role, description in programs
+        if role not in ("post_norm_gradient", "attention_output_gradient")
+        for kernel in compiler_roles(description, role).values()))
     return ("#define MOS_TRAINING_PROGRAMS " + str(len(templates)) + "U\n"
+        + "#define MOS_TRAINING_EXTRA_ROLES " + str(len(extras)) + "U\n"
+        + "#define MOS_TRAINING_EXTRA_ROLE_NAMES " + ",".join(map(json.dumps, extras)) + "\n"
         + "".join(declaration for declaration, _ in templates)
         + "static const struct mos_training_program training_programs[]={\n"
         + ",\n".join(initializer for _, initializer in templates) + "};\n")

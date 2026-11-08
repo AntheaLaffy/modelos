@@ -12,7 +12,12 @@
 #include "native-image-data.h"
 #include "training-state-data.h"
 #define SOURCE_KERNELS 28U
-#define SOURCE_PROGRAM_ROLES (SOURCE_KERNELS+18U)
+#define SOURCE_BASE_PROGRAM_ROLES (SOURCE_KERNELS+18U)
+#if MOS_TRAINING_EXTRA_ROLES
+#define SOURCE_PROGRAM_ROLES (SOURCE_BASE_PROGRAM_ROLES+MOS_TRAINING_EXTRA_ROLES)
+#else
+#define SOURCE_PROGRAM_ROLES SOURCE_BASE_PROGRAM_ROLES
+#endif
 #define SOURCE_FAULT_ROLE SOURCE_PROGRAM_ROLES
 #define SOURCE_FRAMES 512U
 #define SOURCE_TRAINING_FRAMES 1024U
@@ -130,7 +135,7 @@ struct source_instance {
     struct source_object training_objects[112][3];
     struct source_object training_scratch,training_readback;
     struct source_object training_tape,training_labels,training_gradient,training_loss_workspace,training_hidden_gradient,training_norm_inputs,training_norm_gradient,training_down_gradient,training_silu_gradient,training_gate_up_gradient;
-    struct source_object training_derivatives[SOURCE_PROGRAM_ROLES];
+    struct source_object training_derivatives[SOURCE_PROGRAM_ROLES],training_workspaces[SOURCE_PROGRAM_ROLES];
     struct mos_native_lora_tape tape;
     struct mos_native_lora lora;
     bool training_forward;
@@ -227,7 +232,11 @@ static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm"
     "prefill_qkv_gemm","prefill_output_gemm","prefill_gate_up_gemm","prefill_down_gemm",
     "gemv","gemm_w32_k128","gemm_w32_k64","gemm_w16_stage1","gemm_t64_k32_s6",
     "gemm_t128x64_k64","gemm_t128x64_k32","gemm_t64x128_k64","gemm_t128x256_k32",
-    "lora_add_q","lora_add_v","gemm_t64x256_k32","gemm_unsplit_output","gemm_unsplit_down","loss_partial","loss_reduce","loss_gradient","gemm_unsplit_qkv","gemm_unsplit_gate_up","qkv_norm_rope_store","head_gradient","final_norm_gradient","mlp_down_gradient","silu_gradient","gate_up_gradient","post_norm_gradient","attention_output_gradient"};
+    "lora_add_q","lora_add_v","gemm_t64x256_k32","gemm_unsplit_output","gemm_unsplit_down","loss_partial","loss_reduce","loss_gradient","gemm_unsplit_qkv","gemm_unsplit_gate_up","qkv_norm_rope_store","head_gradient","final_norm_gradient","mlp_down_gradient","silu_gradient","gate_up_gradient","post_norm_gradient","attention_output_gradient"
+#if MOS_TRAINING_EXTRA_ROLES
+    ,MOS_TRAINING_EXTRA_ROLE_NAMES
+#endif
+};
 static_assert(ARRAY_SIZE(source_roles)==SOURCE_PROGRAM_ROLES,"program role table capacity");
 /* Training programs are one optional paired capability of the immutable
  * Image. A partial/duplicate pair fails before acquiring a GPU channel or
@@ -275,6 +284,7 @@ static int source_training_retire_aux(struct source_instance *model) {
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){int rc=source_retire_object(objects[i]);if(rc)return rc;}
     for(unsigned i=0;i<model->input->training_derivative_count;i++) {
         int rc=source_retire_object(&model->training_derivatives[i]);if(rc)return rc;
+        rc=source_retire_object(&model->training_workspaces[i]);if(rc)return rc;
     }
     return 0;
 }
@@ -824,6 +834,9 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
         rc=source_va_add(&total,MOS_TRAINING_TAPE_BYTES);if(rc)return rc;
         for(unsigned i=0;i<model->input->training_derivative_count;i++) {
             rc=source_va_add(&total,model->input->training_derivatives[i].output_bytes);if(rc)return rc;
+            if(model->input->training_derivatives[i].workspace_bytes) {
+                rc=source_va_add(&total,model->input->training_derivatives[i].workspace_bytes);if(rc)return rc;
+            }
         }
         if(model->training_gate_up_program){rc=source_va_add(&total,MOS_TRAINING_HEAD_BYTES);if(rc)return rc;}
         if(model->training_silu_program){rc=source_va_add(&total,MOS_TRAINING_GATE_UP_BYTES);if(rc)return rc;}
@@ -930,6 +943,9 @@ static int source_training_bind(struct source_instance *model) {
         if(in->training_derivative_count>ARRAY_SIZE(model->training_derivatives))return -ENOSPC;
         for(unsigned i=0;i<in->training_derivative_count;i++) {
             rc=source_alloc(model,&model->training_derivatives[i],1,3,in->training_derivatives[i].output_bytes);if(rc)return rc;
+            if(in->training_derivatives[i].workspace_bytes) {
+                rc=source_alloc(model,&model->training_workspaces[i],1,0,in->training_derivatives[i].workspace_bytes);if(rc)return rc;
+            }
         }
         model->tape=(struct mos_native_lora_tape){model->training_tape.va,MOS_TRAINING_TAPE_BYTES,model->training_norm_inputs.va};
         model->lora.partial=model->training_scratch.va;
@@ -1278,7 +1294,10 @@ static int source_unload(struct source_instance *model) {
     rc=source_training_release(model);if(rc)return rc;
     struct source_object *objects[]={&model->image,&model->staging,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weights,&model->move_guard,&model->training_scratch,&model->training_readback,&model->training_tape,&model->training_gradient,&model->training_loss_workspace,&model->training_labels,&model->training_hidden_gradient,&model->training_norm_inputs,&model->training_norm_gradient,&model->training_down_gradient,&model->training_silu_gradient,&model->training_gate_up_gradient};
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_retire_object(objects[i]);if(rc)return rc;}
-    for(unsigned i=0;i<model->input->training_derivative_count;i++){rc=source_retire_object(&model->training_derivatives[i]);if(rc)return rc;}
+    for(unsigned i=0;i<model->input->training_derivative_count;i++) {
+        rc=source_retire_object(&model->training_derivatives[i]);if(rc)return rc;
+        rc=source_retire_object(&model->training_workspaces[i]);if(rc)return rc;
+    }
     for(unsigned i=SOURCE_PROGRAM_ROLES+1;i;i--){rc=source_retire_object(&model->program[i-1].object);if(rc)return rc;}
     rc=source_retire_object(&model->frames);if(rc)return rc;
     rc=source_retire_object(&model->frame_input);if(rc)return rc;
@@ -1376,7 +1395,7 @@ static int source_training_probe(struct source_instance *model) {
     if(model->training_silu_program)pr_info("M7_TRAINING_SILU_GRADIENT_RETIRED programs=1 gradient_objects=1 compute_fenced=1 readback_fenced=1 mmu_fenced=1 full_backward=0 optimizer=0\n");
     if(model->training_gate_up_program)pr_info("M7_TRAINING_GATE_UP_GRADIENT_RETIRED programs=1 gradient_objects=1 compute_fenced=1 readback_fenced=1 mmu_fenced=1 full_backward=0 optimizer=0\n");
     for(unsigned i=0;i<model->input->training_derivative_count;i++)
-        pr_info("M7_TRAINING_%s_GRADIENT_RETIRED programs=1 gradient_objects=1 compute_fenced=1 readback_fenced=1 mmu_fenced=1 full_backward=0 optimizer=0\n",model->input->training_derivatives[i].receipt);
+        pr_info("M7_TRAINING_%s_GRADIENT_RETIRED programs=%u gradient_objects=1 compute_fenced=1 readback_fenced=1 mmu_fenced=1 full_backward=0 optimizer=0\n",model->input->training_derivatives[i].receipt,model->input->training_derivatives[i].launch_count);
     pr_info("M7_TRAINING_ACTIVATIONS_RETIRED layers=28 views=84 model_objects=1 mmu_fenced=1\n");
     pr_info("M7_TRAINING_FORWARD_PASS rows=64 causal_requests=1 projections=56 initial_B_zero=%u compute_fenced=1 backward=0 optimizer=0 reference_step=%u\n",model->input->training_step==0?1U:0U,model->input->training_step);
     return 0;

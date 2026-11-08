@@ -17,7 +17,7 @@ static const char *source_moving_name(unsigned index) {
     return index<5?data[index]:(index-5<SOURCE_PROGRAM_ROLES?source_roles[index-5]:"assertfail");
 }
 /* Bind compiler-authored parameters to this round's leased model objects. */
-static int source_training_program_post(struct source_instance *model,const struct mos_training_program *program,struct source_object *output) {
+static int source_training_launch_post(struct source_instance *model,const struct mos_training_launch *program,struct source_object *output,struct source_object *workspace) {
     struct mos_native_model_op op=*program->op;
     if(op.parameter_bytes>sizeof(op.parameters))return -EINVAL;
     unsigned role=0;
@@ -38,6 +38,14 @@ static int source_training_program_post(struct source_instance *model,const stru
         case MOS_TRAINING_NORM_GRADIENT:object=&model->training_norm_gradient;break;
         case MOS_TRAINING_GATE_UP_GRADIENT:object=&model->training_gate_up_gradient;break;
         case MOS_TRAINING_OUTPUT:object=output;break;
+        case MOS_TRAINING_WORKSPACE:object=workspace;break;
+        case MOS_TRAINING_FORWARD_QKV:
+        case MOS_TRAINING_FORWARD_ATTENTION: {
+            object=&model->scratch;
+            u64 base=binding->source==MOS_TRAINING_FORWARD_QKV?model->forward.qkv:model->forward.attention;
+            if(base<object->va || base-object->va>object->bytes || offset>object->bytes-(base-object->va))return -EINVAL;
+            offset+=base-object->va;break;
+        }
         case MOS_TRAINING_PROGRAM_GRADIENT: {
             unsigned j=0;
             while(j<model->input->training_derivative_count && strcmp(model->input->training_derivatives[j].role,binding->role))j++;
@@ -52,6 +60,13 @@ static int source_training_program_post(struct source_instance *model,const stru
         memcpy(op.parameters+binding->parameter,&address,sizeof(address));
     }
     return source_emit(model,&op);
+}
+static int source_training_program_post(struct source_instance *model,const struct mos_training_program *program,unsigned index) {
+    for(unsigned i=0;i<program->launch_count;i++) {
+        int rc=source_training_launch_post(model,&program->launches[i],&model->training_derivatives[index],&model->training_workspaces[index]);
+        if(rc)return rc;
+    }
+    return 0;
 }
 static int source_compute_post(struct source_instance *model) {
     model->profile_step=model->profiling;
@@ -100,7 +115,7 @@ static int source_compute_post(struct source_instance *model) {
                                         forward.layers[27].gate_up_weight,model->training_gate_up_gradient.va};
                                     rc=mos_native_training_gate_up_gradient(&gate_up,model,source_emit);
                                     for(unsigned i=0;!rc && i<model->input->training_derivative_count;i++)
-                                        rc=source_training_program_post(model,&model->input->training_derivatives[i],&model->training_derivatives[i]);
+                                        rc=source_training_program_post(model,&model->input->training_derivatives[i],i);
                                 }
                             }
                         }

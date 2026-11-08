@@ -269,7 +269,7 @@ def emit(directory, output, forward=None):
         probe["loss_gradient"] = dict(compiled=gradient["compiled"], logits=str(logits),
             producer_commit=evidence["producer_commit"], tolerance=evidence["comparison"]["tolerance"],
             labels_match=evidence["labels"] == probe["labels"])
-    for name in ("head_gradient", "norm_gradient", "down_gradient", "silu_gradient", "gate_up_gradient", "post_norm_gradient", "attention_output_gradient"):
+    for name in ("head_gradient", "norm_gradient", "down_gradient", "silu_gradient", "gate_up_gradient", "post_norm_gradient", "attention_output_gradient", "attention_gradient"):
         if probe and forward.get(name):
             probe[name] = dict(forward[name])
     if probe and forward.get("attention_inputs"):
@@ -299,9 +299,10 @@ def emit(directory, output, forward=None):
         from serve.training.loss_image import emit_programs
         programs = []
         for name, description in (("post_norm_gradient", "post_norm.json"),
-                                  ("attention_output_gradient", "output.json")):
+                                  ("attention_output_gradient", "output.json"),
+                                  ("attention_gradient", "attention.json")):
             if probe.get(name):
-                programs.append((name, json.loads((Path(probe[name]["compiled"]) / description).read_text())))
+                programs.append(("attention_backward" if name == "attention_gradient" else name, json.loads((Path(probe[name]["compiled"]) / description).read_text())))
         if programs:
             with header.open("a") as stream:
                 stream.write(emit_programs(programs))
