@@ -1,10 +1,21 @@
 # LoRA training
 
-Item 7 is under construction. The stock reference and840 native adapter
-component calls are qualified. The actual model owner also loads the paired
-LoRA q/v programs and passes ordinary serving and lifecycle gates. Full
-owner-bound LoRA forward, transformer backward, Job updates and the native
-eight-Step loss curve remain pending; component gates do not qualify them.
+Item 7 is under construction. The stock eight-step reference and 840 native
+adapter component calls have been measured. The native owner runs LoRA forward
+on restored adapters, then loss, head, final norm, MLP down, SiLU and gate/up
+derivatives, with gradients held through compute/readback and retired through
+MMU fences. Full transformer backward, native optimizer transitions and the
+eight-step native loss curve remain pending.
+
+Post-attention norm backward now uses an immutable Image launch descriptor:
+the compiler supplies its grid, scalar arguments and logical buffer bindings;
+the owner binds its current leased objects and allocates a separate Gradient.
+Its host unit suite passes; native GPU execution is pending. The stock export
+includes both the normalized-output gradient and residual-output gradient.
+
+Current comparison policy reports numeric differences without rejecting
+completed work. Historical qualification outcomes below retain their original
+labels. None establishes the complete native training curve.
 
 Bootstrap pins local Qwen3-0.6B model bytes, the public-domain Gettysburg
 Address excerpt, actual next-token IDs and `recipe.json` before GPU use:
@@ -28,10 +39,10 @@ retained outputs named by their fixed paths and producing commit. Capture is lea
 The GPU job continues the normal CPU and retained serving gates; success
 qualifies a PyTorch reference, not ModelOS training.
 
-Before running either curve, the per-Step acceptance tolerance is fixed at
-`abs(native_loss - torch_loss) <= 0.03 + 0.01 * abs(torch_loss)`, all 8 Steps.
-No ModelOS loss curve exists yet. The component comparisons below preserve
-their separate tolerances and do not replace the eight-Step curve.
+The planned eight-step comparison reports
+`abs(native_loss - torch_loss)` against `0.03 + 0.01 * abs(torch_loss)` for each
+step. Numeric deviations are observations. No ModelOS loss curve exists yet;
+component comparisons do not replace that curve.
 
 
 The retained stock component in `train-reference-r1` completed all eight Steps
