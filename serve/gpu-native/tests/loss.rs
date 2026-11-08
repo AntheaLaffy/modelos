@@ -49,3 +49,21 @@ fn head_uses_current_object_bindings_and_propagates_owner_rejection() {
     assert_eq!(calls,1);
     assert_eq!(head.build(|_|Err(Error::Busy)),Err(Error::Busy));
 }
+
+#[test]
+fn final_norm_binds_both_unrounded_sum_inputs_and_actual_head_gradient() {
+    use modelos_gpu_native::loss::FinalNormGradient;
+    let norm=FinalNormGradient {hidden_gradient:0x21000000,inputs:0x32000000,
+        norm_weight:0x43000000,gradient:0x54000000};
+    norm.build(|k| {
+        assert_eq!(k.role,Role::FinalNormGradient);
+        assert_eq!((k.grid,k.block,k.shared),([64,1,1],[256,1,1],32));
+        let values:Vec<u64>=k.parameters[..40].chunks_exact(8)
+            .map(|v|u64::from_le_bytes(v.try_into().unwrap())).collect();
+        assert_eq!(values,[norm.inputs,norm.inputs+131072,norm.hidden_gradient,norm.norm_weight,norm.gradient]);
+        assert_eq!(u32::from_le_bytes(k.parameters[40..44].try_into().unwrap()),64);
+        assert_eq!(u32::from_le_bytes(k.parameters[44..48].try_into().unwrap()),1024);
+        assert!(k.parameters[48..].iter().all(|v|*v==0));Ok(())
+    }).unwrap();
+    assert_eq!(norm.build(|_|Err(Error::Busy)),Err(Error::Busy));
+}

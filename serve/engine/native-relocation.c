@@ -45,6 +45,11 @@ static int source_compute_post(struct source_instance *model) {
                     const struct mos_native_head_gradient head={model->training_gradient.va,
                         forward.head,model->training_hidden_gradient.va};
                     rc=mos_native_training_head_gradient(&head,model,source_emit);
+                    if(!rc && model->training_norm_program) {
+                        const struct mos_native_norm_gradient norm={model->training_hidden_gradient.va,
+                            model->training_norm_inputs.va,forward.final_norm,model->training_norm_gradient.va};
+                        rc=mos_native_training_norm_gradient(&norm,model,source_emit);
+                    }
                 }
             }
         } else rc=mos_native_model_forward(&forward,model->last,model->count,model,source_emit);

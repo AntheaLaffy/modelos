@@ -11,7 +11,7 @@
 #include "native-image-data.h"
 #include "training-state-data.h"
 #define SOURCE_KERNELS 28U
-#define SOURCE_PROGRAM_ROLES (SOURCE_KERNELS+12U)
+#define SOURCE_PROGRAM_ROLES (SOURCE_KERNELS+13U)
 #define SOURCE_FAULT_ROLE SOURCE_PROGRAM_ROLES
 #define SOURCE_FRAMES 512U
 #define SOURCE_TRAINING_FRAMES 1024U
@@ -113,11 +113,11 @@ struct source_compute_cache {
 struct source_instance {
     const struct source_image *input;
     bool live,pending,image_held,image_release_pending,context,step_queued;
-    bool training_programs,training_loss_programs,training_head_program;
+    bool training_programs,training_loss_programs,training_head_program,training_norm_program;
     struct mos_training_job training_job;
     struct source_object training_objects[112][3];
     struct source_object training_scratch,training_readback;
-    struct source_object training_tape,training_labels,training_gradient,training_loss_workspace,training_hidden_gradient,training_norm_inputs;
+    struct source_object training_tape,training_labels,training_gradient,training_loss_workspace,training_hidden_gradient,training_norm_inputs,training_norm_gradient;
     struct mos_native_lora_tape tape;
     struct mos_native_lora lora;
     bool training_forward;
@@ -211,11 +211,11 @@ static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm"
     "prefill_qkv_gemm","prefill_output_gemm","prefill_gate_up_gemm","prefill_down_gemm",
     "gemv","gemm_w32_k128","gemm_w32_k64","gemm_w16_stage1","gemm_t64_k32_s6",
     "gemm_t128x64_k64","gemm_t128x64_k32","gemm_t64x128_k64","gemm_t128x256_k32",
-    "lora_add_q","lora_add_v","gemm_t64x256_k32","gemm_unsplit_output","gemm_unsplit_down","loss_partial","loss_reduce","loss_gradient","gemm_unsplit_qkv","gemm_unsplit_gate_up","qkv_norm_rope_store","head_gradient"};
+    "lora_add_q","lora_add_v","gemm_t64x256_k32","gemm_unsplit_output","gemm_unsplit_down","loss_partial","loss_reduce","loss_gradient","gemm_unsplit_qkv","gemm_unsplit_gate_up","qkv_norm_rope_store","head_gradient","final_norm_gradient"};
 static_assert(MOS_NATIVE_LORA_ADD_Q_ROLE==SOURCE_KERNELS,"LoRA role ABI");
 static_assert(MOS_NATIVE_LORA_ADD_V_ROLE==SOURCE_KERNELS+1,"LoRA role ABI");
 static_assert(MOS_NATIVE_UNSPLIT_OUTPUT_ROLE==31 && MOS_NATIVE_UNSPLIT_DOWN_ROLE==32,"unsplit role ABI");
-static_assert(MOS_NATIVE_UNSPLIT_QKV_ROLE==36 && MOS_NATIVE_UNSPLIT_GATE_UP_ROLE==37 && MOS_NATIVE_QKV_FUSION_ROLE==38 && MOS_NATIVE_HEAD_GRADIENT_ROLE+1==SOURCE_PROGRAM_ROLES,"unsplit qkv/gate role ABI");
+static_assert(MOS_NATIVE_UNSPLIT_QKV_ROLE==36 && MOS_NATIVE_UNSPLIT_GATE_UP_ROLE==37 && MOS_NATIVE_QKV_FUSION_ROLE==38 && MOS_NATIVE_HEAD_GRADIENT_ROLE==39 && MOS_NATIVE_FINAL_NORM_GRADIENT_ROLE+1==SOURCE_PROGRAM_ROLES,"unsplit qkv/gate role ABI");
 /* Training programs are one optional paired capability of the immutable
  * Image. A partial/duplicate pair fails before acquiring a GPU channel or
  * publishing any object. Ordinary serving Images still load28 roles. */
@@ -243,12 +243,13 @@ static int source_loss_programs(const struct source_image *input) {
 }
 static_assert(MOS_NATIVE_LOSS_PARTIAL_ROLE==33 && MOS_NATIVE_LOSS_GRADIENT_ROLE==35,"loss role ABI");
 static u32 source_training_receipt_bytes(const struct source_instance *model) {
+    if(model->training_norm_program)return MOS_TRAINING_FINAL_NORM_RECEIPT_BYTES;
     if(model->training_head_program)return MOS_TRAINING_NORM_RECEIPT_BYTES;
     return model->training_loss_programs?MOS_TRAINING_LOSS_RECEIPT_BYTES:MOS_TRAINING_RECEIPT_BYTES;
 }
 static int source_training_retire_aux(struct source_instance *model) {
     struct source_object *objects[]={&model->training_tape,&model->training_gradient,
-        &model->training_loss_workspace,&model->training_labels,&model->training_hidden_gradient,&model->training_norm_inputs};
+        &model->training_loss_workspace,&model->training_labels,&model->training_hidden_gradient,&model->training_norm_inputs,&model->training_norm_gradient};
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){int rc=source_retire_object(objects[i]);if(rc)return rc;}
     return 0;
 }
@@ -788,6 +789,7 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
         rc=source_va_add(&total,409600);if(rc)return rc;
         rc=source_va_add(&total,source_training_receipt_bytes(model));if(rc)return rc;
         rc=source_va_add(&total,MOS_TRAINING_TAPE_BYTES);if(rc)return rc;
+        if(model->training_norm_program){rc=source_va_add(&total,MOS_TRAINING_HEAD_BYTES);if(rc)return rc;}
         if(model->training_head_program){
             rc=source_va_add(&total,MOS_TRAINING_HEAD_BYTES);if(rc)return rc;
             rc=source_va_add(&total,MOS_TRAINING_NORM_INPUTS_BYTES);if(rc)return rc;
@@ -874,6 +876,9 @@ static int source_training_bind(struct source_instance *model) {
             rc=source_alloc(model,&model->training_hidden_gradient,1,3,MOS_TRAINING_HEAD_BYTES);if(rc)return rc;
             rc=source_alloc(model,&model->training_norm_inputs,1,0,MOS_TRAINING_NORM_INPUTS_BYTES);if(rc)return rc;
         }
+        if(model->training_norm_program) {
+            rc=source_alloc(model,&model->training_norm_gradient,1,3,MOS_TRAINING_HEAD_BYTES);if(rc)return rc;
+        }
         model->tape=(struct mos_native_lora_tape){model->training_tape.va,MOS_TRAINING_TAPE_BYTES,model->training_norm_inputs.va};
         model->lora.partial=model->training_scratch.va;
         model->lora.z=model->lora.partial+131072;model->lora.delta=model->lora.z+16384;
@@ -897,8 +902,10 @@ static int source_load(struct source_instance *model,const struct source_image *
     int rc=source_bind_image(model,input);if(rc)return rc;
     if(model->live)return 0;
     model->training_programs=training;model->training_loss_programs=loss;
-    for(unsigned i=0;loss && i<input->program_count;i++)
+    for(unsigned i=0;loss && i<input->program_count;i++) {
         if(!strcmp(input->programs[i].role,"head_gradient"))model->training_head_program=true;
+        if(!strcmp(input->programs[i].role,"final_norm_gradient"))model->training_norm_program=true;
+    }
     rc=source_image_acquire(model);if(rc)return rc;
     rc=m3_gpu_placement(&model->placement);if(rc)return rc;
     if(model->placement.version!=M3_OWNER_PLACEMENT_VERSION ||
@@ -1212,7 +1219,7 @@ static int source_unload(struct source_instance *model) {
     for(unsigned i=0;i<64;i++)if(model->owners[i])return -EBUSY;
     int rc=source_drop_channel(model);if(rc)return rc;
     rc=source_training_release(model);if(rc)return rc;
-    struct source_object *objects[]={&model->image,&model->staging,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weights,&model->move_guard,&model->training_scratch,&model->training_readback,&model->training_tape,&model->training_gradient,&model->training_loss_workspace,&model->training_labels,&model->training_hidden_gradient,&model->training_norm_inputs};
+    struct source_object *objects[]={&model->image,&model->staging,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weights,&model->move_guard,&model->training_scratch,&model->training_readback,&model->training_tape,&model->training_gradient,&model->training_loss_workspace,&model->training_labels,&model->training_hidden_gradient,&model->training_norm_inputs,&model->training_norm_gradient};
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_retire_object(objects[i]);if(rc)return rc;}
     for(unsigned i=SOURCE_PROGRAM_ROLES+1;i;i--){rc=source_retire_object(&model->program[i-1].object);if(rc)return rc;}
     rc=source_retire_object(&model->frames);if(rc)return rc;
@@ -1259,6 +1266,10 @@ static int source_training_probe(struct source_instance *model) {
         rc=source_copy_sync(model,model->training_norm_inputs.va,
             model->training_readback.va+MOS_TRAINING_HEAD_RECEIPT_BYTES,MOS_TRAINING_NORM_INPUTS_BYTES);if(rc)return rc;
     }
+    if(model->training_norm_program) {
+        rc=source_copy_sync(model,model->training_norm_gradient.va,
+            model->training_readback.va+MOS_TRAINING_NORM_RECEIPT_BYTES,MOS_TRAINING_HEAD_BYTES);if(rc)return rc;
+    }
     rc=source_drop_channel(model);if(rc)return rc;
     rc=source_release(model,&work);if(rc)return rc;
     rc=mos_native_training_receipt(role_va(model->training_readback.physical),source_training_receipt_bytes(model));
@@ -1268,6 +1279,7 @@ static int source_training_probe(struct source_instance *model) {
     rc=source_training_retire_aux(model);if(rc)return rc;
     if(model->training_loss_programs)pr_info("M7_TRAINING_LOSS_GRADIENT_RETIRED programs=3 gradient_objects=1 compute_fenced=1 readback_fenced=1 mmu_fenced=1 full_backward=0 optimizer=0\n");
     if(model->training_head_program)pr_info("M7_TRAINING_HEAD_GRADIENT_RETIRED programs=1 gradient_objects=1 compute_fenced=1 readback_fenced=1 mmu_fenced=1 full_backward=0 optimizer=0\n");
+    if(model->training_norm_program)pr_info("M7_TRAINING_FINAL_NORM_GRADIENT_RETIRED programs=1 gradient_objects=1 compute_fenced=1 readback_fenced=1 mmu_fenced=1 full_backward=0 optimizer=0\n");
     pr_info("M7_TRAINING_ACTIVATIONS_RETIRED layers=28 views=84 model_objects=1 mmu_fenced=1\n");
     pr_info("M7_TRAINING_FORWARD_PASS rows=64 causal_requests=1 projections=56 initial_B_zero=%u compute_fenced=1 backward=0 optimizer=0 reference_step=%u\n",model->input->training_step==0?1U:0U,model->input->training_step);
     return 0;

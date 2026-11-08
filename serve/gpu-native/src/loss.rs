@@ -64,3 +64,28 @@ impl HeadGradient {
             grid: [64,1,1], block: [64,1,1], shared: 2048})
     }
 }
+
+/// Autograd derivative of the actual fused add/RMSNorm forward. The two BF16
+/// pre-fusion inputs survive in a separate Tensor; normalization uses their
+/// FP32 sum before the forward helper's residual store rounds it to BF16.
+#[repr(C)]
+pub struct FinalNormGradient {
+    pub hidden_gradient: u64,
+    pub inputs: u64,
+    pub norm_weight: u64,
+    pub gradient: u64,
+}
+impl FinalNormGradient {
+    pub const BYTES: u64 = 64 * 1024 * 2;
+    pub fn build(&self, mut sink: impl FnMut(Kernel<'_>) -> Result<()>) -> Result<()> {
+        let mut parameters = [0u8; 64];
+        for (i,address) in [self.inputs,self.inputs+Self::BYTES,
+            self.hidden_gradient,self.norm_weight,self.gradient].iter().enumerate() {
+            parameters[i*8..i*8+8].copy_from_slice(&address.to_le_bytes());
+        }
+        parameters[40..44].copy_from_slice(&64u32.to_le_bytes());
+        parameters[44..48].copy_from_slice(&1024u32.to_le_bytes());
+        sink(Kernel {role:Role::FinalNormGradient,parameters:&parameters,
+            grid:[64,1,1],block:[256,1,1],shared:32})
+    }
+}
