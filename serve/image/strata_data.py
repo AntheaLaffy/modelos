@@ -241,6 +241,7 @@ def live_roles(model, aliases):
             roles['commit']['bytes'] < (2+max_t)*4):
         raise ValueError('Live token/position/commit role geometry differs')
     lines = ['#define MOS_STRATA_LIVE_MAX_T %dU' % max_t,
+             '#define MOS_IMAGE_EXPERT_CAPACITY %dU' % (roles['ids']['bytes']//4),
              'static const mos_u64 strata_live_shape[9]={'+','.join('%dULL'%n for n in shape)+'};',
              'enum strata_live_role {']
     lines += ['MOS_STRATA_ROLE_'+name.upper()+',' for name in names]

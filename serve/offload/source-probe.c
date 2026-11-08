@@ -34,15 +34,18 @@ static int offload_source_layers_bind(void)
  if(ARRAY_SIZE(strata_image_formats)!=ARRAY_SIZE(mos_offload_expert_source_keys))return -EINVAL;
  for(unsigned layer=0;layer<ARRAY_SIZE(strata_image_formats);layer++){
   struct mos_expert_layer *binding=offload_layers+layer;struct mos_source_expert_part parts[3];
-  binding->format=&strata_image_formats[layer];binding->experts=512;
+  binding->format=&strata_image_formats[layer];
   for(unsigned role=0;role<3;role++){
    binding->tensors[role]=mos_source_object_find(offload_source,mos_offload_expert_source_keys[layer][role]);
-   if(!binding->tensors[role]||binding->tensors[role]->shape[2]!=512)return -EINVAL;
+   if(!binding->tensors[role])return -ENODATA;
   }
+  u64 experts=binding->tensors[0]->shape[2];
+  if(!experts||experts>~(mos_u32)0)return -EINVAL;
+  binding->experts=experts;
   if(mos_source_expert_parts(binding->tensors,binding->format,0,parts)||
-     mos_source_expert_parts(binding->tensors,binding->format,511,parts))return -EINVAL;
+     mos_source_expert_parts(binding->tensors,binding->format,binding->experts-1,parts))return -EINVAL;
  }
- pr_info("ROLE_OFFLOAD_LAYER_SOURCES_PASS layers=48 experts_each=512 typed_objects=144 model_forward=0\n");
+ pr_info("ROLE_OFFLOAD_LAYER_SOURCES_PASS layers=%u typed_objects=%u model_forward=0\n",(u32)ARRAY_SIZE(offload_layers),(u32)ARRAY_SIZE(offload_layers)*3);
  return 0;
 }
 static int offload_source_expert_ram(void *opaque,mos_u32 allocation,mos_u64 offset,

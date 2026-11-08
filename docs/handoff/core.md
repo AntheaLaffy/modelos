@@ -2645,3 +2645,10 @@ Removeduncalledimplicit-budget engineReserveAPI/native-offload128budget
 branches. Onlybudget-bearingRequestadmission remainsforactualModels; CPU
 suiteoperandhelperprivate, slotboundfromitsactualstorage. NopublicABI
 callerusedremovedentry. No additionaltest/gate introduced.
+
+Providerstorage nowcomesfromactualImageinitial/residency/formatarrays;
+Expertrouteentrycapacity emittedfromactualmappedIDTensorbytes. Removed
+provider48/512/80storagefacts; bindingreadsImageexperts. SourceLayerbinding
+readsexpertaxisfromTensorcatalog andusesactualfirst/lastentryvalidation;
+u32descriptorwidth/typedsourceextentchecksremain. Legacybootprobesother
+literalsanddispatchtop-k/tokenaritystilltoseparate/migrate.

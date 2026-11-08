@@ -20,8 +20,8 @@ struct joint_owner {
  struct mos_strata_instance instance;
  struct mos_data_image *load_data;const void *load_raw;u64 load_raw_bytes,load_ticket;
  u32 load_phase,reset_phase,close_phase;int load_error,reset_error,close_error;u64 reset_ticket,close_ticket;
- struct mos_strata_residency residency[48*512];
- struct mos_expert_entry entries[80];struct mos_expert_layer layers[48];
+ struct mos_strata_residency residency[ARRAY_SIZE(strata_image_initial)];
+ struct mos_expert_entry entries[MOS_IMAGE_EXPERT_CAPACITY];struct mos_expert_layer layers[ARRAY_SIZE(strata_image_formats)];
  struct mos_data_view views[MOS_STRATA_LIVE_ROLES],plans[8],slots;
  struct joint_object arena,frame;
  u64 arena_used,qb,channel_lease,window_lease;
@@ -321,8 +321,8 @@ static int joint_bind_poll(struct joint_owner *o) {
  for(unsigned n=0;n<8;n++)JOINT_CHECK(mos_data_image_view(data,strata_live_plan.arrays[n],strata_live_plan.sizes[n],&o->plans[n]));
  JOINT_CHECK(mos_data_image_view(data,strata_live_residency.va,strata_live_residency.bytes,&o->slots));
  const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
- for(unsigned l=0;l<48;l++) {
-  o->layers[l].format=&image->formats[l];o->layers[l].experts=512;
+ for(unsigned l=0;l<ARRAY_SIZE(o->layers);l++) {
+  o->layers[l].format=&image->formats[l];o->layers[l].experts=image->experts;
   for(unsigned k=0;k<3;k++){o->layers[l].tensors[k]=mos_source_object_find(offload_source,mos_offload_expert_source_keys[l][k]);if(!o->layers[l].tensors[k]){rc=-ENODATA;goto failed;}}
  }
  const struct mos_source_object *ple=mos_source_object_find(offload_source,mos_offload_ple_source_key);if(!ple){rc=-ENODATA;goto failed;}
