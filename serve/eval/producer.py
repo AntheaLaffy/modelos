@@ -161,17 +161,19 @@ def execute(job, config):
         if vendor() == 0xFFFF:
             STOP.write_text("Native producer vendor ffff; last guest " + str(root) + "\n")
         elif result["stage"] == "capture":
-            from serve.eval.health import HealthSetupError, health
+            from serve.eval.health import HealthSetupError, HealthFailure, health
 
             try:
                 result["health"] = health(job)
             except HealthSetupError as setup:
                 result["health_not_run"] = str(setup)
-            except Exception as failure:
+            except HealthFailure as failure:
                 result["health_error"] = repr(failure)
                 STOP.write_text(
                     "Stock CUDA health failed after native producer; last guest " + str(root) + "\n"
                 )
+            except Exception as failure:
+                result["health_error"] = repr(failure)
         raise
     finally:
         save(root / "done.json", result)

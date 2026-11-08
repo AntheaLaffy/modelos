@@ -238,19 +238,21 @@ def execute(job, config):
             # its provenance intact; a prevented launch is no CUDA verdict.
             result["health_not_run"] = "Existing GPU recovery marker: " + str(STOP)
         else:
-            from serve.eval.health import health, HealthSetupError
+            from serve.eval.health import health, HealthSetupError, HealthFailure
 
             try:
                 result["health"] = health(job)
             except (HealthSetupError, SetupError) as setup:
                 result["health_not_run"] = str(setup)
-            except Exception as fault:
+            except HealthFailure as fault:
                 result["health_error"] = repr(fault)
                 STOP.write_text(
                     "Stock CUDA health failed after offload oracle; last guest "
                     + str(root)
                     + "\n"
                 )
+            except Exception as fault:
+                result["health_error"] = repr(fault)
         raise
     finally:
         try:

@@ -103,14 +103,16 @@ def execute(job, config):
         if vendor() == 0xFFFF:
             STOP.write_text("Training reference real vendor ffff: " + str(root) + "\n")
         else:
-            from serve.eval.health import health, HealthSetupError
+            from serve.eval.health import health, HealthSetupError, HealthFailure
             try:
                 result["health"] = health(job)
             except HealthSetupError as setup:
                 result["health_not_run"] = str(setup)
-            except Exception as fault:
+            except HealthFailure as fault:
                 result["health_error"] = repr(fault)
                 STOP.write_text("Stock CUDA health failed after training reference: " + str(root) + "\n")
+            except Exception as fault:
+                result["health_error"] = repr(fault)
         raise
     finally:
         save(root / "done.json", result)
