@@ -643,3 +643,10 @@ head extent transfers from an mmap; inputs are hard-linked under the existing
 queue ownership. No CUDA work runs outside that queue. This preparation is
 unqualified until executed; it adds no native head/backbone backward, optimizer
 transition or eight-Step loss curve.
+
+
+Head preparation r1 stops at an optional wrapper lint: applying Ruff to the
+whole shared framework test file finds18 existing unrelated E702 lines.
+Production training files pass lint; no unit/build/guest ran. The wrapper
+now lints its production sources and runs the full unit suite, keeping the
+shared tests unchanged. Raw: `/workspaces/uefi/training-head-prepare-r1.log`.
