@@ -1276,3 +1276,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261108-common-captured-profile-B64`: 128 steps (1 prefill/127 decode), 128 valid device intervals/0 invalid, device 338375872 ns, unavailable compose remains null; raw `/workspaces/modelos/jobs/perf-pair-1794139224462586228-a/component-captured-B64.json`.
 
 - `perfaudit-20261108-common-counter-cpu-unit`:95 Python tests and canonical CPU-only guest pass at4548b5e2; raw `/workspaces/perfaudit/counters/unit-retirement/result.json` and `/workspaces/modelos/jobs/perfaudit-counters-host-cpu-20261108/done.json`; native GPU acceptance still blocked by shared failed stock-health marker.
+
+- `perfaudit-20261108-fixture-helper-unit-initial`:95 Python tests attempted, one live-role plan-geometry error; no later stage ran. Raw `/workspaces/perfaudit/fixture-tools/unit/result.json`; core correction7f16caa6 is on main; retry pending.
