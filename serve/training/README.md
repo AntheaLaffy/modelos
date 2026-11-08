@@ -50,6 +50,21 @@ zero-padding and nonzero-adapter refusals were removed there. Native read
 bounds for paired Adam storage and the selected forward's token arrays stay.
 Attention/full backbone, native optimizer and eight-step curve remain pending.
 
+Attention inner backward preparation is now queued in
+`attention-prepare-validation-r1`: Image-described final-layer packed QKV
+(after norm/RoPE) and attention output are read back from the leased native
+scratch. The stock grouped causal-attention VJP consumes those values and
+the same job's actual native output-projection Gradient. Query/KV head counts,
+head dimension and row counts come from the Image/input. It reports both
+compiled/eager derivative differences and native/eager forward differences;
+none is an equality gate. No native attention-inner execution is claimed yet.
+The new training Image takes the current serving kernel catalog and keeps
+its existing weights and training programs. Full build/CPU/GPU export is
+pending; latest unit97 passes at2dc7c364. Loss-gradient geometry now comes from
+actual inputs, with fixed physical-offset and duplicate-receipt refusals
+removed. Raw validation and audit results are under `/workspaces/uefi/`.
+
+
 Current comparison policy reports numeric differences without rejecting
 completed work. Historical qualification outcomes below retain their original
 labels. None establishes the complete native training curve.
