@@ -1155,7 +1155,11 @@ static int source_unload(struct source_instance *model) {
  * and all maps still belong to this Instance and retire normally. */
 static int source_training_probe(struct source_instance *model) {
     if(!model->input->training_forward_ids)return 0;
-    int rc=mos_native_training_receipt(NULL,0);if(rc<0)return rc;if(rc)return 0;
+    int rc=mos_native_training_receipt(NULL,0);if(rc<0)return rc;
+    /* Reload allocates the same activation Tensor as initial load. A retained
+     * receipt skips compute, so retire its unused Tensor too before ready;
+     * otherwise reload changes object accounting and parks extra VRAM. */
+    if(rc)return source_retire_object(&model->training_tape);
     if(!model->training_job.bound || model->pending || model->step_queued ||
        !model->training_readback.mapped || !model->training_scratch.mapped || !model->training_tape.mapped)return -EINVAL;
     struct mos_work work={.handle={.slot=0,.generation=1},.request=1,.count=64};

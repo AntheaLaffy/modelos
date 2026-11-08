@@ -35,7 +35,8 @@ static const u32 role_fixture_input[]={10,20,30},role_fixture_output[]={101,102}
 #include "serve/core/engine.c"
 int mos_role_training_bind(u64 *storage,size_t bytes,const struct mos_object_id *ids,size_t count) {abort();}
 int mos_role_training_release(u64 *storage) {abort();}
-int mos_native_training_receipt(const u8 *data,size_t bytes) {if(!data && !bytes)return 0;abort();}
+static bool retained_training_receipt;
+int mos_native_training_receipt(const u8 *data,size_t bytes) {if(!data && !bytes)return retained_training_receipt?1:0;abort();}
 int mos_native_model_lora_tape_forward(const struct mos_native_forward *f,const struct mos_native_lora *l,const struct mos_native_lora_tape *t,const u32 *rows,size_t count,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
 int mos_native_model_lora_forward(const struct mos_native_forward *f,const struct mos_native_lora *l,const u32 *rows,size_t count,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
 static struct source_instance source_model;
@@ -713,6 +714,22 @@ static void kernel_registry_states(void) {
 }
 #endif
 int main(void) {
+    /* A retained diagnostic skips forward on reload, but cannot leave the
+     * fresh activation Tensor behind. Real mapped/MMU retirement is covered
+     * by the unchanged full GPU lifecycle gate. This host case checks backing. */
+    {
+        static struct source_instance reloaded;
+        const u32 ids[64]={0};struct source_image image=source_default_image;
+        image.training_forward_ids=ids;reloaded.input=&image;
+        struct mos_object_id id;
+        assert(mos_role_ram_alloc(4,128,64,&id)==0);
+        reloaded.training_tape.id=id;reloaded.training_tape.allocated=true;
+        retained_training_receipt=true;
+        assert(source_training_probe(&reloaded)==0);
+        assert(!reloaded.training_tape.allocated && !context_objects[id.slot].data);
+        retained_training_receipt=false;memset(&reloaded,0,sizeof(reloaded));
+    }
+
     training_private_capacity();
     /* A half-installed training Image must not start a GPU load. */
     struct mos_native_program_source lora_inputs[3]={

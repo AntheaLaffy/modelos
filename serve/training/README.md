@@ -495,3 +495,16 @@ exists yet. The canonical GPU gate checks all views are finite and every
 unused padded z rank is zero, alongside the unchanged loss and serving gates.
 This replaces no activation with a PyTorch capture and qualifies no gradient,
 full backward/optimizer transition or eight-Step loss curve.
+
+
+Activation r1 passes the build and full CPU suite (Image `322a6808`). The
+GPU framework `c21a5305` verifies both serving paths'33,288 tokens, then fails
+the first reload's object accounting before activation receipt collection.
+The initial forward retires its activation Tensor; the retained-receipt reload
+skip left a fresh unused Tensor allocated. That skip now retires the Tensor
+through the same MMU/backing path before ready. The complete lifecycle gate
+is unchanged, and a focused host check covers the skipped-forward backing.
+Vendor remains0x10de and stock CUDA health passes. No activation finite/padding
+or forward-loss qualification is claimed for this failed run.
+Raw: `/workspaces/modelos/jobs/uefi-training-native-activations-gpu-r1/done.json`
+and `health/health.json`; all receipts/logs retained.
