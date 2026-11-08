@@ -8,7 +8,7 @@ import json,os,resource,shlex,shutil,subprocess,time
 from pathlib import Path
 
 def run(guest,state):
- root=Path('/workspaces/build/perf/root');out=state/'health-runs'/time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())
+ root=Path('/workspaces/modelos/baselines/stock-root');out=state/'health-runs'/time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())
  out.mkdir(parents=True);process=None;ok=False;error=None;command=[]
  python=Path('/workspaces/venvs/perf-sglang/bin/python')
  script=out/'health_check.py'

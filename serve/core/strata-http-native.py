@@ -49,7 +49,7 @@ def frontend(out,host,port):
  from serve.frontend import ChatTemplate
  tokenizer=base/'gateway-tokenizer';tokenizer.mkdir(exist_ok=True)
  disk=Path('/var/tmp/modelos-disk-tier/pack-iq3_s-ed59f920.raw');debugfs=base/'tools/usr/sbin/debugfs'
- env=dict(os.environ,LD_LIBRARY_PATH=str(base/'tools/usr/lib/x86_64-linux-gnu')+':/workspaces/build/perf/root/usr/lib/x86_64-linux-gnu')
+ env=dict(os.environ,LD_LIBRARY_PATH=str(base/'tools/usr/lib/x86_64-linux-gnu')+':/workspaces/modelos/baselines/stock-root/usr/lib/x86_64-linux-gnu')
  for name in ('vocab.json','merges.txt','token_type.json','chat_template.jinja'):
   path=tokenizer/name
   if not path.exists():subprocess.run([str(debugfs),'-R',f'dump /pack/tokenizer/{name} {path}',str(disk)],env=env,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)

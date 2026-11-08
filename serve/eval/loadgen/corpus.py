@@ -12,7 +12,7 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, "/workspaces/serve/loadgen-tools/root/usr/lib/python3/dist-packages")
+sys.path.insert(0, "/workspaces/modelos/tools/host-client/usr/lib/python3/dist-packages")
 os.environ.setdefault("IJSON_BACKEND", "python")
 import ijson
 from tokenizers import Tokenizer

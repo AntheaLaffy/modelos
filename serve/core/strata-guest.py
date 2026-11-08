@@ -87,7 +87,7 @@ def main():
     p.add_argument('--state', type=Path, default=Path('/workspaces/build/core-strata'))
     p.add_argument('--disk', type=Path, default=Path('/workspaces/models/strata-nvfp4/pack-9b70ad3f.raw'))
     p.add_argument('--model-config', type=Path)
-    p.add_argument('--root', type=Path, default=Path('/workspaces/build/perf/root'))
+    p.add_argument('--root', type=Path, default=Path('/workspaces/modelos/baselines/stock-root'))
     p.add_argument('--timeout', type=int, default=900)
     p.add_argument('--mode', choices=('http', 'matrix', 'quality', 'upstream'), default='matrix')
     p.add_argument('--ram-budget', type=float)

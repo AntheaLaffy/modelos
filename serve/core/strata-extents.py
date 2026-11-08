@@ -48,7 +48,7 @@ if __name__ == '__main__':
     assert a.disk.with_name('READY').exists() and a.out.resolve().is_relative_to('/workspaces')
     state = Path('/workspaces/build/core-strata')
     env = dict(os.environ, LD_LIBRARY_PATH=str(state/'tools/usr/lib/x86_64-linux-gnu')+
-               ':/workspaces/build/perf/root/usr/lib/x86_64-linux-gnu')
+               ':/workspaces/modelos/baselines/stock-root/usr/lib/x86_64-linux-gnu')
     debugfs = state/'tools/usr/sbin/debugfs'
 
     def query(command):

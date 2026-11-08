@@ -16,8 +16,8 @@ class HealthSetupError(RuntimeError):
 
 
 BASE = Path("/workspaces/modelos/jobs")
-ROOT = Path("/workspaces/build/perf/root")
-INIT = Path("/workspaces/serve/generic-stock/init-root")
+ROOT = Path("/workspaces/modelos/baselines/stock-root")
+INIT = Path("/workspaces/modelos/baselines/stock-init")
 KERNEL = "/workspaces/modelos/toolchain/boot/vmlinuz-6.12.113+deb13-amd64"
 DISK = "/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw"
 

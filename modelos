@@ -8,6 +8,12 @@ import runpy
 import sys
 
 ROOT = Path(__file__).resolve().parent
+os.environ["PATH"] = ":".join([
+    "/workspaces/modelos/toolchain/usr/bin",
+    "/workspaces/modelos/tools/boot-disk/usr/sbin",
+    "/workspaces/modelos/tools/boot-disk/usr/bin",
+    os.environ.get("PATH", ""),
+])
 os.environ.setdefault("CARGO_HOME", str(Path.home() / ".cargo"))
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("command", choices=["bootstrap", "build", "test", "control"])

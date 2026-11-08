@@ -21,7 +21,7 @@ ROOT = Path('/workspaces/multi')
 REPO = Path(__file__).resolve().parents[2]
 RUN = ROOT / 'criu-activate'
 DISK = Path('/var/tmp/modelos-disk-tier/multi-linux-qwen.raw')
-TOOLS = Path('/workspaces/serve/checkpoint-tools')
+TOOLS = Path('/workspaces/modelos/tools/criu')
 CRIU = TOOLS / 'source/criu/criu'
 PLUGINS = TOOLS / 'root/usr/libexec/criu'
 CHECKPOINT = TOOLS / 'root/usr/bin/cuda-checkpoint'
@@ -198,7 +198,7 @@ def prepare_guest_init(run):
     script = init.read_text()
     import lzma
     for name in ('failover', 'net_failover', 'virtio_net'):
-        original = next(Path('/workspaces/build/perf/root/usr/lib/modules').rglob(name + '.ko.xz'))
+        original = next(Path('/workspaces/modelos/baselines/stock-root/usr/lib/modules').rglob(name + '.ko.xz'))
         (init.parent / (name + '.ko')).write_bytes(lzma.decompress(original.read_bytes()))
     script = script.replace('ip link set lo up', 'ip link set lo up\ninsmod /failover.ko\ninsmod /net_failover.ko\ninsmod /virtio_net.ko\nip addr add 10.0.2.15/24 dev eth0\nip link set eth0 up\nip route add default via 10.0.2.2')
     script = '\n'.join(line for line in script.splitlines() if 'perflocal /sysroot/tmp/modelos-perf' not in line) + '\n'

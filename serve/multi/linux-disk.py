@@ -51,7 +51,7 @@ def prepare(reserve_bytes=512<<20, writable=False, checkpoint=None):
     init=RUN/'init-root'
     if not init.exists():shutil.copytree(ROOT/'init-root',init,symlinks=True,copy_function=os.link)
     modules=[]
-    base=Path('/workspaces/build/perf/root/usr/lib/modules')
+    base=Path('/workspaces/modelos/baselines/stock-root/usr/lib/modules')
     for name in ('virtio_blk','mbcache','jbd2','crc16','crc32c_generic','crc32c_intel','ext4'):
         matches=list(base.rglob(name+'.ko.xz'))
         if matches:

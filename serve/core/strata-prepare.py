@@ -32,7 +32,7 @@ def fetch(entry):
     aria = STATE/'tools/usr/bin/aria2c'
     if aria.exists():
         env = dict(os.environ, HOME=str(STATE/'home'),
-            LD_LIBRARY_PATH=f'{STATE}/tools/usr/lib/x86_64-linux-gnu:/workspaces/build/perf/root/usr/lib/x86_64-linux-gnu')
+            LD_LIBRARY_PATH=f'{STATE}/tools/usr/lib/x86_64-linux-gnu:/workspaces/modelos/baselines/stock-root/usr/lib/x86_64-linux-gnu')
         args = [str(aria), '--no-conf', '--continue=true', '--auto-file-renaming=false',
                 '--file-allocation=none', '--disk-cache=64M', '--max-connection-per-server=8',
                 '--split=8', '--min-split-size=16M', '--max-overall-download-limit=64M',
@@ -85,7 +85,7 @@ def main():
             with DISK.open('xb') as stream:
                 stream.truncate(132<<30)
             env = dict(os.environ,
-                LD_LIBRARY_PATH=f'{STATE}/tools/usr/lib/x86_64-linux-gnu:/workspaces/build/perf/root/usr/lib/x86_64-linux-gnu',
+                LD_LIBRARY_PATH=f'{STATE}/tools/usr/lib/x86_64-linux-gnu:/workspaces/modelos/baselines/stock-root/usr/lib/x86_64-linux-gnu',
                 MKE2FS_CONFIG=str(STATE/'tools/etc/mke2fs.conf'))
             subprocess.run([str(STATE/'tools/usr/sbin/mkfs.ext4'), '-q', '-m', '0', str(DISK)], env=env, check=True)
         ROOT.mkdir(exist_ok=True)

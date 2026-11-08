@@ -185,7 +185,7 @@ def main():
         launcher = load('multi_shared_launcher', 'serve/eval/guest.py')
         payload = ['qemu-system-x86_64', '-kernel', '/workspaces/modelos/toolchain/boot/vmlinuz-6.12.113+deb13-amd64',
                    '-initrd', str(RUN / 'init.cpio.gz'), '-append', 'console=ttyS0 panic=-1 efi=noruntime',
-                   '-virtfs', 'local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on',
+                   '-virtfs', 'local,path=/workspaces/modelos/baselines/stock-root,mount_tag=perfroot,security_model=none,readonly=on',
                    '-virtfs', 'local,path=/workspaces,mount_tag=workspace,security_model=none']
         with launcher.launch(payload, RUN / 'guest', profile='small', timing_disk=DISK, lock_held=True) as vm:
             boot = RUN / 'boot.log'

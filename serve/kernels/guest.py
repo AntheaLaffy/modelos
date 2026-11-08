@@ -89,7 +89,7 @@ exec {venv}/bin/python serve/kernels/experiment.py {a.mode} {run}
          '-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-net','none',
          '-kernel','/boot/vmlinuz-6.12.113+deb13-amd64','-initrd',str(BASE/'init.cpio.gz'),
          '-append','console=ttyS0 panic=-1 efi=noruntime',
-         '-virtfs','local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on',
+         '-virtfs','local,path=/workspaces/modelos/baselines/stock-root,mount_tag=perfroot,security_model=none,readonly=on',
          '-virtfs','local,path=/workspaces,mount_tag=workspace,security_model=none',
          '-virtfs',f'local,path={BASE},mount_tag=perflocal,security_model=none',
          '-drive','if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on',

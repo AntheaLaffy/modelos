@@ -23,7 +23,7 @@ disk=Path('/var/tmp/modelos-disk-tier/pack-9b70ad3f.raw')
 assert disk.with_name('READY').exists()
 with (state/'cpu-build.lock').open('a') as lock:
     fcntl.flock(lock,fcntl.LOCK_EX)
-    env=dict(os.environ,LD_LIBRARY_PATH=str(state/'tools/usr/lib/x86_64-linux-gnu')+':/workspaces/build/perf/root/usr/lib/x86_64-linux-gnu')
+    env=dict(os.environ,LD_LIBRARY_PATH=str(state/'tools/usr/lib/x86_64-linux-gnu')+':/workspaces/modelos/baselines/stock-root/usr/lib/x86_64-linux-gnu')
     debugfs=state/'tools/usr/sbin/debugfs'
     layout=subprocess.check_output([str(debugfs),'-R','cat /pack/native_experts.txt',str(disk)],env=env,stderr=subprocess.DEVNULL,text=True)
     row=next(x for x in layout.splitlines() if x and not x.startswith('#')).split()

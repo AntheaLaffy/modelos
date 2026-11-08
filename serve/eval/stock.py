@@ -10,8 +10,8 @@ import shutil
 import subprocess
 
 
-INIT = Path("/workspaces/serve/generic-stock/init-root")
-MODULES = Path("/workspaces/build/perf/root/usr/lib/modules")
+INIT = Path("/workspaces/modelos/baselines/stock-init")
+MODULES = Path("/workspaces/modelos/baselines/stock-root/usr/lib/modules")
 
 
 def prepare(job):
@@ -22,15 +22,7 @@ def prepare(job):
         (root / (name + ".ko")).write_bytes(
             lzma.decompress(next(MODULES.rglob(name + ".ko.xz")).read_bytes())
         )
-    script = (
-        (root / "init")
-        .read_text()
-        .replace("mkdir -p /sysroot/workspaces/serve/guest-local", "true")
-        .replace(
-            "mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose perflocal /sysroot/workspaces/serve/guest-local || poweroff -f",
-            "true",
-        )
-    )
+    script = (root / "init").read_text()
     script = script.replace(
         "ip link set lo up",
         "ip link set lo up\ninsmod /failover.ko\ninsmod /net_failover.ko\ninsmod /virtio_net.ko\nip addr add 10.0.2.15/24 dev eth0\nip link set eth0 up\nip route add default via 10.0.2.2",
@@ -38,7 +30,7 @@ def prepare(job):
     script = script.replace(
         " NVreg_DynamicPowerManagement=0x00 NVreg_RestrictProfilingToAdminUsers=0", ""
     )
-    script = script.replace("/workspaces/serve/generic-stock/job.sh", str(job / "guest.sh"))
+    script = script.replace("@MODELOS_STOCK_JOB@", str(job / "guest.sh"))
     (root / "init").unlink()
     (root / "init").write_text(script)
     (root / "init").chmod(0o755)
@@ -66,7 +58,7 @@ def payload(job):
         "-append",
         "console=ttyS0 panic=-1 efi=noruntime",
         "-virtfs",
-        "local,path=/workspaces/build/perf/root,mount_tag=perfroot,security_model=none,readonly=on",
+        "local,path=/workspaces/modelos/baselines/stock-root,mount_tag=perfroot,security_model=none,readonly=on",
         "-virtfs",
         "local,path=/workspaces,mount_tag=workspace,security_model=none",
     ]

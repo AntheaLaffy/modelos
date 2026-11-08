@@ -114,7 +114,7 @@ replace('    struct record r = {0x31544c4d, kind, seq, a, b, c, result, error, s
 # The pinned libcuda marshaler copies a scalar header and inline entries into
 # this exact 532-byte envelope. Verify its size, header-copy and ioctl sites;
 # active entries are inline; header padding and inactive tail are not pointers.
-driver=Path('/workspaces/build/perf/root/usr/lib/libcuda.so.615.78.08')
+driver=Path('/workspaces/modelos/baselines/stock-root/usr/lib/libcuda.so.615.78.08')
 with driver.open('rb') as library:
     for offset,expected in (
         (0x4c63fd,'bf14020000418b5b10'),

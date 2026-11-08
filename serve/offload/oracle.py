@@ -47,7 +47,7 @@ def _prepare(output, disk, *, immutable_disk, runtime):
         snapshot_tree(previous, output, immutable=True, existing=True)
     else:
         shutil.copytree(
-            Path("/workspaces/build/perf/root"), output / "root", symlinks=True
+            Path("/workspaces/modelos/baselines/stock-root"), output / "root", symlinks=True
         )
         for path in [
             Path("source"),
