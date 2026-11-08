@@ -109,6 +109,10 @@ def prepare_norm(source, compiled, output):
     return prepare_derivative(source,compiled,output,description="norm.json",role="final_norm_gradient")
 
 
+def prepare_down(source, compiled, output):
+    return prepare_derivative(source,compiled,output,description="down.json",role="mlp_down_gradient")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("source","compiled","output"):

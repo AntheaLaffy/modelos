@@ -1020,6 +1020,9 @@ def collect_training_forward(vm, config):
     if probe.get("norm_gradient"):
         from serve.training.head_backward import collect_native_norm
         result["norm_gradient"] = collect_native_norm(vm,probe,log)
+    if probe.get("down_gradient"):
+        from serve.training.head_backward import collect_native_down
+        result["down_gradient"] = collect_native_down(vm,probe,log)
     if step == 0:
         result.update(native_initial_loss=loss, reference_initial_loss=reference)
     save(vm.run_dir / ("training-initial-forward.json" if step == 0 else "training-restored-forward.json"), result)
