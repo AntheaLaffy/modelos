@@ -66,11 +66,31 @@ static int instance_inputs_poll(void *opaque,mos_u32 layer)
 {
  struct mos_strata_instance *m=opaque;if(m->experts.layer!=layer)return -22;
  int rc=mos_expert_set_poll(&m->experts);if(rc!=1)return rc;
- rc=mos_expert_set_acquire(&m->experts);return rc?rc:1;
+ rc=mos_expert_set_acquire(&m->experts);if(rc)return rc;
+ m->leased_layer=layer;
+ for(mos_u32 n=0;n<(mos_u64)m->rows*m->binding.io.top_k;n++) {
+  mos_u64 key=(mos_u64)layer*m->binding.image->experts+m->binding.io.ids[n];
+  struct mos_selection selected;rc=mos_group_acquire(&m->tier.group,key,&selected);
+  if(rc) {
+   while(m->leased) {
+    key=(mos_u64)layer*m->binding.image->experts+m->binding.io.ids[--m->leased];
+    int released=mos_group_release(&m->tier.group,key,m->tier.residency[key].epoch);if(released)return released;
+   }
+   int released=mos_expert_set_put(&m->experts);return released?released:rc;
+  }
+  m->leased++;
+ }
+ return 1;
 }
 static int instance_inputs_put(void *opaque,mos_u32 layer)
 {
  struct mos_strata_instance *m=opaque;if(m->experts.layer!=layer)return -22;
+ if(m->leased&&m->leased_layer!=layer)return -116;
+ while(m->leased) {
+  mos_u64 key=(mos_u64)layer*m->binding.image->experts+m->binding.io.ids[m->leased-1];
+  int rc=mos_group_release(&m->tier.group,key,m->tier.residency[key].epoch);if(rc)return rc;
+  m->leased--;
+ }
  if(m->experts.borrowed){int rc=mos_expert_set_put(&m->experts);if(rc)return rc;}
  /* The parent/children are fenced. Keep ready Expert objects across
   * layers/Steps; the next routed set may replace unborrowed cold entries. */

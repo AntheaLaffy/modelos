@@ -25,7 +25,7 @@ MEMORY_API int mos_group_select(const struct mos_group *g,mos_mem_u64 key,
   if(r->ram_gpu_va)available|=MOS_VARIANT(MOS_SELECT_PCIE);
  }
  available&=variants;
- if(r->preferred && (available&MOS_VARIANT(r->preferred)))s.variant=(enum mos_select_variant)r->preferred;
+ if(r->preferred && r->preferred<=MOS_SELECT_CPU && (available&MOS_VARIANT(r->preferred)))s.variant=(enum mos_select_variant)r->preferred;
  else if(available&MOS_VARIANT(MOS_SELECT_GPU))s.variant=MOS_SELECT_GPU;
  else if(available&MOS_VARIANT(MOS_SELECT_PCIE))s.variant=MOS_SELECT_PCIE;
  else if(available&MOS_VARIANT(MOS_SELECT_CPU))s.variant=MOS_SELECT_CPU;

@@ -46,7 +46,7 @@ struct mos_strata_instance {
  struct mos_ple_input ple;
  mos_u64 ticket,commit_ticket,position,route_clock;
  int tokens[8],history[2],cpu_error,result;
- mos_u32 rows,commit_phase;
+ mos_u32 rows,commit_phase,leased,leased_layer;
  enum mos_strata_instance_state state;
 };
 /* Only owner progress posts; C++ production setup/staging runs on the existing

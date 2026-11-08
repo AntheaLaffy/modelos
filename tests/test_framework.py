@@ -1202,7 +1202,7 @@ except BlockingIOError:sys.exit(7)
                 "cc", "-std=gnu11", "-O1", "-g", "-Werror", "-fsanitize=address,undefined",
                 "-I", str(repo), str(repo / "serve/offload/instance.c"),
                 str(repo / "serve/offload/window.c"), str(repo / "serve/offload/graph.c"),
-                str(repo / "tests/strata-instance.c"), "-o", str(executable),
+                str(repo / "tests/strata-instance.c"), str(repo / "serve/memory/placement.c"), "-o", str(executable),
             ], check=True)
             subprocess.run([str(executable)], check=True)
 

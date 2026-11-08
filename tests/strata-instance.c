@@ -20,7 +20,9 @@ int mos_native_post(struct mos_native_channel *c,mos_u64 p,mos_u32 n,mos_u32 *r,
 int mos_native_poll(struct mos_native_channel *c,mos_u64 t)
 {assert(c&&t==gpu_ticket);gpu_ticket=0;return 1;}
 int mos_strata_tier_bind(struct mos_strata_tier_instance *t,const struct mos_strata_tier_image *i,struct mos_strata_residency *r,mos_u64 n,void *p,int (*fn)(void *,mos_u32,mos_u64,mos_u64,const void **))
-{assert(n>=(mos_u64)i->layers*i->experts*sizeof(*r));*t=(struct mos_strata_tier_instance){.image=i,.residency=r,.backing=p,.ram=fn};return 0;}
+{assert(n>=(mos_u64)i->layers*i->experts*sizeof(*r));*t=(struct mos_strata_tier_instance){.image=i,.residency=r,.backing=p,.ram=fn};
+ t->group_image=(struct mos_group_image){.rows=i->layers,.members=i->experts,.variants=~0U};
+ return mos_group_bind(&t->group,&t->group_image,r,n,0);}
 int mos_strata_tier_slots(const struct mos_strata_tier_instance *t,int *p,mos_u64 bytes)
 {assert(bytes==48*512*4);for(unsigned n=0;n<t->image->layers*t->image->experts;n++){assert(t->residency[n].slot==-1);p[n]=-1;}return 0;}
 void mos_strata_tier_unbind(struct mos_strata_tier_instance *t){memset(t,0,sizeof(*t));}
@@ -32,6 +34,7 @@ int mos_strata_dispatch_run(struct mos_strata_dispatch *d,mos_u32 layer,const fl
  struct mos_strata_tier_instance *t=(void *)d;const void *blob=NULL;
  assert(t->backing==active&&layer==active->graph.window.served&&x&&ids&&rows==1&&top==active->binding.io.top_k&&out);
  assert(active->experts.borrowed&&cpu_ticket);
+ assert(t->residency[layer*t->image->experts+ids[0]].readers);
  if(!(t->residency[layer*t->image->experts].flags&MOS_STRATA_GPU))
   assert(!t->ram(t->backing,layer*t->image->experts,0,16,&blob)&&blob);
  plan->publish(plan->owner);plan->fetch_complete(plan->owner);computes++;return 0;

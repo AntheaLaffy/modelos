@@ -179,7 +179,9 @@ static int source_move_next(struct source_instance *model) {
         target->gpu_va=tier?o->va:0;target->ram_gpu_va=tier?0:o->va;target->cpu=0;
         int rc=mos_move_begin(&model->move_op,&model->move_item,1);if(rc)return rc;
         rc=mos_role_gpu_move_post(o->map,tier,alias,&ticket);
-        if(rc){mos_move_finish(&model->move_op,rc);return rc;}
+        /* A failed mapping operation can retain an uncertain destination.
+         * Keep the group locked together with ObjectMemory's backings. */
+        if(rc)return rc;
         o->map=ticket;
         model->move_alias=alias;model->move_ticket=ticket;model->move_stage=1;
         model->move_index=i;model->move_tier=tier;
