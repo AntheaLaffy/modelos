@@ -55,6 +55,28 @@ class FrameworkReview(unittest.TestCase):
         self.assertFalse(row['regression'])
         self.assertIsNone(pair(dict(closed=[a, a]), dict(closed=[b]))[0]['b_vs_a_percent'])
 
+    def test_attention_freeze_keeps_image_before_native_operands_exist(self):
+        from serve.training.head_backward import freeze
+        from serve.training.reference import recipe
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "inputs.json").write_text(json.dumps(dict(input_ids=[[1, 2]], labels=[[2, 3]])))
+            (root / "reference.json").write_text(json.dumps(dict(settings=recipe(),
+                model_files=[], runtime_files=[], files=["inputs.json"])))
+            geometry = dict(num_hidden_layers=1, num_attention_heads=2,
+                            num_key_value_heads=1, head_dim=3)
+            (root / "image.json").write_text(json.dumps(dict(configuration=geometry,
+                payload=dict(file="image.bin"))))
+            (root / "image.bin").write_bytes(b"immutable image")
+            storage = root / "storage"; storage.mkdir()
+            frozen = freeze(dict(manifest=str(root / "reference.json"),
+                after_modelos=True, head_backward=dict(operation="attention", image=str(root / "image.json"))), storage)
+            self.assertEqual(frozen["operation"], "attention")
+            self.assertEqual(json.loads(Path(frozen["image"]).read_text())["configuration"], geometry)
+            self.assertEqual((storage / "training-head/image.bin").read_bytes(), b"immutable image")
+            self.assertFalse((storage / "training-head/gradient.bf16").exists())
+
     def test_training_image_preserves_weights_and_all_compiler_programs(self):
         from serve.image.native_image import HEADER, PAGE
         from serve.training.loss_image import prepare_derivative, prepare_program_catalog

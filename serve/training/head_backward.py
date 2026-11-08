@@ -25,7 +25,7 @@ def validate_config(config):
     geometry = image["configuration"]
     last_layer = geometry["num_hidden_layers"] - 1
     if mode.get("operation") == "attention":
-        return dict(mode, configuration=geometry)
+        return dict(mode, configuration=geometry, payload=str(image_path.parent / image["payload"]["file"]))
     if mode.get("operation") in ("gate_up", "output"):
         name = mode["weight"] if mode["operation"] == "output" else f"model.layers.{last_layer}.mlp.gate_up_proj.weight"
         head = next(t for t in image["layout"]["tensors"] if t["name"] == name)
