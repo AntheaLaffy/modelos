@@ -208,9 +208,7 @@ def emit(directory, output, forward=None):
     output = Path(output)
     header = output / "training-state-data.h"
     if directory is None:
-        if probe and forward.get("head_gradient"):
-        probe["head_gradient"] = dict(forward["head_gradient"])
-    header.write_text("#define MOS_TRAINING_PARAMETERS 0U\n#define MOS_TRAINING_FORWARD 0U\n")
+        header.write_text("#define MOS_TRAINING_PARAMETERS 0U\n#define MOS_TRAINING_FORWARD 0U\n")
         return None
     directory = Path(directory).resolve()
     state = json.loads((directory / "state.json").read_text())

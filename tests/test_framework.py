@@ -154,6 +154,8 @@ class FrameworkReview(unittest.TestCase):
             code = "import serve.training.loss_backward as m; print(m.__file__)"
             imported = subprocess.check_output([sys.executable, "-c", code], cwd=root / "source", text=True)
             self.assertEqual(Path(imported.strip()), frozen)
+            frozen_head = root / "source/serve/training/head_backward.py"
+            self.assertEqual(frozen_head.read_bytes(), (job.REPO / "serve/training/head_backward.py").read_bytes())
 
     def test_recorded_guest_command_retains_normalization_with_host_limit_exemption(self):
         from serve.eval.guest import normalize
