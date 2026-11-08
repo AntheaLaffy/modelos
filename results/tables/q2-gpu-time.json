@@ -17642,6 +17642,534 @@
           "splitk"
         ]
       }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-profile-64-1-B1",
+      "table": "q2-gpu-time",
+      "boundary": "One untimed warmed native v7 request, prefill+decode accounting, detailed first-prefill role completion intervals include dependencies/copies and diagnostic releases; not a sample population or pure arithmetic timing.",
+      "date": "2026-11-08T09:19:00.360027+00:00",
+      "commit": "676036379955692ab3fa518247d328563b51963b",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "shape": "64/1",
+        "batch": 1,
+        "implementation_commit": "7cf7009d"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "engine_profile": [
+          7,
+          1845600,
+          1,
+          2447,
+          190870,
+          143209,
+          4643,
+          103991,
+          0,
+          0,
+          313,
+          1210660,
+          66,
+          1,
+          1841504,
+          0
+        ],
+        "owner_ns": [
+          209287,
+          924995,
+          30068,
+          273945,
+          163663,
+          106726,
+          276257,
+          19427,
+          2187566,
+          2482314
+        ],
+        "text_profile": [
+          1,
+          159,
+          65338,
+          1051,
+          5070,
+          59945,
+          1602,
+          4114,
+          1
+        ],
+        "before_engine_profile": [
+          7,
+          1847397,
+          1,
+          1810,
+          171256,
+          126728,
+          3636,
+          103210,
+          0,
+          0,
+          313,
+          1210660,
+          66,
+          1,
+          1844256,
+          0
+        ],
+        "compared_outputs_match": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-profile-512-1-B1",
+      "table": "q2-gpu-time",
+      "boundary": "One untimed warmed native v7 request, prefill+decode accounting, detailed first-prefill role completion intervals include dependencies/copies and diagnostic releases; not a sample population or pure arithmetic timing.",
+      "date": "2026-11-08T09:19:00.360027+00:00",
+      "commit": "676036379955692ab3fa518247d328563b51963b",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "shape": "512/1",
+        "batch": 1,
+        "implementation_commit": "7cf7009d"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "engine_profile": [
+          7,
+          4362708,
+          1,
+          2704,
+          140424,
+          107016,
+          3369,
+          323009,
+          0,
+          0,
+          257,
+          1194532,
+          66,
+          1,
+          4359392,
+          0
+        ],
+        "owner_ns": [
+          653433,
+          918455,
+          87571,
+          819026,
+          545917,
+          340896,
+          1005029,
+          21370,
+          4995573,
+          2561285
+        ],
+        "text_profile": [
+          1,
+          212,
+          404228,
+          1165,
+          94685,
+          382554,
+          2082,
+          18724,
+          1
+        ],
+        "before_engine_profile": [
+          7,
+          4764746,
+          1,
+          2728,
+          135732,
+          102832,
+          3385,
+          350604,
+          0,
+          0,
+          257,
+          1194532,
+          66,
+          1,
+          4762464,
+          0
+        ],
+        "compared_outputs_match": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-profile-1024-1-B1",
+      "table": "q2-gpu-time",
+      "boundary": "One untimed warmed native v7 request, prefill+decode accounting, detailed first-prefill role completion intervals include dependencies/copies and diagnostic releases; not a sample population or pure arithmetic timing.",
+      "date": "2026-11-08T09:19:00.360027+00:00",
+      "commit": "676036379955692ab3fa518247d328563b51963b",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "shape": "1024/1",
+        "batch": 1,
+        "implementation_commit": "7cf7009d"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "engine_profile": [
+          7,
+          8443317,
+          1,
+          3575,
+          126370,
+          92703,
+          3348,
+          667458,
+          0,
+          0,
+          257,
+          1208868,
+          66,
+          1,
+          8440544,
+          0
+        ],
+        "owner_ns": [
+          1334643,
+          989891,
+          183587,
+          1630599,
+          1128722,
+          702085,
+          1845774,
+          20151,
+          9077158,
+          2476972
+        ],
+        "text_profile": [
+          1,
+          185,
+          713272,
+          1212,
+          7819,
+          695579,
+          2266,
+          11756,
+          1
+        ],
+        "before_engine_profile": [
+          7,
+          8442636,
+          1,
+          5123,
+          126380,
+          93042,
+          3354,
+          661597,
+          0,
+          0,
+          257,
+          1208868,
+          66,
+          1,
+          8440640,
+          0
+        ],
+        "compared_outputs_match": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-profile-128-128-B1",
+      "table": "q2-gpu-time",
+      "boundary": "One untimed warmed native v7 request, prefill+decode accounting, detailed first-prefill role completion intervals include dependencies/copies and diagnostic releases; not a sample population or pure arithmetic timing.",
+      "date": "2026-11-08T09:19:00.360027+00:00",
+      "commit": "676036379955692ab3fa518247d328563b51963b",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "shape": "128/128",
+        "batch": 1,
+        "implementation_commit": "7cf7009d"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "engine_profile": [
+          7,
+          178367015,
+          128,
+          198628,
+          594787,
+          326790,
+          417059,
+          15041074,
+          0,
+          0,
+          36635,
+          21061092,
+          1463,
+          128,
+          177978784,
+          0
+        ],
+        "owner_ns": [
+          28925876,
+          5659272,
+          3863242,
+          33292081,
+          23640452,
+          14922752,
+          36130110,
+          266014,
+          172593429,
+          13720003
+        ],
+        "text_profile": [
+          1,
+          208,
+          178758,
+          171,
+          10501,
+          167295,
+          136767,
+          165246,
+          1
+        ],
+        "before_engine_profile": [
+          7,
+          178449216,
+          128,
+          196244,
+          594774,
+          327328,
+          417834,
+          14918286,
+          0,
+          0,
+          36635,
+          21061092,
+          1463,
+          128,
+          178079872,
+          0
+        ],
+        "compared_outputs_match": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-profile-128-128-B16",
+      "table": "q2-gpu-time",
+      "boundary": "One untimed warmed native v7 request, prefill+decode accounting, detailed first-prefill role completion intervals include dependencies/copies and diagnostic releases; not a sample population or pure arithmetic timing.",
+      "date": "2026-11-08T09:19:00.360027+00:00",
+      "commit": "676036379955692ab3fa518247d328563b51963b",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "shape": "128/128",
+        "batch": 16,
+        "implementation_commit": "7cf7009d"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "engine_profile": [
+          7,
+          221759490,
+          128,
+          397588,
+          551859,
+          299833,
+          420402,
+          18255660,
+          0,
+          0,
+          36579,
+          24120896,
+          1224,
+          128,
+          221365184,
+          0
+        ],
+        "owner_ns": [
+          35105812,
+          6696791,
+          4730957,
+          40772751,
+          29190978,
+          23627619,
+          44608430,
+          651779,
+          217115148,
+          15622838
+        ],
+        "text_profile": [
+          1,
+          308,
+          2057592,
+          366,
+          93249,
+          1978753,
+          2078367,
+          2608545,
+          16
+        ],
+        "before_engine_profile": [
+          7,
+          221833584,
+          128,
+          398706,
+          555824,
+          302380,
+          417207,
+          18139143,
+          0,
+          0,
+          36579,
+          24120896,
+          1224,
+          128,
+          221464608,
+          0
+        ],
+        "compared_outputs_match": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-profile-128-128-B64",
+      "table": "q2-gpu-time",
+      "boundary": "One untimed warmed native v7 request, prefill+decode accounting, detailed first-prefill role completion intervals include dependencies/copies and diagnostic releases; not a sample population or pure arithmetic timing.",
+      "date": "2026-11-08T09:19:00.360027+00:00",
+      "commit": "676036379955692ab3fa518247d328563b51963b",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "shape": "128/128",
+        "batch": 64,
+        "implementation_commit": "7cf7009d"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "engine_profile": [
+          7,
+          364903963,
+          128,
+          1063886,
+          521761,
+          322799,
+          420476,
+          30978705,
+          0,
+          0,
+          43691,
+          37669120,
+          1328,
+          128,
+          364498272,
+          0
+        ],
+        "owner_ns": [
+          60720061,
+          10734611,
+          6427905,
+          53224250,
+          36566247,
+          54553229,
+          83763906,
+          1934501,
+          360997943,
+          51086882
+        ],
+        "text_profile": [
+          1,
+          320,
+          7188257,
+          1006,
+          122806,
+          6933906,
+          7307049,
+          8682635,
+          64
+        ],
+        "before_engine_profile": [
+          7,
+          364983142,
+          128,
+          1098643,
+          634288,
+          340184,
+          416153,
+          28590387,
+          0,
+          0,
+          43691,
+          37669120,
+          1328,
+          128,
+          364611808,
+          0
+        ],
+        "compared_outputs_match": true
+      }
     }
   ],
   "notes": [

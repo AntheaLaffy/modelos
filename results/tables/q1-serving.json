@@ -6169,6 +6169,518 @@
         ],
         "qualified": true
       }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-native-128-128-B1",
+      "table": "q1-serving",
+      "boundary": "Complete HTTP/SSE TCP including server text; five upstream samples including first promotion; expected output counts, mismatches observational; prior before/captured sessions retained.",
+      "date": "2026-11-08T09:19:00.360027+00:00",
+      "commit": "676036379955692ab3fa518247d328563b51963b",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "7cf7009d",
+        "image_commit": "3936b1198dea644ab43e0a6023470f766ac3223c",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 1,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          314.56405704375356,
+          179.89376501645893,
+          180.2272269851528,
+          179.89623203175142,
+          180.49721303395927
+        ],
+        "latency_ms_median": 180.2272269851528,
+        "latency_ms_min": 179.89376501645893,
+        "latency_ms_max": 314.56405704375356,
+        "before_latency_ms_median": 185.8711129752919,
+        "before_latency_ms_min": 179.94387197541073,
+        "before_latency_ms_max": 315.2005409938283,
+        "before_delta_percent": -3.036451388166672,
+        "before_ranges_overlap": true,
+        "captured_reference_ms_median": 170.01962001086213,
+        "gap_to_captured_percent": 6.003781783325102,
+        "streams": 5,
+        "complete_streams": 5,
+        "exact_streams": 5,
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-native-128-128-B4",
+      "table": "q1-serving",
+      "boundary": "Complete HTTP/SSE TCP including server text; five upstream samples including first promotion; expected output counts, mismatches observational; prior before/captured sessions retained.",
+      "date": "2026-11-08T09:19:00.360027+00:00",
+      "commit": "676036379955692ab3fa518247d328563b51963b",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "7cf7009d",
+        "image_commit": "3936b1198dea644ab43e0a6023470f766ac3223c",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 4,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          196.7646050034091,
+          196.72578299650922,
+          196.23226602561772,
+          196.20319898240268,
+          196.33960002101958
+        ],
+        "latency_ms_median": 196.33960002101958,
+        "latency_ms_min": 196.20319898240268,
+        "latency_ms_max": 196.7646050034091,
+        "before_latency_ms_median": 196.81171502452344,
+        "before_latency_ms_min": 196.51552796131,
+        "before_latency_ms_max": 197.42294197203591,
+        "before_delta_percent": -0.23988155554918178,
+        "before_ranges_overlap": true,
+        "captured_reference_ms_median": 180.7641309860628,
+        "gap_to_captured_percent": 8.616459996788661,
+        "streams": 20,
+        "complete_streams": 20,
+        "exact_streams": 20,
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-native-128-128-B16",
+      "table": "q1-serving",
+      "boundary": "Complete HTTP/SSE TCP including server text; five upstream samples including first promotion; expected output counts, mismatches observational; prior before/captured sessions retained.",
+      "date": "2026-11-08T09:19:00.360027+00:00",
+      "commit": "676036379955692ab3fa518247d328563b51963b",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "7cf7009d",
+        "image_commit": "3936b1198dea644ab43e0a6023470f766ac3223c",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 16,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          227.6703940005973,
+          225.7619840092957,
+          226.04435903485864,
+          226.05802898760885,
+          225.7503469591029
+        ],
+        "latency_ms_median": 226.04435903485864,
+        "latency_ms_min": 225.7503469591029,
+        "latency_ms_max": 227.6703940005973,
+        "before_latency_ms_median": 226.12949996255338,
+        "before_latency_ms_min": 225.8959980099462,
+        "before_latency_ms_max": 227.05611499259248,
+        "before_delta_percent": -0.03765140227561803,
+        "before_ranges_overlap": true,
+        "captured_reference_ms_median": 207.35760100069456,
+        "gap_to_captured_percent": 9.011850997495618,
+        "streams": 80,
+        "complete_streams": 80,
+        "exact_streams": 80,
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-native-128-128-B32",
+      "table": "q1-serving",
+      "boundary": "Complete HTTP/SSE TCP including server text; five upstream samples including first promotion; expected output counts, mismatches observational; prior before/captured sessions retained.",
+      "date": "2026-11-08T09:19:00.360027+00:00",
+      "commit": "676036379955692ab3fa518247d328563b51963b",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "7cf7009d",
+        "image_commit": "3936b1198dea644ab43e0a6023470f766ac3223c",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 32,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          286.6483890102245,
+          285.49096098868176,
+          285.6042180210352,
+          285.5066719930619,
+          285.53187201032415
+        ],
+        "latency_ms_median": 285.53187201032415,
+        "latency_ms_min": 285.49096098868176,
+        "latency_ms_max": 286.6483890102245,
+        "before_latency_ms_median": 286.2372749950737,
+        "before_latency_ms_min": 285.6217509834096,
+        "before_latency_ms_max": 287.7013699617237,
+        "before_delta_percent": -0.24643994558768423,
+        "before_ranges_overlap": true,
+        "captured_reference_ms_median": 264.46674001635984,
+        "gap_to_captured_percent": 7.9651346678456525,
+        "streams": 160,
+        "complete_streams": 160,
+        "exact_streams": 160,
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-native-128-128-B64",
+      "table": "q1-serving",
+      "boundary": "Complete HTTP/SSE TCP including server text; five upstream samples including first promotion; expected output counts, mismatches observational; prior before/captured sessions retained.",
+      "date": "2026-11-08T09:19:00.360027+00:00",
+      "commit": "676036379955692ab3fa518247d328563b51963b",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "7cf7009d",
+        "image_commit": "3936b1198dea644ab43e0a6023470f766ac3223c",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 64,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          378.8118150550872,
+          377.8980390052311,
+          376.86646200018004,
+          389.5432170247659,
+          377.2883029887453
+        ],
+        "latency_ms_median": 377.8980390052311,
+        "latency_ms_min": 376.86646200018004,
+        "latency_ms_max": 389.5432170247659,
+        "before_latency_ms_median": 378.3848349703476,
+        "before_latency_ms_min": 377.3094280040823,
+        "before_latency_ms_max": 387.51238700933754,
+        "before_delta_percent": -0.12865102407040307,
+        "before_ranges_overlap": true,
+        "captured_reference_ms_median": 352.9937559796963,
+        "gap_to_captured_percent": 7.055162479125343,
+        "streams": 320,
+        "complete_streams": 320,
+        "exact_streams": 320,
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-native-64-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete HTTP/SSE TCP including server text; five upstream samples including first promotion; expected output counts, mismatches observational; prior before/captured sessions retained.",
+      "date": "2026-11-08T09:19:00.360027+00:00",
+      "commit": "676036379955692ab3fa518247d328563b51963b",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "7cf7009d",
+        "image_commit": "3936b1198dea644ab43e0a6023470f766ac3223c",
+        "input_tokens": 64,
+        "output_tokens": 1,
+        "batch": 1,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          2.7860289555974305,
+          2.235262014437467,
+          2.286878996528685,
+          2.279206004459411,
+          2.395595016423613
+        ],
+        "latency_ms_median": 2.286878996528685,
+        "latency_ms_min": 2.235262014437467,
+        "latency_ms_max": 2.7860289555974305,
+        "before_latency_ms_median": 2.3880170192569494,
+        "before_latency_ms_min": 2.252765989396721,
+        "before_latency_ms_max": 3.5396749735809863,
+        "before_delta_percent": -4.2352303988073885,
+        "before_ranges_overlap": true,
+        "captured_reference_ms_median": 2.2799180005677044,
+        "gap_to_captured_percent": 0.3053178210465246,
+        "streams": 5,
+        "complete_streams": 5,
+        "exact_streams": 5,
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-native-512-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete HTTP/SSE TCP including server text; five upstream samples including first promotion; expected output counts, mismatches observational; prior before/captured sessions retained.",
+      "date": "2026-11-08T09:19:00.360027+00:00",
+      "commit": "676036379955692ab3fa518247d328563b51963b",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "7cf7009d",
+        "image_commit": "3936b1198dea644ab43e0a6023470f766ac3223c",
+        "input_tokens": 512,
+        "output_tokens": 1,
+        "batch": 1,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          5.747587012592703,
+          5.201166030019522,
+          5.108202982228249,
+          5.105299002025276,
+          5.186870985198766
+        ],
+        "latency_ms_median": 5.186870985198766,
+        "latency_ms_min": 5.105299002025276,
+        "latency_ms_max": 5.747587012592703,
+        "before_latency_ms_median": 5.740411987062544,
+        "before_latency_ms_min": 5.558671022299677,
+        "before_latency_ms_max": 6.145848019514233,
+        "before_delta_percent": -9.642879345791222,
+        "before_ranges_overlap": true,
+        "captured_reference_ms_median": 5.031843000324443,
+        "gap_to_captured_percent": 3.08093843278352,
+        "streams": 5,
+        "complete_streams": 5,
+        "exact_streams": 5,
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-gateup512-native-1024-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete HTTP/SSE TCP including server text; five upstream samples including first promotion; expected output counts, mismatches observational; prior before/captured sessions retained.",
+      "date": "2026-11-08T09:19:00.360027+00:00",
+      "commit": "676036379955692ab3fa518247d328563b51963b",
+      "configuration": {
+        "diagnostic": true,
+        "gpu_path": "native",
+        "implementation_commit": "7cf7009d",
+        "image_commit": "3936b1198dea644ab43e0a6023470f766ac3223c",
+        "input_tokens": 1024,
+        "output_tokens": 1,
+        "batch": 1,
+        "model": "Qwen3-0.6B BF16",
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-gateup512-pair-perf-20261108-r2/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-quiet-step-pair-perf-20261108-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "latency_ms_samples": [
+          10.202441015280783,
+          9.692788997199386,
+          9.607293002773076,
+          9.809169976506382,
+          9.753677004482597
+        ],
+        "latency_ms_median": 9.753677004482597,
+        "latency_ms_min": 9.607293002773076,
+        "latency_ms_max": 10.202441015280783,
+        "before_latency_ms_median": 9.9444369552657,
+        "before_latency_ms_min": 9.503344015683979,
+        "before_latency_ms_max": 10.230100015178323,
+        "before_delta_percent": -1.9182579329651617,
+        "before_ranges_overlap": true,
+        "captured_reference_ms_median": 9.104855998884887,
+        "gap_to_captured_percent": 7.1260984871938104,
+        "streams": 5,
+        "complete_streams": 5,
+        "exact_streams": 5,
+        "token_mismatch_rate_per_repeat": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "qualified": true
+      }
     }
   ],
   "notes": [
