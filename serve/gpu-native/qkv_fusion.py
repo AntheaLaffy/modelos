@@ -16,11 +16,19 @@ class Helper(c.Structure):
                 ("epsilon_bits",c.c_uint32),("reserved",c.c_uint32)]
 
 
-def compile_kernel(output, fmad):
+def compile_kernel(output, fmad, fast_math=False, stage="full"):
     import torch
     base = Path(torch.__file__).resolve().parent.parent / "nvidia/cu13"
     rtc = c.CDLL(str(base / "lib/libnvrtc.so.13"))
     source = Path(__file__).with_suffix(".cu").read_bytes()
+    if stage == "norm":
+        # Diagnostic cut immediately after the retained BF16 norm boundary.
+        source = source.replace(b"    int64_t position=positions[token],slot=slots[token];", b"""
+#pragma unroll
+    for(unsigned i=0;i<8;i++) x.values[i]=__float2bfloat16_rn(normalized[i]);
+    *reinterpret_cast<uint4 *>(input)=x.words;
+    return;
+    int64_t position=positions[token],slot=slots[token];""")
     program = c.c_void_p()
     rtc.nvrtcCreateProgram.argtypes = [c.POINTER(c.c_void_p),c.c_char_p,c.c_char_p,c.c_int,c.c_void_p,c.c_void_p]
     rc = rtc.nvrtcCreateProgram(c.byref(program),source,b"qkv_fusion.cu",0,None,None)
@@ -29,6 +37,7 @@ def compile_kernel(output, fmad):
         options = [b"--std=c++17",b"--gpu-architecture=sm_120",
                    ("--fmad="+str(fmad).lower()).encode(),
                    ("--include-path="+str(base / "include")).encode()]
+        if fast_math: options.append(b"--use_fast_math")
         argv = (c.c_char_p*len(options))(*options)
         rtc.nvrtcCompileProgram.argtypes = [c.c_void_p,c.c_int,c.POINTER(c.c_char_p)]
         rc = rtc.nvrtcCompileProgram(program,len(options),argv)
@@ -36,7 +45,7 @@ def compile_kernel(output, fmad):
         rtc.nvrtcGetProgramLogSize(program,c.byref(size))
         log = c.create_string_buffer(size.value)
         rtc.nvrtcGetProgramLog(program,log)
-        tag = "fmad" if fmad else "no-fmad"
+        tag = ("fmad" if fmad else "no-fmad") + ("-fast-math" if fast_math else "") + ("-norm" if stage == "norm" else "")
         (output / (tag+"-compile.log")).write_bytes(log.value)
         if rc: raise RuntimeError(f"NVRTC {rc}: {log.value.decode()}")
         rtc.nvrtcGetCUBINSize(program,c.byref(size))
@@ -59,8 +68,10 @@ def run(directory, library, api, functions, output):
     driver = c.CDLL("libcuda.so.1")
     modules, keep = [], []
     compiled = []
-    for fmad in (True,False):
-        path = compile_kernel(root,fmad)
+    for fmad,fast_math,stage in ((True,False,"full"),(False,False,"full"),
+                                (True,True,"full"),(True,False,"norm"),
+                                (False,False,"norm"),(True,True,"norm")):
+        path = compile_kernel(root,fmad,fast_math,stage)
         binary = c.create_string_buffer(path.read_bytes())
         module, function = c.c_void_p(), c.c_void_p()
         api("cuModuleLoadData",[c.POINTER(c.c_void_p),c.c_void_p],c.byref(module),binary)
@@ -70,7 +81,7 @@ def run(directory, library, api, functions, output):
         if ranges != expected: raise ValueError(f"Unexpected fused source ABI {ranges}")
         compiled.append((function,dict(file=str(path),entry="qkv_norm_rope_store",
             bytes=path.stat().st_size,parameters=ranges,registers=registers,
-            static_shared=shared,dynamic_shared=0,block=[128,1,1],fmad=fmad,handle_api=handle_api)))
+            static_shared=shared,dynamic_shared=0,block=[128,1,1],fmad=fmad,fast_math=fast_math,stage=stage,handle_api=handle_api)))
         modules.append(module);keep.append(binary)
     build = library.modelos_fixture_helper
     build.argtypes = [c.POINTER(Helper),c.c_void_p,linear.CALLBACK]
@@ -115,14 +126,19 @@ def run(directory, library, api, functions, output):
         ops=[original_ops(m,reference[i].data_ptr(),qw[i].data_ptr(),kw[i].data_ptr(),
               rope.data_ptr(),positions.data_ptr(),slots.data_ptr(),rk[i].data_ptr(),rv[i].data_ptr(),limit)
              for i in range(count)]
+        for seq in ops:linear.launch_cuda(api,functions,seq[0])
+        expected_norm=reference.clone()
         for seq in ops:
-            for op in seq:linear.launch_cuda(api,functions,op)
+            for op in seq[1:]:linear.launch_cuda(api,functions,op)
         expected_qkv=reference.clone();expected_k=rk.clone();expected_v=rv.clone()
-        def ordinary(stream):
-            for i,seq in enumerate(ops):
-                reference[i].copy_(inputs[i])
-                for op in seq:linear.launch_cuda(api,functions,op,stream=stream.cuda_stream,synchronize=False,configure=False)
-        canonical=measure(ordinary,count)
+        canonical={}
+        for stage in ("full","norm"):
+            def ordinary(stream):
+                for i,seq in enumerate(ops):
+                    reference[i].copy_(inputs[i])
+                    for op in (seq if stage == "full" else seq[:1]):
+                        linear.launch_cuda(api,functions,op,stream=stream.cuda_stream,synchronize=False,configure=False)
+            canonical[stage]=measure(ordinary,count)
         for function,meta in compiled:
             def launch(i,stream=None,synchronize=True):
                 args=[c.c_uint64(p) for p in (actual[i].data_ptr(),qw[i].data_ptr(),kw[i].data_ptr(),
@@ -134,12 +150,20 @@ def run(directory, library, api, functions, output):
                 if synchronize:api("cuCtxSynchronize",[])
             actual.copy_(inputs);ak.fill_(0.125);av.fill_(-0.25)
             for i in range(count):launch(i)
+            norm_only=meta["stage"] == "norm"
+            comparison=(("qkv",actual,expected_norm),) if norm_only else (
+                ("qkv",actual,expected_qkv),("k_cache",ak,expected_k),("v_cache",av,expected_v))
             mismatch={name:int((a.view(torch.int16)!=b.view(torch.int16)).sum().item())
-                      for name,a,b in (("qkv",actual,expected_qkv),("k_cache",ak,expected_k),("v_cache",av,expected_v))}
+                      for name,a,b in comparison}
+            examples={}
+            for name,a,b in comparison:
+                indices=(a.view(torch.int16)!=b.view(torch.int16)).nonzero()[:8].tolist()
+                examples[name]=[dict(index=index,actual=float(a[tuple(index)].item()),
+                    expected=float(b[tuple(index)].item())) for index in indices]
             finite=all(bool(torch.isfinite(x).all().item()) for x in (actual,ak,av))
             item=dict(rows=m,layers=count,positions=[0,127,128,511,1024,40959][:m],
-                includes_reserved_slot_zero=True,cache_slots=limit,mismatches=mismatch,
-                finite=finite,exact_bf16=not any(mismatch.values()),program=meta,canonical_device=canonical)
+                includes_reserved_slot_zero=True,cache_slots=limit,mismatches=mismatch,difference_examples=examples,
+                finite=finite,exact_bf16=not any(mismatch.values()),program=meta,canonical_device=canonical[meta["stage"]])
             if finite:
                 def fused(stream):
                     for i in range(count):
@@ -148,8 +172,8 @@ def run(directory, library, api, functions, output):
             results.append(item)
             print("SOURCE_QKV_FUSION",json.dumps(item),flush=True)
             (Path(output)/"qkv-fusion-progress.json").write_text(json.dumps(results,indent=2)+"\n")
-        del inputs,qw,kw,rope,positions,slots,reference,actual,rk,rv,ak,av,expected_qkv,expected_k,expected_v,ops
+        del inputs,qw,kw,rope,positions,slots,reference,actual,rk,rv,ak,av,expected_qkv,expected_k,expected_v,expected_norm,ops
     result=dict(pass_=all(x["finite"] for x in results),cases=results,
-        boundary="Original Rust helper factories/retained CUDA programs versus source NVRTC fused QK norm/rope/KV store,28 inputs/layers, five CUDA graph samples including identical input reset; complete QKV and K/V bank BF16 comparisons including reserved/untouched slots; no native serving or model-token qualification")
+        boundary="Original Rust helper factories/retained CUDA programs versus source NVRTC fused QK norm/rope/KV store,28 inputs/layers, default/fmad-disabled/fast-math compiler choices, norm-only diagnostic cut and complete fusion, five CUDA graph samples including identical input reset; complete QKV and K/V bank BF16 comparisons including reserved/untouched slots; no native serving or model-token qualification")
     (Path(output)/"qkv-fusion-candidates.json").write_text(json.dumps(result,indent=2)+"\n")
     return result
