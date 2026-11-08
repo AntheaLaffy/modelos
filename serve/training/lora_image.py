@@ -70,6 +70,7 @@ def prepare(source, compiled, qualification, output):
             payload=dict(file="image.bin", bytes=image["bytes"]),
             training_programs=dict(rank=8, alpha=16, rows=64, compiled=str(compiled),
                 qualification=str(qualification), qualification_commit=receipt["commit"],
+                qualification_observation=dict(count=gate.get("count"), comparison_pass=gate.get("pass_")),
                 boundary="Image-owned q/v ELF inputs only; full LoRA forward/Job/loss still unqualified"))
         partial.replace(output / "image.bin")
         (output / "image.json").write_text(json.dumps(manifest, indent=2) + "\n")
