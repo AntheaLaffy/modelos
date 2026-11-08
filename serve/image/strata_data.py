@@ -77,9 +77,11 @@ def prepare(config, header):
     lines += ['{%dU,0,%dULL},' % (bank, va) for bank, va, size in aliases]
     lines += ['};', 'static const struct mos_data_source strata_data_source={strata_data_banks,strata_data_spans,strata_data_aliases,%dULL,%dULL,%dULL,%dU,%dU,%dU};' %
               (payload.stat().st_size, m['source_logical_bytes'], initialized, len(banks), len(spans), len(aliases))]
+    role_lines, role_report = live_roles(m, aliases)
+    lines += role_lines
     lines += control_lines
     header.write_text('\n'.join(lines)+'\n')
-    return payload, dict(manifest=str(manifest), controls=control_report, model_raw_bytes=m['raw_bytes'], producer_commit=m['producer_commit'],
+    return payload, dict(manifest=str(manifest), controls=control_report, live_roles=role_report, model_raw_bytes=m['raw_bytes'], producer_commit=m['producer_commit'],
                      objects=len(banks), aliases=len(aliases), spans=len(spans), initialized_bytes=initialized,
                      backing_bytes=sum(b[0] for b in banks), raw_bytes=payload.stat().st_size, source_catalog=m['source_catalog'],
                      boundary='Fresh initial sources and exact GPU views admitted; no GPU execution or full model forward')
@@ -166,3 +168,40 @@ def controls(directory, model, raw, header, model_aliases):
     finally:
         temporary.unlink(missing_ok=True)
     return payload, lines, dict(directory=str(directory),producer_commit=m['producer_commit'],objects=len(banks),aliases=len(aliases),payload_bytes=m['payload_bytes'],bindings=counts,boundary=m['boundary'])
+
+
+def live_roles(model, aliases):
+    """Bind named production CPU roles to fresh backings, never role contents."""
+    source = Path(model['source_run'])/'capture/image.json'
+    image = json.loads(source.read_text())
+    names = ('tok', 'step', 'pos', 'commit', 'ple', 'out', 'nf', 'x', 'ids',
+             'w', 'seq', 'flag', 'flagA', 'flagB', 'plan_err', 'ymiss', 'plan', 'commitb')
+    roles = {}
+    prefix = 'src/core/verify.cpp:h_'
+    for r in image['host_roles']:
+        if not r['name'].startswith(prefix):
+            continue
+        name = r['name'][len(prefix):-1]
+        if r['name'] != prefix+name+'_' or name not in names or name in roles:
+            raise ValueError('Unrecognized or ambiguous live Verifier role')
+        va, size = r['cpu'], r['bytes']
+        matches = [(bank, va-base) for bank,base,capacity in aliases
+                   if base <= va < base+capacity and 0 < size <= base+capacity-va]
+        if len(matches) != 1:
+            raise ValueError('Live role lacks a unique admitted Tensor view')
+        bank, offset = matches[0]
+        roles[name] = dict(va=va, bytes=size, bank=bank, offset=offset)
+    if set(roles) != set(names):
+        raise ValueError('Incomplete production live Verifier roles')
+    ordered = sorted((r['va'],r['bytes']) for r in roles.values())
+    if any(a+n > b for (a,n),(b,_) in zip(ordered,ordered[1:])):
+        raise ValueError('Overlapping live CPU roles')
+    lines = ['enum strata_live_role {']
+    lines += ['MOS_STRATA_ROLE_'+name.upper()+',' for name in names]
+    lines += ['MOS_STRATA_LIVE_ROLES};',
+              'struct strata_live_binding {mos_u64 va,bytes,offset;mos_u32 bank;};',
+              'static const struct strata_live_binding strata_live_roles[MOS_STRATA_LIVE_ROLES]={']
+    lines += ['{%dULL,%dULL,%dULL,%dU},' % (roles[name]['va'],roles[name]['bytes'],roles[name]['offset'],roles[name]['bank']) for name in names]
+    lines += ['};']
+    return lines, dict(source=str(source), roles=roles,
+        boundary='Named original CPU role intervals bound to actual fresh Tensor GPU views; no captured token, position, routing, activation or completion values admitted')
