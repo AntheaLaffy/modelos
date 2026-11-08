@@ -2726,3 +2726,9 @@ unusedworkerdeclaration. Logicaltextfailures remainresults afterCPUfence;
 unknowncoordinatorfence retainscontext andreportsstatus/ticket. No new
 queue/core orfallback. TopKunit95/build67 PASS separately; freshcombined
 unit/build/CPU/GPUqualificationnext. No hardwarefixclaimuntilactualrun.
+
+R36 currentPID2645702: unit-shared-text-port-r1 PASS97, samecore/build
+rebuild thenCPU-r28 andsoleGPU-r32. Wrapperwritesallordinaryexits to
+/workspaces/core/post-joint-forward-r36.exit. No secondownGPU. Newshared
+textCPUport fixesconfirmedresourceleasecollision insource; R31specific
+failurecause remains hardwarehypothesisuntilthisretry. BothGPUpathskeep.
