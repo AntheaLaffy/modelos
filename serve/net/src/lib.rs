@@ -189,7 +189,9 @@ unsafe fn ensure_listener(s: &mut Stack) {
     socket.set_congestion_control(tcp::CongestionControl::Reno);
     socket.set_nagle_enabled(false);
     socket.set_ack_delay(None);
-    socket.set_timeout(Some(Duration::from_secs(30)));
+    // The owner bounds header/body reads. An admitted Request may prefill
+    // for longer than a network-idle interval; its Step fences own lifetime.
+    socket.set_timeout(None);
     socket.listen(s.port).unwrap();
     s.handles[i] = Some(s.sockets.add(socket));
     s.phase[i] = 0;

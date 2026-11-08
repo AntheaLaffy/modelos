@@ -2466,3 +2466,15 @@ enginecontext whileunmappingimmutabledata andretireprovider, thenactual
 factoryloadthrough existingemptybatchplacementStep onactivate. This needs
 polledretirement (joint_close stillblockingboundedfencehelpers) andactual
 footprintreporting; do not relabelunloadasprovenRAMparking.
+
+R29 consumed: unit91/build62/CPU-r21 PASS462b93fa. Hostfailedbodyrepro
+nowprepare540/adopt540, selectedFlash128-token wire accepted. GPU-r24 FAIL
+ebb75b3b: Flash HTTP200 andactualregistrycompletedSteps0->1->2->3->4, then
+curl56 at30.009879903s beforefirstoutput (128T1prefill stillinprogress).
+Qwen128completed duringactivation andagainalongsideFlash, mismatch0;
+activation34.573945127s withQwenlive1; host82993152B, stockhealthPASS.
+No GPUfault/panic; warmFlash/unloadnotreached. Progress7samples/30s in
+jobnative-context/many-model/progress.jsonl provesforwardprogress.
+Rootcause remainingnetworkidle timeout: serve/net/src/lib.rs socket
+set_timeout(Some30s). Removeit; existingownerHEAD/BODY30s bound stays,
+activeRequest lifetime followsStep/transportfences. No newtimeout/gate.
