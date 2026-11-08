@@ -51,6 +51,33 @@ def save_tensor(path, tensor):
             stream.write(row.contiguous().view(torch.uint16).cpu().numpy().tobytes())
 
 
+def interpret_launch(runner, args, kwargs, result):
+    """Separate Inductor's fixed-grid launcher scalars from CUDA arguments."""
+    grid = kwargs.get("grid")
+    launcher = None
+    if grid is None:
+        interpreted, grid = runner._interpret_args_grid(args, result.config)
+        if len(interpreted) != len(args):
+            names = runner.inductor_meta.get("extra_launcher_args")
+            count = len(args) - len(interpreted)
+            values = args[len(interpreted):]
+            if (names != ["_grid_0", "_grid_1", "_grid_2"] or count != 3
+                    or any(a is not b for a, b in zip(interpreted, args))
+                    or any(type(n) is not int or n <= 0 for n in values)
+                    or tuple(grid) != tuple(values)):
+                raise ValueError("Unsupported extra gradient launcher arguments")
+            launcher = dict(names=names, values=list(values),
+                boundary="Inductor launcher-only fixed grid; not CUDA parameters")
+        elif any(a is not b for a, b in zip(interpreted, args)):
+            raise ValueError("Gradient launcher changed CUDA operand identity")
+        args = interpreted
+    elif callable(grid):
+        grid = grid(result.config.kwargs)
+    if not isinstance(grid, (tuple, list)) or len(grid) != 3 or any(type(n) is not int or n <= 0 for n in grid):
+        raise ValueError("Gradient launch grid requires explicit interpretation")
+    return args, list(grid), launcher
+
+
 def export(codecache, previous, compiled, inputs, output,
            input_names=("logits", "labels"), output_name="gradient"):
     from serve.training.optimizer_native import parameter_sizes
@@ -123,6 +150,7 @@ def export(codecache, previous, compiled, inputs, output,
         runner = runners[index]
         result = runner.compile_results[0]
         kernel = result.kernel
+        args, grid, launcher_grid = interpret_launch(runner, args, kwargs, result)
         widths = parameter_sizes(output / f"gradient-{index}.cubin", kernel.metadata.name)
         scratch = len(widths) == len(args) + 2 and widths[-2:] == [8, 8]
         if len(widths) != len(args) + 2 * scratch:
@@ -150,20 +178,10 @@ def export(codecache, previous, compiled, inputs, output,
                 raise ValueError("Unsupported gradient semantic argument")
         if scratch:
             parameters += [dict(u64=0, bytes=8), dict(u64=0, bytes=8)]
-        grid = kwargs.get("grid")
-        if grid is None:
-            # Pinned Inductor launchers derive GridExpr from runtime scalars;
-            # use their own signature/constexpr filtering and grid evaluation.
-            interpreted, grid = runner._interpret_args_grid(args, result.config)
-            if len(interpreted) != len(args) or any(a is not b for a, b in zip(interpreted, args)):
-                raise ValueError("Gradient grid consumes extra launcher arguments")
-        elif callable(grid):
-            grid = grid(result.config.kwargs)
-        if not isinstance(grid, (tuple, list)) or len(grid) != 3 or any(type(n) is not int or n <= 0 for n in grid):
-            raise ValueError("Gradient launch grid requires explicit interpretation")
         observed_calls.append(dict(ordinal=ordinal, program=index, entry=kernel.metadata.name,
             cubin=f"gradient-{index}.cubin", parameters=parameters, grid=list(grid),
-            block=[kernel.metadata.num_warps * 32, 1, 1], dynamic_shared=kernel.metadata.shared))
+            block=[kernel.metadata.num_warps * 32, 1, 1], dynamic_shared=kernel.metadata.shared,
+            launcher_grid=launcher_grid))
     return dict(buffers=buffers, programs=len(runners), observed_calls=observed_calls,
         boundary="Symbolic operand/ABI observations only; no CUDA addresses or native launch graph"), actual
 

@@ -663,3 +663,15 @@ gradient/head operands. Live generated sibling function bodies are retained
 for audit, and a regression check rejects the observed reduction-only export.
 Numerical tolerance is unchanged. Raw:
 `/workspaces/modelos/jobs/uefi-training-head-prepare-gpu-r2/training-reference/data/`.
+
+
+Head preparation r3 passes build and full CPU (Image `0f4a5a09`, framework
+`288d5221`), then ABI export fails before numeric comparison. The retained
+source is now a complete flat matrix multiply. Its launcher appends fixed
+grid scalars64,1,1, while the actual cubin has three pointers and two null
+scratch arguments. The exporter now uses Inductor's own argument/grid
+interpreter before checking CUDA widths, accepting only the declared three
+positive fixed-grid scalars and preserving their separate observations.
+Unknown extras still fail. A regression check covers this exact distinction.
+No ModelOS GPU, native head or loss-curve qualification occurred. Raw:
+`/workspaces/modelos/jobs/uefi-training-head-prepare-gpu-r3/training-reference/data/`.

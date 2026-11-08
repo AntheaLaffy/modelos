@@ -114,6 +114,22 @@ class FrameworkReview(unittest.TestCase):
                     (root / "source" / name).read_bytes(), (job.REPO / name).read_bytes()
                 )
 
+    def test_gradient_export_separates_fixed_grid_from_cuda_operands(self):
+        from types import SimpleNamespace
+        from serve.training.loss_backward import interpret_launch
+        tensors = (object(), object(), object())
+        runner = SimpleNamespace(inductor_meta=dict(extra_launcher_args=["_grid_0", "_grid_1", "_grid_2"]),
+            _interpret_args_grid=lambda args, config: (args[:-3], tuple(args[-3:])))
+        actual, grid, launcher = interpret_launch(runner, (*tensors,64,1,1), {}, SimpleNamespace(config=None))
+        self.assertEqual(actual,tensors)
+        self.assertEqual(grid,[64,1,1])
+        self.assertEqual(launcher["values"],[64,1,1])
+        with self.assertRaisesRegex(ValueError,"launcher arguments"):
+            interpret_launch(runner, (*tensors,0,1,1), {}, SimpleNamespace(config=None))
+        runner.inductor_meta["extra_launcher_args"] = ["unknown", "_grid_1", "_grid_2"]
+        with self.assertRaisesRegex(ValueError,"launcher arguments"):
+            interpret_launch(runner, (*tensors,64,1,1), {}, SimpleNamespace(config=None))
+
     def test_head_export_rejects_reduction_only_and_unbound_temporary(self):
         from serve.training.head_backward import validate_programs
         sizes = dict(loss_gradient=19447808, head_weight=311164928, hidden_gradient=131072)
