@@ -822,3 +822,16 @@ the current frozen down weight, reusing the existing matmul exporter. Its full
 unit suite passes; actual stock CUDA compilation is pending in
 `uefi-training-down-prepare-gpu-r1`, submitted only after image-retirement
 validation finishes. No reference upstream gradient is substituted.
+
+
+Image retirement validation r1 completes the real build and CPU/GPU suites.
+The build reuses the identical raw disk `/workspaces/modelos/images/image-0n_nv4ph.raw`;
+no new raw image is allocated. No superseded disk exists in that reuse run;
+queued-reader retirement and nonblocking/error behavior are host-test coverage.
+MLP down preparation r1 also completes GPU and exports one complete matrix
+multiply on the actual native final RMSNorm gradient: zero eager differences,
+exact repeat,grid192,block64,shared2048,three pointers plus two null scratch
+arguments. Both GPU runs serve33,288 tokens with zero ID mismatch. Raw:
+`/workspaces/modelos/jobs/uefi-training-down-prepare-gpu-r1/training-reference/data/down.json`.
+Native MLP/full backbone backward, optimizer transitions and the loss curve
+remain pending. The coordinator's dependency consolidation takes precedence.
