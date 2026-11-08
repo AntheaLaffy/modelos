@@ -80,6 +80,13 @@ from serve.image.strata_graphs import prepare as prepare_strata_graphs
 strata_graph_report = prepare_strata_graphs(image_inputs.get("offload_graphs"), GPU / "strata-graph-data.h")
 if strata_graph_report and (not strata_data_report or not strata_program_report):
     raise ValueError("Graph frames require their actual data and program inputs")
+if strata_graph_report:
+    data_identity = json.loads(Path(strata_data_report["manifest"]).read_text())
+    program_identity = json.loads((Path(strata_program_report["directory"]) / "image.json").read_text())
+    for field in ("source_run", "source_pack"):
+        if strata_graph_report[field] != data_identity[field] or strata_graph_report[field] != program_identity[field]:
+            raise ValueError("Graph, programs and fresh data must share their actual source")
+
 captured = image_inputs["captured"]
 boot_plan, captured_payload, boot_report = prepare_captured(captured, GPU)
 from serve.hw.m3.program import hardware_header

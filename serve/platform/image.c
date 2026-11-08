@@ -4,6 +4,8 @@
 #include "../hw/m3/runtime.h"
 #include "strata-storage.h"
 #include "../offload/moves.h"
+#include "native.h"
+#include "../gpu-native/native.h"
 u64 role_linear_phys, role_table_phys, role_tokenizer_phys, role_tokenizer_bytes;
 const u32 *role_fixture_input, *role_fixture_output;
 unsigned role_fixture_inputs, role_fixture_outputs;
@@ -584,6 +586,79 @@ int role_strata_control_image_probe(void) {
     rc=control_image_probe_one("prefill",&strata_control_prefill_source,strata_control_prefill_bindings,ARRAY_SIZE(strata_control_prefill_bindings),raw,bytes);if(rc)return rc;
     rc=role_image_source_put(slot);if(rc)return rc;
     rc=role_image_source_release(slot);if(rc)return rc;
+#endif
+    return 0;
+}
+
+#if defined(MOS_STRATA_GRAPH_TEMPLATES) && MOS_STRATA_GRAPH_TEMPLATES
+/* Prepare the complete real work frames, but publish ONLY their explicitly
+ * rebound native tail. Data/program/driver context are not yet jointly held
+ * by a model provider. Never accidentally queue a graph with missing inputs. */
+static int graph_frame_probe_one(const char *name,const struct mos_strata_frame_source *source) {
+    if(!source->count || source->count>MOS_STRATA_GRAPH_PUBLICATIONS_MAX)return -EINVAL;
+    u64 qb=ALIGN((u64)source->qmd_count*512,4096),commands=0;
+    for(unsigned n=0;n<source->count;n++)commands+=source->publications[n].bytes;
+    u64 cb=ALIGN(commands,4096),rb=4096,bytes=qb+cb+rb+4096;
+    if((u64)source->count*16>rb-128)return -EINVAL;
+    struct mos_object_id object;int rc=mos_role_ram_alloc(4,bytes,4096,&object);if(rc)return rc;
+    u8 *cpu=mos_owner_ram_address(object,bytes);if(!cpu)return -EINVAL;
+    u64 va,lease,map;rc=mos_role_gpu_va_acquire(bytes,4096,&lease,&va);if(rc)return rc;
+    rc=mos_role_gpu_map(object,va,&map);if(rc)return rc;
+    do{rc=mos_role_gpu_poll(map);if(!rc)role_pause();}while(!rc);if(rc!=1)return rc;
+    memset(cpu,0xa5,bytes);
+    struct mos_native_channel channel;
+    struct mos_strata_graph_submission submissions[MOS_STRATA_GRAPH_PUBLICATIONS_MAX];
+    struct mos_strata_frame_target target={.qmds=cpu,.commands=cpu+qb,.releases=cpu+qb+cb+64,
+        .qmd_va=va,.command_va=va+qb,.release_va=va+qb+cb+64,
+        .qmd_bytes=qb,.command_bytes=cb,.release_bytes=rb-128,.channel=&channel,
+        .submissions=submissions,.capacity=ARRAY_SIZE(submissions)};
+    rc=mos_strata_frame_prepare(source,&target);if(rc)return rc;
+    struct mos_native_aliases aliases;u64 channel_lease;
+    rc=m3_native_channel_acquire(&aliases,&channel_lease);if(rc)return rc;
+    struct mos_native_channel_aliases native_aliases;
+    static_assert(sizeof(native_aliases)==sizeof(aliases),"native alias ABI");
+    memcpy(&native_aliases,&aliases,sizeof(aliases));
+    rc=mos_native_channel_init(&channel,&native_aliases);if(rc)return rc;
+    u64 offset=0;unsigned completed=0;
+    for(unsigned n=0;n<source->count;n++) {
+        const struct mos_strata_push_source *p=&source->publications[n];
+        u32 *tail=(void *)(cpu+qb+cb+rb);
+        /* Bind the already-created compute class; no source maintenance/MME
+         * configuration or PCAS/model kernel is submitted by this probe. */
+        tail[0]=0x20012000;tail[1]=0xcec0;
+        memcpy(tail+2,cpu+qb+offset+p->bytes-20,20);offset+=p->bytes;
+        u32 *release=submissions[n].release;memset(release,0xa5,16);u64 ticket;
+        rc=mos_native_post(&channel,va+qb+cb+rb,7,release,p->value,&ticket);if(rc)return rc;
+        u64 deadline=role_now_ns()+5000000000ULL;
+        do {
+            rc=mos_native_poll(&channel,ticket);
+            if(!rc){if(role_now_ns()>=deadline)return -ETIMEDOUT;role_pause();}
+        }while(!rc);
+        if(rc!=1)return rc;
+        /* The native ticket observes word0. Hold the whole target until the
+         * independently checked four-word timestamp write is visible too. */
+        while(READ_ONCE(release[1]) || (READ_ONCE(release[2])==0xa5a5a5a5U && READ_ONCE(release[3])==0xa5a5a5a5U)) {
+            if(role_now_ns()>=deadline)return -ETIMEDOUT;role_pause();
+        }
+        if(READ_ONCE(release[0])!=p->value)return -EILSEQ;completed++;
+    }
+    for(u64 n=0;n<rb;n++)if((n<64 || n>=64+(u64)source->count*16) && cpu[qb+cb+n]!=0xa5)return -EILSEQ;
+    rc=m3_native_channel_release(channel_lease,mos_native_put(&channel));if(rc)return rc;
+    rc=mos_role_gpu_unmap(map);if(rc)return rc;
+    do{rc=mos_role_gpu_poll(map);if(!rc)role_pause();}while(!rc);if(rc!=1)return rc;
+    rc=mos_role_gpu_va_release(lease);if(rc)return rc;
+    u64 before=mos_role_memory_free_bytes();rc=mos_role_object_free(object);if(rc)return rc;
+    if(mos_role_memory_free_bytes()-before!=bytes)return -EIO;
+    pr_info("ROLE_STRATA_GRAPH_FRAME_PASS template=%s qmds=%u work_publications=%u native_tails=%u retired_bytes=%llu source_flags_preserved=1 guards=1 full_graph_posted=0 model_forward=0\n",
+        name,source->qmd_count,source->count,completed,bytes);
+    return 0;
+}
+#endif
+int role_strata_graph_frame_probe(void) {
+#if defined(MOS_STRATA_GRAPH_TEMPLATES) && MOS_STRATA_GRAPH_TEMPLATES
+    if(!role_has_gpu)return 0;
+    int rc=graph_frame_probe_one("decode",&strata_graph_decode_source);if(rc)return rc;
+    rc=graph_frame_probe_one("prefill",&strata_graph_prefill_source);if(rc)return rc;
 #endif
     return 0;
 }

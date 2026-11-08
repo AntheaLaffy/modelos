@@ -60,6 +60,7 @@ def prepare(config, header):
                 rows.append(dict(name=name,qmds=count,publications=len(descriptors),command_bytes=command_bytes,source_channel=next(iter(channels)),model_fences=len(t['model_fences'])))
             if names!={'decode','prefill'}:raise ValueError('Both work templates required')
             out.write('#define MOS_STRATA_GRAPH_TEMPLATES 2U\n')
+            out.write('#define MOS_STRATA_GRAPH_PUBLICATIONS_MAX %dU\n'%max(r['publications'] for r in rows))
         temporary.replace(header)
     finally:
         temporary.unlink(missing_ok=True)
