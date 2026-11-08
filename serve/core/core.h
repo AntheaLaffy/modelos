@@ -44,8 +44,8 @@ struct mos_object_id;
 void *mos_owner_ram_address(struct mos_object_id id,u64 need);
 int mos_engine_instance_select(struct engine_instance *context);
 struct mos_instance_info {u64 id,image,state,live;};
-/* Image key1 names the compiled model. Other keys are rejected until their
- * descriptors/payloads are registered. Instance IDs are never reused. */
+/* Key1 creates the compiled default model. Key2 adopts a READY Flash
+ * context with its own descriptor/payload. Instance IDs are never reused. */
 int mos_instance_create(u64 image,u32 round_robin,u64 *id);
 int mos_instance_adopt(u64 image,struct engine_instance *context,u32 round_robin,u64 *id);
 struct mos_text_model *mos_instance_text(u64 instance);

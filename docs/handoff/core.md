@@ -2335,11 +2335,12 @@ no longerimposes Qwen's promptlimit on anotherImage (coreusesownbounds).
 Adoption doesnot switchdefaultservice orregisterunfinishedImage. HTTPowner
 stillmust driveactivation/adopt andscopeRequests/text/polling; notwiredyet.
 
-R24 buildfailure beforeCPU/GPU: sourceconsolidation removedoldmuslpath,
+R24/R25 buildfailure beforeCPU/GPU: consolidation removedoldmuslpath,
 but retainedcpu-production/musl config.mak skippedconfigure andMakefile
-symlink stillnamedretireddependencies. Builder nowreconfigureswhenmissing/
-retiredsrcdir/Makefile, usescentralmodelos/baselines/musl-1.2.5 andcleans
-ONLYownedmathcache generateddependencies (whichalsoembedoldsrcdir).
-Finalproduction.o andallresult receipts retained. No acceptancegate added,
-no newsource copy. R24unit91PASS; R25unit91PASS atregistrycandidate; their
-build failures remainhistorical. R26rebuildsactualcommonengine+registry.
+symlink stillnamedretireddependencies. Concurrentfix7e358458 already changed
+builderto reconfigurewhenMakefilemissing. Our6ae05409 commit wasDOCS-ONLY:
+its scriptedreplace didnotmatchtheirnewcondition, no sourcechange or cache
+clean happened. Keeptheirfix; current source centralmusl andfallback configure.
+R24unit91PASS; R25unit91PASS atregistrycandidate. Bothbuildfailuresretained.
+R26 unit/build/CPU/GPU pipeline evaluatescurrentintegrated fix. Only ifactual
+generateddependencies stillfail shouldanyadditionalcache repairbe considered.
