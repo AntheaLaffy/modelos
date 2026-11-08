@@ -144,7 +144,7 @@ def execute(job, config):
     bundle, disk = Path(config["bundle"]), Path(config["disk"])
     root = job / "offload-source"
     root.mkdir()
-    shutil.copy2(Path(__file__).parents[1] / "core/strata-bench.py", root / "bench.py")
+    shutil.copy2(Path(__file__).parents[2] / "eval/strata/bench.py", root / "bench.py")
     command = [
         str(paths["workspace"] / PYTHON),
         "/out/bench.py",

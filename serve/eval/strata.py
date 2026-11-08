@@ -44,9 +44,9 @@ def execute(job, config):
     bundle, disk = Path(config["bundle"]), Path(config["disk"])
     root = job / "strata-baseline"
     root.mkdir()
-    source = Path(__file__).resolve().parents[1] / "core"
-    for name in ("strata-bench.py", "strata-http-hook.py", "strata-http-client.py"):
-        shutil.copy2(source / name, root / ("bench.py" if name == "strata-bench.py" else name))
+    source = Path(__file__).resolve().parents[2] / "eval/strata"
+    for name in ("bench.py", "observe.py", "http_client.py"):
+        shutil.copy2(source / name, root / name)
     quality = config.get("quality")
     if quality:
         references = root / "reference"
@@ -108,7 +108,7 @@ def execute(job, config):
                 # client asks the production server to exit after its last gate.
                 vm.verify()
                 with (root / "client.log").open("w") as log, client_affinity():
-                    client = [config["client"]["python"], str(root / "strata-http-client.py"),
+                    client = [config["client"]["python"], str(root / "http_client.py"),
                               "--out", str(root), "--url", f"http://{vm.host}:8095",
                               "--repeats", "1" if quality else "3", "--reference-comparison"]
                     with client_group(client, stdout=log, stderr=subprocess.STDOUT) as child:

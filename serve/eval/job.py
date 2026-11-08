@@ -728,10 +728,10 @@ def enqueue(job, inputs, wait, commit):
             # builder source, and checks those identities in the stock guest.
             names += list(importlib.import_module("serve.gpu-native.linear_check").sources())
     if inputs.get("strata_baseline"):
-        names += ["serve/eval/strata.py", "serve/offload/oracle.py", "serve/core/strata-bench.py",
-                  "serve/core/strata-http-hook.py", "serve/core/strata-http-client.py"]
+        names += ["serve/eval/strata.py", "serve/offload/oracle.py", "eval/strata/bench.py",
+                  "eval/strata/observe.py", "eval/strata/http_client.py"]
     if inputs.get("offload_oracle"):
-        names += ["serve/offload/oracle.py", "serve/core/strata-bench.py"]
+        names += ["serve/offload/oracle.py", "eval/strata/bench.py"]
     if inputs.get("native_producer"):
         names += ["serve/eval/producer.py", "serve/hw/m3/compile_boot.py"]
     for name in names:

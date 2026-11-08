@@ -251,7 +251,7 @@ def main():
         save(a.out / 'server-config.json', config)
         hooks = a.out / 'hooks'
         hooks.mkdir()
-        shutil.copyfile(a.out / 'strata-http-hook.py', hooks / 'sitecustomize.py')
+        shutil.copyfile(a.out / 'observe.py', hooks / 'sitecustomize.py')
         env.update(STRATA_OBSERVE_OUT=str(a.out), PYTHONPATH=f'{hooks}:{a.out}:{a.source}')
         os.chdir(a.source)
         os.execvpe(sys.executable, [sys.executable, '-m', 'serve.server', '--engine', 'strata',
