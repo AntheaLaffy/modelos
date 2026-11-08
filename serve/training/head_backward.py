@@ -24,6 +24,8 @@ def validate_config(config):
     image = json.loads(image_path.read_text())
     geometry = image["configuration"]
     last_layer = geometry["num_hidden_layers"] - 1
+    if mode.get("operation") == "attention":
+        return dict(mode, configuration=geometry)
     if mode.get("operation") in ("gate_up", "output"):
         name = mode["weight"] if mode["operation"] == "output" else f"model.layers.{last_layer}.mlp.gate_up_proj.weight"
         head = next(t for t in image["layout"]["tensors"] if t["name"] == name)
@@ -49,7 +51,7 @@ def freeze(config, storage):
     mode = validate_config(config)
     target = storage / "training-head"
     target.mkdir()
-    if mode.get("operation") in ("final_norm", "post_norm", "silu", "gate_up", "output"):
+    if mode.get("operation") in ("final_norm", "post_norm", "silu", "gate_up", "output", "attention"):
         os.link(mode["image"], target / "image.json")
         os.link(mode["payload"], target / Path(mode["payload"]).name)
         return dict(operation=mode["operation"], image=str(target / "image.json"),
@@ -84,6 +86,9 @@ def head_gradient(loss_gradient, head_weight):
 
 
 def run(config, output):
+    if config["head_backward"].get("operation") == "attention":
+        from serve.training.attention_backward import run as run_attention
+        return run_attention(config, output)
     if config["head_backward"].get("operation") == "silu":
         return run_silu(config, output)
     if config["head_backward"].get("operation") in ("final_norm", "post_norm"):

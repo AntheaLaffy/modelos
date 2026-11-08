@@ -694,6 +694,7 @@ def enqueue(job, inputs, wait, commit):
         names += [
             "serve/training/reference.py",
             "serve/training/head_backward.py",
+            "serve/training/attention_backward.py",
             "serve/training/optimizer.py",
             "serve/training/loss_backward.py",
             "serve/training/optimizer_native.py",
@@ -714,6 +715,7 @@ def enqueue(job, inputs, wait, commit):
             "tests/gpu_native/fixtures.py",
             "serve/training/backward.py",
             "serve/training/head_backward.py",
+            "serve/training/attention_backward.py",
             "serve/training/loss_backward.py",
             "serve/training/optimizer_native.py",
             "serve/training/lora_forward.py",

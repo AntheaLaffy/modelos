@@ -145,6 +145,7 @@ class FrameworkReview(unittest.TestCase):
             for name in [
                 "serve/training/reference.py",
                 "serve/training/head_backward.py",
+                "serve/training/attention_backward.py",
                 "serve/training/optimizer.py",
                 "serve/training/loss_backward.py",
                 "serve/training/optimizer_native.py",

@@ -1042,6 +1042,9 @@ def collect_training_forward(vm, config):
         result["attention_output_gradient"] = collect_native_projection(vm, probe, log,
             name="attention_output_gradient", prefix="output", wire="OUTPUT",
             upstream="training-post-norm-gradient.bf16")
+    if probe.get("attention_inputs"):
+        from serve.training.attention_backward import collect_inputs
+        result["attention_inputs"] = collect_inputs(vm, probe, log)
     if step == 0:
         result.update(native_initial_loss=loss, reference_initial_loss=reference)
     save(vm.run_dir / ("training-initial-forward.json" if step == 0 else "training-restored-forward.json"), result)
