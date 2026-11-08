@@ -20,7 +20,7 @@ def compile_kernel(output, fmad, fast_math=False, stage="full", rope_fma="compil
     import torch
     base = Path(torch.__file__).resolve().parent.parent / "nvidia/cu13"
     rtc = c.CDLL(str(base / "lib/libnvrtc.so.13"))
-    source = Path(__file__).with_suffix(".cu").read_bytes()
+    source = (Path(__file__).resolve().parents[2] / "serve/gpu-native/qkv_fusion.cu").read_bytes()
     if stage == "norm":
         # Diagnostic cut immediately after the retained BF16 norm boundary.
         source = source.replace(b"    int64_t position=positions[token],slot=slots[token];", b"""

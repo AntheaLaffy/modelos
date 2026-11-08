@@ -90,8 +90,6 @@ def sources():
         base / "Cargo.lock",
         base / "examples/forward-fixture.rs",
         base / "linear_check.py",
-        base / "splitk.py",
-        base / "qkv_fusion.py",
         base / "qkv_fusion.cu",
         base / "model_check.py",
         base / "flashinfer_check.py",
@@ -633,116 +631,6 @@ def matrix_candidates(directory, library, api, functions, output):
     result = dict(pass_=True,cases=results,
                   boundary="Existing Rust matrix factories through stock CUDA; BF16 element comparison before five finite-candidate graph-device samples; intermediate rounding differences reported for the later full-model run;28 distinct layer weights or one vocabulary weight exceed L2; no full-model/token/native-OS gate or serving speedup claim")
     (output / "matrix-candidates.json").write_text(json.dumps(result,indent=2)+"\n")
-    return result
-
-
-def unsplit_candidates(directory, library, api, functions, output):
-    """Test remaining fixed-N/K QKV, gate/up and head; no serving change."""
-    import importlib
-    import statistics
-    import torch
-    import torch.nn.functional as functional
-    import triton
-
-    kernels = importlib.import_module("serve.gpu-native.splitk")
-    layout = importlib.import_module("serve.gpu-native.matmul_inventory").driver_layout
-    driver = c.CDLL("libcuda.so.1")
-    binaries = output / "unsplit-programs"
-    binaries.mkdir()
-    results = []
-
-    def export(compiled, name):
-        path = binaries / (name + ".cubin")
-        binary = compiled.asm["cubin"]
-        path.write_bytes(binary)
-        params, registers, shared, handle_api = layout(driver, compiled.function)
-        return dict(file=str(path), entry=compiled.name, bytes=len(binary),
-                    parameters=params, registers=registers, static_shared=shared,
-                    dynamic_shared=compiled.metadata.shared,
-                    num_warps=compiled.metadata.num_warps, handle_api=handle_api)
-
-    def measure(body, count):
-        stream = torch.cuda.Stream()
-        graph = torch.cuda.CUDAGraph()
-        torch.cuda.synchronize()
-        with torch.cuda.graph(graph, stream=stream):
-            body(stream)
-        graph.replay()
-        graph.replay()
-        torch.cuda.synchronize()
-        samples = []
-        for _ in range(5):
-            start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
-            start.record()
-            graph.replay()
-            end.record()
-            end.synchronize()
-            samples.append(start.elapsed_time(end) / count)
-        del graph, stream
-        return dict(device_ms_median=statistics.median(samples),
-                    device_ms_min=min(samples),device_ms_max=max(samples),
-                    device_ms_samples=samples)
-
-    for m in (4,16):
-        for kind, name, n, k in ((0,"qkv",4096,1024),(2,"gate_up",6144,1024),(4,"head",151936,1024)):
-            count = 1 if kind == 4 else 28
-            weights = torch.randn((count,n,k),device="cuda",dtype=torch.bfloat16)
-            x = torch.randn((m,k),device="cuda",dtype=torch.bfloat16)
-            expected = [functional.linear(x,w) for w in weights]
-            actual = torch.empty_like(expected[0])
-            baseline_workspace = torch.empty((16*m*n,),device="cuda",dtype=torch.bfloat16)
-            counters = torch.zeros((1024,),device="cuda",dtype=torch.int32)
-            zero = torch.zeros((STAGING_BYTES,),device="cuda",dtype=torch.uint8)
-            baseline = []
-            for w in weights:
-                baseline.extend(linear_ops(library,kind,m,x.data_ptr(),w.data_ptr(),
-                                           actual.data_ptr(),baseline_workspace.data_ptr(),
-                                           counters.data_ptr(),zero.data_ptr()))
-            # Configure attributes and validate the ordinary production ABI
-            # before recording its graph; host gaps are excluded from timing.
-            for op in baseline:
-                launch_cuda(api,functions,op)
-
-            def ordinary(stream):
-                for op in baseline:
-                    launch_cuda(api,functions,op,stream=stream.cuda_stream,
-                                synchronize=False,configure=False)
-
-            reference_time = measure(ordinary,count)
-            for bn in (32,64,128):
-                for bk in (64,128):
-                    for stages in (2,3):
-                        mismatches = 0
-                        finite = True
-                        maximum = 0.0
-                        for i,w in enumerate(weights):
-                            kernel = kernels.unsplit[(triton.cdiv(n,bn),)](
-                                x,w,actual,m,n,k,bn,bk,num_warps=4,num_stages=stages)
-                            torch.cuda.synchronize()
-                            mismatches += int((actual.view(torch.int16)!=expected[i].view(torch.int16)).sum().item())
-                            finite = finite and bool(torch.isfinite(actual).all().item())
-                            maximum = max(maximum,float((actual.float()-expected[i].float()).abs().max().item()))
-                        item = dict(kind=name,shape=[m,n,k],parts=1,tile_columns=bn,
-                                    tile_inner=bk,stages=stages,static_dimensions=["N","K"],accumulator_dtype="float32",
-                                    weight_rotations=count,elements=count*m*n,
-                                    mismatches=mismatches,finite=finite,exact_bf16=mismatches==0,
-                                    max_absolute_difference=maximum,canonical_device=reference_time,
-                                    device_ms_median=None,device_ms_min=None,device_ms_max=None)
-                        tag = f"B{m}-{name}-N{bn}-K{bk}-S{stages}"
-                        item["programs"] = [export(kernel,tag)]
-                        if finite:
-                            def sequential(_stream):
-                                for w in weights:
-                                    kernels.unsplit[(triton.cdiv(n,bn),)](
-                                        x,w,actual,m,n,k,bn,bk,num_warps=4,num_stages=stages)
-                            item.update(measure(sequential,count))
-                        results.append(item)
-                        print("SOURCE_UNSPLIT_MATRIX",json.dumps(item),flush=True)
-                        (output / "unsplit-progress.json").write_text(json.dumps(results,indent=2)+"\n")
-            del weights,x,expected,actual,baseline_workspace,counters,zero
-    result = dict(pass_=all(v["finite"] for v in results),cases=results,
-                  boundary="Source-compiled unsplit FP32 accumulation kernels on random BF16 inputs through stock CUDA;28 rotating layer weights or one vocabulary weight, five graph device samples; intermediate mismatches retained. No native-OS serving recipe or full-model token/text qualification.")
-    (output / "unsplit-candidates.json").write_text(json.dumps(result,indent=2)+"\n")
     return result
 
 
