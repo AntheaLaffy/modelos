@@ -2142,3 +2142,30 @@ noinline expands inside the attribute to nested __attribute__, causing
 undeclared __noinline__ token. Replace with __attribute__((__noinline__))
 only, preserving perfaudit helper behavior. No GPU r10 submitted; restart
 same trace candidate after build repair. Actual last hardware result stillr9.
+
+
+GPU r10 CONSUMED (build53/CPU PASS): trace0xf proves inlineemptyroot plus
+threeGPUinputcopies complete; chain4/QMDindex20 notcomplete, no firstCPUlayer.
+HealthPASS, host83046400B. ABI/geometry matches IQ4_XS embedding: grid10x1,
+block32, regs48, C0size944, args ty23/table140346770063360/row1360/
+tokens140395031822336/width2560/output140395031906048. SourceCUDAELF via
+retained cuobjdump extraction iq-elf-r1:6args offsets0,8,16,24,32,40;
+STACK0/LOCAL0, so no evidence for changing localmemory layout. This is ABI
+matching, not binaryidentity. first-chain-programs-r1.json retains details.
+
+Definite missing linked programdata: QMD CB4 table at140347296945920 names
+13lookup arrays in sourceallocation26 (2MiB), absent from program, Tensor
+andcontrolbackings. C0[0] is a different context pointer: first producer
+attempt5536ccf1 incorrectly required equality and selectedNOglobals; artifact
+flash-program-globals-r1 is NOTselected. Fixed2b0efb03 derivesCB4targetstorage
+independently. Selected flash-program-globals-r2/image.json +programs.bin:
+22objects/22aliases46137344bytes (44MiB), globals17+26,283references;
+bothglobalbanks2MiB, reported before/after/template byte differences0.
+No sourceweight/expert shadow, bounded64KiB copies. Same ProgramObject
+loader owns both code and linked data, original fixedGPUaliases retained.
+
+Maininputs ONLYoffload_programs changed, preserving perfaudit fusion default.
+Privatejoint-forward-inputs-r2.json keeps original unsplitModel and swaps
+programinput only. Rebuildcanonicalcore/build normally once (newsegment7),
+then ordinaryunit/CPU/GPU r11. Keeptrace toobservewhethermissinglookup map
+actually resolves stop; no completed forward or root-cause successclaim yet.
