@@ -75,7 +75,7 @@ the semantic ModelImage selects the source provider in the same kernel and
 engine interface. Its complete native exact gate remains unqualified.
 No second VM runner, build profile or standalone GPU fixture is introduced.
 
-`fixtures.py prepare` builds fresh stage-2 attention inputs from the pinned
+`tests/gpu_native/fixtures.py prepare` builds fresh stage-2 attention inputs from the pinned
 production cubin/schedule and rejects a grid already in the supplied capture
 inventory. The prepared case is B3, 16 heads, lengths 65/137/257 and split
 counts 1/3/8. Its guarded BF16 output is 12,288 bytes. `cuda-oracle` runs only
@@ -114,7 +114,7 @@ An error retains objects/channel for device-reset recovery; the owner must
 stop that guest rather than continue serving.
 
 The canonical build supplies the platform/object/placement headers and creates
-its input header with `fixtures.py header BUNDLE --affine tests/open.cubin
+its input header with `tests/gpu_native/fixtures.py header BUNDLE --affine tests/open.cubin
 --output BUILD/native-fixture-data.h`. This contains cubins and fresh tensors,
 not captured commands or QMDs. The engine calls `mos_native_fixture_run` only
 after the producer-owned placement has been activated. Paired producer ownership,
@@ -132,7 +132,7 @@ production CUDA records. The epilogue uses a neutral QNaN FMAX threshold and
 BF16 infinity bound; scalar/gather pointers are initialized to null. The ABI is specific to this entry, not arbitrary
 cuBLAS algorithms. Split-K reduction remains a separate launch.
 
-`fixtures.py prepare --wmma-module MODULE` additionally prepares a fresh B5
+`tests/gpu_native/fixtures.py prepare --wmma-module MODULE` additionally prepares a fresh B5
 WMMA case for the existing one-image GPU suite. Its exact integer-scaled dot
 products give an independent CPU oracle; stock CUDA runs the same cubin with
 freshly constructed arguments. The ModelOS fixture obtains its Params from the
@@ -203,7 +203,7 @@ Canonical linking needs `mos_native_attention_parameters` retained.
 The existing build helper now supports source-only attention metadata:
 
 ```sh
-/path/to/triton-python serve/gpu-native/fixtures.py compile-metadata OUT \
+/path/to/triton-python tests/gpu_native/fixtures.py compile-metadata OUT \
   --source /path/to/sglang/kernels/ops/attention/metadata.py --max-sequences 64
 ```
 
@@ -283,7 +283,7 @@ call ABI and a real trap. It does not return success. Compile it without opening
 a CUDA context using the existing fixture helper:
 
 ```sh
-python3 serve/gpu-native/fixtures.py compile-fault OUTPUT --ptxas /absolute/path/to/ptxas
+python3 tests/gpu_native/fixtures.py compile-fault OUTPUT --ptxas /absolute/path/to/ptxas
 MODELOS_NATIVE_FAULT=OUTPUT ./modelos test unit
 ```
 

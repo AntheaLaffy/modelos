@@ -213,7 +213,7 @@ def prepare_argmax(root, compiled):
         path.write_bytes(data)
         buffers[name] = dict(file=path.name, bytes=len(data), kind=name)
     shutil.copyfile(compiled / "argmax.cubin", root / "argmax.cubin")
-    shutil.copyfile(Path(__file__).with_name("argmax.ptx.S"), root / "argmax.ptx.S")
+    shutil.copyfile((Path(__file__).resolve().parents[2] / "serve/gpu-native/argmax.ptx.S"), root / "argmax.ptx.S")
     manifest["argmax"] = dict(entry=receipt['entry'], cubin='argmax.cubin', shape=[rows, columns], grid=[rows, 1, 1], block=[256, 1, 1], dynamic_shared=0, buffers=buffers, output_payload=dict(offset=128, bytes=rows * 8, guard=128, guard_byte=165))
     temporary = root / "fixture.json.next"
     temporary.write_text(json.dumps(manifest, indent=2) + "\n")
@@ -698,7 +698,7 @@ def compile_fault(directory, ptxas):
     """Build ModelOS's real device trap function without a GPU or capture."""
     import subprocess
 
-    source = Path(__file__).with_name("fault.ptx").resolve()
+    source = (Path(__file__).resolve().parents[2] / "serve/gpu-native/fault.ptx").resolve()
     ptxas = ptxas.resolve(strict=True)
     directory.mkdir(parents=True, exist_ok=True)
     receipt = directory / "fault.json"
@@ -717,7 +717,7 @@ def compile_argmax(directory, ptxas):
     import subprocess
     import shutil
 
-    source = Path(__file__).with_name("argmax.ptx.S").resolve()
+    source = (Path(__file__).resolve().parents[2] / "serve/gpu-native/argmax.ptx.S").resolve()
     compiler = Path(shutil.which("cc")).resolve(strict=True)
     ptxas = ptxas.resolve(strict=True)
     directory.mkdir(parents=True, exist_ok=True)

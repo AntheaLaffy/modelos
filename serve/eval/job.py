@@ -703,7 +703,7 @@ def enqueue(job, inputs, wait, commit):
     ):
         names += [
             "serve/gpu-native/gpu.py",
-            "serve/gpu-native/fixtures.py",
+            "tests/gpu_native/fixtures.py",
             "serve/training/backward.py",
             "serve/training/head_backward.py",
             "serve/training/loss_backward.py",

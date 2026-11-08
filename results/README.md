@@ -1274,3 +1274,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261108-common-captured-B64`: 353.170931 [352.263340,356.288924] ms, 320/320 complete and 320 exact; raw `/workspaces/modelos/jobs/perf-pair-1794139224462586228-a/client-done.json`.
 - `perfaudit-20261108-common-captured-profile-B1`: 128 steps (1 prefill/127 decode), 128 valid device intervals/0 invalid, device 169392672 ns, unavailable compose remains null; raw `/workspaces/modelos/jobs/perf-pair-1794139224462586228-a/component-captured-B1.json`.
 - `perfaudit-20261108-common-captured-profile-B64`: 128 steps (1 prefill/127 decode), 128 valid device intervals/0 invalid, device 338375872 ns, unavailable compose remains null; raw `/workspaces/modelos/jobs/perf-pair-1794139224462586228-a/component-captured-B64.json`.
+
+- `perfaudit-20261108-common-counter-cpu-unit`:95 Python tests and canonical CPU-only guest pass at4548b5e2; raw `/workspaces/perfaudit/counters/unit-retirement/result.json` and `/workspaces/modelos/jobs/perfaudit-counters-host-cpu-20261108/done.json`; native GPU acceptance still blocked by shared failed stock-health marker.

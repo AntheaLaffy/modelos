@@ -168,7 +168,7 @@ with (GPU / "service.c").open("a") as stream:
 run(
     [
         "python3",
-        REPO / "serve/gpu-native/fixtures.py",
+        REPO / "tests/gpu_native/fixtures.py",
         "header",
         native["bundle"],
         "--affine",

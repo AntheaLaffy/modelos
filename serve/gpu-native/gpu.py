@@ -18,7 +18,7 @@ from serve.eval import stock
 
 
 def fixture_module():
-    return importlib.import_module("serve.gpu-native.fixtures")
+    return importlib.import_module("tests.gpu_native.fixtures")
 
 
 def freeze(config, storage):
@@ -79,8 +79,8 @@ def freeze_context(config, storage):
         raise ValueError("Incomplete native producer admission")
     plan = Path(meta["plan"])
     # The only change to the admitted producer plan is its own raw context
-    # record, inserted immediately before the existing handoff. Hash every
-    # other byte and compare to the producer's original compiled plan.
+    # record, inserted immediately before the existing handoff. Read the
+    # surrounding operations from the producer's original compiled plan.
     raw = [
         context[k]
         for k in (
@@ -786,7 +786,7 @@ def oracle_script(root, data, config):
         XDG_CACHE_HOME=str(cache / "home/.cache"), PYTHONDONTWRITEBYTECODE="1",
         HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", TOKENIZERS_PARALLELISM="false")
     prefix = "set -eu\nexport LD_LIBRARY_PATH=/usr/lib\nexport " + shlex.join([key+"="+value for key,value in environment.items()]) + "\n"
-    script = Path(__file__).with_name("fixtures.py")
+    script = Path(fixture_module().__file__)
     # This is the accepted stock OS payload. No baseline CPU/RAM/NIC setup is
     # selected here; the shared launcher applies the existing small profile.
     commands = [shlex.join(["/usr/bin/python3", str(script), "cuda-oracle", str(data)])]
