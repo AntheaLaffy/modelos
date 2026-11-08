@@ -32,14 +32,36 @@ def prepare(config, header):
                 name=t['name'];count=t['qmds']
                 if name not in ('decode','prefill') or name in names or count<=0 or t['qmd_stride']!=392 or t['qmd_offset']&7:
                     raise ValueError('Invalid work template')
-                names.add(name);previous=0
+                names.add(name);previous=0;counter_sizes={}
                 out.write(f'static const struct mos_strata_qmd_source strata_graph_{name}_qmds[]={{\n')
                 for i in range(count):
                     values=struct.unpack('<Q96I',read(t['qmd_offset']+i*392,392));va,*words=values
                     if va<=previous or va&255 or (words[14]>>20)&15!=5:
                         raise ValueError('Invalid/unsorted source QMD')
+                    for k,low in enumerate((15,24,28)):
+                        control=words[9+k//2]>>(16*(k%2))
+                        if control&1:
+                            span={0:16,1:4,2:8}.get((control>>1)&3)
+                            address=words[low]|((words[low+1]&0x1ffffff)<<32)
+                            if not span or not address or address&3 or address+span>1<<57:
+                                raise ValueError('Invalid MODEL release extent')
+                            counter_sizes[address]=max(counter_sizes.get(address,0),span)
                     previous=va;out.write('{%dULL,{'%va+','.join('0x%xU'%w for w in words)+'}},\n')
-                out.write('};\n');publications=[p for p in t['publications'] if p['work']]
+                out.write('};\n')
+                fences={f['va']:f for f in t['model_fences']}
+                if not counter_sizes or set(fences)!=set(counter_sizes) or len(fences)!=len(t['model_fences']):
+                    raise ValueError('MODEL fences differ from enabled QMD releases')
+                out.write(f'static const struct mos_strata_counter_binding strata_graph_{name}_counters[]={{\n')
+                for address,size in sorted(counter_sizes.items()):
+                    f=fences[address]
+                    if f['width'] not in (4,8) or f['width']>size or f['value']<0 or f['value']>=1<<(8*f['width']):
+                        raise ValueError('Invalid observed MODEL fence payload')
+                    out.write('{%dULL,0,%dU,0},\n'%(address,size))
+                out.write('};\n')
+                out.write(f'static const struct mos_strata_graph_fence strata_graph_{name}_fences[]={{\n')
+                for address in sorted(counter_sizes):out.write('{0,%dULL,%dU},\n'%(fences[address]['value'],fences[address]['width']))
+                out.write('};\n')
+                publications=[p for p in t['publications'] if p['work']]
                 channels={p['channel'] for p in publications}
                 if not publications or len(channels)!=1:
                     raise ValueError('Work template needs a single explicitly bound context')
@@ -61,6 +83,7 @@ def prepare(config, header):
             if names!={'decode','prefill'}:raise ValueError('Both work templates required')
             out.write('#define MOS_STRATA_GRAPH_TEMPLATES 2U\n')
             out.write('#define MOS_STRATA_GRAPH_PUBLICATIONS_MAX %dU\n'%max(r['publications'] for r in rows))
+            out.write('#define MOS_STRATA_GRAPH_COUNTERS_MAX %dU\n'%max(r['model_fences'] for r in rows))
         temporary.replace(header)
     finally:
         temporary.unlink(missing_ok=True)
