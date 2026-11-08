@@ -39,6 +39,12 @@ int mos_strata_tier_bind(struct mos_strata_tier_instance *,
 	void *,int (*)(void *,mos_u32,mos_u64,mos_u64,const void **));
 int mos_strata_tier_expert(const struct mos_strata_tier_instance *,mos_u32,
 	mos_u32,struct mos_strata_expert_view *);
+/* Snapshot this Instance's current placement into its mapped GPU routing
+ * table. RAM/disk experts use-1; GPU experts use their actual resident slot.
+ * Run as a CPU Op with the owner retaining both views and all GPU readers
+ * fenced. No allocation, RAM callback, DMA or publication occurs here.
+ * capacity is BYTES. Invalid input leaves the complete output unchanged. */
+int mos_strata_tier_slots(const struct mos_strata_tier_instance *,int *,mos_u64);
 void mos_strata_tier_unbind(struct mos_strata_tier_instance *);
 #ifdef __cplusplus
 }

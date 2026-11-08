@@ -48,6 +48,31 @@ int mos_strata_tier_expert(const struct mos_strata_tier_instance *instance,
 	} else if (entry->slot>=0) return -EINVAL;
 	return 0;
 }
+__attribute__((used,retain,visibility("default")))
+int mos_strata_tier_slots(const struct mos_strata_tier_instance *instance,int *slots,mos_u64 capacity)
+{
+ const struct mos_strata_tier_image *image;
+ if(!instance||!slots||((unsigned long)slots&3)||!(image=instance->image)||
+    !instance->residency||!image->layers||!image->experts)return -EINVAL;
+ mos_u64 count=(mos_u64)image->layers*image->experts;
+ if(count>~(mos_u64)0/sizeof(*instance->residency)||count>capacity/sizeof(*slots))return -ENOSPC;
+ mos_u64 start=(unsigned long)slots,bytes=count*sizeof(*slots);
+ if(bytes>~(mos_u64)0-start)return -EINVAL;
+ const void *inputs[]={instance,image,instance->residency};
+ mos_u64 sizes[]={sizeof(*instance),sizeof(*image),count*sizeof(*instance->residency)};
+ for(unsigned n=0;n<3;n++) {
+  mos_u64 input=(unsigned long)inputs[n];
+  if(sizes[n]>~(mos_u64)0-input || (start<input+sizes[n] && input<start+bytes))return -EINVAL;
+ }
+ for(mos_u64 n=0;n<count;n++) {
+  const struct mos_strata_residency *r=instance->residency+n;
+  if(!r->flags || r->flags&~(MOS_STRATA_RAM|MOS_STRATA_GPU))return -ENODATA;
+  if(r->flags&MOS_STRATA_GPU){if(!r->gpu_va||r->slot<0)return -EINVAL;}
+  else if(r->slot>=0)return -EINVAL;
+ }
+ for(mos_u64 n=0;n<count;n++)slots[n]=(instance->residency[n].flags&MOS_STRATA_GPU)?instance->residency[n].slot:-1;
+ return 0;
+}
 void mos_strata_tier_unbind(struct mos_strata_tier_instance *instance)
 {
 	if (instance) memset(instance,0,sizeof(*instance));
