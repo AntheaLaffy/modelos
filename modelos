@@ -14,6 +14,12 @@ os.environ["PATH"] = ":".join([
     "/workspaces/modelos/tools/boot-disk/usr/bin",
     os.environ.get("PATH", ""),
 ])
+# Existing lane wrappers may retain the old prepared json-c prefix in their
+# environment. Resolve it to the one current payload before spawning tools.
+json_prefix = os.environ.get("JSON_C_PREFIX", "")
+if json_prefix.startswith("/workspaces/serve/loadgen-tools/root/"):
+    os.environ["JSON_C_PREFIX"] = json_prefix.replace(
+        "/workspaces/serve/loadgen-tools/root/", "/workspaces/modelos/tools/host-client/", 1)
 os.environ.setdefault("CARGO_HOME", str(Path.home() / ".cargo"))
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("command", choices=["bootstrap", "build", "test", "control"])
