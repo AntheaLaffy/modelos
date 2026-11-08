@@ -130,6 +130,11 @@ static bool any_flight(void) {
     }
     return false;
 }
+static bool default_drained(void) {
+    struct mos_accounting a;
+    mos_stats(&a);
+    return !a.live && text_connection<0;
+}
 static unsigned request_slot(u64 instance,u64 session,unsigned text_id) {
     for (unsigned i=0;i<OWNER_REQUESTS;i++)
         if (requests[i].active && requests[i].instance==instance &&
@@ -286,13 +291,13 @@ static void control_stats(unsigned index, unsigned status) {
 static void poll_control(void) {
     poll_flash_control();
     if (control_failed) return;
-    if (unload_requested && admitted_total == done_total && text_connection < 0) {
+    if (unload_requested && default_drained()) {
         int rc = mos_stop();
         if (!rc) rc = role_model_image_release();
         unload_requested = false;
         if (rc) control_failed = true;
     }
-    if (park_requested && admitted_total == done_total && text_connection < 0) {
+    if (park_requested && default_drained()) {
         int rc = mos_park(); park_requested = false;
         if (rc) { control_failed = true; return; }
         model_placing = true;
@@ -365,7 +370,7 @@ static void control(unsigned index) {
         drain_requested = true;
         unload_requested |= unload;
         poll_control();
-        control_stats(index, admitted_total == done_total && text_connection < 0 ? 200 : 202);
+        control_stats(index, default_drained() ? 200 : 202);
     } else if (!strncmp(head, "POST /modelos/control/load ", 27)) {
         if (model_loading || model_placing) { control_stats(index, 202); return; }
         if (park_requested) { control_response(index, 409, "{\"error\":\"parking not complete\"}"); return; }

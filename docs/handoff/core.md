@@ -2432,3 +2432,9 @@ selectedtokenizer vocabsize there, matchingearlierpreparefix. Reproreceipt
 /workspaces/core/http-r23-text-repro.json. Errorlog onfailedtextadoption
 nowrecordsInstance/status ratherthansilentconnectiondrop. Notyetqualified
 postfix; rerunactualbodywithrebuiltAOT, thenoneGPUscene.
+
+Defaultmodel drain/park/unload completion nowusesdefaultInstance live
+accounting (whichretainsRequests throughterminalnetworkrelease), rather
+thanglobal allModeladmitted/done totals. AnotherModel cancontinueserving
+whiledefaultdrains; serializedtexthelper stillfencedbeforeImage teardown.
+No additionalcontrolgate ortransport. Includednextpostpush CPU/GPUrun.
