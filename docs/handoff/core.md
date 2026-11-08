@@ -2254,3 +2254,12 @@ separately. Every completedStep joins MODEL/native/CPU thenreturns exclusive
 devicechannel; nextStep reacquires+initializes nativechannel and rebinds
 context. This is needed before Rustregistry/HTTP can interleave dense+Flash.
 Actualhardware validation pending; previousr15/r16 PASS remainbaseline.
+
+Provider port ordering correction: Imageprogram restore and expertpack share
+one diskMove port. Therefore create(programs+metadata) MUST precede binding
+expertpack/data activation. Replaced convenienceopen with explicitcreate
+andbind READYdata; bootprobe constructs localcallerhandle before raw/data
+activation and passes it into sameproviderbind. No singleton restored.
+Without this correction a coldprogramrestore whileexpertportbound could
+waitforever; previous017 extraction had moved it too late. R21mayhave
+compiled earlierport; latestsourceordering must be included in validation.

@@ -532,7 +532,8 @@ static int live_stage_image_probe(struct mos_data_image *instance,u64 root,u32 r
 #endif
 
 #if defined(MOS_STRATA_LIVE_RESIDENCY) && MOS_STRATA_LIVE_RESIDENCY
-static int strata_joint_forward(struct mos_data_image *,const void *,u64);
+#include "../offload/model.h"
+static int strata_joint_forward(void *,struct mos_data_image *,const void *,u64);
 #endif
 /* Boot qualification uses the production per-Instance data activation path.
  * Only the actual admitted source-pack adapter has these logical inputs; the
@@ -541,6 +542,9 @@ int role_strata_data_image_probe(void) {
 #if defined(MOS_STRATA_DATA_BANKS) && MOS_STRATA_DATA_BANKS
     if(!role_has_gpu || !image_timing_adapter)return 0;
     if(!offload_source || offload_source->logical_bytes!=strata_data_source.pack_bytes)return -EINVAL;
+#if defined(MOS_STRATA_LIVE_RESIDENCY) && MOS_STRATA_LIVE_RESIDENCY
+    void *model=NULL;int model_rc=mos_strata_model_create(&model);if(model_rc)return model_rc;
+#endif
     u32 slot;int rc=role_image_source_find(8,&slot);if(rc)return rc;
     struct mos_object_id raw_object;u64 raw_bytes;
     rc=role_image_source_acquire(slot,&raw_object,&raw_bytes);if(rc)return rc;
@@ -561,7 +565,7 @@ int role_strata_data_image_probe(void) {
     if(rc!=1 || instance.initialized_bytes!=strata_data_source.initialized_bytes)return rc<0?rc:-EIO;
     u64 root;u32 root_tier;rc=m3_gpu_root(&root,&root_tier);if(rc)return rc;
 #if defined(MOS_STRATA_LIVE_RESIDENCY) && MOS_STRATA_LIVE_RESIDENCY
-    rc=strata_joint_forward(&instance,raw,raw_bytes);if(rc)return rc;
+    rc=strata_joint_forward(model,&instance,raw,raw_bytes);if(rc)return rc;
 #endif
 #if defined(MOS_STRATA_LIVE_MAX_T)
     rc=live_stage_image_probe(&instance,root,root_tier);if(rc)return rc;

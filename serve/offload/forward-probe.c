@@ -420,10 +420,13 @@ failed:
 #undef JOINT_CHECK
 }
 #define FLASH_API __attribute__((used,retain,visibility("default")))
-FLASH_API int mos_strata_model_open(void **out,struct mos_data_image *data,const void *raw,mos_u64 raw_bytes) {
- if(!out||*out||!data||data->phase!=MOS_DATA_IMAGE_READY)return -EINVAL;
- struct joint_owner *o=NULL;int rc=joint_program_start(&o);*out=o;
- return rc?rc:joint_open(o,data,raw,raw_bytes);
+FLASH_API int mos_strata_model_create(void **out) {
+ if(!out||*out)return -EINVAL;
+ struct joint_owner *o=NULL;int rc=joint_program_start(&o);*out=o;return rc;
+}
+FLASH_API int mos_strata_model_bind(void *model,struct mos_data_image *data,const void *raw,mos_u64 raw_bytes) {
+ if(!model||!data||data->phase!=MOS_DATA_IMAGE_READY)return -EINVAL;
+ return joint_open(model,data,raw,raw_bytes);
 }
 FLASH_API int mos_strata_model_post(void *model,mos_u32 token,mos_u32 position) {
  if(!model||token>2147483646U)return -EINVAL;
@@ -445,8 +448,8 @@ FLASH_API struct mos_text_model *mos_strata_model_text(void *model) {
 #endif
 }
 #undef FLASH_API
-static int strata_joint_forward(struct mos_data_image *data,const void *raw,u64 raw_bytes) {
- void *model=NULL;int rc=mos_strata_model_open(&model,data,raw,raw_bytes);
+static int strata_joint_forward(void *model,struct mos_data_image *data,const void *raw,u64 raw_bytes) {
+ int rc=mos_strata_model_bind(model,data,raw,raw_bytes);
  if(rc)return rc;struct joint_owner *o=model;const char *stage="forward";
 #define JOINT_CHECK(expr) do{rc=(expr);if(rc)goto failed;}while(0)
  int token=248045;u32 positions=2;
