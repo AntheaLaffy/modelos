@@ -473,3 +473,14 @@ weight bytes and73,400,320 moment bytes. The original eight-loss reference
 producer is `4747a4a9`. Input: `/workspaces/uefi/training-restored-state-r1`.
 This validates input restoration only; the nonzero combined forward is not
 yet qualified and no native optimizer transition is claimed.
+
+
+Nonzero combined forward r1 passes the fresh build and full CPU/GPU serving
+and lifecycle gates: Image `78e43fd7`, GPU framework `ebebd483`,33,288 exact
+tokens. Real restored Step1 weights/moments yield host-derived native loss
+1.8928223160022013 versus PyTorch1.9229024648666382; absolute error
+0.030080148864436884 meets the unchanged abs0.03 plus rel0.01 gate. This
+is a forward from retained stock state, with zero native optimizer transitions;
+no training Round, full native backward/Adam graph or eight-loss curve passes.
+Raw: `/workspaces/modelos/jobs/uefi-training-restored-forward-{cpu,gpu}-r1/done.json`
+and GPU `modelos/training-restored-forward.json`/`training-restored-logits.bf16`.
