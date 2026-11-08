@@ -19,7 +19,7 @@ int mos_strata_image_memory(void *activation,mos_u64 output[2]);
  * Every successful poll joins MODEL/native/CPU fences and returns the exclusive
  * device channel. Owner serializes all calls; there is no model singleton. */
 int mos_strata_model_create(void **model);
-int mos_strata_model_describe(void *model,struct mos_model_description *description);
+int mos_offload_image_describe(struct mos_model_description *description);
 int mos_strata_model_prepare_poll(void *model);
 int mos_strata_model_bind(void *model,struct mos_data_image *,const void *,mos_u64);
 int mos_strata_model_bind_poll(void *model);

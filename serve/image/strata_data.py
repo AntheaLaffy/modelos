@@ -106,7 +106,7 @@ def prepare(config, header):
         context = int(arguments[arguments.index('--max-context')+1])
         lines += ['#define MOS_MODEL_DESCRIPTION 1',
                   '#include "../core/core.h"',
-                  'static const struct mos_model_description strata_model_description={' +
+                  'static const struct mos_model_description offload_image_description={' +
                   json.dumps(text_meta['model']) + ',%dULL,%dU};' % (context,text_meta['vocab'])]
     header.write_text('\n'.join(lines)+'\n')
     return payload, dict(manifest=str(manifest), controls=control_report,

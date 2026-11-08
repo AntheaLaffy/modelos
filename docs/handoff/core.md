@@ -2593,3 +2593,8 @@ R31 buildfailedbeforeCPU/GPU: ImageRequest-memory migration concatenated
 didnotcompilethisImageTU; noCPU-r23/GPU-r26 submitted. Recordedfailure
 /workspaces/core/post-joint-forward-r31.log. R32willrebuildsamecore/build
 andrunCPU-r24/GPU-r27 withactual128pair+coldpark, notclaimR31hardware.
+
+ImagefactsAPI namedmos_offload_image_describe: metadata belongs toImage,
+notliveModel, so no unusedModelargument orhistoricalenginename innewAPI.
+Generateddescriptor symboloffload_image_description; olddescribeentry
+removed, no compatibilitycopy. Contextownsitscopythroughlifecycle.

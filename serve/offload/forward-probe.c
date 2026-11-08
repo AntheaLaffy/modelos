@@ -120,7 +120,7 @@ static int joint_text_allocate(struct joint_owner *o,const void *raw,u64 bytes) 
 }
 static void joint_text_ready(struct joint_owner *o) {
  pr_info("ROLE_STRATA_TEXT_READY vocab=%u source_bytes=%llu model_owned_ram=%llu cpu_op=1 model2_http=0\n",
-  strata_model_description.vocab,(u64)MOS_STRATA_TEXT_BYTES,o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes);
+  offload_image_description.vocab,(u64)MOS_STRATA_TEXT_BYTES,o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes);
 }
 #endif
 static int joint_device_initialize(struct joint_owner *o) {
@@ -497,10 +497,10 @@ FLASH_API int mos_strata_model_create(void **out) {
  if(!out||*out)return -EINVAL;
  struct joint_owner *o=NULL;int rc=joint_program_start(&o);*out=o;return rc;
 }
-FLASH_API int mos_strata_model_describe(void *model,struct mos_model_description *description) {
- if(!model||!description)return -EINVAL;
+FLASH_API int mos_offload_image_describe(struct mos_model_description *description) {
+ if(!description)return -EINVAL;
 #if defined(MOS_MODEL_DESCRIPTION)
- *description=strata_model_description;return 0;
+ *description=offload_image_description;return 0;
 #else
  return -ENODATA;
 #endif
@@ -569,7 +569,7 @@ FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  for(u32 n=0;n<48;n++)if(o->layers[n].format->blob_bytes>out[2])out[2]=o->layers[n].format->blob_bytes;
  out[2]=out[2]*o->instance.binding.entry_count;
 #if defined(MOS_MODEL_DESCRIPTION)
- out[2]+=strata_model_description.context*sizeof(mos_u32);
+ out[2]+=offload_image_description.context*sizeof(mos_u32);
 #endif
  return 0;
 }
