@@ -251,7 +251,7 @@ static int source_loss_programs(const struct source_image *input) {
         input->training_forward_labels && source_lora_programs(input)==1?1:-EINVAL;
 }
 static_assert(MOS_NATIVE_LOSS_PARTIAL_ROLE==33 && MOS_NATIVE_LOSS_GRADIENT_ROLE==35,"loss role ABI");
-static u32 source_training_receipt_bytes(const struct source_instance *model) {
+static u64 source_training_receipt_bytes(const struct source_instance *model) {
     if(model->input->training_derivative_count) {
         u64 bytes=MOS_TRAINING_GATE_UP_RECEIPT_BYTES;
         for(unsigned i=0;i<model->input->training_derivative_count;i++)bytes+=model->input->training_derivatives[i].output_bytes;
@@ -922,8 +922,9 @@ static int source_training_bind(struct source_instance *model) {
         if(model->training_gate_up_program) {
             rc=source_alloc(model,&model->training_gate_up_gradient,1,3,MOS_TRAINING_HEAD_BYTES);if(rc)return rc;
         }
-        if(in->training_post_norm) {
-            rc=source_alloc(model,1,3,in->training_post_norm->output_bytes);if(rc)return rc;
+        if(in->training_derivative_count>ARRAY_SIZE(model->training_derivatives))return -ENOSPC;
+        for(unsigned i=0;i<in->training_derivative_count;i++) {
+            rc=source_alloc(model,&model->training_derivatives[i],1,3,in->training_derivatives[i].output_bytes);if(rc)return rc;
         }
         model->tape=(struct mos_native_lora_tape){model->training_tape.va,MOS_TRAINING_TAPE_BYTES,model->training_norm_inputs.va};
         model->lora.partial=model->training_scratch.va;
