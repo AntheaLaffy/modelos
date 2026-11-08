@@ -823,12 +823,16 @@ def supervise(job):
     request = json.loads((job / "submission.json").read_text())
     suite = request["suite"]
     loader_mib = 0
-    if suite == "perf" and request.get("config"):
+    if request.get("config"):
         from serve.eval.memory import payload_memory_mib
 
         try:
             config = json.loads(Path(request["config"]).read_text())
-            loader_mib = payload_memory_mib(config.get("payload", []))
+            if config.get("format") in ("modelos-native-producer-v1", "modelos-captured-producer-v1"):
+                from serve.eval.producer import guest_command
+                loader_mib = payload_memory_mib(guest_command(config))
+            elif suite == "perf":
+                loader_mib = payload_memory_mib(config.get("payload", []))
         except (OSError, ValueError, TypeError, AttributeError):
             pass  # The bounded preparation worker records malformed/missing inputs.
     code, memory = bounded(

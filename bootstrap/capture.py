@@ -211,8 +211,6 @@ def build(output, firmware, ptxas, captured=None):
             kernel=result["kernel"],
             provenance=result["provenance"],
         )
-        if captured is not None:
-            manifest["payload"] = str(captured / "memory.bin")
         save(output / "producer.json", manifest)
         return output / "producer.json"
     except BaseException as error:

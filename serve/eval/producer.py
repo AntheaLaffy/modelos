@@ -30,7 +30,7 @@ def freeze(config, storage):
     shutil.copyfile(source, target)
     target.chmod(0o444)
     frozen = dict(config, kernel=str(target))
-    if config["format"] == "modelos-captured-producer-v1":
+    if config.get("payload"):
         from serve.eval.artifacts import snapshot_file
 
         payload = storage / "captured-payload.bin"
@@ -44,8 +44,8 @@ READY = re.compile(
 )
 
 
-def capture(root, config):
-    root.mkdir()
+def guest_command(config):
+    """The same loader list drives QEMU and its host-memory reservation."""
     command = [
         "qemu-system-x86_64",
         "-kernel",
@@ -53,11 +53,17 @@ def capture(root, config):
         "-append",
         "nokaslr console=ttyS0 earlyprintk=serial,ttyS0,115200 panic=-1",
     ]
-    if config.get("format") == "modelos-captured-producer-v1":
+    if config.get("payload"):
         payload = Path(config["payload"])
         reserved = (payload.stat().st_size + 4095) // 4096 * 4
         command[4] += f" memmap={reserved}K$0x100000000"
         command += ["-device", f"loader,file={payload},addr=0x100000000,force-raw=on"]
+    return command
+
+
+def capture(root, config):
+    root.mkdir()
+    command = guest_command(config)
     with Path("/workspaces/gpu.lock").open("a") as reservation:
         fcntl.flock(reservation, fcntl.LOCK_EX)
         with launch(command, root, profile="small", lock_held=True) as vm:

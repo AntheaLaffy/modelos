@@ -1890,6 +1890,18 @@ except BlockingIOError:sys.exit(7)
             self.assertEqual(Path(frozen["payload"]).read_bytes(), payload.read_bytes())
             self.assertEqual(Path(frozen["payload"]), payload)
 
+            # Resource-only production never reads model contents: no loader
+            # ROM copy and no additional payload memory are needed.
+            from serve.eval.memory import payload_memory_mib
+            self.assertEqual(payload_memory_mib(producer.guest_command(frozen)), 1)
+            resources = dict(config)
+            resources.pop("payload")
+            empty = root / "resources"
+            empty.mkdir()
+            frozen_resources = producer.freeze(resources, empty)
+            self.assertNotIn("payload", frozen_resources)
+            self.assertEqual(payload_memory_mib(producer.guest_command(frozen_resources)), 0)
+
     def test_producer_parser_failure_checks_vendor_but_does_not_invent_a_gpu_fault(self):
         from serve.eval import producer
 
