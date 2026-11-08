@@ -1629,3 +1629,44 @@ rejects missing/ambiguous views. It imports addresses/sizes, NO captured
 tokens/positions/routes/outputs. Runtime input/commit CPU staging, actual
 GPU residency policy and native source-context binding remain next, before
 full graph publication, registry/tokenizer/key2 and exact Flash HTTP gate.
+
+Live binding batch is pushed through4b556e5f. Canonical wrapper
+/workspaces/core/post-live-bindings-r3.sh/.log/.exit (PID1674254), jobs
+core-live-bindings-{cpu,gpu}-r3; only core GPU after prior gate finished.
+Unit85+Rust PASS at unit-live-bindings-r3/result.json. Build/CPU/GPU pending.
+The first two wrappers stopped before build/CPU/GPU: r1 exposed generic data
+admission wrongly reading source capture metadata;9ebb802b scopes live-role
+admission to actual offload_graphs in the build. Concurrent uefi fixture
+e0f8f4bc preserved:4b556e5f calls live_roles directly, retains18-role geometry
+coverage and adds missing-view rejection; r2's report.live_roles assertion is
+superseded. Do not rerun hardware for those fixture failures.
+
+0dcfc248 stages real production token/position and commit helpers as2CPU Ops
+on actual fresh data views, with8fresh diagnostic tokens atpositions29..36,
+18 role ObjectId/pointer bindings and36 PTE endpoints. NO captured values.
+8d744987 admits enabled MODEL release sizes+observed expected payloads from
+actual QMDs/fence manifest; private frame binding now used in the boot probe.
+It additionally clears each private4-byte counter through native compute
+inline writes (1decode/2prefill per guest), checks guard bytes and retires.
+No MODEL-releasing QMD or full Flash graph is queued. Expected newproof
+job/live-binding-gate.json joins ROLE_STRATA_LIVE_INPUT_PASS (source-context)
+and ROLE_STRATA_MODEL_COUNTER_PASS (both modelos/native-context). Build also
+checks final public view/counter/staging exports. Full forward remains OPEN.
+
+Next source-context gap: actual work uses sourcechannel0x5c000023 (canonical
+placement's captured channel is different). Source setup has shared generic
+window0x7fb900000000; VALID_SPAN_OVERFLOW at0x200000000 withsize0x3fc000,
+local NON_THROTTLED_C0x55, texture pools1TB and39MME instruction words. Actual
+work methods/required context bindings must be scoped to the exclusive native
+lease with safe handback. Do not blindly replay all8source channel setups or
+map original low driver banks over canonical mappings. All4041 QMDs report
+local_bytes0; source work PBs contain no CE or FIFO acquires. MODEL counters
+and native tails are separate; keep FLUSH_DISABLE and join CPU+MODEL fences.
+Prefill's2 work publications bracket production commit staging: bind the
+publication_prepare callback to the real first MODEL fence and CPU completion.
+GPU residency table must reflect actual CPU/disk expert policy before full
+graph publication: source doorbell_publish_res reads d_res[id] and copies
+activation only on a miss (elementwise.cu341). Identify its typed kernel
+argument/view, never patch arbitrary matching integers or import50GB caches.
+Demand expert-set inputs/CPU parent+children and eviction after CPU borrow
+fence are already available. Registry/tokenizer/key2/HTTP still absent.
