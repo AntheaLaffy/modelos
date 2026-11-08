@@ -530,7 +530,7 @@ def run(job):
                     from serve.offload.oracle import execute as source_oracle
 
                     r["offload_oracle"] = source_oracle(job, inputs["offload_oracle"])
-                if inputs.get("training_reference"):
+                if inputs.get("training_reference") and not inputs["training_reference"].get("after_modelos"):
                     from serve.training.job import execute as training_reference
 
                     r["training_reference"] = training_reference(job, inputs["training_reference"])
@@ -642,6 +642,9 @@ def run(job):
                         from tests.idle import compare
 
                         r["idle_comparison"] = compare(r["guests"])
+                if inputs.get("training_reference", {}).get("after_modelos"):
+                    from serve.training.job import execute as training_reference
+                    r["training_reference"] = training_reference(job, inputs["training_reference"])
                 for key in ("perf", "capabilities"):
                     if inputs.get(key):
                         verify(inputs[key])

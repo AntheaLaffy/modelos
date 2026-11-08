@@ -31,6 +31,10 @@ def execute(job, config):
     if optimizer or lora:
         from serve.training.optimizer import validate_config
         validate_config(dict(config, optimizer=config["lora_scale_add"]) if lora else config)
+    if config.get("after_modelos") and head_backward:
+        config = dict(config, head_backward=dict(config["head_backward"],
+            gradient=str(job / "modelos/training-head-gradient.bf16"),
+            inputs=str(job / "modelos/training-final-norm-inputs.bf16")))
     root = job / "training-reference"
     root.mkdir()
     result = dict(pass_=False, boundary="stock PyTorch LoRA reference; native training pending")
@@ -83,7 +87,7 @@ def execute(job, config):
         if loss_backward:
             result["boundary"] = "stock compiled cross-entropy gradient from real native logits; native full backward/optimizer pending"
         if head_backward:
-            result["boundary"] = "stock compiled head derivative on qualified native loss gradients; native full backward/optimizer pending"
+            result["boundary"] = actual["boundary"]
         return result
     except BaseException as error:
         result["error"] = repr(error)

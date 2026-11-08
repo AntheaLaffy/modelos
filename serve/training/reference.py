@@ -113,6 +113,8 @@ def freeze(config, storage):
     for name in meta["model_files"]:
         os.link(source / "model" / name, target / "model" / name)
     frozen = dict(manifest=str(target / "reference.json"))
+    if config.get("after_modelos"):
+        frozen["after_modelos"] = True
     if sum(key in config for key in ("optimizer", "lora_scale_add", "loss_backward", "head_backward")) > 1:
         raise ValueError("Choose one stock training component")
     for component in ("optimizer", "lora_scale_add"):

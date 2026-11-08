@@ -20,8 +20,12 @@ def validate_config(config):
 
     verify(config)
     mode = config["head_backward"]
+    image_path = Path(mode["image"])
+    image = json.loads(image_path.read_text())
+    if mode.get("operation") == "final_norm":
+        norm = next(t for t in image["layout"]["tensors"] if t["name"] == "model.norm.weight")
+        return dict(mode, payload=str(image_path.parent / image["payload"]["file"]), norm=norm)
     paths = {key: Path(mode[key]) for key in ("gradient", "receipt", "qualification", "image")}
-    image = json.loads(paths["image"].read_text())
     heads = [t for t in image["layout"]["tensors"] if t["name"] == "lm_head.weight"]
     head = heads[0]
     payload = paths["image"].parent / image["payload"]["file"]
@@ -32,6 +36,10 @@ def freeze(config, storage):
     mode = validate_config(config)
     target = storage / "training-head"
     target.mkdir()
+    if mode.get("operation") == "final_norm":
+        os.link(mode["image"], target / "image.json")
+        os.link(mode["payload"], target / Path(mode["payload"]).name)
+        return dict(operation="final_norm", image=str(target / "image.json"))
     for key, name in (("gradient", "gradient.bf16"), ("receipt", "receipt.json"),
                       ("qualification", "qualification.json"), ("image", "image.json"),
                       ("payload", Path(mode["payload"]).name)):
@@ -62,6 +70,8 @@ def head_gradient(loss_gradient, head_weight):
 
 
 def run(config, output):
+    if config["head_backward"].get("operation") == "final_norm":
+        return run_norm(config, output)
     from serve.eval.result import source_identity
     from serve.training.reference import recipe, versions, write
     from serve.training.loss_backward import export, save_tensor
@@ -118,6 +128,83 @@ def run(config, output):
     except BaseException as error:
         result.update(pass_=False, error=repr(error), artifacts={p.name: None for p in output.iterdir() if p.is_file() and p.name != "done.json"})
         write(output / "done.json", result)
+        raise
+
+
+def final_norm(hidden, residual, weight):
+    """Match the upstream fused forward's FP32 add/variance/scale semantics."""
+    import torch
+    values = hidden.float() + residual.float()
+    variance = values.square().mean(dim=-1, keepdim=True)
+    return (values * torch.rsqrt(variance + 1e-6) * weight.float()).to(hidden.dtype)
+
+
+def final_norm_gradient(hidden_gradient, hidden, residual, weight):
+    # Frozen weights; both residual branches receive this same derivative.
+    # Autograd authors the derivative, TorchInductor authors the kernels.
+    import torch
+    _, pullback = torch.func.vjp(lambda x: final_norm(x, residual, weight), hidden)
+    return pullback(hidden_gradient)[0]
+
+
+def run_norm(config, output):
+    from serve.eval.result import source_identity
+    from serve.training.reference import recipe, versions, write
+    from serve.training.loss_backward import export, save_tensor
+    import torch
+    from torch._inductor import codecache
+    from torch._inductor import config as compiler_config
+
+    mode = validate_config(config)
+    output = Path(output)
+    output.mkdir()
+    result = dict(pass_=False, packages=versions(), expected_packages=recipe()["packages"],
+        boundary="Stock autograd/compiled final fused RMSNorm derivative on actual native pre-fusion operands and actual native head gradient; native norm/backbone backward and optimizer pending")
+    try:
+        torch.set_num_threads(4)
+        torch.use_deterministic_algorithms(True)
+        count = ROWS * WIDTH
+        inputs = torch.from_file(mode["inputs"], shared=False, size=2*count, dtype=torch.bfloat16)
+        hidden = inputs[:count].reshape(ROWS,WIDTH).cuda()
+        residual = inputs[count:].reshape(ROWS,WIDTH).cuda()
+        upstream = torch.from_file(mode["gradient"], shared=False, size=count,
+            dtype=torch.bfloat16).reshape(ROWS,WIDTH).cuda()
+        norm = mode["norm"]
+        mapped = torch.from_file(mode["payload"], shared=False,
+            size=(norm["offset"]+norm["bytes"])//2, dtype=torch.bfloat16)
+        weight = mapped[norm["offset"]//2:].reshape(WIDTH).cuda()
+        leaf = hidden.detach().requires_grad_(True)
+        torch.autograd.backward(final_norm(leaf,residual,weight), upstream)
+        expected = leaf.grad.detach()
+        compiled = torch.compile(final_norm_gradient, fullgraph=True, dynamic=False)
+        with compiler_config.patch(emulate_precision_casts=True, compile_threads=1,
+                use_static_cuda_launcher=False, use_fast_triton_launcher=False):
+            previous = set(codecache.PyCodeCache.modules)
+            actual = compiled(upstream,hidden,residual,weight)
+            torch.cuda.synchronize()
+            save_tensor(output / "norm-reference.bf16",expected)
+            save_tensor(output / "norm-cuda.bf16",actual)
+            description,repeated = export(codecache,previous,compiled,
+                (upstream,hidden,residual,weight),output,
+                input_names=("hidden_gradient","hidden","residual","norm_weight"),
+                output_name="residual_gradient")
+            error = (actual.float()-expected.float()).abs()
+            valid = torch.isfinite(actual) & (error<=TOLERANCE["absolute"]+TOLERANCE["relative"]*expected.float().abs())
+            comparison = dict(failures=int((~valid).sum()), max_absolute=float(error.max()),
+                mismatch_rate=float((actual!=expected).float().mean()),
+                exact=bool(torch.equal(actual,expected)),repeated_exact=bool(torch.equal(actual,repeated)),tolerance=TOLERANCE)
+        manifest = dict(format="modelos-final-norm-gradient-compiled-v1",
+            producer_commit=source_identity()["commit"], input_source=dict(gradient=mode["gradient"],inputs=mode["inputs"]),
+            norm=norm, shape=[ROWS,WIDTH], dtype="BF16", epsilon=1e-6,
+            comparison=comparison, **description)
+        write(output / "norm.json",manifest)
+        result.update(pass_=True, comparison=comparison, programs=description["programs"],
+            artifacts={p.name:None for p in output.iterdir() if p.is_file()})
+        write(output / "done.json",result)
+        return result
+    except BaseException as error:
+        result.update(pass_=False,error=repr(error),artifacts={p.name:None for p in output.iterdir() if p.is_file() and p.name!="done.json"})
+        write(output / "done.json",result)
         raise
 
 
