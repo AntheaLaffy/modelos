@@ -2616,3 +2616,8 @@ physicalownershipbounds preserved. Do notreplaceidentitydispatch witha
 catchallnativepayload (wouldaliasdifferentmodels). NeedgenericImagecatalog/
 providerOps routing, no newModel-special-cases. Readengineering.md every
 resumeuntilmigrationdone. M5load-drivenGPUexpertplacement stillopen.
+
+R33 consumed: unit93PASS, buildfailed on old production dispatch-builder path
+during tool migration; no CPU-r25/GPU-r28 submitted. Current main has
+ca9d2db3/78014ca0 migrated callers/cache fix. R34 rebuilds currenttree
+then CPU-r26 and soleGPU-r29, fullinitial128pair+coldpark scene.
