@@ -36,7 +36,7 @@ static const u32 role_fixture_input[]={10,20,30},role_fixture_output[]={101,102}
 int mos_role_training_bind(u64 *storage,size_t bytes,const struct mos_object_id *ids,size_t count) {abort();}
 int mos_role_training_release(u64 *storage) {abort();}
 static bool retained_training_receipt;
-int mos_native_training_receipt(const u8 *data,size_t bytes) {if(!data && !bytes)return retained_training_receipt?1:0;abort();}
+int mos_native_training_receipt(const u8 *data,size_t bytes,const struct mos_training_program *extra) {if(!data && !bytes)return retained_training_receipt?1:0;abort();}
 int mos_native_training_gate_up_gradient(const struct mos_native_gate_up_gradient *gate,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
 int mos_native_training_silu_gradient(const struct mos_native_silu_gradient *silu,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
 int mos_native_training_down_gradient(const struct mos_native_down_gradient *down,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}

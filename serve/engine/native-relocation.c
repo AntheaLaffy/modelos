@@ -16,6 +16,38 @@ static const char *source_moving_name(unsigned index) {
     static const char *const data[]={"kv","weights","scratch","frames","local"};
     return index<5?data[index]:(index-5<SOURCE_PROGRAM_ROLES?source_roles[index-5]:"assertfail");
 }
+/* Bind compiler-authored parameters to this round's leased model objects. */
+static int source_training_program_post(struct source_instance *model,const struct mos_training_program *program) {
+    struct mos_native_model_op op=*program->op;
+    if(op.parameter_bytes>sizeof(op.parameters))return -EINVAL;
+    unsigned role=0;
+    while(role<SOURCE_PROGRAM_ROLES && strcmp(source_roles[role],program->role))role++;
+    if(role==SOURCE_PROGRAM_ROLES)return -EINVAL;
+    op.role=role;
+    for(unsigned i=0;i<program->binding_count;i++) {
+        const struct mos_training_program_binding *binding=&program->bindings[i];
+        struct source_object *object;
+        u64 offset=binding->offset;
+        switch(binding->source) {
+        case MOS_TRAINING_WEIGHT: {
+            object=&model->weights;
+            const struct mos_native_model_header *header=role_va(model->image.physical);
+            if(offset<header->weights_offset)return -EINVAL;
+            offset-=header->weights_offset;break;
+        }
+        case MOS_TRAINING_NORM_INPUTS:object=&model->training_norm_inputs;break;
+        case MOS_TRAINING_NORM_GRADIENT:object=&model->training_norm_gradient;break;
+        case MOS_TRAINING_GATE_UP_GRADIENT:object=&model->training_gate_up_gradient;break;
+        case MOS_TRAINING_OUTPUT:object=&model->training_post_norm_gradient;break;
+        default:return -EINVAL;
+        }
+        if(!object->mapped || offset>object->bytes || binding->bytes>object->bytes-offset ||
+           binding->parameter>op.parameter_bytes || sizeof(u64)>op.parameter_bytes-binding->parameter)return -EINVAL;
+        u64 address=object->va+offset;
+        memcpy(op.parameters+binding->parameter,&address,sizeof(address));
+    }
+    return source_emit(model,&op);
+}
 static int source_compute_post(struct source_instance *model) {
     model->profile_step=model->profiling;
     /* One detailed Step per reset; hundreds of extra SYS releases on every
@@ -62,6 +94,8 @@ static int source_compute_post(struct source_instance *model) {
                                     const struct mos_native_gate_up_gradient gate_up={model->training_silu_gradient.va,
                                         forward.layers[27].gate_up_weight,model->training_gate_up_gradient.va};
                                     rc=mos_native_training_gate_up_gradient(&gate_up,model,source_emit);
+                                    if(!rc && model->input->training_post_norm)
+                                        rc=source_training_program_post(model,model->input->training_post_norm);
                                 }
                             }
                         }

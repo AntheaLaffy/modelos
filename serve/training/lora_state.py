@@ -314,7 +314,7 @@ def emit(directory, output, forward=None):
         probe["loss_gradient"] = dict(compiled=gradient["compiled"], logits=str(logits),
             producer_commit=evidence["producer_commit"], tolerance=evidence["comparison"]["tolerance"],
             labels_match=evidence["labels"] == probe["labels"])
-    for name in ("head_gradient", "norm_gradient", "down_gradient", "silu_gradient", "gate_up_gradient"):
+    for name in ("head_gradient", "norm_gradient", "down_gradient", "silu_gradient", "gate_up_gradient", "post_norm_gradient"):
         if probe and forward.get(name):
             probe[name] = dict(forward[name])
     header.write_text("#define MOS_TRAINING_PARAMETERS 112U\n"
@@ -326,6 +326,11 @@ def emit(directory, output, forward=None):
         + ("#define MOS_TRAINING_FORWARD 1U\nstatic const u32 training_forward_ids[]={"
            + ",".join(map(str, probe["input_ids"])) + "};\nstatic const u64 training_forward_labels[]={"
            + ",".join(map(str, probe["labels"])) + "};\n" if probe else "#define MOS_TRAINING_FORWARD 0U\n"))
+    if probe and probe.get("post_norm_gradient"):
+        from serve.training.loss_image import emit_program_template
+        description = json.loads((Path(probe["post_norm_gradient"]["compiled"]) / "post_norm.json").read_text())
+        with header.open("a") as stream:
+            stream.write(emit_program_template(description))
     assembly = output / "training-state.S"
     assembly.write_text('.section .rodata.mos_training,"a",@progbits\n.balign 4096\n'
         '.global mos_training_initial_weights, mos_training_initial_weights_end\n'

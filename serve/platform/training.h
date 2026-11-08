@@ -17,6 +17,19 @@
 #define MOS_TRAINING_DOWN_RECEIPT_BYTES (MOS_TRAINING_FINAL_NORM_RECEIPT_BYTES+MOS_TRAINING_DOWN_GRADIENT_BYTES+MOS_TRAINING_GATE_UP_BYTES)
 #define MOS_TRAINING_SILU_RECEIPT_BYTES (MOS_TRAINING_DOWN_RECEIPT_BYTES+MOS_TRAINING_GATE_UP_BYTES)
 #define MOS_TRAINING_GATE_UP_RECEIPT_BYTES (MOS_TRAINING_SILU_RECEIPT_BYTES+MOS_TRAINING_HEAD_BYTES+MOS_TRAINING_NORM_INPUTS_BYTES)
+enum mos_training_operand {
+    MOS_TRAINING_WEIGHT, MOS_TRAINING_NORM_INPUTS,
+    MOS_TRAINING_NORM_GRADIENT, MOS_TRAINING_GATE_UP_GRADIENT,
+    MOS_TRAINING_OUTPUT
+};
+struct mos_training_program_binding {u32 parameter,source;u64 offset,bytes;};
+struct mos_training_program {
+    const char *role;
+    const struct mos_native_model_op *op;
+    const struct mos_training_program_binding *bindings;
+    u32 binding_count,rows,width;
+    u64 output_bytes;
+};
 /* Caller-owned opaque Rust Job storage; role binding asserts size/alignment.
  * Exactly112 weight/moment1/moment2 triples. Serialize on the single owner. */
 struct mos_training_job { u64 storage[680]; bool bound; };
@@ -25,5 +38,5 @@ int mos_role_training_bind(u64 *storage,size_t bytes,const struct mos_object_id 
 int mos_role_training_release(u64 *storage);
 /* Diagnostic immutable CPU receipt, held until VM exit like native fixtures.
  * NULL/0 queries whether the first forward has already been retained. */
-int mos_native_training_receipt(const u8 *data,size_t bytes);
+int mos_native_training_receipt(const u8 *data,size_t bytes,const struct mos_training_program *extra);
 #endif

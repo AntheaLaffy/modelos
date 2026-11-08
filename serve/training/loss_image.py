@@ -127,3 +127,48 @@ def prepare_silu(source, compiled, output):
 
 def prepare_gate_up(source, compiled, output):
     return prepare_derivative(source,compiled,output,description="gate_up.json",role="gate_up_gradient")
+
+
+def prepare_post_norm(source, compiled, output):
+    return prepare_derivative(source,compiled,output,description="post_norm.json",role="post_norm_gradient")
+
+
+def emit_program_template(description):
+    """Emit an immutable compiler-authored launch; all addresses stay unbound."""
+    import struct
+    buffers = description["buffers"]
+    element_bytes = buffers["hidden"]["bytes"]
+    operands = {
+        "hidden": ("MOS_TRAINING_NORM_INPUTS", 2 * element_bytes),
+        "residual": ("MOS_TRAINING_NORM_INPUTS", 3 * element_bytes),
+        "hidden_gradient": ("MOS_TRAINING_GATE_UP_GRADIENT", 0),
+        "skip_gradient": ("MOS_TRAINING_NORM_GRADIENT", 0),
+        "norm_weight": ("MOS_TRAINING_WEIGHT", description["norm"]["offset"]),
+        "residual_gradient": ("MOS_TRAINING_OUTPUT", 0),
+    }
+    call = description["observed_calls"][0]
+    parameters, bindings = bytearray(), []
+    scalar_formats = dict(i32="<i", u32="<I", i64="<q", u64="<Q", f32="<f", f64="<d")
+    for argument in call["parameters"]:
+        if "buffer" in argument:
+            if argument["bytes"] != 8:
+                raise ValueError("CUDA pointer parameter must occupy its eight-byte ABI slot")
+            name = argument["buffer"]
+            source, offset = operands[name]
+            bindings.append((len(parameters), source, offset + argument["add"], buffers[name]["bytes"]))
+            parameters.extend(bytes(argument["bytes"]))
+        else:
+            kind = next(key for key in argument if key in scalar_formats)
+            parameters.extend(struct.pack(scalar_formats[kind], argument[kind]))
+    c_vector = lambda values: "{" + ",".join(map(str, values)) + "}"
+    return ("#define MOS_TRAINING_POST_NORM 1U\n"
+        "static const struct mos_native_model_op training_post_norm_op={.kind=0,.grid=" + c_vector(call["grid"])
+        + ",.block=" + c_vector(call["block"]) + ",.shared=" + str(call["dynamic_shared"])
+        + ",.parameter_bytes=" + str(len(parameters)) + ",.parameters=" + c_vector(parameters) + "};\n"
+        "static const struct mos_training_program_binding training_post_norm_bindings[]={\n"
+        + "".join("{%d,%s,%dULL,%dULL},\n" % binding for binding in bindings)
+        + "};\nstatic const struct mos_training_program training_post_norm_program={"
+        '.role="post_norm_gradient",.op=&training_post_norm_op,.bindings=training_post_norm_bindings,'
+        + ".binding_count=" + str(len(bindings)) + ",.rows=" + str(description["shape"][0])
+        + ",.width=" + str(description["shape"][1]) + ",.output_bytes="
+        + str(buffers["residual_gradient"]["bytes"]) + "ULL};\n")
