@@ -1586,3 +1586,17 @@ all3766/4080 CB bindings in BOTH guests, coldsource ram_reserved=0 and full
 fenced retirement. Read original native map/alloc errno and retained_pte_bytes
 if failing; full Flash graph is still NOT launched. Exact endmarker is
 /workspaces/core/post-control-image-r3.exit.
+
+Control Image R3 COMPLETE CPU/GPU suite PASS. Data7.52GB init/7.77GB backing,
+389 mappings/778 endpoints and exact retirement passed; retained PTE bytes
+2330624 (569 pages) after2MiB-aligned allocation. Subsequent Qwen native input
+loads and complete serving gates pass. This removes the prior practical load
+failure; baseline detailed errno was not recorded, so page-table pressure was
+a geometry-supported diagnosis, not a measured baseline counter. Both guests
+also passed decode/prefill4control objects each,3766/4080 full CB region
+comparisons and7532/8160 PTE translations;12MiB retirement each. Cold Flash
+sources hold no reserved RAM before activation. Raw proofs under
+/workspaces/modelos/jobs/core-control-image-gpu-r3/. No rerun for session pairing.
+Still NO Flash shader consumption, full48-layer forward, key2 or HTTPModel2.
+Next: typed graph native bindings/required driver pointers and CPU live input
+routing, rather than another source restoration gate.
