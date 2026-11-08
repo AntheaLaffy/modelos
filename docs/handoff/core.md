@@ -2706,3 +2706,11 @@ assertingactualInstancewidth arrivesatCPUdispatch/inputplanning. Producer
 noarbitrarycomparisonbetweenplanallocatedcapacity andIDTensorcapacity;
 actualplanarrayviewextents stillvalidated andruntimechecksroutecount fits
 planstorage. Positive tokenextentvalidatedbeforetopKdivision.
+
+Current: soleGPU-r31 RUNNING fromCPU-qualifiedbuild66 aftercoordinator
+stockhealth-r1PASS/vendor10de/markerremoved. Unit-image-routing-r2 PASS95
+after7f16caa6 (r1failedunnecessaryplan/IDcapacitycomparison, nowremoved).
+Independent post-image-routing-build-r1 PID2610990 runsunitthenfreshsame
+core/build, waitinghostadmission asneeded; NO secondGPU/CPUqueuedthere.
+WaitGPUjob/done.json, consumeoriginalStepstatusfrom37c059e8 errorlogs.
+Image-routing change requireslaterCPU/GPUonnewbuild, notcoveredbyr31.
