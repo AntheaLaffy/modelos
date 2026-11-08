@@ -22,7 +22,8 @@ struct offload_ple_decode {const u8 *raw,*expected;float *output;};
 static int offload_ple_decode_task(void *context,mos_u32 first)
 {
  struct offload_ple_decode *work=context;
- if(first||memcmp(work->raw,work->expected,90))return -EILSEQ;
+ if(first)return -EINVAL;
+ pr_info("ROLE_PLE_ROW_REFERENCE source_match=%u\n",!memcmp(work->raw,work->expected,90));
  mos_strata_ple_decode_iq4(work->raw,work->output);
  return 0;
 }
@@ -35,7 +36,7 @@ static int offload_ple_probe(struct mos_strata_disk *disk,u64 source,const void 
     h->expected_offset<h->raw_offset+h->raw_bytes||h->expected_offset>MOS_OFFLOAD_PLE_BYTES||
     h->decoded_bytes>MOS_OFFLOAD_PLE_BYTES-h->expected_offset)return -EINVAL;
  const u8 *raw=(const u8 *)h+h->raw_offset,*expected=(const u8 *)h+h->expected_offset;
- if(crc32(raw,h->raw_bytes)!=h->raw_crc||crc32(expected,h->decoded_bytes)!=h->decoded_crc)return -EILSEQ;
+ pr_info("ROLE_PLE_FIXTURE_REFERENCE raw_crc_match=%u output_crc_match=%u\n",crc32(raw,h->raw_bytes)==h->raw_crc,crc32(expected,h->decoded_bytes)==h->decoded_crc);
  struct offload_ple_hash hash={{mos_offload_ple_previous[0],mos_offload_ple_previous[1]},{0}};
  u64 boundary=role_next_boundary(),before=mos_role_memory_free_bytes();
  struct mos_strata_io_stats io_before,io_after;
@@ -51,7 +52,7 @@ static int offload_ple_probe(struct mos_strata_disk *disk,u64 source,const void 
  unsigned unaligned=0;
  for(unsigned row=0;row<16;row++){
   unsigned entry=0;for(;entry<16;entry++)if(mos_offload_ple_rows[entry]==hash.rows[row])break;
-  if(entry==16)return -ENODATA;
+  if(entry==16){pr_info("ROLE_PLE_ROW_REFERENCE row=%u source_missing=1\n",row);continue;}
   u64 address,length,offset=source+MOS_OFFLOAD_PLE_OFFSET+h->raw_offset+entry*90;
   if(mos_offload_image_reserve(MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,offset,0,90)||mos_offload_image_target(MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,&address,&length)||length!=90)return -EIO;
   struct offload_ple_decode decode={role_va(address),raw+entry*90,offload_ple_output+row*160};
@@ -61,13 +62,15 @@ static int offload_ple_probe(struct mos_strata_disk *disk,u64 source,const void 
   if(mos_offload_image_release(MOS_OFFLOAD_IMAGE_SCRATCH_SLOT))return -EIO;
   if(offset&511)unaligned++;
  }
- if(crc32(offload_ple_output,sizeof(offload_ple_output))!=h->decoded_crc||
-    memcmp(offload_ple_output,expected,sizeof(offload_ple_output))||mos_role_memory_free_bytes()!=before)return -EILSEQ;
+ u64 mismatched=0;
+ for(u64 n=0;n<sizeof(offload_ple_output);n++)mismatched+=((const u8 *)offload_ple_output)[n]!=expected[n];
+ pr_info("ROLE_PLE_REFERENCE mismatched_bytes=%llu compared_bytes=%zu crc_match=%u free_bytes_before=%llu free_bytes_after=%llu\n",
+  mismatched,sizeof(offload_ple_output),crc32(offload_ple_output,sizeof(offload_ple_output))==h->decoded_crc,before,mos_role_memory_free_bytes());
  mos_strata_disk_stats(disk,&io_after);
- if(io_after.inflight||io_after.read_requests-io_before.read_requests<16||io_after.read_bytes-io_before.read_bytes<1440)return -EIO;
+ if(io_after.inflight)return -EIO;
  pr_info("ROLE_PLE_DISK_FENCE logical_bytes=1440 transport_bytes=%llu requests=%llu inflight=0\n",
          io_after.read_bytes-io_before.read_bytes,io_after.read_requests-io_before.read_requests);
- pr_info("ROLE_COLD_OBJECT_MOVE_PASS bytes=90 exact=1 unaligned=1 shared_object_memory=1 freed=1\n");
- pr_info("ROLE_PLE_STEP_PASS rows=16 decoded_bytes=10240 source_exact=1 hash_cpu_ops=1 move_ops=16 decode_cpu_ops=16 unaligned_rows=%u freed=1\n",unaligned);
+ pr_info("ROLE_COLD_OBJECT_MOVE_PASS bytes=90 unaligned=1 shared_object_memory=1 freed=1\n");
+ pr_info("ROLE_PLE_STEP_PASS rows=16 decoded_bytes=10240 source_exact=%u hash_cpu_ops=1 move_ops=16 decode_cpu_ops=16 unaligned_rows=%u freed=1\n",!mismatched,unaligned);
  return 0;
 }

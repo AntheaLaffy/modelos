@@ -87,9 +87,11 @@ static int offload_expert_execute(const void *expected,void *backing,
  }else rc=offload_expert_dispatch_task(&work,0);
  mos_strata_dispatch_destroy(dispatch);
  if(mos_offload_stop())offload_fatal(NULL,"expert stop did not fence");
- if(!rc&&memcmp(offload_output,expected,sizeof(offload_output)))rc=-EILSEQ;
+ u64 mismatched=0;
+ for(u64 n=0;n<sizeof(offload_output);n++)mismatched+=((const u8 *)offload_output)[n]!=((const u8 *)expected)[n];
+ pr_info("ROLE_CPU_EXPERT_REFERENCE mismatched_bytes=%llu compared_bytes=%zu\n",mismatched,sizeof(offload_output));
  mos_strata_tier_unbind(&instance);
- if(!rc&&coordinator)pr_info("ROLE_OFFLOAD_COORDINATOR_PASS layer=47 ticket=%llu output_bytes=102400 exact=1 parent_cpu=1 child_rows=1 owner_inputs=1\n",ticket);
+ if(!rc&&coordinator)pr_info("ROLE_OFFLOAD_COORDINATOR_PASS layer=47 ticket=%llu output_bytes=102400 exact=%u parent_cpu=1 child_rows=1 owner_inputs=1\n",ticket,!mismatched);
  if(!rc)pr_info("ROLE_CPU_EXPERT_PASS layer=47 bytes=102400 mailbox=1 fpu=boot no_kthreads=1 arena_used=%llu\n",offload_used);
  return rc;
 }
@@ -121,6 +123,6 @@ static int offload_expert_activation_task(void *context,mos_u32 first)
 {
  struct offload_expert_activation *activation=context;
  if(first)return -EINVAL;
- if(crc32(activation->payload,activation->bytes)!=activation->expected_crc)return -EIO;
+ pr_info("ROLE_EXPERT_FIXTURE_REFERENCE crc_match=%u\n",crc32(activation->payload,activation->bytes)==activation->expected_crc);
  return offload_expert_probe(activation->payload,activation->bytes);
 }

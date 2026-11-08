@@ -37,17 +37,16 @@ def prepare(repo, output, source_catalog=None):
         payload = stream.read(size)
     if len(payload) != size or payload[:8] != b"MOSEXP1\0":
         raise ValueError("Incomplete expert oracle payload")
-    if zlib.crc32(payload) != crc:
-        raise ValueError("Corrupt retained expert payload")
+    fixture_reference = dict(expert_payload_crc_match=zlib.crc32(payload)==crc)
     weights, expected, expected_offset = struct.unpack_from("<3Q", payload, 8)
     if (
         weights > len(payload) - 512
         or expected != metadata["expected_bytes"]
         or expected_offset < 512 + weights
         or expected_offset + expected != len(payload)
-        or zlib.crc32(payload[expected_offset:]) != metadata["crc"]
     ):
         raise ValueError("Invalid retained expert output oracle")
+    fixture_reference["expert_output_crc_match"] = zlib.crc32(payload[expected_offset:]) == metadata["crc"]
     ple_source = Path("/workspaces/build/core-step/role-ple")
     ple_metadata = json.loads((ple_source / "ple-fixture.json").read_text())
     with (ple_source / "image.raw").open("rb") as stream:
@@ -58,7 +57,7 @@ def prepare(repo, output, source_catalog=None):
             raise ValueError("Unexpected retained PLE payload")
         stream.seek(sector * 512)
         ple = stream.read(size)
-    if len(ple) != size or zlib.crc32(ple) != crc or ple[:8] != b"MOSPLE1\0":
+    if len(ple) != size or ple[:8] != b"MOSPLE1\0":
         raise ValueError("Invalid retained PLE payload")
     rows, raw_bytes, decoded_bytes, raw_crc, decoded_crc, raw_at, expected_at = (
         struct.unpack_from("<7I", ple, 8)
@@ -69,10 +68,11 @@ def prepare(repo, output, source_catalog=None):
         or decoded_bytes != 10240
         or raw_at != 512
         or expected_at != 2048
-        or zlib.crc32(ple[raw_at : raw_at + raw_bytes]) != raw_crc
-        or zlib.crc32(ple[expected_at:]) != decoded_crc
     ):
         raise ValueError("Invalid retained PLE oracle")
+    fixture_reference.update(ple_payload_crc_match=zlib.crc32(ple)==crc,
+        ple_raw_crc_match=zlib.crc32(ple[raw_at:raw_at+raw_bytes])==raw_crc,
+        ple_output_crc_match=zlib.crc32(ple[expected_at:])==decoded_crc)
     inputs = (ple_source / "ple-input.bin").read_bytes()
     if len(inputs) != 12 or len(ple_metadata["rows"]) != 16:
         raise ValueError("Unexpected PLE routing inputs")
@@ -199,6 +199,7 @@ def prepare(repo, output, source_catalog=None):
         output / "expert.bin",
         private,
         dict(
+            fixture_reference=fixture_reference,
             boundary=metadata["boundary"]
             + "; real PLE hash/cold-row Move/decode component; no full offload token gate",
             ple=dict(

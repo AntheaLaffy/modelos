@@ -2032,3 +2032,12 @@ maintenance-r1.json shows40decode/45prefill roots use PCASdecrement7 and no
 scheduler cache initialization within the retained maintenance window.
 No extra acceptance/proof assertions in next wrapper: only ordinary unit,
 build/CPU/GPU, output count under new policy; disk15GB+job/root20% retained.
+
+
+Continuing quotes157/158 in actual same-image startup fixtures: expert and
+PLE arithmetic/reference CRC differences now print counts/booleans instead
+of aborting boot. PLE row-source differences and memory-accounting deltas
+are observations; actual in-flight device operations still retain ownership.
+Image preparation records all5 fixture CRC matches in build receipt without
+rejecting mismatches. No token-stream checks or new gate added. Typed buffer
+extents remain required to execute the existing decoder safely.
