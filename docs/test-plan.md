@@ -341,3 +341,12 @@ streams and one mismatch retained, per-token SSE passed; final vendor 0x10de.
 This passes only the operational smoke: qualified=false and no performance,
 SLO or dispatch qualification. R1 is void because oracle preparation failed
 before timed replay. Metadata links both runs in `results/index.jsonl`.
+
+
+Build disk retirement: identical disk inputs reuse the existing immutable
+`image-*.raw`. When inputs change, the build's existing `image.json` remembers
+the superseded disk paths. Successful builds and completed jobs attempt to
+retire those paths after checking queued/running job inputs. A shared image
+lease protects submission publication; cleanup uses nonblocking locks and
+preserves active readers/current disks. Cleanup errors are observations and do
+not fail or delay admission of a build. This is storage cleanup, not a gate.

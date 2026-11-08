@@ -810,3 +810,15 @@ with zero ID mismatch. Framework commit 0655c51ce03c55239c1d6478aad77031ee88c8ba
 `/workspaces/modelos/jobs/uefi-training-native-final-norm-gpu-r1/modelos/training-final-norm-gradient.json`.
 Full backbone backward, native optimizer transition and eight-step curve remain
 pending.
+
+
+The build's superseded immutable disks now have best-effort retirement after
+build/job completion, preserving queued/running readers. Its full91-test unit
+suite passes, including queue references, nonblocking reader leases and error
+retention; real build/CPU/GPU validation remains pending in
+`uefi-image-retirement-r1`. The projection compiler now also exports the last
+MLP down-projection derivative from actual native final RMSNorm gradients and
+the current frozen down weight, reusing the existing matmul exporter. Its full
+unit suite passes; actual stock CUDA compilation is pending in
+`uefi-training-down-prepare-gpu-r1`, submitted only after image-retirement
+validation finishes. No reference upstream gradient is substituted.
