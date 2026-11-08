@@ -4,7 +4,7 @@
 #include <string.h>
 #include "serve/offload/graph.h"
 static struct mos_strata_qmd_source source[3];
-static unsigned char output[1536],push_out[512];
+static _Alignas(16) unsigned char output[1536],push_out[512];
 static void clean(void)
 {
  for(unsigned n=0;n<3;n++){
@@ -97,5 +97,30 @@ int main(void)
   unchanged(push_out,sizeof(push_out));publication[103]=saved;
  }
  assert(mos_strata_graph_tail(publication,sizeof(publication),0x20600fff0ULL,233,0x4200800000ULL,publication,sizeof(publication))==-22);
+ clean();
+ mos_u32 work[]={0x200120ad,0x100,0x200426c0,2,0x0600fff0,233,4};
+ struct mos_strata_push_source pubs[2]={{work,0x20600fff0ULL,sizeof(work),233},{work,0x20600fff0ULL,sizeof(work),233}};
+ struct mos_strata_frame_source frame={source,pubs,3,2};
+ _Alignas(16) unsigned char releases[64];struct mos_strata_graph_submission submissions[2];
+ struct mos_strata_frame_target target={.qmds=output,.commands=push_out,.releases=releases,
+  .qmd_va=0x4200000000ULL,.command_va=0x4200020000ULL,.release_va=0x4200030000ULL,
+  .qmd_bytes=sizeof(output),.command_bytes=sizeof(push_out),.release_bytes=sizeof(releases),
+  .channel=(struct mos_native_channel *)1,.submissions=submissions,.capacity=2};
+ assert(!mos_strata_frame_prepare(&frame,&target));
+ assert(word(push_out+4)==target.qmd_va>>8&&word(push_out+12)==target.release_va>>32&&word(push_out+16)==(mos_u32)target.release_va);
+ assert(word(push_out+sizeof(work)+16)==(mos_u32)target.release_va+16&&word(push_out+24)==4);
+ for(unsigned n=0;n<2;n++)assert(submissions[n].channel==target.channel&&submissions[n].push==target.command_va+n*sizeof(work)&&submissions[n].release==(void *)(releases+n*16)&&submissions[n].words==7&&submissions[n].value==233&&submissions[n].work==1);
+ for(unsigned n=0;n<32;n++)assert(!releases[n]);
+ for(unsigned scenario=0;scenario<4;scenario++) {
+  clean();memset(releases,0xa5,sizeof(releases));memset(submissions,0xa5,sizeof(submissions));
+  struct mos_strata_frame_target bad=target;
+  if(scenario==0)bad.command_va=bad.qmd_va;
+  if(scenario==1)bad.releases=bad.commands;
+  if(scenario==2)bad.command_bytes=1;
+  if(scenario==3)pubs[1].value++;
+  assert(mos_strata_frame_prepare(&frame,&bad)==(scenario==2?-28:-22));
+  unchanged(output,sizeof(output));unchanged(push_out,sizeof(push_out));unchanged(releases,sizeof(releases));unchanged((void *)submissions,sizeof(submissions));
+  pubs[1].value=233;
+ }
  return 0;
 }
