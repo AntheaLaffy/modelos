@@ -301,37 +301,6 @@ static int joint_step_retire(struct joint_owner *o) {
  rc=joint_channel_put(o);if(rc)return rc;
  o->step_phase=0;return 0;
 }
-static void joint_progress(struct joint_owner *o,u64 began) {
- struct mos_strata_instance *m=&o->instance;struct mos_strata_live_io *io=&m->binding.io;
- const u32 *trace=(void *)((const u8 *)o->frame.cpu+o->frame.bytes-4096+2048);
- u64 trace_mask=0;u32 last=~0U;
- for(u32 k=0;k<o->trace_count;k++)if(READ_ONCE(trace[k])==k+1){trace_mask|=1ULL<<k;last=k;}
- pr_info("ROLE_STRATA_JOINT_TRACE completed=%016llx nodes=%u last_chain_index=%u last_qmd=%u diagnostic_only=1\n",trace_mask,o->trace_count,last,last==~0U?~0U:o->trace_qmd[last]);
- struct m3_native_context n;u32 errors[4]={0};
- u32 faults[5]={0};int fault_rc=m3_gpu_fault_snapshot(faults);
- const u32 *checkpoint=(void *)((u8 *)o->frame.cpu+o->frame.bytes-4096+128);
- u32 prefix_mask=0;
- for(unsigned k=0;k<8;k++)if(READ_ONCE(checkpoint[k*4])==(k?0x4a430000U|k:0x4a434f4eU))prefix_mask|=1U<<k;
- u32 changed=0,first=~0U,first_words[4]={0};
- for(unsigned i=0;i<strata_graph_decode_source.qmd_count;i++){
-  const u32 *q=(void *)((u8 *)o->frame.cpu+(u64)i*512),*src=strata_graph_decode_source.qmds[i].words;
-  u32 observed[4]={READ_ONCE(q[0]),READ_ONCE(q[1]),READ_ONCE(q[4]),READ_ONCE(q[6])};
-  if(observed[0]!=src[0]||observed[1]!=src[1]||observed[2]!=src[4]||observed[3]!=src[6]){
-   changed++;if(first==~0U){first=i;memcpy(first_words,observed,sizeof(first_words));}
-  }
- }
- pr_info("ROLE_STRATA_JOINT_DEVICE_PROGRESS prefix=%08x prefix_mask=%02x qmd_changed=%u first=%u hw=%08x:%08x:%08x:%08x fault_rc=%d fault=%08x:%08x:%08x:%08x:%08x put=%u get_observation=%u\n",
-  READ_ONCE(*checkpoint),prefix_mask,changed,first,first_words[0],first_words[1],first_words[2],first_words[3],fault_rc,faults[0],faults[1],faults[2],faults[3],faults[4],
-  READ_ONCE(o->channel.aliases.userd[0x8c/4]),READ_ONCE(o->channel.aliases.userd[0x88/4]));
- if(!m3_gpu_native_context(&n)){
-  const u32 *p=role_va(n.error_physical);
-  for(unsigned k=0;k<4;k++)errors[k]=READ_ONCE(p[k]);
- }
- pr_info("ROLE_STRATA_JOINT_PROGRESS elapsed_ns=%llu instance=%u graph=%u window=%u served=%u cursor=%u cpu_ticket=%llu gpu_ticket=%llu seq=%u flag=%u a=%u b=%u model=%u native=%u expert_state=%u expert_cursor=%u arena_used=%llu notifier=%08x:%08x:%08x:%08x\n",
-  role_now_ns()-began,m->state,m->graph.state,m->graph.window.state,m->graph.window.served,m->graph.cursor,m->ticket,m->graph.ticket,
-  READ_ONCE(*io->seq),READ_ONCE(*io->flag),READ_ONCE(*io->a),READ_ONCE(*io->b),READ_ONCE(*(const u32 *)o->fences[0].cpu),
-  READ_ONCE(*o->submissions[0].release),m->experts.state,m->experts.cursor,o->arena_used,errors[0],errors[1],errors[2],errors[3]);
-}
 /* Activation is polled by the owner. Bulk control initialization, dispatch
  * construction and text parsing never wait inside a provider bind call. */
 static int joint_bind_poll(struct joint_owner *o) {

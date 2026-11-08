@@ -2582,3 +2582,8 @@ HTTP400 JSONwithstage/status/Instance andlogswhatfailed. Dropsonlyits
 unadmittedModel-localdecoderIDs afterCPUfence, nolongerresetsconnection
 silently. Addsno newrefusal; actualexistingerror getsaresponse. Other
 admission/deviceerrorpaths stillneedgeneralperInstance reporting/recovery.
+
+Deleteduncalled joint_progress device/QMDdebugsnapshot helper fromprovider;
+oldGPUcontextinvestigationisanswered. No launch/Modelcountersemanticschanged.
+Remainingper-QMDdebugwrites andbootprobe stillneedremoval/separation after
+currentfullHTTPqualification; do not mistake themforproductionModellogic.
