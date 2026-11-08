@@ -142,6 +142,8 @@ pub struct Lora {
 pub struct LoraTape {
     pub address: u64,
     pub bytes: u64,
+    /// Optional separate Tensor: final fused norm input and residual, BF16.
+    pub final_inputs: u64,
 }
 impl LoraTape {
     pub const LAYER_BYTES: u64 = 163840;
@@ -877,6 +879,13 @@ impl Forward {
                 f.partial,
                 &mut sink,
             )?;
+        }
+        if let Some(tape) = tape.filter(|t| t.final_inputs != 0) {
+            // Preserve both BF16 operands before the fused helper overwrites
+            // them. Its normalization uses their FP32 sum, not the rounded
+            // residual stored back to BF16.
+            sink(Op::Copy {source:f.hidden,destination:tape.final_inputs,bytes:131072})?;
+            sink(Op::Copy {source:f.residual,destination:tape.final_inputs+131072,bytes:131072})?;
         }
         helper(
             ADD_RMS_NORM,

@@ -645,11 +645,19 @@ fn exact_contiguous_hidden_view_needs_no_selection_dma() {
 #[test]
 fn training_tape_preserves_x_and_each_reduced_z_before_scratch_reuse() {
     let f=forward(64,1,8);let lora=adapters();
-    let tape=LoraTape{address:0x9000000000,bytes:LoraTape::BYTES};
-    let mut views=0;let mut last_role=None;
+    let tape=LoraTape{address:0x9000000000,bytes:LoraTape::BYTES,final_inputs:0xa000000000};
+    let mut views=0;let mut final_inputs=0;let mut last_role=None;
     f.build_with_lora_tape(&(0..64).collect::<Vec<_>>(),Some(&lora),Some(&tape),|op| {
         match op {
-            Op::Kernel(k)=>last_role=Some(k.role),
+            Op::Kernel(k)=>{
+                if k.role==Role::AddRms && final_inputs>0 {assert_eq!(final_inputs,2);}
+                last_role=Some(k.role);
+            },
+            Op::Copy {source,destination,bytes} if destination>=tape.final_inputs && destination<tape.final_inputs+262144=>{
+                assert_eq!(destination,tape.final_inputs+final_inputs*131072);
+                assert_eq!(source,if final_inputs==0 {f.hidden} else {f.residual});
+                assert_eq!(bytes,131072);final_inputs+=1;
+            },
             Op::Copy {source,destination,bytes} if destination>=tape.address && destination<tape.address+tape.bytes=>{
                 assert_eq!(destination,tape.address+(views/3) as u64*LoraTape::LAYER_BYTES+match views%3 {0=>0,1=>131072,_=>147456});
                 assert_eq!(source,if views%3==0 {f.hidden} else {lora.z});
@@ -661,8 +669,8 @@ fn training_tape_preserves_x_and_each_reduced_z_before_scratch_reuse() {
         }
         Ok(())
     }).unwrap();
-    assert_eq!(views,84);
-    let alias=LoraTape{address:lora.z,bytes:LoraTape::BYTES};let mut staged=0;
+    assert_eq!(views,84);assert_eq!(final_inputs,2);
+    let alias=LoraTape{address:lora.z,bytes:LoraTape::BYTES,final_inputs:0};let mut staged=0;
     assert_eq!(f.build_with_lora_tape(&[63],Some(&lora),Some(&alias),|_|{staged+=1;Ok(())}),Err(Error::Invalid));
     assert_eq!(staged,0);
 }

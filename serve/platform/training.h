@@ -9,6 +9,8 @@
 #define MOS_TRAINING_LOSS_RECEIPT_BYTES (MOS_TRAINING_RECEIPT_BYTES+MOS_TRAINING_LOGITS_BYTES)
 #define MOS_TRAINING_HEAD_BYTES (64U*1024U*2U)
 #define MOS_TRAINING_HEAD_RECEIPT_BYTES (MOS_TRAINING_LOSS_RECEIPT_BYTES+MOS_TRAINING_HEAD_BYTES)
+#define MOS_TRAINING_NORM_INPUTS_BYTES (2U*MOS_TRAINING_HEAD_BYTES)
+#define MOS_TRAINING_NORM_RECEIPT_BYTES (MOS_TRAINING_HEAD_RECEIPT_BYTES+MOS_TRAINING_NORM_INPUTS_BYTES)
 /* Caller-owned opaque Rust Job storage; role binding asserts size/alignment.
  * Exactly112 weight/moment1/moment2 triples. Serialize on the single owner. */
 struct mos_training_job { u64 storage[680]; bool bound; };

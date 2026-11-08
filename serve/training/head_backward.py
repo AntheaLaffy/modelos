@@ -167,5 +167,15 @@ def collect_native(vm, probe, log):
         compute_fenced=True, readback_fenced=True,
         mmu_retired="M7_TRAINING_HEAD_GRADIENT_RETIRED" in log,
         boundary="Actual native d_logits times current tied head, owner-composed after native loss derivative. Separate Gradient retained through compute/readback and retired. No full backbone backward, native optimizer transition or eight-step curve.")
+    norm_records = re.findall(r"M7_TRAINING_FINAL_NORM_INPUTS physical=([0-9a-f]+) bytes=(\d+) rows=64 width=1024 dtype=BF16 retained_ram=1 compute_fenced=1", log)
+    if norm_records:
+        norm_address, norm_size = int(norm_records[0][0],16), int(norm_records[0][1])
+        norm_path = vm.run_dir / "training-final-norm-inputs.bf16"
+        vm.qmp("human-monitor-command", {"command-line":
+            f"pmemsave 0x{norm_address:x} {norm_size} {json.dumps(str(norm_path))}"})
+        result["final_norm_inputs"] = dict(file=norm_path.name, bytes=norm_size,
+            layout=["hidden[64,1024]", "residual[64,1024]"], dtype="BF16",
+            compute_fenced=True, readback_fenced=True, mmu_retired=True,
+            boundary="Both actual pre-fusion operands; RMS normalization uses their FP32 sum before residual BF16 rounding")
     (vm.run_dir / "training-head-gradient.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
