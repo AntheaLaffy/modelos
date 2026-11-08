@@ -981,3 +981,23 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-qkv-gate-native-512-1-B1`: 5.894790 ms [5.645853,9.712006], five full HTTP/SSE requests/all 5 streams exact; before 5.610323 ms (+5.07%, ranges disjoint=False), captured 5.031843 ms; raw `/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json`.
 
 - `perfaudit-20261107-qkv-gate-native-1024-1-B1`: 9.798499 ms [9.707342,10.635013], five full HTTP/SSE requests/all 5 streams exact; before 10.005636 ms (-2.07%, ranges disjoint=False), captured 9.104856 ms; raw `/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-post-matrix-profile-captured-B1`: device 1317.490646 us/Step over127 warmed decode Steps, no min/max population; exact diagnostic, GPU includes memory/fences/copies; raw `/workspaces/modelos/jobs/perfaudit-post-matrix-profile-perf-20261107-r1/component-captured-B1.json`.
+
+- `perfaudit-20261107-post-matrix-profile-captured-B4`: device 1383.209827 us/Step over127 warmed decode Steps, no min/max population; exact diagnostic, GPU includes memory/fences/copies; raw `/workspaces/modelos/jobs/perfaudit-post-matrix-profile-perf-20261107-r1/component-captured-B4.json`.
+
+- `perfaudit-20261107-post-matrix-profile-captured-B16`: device 1509.446047 us/Step over127 warmed decode Steps, no min/max population; exact diagnostic, GPU includes memory/fences/copies; raw `/workspaces/modelos/jobs/perfaudit-post-matrix-profile-perf-20261107-r1/component-captured-B16.json`.
+
+- `perfaudit-20261107-post-matrix-profile-captured-B32`: device 1851.154394 us/Step over127 warmed decode Steps, no min/max population; exact diagnostic, GPU includes memory/fences/copies; raw `/workspaces/modelos/jobs/perfaudit-post-matrix-profile-perf-20261107-r1/component-captured-B32.json`.
+
+- `perfaudit-20261107-post-matrix-profile-captured-B64`: device 2337.246236 us/Step over127 warmed decode Steps, no min/max population; exact diagnostic, GPU includes memory/fences/copies; raw `/workspaces/modelos/jobs/perfaudit-post-matrix-profile-perf-20261107-r1/component-captured-B64.json`.
+
+- `perfaudit-20261107-post-matrix-profile-native-B1`: device 1431.026142 us/Step over127 warmed decode Steps, no min/max population; exact diagnostic, GPU includes memory/fences/copies; raw `/workspaces/modelos/jobs/perfaudit-post-matrix-profile-perf-20261107-r1/component-native-B1.json`.
+
+- `perfaudit-20261107-post-matrix-profile-native-B4`: device 1557.045921 us/Step over127 warmed decode Steps, no min/max population; exact diagnostic, GPU includes memory/fences/copies; raw `/workspaces/modelos/jobs/perfaudit-post-matrix-profile-perf-20261107-r1/component-native-B4.json`.
+
+- `perfaudit-20261107-post-matrix-profile-native-B16`: device 1701.933606 us/Step over127 warmed decode Steps, no min/max population; exact diagnostic, GPU includes memory/fences/copies; raw `/workspaces/modelos/jobs/perfaudit-post-matrix-profile-perf-20261107-r1/component-native-B16.json`.
+
+- `perfaudit-20261107-post-matrix-profile-native-B32`: device 2062.859087 us/Step over127 warmed decode Steps, no min/max population; exact diagnostic, GPU includes memory/fences/copies; raw `/workspaces/modelos/jobs/perfaudit-post-matrix-profile-perf-20261107-r1/component-native-B32.json`.
+
+- `perfaudit-20261107-post-matrix-profile-native-B64`: device 2577.442772 us/Step over127 warmed decode Steps, no min/max population; exact diagnostic, GPU includes memory/fences/copies; raw `/workspaces/modelos/jobs/perfaudit-post-matrix-profile-perf-20261107-r1/component-native-B64.json`.
