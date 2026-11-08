@@ -22,7 +22,7 @@ BASE = Path('/workspaces/kernels')
 
 
 def prepare(output=None):
-    nv = Path('/workspaces/src/nvidia-stock')
+    nv = Path('/workspaces/modelos/sources/nvidia-stock')
     out = Path(output) if output is not None else BASE / 'image-build'
     assert out.resolve().is_relative_to('/workspaces'), 'Recorder output must stay on the PVC'
     out.mkdir(parents=True, exist_ok=True)

@@ -8,7 +8,7 @@ import urllib.request
 
 state = Path('/workspaces/build/core-strata')
 pin = '3cf03257f219afbe7334045ff7c6a06ac68c627d'
-root = state/'dependencies'
+root = Path('/workspaces/modelos/baselines')
 root.mkdir(exist_ok=True)
 with (state/'cpu-build.lock').open('a') as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)

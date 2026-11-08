@@ -98,7 +98,7 @@ def build(output, firmware, ptxas):
             name: str(snapshot / name) for name in names
         }
         linux = Path("/workspaces/modelos/sources/linux")
-        nvidia = Path("/workspaces/src/nvidia-modelos")
+        nvidia = Path("/workspaces/modelos/sources/nvidia-capture")
         linux.parent.mkdir(parents=True, exist_ok=True)
         nvidia.parent.mkdir(parents=True, exist_ok=True)
         with (

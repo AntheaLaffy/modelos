@@ -8,7 +8,7 @@ source or arithmetic is generated. This does not build a complete LLM Engine.
 import argparse,fcntl,os,subprocess
 from pathlib import Path
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--end-marker',type=Path);args=p.parse_args()
-base=Path('/workspaces/build/core-strata');source=base/'source';code=Path(__file__).resolve().parent
+base=Path('/workspaces/build/core-strata');source=Path('/workspaces/modelos/baselines/strata');code=Path(__file__).resolve().parent
 out=base/'cpu-dispatch';out.mkdir(exist_ok=True)
 repo=code.parents[1];ok=False
 try:

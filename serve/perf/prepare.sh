@@ -31,7 +31,7 @@ if [ "$backend" = cuda ]; then
  exit
 fi
 if [ "$backend" = megakernel ]; then
- source=/workspaces/src/perf-qwen-megakernel
+ source=/workspaces/modelos/baselines/qwen-megakernel
  if [ ! -d "$source" ]; then
   git clone --no-checkout https://github.com/AlpinDale/qwen_megakernel "$source"
   git -C "$source" checkout --detach 5030e154d39ecd054df03eb4dd9c8aa8185414d1

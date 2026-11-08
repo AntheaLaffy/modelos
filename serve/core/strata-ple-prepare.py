@@ -6,7 +6,7 @@ Reads only the GGUF header and this window's cold rows. No table/model copy.
 import argparse,bisect,importlib.util,io,json,os,struct,subprocess,sys,zlib
 from pathlib import Path
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--full-prompt',action='store_true');p.add_argument('--first-window-rows',type=int,choices=(1,8),default=1);a=p.parse_args()
-code=Path(__file__).resolve().parent;base=Path('/workspaces/build/core-strata');source=base/'source';out=a.out
+code=Path(__file__).resolve().parent;base=Path('/workspaces/build/core-strata');source=Path('/workspaces/modelos/baselines/strata');out=a.out
 assert out.resolve().is_relative_to(base)
 model_path=Path('/workspaces/models/strata-resident/iq3_s/model-config.json');model=json.loads(model_path.read_text())
 disk=Path('/var/tmp/modelos-disk-tier')/Path(model['disk']).name;name='/'+model['paths']['ple'];extents=out/'ple-extents.json'

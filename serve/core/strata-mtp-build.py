@@ -8,7 +8,7 @@ import fcntl,os,subprocess
 from pathlib import Path
 
 code=Path(__file__).resolve().parent
-base=Path('/workspaces/build/core-strata');source=base/'source'
+base=Path('/workspaces/build/core-strata');source=Path('/workspaces/modelos/baselines/strata')
 out=base/'cpu-mtp';out.mkdir(exist_ok=True)
 with (base/'cpu-build.lock').open('a') as lock:
  fcntl.flock(lock,fcntl.LOCK_EX)

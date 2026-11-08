@@ -7,7 +7,7 @@ This is not a complete model, serving result, or quantizer.
 import fcntl,json,math,os,random,struct,subprocess,sys,urllib.request,zlib
 from pathlib import Path
 state=Path('/workspaces/build/core-strata');repo=Path(__file__).resolve().parents[2]
-out=state/'cpu-production';source=state/'source'
+out=state/'cpu-production';source=Path('/workspaces/modelos/baselines/strata')
 sys.path.insert(0,str(source/'tools'))
 from gguf_reader import GGUFFile
 url=('https://huggingface.co/ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/'

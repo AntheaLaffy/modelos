@@ -28,7 +28,7 @@ with (state/'cpu-build.lock').open('a') as lock:
     layout=subprocess.check_output([str(debugfs),'-R','cat /pack/native_experts.txt',str(disk)],env=env,stderr=subprocess.DEVNULL,text=True)
     row=next(x for x in layout.splitlines() if x and not x.startswith('#')).split()
     assert row==['0','40','40','0','2764816'],row
-    geometry=(state/'source/include/strata/kernels/cpu/expert.hpp').read_text()
+    geometry=(Path('/workspaces/modelos/baselines/strata/include/strata/kernels/cpu/expert.hpp')).read_text()
     h=int(re.search(r'constexpr int H = (\d+)',geometry)[1])
     ff=int(re.search(r'constexpr int FF = (\d+)',geometry)[1])
     stat=subprocess.check_output([str(debugfs),'-R','stat /pack/experts.bin',str(disk)],env=env,stderr=subprocess.DEVNULL,text=True)

@@ -82,7 +82,7 @@ def main():
             with (STATE/'cpu-build.lock').open('a') as cpu_lock:
                 fcntl.flock(cpu_lock,fcntl.LOCK_EX)
                 python = STATE/'image/opt/strata/terminal/python/bin/python3'
-                source = STATE/'source'
+                source = Path('/workspaces/modelos/baselines/strata')
                 def tool(name,*args):
                     subprocess.run([str(python),str(source/'tools'/name),*map(str,args)],env=env,check=True,cwd=source)
                 shard = root/'gguf'/names[0]

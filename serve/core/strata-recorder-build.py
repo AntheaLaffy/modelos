@@ -148,7 +148,7 @@ text += '\n'+(ROOT/'serve/core/strata-window.c').read_text()
 text += '\n'+(ROOT/'serve/core/strata-mtp-observe.c').read_text()
 text += '\n'+(ROOT/'serve/core/strata-model-memory.c').read_text()
 out.write_text(text)
-nv = Path('/workspaces/src/nvidia-stock')
+nv = Path('/workspaces/modelos/sources/nvidia-stock')
 subprocess.run(['gcc', '-shared', '-fPIC', '-O2', '-Wall', '-Wextra', '-pthread', str(out), '-ldl',
     '-I/workspaces/kernels', '-I'+str(nv/'src/common/sdk/nvidia/inc'),
     '-I'+str(nv/'kernel-open/common/inc'), '-I'+str(nv/'kernel-open/nvidia-uvm'),

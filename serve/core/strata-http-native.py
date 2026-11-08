@@ -43,7 +43,7 @@ class NativeEngine:
   finally:
    record['end_ns']=time.monotonic_ns();self.records.append(record)
 def frontend(out,host,port):
- base=Path('/workspaces/build/core-strata');source=base/'source';sys.path.insert(0,str(source));sys.path.insert(0,str(source/'tools'))
+ base=Path('/workspaces/build/core-strata');source=Path('/workspaces/modelos/baselines/strata');sys.path.insert(0,str(source));sys.path.insert(0,str(source/'tools'))
  import strata_tokenizer as st
  from serve.server import Service,serve
  from serve.frontend import ChatTemplate

@@ -12,7 +12,7 @@ import zipfile
 
 repo=Path(__file__).resolve().parents[2]
 state=Path('/workspaces/build/core-strata')
-source=state/'source'
+source=Path('/workspaces/modelos/baselines/strata')
 overlay=state/'annotated-source'
 build=state/'annotated-build'
 cmake_root=state/'cmake'

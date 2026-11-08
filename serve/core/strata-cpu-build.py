@@ -11,9 +11,9 @@ import subprocess
 
 repo = Path(__file__).resolve().parents[2]
 state = Path('/workspaces/build/core-strata')
-source = state/'source'
-ggml = state/'dependencies/llama.cpp-3cf03257f219afbe7334045ff7c6a06ac68c627d/ggml'
-musl = state/'dependencies/musl-1.2.5'
+source = Path('/workspaces/modelos/baselines/strata')
+ggml = Path('/workspaces/modelos/baselines/llama.cpp-3cf03257f219afbe7334045ff7c6a06ac68c627d/ggml')
+musl = Path('/workspaces/modelos/baselines/musl-1.2.5')
 out = state/'cpu-production'
 out.mkdir(exist_ok=True)
 env = dict(os.environ, TMPDIR=str(state/'tmp'))

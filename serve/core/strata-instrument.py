@@ -12,7 +12,7 @@ p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('source', type=Path, help='private generated source overlay')
 a = p.parse_args()
 assert a.source.resolve().is_relative_to('/workspaces')
-assert a.source.resolve() != Path('/workspaces/build/core-strata/source')
+assert a.source.resolve() != Path('/workspaces/modelos/baselines/strata')
 header = '''// SPDX-License-Identifier: MIT
 #pragma once
 #include <cstddef>

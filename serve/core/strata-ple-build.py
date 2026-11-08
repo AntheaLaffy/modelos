@@ -2,7 +2,7 @@
 """Compile Strata's unmodified n-gram TU; retain only hash and IQ4_NL decoding."""
 import fcntl,os,subprocess
 from pathlib import Path
-code=Path(__file__).resolve().parent;base=Path('/workspaces/build/core-strata');source=base/'source';out=base/'cpu-ple';out.mkdir(exist_ok=True)
+code=Path(__file__).resolve().parent;base=Path('/workspaces/build/core-strata');source=Path('/workspaces/modelos/baselines/strata');out=base/'cpu-ple';out.mkdir(exist_ok=True)
 with (base/'cpu-build.lock').open('a') as lock:
  fcntl.flock(lock,fcntl.LOCK_EX)
  assert subprocess.check_output(['git','-C',str(source),'rev-parse','HEAD'],text=True).strip()=='586dc5e4611bee21b695098921807b71bb4785b3'

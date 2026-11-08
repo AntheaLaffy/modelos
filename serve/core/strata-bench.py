@@ -176,7 +176,7 @@ def main():
         schedstats.write_text('1\n')
         assert schedstats.read_text().strip() == '1'
     a.out.mkdir(parents=True, exist_ok=True)
-    source = a.state / 'source'
+    source = a.Path('/workspaces/modelos/baselines/strata')
     sys.path[:0] = [str(source), str(source / 'tools')]
     import setup
     import strata_tokenizer as st
