@@ -706,3 +706,11 @@ those additional corrupt-image guests; their module is no longer frozen into
 jobs. Completed request observations remain valid under quotes157/158. GPU
 was not submitted. Raw:
 `/workspaces/modelos/jobs/uefi-training-observations-cpu-r2/done.json`.
+
+
+Observation-policy r3 completes CPU: both guests output1,024 tokens with zero
+ID mismatch. GPU stops before serving: new QKV fusion requests an ELF absent
+from the retained training Image. Stock CUDA health passes. Dispatch now uses
+the original QK, RoPE and KV helpers when fusion is absent; newer Images keep
+their fused launch. Host coverage exercises both layouts, adding no startup
+gate. Raw: `/workspaces/modelos/jobs/uefi-training-observations-gpu-r3/done.json`.

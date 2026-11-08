@@ -454,9 +454,35 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
     } else return -EINVAL;
     model->words=cursor;model->ops++;model->release=release;return 0;
 }
+static int source_emit(void *,const struct mos_native_model_op *);
+/* Retained Images already own the three original helpers. Newer Images
+ * keep their fused launch; absence of the optional ELF selects these. */
+static int __attribute__((noinline)) source_emit_legacy_qkv(struct source_instance *model,
+        const struct mos_native_model_op *fused) {
+    u64 b[8],slots;u32 rows,epsilon;
+    memcpy(b,fused->parameters,sizeof(b));memcpy(&rows,fused->parameters+64,4);
+    memcpy(&slots,fused->parameters+72,8);memcpy(&epsilon,fused->parameters+80,4);
+    const u32 kinds[]={MOS_NATIVE_QK,MOS_NATIVE_ROPE,MOS_NATIVE_KV};
+    const u32 roles[]={MOS_NATIVE_QK_ROLE,MOS_NATIVE_ROPE_ROLE,MOS_NATIVE_KV_ROLE};
+    const u64 bindings[3][5]={{b[0],b[1],b[2],0,0},{b[0],b[3],b[4],0,0},{b[0],b[6],b[7],b[5],0}};
+    for(unsigned i=0;i<3;i++) {
+        struct mos_native_helper helper={.kind=kinds[i],.rows=rows,.kv_slots=slots,.epsilon_bits=epsilon};
+        memcpy(helper.bindings,bindings[i],sizeof(helper.bindings));
+        struct mos_native_helper_launch launch;
+        int rc=mos_native_helper_parameters(&helper,&launch);if(rc)return rc;
+        struct mos_native_model_op op={.kind=0,.role=roles[i],.shared=launch.dynamic_shared};
+        for(unsigned j=0;j<launch.count;j++)op.parameter_bytes=max(op.parameter_bytes,launch.ranges[j][0]+launch.ranges[j][1]);
+        memcpy(op.parameters,launch.data,op.parameter_bytes);
+        memcpy(op.grid,launch.grid,sizeof(op.grid));memcpy(op.block,launch.block,sizeof(op.block));
+        rc=source_emit(model,&op);if(rc)return rc;
+    }
+    return 0;
+}
 static int source_emit(void *context,const struct mos_native_model_op *op) {
     struct source_instance *model=context;
     if(!model)return -EINVAL;
+    if(op->kind==0 && op->role==MOS_NATIVE_QKV_FUSION_ROLE && !model->program[op->role].ready)
+        return source_emit_legacy_qkv(model,op);
     u64 begin=model->profile_step?role_now_ns():0;
     unsigned before=model->ops,before_words=model->words;
     int rc=source_emit_inner(model,op);
