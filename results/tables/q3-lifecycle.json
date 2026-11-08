@@ -107,6 +107,53 @@
         "Only3samples, not20",
         "See raw boundary for loopback/control overhead and quiet-host limitations"
       ]
+    },
+    {
+      "system": "ModelOS",
+      "model": "Qwen3.8-Flash-Next",
+      "status": "diagnostic",
+      "diagnostic": true,
+      "plan_eligible": false,
+      "producer_commit": "cf961130",
+      "framework_commit": "26f69682",
+      "raw_data": [
+        "/workspaces/modelos/jobs/core-joint-forward-gpu-r32/native-context/many-model/done.json",
+        "/workspaces/modelos/jobs/core-joint-forward-gpu-r32/native-context/many-model/both-models-128-observed.jsonl"
+      ],
+      "id": "core-shared-http-flash-activation-r32",
+      "metric": "activation_disk",
+      "samples": 1,
+      "required_samples": 20,
+      "input_tokens": 128,
+      "output_tokens": 128,
+      "activation_to_ready_ns": 32279343121,
+      "activation_to_first_token_ns": 744858756868,
+      "qwen_live_at_activation": 1,
+      "boundary": "Already-serving shared HTTP owner; full IQ3_S/IQ4_NL Flash local pack activation beside Qwen. Ready is metadata/weights/text ready; first-token timer includes activation plus actual T1 128-token prefill and scheduler competition. One128/128 diagnostic, not20 canonical128/1 samples; no baseline ratio."
+    },
+    {
+      "system": "ModelOS",
+      "model": "Qwen3.8-Flash-Next",
+      "status": "diagnostic",
+      "diagnostic": true,
+      "plan_eligible": false,
+      "producer_commit": "cf961130",
+      "framework_commit": "26f69682",
+      "raw_data": [
+        "/workspaces/modelos/jobs/core-joint-forward-gpu-r32/native-context/many-model/done.json",
+        "/workspaces/modelos/jobs/core-joint-forward-gpu-r32/native-context/many-model/both-models-128-observed.jsonl"
+      ],
+      "id": "core-shared-http-flash-cold-park-r32",
+      "metric": "cold_park_release",
+      "samples": 1,
+      "instance_before": 2,
+      "instance_parked": 2,
+      "instance_restored": 2,
+      "objects_released": 423,
+      "ram_object_bytes_released": 9569691416,
+      "vram_object_bytes_released": 0,
+      "restore_to_ready_ns": 32046070539,
+      "boundary": "Actual global ModelObject counters at quiescent before/retained/restored boundaries: RAMbytes returned and restored, sameInstance2, restore serves2/2. Shared device scratch and other model/system objects remain. Delta is reclaimed Flash backing, not absolute parked-model RSS/VRAM or capacity; no RAM-preserving park."
     }
   ],
   "plan_complete": false,

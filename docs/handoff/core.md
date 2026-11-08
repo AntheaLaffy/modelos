@@ -2732,3 +2732,16 @@ rebuild thenCPU-r28 andsoleGPU-r32. Wrapperwritesallordinaryexits to
 /workspaces/core/post-joint-forward-r36.exit. No secondownGPU. Newshared
 textCPUport fixesconfirmedresourceleasecollision insource; R31specific
 failurecause remains hardwarehypothesisuntilthisretry. BothGPUpathskeep.
+
+R36 COMPLETE: unit97/build68/CPU-r28/FULLGPU-r32 PASS binarycf961130,
+framework26f69682. ActualsharedHTTP Flash128/128 AND Qwen128/128 finish;
+warmFlash2/2, coldpark/restore sameInstance2, Qwen128duringrestore, Flash2/2
+afterrestore andunloadfinish. ActivationReady32.279343121s; activationto
+firstFlashHTTPtoken744.858756868s (T1prefill/competition included). Flash
+requestTTFT712.361842105s/completion1417.974792506s; Qwencohostcompletion
+706.860131853s, so nointeractiveSLO/performanceclaim. Flashnumericreference
+absent, mismatchunknown; Qwenreferenceexact. Coldparkreturns9569691416RAM
+Objectbytes/423objects, VRAMdelta0; restoresactualcounts/bytes.
+Shareddevicescratch/systemobjectsretained; noabsoluteparkedModelcost or
+RAM-preservingparkclaim. Hostpeak82870272B. Q3/Q4diagnosticrowsrecorded;
+M5load-drivenexpertplacement remainsopen, thencanonicalQ3/Q4/6/9/11.
