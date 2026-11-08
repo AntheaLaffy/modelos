@@ -787,3 +787,15 @@ block256,shared32. GPU serves33,288 tokens with zero ID mismatch.
 Framework/Image build run: e4ec4de7f6c93ac9ec41504190f885baa95f653b. Raw:
 `/workspaces/modelos/jobs/uefi-training-final-norm-prepare-gpu-r1/training-reference/data/norm.json`.
 Native norm execution, full backbone backward and optimizer curve are pending.
+
+
+Native final fused add/RMSNorm backward is now composed after the actual
+loss derivative and head projection backward. The single stock-authored ELF
+binds both preserved pre-fusion inputs, the current head Gradient, current norm
+weight and a separate131,072-byte Gradient. Compute/readback precede MMU
+retirement; the retained CPU receipt enables eager/CUDA numerical observations.
+Full unit passes at 30c7fedf653fefdcf2b8a9c94f4774cadc31a175. The immutable input is
+`/workspaces/uefi/training-final-norm-model-image-r1/image.json`, producer f89818035e0ee8c988dad083ad2311faca3f4172.
+Build/CPU/GPU execution remains pending in `uefi-training-native-final-norm-r1`.
+Full backbone backward, native optimizer transitions and eight-step curve remain
+pending.
