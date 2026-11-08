@@ -363,7 +363,7 @@ try:
                     qualified=qualified,
                     stats=stats,
                     counters=decode_counters(stats),
-                    boundary="untimed diagnostic after shape warmup; native v7 counts prefill and decode, v6/captured v4 count decode only; one detailed Step then counted rebuild and warm preparation; emit nested in compose; device interval includes semaphore/memory/copies, poll overlaps device",
+                    boundary="untimed diagnostic after shape warmup; common counters include prefill and decode; one detailed Step then counted rebuild and warm preparation; emit nested in compose; device interval includes semaphore/memory/copies, poll overlaps device",
                     actual_ids=outputs,
                     expected_ids=[c["output_ids"] for c in expected],
                     actual_texts=measured["output_texts"],

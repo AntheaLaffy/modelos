@@ -8,7 +8,7 @@ stay null. Historical wire layouts remain readable without changing their data.
 OWNER = ('core_poll', 'core_post', 'text_poll', 'network_poll', 'send', 'event',
          'receive', 'flush', 'active_loop', 'idle_wait')
 NATIVE = ('step_elapsed_ns', 'steps', 'metadata_ns', 'compose_ns', 'emit_ns', 'submit_ns',
-          'poll_ns', 'move_ns', 'move_bytes', 'kernels', 'copy_bytes', 'acquires',
+          'poll_ns', 'move_ns', 'move_bytes', 'kernels', 'dma_bytes', 'acquires',
           'device_intervals', 'device_ns', 'invalid_device_intervals')
 
 # serve/platform/profile.h is the common producer wire contract.
@@ -24,7 +24,7 @@ def decode(stats):
     """Read the actual wire version; never invent an additive time partition."""
     raw = stats.get('engine_profile', [])
     version = raw[0] if raw else None
-    engine = dict.fromkeys(NATIVE)
+    engine = dict.fromkeys(FIELDS)
     engine.update(step_elapsed_ns=None, input_copy_ns=None, output_copy_ns=None,
                   prefill_device_ns=None, decode_device_ns=None)
     value = lambda i: raw[i] if i < len(raw) else None
@@ -41,10 +41,11 @@ def decode(stats):
                       step_elapsed_ns=value(3) + value(4),
                       input_copy_ns=value(5), output_copy_ns=value(6),
                       submit_ns=value(7), device_ns=value(8),
-                      device_intervals=value(9), prefill_device_ns=value(14),
+                      device_intervals=value(9), prefill_steps=value(1), decode_steps=value(2),
+                      prefill_device_ns=value(14),
                       decode_device_ns=value(15))
         if version == 4:
-            engine['copy_bytes'] = value(10)
+            engine['index_copy_bytes'] = value(10)
             engine['reused_input_bytes'] = value(11)
             engine['copy_ranges'] = value(12)
         scope = 'prefill and decode'
