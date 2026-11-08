@@ -1678,3 +1678,47 @@ final C references. Unit85+Rust PASS, no CPU/GPU jobs started. Consumed log
 build-r3. Shared main7ff22a97 already adds both partial-link roots; preserve
 that fix. RetryR4 uses same frozen inputs and existing canonical build path,
 not another codebase/image. First diagnose any new failure before proceeding.
+
+Live binding R4 COMPLETE CPU/GPU suite PASS after7ff22a97 partial-link roots.
+Raw core-live-bindings-{cpu,gpu}-r4, final live-binding-gate.json: both guests
+1decode+2prefill private MODEL storage GPU inline clears and guards (6total),
+plus original native tails/full retirement. Native-context actual18fresh role
+views/36PTE endpoints and production token-position/commit2CPU Ops pass on
+8fresh tokens at29..36. Subsequent default Qwen serving passes. Peak host
+81686528B; kernel cgroup limit unavailable, RSS fallback. No MODEL-releasing
+QMD/full Flash graph, model output or key2HTTP was executed by this gate.
+
+Independent typed residency discovery/producer36d6a937 now complete at
+/workspaces/core/flash-live-bindings-r1/image.json, produced from the original
+elementwise.cu.o CUDA ELF parameter layout. Both templates have48 complete
+nine-argument matches:512experts,2560/20480x,10/80ids, exact h_x/h_ids/h_seq,
+and every512-slot row equals the independently recorded tier_map for its
+unique layer. Both use program140346628455680 and parameterbase896. Entire
+tableVA140374613850112,98304B, allocation73offset1996800, freshbank16. This
+proves typed argument/table closure, not SASS identity (whole code differs
+from this source ELF) or consumption. No bytes were patched by the audit.
+Consumerbd941c1a/cef5fa06 validates every reference against actual source
+QMD/CB0 and the same fresh Tensor. Actual4041QMD admission and7false/ambiguous
+metadata cases PASS without replacing an existing header. Prepared
+live-residency-inputs-r1.json selects this metadata; previous R4 did not.
+6b447000 adds mos_strata_tier_slots: CPU Op helper snapshots current Instance
+placement atomically (RAM/disk=-1, real GPU slot otherwise). Unit86+Rust PASS,
+including two independent Instances, GPU->RAM change, late invalid metadata,
+capacity and source/output overlap. Not yet a GPU table write/use proof.
+
+Context audit native-context-contract-r1.json: actual work invokes NO MME,
+CE or FIFO acquire. Only compute inline stores, PCAS, reports, plus prefill
+0x1698 invalidation. Canonical captured setup and Flash share validspan
+0x200000000,size0x3fc000/QMD5/SPA and texture-pool settings; shared generic
+window differs (canonical0x7f9400000000, Flash0x7fb900000000) and tail addresses.
+mos_gpu_resume already replays register-only captured setups, but per-Instance
+last_captured alone cannot detect another native Instance's context changes.
+Track the device channel epoch and restore on cross-Instance handback; fresh
+native imported context differs from captured bootstrap (no model setup).
+All five late model ranges are inside already mapped fresh bank89/232; no
+new allocation/captured late activation copy is needed (4x65536B+928B).
+CPU-only initial experts can keep ram_gpu_va=0: production MosImageSource
+pcie_layer then returnsfalse and the unmodified dispatcher sends no PCIe share,
+even with original pcie_num141. Demand-load only selected CPU experts before
+dispatch, hold through parent+children, clear after CPU borrow fence; no50GB
+cache restoration. Joint context/provider/full48layer forward remains next.
