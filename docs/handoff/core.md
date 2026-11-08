@@ -2775,3 +2775,10 @@ noisolatedcache-speedup ratio. Flashnumericreferenceabsent/Qwenexact.
 GPUExpertplacementstillopen. Nextbudgetdependency exposesallocatorfree
 RAM/VRAM through SAMEcontrolstats/free_bytes, actualreservedphysicalpools
 only (notBAR/VAspan), no newchecks/gates/secondcounter implementation.
+
+Sharedlifecycleclient nowpreservesprovidedFlashreferences instead of
+unconditionallydiscardingthem. Samecompiledclient mismatch-only behavior,
+noadditionalgate. Currentshortcapacityscene usesactualr33warm2/2 output
+as explicitlylabelled priorModelOSCPU-pathreference (notindependentStrata
+oracle); sourcefixedpath/5825a0ce. Sourceattributioncarriedinreceipt.
+ThispreparesGPUplacement comparisonusingexistingreferencecontract.

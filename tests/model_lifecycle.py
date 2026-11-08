@@ -26,7 +26,8 @@ def execute(vm, job, root, scene, qwen_case):
     target = root / "many-model"
     target.mkdir()
     boundary = "shared HTTP owner, real Qwen3-0.6B and Flash IQ3_S Instances, compiled client; completion/count acceptance; reference mismatches are observations"
-    result = dict(pass_=False, diagnostic=True, boundary=boundary, runs=[])
+    result = dict(pass_=False, diagnostic=True, boundary=boundary, runs=[],
+                  flash_reference_source=scene["flash_case"].get("reference_source"))
 
     def start(name, rows):
         trace = target / (name + "-requests.jsonl")
@@ -104,7 +105,8 @@ def execute(vm, job, root, scene, qwen_case):
         result["activation_to_ready_ns"]=time.monotonic_ns()-started
         result["flash_instance"]=flash.get("instance")
         finish(child, output, 1)
-        flash=dict(scene["flash_case"], references={}, arrival_ns=0)
+        flash=dict(scene["flash_case"], arrival_ns=0)
+        flash.setdefault("references", {})
         qwen["case_id"]="qwen-alongside-flash-128"
         qwen["arrival_ns"]=0
         # Both local tokenizer namespaces may allocate ID1; the owner scopes it.
