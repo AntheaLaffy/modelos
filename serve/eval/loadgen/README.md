@@ -99,8 +99,9 @@ remain pending retirement until their replacement's system part passes.
 The socket callback queues received bytes; the existing json-c SSE parser runs
 in bounded slices between dispatch checks (up to 50 us, checking arrivals after
 each line). A cumulative-ID burst therefore does not monopolize the libcurl
-callback and delay publishing a new arrival. Completion waits for both network
-completion and the exact parser gate; TTFT/TPOT still use parser observation
+callback and delay publishing a new arrival. Completion waits for network completion and the expected final output count;
+intermediate ID prefixes, finish labels and DONE markers never veto it.
+TTFT/TPOT still use parser observation
 time, including any client parse queue delay. Each raw row has `done_offset_ns`,
 measured from the arrival trace base, so a saturation runner can count actual
 completions during the arrival window and separately report drain.

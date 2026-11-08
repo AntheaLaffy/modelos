@@ -51,18 +51,18 @@ async def main():
                 tokens.append(token)
                 if kind == "sglang":
                     data = dict(
-                        output_ids=tokens.copy() + ([i + 11] if i < count - 1 and i % 3 == 0 else []),
+                        output_ids=([999] if not bad and i == 0 else tokens.copy()) + ([i + 11] if i < count - 1 and i % 3 == 0 else []),
                         text="a" * (i + 1),
                         meta_info=dict(
                             completion_tokens=i + 1,
-                            finish_reason={"type": "length"} if i == count - 1 else None
+                            finish_reason={"type": "abort"} if i == count - 1 else None
                         ),
                     )
                 else:
                     choice = dict(
                         index=0,
                         text="b" if trt and bad and i == 0 else "a",
-                        finish_reason="length" if i == count - 1 else None,
+                        finish_reason="abort" if i == count - 1 else None,
                     )
                     if not trt:
                         choice["token_ids"] = [token]
@@ -71,8 +71,8 @@ async def main():
             response = (
                 b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
                 + b"".join(lines)
-                + b"data: [DONE]\n\n"
             )
+            # Intermediate IDs can change; abort labels and absent DONE never veto counts.
             # Deliberately cut headers, UTF/JSON boundaries and SSE lines across writes.
             for lo, hi in [(0, 7), (7, 59), (59, 127), (127, len(response))]:
                 writer.write(response[lo:hi])

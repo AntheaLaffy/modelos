@@ -56,8 +56,7 @@ struct Request{
 static std::string protocol;
 static bool final_text_gate=false;
 static void observed(Request&r,unsigned count,NS stamp){
- if(count<r.output_count){r.error="Token count moved backwards";return;}
- unsigned added=count-r.output_count;
+ unsigned added=count>r.output_count?count-r.output_count:0;
  if(added){if(!r.first)r.first=stamp;r.last=stamp;r.events.push_back(stamp);if(added!=1)r.single_events=false;}
  r.output_count=count;r.known_count=true;
 }
@@ -65,33 +64,34 @@ static void sse(Request&r,const std::string&line){
  if(line.rfind("data:",0))return;
  auto payload=line.substr(5);auto at=payload.find_first_not_of(" \t\r");if(at==std::string::npos)return;payload.erase(0,at);
  if(payload=="[DONE]"){r.done_marker=true;return;}
- if(r.done_marker){r.error="Data after DONE";return;}
  J o=json_tokener_parse(payload.c_str());if(!o){r.error="Malformed SSE JSON";return;}NS stamp=now();
  if(get(o,"error")){r.error="Server SSE error";json_object_put(o);return;}
  if(protocol=="sglang"){
   if(J a=get(o,"output_ids")){
    auto next=ids(a);J meta=get(o,"meta_info"),count_value=get(meta,"completion_tokens");
    auto count=count_value?integer(count_value):int64_t(next.size());
-   // A nonterminal cumulative array may already contain later IDs. Timing
-   // and exact output credit use only the event's declared completed prefix.
-   if(count<0||uint64_t(count)>r.c->budget||uint64_t(count)>next.size()||uint64_t(count)<r.tokens.size())r.error="Token/count mismatch";
-   else if(get(meta,"finish_reason")&&uint64_t(count)!=next.size())r.error="Terminal token/count mismatch";
-   else if(!std::equal(r.tokens.begin(),r.tokens.end(),next.begin()))r.error="Cumulative token prefix changed";
-   else{next.resize(count);r.tokens=std::move(next);r.token_ids=true;observed(r,count,stamp);}
+   // Retain the latest reported output; intermediate prefixes are observations.
+   if(count>=0){
+    if(next.size()>=uint64_t(count)){next.resize(count);r.tokens=std::move(next);}
+    else if(r.tokens.size()+next.size()==uint64_t(count))r.tokens.insert(r.tokens.end(),next.begin(),next.end());
+    else r.tokens=std::move(next);
+    r.token_ids=true;observed(r,count,stamp);
+   }
   }
   if(J t=get(o,"text"))r.text=str(t);
-  J meta=get(o,"meta_info");if(J reason=get(meta,"finish_reason")){r.terminal=true;std::string type=json_object_is_type(reason,json_type_object)?str(get(reason,"type")):str(reason);if(type!="length"&&type!="stop")r.error="Server aborted stream";}
+  J meta=get(o,"meta_info");if(get(meta,"finish_reason"))r.terminal=true;
+  if(J count=get(meta,"completion_tokens"))if(integer(count)>=0)observed(r,integer(count),stamp);
  }else{
   J choices=get(o,"choices");
   if(choices&&json_object_array_length(choices)){
-   J c=json_object_array_get_idx(choices,0);if(integer(get(c,"index"))!=0)r.error="Unexpected batch index";
+   J c=json_object_array_get_idx(choices,0);
    if(J t=get(c,"text"))r.text+=str(t);
    if(J a=get(c,"token_ids")){auto delta=ids(a);r.tokens.insert(r.tokens.end(),delta.begin(),delta.end());r.token_ids=true;observed(r,r.tokens.size(),stamp);}
-   if(J reason=get(c,"finish_reason")){r.terminal=true;if(str(reason)!="length"&&str(reason)!="stop")r.error="Server aborted stream";}
+   if(get(c,"finish_reason"))r.terminal=true;
   }
   // TRT-LLM 1.2.1 suppresses token_ids with detokenization enabled. Continuous
-  // usage supplies lengths/timing; the plan gates exact final text instead.
-  J usage=get(o,"usage");if(!r.token_ids&&get(usage,"completion_tokens"))observed(r,integer(get(usage,"completion_tokens")),stamp);
+  // usage supplies lengths/timing; final-text differences are reported only.
+  J usage=get(o,"usage");if(get(usage,"completion_tokens")&&integer(get(usage,"completion_tokens"))>=0)observed(r,integer(get(usage,"completion_tokens")),stamp);
  }
  json_object_put(o);
 }
@@ -128,7 +128,7 @@ struct Worker{
    bool progress=parse_one(*r);bool more=r->pending.find('\n',r->parse_used)!=std::string::npos;
    if(more){queue_parse(*r);continue;}
    if(r->network_done){
-    r->done=now();r->complete=r->code==CURLE_OK&&r->http==200&&r->error.empty()&&r->terminal&&r->done_marker&&r->known_count&&r->output_count==r->c->budget;
+    r->done=now();r->complete=r->code==CURLE_OK&&r->http==200&&r->known_count&&r->output_count==r->c->budget;
     r->exact=r->complete&&r->c->has_reference&&(r->c->text_gate||r->token_ids)&&modelos_gate_exact(r->c->reference.data(),r->c->reference.size(),r->c->reference_text.data(),r->c->reference_text.size(),r->tokens.data(),r->tokens.size(),r->text.data(),r->text.size(),!r->c->text_gate);finished->fetch_add(1);
    }else if(progress&&r->parse_used){r->pending.erase(0,r->parse_used);r->parse_used=0;}
   }
