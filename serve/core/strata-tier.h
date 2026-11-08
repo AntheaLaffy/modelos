@@ -8,6 +8,7 @@ struct mos_strata_residency {
 	mos_u32 flags,ram_allocation,gpu_allocation;
 	int slot;
 	mos_u64 ram_offset,gpu_offset,gpu_va,ram_gpu_va;
+	mos_u64 last_used;
 };
 /* Immutable Image identity and initial tier map, compiled from production state. */
 struct mos_strata_tier_image {

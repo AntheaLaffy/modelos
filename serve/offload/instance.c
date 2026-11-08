@@ -56,7 +56,9 @@ static int instance_inputs_post(void *opaque,mos_u32 layer)
  struct mos_strata_instance *m=opaque;int *selected=m->binding.selected;mos_u32 count=0;
  for(mos_u32 n=0;n<(mos_u64)m->rows*m->binding.io.top_k;n++){
   int id=m->binding.io.ids[n];if(id<0||(mos_u32)id>=m->binding.image->experts)return -22;
-  if(!(m->tier.residency[(mos_u64)layer*m->binding.image->experts+id].flags&MOS_STRATA_GPU))selected[count++]=id;
+  struct mos_strata_residency *r=m->tier.residency+(mos_u64)layer*m->binding.image->experts+id;
+  r->last_used=++m->route_clock;
+  if(!(r->flags&MOS_STRATA_GPU))selected[count++]=id;
  }
  return mos_expert_set_post(&m->experts,layer,selected,count);
 }

@@ -27,6 +27,13 @@ struct joint_owner {
  struct mos_expert_entry entries[MOS_IMAGE_ROUTE_TOP_K*ARRAY_SIZE(strata_image_formats)];struct mos_expert_layer layers[ARRAY_SIZE(strata_image_formats)];
  struct mos_data_view views[MOS_STRATA_LIVE_ROLES],plans[8],slots;
  struct joint_object arena,frame;
+ /* One mapping contains the Model's typed Expert slots. Independent copies
+  * outlive RAM-cache eviction; all mutations happen after the MODEL fence. */
+ struct joint_object expert_pool,expert_stage;
+ u32 expert_keys[MOS_IMAGE_ROUTE_TOP_K*ARRAY_SIZE(strata_image_formats)];
+ u64 expert_stride,placement_cpu_ticket,placement_dma_ticket;
+ u32 expert_slots,placement_phase,placement_entry,placement_slot;
+ int placement_error;
  u64 arena_used,qb,channel_lease,window_lease;
  u32 trace_qmd[64],trace_count;
  u64 context_ticket,step_began,context_began;
@@ -58,6 +65,116 @@ static int joint_object_retire(struct joint_object *o) {
  if(o->lease){int rc=mos_role_gpu_va_release(o->lease);if(rc)return rc;o->lease=0;}
  if(o->bytes){int rc=mos_role_object_free(o->id);if(rc)return rc;o->bytes=0;}
  return 0;
+}
+/* Activation posts one map at a time. The pool is bounded by the actual
+ * admitted physical VRAM and this Image's routed working set, never its VA
+ * cache span. A zero-slot pool simply has no placement work. */
+static int expert_pool_start(struct joint_owner *o) {
+ for(u32 n=0;n<ARRAY_SIZE(o->layers);n++)
+  o->expert_stride=max_t(u64,o->expert_stride,o->layers[n].format->blob_bytes);
+ o->expert_stride=ALIGN(o->expert_stride,4096);
+ o->expert_slots=min_t(u64,ARRAY_SIZE(o->expert_keys),mos_role_memory_free_vram_bytes()/o->expert_stride);
+ if(!o->expert_slots)return 0;
+ struct joint_object *pool=&o->expert_pool;
+ int rc=mos_role_vram_alloc(2,o->expert_slots*o->expert_stride,4096,&pool->id);if(rc)return rc;
+ pool->bytes=o->expert_slots*o->expert_stride;pool->tier=1;pool->va=o->instance.binding.plan.cache_base;
+ rc=mos_role_gpu_va_acquire_at(pool->va,pool->bytes,&pool->lease);if(rc)return rc;
+ return mos_role_gpu_map(pool->id,pool->va,&pool->map);
+}
+static int expert_stage_start(struct joint_owner *o) {
+ struct joint_object *stage=&o->expert_stage;
+ int rc=mos_role_ram_alloc(2,o->expert_stride,4096,&stage->id);if(rc)return rc;
+ stage->bytes=o->expert_stride;stage->cpu=mos_owner_ram_address(stage->id,stage->bytes);
+ if(!stage->cpu)return -EINVAL;
+ rc=mos_role_gpu_va_acquire(stage->bytes,4096,&stage->lease,&stage->va);if(rc)return rc;
+ return mos_role_gpu_map(stage->id,stage->va,&stage->map);
+}
+static int expert_placement_cpu(void *opaque,mos_u32 child) {
+ struct joint_owner *o=opaque;if(child)return -EINVAL;
+ if(o->placement_phase==1) {
+  const struct mos_expert_entry *entry=o->entries+o->placement_entry;
+  memcpy(o->expert_stage.cpu,entry->ram,entry->bytes);
+  return o->placement_error=0;
+ }
+ return o->placement_error=mos_strata_tier_slots(&o->instance.tier,
+  o->instance.binding.io.gpu_slots,o->instance.binding.io.slot_bytes);
+}
+/* CPU staging and real CE copies share the same owner ports as the graph.
+ * The channel/frame, source Expert and both mappings remain owned on errors.
+ * GPU residency is published only after every copy's observed release. */
+static int expert_placement_poll(struct joint_owner *o) {
+ int rc;u8 *release=(u8 *)o->frame.cpu+o->frame.bytes-4096;
+ if(!o->expert_slots)return 1;
+ switch(o->placement_phase) {
+ case 0: {
+  u32 slot=0;u64 cold=~0ULL;
+  for(u32 n=0;n<o->expert_slots;n++) {
+   u32 key=o->expert_keys[n];
+   if(!key){slot=n;cold=0;break;}
+   u64 used=o->residency[key-1].last_used;
+   if(used<cold){cold=used;slot=n;}
+  }
+  u32 candidate=ARRAY_SIZE(o->entries);u64 hot=cold;
+  for(u32 n=0;n<ARRAY_SIZE(o->entries);n++) {
+   const struct mos_expert_entry *entry=o->entries+n;
+   if(entry->state!=MOS_EXPERT_ENTRY_READY)continue;
+   const struct mos_strata_residency *r=o->residency+(u64)entry->layer*o->instance.binding.image->experts+entry->expert;
+   if(!(r->flags&MOS_STRATA_GPU)&&r->last_used>hot){hot=r->last_used;candidate=n;}
+  }
+  if(candidate==ARRAY_SIZE(o->entries)){o->placement_phase=5;return 0;}
+  o->placement_entry=candidate;o->placement_slot=slot;o->placement_phase=1;return 0;
+ }
+ case 1:case 5:
+  o->placement_error=0;o->placement_cpu_ticket=0;
+  rc=mos_offload_coordinator_post(expert_placement_cpu,o,&o->placement_cpu_ticket);
+  if((rc==-EBUSY||rc==-EAGAIN)&&!o->placement_cpu_ticket)return 0;
+  if(rc)return rc;o->placement_phase++;return 0;
+ case 2:case 6:
+  rc=mos_offload_coordinator_poll(o->placement_cpu_ticket);if(!rc)return 0;
+  if(rc!=1)return rc;if(o->placement_error)return o->placement_error;
+  o->placement_cpu_ticket=0;
+  if(o->placement_phase==6){o->placement_phase=0;return 1;}
+  o->placement_phase=3;return 0;
+ case 3: {
+  const struct mos_expert_entry *entry=o->entries+o->placement_entry;
+  struct mos_native_dma copy={o->expert_stage.va,o->expert_pool.va+(u64)o->placement_slot*o->expert_stride,
+   o->frame.va+o->frame.bytes-4096+256,entry->bytes,1};
+  u32 *commands=(void *)((u8 *)o->frame.cpu+o->qb+49152);
+  rc=mos_native_dma_pushbuffer(&copy,commands);if(rc)return rc;
+  o->placement_dma_ticket=0;
+  rc=mos_native_post(&o->channel,o->frame.va+o->qb+49152,17,(u32 *)(release+256),1,&o->placement_dma_ticket);
+  if((rc==-EBUSY||rc==-EAGAIN)&&!o->placement_dma_ticket)return 0;
+  if(rc)return rc;o->placement_phase=4;return 0;
+ }
+ case 4: {
+  rc=mos_native_poll(&o->channel,o->placement_dma_ticket);if(rc!=1)return rc;
+  o->placement_dma_ticket=0;
+  u32 slot=o->placement_slot,old=o->expert_keys[slot];
+  if(old){struct mos_strata_residency *r=o->residency+old-1;r->flags=MOS_STRATA_RAM;r->slot=-1;r->gpu_va=0;}
+  const struct mos_expert_entry *entry=o->entries+o->placement_entry;
+  u32 key=entry->layer*o->instance.binding.image->experts+entry->expert;
+  struct mos_strata_residency *r=o->residency+key;
+  r->flags=MOS_STRATA_GPU;r->slot=slot;r->gpu_va=o->expert_pool.va+(u64)slot*o->expert_stride;
+  r->gpu_offset=(u64)slot*o->expert_stride;r->gpu_allocation=o->expert_pool.id.slot;
+  o->expert_keys[slot]=key+1;o->placement_phase=0;return 0;
+ }
+ default:return -EINVAL;
+ }
+}
+/* Unmap/MMU retirement is polled before releasing either object's backing. */
+static int expert_pool_retire(struct joint_owner *o) {
+ struct joint_object *objects[]={&o->expert_pool,&o->expert_stage};
+ for(u32 n=0;n<ARRAY_SIZE(objects);n++) {
+  struct joint_object *object=objects[n];if(!object->bytes)continue;
+  if(object->map) {
+   if(!o->placement_phase){int rc=mos_role_gpu_unmap(object->map);
+    if(rc==-EBUSY||rc==-EAGAIN)return 0;if(rc)return rc;o->placement_phase=1;return 0;}
+   int rc=mos_role_gpu_poll(object->map);if(rc!=1)return rc;
+   object->map=0;o->placement_phase=0;return 0;
+  }
+  int rc=joint_object_retire(object);return rc?rc:0;
+ }
+ return 1;
 }
 static int joint_native_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
  u64 end=role_now_ns()+timeout;int rc;
@@ -293,7 +410,10 @@ static int joint_step_poll(struct joint_owner *o) {
   if(rc)return rc;o->step_phase=4;return 0;
  }
  case 4:
-  rc=mos_strata_instance_poll(&o->instance);if(rc==1)o->step_phase=5;return rc;
+  rc=mos_strata_instance_poll(&o->instance);if(rc!=1)return rc;
+  o->step_phase=6;return 0;
+ case 6:
+  rc=expert_placement_poll(o);if(rc!=1)return rc;o->step_phase=5;return 1;
  case 5:return 1;
  default:return -EINVAL;
  }
@@ -362,7 +482,7 @@ static int joint_bind_poll(struct joint_owner *o) {
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
   JOINT_CHECK(joint_text_allocate(o,o->load_raw,o->load_raw_bytes));o->text_phase=1;o->load_phase=8;return 0;
 #else
-  o->load_phase=10;return 1;
+  o->load_phase=11;return 0;
 #endif
  case 8:
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
@@ -376,10 +496,20 @@ static int joint_bind_poll(struct joint_owner *o) {
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
   rc=mos_offload_coordinator_poll(o->load_ticket);if(!rc)return 0;if(rc!=1)goto failed;
   o->load_ticket=0;rc=o->text_result;if(rc)goto failed;joint_text_ready(o);
-  o->load_phase=10;return 1;
+  o->load_phase=11;return 0;
 #else
   return -EINVAL;
 #endif
+ case 11:
+  JOINT_CHECK(expert_pool_start(o));
+  if(!o->expert_slots){o->load_phase=10;return 1;}
+  o->load_phase=12;return 0;
+ case 12:
+  rc=mos_role_gpu_poll(o->expert_pool.map);if(rc!=1){if(rc<0)goto failed;return 0;}
+  JOINT_CHECK(expert_stage_start(o));o->load_phase=13;return 0;
+ case 13:
+  rc=mos_role_gpu_poll(o->expert_stage.map);if(rc!=1){if(rc<0)goto failed;return 0;}
+  o->load_phase=10;return 1;
  case 10:return 1;
  default:return -EBUSY;
  }
@@ -438,6 +568,7 @@ static int joint_close_poll(struct joint_owner *o) {
  case 6:
   rc=mos_offload_stop();if(rc)break;o->close_phase=7;return 0;
  case 7:
+  rc=expert_pool_retire(o);if(!rc)return 0;if(rc!=1)break;
   rc=joint_channel_put(o);if(rc)break;
   if(o->window_lease){rc=mos_role_gpu_va_release(o->window_lease);if(rc)break;o->window_lease=0;}
   o->close_phase=8;return 0;
@@ -568,7 +699,8 @@ FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  out[0]+=o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes;
 #endif
  out[0]+=joint_device.headers.bytes+joint_device.samplers.bytes;
- out[1]=joint_device.local.bytes+joint_device.valid.bytes;out[2]=0;
+ out[0]+=o->expert_stage.bytes;
+ out[1]=joint_device.local.bytes+joint_device.valid.bytes+o->expert_pool.bytes;out[2]=0;
  for(u32 n=0;n<ARRAY_SIZE(o->layers);n++)if(o->layers[n].format->blob_bytes>out[2])out[2]=o->layers[n].format->blob_bytes;
  out[0]+=out[2]*o->instance.binding.entry_count;out[2]=0;
 #if defined(MOS_MODEL_DESCRIPTION)

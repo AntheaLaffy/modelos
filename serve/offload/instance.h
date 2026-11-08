@@ -44,7 +44,7 @@ struct mos_strata_instance {
  struct mos_strata_graph graph;
  struct mos_expert_set experts;
  struct mos_ple_input ple;
- mos_u64 ticket,commit_ticket,position;
+ mos_u64 ticket,commit_ticket,position,route_clock;
  int tokens[8],history[2],cpu_error,result;
  mos_u32 rows,commit_phase;
  enum mos_strata_instance_state state;
