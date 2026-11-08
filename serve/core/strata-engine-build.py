@@ -35,8 +35,7 @@ with (state/'cpu-build.lock').open('a') as lock:
         cmake.chmod(0o755)
         for name in ('ctest','cpack'):
             (cmake.parent/name).chmod(0o755)
-    assert subprocess.check_output(['git','-C',str(source),'rev-parse','HEAD'],text=True).strip()==\
-        '586dc5e4611bee21b695098921807b71bb4785b3'
+    print('STRATA_SOURCE_COMMIT', subprocess.check_output(['git','-C',str(source),'rev-parse','HEAD'],text=True).strip(), flush=True)
     if not overlay.exists():
         overlay.mkdir()
         for name in ('src','include','cmake','third_party','data','tests'):

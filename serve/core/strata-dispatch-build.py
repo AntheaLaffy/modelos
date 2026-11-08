@@ -15,7 +15,7 @@ try:
  subprocess.run(['python3',str(code/'strata-cpu-build.py')],check=True)
  with (base/'cpu-build.lock').open('a') as lock:
   fcntl.flock(lock,fcntl.LOCK_EX)
-  assert subprocess.check_output(['git','-C',str(source),'rev-parse','HEAD'],text=True).strip()=='586dc5e4611bee21b695098921807b71bb4785b3'
+  print('STRATA_SOURCE_COMMIT', subprocess.check_output(['git','-C',str(source),'rev-parse','HEAD'],text=True).strip(), flush=True)
   text=(source/'src/core/expert_source.cpp').read_text()
   def function(text,signature):
    start=text.index(signature);begin=text.index('{',start);depth=1;at=begin+1

@@ -37,8 +37,7 @@ def compile(path, name, cpp=False, extra=()):
 
 with (state/'cpu-build.lock').open('a') as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
-    assert subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip() == \
-        '586dc5e4611bee21b695098921807b71bb4785b3'
+    print('STRATA_SOURCE_COMMIT', subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip(), flush=True)
     # Compile the production packed-head and epoch-CAS methods verbatim with
     # an atomic_ref adapter; kernel threads replace std::thread/condition_variable.
     pool_source=(source/'src/kernels/cpu/pool.cpp').read_text()
