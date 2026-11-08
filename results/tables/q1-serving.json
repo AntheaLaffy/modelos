@@ -2075,6 +2075,42 @@
           9.782324021216482
         ]
       }
+    },
+    {
+      "id": "perfaudit-20261107-restored-fp32-B16-exact",
+      "table": "q1-serving",
+      "boundary": "One complete native B16 HTTP/SSE request including first model promotion; correctness verification only, no repeated/warmed latency population.",
+      "date": "2026-11-08T00:32:56.010742+00:00",
+      "commit": "ebebd483b31363519f6003e52ea755b566dd2155",
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "gpu_path": "native",
+        "rollback_commit": "a7fb9e8c",
+        "image_commit": "78e43fd7",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 16
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-restore-fp32-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-restore-fp32-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-restore-fp32-perf-20261107-r1/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "qualified": true,
+        "exact_streams": 16,
+        "token_gate": "2048/2048",
+        "observed_single_cold_gate_request_ms": 440.8271799911745,
+        "latency_population": null
+      }
     }
   ],
   "notes": [

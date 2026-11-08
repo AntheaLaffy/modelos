@@ -37,3 +37,22 @@ def reduce_f32(P, Y, ELEMENTS, PARTS: tl.constexpr, BLOCK: tl.constexpr):
         acc += tl.load(P + part * ELEMENTS + index, index < ELEMENTS, 0)
     # The destination pointer is BF16. Round once, after all FP32 partials.
     tl.store(Y + index, acc, index < ELEMENTS)
+
+
+@triton.jit(do_not_specialize=["M", "N", "K"],
+            do_not_specialize_on_alignment=["M", "N", "K"])
+def unsplit(X, W, Y, M, N, K, BN: tl.constexpr, BK: tl.constexpr):
+    # Each output accumulates K in order in one CTA. No rounded partials or
+    # cross-CTA sum; only the final destination store converts to BF16.
+    column = tl.program_id(0) * BN + tl.arange(0, BN)
+    row = tl.arange(0, 16)
+    acc = tl.zeros((16, BN), tl.float32)
+    for block in range(tl.cdiv(K, BK)):
+        inner = block * BK + tl.arange(0, BK)
+        x = tl.load(X + row[:, None] * K + inner[None, :],
+                    (row[:, None] < M) & (inner[None, :] < K), 0)
+        w = tl.load(W + column[None, :] * K + inner[:, None],
+                    (column[None, :] < N) & (inner[:, None] < K), 0)
+        acc = tl.dot(x, w, acc)
+    tl.store(Y + row[:, None] * N + column[None, :], acc,
+             (row[:, None] < M) & (column[None, :] < N))

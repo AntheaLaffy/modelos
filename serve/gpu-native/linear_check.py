@@ -612,8 +612,8 @@ def matrix_candidates(directory, library, api, functions, output):
     return result
 
 
-def precision_candidates(directory, library, api, functions, output):
-    """Test FP32 partials without changing any native serving choice."""
+def unsplit_candidates(directory, library, api, functions, output):
+    """Test unsplit K accumulation and narrower output tiles; no serving change."""
     import importlib
     import statistics
     import torch
@@ -623,7 +623,7 @@ def precision_candidates(directory, library, api, functions, output):
     kernels = importlib.import_module("serve.gpu-native.splitk")
     layout = importlib.import_module("serve.gpu-native.matmul_inventory").driver_layout
     driver = c.CDLL("libcuda.so.1")
-    binaries = output / "precision-programs"
+    binaries = output / "unsplit-programs"
     binaries.mkdir()
     results = []
 
@@ -685,46 +685,40 @@ def precision_candidates(directory, library, api, functions, output):
                                 synchronize=False,configure=False)
 
             reference_time = measure(ordinary,count)
-            for parts in (4,8,16):
-                partial = torch.empty((parts*m*n,),device="cuda",dtype=torch.float32)
-                for bn in (32,64):
-                    mismatches = 0
-                    finite = True
-                    maximum = 0.0
-                    for i,w in enumerate(weights):
-                        gemm = kernels.partial_f32[(triton.cdiv(n,bn),parts)](
-                            x,w,partial,m,n,k,parts,bn,64,num_warps=4,num_stages=2)
-                        reduction = kernels.reduce_f32[(triton.cdiv(m*n,256),)](
-                            partial,actual,m*n,parts,256,num_warps=4)
-                        torch.cuda.synchronize()
-                        mismatches += int((actual.view(torch.int16)!=expected[i].view(torch.int16)).sum().item())
-                        finite = finite and bool(torch.isfinite(actual).all().item())
-                        maximum = max(maximum,float((actual.float()-expected[i].float()).abs().max().item()))
-                    item = dict(kind=name,shape=[m,n,k],parts=parts,tile_columns=bn,
-                                partial_dtype="float32",weight_rotations=count,
-                                elements=count*m*n,mismatches=mismatches,finite=finite,
-                                exact_bf16=mismatches==0,max_absolute_difference=maximum,
-                                canonical_device=reference_time,device_ms_median=None,
-                                device_ms_min=None,device_ms_max=None)
-                    tag = f"B{m}-{name}-P{parts}-N{bn}"
-                    item["programs"] = [export(gemm,tag+"-partial"),
-                                        export(reduction,tag+"-reduce")]
-                    if finite:
-                        def parallel(_stream):
-                            for w in weights:
-                                kernels.partial_f32[(triton.cdiv(n,bn),parts)](
-                                    x,w,partial,m,n,k,parts,bn,64,num_warps=4,num_stages=2)
-                                kernels.reduce_f32[(triton.cdiv(m*n,256),)](
-                                    partial,actual,m*n,parts,256,num_warps=4)
-                        item.update(measure(parallel,count))
-                    results.append(item)
-                    print("SOURCE_FP32_MATRIX",json.dumps(item),flush=True)
-                    (output / "precision-progress.json").write_text(json.dumps(results,indent=2)+"\n")
-                del partial
+            for bn in (16,32,64):
+                for bk in (32,64,128):
+                    for stages in (2,3):
+                        mismatches = 0
+                        finite = True
+                        maximum = 0.0
+                        for i,w in enumerate(weights):
+                            kernel = kernels.unsplit[(triton.cdiv(n,bn),)](
+                                x,w,actual,m,n,k,bn,bk,num_warps=4,num_stages=stages)
+                            torch.cuda.synchronize()
+                            mismatches += int((actual.view(torch.int16)!=expected[i].view(torch.int16)).sum().item())
+                            finite = finite and bool(torch.isfinite(actual).all().item())
+                            maximum = max(maximum,float((actual.float()-expected[i].float()).abs().max().item()))
+                        item = dict(kind=name,shape=[m,n,k],parts=1,tile_columns=bn,
+                                    tile_inner=bk,stages=stages,accumulator_dtype="float32",
+                                    weight_rotations=count,elements=count*m*n,
+                                    mismatches=mismatches,finite=finite,exact_bf16=mismatches==0,
+                                    max_absolute_difference=maximum,canonical_device=reference_time,
+                                    device_ms_median=None,device_ms_min=None,device_ms_max=None)
+                        tag = f"B{m}-{name}-N{bn}-K{bk}-S{stages}"
+                        item["programs"] = [export(kernel,tag)]
+                        if finite:
+                            def sequential(_stream):
+                                for w in weights:
+                                    kernels.unsplit[(triton.cdiv(n,bn),)](
+                                        x,w,actual,m,n,k,bn,bk,num_warps=4,num_stages=stages)
+                            item.update(measure(sequential,count))
+                        results.append(item)
+                        print("SOURCE_UNSPLIT_MATRIX",json.dumps(item),flush=True)
+                        (output / "unsplit-progress.json").write_text(json.dumps(results,indent=2)+"\n")
             del weights,x,expected,actual,baseline_workspace,counters,zero
     result = dict(pass_=all(v["finite"] for v in results),cases=results,
-                  boundary="Source-compiled FP32 partial+reduction kernels on random BF16 inputs through stock CUDA;28 rotating layer weights, five graph device samples; intermediate mismatches retained. No native-OS serving recipe or full-model token/text qualification.")
-    (output / "precision-candidates.json").write_text(json.dumps(result,indent=2)+"\n")
+                  boundary="Source-compiled unsplit FP32 accumulation kernels on random BF16 inputs through stock CUDA;28 rotating layer weights, five graph device samples; intermediate mismatches retained. No native-OS serving recipe or full-model token/text qualification.")
+    (output / "unsplit-candidates.json").write_text(json.dumps(result,indent=2)+"\n")
     return result
 
 

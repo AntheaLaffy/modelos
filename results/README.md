@@ -919,3 +919,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-fp32-trial-512-1-B1`: 5.916567 ms [5.901385,6.363212], five full HTTP/SSE requests; exact streams 5/5; exact; raw `/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/client-done.json`.
 
 - `perfaudit-20261107-fp32-trial-1024-1-B1`: 9.786398 ms [9.736735,10.149384], five full HTTP/SSE requests; exact streams 5/5; exact; raw `/workspaces/modelos/jobs/perfaudit-fp32-native-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-restored-fp32-B16-exact`: one cold B16 correctness request 440.827180 ms,16/16 streams and2048/2048 tokens exact; no repeated/warmed timing claim. Unit/build/CPU/dualGPU pass; raw `/workspaces/modelos/jobs/perfaudit-restore-fp32-perf-20261107-r1/client-done.json`.
