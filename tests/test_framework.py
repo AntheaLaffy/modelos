@@ -488,7 +488,7 @@ except BlockingIOError:sys.exit(7)
             disk.write_bytes(b"immutable pack")
             remap = {
                 "/workspaces/build/core-strata": state,
-                "/workspaces/build/perf/root": source,
+                "/workspaces/modelos/baselines/stock-root": source,
                 "/workspaces/models/strata-resident/iq3_s/model-config.json": model,
             }
 
