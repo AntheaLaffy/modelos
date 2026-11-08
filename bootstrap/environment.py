@@ -10,6 +10,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+from tools.paths import paths
 import shutil
 import subprocess
 import sys
@@ -19,7 +20,7 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 PINS = json.loads((ROOT / "bootstrap/pins.json").read_text())
-CACHE = Path(os.environ.get("MODELOS_DOWNLOAD_CACHE", "/workspaces/modelos/cache"))
+CACHE = Path(os.environ.get("MODELOS_DOWNLOAD_CACHE", str(paths["cache"])))
 LIMIT = 10_000_000_000
 
 
@@ -147,7 +148,7 @@ def install_unit():
     sys.path.insert(0, str(ROOT))
     from tools.host_client import build
 
-    build(Path("/workspaces/modelos/bootstrap/client"))
+    build(paths["bootstrap"] / "client")
     print("Public unit environment ready; PATH=$HOME/.cargo/bin:$PATH", flush=True)
 
 
@@ -315,7 +316,7 @@ def main():
         help="Pin the Qwen3-0.6B LoRA training reference inputs under DIR",
     )
     parser.add_argument(
-        "--training-model", type=Path, default=Path("/workspaces/models/qwen3-0.6b/hf")
+        "--training-model", type=Path, default=paths["models"] / "qwen3-0.6b/hf"
     )
     parser.add_argument("--firmware-dir", type=Path, help="Local extracted capture firmware root")
     parser.add_argument("--ptxas", type=Path, help="Explicit local SM120 PTX assembler")
@@ -334,7 +335,7 @@ def main():
         if args.training:
             # Tokenization is CPU-only, in the pinned existing Python environment.
             run(
-                "/workspaces/venvs/perf-sglang/bin/python",
+                str(paths["venvs"] / "perf-sglang/bin/python"),
                 "-c",
                 "import sys,json;sys.path.insert(0,sys.argv[1]);"
                 "from serve.training.reference import prepare;"
@@ -371,7 +372,7 @@ def main():
             verify_inputs(gpu=args.gpu)
             if args.gpu:
                 # Downloads finish before taking the shared reservation.
-                with Path("/workspaces/gpu.lock").open("a") as reservation:
+                with paths["gpu_lock"].open("a") as reservation:
                     fcntl.flock(reservation, fcntl.LOCK_EX)
                     config = Path("/sys/bus/pci/devices/0000:02:00.0/config")
                     with config.open("rb", buffering=0) as stream:

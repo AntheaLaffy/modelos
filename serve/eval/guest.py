@@ -21,14 +21,15 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from tools.paths import paths
 from serve.eval.memory import Admission, QEMU_OVERHEAD_MIB, payload_memory_mib
 
 HOST_CPUS = set(range(20, 24))
 PROFILES = {"small": 8, "offload": 20, "cpu-only": 8}
 DEVICES = ("0000:02:00.0", "0000:02:00.1", "0000:00:0d.0", "0000:00:0d.2")
-DEFAULT_DISK = Path("/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw")
-FIRMWARE = Path("/workspaces/modelos/toolchain/usr/share/OVMF")
-STOP = Path("/workspaces/logs/gpu-serve/GPU_NEEDS_HOST_REBOOT")
+DEFAULT_DISK = paths["default_disk"]
+FIRMWARE = paths["firmware"]
+STOP = paths["gpu_recovery_marker"]
 
 
 class SetupError(RuntimeError):
@@ -189,7 +190,7 @@ class Guest:
         if self.disk and (
             not any(
                 self.disk.is_relative_to(root)
-                for root in ["/workspaces/modelos", "/workspaces/models"]
+                for root in [paths["state"], paths["models"]]
             )
             or not self.disk.is_file()
         ):
@@ -202,7 +203,7 @@ class Guest:
             if any(k in ("-kernel", "-initrd", "-append", "-device") for k in self.payload[::2]):
                 raise SetupError("Firmware disk boot cannot use injected boot payloads")
             if (
-                not self.firmware_disk.is_relative_to("/workspaces/modelos")
+                not self.firmware_disk.is_relative_to(paths["state"])
                 or not self.firmware_disk.is_file()
             ):
                 raise SetupError("Firmware disk must be a local disk-tier artifact")
@@ -338,7 +339,7 @@ class Guest:
                 if not os.access(path, os.R_OK | os.W_OK):
                     raise SetupError("Workspace needs read/write " + path)
             if self.gpu and not self.cpu_only and not self.lock_held:
-                self.guard = open("/workspaces/gpu.lock", "a")
+                self.guard = paths["gpu_lock"].open("a")
                 fcntl.flock(self.guard, fcntl.LOCK_EX)
             if self.gpu and not self.cpu_only:
                 require_disk_headroom()

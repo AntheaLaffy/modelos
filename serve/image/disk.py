@@ -6,6 +6,7 @@ import fcntl
 from contextlib import ExitStack
 import os
 from pathlib import Path
+from tools.paths import paths
 import struct
 import subprocess
 import tempfile
@@ -159,8 +160,8 @@ def retain_images(directory):
     return lease
 
 
-def retire_superseded(output, *, directory=Path("/workspaces/modelos/images"),
-        jobs=Path("/workspaces/modelos/jobs"), output_locked=False, finished_job=None):
+def retire_superseded(output, *, directory=paths["images"],
+        jobs=paths["jobs"], output_locked=False, finished_job=None):
     """Best-effort unlink of this build's superseded disks, never a build gate.
 
     Submission holds a shared store lease while publishing immutable inputs.

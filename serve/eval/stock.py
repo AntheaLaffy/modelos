@@ -7,12 +7,13 @@ import lzma
 import os
 import re
 from pathlib import Path
+from tools.paths import paths
 import shutil
 import subprocess
 
 
-INIT = Path("/workspaces/modelos/baselines/stock-init")
-MODULES = Path("/workspaces/modelos/baselines/stock-root/usr/lib/modules")
+INIT = paths["stock_init"]
+MODULES = paths["stock_root"] / "usr/lib/modules"
 
 
 def initial_script(text):
@@ -60,13 +61,13 @@ def payload(job):
     return [
         "qemu-system-x86_64",
         "-kernel",
-        "/workspaces/modelos/toolchain/boot/vmlinuz-6.12.113+deb13-amd64",
+        str(paths["stock_kernel"]),
         "-initrd",
         str(job / "init.cpio.gz"),
         "-append",
         "console=ttyS0 panic=-1 efi=noruntime",
         "-virtfs",
-        "local,path=/workspaces/modelos/baselines/stock-root,mount_tag=perfroot,security_model=none,readonly=on",
+        f"local,path={paths['stock_root']},mount_tag=perfroot,security_model=none,readonly=on",
         "-virtfs",
         "local,path=/workspaces,mount_tag=workspace,security_model=none",
     ]
