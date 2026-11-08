@@ -70,7 +70,7 @@ static int offload_ple_probe(struct mos_strata_disk *disk,u64 source,const void 
  if(io_after.inflight)return -EIO;
  pr_info("ROLE_PLE_DISK_FENCE logical_bytes=1440 transport_bytes=%llu requests=%llu inflight=0\n",
          io_after.read_bytes-io_before.read_bytes,io_after.read_requests-io_before.read_requests);
- pr_info("ROLE_COLD_OBJECT_MOVE_PASS bytes=90 unaligned=1 shared_object_memory=1 freed=1\n");
+ pr_info("ROLE_COLD_OBJECT_MOVE_PASS bytes=90 exact=%u unaligned=1 shared_object_memory=1 freed=1\n",!mismatched);
  pr_info("ROLE_PLE_STEP_PASS rows=16 decoded_bytes=10240 source_exact=%u hash_cpu_ops=1 move_ops=16 decode_cpu_ops=16 unaligned_rows=%u freed=1\n",!mismatched,unaligned);
  return 0;
 }
