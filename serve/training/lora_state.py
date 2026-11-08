@@ -226,6 +226,10 @@ def emit(directory, output, forward=None):
     if state.get("optimizer_payload"):
         moment_payload = directory / state["optimizer_payload"]["file"]
         moment_bytes = moment_payload.stat().st_size
+        # Native Adam storage follows each packed weight's two same-sized
+        # extents. Numeric contents and padding do not affect address safety.
+        if moment_bytes < 2 * cursor:
+            raise ValueError("Linked Adam payload is shorter than its weight-paired extents")
         for row in records:
             for kind in ("first", "second"):
                 moment = row["moments"][kind]
@@ -245,6 +249,10 @@ def emit(directory, output, forward=None):
             loss_steps=len(losses["losses"]))
         reference_observations["token_rows"] = {
             name: [len(row) for row in inputs[name]] for name in ("input_ids", "labels")}
+        # The selected forward recipe consumes this many linked IDs/labels;
+        # prevent native readers from walking beyond either emitted array.
+        if any(len(inputs[name][0]) < settings["sequence"] for name in ("input_ids", "labels")):
+            raise ValueError("Linked training token array is shorter than the selected forward extent")
         reference_observations["labels_shift_match"] = inputs["labels"][0][:-1] == inputs["input_ids"][0][1:]
         probe = dict(reference=str(meta_path), input_producer_commit=meta["producer_commit"],
             loss_reference=str(loss_path), reference_producer_commit=forward["producer_commit"],
