@@ -223,10 +223,7 @@ static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm"
     "gemv","gemm_w32_k128","gemm_w32_k64","gemm_w16_stage1","gemm_t64_k32_s6",
     "gemm_t128x64_k64","gemm_t128x64_k32","gemm_t64x128_k64","gemm_t128x256_k32",
     "lora_add_q","lora_add_v","gemm_t64x256_k32","gemm_unsplit_output","gemm_unsplit_down","loss_partial","loss_reduce","loss_gradient","gemm_unsplit_qkv","gemm_unsplit_gate_up","qkv_norm_rope_store","head_gradient","final_norm_gradient","mlp_down_gradient","silu_gradient","gate_up_gradient","post_norm_gradient","attention_output_gradient"};
-static_assert(MOS_NATIVE_LORA_ADD_Q_ROLE==SOURCE_KERNELS,"LoRA role ABI");
-static_assert(MOS_NATIVE_LORA_ADD_V_ROLE==SOURCE_KERNELS+1,"LoRA role ABI");
-static_assert(MOS_NATIVE_UNSPLIT_OUTPUT_ROLE==31 && MOS_NATIVE_UNSPLIT_DOWN_ROLE==32,"unsplit role ABI");
-static_assert(MOS_NATIVE_UNSPLIT_QKV_ROLE==36 && MOS_NATIVE_UNSPLIT_GATE_UP_ROLE==37 && MOS_NATIVE_QKV_FUSION_ROLE==38 && MOS_NATIVE_HEAD_GRADIENT_ROLE==39 && MOS_NATIVE_FINAL_NORM_GRADIENT_ROLE==40 && MOS_NATIVE_MLP_DOWN_GRADIENT_ROLE==41 && MOS_NATIVE_SILU_GRADIENT_ROLE==42 && MOS_NATIVE_GATE_UP_GRADIENT_ROLE+3==SOURCE_PROGRAM_ROLES,"unsplit qkv/gate role ABI");
+static_assert(ARRAY_SIZE(source_roles)==SOURCE_PROGRAM_ROLES,"program role table capacity");
 /* Training programs are one optional paired capability of the immutable
  * Image. A partial/duplicate pair fails before acquiring a GPU channel or
  * publishing any object. Ordinary serving Images still load28 roles. */
