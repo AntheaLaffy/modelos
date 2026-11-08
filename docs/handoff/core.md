@@ -1963,3 +1963,28 @@ This makes configuration->model dependency explicit rather than inferring
 register completion from partial non-WFI writes within a busy publication.
 New canonical gate includes model-owned text APIs; require their final kernel
 exports, then CPU/GPU. Kernel custom text-region activation remains later.
+
+Additional real kernel text allocator qualification PASS (test29b425bc):
+tests/text-model-memory.c links actual current-source text-aot.o, not host
+WABT malloc runtime. Caller-owned linear/table regions for defaultQwen,
+explicitQwen andFlash; oldmodule grows in its own region after globalinit
+binding changes to another model, invalid overlap rejected, capacitybound
+enforced. Realmodel scopedID1, terminal retention, independentclose+caller
+free, reinit same metadata toFlash, defaultstillusable. HF IDs independent
+compare hello-world:Qwen[14990,1879],Flash[14556,1814]. Receipt
+/workspaces/core/kernel-text-regions-r1.json. This upgrades custom-region
+adapter evidence to actual kernel-object HOST execution, still NOT ring0
+ObjectMemory integration or public HTTPModel2. Source C/AOT algorithm stays
+shared; no second runtime implementation or modelcount table.
+
+Post-context-step unit PASS89+Rust; canonical build#49 includes new text
+model APIs and required final exports. CPU/GPU r6 pending in
+post-joint-forward-r8 wrapper. Original model command bytes/flags unchanged;
+configuration alone in its own page-aligned Op with final SYSflush/fence.
+Consume CONTEXT_PASS/ERROR and prefixmask, then real forward progress.
+
+Operational cleanup reclaimed~2.87GB of only own terminal PASS unit Cargo
+caches after exact origin/main reference and activeprocess checks. All
+unit result/log receipts retained. Audit reclaimed-terminal-unit-caches-r1.json.
+Disk was53.0GB aftercleanup; keepfloor40GB/root>20%. No modelpack/build
+input or foreign output removed.
