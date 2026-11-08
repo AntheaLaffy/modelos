@@ -18,7 +18,7 @@ os.environ["PATH"] = ":".join([
 ])
 os.environ.setdefault("CARGO_HOME", str(Path.home() / ".cargo"))
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("command", choices=["bootstrap", "build", "test", "control", "perf"])
+parser.add_argument("command", choices=["bootstrap", "build", "test", "control", "perf", "audit"])
 parser.add_argument("arguments", nargs=argparse.REMAINDER)
 args = parser.parse_args()
 sys.path.insert(0, str(ROOT))
