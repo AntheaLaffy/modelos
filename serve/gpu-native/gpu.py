@@ -113,7 +113,7 @@ def freeze_context(config, storage):
         )
     ]
     expected = struct.pack("<36Q", *raw)
-    count, root_seen = 0, False
+    count = 0
     with plan.open("rb") as stream:
         extent = os.fstat(stream.fileno()).st_size
         while header := stream.read(24):
@@ -123,7 +123,7 @@ def freeze_context(config, storage):
             if size > extent - stream.tell():
                 raise ValueError("Truncated native replay data")
             if kind == 30:
-                if count or not root_seen or address or value or size != len(expected) or stream.read(size) != expected:
+                if count or address or value or size != len(expected) or stream.read(size) != expected:
                     raise ValueError("Unpaired native context record")
                 count += 1
             else:
@@ -131,8 +131,6 @@ def freeze_context(config, storage):
                 # their adjacency is not part of the context ABI. Unneeded
                 # payloads are skipped without an allocation or a size policy.
                 stream.seek(size, os.SEEK_CUR)
-                if kind == 27:
-                    root_seen = True
     if count != 1:
         raise ValueError("Native replay changed admitted operations")
     disk = Path(meta["disk"]).resolve()
