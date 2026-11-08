@@ -2681,3 +2681,12 @@ healthverdict;10devendor. No hostrecoveryactiontakenorclaimed. Current
 Cengine/ownererrorlogs37c059e8 willpreservewhichInstance/port failed.
 Top-k10/sourcegeometrygenerator andoneprovider-memoryloop48 remainknown
 engineeringwork; doafterfreshbuild/snapshot, no mixed-generationbinary.
+
+R35 consumed: unit95/build66/CPU-r27 PASS; GPU-r30 BLOCKED beforeguest/
+snapshot by /workspaces/logs/gpu-serve/GPU_NEEDS_HOST_REBOOT. Thatmarker
+explicitlycitesr29/native-context stockhealth; retainedhealth/eval-boot.log
+showsunusedtools.pathsimportfailedbeforeCUDA, fixedcd488da0. Currentvendor
+10de; nofreshCUDAhealthverdict. Didnotremove/bypassmarker orreboothost.
+Coordinator musthealth-requalify andresolve marker; core.blocked namesit.
+Then reuseCPU-qualifiedbuild66 forsoleGPU-r31 (not submitted),samefull
+128pair+coldpark scene. Runtimefunctional37c059e8; CPUframeworkceefce15.
