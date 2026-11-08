@@ -39,6 +39,12 @@ static bool root_diverged;
 static int irq_events;
 static u64 clock_store_pair = ~0ULL, clock_store_value;
 static bool arena(u64 a, u64 n);
+int m3_gpu_fault_snapshot(u32 words[5]) {
+    if (!gpu_ready || !bar) return -ENODEV;
+    if (!words) return -EINVAL;
+    for (unsigned i=0; i<5; i++) words[i]=readl(bar+0xb83080+i*4);
+    return 0;
+}
 int m3_gpu_root(u64 *root, u32 *tier) {
     if (!gpu_ready || !have_model_root)
         return -ENODEV;

@@ -1841,3 +1841,20 @@ collided with Linux current macro. Renamed phase_state, then immediate push
 and postpush gates. Unit-joint-progress-r1 PASS88+Rust before that compile.
 R3 compile log /workspaces/core/post-joint-forward-r3.log; no hardware ran.
 Active retry R4 uses same frozen inputs and jobs core-joint-forward-{cpu,gpu}-r2.
+
+Joint-forward CPU r2 PASS, canonical build#45 PASS, GPU r2 FAIL own90s Step
+deadline. CPU input Op fenced at1.8ms; full graph posted at3.2ms, ticket2.
+Native tail remained complement(~233), MODEL0, seq/flag/A/B0, served0;
+CPUticket0, no expert read, notifier allzero throughout90s. Thus actual stall
+is after GPU publication, not CPU staging. Host peak81801216B, stockhealth
+PASS/vendor10de. Raw core-joint-forward-gpu-r2. Snapshot framework cleaned.
+
+Next full graph retry adds a real SYS release after the context prefix, still
+before model work; observes QMD hardware fields and the same5MMU BAR fault
+registers boot already reads. New m3_gpu_fault_snapshot is read-only: no
+acknowledge/reset. This distinguishes blocked context setup, descriptor
+fetch/scheduling and memory fault without altering opaque kernels/params.
+Source allmaintenance state contains no CWD_SLOT_COUNT write, so do not
+invent it. PCAS2 source action7=decrementdependence (native simple roots use9);
+source graph dependence counters0/2/3, allgroup63, snapshot hardware counter
+equals dependency baseline. Cold scheduling remains a hypothesis, not fixed.

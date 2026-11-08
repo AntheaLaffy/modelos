@@ -15,6 +15,9 @@ int m3_gpu_read_words(u64 address, u32 tier, u64 *values, u32 count);
 int m3_gpu_write_words(u64 address, u32 tier, const u64 *values, u32 count);
 int m3_gpu_flush(void);
 int m3_gpu_root(u64 *root, u32 *tier);
+/* Read-only owner fault evidence: VA low/high, instance low/high, info.
+ * Same BAR registers used by boot fault_walk; does not acknowledge/reset. */
+int m3_gpu_fault_snapshot(u32 words[5]);
 /* Boot operation31: derived from paired successful private VAS+PDB RPCs. */
 struct m3_image_domain {
     u64 version, client, vas, root, tier, va, bytes, protected_va, protected_bytes;

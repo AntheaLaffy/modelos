@@ -94,7 +94,7 @@ static int joint_device_initialize(struct joint_owner *o) {
   joint_device.local.bytes,joint_device.valid.bytes,joint_device.headers.bytes+joint_device.samplers.bytes,value);
  return 0;
 }
-static u32 joint_context_prefix(u32 *p) {
+static u32 joint_context_prefix(struct joint_owner *o,u32 *p) {
  u32 at=0;
 #define JOINT_REG(m,v) do{p[at++]=0x20012000U|((m)/4);p[at++]=(u32)(v);}while(0)
  JOINT_REG(0,0xcec0);JOINT_REG(0x288,strata_graph_context.qmd_version);JOINT_REG(0x310,strata_graph_context.spa_version);
@@ -108,12 +108,31 @@ static u32 joint_context_prefix(u32 *p) {
  JOINT_REG(0x155c,joint_device.samplers.va>>32);JOINT_REG(0x1560,joint_device.samplers.va);JOINT_REG(0x1564,strata_graph_context.sampler_limit);
  for(unsigned n=0;n<ARRAY_SIZE(strata_graph_context_cwd);n++)JOINT_REG(0x248,strata_graph_context_cwd[n]);
  JOINT_REG(0x1698,4); /* actual source's constant-cache invalidation */
+ /* Actual SYS four-word release after context setup, before any model QMD.
+  * Retain this entire16B slot. FLUSH_DISABLE avoids waiting on later model
+  * work; it is evidence of prefix progress, never model completion. */
+ u64 checkpoint=o->frame.va+o->frame.bytes-4096+128;
+ p[at++]=0x200426c0U;p[at++]=checkpoint>>32;p[at++]=checkpoint;
+ p[at++]=0x4a434f4eU;p[at++]=4;
 #undef JOINT_REG
  return at;
 }
 static void joint_progress(struct joint_owner *o,u64 began) {
  struct mos_strata_instance *m=&o->instance;struct mos_strata_live_io *io=&m->binding.io;
  struct m3_native_context n;u32 errors[4]={0};
+ u32 faults[5]={0};int fault_rc=m3_gpu_fault_snapshot(faults);
+ const u32 *checkpoint=(void *)((u8 *)o->frame.cpu+o->frame.bytes-4096+128);
+ u32 changed=0,first=~0U,first_words[4]={0};
+ for(unsigned i=0;i<strata_graph_decode_source.qmd_count;i++){
+  const u32 *q=(void *)((u8 *)o->frame.cpu+(u64)i*512),*src=strata_graph_decode_source.qmds[i].words;
+  u32 observed[4]={READ_ONCE(q[0]),READ_ONCE(q[1]),READ_ONCE(q[4]),READ_ONCE(q[6])};
+  if(observed[0]!=src[0]||observed[1]!=src[1]||observed[2]!=src[4]||observed[3]!=src[6]){
+   changed++;if(first==~0U){first=i;memcpy(first_words,observed,sizeof(first_words));}
+  }
+ }
+ pr_info("ROLE_STRATA_JOINT_DEVICE_PROGRESS prefix=%08x qmd_changed=%u first=%u hw=%08x:%08x:%08x:%08x fault_rc=%d fault=%08x:%08x:%08x:%08x:%08x put=%u get_observation=%u\n",
+  READ_ONCE(*checkpoint),changed,first,first_words[0],first_words[1],first_words[2],first_words[3],fault_rc,faults[0],faults[1],faults[2],faults[3],faults[4],
+  READ_ONCE(o->channel.aliases.userd[0x8c/4]),READ_ONCE(o->channel.aliases.userd[0x88/4]));
  if(!m3_gpu_native_context(&n)){
   const u32 *p=role_va(n.error_physical);
   for(unsigned k=0;k<4;k++)errors[k]=READ_ONCE(p[k]);
@@ -153,7 +172,7 @@ static int strata_joint_forward(struct mos_data_image *data,const void *raw,u64 
  counters[0]=strata_graph_decode_counters[0];counters[0].target=signal+1024;
  JOINT_CHECK(mos_strata_frame_prepare_counters(source,&target,counters,1));
  o->fences[0]=strata_graph_decode_fences[0];o->fences[0].cpu=release+1024;
- u32 prefix[256],prefix_words=joint_context_prefix(prefix);if(prefix_words*4>4096){rc=-E2BIG;goto failed;}
+ u32 prefix[256],prefix_words=joint_context_prefix(o,prefix);if(prefix_words*4>4096){rc=-E2BIG;goto failed;}
  memcpy((u8 *)target.commands-prefix_words*4,prefix,prefix_words*4);o->submissions[0].push-=prefix_words*4;o->submissions[0].words+=prefix_words;
 #define JV(n) (o->views[MOS_STRATA_ROLE_##n].cpu)
  struct mos_strata_instance_binding binding={.image=image,.residency=o->residency,.residency_bytes=sizeof(o->residency),.layers=o->layers,.entries=o->entries,.entry_count=ARRAY_SIZE(o->entries),.scratch_slot=MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,.ple_source=ple,
