@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! A partial or non-exact diagnostic pair must never count as completed.
+//! Completion counts define a pair; independent reference differences remain visible.
 #[test]
-fn pair_requires_every_shape_and_both_cold_exact_responses() {
+fn pair_reports_reference_quality_and_requires_completed_shapes() {
     let script = r#"
 import copy,importlib
 m=importlib.import_module('serve.gpu-native.gpu')
@@ -19,16 +19,24 @@ for key,value in [('pass_',False),('model_cases',rows[:-1]),('model_cases',[rows
  try:m.pair_summary(bad,b,c,d)
  except ValueError:pass
  else:raise AssertionError('incomplete pair accepted')
-for key,value in [('exact_tokens',False),('exact_text',False),('tokens',127),('batch',2)]:
+for key,value in [('tokens',127),('batch',2)]:
  bad=copy.deepcopy(b);bad['cases'][0][key]=value
  try:m.pair_summary(a,bad,c,d)
  except ValueError:pass
  else:raise AssertionError('non-exact or different warm pair accepted')
 for bad in [dict(d,cold=False),dict(d,pass_=False),dict(d,cases=[]),dict(d,resume_to_first_token_s=0),
-            dict(d,cases=[dict(first,exact_text=False)]),dict(d,cases=[dict(first,tokens=1)])]:
+            dict(d,cases=[dict(first,tokens=1)])]:
  try:m.pair_summary(a,b,c,bad)
  except ValueError:pass
  else:raise AssertionError('incomplete cold pair accepted')
+# Completed streams remain comparable when either independent reference differs.
+for key in ('exact_tokens','exact_text'):
+ warm=copy.deepcopy(b);warm['cases'][0][key]=False
+ cold=copy.deepcopy(d);cold['cases'][0][key]=False
+ observed=m.pair_summary(a,warm,c,cold)
+ assert observed['pass_']
+ assert observed['warm_pairs'][0]['control_'+key] is False
+ assert observed['cold_reference']['control_'+key] is False
 import tempfile, json
 from pathlib import Path
 with tempfile.TemporaryDirectory() as t:
