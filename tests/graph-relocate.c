@@ -79,10 +79,13 @@ int main(void)
  assert(!mos_strata_graph_tail(publication,sizeof(publication),0x20600fff0ULL,233,0x4200800000ULL,push_out,sizeof(push_out)));
  assert(!memcmp(publication,push_out,400));assert(word(push_out+400)==0x42&&word(push_out+404)==0x800000);
  assert(!memcmp((unsigned char *)publication+408,push_out+408,8));
+ publication[103]=4;
+ assert(!mos_strata_graph_tail(publication,sizeof(publication),0x20600fff0ULL,233,0x4200800000ULL,push_out,sizeof(push_out)));
+ assert(word(push_out+412)==4);publication[103]=0;
  for(unsigned scenario=0;scenario<8;scenario++) {
   memset(push_out,0xa5,sizeof(push_out));mos_u32 saved=publication[103];
   mos_u64 target=0x4200800000ULL,old=0x20600fff0ULL;unsigned capacity=sizeof(push_out),value=233;
-  if(scenario==0)publication[103]=4; /* flush disabled */
+  if(scenario==0)publication[103]=1U<<20; /* unsupported awaken */
   if(scenario==1)publication[103]=1U<<28; /* one word, not four */
   if(scenario==2)publication[103]=8; /* reduction, not a plain release */
   if(scenario==3)old+=16;

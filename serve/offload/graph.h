@@ -54,6 +54,8 @@ int mos_strata_graph_push(const struct mos_strata_qmd_source *,mos_u32,
  * Source/target16-byte intervals are real admitted mappings; retain the entire
  * target (timestamp included) through the GPU fence. Payload/flags and every
  * earlier word, including inline QMD/model releases, stay byte-identical.
+ * Preserve source FLUSH_DISABLE. A native tail is NOT a model-work fence:
+ * retain the channel and every operand until graph_poll joins MODEL+CPU.
  * Invalid input leaves output untouched; no ownership or launch is implied. */
 int mos_strata_graph_tail(const void *,mos_u32,mos_u64 source,mos_u32 value,
  mos_u64 target,void *,mos_u64);

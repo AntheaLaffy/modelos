@@ -106,7 +106,10 @@ RELOC_API int mos_strata_graph_push(const struct mos_strata_qmd_source *s,mos_u3
 /* The source's final compute REPORT_SEMAPHORE writes four words, including a
  * timestamp. Rebind only that explicit native Op completion to a caller-owned
  * 16-byte coherent extent. Do not confuse it with QMD/model completion words.
- * Framing/QMD admission is separately performed by graph_push. */
+ * Preserve FLUSH_DISABLE (bit2): source work publications may release their
+ * FIFO tail before the model graph finishes. graph_poll separately joins all
+ * independent MODEL fences and CPU windows; this tail is never a retirement
+ * fence for their operands. Framing/QMD admission is by graph_push. */
 RELOC_API int mos_strata_graph_tail(const void *input,mos_u32 bytes,
  mos_u64 source,mos_u32 value,mos_u64 target,void *output,mos_u64 capacity)
 {
@@ -118,7 +121,7 @@ RELOC_API int mos_strata_graph_tail(const void *input,mos_u32 bytes,
  mos_u32 hi=reloc_read32(tail+4),lo=reloc_read32(tail+8),flags=reloc_read32(tail+16);
  if(reloc_read32(tail)!=0x200426c0U || (hi&~0x1ffffffU) ||
     (((mos_u64)hi<<32)|lo)!=source || reloc_read32(tail+12)!=value ||
-    flags)return -22;
+    (flags&~4U))return -22;
  memcpy(output,input,bytes);
  unsigned char *to=(unsigned char *)output+bytes-20;
  reloc_write32(to+4,target>>32);reloc_write32(to+8,target);
