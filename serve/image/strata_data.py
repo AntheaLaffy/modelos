@@ -67,7 +67,30 @@ def prepare(config, header):
         raise ValueError('Overlapping fresh Tensor aliases')
     if initialized != m['bytes'] or len(spans) != len(m['spans']):
         raise ValueError('Fresh source coverage differs')
-    payload, control_lines, control_report = controls(config.get('control_directory'), m, raw, header, aliases)
+    text_directory = config.get('tokenizer_directory')
+    text_source = text_meta = None
+    text_bytes = 0
+    if text_directory is not None:
+        text_directory = Path(text_directory)
+        text_meta = json.loads((text_directory/'image.json').read_text())
+        text_source = text_directory/text_meta['tokenizer']
+        text_bytes = text_source.stat().st_size
+    payload, control_lines, control_report = controls(config.get('control_directory'), m, raw, header, aliases, text_bytes)
+    text_offset = payload.stat().st_size
+    if text_source is not None:
+        # Keep the model's vocabulary in its existing kind8 Image source.
+        # Never mutate a producer input or create another boot segment.
+        combined = header.parent/'strata-initialization-text.bin'
+        temporary = combined.with_suffix('.next')
+        try:
+            with temporary.open('wb') as output:
+                for part in (payload, text_source):
+                    with part.open('rb') as source:
+                        shutil.copyfileobj(source, output, 4 << 20)
+            temporary.replace(combined)
+        finally:
+            temporary.unlink(missing_ok=True)
+        payload = combined
     lines = ['#include "data-image.h"', f'#define MOS_STRATA_DATA_BANKS {len(banks)}U',
              f'#define MOS_STRATA_DATA_MAPS {len(aliases)}U', 'static const struct mos_data_bank strata_data_banks[]={']
     lines += ['{%dULL,%dU,%dU,%dU,%dU},' % row for row in banks]
@@ -78,14 +101,19 @@ def prepare(config, header):
     lines += ['};', 'static const struct mos_data_source strata_data_source={strata_data_banks,strata_data_spans,strata_data_aliases,%dULL,%dULL,%dULL,%dU,%dU,%dU};' %
               (payload.stat().st_size, m['source_logical_bytes'], initialized, len(banks), len(spans), len(aliases))]
     lines += control_lines
+    lines += [f'#define MOS_STRATA_TEXT_BYTES {text_bytes}ULL',
+              f'#define MOS_STRATA_TEXT_OFFSET {text_offset}ULL']
     header.write_text('\n'.join(lines)+'\n')
-    return payload, dict(manifest=str(manifest), controls=control_report, model_raw_bytes=m['raw_bytes'], producer_commit=m['producer_commit'],
+    return payload, dict(manifest=str(manifest), controls=control_report,
+                     tokenizer=dict(directory=str(text_directory), bytes=text_bytes, offset=text_offset,
+                                    producer_commit=text_meta.get('producer_commit')) if text_meta else None,
+                     model_raw_bytes=m['raw_bytes'], producer_commit=m['producer_commit'],
                      objects=len(banks), aliases=len(aliases), spans=len(spans), initialized_bytes=initialized,
                      backing_bytes=sum(b[0] for b in banks), raw_bytes=payload.stat().st_size, source_catalog=m['source_catalog'],
                      boundary='Fresh initial sources and exact GPU views admitted; no GPU execution or full model forward')
 
 
-def controls(directory, model, raw, header, model_aliases):
+def controls(directory, model, raw, header, model_aliases, extra_raw_bytes=0):
     """Append observed driver templates to the same cold kind8 source.
 
     Keep fresh model initialization and template driver metadata as distinct
@@ -149,7 +177,7 @@ def controls(directory, model, raw, header, model_aliases):
                 raise ValueError('Unbound driver constant buffer')
             lines += ['{%dULL,%dULL,%dULL,%dU,%dU},' % (r['va'],offset,n,index,r['cb'])]
         lines += ['};', 'static const struct mos_data_source strata_control_%s_source={strata_control_banks,strata_control_%s_spans,strata_control_aliases,%dULL,%dULL,%dULL,%dU,%dU,%dU};' %
-                  (name,name,model['raw_bytes']+m['payload_bytes'],model['source_logical_bytes'],sum(b[0] for b in banks),len(banks),len(banks),len(aliases))]
+                  (name,name,model['raw_bytes']+m['payload_bytes']+extra_raw_bytes,model['source_logical_bytes'],sum(b[0] for b in banks),len(banks),len(banks),len(aliases))]
         counts[name] = len(t['constant_buffers'])
     if names != {'decode','prefill'} or end != m['payload_bytes']:
         raise ValueError('Incomplete driver-control payload')

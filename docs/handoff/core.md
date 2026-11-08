@@ -2213,3 +2213,18 @@ andproducer dependency. Result dict now positionalmapping so observation
 boundary overrides packboundary safely. CompletedStep count reported.
 R19 uses existing canonicalbuild55 for actualtwoStep validation and fullsuite;
 no duplicated kernel build or input copies, no new gate.
+
+Next model-owned text integration: actual Flashtokenizer appended in bounded
+chunks to existing kind8 source, no newsegment/Image/profile. Program/control
+data extents unchanged, rawsource bytecounts include appended vocabulary.
+Selected tokenizer_directory=/workspaces/core/flash-tokenizer-r1 inmain and
+privatejoint-forward-inputs-r3 (preservesmain nativecosine Image and private
+unsplitImage). Needs normal rebuild once because kind8 changes.
+Existing jointprobe now allocates own metadata,1GiBlinear+8MiBtable RAMobjects,
+initializes realtext owner/encoder inCPUOp, opens production text Request
+hello-world/outputbudget2, takes its actualpromptIDs, forwards prompt then
+generated continuation, emits production text events, terminal+drop, closes
+and frees alltextregions afterCPUfence. No token/reference/streamformat gate.
+This is ring0component/tokenflow, NOT networkHTTPmodel2. New fixedprompt
+just drives actual provider buildingblocks; actual128/128HTTP stillpending.
+Hardware qualification awaits build/CPU/GPU with inputsr3.
