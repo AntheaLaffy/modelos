@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MIT */
+#ifndef MODELOS_PRODUCER_ARENA_H
+#define MODELOS_PRODUCER_ARENA_H
 /* Offline RM producer only. No service image includes this implementation. */
 #include "class/cl50a0.h"
 #include "placement.h"
@@ -85,3 +87,5 @@ static NV_STATUS m3_reserve_owner_arena(const struct m3_owner_allocator *c) {
     /* Both RM resources remain client-owned until this producer guest exits. */
     return NV_OK;
 }
+
+#endif
