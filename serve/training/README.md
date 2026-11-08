@@ -590,3 +590,11 @@ mock backing and retains each original ID when checking actual retirement.
 Production Gradient kinds and full GPU lifetime gates are unchanged. No build,
 CPU or GPU job ran. Raw: `/workspaces/uefi/unit-training-native-loss-r1/result.json`
 and `/workspaces/uefi/training-native-loss-r1.log`.
+
+
+Native loss r2 passes the complete unit suite and prepares the immutable
+three-program loss Image. The code-only build correctly rejects its changed
+disk inputs; a full disk build is required when appending the ELFs. No CPU/GPU
+job ran and no native derivative execution is claimed. Raw:
+`/workspaces/uefi/training-native-loss-r2.log` and
+`/workspaces/uefi/unit-training-native-loss-r2/result.json`.
