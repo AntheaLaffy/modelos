@@ -86,6 +86,17 @@ if strata_graph_report:
     for field in ("source_run", "source_pack"):
         if strata_graph_report[field] != data_identity[field] or strata_graph_report[field] != program_identity[field]:
             raise ValueError("Graph, programs and fresh data must share their actual source")
+    live_routing = strata_graph_report.get("live_bindings")
+    if live_routing:
+        r = live_routing["residency"]
+        matches = [(n, bank) for n, bank in enumerate(data_identity["banks"]) if bank["allocation"] == r["allocation"]]
+        if len(matches) != 1:
+            raise ValueError("Live GPU routing must use a fresh model Tensor")
+        n, bank = matches[0]
+        if (r["offset"] < 0 or r["bytes"] > bank["backing_bytes"]-r["offset"] or
+                not any(a["va"]+r["offset"] == r["va"] for a in bank["aliases"])):
+            raise ValueError("Live GPU routing view differs from actual Tensor backing")
+        live_routing["bank"] = n
     # Named live roles belong to the actual graph provider, not the generic
     # initializer or its standalone data-only component fixtures.
     from serve.image.strata_data import live_roles

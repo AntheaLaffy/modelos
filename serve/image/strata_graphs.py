@@ -18,6 +18,9 @@ def prepare(config, header):
     payload=directory/'graphs.bin'
     if payload.is_symlink() or payload.stat().st_size!=m['payload_bytes']:
         raise ValueError('Changed graph input size')
+    live_path=config.get('live_bindings');live=None;contracts={}
+    if live_path:
+        live=json.loads(Path(live_path).read_text())
     temporary=header.with_suffix('.next');rows=[];names=set()
     try:
         with payload.open('rb') as source,temporary.open('w') as out:
@@ -32,7 +35,7 @@ def prepare(config, header):
                 name=t['name'];count=t['qmds']
                 if name not in ('decode','prefill') or name in names or count<=0 or t['qmd_stride']!=392 or t['qmd_offset']&7:
                     raise ValueError('Invalid work template')
-                names.add(name);previous=0;counter_sizes={}
+                names.add(name);previous=0;counter_sizes={};contracts[name]={}
                 out.write(f'static const struct mos_strata_qmd_source strata_graph_{name}_qmds[]={{\n')
                 for i in range(count):
                     values=struct.unpack('<Q96I',read(t['qmd_offset']+i*392,392));va,*words=values
@@ -46,6 +49,9 @@ def prepare(config, header):
                             if not span or not address or address&3 or address+span>1<<57:
                                 raise ValueError('Invalid MODEL release extent')
                             counter_sizes[address]=max(counter_sizes.get(address,0),span)
+                    q=int.from_bytes(struct.pack('<96I',*words),'little');bits=lambda hi,lo:(q>>lo)&((1<<(hi-lo+1))-1)
+                    cb0=(bits(1375,1344)|(bits(1394,1376)<<32))<<6 if bits(1856,1856) else 0
+                    contracts[name][va]=((bits(1055,1024)|(bits(1076,1056)<<32))<<4,cb0,bits(1407,1395)<<4)
                     previous=va;out.write('{%dULL,{'%va+','.join('0x%xU'%w for w in words)+'}},\n')
                 out.write('};\n')
                 fences={f['va']:f for f in t['model_fences']}
@@ -81,6 +87,33 @@ def prepare(config, header):
                 out.write('};\nstatic const struct mos_strata_frame_source strata_graph_%s_source={strata_graph_%s_qmds,strata_graph_%s_publications,%dU,%dU};\n'%(name,name,name,count,len(descriptors)))
                 rows.append(dict(name=name,qmds=count,publications=len(descriptors),command_bytes=command_bytes,source_channel=next(iter(channels)),model_fences=len(t['model_fences'])))
             if names!={'decode','prefill'}:raise ValueError('Both work templates required')
+            if live:
+                if (live.get('format')!='modelos-strata-live-bindings-v1' or live['model']!=m['model'] or
+                        not re.fullmatch('[0-9a-f]{40}',live.get('producer_commit','')) or
+                        live['source_run']!=m['source_run'] or live['source_pack']!=m['source_pack'] or
+                        Path(live['graphs']).resolve()!=directory.resolve() or live['graph_producer_commit']!=m['producer_commit']):
+                    raise ValueError('Live routing input differs from admitted source graphs')
+                r=live['residency']
+                if (r['layers'],r['experts'],r['bytes'])!=(48,512,98304) or not r['va'] or r['va']&3 or r['va']+r['bytes']>1<<47:
+                    raise ValueError('Invalid live residency table extent')
+                selected=set()
+                for t in live['templates']:
+                    name=t['name'];refs=t['references']
+                    if name not in names or name in selected or len(refs)!=48 or {v['layer'] for v in refs}!=set(range(48)):
+                        raise ValueError('Incomplete live48-layer routing bindings')
+                    selected.add(name)
+                    for v in refs:
+                        contract=contracts[name].get(v['qmd'])
+                        if (not contract or contract[:2]!=(v['program'],v['cb0']) or
+                                v['param_base']<0 or v['param_base']+64>contract[2] or
+                                v['residency']!=r['va']+v['layer']*2048 or v['rows']!=(1 if name=='decode' else 8)):
+                            raise ValueError('Live routing argument differs from actual QMD template')
+                if selected!=names:raise ValueError('Both live routing templates required')
+                out.write('#define MOS_STRATA_LIVE_RESIDENCY 1U\n')
+                out.write('struct strata_residency_binding {mos_u64 va,bytes;mos_u32 layers,experts;};\n')
+                out.write('static const struct strata_residency_binding strata_live_residency={%dULL,%dULL,%dU,%dU};\n'%(r['va'],r['bytes'],r['layers'],r['experts']))
+            else:out.write('#define MOS_STRATA_LIVE_RESIDENCY 0U\n')
+
             out.write('#define MOS_STRATA_GRAPH_TEMPLATES 2U\n')
             out.write('#define MOS_STRATA_GRAPH_PUBLICATIONS_MAX %dU\n'%max(r['publications'] for r in rows))
             out.write('#define MOS_STRATA_GRAPH_COUNTERS_MAX %dU\n'%max(r['model_fences'] for r in rows))
@@ -88,5 +121,6 @@ def prepare(config, header):
     finally:
         temporary.unlink(missing_ok=True)
     return dict(directory=str(directory),producer_commit=m['producer_commit'],templates=rows,
+        live_bindings=dict(manifest=str(live_path),producer_commit=live['producer_commit'],residency=live['residency']) if live else None,
         source_run=m['source_run'],source_pack=m['source_pack'],
         boundary='Actual work QMDs/PBs and original native tail descriptors; driver configurations excluded; context/window/overflow bindings, model inputs and execution remain caller obligations')
