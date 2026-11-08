@@ -30,13 +30,13 @@ Complete requests only. HTTP/SSE on TCP, text in, text out, tokenization and det
 | Measure | Definition | Repeats |
 |---|---|---|
 | Closed loop | Same SGLang `one_batch_server` client. 128/128 at B1, B4, B16, B32, B64; 64/1, 512/1, 1024/1 at B1; 2048/128 at B1 and B16; Qwen3-8B 128/128 at B1 and B16. Output tok/s = tokens / complete latency | 5 runs, median with min and max; systems need not be interleaved or measured in one session (quote 148) |
-| Open loop | A small compiled generator on CPUs 20-23, Poisson, frozen ShareGPT corpus, shapes 128/128 and mixed (64% 128/128, 12% each 64/1, 512/1, 1024/1), rates up to saturation. Its dispatch error P99.9 must stay under 100 us and is reported. TTFT and TPOT P50 and P99 | 3 traces. P99.9 only with at least 20,000 requests per trace |
+| Open loop | A small compiled generator on CPUs 20-23, Poisson, frozen ShareGPT corpus, shapes 128/128 and mixed (64% 128/128, 12% each 64/1, 512/1, 1024/1), at most three rates (quote 163). Its dispatch error P99.9 must stay under 100 us and is reported. TTFT and TPOT P50 and P99 | 3 traces. P99.9 only with at least 20,000 requests per trace |
 | SLO goodput | Highest rate at which 99% of requests meet the SLO. MLPerf interactive (TTFT <= 500 ms, TPOT <= 30 ms) and server (TTFT <= 2 s, TPOT <= 100 ms) | From the open-loop rates |
 | Shared prefix | 1024-token common system prompt, then unique text, prefix caches on | Same as open loop |
-| Idle | 128/128 B1 first request after 5 s idle | 100 samples, median and P99 |
+| Idle | 128/128 B1 first request after 5 s idle | 5 to 10 samples (quote 164) |
 | Cost | Host CPU seconds per 1000 tokens per guest at each rate, by the same host-side accounting for every system | With each rate |
 | Cold start | QEMU start to first exact token, 128/1, cold file pages. Also with QEMU init subtracted, as a separate line | 5 fresh guests |
-| Activation | System already serving another model to first exact token over HTTP, from local disk and from RAM | 20 samples |
+| Activation | System already serving another model to first exact token over HTTP, from local disk and from RAM | 5 to 10 samples (quote 164) |
 | Idle cost | Host RSS, VRAM and CUDA context held by one parked model; how many fit in 32 GiB RAM and 32 GiB VRAM | One table |
 | Offload | 128/128 C1 and C4, 2048/16 C4, 4 x 8K slots; TTFT, output tok/s, disk GB per request, zero expert reads; integer QA and exact agreement against BF16 | 3 runs |
 
@@ -117,7 +117,7 @@ If M6 stalls, phases 2 and 3 go ahead on captured programs and the paper says wh
 - `uefi`: item 7 to its loss curve, and beside it the lifecycle baselines (vLLM sleep levels 1 and 2, SGLang fresh process, CRIU restore), Strata for offload, and the on-top comparison of quote 84 in `docs/osdi/on-top.md`; after item 7, training beside serving (C1).
 Every row stays diagnostic until the final pass on a quiet host.
 
-**Priority (quote 163: "我觉得现在重点是 usecase 和功能和性能, 不需要过多的扫描参数来做不同配置. 记住. 优先做收益最高的我们需要的 usecase 和性能").** No broad sweeps of rates, flags, seeds or kernel variants. Each engine runs in one configuration, its stock or best documented one, and open loop uses at most three rates. In order of payoff: (1) the many-model scene on Qwen3-0.6B and Qwen3.8-Flash-Next, which needs Flash fast enough to measure, so GPU expert placement first, then activation and idle cost against vLLM sleep, an SGLang fresh process and CRIU; (2) short and complete requests: long prompts (2048/128) working, one ModelOS open-loop and trace run, and the largest real cause in the native and captured Step; (3) offload against Strata and llama.cpp, each in one configuration; (4) training to its loss curve, then training beside serving. Items 6, 9 and 11 come after these.
+**Priority (quote 163: "我觉得现在重点是 usecase 和功能和性能, 不需要过多的扫描参数来做不同配置. 记住. 优先做收益最高的我们需要的 usecase 和性能").** No broad sweeps of rates, flags, seeds or kernel variants. Each engine runs in one configuration, its stock or best documented one, and open loop uses at most three rates. In order of payoff: (1) the many-model scene on Qwen3-0.6B and Qwen3.8-Flash-Next, which needs Flash fast enough to measure, so GPU expert placement first, then activation and idle cost against vLLM sleep, an SGLang fresh process and CRIU; (2) short and complete requests: long prompts (2048/128) working, one ModelOS open-loop and trace run, and the largest real cause in the native and captured Step; (3) offload against Strata and llama.cpp, each in one configuration; (4) training to its loss curve, then training beside serving. Items 6, 9 and 11 come after these. Each case needs 5 to 10 numbers (quote 164: "每一个case 有 5-10 个数字就够了"); a lane either improves existing performance or runs a use case not yet run.
 
 **Both GPU paths (quote 137: "两种路径应该都要支持").** The one image serves through captured programs and through the native Step. The owner picks per Step: a qualified captured program where one exists for the shape, the native Step otherwise. A setting forces either path for tests and pairs. Both pass the same exact gates, and the perf suite reports both.
 
