@@ -1,3 +1,9 @@
+The private Linux/worktree builders are retired. Initialization recording now
+uses `bootstrap/capture.py` and `kernel/capture` with the shared Linux source
+under `/workspaces/modelos/sources/linux`; serving validation uses the canonical
+`./modelos test cpu|gpu` launcher. The capture/restore interfaces and retained
+captures described below remain; the old private-builder recipes are history.
+
 # M3: GPU bring-up and Qwen serving without RM
 
 Checkpoints (a), (b) and (c) passed. These are **pre-M5 diagnostics**, not final
@@ -79,8 +85,7 @@ Qualified local inputs: cubin producer pair
 `/workspaces/hw/m3-generic64-capture-r3`. The original checkpoint (a) Image is
 retained once under `/workspaces/hw/m3/checkpoint-a/`. Production consumers
 also need their pinned private native headers/build metadata and immutable
-Image payloads. `generic_inputs.py` reuses compiled Image mapping/resource
-metadata without reopening evidence trees. HTTP installation selects the
+Image payloads. The canonical producer uses the compiled Image mapping/resource metadata. HTTP installation selects the
 published owner sources explicitly and pins existing text/TCP components by
 path and digest in `/workspaces/hw/m3/http-components.json`.
 

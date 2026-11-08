@@ -51,41 +51,24 @@ MIT OR Apache-2.0. The locked Cargo dependencies are fetched unchanged. The
 NIC uses the [virtio specification](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
 and the Linux tree's BSD-licensed split-ring layout definitions.
 
-CPU reproduction (requires the existing production text runtime/tokenizer,
-LLVM tools, Rust source, flex/bison, libelf development files):
+Current CPU reproduction uses the one ModelOS image and UEFI/NVMe launcher:
 
 ```sh
-bash serve/net/build-fixture.sh PRIVATE_LINUX /workspaces/net/kernel polled
-bash serve/net/build-fixture.sh PRIVATE_LINUX /workspaces/net/linux-tcp linux
-python3 serve/net/run-fixture.py --kernel /workspaces/net/kernel/arch/x86/boot/bzImage --output /workspaces/net/NEW-polled
-python3 serve/net/run-fixture.py --kernel /workspaces/net/linux-tcp/arch/x86/boot/bzImage --output /workspaces/net/NEW-linux
-python3 serve/net/run-fixture.py --kernel /workspaces/net/kernel/arch/x86/boot/bzImage --output /workspaces/net/NEW-loss --loss 5
-python3 serve/net/audit.py /workspaces/net/kernel --stack /workspaces/net/kernel/stack/net-stack.o
+./modelos build --out /workspaces/modelos/build
+./modelos test cpu --build /workspaces/modelos/build --wait
 ```
 
-Build sequentially in the private Linux tree; never change source while a
-build is running. Run the guests sequentially after builds finish. The fixture
-installer adds only a test Kconfig/entry hook and the external prebuilt objects;
-production owners link `net-stack.o` directly and do not use this fixture hook.
-The measured [M2 report](REPORT.md) records limitations and the integration ABI.
+The old private Linux/polled fixture builders and runners are retired. Their
+measurements remain in [the M2 report](REPORT.md) and `results/`; current owners
+link the production network component directly. There is one shared Linux
+source and one current build per lane.
 
-For the saturation diagnostic, freeze more unique input-only fixtures first:
-
-```sh
-/workspaces/venvs/perf-sglang/bin/python serve/net/prepare-corpus.py --source /workspaces/serve/eval-sglang-best-r1/reference-corpus.jsonl --tokenizer /workspaces/models/qwen3-0.6b/hf/tokenizer.json --output /workspaces/net/saturation-corpus.jsonl
-python3 serve/net/run-fixture.py --kernel /workspaces/net/kernel/arch/x86/boot/bzImage --output /workspaces/net/NEW-rate --corpus /workspaces/net/saturation-corpus.jsonl --loadgen /workspaces/net/loadgen --rate 1152 --duration 10 --probe
-```
-
-Use the same corpus, client and rate sweep for both kernels. `--probe` preserves
-overload failures rather than calling them a pass. The runner computes real
-completions during the arrival window from loadgen's `done_offset_ns`; drained
-requests divided by the offered duration do not measure saturated throughput.
 The HTTP fixture uses passive close on both paths when the client closes after
 its `Connection: close` response, with a one-second fallback. Otherwise the
 server's 10-second TCP TIME_WAIT would cap 128 slots at about 12.8 new streams/s.
 No TCP state or timer is discarded to make a slot reusable.
 
-Each `run-fixture.py` invocation leases a fresh `10.253.N.0/24` network and
+Each canonical suite invocation leases a fresh `10.253.N.0/24` network and
 passes `modelos_net_subnet=N` to the CPU fixture. Rebooting many guests on one
 fixed destination had exhausted the host's ephemeral ports/TIME_WAIT tuples
 and produced false saturation (`EADDRNOTAVAIL`). No host TCP sysctl is changed.
