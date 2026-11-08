@@ -557,3 +557,15 @@ not reached. Stock health passes; this is an exporter failure, with no native
 backward/optimizer or eight-loss qualification.
 Raw: `/workspaces/modelos/jobs/uefi-training-loss-gradient-prepare-gpu-r3/`
 (`done.json`, `training-reference/data/`); matching CPU job is retained.
+
+
+Loss-gradient preparation r4 passes unit, build, full CPU/GPU serving and
+lifecycle gates (Image `cf42ee46`, GPU framework `1391b634`,33,288 exact
+tokens). The three TorchInductor programs on actual native logits pass the
+unchanged abs1e-8 plus rel0.02 comparison: zero failures, maximum absolute
+error2.384185791015625e-7 and exact repeat. Eager loss is1.892822027206421.
+Raw: `/workspaces/modelos/jobs/uefi-training-loss-gradient-prepare-gpu-r4/`
+(`done.json`, `training-reference/data/gradient.json` and generated programs).
+This qualifies stock compiled preparation and symbolic calling conventions;
+no native loss-gradient/backbone backward/optimizer Step or eight-loss curve
+has executed yet.
