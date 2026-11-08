@@ -119,3 +119,7 @@ if __name__ == "__main__":
         parser.add_argument("--"+name,type=Path,required=True)
     args=parser.parse_args()
     prepare(args.source,args.compiled,args.output)
+
+
+def prepare_silu(source, compiled, output):
+    return prepare_derivative(source,compiled,output,description="silu.json",role="silu_gradient")

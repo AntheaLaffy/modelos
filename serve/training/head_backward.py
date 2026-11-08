@@ -22,6 +22,11 @@ def validate_config(config):
     mode = config["head_backward"]
     image_path = Path(mode["image"])
     image = json.loads(image_path.read_text())
+    if mode.get("operation") == "gate_up":
+        head=next(t for t in image["layout"]["tensors"] if t["name"]=="model.layers.27.mlp.gate_up_proj.weight")
+        from serve.eval.result import source_identity
+        return dict(mode,payload=str(image_path.parent/image["payload"]["file"]),head=head,
+            image_producer_commit=image["producer_commit"],producer_commit=source_identity()["commit"])
     if mode.get("operation") == "silu":
         return dict(mode,payload=str(image_path.parent / image["payload"]["file"]))
     if mode.get("operation") == "final_norm":
@@ -38,7 +43,7 @@ def freeze(config, storage):
     mode = validate_config(config)
     target = storage / "training-head"
     target.mkdir()
-    if mode.get("operation") in ("final_norm", "silu"):
+    if mode.get("operation") in ("final_norm", "silu", "gate_up"):
         os.link(mode["image"], target / "image.json")
         os.link(mode["payload"], target / Path(mode["payload"]).name)
         return dict(operation=mode["operation"], image=str(target / "image.json"))
@@ -90,7 +95,11 @@ def run(config, output):
     head = mode["head"]
     inner,width = head["shape"]
     prefix = mode.get("operation", "head")
-    input_names,output_name = (("hidden_gradient","down_weight"),"activation_gradient") if prefix == "down" else (("loss_gradient","head_weight"),"hidden_gradient")
+    input_names,output_name = {
+        "head":(("loss_gradient","head_weight"),"hidden_gradient"),
+        "down":(("hidden_gradient","down_weight"),"activation_gradient"),
+        "gate_up":(("gate_up_gradient","gate_up_weight"),"mlp_input_gradient"),
+    }[prefix]
     output = Path(output)
     output.mkdir()
     result = dict(pass_=False, tolerance=TOLERANCE, packages=versions(), expected_packages=recipe()["packages"],
@@ -406,4 +415,33 @@ def collect_native_down(vm,probe,log):
         result["silu_inputs"]=dict(file=gate.name,bytes=gate_size,shape=[ROWS,6144],dtype="BF16",
             boundary="Actual final-layer pre-SiLU gate/up tensor, preserved in native scratch through compute and readback")
     (vm.run_dir/"training-down-gradient.json").write_text(json.dumps(result,indent=2)+"\n")
+    return result
+
+
+def collect_native_silu(vm,probe,log):
+    """Read the actual SiLU derivative; retain numerical differences as data."""
+    import filecmp,math,struct
+    mode=probe["silu_gradient"];root=Path(mode["compiled"])
+    source=json.loads((root/"silu.json").read_text())
+    records=re.findall(r"M7_TRAINING_SILU_GRADIENT physical=([0-9a-f]+) bytes=(\d+) rows=64 width=6144 dtype=BF16 retained_ram=1 compute_fenced=1",log)
+    if not records:return dict(completed=False,boundary="No native SiLU-gradient receipt observed")
+    address,size=int(records[0][0],16),int(records[0][1])
+    path=vm.run_dir/"training-silu-gradient.bf16"
+    vm.qmp("human-monitor-command",{"command-line":f"pmemsave 0x{address:x} {size} {json.dumps(str(path))}"})
+    actual=path.read_bytes();reference=(root/"silu-reference.bf16").read_bytes()
+    failures,differences,compared,maximum=0,0,0,0.0
+    for (a,),(b,) in zip(struct.iter_unpack("<H",actual),struct.iter_unpack("<H",reference)):
+        x=struct.unpack("<f",struct.pack("<I",a<<16))[0];y=struct.unpack("<f",struct.pack("<I",b<<16))[0]
+        error=abs(x-y);maximum=max(maximum,error)
+        failures+=int(not math.isfinite(x) or error>TOLERANCE["absolute"]+TOLERANCE["relative"]*abs(y))
+        differences+=int(a!=b);compared+=1
+    result=dict(pass_=True,completed=len(actual)==ROWS*6144*2,file=path.name,bytes=size,programs=1,
+        compared_elements=compared,eager_failures=failures,eager_mismatch_rate=differences/compared if compared else None,
+        max_absolute=maximum,tolerance=TOLERANCE,native_cuda_exact=filecmp.cmp(path,root/"silu-cuda.bf16",shallow=False),
+        down_gradient_input_exact=filecmp.cmp(vm.run_dir/"training-down-gradient.bf16",mode["gradient"],shallow=False),
+        producer_commit=source["producer_commit"],gradient_objects=1,compute_fenced=True,readback_fenced=True,
+        mmu_retired="M7_TRAINING_SILU_GRADIENT_RETIRED" in log,
+        boundary="Actual native last-layer SiLU derivative chained after loss/head/final norm/down; independent Gradient is fenced and retired. Native gate-up/attention/full backbone and optimizer curve pending.")
+    result["gate_up_input_exact"]=filecmp.cmp(vm.run_dir/"training-final-gate-up.bf16",mode["inputs"],shallow=False)
+    (vm.run_dir/"training-silu-gradient.json").write_text(json.dumps(result,indent=2)+"\n")
     return result

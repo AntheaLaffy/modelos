@@ -32,10 +32,15 @@ def execute(job, config):
         from serve.training.optimizer import validate_config
         validate_config(dict(config, optimizer=config["lora_scale_add"]) if lora else config)
     if config.get("after_modelos") and head_backward:
-        silu=config["head_backward"].get("operation")=="silu"
-        config = dict(config, head_backward=dict(config["head_backward"],
-            gradient=str(job / ("modelos/training-down-gradient.bf16" if silu else "modelos/training-head-gradient.bf16")),
-            inputs=str(job / ("modelos/training-final-gate-up.bf16" if silu else "modelos/training-final-norm-inputs.bf16"))))
+        operation=config["head_backward"].get("operation")
+        gradient,inputs={
+            "silu":("training-down-gradient.bf16","training-final-gate-up.bf16"),
+            "gate_up":("training-silu-gradient.bf16",None),
+            "final_norm":("training-head-gradient.bf16","training-final-norm-inputs.bf16"),
+        }[operation]
+        mode=dict(config["head_backward"],gradient=str(job/"modelos"/gradient))
+        if inputs:mode["inputs"]=str(job/"modelos"/inputs)
+        config=dict(config,head_backward=mode)
     root = job / "training-reference"
     root.mkdir()
     result = dict(pass_=False, boundary="stock PyTorch LoRA reference; native training pending")

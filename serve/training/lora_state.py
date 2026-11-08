@@ -314,7 +314,7 @@ def emit(directory, output, forward=None):
         probe["loss_gradient"] = dict(compiled=gradient["compiled"], logits=str(logits),
             producer_commit=evidence["producer_commit"], tolerance=evidence["comparison"]["tolerance"],
             labels_match=evidence["labels"] == probe["labels"])
-    for name in ("head_gradient", "norm_gradient", "down_gradient"):
+    for name in ("head_gradient", "norm_gradient", "down_gradient", "silu_gradient"):
         if probe and forward.get(name):
             probe[name] = dict(forward[name])
     header.write_text("#define MOS_TRAINING_PARAMETERS 112U\n"
