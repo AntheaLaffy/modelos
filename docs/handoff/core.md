@@ -1722,3 +1722,50 @@ pcie_layer then returnsfalse and the unmodified dispatcher sends no PCIe share,
 even with original pcie_num141. Demand-load only selected CPU experts before
 dispatch, hold through parent+children, clear after CPU borrow fence; no50GB
 cache restoration. Joint context/provider/full48layer forward remains next.
+
+82896257 fixes cross-Instance captured context provenance. Device native
+channel epoch advances only after a successful lease return; each Instance
+remembers the epoch of its captured register restore. A last_captured=true
+Instance must restore after another native user returns the device; stable
+captured-only rounds retain the existing fast path. Failure leaves its old
+epoch; saturation always restores. Host tests exercise two cached Instances,
+foreign native lease handback, retry and saturation. Unit-context-handback-
+r1/r2 PASS86+Rust. Full new canonical gate still pending (not GPU interleaving
+or Flash forward proof). db68bcb2 selects admitted live routing metadata in
+serve/image/inputs.json and retains tier_slots in final service exports.
+
+ACTIVE /workspaces/core/post-context-handback-r1.sh/.log/.exit PID1730772.
+Frozen context-handback-inputs-r1.json matches current default descriptors;
+jobs core-context-handback-{cpu,gpu}-r1, ONLY core GPU (predecessorR4 finished).
+Unit86+Rust PASS; build/CPU/GPU pending. Check final tier_slots export and
+strata_graphs.live_bindings.bank16. Inherited live-binding-gate.json continues
+to check18roles/36translations/2stagers and6private GPU inline counter clears.
+This gate does NOT use the new residency table or execute model QMDs. Avoid
+adding another standalone source-restore/component-only hardware run: joint
+runtime provider/full Flash graph and exact model result is the remaining
+acceptance boundary. Follow actual failures first.
+
+Provider wiring facts for next step: engine.c currently embeds source_instance
+and only Qwen is registered; kernel.rs rejects image_key!=1 and Gpu::load
+rejects other IMAGE_ID. Keep rejection until a real Flash descriptor/provider
+exists; no alias key2. Native-owner already per-Instance; source_captured_owner
+is the shared captured KV resource lease. It is not a model singleton.
+graph/window ports, data/program loaders, actual CPU dispatch/PLE, expert-set
+and private frames are ready. Token stager copies production token/QSA/position
+logic but does NOT reset h_seq/h_flag/A/B: provider must reset those in its CPU
+staging Op only after previous model+CPU fences, matching Verifier::stage_inputs.
+Prefill must stage commit between its two work publications after forward
+MODEL release +48CPU windows. Do not use native FLUSH_DISABLE tails for this.
+The fresh initializer already maps all5late ranges; leave uninitialized scratch
+for real writers, rather than importing warm contents. source1 expert input
+adapter is serialized with Image Move/CPU port; own/rebind it at real fences.
+
+Source-context work: source shared window requires original4GiB VA lease
+(0x7fb900000000) while CB/opaque kernels remain unchanged. Captured bootstrap's
+validspan is already same8GiB address and0x3fc000 size, but the paired idle
+native-context input has no captured model setup; prove/allocate any required
+device-owned control backing there, not a blind mapping of source driver bank0.
+Captured restore now notices native lease epochs, and mos_gpu_resume replays
+register-only setup. Every Qwen native launch binds its own local/shared windows.
+No Flash work MME calls were observed. Check actual active-root ownership and
+context handback before full joint publication. No extra model cache copies.
