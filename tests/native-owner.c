@@ -45,6 +45,11 @@ int mos_native_training_head_gradient(const struct mos_native_head_gradient *hea
 int mos_native_training_loss_gradient(const struct mos_native_loss_gradient *loss,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
 int mos_native_model_lora_tape_forward(const struct mos_native_forward *f,const struct mos_native_lora *l,const struct mos_native_lora_tape *t,const u32 *rows,size_t count,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
 int mos_native_model_lora_forward(const struct mos_native_forward *f,const struct mos_native_lora *l,const u32 *rows,size_t count,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
+static void bind_object_group(struct source_object *o) {
+    o->group_image=(struct mos_group_image){.rows=1,.members=1,.stride=o->bytes,.variants=~0U};
+    assert(!mos_group_bind(&o->group,&o->group_image,&o->resident,sizeof(o->resident),0));
+    source_residency_publish(o);
+}
 static struct source_instance source_model;
 static struct source_instance *channel_model;
 static bool channel_held;
@@ -287,12 +292,7 @@ static void instance_kv_bindings(void) {
     a->kv=(struct source_object){.allocated=true,.mapped=true,.va=0x6900000000,.bytes=bytes};
     b->kv=(struct source_object){.allocated=true,.mapped=true,.va=a->kv.va+(2ULL<<30),.bytes=bytes};
     struct source_object *banks[]={&a->kv,&b->kv};
-    for(unsigned i=0;i<2;i++) {
-        struct source_object *o=banks[i];
-        o->group_image=(struct mos_group_image){.rows=1,.members=1,.stride=bytes,.variants=~0U};
-        assert(!mos_group_bind(&o->group,&o->group_image,&o->resident,sizeof(o->resident),0));
-        source_residency_publish(o);
-    }
+    for(unsigned i=0;i<2;i++)bind_object_group(banks[i]);
     for(u32 i=0;i<28;i++) {
         u64 ak,av,bk,bv;assert(source_kv_layer(a,i,&ak,&av)==0 && source_kv_layer(b,i,&bk,&bv)==0);
         assert(ak>=a->kv.va && av+(u64)SOURCE_KV_SLOTS*2048<=a->kv.va+bytes);
@@ -404,6 +404,7 @@ static void instance_states(void) {
     a->weight_file_offset=b->weight_file_offset=4096;
     a->weights.va=0x6900000000;a->weights.bytes=8192;
     b->weights.va=0x7900000000;b->weights.bytes=8192;
+    bind_object_group(&a->weights);bind_object_group(&b->weights);
     assert(source_tensor(a,"weight")==0x6900000080 && source_tensor(b,"weight")==0x7900000100);
     assert(!source_tensor(a,"missing") && !source_tensor(b,"missing"));
     u64 meta_a=initialize_test_instance(a,0x4500000000);
@@ -978,6 +979,7 @@ int main(void) {
     struct source_object *objects[]={&source_model.kv,&source_model.weights};
     for(unsigned j=0;j<2;j++) {
         *objects[j]=(struct source_object){.allocated=true,.mapped=true,.tier=1,.bytes=8192,.va=0x4900000000+(u64)j*8192,.map=10+j,.id={.slot=100+j},.physical=(uintptr_t)malloc(8192)};
+        bind_object_group(objects[j]);
         for(unsigned i=0;i<8192;i++)((u8 *)role_va(objects[j]->physical))[i]=(u8)(i*13+j*71);
     }
     w.request=4;completion=0;assert(source_reserve(&source_model,&w,prompt)==0);
@@ -1018,7 +1020,7 @@ int main(void) {
     const struct mos_native_tensor_source late_tensor={.name="late-weight",.offset=8224,.bytes=64};
     const struct source_image late_image={.tensors=&late_tensor,.tensor_count=1};
     struct source_instance late={.input=&late_image,.weight_file_offset=8192};
-    late.weights.va=0x100000;late.weights.bytes=4096;
+    late.weights.va=0x100000;late.weights.bytes=4096;bind_object_group(&late.weights);
     assert(!late.image.physical && source_tensor(&late,"late-weight")==0x100020);
     assert(source_weight_address(&late,8191,1)==0);
     assert(source_weight_address(&late,8192+4096-32,64)==0);
