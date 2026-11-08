@@ -965,3 +965,19 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261107-remaining-matrix-r3-B16-gate_up`: fastest 8.798857 us [8.764571,8.858286], canonical 9.473143 us [9.448000,9.625143], all 2752512 BF16 elements exact, five CUDA graph samples; native model gate pending for QKV/gate-up, head unchanged; raw `/workspaces/modelos/jobs/perfaudit-remaining-matrix-gpu-20261107-r3/native-cuda/data/linear-check/unsplit-candidates.json`.
 
 - `perfaudit-20261107-remaining-matrix-r3-B16-head`: fastest 189.408004 us [188.544005,194.399998], canonical 191.903993 us [191.456005,195.104003], all 2430976 BF16 elements exact, five CUDA graph samples; native model gate pending for QKV/gate-up, head unchanged; raw `/workspaces/modelos/jobs/perfaudit-remaining-matrix-gpu-20261107-r3/native-cuda/data/linear-check/unsplit-candidates.json`.
+
+- `perfaudit-20261107-qkv-gate-native-128-128-B1`: 216.077454 ms [185.716398,383.589421], five full HTTP/SSE requests/all 5 streams exact; before 185.933773 ms (+16.21%, ranges disjoint=False), captured 170.019620 ms; raw `/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-qkv-gate-native-128-128-B4`: 204.659637 ms [204.335609,205.043456], five full HTTP/SSE requests/all 20 streams exact; before 213.850537 ms (-4.30%, ranges disjoint=True), captured 180.764131 ms; raw `/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-qkv-gate-native-128-128-B16`: 234.405767 ms [234.172498,235.496435], five full HTTP/SSE requests/all 80 streams exact; before 245.211289 ms (-4.41%, ranges disjoint=True), captured 207.357601 ms; raw `/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-qkv-gate-native-128-128-B32`: 294.496207 ms [294.010018,295.270378], five full HTTP/SSE requests/all 160 streams exact; before 294.227723 ms (+0.09%, ranges disjoint=False), captured 264.466740 ms; raw `/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-qkv-gate-native-128-128-B64`: 388.284773 ms [386.516166,390.304822], five full HTTP/SSE requests/all 320 streams exact; before 387.040500 ms (+0.32%, ranges disjoint=False), captured 352.993756 ms; raw `/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-qkv-gate-native-64-1-B1`: 2.387949 ms [2.353504,4.503351], five full HTTP/SSE requests/all 5 streams exact; before 2.390616 ms (-0.11%, ranges disjoint=False), captured 2.279918 ms; raw `/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-qkv-gate-native-512-1-B1`: 5.894790 ms [5.645853,9.712006], five full HTTP/SSE requests/all 5 streams exact; before 5.610323 ms (+5.07%, ranges disjoint=False), captured 5.031843 ms; raw `/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json`.
+
+- `perfaudit-20261107-qkv-gate-native-1024-1-B1`: 9.798499 ms [9.707342,10.635013], five full HTTP/SSE requests/all 5 streams exact; before 10.005636 ms (-2.07%, ranges disjoint=False), captured 9.104856 ms; raw `/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json`.

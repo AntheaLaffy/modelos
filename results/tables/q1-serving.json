@@ -2607,6 +2607,534 @@
         "captured_reference_id": "perfaudit-20261106-closed-main-1024-1-1",
         "gap_to_captured_percent": 9.893402218707736
       }
+    },
+    {
+      "id": "perfaudit-20261107-qkv-gate-native-128-128-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five uninstrumented requests; unchanged exact token/text/terminal/per-token SSE gates. Initial promotion retained; frozen historical before/captured sessions.",
+      "date": "2026-11-08T03:04:37.756635+00:00",
+      "commit": "a79f3263df2925b603e5c5e4bd25d03e57462f6d",
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "gpu_path": "native",
+        "implementation_commit": "00aeec43",
+        "image_commit": "a79f3263df2925b603e5c5e4bd25d03e57462f6d",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 1
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-unsplit-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "qualified": true,
+        "exact_streams": 5,
+        "streams": 5,
+        "token_gate_per_repeat": [
+          "128/128",
+          "128/128",
+          "128/128",
+          "128/128",
+          "128/128"
+        ],
+        "latency_ms_median": 216.077453980688,
+        "latency_ms_min": 185.71639800211415,
+        "latency_ms_max": 383.58942104969174,
+        "latency_ms_samples": [
+          383.58942104969174,
+          185.81205903319642,
+          222.9911969625391,
+          216.077453980688,
+          185.71639800211415
+        ],
+        "before_latency_ms_median": 185.9337729983963,
+        "before_latency_ms_min": 185.81581598846242,
+        "before_latency_ms_max": 321.46878697676584,
+        "before_delta_percent": 16.212052547630318,
+        "before_ranges_disjoint": false,
+        "captured_reference_ms_median": 170.0196200109,
+        "captured_reference_ms_min": 169.8450919939,
+        "captured_reference_ms_max": 178.7002929777,
+        "captured_reference_id": "perfaudit-20261106-closed-main-128-128-1",
+        "gap_to_captured_percent": 27.089717037854342,
+        "attribution": "QKV/gate-up recipe applies only B4/B16; B1 variation has overlapping before range and is not attributed to the change"
+      }
+    },
+    {
+      "id": "perfaudit-20261107-qkv-gate-native-128-128-B4",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five uninstrumented requests; unchanged exact token/text/terminal/per-token SSE gates. Initial promotion retained; frozen historical before/captured sessions.",
+      "date": "2026-11-08T03:04:37.756635+00:00",
+      "commit": "a79f3263df2925b603e5c5e4bd25d03e57462f6d",
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "gpu_path": "native",
+        "implementation_commit": "00aeec43",
+        "image_commit": "a79f3263df2925b603e5c5e4bd25d03e57462f6d",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 4
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-unsplit-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "qualified": true,
+        "exact_streams": 20,
+        "streams": 20,
+        "token_gate_per_repeat": [
+          "512/512",
+          "512/512",
+          "512/512",
+          "512/512",
+          "512/512"
+        ],
+        "latency_ms_median": 204.65963700553402,
+        "latency_ms_min": 204.33560898527503,
+        "latency_ms_max": 205.043455993291,
+        "latency_ms_samples": [
+          205.043455993291,
+          204.65963700553402,
+          205.03699302207679,
+          204.33560898527503,
+          204.47709097061306
+        ],
+        "before_latency_ms_median": 213.85053702397272,
+        "before_latency_ms_min": 213.35285296663642,
+        "before_latency_ms_max": 214.1051449580118,
+        "before_delta_percent": -4.29781479454896,
+        "before_ranges_disjoint": true,
+        "captured_reference_ms_median": 180.7641309861,
+        "captured_reference_ms_min": 180.5919399776,
+        "captured_reference_ms_max": 182.083296997,
+        "captured_reference_id": "perfaudit-20261106-closed-main-128-128-4",
+        "gap_to_captured_percent": 13.219163497249053,
+        "attribution": "QKV/gate-up recipe applies only B4/B16; B1 variation has overlapping before range and is not attributed to the change"
+      }
+    },
+    {
+      "id": "perfaudit-20261107-qkv-gate-native-128-128-B16",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five uninstrumented requests; unchanged exact token/text/terminal/per-token SSE gates. Initial promotion retained; frozen historical before/captured sessions.",
+      "date": "2026-11-08T03:04:37.756635+00:00",
+      "commit": "a79f3263df2925b603e5c5e4bd25d03e57462f6d",
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "gpu_path": "native",
+        "implementation_commit": "00aeec43",
+        "image_commit": "a79f3263df2925b603e5c5e4bd25d03e57462f6d",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 16
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-unsplit-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "qualified": true,
+        "exact_streams": 80,
+        "streams": 80,
+        "token_gate_per_repeat": [
+          "2048/2048",
+          "2048/2048",
+          "2048/2048",
+          "2048/2048",
+          "2048/2048"
+        ],
+        "latency_ms_median": 234.405766997952,
+        "latency_ms_min": 234.1724979924038,
+        "latency_ms_max": 235.49643502337858,
+        "latency_ms_samples": [
+          235.49643502337858,
+          234.1724979924038,
+          234.405766997952,
+          234.268497035373,
+          234.414006001316
+        ],
+        "before_latency_ms_median": 245.21128897322342,
+        "before_latency_ms_min": 244.90593903465196,
+        "before_latency_ms_max": 246.4309480274096,
+        "before_delta_percent": -4.406616848888778,
+        "before_ranges_disjoint": true,
+        "captured_reference_ms_median": 207.3576010007,
+        "captured_reference_ms_min": 207.0935599913,
+        "captured_reference_ms_max": 208.9066769986,
+        "captured_reference_id": "perfaudit-20261106-closed-main-128-128-16",
+        "gap_to_captured_percent": 13.04421244589955,
+        "attribution": "QKV/gate-up recipe applies only B4/B16; B1 variation has overlapping before range and is not attributed to the change"
+      }
+    },
+    {
+      "id": "perfaudit-20261107-qkv-gate-native-128-128-B32",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five uninstrumented requests; unchanged exact token/text/terminal/per-token SSE gates. Initial promotion retained; frozen historical before/captured sessions.",
+      "date": "2026-11-08T03:04:37.756635+00:00",
+      "commit": "a79f3263df2925b603e5c5e4bd25d03e57462f6d",
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "gpu_path": "native",
+        "implementation_commit": "00aeec43",
+        "image_commit": "a79f3263df2925b603e5c5e4bd25d03e57462f6d",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 32
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-unsplit-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "qualified": true,
+        "exact_streams": 160,
+        "streams": 160,
+        "token_gate_per_repeat": [
+          "4096/4096",
+          "4096/4096",
+          "4096/4096",
+          "4096/4096",
+          "4096/4096"
+        ],
+        "latency_ms_median": 294.496206974145,
+        "latency_ms_min": 294.01001799851656,
+        "latency_ms_max": 295.2703780028969,
+        "latency_ms_samples": [
+          295.0555830029771,
+          294.496206974145,
+          294.01001799851656,
+          295.2703780028969,
+          294.36238994821906
+        ],
+        "before_latency_ms_median": 294.22772297402844,
+        "before_latency_ms_min": 293.9858250319958,
+        "before_latency_ms_max": 305.52028998499736,
+        "before_delta_percent": 0.09125040883393165,
+        "before_ranges_disjoint": false,
+        "captured_reference_ms_median": 264.4667400164,
+        "captured_reference_ms_min": 264.2178240058,
+        "captured_reference_ms_max": 265.9430170024,
+        "captured_reference_id": "perfaudit-20261106-closed-main-128-128-32",
+        "gap_to_captured_percent": 11.354723454405956,
+        "attribution": "QKV/gate-up recipe applies only B4/B16; B1 variation has overlapping before range and is not attributed to the change"
+      }
+    },
+    {
+      "id": "perfaudit-20261107-qkv-gate-native-128-128-B64",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five uninstrumented requests; unchanged exact token/text/terminal/per-token SSE gates. Initial promotion retained; frozen historical before/captured sessions.",
+      "date": "2026-11-08T03:04:37.756635+00:00",
+      "commit": "a79f3263df2925b603e5c5e4bd25d03e57462f6d",
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "gpu_path": "native",
+        "implementation_commit": "00aeec43",
+        "image_commit": "a79f3263df2925b603e5c5e4bd25d03e57462f6d",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 64
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-unsplit-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "qualified": true,
+        "exact_streams": 320,
+        "streams": 320,
+        "token_gate_per_repeat": [
+          "8192/8192",
+          "8192/8192",
+          "8192/8192",
+          "8192/8192",
+          "8192/8192"
+        ],
+        "latency_ms_median": 388.28477304195985,
+        "latency_ms_min": 386.51616603601724,
+        "latency_ms_max": 390.3048220090568,
+        "latency_ms_samples": [
+          388.28477304195985,
+          389.7395459935069,
+          386.51616603601724,
+          390.3048220090568,
+          386.76366896834224
+        ],
+        "before_latency_ms_median": 387.0405000052415,
+        "before_latency_ms_min": 386.19184197159484,
+        "before_latency_ms_max": 388.9212220092304,
+        "before_delta_percent": 0.32148393687521093,
+        "before_ranges_disjoint": false,
+        "captured_reference_ms_median": 352.9937559797,
+        "captured_reference_ms_min": 351.8378169974,
+        "captured_reference_ms_max": 354.2038779997,
+        "captured_reference_id": "perfaudit-20261106-closed-main-128-128-64",
+        "gap_to_captured_percent": 9.997632100973863,
+        "attribution": "QKV/gate-up recipe applies only B4/B16; B1 variation has overlapping before range and is not attributed to the change"
+      }
+    },
+    {
+      "id": "perfaudit-20261107-qkv-gate-native-64-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five uninstrumented requests; unchanged exact token/text/terminal/per-token SSE gates. Initial promotion retained; frozen historical before/captured sessions.",
+      "date": "2026-11-08T03:04:37.756635+00:00",
+      "commit": "a79f3263df2925b603e5c5e4bd25d03e57462f6d",
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "gpu_path": "native",
+        "implementation_commit": "00aeec43",
+        "image_commit": "a79f3263df2925b603e5c5e4bd25d03e57462f6d",
+        "input_tokens": 64,
+        "output_tokens": 1,
+        "batch": 1
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-unsplit-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "qualified": true,
+        "exact_streams": 5,
+        "streams": 5,
+        "token_gate_per_repeat": [
+          "1/1",
+          "1/1",
+          "1/1",
+          "1/1",
+          "1/1"
+        ],
+        "latency_ms_median": 2.3879489745013416,
+        "latency_ms_min": 2.353504009079188,
+        "latency_ms_max": 4.5033509959466755,
+        "latency_ms_samples": [
+          4.5033509959466755,
+          2.461983007378876,
+          2.3879489745013416,
+          2.3544899886474013,
+          2.353504009079188
+        ],
+        "before_latency_ms_median": 2.3906159913167357,
+        "before_latency_ms_min": 2.3527349694631994,
+        "before_latency_ms_max": 3.4994930028915405,
+        "before_delta_percent": -0.11156190810575062,
+        "before_ranges_disjoint": false,
+        "captured_reference_ms_median": 2.279918000568,
+        "captured_reference_ms_min": 2.077913988614,
+        "captured_reference_ms_max": 2.702463010792,
+        "captured_reference_id": "perfaudit-20261106-closed-main-64-1-1",
+        "gap_to_captured_percent": 4.738371025029298,
+        "attribution": "QKV/gate-up recipe applies only B4/B16; B1 variation has overlapping before range and is not attributed to the change"
+      }
+    },
+    {
+      "id": "perfaudit-20261107-qkv-gate-native-512-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five uninstrumented requests; unchanged exact token/text/terminal/per-token SSE gates. Initial promotion retained; frozen historical before/captured sessions.",
+      "date": "2026-11-08T03:04:37.756635+00:00",
+      "commit": "a79f3263df2925b603e5c5e4bd25d03e57462f6d",
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "gpu_path": "native",
+        "implementation_commit": "00aeec43",
+        "image_commit": "a79f3263df2925b603e5c5e4bd25d03e57462f6d",
+        "input_tokens": 512,
+        "output_tokens": 1,
+        "batch": 1
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-unsplit-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "qualified": true,
+        "exact_streams": 5,
+        "streams": 5,
+        "token_gate_per_repeat": [
+          "1/1",
+          "1/1",
+          "1/1",
+          "1/1",
+          "1/1"
+        ],
+        "latency_ms_median": 5.894789996091276,
+        "latency_ms_min": 5.645853001624346,
+        "latency_ms_max": 9.712005965411663,
+        "latency_ms_samples": [
+          6.407417997252196,
+          5.732377001550049,
+          5.894789996091276,
+          5.645853001624346,
+          9.712005965411663
+        ],
+        "before_latency_ms_median": 5.610322987195104,
+        "before_latency_ms_min": 5.519111000467092,
+        "before_latency_ms_max": 6.270051002502441,
+        "before_delta_percent": 5.070421249283408,
+        "before_ranges_disjoint": false,
+        "captured_reference_ms_median": 5.031843000324,
+        "captured_reference_ms_min": 4.928347014356,
+        "captured_reference_ms_max": 8.534407010302,
+        "captured_reference_id": "perfaudit-20261106-closed-main-512-1-1",
+        "gap_to_captured_percent": 17.14972020612948,
+        "attribution": "QKV/gate-up recipe applies only B4/B16; B1 variation has overlapping before range and is not attributed to the change"
+      }
+    },
+    {
+      "id": "perfaudit-20261107-qkv-gate-native-1024-1-B1",
+      "table": "q1-serving",
+      "boundary": "Complete upstream HTTP/SSE TCP including server text; five uninstrumented requests; unchanged exact token/text/terminal/per-token SSE gates. Initial promotion retained; frozen historical before/captured sessions.",
+      "date": "2026-11-08T03:04:37.756635+00:00",
+      "commit": "a79f3263df2925b603e5c5e4bd25d03e57462f6d",
+      "configuration": {
+        "diagnostic": true,
+        "qualification": true,
+        "gpu_path": "native",
+        "implementation_commit": "00aeec43",
+        "image_commit": "a79f3263df2925b603e5c5e4bd25d03e57462f6d",
+        "input_tokens": 1024,
+        "output_tokens": 1,
+        "batch": 1
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-gate-native-pair-perf-20261107-r1/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-unsplit-native-pair-perf-20261107-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "repeats": 5,
+        "qualified": true,
+        "exact_streams": 5,
+        "streams": 5,
+        "token_gate_per_repeat": [
+          "1/1",
+          "1/1",
+          "1/1",
+          "1/1",
+          "1/1"
+        ],
+        "latency_ms_median": 9.79849899886176,
+        "latency_ms_min": 9.70734201837331,
+        "latency_ms_max": 10.635012993589044,
+        "latency_ms_samples": [
+          10.635012993589044,
+          9.974803950171918,
+          9.79849899886176,
+          9.70734201837331,
+          9.721600043121725
+        ],
+        "before_latency_ms_median": 10.005636024288833,
+        "before_latency_ms_min": 9.894629998598248,
+        "before_latency_ms_max": 10.357721999753267,
+        "before_delta_percent": -2.070203482559674,
+        "before_ranges_disjoint": false,
+        "captured_reference_ms_median": 9.104855998885,
+        "captured_reference_ms_min": 8.831714978442,
+        "captured_reference_ms_max": 9.423635987332,
+        "captured_reference_id": "perfaudit-20261106-closed-main-1024-1-1",
+        "gap_to_captured_percent": 7.618385178872722,
+        "attribution": "QKV/gate-up recipe applies only B4/B16; B1 variation has overlapping before range and is not attributed to the change"
+      }
     }
   ],
   "notes": [
