@@ -2192,3 +2192,12 @@ Frame reconstruction factored for later HTTPprovider use. Hardware continuation
 pending; firsttoken r11 proof remains independent. Suite r12 was preparationFAIL
 before anyGPU: wrapper omitted existing toolsPATH; its unit omitted JSON_C_PREFIX.
 R17 restores both existing env values and runs unit-r2/GPU-r13. No host failure.
+
+Factored actual Flash Step into owner post/poll/retire functions in existing
+forward-probe.c, same code exercised by consecutive generation. Context bind
+and SKED/cache invalidation now precede EVERY reconstructed descriptor set,
+not only first Step; GPU mutates dependency state. Post handles native busy
+without dropping ownership; context completion, CPU input, graph publication,
+MODEL/native/48CPU fences advance on later polls. No new blocking loop or
+acceptance gate. This is the implementation port for the next HTTPprovider,
+not yet exported model key2. Both existing GPU paths preserved.
