@@ -30,7 +30,7 @@ pub struct Prepared {
     pub constants: [ConstantBank; 8],
 }
 fn describe(c: Cubin<'_>, k: Kernel<'_>, program_va: u64, constant_va: u64) -> Result<Prepared> {
-    let constant0_bytes = k.constant(0)?.size;
+    let constant0_bytes = k.constant(0)?.size.max(k.parameter_base as usize + k.parameter_bytes as usize);
     let mut constants = [ConstantBank::default(); 8];
     constants[0] = ConstantBank {
         address: constant_va,
@@ -226,42 +226,21 @@ pub unsafe extern "C" fn mos_native_entry_template(
         let name = core::str::from_utf8(unsafe { input(entry, entry_bytes)? })
             .map_err(|_| Error::Invalid)?;
         let k = c.kernel(name)?;
-        static ZERO: [u8; 4096] = [0; 4096];
-        let mut args = [const {
-            Argument {
-                data: core::ptr::null(),
-                bytes: 0,
-            }
-        }; 64];
-        let mut count = 0;
-        let mut seen = 0u64;
-        for p in k.parameters() {
-            let p = p?;
-            let i = p.ordinal as usize;
-            if i >= args.len() || p.bytes as usize > ZERO.len() || seen & (1u64 << i) != 0 {
-                return Err(Error::Unsupported);
-            }
-            seen |= 1u64 << i;
-            args[i] = Argument {
-                data: ZERO.as_ptr(),
-                bytes: p.bytes as usize,
-            };
-            count += 1;
+        if windows.is_null() || prepared.is_null() {
+            return Err(Error::Invalid);
         }
-        unsafe {
-            pack(
-                c,
-                k,
-                program_va,
-                constant_va,
-                constant0,
-                constant_capacity,
-                args.as_ptr(),
-                count,
-                windows,
-                prepared,
-            )
+        program_range(c, program_va)?;
+        let bank = unsafe { output(constant0, constant_capacity)? };
+        k.constant_template(bank)?;
+        for parameter in k.parameters() {
+            let parameter = parameter?;
+            let begin = k.parameter_base as usize + parameter.offset as usize;
+            bank[begin..begin + parameter.bytes as usize].fill(0);
         }
+        driver_bank(bank, constant_va, k.parameter_base as u32,
+                    k.parameter_bytes as u32, unsafe { &*windows })?;
+        unsafe { ptr::write(prepared, describe(c, k, program_va, constant_va)?) };
+        Ok(())
     })())
 }
 
@@ -338,13 +317,12 @@ unsafe fn symbols<'a>(p: *const Symbol, count: usize) -> Result<&'a [Symbol]> {
     if count == 0 {
         return Ok(&[]);
     }
-    if p.is_null() || count > 64 {
+    if p.is_null() || count > isize::MAX as usize / core::mem::size_of::<Symbol>() {
         return Err(Error::Invalid);
     }
     let values = unsafe { slice::from_raw_parts(p, count) };
     for (i, value) in values.iter().enumerate() {
         if value.name_bytes == 0
-            || value.name_bytes > 4096
             || value.address == 0
             || value.address & 15 != 0
             || value.address >= 1 << 57

@@ -551,12 +551,8 @@ impl<'a> Kernel<'a> {
             args.get(ordinal).copied().ok_or(Error::Arguments)
         })
     }
-    pub fn arguments_with<'b>(
-        self,
-        out: &mut [u8],
-        count: usize,
-        mut argument: impl FnMut(usize) -> Result<&'b [u8]>,
-    ) -> Result<usize> {
+    /// Initialize the compiler-declared constant bank, including ABI padding.
+    pub fn constant_template(self, out: &mut [u8]) -> Result<usize> {
         let cb = self.constant(0)?;
         let n = cb
             .size
@@ -566,6 +562,15 @@ impl<'a> Kernel<'a> {
         }
         out[..n].fill(0);
         out[..cb.size].copy_from_slice(cb.data()?);
+        Ok(n)
+    }
+    pub fn arguments_with<'b>(
+        self,
+        out: &mut [u8],
+        count: usize,
+        mut argument: impl FnMut(usize) -> Result<&'b [u8]>,
+    ) -> Result<usize> {
+        let n = self.constant_template(out)?;
         let mut written = 0;
         for p in self.parameters() {
             let p = p?;
