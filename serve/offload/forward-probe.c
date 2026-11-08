@@ -87,7 +87,7 @@ static int expert_pool_start(struct joint_owner *o) {
   u32 rank=image->initial[key].slot;o->expert_profile[rank]=key+1;ranked=max(ranked,rank+1);
  }
  for(u32 key=0;key<ARRAY_SIZE(o->residency);key++)if(image->initial[key].slot<0)o->expert_profile[ranked++]=key+1;
- u64 budget=min_t(u64,bank,mos_role_memory_largest_vram_bytes());
+ u64 budget=min_t(u64,bank,(mos_role_memory_largest_vram_bytes(2ULL<<20)&~((2ULL<<20)-1)));
  struct joint_object *pool=&o->expert_pool;
  for(u32 n=0;n<ranked;n++) {
   if(!o->expert_profile[n])continue;
@@ -99,8 +99,9 @@ static int expert_pool_start(struct joint_owner *o) {
   pool->bytes+=bytes;o->gpu_layer_slots[layer]++;
  }
  if(!pool->bytes)return 0;
- int rc=mos_role_vram_alloc(2,pool->bytes,4096,&pool->id);if(rc)return rc;pool->tier=1;
- rc=mos_role_gpu_va_acquire(pool->bytes,4096,&pool->lease,&pool->va);if(rc)return rc;
+ pool->bytes=ALIGN(pool->bytes,2ULL<<20);
+ int rc=mos_role_vram_alloc(2,pool->bytes,2ULL<<20,&pool->id);if(rc)return rc;pool->tier=1;
+ rc=mos_role_gpu_va_acquire(pool->bytes,2ULL<<20,&pool->lease,&pool->va);if(rc)return rc;
  o->instance.binding.plan.cache_base=pool->va;
  return mos_role_gpu_map(pool->id,pool->va,&pool->map);
 }
@@ -129,7 +130,7 @@ static int expert_ram_start(struct joint_owner *o) {
 #if defined(MOS_MODEL_DESCRIPTION)
  headroom[0]+=offload_image_description.context*sizeof(u32);
 #endif
- u64 free=mos_role_memory_largest_ram_bytes(),budget=free>headroom[0]?free-headroom[0]:0;
+ u64 free=mos_role_memory_largest_ram_bytes(64),budget=free>headroom[0]?free-headroom[0]:0;
  const struct mos_strata_tier_image *image=o->instance.binding.image;
  bool progress;
  do {

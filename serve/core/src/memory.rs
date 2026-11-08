@@ -180,7 +180,12 @@ impl<const R: usize> RangeAllocator<R> {
         self.live[self.live_count] = Range::EMPTY;
         Ok(())
     }
-    pub fn stats(&self) -> Stats {
+    pub fn stats(&self) -> Stats { self.stats_aligned(1) }
+    /// Free extents usable by an allocation with this alignment. Other
+    /// accounting remains physical bytes, including unusable prefix slack.
+    pub fn stats_aligned(&self, alignment: u64) -> Stats {
+        let align = |address: u64| address.checked_add(alignment - 1)
+            .map(|n| n & !(alignment - 1)).unwrap_or(u64::MAX);
         let total_bytes = self.regions[..self.region_count]
             .iter()
             .map(|r| r.bytes)
@@ -197,10 +202,10 @@ impl<const R: usize> RangeAllocator<R> {
                 if r.address + r.bytes <= cursor {
                     continue;
                 }
-                largest_free = largest_free.max(r.address.saturating_sub(cursor));
+                largest_free = largest_free.max(r.address.saturating_sub(align(cursor)));
                 cursor = cursor.max(r.address + r.bytes);
             }
-            largest_free = largest_free.max(end.saturating_sub(cursor));
+            largest_free = largest_free.max(end.saturating_sub(align(cursor)));
         }
         Stats {
             total_bytes,
@@ -410,6 +415,10 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     }
     pub fn stats(&self, tier: Tier) -> Stats {
         self.pools[tier as usize].stats()
+    }
+    pub fn largest_free_aligned(&self, tier: Tier, alignment: u64) -> Result<u64> {
+        if !alignment.is_power_of_two() {return Err(Error::Invalid);}
+        Ok(self.pools[tier as usize].stats_aligned(alignment).largest_free)
     }
     fn index(&self, id: ObjectId) -> Result<usize> {
         let at = id.slot as usize;
@@ -1005,4 +1014,17 @@ mod tests {
         m.free(b).unwrap();
         assert_eq!(m.stats(Tier::Ram).free_bytes, 97);
     }
+    #[test]
+    fn aligned_capacity_matches_actual_placement() {
+        let mut memory=ObjectMemory::<8,8>::new(9);
+        memory.add_ram(Range {address:3,bytes:10000}).unwrap();
+        let capacity=memory.largest_free_aligned(Tier::Ram,4096).unwrap();
+        assert_eq!(capacity,5907);
+        let object=memory.allocate(Kind::Expert,Tier::Ram,capacity,4096).unwrap();
+        assert_eq!(memory.stats(Tier::Ram).free_bytes,4093);
+        assert_eq!(memory.largest_free_aligned(Tier::Ram,4096).unwrap(),0);
+        memory.free(object).unwrap();
+        assert_eq!(memory.largest_free_aligned(Tier::Ram,4096).unwrap(),capacity);
+    }
+
 }

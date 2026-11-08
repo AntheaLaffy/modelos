@@ -75,12 +75,12 @@ pub unsafe extern "C" fn mos_role_memory_free_vram_bytes() -> u64 {
 }
 /// Largest admitted physical extent available to an object. Serialized owner.
 #[no_mangle]
-pub unsafe extern "C" fn mos_role_memory_largest_ram_bytes() -> u64 {
-    memory().stats(Tier::Ram).largest_free
+pub unsafe extern "C" fn mos_role_memory_largest_ram_bytes(alignment: u64) -> u64 {
+    memory().largest_free_aligned(Tier::Ram,alignment).unwrap_or(0)
 }
 #[no_mangle]
-pub unsafe extern "C" fn mos_role_memory_largest_vram_bytes() -> u64 {
-    memory().stats(Tier::Vram).largest_free
+pub unsafe extern "C" fn mos_role_memory_largest_vram_bytes(alignment: u64) -> u64 {
+    memory().largest_free_aligned(Tier::Vram,alignment).unwrap_or(0)
 }
 /// Validate a SYS-memory hardware access against live model objects, rather
 /// than restricting it to the addresses used by the bring-up recording.
