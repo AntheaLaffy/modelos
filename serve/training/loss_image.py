@@ -198,3 +198,51 @@ def emit_programs(programs):
 def emit_program_template(description, role="post_norm_gradient"):
     """Render a single-program Image through the same program-table emitter."""
     return emit_programs([(role, description)])
+
+
+def prepare_program_catalog(source, catalog, output):
+    """Use the current kernel catalog while preserving training weights/ELFs."""
+    source, catalog, output = map(Path, (source, catalog, output))
+    manifest = json.loads((source / "image.json").read_text())
+    kernels = json.loads((catalog / "image.json").read_text())
+    image = manifest["layout"]
+    original = source / manifest["payload"]["file"]
+    program_source = catalog / kernels["payload"]["file"]
+    with original.open("rb") as stream:
+        values = list(HEADER.unpack(stream.read(HEADER.size)))
+    output.mkdir(parents=True, exist_ok=False)
+    try:
+        with (output / "image.bin").open("xb") as stream, original.open("rb") as prior, program_source.open("rb") as modules:
+            shutil.copyfileobj(prior, stream, 1 << 20)
+            programs = {program["role"]: program for program in image["programs"]}
+            for program in kernels["layout"]["programs"]:
+                offset = align(stream.tell())
+                stream.write(bytes(offset - stream.tell()))
+                modules.seek(program["offset"])
+                remaining = program["bytes"]
+                while remaining:
+                    block = modules.read(min(remaining, 1 << 20))
+                    if not block:
+                        raise EOFError("Truncated kernel catalog extent: " + program["role"])
+                    stream.write(block)
+                    remaining -= len(block)
+                programs[program["role"]] = dict(program, offset=offset,
+                    provenance=dict(catalog_image=str(catalog / "image.json"),
+                                    producer_commit=kernels["producer_commit"]))
+            image["programs"] = list(programs.values())
+            image["programs_bytes"] = stream.tell() - image["programs_offset"]
+            image["bytes"] = align(stream.tell())
+            stream.write(bytes(image["bytes"] - stream.tell()))
+            values[3], values[9], values[14] = image["bytes"], image["programs_bytes"], len(image["programs"])
+            stream.seek(0)
+            stream.write(HEADER.pack(*values))
+        manifest.update(producer_commit=producer_commit(), source_image=str(source / "image.json"),
+            payload=dict(file="image.bin", bytes=image["bytes"]),
+            program_catalog=dict(image=str(catalog / "image.json"), producer_commit=kernels["producer_commit"],
+                configuration_match=manifest["configuration"] == kernels["configuration"],
+                boundary="Current serving kernel catalog with unchanged training weight bytes and retained derivative programs; numerical comparisons remain observations"))
+        (output / "image.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        return manifest
+    except BaseException:
+        shutil.rmtree(output)
+        raise
