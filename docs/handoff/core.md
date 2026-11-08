@@ -2289,3 +2289,23 @@ Bulkprogram/controlcopy andCPU/textwait loops removed fromprovidercalls;
 bootdriverdrivessamepost/pollfunctions. Boundedmap/device firstbringup and
 close still useexistingfencehelpers. This enables ownerloop activation into
 actualengineInstance next, ratherthanblocking loadwhileQwenserves.
+
+R23 build59+CPU-r16PASS c9c72989, GPU-r19 FULLSUITEPASS d86ccb40;
+asyncProgram/control/CPUtextactivation andsame3forwards+retirementPASS,
+host81764352B. NotHTTPModel2.
+
+New public engineInstance bridge for actualFlash image_key2: imagepost/poll
+owns provider+Imageactivation, context-scopedtextaccessor, privatepromptRAM/
+handle/request/position,actualT1prefillquantum1/decodepostpoll andretirement.
+WeakoffloadImage ports onlyallowexistingabsent-devicecomponent controls to
+omitthatImage; serving linksactualprovider. Registry/HTTP adoption stillnext;
+existingkey2rejectionunchanged untilactualdescriptor/readycontextwired.
+NewRequest resets ownedfreshZEROspans asCPUOp afterpriorfences, neverweights/
+rawconstants/expertpack; restoresGPUslotstable fromlivetierafterzeroing.
+InitialandresetPLEhistory now[-1,-1], matchingproduction session_zero.
+ResetOpacceptedbeforefirstmodelpost, explicitcontextphase retainsWork/prompt
+throughCPU+GPU completion. Sourceactual8192contextbounds, singleFlashKVslot
+(no pretendB1loopisbatch). Parking notyetimplemented returnsunsupported.
+Loadfailures/uncertain partialobjects remainowned bycallercontext; unload
+requiresREADY/noRequest andretiesImageunmaps withoutdoubleclosingprovider.
+Next wirethisactualCengine into Rustregistry+sharedHTTPperModeltext/namespaces.

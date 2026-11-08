@@ -18,7 +18,7 @@ struct joint_owner {
  struct mos_program_mapping control_maps[MOS_STRATA_CONTROL_MAPS];
  struct mos_strata_instance instance;
  struct mos_data_image *load_data;const void *load_raw;u64 load_raw_bytes,load_ticket;
- u32 load_phase;int load_error;
+ u32 load_phase,reset_phase;int load_error,reset_error;u64 reset_ticket;
  struct mos_strata_residency residency[48*512];
  struct mos_expert_entry entries[80];struct mos_expert_layer layers[48];
  struct mos_data_view views[MOS_STRATA_LIVE_ROLES],plans[8],slots;
@@ -291,7 +291,7 @@ static int joint_channel_put(struct joint_owner *o) {
  if(!rc)o->channel_lease=0;return rc;
 }
 static int joint_step_start(struct joint_owner *o,int token,u32 position) {
- if(o->step_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ if(o->step_phase||o->reset_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
  int rc=joint_channel_get(o);if(rc)return rc;
  rc=joint_frame_prepare(o);if(rc)return rc;
  u32 prefix[256];o->prefix_words=joint_context_prefix(o,prefix);
@@ -452,7 +452,7 @@ failed:
 }
 static int joint_close(struct joint_owner *o) {
  int rc;const char *stage="retire";
- if(o->step_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ if(o->step_phase||o->reset_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
 #define JOINT_CHECK(expr) do{rc=(expr);if(rc)goto failed;}while(0)
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
  stage="text-retire";if(o->text)JOINT_CHECK(joint_text_retire(o));
@@ -470,6 +470,27 @@ failed:
  return rc<0?rc:-EIO;
 #undef JOINT_CHECK
 }
+/* New-sequence state is restored only with every previous user fenced.
+ * Fresh Image ZERO spans own the sequence caches/scratch; weight and raw
+ * constant spans are never reloaded or overwritten by this CPU Op. */
+static int joint_reset_cpu(void *opaque,mos_u32 child) {
+ struct joint_owner *o=opaque;if(child)return -EINVAL;
+ struct mos_data_image *data=o->load_data;const struct mos_data_source *source=data->source;
+ for(u32 n=0;n<source->count;n++) {
+  const struct mos_data_bank *bank=source->banks+n;
+  u8 *target=mos_owner_ram_address(data->banks[n].object,bank->bytes);
+  if(!target)return o->reset_error=-EINVAL;
+  for(u32 k=bank->first;k<bank->first+bank->count;k++) {
+   const struct mos_data_span *span=source->spans+k;
+   if(span->kind==MOS_DATA_ZERO)memset(target+span->offset,0,span->bytes);
+  }
+ }
+ /* The slot table is live placement, not sequence state. Restore its current
+  * tier bindings after clearing any overlapping initial ZERO interval. */
+ int rc=mos_strata_tier_slots(&o->instance.tier,o->instance.binding.io.gpu_slots,o->instance.binding.io.slot_bytes);
+ o->instance.history[0]=o->instance.history[1]=-1;
+ __atomic_thread_fence(__ATOMIC_RELEASE);return o->reset_error=rc;
+}
 #define FLASH_API __attribute__((used,retain,visibility("default")))
 FLASH_API int mos_strata_model_create(void **out) {
  if(!out||*out)return -EINVAL;
@@ -483,6 +504,26 @@ FLASH_API int mos_strata_model_bind(void *model,struct mos_data_image *data,cons
 }
 FLASH_API int mos_strata_model_bind_poll(void *model) {return model?joint_bind_poll(model):-EINVAL;}
 
+FLASH_API int mos_strata_model_reset_post(void *model) {
+ struct joint_owner *o=model;
+ if(!o||o->load_phase!=10)return -EINVAL;
+ if(o->step_phase||o->reset_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ o->reset_error=0;o->reset_ticket=0;o->reset_phase=1;return 0;
+}
+FLASH_API int mos_strata_model_reset_poll(void *model) {
+ struct joint_owner *o=model;if(!o)return -EINVAL;int rc;
+ if(o->reset_error)return o->reset_error;
+ if(o->reset_phase==1) {
+  rc=mos_offload_coordinator_post(joint_reset_cpu,o,&o->reset_ticket);
+  if((rc==-EBUSY||rc==-EAGAIN)&&!o->reset_ticket)return 0;
+  if(rc)return o->reset_error=rc;o->reset_phase=2;return 0;
+ }
+ if(o->reset_phase!=2)return -EINVAL;
+ rc=mos_offload_coordinator_poll(o->reset_ticket);if(!rc)return 0;
+ if(rc!=1)return o->reset_error=rc;
+ if(o->reset_error)return o->reset_error;
+ o->reset_ticket=0;o->reset_phase=0;return 1;
+}
 FLASH_API int mos_strata_model_post(void *model,mos_u32 token,mos_u32 position) {
  if(!model||token>2147483646U)return -EINVAL;
  return joint_step_start(model,token,position);

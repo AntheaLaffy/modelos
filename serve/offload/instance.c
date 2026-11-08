@@ -106,7 +106,7 @@ INSTANCE_API int mos_strata_instance_open(struct mos_strata_instance *m,const st
     b->plan.cap<b->io.max_tokens*10||b->plan.cap>128||!b->plan.staging_cap||b->plan.staging_cap>64||!b->plan.cache_base||!b->plan.cache_blob||
     (b->plan.pcie_mode!=1&&b->plan.pcie_mode!=2)||b->plan.pcie_num>256||
     !b->ops.allocate||!b->ops.release||!b->ops.now_ns||!b->ops.fatal||!b->ops.cpu_tasks||!b->ops.workers||b->ops.workers>18)return -22;
- *m=(struct mos_strata_instance){.binding=*b,.state=MOS_STRATA_INSTANCE_INIT_POST};
+ *m=(struct mos_strata_instance){.binding=*b,.history={-1,-1},.state=MOS_STRATA_INSTANCE_INIT_POST};
  int rc=mos_expert_set_bind(&m->experts,b->layers,48,b->entries,b->entry_count,b->scratch_slot);
  return rc?instance_fail(m,rc,0):0;
 }

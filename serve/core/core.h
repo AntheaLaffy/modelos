@@ -65,6 +65,12 @@ int mos_placement_poll_for(u64 instance);
 int mos_reload_for(u64 instance);
 int mos_stop_for(u64 instance);
 int mos_engine_instance_create(struct engine_instance **context);
+/* Image2 is the real Flash provider. The owner polls its activation while
+ * existing Instances keep serving; a READY context can enter the registry. */
+int mos_engine_image_post(u64 image,struct engine_instance **context);
+int mos_engine_image_poll(struct engine_instance *context);
+u64 mos_engine_instance_image(struct engine_instance *context);
+struct mos_text_model *mos_engine_instance_text(struct engine_instance *context);
 int mos_engine_instance_load(struct engine_instance *context);
 int mos_engine_instance_path(struct engine_instance *context,u32 mode);
 bool mos_engine_instance_ready(struct engine_instance *context);

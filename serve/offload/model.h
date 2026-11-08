@@ -20,6 +20,8 @@ int mos_strata_model_create(void **model);
 int mos_strata_model_prepare_poll(void *model);
 int mos_strata_model_bind(void *model,struct mos_data_image *,const void *,mos_u64);
 int mos_strata_model_bind_poll(void *model);
+int mos_strata_model_reset_post(void *model);
+int mos_strata_model_reset_poll(void *model);
 int mos_strata_model_post(void *model,mos_u32 token,mos_u32 position);
 int mos_strata_model_poll(void *model,mos_u32 *output);
 int mos_strata_model_close(void *model);
