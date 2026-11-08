@@ -39,7 +39,7 @@ def gradient(logits, labels):
 
     probabilities = torch.softmax(logits.float(), dim=-1)
     targets = torch.arange(VOCAB, device=logits.device)[None, :] == labels[:, None]
-    return ((probabilities - targets) / ROWS).to(torch.bfloat16)
+    return ((probabilities - targets.to(torch.float32)) / ROWS).to(torch.bfloat16)
 
 
 def save_tensor(path, tensor):
@@ -197,7 +197,7 @@ def run(config, output):
             raise AssertionError("Compiled loss gradient differs from eager PyTorch")
         return result
     except BaseException as error:
-        result.update(error=repr(error), artifacts={p.name: None for p in output.iterdir() if p.is_file() and p.name != "done.json"})
+        result.update(pass_=False, error=repr(error), artifacts={p.name: None for p in output.iterdir() if p.is_file() and p.name != "done.json"})
         write(output / "done.json", result)
         raise
 
