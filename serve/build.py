@@ -86,6 +86,15 @@ if strata_graph_report:
     for field in ("source_run", "source_pack"):
         if strata_graph_report[field] != data_identity[field] or strata_graph_report[field] != program_identity[field]:
             raise ValueError("Graph, programs and fresh data must share their actual source")
+    # Named live roles belong to the actual graph provider, not the generic
+    # initializer or its standalone data-only component fixtures.
+    from serve.image.strata_data import live_roles
+    role_aliases = [(n, alias["va"], bank["backing_bytes"])
+                   for n, bank in enumerate(data_identity["banks"]) for alias in bank["aliases"]]
+    role_lines, strata_data_report["live_roles"] = live_roles(data_identity, role_aliases)
+    with (GPU / "strata-data.h").open("a") as role_header:
+        role_header.write("\n".join(role_lines)+"\n")
+
 
 captured = image_inputs["captured"]
 boot_plan, captured_payload, boot_report = prepare_captured(captured, GPU)

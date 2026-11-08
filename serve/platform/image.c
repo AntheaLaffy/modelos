@@ -478,7 +478,7 @@ int role_strata_program_image_probe(void) {
     return 0;
 }
 
-#if defined(MOS_STRATA_DATA_BANKS) && MOS_STRATA_DATA_BANKS
+#if defined(MOS_STRATA_LIVE_MAX_T)
 /* Same existing production token/position and commit stagers, run as actual
  * CPU Ops against the newly created Instance's mapped role views. The test
  * inputs below are deliberately fresh, never captured request activations. */
@@ -557,7 +557,9 @@ int role_strata_data_image_probe(void) {
     do{rc=mos_data_image_poll(&instance);if(!rc)role_pause();}while(!rc);
     if(rc!=1 || instance.initialized_bytes!=strata_data_source.initialized_bytes)return rc<0?rc:-EIO;
     u64 root;u32 root_tier;rc=m3_gpu_root(&root,&root_tier);if(rc)return rc;
+#if defined(MOS_STRATA_LIVE_MAX_T)
     rc=live_stage_image_probe(&instance,root,root_tier);if(rc)return rc;
+#endif
     u64 total=0,initialized=instance.initialized_bytes,cpu_ops=instance.cpu_ops,moves=instance.move_ops;u32 checked=0;
     for(unsigned n=0;n<ARRAY_SIZE(banks);n++)total+=strata_data_banks[n].bytes;
     for(unsigned n=0;n<ARRAY_SIZE(maps);n++) {

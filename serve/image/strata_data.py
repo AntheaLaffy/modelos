@@ -77,11 +77,9 @@ def prepare(config, header):
     lines += ['{%dU,0,%dULL},' % (bank, va) for bank, va, size in aliases]
     lines += ['};', 'static const struct mos_data_source strata_data_source={strata_data_banks,strata_data_spans,strata_data_aliases,%dULL,%dULL,%dULL,%dU,%dU,%dU};' %
               (payload.stat().st_size, m['source_logical_bytes'], initialized, len(banks), len(spans), len(aliases))]
-    role_lines, role_report = live_roles(m, aliases)
-    lines += role_lines
     lines += control_lines
     header.write_text('\n'.join(lines)+'\n')
-    return payload, dict(manifest=str(manifest), controls=control_report, live_roles=role_report, model_raw_bytes=m['raw_bytes'], producer_commit=m['producer_commit'],
+    return payload, dict(manifest=str(manifest), controls=control_report, model_raw_bytes=m['raw_bytes'], producer_commit=m['producer_commit'],
                      objects=len(banks), aliases=len(aliases), spans=len(spans), initialized_bytes=initialized,
                      backing_bytes=sum(b[0] for b in banks), raw_bytes=payload.stat().st_size, source_catalog=m['source_catalog'],
                      boundary='Fresh initial sources and exact GPU views admitted; no GPU execution or full model forward')
