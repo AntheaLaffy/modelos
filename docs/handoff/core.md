@@ -2076,3 +2076,19 @@ initialization can therefore be absent from the retained setup list. Audit
 all source publications before the window, bounded host page references,
 without restoring old work or reading expert weights into a host shadow.
 Diagnostic full-scheduler-history-r1 output under core, no GPU queued.
+
+
+Full source history audit r1/r3/r4 completes6715 pre-window publications:
+129PCASPREFETCH8,458DECREMENT7,1121INVALIDATE_COPY_SCHEDULE3. These earlier
+QMD addresses are NOT the selected window's40 explicit roots; do not claim
+its initialization was captured, and do not replay old work. r2 hit an
+auxiliary command address outside the selected checkpoint; r3/r4 exclude
+unavailable entries, so absence is not proof of absent source initialization.
+Bounded outputs full-scheduler-history-r4.json/graph-dependency-audit-r1.json.
+
+Next binding explicitly PREFETCHes only the40 actual PCAS root pointers from
+our already relocated work frame. PREFETCH8 loads SKED state without running
+kernels/decrementing dependencies; original work still uses7. Context prefix
+is250words within its existing256word buffer/page, no new Op/channel/object,
+no arithmetic/params/sourcegraph ordering changes. This removes reliance on
+source SKED residency; actual full model progress remains to be observed.

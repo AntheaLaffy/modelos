@@ -126,6 +126,26 @@ static u32 joint_context_prefix(struct joint_owner *o,u32 *p) {
   * invalidation for instruction/data/constants before publishing the graph.
   * Neither operation rewinds device-owned CWD reference counters. */
  JOINT_REG(0x298,0);
+ /* A transplanted graph has no source-channel SKED residency. Prime the
+  * actual PCAS roots from our prepared work, using PREFETCH only (8).
+  * Work retains its DECREMENT_DEPENDENCE(7) commands and all dependencies;
+  * prefetch neither executes a model node nor consumes a dependence. */
+ const u32 *work=(const void *)((const u8 *)o->frame.cpu+o->qb+4096);
+ u32 words=o->submissions[0].words,roots=0;
+ for(u32 cursor=0;cursor<words;){
+  u32 h=work[cursor],op=h>>29,sub=(h>>13)&7,method=(h&0x1fff)*4,n=(h>>16)&0x1fff;
+  if(!h){cursor++;continue;}
+  if(op==4){
+   if(sub==1&&method==0x2b4){JOINT_REG(0x2b4,n);JOINT_REG(0x2c0,8);roots++;}
+   cursor++;continue;
+  }
+  for(u32 k=0;k<n;k++){
+   u32 m=method+4*(op==1?k:op==5?(k?1:0):0);
+   if(sub==1&&m==0x2b4){JOINT_REG(0x2b4,work[cursor+1+k]);JOINT_REG(0x2c0,8);roots++;}
+  }
+  cursor+=n+1;
+ }
+ pr_info("ROLE_STRATA_JOINT_GRAPH_BIND prefetch_roots=%u action=8 model_nodes_executed=0 dependencies_preserved=1\n",roots);
  JOINT_REG(0x21c,0x1011);JOINT_MARK(0);
 #undef JOINT_MARK
 #undef JOINT_REG
