@@ -1875,3 +1875,29 @@ locate prefix groups without ambiguous reuse: maskbit1class/versions,
 2genericwindows,3localbase,4nonthrottled,5validspan,6textures,7CWDrefs,
 0finalcacheinvalidate. Full prefix maskff, finalvalue4a434f4e. Next retry
 same full graph; no separate backing-only hardware run.
+
+Independent M5 prerequisite completed while full GPU retries run: real Flash
+tokenizer input /workspaces/core/flash-tokenizer-r1/image.json. Main producer
+serve/image/strata_tokenizer.py (bf01114e/68f38ff3) streams only10,946,733B
+GGUF metadata through existing immutable extent reader; no full GGUF or
+weight copy. Source actual qwen4exp/gpt2/qwen35, vocab248320/merges247587,
+27control+6user tokens, bos248044/endoftext/eos248046/im_end, addBOSfalse.
+Correction: diagnostic input248045 is im_start, not BOS. No kernel input
+changed. HF tokenizers implements BPE/byte decode, split expression is the
+pinned production llama.cpp QWEN35 expression. All source token IDs preserved.
+
+flash-tokenizer-gate-r1.json PASS:12 retained original-worker rendered prompt
+IDs exact (including Chinese); actual production C/AOT-Wasm encode and
+incremental decode match all12 plus8Unicode/ABI cases. Peak452452352B host,
+8GiB per-process virtual limit; no GPU. Reference generation-quality.json is
+BF16 and serves ONLY tokenizer IDs, never an IQ3_S numerical oracle. Unit-
+flash-tokenizer-r1 PASS89+Rust. Python delimiter enum initialcase fixed in
+68f38ff3; real producer and all qualification then pass. Do not select this
+input in default single-Qwen image or alias modelkey2. HTTP runtime still
+has one owner/encoder pair and needs actual per-model tokenizer ownership.
+
+0e65f241 command-region fix fullbuild#47 completed andCPU r4 PASS; GPU r4
+running in post-joint-forward-r6 wrapper. Consume prefix_mask (bit1versions,
+2windows,3localbase,4nonthrottle,5validspan,6textures,7CWD,0complete) before
+editing. New model/control commands first48KiB and zeroCE last16KiB are
+disjoint in same Frame, no opaque shader changes. Wait marker R6.exit.
