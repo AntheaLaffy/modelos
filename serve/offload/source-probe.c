@@ -149,7 +149,7 @@ int role_offload_source_probe(bool timing_adapter)
  rc=offload_source_expert_probe();if(rc)return rc;
  rc=mos_offload_image_unbind();if(rc)return rc;
  mos_strata_disk_close(disk);
- pr_info("ROLE_OFFLOAD_SOURCE_PASS raw_bytes=%llu rows=16 source_bytes=1440 decoded_bytes=10240 source_exact=1 "
-         "hash_cpu_ops=1 move_ops=16 decode_cpu_ops=16 freed=1 model_forward=0\n",capacity);
+ pr_info("ROLE_OFFLOAD_SOURCE_PASS raw_bytes=%llu rows=16 source_bytes=1440 decoded_bytes=10240 ple_source_exact=%u "
+         "hash_cpu_ops=1 move_ops=16 decode_cpu_ops=16 freed=1 model_forward=0\n",capacity,!ple_mismatched);
  return 0;
 }

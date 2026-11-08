@@ -2041,3 +2041,12 @@ are observations; actual in-flight device operations still retain ownership.
 Image preparation records all5 fixture CRC matches in build receipt without
 rejecting mismatches. No token-stream checks or new gate added. Typed buffer
 extents remain required to execute the existing decoder safely.
+
+
+Policy cleanup through62daa5d0 pushed, canonical build51 PASS. Runtime source
+expert/PLE comparisons now observations too; final aggregate source log no
+longer prints unconditional source_exact=1. Latest ordinary unit90 has the
+same6 legacy test_native_protocol strict-rejection expectations; continue
+runtime suites without making those stream checks a run gate. Active wrapper
+post-joint-forward-r10, CPU/GPU core-joint-forward-{cpu,gpu}-r8. Disk floor15GB
+plus job needs now applies, not earlier40/50GB. root20%/memory admission remain.
