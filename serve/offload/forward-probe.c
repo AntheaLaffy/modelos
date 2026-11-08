@@ -3,6 +3,7 @@
  * Object and retired after its graph/CPU fences. Device execution backing is
  * shared scratch, retained for later native contexts until device shutdown. */
 #include "instance.h"
+#include "model.h"
 #include "../cpu-text/bridge.h"
 void get_random_bytes(void *,size_t);
 struct joint_object {struct mos_object_id id;u64 bytes,va,lease,map;u32 tier;void *cpu;};
@@ -35,7 +36,6 @@ struct joint_owner {
  struct mos_strata_graph_submission submissions[MOS_STRATA_GRAPH_PUBLICATIONS_MAX];
  struct mos_strata_graph_fence fences[MOS_STRATA_GRAPH_COUNTERS_MAX];
 };
-static struct joint_owner *joint_qualification;
 static int joint_wait_map(u64 ticket) {
  int rc;u64 end=role_now_ns()+5000000000ULL;
  do{rc=mos_role_gpu_poll(ticket);if(!rc){if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();}}while(!rc);
@@ -60,10 +60,10 @@ static int joint_native_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
  do{rc=mos_native_poll(&o->channel,ticket);if(!rc){if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();}}while(!rc);
  return rc==1?0:rc;
 }
-static int strata_joint_program_start(void) {
+static int joint_program_start(struct joint_owner **out) {
  struct mos_object_id id;u64 bytes=ALIGN(sizeof(struct joint_owner),4096);
  int rc=mos_role_ram_alloc(4,bytes,4096,&id);if(rc)return rc;
- struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,sizeof(*o));o->id=id;joint_qualification=o;
+ struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,sizeof(*o));o->id=id;*out=o;
  u32 slot;rc=role_image_source_find(7,&slot);if(rc)return rc;
  rc=mos_program_image_start(&o->programs,&strata_program_source,slot,o->program_banks,ARRAY_SIZE(o->program_banks),o->program_maps,ARRAY_SIZE(o->program_maps));if(rc)return rc;
  do{rc=mos_program_image_poll(&o->programs);if(!rc)role_pause();}while(!rc);if(rc!=1)return rc;
@@ -99,7 +99,7 @@ static int joint_text_cpu(void *opaque,mos_u32 child) {
    .linear_bytes=o->text_linear.bytes,.table_bytes=o->text_table.bytes};
   mos_text_set_entropy(joint_text_entropy);mos_text_set_clock(joint_text_clock);
   rc=mos_text_model_init(o->text,o->text_meta.bytes,&memory,o->text_json,MOS_STRATA_TEXT_BYTES,1);
-  if(!rc) {
+ } else if(o->text_phase==4) {
    static const char body[]="{\"text\":\"hello world\",\"stream\":true,\"sampling_params\":{\"temperature\":0,\"max_new_tokens\":2,\"ignore_eos\":true}}";
    rc=mos_text_model_http_open(o->text,body,sizeof(body)-1,o->text_wire,sizeof(o->text_wire));
    if(rc>=0) {
@@ -107,7 +107,6 @@ static int joint_text_cpu(void *opaque,mos_u32 child) {
     if(!o->text_prompt_count||o->text_prompt_count>ARRAY_SIZE(o->text_prompt))rc=-E2BIG;
     else {memcpy(o->text_prompt,o->text_wire+7,o->text_prompt_count*sizeof(u32));rc=0;}
    }
-  }
  } else if(o->text_phase==2) {
   rc=mos_text_model_http_event(o->text,o->text_id,16,o->text_token,o->text_output,sizeof(o->text_output));
   if(rc>=0) {
@@ -137,8 +136,8 @@ static int joint_text_start(struct joint_owner *o,const void *raw,u64 bytes) {
  rc=joint_text_ram(&o->text_linear,MOS_TEXT_LINEAR_BYTES,65536);if(rc)return rc;
  rc=joint_text_ram(&o->text_table,MOS_TEXT_TABLE_BYTES,64);if(rc)return rc;
  o->text_json=(const u8 *)raw+MOS_STRATA_TEXT_OFFSET;rc=joint_text_call(o,1);if(rc)return rc;
- pr_info("ROLE_STRATA_TEXT_READY vocab=248320 source_bytes=%llu prompt_tokens=%u output_budget=%u model_owned_ram=%llu cpu_op=1 model2_http=0\n",
-  (u64)MOS_STRATA_TEXT_BYTES,o->text_prompt_count,o->text_budget,o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes);
+ pr_info("ROLE_STRATA_TEXT_READY vocab=248320 source_bytes=%llu model_owned_ram=%llu cpu_op=1 model2_http=0\n",
+  (u64)MOS_STRATA_TEXT_BYTES,o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes);
  return 0;
 }
 static int joint_text_retire(struct joint_owner *o) {
@@ -273,9 +272,21 @@ static int joint_frame_prepare(struct joint_owner *o) {
 /* Owner-facing post/poll: no wait loop crosses a context/GPU/CPU Op.
  * A fresh descriptor set and SKED/cache bind precede every model Step,
  * including after another Instance has borrowed the device. */
+static int joint_channel_get(struct joint_owner *o) {
+ if(o->channel_lease)return 0;
+ struct mos_native_aliases aliases;int rc=m3_native_channel_acquire(&aliases,&o->channel_lease);if(rc)return rc;
+ struct mos_native_channel_aliases native_aliases;memcpy(&native_aliases,&aliases,sizeof(aliases));
+ return mos_native_channel_init(&o->channel,&native_aliases);
+}
+static int joint_channel_put(struct joint_owner *o) {
+ if(!o->channel_lease)return 0;
+ int rc=m3_native_channel_release(o->channel_lease,mos_native_put(&o->channel));
+ if(!rc)o->channel_lease=0;return rc;
+}
 static int joint_step_start(struct joint_owner *o,int token,u32 position) {
  if(o->step_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
- int rc=joint_frame_prepare(o);if(rc)return rc;
+ int rc=joint_channel_get(o);if(rc)return rc;
+ rc=joint_frame_prepare(o);if(rc)return rc;
  u32 prefix[256];o->prefix_words=joint_context_prefix(o,prefix);
  if(o->prefix_words*sizeof(u32)>4096)return -E2BIG;
  memcpy((u8 *)o->frame.cpu+o->qb,prefix,o->prefix_words*sizeof(u32));
@@ -313,6 +324,7 @@ static int joint_step_poll(struct joint_owner *o) {
 static int joint_step_retire(struct joint_owner *o) {
  if(o->step_phase!=5)return -EBUSY;
  int rc=mos_strata_instance_retire_step(&o->instance);if(rc)return rc;
+ rc=joint_channel_put(o);if(rc)return rc;
  o->step_phase=0;return 0;
 }
 static void joint_progress(struct joint_owner *o,u64 began) {
@@ -346,8 +358,8 @@ static void joint_progress(struct joint_owner *o,u64 began) {
   READ_ONCE(*io->seq),READ_ONCE(*io->flag),READ_ONCE(*io->a),READ_ONCE(*io->b),READ_ONCE(*(const u32 *)o->fences[0].cpu),
   READ_ONCE(*o->submissions[0].release),m->experts.state,m->experts.cursor,o->arena_used,errors[0],errors[1],errors[2],errors[3]);
 }
-static int strata_joint_forward(struct mos_data_image *data,const void *raw,u64 raw_bytes) {
- struct joint_owner *o=joint_qualification;if(!o)return -EINVAL;int rc;const char *stage="controls";
+static int joint_open(struct joint_owner *o,struct mos_data_image *data,const void *raw,u64 raw_bytes) {
+ int rc;const char *stage="controls";
 #define JOINT_CHECK(expr) do{rc=(expr);if(rc)goto failed;}while(0)
  JOINT_CHECK(mos_data_image_start(&o->controls,&strata_control_decode_source,raw,raw_bytes,MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,o->control_banks,ARRAY_SIZE(o->control_banks),o->control_maps,ARRAY_SIZE(o->control_maps)));
  do{rc=mos_data_image_poll(&o->controls);if(!rc)role_pause();}while(!rc);if(rc!=1)goto failed;
@@ -363,8 +375,7 @@ static int strata_joint_forward(struct mos_data_image *data,const void *raw,u64 
  const struct mos_source_object *ple=mos_source_object_find(offload_source,mos_offload_ple_source_key);if(!ple){rc=-ENODATA;goto failed;}
  stage="frame";const struct mos_strata_frame_source *source=&strata_graph_decode_source;
  o->qb=ALIGN((u64)source->qmd_count*512,4096);JOINT_CHECK(joint_object_new(&o->frame,0,o->qb+65536+4096,4096));
- struct mos_native_aliases aliases;JOINT_CHECK(m3_native_channel_acquire(&aliases,&o->channel_lease));
- struct mos_native_channel_aliases native_aliases;memcpy(&native_aliases,&aliases,sizeof(aliases));JOINT_CHECK(mos_native_channel_init(&o->channel,&native_aliases));
+ JOINT_CHECK(joint_channel_get(o));
  stage="device";JOINT_CHECK(joint_device_initialize(o));
  if(strata_graph_context.local_window>=strata_graph_context.shared_window){rc=-EINVAL;goto failed;}
  JOINT_CHECK(mos_role_gpu_va_acquire_at(strata_graph_context.local_window,strata_graph_context.shared_window-strata_graph_context.local_window+(1ULL<<32),&o->window_lease));
@@ -379,9 +390,68 @@ static int strata_joint_forward(struct mos_data_image *data,const void *raw,u64 
  memcpy(binding.io.shape,strata_live_shape,sizeof(binding.io.shape));stage="open";
  JOINT_CHECK(mos_offload_bind(binding.ops.workers));JOINT_CHECK(mos_strata_instance_open(&o->instance,&binding));
  do{rc=mos_strata_instance_poll(&o->instance);if(!rc)role_pause();}while(!rc);if(rc!=1)goto failed;
- int token=248045;u32 positions=2;
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
  stage="text";JOINT_CHECK(joint_text_start(o,raw,raw_bytes));
+#endif
+ JOINT_CHECK(joint_channel_put(o));return 0;
+failed:
+ pr_err("ROLE_STRATA_JOINT_ERROR stage=%s status=%d model_objects_retained=1\n",stage,rc);
+ return rc<0?rc:-EIO;
+#undef JOINT_CHECK
+}
+static int joint_close(struct joint_owner *o) {
+ int rc;const char *stage="retire";
+ if(o->step_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+#define JOINT_CHECK(expr) do{rc=(expr);if(rc)goto failed;}while(0)
+#if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
+ stage="text-retire";if(o->text)JOINT_CHECK(joint_text_retire(o));
+#endif
+ stage="retire";JOINT_CHECK(mos_strata_instance_close(&o->instance));
+ do{rc=mos_strata_instance_poll(&o->instance);if(!rc)role_pause();}while(!rc);if(rc!=1)goto failed;
+ JOINT_CHECK(mos_offload_stop());JOINT_CHECK(joint_channel_put(o));
+ JOINT_CHECK(mos_role_gpu_va_release(o->window_lease));o->window_lease=0;JOINT_CHECK(joint_object_retire(&o->frame));
+ do{rc=mos_data_image_retire(&o->controls);if(!rc)role_pause();}while(!rc);if(rc!=1)goto failed;
+ do{rc=mos_program_image_retire(&o->programs);if(!rc)role_pause();}while(!rc);if(rc!=1)goto failed;
+ JOINT_CHECK(mos_role_object_free(o->arena.id));struct mos_object_id id=o->id;JOINT_CHECK(mos_role_object_free(id));
+ pr_info("ROLE_STRATA_JOINT_RETIRE_PASS model_objects_fenced=1 device_execution_storage_retained=1\n");return 0;
+failed:
+ pr_err("ROLE_STRATA_JOINT_ERROR stage=%s status=%d model_objects_retained=1\n",stage,rc);
+ return rc<0?rc:-EIO;
+#undef JOINT_CHECK
+}
+#define FLASH_API __attribute__((used,retain,visibility("default")))
+FLASH_API int mos_strata_model_open(void **out,struct mos_data_image *data,const void *raw,mos_u64 raw_bytes) {
+ if(!out||*out||!data||data->phase!=MOS_DATA_IMAGE_READY)return -EINVAL;
+ struct joint_owner *o=NULL;int rc=joint_program_start(&o);*out=o;
+ return rc?rc:joint_open(o,data,raw,raw_bytes);
+}
+FLASH_API int mos_strata_model_post(void *model,mos_u32 token,mos_u32 position) {
+ if(!model||token>2147483646U)return -EINVAL;
+ return joint_step_start(model,token,position);
+}
+FLASH_API int mos_strata_model_poll(void *model,mos_u32 *output) {
+ if(!model||!output)return -EINVAL;struct joint_owner *o=model;
+ int rc=joint_step_poll(o);if(rc!=1)return rc;
+ int token=READ_ONCE(o->instance.binding.io.output[0]);if(token<0)return -EIO;
+ rc=joint_step_retire(o);if(rc)return rc;*output=token;return 1;
+}
+FLASH_API int mos_strata_model_close(void *model) {return model?joint_close(model):-EINVAL;}
+FLASH_API struct mos_text_model *mos_strata_model_text(void *model) {
+#if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
+ return model?((struct joint_owner *)model)->text:NULL;
+#else
+ return NULL;
+#endif
+}
+#undef FLASH_API
+static int strata_joint_forward(struct mos_data_image *data,const void *raw,u64 raw_bytes) {
+ void *model=NULL;int rc=mos_strata_model_open(&model,data,raw,raw_bytes);
+ if(rc)return rc;struct joint_owner *o=model;const char *stage="forward";
+#define JOINT_CHECK(expr) do{rc=(expr);if(rc)goto failed;}while(0)
+ int token=248045;u32 positions=2;
+#if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
+ stage="text-request";JOINT_CHECK(joint_text_call(o,4));
+ pr_info("ROLE_STRATA_TEXT_REQUEST prompt_tokens=%u output_budget=%u model2_http=0\n",o->text_prompt_count,o->text_budget);
  positions=o->text_prompt_count+o->text_budget-1;token=o->text_prompt[0];
 #endif
  /* Exercise the same live Instance across consecutive autoregressive Steps.
@@ -390,20 +460,20 @@ static int strata_joint_forward(struct mos_data_image *data,const void *raw,u64 
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
   if(position<o->text_prompt_count)token=o->text_prompt[position];
 #endif
- stage="forward";JOINT_CHECK(joint_step_start(o,token,position));
+ stage="forward";JOINT_CHECK(mos_strata_model_post(o,token,position));
  u64 began=role_now_ns(),end=began+90000000000ULL,report=began;u32 served=~0U,state=~0U;
  do{
-  rc=joint_step_poll(o);
+  u32 actual_output;rc=mos_strata_model_poll(o,&actual_output);
   u32 phase_state=o->instance.state|(o->instance.graph.state<<8)|(o->instance.graph.window.state<<16);
   if(phase_state!=state||role_now_ns()>=report){joint_progress(o,began);state=phase_state;report=role_now_ns()+1000000000ULL;}
-  if(o->instance.graph.window.served!=served){served=o->instance.graph.window.served;pr_info("ROLE_STRATA_JOINT_LAYER served=%u seq=%u flag=%u graph=%u cpu=%u\n",served,READ_ONCE(*binding.io.seq),READ_ONCE(*binding.io.flag),o->instance.graph.state,o->instance.graph.window.state);}
+  if(o->instance.graph.window.served!=served){served=o->instance.graph.window.served;pr_info("ROLE_STRATA_JOINT_LAYER served=%u seq=%u flag=%u graph=%u cpu=%u\n",served,READ_ONCE(*o->instance.binding.io.seq),READ_ONCE(*o->instance.binding.io.flag),o->instance.graph.state,o->instance.graph.window.state);}
   if(!rc){if(role_now_ns()>=end){rc=-ETIMEDOUT;goto failed;}role_pause();}
  }while(!rc);
  if(rc!=1)goto failed;
- int output=READ_ONCE(binding.io.output[0]);if(output<0){rc=-EILSEQ;goto failed;}
+ int output=READ_ONCE(o->instance.binding.io.output[0]);if(output<0){rc=-EILSEQ;goto failed;}
  pr_info("ROLE_STRATA_JOINT_FORWARD_PASS input_token=%u position=%u output_token=%u layers=%u expert_loads=%llu expert_bytes=%llu live_graph_steps=1 native_graphs=1 actual_model_qmds=%u exact_oracle=0 model2_http=0\n",
-  token,position,output,o->instance.graph.window.served,o->instance.experts.loads,o->instance.experts.source_bytes,source->qmd_count);
-  JOINT_CHECK(joint_step_retire(o));token=output;
+  token,position,output,o->instance.graph.window.served,o->instance.experts.loads,o->instance.experts.source_bytes,strata_graph_decode_source.qmd_count);
+  token=output;
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
   if(position+1>=o->text_prompt_count) {
    o->text_token=output;o->text_final=position+1==positions;stage="text-event";
@@ -411,17 +481,7 @@ static int strata_joint_forward(struct mos_data_image *data,const void *raw,u64 
   }
 #endif
  }
-#if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
- stage="text-retire";JOINT_CHECK(joint_text_retire(o));
-#endif
- stage="retire";JOINT_CHECK(mos_strata_instance_close(&o->instance));
- do{rc=mos_strata_instance_poll(&o->instance);if(!rc)role_pause();}while(!rc);if(rc!=1)goto failed;
- JOINT_CHECK(mos_offload_stop());JOINT_CHECK(m3_native_channel_release(o->channel_lease,mos_native_put(&o->channel)));o->channel_lease=0;
- JOINT_CHECK(mos_role_gpu_va_release(o->window_lease));o->window_lease=0;JOINT_CHECK(joint_object_retire(&o->frame));
- do{rc=mos_data_image_retire(&o->controls);if(!rc)role_pause();}while(!rc);if(rc!=1)goto failed;
- do{rc=mos_program_image_retire(&o->programs);if(!rc)role_pause();}while(!rc);if(rc!=1)goto failed;
- JOINT_CHECK(mos_role_object_free(o->arena.id));struct mos_object_id id=o->id;joint_qualification=NULL;JOINT_CHECK(mos_role_object_free(id));
- pr_info("ROLE_STRATA_JOINT_RETIRE_PASS model_objects_fenced=1 device_execution_storage_retained=1\n");return 0;
+ stage="retire";return mos_strata_model_close(o);
 failed:
  pr_err("ROLE_STRATA_JOINT_ERROR stage=%s status=%d instance=%u graph=%u window=%u served=%u cpu_error=%d expert_state=%u\n",
   stage,rc,o->instance.state,o->instance.graph.state,o->instance.graph.window.state,o->instance.graph.window.served,o->instance.cpu_error,o->instance.experts.state);

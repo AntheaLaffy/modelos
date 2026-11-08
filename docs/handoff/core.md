@@ -2242,3 +2242,15 @@ Allfirstforward/reusableowner/model-ownedtext prerequisites nowhardwarePASS.
 Next move exactsameconstructor/Step/retirement into provider callableby
 core engineInstance and actualregistrykey2/sharedHTTPperModeltext. Exclusive
 devicechannel must be returned betweenSteps, reacquired/rebound beforeeach.
+
+Extracted real Flash provider port serve/offload/model.h: open(dataactivation,
+rawborrow), post(token,position), poll(output), text(owner), close. SameImage
+bootprobe now calls those exactpublicfunctions, not a second implementation.
+Removed global joint_qualification; constructor returns caller-owned context,
+including a failed/uncertain partialowner. Caller retains READYdataImage and
+rawborrow throughclose; provider owns programs/controls/CPU/text/frame. Text
+initialization no longer creates fixedprobeRequest; probeopens its ownRequest
+separately. Every completedStep joins MODEL/native/CPU thenreturns exclusive
+devicechannel; nextStep reacquires+initializes nativechannel and rebinds
+context. This is needed before Rustregistry/HTTP can interleave dense+Flash.
+Actualhardware validation pending; previousr15/r16 PASS remainbaseline.
