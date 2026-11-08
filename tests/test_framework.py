@@ -927,7 +927,7 @@ except BlockingIOError:sys.exit(7)
     def test_default_gpu_gate_freezes_its_native_checks_without_an_optional_oracle(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            inputs = dict(build=dict(gpu_admission_budget=True, gpu_relocation=True))
+            inputs = dict(build=dict(gpu_relocation=True))
             with patch.object(job.subprocess, "call", return_value=0):
                 self.assertEqual(job.enqueue(root, inputs, True, "fixture"), 0)
             frozen = json.loads((root / "inputs.json").read_text())

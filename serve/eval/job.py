@@ -702,7 +702,7 @@ def enqueue(job, inputs, wait, commit):
     native_inputs = inputs.get("native_kernel", {})
     if native_inputs or any(
         inputs.get("build", {}).get(flag)
-        for flag in ("source_native", "gpu_admission_budget", "gpu_relocation")
+        for flag in ("source_native", "gpu_relocation")
     ):
         names += [
             "serve/gpu-native/gpu.py",
