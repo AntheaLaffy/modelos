@@ -113,7 +113,7 @@ def freeze(config, storage):
     for name in meta["model_files"]:
         os.link(source / "model" / name, target / "model" / name)
     frozen = dict(manifest=str(target / "reference.json"))
-    if "optimizer" in config and "lora_scale_add" in config:
+    if sum(key in config for key in ("optimizer", "lora_scale_add", "loss_backward")) > 1:
         raise ValueError("Choose one stock training component")
     for component in ("optimizer", "lora_scale_add"):
         if component not in config:
@@ -123,6 +123,13 @@ def freeze(config, storage):
         snapshot = storage / "training-step.safetensors"
         os.link(mode["snapshot"], snapshot)
         frozen[component] = dict(snapshot=str(snapshot), producer_commit=mode["producer_commit"])
+    if "loss_backward" in config:
+        from serve.training.loss_backward import validate_config
+        mode = validate_config(config)
+        logits, receipt = storage / "training-loss-logits.bf16", storage / "training-loss-receipt.json"
+        os.link(mode["logits"], logits)
+        os.link(mode["receipt"], receipt)
+        frozen["loss_backward"] = dict(logits=str(logits), receipt=str(receipt), producer_commit=mode["producer_commit"])
     verify(frozen)
     return frozen
 

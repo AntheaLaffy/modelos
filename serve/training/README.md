@@ -508,3 +508,14 @@ Vendor remains0x10de and stock CUDA health passes. No activation finite/padding
 or forward-loss qualification is claimed for this failed run.
 Raw: `/workspaces/modelos/jobs/uefi-training-native-activations-gpu-r1/done.json`
 and `health/health.json`; all receipts/logs retained.
+
+
+`training_reference.loss_backward` prepares the actual cross-entropy gradient
+from qualified native logits, rather than replaying a retained PyTorch delta
+gradient. The existing stock guest compiles PyTorch softmax/target subtraction
+through TorchInductor, compares BF16 results against eager autograd at
+abs1e-8 plus rel0.02 with exact eager-zero preservation and exact repeat, and
+retains every generated program/source plus symbolic operand ABIs. Reference
+loss must reproduce the native logits receipt. No CUDA addresses or digests
+are recorded. These are calling-convention observations for source composition;
+the preparation does not execute a native loss-gradient/backward/optimizer Step.

@@ -103,6 +103,8 @@ class FrameworkReview(unittest.TestCase):
             for name in [
                 "serve/training/reference.py",
                 "serve/training/optimizer.py",
+                "serve/training/loss_backward.py",
+                "serve/training/optimizer_native.py",
                 "serve/training/job.py",
                 "serve/training/recipe.json",
                 "serve/training/text.txt",

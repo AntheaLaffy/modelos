@@ -18,8 +18,12 @@ def execute(job, config):
     verify(config)
     optimizer = config.get("optimizer") is not None
     lora = config.get("lora_scale_add") is not None
-    if optimizer and lora:
+    loss_backward = config.get("loss_backward") is not None
+    if sum((optimizer, lora, loss_backward)) > 1:
         raise ValueError("Choose one stock training component")
+    if loss_backward:
+        from serve.training.loss_backward import validate_config as validate_loss
+        validate_loss(config)
     if optimizer or lora:
         from serve.training.optimizer import validate_config
         validate_config(dict(config, optimizer=config["lora_scale_add"]) if lora else config)
@@ -36,10 +40,10 @@ def execute(job, config):
                    TORCHINDUCTOR_COMPILE_THREADS="1", OMP_NUM_THREADS="4",
                    TMPDIR=str(cache / "tmp"), PYTHONDONTWRITEBYTECODE="1",
                    CUBLAS_WORKSPACE_CONFIG=":4096:8", TOKENIZERS_PARALLELISM="false")
-        worker = "lora_pointwise.py" if lora else "optimizer.py" if optimizer else "reference.py"
+        worker = "loss_backward.py" if loss_backward else "lora_pointwise.py" if lora else "optimizer.py" if optimizer else "reference.py"
         argument = config["manifest"]
-        if optimizer or lora:
-            manifest = root / "optimizer-input.json"
+        if optimizer or lora or loss_backward:
+            manifest = root / "component-input.json"
             manifest.write_text(json.dumps(config, indent=2) + "\n")
             argument = str(manifest)
         argv = ["/workspaces/venvs/perf-sglang/bin/python",
@@ -72,6 +76,8 @@ def execute(job, config):
             result["boundary"] = "stock compiled AdamW component; native optimizer and loss curve pending"
         if lora:
             result["boundary"] = "stock compiled LoRA scale/add component; native integration and loss curve pending"
+        if loss_backward:
+            result["boundary"] = "stock compiled cross-entropy gradient from real native logits; native full backward/optimizer pending"
         return result
     except BaseException as error:
         result["error"] = repr(error)

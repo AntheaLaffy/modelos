@@ -699,6 +699,8 @@ def enqueue(job, inputs, wait, commit):
         names += [
             "serve/training/reference.py",
             "serve/training/optimizer.py",
+            "serve/training/loss_backward.py",
+            "serve/training/optimizer_native.py",
             "serve/training/lora_pointwise.py",
             "serve/training/lora_strided.py",
             "serve/training/job.py",
