@@ -1600,3 +1600,32 @@ sources hold no reserved RAM before activation. Raw proofs under
 Still NO Flash shader consumption, full48-layer forward, key2 or HTTPModel2.
 Next: typed graph native bindings/required driver pointers and CPU live input
 routing, rather than another source restoration gate.
+
+Graph Frame R1 COMPLETE CPU/GPU suite PASS: core-graph-frame-{cpu,gpu}-r1.
+Both modelos/native-context prepared actual1948decode/2093prefill QMDs and
+1/2 work publications, then posted ONLY explicit native tails:6actual tails
+total. Original FLUSH_DISABLE preserved, four-word timestamp+guard checks,
+exclusive channel handback and1011712/1093632B retirement each passed.
+Data/control components and subsequent default Qwen serving pass too.
+Proof job/graph-frame-gate.json. This does NOT publish full Flash graphs,
+execute model shaders, or qualify Model2 HTTP/128-token output.
+
+Private MODEL binding6bd67181/440f7236 now rewrites enabled QMD releases and
+their matching inline GPU clear addresses together, preserving opaque words,
+payloads and controls; handles4/8/16B physical extents. Real-source C host
+audit private-model-counters-r1.json PASS on all4041QMDs and3counter clears,
+including prefill inline-QMD release. No GPU model release execution proof.
+Unit-private-counters-r1 failed from omitted JSON_C_PREFIX only; corrected
+environmentr2 PASS85+Rust. Phasehook68c6d52e unit-graph-phases-r1 PASS85+Rust:
+publication_prepare nonblocking owner hook gates dependent prefill commit
+staging, caches readiness across native backpressure and quarantines errors.
+The provider still must bind real MODEL fence/CPU commit callbacks.
+
+Fresh data view5a4a1408 resolves READY admitted GPU roles to the Instance's
+same Tensor RAM ObjectId/CPU pointer, no extra allocations/copies. Unit-data-
+views-r1 PASS85+Rust. Live role admission7e5fe1a0 derives18 named Verifier
+roles from original source metadata, all in freshbank232/allocation289, and
+rejects missing/ambiguous views. It imports addresses/sizes, NO captured
+tokens/positions/routes/outputs. Runtime input/commit CPU staging, actual
+GPU residency policy and native source-context binding remain next, before
+full graph publication, registry/tokenizer/key2 and exact Flash HTTP gate.
