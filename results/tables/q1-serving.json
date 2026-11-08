@@ -11565,6 +11565,238 @@
         "interactive_slo_highest_all_three_tested_rps": 96,
         "server_slo_highest_all_three_tested_rps": 96
       }
+    },
+    {
+      "id": "perfaudit-20261108-compare-live-captured-B1",
+      "table": "q1-serving",
+      "boundary": "Full text HTTP/SSE TCP, warm one Image, five samples including initial promotion; expected output count, ID/text mismatch report-only; shared-host diagnostic. One perf --compare command builds once and runs captured/native sequentially.",
+      "date": "2026-11-08T11:22:54.725129+00:00",
+      "commit": "8be8591c93473f952fed324a94ce6a0a5d6c5ec6",
+      "configuration": {
+        "engine": "modelos",
+        "gpu_path": "captured",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 1,
+        "diagnostic": true,
+        "quiet_host": false,
+        "image_commit": "8be8591c93473f952fed324a94ce6a0a5d6c5ec6",
+        "pair_command": "/workspaces/perfaudit/engineering/run-live.sh"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794136969604768280-a/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794136969604768280-a/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794136969604768280-a/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/perfaudit/engineering/compare-live/pair.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "shape": "128/128",
+        "batch": 1,
+        "gpu_path": "captured",
+        "offered_streams": 5,
+        "complete_streams": 5,
+        "exact_streams": 5,
+        "latency_ms_samples": [
+          173.0666490038857,
+          170.05631799111143,
+          169.91970501840115,
+          169.89605000708252,
+          170.1071800198406
+        ],
+        "complete_latency_ms_samples": [
+          173.0666490038857,
+          170.05631799111143,
+          169.91970501840115,
+          169.89605000708252,
+          170.1071800198406
+        ],
+        "median_ms": 170.05631799111143,
+        "min_ms": 169.89605000708252,
+        "max_ms": 173.0666490038857
+      }
+    },
+    {
+      "id": "perfaudit-20261108-compare-live-captured-B64",
+      "table": "q1-serving",
+      "boundary": "Full text HTTP/SSE TCP, warm one Image, five samples including initial promotion; expected output count, ID/text mismatch report-only; shared-host diagnostic. One perf --compare command builds once and runs captured/native sequentially.",
+      "date": "2026-11-08T11:22:54.725129+00:00",
+      "commit": "8be8591c93473f952fed324a94ce6a0a5d6c5ec6",
+      "configuration": {
+        "engine": "modelos",
+        "gpu_path": "captured",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 64,
+        "diagnostic": true,
+        "quiet_host": false,
+        "image_commit": "8be8591c93473f952fed324a94ce6a0a5d6c5ec6",
+        "pair_command": "/workspaces/perfaudit/engineering/run-live.sh"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794136969604768280-a/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794136969604768280-a/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794136969604768280-a/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/perfaudit/engineering/compare-live/pair.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "shape": "128/128",
+        "batch": 64,
+        "gpu_path": "captured",
+        "offered_streams": 320,
+        "complete_streams": 320,
+        "exact_streams": 320,
+        "latency_ms_samples": [
+          359.3168150400743,
+          361.29932396579534,
+          357.6025619986467,
+          354.99262501252815,
+          354.9312159884721
+        ],
+        "complete_latency_ms_samples": [
+          359.3168150400743,
+          361.29932396579534,
+          357.6025619986467,
+          354.99262501252815,
+          354.9312159884721
+        ],
+        "median_ms": 357.6025619986467,
+        "min_ms": 354.9312159884721,
+        "max_ms": 361.29932396579534
+      }
+    },
+    {
+      "id": "perfaudit-20261108-compare-live-native-B1",
+      "table": "q1-serving",
+      "boundary": "Full text HTTP/SSE TCP, warm one Image, five samples including initial promotion; expected output count, ID/text mismatch report-only; shared-host diagnostic. One perf --compare command builds once and runs captured/native sequentially.",
+      "date": "2026-11-08T11:25:16.372251+00:00",
+      "commit": "8be8591c93473f952fed324a94ce6a0a5d6c5ec6",
+      "configuration": {
+        "engine": "modelos",
+        "gpu_path": "native",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 1,
+        "diagnostic": true,
+        "quiet_host": false,
+        "image_commit": "8be8591c93473f952fed324a94ce6a0a5d6c5ec6",
+        "pair_command": "/workspaces/perfaudit/engineering/run-live.sh"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794137112251011099-b/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794137112251011099-b/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794137112251011099-b/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/perfaudit/engineering/compare-live/pair.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "shape": "128/128",
+        "batch": 1,
+        "gpu_path": "native",
+        "offered_streams": 5,
+        "complete_streams": 5,
+        "exact_streams": 5,
+        "latency_ms_samples": [
+          316.6565399733372,
+          179.50099398149177,
+          179.78863301686943,
+          179.59655303275213,
+          179.50512003153563
+        ],
+        "complete_latency_ms_samples": [
+          316.6565399733372,
+          179.50099398149177,
+          179.78863301686943,
+          179.59655303275213,
+          179.50512003153563
+        ],
+        "median_ms": 179.59655303275213,
+        "min_ms": 179.50099398149177,
+        "max_ms": 316.6565399733372
+      }
+    },
+    {
+      "id": "perfaudit-20261108-compare-live-native-B64",
+      "table": "q1-serving",
+      "boundary": "Full text HTTP/SSE TCP, warm one Image, five samples including initial promotion; expected output count, ID/text mismatch report-only; shared-host diagnostic. One perf --compare command builds once and runs captured/native sequentially.",
+      "date": "2026-11-08T11:25:16.372251+00:00",
+      "commit": "8be8591c93473f952fed324a94ce6a0a5d6c5ec6",
+      "configuration": {
+        "engine": "modelos",
+        "gpu_path": "native",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 64,
+        "diagnostic": true,
+        "quiet_host": false,
+        "image_commit": "8be8591c93473f952fed324a94ce6a0a5d6c5ec6",
+        "pair_command": "/workspaces/perfaudit/engineering/run-live.sh"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794137112251011099-b/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794137112251011099-b/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794137112251011099-b/closed-gates.jsonl"
+        },
+        {
+          "location": "/workspaces/perfaudit/engineering/compare-live/pair.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "shape": "128/128",
+        "batch": 64,
+        "gpu_path": "native",
+        "offered_streams": 320,
+        "complete_streams": 320,
+        "exact_streams": 320,
+        "latency_ms_samples": [
+          383.86449799872935,
+          386.2815650063567,
+          380.16609102487564,
+          380.11458999244496,
+          382.53802101826295
+        ],
+        "complete_latency_ms_samples": [
+          383.86449799872935,
+          386.2815650063567,
+          380.16609102487564,
+          380.11458999244496,
+          382.53802101826295
+        ],
+        "median_ms": 382.53802101826295,
+        "min_ms": 380.11458999244496,
+        "max_ms": 386.2815650063567
+      }
     }
   ],
   "notes": [

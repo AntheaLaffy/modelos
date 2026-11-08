@@ -7,7 +7,7 @@ stay null. Historical wire layouts remain readable without changing their data.
 
 OWNER = ('core_poll', 'core_post', 'text_poll', 'network_poll', 'send', 'event',
          'receive', 'flush', 'active_loop', 'idle_wait')
-NATIVE = ('post_ns', 'steps', 'metadata_ns', 'compose_ns', 'emit_ns', 'submit_ns',
+NATIVE = ('step_elapsed_ns', 'steps', 'metadata_ns', 'compose_ns', 'emit_ns', 'submit_ns',
           'poll_ns', 'move_ns', 'move_bytes', 'kernels', 'copy_bytes', 'acquires',
           'device_intervals', 'device_ns', 'invalid_device_intervals')
 
