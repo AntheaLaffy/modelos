@@ -154,6 +154,51 @@
       "vram_object_bytes_released": 0,
       "restore_to_ready_ns": 32046070539,
       "boundary": "Actual global ModelObject counters at quiescent before/retained/restored boundaries: RAMbytes returned and restored, sameInstance2, restore serves2/2. Shared device scratch and other model/system objects remain. Delta is reclaimed Flash backing, not absolute parked-model RSS/VRAM or capacity; no RAM-preserving park."
+    },
+    {
+      "system": "ModelOS",
+      "model": "Qwen3.8-Flash-Next",
+      "status": "diagnostic",
+      "diagnostic": true,
+      "plan_eligible": false,
+      "producer_commit": "a2779166",
+      "samples": 1,
+      "raw_data": [
+        "/workspaces/modelos/jobs/core-joint-forward-gpu-r36/native-context/many-model/done.json",
+        "/workspaces/modelos/jobs/core-joint-forward-gpu-r36/native-context/many-model/both-models-128-observed.jsonl",
+        "/workspaces/modelos/jobs/core-joint-forward-gpu-r33/native-context/many-model/both-models-128-observed.jsonl"
+      ],
+      "boundary": "Complete full128/128 Flash and Qwen shared HTTP requests on build71, GPU Expert placement and persistent RAM LRU; warm/cold park/sameInstance restore/unload complete. One shared-host diagnostic; CPU reference is prior ModelOS, not independent Strata/BF16. Mismatch observations only. Parent full GPU suite still separate from this scene receipt; no isolated speedup or SLO claim.",
+      "id": "core-shared-http-gpu-expert-activation-r36",
+      "metric": "activation_disk",
+      "input_tokens": 128,
+      "output_tokens": 128,
+      "activation_to_ready_ns": 39613886657,
+      "activation_to_first_token_ns": 209026169702
+    },
+    {
+      "system": "ModelOS",
+      "model": "Qwen3.8-Flash-Next",
+      "status": "diagnostic",
+      "diagnostic": true,
+      "plan_eligible": false,
+      "producer_commit": "a2779166",
+      "samples": 1,
+      "raw_data": [
+        "/workspaces/modelos/jobs/core-joint-forward-gpu-r36/native-context/many-model/done.json",
+        "/workspaces/modelos/jobs/core-joint-forward-gpu-r36/native-context/many-model/both-models-128-observed.jsonl",
+        "/workspaces/modelos/jobs/core-joint-forward-gpu-r33/native-context/many-model/both-models-128-observed.jsonl"
+      ],
+      "boundary": "Complete full128/128 Flash and Qwen shared HTTP requests on build71, GPU Expert placement and persistent RAM LRU; warm/cold park/sameInstance restore/unload complete. One shared-host diagnostic; CPU reference is prior ModelOS, not independent Strata/BF16. Mismatch observations only. Parent full GPU suite still separate from this scene receipt; no isolated speedup or SLO claim.",
+      "id": "core-shared-http-gpu-expert-cold-park-r36",
+      "metric": "cold_park_release",
+      "instance_before": 2,
+      "instance_parked": 2,
+      "instance_restored": 2,
+      "ram_object_bytes_released": 10554851096,
+      "vram_object_bytes_released": 1277952000,
+      "objects_released": 905,
+      "restore_to_ready_ns": 42422512643
     }
   ],
   "plan_complete": false,

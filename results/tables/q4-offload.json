@@ -626,6 +626,31 @@
         "/workspaces/modelos/jobs/core-joint-forward-gpu-r33/native-context/many-model/both-models-128-observed.jsonl"
       ],
       "boundary": "FullIQ3_S/IQ4_NL sharedHTTP besideQwen with RAMExpertLRU. One diagnostic, no paired/quiet-host speedup claim; Flash reference missing. GPUExpert placement/zero-expert-reads/C4 remain."
+    },
+    {
+      "system": "ModelOS",
+      "model": "Qwen3.8-Flash-Next",
+      "status": "diagnostic",
+      "diagnostic": true,
+      "plan_eligible": false,
+      "producer_commit": "a2779166",
+      "samples": 1,
+      "raw_data": [
+        "/workspaces/modelos/jobs/core-joint-forward-gpu-r36/native-context/many-model/done.json",
+        "/workspaces/modelos/jobs/core-joint-forward-gpu-r36/native-context/many-model/both-models-128-observed.jsonl",
+        "/workspaces/modelos/jobs/core-joint-forward-gpu-r33/native-context/many-model/both-models-128-observed.jsonl"
+      ],
+      "boundary": "Complete full128/128 Flash and Qwen shared HTTP requests on build71, GPU Expert placement and persistent RAM LRU; warm/cold park/sameInstance restore/unload complete. One shared-host diagnostic; CPU reference is prior ModelOS, not independent Strata/BF16. Mismatch observations only. Parent full GPU suite still separate from this scene receipt; no isolated speedup or SLO claim.",
+      "id": "core-full-offload-http-128-128-gpu-cache-r36",
+      "input_tokens": 128,
+      "output_tokens": 128,
+      "complete_requests": 1,
+      "concurrency": 1,
+      "ttft_ms": 169202.531898,
+      "complete_latency_ns": 267194843968,
+      "token_mismatch_rate": 1.0,
+      "text_mismatch_rate": 1,
+      "reference_boundary": "Previous ModelOS CPU expert path, no independent BF16/Strata oracle; request acceptance by completion/count. Qwen128/128 competing on same owner, not isolated canonical Q4."
     }
   ],
   "pending": [
