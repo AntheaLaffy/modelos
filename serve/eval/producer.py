@@ -20,8 +20,6 @@ def freeze(config, storage):
     if config.get("format") not in ("modelos-native-producer-v1", "modelos-captured-producer-v1"):
         raise ValueError("Unsupported native producer manifest")
     source = Path(config["kernel"]).resolve(strict=True)
-    if not source.is_file() or not 0 < source.stat().st_size <= 256 << 20:
-        raise ValueError("Native producer requires a regular kernel image up to 256 MiB")
     provenance = config["provenance"]
     if any(
         not re.fullmatch(r"[0-9a-f]{40}", provenance.get(name, ""))
