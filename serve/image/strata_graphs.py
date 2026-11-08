@@ -87,7 +87,7 @@ def prepare(config, header):
                 out.write('};\nstatic const struct mos_strata_frame_source strata_graph_%s_source={strata_graph_%s_qmds,strata_graph_%s_publications,%dU,%dU};\n'%(name,name,name,count,len(descriptors)))
                 rows.append(dict(name=name,qmds=count,publications=len(descriptors),command_bytes=command_bytes,source_channel=next(iter(channels)),model_fences=len(t['model_fences'])))
             if names!={'decode','prefill'}:raise ValueError('Both work templates required')
-            if live:
+            if live is not None:
                 if (live.get('format')!='modelos-strata-live-bindings-v1' or live['model']!=m['model'] or
                         not re.fullmatch('[0-9a-f]{40}',live.get('producer_commit','')) or
                         live['source_run']!=m['source_run'] or live['source_pack']!=m['source_pack'] or
@@ -99,7 +99,7 @@ def prepare(config, header):
                 selected=set()
                 for t in live['templates']:
                     name=t['name'];refs=t['references']
-                    if name not in names or name in selected or len(refs)!=48 or {v['layer'] for v in refs}!=set(range(48)):
+                    if name not in names or name in selected or len(refs)!=48 or {v['layer'] for v in refs}!=set(range(48)) or len({v['qmd'] for v in refs})!=48:
                         raise ValueError('Incomplete live48-layer routing bindings')
                     selected.add(name)
                     for v in refs:
@@ -121,6 +121,6 @@ def prepare(config, header):
     finally:
         temporary.unlink(missing_ok=True)
     return dict(directory=str(directory),producer_commit=m['producer_commit'],templates=rows,
-        live_bindings=dict(manifest=str(live_path),producer_commit=live['producer_commit'],residency=live['residency']) if live else None,
+        live_bindings=dict(manifest=str(live_path),producer_commit=live['producer_commit'],residency=live['residency']) if live is not None else None,
         source_run=m['source_run'],source_pack=m['source_pack'],
         boundary='Actual work QMDs/PBs and original native tail descriptors; driver configurations excluded; context/window/overflow bindings, model inputs and execution remain caller obligations')
