@@ -1835,3 +1835,9 @@ live handshake and channel error notifier. Source-pack framework readiness
 allows preparation before its full Step's independent90s deadline (180s);
 recognizes actual loader/joint errors immediately instead of timeout masking.
 Next actual retry remains full graph, no separate backing-only probe.
+
+Diagnostic build retry R3 stopped before CPU/GPU: local variable current
+collided with Linux current macro. Renamed phase_state, then immediate push
+and postpush gates. Unit-joint-progress-r1 PASS88+Rust before that compile.
+R3 compile log /workspaces/core/post-joint-forward-r3.log; no hardware ran.
+Active retry R4 uses same frozen inputs and jobs core-joint-forward-{cpu,gpu}-r2.

@@ -172,8 +172,8 @@ static int strata_joint_forward(struct mos_data_image *data,const void *raw,u64 
  u64 began=role_now_ns(),end=began+90000000000ULL,report=began;u32 served=~0U,state=~0U;
  do{
   rc=mos_strata_instance_poll(&o->instance);
-  u32 current=o->instance.state|(o->instance.graph.state<<8)|(o->instance.graph.window.state<<16);
-  if(current!=state||role_now_ns()>=report){joint_progress(o,began);state=current;report=role_now_ns()+1000000000ULL;}
+  u32 phase_state=o->instance.state|(o->instance.graph.state<<8)|(o->instance.graph.window.state<<16);
+  if(phase_state!=state||role_now_ns()>=report){joint_progress(o,began);state=phase_state;report=role_now_ns()+1000000000ULL;}
   if(o->instance.graph.window.served!=served){served=o->instance.graph.window.served;pr_info("ROLE_STRATA_JOINT_LAYER served=%u seq=%u flag=%u graph=%u cpu=%u\n",served,READ_ONCE(*binding.io.seq),READ_ONCE(*binding.io.flag),o->instance.graph.state,o->instance.graph.window.state);}
   if(!rc){if(role_now_ns()>=end){rc=-ETIMEDOUT;goto failed;}role_pause();}
  }while(!rc);
