@@ -12,6 +12,7 @@
 #include <linux/kernel.h>
 #include <linux/printk.h>
 #include <asm/io.h>
+#include <asm/cacheflush.h>
 #include <linux/vmalloc.h>
 #include <linux/pci.h>
 static DEFINE_SPINLOCK(arena_lock);
@@ -24,7 +25,6 @@ static bool after_boot_snapshot,have_fb;
 static u64 queue_physical;
 static u64 post_boot_high;
 static u64 next_input_high,input_boundary;
-static u8 vram_observation[4096];
 static void *mmio_bases[16];
 static u64 gpu_bar0,gpu_bar0_bytes=64ULL<<20;
 static void __iomem *audit_bar;
@@ -229,30 +229,7 @@ void modelos_m3_snapshot_new_inputs(void)
  for(unsigned i=0;i<8;i++)state[2+i]=readl(bar+0xb83000+4*i);
  state[10]=readl(bar+0xb83028);state[11]=readl(bar+0xb8302c);
  l2_record(29,++input_boundary,state,sizeof(state));
- {
-  u32 saved=readl(bar+0x10fd40);u64 roots[2];
-  writel(0x7e6aa,bar+0x10fd40);readl(bar+0x10fd40);
-  roots[0]=readl(bar+0x701000)|((u64)readl(bar+0x701004)<<32);
-  roots[1]=readl(bar+0x700000)|((u64)readl(bar+0x700004)<<32);
-  writel(saved,bar+0x10fd40);readl(bar+0x10fd40);
-  l2_record(33,input_boundary,roots,sizeof(roots));
- }
- if(input_boundary>=129&&input_boundary<=131){
-  /* Observation only: compare the failing instance/root with native RM.
-   * These VRAM bytes must NEVER become replay stores. Save/restore XAL's
-   * PRAMIN selector; the serialized boot producer has no serving traffic. */
-  u32 saved=readl(bar+0x10fd40);
-  l2_record(31,input_boundary,NULL,0);
-  for(u64 pa=0x7e6a99000ULL;pa<0x7e6aa3000ULL;pa+=4096){
-   writel(pa>>16,bar+0x10fd40);readl(bar+0x10fd40);
-   for(unsigned off=0;off<4096;off+=4)*(u32 *)(vram_observation+off)=readl(bar+0x700000+(pa&65535)+off);
-   l2_record(30,pa,vram_observation,sizeof(vram_observation));
-  }
-  writel(0x7e670,bar+0x10fd40);readl(bar+0x10fd40);
-  for(unsigned off=0;off<4096;off+=4)*(u32 *)(vram_observation+off)=readl(bar+0x705000+off);
-  l2_record(30,0x7e6705000ULL,vram_observation,sizeof(vram_observation));
-  writel(saved,bar+0x10fd40);readl(bar+0x10fd40);
- }
+
 }
 void modelos_m3_snapshot_inputs(void)
 {
