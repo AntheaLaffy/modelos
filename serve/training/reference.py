@@ -95,8 +95,11 @@ def freeze(config, storage):
     target = storage / "training-input"
     target.mkdir()
     (target / "model").mkdir()
-    for name in [*meta["files"], "reference.json"]:
+    for name in meta["files"]:
         os.link(source / name, target / name)
+    # Keep producer metadata intact and retain only named inputs in new manifests.
+    meta["source_manifest"] = str(source / "reference.json")
+    write(target / "reference.json", meta)
     for name in meta["model_files"]:
         os.link(source / "model" / name, target / "model" / name)
     frozen = dict(manifest=str(target / "reference.json"))

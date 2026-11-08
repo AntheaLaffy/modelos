@@ -85,6 +85,7 @@ class FrameworkReview(unittest.TestCase):
             frozen = reference.freeze(config, storage)
             observed = reference.verify(frozen)
             self.assertEqual(observed["settings"], meta["settings"])
+            self.assertIsInstance(json.loads(Path(frozen["manifest"]).read_text())["model_files"], list)
             self.assertTrue(observed["input_observations"]["next_token_labels"])
             reference.write(source / "inputs.json", dict(input_ids=[ids[:-1]], labels=[ids[:-1]]))
 

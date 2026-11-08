@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from tools.paths import paths as roots
 import shutil
 import subprocess
 import uuid
@@ -66,7 +67,7 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
 
     Writable shares must be inside this job. Immutable guest trees are copied
     as trees, including symlink metadata; the host OS remains a frozen runtime
-    prerequisite. Broad /workspaces shares cannot be frozen safely.
+    prerequisite. Broad workspace shares cannot be frozen safely.
     """
     config = dict(config)
     declared, immutable_inputs = set(), set()
@@ -90,7 +91,7 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
         if key in frozen:
             return frozen[key]
         if directory and (
-            path.is_symlink() or path in [Path("/"), Path("/workspaces"), job.parent]
+            path.is_symlink() or path in [Path("/"), roots["workspace"], job.parent]
         ):
             raise ValueError("Supply a compact immutable input bundle, not " + key)
         if not (path.is_dir() if directory else path.is_file()):
