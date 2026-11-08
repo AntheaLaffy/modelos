@@ -57,6 +57,7 @@ pub enum Role {
     QkvFusion,
     HeadGradient,
     FinalNormGradient,
+    MlpDownGradient,
 }
 impl Role {
     pub fn name(self) -> &'static str {
@@ -102,6 +103,7 @@ impl Role {
             Self::QkvFusion => "qkv_norm_rope_store",
             Self::HeadGradient => "head_gradient",
             Self::FinalNormGradient => "final_norm_gradient",
+            Self::MlpDownGradient => "mlp_down_gradient",
         }
     }
 }

@@ -67,3 +67,17 @@ fn final_norm_binds_both_unrounded_sum_inputs_and_actual_head_gradient() {
     }).unwrap();
     assert_eq!(norm.build(|_|Err(Error::Busy)),Err(Error::Busy));
 }
+
+#[test]
+fn mlp_down_binds_actual_norm_gradient_and_current_frozen_weight() {
+    use modelos_gpu_native::loss::MlpDownGradient;
+    let down=MlpDownGradient {upstream:0x21000000,weight:0x32000000,gradient:0x43000000};
+    down.build(|k| {
+        assert_eq!(k.role,Role::MlpDownGradient);
+        assert_eq!((k.grid,k.block,k.shared),([192,1,1],[64,1,1],2048));
+        let values:Vec<u64>=k.parameters.chunks_exact(8)
+            .map(|v|u64::from_le_bytes(v.try_into().unwrap())).collect();
+        assert_eq!(values,[down.upstream,down.weight,down.gradient,0,0]);Ok(())
+    }).unwrap();
+    assert_eq!(down.build(|_|Err(Error::Busy)),Err(Error::Busy));
+}

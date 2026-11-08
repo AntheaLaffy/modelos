@@ -89,3 +89,18 @@ impl FinalNormGradient {
             grid:[64,1,1],block:[256,1,1],shared:32})
     }
 }
+
+/// Frozen last-layer down projection: d_activation = d_hidden * down_weight.
+#[repr(C)]
+pub struct MlpDownGradient {pub upstream:u64,pub weight:u64,pub gradient:u64}
+impl MlpDownGradient {
+    pub const BYTES:u64=64*3072*2;
+    pub fn build(&self,mut sink:impl FnMut(Kernel<'_>)->Result<()>)->Result<()> {
+        let mut parameters=[0u8;40];
+        for (i,address) in [self.upstream,self.weight,self.gradient].iter().enumerate() {
+            parameters[i*8..i*8+8].copy_from_slice(&address.to_le_bytes());
+        }
+        sink(Kernel {role:Role::MlpDownGradient,parameters:&parameters,
+            grid:[192,1,1],block:[64,1,1],shared:2048})
+    }
+}
