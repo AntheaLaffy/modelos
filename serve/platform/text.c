@@ -39,6 +39,7 @@ int mos_owner_text_init(void) {
     return result;
 }
 struct text_call {
+    struct mos_text_model *model;
     const void *in;
     void *out;
     size_t bytes, capacity;
@@ -57,11 +58,12 @@ static void encode(void *p) {
     struct text_call *c = p;
     if (profiling)
         c->entered = role_now_ns();
-    c->result = mos_text_http_prepare(c->in, c->bytes, c->out, c->capacity);
+    c->result = c->model ? mos_text_model_http_prepare(c->model, c->in, c->bytes, c->out, c->capacity)
+                         : mos_text_http_prepare(c->in, c->bytes, c->out, c->capacity);
     if (profiling)
         c->finished = role_now_ns();
 }
-int mos_owner_text_post_open(const void *in, size_t bytes, void *out, size_t capacity) {
+int mos_owner_text_post_open_for(struct mos_text_model *model, const void *in, size_t bytes, void *out, size_t capacity) {
     if (pending)
         return -EBUSY;
     boundary = role_next_boundary();
@@ -74,7 +76,7 @@ int mos_owner_text_post_open(const void *in, size_t bytes, void *out, size_t cap
         if (profiling)
             accounting[4] += role_now_ns() - begin;
     }
-    call = (struct text_call){.in = in, .out = out, .bytes = bytes, .capacity = capacity};
+    call = (struct text_call){.model = model, .in = in, .out = out, .bytes = bytes, .capacity = capacity};
     if (profiling) {
         call.posted = role_now_ns();
     }
@@ -93,7 +95,8 @@ bool mos_owner_text_poll_open(int *result) {
     u64 begin = profiling ? role_now_ns() : 0;
     *result = call.result;
     if (*result >= 0)
-        *result = mos_text_http_adopt(call.out, *result);
+        *result = call.model ? mos_text_model_http_adopt(call.model, call.out, *result)
+                             : mos_text_http_adopt(call.out, *result);
     pending = false;
     if (profiling) {
         accounting[0]++;
@@ -138,3 +141,18 @@ void mos_owner_text_drop(unsigned id) { mos_text_http_drop(id); }
 
 /* Snapshot of the live text role, read by the owner without a mailbox Op. */
 int mos_owner_text_core(void) { return helper_cpu; }
+
+/* The worker keeps its selected Model through the prepare fence and adopt.
+ * Null preserves the compiled default text component's existing ABI. */
+int mos_owner_text_post_open(const void *in, size_t bytes, void *out, size_t capacity) {
+    return mos_owner_text_post_open_for(NULL, in, bytes, out, capacity);
+}
+int mos_owner_text_event_for(struct mos_text_model *model, unsigned id, unsigned op,
+                            unsigned value, void *out, size_t cap) {
+    return model ? mos_text_model_http_event(model, id, op, value, out, cap)
+                 : mos_text_http_event(id, op, value, out, cap);
+}
+void mos_owner_text_drop_for(struct mos_text_model *model, unsigned id) {
+    if (model) mos_text_model_http_drop(model, id);
+    else mos_text_http_drop(id);
+}

@@ -2344,3 +2344,14 @@ clean happened. Keeptheirfix; current source centralmusl andfallback configure.
 R24unit91PASS; R25unit91PASS atregistrycandidate. Bothbuildfailuresretained.
 R26 unit/build/CPU/GPU pipeline evaluatescurrentintegrated fix. Only ifactual
 generateddependencies stillfail shouldanyadditionalcache repairbe considered.
+
+R26 completed: unit91 PASS, build60 and CPU-r19 PASS at96341b75,
+GPU-r22 fullsuite PASS at67603637, host81440768B. First actual public
+engineInstance/reset/privateRequest path executes hello-world prompt2 plus
+2generated tokens:3x48layers/1948QMD, generated[271,9419], text and Model
+retirement PASS. Registry adoption is compiled but this bootdriver doesnot
+call it; HTTP Model2 is still unqualified. Consolidatedmusl rebuild passed.
+
+Owner text worker now carries selected Model through prepare CPUfence and
+adopt; event/drop have Model-scoped wrappers. Null retains existing default
+ABI. Next sharedHTTP scopes Request IDs/engine calls and drives Flash load.
