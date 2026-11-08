@@ -129,11 +129,11 @@ def program_operands(description, role):
             "norm_weight": ("MOS_TRAINING_WEIGHT", description["norm"]["offset"], None),
             "residual_gradient": ("MOS_TRAINING_OUTPUT", 0, None),
         }, "residual_gradient", "POST_NORM"
-    return {
+    return {"attention_output_gradient": ({
         "hidden_gradient": ("MOS_TRAINING_PROGRAM_GRADIENT", 0, "post_norm_gradient"),
         "output_weight": ("MOS_TRAINING_WEIGHT", description["head"]["offset"], None),
         "attention_gradient": ("MOS_TRAINING_OUTPUT", 0, None),
-    }, "attention_gradient", "OUTPUT"
+    }, "attention_gradient", "OUTPUT")}[role]
 
 
 def _program_template(description, role):
@@ -177,11 +177,6 @@ def emit_programs(programs):
         + "".join(declaration for declaration, _ in templates)
         + "static const struct mos_training_program training_programs[]={\n"
         + ",\n".join(initializer for _, initializer in templates) + "};\n")
-
-
-def emit_program_template(description, role="post_norm_gradient"):
-    """Render a single-program Image through the same program-table emitter."""
-    return emit_programs([(role, description)])
 
 
 def prepare_program_catalog(source, catalog, output):
