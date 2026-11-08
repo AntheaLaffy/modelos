@@ -37,6 +37,7 @@ static const void *const instance_api[] __attribute__((used,retain)) = {
     (const void *)mos_strata_window_start,
     (const void *)mos_strata_window_poll,
     (const void *)mos_strata_window_retire,
+    (const void *)mos_strata_tier_slots,
     (const void *)mos_strata_graph_start,
     (const void *)mos_strata_graph_poll,
     (const void *)mos_strata_graph_retire,

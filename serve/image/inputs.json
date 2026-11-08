@@ -25,6 +25,7 @@
     "control_directory": "/workspaces/core/flash-driver-controls-r1"
   },
   "offload_graphs": {
-    "directory": "/workspaces/core/flash-graph-inputs-r2"
+    "directory": "/workspaces/core/flash-graph-inputs-r2",
+    "live_bindings": "/workspaces/core/flash-live-bindings-r1/image.json"
   }
 }
