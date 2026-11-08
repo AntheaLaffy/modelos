@@ -2576,3 +2576,9 @@ kernelsunchanged. TheirhistoricalimplementationremainsinGit, no duplicate
 archivecopy. Unit-image-description-r1 PASS93 after4d8c4dd2 changes.
 R31build/CPU-r23/GPU-r26 pipeline running; includescold_park inexisting
 scene and fullinitial128pair. No hardwareacceptanceclaimyet.
+
+Engineeringerrorreporting: fencedtextprepare/adopt failure nowreturns
+HTTP400 JSONwithstage/status/Instance andlogswhatfailed. Dropsonlyits
+unadmittedModel-localdecoderIDs afterCPUfence, nolongerresetsconnection
+silently. Addsno newrefusal; actualexistingerror getsaresponse. Other
+admission/deviceerrorpaths stillneedgeneralperInstance reporting/recovery.

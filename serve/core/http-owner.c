@@ -634,8 +634,14 @@ static void poll_text(void) {
         }
         int status=finish_body(index,bytes);
         if (status) {
-            pr_info("ROLE_HTTP_TEXT_ERROR instance=%llu status=%d\n",c->instance,status);
-            lose_connection(index);
+            pr_err("MODEL_REQUEST_ERROR stage=text instance=%llu status=%d\n",c->instance,status);
+            /* The encoder/adoption Op is fenced and no engine reservation
+             * exists yet. Return the error instead of resetting the stream. */
+            for(unsigned j=0;j<c->count;j++)mos_owner_text_drop_for(c->text,c->ids[j]);
+            c->count=0;c->read_eof=true;
+            char error[256];
+            scnprintf(error,sizeof(error),"{\"error\":\"request text preparation failed\",\"stage\":\"text\",\"status\":%d,\"instance\":%llu}",status,c->instance);
+            control_response(index,400,error);
         }
     }
 }
