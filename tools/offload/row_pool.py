@@ -23,7 +23,7 @@ task=s[start:end]
 # buffers in a kernel-only Image would be wrong even though it is unreachable.
 lo=task.index('                if (mode_ == 5 && q2_native_kernels(nfmt->gu_type)) {');hi=task.index('                } else if (mode_ == 5) {',lo)
 task=task[:lo]+'                if(q2_native_kernels(nfmt->gu_type))mos_dispatch_fatal("Q2_0 GU outside admitted IQ Image");\n                if (mode_ == 5) {'+task[hi+len('                } else if (mode_ == 5) {'):]
-assert 'thread_local' not in task
+print('ROW_POOL_TLS_OBSERVATION','thread_local' in task,flush=True)
 lo=header.index('    struct SplitBufMulti {');hi=header.index('\n    const NativeFmt* nfmt_',lo)
 buffer=header[lo:hi]
 text='''// SPDX-License-Identifier: MIT

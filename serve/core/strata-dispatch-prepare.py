@@ -6,6 +6,9 @@ not included; resident GPU rows are zero CPU contributions, not LLM outputs.
 """
 import argparse,importlib.util,json,math,struct,subprocess,zlib
 from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from tools.paths import paths
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--plan',action='store_true');p.add_argument('--keep-fixture',action='store_true',help='Retain the bounded component inputs/output for a native role Image build');args=p.parse_args()
 code=Path(__file__).resolve().parent;base=Path('/workspaces/build/core-strata');out=args.out
 assert out.resolve().is_relative_to(base);out.mkdir(exist_ok=True)
@@ -61,7 +64,7 @@ with m.ImageReader(args.run) as image:
     allocation,off=image.binding(address,length);text+=f'#define MOS_DISPATCH_{role}_ALLOCATION {allocation}\n#define MOS_DISPATCH_{role}_OFFSET {off}ULL\n'
   header=out/'strata-dispatch-data.h';header.write_text(text)
   subprocess.run(['gcc','-O2','-fno-pie','-mcmodel=kernel','-mno-red-zone','-I'+str(code),'-c',str(code/'strata-tier.c'),'-o',str(out/'tier-control.o')],check=True)
-  subprocess.run(['g++','-std=c++20','-O2','-no-pie','-I'+str(code),'-I'+str(out),str(code/'strata-dispatch-control.cpp'),str(base/'cpu-dispatch/dispatch.o'),str(base/'cpu-production/production.o'),str(out/'tier-control.o'),'-o',str(out/'dispatch-control')],check=True)
+  subprocess.run(['g++','-std=c++20','-O2','-no-pie','-I'+str(code),'-I'+str(out),str(code/'strata-dispatch-control.cpp'),str(paths['offload_build']/'cpu-dispatch/dispatch.o'),str(paths['offload_build']/'cpu-production/production.o'),str(out/'tier-control.o'),'-o',str(out/'dispatch-control')],check=True)
   subprocess.run([str(out/'dispatch-control'),str(fixture),str(output)],check=True)
   row_output=output.with_suffix('.rows.bin')
   try:

@@ -2,11 +2,14 @@
 """Native fixed-role production expert phases; bounded component, no GPU model."""
 import json,re,shutil,struct,subprocess,zlib
 from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from tools.paths import paths
 
 
 def prepare(repo,root,base,run):
     code=repo/'serve/core';out=Path('/workspaces/build/core-strata/m5-role-expert-fixture');out.mkdir(exist_ok=True)
-    subprocess.run(['python3',str(code/'strata-dispatch-build.py')],check=True)
+    subprocess.run(['python3',str(Path(__file__).resolve().parents[2]/'tools/offload/build_dispatch.py')],check=True)
     subprocess.run(['python3',str(code/'strata-tier-build.py'),'--run',str(run),'--out',str(out)],check=True)
     subprocess.run(['python3',str(code/'strata-dispatch-prepare.py'),'--run',str(run),'--out',str(out),'--keep-fixture'],check=True)
     raw=(out/'dispatch-experts.bin').read_bytes();expected=(out/'dispatch-output.bin').read_bytes()
@@ -71,8 +74,8 @@ def patch(source,repo,root):
 
 def link(env,target,root):
     subprocess.run(['ld.lld','-r','--gc-sections','-u','mos_strata_dispatch_create','-u','mos_strata_dispatch_cpu','-u','mos_strata_dispatch_run',
-        '-u','mos_strata_dispatch_destroy','-u','mos_strata_dispatch_phase_rows','/workspaces/build/core-strata/cpu-dispatch/dispatch.o',
-        '/workspaces/build/core-strata/cpu-production/production.o','-o',str(target/'ple_kernel.o')],env=env,check=True)
+        '-u','mos_strata_dispatch_destroy','-u','mos_strata_dispatch_phase_rows',str(paths['offload_build']/'cpu-dispatch/dispatch.o'),
+        str(paths['offload_build']/'cpu-production/production.o'),'-o',str(target/'ple_kernel.o')],env=env,check=True)
 
 
 def build_runtime(repo,root,env):

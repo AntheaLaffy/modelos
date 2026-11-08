@@ -5,6 +5,9 @@ Reads only the GGUF header and this window's cold rows. No table/model copy.
 """
 import argparse,bisect,importlib.util,io,json,os,struct,subprocess,sys,zlib
 from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from tools.paths import paths
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--full-prompt',action='store_true');p.add_argument('--first-window-rows',type=int,choices=(1,8),default=1);a=p.parse_args()
 code=Path(__file__).resolve().parent;base=Path('/workspaces/build/core-strata');source=Path('/workspaces/modelos/baselines/strata');out=a.out
 assert out.resolve().is_relative_to(base)
@@ -27,7 +30,7 @@ assert count in (1,8) and info[2:5]==[1,0,48]
 contexts=[c for c in image.get('window_contexts',[]) if c['owner']==window['owner'] and c['info'][15]==info[5]]
 history=[-1,-1] if not contexts else [struct.unpack('<q',struct.pack('<Q',x))[0] for x in contexts[0]['info'][1:3]]
 assert info[5]==0 or contexts
-subprocess.run(['g++','-std=c++20','-O2','-no-pie','-I'+str(code),str(code/'strata-ple-control.cpp'),str(base/'cpu-ple/ple.o'),'-o',str(out/'ple-control')],check=True)
+subprocess.run(['g++','-std=c++20','-O2','-no-pie','-I'+str(code),str(code/'strata-ple-control.cpp'),str(paths['offload_build']/'cpu-ple/ple.o'),'-o',str(out/'ple-control')],check=True)
 temporary=[out/n for n in ('ple-input.bin','ple-rows.bin','ple-raw.bin','ple-floats.bin','ple-stage-input.bin','ple-stage-output.bin')]
 try:
  with disk.open('rb',buffering=0) as drive,reader.ImageReader(a.run,window['checkpoint']) as pre:

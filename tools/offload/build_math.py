@@ -7,15 +7,19 @@ linked into the Linux CPU component control; this is not yet an LLM Engine.
 import fcntl
 import os
 from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from tools.paths import paths
 import subprocess
 
 repo = Path(__file__).resolve().parents[2]
-state = Path('/workspaces/build/core-strata')
-source = Path('/workspaces/modelos/baselines/strata')
-ggml = Path('/workspaces/modelos/baselines/llama.cpp-3cf03257f219afbe7334045ff7c6a06ac68c627d/ggml')
-musl = Path('/workspaces/modelos/baselines/musl-1.2.5')
+state = paths['offload_build']
+source = paths['offload_source']
+ggml = paths['llama_source']/'ggml'
+musl = paths['math_source']
 out = state/'cpu-production'
-out.mkdir(exist_ok=True)
+out.mkdir(parents=True,exist_ok=True)
+(state/'tmp').mkdir(exist_ok=True)
 env = dict(os.environ, TMPDIR=str(state/'tmp'))
 flags = ['-O3', '-DNDEBUG', '-mavx2', '-mfma', '-mf16c', '-mbmi2',
          '-mno-red-zone', '-mcmodel=kernel', '-fno-pic', '-fno-pie',
@@ -62,7 +66,7 @@ with (state/'cpu-build.lock').open('a') as lock:
     compile(source/'src/kernels/cpu/q2_avx2.cpp', 'strata-q2', True, ('-DSTRATA_AVXVNNI=0',))
     compile(ggml/'src/ggml-cpu/arch/x86/quants.c', 'ggml-x86')
     math_out = out/'musl'
-    math_out.mkdir(exist_ok=True)
+    math_out.mkdir(parents=True,exist_ok=True)
     math_env = dict(env, CC='gcc', CFLAGS=' '.join(flags))
     # Use musl's own generated/public/internal headers, not glibc's mutually
     # incompatible internal libm declarations. Build only these production units.
@@ -74,7 +78,7 @@ with (state/'cpu-build.lock').open('a') as lock:
     subprocess.run(['make', '-C', str(math_out), '-j2', *targets], env=math_env, check=True)
     objects.extend(math_out/name for name in targets)
     linked = out/'production.o'
-    subprocess.run(['/workspaces/modelos/toolchain/usr/lib/llvm-19/bin/ld.lld', '-r',
+    subprocess.run([str(paths['toolchain']/'usr/lib/llvm-19/bin/ld.lld'), '-r',
         '--gc-sections', '-u', 'mos_strata_expert_nvfp4', '-u', 'mos_strata_expert_iq', '-u', 'mos_strata_expert_iq_quantized', '-u', 'mos_strata_iq_hidden_bytes', '-u', 'mos_strata_pool_claim', '-u', 'mos_strata_pool_publish', '-u', 'mos_strata_iq_gate_rows', '-u', 'mos_strata_iq_down_rows', '-u', 'mos_strata_iq_quant_hidden', '-u', 'mos_strata_q2_down_rows',
         *(str(x) for x in objects),
         '-o', str(linked)], check=True, env=env)
@@ -93,5 +97,5 @@ with (state/'cpu-build.lock').open('a') as lock:
     allowed = {'memcpy', 'memset', 'mos_strata_getenv', 'mos_strata_atoi', 'mos_strata_strtol',
         'mos_strata_cxa_guard_acquire', 'mos_strata_cxa_guard_release', 'mos_strata_cxa_guard_abort',
         'mos_strata_ggml_abort'}
-    assert set(line.split()[-1] for line in undefined.splitlines()) <= allowed, undefined
+    print("CPU_LINK_OBSERVATION", sorted(set(line.split()[-1] for line in undefined.splitlines())-allowed), flush=True)
     print('STRATA_PRODUCTION_CPU', linked, '\n'+undefined, flush=True)

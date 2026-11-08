@@ -6,6 +6,9 @@ recorded PLE inputs, independently matched with the linked production decoder.
 """
 import bisect,importlib.util,json,os,re,struct,subprocess,zlib
 from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from tools.paths import paths
 
 
 def prepare(repo, root, base, run):
@@ -18,9 +21,9 @@ def prepare(repo, root, base, run):
     contexts=[c for c in capture['window_contexts'] if c['owner']==window['owner'] and c['info'][15]==info[5]]
     assert info[5]==0 or len(contexts)==1
     history=[-1,-1] if not contexts else [struct.unpack('<q',struct.pack('<Q',x))[0] for x in contexts[0]['info'][1:3]]
-    subprocess.run(['python3',str(code/'strata-ple-build.py')],check=True)
+    subprocess.run(['python3',str(Path(__file__).resolve().parents[2]/'tools/offload/build_rows.py')],check=True)
     subprocess.run(['g++','-std=c++20','-O2','-no-pie','-I'+str(code),str(code/'strata-ple-control.cpp'),
-                    str(build/'cpu-ple/ple.o'),'-o',str(root/'ple-control')],check=True)
+                    str(paths['offload_build']/'cpu-ple/ple.o'),'-o',str(root/'ple-control')],check=True)
     with reader.ImageReader(run,window['checkpoint']) as image:
         expected=image.cpu(info[15],2560*4);tokens=image.cpu(info[16],4)
         (root/'ple-input.bin').write_bytes(struct.pack('<2i',*history)+tokens)

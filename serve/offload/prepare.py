@@ -8,6 +8,9 @@ mailbox execution with these retained Linux-object output bytes at boot.
 
 import json
 from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from tools.paths import paths
 import shutil
 import struct
 import subprocess
@@ -148,13 +151,13 @@ def prepare(repo, output, source_catalog=None):
     for name in ("strata-tier-data.h", "strata-dispatch-data.h"):
         shutil.copyfile(source / name, output / name)
     subprocess.run(
-        ["python3", str(repo / "serve/core/strata-dispatch-build.py")], check=True
+        ["python3", str(repo / "tools/offload/build_dispatch.py")], check=True
     )
     subprocess.run(
-        ["python3", str(repo / "serve/core/strata-ple-build.py")], check=True
+        ["python3", str(repo / "tools/offload/build_rows.py")], check=True
     )
     objects = [
-        Path("/workspaces/build/core-strata") / path
+        paths["offload_build"] / path
         for path in (
             "cpu-dispatch/dispatch.o",
             "cpu-production/production.o",

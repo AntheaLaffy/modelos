@@ -7,6 +7,9 @@ live RM mappings and the Image's captured activation, not generated inputs.
 """
 import argparse,json,math,mmap,os,struct,subprocess,sys,zlib
 from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from tools.paths import paths
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--out',type=Path,required=True);a=p.parse_args()
 base=Path('/workspaces/build/core-strata');code=Path(__file__).resolve().parent
 assert a.run.resolve().is_relative_to(base/'runs') and a.out.resolve().is_relative_to(base)
@@ -78,7 +81,7 @@ try:
  text+='static const struct mos_strata_expert_format mos_probe_formats[]={'+','.join('{'+','.join(map(str,c['format']))+'}' for c in cases)+'};\n'
  text+='static const mos_u32 mos_probe_input[]={'+','.join(hex(x) for x in struct.unpack('<20480I',activation))+'};\n'
  (control/'cpu-probe-data.h').write_text(text)
- subprocess.run(['g++','-std=c++20','-O2','-no-pie','-I'+str(code),'-I'+str(control),str(code/'strata-cpu-control.cpp'),str(base/'cpu-production/production.o'),'-o',str(control/'control')],check=True)
+ subprocess.run(['g++','-std=c++20','-O2','-no-pie','-I'+str(code),'-I'+str(control),str(code/'strata-cpu-control.cpp'),str(paths['offload_build']/'cpu-production/production.o'),'-o',str(control/'control')],check=True)
  temporary=control/'expert.bin';output=control/'output.bin'
  try:
   for ci,c in enumerate(cases):
