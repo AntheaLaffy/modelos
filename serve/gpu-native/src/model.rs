@@ -152,13 +152,16 @@ pub struct LoraTape {
     pub bytes: u64,
     /// Optional separate Tensor: final norm pair, then last post-norm pair, BF16.
     pub final_inputs: u64,
+    /// Raw packed QKV bytes saved per layer, after adapters and before norm/RoPE.
+    pub qkv_layer_bytes: u64,
 }
 impl LoraTape {
     pub const LAYER_BYTES: u64 = 163840;
     pub const BYTES: u64 = 28 * Self::LAYER_BYTES;
     fn validate(&self, lora: &Lora) -> Result<()> {
+        let required = Self::BYTES.checked_add(self.qkv_layer_bytes.checked_mul(lora.layers.len() as u64).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?;
         let end = self.address.checked_add(self.bytes).ok_or(Error::Bounds)?;
-        if self.address == 0 || self.address & 15 != 0 || self.bytes != Self::BYTES || end > 1 << 57 {
+        if self.address == 0 || self.address & 15 != 0 || self.bytes < required || end > 1 << 57 {
             return Err(Error::Bounds);
         }
         let overlaps = |a: u64, n: u64| self.address < a + n && a < end;
@@ -768,6 +771,12 @@ impl Forward {
             )?;
             if let Some(lora) = adapters {
                 lora.emit_layer(i, f, tape, &mut sink)?;
+            }
+            if let Some(tape) = tape.filter(|t| t.qkv_layer_bytes != 0) {
+                let bytes = u32::try_from(tape.qkv_layer_bytes).map_err(|_| Error::Bounds)?;
+                sink(Op::Copy { source: f.qkv,
+                    destination: tape.address + LoraTape::BYTES + i as u64 * tape.qkv_layer_bytes,
+                    bytes })?;
             }
             // One source launch retains norm BF16 rounding and the original
             // rotary table, and writes this round's owned K/V slots directly.

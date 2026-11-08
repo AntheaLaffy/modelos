@@ -273,6 +273,14 @@ def emit(directory, output, forward=None):
                         width=(q_heads+2*kv_heads)*head_dim, bytes=rows*(q_heads+2*kv_heads)*head_dim*2),
                    dict(name="attention", source="MOS_TRAINING_FORWARD_ATTENTION", rows=rows,
                         width=q_heads*head_dim, bytes=rows*q_heads*head_dim*2)])
+        packed_bytes=rows*(q_heads+2*kv_heads)*head_dim*2
+        layer=geometry["num_hidden_layers"]-1
+        padded_rank=next(record["padded_shape"][0] for record in records if record["matrix"]=="a")
+        layer_bytes=rows*(geometry["hidden_size"]+2*padded_rank)*2
+        probe["attention_inputs"]["qkv_layer_bytes"]=packed_bytes
+        probe["attention_inputs"]["views"].append(dict(name="raw_qkv",source="MOS_TRAINING_TAPE",
+            rows=rows,width=(q_heads+2*kv_heads)*head_dim,bytes=packed_bytes,
+            offset=geometry["num_hidden_layers"]*layer_bytes+layer*packed_bytes))
     header.write_text(f"#define MOS_TRAINING_PARAMETERS {len(records)}U\n"
         "extern const u8 mos_training_initial_weights[], mos_training_initial_weights_end[];\n"
         "static const struct mos_training_initial_parameter training_initial_parameters[]={\n"
@@ -297,9 +305,10 @@ def emit(directory, output, forward=None):
         views = probe["attention_inputs"]["views"]
         with header.open("a") as stream:
             stream.write(f"#define MOS_TRAINING_VIEWS {len(views)}U\n"
+                f"#define MOS_TRAINING_QKV_LAYER_BYTES {probe['attention_inputs']['qkv_layer_bytes']}ULL\n"
                 "static const struct mos_training_view training_views[]={\n"
-                + "".join('{"%s",%s,%d,%d,%dULL},\n' %
-                    (view["name"], view["source"], view["rows"], view["width"], view["bytes"]) for view in views)
+                + "".join('{"%s",%s,%d,%d,%dULL,%dULL},\n' %
+                    (view["name"], view["source"], view["rows"], view["width"], view["bytes"], view.get("offset",0)) for view in views)
                 + "};\n")
     assembly = output / "training-state.S"
     assembly.write_text('.section .rodata.mos_training,"a",@progbits\n.balign 4096\n'

@@ -70,6 +70,7 @@ struct source_image {
     u32 training_derivative_count;
     const struct mos_training_view *training_views;
     u32 training_view_count;
+    u64 training_qkv_layer_bytes;
     const struct mos_training_initial_parameter *training_parameters;
     u32 training_parameter_count;
     const u32 *training_forward_ids;
@@ -108,6 +109,7 @@ static const struct source_image source_default_image={
 #endif
 #if MOS_TRAINING_VIEWS
     .training_views=training_views,.training_view_count=MOS_TRAINING_VIEWS,
+    .training_qkv_layer_bytes=MOS_TRAINING_QKV_LAYER_BYTES,
 #endif
 #ifdef MOS_CAPTURED_KV_SLOTS
     .captured_kv=true,
@@ -264,6 +266,9 @@ static int source_loss_programs(const struct source_image *input) {
         input->training_forward_labels && source_lora_programs(input)==1?1:-EINVAL;
 }
 static_assert(MOS_NATIVE_LOSS_PARTIAL_ROLE==33 && MOS_NATIVE_LOSS_GRADIENT_ROLE==35,"loss role ABI");
+static u64 source_training_tape_bytes(const struct source_instance *model) {
+    return MOS_TRAINING_TAPE_BYTES+ARRAY_SIZE(model->lora.layers)*model->input->training_qkv_layer_bytes;
+}
 static u64 source_training_receipt_bytes(const struct source_instance *model) {
     if(model->input->training_derivative_count || model->input->training_view_count) {
         u64 bytes=MOS_TRAINING_GATE_UP_RECEIPT_BYTES;
@@ -831,7 +836,7 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
         }
         rc=source_va_add(&total,409600);if(rc)return rc;
         rc=source_va_add(&total,source_training_receipt_bytes(model));if(rc)return rc;
-        rc=source_va_add(&total,MOS_TRAINING_TAPE_BYTES);if(rc)return rc;
+        rc=source_va_add(&total,source_training_tape_bytes(model));if(rc)return rc;
         for(unsigned i=0;i<model->input->training_derivative_count;i++) {
             rc=source_va_add(&total,model->input->training_derivatives[i].output_bytes);if(rc)return rc;
             if(model->input->training_derivatives[i].workspace_bytes) {
@@ -916,7 +921,7 @@ static int source_training_bind(struct source_instance *model) {
         }
         rc=source_alloc(model,&model->training_scratch,1,0,409600);if(rc)return rc;
         rc=source_alloc(model,&model->training_readback,0,0,source_training_receipt_bytes(model));if(rc)return rc;
-        rc=source_alloc(model,&model->training_tape,1,0,MOS_TRAINING_TAPE_BYTES);if(rc)return rc;
+        rc=source_alloc(model,&model->training_tape,1,0,source_training_tape_bytes(model));if(rc)return rc;
         if(model->training_loss_programs) {
             rc=source_alloc(model,&model->training_gradient,1,3,MOS_TRAINING_LOGITS_BYTES);if(rc)return rc;
             rc=source_alloc(model,&model->training_loss_workspace,1,0,8192);if(rc)return rc;
@@ -947,7 +952,7 @@ static int source_training_bind(struct source_instance *model) {
                 rc=source_alloc(model,&model->training_workspaces[i],1,0,in->training_derivatives[i].workspace_bytes);if(rc)return rc;
             }
         }
-        model->tape=(struct mos_native_lora_tape){model->training_tape.va,MOS_TRAINING_TAPE_BYTES,model->training_norm_inputs.va};
+        model->tape=(struct mos_native_lora_tape){model->training_tape.va,source_training_tape_bytes(model),model->training_norm_inputs.va,in->training_qkv_layer_bytes};
         model->lora.partial=model->training_scratch.va;
         model->lora.z=model->lora.partial+131072;model->lora.delta=model->lora.z+16384;
     }
@@ -1371,13 +1376,17 @@ static int source_training_probe(struct source_instance *model) {
     for(unsigned i=0;i<model->input->training_view_count;i++) {
         const struct mos_training_view *view=&model->input->training_views[i];
         u64 address;
+        struct source_object *object=&model->scratch;
         switch(view->source) {
         case MOS_TRAINING_FORWARD_QKV:address=model->forward.qkv;break;
         case MOS_TRAINING_FORWARD_ATTENTION:address=model->forward.attention;break;
+        case MOS_TRAINING_TAPE:object=&model->training_tape;address=object->va;break;
         default:return -EINVAL;
         }
-        if(!model->scratch.mapped || address<model->scratch.va || address-model->scratch.va>model->scratch.bytes ||
-           view->bytes>model->scratch.bytes-(address-model->scratch.va))return -EINVAL;
+        if(!object->mapped || address<object->va || address-object->va>object->bytes ||
+           view->offset>object->bytes-(address-object->va) ||
+           view->bytes>object->bytes-(address-object->va)-view->offset)return -EINVAL;
+        address+=view->offset;
         rc=source_copy_sync(model,address,model->training_readback.va+derivative_offset,view->bytes);if(rc)return rc;
         derivative_offset+=view->bytes;
     }
