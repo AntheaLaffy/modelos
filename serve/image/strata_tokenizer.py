@@ -107,7 +107,7 @@ def tokenizer(metadata):
     # normalization or prefix-space insertion is added by the adapter.
     pattern = r"(?:'[sS]|'[tT]|'[rR][eE]|'[vV][eE]|'[mM]|'[lL][lL]|'[dD])|[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+|\p{N}| ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+"
     result.pre_tokenizer = pre_tokenizers.Sequence([
-        pre_tokenizers.Split(Regex(pattern), behavior='Isolated'),
+        pre_tokenizers.Split(Regex(pattern), behavior='isolated'),
         pre_tokenizers.ByteLevel(add_prefix_space=False, use_regex=False)])
     result.decoder = decoders.ByteLevel()
     for kind in (3, 4):
