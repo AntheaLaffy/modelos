@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import statistics
 import subprocess
+import time
 
 from serve.eval.counters import decode
 from tools.paths import paths
@@ -109,6 +110,9 @@ def main():
                 [(s, 1) for s in ('64/1', '512/1', '1024/1')] + [('2048/128', b) for b in (1, 16)])
             config['closed_shapes'] = [r for r in shapes if selected(r[0], r[1], args.shapes)]
             config['open_shapes'] = []
+            if 'component_shapes' in config:
+                config['component_shapes'] = [r for r in config['component_shapes']
+                                              if selected(r[0], r[1], args.shapes)]
         configs[side] = config
     report = dict(inputs=args.compare, diagnostic=True, rows=[], build=None,
                   boundary='Complete text HTTP/SSE request latency; expected output counts; mismatch report-only; retain each sample and path. Counters overlap, not an additive partition.')
@@ -126,7 +130,7 @@ def main():
         for side, config in configs.items():
             path = args.output / f'{side}-config.json'
             path.write_text(json.dumps(config, indent=2) + '\n')
-            job = args.output / side
+            job = paths['jobs'] / f'perf-pair-{time.time_ns()}-{side}'
             command = [str(ROOT / 'modelos'), 'test', 'perf', '--build', str(build),
                        '--config', str(path), '--output', str(job), '--wait']
             with (args.output / f'{side}.log').open('w') as log:
