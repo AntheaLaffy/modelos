@@ -73,6 +73,19 @@ pub unsafe extern "C" fn mos_role_memory_free_bytes() -> u64 {
 pub unsafe extern "C" fn mos_role_memory_free_vram_bytes() -> u64 {
     memory().stats(Tier::Vram).free_bytes
 }
+/// Sort owner metadata without allocation or a dependency on Linux services.
+/// # Safety
+/// `items` owns `count` aligned words exclusively. The callback and context
+/// remain valid and must not mutate these words while comparison runs.
+#[no_mangle]
+pub unsafe extern "C" fn mos_role_sort_u32(items:*mut u32,count:u32,
+    compare:unsafe extern "C" fn(u32,u32,*const core::ffi::c_void)->i32,
+    context:*const core::ffi::c_void)->i32 {
+    if count==0 {return 0;}
+    if items.is_null()||(items as usize)&3!=0 {return -22;}
+    let values=core::slice::from_raw_parts_mut(items,count as usize);
+    values.sort_unstable_by(|a,b| compare(*a,*b,context).cmp(&0));0
+}
 /// Largest admitted physical extent available to an object. Serialized owner.
 #[no_mangle]
 pub unsafe extern "C" fn mos_role_memory_largest_ram_bytes(alignment: u64) -> u64 {

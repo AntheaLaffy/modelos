@@ -3,7 +3,6 @@
  * Object and retired after its graph/CPU fences. Device execution backing is
  * shared scratch, retained for later native contexts until device shutdown. */
 #include "instance.h"
-#include <linux/sort.h>
 #include "model.h"
 #include "../core/core.h"
 #include "../cpu-text/bridge.h"
@@ -74,12 +73,12 @@ static int joint_object_retire(struct joint_object *o) {
 /* Activation posts one map at a time. The pool is bounded by the actual
  * admitted physical VRAM and this Image's complete bank, never its VA
  * cache span. A zero-slot pool simply has no placement work. */
-static int expert_rank_compare(const void *a,const void *b,const void *opaque) {
+static int expert_rank_compare(u32 x,u32 y,const void *opaque) {
  const struct mos_strata_tier_image *image=opaque;
- u32 x=*(const u32 *)a-1,y=*(const u32 *)b-1;
+ x--;y--;
  int sx=image->initial[x].slot,sy=image->initial[y].slot;
  u32 rx=sx<0?~0U:(u32)sx,ry=sy<0?~0U:(u32)sy;
- return rx==ry?cmp_int(x,y):cmp_int(rx,ry);
+ return rx==ry?(x>y)-(x<y):(rx>ry)-(rx<ry);
 }
 static int expert_pool_start(struct joint_owner *o) {
  const struct mos_strata_tier_image *image=o->instance.binding.image;
@@ -93,7 +92,7 @@ static int expert_pool_start(struct joint_owner *o) {
   * Unranked keys follow it; every count and blob size comes from this Image. */
  ranked=ARRAY_SIZE(o->residency);
  for(u32 key=0;key<ranked;key++)o->expert_profile[key]=key+1;
- sort_r(o->expert_profile,ranked,sizeof(*o->expert_profile),expert_rank_compare,NULL,image);
+ int order=mos_role_sort_u32(o->expert_profile,ranked,expert_rank_compare,image);if(order)return order;
  u64 budget=min_t(u64,bank,(mos_role_memory_largest_vram_bytes(2ULL<<20)&~((2ULL<<20)-1)));
  struct joint_object *pool=&o->expert_pool;
  for(u32 n=0;n<ranked;n++) {
@@ -601,6 +600,8 @@ static int joint_bind_poll(struct joint_owner *o) {
  case 15:
   rc=mos_expert_input_poll(&o->warm_input);if(rc!=1){if(rc<0)goto failed;return 0;}
   JOINT_CHECK(mos_expert_input_retire(&o->warm_input));
+  o->instance.experts.loads++;
+  o->instance.experts.source_bytes+=o->layers[o->expert_layers[o->warm_cursor]].format->blob_bytes;
   {u64 bytes=o->layers[o->expert_layers[o->warm_cursor]].format->blob_bytes;
    memset((u8 *)o->expert_stage.cpu+bytes,0,ALIGN(bytes,4096)-bytes);}
   o->load_phase=16;return 0;

@@ -48,6 +48,7 @@ int mos_role_gpu_move_copy(u64 ticket, u64 *source, u64 *destination, u64 *bytes
 int mos_role_gpu_move_commit(u64 ticket);
 u64 mos_role_object_stats(u64 bytes[15]);
 /* Free backing in the actual admitted physical pools, not a BAR/VA span. */
+int mos_role_sort_u32(u32 *items,u32 count,int (*compare)(u32,u32,const void *),const void *context);
 u64 mos_role_memory_free_bytes(void);
 u64 mos_role_memory_free_vram_bytes(void);
 u64 mos_role_memory_largest_ram_bytes(u64 alignment);
