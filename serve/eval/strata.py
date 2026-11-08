@@ -55,7 +55,7 @@ def execute(job, config):
             shutil.copy2(path, references / name)
     command = [
         str(paths["workspace"] / PYTHON), "/out/bench.py",
-        "--source", str(paths["offload_source"]),
+        "--source", str(paths["guest_offload_source"]),
         "--engine", str(paths["guest_state"] / "image/opt/strata/components/engine" / ENGINE / "strata"),
         "--out", "/out",
         "--model-config", str(paths["guest_model_config"]), "--mode", "http-quality" if quality else "http",

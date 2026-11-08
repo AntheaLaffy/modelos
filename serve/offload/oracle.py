@@ -143,7 +143,7 @@ def execute(job, config):
         str(paths["workspace"] / PYTHON),
         "/out/bench.py",
         "--source",
-        str(paths["offload_source"]),
+        str(paths["guest_offload_source"]),
         "--engine",
         str(paths["guest_state"] / "image/opt/strata/components/engine" / ENGINE / "strata"),
         "--out",
