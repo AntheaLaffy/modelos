@@ -570,7 +570,8 @@ FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  out[2]=out[2]*o->instance.binding.entry_count;
 #if defined(MOS_MODEL_DESCRIPTION)
  out[2]+=strata_model_description.context*sizeof(mos_u32);
-#endifreturn 0;
+#endif
+ return 0;
 }
 FLASH_API struct mos_text_model *mos_strata_model_text(void *model) {
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES

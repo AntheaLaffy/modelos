@@ -2587,3 +2587,9 @@ Deleteduncalled joint_progress device/QMDdebugsnapshot helper fromprovider;
 oldGPUcontextinvestigationisanswered. No launch/Modelcountersemanticschanged.
 Remainingper-QMDdebugwrites andbootprobe stillneedremoval/separation after
 currentfullHTTPqualification; do not mistake themforproductionModellogic.
+
+R31 buildfailedbeforeCPU/GPU: ImageRequest-memory migration concatenated
+#endifreturn0 inprovider. Correctedpreprocessornewline. Unit93passedbut
+didnotcompilethisImageTU; noCPU-r23/GPU-r26 submitted. Recordedfailure
+/workspaces/core/post-joint-forward-r31.log. R32willrebuildsamecore/build
+andrunCPU-r24/GPU-r27 withactual128pair+coldpark, notclaimR31hardware.
