@@ -10,7 +10,7 @@ static int busy,post_error,poll_error,cpu_error,borrowed,tail_delay,early_tail;
 static int (*cpu_task)(void *,mos_u32);
 static void *cpu_context;
 static mos_u64 cpu_ticket;
-static struct mos_strata_graph_submission submissions[2];
+static struct mos_strata_graph_submission submissions[3];
 static mos_u32 model_tail;
 static mos_u64 model_tail64;
 static struct mos_strata_graph_fence fences[2];
@@ -63,6 +63,20 @@ static struct mos_strata_graph_binding binding(void)
   .input=&data,.ids=&ids,.output=&data,.layers=48,.rows=1,.owner=&data,
   .bind=bind,.inputs_post=inputs,.inputs_poll=ready,.inputs_put=put}};
 }
+static unsigned prepare_calls[3],commit_calls;
+static int phase_error;
+static mos_u64 commit_ticket;
+static int commit_stage(void *p,mos_u32 child)
+{assert(p&&child==0&&puts==48&&model_tail==9);commit_calls++;return 0;}
+static int prepare_publication(void *p,mos_u32 cursor)
+{
+ assert(p&&cursor<3);prepare_calls[cursor]++;
+ if(cursor<2)return 1;
+ if(phase_error)return phase_error;
+ if(model_tail!=9||puts!=48)return 0;
+ if(!commit_ticket){assert(!mos_offload_coordinator_post(commit_stage,p,&commit_ticket));return 0;}
+ int rc=mos_offload_coordinator_poll(commit_ticket);if(rc==1){commit_ticket=0;return 1;}return rc;
+}
 int main(void)
 {
  reset();struct mos_strata_graph g={0};struct mos_strata_graph_binding b=binding();
@@ -110,5 +124,32 @@ int main(void)
   if(!scenario){assert(rc==-22&&!pending&&!g.window_live);assert(!mos_strata_graph_retire(&g));}
   else {assert(rc==-117&&pending&&g.state==MOS_GRAPH_QUARANTINED);assert(mos_strata_graph_retire(&g)==-16);}
  }
+ /* Prefill's second work publication must await the independent model
+  * release, all48 CPU windows and the actual CPU commit staging fence. */
+ reset();g=(struct mos_strata_graph){0};b=binding();b.count=3;
+ submissions[2]=submissions[1];submissions[2].push=12288;
+ static mos_u32 third_tail;submissions[2].release=&third_tail;
+ b.publication_prepare=prepare_publication;b.publication_owner=&g;
+ memset(prepare_calls,0,sizeof(prepare_calls));commit_calls=0;commit_ticket=0;phase_error=0;
+ early_tail=1;assert(!mos_strata_graph_start(&g,&b));busy=-11;
+ assert(!mos_strata_graph_poll(&g)&&prepare_calls[0]==1&&posts==0);
+ busy=-16;assert(!mos_strata_graph_poll(&g)&&prepare_calls[0]==1&&posts==0);
+ for(unsigned i=0;i<2000&&!g.cpu_complete;i++)assert(!mos_strata_graph_poll(&g));
+ assert(g.cpu_complete&&g.cursor==2&&posts==2&&!commit_calls&&!cpu_ticket);
+ for(unsigned i=0;i<5;i++)assert(!mos_strata_graph_poll(&g));
+ assert(posts==2&&prepare_calls[0]==1&&prepare_calls[1]==1&&!commit_calls);
+ model_tail=9;assert(!mos_strata_graph_poll(&g)&&commit_ticket&&posts==2);
+ busy=-11;assert(!mos_strata_graph_poll(&g)&&commit_calls==1&&posts==2);
+ unsigned calls=prepare_calls[2];busy=-16;
+ assert(!mos_strata_graph_poll(&g)&&prepare_calls[2]==calls&&commit_calls==1&&posts==2);
+ model_tail64=11;rc=0;for(unsigned i=0;i<50&&!rc;i++)rc=mos_strata_graph_poll(&g);
+ assert(rc==1&&posts==3&&commit_calls==1&&!commit_ticket&&!cpu_ticket);
+ assert(!mos_strata_graph_retire(&g));
+ /* A staging failure after work starts retains every graph operand. */
+ reset();g=(struct mos_strata_graph){0};early_tail=1;phase_error=-5;
+ assert(!mos_strata_graph_start(&g,&b));rc=0;
+ for(unsigned i=0;i<2000&&!rc;i++)rc=mos_strata_graph_poll(&g);
+ assert(rc==-117&&g.cursor==2&&posts==2&&g.state==MOS_GRAPH_QUARANTINED);
+ assert(mos_strata_graph_retire(&g)==-16);
  return 0;
 }

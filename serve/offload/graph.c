@@ -64,6 +64,13 @@ GRAPH_API int mos_strata_graph_poll(struct mos_strata_graph *g)
  }
  const struct mos_strata_graph_submission *s=g->binding.submissions+g->cursor;
  if(g->state==MOS_GRAPH_POST){
+  if(!g->publication_ready&&g->binding.publication_prepare){
+   int rc=g->binding.publication_prepare(g->binding.publication_owner,g->cursor);
+   if(rc<0)return graph_fail(g,rc);
+   if(!rc)return 0;
+   if(rc!=1)return graph_fail(g,-22);
+   g->publication_ready=1;
+  }
   if(s->work&&!g->window_live)g->window_live=1;
   g->ticket=0;int rc=mos_native_post(s->channel,s->push,s->words,s->release,s->value,&g->ticket);
   if((rc==-11||rc==-16)&&!g->ticket)return 0;
@@ -74,7 +81,7 @@ GRAPH_API int mos_strata_graph_poll(struct mos_strata_graph *g)
  int rc=mos_native_poll(s->channel,g->ticket);
  if(!rc)return 0;
  if(rc!=1){g->gpu_error=rc;return graph_fail(g,rc);}
- g->ticket=0;g->cursor++;g->state=MOS_GRAPH_POST;return 0;
+ g->ticket=0;g->cursor++;g->publication_ready=0;g->state=MOS_GRAPH_POST;return 0;
 }
 GRAPH_API int mos_strata_graph_retire(struct mos_strata_graph *g)
 {

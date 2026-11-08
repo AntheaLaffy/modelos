@@ -26,6 +26,13 @@ struct mos_strata_graph_binding {
  const struct mos_strata_graph_fence *fences;
  mos_u32 fence_count;
  struct mos_strata_window_binding cpu;
+ /* Owner progress before EACH publication:0 pending,1 ready,<0 failure.
+  * A provider may join the preceding MODEL fence and all CPU windows, then
+  * post/poll its actual CPU commit staging before the next work publication.
+  * A ready result is retained across native-port backpressure. No callback
+  * may block or mutate an in-flight source; ambiguous ownership returns-117.
+  * Native FIFO tails alone never authorize dependent model work. */
+ int (*publication_prepare)(void *,mos_u32);void *publication_owner;
 };
 enum mos_strata_graph_state {MOS_GRAPH_IDLE,MOS_GRAPH_POST,MOS_GRAPH_POLL,
  MOS_GRAPH_COMPLETE,MOS_GRAPH_FAILED,MOS_GRAPH_QUARANTINED};
@@ -34,7 +41,7 @@ struct mos_strata_graph {
  struct mos_strata_graph_binding binding;
  struct mos_strata_window window;
  mos_u64 ticket;
- mos_u32 cursor,window_live,cpu_complete,fence_cursor;
+ mos_u32 cursor,window_live,cpu_complete,fence_cursor,publication_ready;
  enum mos_strata_graph_state state;
  int result,cpu_error,gpu_error;
 };
