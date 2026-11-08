@@ -72,5 +72,27 @@ int main(void)
  assert(mos_strata_graph_push(source,3,va,inline_push,sizeof(inline_push),push_out,sizeof(push_out))==-22);
  unchanged(push_out,sizeof(push_out));
  assert(mos_strata_graph_push(source,3,va,push,sizeof(push),push,sizeof(push))==-22);
+ /* A four-word native tail is rebound independently of all model releases. */
+ mos_u32 publication[104];memcpy(publication,inline_push,sizeof(inline_push));
+ publication[99]=0x200426c0;publication[100]=2;publication[101]=0x0600fff0;
+ publication[102]=233;publication[103]=0;
+ assert(!mos_strata_graph_tail(publication,sizeof(publication),0x20600fff0ULL,233,0x4200800000ULL,push_out,sizeof(push_out)));
+ assert(!memcmp(publication,push_out,400));assert(word(push_out+400)==0x42&&word(push_out+404)==0x800000);
+ assert(!memcmp((unsigned char *)publication+408,push_out+408,8));
+ for(unsigned scenario=0;scenario<8;scenario++) {
+  memset(push_out,0xa5,sizeof(push_out));mos_u32 saved=publication[103];
+  mos_u64 target=0x4200800000ULL,old=0x20600fff0ULL;unsigned capacity=sizeof(push_out),value=233;
+  if(scenario==0)publication[103]=4; /* flush disabled */
+  if(scenario==1)publication[103]=1U<<28; /* one word, not four */
+  if(scenario==2)publication[103]=8; /* reduction, not a plain release */
+  if(scenario==3)old+=16;
+  if(scenario==4)value++;
+  if(scenario==5)target++;
+  if(scenario==6)target=1ULL<<57;
+  if(scenario==7)capacity=sizeof(publication)-1;
+  assert(mos_strata_graph_tail(publication,sizeof(publication),old,value,target,push_out,capacity)==(scenario==7?-28:-22));
+  unchanged(push_out,sizeof(push_out));publication[103]=saved;
+ }
+ assert(mos_strata_graph_tail(publication,sizeof(publication),0x20600fff0ULL,233,0x4200800000ULL,publication,sizeof(publication))==-22);
  return 0;
 }

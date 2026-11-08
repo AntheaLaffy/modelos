@@ -118,7 +118,7 @@ RELOC_API int mos_strata_graph_tail(const void *input,mos_u32 bytes,
  mos_u32 hi=reloc_read32(tail+4),lo=reloc_read32(tail+8),flags=reloc_read32(tail+16);
  if(reloc_read32(tail)!=0x200426c0U || (hi&~0x1ffffffU) ||
     (((mos_u64)hi<<32)|lo)!=source || reloc_read32(tail+12)!=value ||
-    (flags&11U))return -22;
+    flags)return -22;
  memcpy(output,input,bytes);
  unsigned char *to=(unsigned char *)output+bytes-20;
  reloc_write32(to+4,target>>32);reloc_write32(to+8,target);
