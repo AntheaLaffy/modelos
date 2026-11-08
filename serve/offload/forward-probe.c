@@ -4,6 +4,7 @@
  * shared scratch, retained for later native contexts until device shutdown. */
 #include "instance.h"
 #include "../cpu-text/bridge.h"
+void get_random_bytes(void *,size_t);
 struct joint_object {struct mos_object_id id;u64 bytes,va,lease,map;u32 tier;void *cpu;};
 static struct {struct joint_object local,valid,headers,samplers;bool ready;} joint_device;
 struct joint_owner {
