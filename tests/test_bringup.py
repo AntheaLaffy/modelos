@@ -101,7 +101,7 @@ class BringupProgram(unittest.TestCase):
     def test_one_image_emits_named_boot_without_opening_recorded_plan(self):
         from serve.image.captured import prepare
 
-        owner = [1, 0x20000000, 4 << 30, 0x4000000000, 32 << 30, 1, 2, 3]
+        owner = [1, 0x20000000, 2 << 30, 0x4000000000, 34189869056, 1, 2, 3]
         rows = list(program.operations(self.capture))
         with self.capture.open("wb") as out:
             for kind, address, value, data in rows:

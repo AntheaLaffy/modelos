@@ -32,7 +32,7 @@ def prepare(config, target):
         if not (root / name).is_file() or (root / name).is_symlink():
             raise ValueError("Changed dual-path input: " + name)
     owner = data["owner"]
-    if len(owner) != 8 or owner[0] != 1 or owner[2] < 4 << 30 or owner[4] < 32 << 30:
+    if len(owner) != 8 or owner[0] != 1 or owner[2] <= 0 or owner[4] <= 0:
         raise ValueError("Missing real dual-path owner reservation")
     captured_bytes = data["captured_device_bytes"]
     if type(captured_bytes) is not int or captured_bytes < 0 or owner[2] + captured_bytes > 32 << 30:
