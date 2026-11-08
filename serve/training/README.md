@@ -26,15 +26,18 @@ name an earlier program's Gradient, and all outputs use common readback and
 MMU retirement. This reuses the post-norm launch descriptor rather than adding
 a per-operation native parameter builder.
 
-`output-prepare-validation-r2` first builds/tests that path and exports stock
-CUDA on its actual native gradient. `native-output-validation-r2` then appends
-the compiled output derivative to the Image and runs build/CPU/GPU suites.
-They are sequential, with at most one GPU job from this lane. Both remain
-pending. Retry1 failed in build preparation when a queued worker saw the
-single-program emitter's changed return type; no CPU/GPU execution came from
-that attempt. The emitter now renders single and multiple programs through
-the same table implementation. An intermediate role-table length declaration
-was also corrected; unit97 then passed.
+Stock output projection preparation retry2 completes build79/CPU/GPU and
+exports one complete64x1024 by1024x2048 derivative on the actual native
+post-norm Gradient. Its131,072 BF16 outputs equal eager PyTorch and repeat
+exactly. Source: `uefi-training-output-prepare-gpu-r2/training-reference/data/output.json`
+under the canonical jobs directory, producer93c577d0.
+
+The resulting native Image completes build80 and CPU. GPU retry2 stopped
+before enqueue/guest: an empty config selected the default capability freezer
+without its client environment. Retry3 uses the existing training-reference
+configuration with this Image; native execution remains pending. Earlier
+preparation retry1 stopped on the emitter return interface, now fixed. An
+intermediate role-table declaration was corrected and unit97 passed.
 
 Initializer linking now reads parameter counts/extents from its manifest and
 checks actual linked byte capacities. Fixed model-shape, finite-value,
