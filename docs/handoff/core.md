@@ -1769,3 +1769,13 @@ Captured restore now notices native lease epochs, and mos_gpu_resume replays
 register-only setup. Every Qwen native launch binds its own local/shared windows.
 No Flash work MME calls were observed. Check actual active-root ownership and
 context handback before full joint publication. No extra model cache copies.
+
+Context handback R1 COMPLETE canonical build+CPU+GPU PASS. Raw jobs
+core-context-handback-{cpu,gpu}-r1; host peak81477632B, RSS fallback. Final
+tier_slots export and typed live_bindings.bank16 build admission passed.
+Existing live18roles/36translations/2CPUstagers, both guests6private counter
+clears and following Qwen serving pass. This is compatibility after epoch
+tracking; actual cross-Instance stale-context regression remains host-tested.
+No Flash QMD/forward or Model2 HTTP. Continue JOINT provider and full forward,
+not another standalone backing restoration gate. Current main perfaudit uses
+unsplit-image-r1; preserve its descriptor changes when preparing new inputs.
