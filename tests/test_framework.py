@@ -1650,11 +1650,23 @@ except BlockingIOError:sys.exit(7)
             root=Path(temporary);(root/"raw.bin").write_bytes(b"R"*128)
             (root/"pack.bin").write_bytes(b"P"*100);(root/"catalog.bin").write_bytes(b"catalog")
             model=dict(format="modelos-strata-initial-sources-v1",model="Qwen3.8-Flash-Next IQ3_S",producer_commit="a"*40,
-                source_view=1,initial="strata-model-initial-2",source_run="/fixed/run",source_pack=str(root/"pack.bin"),
+                source_view=1,initial="strata-model-initial-2",source_run=str(root/"run"),source_pack=str(root/"pack.bin"),
                 source_catalog=str(root/"catalog.bin"),source_logical_bytes=100,raw="raw.bin",raw_bytes=128,bytes=4096,
                 excluded_expert_allocations=[],banks=[dict(allocation=1,backing_bytes=4096,host_bank=None,initial_spans=[[0,4096]],
                 aliases=[dict(va=0x700000000000,offset=0,bytes=4096)])],
                 spans=[dict(allocation=1,offset=0,bytes=128,kind="raw",source=0),dict(allocation=1,offset=128,bytes=3968,kind="zero",source=0)])
+            # The source contract now binds all live Verifier views too. Supply
+            # real bounded role/plan metadata in this fixture's admitted bank.
+            names=("tok","step","pos","commit","ple","out","nf","x","ids","w","seq","flag","flagA","flagB","plan_err","ymiss","plan","commitb")
+            role_va={name:0x700000000000+i*128 for i,name in enumerate(names)}
+            sizes=dict(tok=4,step=16,pos=12,commit=16)
+            host_roles=[dict(name="src/core/verify.cpp:h_"+name+"_",cpu=role_va[name],bytes=sizes.get(name,16)) for name in names]
+            info=[0]*17;info[0:3]=[role_va["x"],role_va["ids"],role_va["ymiss"]];info[16]=1234
+            capture=dict(host_roles=host_roles,
+                plan_bindings=[dict(layer=layer,info=info) for layer in range(48)],
+                window_contexts=[dict(owner=1234,info=[1,0,0,0]+[1]*9+[0]*3)])
+            source=root/"run/capture";source.mkdir(parents=True)
+            (source/"image.json").write_text(json.dumps(capture))
             manifest=root/"model.json";manifest.write_text(json.dumps(model));controls=root/"controls";controls.mkdir()
             (controls/"controls.bin").write_bytes(b"D"*4096+b"P"*4096)
             driver=dict(format="modelos-strata-driver-control-objects-v1",model=model["model"],producer_commit="b"*40,
@@ -1668,6 +1680,7 @@ except BlockingIOError:sys.exit(7)
             self.assertEqual(payload.read_bytes(),b"R"*128+b"D"*4096+b"P"*4096)
             self.assertEqual(report["model_raw_bytes"],128);self.assertEqual(report["raw_bytes"],8320)
             self.assertEqual(report["controls"]["bindings"],dict(decode=1,prefill=1))
+            self.assertEqual(len(report["live_roles"]["roles"]),18);self.assertEqual(report["live_roles"]["max_t"],1)
             header=(root/"data.h").read_text();self.assertIn("strata_control_decode_source",header);self.assertIn("strata_control_prefill_source",header)
             driver["templates"][0]["constant_buffers"][0]["va"]+=64;control_manifest.write_text(json.dumps(driver))
             with self.assertRaisesRegex(ValueError,"Unbound driver"):

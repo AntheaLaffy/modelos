@@ -519,3 +519,20 @@ retains every generated program/source plus symbolic operand ABIs. Reference
 loss must reproduce the native logits receipt. No CUDA addresses or digests
 are recorded. These are calling-convention observations for source composition;
 the preparation does not execute a native loss-gradient/backward/optimizer Step.
+
+
+Activation r2 passes the complete build/CPU/GPU serving and three reload
+cycles (Image `5b525345`, GPU framework `6bd67181`,33,288 exact tokens).
+The4,587,520-byte real native activation Tensor has84 finite x/z views across
+all28 layers, zero padded z ranks, fenced readback and MMU retirement. The
+restored-state loss remains1.8928223160022013 and passes the original gate.
+Raw: `/workspaces/modelos/jobs/uefi-training-native-activations-gpu-r2/done.json`
+and `modelos/training-activations.bf16`/`training-restored-forward.json`.
+This does not qualify a full backward/optimizer Step or eight-loss curve.
+
+Loss-gradient preparation r1 stops at full unit tests before any build/guest:
+the shared driver-template fixture names `/fixed/run` without the newly
+required live Verifier roles. The fixture now supplies18 bounded roles,
+48 layer plans and one consistent QSA context in its admitted synthetic bank.
+Production checks remain unchanged. Raw:
+`/workspaces/uefi/unit-training-loss-gradient-prepare-r1/result.json`.
