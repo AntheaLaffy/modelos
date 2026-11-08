@@ -346,9 +346,24 @@ def linear_ops(library, kind, m, x, weight, output, partial, counters, zero):
     f.counter_zero = zero
     f.hidden = partial
     f.selected = zero
+    # The full production builder validates even unselected linears. Give its
+    # unsplit output/down operands real disjoint extents rather than aliasing
+    # the tiny zero placeholder; none of those unselected Ops is executed.
+    staging = None
+    if m in (4,16):
+        import torch
+        staging = torch.empty((6*1024*1024 + m*(1024+2048+3072)*2,),
+                              device="cuda",dtype=torch.uint8)
+        staging_weight = staging.data_ptr()
+        f.hidden = staging_weight + 6*1024*1024
+        f.attention = f.hidden + m*1024*2
+        f.activation = f.attention + m*2048*2
     for layer in f.layers:
         for name, _ in Layer._fields_:
             setattr(layer, name, weight)
+        if staging is not None:
+            layer.output = weight if kind == 1 else staging_weight
+            layer.down = weight if kind == 3 else staging_weight
     if kind == 0:
         f.hidden = x
         f.qkv = output
