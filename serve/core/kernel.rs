@@ -9,10 +9,6 @@ mod memory;
 mod step;
 use objects::*;
 include!(env!("MODELOS_IMAGE_RS"));
-// A descriptor tag for the actual Flash factory, independent from Qwen's
-// payload. These are opaque Image names; no input digest is computed.
-const FLASH_ID:Identity=Identity {weights:[0;32],code:[0;32],layout:2,
-    platform:IMAGE_ID.platform,adapter:0x535452415441};
 extern "C" {
     fn mos_engine_instance_create(context: *mut *mut core::ffi::c_void) -> i32;
     fn mos_engine_instance_load(context: *mut core::ffi::c_void) -> i32;
@@ -35,14 +31,10 @@ mod gpu_step;
 use gpu_step::Gpu;
 impl Engine for Gpu {
     fn load(&mut self, image: &Image) -> Result<()> {
-        // This build has one qualified model descriptor. Never silently load
-        // its payload for a different Image while registry wiring is pending.
-        if image.identity()==FLASH_ID {
-            if self.context.is_null() {return Err(Error::Invalid);}
-            return checked(unsafe {mos_engine_instance_load(self.context)});
-        }
-        if image.identity() != IMAGE_ID { return Err(Error::Invalid); }
+        // An adopted context already owns its Image binding. Only the
+        // compiled default factory creates a context without such a binding.
         if self.context.is_null() {
+            if image.identity() != IMAGE_ID { return Err(Error::Invalid); }
             checked(unsafe { mos_engine_instance_create(&mut self.context) })?;
         }
         let status = unsafe { mos_engine_instance_load(self.context) };
@@ -62,7 +54,6 @@ impl Engine for Gpu {
         }
     }
     fn run_batch(&mut self, p: Phase, w: &[Work], out: &mut [u32]) -> Result<()> {
-        // The current AlpinDale native ABI is B1. Do not pretend a loop is a GPU batch.
         if w.is_empty() || w.len() > SLOTS {
             return Err(Error::Invalid);
         }
@@ -133,7 +124,7 @@ pub unsafe extern "C" fn mos_instance_adopt(image_key:u64,context:*mut core::ffi
         fn mos_engine_instance_ready(context:*mut core::ffi::c_void)->bool;
     }
     if out.is_null() {return -22;}out.write(0);
-    if image_key!=2||context.is_null()||mos_engine_instance_image(context)!=2 {return -22;}
+    if context.is_null()||mos_engine_instance_image(context)!=image_key {return -22;}
     if !mos_engine_instance_ready(context) {return -16;}
     let mut values=[0u64;12];let status=mos_engine_instance_bounds(context,values.as_mut_ptr());
     if status!=0 {return status;}
@@ -141,8 +132,9 @@ pub unsafe extern "C" fn mos_instance_adopt(image_key:u64,context:*mut core::ffi
         weights_device:values[3],request_host:values[4],request_device:values[5],
         max_prompt:values[6] as u32,max_output:values[7] as u32,max_sequence:values[8] as u32,
         vocab:values[9] as u32,max_batch:values[10] as usize,prefill_quantum:values[11] as u32};
-    let mut image=Image::candidate(FLASH_ID,bounds);
-    if let Err(e)=image.validate(FLASH_ID) {return errno::<()>(Err(e));}
+    let identity=Identity {layout:image_key,..IMAGE_ID};
+    let mut image=Image::candidate(identity,bounds);
+    if let Err(e)=image.validate(identity) {return errno::<()>(Err(e));}
     let mut engine=Gpu::new();engine.context=context;
     match registry::adopt(image_key,image,engine,if round_robin==0 {Policy::Deadline}else{Policy::RoundRobin}) {
         Ok(id)=>{out.write(id);0},Err(e)=>errno::<()>(Err(e))

@@ -162,7 +162,7 @@ static void poll_flash_control(void) {
     if (flash_loading && !flash_failed) {
         int rc=mos_engine_image_poll(flash_loading);
         if (rc>0) {
-            rc=mos_instance_adopt(2,flash_loading,0,&flash_instance);
+            rc=mos_instance_adopt(mos_engine_instance_image(flash_loading),flash_loading,0,&flash_instance);
             if (!rc) {
                 flash_loading=NULL;
                 pr_info("ROLE_FLASH_HTTP_READY instance=%llu model=Qwen3.8-Flash-Next\n",flash_instance);
