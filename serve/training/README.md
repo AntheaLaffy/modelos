@@ -714,3 +714,9 @@ from the retained training Image. Stock CUDA health passes. Dispatch now uses
 the original QK, RoPE and KV helpers when fusion is absent; newer Images keep
 their fused launch. Host coverage exercises both layouts, adding no startup
 gate. Raw: `/workspaces/modelos/jobs/uefi-training-observations-gpu-r3/done.json`.
+
+
+Observation-policy r4 stops at host compilation: the fallback uses `max`,
+while this portable fixture provides `max_t`. It now uses `max_t(u32)`;
+helper operand/dispatch behavior is unchanged. No build/guest ran. Raw:
+`/workspaces/uefi/unit-training-observations-r4/result.json`.

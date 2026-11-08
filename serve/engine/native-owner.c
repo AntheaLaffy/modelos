@@ -471,7 +471,7 @@ static int __attribute__((noinline)) source_emit_legacy_qkv(struct source_instan
         struct mos_native_helper_launch launch;
         int rc=mos_native_helper_parameters(&helper,&launch);if(rc)return rc;
         struct mos_native_model_op op={.kind=0,.role=roles[i],.shared=launch.dynamic_shared};
-        for(unsigned j=0;j<launch.count;j++)op.parameter_bytes=max(op.parameter_bytes,launch.ranges[j][0]+launch.ranges[j][1]);
+        for(unsigned j=0;j<launch.count;j++)op.parameter_bytes=max_t(u32,op.parameter_bytes,launch.ranges[j][0]+launch.ranges[j][1]);
         memcpy(op.parameters,launch.data,op.parameter_bytes);
         memcpy(op.grid,launch.grid,sizeof(op.grid));memcpy(op.block,launch.block,sizeof(op.block));
         rc=source_emit(model,&op);if(rc)return rc;
