@@ -19,7 +19,7 @@ struct joint_owner {
  struct mos_program_mapping control_maps[MOS_STRATA_CONTROL_MAPS];
  struct mos_strata_instance instance;
  struct mos_data_image *load_data;const void *load_raw;u64 load_raw_bytes,load_ticket;
- u32 load_phase,reset_phase;int load_error,reset_error;u64 reset_ticket;
+ u32 load_phase,reset_phase,close_phase;int load_error,reset_error,close_error;u64 reset_ticket,close_ticket;
  struct mos_strata_residency residency[48*512];
  struct mos_expert_entry entries[80];struct mos_expert_layer layers[48];
  struct mos_data_view views[MOS_STRATA_LIVE_ROLES],plans[8],slots;
@@ -431,25 +431,87 @@ failed:
  return o->load_error;
 #undef JOINT_CHECK
 }
-static int joint_close(struct joint_owner *o) {
- int rc;const char *stage="retire";
- if(o->step_phase||o->reset_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
-#define JOINT_CHECK(expr) do{rc=(expr);if(rc)goto failed;}while(0)
+/* A caller retains this owner until1. Each poll posts or observes one CPU,
+ * unmap/MMU or object-retirement action; no long owner-side fence loop. */
+static int joint_close_poll(struct joint_owner *o) {
+ int rc;
+ if(o->close_error)return o->close_error;
+ switch(o->close_phase) {
+ case 0:
+  if(o->step_phase||o->reset_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+  o->close_phase=1;return 0;
+ case 1:
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
- stage="text-retire";if(o->text)JOINT_CHECK(joint_text_retire(o));
+  if(o->text) {
+   o->text_phase=3;
+   rc=mos_offload_coordinator_post(joint_text_cpu,o,&o->close_ticket);
+   if((rc==-EBUSY||rc==-EAGAIN)&&!o->close_ticket)return 0;
+   if(rc)break;o->close_phase=2;return 0;
+  }
 #endif
- stage="retire";JOINT_CHECK(mos_strata_instance_close(&o->instance));
- do{rc=mos_strata_instance_poll(&o->instance);if(!rc)role_pause();}while(!rc);if(rc!=1)goto failed;
- JOINT_CHECK(mos_offload_stop());JOINT_CHECK(joint_channel_put(o));
- JOINT_CHECK(mos_role_gpu_va_release(o->window_lease));o->window_lease=0;JOINT_CHECK(joint_object_retire(&o->frame));
- do{rc=mos_data_image_retire(&o->controls);if(!rc)role_pause();}while(!rc);if(rc!=1)goto failed;
- do{rc=mos_program_image_retire(&o->programs);if(!rc)role_pause();}while(!rc);if(rc!=1)goto failed;
- JOINT_CHECK(mos_role_object_free(o->arena.id));struct mos_object_id id=o->id;JOINT_CHECK(mos_role_object_free(id));
- pr_info("ROLE_STRATA_JOINT_RETIRE_PASS model_objects_fenced=1 device_execution_storage_retained=1\n");return 0;
+  o->close_phase=4;return 0;
+ case 2:
+#if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
+  rc=mos_offload_coordinator_poll(o->close_ticket);if(!rc)return 0;
+  if(rc!=1)break;o->close_ticket=0;
+  if(o->text_result){rc=o->text_result;break;}
+  o->close_phase=3;return 0;
+#else
+  rc=-EINVAL;break;
+#endif
+ case 3:
+#if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
+  {struct joint_object *objects[]={&o->text_table,&o->text_linear,&o->text_meta};
+   for(unsigned i=0;i<ARRAY_SIZE(objects);i++)if(objects[i]->bytes) {
+    rc=mos_role_object_free(objects[i]->id);if(rc)goto failed;
+    objects[i]->bytes=0;return 0;
+   }
+  }
+  o->text=NULL;
+  pr_info("ROLE_STRATA_TEXT_RETIRE_PASS cpu_fenced=1 model2_http=0\n");
+#endif
+  o->close_phase=4;return 0;
+ case 4:
+  rc=mos_strata_instance_close(&o->instance);if(rc)break;
+  o->close_phase=5;return 0;
+ case 5:
+  rc=mos_strata_instance_poll(&o->instance);if(!rc)return 0;
+  if(rc!=1)break;o->close_phase=6;return 0;
+ case 6:
+  rc=mos_offload_stop();if(rc)break;
+  rc=joint_channel_put(o);if(rc)break;
+  if(o->window_lease){rc=mos_role_gpu_va_release(o->window_lease);if(rc)break;o->window_lease=0;}
+  if(o->frame.map) {
+   rc=mos_role_gpu_unmap(o->frame.map);if(rc==-EBUSY||rc==-EAGAIN)return 0;
+   if(rc)break;o->close_phase=7;return 0;
+  }
+  o->close_phase=8;return 0;
+ case 7:
+  rc=mos_role_gpu_poll(o->frame.map);if(!rc)return 0;
+  if(rc!=1)break;o->frame.map=0;o->close_phase=8;return 0;
+ case 8:
+  rc=joint_object_retire(&o->frame);if(rc)break;
+  o->close_phase=9;return 0;
+ case 9:
+  rc=mos_data_image_retire(&o->controls);if(!rc)return 0;
+  if(rc!=1)break;o->close_phase=10;return 0;
+ case 10:
+  rc=mos_program_image_retire(&o->programs);if(!rc)return 0;
+  if(rc!=1)break;o->close_phase=11;return 0;
+ case 11:
+  if(o->arena.bytes){rc=mos_role_object_free(o->arena.id);if(rc)break;o->arena.bytes=0;return 0;}
+  {struct mos_object_id id=o->id;rc=mos_role_object_free(id);if(rc)break;}
+  pr_info("ROLE_STRATA_JOINT_RETIRE_PASS model_objects_fenced=1 device_execution_storage_retained=1\n");return 1;
+ default:rc=-EINVAL;break;
+ }
 failed:
- pr_err("ROLE_STRATA_JOINT_ERROR stage=%s status=%d model_objects_retained=1\n",stage,rc);
- return rc<0?rc:-EIO;
-#undef JOINT_CHECK
+ o->close_error=rc<0?rc:-EIO;
+ pr_err("ROLE_STRATA_JOINT_ERROR stage=retire phase=%u status=%d model_objects_retained=1\n",o->close_phase,o->close_error);
+ return o->close_error;
+}
+static int joint_close(struct joint_owner *o) {
+ int rc;do{rc=joint_close_poll(o);if(!rc)role_pause();}while(!rc);
+ return rc==1?0:rc;
 }
 /* New-sequence state is restored only with every previous user fenced.
  * Fresh Image ZERO spans own the sequence caches/scratch; weight and raw
@@ -516,6 +578,7 @@ FLASH_API int mos_strata_model_poll(void *model,mos_u32 *output) {
  o->completed_layers=o->instance.graph.window.served;
  rc=joint_step_retire(o);if(rc)return rc;o->steps_done++;o->last_output=token;*output=token;return 1;
 }
+FLASH_API int mos_strata_model_close_poll(void *model) {return model?joint_close_poll(model):-EINVAL;}
 FLASH_API int mos_strata_model_close(void *model) {return model?joint_close(model):-EINVAL;}
 FLASH_API int mos_strata_model_stats(void *model,mos_u64 out[16]) {
  if(!model||!out)return -EINVAL;struct joint_owner *o=model;memset(out,0,16*sizeof(*out));

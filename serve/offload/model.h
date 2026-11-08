@@ -25,6 +25,9 @@ int mos_strata_model_reset_post(void *model);
 int mos_strata_model_reset_poll(void *model);
 int mos_strata_model_post(void *model,mos_u32 token,mos_u32 position);
 int mos_strata_model_poll(void *model,mos_u32 *output);
+/* Poll starts retirement at READY with no live Requests/Steps. Caller keeps
+ * the handle through0/error;1 frees it. The compatibility close waits here. */
+int mos_strata_model_close_poll(void *model);
 int mos_strata_model_close(void *model);
 int mos_strata_model_stats(void *model,mos_u64 output[16]);
 int mos_strata_model_memory(void *model,mos_u64 output[3]);

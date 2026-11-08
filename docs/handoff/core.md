@@ -2478,3 +2478,11 @@ jobnative-context/many-model/progress.jsonl provesforwardprogress.
 Rootcause remainingnetworkidle timeout: serve/net/src/lib.rs socket
 set_timeout(Some30s). Removeit; existingownerHEAD/BODY30s bound stays,
 activeRequest lifetime followsStep/transportfences. No newtimeout/gate.
+
+AddedactualFlashprovider close_poll, no newruntimeharness: ownerretainsCPU
+textdestructorticket, free textregions afterfence, dispatchdestructorCPUOp,
+frameunmap/MMUfence, polledcontrol/programretire andfinalarena/ownermetadata
+free. Oneboundedphaseperpoll; uncertainfailure retainsowner/tickets. Caller
+keepshandle until1 (freed), errorsstayowned. Oldblockingclose wrapper drives
+samepollABI, preservingexistingboot/unloadcallers. This isneededforparking
+Step integration; noFlashparkingclaimyet. Hardwareclosequalificationpending.
