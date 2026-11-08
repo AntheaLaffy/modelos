@@ -326,6 +326,7 @@ roots += ['mos_strata_graph_qmds', 'mos_strata_graph_push']
 # Final C dispatch references these production token/commit staging ports.
 roots += ['mos_strata_tokens_stage', 'mos_strata_commit_stage']
 # Preserve the public per-Instance ABI through the partial Rust archive link.
+roots += ['mos_instance_adopt', 'mos_instance_text']
 roots += ['mos_ack_for', 'mos_activate_for', 'mos_admit_for', 'mos_advance_for', 'mos_cancel_for', 'mos_in_flight_for', 'mos_instance_create', 'mos_instance_default', 'mos_instance_destroy', 'mos_instance_next', 'mos_park_for', 'mos_placement_poll_for', 'mos_poll_for', 'mos_quiesce_for', 'mos_reload_for', 'mos_stats_for', 'mos_stop_for', 'mos_submit_for']
 run(
     [

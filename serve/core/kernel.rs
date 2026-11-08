@@ -9,6 +9,10 @@ mod memory;
 mod step;
 use objects::*;
 include!(env!("MODELOS_IMAGE_RS"));
+// A descriptor tag for the actual Flash factory, independent from Qwen's
+// payload. These are opaque Image names; no input digest is computed.
+const FLASH_ID:Identity=Identity {weights:[0;32],code:[0;32],layout:2,
+    platform:IMAGE_ID.platform,adapter:0x535452415441};
 extern "C" {
     fn mos_engine_instance_create(context: *mut *mut core::ffi::c_void) -> i32;
     fn mos_engine_instance_load(context: *mut core::ffi::c_void) -> i32;
@@ -33,6 +37,10 @@ impl Engine for Gpu {
     fn load(&mut self, image: &Image) -> Result<()> {
         // This build has one qualified model descriptor. Never silently load
         // its payload for a different Image while registry wiring is pending.
+        if image.identity()==FLASH_ID {
+            if self.context.is_null() {return Err(Error::Invalid);}
+            return checked(unsafe {mos_engine_instance_load(self.context)});
+        }
         if image.identity() != IMAGE_ID { return Err(Error::Invalid); }
         if self.context.is_null() {
             checked(unsafe { mos_engine_instance_create(&mut self.context) })?;
@@ -55,7 +63,7 @@ impl Engine for Gpu {
     }
     fn run_batch(&mut self, p: Phase, w: &[Work], out: &mut [u32]) -> Result<()> {
         // The current AlpinDale native ABI is B1. Do not pretend a loop is a GPU batch.
-        if w.is_empty() || w.len() > IMAGE_BOUNDS.max_batch as usize {
+        if w.is_empty() || w.len() > SLOTS {
             return Err(Error::Invalid);
         }
         checked(unsafe { mos_engine_instance_batch(self.context, p as u32, w.len() as u32, w.as_ptr(), out.as_mut_ptr()) })
@@ -117,6 +125,35 @@ pub unsafe extern "C" fn mos_instance_create(image:u64,round_robin:u32,out:*mut 
     match create_instance(image,round_robin) {Ok(id)=>{out.write(id);0},Err(e)=>errno::<()>(Err(e))}
 }
 #[no_mangle]
+pub unsafe extern "C" fn mos_instance_adopt(image_key:u64,context:*mut core::ffi::c_void,
+    round_robin:u32,out:*mut u64)->i32 {
+    extern "C" {
+        fn mos_engine_instance_image(context:*mut core::ffi::c_void)->u64;
+        fn mos_engine_instance_bounds(context:*mut core::ffi::c_void,out:*mut u64)->i32;
+        fn mos_engine_instance_ready(context:*mut core::ffi::c_void)->bool;
+    }
+    if out.is_null() {return -22;}out.write(0);
+    if image_key!=2||context.is_null()||mos_engine_instance_image(context)!=2 {return -22;}
+    if !mos_engine_instance_ready(context) {return -16;}
+    let mut values=[0u64;12];let status=mos_engine_instance_bounds(context,values.as_mut_ptr());
+    if status!=0 {return status;}
+    let bounds=Envelope {host:values[0],device:values[1],weights_host:values[2],
+        weights_device:values[3],request_host:values[4],request_device:values[5],
+        max_prompt:values[6] as u32,max_output:values[7] as u32,max_sequence:values[8] as u32,
+        vocab:values[9] as u32,max_batch:values[10] as usize,prefill_quantum:values[11] as u32};
+    let mut image=Image::candidate(FLASH_ID,bounds);
+    if let Err(e)=image.validate(FLASH_ID) {return errno::<()>(Err(e));}
+    let mut engine=Gpu::new();engine.context=context;
+    match registry::adopt(image_key,image,engine,if round_robin==0 {Policy::Deadline}else{Policy::RoundRobin}) {
+        Ok(id)=>{out.write(id);0},Err(e)=>errno::<()>(Err(e))
+    }
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_instance_text(id:u64)->*mut core::ffi::c_void {
+    extern "C" {fn mos_engine_instance_text(context:*mut core::ffi::c_void)->*mut core::ffi::c_void;}
+    match registry::get(id) {Ok(s)=>mos_engine_instance_text(s.engine.context),Err(_)=>core::ptr::null_mut()}
+}
+#[no_mangle]
 pub unsafe extern "C" fn mos_instance_default()->u64 {*core::ptr::addr_of!(DEFAULT_INSTANCE)}
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_next(after:u64,out:*mut registry::Info)->i32 {
@@ -157,9 +194,7 @@ pub unsafe extern "C" fn mos_admit_for(instance:u64,session: u64,
     now: u64,
     h: *mut Handle,)->i32 {
     let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
-    if n == 0 || n > IMAGE_BOUNDS.max_prompt {
-        return -22;
-    }
+    if n==0||prompt.is_null()||h.is_null() {return -22;}
     match s.admit(
         Admission {
             session,

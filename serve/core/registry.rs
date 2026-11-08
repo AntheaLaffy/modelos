@@ -64,6 +64,20 @@ pub unsafe fn create(image_key:u64, image:Image, policy:Policy)->Result<u64> {
     addr_of_mut!((*p).ready).write(true);addr_of_mut!(HEAD).write(p);
     Ok(id)
 }
+/// The caller retains the prepared engine unless this succeeds. Its Image
+/// activation and device/CPU fences finished before this ownership transfer.
+pub unsafe fn adopt(image_key:u64,image:Image,engine:Gpu,policy:Policy)->Result<u64> {
+    let id=(*addr_of!(NEXT)).checked_add(1).ok_or(Error::Capacity)?;
+    let mut owner=ObjectId{namespace:0,slot:0,generation:0};
+    checked(mos_role_ram_alloc(4,size_of::<Entry>() as u64,align_of::<Entry>() as u64,&mut owner))?;
+    let p=mos_owner_ram_address(owner,size_of::<Entry>() as u64).cast::<Entry>();
+    if p.is_null() {let _=mos_role_object_free(owner);return Err(Error::Engine);}
+    addr_of_mut!((*p).owner).write(owner);addr_of_mut!((*p).id).write(id);
+    addr_of_mut!((*p).image).write(image_key);addr_of_mut!((*p).next).write(*addr_of!(HEAD));
+    Instance::loaded_into((*p).instance.as_mut_ptr(),image,engine,policy);
+    addr_of_mut!((*p).ready).write(true);addr_of_mut!(NEXT).write(id);addr_of_mut!(HEAD).write(p);
+    Ok(id)
+}
 pub unsafe fn next(after:u64)->Result<Option<Info>> {
     let p=if after==0 {*addr_of!(HEAD)} else {(*find(after)?).next};
     if p.is_null() {return Ok(None);}

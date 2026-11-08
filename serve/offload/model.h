@@ -11,6 +11,7 @@ int mos_strata_image_poll(void *activation);
 int mos_strata_image_view(void *activation,struct mos_data_image **data,
                           const void **raw,mos_u64 *raw_bytes);
 int mos_strata_image_retire(void *activation);
+int mos_strata_image_memory(void *activation,mos_u64 output[2]);
 /* Create/prepare_poll load Programs before binding the expert source disk.
  * Bind then borrows a READY data activation and its raw source through close. The returned owner retains its own programs,
  * controls, CPU state, text and frame, including a failed/uncertain open.
@@ -26,5 +27,6 @@ int mos_strata_model_post(void *model,mos_u32 token,mos_u32 position);
 int mos_strata_model_poll(void *model,mos_u32 *output);
 int mos_strata_model_close(void *model);
 int mos_strata_model_stats(void *model,mos_u64 output[16]);
+int mos_strata_model_memory(void *model,mos_u64 output[3]);
 struct mos_text_model *mos_strata_model_text(void *model);
 #endif

@@ -47,6 +47,8 @@ struct mos_instance_info {u64 id,image,state,live;};
 /* Image key1 names the compiled model. Other keys are rejected until their
  * descriptors/payloads are registered. Instance IDs are never reused. */
 int mos_instance_create(u64 image,u32 round_robin,u64 *id);
+int mos_instance_adopt(u64 image,struct engine_instance *context,u32 round_robin,u64 *id);
+struct mos_text_model *mos_instance_text(u64 instance);
 u64 mos_instance_default(void);
 int mos_instance_next(u64 after,struct mos_instance_info *out);
 int mos_instance_destroy(u64 id);
@@ -70,6 +72,7 @@ int mos_engine_instance_create(struct engine_instance **context);
 int mos_engine_image_post(u64 image,struct engine_instance **context);
 int mos_engine_image_poll(struct engine_instance *context);
 u64 mos_engine_instance_image(struct engine_instance *context);
+int mos_engine_instance_bounds(struct engine_instance *context,u64 output[12]);
 struct mos_text_model *mos_engine_instance_text(struct engine_instance *context);
 int mos_engine_instance_load(struct engine_instance *context);
 int mos_engine_instance_path(struct engine_instance *context,u32 mode);

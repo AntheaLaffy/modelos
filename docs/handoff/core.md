@@ -2321,3 +2321,16 @@ helpers remainunusedfornow; no newgates orID/textchecks.
 SourcePLEhistoryinitial/reset[-1,-1] now active, so outputs maychange;
 counts/completionremainacceptance andnumericalreference mismatchesreportonly.
 Next RustregistryadoptREADYcontext +publicHTTPperModeltext/Requestnamespace.
+
+Rustregistry can nowadopt aREADY actualFlash enginecontext via
+mos_instance_adopt(image2,context,...). Transfer onlyonsuccess; callerkeeps
+failedcontext, no globalhandoff. Cfactoryimage_key2/READY mustmatch, then
+separateFLASH_ID andactualruntimeownedRAM/VRAM/Requestexpertcapacity form
+Imagebounds. Descriptorvocab248320, context8192, actualT1batch1/quantum1;
+no Qwenpayloadalias, no digest. Resourcequeries report actualImage/model
+ownedbytes plusconservative80entryexpertcapacity+promptRAM. GenericGpu Step
+andRequestcore retained, perInstance textaccessor exported. Reload accepts
+thatFlashdescriptor onlywithits existingpreparedcontext. Outeradmission
+no longerimposes Qwen's promptlimit on anotherImage (coreusesownbounds).
+Adoption doesnot switchdefaultservice orregisterunfinishedImage. HTTPowner
+stillmust driveactivation/adopt andscopeRequests/text/polling; notwiredyet.

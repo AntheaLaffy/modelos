@@ -600,6 +600,14 @@ STRATA_IMAGE_API int mos_strata_image_view(void *activation,struct mos_data_imag
  if(a->phase!=6||a->error)return -EBUSY;
  *data=&a->data;*raw=a->raw;*raw_bytes=a->raw_bytes;return 0;
 }
+STRATA_IMAGE_API int mos_strata_image_memory(void *activation,mos_u64 out[2]) {
+ struct strata_image_activation *a=activation;if(!a||!out||a->phase!=6)return -EINVAL;
+ u64 physical,bytes;u32 tier;int rc=mos_role_object_location(a->owner,&physical,&bytes,&tier);if(rc)return rc;
+ out[0]=bytes;out[1]=0;
+ rc=mos_role_object_location(a->raw_object,&physical,&bytes,&tier);if(rc)return rc;out[0]+=bytes;
+ for(u32 n=0;n<strata_data_source.count;n++)out[0]+=strata_data_source.banks[n].bytes;
+ return 0;
+}
 STRATA_IMAGE_API int mos_strata_image_retire(void *activation) {
  struct strata_image_activation *a=activation;if(!a)return -EINVAL;
  /* A restore accepted on the shared disk port must finish before unbind. */

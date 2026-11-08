@@ -21,6 +21,8 @@ extern int mos_strata_model_poll(void *,u32 *) __attribute__((weak));
 extern int mos_strata_model_close(void *) __attribute__((weak));
 extern struct mos_text_model *mos_strata_model_text(void *) __attribute__((weak));
 extern int mos_strata_model_stats(void *,u64 *) __attribute__((weak));
+extern int mos_strata_model_memory(void *,u64 *) __attribute__((weak));
+extern int mos_strata_image_memory(void *,u64 *) __attribute__((weak));
 extern int mos_strata_image_post(void **) __attribute__((weak));
 extern int mos_strata_image_poll(void *) __attribute__((weak));
 extern int mos_strata_image_view(void *,struct mos_data_image **,const void **,u64 *) __attribute__((weak));
@@ -82,6 +84,16 @@ int mos_engine_image_poll(struct engine_instance *c) {
  c->load_error=rc<0?rc:-EIO;return c->load_error;
 }
 u64 mos_engine_instance_image(struct engine_instance *c) {return c?c->image_key:0;}
+int mos_engine_instance_bounds(struct engine_instance *c,u64 out[12]) {
+ if(!c||!out||c->image_key!=2||c->load_phase!=4)return -EINVAL;
+ u64 model[3],image[2];int rc=mos_strata_model_memory(c->flash,model);if(rc)return rc;
+ rc=mos_strata_image_memory(c->flash_image,image);if(rc)return rc;
+ out[0]=model[0]+image[0]+model[2];out[1]=model[1]+image[1];
+ out[2]=model[0]+image[0];out[3]=model[1]+image[1];
+ out[4]=model[2];out[5]=0;
+ out[6]=8191;out[7]=8191;out[8]=8192;out[9]=248320;out[10]=1;out[11]=1;
+ return 0;
+}
 struct mos_text_model *mos_engine_instance_text(struct engine_instance *c) {
  return c&&c->image_key==2&&c->load_phase==4?mos_strata_model_text(c->flash):NULL;
 }
@@ -136,6 +148,7 @@ int mos_engine_instance_select(struct engine_instance *c) {
     if(service_engine==c)return 0;
     if(service_engine) {
         struct engine_instance *old=service_engine;
+        if(old->image_key==2&&(old->flash_owned||old->flash_phase||old->load_phase!=4))return -EBUSY;
         if(old->fixture_pending || old->model.pending || old->model.step_queued ||
            old->model.move_stage || old->model.placement_queued)return -EBUSY;
         for(unsigned i=0;i<64;i++)if(old->fixture_slots[i] || old->model.owners[i])return -EBUSY;

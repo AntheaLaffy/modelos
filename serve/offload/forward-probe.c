@@ -528,6 +528,18 @@ FLASH_API int mos_strata_model_stats(void *model,mos_u64 out[16]) {
  out[11]=o->instance.state;out[12]=o->instance.graph.state;out[13]=o->instance.graph.window.state;
  out[14]=o->reset_phase;out[15]=o->load_phase;return 0;
 }
+FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
+ struct joint_owner *o=model;if(!o||!out||o->load_phase!=10)return -EINVAL;
+ out[0]=ALIGN(sizeof(*o),4096)+o->arena.bytes+o->frame.bytes+strata_program_source.bytes;
+ for(u32 n=0;n<strata_control_decode_source.count;n++)out[0]+=strata_control_decode_source.banks[n].bytes;
+#if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
+ out[0]+=o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes;
+#endif
+ out[0]+=joint_device.headers.bytes+joint_device.samplers.bytes;
+ out[1]=joint_device.local.bytes+joint_device.valid.bytes;out[2]=0;
+ for(u32 n=0;n<48;n++)if(o->layers[n].format->blob_bytes>out[2])out[2]=o->layers[n].format->blob_bytes;
+ out[2]=out[2]*o->instance.binding.entry_count+8192ULL*4;return 0;
+}
 FLASH_API struct mos_text_model *mos_strata_model_text(void *model) {
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
  return model?((struct joint_owner *)model)->text:NULL;
