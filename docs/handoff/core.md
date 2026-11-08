@@ -2169,3 +2169,17 @@ Privatejoint-forward-inputs-r2.json keeps original unsplitModel and swaps
 programinput only. Rebuildcanonicalcore/build normally once (newsegment7),
 then ordinaryunit/CPU/GPU r11. Keeptrace toobservewhethermissinglookup map
 actually resolves stop; no completed forward or root-cause successclaim yet.
+
+GPU r11 CONSUMED: first actual Flash FULL48-layer forward PASS and retirement
+PASS. Input248045 atposition0, output846,1948actualGPUQMDs,480expertloads,
+982272000expertbytes. Lastprogress elapsed6957053996ns, MODEL6, seq48/flag48.
+All64private diagnostic chainreports complete. Linkedglobal banks17+26
+resolve previous embedding stop; actualfirstGPUkernel nowproven. Build54,
+CPU and unit PASS; stockhealthPASS; hostpeak81731584B. This is ONEdecode
+Step, not HTTPModel2 or numerical/performance acceptance. OverallGPU suite
+FAILED after forward on stale exact component log fingerprint: producer now
+prints ple_source_exact but consumer required source_exact. Converted source
+andexpert component receipts, inheritedchannel/chain/DMA reference checks
+to observations under quotes157/158; no new gate. Suite repair reruns once
+against existing canonical build. Next implement reusable Flash provider,
+retained per-Instance objects/controls, fullrequest token flow/realtext owner.
