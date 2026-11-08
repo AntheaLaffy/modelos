@@ -129,6 +129,15 @@ def program_operands(description, role):
             "norm_weight": ("MOS_TRAINING_WEIGHT", description["norm"]["offset"], None),
             "residual_gradient": ("MOS_TRAINING_OUTPUT", 0, None),
         }, "residual_gradient", "POST_NORM"
+    if role == "qk_norm_rope_gradient":
+        return {
+            "raw_qkv": ("MOS_TRAINING_TAPE", description["raw_tape_offset"], None),
+            "qkv_gradient": ("MOS_TRAINING_PROGRAM_GRADIENT", 0, "attention_backward"),
+            "query_weight": ("MOS_TRAINING_WEIGHT", description["weights"][0]["offset"], None),
+            "key_weight": ("MOS_TRAINING_WEIGHT", description["weights"][1]["offset"], None),
+            "rope": ("MOS_TRAINING_WEIGHT", description["rope"]["offset"], None),
+            "raw_qkv_gradient": ("MOS_TRAINING_OUTPUT", 0, None),
+        }, "raw_qkv_gradient", "QK_NORM_ROPE"
     if role == "attention_backward":
         return {
             "qkv": ("MOS_TRAINING_FORWARD_QKV", 0, None),

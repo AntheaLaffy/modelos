@@ -20,7 +20,7 @@ def collect_inputs(vm, probe, log):
             observed_bytes=path.stat().st_size if path.exists() else None, qmp_reply=reply)
     result = dict(mode, files=files, compute_fenced=True, readback_fenced=True,
         completed=all(view["name"] in files and files[view["name"]]["observed_bytes"] == view["bytes"] for view in mode["views"]),
-        boundary="Actual final-layer normalized/rotated QKV and attention output, copied from the current owner scratch after compute. Original scratch stays owned for serving; immutable RAM receipt survives its reuse. No reference activations substituted.")
+        boundary="Actual final-layer forward operands, including normalized/rotated QKV and attention output from owned scratch, and raw QKV from the owner training activation tape. Immutable CPU receipt survives scratch reuse and tape retirement; no reference activations substituted.")
     (vm.run_dir / "training-attention-inputs.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
 
@@ -146,7 +146,9 @@ def run(config, output):
             backward=partial(qk_norm_rope_derivative,**dimensions)
             arguments=(qkv,upstream,query_weight,key_weight,rope)
             names=("raw_qkv","qkv_gradient","query_weight","key_weight","rope")
-            metadata=dict(weights=weights,rope=dict(offset=offset,bytes=rows*dimensions["head_dim"]*4))
+            receipt=json.loads(Path(mode["inputs_receipt"]).read_text())
+            raw_view=next(view for view in receipt["views"] if view["name"]=="raw_qkv")
+            metadata=dict(weights=weights,rope=dict(offset=offset,bytes=rows*dimensions["head_dim"]*4),raw_tape_offset=raw_view["offset"])
         leaf = qkv.detach().requires_grad_(True)
         eager_forward = function(leaf)
         torch.autograd.backward(eager_forward, upstream)

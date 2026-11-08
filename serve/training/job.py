@@ -44,6 +44,7 @@ def execute(job, config):
         mode=dict(config["head_backward"],gradient=str(job/"modelos"/gradient))
         if inputs:mode["inputs"]=str(job/"modelos"/inputs)
         if operation in ("attention","qk_norm_rope"):mode["attention_output"]=str(job/"modelos"/("training-attention-qkv.bf16" if operation=="qk_norm_rope" else "training-attention-attention.bf16"))
+        if operation=="qk_norm_rope":mode["inputs_receipt"]=str(job/"modelos/training-attention-inputs.json")
         if operation=="post_norm":mode["residual_gradient"]=str(job/"modelos/training-final-norm-gradient.bf16")
         config=dict(config,head_backward=mode)
     root = job / "training-reference"

@@ -60,6 +60,9 @@ def freeze(config, storage):
             if name in mode:
                 os.link(mode[name], target / (name + ".bf16"))
                 frozen[name] = str(target / (name + ".bf16"))
+        if "inputs_receipt" in mode:
+            os.link(mode["inputs_receipt"],target/"inputs-receipt.json")
+            frozen["inputs_receipt"]=str(target/"inputs-receipt.json")
         for name in ("weight", "producer_commit", "image_producer_commit"):
             if name in mode:
                 frozen[name] = mode[name]
