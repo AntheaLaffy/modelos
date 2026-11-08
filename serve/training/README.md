@@ -610,3 +610,12 @@ import regression check. Numerical comparison did not run, so native gradient
 qualification remains pending. Stock health passes. Raw:
 `/workspaces/modelos/jobs/uefi-training-native-loss-gpu-r3/done.json`,
 `modelos/eval-boot.log`; matching CPU job retained.
+
+
+Native loss r4 passes full unit, then the new shared offload preparation
+tries copying its freshly generated `output/instance.o` onto itself and stops
+with SameFileError. That object now joins the private outputs directly; only
+external production objects are copied. No CPU/GPU job ran. Concurrent source
+changes leave the failed build revision unspecified. Raw:
+`/workspaces/uefi/training-native-loss-r4.log` and
+`/workspaces/uefi/unit-training-native-loss-r4/result.json`.
