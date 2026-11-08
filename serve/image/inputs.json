@@ -23,5 +23,8 @@
   "offload_data": {
     "manifest": "/workspaces/core/fresh-data-logical-r1.json",
     "control_directory": "/workspaces/core/flash-driver-controls-r1"
+  },
+  "offload_graphs": {
+    "directory": "/workspaces/core/flash-graph-inputs-r2"
   }
 }

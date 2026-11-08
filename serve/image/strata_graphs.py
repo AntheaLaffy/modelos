@@ -1,0 +1,68 @@
+"""Admit actual Flash work QMDs/PBs; keep driver context adoption explicit."""
+import json
+from pathlib import Path
+import re
+import struct
+
+
+def prepare(config, header):
+    header=Path(header)
+    if config is None:
+        header.write_text('#define MOS_STRATA_GRAPH_TEMPLATES 0U\n')
+        return None
+    directory=Path(config['directory']);m=json.loads((directory/'image.json').read_text())
+    if (m.get('format')!='modelos-strata-graph-inputs-v1' or
+            m.get('model')!='Qwen3.8-Flash-Next IQ3_S' or
+            not re.fullmatch('[0-9a-f]{40}',m.get('producer_commit','')) or m['payload']!='graphs.bin'):
+        raise ValueError('Unsupported graph input identity')
+    payload=directory/'graphs.bin'
+    if payload.is_symlink() or payload.stat().st_size!=m['payload_bytes']:
+        raise ValueError('Changed graph input size')
+    temporary=header.with_suffix('.next');rows=[];names=set()
+    try:
+        with payload.open('rb') as source,temporary.open('w') as out:
+            out.write('#include "graph.h"\n')
+            def read(at,n):
+                if at<0 or n<=0 or at>m['payload_bytes'] or n>m['payload_bytes']-at:
+                    raise ValueError('Invalid graph source extent')
+                source.seek(at);block=source.read(n)
+                if len(block)!=n:raise ValueError('Truncated graph source')
+                return block
+            for t in m['templates']:
+                name=t['name'];count=t['qmds']
+                if name not in ('decode','prefill') or name in names or count<=0 or t['qmd_stride']!=392 or t['qmd_offset']&7:
+                    raise ValueError('Invalid work template')
+                names.add(name);previous=0
+                out.write(f'static const struct mos_strata_qmd_source strata_graph_{name}_qmds[]={{\n')
+                for i in range(count):
+                    values=struct.unpack('<Q96I',read(t['qmd_offset']+i*392,392));va,*words=values
+                    if va<=previous or va&255 or (words[14]>>20)&15!=5:
+                        raise ValueError('Invalid/unsorted source QMD')
+                    previous=va;out.write('{%dULL,{'%va+','.join('0x%xU'%w for w in words)+'}},\n')
+                out.write('};\n');publications=[p for p in t['publications'] if p['work']]
+                channels={p['channel'] for p in publications}
+                if not publications or len(channels)!=1:
+                    raise ValueError('Work template needs a single explicitly bound context')
+                descriptors=[];command_bytes=0
+                for i,p in enumerate(publications):
+                    size=sum(e['bytes'] for e in p['push'])
+                    if size<20 or size&3 or size//4>=1<<21:
+                        raise ValueError('Invalid native work publication size')
+                    block=b''.join(read(e['source_offset'],e['bytes']) for e in p['push'])
+                    h,hi,lo,value,flags=struct.unpack_from('<5I',block,len(block)-20);tail=p['completion']
+                    if h!=0x200426c0 or hi&~0x1ffffff or (hi<<32|lo)!=tail['va'] or value!=tail['expected'] or flags not in (0,4) or tail['va']&15:
+                        raise ValueError('Invalid four-word work completion')
+                    out.write(f'static const unsigned char strata_graph_{name}_push_{i}[]={{'+','.join(str(b) for b in block)+'};\n')
+                    descriptors.append((i,tail['va'],size,value));command_bytes+=size
+                out.write(f'static const struct mos_strata_push_source strata_graph_{name}_publications[]={{\n')
+                for i,va,size,value in descriptors:out.write(f'{{strata_graph_{name}_push_{i},{va}ULL,{size}U,{value}U}},\n')
+                out.write('};\nstatic const struct mos_strata_frame_source strata_graph_%s_source={strata_graph_%s_qmds,strata_graph_%s_publications,%dU,%dU};\n'%(name,name,name,count,len(descriptors)))
+                rows.append(dict(name=name,qmds=count,publications=len(descriptors),command_bytes=command_bytes,source_channel=next(iter(channels)),model_fences=len(t['model_fences'])))
+            if names!={'decode','prefill'}:raise ValueError('Both work templates required')
+            out.write('#define MOS_STRATA_GRAPH_TEMPLATES 2U\n')
+        temporary.replace(header)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return dict(directory=str(directory),producer_commit=m['producer_commit'],templates=rows,
+        source_run=m['source_run'],source_pack=m['source_pack'],
+        boundary='Actual work QMDs/PBs and original native tail descriptors; driver configurations excluded; context/window/overflow bindings, model inputs and execution remain caller obligations')

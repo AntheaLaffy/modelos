@@ -76,6 +76,10 @@ from serve.image.strata_programs import prepare as prepare_strata_programs
 strata_program_payload, strata_program_report = prepare_strata_programs(image_inputs.get("offload_programs"), GPU / "strata-program-data.h")
 from serve.image.strata_data import prepare as prepare_strata_data
 strata_data_payload, strata_data_report = prepare_strata_data(image_inputs.get("offload_data"), GPU / "strata-data.h")
+from serve.image.strata_graphs import prepare as prepare_strata_graphs
+strata_graph_report = prepare_strata_graphs(image_inputs.get("offload_graphs"), GPU / "strata-graph-data.h")
+if strata_graph_report and (not strata_data_report or not strata_program_report):
+    raise ValueError("Graph frames require their actual data and program inputs")
 captured = image_inputs["captured"]
 boot_plan, captured_payload, boot_report = prepare_captured(captured, GPU)
 from serve.hw.m3.program import hardware_header
@@ -196,6 +200,9 @@ if strata_data_report and Path(strata_data_report["source_catalog"]).resolve() !
     + '\"\n'
     + '#include "'
     + str(GPU / "strata-data.h")
+    + '\"\n'
+    + '#include "'
+    + str(GPU / "strata-graph-data.h")
     + '\"\n'
     + '#include "'
     + str(GPU / "strata-program-data.h")
@@ -382,6 +389,7 @@ receipt.write_text(
             image_inputs=str(a.inputs.resolve()),
             strata_programs=strata_program_report,
             strata_data=strata_data_report,
+            strata_graphs=strata_graph_report,
             bringup_component=boot_report.get("named_program"),
             captured=captured,
             gpu_paths=["captured", "native"],
