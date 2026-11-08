@@ -443,3 +443,14 @@ computes stable CPU cross entropy over all64 next-token targets, and applies
 the original abs0.03 plus rel0.01 gate against the first PyTorch loss. Initial
 B is zero. This first host-derived loss does not qualify a guest loss kernel,
 training Round, gradients, full backward/Adam update or the eight-loss curve.
+
+
+Initial combined forward r1 passes fresh build and full CPU/GPU serving and
+lifecycle gates: Image `b5b9bb64`, GPU framework `f778d528`,33,288 exact tokens.
+All64 fenced logits rows yield host-derived loss2.895262976581791 versus
+retained PyTorch2.895362138748169; absolute error0.0000991621663777309 meets
+the unchanged abs0.03 plus rel0.01 gate. The actual graph includes all56
+adapters with initial B zero. This qualifies neither a nonzero adapter update
+nor a training Round, native full backward/Adam graph or eight-loss curve.
+Raw: `/workspaces/modelos/jobs/uefi-training-owner-forward-{cpu,gpu}-r1/done.json`
+and GPU `modelos/training-initial-forward.json`/`training-initial-logits.bf16`.
