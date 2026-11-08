@@ -2510,3 +2510,20 @@ GPUdeviceexecution scratch staysshared. Optionalcold_park inexistingscene
 recordsobjectbytesbefore/retained/restored, Qwen128duringrestore andactual
 Flash2/2afterrestore, thenunload. No extraVMprofile/client/gate. Pending
 postpush unit/build/CPU/GPU; R30basicHTTPjob remainsfirstnetworkfixrun.
+
+Currentpostpush validation: unit-flash-cold-park-r1 PASS91 after9795b397.
+R30 PID2419149 unit-http-prefill-idle-r1 PASS91; buildsamecore/build waiting
+serializedmemoryadmission behindotherlaneGPUguest, so itwillreadcurrent
+source afteradmission (includespolledclose/coldplacement/HTTPcontrols).
+ThenCPU-r22 andsoleGPU-r25 basic128/128sharedHTTPscene. Waitmarker
+/workspaces/core/post-joint-forward-r30.exit; donotstartsecondownGPU.
+
+AfterR25result: ifbasic128completes, optionalcold_park=true insameexisting
+http_scene configexercisesnewcoldpark/restore. Samecompiledgenerator; can
+useFlash2/2 forthisnewlifecyclequalification (initial128pairalreadymeasured),
+Qwen128duringactivation/restore, warmFlash2/2thenactualunload. Recordraw
+case shapes, realInstanceID before/after, RAM/VRAMobjectcounts andsource
+readcounters; no impliedRAM-preservingpark orGPUcacheplacement. Reuse
+currentbuildifitalreadycontains9795b397; otherwiseupdateonecore/build.
+No coldfactoryreloadfromfullydestroyedInstance implemented, onlyretained
+coldpark/activate; load-drivenexpertGPUplacement stillnext.
