@@ -196,9 +196,9 @@ fn module_queries_and_binding_validation_preserve_unpublished_outputs() {
             (0, std::ptr::null(), 0),
             (0x5000001, std::ptr::null(), 0),
             (1 << 57, std::ptr::null(), 0),
-            (0x5000000, symbols.as_ptr(), 2),
             (0x5000000, std::ptr::null(), 1),
-            (0x5000000, symbols.as_ptr(), 65),
+            (0x5000000, symbols.as_ptr(),
+             isize::MAX as usize / std::mem::size_of::<Symbol>() + 1),
         ] {
             assert_ne!(
                 mos_native_load(
@@ -230,6 +230,15 @@ fn module_queries_and_binding_validation_preserve_unpublished_outputs() {
             );
             assert!(image.iter().all(|b| *b == 0x5a));
         }
+        // Ordered duplicate bindings use the same first address as one binding.
+        // Exercise actual relocation bytes, rather than restoring admission policy.
+        symbols[0].address = 0x4000000;
+        let mut single = image.clone();
+        assert_eq!(mos_native_load(blob.as_ptr(), blob.len(), 0x5000000,
+            single.as_mut_ptr(), single.len(), symbols.as_ptr(), 1), 0);
+        assert_eq!(mos_native_load(blob.as_ptr(), blob.len(), 0x5000000,
+            image.as_mut_ptr(), image.len(), symbols.as_ptr(), 2), 0);
+        assert_eq!(image, single);
     }
 }
 

@@ -1360,3 +1360,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261108-sglang-best-open-mixed-224`:13440/13440complete; TTFTP99 median[min,max]23156.693560[21621.845279,23358.306120]ms; TPOTP99 median16.818750ms; CPU0.201462[0.199088,0.210136]s/1000output tokens; SLO interactive/server0/3;0/3; mismatch42.54%; raw `/workspaces/modelos/jobs/perfaudit-sglang-best-open-20261108-r1/client-done.json`.
 - `perfaudit-20261108-sglang-best-slo-128-128`:highest all-three tested interactive/server64/64req/s; fixed high preset, no interpolation; raw `/workspaces/modelos/jobs/perfaudit-sglang-best-open-20261108-r1/client-done.json`.
 - `perfaudit-20261108-sglang-best-slo-mixed`:highest all-three tested interactive/server96/96req/s; fixed high preset, no interpolation; raw `/workspaces/modelos/jobs/perfaudit-sglang-best-open-20261108-r1/client-done.json`.
+
+- `perfaudit-20261108-symbol-policy-unit-initial`:native FFI suite5pass/1fail at6c374adf, obsolete duplicate rejection expectation; no Python/GPU result. Raw `/workspaces/perfaudit/symbol-admission/unit.log`; existing test updated to actual slice bound and first-match relocation bytes.
