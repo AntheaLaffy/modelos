@@ -20,7 +20,9 @@ with tempfile.TemporaryDirectory() as temp:
  original=root/'original';original.write_bytes(b'immutable diagnostic input')
  disk=root/'diagnostic.raw';original.rename(disk)
  plan=root/'plan.bin';manifest=root/'context.json'
- good=before+op(30,d=raw)+after
+ # Actual compiler order includes the private VA-domain record after root.
+ domain=op(31,d=struct.pack('<9Q',1,1,4,0x40000,1,4096,(1<<47)-4096,1<<32,512<<20))
+ good=before+domain+op(30,d=raw)+after
  def settings(data):
   plan.write_bytes(data)
   meta=dict(format='modelos-native-context-replay-v1', disk=str(disk), producer_receipt=str(receipt), plan=str(plan))
