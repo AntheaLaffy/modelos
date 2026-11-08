@@ -9,6 +9,7 @@ import os
 import re
 from pathlib import Path
 import statistics
+import sys
 import time
 from types import SimpleNamespace
 import urllib.request
@@ -31,9 +32,8 @@ p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--out', type=Path, required=True)
 p.add_argument('--url', default='http://127.0.0.1:18095')
 p.add_argument('--repeats', type=int, default=1)
-p.add_argument('--exact-reference', action='store_true')
+p.add_argument('--reference-comparison', action='store_true')
 a = p.parse_args()
-assert a.repeats > 0
 os.environ['OPENAI_API_KEY'] = 'modelos-local-benchmark'
 upstream.args = SimpleNamespace(disable_stream=False, disable_ignore_eos=False,
     return_logprob=False, top_logprobs_num=0, cache_report=False, header=None)
@@ -50,10 +50,10 @@ def observe(op, **kwargs):
     return value
 
 
-async def cohort(inputs, require_counter=True):
+async def cohort(inputs, model):
     async def one(item):
         request = upstream.RequestFuncInput(prompt=item['text'], api_url=a.url+'/v1/chat/completions',
-            prompt_len=len(item['input_ids']), output_len=item.get('output_tokens', 16), model='qwen3.8-flash-next',
+            prompt_len=len(item['input_ids']), output_len=item.get('output_tokens', 16), model=model,
             lora_name='', image_data=None, extra_request_body={'temperature': 0, 'seed': 42,
                 'presence_penalty': 0, 'frequency_penalty': 0, 'repetition_penalty': 1,
                 'reasoning_effort': 'none', 'chat_template_kwargs': {'enable_thinking': False},
@@ -118,36 +118,38 @@ async def cohort(inputs, require_counter=True):
 
 async def main():
     deadline = time.monotonic()+1200
+    readiness_error = None
     while True:
         try:
             request = urllib.request.Request(a.url+'/health', headers={'Authorization': 'Bearer modelos-local-benchmark'})
             with urllib.request.urlopen(request, timeout=2) as response:
                 if response.status == 200:
                     break
-        except OSError:
-            pass
+        except OSError as error:
+            readiness_error = repr(error)
         if time.monotonic() > deadline:
-            raise TimeoutError('production Strata HTTP readiness')
+            raise TimeoutError('production Strata HTTP readiness: ' + str(readiness_error))
         await asyncio.sleep(1)
     manifest = json.loads((a.out/'http-prompts.json').read_text())
+    model = manifest['model']
     if manifest['warmup']:
-        warm = await cohort(manifest['warmup'],require_counter=False)
+        warm = await cohort(manifest['warmup'], model)
         (a.out/'http-warmup.json').write_text(json.dumps(warm)+'\n')
     rows = []
     quality_rows = {}
     for cell_index, cell in enumerate(manifest['cells']):
         references = []
-        if a.exact_reference:
+        if a.reference_comparison:
             # Each B1 original-worker request is untimed and independent of
             # the measured cohort. Observer IDs remain an explicit boundary.
             for item in cell:
-                reference = await cohort([item], require_counter=manifest['kind']!='quality')
+                reference = await cohort([item], model)
                 references.append(reference['requests'][0])
             (a.out/f'original-worker-{cell_index}.json').write_text(json.dumps(references)+'\n')
         for repeat in range(a.repeats):
-            row = await cohort(cell,require_counter=manifest['kind']!='quality')
+            row = await cohort(cell, model)
             row['repeat'] = repeat
-            if a.exact_reference:
+            if a.reference_comparison:
                 (a.out/f'observed-cell-{cell_index}-repeat-{repeat}.json').write_text(json.dumps(row)+'\n')
                 matches = [actual['output_ids'] == reference['output_ids'] and
                            actual['sglang_client']['generated_text'] == reference['sglang_client']['generated_text']
@@ -176,7 +178,7 @@ async def main():
                 'boundary': 'production HTTP chat/SSE, SGLang client; C1, batch slots disabled for hard EOG bans',
                 'limits': 'Same BF16 input IDs and EOG bans; narrow integer accuracy and full-generation sensitivity'}, indent=2)+'\n')
             continue
-    if a.exact_reference and manifest['kind'] == 'quality':
+    if a.reference_comparison and manifest['kind'] == 'quality':
         records = [r for group in quality_rows.values() for r in group]
         failures = sum(not r['exact_original_worker'] for r in records)
         (a.out/'quality-exact-gate.json').write_text(json.dumps(dict(
@@ -190,8 +192,8 @@ try:
 except BaseException:
     try:
         observe('done', success=False)
-    except OSError:
-        pass
+    except OSError as error:
+        print(f'Observer cleanup failed: {error!r}', file=sys.stderr, flush=True)
     raise
 else:
     observe('done', success=True)

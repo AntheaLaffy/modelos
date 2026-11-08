@@ -9,6 +9,7 @@ import argparse
 import fcntl
 import json
 from pathlib import Path
+from tools.paths import paths
 import shlex
 import shutil
 import subprocess
@@ -145,16 +146,18 @@ def execute(job, config):
     root.mkdir()
     shutil.copy2(Path(__file__).parents[1] / "core/strata-bench.py", root / "bench.py")
     command = [
-        str(Path("/workspaces") / PYTHON),
+        str(paths["workspace"] / PYTHON),
         "/out/bench.py",
-        "--state",
-        "/workspaces/state",
+        "--source",
+        str(paths["offload_source"]),
+        "--engine",
+        str(paths["guest_state"] / "image/opt/strata/components/engine" / ENGINE / "strata"),
         "--out",
         "/out",
         "--model-config",
-        "/workspaces/model-config.json",
+        str(paths["guest_model_config"]),
         "--mode",
-        "matrix",
+        "reference",
         "--shape",
         "128:128:1",
         "--resident-required",
@@ -212,13 +215,15 @@ def execute(job, config):
                     time.sleep(0.05)
         if vendor() != 0x10DE:
             raise RuntimeError("Real GPU vendor changed after offload source oracle")
-        row = json.loads((root / "oracle-128.json").read_text())
+        reference = json.loads((root / "oracle.json").read_text())
+        row = reference["records"][0]
+        save(root / "reference.json", row)
         validate_reference(row)
         if not (root / "COMPLETE").is_file():
             raise ValueError("Original worker did not drain and close")
         result.update(
             pass_=True,
-            reference=str(root / "oracle-128.json"),
+            reference=str(root / "reference.json"),
             input_tokens=128,
             output_tokens=128,
             worker=str(

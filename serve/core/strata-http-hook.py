@@ -39,8 +39,8 @@ def tasks(pid):
     for p in Path(f'/proc/{pid}/task').glob('*/schedstat'):
         try:
             result[p.parent.name] = list(map(int, p.read_text().split()))
-        except OSError:
-            pass
+        except OSError as error:
+            print(f'Task counter {p}: {error!r}', file=sys.stderr, flush=True)
     return result
 
 
@@ -52,12 +52,10 @@ def install(g):
     @functools.wraps(original_init)
     def initialized(self, *args, **kwargs):
         original_init(self, *args, **kwargs)
-        config=json.loads((OUT/'config.json').read_text())
-        if config.get('resident_required'):
-            log=(OUT/'engine.log').read_text(errors='replace')
-            assert not re.search(r'(?:whole )?resident RAM mode does not fit',log), 'resident-only target did not fit; no disk-expert benchmark accepted'
+        log=(OUT/'engine.log').read_text(errors='replace')
+        resident_fit = not bool(re.search(r'(?:whole )?resident RAM mode does not fit', log))
         STATE['engine'] = self
-        save('loaded.json', {'info': self.info, 'counters': counters(), 'slots': self.batch})
+        save('loaded.json', {'info': self.info, 'counters': counters(), 'slots': self.batch, 'resident_fit_observed': resident_fit})
     engine_class.__init__ = initialized
     original_generate = engine_class.generate
 

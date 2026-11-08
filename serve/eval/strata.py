@@ -55,7 +55,9 @@ def execute(job, config):
             shutil.copy2(path, references / name)
     command = [
         str(paths["workspace"] / PYTHON), "/out/bench.py",
-        "--state", str(paths["guest_state"]), "--out", "/out",
+        "--source", str(paths["offload_source"]),
+        "--engine", str(paths["guest_state"] / "image/opt/strata/components/engine" / ENGINE / "strata"),
+        "--out", "/out",
         "--model-config", str(paths["guest_model_config"]), "--mode", "http-quality" if quality else "http",
         "--resident-required", "--headroom-gib", "0.5", "--prefill", "512",
         "--slots", "4", "--slot-context", "8192", "--context", "8192",
@@ -108,7 +110,7 @@ def execute(job, config):
                 with (root / "client.log").open("w") as log, client_affinity():
                     client = [config["client"]["python"], str(root / "strata-http-client.py"),
                               "--out", str(root), "--url", f"http://{vm.host}:8095",
-                              "--repeats", "1" if quality else "3", "--exact-reference"]
+                              "--repeats", "1" if quality else "3", "--reference-comparison"]
                     with client_group(client, stdout=log, stderr=subprocess.STDOUT) as child:
                         deadline = time.monotonic() + 1800
                         while child.poll() is None:
