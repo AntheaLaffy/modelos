@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #ifndef MODELOS_STRATA_INSTANCE_H
 #define MODELOS_STRATA_INSTANCE_H
+#include "../core/core.h"
 #include "graph.h"
 #include "expert-set.h"
 #include "ple-input.h"
