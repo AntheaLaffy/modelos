@@ -54,19 +54,18 @@ def prepare(run, disk, output):
                     allocation, offset = pre.gpu_binding(program, 128)
                     entries.add((allocation, offset, program))
                     used.add(allocation)
-                    # CUDA's module-global pointer table is named by both
-                    # c0[0] and CB4. Its target data allocations are linked
-                    # program storage too, even when no QMD starts there.
-                    if bits(1856,1856) and bits(1872,1872):
-                        cb0=(bits(1375,1344)|(bits(1394,1376)<<32))<<6
+                    # CUDA's CB4 module-global pointer table names data
+                    # allocations which belong to the linked program too.
+                    # No QMD entry has to start in those data allocations.
+                    if bits(1872,1872):
                         cb4=(bits(1631,1600)|(bits(1650,1632)<<32))<<6
                         cb4_bytes=bits(1663,1651)<<4
-                        if cb4_bytes and int.from_bytes(pre.gpu(cb0,8),'little')==cb4:
+                        if cb4_bytes:
                             table=pre.gpu(cb4,cb4_bytes)
                             for slot in range(0,len(table)-7,8):
                                 pointer=struct.unpack_from('<Q',table,slot)[0]
                                 if not pointer:continue
-                                try:target,offset=pre.gpu_binding(pointer,1)
+                                try:target,global_offset=pre.gpu_binding(pointer,1)
                                 except StopIteration:continue
                                 storage=pre.plan['allocations'][target]
                                 # Dedicated device allocations only. Never
@@ -74,7 +73,7 @@ def prepare(run, disk, output):
                                 if storage['cls']!=0x40 or storage['size']>32<<20:continue
                                 used.add(target);global_allocations.add(target)
                                 reference=dict(template=template,program=program,cb4=cb4,
-                                    slot=slot,pointer=pointer,allocation=target,offset=offset)
+                                    slot=slot,pointer=pointer,allocation=target,offset=global_offset)
                                 if reference not in global_references:global_references.append(reference)
                 for allocation in sorted(used):
                     item = pre.plan['allocations'][allocation]
@@ -93,11 +92,12 @@ def prepare(run, disk, output):
                     start = data.tell() if fresh else banks[allocation]['source_offset']
                     if not fresh and (banks[allocation]['bytes'] != size or banks[allocation]['aliases'] != aliases):
                         raise ValueError('Program geometry changes between templates')
+                    reference_changed=0
                     for at in range(0,size,65536):
                         n = min(65536,size-at)
                         block = pre.read(allocation,at,n)
                         after=post.read(allocation,at,n)
-                        changed=sum(a!=b for a,b in zip(block,after))
+                        reference_changed+=sum(a!=b for a,b in zip(block,after))
                         if fresh:
                             data.write(block)
                         else:
@@ -112,6 +112,7 @@ def prepare(run, disk, output):
                             role='code-and-linked-data', reference_mismatched_bytes=0)
                     else:
                         banks[allocation]['checked_templates'].append(template)
+                    banks[allocation]['reference_mismatched_bytes']+=reference_changed
     # A single resident program Image must also preserve banks not referenced
     # by one template: do not combine incompatible prefill/decode versions.
     with payload.open('rb') as stored:
