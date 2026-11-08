@@ -2309,3 +2309,15 @@ throughCPU+GPU completion. Sourceactual8192contextbounds, singleFlashKVslot
 Loadfailures/uncertain partialobjects remainowned bycallercontext; unload
 requiresREADY/noRequest andretiesImageunmaps withoutdoubleclosingprovider.
 Next wirethisactualCengine into Rustregistry+sharedHTTPperModeltext/namespaces.
+
+Existing bootdriver lifted to public engineInstance ABI: imagepost/poll,
+percontexttext/privatepromptreserve, prefill/decode submit/poll, Requestrelease,
+modelunload. It now exercises realimage2factory+Requestreset, not direct
+privateprovider. Requesttextwire/output lives in ownRAMobject. Oldstatic
+translation/live-inputprobe sequencing superseded by actualEngine execution,
+not a newrunner/profile/image. Providerstats supplies actualcompletedlayers/
+QMD/expert counts; textRequest budget/completion logged. Oldprivateprogress
+helpers remainunusedfornow; no newgates orID/textchecks.
+SourcePLEhistoryinitial/reset[-1,-1] now active, so outputs maychange;
+counts/completionremainacceptance andnumericalreference mismatchesreportonly.
+Next RustregistryadoptREADYcontext +publicHTTPperModeltext/Requestnamespace.

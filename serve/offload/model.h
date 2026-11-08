@@ -25,5 +25,6 @@ int mos_strata_model_reset_poll(void *model);
 int mos_strata_model_post(void *model,mos_u32 token,mos_u32 position);
 int mos_strata_model_poll(void *model,mos_u32 *output);
 int mos_strata_model_close(void *model);
+int mos_strata_model_stats(void *model,mos_u64 output[16]);
 struct mos_text_model *mos_strata_model_text(void *model);
 #endif

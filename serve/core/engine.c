@@ -20,6 +20,7 @@ extern int mos_strata_model_post(void *,u32,u32) __attribute__((weak));
 extern int mos_strata_model_poll(void *,u32 *) __attribute__((weak));
 extern int mos_strata_model_close(void *) __attribute__((weak));
 extern struct mos_text_model *mos_strata_model_text(void *) __attribute__((weak));
+extern int mos_strata_model_stats(void *,u64 *) __attribute__((weak));
 extern int mos_strata_image_post(void **) __attribute__((weak));
 extern int mos_strata_image_poll(void *) __attribute__((weak));
 extern int mos_strata_image_view(void *,struct mos_data_image **,const void **,u64 *) __attribute__((weak));
@@ -170,7 +171,7 @@ int mos_engine_instance_load(struct engine_instance *c) {
 int mos_engine_prefix_start(void) { return 0; }
 int mos_engine_instance_profile(struct engine_instance *c,u32 op, u64 *out) {
     if(!c)return -ENODEV;
-    if(c->image_key==2){if(out)memset(out,0,16*sizeof(*out));return 0;}
+    if(c->image_key==2)return out?mos_strata_model_stats(c->flash,out):0;
     if(role_has_gpu) {
         mos_gpu_profile(op,NULL);
         source_profile_control(&c->model,op);

@@ -533,7 +533,7 @@ static int live_stage_image_probe(struct mos_data_image *instance,u64 root,u32 r
 
 #if defined(MOS_STRATA_LIVE_RESIDENCY) && MOS_STRATA_LIVE_RESIDENCY
 #include "../offload/model.h"
-static int strata_joint_forward(void *,struct mos_data_image *,const void *,u64);
+static int strata_joint_engine(void);
 #endif
 #if defined(MOS_STRATA_DATA_BANKS) && MOS_STRATA_DATA_BANKS
 /* Activation metadata belongs to the Model's RAM object, including raw
@@ -616,45 +616,12 @@ STRATA_IMAGE_API int mos_strata_image_retire(void *activation) {
 }
 #undef STRATA_IMAGE_API
 #endif
-/* The boot driver uses the same owned Image activation and provider ports
- * as a model Instance; it keeps no global bank or mapping arrays. */
+/* The existing boot driver calls the public engine Instance lifecycle. */
 int role_strata_data_image_probe(void) {
-#if defined(MOS_STRATA_DATA_BANKS) && MOS_STRATA_DATA_BANKS
-    if(!role_has_gpu || !image_timing_adapter)return 0;
-    if(!offload_source || offload_source->logical_bytes!=strata_data_source.pack_bytes)return -EINVAL;
 #if defined(MOS_STRATA_LIVE_RESIDENCY) && MOS_STRATA_LIVE_RESIDENCY
-    void *model=NULL;int model_rc=mos_strata_model_create(&model);if(model_rc)return model_rc;
-    do{model_rc=mos_strata_model_prepare_poll(model);if(!model_rc)role_pause();}while(!model_rc);if(model_rc!=1)return model_rc;
+ if(role_has_gpu&&image_timing_adapter)return strata_joint_engine();
 #endif
-    void *activation=NULL;int rc=mos_strata_image_post(&activation);if(rc)return rc;
-    do{rc=mos_strata_image_poll(activation);if(!rc)role_pause();}while(!rc);if(rc!=1)return rc;
-    struct strata_image_activation *a=activation;
-    struct mos_data_image *instance;const void *raw;u64 raw_bytes;
-    rc=mos_strata_image_view(activation,&instance,&raw,&raw_bytes);if(rc)return rc;
-    u64 root;u32 root_tier;rc=m3_gpu_root(&root,&root_tier);if(rc)return rc;
-#if defined(MOS_STRATA_LIVE_RESIDENCY) && MOS_STRATA_LIVE_RESIDENCY
-    rc=strata_joint_forward(model,instance,raw,raw_bytes);if(rc)return rc;
-#endif
-#if defined(MOS_STRATA_LIVE_MAX_T)
-    rc=live_stage_image_probe(instance,root,root_tier);if(rc)return rc;
-#endif
-    u64 total=0,initialized=instance->initialized_bytes,cpu_ops=instance->cpu_ops,moves=instance->move_ops;u32 checked=0;
-    for(unsigned n=0;n<MOS_STRATA_DATA_BANKS;n++)total+=strata_data_banks[n].bytes;
-    for(unsigned n=0;n<MOS_STRATA_DATA_MAPS;n++) {
-        const struct mos_program_alias *alias=&strata_data_aliases[n];u64 physical,bytes;u32 tier;
-        rc=mos_role_object_location(a->banks[alias->bank].object,&physical,&bytes,&tier);if(rc)return rc;
-        if(tier || bytes!=strata_data_banks[alias->bank].bytes)return -EINVAL;
-        for(unsigned tail=0;tail<2;tail++) {
-            u64 offset=tail?bytes-4096:0,actual;u32 aperture;
-            rc=m3_gpu_translate(root,root_tier,alias->va+offset,&actual,&aperture);if(rc)return rc;
-            if(aperture || actual!=physical+offset)return -EILSEQ;checked++;
-        }
-    }
-    do{rc=mos_strata_image_retire(activation);if(!rc)role_pause();}while(!rc);if(rc!=1)return rc;
-    pr_info("ROLE_STRATA_DATA_IMAGE_PASS objects=%u aliases=%u initialized_bytes=%llu backing_bytes=%llu translations=%u cpu_ops=%llu move_ops=%llu max_copy=65536 raw_crc=1 all_maps_fenced=1 retired_bytes=%llu model_forward=0\n",
-        MOS_STRATA_DATA_BANKS,MOS_STRATA_DATA_MAPS,initialized,total,checked,cpu_ops,moves,total);
-#endif
-    return 0;
+ return 0;
 }
 
 /* A control template is a driver-owned Tensor version, not model data. The
