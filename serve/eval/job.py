@@ -698,6 +698,7 @@ def enqueue(job, inputs, wait, commit):
     if inputs.get("training_reference"):
         names += [
             "serve/training/reference.py",
+            "serve/training/head_backward.py",
             "serve/training/optimizer.py",
             "serve/training/loss_backward.py",
             "serve/training/optimizer_native.py",

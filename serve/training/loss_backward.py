@@ -51,7 +51,8 @@ def save_tensor(path, tensor):
             stream.write(row.contiguous().view(torch.uint16).cpu().numpy().tobytes())
 
 
-def export(codecache, previous, compiled, inputs, output):
+def export(codecache, previous, compiled, inputs, output,
+           input_names=("logits", "labels"), output_name="gradient"):
     from serve.training.optimizer_native import parameter_sizes
     import torch
 
@@ -93,7 +94,10 @@ def export(codecache, previous, compiled, inputs, output):
             runner.run = original
     if not calls:
         raise ValueError("Compiled wrapper exposed no gradient calls")
-    named = {"logits": inputs[0], "labels": inputs[1], "gradient": actual}
+    if len(input_names) != len(inputs) or len(set((*input_names,output_name))) != len(inputs)+1:
+        raise ValueError("Ambiguous gradient semantic operand names")
+    named = dict(zip(input_names, inputs))
+    named[output_name] = actual
     storage_names = {}
     buffers = {}
     for name, tensor in named.items():
@@ -117,7 +121,7 @@ def export(codecache, previous, compiled, inputs, output):
                 storage = arg.untyped_storage()
                 key = storage.data_ptr()
                 if key not in storage_names:
-                    name = f"temporary-{len(storage_names) - 3}"
+                    name = f"temporary-{len(storage_names) - len(named)}"
                     storage_names[key] = name
                     buffers[name] = dict(bytes=storage.nbytes(), dtype=str(arg.dtype),
                         shape=list(arg.shape), stride=list(arg.stride()))

@@ -631,3 +631,15 @@ compute/readback fences and MMU retirement. Raw:
 and matching BF16 bytes; full CPU/GPU receipts retained. This qualifies the
 loss derivative only, not full backbone backward, AdamW, a training Round or
 the eight-loss curve.
+
+
+`training_reference.head_backward` prepares the frozen head derivative from
+qualified real native dlogits and the actual tied BF16 head extent in its
+immutable ModelImage. The stock guest runs eager PyTorch and compiles the
+same matrix multiply through TorchInductor's Triton backend, retains authored
+programs and symbolic calling conventions, and checks BF16 results at the
+predeclared abs1e-6 plus rel0.02 tolerance with exact repeat. Only the311MB
+head extent transfers from an mmap; inputs are hard-linked under the existing
+queue ownership. No CUDA work runs outside that queue. This preparation is
+unqualified until executed; it adds no native head/backbone backward, optimizer
+transition or eight-Step loss curve.

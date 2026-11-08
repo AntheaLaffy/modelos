@@ -1,0 +1,137 @@
+"""Compile the frozen output projection derivative on qualified native dlogits.
+
+TorchInductor authors the programs; the owner must still compose their native
+launches. No reference upstream gradient or captured CUDA addresses are inputs.
+"""
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+ROWS, VOCAB, WIDTH = 64, 151936, 1024
+TOLERANCE = dict(absolute=1e-6, relative=0.02)
+
+
+def validate_config(config):
+    from serve.training.reference import verify
+
+    verify(config)
+    mode = config["head_backward"]
+    paths = {key: Path(mode[key]) for key in ("gradient", "receipt", "qualification", "image")}
+    if (any(not p.is_absolute() or not p.is_file() or p.is_symlink() for p in paths.values())
+            or paths["gradient"].stat().st_size != ROWS * VOCAB * 2
+            or any(not re.fullmatch(r"[0-9a-f]{40}", mode[key]) for key in ("producer_commit", "image_producer_commit"))):
+        raise ValueError("Require fixed qualified native loss derivative and producing Git commits")
+    receipt = json.loads(paths["receipt"].read_text())
+    qualification = json.loads(paths["qualification"].read_text())
+    image = json.loads(paths["image"].read_text())
+    if (receipt.get("pass_") is not True or not receipt.get("native_cuda_exact")
+            or not all(receipt.get(k) for k in ("compute_fenced", "readback_fenced", "mmu_retired"))
+            or qualification.get("pass_") is not True or qualification["repo_commit"] != mode["producer_commit"]
+            or image["producer_commit"] != mode["image_producer_commit"]):
+        raise ValueError("Native derivative or immutable head Image is not qualified")
+    heads = [t for t in image["layout"]["tensors"] if t["name"] == "lm_head.weight"]
+    embeddings = [t for t in image["layout"]["tensors"] if t["name"] == "model.embed_tokens.weight"]
+    if len(heads) != 1 or len(embeddings) != 1:
+        raise ValueError("Missing tied native head weights")
+    head, embedding = heads[0], embeddings[0]
+    if (head["shape"] != [VOCAB, WIDTH] or head["dtype"] != "BF16"
+            or head["bytes"] != VOCAB * WIDTH * 2 or head["offset"] % 2
+            or any(head[k] != embedding[k] for k in ("offset", "bytes", "shape", "dtype"))):
+        raise ValueError("Different native head geometry or tied embedding")
+    payload = paths["image"].parent / image["payload"]["file"]
+    if (payload.parent != paths["image"].parent or payload.is_symlink()
+            or payload.stat().st_size != image["payload"]["bytes"]
+            or head["offset"] < image["layout"]["weights_offset"]
+            or head["offset"] + head["bytes"] > image["layout"]["weights_offset"] + image["layout"]["weights_bytes"]):
+        raise ValueError("Invalid native head payload extent")
+    return dict(mode, payload=str(payload), head=head)
+
+
+def freeze(config, storage):
+    mode = validate_config(config)
+    target = storage / "training-head"
+    target.mkdir()
+    for key, name in (("gradient", "gradient.bf16"), ("receipt", "receipt.json"),
+                      ("qualification", "qualification.json"), ("image", "image.json"),
+                      ("payload", Path(mode["payload"]).name)):
+        os.link(mode[key], target / name)
+    return dict(gradient=str(target / "gradient.bf16"), receipt=str(target / "receipt.json"),
+                qualification=str(target / "qualification.json"), image=str(target / "image.json"),
+                producer_commit=mode["producer_commit"], image_producer_commit=mode["image_producer_commit"])
+
+
+def head_gradient(loss_gradient, head_weight):
+    import torch
+    return torch.mm(loss_gradient, head_weight)
+
+
+def run(config, output):
+    from serve.eval.result import source_identity
+    from serve.training.reference import recipe, versions, write
+    from serve.training.loss_backward import export, save_tensor
+    import torch
+    from torch._inductor import codecache
+    from torch._inductor import config as compiler_config
+
+    mode = validate_config(config)
+    if versions() != recipe()["packages"] or not torch.cuda.is_available():
+        raise ValueError("Pinned CUDA training environment unavailable")
+    output = Path(output)
+    output.mkdir()
+    result = dict(pass_=False, tolerance=TOLERANCE,
+        boundary="Stock compiled head derivative on actual native loss gradients and immutable native head weights; no native head/backbone backward or optimizer")
+    try:
+        torch.set_num_threads(4)
+        torch.use_deterministic_algorithms(True)
+        torch.backends.cuda.matmul.allow_tf32 = False
+        x = torch.from_file(mode["gradient"], shared=False, size=ROWS * VOCAB,
+                            dtype=torch.bfloat16).reshape(ROWS, VOCAB).cuda()
+        # mmap the immutable file, then transfer only the311MB head extent.
+        head = mode["head"]
+        mapped = torch.from_file(mode["payload"], shared=False,
+                    size=(head["offset"] + head["bytes"]) // 2, dtype=torch.bfloat16)
+        weight = mapped[head["offset"] // 2:].reshape(VOCAB, WIDTH).cuda()
+        expected = head_gradient(x, weight)
+        if not torch.isfinite(expected).all():
+            raise ValueError("Nonfinite eager head derivative")
+        compiled = torch.compile(head_gradient, fullgraph=True, dynamic=False)
+        with compiler_config.patch({"emulate_precision_casts": True, "compile_threads": 1,
+                "use_static_cuda_launcher": False, "use_fast_triton_launcher": False,
+                "max_autotune": True, "max_autotune_gemm_backends": "TRITON",
+                "triton.enable_persistent_tma_matmul": False, "triton.enable_host_side_tma": False,
+                "triton.use_block_ptr": False}):
+            previous = set(codecache.PyCodeCache.modules)
+            actual = compiled(x, weight)
+            torch.cuda.synchronize()
+            save_tensor(output / "head-reference.bf16", expected)
+            save_tensor(output / "head-cuda.bf16", actual)
+            description, repeated = export(codecache, previous, compiled, (x, weight), output,
+                input_names=("loss_gradient", "head_weight"), output_name="hidden_gradient")
+            error = (actual.float() - expected.float()).abs()
+            valid = torch.isfinite(actual) & (error <= TOLERANCE["absolute"] + TOLERANCE["relative"] * expected.float().abs())
+            comparison = dict(pass_=bool(valid.all()), failures=int((~valid).sum()),
+                max_absolute=float(error.max()), exact=bool(torch.equal(actual, expected)),
+                repeated_exact=bool(torch.equal(actual, repeated)), tolerance=TOLERANCE)
+        manifest = dict(format="modelos-head-gradient-compiled-v1", producer_commit=source_identity()["commit"],
+            native_gradient_producer_commit=mode["producer_commit"], image_producer_commit=mode["image_producer_commit"],
+            head=head, input_shapes=[[ROWS,VOCAB],[VOCAB,WIDTH]], output_shape=[ROWS,WIDTH],
+            input_dtype="BF16", output_dtype="BF16", comparison=comparison, **description)
+        write(output / "head.json", manifest)
+        result.update(pass_=comparison["pass_"] and comparison["repeated_exact"], comparison=comparison,
+            programs=description["programs"], artifacts={p.name: None for p in output.iterdir() if p.is_file()})
+        write(output / "done.json", result)
+        if not result["pass_"]:
+            raise AssertionError("Compiled head derivative differs from eager PyTorch")
+        return result
+    except BaseException as error:
+        result.update(pass_=False, error=repr(error), artifacts={p.name: None for p in output.iterdir() if p.is_file() and p.name != "done.json"})
+        write(output / "done.json", result)
+        raise
+
+
+if __name__ == "__main__":
+    print(json.dumps(run(json.loads(Path(sys.argv[1]).read_text()), Path(sys.argv[2]))))

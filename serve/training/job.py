@@ -19,8 +19,12 @@ def execute(job, config):
     optimizer = config.get("optimizer") is not None
     lora = config.get("lora_scale_add") is not None
     loss_backward = config.get("loss_backward") is not None
-    if sum((optimizer, lora, loss_backward)) > 1:
+    head_backward = config.get("head_backward") is not None
+    if sum((optimizer, lora, loss_backward, head_backward)) > 1:
         raise ValueError("Choose one stock training component")
+    if head_backward:
+        from serve.training.head_backward import validate_config as validate_head
+        validate_head(config)
     if loss_backward:
         from serve.training.loss_backward import validate_config as validate_loss
         validate_loss(config)
@@ -40,9 +44,9 @@ def execute(job, config):
                    TORCHINDUCTOR_COMPILE_THREADS="1", OMP_NUM_THREADS="4",
                    TMPDIR=str(cache / "tmp"), PYTHONDONTWRITEBYTECODE="1",
                    CUBLAS_WORKSPACE_CONFIG=":4096:8", TOKENIZERS_PARALLELISM="false")
-        worker = "loss_backward.py" if loss_backward else "lora_pointwise.py" if lora else "optimizer.py" if optimizer else "reference.py"
+        worker = "head_backward.py" if head_backward else "loss_backward.py" if loss_backward else "lora_pointwise.py" if lora else "optimizer.py" if optimizer else "reference.py"
         argument = config["manifest"]
-        if optimizer or lora or loss_backward:
+        if optimizer or lora or loss_backward or head_backward:
             manifest = root / "component-input.json"
             manifest.write_text(json.dumps(config, indent=2) + "\n")
             argument = str(manifest)
@@ -78,6 +82,8 @@ def execute(job, config):
             result["boundary"] = "stock compiled LoRA scale/add component; native integration and loss curve pending"
         if loss_backward:
             result["boundary"] = "stock compiled cross-entropy gradient from real native logits; native full backward/optimizer pending"
+        if head_backward:
+            result["boundary"] = "stock compiled head derivative on qualified native loss gradients; native full backward/optimizer pending"
         return result
     except BaseException as error:
         result["error"] = repr(error)
