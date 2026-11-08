@@ -2635,3 +2635,8 @@ Deleted48/512shape-refusal; realmetadata/slotstorage andu32allocationABI
 boundsremain. Existingtwoownerhosttest nowusesdifferent48x512and3x7
 Images ratherthantwoidenticalshapes. Providerstorage/CPUtop-kstillpending,
 so thisisnotgenericarchitectureacceptance.
+
+Imagegeometryunit-r1 exposed graph_start stillrefusingnon48layerImages.
+Removedthatmodel-shaperefusal andduplicaterowchecks; window_start already
+validatesitsactualoperands/ABI. Unit-r1failedonehosttest, nohardwareclaim.
+Expert-route-storageunit-r1 precedingit PASS94. Freshcombinedunit-r2next.

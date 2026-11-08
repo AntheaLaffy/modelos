@@ -16,7 +16,7 @@ static mos_u64 graph_fence_value(const struct mos_strata_graph_fence *f)
     __atomic_load_n((const volatile mos_u64 *)f->cpu,__ATOMIC_ACQUIRE);}
 GRAPH_API int mos_strata_graph_start(struct mos_strata_graph *g,const struct mos_strata_graph_binding *b)
 {
- if(!g||!b||!b->submissions||!b->count||!b->fences||!b->fence_count||b->cpu.layers!=48||!b->cpu.rows||b->cpu.rows>8)return -22;
+ if(!g||!b||!b->submissions||!b->count||!b->fences||!b->fence_count)return -22;
  if(g->state!=MOS_GRAPH_IDLE)return -16;
  mos_u32 work=0;
  for(mos_u32 n=0;n<b->count;n++){
