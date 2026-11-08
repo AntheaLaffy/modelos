@@ -929,8 +929,16 @@ int main(void) {
     assert(!memcmp(cached+SOURCE_ATTN_INDICES,indices,4*8));
     /* A host mock cannot qualify device clocks; never report its zero clock
      * as valid GPU execution time. The accepted decode still retires once. */
-    assert(source_model.times[2]==1 && source_model.times[13]==0 && source_model.times[15]==1);
-    assert(source_model.times[3]>0 && source_model.times[4]>=source_model.times[5]);
+    assert(source_model.times[MOS_PROFILE_STEPS]==1 && source_model.times[MOS_PROFILE_DEVICE_INTERVALS]==0 && source_model.times[MOS_PROFILE_INVALID_DEVICE_INTERVALS]==1);
+    assert(source_model.times[MOS_PROFILE_METADATA_NS]>0 && source_model.times[MOS_PROFILE_COMPOSE_NS]>=source_model.times[MOS_PROFILE_EMIT_NS]);
+    u64 native_counts[MOS_PROFILE_WORDS],captured_counts[MOS_PROFILE_WORDS];
+    mos_profile_reset(native_counts,MOS_PROFILE_NATIVE_FIELDS);
+    mos_profile_reset(captured_counts,MOS_PROFILE_CAPTURED_FIELDS);
+    native_counts[MOS_PROFILE_STEPS]=1;captured_counts[MOS_PROFILE_STEPS]=2;
+    native_counts[MOS_PROFILE_SUBMIT_NS]=3;captured_counts[MOS_PROFILE_SUBMIT_NS]=4;
+    mos_profile_merge(native_counts,captured_counts);
+    assert(native_counts[MOS_PROFILE_STEPS]==3 && native_counts[MOS_PROFILE_SUBMIT_NS]==7);
+    assert(!(native_counts[MOS_PROFILE_AVAILABLE]&MOS_PROFILE_BIT(COMPOSE_NS)));
     source_model.profiling=false;
     assert(source_release(&source_model,&w)==0);
     assert(source_model.reserved_slots==0 && source_admit_check(&source_model,64,batch)==0);
