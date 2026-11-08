@@ -1269,3 +1269,8 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261108-compare-live-native-B64`: 382.538021 [380.114590,386.281565] ms, 320/320 complete, 320 exact; raw `/workspaces/modelos/jobs/perf-pair-1794137112251011099-b/client-done.json`.
 - `perfaudit-20261108-compare-live-profile-native-B1`: Step elapsed 178334563 ns, device 177933600 ns; raw `/workspaces/modelos/jobs/perf-pair-1794137112251011099-b/component-native-B1.json`.
 - `perfaudit-20261108-compare-live-profile-native-B64`: Step elapsed 364802002 ns, device 364389024 ns; raw `/workspaces/modelos/jobs/perf-pair-1794137112251011099-b/component-native-B64.json`.
+
+- `perfaudit-20261108-common-captured-B1`: 170.537543 [169.954259,171.975917] ms, 5/5 complete and 5 exact; raw `/workspaces/modelos/jobs/perf-pair-1794139224462586228-a/client-done.json`.
+- `perfaudit-20261108-common-captured-B64`: 353.170931 [352.263340,356.288924] ms, 320/320 complete and 320 exact; raw `/workspaces/modelos/jobs/perf-pair-1794139224462586228-a/client-done.json`.
+- `perfaudit-20261108-common-captured-profile-B1`: 128 steps (1 prefill/127 decode), 128 valid device intervals/0 invalid, device 169392672 ns, unavailable compose remains null; raw `/workspaces/modelos/jobs/perf-pair-1794139224462586228-a/component-captured-B1.json`.
+- `perfaudit-20261108-common-captured-profile-B64`: 128 steps (1 prefill/127 decode), 128 valid device intervals/0 invalid, device 338375872 ns, unavailable compose remains null; raw `/workspaces/modelos/jobs/perf-pair-1794139224462586228-a/component-captured-B64.json`.
