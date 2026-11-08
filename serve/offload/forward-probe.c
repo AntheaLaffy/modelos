@@ -72,7 +72,7 @@ static int joint_object_retire(struct joint_object *o) {
  return 0;
 }
 /* Activation posts one map at a time. The pool is bounded by the actual
- * admitted physical VRAM and this Image's routed working set, never its VA
+ * admitted physical VRAM and this Image's complete bank, never its VA
  * cache span. A zero-slot pool simply has no placement work. */
 static int expert_rank_compare(const void *a,const void *b,const void *opaque) {
  const struct mos_strata_tier_image *image=opaque;
@@ -149,7 +149,7 @@ static int expert_ram_start(struct joint_owner *o) {
    }
   }
  }while(progress);
- if(!o->expert_ram.bytes)return -ENOMEM;
+ if(!o->expert_ram.bytes)return mos_expert_set_backing(&o->instance.experts,(struct mos_object_id){0},NULL,0);
  rc=mos_role_ram_alloc(2,o->expert_ram.bytes,64,&o->expert_ram.id);if(rc)return rc;
  o->expert_ram.cpu=mos_owner_ram_address(o->expert_ram.id,o->expert_ram.bytes);if(!o->expert_ram.cpu)return -EINVAL;
  return mos_expert_set_backing(&o->instance.experts,o->expert_ram.id,o->expert_ram.cpu,o->expert_ram.bytes);

@@ -31,7 +31,7 @@ EXPERT_SET_API int mos_expert_set_bind(struct mos_expert_set *s,const struct mos
 }
 EXPERT_SET_API int mos_expert_set_backing(struct mos_expert_set *s,struct mos_object_id object,void *ram,mos_u64 bytes)
 {
- if(!s||!ram||s->borrowed||s->state!=MOS_EXPERT_SET_IDLE)return -22;
+ if(!s||(!ram&&bytes)||s->borrowed||s->state!=MOS_EXPERT_SET_IDLE)return -22;
  mos_u64 at=0;mos_u32 count=0;
  for(mos_u32 l=0;l<s->layer_count;l++)for(mos_u32 k=0;k<s->layers[l].ram_slots;k++) {
   mos_u64 n=s->layers[l].format->blob_bytes;
@@ -129,7 +129,7 @@ EXPERT_SET_API int mos_expert_set_acquire(struct mos_expert_set *s)
 EXPERT_SET_API int mos_expert_set_get(const struct mos_expert_set *s,mos_u32 layer,mos_u32 expert,
  const void **ram,mos_u64 *bytes,struct mos_object_id *object)
 {
- if(!s||!ram||!bytes)return -22;
+ if(!s||!ram||!bytes||layer>=s->layer_count)return -22;
  if(!s->borrowed||s->state!=MOS_EXPERT_SET_READY)return -16;
  mos_u32 n=expert_set_find(s,layer,expert);if(n==s->capacity||s->entries[n].state!=MOS_EXPERT_ENTRY_READY)return -61;
  const struct mos_expert_entry *e=s->entries+n;*ram=e->ram;*bytes=e->bytes;if(object)*object=e->object;return 0;

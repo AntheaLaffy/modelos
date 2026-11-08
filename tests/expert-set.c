@@ -116,7 +116,14 @@ int main(void)
   assert(!mos_expert_set_get(&w,0,far[n],&ap,&bytes,&object)&&object.slot==4);
   for(unsigned r=0;r<3;r++)assert(!memcmp((const char *)ap+r*16,disk+r*16*1024+far[n]*16,16));
  }
+ assert(mos_expert_set_get(&w,1,0,&ap,&bytes,0)==-22);
  assert(!mos_expert_set_put(&w));
+ /* A GPU-only layer needs no RAM views, and still joins empty CPU borrows. */
+ struct mos_expert_layer gl=images[0];gl.ram_slots=0;struct mos_expert_entry ge[2]={0};struct mos_expert_set g={0};
+ assert(!mos_expert_set_bind(&g,&gl,1,ge,2,7));
+ assert(!mos_expert_set_backing(&g,(struct mos_object_id){0},0,0));
+ assert(!g.capacity&&!mos_expert_set_post(&g,0,0,0));assert(mos_expert_set_poll(&g)==1);
+ assert(!mos_expert_set_acquire(&g)&&!mos_expert_set_put(&g)&&mos_expert_set_clear(&g)==1);
  assert(!mos_expert_set_post(&c,0,&one,1));post_error=-22;
  for(unsigned n=0;n<12&&c.state!=MOS_EXPERT_SET_QUARANTINED;n++)mos_expert_set_poll(&c);
  assert(c.state==MOS_EXPERT_SET_QUARANTINED&&reserved&&mos_expert_set_clear(&c)==-16&&ce[0].ram==cram);
