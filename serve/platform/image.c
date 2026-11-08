@@ -785,5 +785,5 @@ int role_strata_graph_frame_probe(void) {
 }
 
 #if defined(MOS_STRATA_LIVE_RESIDENCY) && MOS_STRATA_LIVE_RESIDENCY
-#include "../offload/forward-probe.c"
+#include "../offload/model.c"
 #endif
