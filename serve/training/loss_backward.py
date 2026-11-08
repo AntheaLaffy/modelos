@@ -133,7 +133,14 @@ def export(codecache, previous, compiled, inputs, output):
         if scratch:
             parameters += [dict(u64=0, bytes=8), dict(u64=0, bytes=8)]
         grid = kwargs.get("grid")
-        grid = grid(result.config.kwargs) if callable(grid) else grid
+        if grid is None:
+            # Pinned Inductor launchers derive GridExpr from runtime scalars;
+            # use their own signature/constexpr filtering and grid evaluation.
+            interpreted, grid = runner._interpret_args_grid(args, result.config)
+            if len(interpreted) != len(args) or any(a is not b for a, b in zip(interpreted, args)):
+                raise ValueError("Gradient grid consumes extra launcher arguments")
+        elif callable(grid):
+            grid = grid(result.config.kwargs)
         if not isinstance(grid, (tuple, list)) or len(grid) != 3 or any(type(n) is not int or n <= 0 for n in grid):
             raise ValueError("Gradient launch grid requires explicit interpretation")
         observed_calls.append(dict(ordinal=ordinal, program=index, entry=kernel.metadata.name,

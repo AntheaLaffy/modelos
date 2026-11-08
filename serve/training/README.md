@@ -545,3 +545,15 @@ link discarded newly referenced `mos_strata_tokens_stage` and
 production staging entry points; their implementation is unchanged. Concurrent
 source changes mean no successful build revision is attributed to this failure.
 Raw: `/workspaces/uefi/training-loss-gradient-prepare-r2.log`.
+
+
+Loss-gradient preparation r3 passes unit, build and the full CPU suite
+(Image `557876ba`, GPU framework `cef5fa06`). Stock CUDA generates three
+loss-gradient programs and BF16 outputs, then symbolic export fails: pinned
+Inductor computes GridExpr internally, with no explicit grid keyword. The
+exporter now asks the same launcher interpreter for that grid and rejects
+extra launcher operands. Numerical comparison and ModelOS GPU gates were
+not reached. Stock health passes; this is an exporter failure, with no native
+backward/optimizer or eight-loss qualification.
+Raw: `/workspaces/modelos/jobs/uefi-training-loss-gradient-prepare-gpu-r3/`
+(`done.json`, `training-reference/data/`); matching CPU job is retained.
