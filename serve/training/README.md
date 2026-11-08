@@ -19,10 +19,28 @@ is compute/readback fenced and MMU retired; serving completes33,288 tokens
 with zero ID mismatch. Raw:
 `/workspaces/modelos/jobs/uefi-training-native-post-norm-gpu-r3/modelos/training-post-norm-gradient.json`.
 The stock export includes normalized-output and residual-output gradients.
-The shared projection compiler now also accepts an Image-selected attention
-output weight and the same job's native post-norm gradient. Its actual CUDA
-export and native execution are not yet measured. Attention/full backbone,
-native optimizer and eight-step curve remain pending.
+The shared projection compiler now accepts an Image-selected attention output
+weight and the same job's native post-norm gradient. The owner composes an
+ordered Image program table with independent Gradient objects; bindings can
+name an earlier program's Gradient, and all outputs use common readback and
+MMU retirement. This reuses the post-norm launch descriptor rather than adding
+a per-operation native parameter builder.
+
+`output-prepare-validation-r2` first builds/tests that path and exports stock
+CUDA on its actual native gradient. `native-output-validation-r2` then appends
+the compiled output derivative to the Image and runs build/CPU/GPU suites.
+They are sequential, with at most one GPU job from this lane. Both remain
+pending. Retry1 failed in build preparation when a queued worker saw the
+single-program emitter's changed return type; no CPU/GPU execution came from
+that attempt. The emitter now renders single and multiple programs through
+the same table implementation. An intermediate role-table length declaration
+was also corrected; unit97 then passed.
+
+Initializer linking now reads parameter counts/extents from its manifest and
+checks actual linked byte capacities. Fixed model-shape, finite-value,
+zero-padding and nonzero-adapter refusals were removed there. Native read
+bounds for paired Adam storage and the selected forward's token arrays stay.
+Attention/full backbone, native optimizer and eight-step curve remain pending.
 
 Current comparison policy reports numeric differences without rejecting
 completed work. Historical qualification outcomes below retain their original

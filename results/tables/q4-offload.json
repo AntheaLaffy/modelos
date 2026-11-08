@@ -654,8 +654,9 @@
     }
   ],
   "pending": [
-    "Original-worker repeated outputs fail4of24 exact gates; keep FAIL without further same-case reruns",
-    "Response-ID/per-token SSE and uninstrumented final window remain unqualified; no ModelOS ratio"
+    "llama.cpp b12032 Flash-Next mixed GGUF with CPU experts through the same complete-request client boundary",
+    "Matched ModelOS/Strata/llama.cpp performance attribution remains pending; existing observer-instrumented Strata timings are diagnostics",
+    "Own-reference and BF16 token/text differences are reported observations; completed requested output counts determine run completion"
   ],
   "model": "Qwen3.8-Flash-Next",
   "engine": "Strata0.1.45.3",

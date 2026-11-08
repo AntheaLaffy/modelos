@@ -9,25 +9,25 @@ complete-request boundary in [the plan](plan.md#2-one-boundary).
 
 | Target capability | Strongest relevant on-top answer | Retained evidence and its boundary | Cost or obstacle to test |
 |---|---|---|---|
-| Image/Instance lifecycle and parking | [vLLM sleep](https://docs.vllm.ai/en/stable/features/sleep_mode/), [CUDA/CRIU](https://www.criu.org/GPU_Checkpointing); [Prism](https://arxiv.org/html/2505.04021v3) is cited | Qwen level2 reload: median617.008ms, range609.178�619.189ms, n=3; already-booted CRIU: median5631.735ms, range5572.723�6280.734ms, n=3. Legacy diagnostics only; no ModelOS ratio. | Keep process/context, weights and KV costs separate. CRIU preserves host process resources and vendor GPU state; it is a stronger alternative than a fresh engine. Measure20tap samples and5fresh guests before a lifecycle claim. |
+| Image/Instance lifecycle and parking | [vLLM sleep](https://docs.vllm.ai/en/stable/features/sleep_mode/), [CUDA/CRIU](https://www.criu.org/GPU_Checkpointing); [Prism](https://arxiv.org/html/2505.04021v3) is cited | Qwen level2 reload: median617.008ms, range609.178�619.189ms, n=3; already-booted CRIU: median5631.735ms, range5572.723�6280.734ms, n=3. Legacy diagnostics only; no ModelOS ratio. | Keep process/context, weights and KV costs separate. CRIU preserves host process resources and vendor GPU state; it is a stronger alternative than a fresh engine. Measure5 to10activation samples and5fresh guests before a lifecycle claim. |
 | Model-object placement follows load | vLLM sleep; Prism elastic tensors; [Aegaeon](https://ennanzhai.github.io/pub/sosp25-aegaeon.pdf), cited | Legacy level1 allocator backups: Qwen1,266,679,808B. Level2 measured virtio reads1,503,301,632B per Qwen activation. These are backup/logical disk accounting, not PCIe traffic or per-model RSS. | Linux can explicitly move model tensors without page faults. Measure retained RSS, VRAM, contexts and actual capacity; distinguish explicit copies from page-cache residency. No measured capacity bound yet. |
 | Step composed each round from Requests and routing | SGLang scheduling; Aegaeon token-level pooling; Prism load-aware placement, cited | No matched scheduling-cost measurement yet. The existing native gates establish arithmetic and fences, not this comparison. | Retaining an engine does not imply a fixed graph. Compare owner/engine scheduling, launch submission and dependency costs under the same admitted load. |
 | One owner includes TCP, HTTP and tokenizer | SGLang/vLLM complete-request service; a single Linux event loop is also feasible | No same-boundary syscall/thread/RSS attribution yet. Legacy loopback activation cannot answer this row. | Measure process/thread counts, CPU seconds, syscalls and copies; do not infer an unavoidable multi-thread penalty from a particular Python server. Use the same upstream one_batch_server client. |
 | OS programs GPU work and placement | [LithOS](https://www.pdl.cmu.edu/PDL-FTP/BigLearning/lithos_sosp25.pdf), cited | LithOS interposes CUDA Driver APIs and uses MPS. Its published GPU/SLO results are not rerun or divided into g485 timings. | Closed driver interfaces constrain access, but the paper demonstrates substantial scheduling control above the driver. Measure which launch/mapping costs remain; retaining CUDA alone is not evidence that these policies are impossible. |
-| CPU Ops on worker cores, sharing placement/routing decisions | Packaged Strata0.1.45.3; SGLang/vLLM CPU offload where applicable | [Q4](../../results/tables/q4-offload.json) now records the real IQ3_S production HTTP diagnostic: throughput medians281.775/255.075tok/s at128/128 C1/C4 and14.555tok/s at2048/16 C4, three repeats, zero expert-file reads. Native-ID observer and timing instrumentation remain enabled; quality is pending. | Measure workers, synchronization, routed expert reads, disk traffic and CPU cost at C1/C4 and4x8Kslots. Separate an unfinished ModelOS offload port from OS overhead. |
+| CPU Ops on worker cores, sharing placement/routing decisions | Packaged Strata0.1.45.3; SGLang/vLLM CPU offload where applicable | [Q4](../../results/tables/q4-offload.json) records production HTTP medians288.045/253.680tok/s at128/128 C1/C4 and14.451tok/s at2048/16 C4, three repeats, zero expert-file-read increment. QA integer accuracy10/12; full BF16-sequence agreement1/12 QA and6/12 generation. These are instrumented diagnostics; mismatch rates remain observations. | Measure workers, synchronization, routed expert reads, disk traffic and CPU cost at C1/C4 and4x8Kslots. Separate an unfinished ModelOS offload port from OS overhead. |
 
 The numeric observations above are imported with their exact raw paths and
 limitations in [Q3](../../results/tables/q3-lifecycle.json). They are historical
 three-sample diagnostics, without a recorded producer revision, and do not
-satisfy the20sample protocol. The RAM observations also use65-token loopback
+supply the matched two-model scene. The RAM observations also use65-token loopback
 requests. They motivate the matched rerun; they establish no ModelOS speedup.
 The legacy fresh-process row is vLLM, not the requested SGLang baseline.
 
 For the canonical rerun, acquire each engine's own untimed original-worker
 reference first. Start activation with A serving, include any required A park
-and B wake/reload/restore, and end at the first token of a completed exact
-128/1 HTTP/SSE request. Measure RAM and cold local-NVMe activation separately;
-exclude checkpoint creation. CRIU cold start additionally includes QEMU, with
+and B wake/reload/restore, and end at the first token of a completed
+128/1 HTTP/SSE request with its expected output count. Measure RAM and cold local-NVMe activation separately;
+report token-ID/text differences without rejection; exclude checkpoint creation. CRIU cold start additionally includes QEMU, with
 its boot interval reported separately. Record controller dispatch overhead,
 process/thread counts, QEMU RSS, guest process-tree RSS, VRAM and contexts;
 never treat process RSS as unique physical memory. Capacity means an observed
@@ -63,32 +63,31 @@ requires qualification; there is no accepted canonical activation sample.
 The historical CRIU row used the wrong active companion and is excluded
 from this scene. Qwen-only historical observations retain their stated scope.
 
-The Q4 adapter now reuses the packaged Strata runtime in the canonical GPU
-suite (`serve/eval/strata.py`), with the real Flash-Next IQ3_S disk and
-four8K slots. Its first diagnostic matrix has three repeats of128/128 C1,
-128/128 C4 and2048/16 C4, an independent B1 original-worker reference,
-final HTTP text checks and zero routed-expert file-read checks. It retains
-the existing SGLang upstream chat client and native-ID observer. This differs
-from the one_batch_server response-ID/per-token-SSE gate, and observer
-instrumentation remains enabled; it cannot yet supply a final plan row.
-BF16/integer quality is a separate required gate. The first matrix has now completed, as recorded below. This run does not
-qualify Q3 activation.
+The Q4 adapter reuses packaged Strata0.1.45.3 in the canonical GPU
+suite (`serve/eval/strata.py`), with the real Flash-Next mixed IQ3_S/IQ4_NL
+pack and four8Kslots. Its complete-request HTTP/SSE measurements retain the
+upstream SGLang client, native-ID observer and timing instrumentation. They
+are diagnostic measurements; no matched ModelOS ratio is established.
 
-The first canonical Strata diagnostic completed: three-repeat output-throughput
-medians281.775,255.075 and14.555tok/s at128/128 C1,C4 and2048/16 C4.
-Each cohort matches its independent B1 original-worker native IDs and final
-HTTP text; all nine cohorts report zero expert-file-read increment. The
-[Q4 rows](../../results/tables/q4-offload.json) retain ranges and raw paths.
-These are instrumented production HTTP observations, with no ModelOS ratio.
-The active native engine RSS peaks near31.4GB and board VRAM near33.6GB;
-these are process RSS and whole-board allocations, not unique physical
-memory, parked-model cost, or a bound on how many models can park.
-Quality and response-ID/per-token-SSE gates remain pending.
+The latest path/runner regression records three-repeat output-throughput
+medians288.045,253.680 and14.451tok/s at128/128 C1,C4 and2048/16 C4.
+All nine cohorts report zero expert-file-read increment and zero mismatch
+against their own original-worker references. These are uncontrolled
+regression observations; they do not establish a speedup over earlier runs.
+The [Q4 rows](../../results/tables/q4-offload.json) retain ranges, producing
+commits and raw paths. Earlier measurements and their historical outcomes
+remain in that table. The historical31.4GB process RSS and33.6GB whole-board
+VRAM peaks describe an active engine, not unique physical memory or parked
+model capacity.
 
-The complete24case Strata quality diagnostic is retained in Q4: integer
-accuracy10/12, full BF16-sequence agreement1/12 for QA and5/12 for generation.
-Four of24 independent original-worker repeat comparisons fail, keeping the
-GPU task FAIL. Fresh prompts remove prefix reuse as the sole explanation;
-changing expert-offload counts correlate with the variation, but do not prove
-its cause. These narrow scores do not certify general quality or support a
-ModelOS performance ratio. No further same-case rerun is needed to retain them.
+The latest24case quality diagnostic completes all requested outputs. QA
+integer accuracy is10/12; full BF16-sequence agreement is1/12 for QA and6/12
+for generation. Own original-worker request mismatch rates are1/12 and4/12,
+respectively. These numeric observations neither reject completed requests
+nor certify general quality. Quality source:
+`/workspaces/modelos/jobs/uefi-baseline-tools-quality-gpu-r3/strata-baseline/quality.json`
+and its sibling `generation-quality.json`. Timing source:
+`/workspaces/modelos/jobs/uefi-baseline-tools-timing-gpu-r3/strata-baseline/http-matrix.json`.
+The llama.cpp b12032 CPU-expert comparison and a matched Q3 mixed-engine
+activation scene remain pending. New cases use one engine configuration and
+5 to10numbers, following quotes163/164; there is no parameter sweep.
