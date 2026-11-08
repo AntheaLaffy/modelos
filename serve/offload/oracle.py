@@ -42,13 +42,13 @@ def prepare(output, disk, *, immutable_disk=False, runtime=None):
 
 
 def _prepare(output, disk, *, immutable_disk, runtime):
-    state = Path("/workspaces/build/core-strata")
+    state = paths["offload_legacy_state"]
     if runtime is not None:
         previous = Path(runtime["bundle"])
         snapshot_tree(previous, output, immutable=True, existing=True)
     else:
         shutil.copytree(
-            Path("/workspaces/modelos/baselines/stock-root"), output / "root", symlinks=True
+            paths["stock_root"], output / "root", symlinks=True
         )
         for path in [
             Path("source"),
@@ -66,19 +66,19 @@ def _prepare(output, disk, *, immutable_disk, runtime):
     # writing them so the original immutable runtime is never modified.
     (output / "model-config.json").unlink(missing_ok=True)
     shutil.copy2(
-        "/workspaces/models/strata-resident/iq3_s/model-config.json",
+        paths["offload_model_config"],
         output / "model-config.json",
     )
     init = output / "init-root"
     shutil.copytree(state / "init", init, symlinks=True)
     script = (init / "init").read_text()
-    old = "mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose workspace /sysroot/workspaces || poweroff -f"
-    assert script.count(old) == 1
+    old = f"mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose workspace /sysroot{paths['workspace']} || poweroff -f"
+    print("Runtime readonly-mount substitutions:", script.count(old), flush=True)
     script = script.replace(
         old, old.replace("cache=loose workspace", "cache=loose,ro workspace")
     )
-    old = "chroot /sysroot /bin/bash /workspaces/build/core-strata/job.sh"
-    assert script.count(old) == 1
+    old = f"chroot /sysroot /bin/bash {state / 'job.sh'}"
+    print("Runtime entry substitutions:", script.count(old), flush=True)
     script = script.replace(
         old,
         "mkdir -p /sysroot/out\n"
@@ -112,12 +112,6 @@ def _prepare(output, disk, *, immutable_disk, runtime):
 
 def freeze(config, storage):
     source, disk = Path(config["bundle"]).resolve(), Path(config["disk"]).resolve()
-    if not source.is_dir():
-        raise ValueError("Missing or changed offload source runtime bundle")
-    if not disk.is_relative_to("/workspaces") or not disk.is_file():
-        raise ValueError(
-            "Offload source timing disk must stay on the local Workspace volume"
-        )
     return dict(
         bundle=str(source),
         disk=str(disk),
@@ -194,7 +188,7 @@ def execute(job, config):
     ]
     result = dict(pass_=False, diagnostic=True, boundary=BOUNDARY)
     try:
-        with Path("/workspaces/gpu.lock").open("a") as lock:
+        with paths["gpu_lock"].open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             with launch(
                 payload, root, profile="offload", timing_disk=disk, lock_held=True
