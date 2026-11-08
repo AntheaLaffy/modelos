@@ -6,6 +6,7 @@
 #include "../offload/moves.h"
 #include "native.h"
 #include "../gpu-native/native.h"
+#include "../core/strata-ple.h"
 u64 role_linear_phys, role_table_phys, role_tokenizer_phys, role_tokenizer_bytes;
 const u32 *role_fixture_input, *role_fixture_output;
 unsigned role_fixture_inputs, role_fixture_outputs;
@@ -477,6 +478,59 @@ int role_strata_program_image_probe(void) {
     return 0;
 }
 
+#if defined(MOS_STRATA_DATA_BANKS) && MOS_STRATA_DATA_BANKS
+/* Same existing production token/position and commit stagers, run as actual
+ * CPU Ops against the newly created Instance's mapped role views. The test
+ * inputs below are deliberately fresh, never captured request activations. */
+static struct {
+    struct mos_data_view views[MOS_STRATA_LIVE_ROLES];
+    int tokens[MOS_STRATA_LIVE_MAX_T];u32 commit;
+} live_stage_probe;
+static int live_stage_probe_cpu(void *opaque,mos_u32 child) {
+    if(opaque!=&live_stage_probe || child)return -EINVAL;
+    if(live_stage_probe.commit)
+        return mos_strata_commit_stage(live_stage_probe.views[MOS_STRATA_ROLE_COMMIT].cpu,MOS_STRATA_LIVE_MAX_T,MOS_STRATA_LIVE_MAX_T,29);
+    return mos_strata_tokens_stage(live_stage_probe.views[MOS_STRATA_ROLE_TOK].cpu,
+        live_stage_probe.views[MOS_STRATA_ROLE_STEP].cpu,live_stage_probe.views[MOS_STRATA_ROLE_POS].cpu,
+        MOS_STRATA_LIVE_MAX_T,live_stage_probe.tokens,MOS_STRATA_LIVE_MAX_T,29,strata_live_shape);
+}
+static int live_stage_image_probe(struct mos_data_image *instance,u64 root,u32 root_tier) {
+    for(unsigned n=0;n<MOS_STRATA_LIVE_ROLES;n++) {
+        const struct strata_live_binding *b=&strata_live_roles[n];
+        struct mos_data_view *v=&live_stage_probe.views[n];
+        int rc=mos_data_image_view(instance,b->va,b->bytes,v);if(rc)return rc;
+        if(v->bank!=b->bank || v->offset!=b->offset || v->bytes!=b->bytes || v->va!=b->va)return -EILSEQ;
+        u64 physical,bytes;u32 tier;rc=mos_role_object_location(v->object,&physical,&bytes,&tier);if(rc)return rc;
+        if(tier || bytes!=strata_data_banks[b->bank].bytes)return -EILSEQ;
+        for(unsigned end=0;end<2;end++) {
+            u64 offset=end?b->bytes-1:0,actual;u32 aperture;
+            rc=m3_gpu_translate(root,root_tier,b->va+offset,&actual,&aperture);if(rc)return rc;
+            if(aperture || actual!=physical+b->offset+offset)return -EILSEQ;
+        }
+    }
+    for(unsigned n=0;n<MOS_STRATA_LIVE_MAX_T;n++)live_stage_probe.tokens[n]=n+1;
+    for(unsigned commit=0;commit<2;commit++) {
+        live_stage_probe.commit=commit;u64 ticket;
+        int rc=mos_offload_coordinator_post(live_stage_probe_cpu,&live_stage_probe,&ticket);if(rc)return rc;
+        do{rc=mos_offload_coordinator_poll(ticket);if(!rc)role_pause();}while(!rc);if(rc!=1)return rc;
+    }
+    const int *tokens=live_stage_probe.views[MOS_STRATA_ROLE_TOK].cpu;
+    const int *positions=live_stage_probe.views[MOS_STRATA_ROLE_POS].cpu;
+    const int *commit=live_stage_probe.views[MOS_STRATA_ROLE_COMMIT].cpu;
+    if(commit[0]!=MOS_STRATA_LIVE_MAX_T || commit[1]!=MOS_STRATA_LIVE_MAX_T-1)return -EILSEQ;
+    u64 groups[]={strata_live_shape[0],strata_live_shape[1],strata_live_shape[4]},base=0;
+    for(unsigned g=0;g<3;g++) {
+        for(unsigned t=0;t<MOS_STRATA_LIVE_MAX_T;t++)for(unsigned h=0;h<groups[g];h++)
+            if(positions[base+t*groups[g]+h]!=29+t)return -EILSEQ;
+        base+=MOS_STRATA_LIVE_MAX_T*groups[g];
+    }
+    for(unsigned n=0;n<MOS_STRATA_LIVE_MAX_T;n++)if(tokens[n]!=n+1 || commit[n+2]!=29+n)return -EILSEQ;
+    pr_info("ROLE_STRATA_LIVE_INPUT_PASS roles=%u translations=%u cpu_ops=2 tokens=%u position_first=29 fresh_tensor_backing=1 captured_values=0 model_forward=0\n",
+        MOS_STRATA_LIVE_ROLES,2*MOS_STRATA_LIVE_ROLES,MOS_STRATA_LIVE_MAX_T);
+    return 0;
+}
+#endif
+
 /* Boot qualification uses the production per-Instance data activation path.
  * Only the actual admitted source-pack adapter has these logical inputs; the
  * ordinary Qwen serving guest does not pretend to have Flash expert media. */
@@ -503,6 +557,7 @@ int role_strata_data_image_probe(void) {
     do{rc=mos_data_image_poll(&instance);if(!rc)role_pause();}while(!rc);
     if(rc!=1 || instance.initialized_bytes!=strata_data_source.initialized_bytes)return rc<0?rc:-EIO;
     u64 root;u32 root_tier;rc=m3_gpu_root(&root,&root_tier);if(rc)return rc;
+    rc=live_stage_image_probe(&instance,root,root_tier);if(rc)return rc;
     u64 total=0,initialized=instance.initialized_bytes,cpu_ops=instance.cpu_ops,moves=instance.move_ops;u32 checked=0;
     for(unsigned n=0;n<ARRAY_SIZE(banks);n++)total+=strata_data_banks[n].bytes;
     for(unsigned n=0;n<ARRAY_SIZE(maps);n++) {

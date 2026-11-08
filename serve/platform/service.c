@@ -10,6 +10,7 @@
 #include "../offload/expert-input.h"
 #include "../offload/expert-set.h"
 #include "../offload/ple-input.h"
+#include "../core/strata-ple.h"
 /* Ring-zero programs use these public core entrypoints. Preserve their
  * references in the final Image as well as in the partial Rust archive. */
 static const void *const instance_api[] __attribute__((used,retain)) = {
@@ -44,6 +45,8 @@ static const void *const instance_api[] __attribute__((used,retain)) = {
     (const void *)mos_strata_graph_tail,
     (const void *)mos_strata_frame_prepare,
     (const void *)mos_strata_frame_prepare_counters,
+    (const void *)mos_strata_tokens_stage,
+    (const void *)mos_strata_commit_stage,
     (const void *)mos_role_gpu_va_acquire_at,
     (const void *)mos_data_input_start,
     (const void *)mos_data_input_poll,

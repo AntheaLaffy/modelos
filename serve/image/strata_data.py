@@ -196,12 +196,27 @@ def live_roles(model, aliases):
     ordered = sorted((r['va'],r['bytes']) for r in roles.values())
     if any(a+n > b for (a,n),(b,_) in zip(ordered,ordered[1:])):
         raise ValueError('Overlapping live CPU roles')
-    lines = ['enum strata_live_role {']
+    bindings = [p for p in image['plan_bindings'] if p['info'][0] == roles['x']['va'] and p['info'][1] == roles['ids']['va'] and p['info'][2] == roles['ymiss']['va']]
+    owners = {p['info'][16] for p in bindings}
+    if len(owners) != 1 or {p['layer'] for p in bindings} != set(range(48)):
+        raise ValueError('Live role/CPU plan owner or layer geometry differs')
+    contexts = [c for c in image['window_contexts'] if c['owner'] in owners]
+    shapes = {tuple(c['info'][4:13]) for c in contexts if c['info'][0] == 1 and len(c['info']) == 16}
+    if len(shapes) != 1 or not contexts:
+        raise ValueError('Ambiguous live QSA shape')
+    shape = next(iter(shapes));max_t = roles['tok']['bytes']//4
+    if (not 0 < max_t <= 8 or roles['tok']['bytes'] != max_t*4 or
+            roles['step']['bytes'] != max_t*4*4 or roles['pos']['bytes'] != max_t*(shape[0]+shape[1]+shape[4])*4 or
+            roles['commit']['bytes'] < (2+max_t)*4):
+        raise ValueError('Live token/position/commit role geometry differs')
+    lines = ['#define MOS_STRATA_LIVE_MAX_T %dU' % max_t,
+             'static const mos_u64 strata_live_shape[9]={'+','.join('%dULL'%n for n in shape)+'};',
+             'enum strata_live_role {']
     lines += ['MOS_STRATA_ROLE_'+name.upper()+',' for name in names]
     lines += ['MOS_STRATA_LIVE_ROLES};',
               'struct strata_live_binding {mos_u64 va,bytes,offset;mos_u32 bank;};',
               'static const struct strata_live_binding strata_live_roles[MOS_STRATA_LIVE_ROLES]={']
     lines += ['{%dULL,%dULL,%dULL,%dU},' % (roles[name]['va'],roles[name]['bytes'],roles[name]['offset'],roles[name]['bank']) for name in names]
     lines += ['};']
-    return lines, dict(source=str(source), roles=roles,
+    return lines, dict(source=str(source), roles=roles, shape=shape, max_t=max_t,
         boundary='Named original CPU role intervals bound to actual fresh Tensor GPU views; no captured token, position, routing, activation or completion values admitted')
