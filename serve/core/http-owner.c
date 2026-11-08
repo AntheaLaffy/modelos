@@ -832,7 +832,7 @@ static int poll_step(void) {
     while (mos_instance_next(after,&info)>0) {
         after=info.id;
         if (!info.live && !mos_in_flight_for(info.id)) continue;
-        int n=poll_instance(info.id);if(n<0)return n;total+=n;
+        int n=poll_instance(info.id);if(n<0){pr_err("MODEL_STEP_ERROR instance=%llu stage=owner_poll status=%d\n",info.id,n);return n;}total+=n;
     }
     return total;
 }
@@ -850,6 +850,7 @@ static int post_step(void) {
         after=info.id;
         if (info.state!=1&&info.state!=2) continue;
         int rc=post_instance(info.id);
+        if(rc<0)pr_err("MODEL_STEP_ERROR instance=%llu stage=owner_post status=%d\n",info.id,rc);
         if (rc) {if(rc>0)step_cursor=info.id;return rc;}
     }
 }
@@ -1093,7 +1094,7 @@ int modelos_serve_worker(unsigned int cpu) {
         int polled = poll_step();
         u64 stage_start = profile_since(CORE_POLL, loop_start);
         if (polled < 0)
-            panic("owner GPU Step failed; buffers quarantined");
+            panic("owner Step poll failed status=%d; buffers quarantined",polled);
         poll_text();
         poll_control();
         profile_since(TEXT_POLL, stage_start);
@@ -1127,8 +1128,9 @@ int modelos_serve_worker(unsigned int cpu) {
         admit_boundary();
         profile_since(RECEIVE, stage_start);
         stage_start = component_timers ? ktime_get_ns() : 0;
-        if (post_step() < 0)
-            panic("owner GPU Step failed; buffers quarantined");
+        int posted=post_step();
+        if (posted < 0)
+            panic("owner Step post failed status=%d; buffers quarantined",posted);
         profile_since(CORE_POST, stage_start);
         bool wrote = drain_output();
         if (received || wrote || polled > 0) {

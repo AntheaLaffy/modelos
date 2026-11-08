@@ -2667,3 +2667,8 @@ frameworksnapshotcleaned. Healthguest failedunusedtools.pathsimport before
 CUDAexecuted, vendor10de: unavailablehealthverdict, notprovenGPUfailure.
 Deletedunusedguestimport (hostmodulepathconfigurationunchanged). Provider
 storageunit-r1 PASS94, build65 PASS, stillrequiresnewCPU/GPUchecks.
+
+ActualStepfailures nowreport originalCengine status/image/post-or-poll,
+plusownerInstance/status/stage beforeexistingquarantine. No addedrefusal,
+retry ordiagnosticmode; successfulpost/pollunchanged. PriorR29lostthis
+information; freshbuild/singleGPUretryneededtoidentifythefailingport.

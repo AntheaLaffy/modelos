@@ -268,7 +268,7 @@ static int engine_restore_captured(struct engine_instance *c) {
     if(c->last_captured && epoch!=~0ULL && c->captured_epoch==epoch)return 0;
     int rc=mos_gpu_resume();if(!rc)c->captured_epoch=epoch;return rc;
 }
-int mos_engine_instance_submit(struct engine_instance *c,u32 phase, u32 count, const struct mos_work *w) {
+static int engine_submit(struct engine_instance *c,u32 phase,u32 count,const struct mos_work *w) {
     if(!c)return -ENODEV;
     if(c->image_key==2)return flash_submit(c,phase,count,w);
     if(role_has_gpu) {
@@ -293,7 +293,13 @@ int mos_engine_instance_submit(struct engine_instance *c,u32 phase, u32 count, c
     c->fixture_pending = true;
     return 0;
 }
-int mos_engine_instance_poll(struct engine_instance *c,u32 *out) {
+int mos_engine_instance_submit(struct engine_instance *c,u32 phase,u32 count,const struct mos_work *w) {
+    int rc=engine_submit(c,phase,count,w);
+    if(rc<0&&rc!=-EBUSY&&rc!=-EAGAIN)
+        pr_err("MODEL_STEP_ERROR image=%llu stage=post status=%d phase=%u count=%u\n",c?c->image_key:0,rc,phase,count);
+    return rc;
+}
+static int engine_poll(struct engine_instance *c,u32 *out) {
     if(!c)return -ENODEV;
     if(c->image_key==2)return flash_poll(c,out);
     if(role_has_gpu) {
@@ -315,6 +321,11 @@ int mos_engine_instance_poll(struct engine_instance *c,u32 *out) {
     }
     c->fixture_pending = false;
     return 1;
+}
+int mos_engine_instance_poll(struct engine_instance *c,u32 *out) {
+    int rc=engine_poll(c,out);
+    if(rc<0)pr_err("MODEL_STEP_ERROR image=%llu stage=poll status=%d\n",c?c->image_key:0,rc);
+    return rc;
 }
 int mos_engine_instance_batch(struct engine_instance *c,u32 phase, u32 count, const struct mos_work *w, u32 *out) {
     if(!c)return -ENODEV;
