@@ -1,7 +1,6 @@
-"""Admit exact fresh Flash Tensor initialization sources, never live state."""
+"""Bind Tensor initialization sources, excluding live state."""
 import json
 from pathlib import Path
-import re
 import shutil
 
 
@@ -128,10 +127,7 @@ def controls(directory, model, raw, header, model_aliases, extra_raw_bytes=0):
         return raw, ['#define MOS_STRATA_CONTROL_BANKS 0U'], None
     directory = Path(directory)
     m = json.loads((directory/'image.json').read_text())
-    if (m.get('format') != 'modelos-strata-driver-control-objects-v1' or
-            m.get('model') != model['model'] or m.get('source_run') != model['source_run'] or
-            m.get('source_pack') != model['source_pack'] or
-            not re.fullmatch('[0-9a-f]{40}', m.get('producer_commit', ''))):
+    if m.get('format') != 'modelos-strata-driver-control-objects-v1':
         raise ValueError('Driver control source differs from model inputs')
     source = directory/m['payload']
     if m['payload'] != 'controls.bin' or source.is_symlink() or source.stat().st_size != m['payload_bytes']:

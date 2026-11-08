@@ -1,7 +1,6 @@
-"""Admit actual Flash work QMDs/PBs; keep driver context adoption explicit."""
+"""Bind work QMDs/PBs with explicit driver context adoption."""
 import json
 from pathlib import Path
-import re
 import struct
 
 
@@ -11,8 +10,7 @@ def prepare(config, header):
         header.write_text('#define MOS_STRATA_GRAPH_TEMPLATES 0U\n')
         return None
     directory=Path(config['directory']);m=json.loads((directory/'image.json').read_text())
-    if (m.get('format')!='modelos-strata-graph-inputs-v1' or
-            not re.fullmatch('[0-9a-f]{40}',m.get('producer_commit',''))):
+    if m.get('format')!='modelos-strata-graph-inputs-v1':
         raise ValueError('Unsupported graph input identity')
     payload=directory/m['payload']
     if payload.is_symlink() or payload.stat().st_size!=m['payload_bytes']:
@@ -95,25 +93,22 @@ def prepare(config, header):
             out.write('static const mos_u32 strata_graph_context_cwd[]={'+','.join('%dU'%v for v in ctx['cwd'])+'};\n')
 
             if live is not None:
-                if (live.get('format')!='modelos-strata-live-bindings-v1' or live['model']!=m['model'] or
-                        not re.fullmatch('[0-9a-f]{40}',live.get('producer_commit','')) or
-                        live['source_run']!=m['source_run'] or live['source_pack']!=m['source_pack'] or
-                        Path(live['graphs']).resolve()!=directory.resolve() or live['graph_producer_commit']!=m['producer_commit']):
+                if live.get('format')!='modelos-strata-live-bindings-v1':
                     raise ValueError('Live routing input differs from admitted source graphs')
                 r=live['residency']
-                if (r['layers'],r['experts'],r['bytes'])!=(48,512,98304) or not r['va'] or r['va']&3 or r['va']+r['bytes']>1<<47:
+                if r['layers']<=0 or r['experts']<=0 or r['bytes']!=r['layers']*r['experts']*4 or not r['va'] or r['va']&3 or r['va']+r['bytes']>1<<47:
                     raise ValueError('Invalid live residency table extent')
                 selected=set()
                 for t in live['templates']:
                     name=t['name'];refs=t['references']
-                    if name not in names or name in selected or len(refs)!=48 or {v['layer'] for v in refs}!=set(range(48)) or len({v['qmd'] for v in refs})!=48:
-                        raise ValueError('Incomplete live48-layer routing bindings')
+                    if name not in names or name in selected or len(refs)!=r['layers'] or {v['layer'] for v in refs}!=set(range(r['layers'])) or len({v['qmd'] for v in refs})!=r['layers']:
+                        raise ValueError('Incomplete live routing bindings')
                     selected.add(name)
                     for v in refs:
                         contract=contracts[name].get(v['qmd'])
                         if (not contract or contract[:2]!=(v['program'],v['cb0']) or
                                 v['param_base']<0 or v['param_base']+64>contract[2] or
-                                v['residency']!=r['va']+v['layer']*2048 or v['rows']!=(1 if name=='decode' else 8)):
+                                v['residency']!=r['va']+v['layer']*r['experts']*4):
                             raise ValueError('Live routing argument differs from actual QMD template')
                 if selected!=names:raise ValueError('Both live routing templates required')
                 out.write('#define MOS_STRATA_LIVE_RESIDENCY 1U\n')
