@@ -165,56 +165,56 @@
       }
     },
     {
-      "path": "/workspaces/hw/m3/generic64-boot-build/init/modelos_m3_boot/state-data.h",
+      "path": "/workspaces/modelos/references/bringup/state-data.h",
       "bytes": 269465,
       "kind": "file",
       "provenance": "Retained M3 B64 initialization/capture pair. See serve/hw/m3 and the build manifest. No published byte-identical asset URL.",
       "recipe": "capture"
     },
     {
-      "path": "/workspaces/hw/m3/generic64-boot-build/init/modelos_m3_boot/family-data.h",
+      "path": "/workspaces/modelos/references/bringup/family-data.h",
       "bytes": 156712,
       "kind": "file",
       "provenance": "Retained M3 B64 initialization/capture pair. See serve/hw/m3 and the build manifest. No published byte-identical asset URL.",
       "recipe": "capture"
     },
     {
-      "path": "/workspaces/hw/m3/generic64-core/image.rs",
+      "path": "/workspaces/modelos/references/bringup/image.rs",
       "bytes": 615,
       "kind": "file",
       "provenance": "Retained M3 B64 initialization/capture pair. See serve/hw/m3 and the build manifest. No published byte-identical asset URL.",
       "recipe": "capture"
     },
     {
-      "path": "/workspaces/hw/m3/generic64-boot-plan.bin",
+      "path": "/workspaces/modelos/references/bringup/plan.bin",
       "bytes": 173741125,
       "kind": "file",
       "provenance": "Retained M3 B64 initialization/capture pair. See serve/hw/m3 and the build manifest. No published byte-identical asset URL.",
       "recipe": "capture"
     },
     {
-      "path": "/workspaces/hw/m3/generic64-boot-build-done.json",
+      "path": "/workspaces/modelos/references/bringup/producer.json",
       "bytes": 2190,
       "kind": "file",
       "provenance": "Retained M3 B64 initialization/capture pair. See serve/hw/m3 and the build manifest. No published byte-identical asset URL.",
       "recipe": "capture"
     },
     {
-      "path": "/workspaces/hw/m3-generic64-capture-r3/a/tape.bin",
+      "path": "/workspaces/modelos/references/bringup/a/tape.bin",
       "bytes": 1152855626,
       "kind": "file",
       "provenance": "Retained M3 B64 initialization/capture pair. See serve/hw/m3 and the build manifest. No published byte-identical asset URL.",
       "recipe": "capture"
     },
     {
-      "path": "/workspaces/hw/m3-generic64-capture-r3/b/tape.bin",
+      "path": "/workspaces/modelos/references/bringup/b/tape.bin",
       "bytes": 1153238090,
       "kind": "file",
       "provenance": "Retained M3 B64 initialization/capture pair. See serve/hw/m3 and the build manifest. No published byte-identical asset URL.",
       "recipe": "capture"
     },
     {
-      "path": "/workspaces/serve/dma-account-r6/image/memory.bin",
+      "path": "/workspaces/modelos/references/bringup/memory.bin",
       "bytes": 2876921392,
       "kind": "file",
       "provenance": "Retained M3 B64 initialization/capture pair. See serve/hw/m3 and the build manifest. No published byte-identical asset URL.",
@@ -747,13 +747,13 @@
       "/workspaces/build/perf/cuda/nvidia/cu13/include/vector_functions.hpp",
       "/workspaces/build/perf/cuda/nvidia/cu13/include/vector_types.h",
       "/workspaces/modelos/references/text-reference.json",
-      "/workspaces/hw/m3-generic64-capture-r3/a/tape.bin",
-      "/workspaces/hw/m3-generic64-capture-r3/b/tape.bin",
-      "/workspaces/hw/m3/generic64-boot-build-done.json",
-      "/workspaces/hw/m3/generic64-boot-build/init/modelos_m3_boot/family-data.h",
-      "/workspaces/hw/m3/generic64-boot-build/init/modelos_m3_boot/state-data.h",
-      "/workspaces/hw/m3/generic64-boot-plan.bin",
-      "/workspaces/hw/m3/generic64-core/image.rs",
+      "/workspaces/modelos/references/bringup/a/tape.bin",
+      "/workspaces/modelos/references/bringup/b/tape.bin",
+      "/workspaces/modelos/references/bringup/producer.json",
+      "/workspaces/modelos/references/bringup/family-data.h",
+      "/workspaces/modelos/references/bringup/state-data.h",
+      "/workspaces/modelos/references/bringup/plan.bin",
+      "/workspaces/modelos/references/bringup/image.rs",
       "/workspaces/modelos/jobs/env-inventory-cpu/bzImage",
       "/workspaces/modelos/jobs/env-inventory-cpu/cpu/done.json",
       "/workspaces/modelos/jobs/env-inventory-cpu/cpu/eval-boot.log",
@@ -815,7 +815,7 @@
       "/workspaces/repository/.git/refs/heads/env/bootstrap",
       "/workspaces/repository/.git/worktrees/env/HEAD",
       "/workspaces/repository/.git/worktrees/env/commondir",
-      "/workspaces/serve/dma-account-r6/image/memory.bin",
+      "/workspaces/modelos/references/bringup/memory.bin",
       "/workspaces/modelos/tools/host-client/usr/include/json-c/arraylist.h",
       "/workspaces/modelos/tools/host-client/usr/include/json-c/debug.h",
       "/workspaces/modelos/tools/host-client/usr/include/json-c/json.h",
