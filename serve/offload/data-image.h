@@ -26,6 +26,18 @@ int mos_data_image_start(struct mos_data_image *,const struct mos_data_source *,
  const void *raw,mos_u64 raw_bytes,mos_u32 scratch_slot,
  struct mos_program_resident *,mos_u32,struct mos_program_mapping *,mos_u32);
 int mos_data_image_poll(struct mos_data_image *);
+/* Resolve an admitted original GPU view to this Instance's fresh Tensor.
+ * Reuses its RAM backing for live token/route/CPU-window staging. No captured
+ * activation is copied, and no extra object or mapping is created. Valid
+ * only at READY, with every view map MMU-fenced. Caller retains the Image and
+ * fences all readers/writers before retirement; this is not another borrow.
+ * Invalid/missing/not-ready queries leave output unchanged. */
+struct mos_data_view {
+ struct mos_object_id object;void *cpu;mos_u64 offset,bytes,va;mos_u32 bank;
+};
+int mos_data_image_view(const struct mos_data_image *,mos_u64 va,mos_u64 bytes,
+ struct mos_data_view *);
+
 /* Fence every GPU/CPU reader before retiring. An unknown publication retains
  * the entire context/raw/source binding until explicit device recovery. */
 int mos_data_image_retire(struct mos_data_image *);

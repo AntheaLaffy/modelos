@@ -75,6 +75,26 @@ int mos_data_image_poll(struct mos_data_image *i) {
  }
 }
 __attribute__((used,retain,visibility("default")))
+int mos_data_image_view(const struct mos_data_image *i,mos_u64 va,mos_u64 bytes,
+ struct mos_data_view *view) {
+ if(!i||!view||!va||!bytes||va>=1ULL<<47||bytes>(1ULL<<47)-va)return -22;
+ if(i->phase!=MOS_DATA_IMAGE_READY||!i->source)return -16;
+ const struct mos_data_source *s=i->source;
+ for(mos_u32 n=0;n<s->maps;n++) {
+  const struct mos_program_alias *a=&s->aliases[n];
+  if(va<a->va||va-a->va>=s->banks[a->bank].bytes)continue;
+  mos_u64 offset=va-a->va,capacity=s->banks[a->bank].bytes;
+  if(bytes>capacity-offset)return -22;
+  if(!i->banks[a->bank].allocated||!i->maps[n].lease||!i->maps[n].ticket)return -16;
+  struct mos_object_id object=i->banks[a->bank].object;
+  unsigned long base=(unsigned long)mos_owner_ram_address(object,capacity);
+  if(!base||capacity>~0UL-base)return -22;
+  *view=(struct mos_data_view){.object=object,.cpu=(void *)(base+offset),
+   .offset=offset,.bytes=bytes,.va=va,.bank=a->bank};return 0;
+ }
+ return -2;
+}
+__attribute__((used,retain,visibility("default")))
 int mos_data_image_retire(struct mos_data_image *i) {
  if(!i)return -22;if(!i->phase)return 1;
  if(i->phase==MOS_DATA_IMAGE_UNCERTAIN)return i->error;
