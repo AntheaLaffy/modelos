@@ -185,6 +185,7 @@ def retire_superseded(output, *, directory=Path("/workspaces/modelos/images"),
                 return dict(result,deferred="image submission or reader in progress")
             data = json.loads(metadata.read_text())
             candidates = data.get("superseded",[])
+            result["retained"] = list(candidates)
             if not candidates:return result
             references = set()
             def strings(value):

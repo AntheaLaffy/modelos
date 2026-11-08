@@ -1660,6 +1660,7 @@ except BlockingIOError:sys.exit(7)
             broken=jobs/"broken";broken.mkdir();(broken/"inputs.json").write_text("{")
             cleanup=retire_superseded(output,directory=images,jobs=jobs)
             self.assertIn("error",cleanup);self.assertTrue(current.exists());self.assertTrue(newer.exists())
+            self.assertEqual(cleanup["retained"],[str(current)])
 
     def test_dual_path_inputs_reject_changed_programs_and_small_owner_reservation(self):
         from serve.image.captured import prepare
