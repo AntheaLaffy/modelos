@@ -55,6 +55,44 @@ class FrameworkReview(unittest.TestCase):
         self.assertFalse(row['regression'])
         self.assertIsNone(pair(dict(closed=[a, a]), dict(closed=[b]))[0]['b_vs_a_percent'])
 
+    def test_training_launch_table_links_multiple_calls_and_workspace(self):
+        from serve.training.loss_image import emit_programs
+
+        buffer = lambda size, shape: dict(bytes=size, shape=shape)
+        pointer = lambda name, add=0: dict(buffer=name, add=add, bytes=8)
+        call = lambda program, parameters: dict(program=program, parameters=parameters,
+            grid=[1, 1, 1], block=[32, 1, 1], dynamic_shared=0)
+        description = dict(buffers=dict(qkv=buffer(16, [2, 4]),
+            attention_gradient=buffer(8, [2, 2]), qkv_gradient=buffer(16, [2, 4]),
+            **{"temporary-0": buffer(16, [2, 4])}), observed_calls=[
+                call(2, [pointer("qkv", 2), pointer("temporary-0"), dict(u32=7, bytes=4)]),
+                call(5, [pointer("attention_gradient"), pointer("temporary-0"), pointer("qkv_gradient")])])
+        table = emit_programs([("attention_backward", description)])
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "table.c"
+            source.write_text("#include <stdint.h>\n#include <stddef.h>\n#include <stdbool.h>\n"
+                "#include <assert.h>\n#include <string.h>\n"
+                "typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n"
+                '#include "serve/engine/native-forward.h"\n#include "serve/platform/training.h"\n'
+                + table + "int main(void){\n"
+                "assert(MOS_TRAINING_PROGRAMS==1 && MOS_TRAINING_EXTRA_ROLES==2);\n"
+                "const struct mos_training_program *p=&training_programs[0];\n"
+                "assert(p->launch_count==2 && p->output_bytes==16 && p->workspace_bytes==4096);\n"
+                'assert(!strcmp(p->launches[0].role,"attention_backward_2"));\n'
+                'assert(!strcmp(p->launches[1].role,"attention_backward_5"));\n'
+                "assert(p->launches[0].bindings[0].source==MOS_TRAINING_FORWARD_QKV);\n"
+                "assert(p->launches[0].bindings[0].offset==2 && p->launches[0].bindings[0].bytes==14);\n"
+                "assert(p->launches[0].bindings[1].source==MOS_TRAINING_WORKSPACE);\n"
+                "assert(p->launches[1].bindings[0].source==MOS_TRAINING_PROGRAM_GRADIENT);\n"
+                "assert(p->launches[1].bindings[2].source==MOS_TRAINING_OUTPUT);\n"
+                "assert(p->launches[0].op->parameter_bytes==20);\n"
+                "u32 scalar;memcpy(&scalar,p->launches[0].op->parameters+16,4);assert(scalar==7);\n"
+                "return 0;}\n")
+            subprocess.run(["cc", "-std=gnu11", "-I", str(Path(__file__).parents[1]),
+                            str(source), "-o", str(root / "check")], check=True)
+            subprocess.run([str(root / "check")], check=True)
+
     def test_attention_freeze_keeps_image_before_native_operands_exist(self):
         from serve.training.head_backward import freeze
         from serve.training.reference import recipe
