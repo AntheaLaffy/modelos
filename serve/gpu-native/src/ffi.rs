@@ -321,9 +321,8 @@ unsafe fn symbols<'a>(p: *const Symbol, count: usize) -> Result<&'a [Symbol]> {
         return Err(Error::Invalid);
     }
     let values = unsafe { slice::from_raw_parts(p, count) };
-    for (i, value) in values.iter().enumerate() {
-        if value.name_bytes == 0
-            || value.address == 0
+    for value in values {
+        if value.address == 0
             || value.address & 15 != 0
             || value.address >= 1 << 57
         {
@@ -331,11 +330,6 @@ unsafe fn symbols<'a>(p: *const Symbol, count: usize) -> Result<&'a [Symbol]> {
         }
         let name = unsafe { input(value.name, value.name_bytes)? };
         core::str::from_utf8(name).map_err(|_| Error::Invalid)?;
-        for other in &values[..i] {
-            if name == unsafe { input(other.name, other.name_bytes)? } {
-                return Err(Error::Invalid);
-            }
-        }
     }
     Ok(values)
 }
@@ -384,7 +378,8 @@ pub unsafe extern "C" fn mos_native_function_offset(
 /// # Safety
 /// Inputs/output are valid disjoint regions. Every external address names a
 /// real owner-loaded device function, whose mapping remains leased through
-/// ALL dependent launches. A guessed address or success stub is not admitted
+/// ALL dependent launches. Bindings are ordered: the first matching name is
+/// used, as in the loader's existing lookup. A guessed address or success stub is not admitted
 /// by this contract. Partial staging writes on error must never be published.
 #[no_mangle]
 pub unsafe extern "C" fn mos_native_load(
