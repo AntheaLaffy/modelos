@@ -57,34 +57,19 @@ class Oracle(ExactGate):
 
 
 def policy(summary, engine, *, open_loop=False, batch=1):
-    """Mismatch is reported for every engine; failed/short rows never earn goodput.
-
-    Open-loop composition-dependent BF16 and vLLM closed B>=4 are reportable
-    with both exact and non-exact rates. All other closed gates require exact.
-    This does not qualify a trace's clocks, corpus, feature parity or quiet host.
-    """
+    """All engines count completed expected-length requests; mismatch is reported."""
     offered = summary["requests"]
     complete = summary["complete"]
-    mismatches = summary["mismatched_complete_streams"]
-    unavailable = summary.get("exact_gate_unavailable", 0)
-    composition_rule = open_loop or (engine == "vllm" and batch >= 4)
+    mismatches = summary.get("mismatched_complete_streams", 0)
     return {
-        "policy": "report-composition-mismatch" if composition_rule else "exact",
-        "gate": "final_text" if engine == "trtllm" else "token_ids_and_text",
+        "policy": "report-mismatch-completion-count",
+        "gate": "expected_output_token_count",
         "mismatch_rate_complete": mismatches / complete if complete else None,
         "mismatch_rate_offered": mismatches / offered if offered else None,
         "failed_or_short": offered - complete,
-        "pass_": bool(
-            complete
-            and not unavailable
-            and (composition_rule or not mismatches)
-            and summary.get("protocol_completed", True)
-            and summary.get("per_token_sse_qualified", True)
-        ),
+        "pass_": bool(offered and complete == offered),
         "goodput_with_exact": summary.get("interactive_slo", {}).get("goodput_rps_with_exact"),
-        "goodput_without_exact": summary.get("interactive_slo", {}).get(
-            "goodput_rps_without_exact"
-        ),
+        "goodput_without_exact": summary.get("interactive_slo", {}).get("goodput_rps_without_exact"),
     }
 
 

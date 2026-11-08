@@ -5724,6 +5724,1112 @@
           }
         ]
       }
+    },
+    {
+      "id": "perfaudit-20261108-qkv-fusion-B1-fmad-1",
+      "table": "q2-gpu-time",
+      "boundary": "Stock CUDA component versus existing Rust three-helper factory;28 layer inputs,five graph device samples including the same input reset; QKV/full K/V bank differences reported, no native serving/model request timing.",
+      "date": "2026-11-08T05:01:17.016934+00:00",
+      "commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+      "configuration": {
+        "diagnostic": true,
+        "compiler_producer_commit": "288d5221",
+        "image_commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+        "batch": 1,
+        "fmad": true
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "rows": 1,
+        "layers": 28,
+        "positions": [
+          0
+        ],
+        "includes_reserved_slot_zero": true,
+        "cache_slots": 8,
+        "mismatches": {
+          "qkv": 1,
+          "k_cache": 0,
+          "v_cache": 0
+        },
+        "finite": true,
+        "exact_bf16": false,
+        "program": {
+          "file": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-programs/fmad.cubin",
+          "entry": "qkv_norm_rope_store",
+          "bytes": 12064,
+          "parameters": [
+            0,
+            8,
+            8,
+            8,
+            16,
+            8,
+            24,
+            8,
+            32,
+            8,
+            40,
+            8,
+            48,
+            8,
+            56,
+            8,
+            64,
+            4,
+            72,
+            8,
+            80,
+            4
+          ],
+          "registers": 40,
+          "static_shared": 0,
+          "dynamic_shared": 0,
+          "block": [
+            128,
+            1,
+            1
+          ],
+          "fmad": true,
+          "handle_api": "cuFunc"
+        },
+        "canonical_device": {
+          "device_ms_median": 0.0034388572509799686,
+          "device_ms_min": 0.003421714263302939,
+          "device_ms_max": 0.0034925714135169983,
+          "device_ms_samples": [
+            0.0034925714135169983,
+            0.0034514285091842923,
+            0.0034388572509799686,
+            0.003421714263302939,
+            0.003425142860838345
+          ]
+        },
+        "device_ms_median": 0.002034285770995276,
+        "device_ms_min": 0.002016000050519194,
+        "device_ms_max": 0.0021119999832340647,
+        "device_ms_samples": [
+          0.0021119999832340647,
+          0.002034285770995276,
+          0.002016000050519194,
+          0.0020662857485669,
+          0.002020571380853653
+        ],
+        "mismatch_rates": {
+          "qkv": 8.719308035714285e-06,
+          "k_cache": 0.0,
+          "v_cache": 0.0
+        },
+        "model_request_measurement": false,
+        "policy": "differences reported; no exact-match veto"
+      }
+    },
+    {
+      "id": "perfaudit-20261108-qkv-fusion-B1-fmad-0",
+      "table": "q2-gpu-time",
+      "boundary": "Stock CUDA component versus existing Rust three-helper factory;28 layer inputs,five graph device samples including the same input reset; QKV/full K/V bank differences reported, no native serving/model request timing.",
+      "date": "2026-11-08T05:01:17.016934+00:00",
+      "commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+      "configuration": {
+        "diagnostic": true,
+        "compiler_producer_commit": "288d5221",
+        "image_commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+        "batch": 1,
+        "fmad": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "rows": 1,
+        "layers": 28,
+        "positions": [
+          0
+        ],
+        "includes_reserved_slot_zero": true,
+        "cache_slots": 8,
+        "mismatches": {
+          "qkv": 1,
+          "k_cache": 0,
+          "v_cache": 0
+        },
+        "finite": true,
+        "exact_bf16": false,
+        "program": {
+          "file": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-programs/no-fmad.cubin",
+          "entry": "qkv_norm_rope_store",
+          "bytes": 12192,
+          "parameters": [
+            0,
+            8,
+            8,
+            8,
+            16,
+            8,
+            24,
+            8,
+            32,
+            8,
+            40,
+            8,
+            48,
+            8,
+            56,
+            8,
+            64,
+            4,
+            72,
+            8,
+            80,
+            4
+          ],
+          "registers": 38,
+          "static_shared": 0,
+          "dynamic_shared": 0,
+          "block": [
+            128,
+            1,
+            1
+          ],
+          "fmad": false,
+          "handle_api": "cuFunc"
+        },
+        "canonical_device": {
+          "device_ms_median": 0.0034388572509799686,
+          "device_ms_min": 0.003421714263302939,
+          "device_ms_max": 0.0034925714135169983,
+          "device_ms_samples": [
+            0.0034925714135169983,
+            0.0034514285091842923,
+            0.0034388572509799686,
+            0.003421714263302939,
+            0.003425142860838345
+          ]
+        },
+        "device_ms_median": 0.0020765714081270354,
+        "device_ms_min": 0.0019988571958882467,
+        "device_ms_max": 0.002091428531067712,
+        "device_ms_samples": [
+          0.0020765714081270354,
+          0.002091428531067712,
+          0.0019988571958882467,
+          0.0020719999447464943,
+          0.002091428531067712
+        ],
+        "mismatch_rates": {
+          "qkv": 8.719308035714285e-06,
+          "k_cache": 0.0,
+          "v_cache": 0.0
+        },
+        "model_request_measurement": false,
+        "policy": "differences reported; no exact-match veto"
+      }
+    },
+    {
+      "id": "perfaudit-20261108-qkv-fusion-B4-fmad-1",
+      "table": "q2-gpu-time",
+      "boundary": "Stock CUDA component versus existing Rust three-helper factory;28 layer inputs,five graph device samples including the same input reset; QKV/full K/V bank differences reported, no native serving/model request timing.",
+      "date": "2026-11-08T05:01:17.016934+00:00",
+      "commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+      "configuration": {
+        "diagnostic": true,
+        "compiler_producer_commit": "288d5221",
+        "image_commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+        "batch": 4,
+        "fmad": true
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "rows": 4,
+        "layers": 28,
+        "positions": [
+          0,
+          127,
+          128,
+          511
+        ],
+        "includes_reserved_slot_zero": true,
+        "cache_slots": 17,
+        "mismatches": {
+          "qkv": 4,
+          "k_cache": 0,
+          "v_cache": 0
+        },
+        "finite": true,
+        "exact_bf16": false,
+        "program": {
+          "file": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-programs/fmad.cubin",
+          "entry": "qkv_norm_rope_store",
+          "bytes": 12064,
+          "parameters": [
+            0,
+            8,
+            8,
+            8,
+            16,
+            8,
+            24,
+            8,
+            32,
+            8,
+            40,
+            8,
+            48,
+            8,
+            56,
+            8,
+            64,
+            4,
+            72,
+            8,
+            80,
+            4
+          ],
+          "registers": 40,
+          "static_shared": 0,
+          "dynamic_shared": 0,
+          "block": [
+            128,
+            1,
+            1
+          ],
+          "fmad": true,
+          "handle_api": "cuFunc"
+        },
+        "canonical_device": {
+          "device_ms_median": 0.003623999921338899,
+          "device_ms_min": 0.0036217141896486282,
+          "device_ms_max": 0.00365028583577701,
+          "device_ms_samples": [
+            0.0036217141896486282,
+            0.00365028583577701,
+            0.003644571506551334,
+            0.0036228570554937634,
+            0.003623999921338899
+          ]
+        },
+        "device_ms_median": 0.002300571384174483,
+        "device_ms_min": 0.002217142842710018,
+        "device_ms_max": 0.002303999981709889,
+        "device_ms_samples": [
+          0.002300571384174483,
+          0.0023028571158647537,
+          0.002217142842710018,
+          0.0022400000265666415,
+          0.002303999981709889
+        ],
+        "mismatch_rates": {
+          "qkv": 8.719308035714285e-06,
+          "k_cache": 0.0,
+          "v_cache": 0.0
+        },
+        "model_request_measurement": false,
+        "policy": "differences reported; no exact-match veto"
+      }
+    },
+    {
+      "id": "perfaudit-20261108-qkv-fusion-B4-fmad-0",
+      "table": "q2-gpu-time",
+      "boundary": "Stock CUDA component versus existing Rust three-helper factory;28 layer inputs,five graph device samples including the same input reset; QKV/full K/V bank differences reported, no native serving/model request timing.",
+      "date": "2026-11-08T05:01:17.016934+00:00",
+      "commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+      "configuration": {
+        "diagnostic": true,
+        "compiler_producer_commit": "288d5221",
+        "image_commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+        "batch": 4,
+        "fmad": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "rows": 4,
+        "layers": 28,
+        "positions": [
+          0,
+          127,
+          128,
+          511
+        ],
+        "includes_reserved_slot_zero": true,
+        "cache_slots": 17,
+        "mismatches": {
+          "qkv": 5,
+          "k_cache": 1,
+          "v_cache": 0
+        },
+        "finite": true,
+        "exact_bf16": false,
+        "program": {
+          "file": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-programs/no-fmad.cubin",
+          "entry": "qkv_norm_rope_store",
+          "bytes": 12192,
+          "parameters": [
+            0,
+            8,
+            8,
+            8,
+            16,
+            8,
+            24,
+            8,
+            32,
+            8,
+            40,
+            8,
+            48,
+            8,
+            56,
+            8,
+            64,
+            4,
+            72,
+            8,
+            80,
+            4
+          ],
+          "registers": 38,
+          "static_shared": 0,
+          "dynamic_shared": 0,
+          "block": [
+            128,
+            1,
+            1
+          ],
+          "fmad": false,
+          "handle_api": "cuFunc"
+        },
+        "canonical_device": {
+          "device_ms_median": 0.003623999921338899,
+          "device_ms_min": 0.0036217141896486282,
+          "device_ms_max": 0.00365028583577701,
+          "device_ms_samples": [
+            0.0036217141896486282,
+            0.00365028583577701,
+            0.003644571506551334,
+            0.0036228570554937634,
+            0.003623999921338899
+          ]
+        },
+        "device_ms_median": 0.002228571368115289,
+        "device_ms_min": 0.002206857183149883,
+        "device_ms_max": 0.0022880001259701593,
+        "device_ms_samples": [
+          0.0022880001259701593,
+          0.00225257155086313,
+          0.002228571368115289,
+          0.00222400003778083,
+          0.002206857183149883
+        ],
+        "mismatch_rates": {
+          "qkv": 1.0899135044642857e-05,
+          "k_cache": 2.0516018907563024e-06,
+          "v_cache": 0.0
+        },
+        "model_request_measurement": false,
+        "policy": "differences reported; no exact-match veto"
+      }
+    },
+    {
+      "id": "perfaudit-20261108-qkv-fusion-B16-fmad-1",
+      "table": "q2-gpu-time",
+      "boundary": "Stock CUDA component versus existing Rust three-helper factory;28 layer inputs,five graph device samples including the same input reset; QKV/full K/V bank differences reported, no native serving/model request timing.",
+      "date": "2026-11-08T05:01:17.016934+00:00",
+      "commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+      "configuration": {
+        "diagnostic": true,
+        "compiler_producer_commit": "288d5221",
+        "image_commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+        "batch": 16,
+        "fmad": true
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "rows": 16,
+        "layers": 28,
+        "positions": [
+          0,
+          127,
+          128,
+          511,
+          1024,
+          40959
+        ],
+        "includes_reserved_slot_zero": true,
+        "cache_slots": 53,
+        "mismatches": {
+          "qkv": 16,
+          "k_cache": 3,
+          "v_cache": 0
+        },
+        "finite": true,
+        "exact_bf16": false,
+        "program": {
+          "file": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-programs/fmad.cubin",
+          "entry": "qkv_norm_rope_store",
+          "bytes": 12064,
+          "parameters": [
+            0,
+            8,
+            8,
+            8,
+            16,
+            8,
+            24,
+            8,
+            32,
+            8,
+            40,
+            8,
+            48,
+            8,
+            56,
+            8,
+            64,
+            4,
+            72,
+            8,
+            80,
+            4
+          ],
+          "registers": 40,
+          "static_shared": 0,
+          "dynamic_shared": 0,
+          "block": [
+            128,
+            1,
+            1
+          ],
+          "fmad": true,
+          "handle_api": "cuFunc"
+        },
+        "canonical_device": {
+          "device_ms_median": 0.0036937142057078226,
+          "device_ms_min": 0.0036342857139451163,
+          "device_ms_max": 0.0037211429859910694,
+          "device_ms_samples": [
+            0.0037074285958494458,
+            0.0037211429859910694,
+            0.0036937142057078226,
+            0.0036925713398626874,
+            0.0036342857139451163
+          ]
+        },
+        "device_ms_median": 0.002334857093436377,
+        "device_ms_min": 0.0022902855915682657,
+        "device_ms_max": 0.002353142946958542,
+        "device_ms_samples": [
+          0.002353142946958542,
+          0.0023474286177328657,
+          0.002334857093436377,
+          0.00230857144509043,
+          0.0022902855915682657
+        ],
+        "mismatch_rates": {
+          "qkv": 8.719308035714285e-06,
+          "k_cache": 1.97418295148248e-06,
+          "v_cache": 0.0
+        },
+        "model_request_measurement": false,
+        "policy": "differences reported; no exact-match veto"
+      }
+    },
+    {
+      "id": "perfaudit-20261108-qkv-fusion-B16-fmad-0",
+      "table": "q2-gpu-time",
+      "boundary": "Stock CUDA component versus existing Rust three-helper factory;28 layer inputs,five graph device samples including the same input reset; QKV/full K/V bank differences reported, no native serving/model request timing.",
+      "date": "2026-11-08T05:01:17.016934+00:00",
+      "commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+      "configuration": {
+        "diagnostic": true,
+        "compiler_producer_commit": "288d5221",
+        "image_commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+        "batch": 16,
+        "fmad": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "rows": 16,
+        "layers": 28,
+        "positions": [
+          0,
+          127,
+          128,
+          511,
+          1024,
+          40959
+        ],
+        "includes_reserved_slot_zero": true,
+        "cache_slots": 53,
+        "mismatches": {
+          "qkv": 23,
+          "k_cache": 7,
+          "v_cache": 0
+        },
+        "finite": true,
+        "exact_bf16": false,
+        "program": {
+          "file": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-programs/no-fmad.cubin",
+          "entry": "qkv_norm_rope_store",
+          "bytes": 12192,
+          "parameters": [
+            0,
+            8,
+            8,
+            8,
+            16,
+            8,
+            24,
+            8,
+            32,
+            8,
+            40,
+            8,
+            48,
+            8,
+            56,
+            8,
+            64,
+            4,
+            72,
+            8,
+            80,
+            4
+          ],
+          "registers": 38,
+          "static_shared": 0,
+          "dynamic_shared": 0,
+          "block": [
+            128,
+            1,
+            1
+          ],
+          "fmad": false,
+          "handle_api": "cuFunc"
+        },
+        "canonical_device": {
+          "device_ms_median": 0.0036937142057078226,
+          "device_ms_min": 0.0036342857139451163,
+          "device_ms_max": 0.0037211429859910694,
+          "device_ms_samples": [
+            0.0037074285958494458,
+            0.0037211429859910694,
+            0.0036937142057078226,
+            0.0036925713398626874,
+            0.0036342857139451163
+          ]
+        },
+        "device_ms_median": 0.0023028571158647537,
+        "device_ms_min": 0.0022480000874825884,
+        "device_ms_max": 0.002334857093436377,
+        "device_ms_samples": [
+          0.0022982856524842127,
+          0.002334857093436377,
+          0.0022480000874825884,
+          0.0023131429084709714,
+          0.0023028571158647537
+        ],
+        "mismatch_rates": {
+          "qkv": 1.2534005301339285e-05,
+          "k_cache": 4.606426886792453e-06,
+          "v_cache": 0.0
+        },
+        "model_request_measurement": false,
+        "policy": "differences reported; no exact-match veto"
+      }
+    },
+    {
+      "id": "perfaudit-20261108-qkv-fusion-B32-fmad-1",
+      "table": "q2-gpu-time",
+      "boundary": "Stock CUDA component versus existing Rust three-helper factory;28 layer inputs,five graph device samples including the same input reset; QKV/full K/V bank differences reported, no native serving/model request timing.",
+      "date": "2026-11-08T05:01:17.016934+00:00",
+      "commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+      "configuration": {
+        "diagnostic": true,
+        "compiler_producer_commit": "288d5221",
+        "image_commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+        "batch": 32,
+        "fmad": true
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "rows": 32,
+        "layers": 28,
+        "positions": [
+          0,
+          127,
+          128,
+          511,
+          1024,
+          40959
+        ],
+        "includes_reserved_slot_zero": true,
+        "cache_slots": 101,
+        "mismatches": {
+          "qkv": 32,
+          "k_cache": 7,
+          "v_cache": 0
+        },
+        "finite": true,
+        "exact_bf16": false,
+        "program": {
+          "file": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-programs/fmad.cubin",
+          "entry": "qkv_norm_rope_store",
+          "bytes": 12064,
+          "parameters": [
+            0,
+            8,
+            8,
+            8,
+            16,
+            8,
+            24,
+            8,
+            32,
+            8,
+            40,
+            8,
+            48,
+            8,
+            56,
+            8,
+            64,
+            4,
+            72,
+            8,
+            80,
+            4
+          ],
+          "registers": 40,
+          "static_shared": 0,
+          "dynamic_shared": 0,
+          "block": [
+            128,
+            1,
+            1
+          ],
+          "fmad": true,
+          "handle_api": "cuFunc"
+        },
+        "canonical_device": {
+          "device_ms_median": 0.0037725714168378283,
+          "device_ms_min": 0.0036982856690883636,
+          "device_ms_max": 0.003776000014373234,
+          "device_ms_samples": [
+            0.003776000014373234,
+            0.003765714221767017,
+            0.0037725714168378283,
+            0.0037725714168378283,
+            0.0036982856690883636
+          ]
+        },
+        "device_ms_median": 0.0023154286401612417,
+        "device_ms_min": 0.002312000042625836,
+        "device_ms_max": 0.0023645713393177304,
+        "device_ms_samples": [
+          0.0023645713393177304,
+          0.0023154286401612417,
+          0.0023234287010771887,
+          0.0023142857743161066,
+          0.002312000042625836
+        ],
+        "mismatch_rates": {
+          "qkv": 8.719308035714285e-06,
+          "k_cache": 2.417233910891089e-06,
+          "v_cache": 0.0
+        },
+        "model_request_measurement": false,
+        "policy": "differences reported; no exact-match veto"
+      }
+    },
+    {
+      "id": "perfaudit-20261108-qkv-fusion-B32-fmad-0",
+      "table": "q2-gpu-time",
+      "boundary": "Stock CUDA component versus existing Rust three-helper factory;28 layer inputs,five graph device samples including the same input reset; QKV/full K/V bank differences reported, no native serving/model request timing.",
+      "date": "2026-11-08T05:01:17.016934+00:00",
+      "commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+      "configuration": {
+        "diagnostic": true,
+        "compiler_producer_commit": "288d5221",
+        "image_commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+        "batch": 32,
+        "fmad": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "rows": 32,
+        "layers": 28,
+        "positions": [
+          0,
+          127,
+          128,
+          511,
+          1024,
+          40959
+        ],
+        "includes_reserved_slot_zero": true,
+        "cache_slots": 101,
+        "mismatches": {
+          "qkv": 31,
+          "k_cache": 10,
+          "v_cache": 0
+        },
+        "finite": true,
+        "exact_bf16": false,
+        "program": {
+          "file": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-programs/no-fmad.cubin",
+          "entry": "qkv_norm_rope_store",
+          "bytes": 12192,
+          "parameters": [
+            0,
+            8,
+            8,
+            8,
+            16,
+            8,
+            24,
+            8,
+            32,
+            8,
+            40,
+            8,
+            48,
+            8,
+            56,
+            8,
+            64,
+            4,
+            72,
+            8,
+            80,
+            4
+          ],
+          "registers": 38,
+          "static_shared": 0,
+          "dynamic_shared": 0,
+          "block": [
+            128,
+            1,
+            1
+          ],
+          "fmad": false,
+          "handle_api": "cuFunc"
+        },
+        "canonical_device": {
+          "device_ms_median": 0.0037725714168378283,
+          "device_ms_min": 0.0036982856690883636,
+          "device_ms_max": 0.003776000014373234,
+          "device_ms_samples": [
+            0.003776000014373234,
+            0.003765714221767017,
+            0.0037725714168378283,
+            0.0037725714168378283,
+            0.0036982856690883636
+          ]
+        },
+        "device_ms_median": 0.002334857093436377,
+        "device_ms_min": 0.002292571323258536,
+        "device_ms_max": 0.002370285668543407,
+        "device_ms_samples": [
+          0.002342857154352324,
+          0.002334857093436377,
+          0.002329142764210701,
+          0.002370285668543407,
+          0.002292571323258536
+        ],
+        "mismatch_rates": {
+          "qkv": 8.446829659598215e-06,
+          "k_cache": 3.4531913012729842e-06,
+          "v_cache": 0.0
+        },
+        "model_request_measurement": false,
+        "policy": "differences reported; no exact-match veto"
+      }
+    },
+    {
+      "id": "perfaudit-20261108-qkv-fusion-B64-fmad-1",
+      "table": "q2-gpu-time",
+      "boundary": "Stock CUDA component versus existing Rust three-helper factory;28 layer inputs,five graph device samples including the same input reset; QKV/full K/V bank differences reported, no native serving/model request timing.",
+      "date": "2026-11-08T05:01:17.016934+00:00",
+      "commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+      "configuration": {
+        "diagnostic": true,
+        "compiler_producer_commit": "288d5221",
+        "image_commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+        "batch": 64,
+        "fmad": true
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "rows": 64,
+        "layers": 28,
+        "positions": [
+          0,
+          127,
+          128,
+          511,
+          1024,
+          40959
+        ],
+        "includes_reserved_slot_zero": true,
+        "cache_slots": 197,
+        "mismatches": {
+          "qkv": 49,
+          "k_cache": 13,
+          "v_cache": 0
+        },
+        "finite": true,
+        "exact_bf16": false,
+        "program": {
+          "file": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-programs/fmad.cubin",
+          "entry": "qkv_norm_rope_store",
+          "bytes": 12064,
+          "parameters": [
+            0,
+            8,
+            8,
+            8,
+            16,
+            8,
+            24,
+            8,
+            32,
+            8,
+            40,
+            8,
+            48,
+            8,
+            56,
+            8,
+            64,
+            4,
+            72,
+            8,
+            80,
+            4
+          ],
+          "registers": 40,
+          "static_shared": 0,
+          "dynamic_shared": 0,
+          "block": [
+            128,
+            1,
+            1
+          ],
+          "fmad": true,
+          "handle_api": "cuFunc"
+        },
+        "canonical_device": {
+          "device_ms_median": 0.004065142944455147,
+          "device_ms_min": 0.004051428554313523,
+          "device_ms_max": 0.004083428531885147,
+          "device_ms_samples": [
+            0.004064000078610012,
+            0.004083428531885147,
+            0.004051428554313523,
+            0.004071999873433795,
+            0.004065142944455147
+          ]
+        },
+        "device_ms_median": 0.0025268572249582837,
+        "device_ms_min": 0.0025222857615777423,
+        "device_ms_max": 0.0025714284607342313,
+        "device_ms_samples": [
+          0.0025714284607342313,
+          0.002524571493268013,
+          0.0025268572249582837,
+          0.002529142956648554,
+          0.0025222857615777423
+        ],
+        "mismatch_rates": {
+          "qkv": 6.67572021484375e-06,
+          "k_cache": 2.301543237853517e-06,
+          "v_cache": 0.0
+        },
+        "model_request_measurement": false,
+        "policy": "differences reported; no exact-match veto"
+      }
+    },
+    {
+      "id": "perfaudit-20261108-qkv-fusion-B64-fmad-0",
+      "table": "q2-gpu-time",
+      "boundary": "Stock CUDA component versus existing Rust three-helper factory;28 layer inputs,five graph device samples including the same input reset; QKV/full K/V bank differences reported, no native serving/model request timing.",
+      "date": "2026-11-08T05:01:17.016934+00:00",
+      "commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+      "configuration": {
+        "diagnostic": true,
+        "compiler_producer_commit": "288d5221",
+        "image_commit": "51e808fb99fcbe3e0f0103105c199bc526eb08a7",
+        "batch": 64,
+        "fmad": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-candidates.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/done.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "rows": 64,
+        "layers": 28,
+        "positions": [
+          0,
+          127,
+          128,
+          511,
+          1024,
+          40959
+        ],
+        "includes_reserved_slot_zero": true,
+        "cache_slots": 197,
+        "mismatches": {
+          "qkv": 76,
+          "k_cache": 20,
+          "v_cache": 0
+        },
+        "finite": true,
+        "exact_bf16": false,
+        "program": {
+          "file": "/workspaces/modelos/jobs/perfaudit-qkv-fusion-gpu-20261107-r4/native-cuda/data/linear-check/qkv-fusion-programs/no-fmad.cubin",
+          "entry": "qkv_norm_rope_store",
+          "bytes": 12192,
+          "parameters": [
+            0,
+            8,
+            8,
+            8,
+            16,
+            8,
+            24,
+            8,
+            32,
+            8,
+            40,
+            8,
+            48,
+            8,
+            56,
+            8,
+            64,
+            4,
+            72,
+            8,
+            80,
+            4
+          ],
+          "registers": 38,
+          "static_shared": 0,
+          "dynamic_shared": 0,
+          "block": [
+            128,
+            1,
+            1
+          ],
+          "fmad": false,
+          "handle_api": "cuFunc"
+        },
+        "canonical_device": {
+          "device_ms_median": 0.004065142944455147,
+          "device_ms_min": 0.004051428554313523,
+          "device_ms_max": 0.004083428531885147,
+          "device_ms_samples": [
+            0.004064000078610012,
+            0.004083428531885147,
+            0.004051428554313523,
+            0.004071999873433795,
+            0.004065142944455147
+          ]
+        },
+        "device_ms_median": 0.002525714359113148,
+        "device_ms_min": 0.0025142857006617953,
+        "device_ms_max": 0.0025348570197820663,
+        "device_ms_samples": [
+          0.0025142857006617953,
+          0.0025348570197820663,
+          0.002524571493268013,
+          0.002525714359113148,
+          0.002528000090803419
+        ],
+        "mismatch_rates": {
+          "qkv": 1.0354178292410715e-05,
+          "k_cache": 3.5408357505438726e-06,
+          "v_cache": 0.0
+        },
+        "model_request_measurement": false,
+        "policy": "differences reported; no exact-match veto"
+      }
     }
   ],
   "notes": [
