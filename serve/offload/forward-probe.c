@@ -81,12 +81,23 @@ static int expert_pool_start(struct joint_owner *o) {
  rc=mos_role_gpu_va_acquire_at(pool->va,pool->bytes,&pool->lease);if(rc)return rc;
  return mos_role_gpu_map(pool->id,pool->va,&pool->map);
 }
+/* GPFIFO descriptors remain immutable for the lifetime of this Model. A
+ * completed CE semaphore permits staging-data reuse, not rewriting commands
+ * that the device may retain in its fetch caches. */
+static u64 expert_copy_stride(void) {return ALIGN(17*sizeof(u32),sizeof(u64));}
 static int expert_stage_start(struct joint_owner *o) {
  struct joint_object *stage=&o->expert_stage;
- int rc=mos_role_ram_alloc(2,o->expert_stride,4096,&stage->id);if(rc)return rc;
- stage->bytes=o->expert_stride;stage->cpu=mos_owner_ram_address(stage->id,stage->bytes);
+ stage->bytes=o->expert_stride+ALIGN((u64)o->expert_slots*expert_copy_stride(),4096);
+ int rc=mos_role_ram_alloc(2,stage->bytes,4096,&stage->id);if(rc)return rc;
+ stage->cpu=mos_owner_ram_address(stage->id,stage->bytes);
  if(!stage->cpu)return -EINVAL;
  rc=mos_role_gpu_va_acquire(stage->bytes,4096,&stage->lease,&stage->va);if(rc)return rc;
+ for(u32 slot=0;slot<o->expert_slots;slot++) {
+  struct mos_native_dma copy={stage->va,o->expert_pool.va+(u64)slot*o->expert_stride,
+   o->frame.va+o->frame.bytes-4096+256,o->expert_stride,1};
+  u32 *commands=(void *)((u8 *)stage->cpu+o->expert_stride+(u64)slot*expert_copy_stride());
+  rc=mos_native_dma_pushbuffer(&copy,commands);if(rc)return rc;
+ }
  return mos_role_gpu_map(stage->id,stage->va,&stage->map);
 }
 static int expert_placement_cpu(void *opaque,mos_u32 child) {
@@ -94,6 +105,7 @@ static int expert_placement_cpu(void *opaque,mos_u32 child) {
  if(o->placement_phase==1) {
   const struct mos_expert_entry *entry=o->entries+o->placement_entry;
   memcpy(o->expert_stage.cpu,entry->ram,entry->bytes);
+  memset((u8 *)o->expert_stage.cpu+entry->bytes,0,o->expert_stride-entry->bytes);
   return o->placement_error=0;
  }
  return o->placement_error=mos_strata_tier_slots(&o->instance.tier,
@@ -136,13 +148,9 @@ static int expert_placement_poll(struct joint_owner *o) {
   if(o->placement_phase==6){o->placement_phase=0;return 1;}
   o->placement_phase=3;return 0;
  case 3: {
-  const struct mos_expert_entry *entry=o->entries+o->placement_entry;
-  struct mos_native_dma copy={o->expert_stage.va,o->expert_pool.va+(u64)o->placement_slot*o->expert_stride,
-   o->frame.va+o->frame.bytes-4096+256,entry->bytes,1};
-  u32 *commands=(void *)((u8 *)o->frame.cpu+o->qb+49152);
-  rc=mos_native_dma_pushbuffer(&copy,commands);if(rc)return rc;
+  u64 push=o->expert_stage.va+o->expert_stride+(u64)o->placement_slot*expert_copy_stride();
   o->placement_dma_ticket=0;
-  rc=mos_native_post(&o->channel,o->frame.va+o->qb+49152,17,(u32 *)(release+256),1,&o->placement_dma_ticket);
+  rc=mos_native_post(&o->channel,push,17,(u32 *)(release+256),1,&o->placement_dma_ticket);
   if((rc==-EBUSY||rc==-EAGAIN)&&!o->placement_dma_ticket)return 0;
   if(rc)return rc;o->placement_phase=4;return 0;
  }
