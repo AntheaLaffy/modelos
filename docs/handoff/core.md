@@ -1813,3 +1813,13 @@ r1.json, preserving the shared main descriptors. ACTIVE wrapper
 core-joint-forward-{cpu,gpu}-r1, at most one own GPU. No reason to repeat
 prior metadata-only gates. Next consume actual full-forward failure/result,
 then real Flash descriptor/tokenizer/registry and128/128 HTTP besideQwen.
+
+c3d174a0 adds actual Instance+graph+window host regression with controlled
+ports. Postpush unit-joint-instance-r3 PASS88+Rust. Covers two independent
+owners, repeated decode, prefill forward counter at sortedindex1, CPU commit
+after MODEL+48CPU fences, expert borrow/clear ordering, PLE sequencing and
+unknown CPU completion retaining ownership. R2 unit attempt stopped because
+JSON_C_PREFIX was missing; no code failure, r3 restores prepared dependency
+prefix. No GPU arithmetic claim. Source grep in offload/image/core found no
+SHA implementation remnants. Joint-forward full build#44 now completed and
+core-joint-forward-cpu-r1 is running; GPU follows in same wrapper.
