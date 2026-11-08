@@ -2120,3 +2120,17 @@ intermediate graph node. Final expected6 remains absent. Raw small receipt
 /workspaces/core/model-counter-initializer-r1.json. First-kernel execution is
 still unproven. Rootprefetch candidate build52 and unit bothPASS; CPU/GPU r9
 continue in post-joint-forward-r12 with ordinary output-count policy.
+
+
+GPU r9 consumed:40actualrootprefetch/context3622270ns/prefixff completes;
+MODEL5(initializer)/6final andseq0 persist90s. Unit/currentCPU PASS, healthPASS,
+memory.json hostpeak recorded. Source ALL1948decodeQMD CWDincr/decr flags0;
+no reason to replay sourceCWDcredits. Prefetch didnot advance firstkernel.
+
+Next diagnostic instruments first up-to64dependent-chain QMDs beginning at
+actual inline root. Uses otherwise disabled release2, one-word SYS private
+reports atsignal+2048+n*4; preserves existingMODELreleases/dependencies/
+arithmetic/parameters. Both private descriptor and inline copy patched.
+No report becomes an acceptance condition or retirement fence; onlylogsmask.
+This distinguishes unexecuted emptyroot from later stalled chains. Fullmodel
+suite still the only GPU job; no backing-only/standalone graph test.

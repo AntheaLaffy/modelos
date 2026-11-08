@@ -19,6 +19,7 @@ struct joint_owner {
  struct mos_data_view views[MOS_STRATA_LIVE_ROLES],plans[8],slots;
  struct joint_object arena,frame;
  u64 arena_used,qb,channel_lease,window_lease;
+ u32 trace_qmd[64],trace_count;
  struct mos_native_channel channel;
  struct mos_strata_graph_submission submissions[MOS_STRATA_GRAPH_PUBLICATIONS_MAX];
  struct mos_strata_graph_fence fences[MOS_STRATA_GRAPH_COUNTERS_MAX];
@@ -151,8 +152,37 @@ static u32 joint_context_prefix(struct joint_owner *o,u32 *p) {
 #undef JOINT_REG
  return at;
 }
+/* Observe the first dependent chain in the actual graph, without changing
+ * any arithmetic, dependency, existing release, or acceptance condition. */
+static void joint_trace_prepare(struct joint_owner *o) {
+ u32 *work=(void *)((u8 *)o->frame.cpu+o->qb+4096);
+ if(work[0]!=0x206220c6U)return;
+ u64 root=(((u64)(work[1]&0x1ff)<<32)|work[2])<<8;
+ u32 index=(root-o->frame.va)/512;
+ while(o->trace_count<ARRAY_SIZE(o->trace_qmd)&&index<strata_graph_decode_source.qmd_count){
+  u32 *q=(void *)((u8 *)o->frame.cpu+(u64)index*512);
+  /* Release2 is otherwise disabled in this chain; leave existing MODEL
+   * releases alone. One-word SYS reports occupy disjoint private words. */
+  if(q[10]&1)break;
+  u32 n=o->trace_count++;o->trace_qmd[n]=index;
+  u64 report=o->frame.va+o->frame.bytes-4096+2048+n*4;
+  q[10]=(q[10]&0xffff0000U)|11U;
+  q[28]=report;q[29]=(q[29]&~0x1ffffffU)|(report>>32);q[30]=n+1;q[31]=0;
+  if(root==o->frame.va+(u64)index*512)memcpy(work+3,q,384);
+  u32 enabled=q[10]>>16;u64 next;
+  if(enabled&1)next=(u64)q[12]<<8;
+  else if(enabled&256)next=(u64)q[13]<<8;
+  else break;
+  index=(next-o->frame.va)/512;
+ }
+ pr_info("ROLE_STRATA_JOINT_TRACE_BIND nodes=%u one_word_sys_reports=1 diagnostic_only=1\n",o->trace_count);
+}
 static void joint_progress(struct joint_owner *o,u64 began) {
  struct mos_strata_instance *m=&o->instance;struct mos_strata_live_io *io=&m->binding.io;
+ const u32 *trace=(void *)((const u8 *)o->frame.cpu+o->frame.bytes-4096+2048);
+ u64 trace_mask=0;u32 last=~0U;
+ for(u32 k=0;k<o->trace_count;k++)if(READ_ONCE(trace[k])==k+1){trace_mask|=1ULL<<k;last=k;}
+ pr_info("ROLE_STRATA_JOINT_TRACE completed=%016llx nodes=%u last_chain_index=%u last_qmd=%u diagnostic_only=1\n",trace_mask,o->trace_count,last,last==~0U?~0U:o->trace_qmd[last]);
  struct m3_native_context n;u32 errors[4]={0};
  u32 faults[5]={0};int fault_rc=m3_gpu_fault_snapshot(faults);
  const u32 *checkpoint=(void *)((u8 *)o->frame.cpu+o->frame.bytes-4096+128);
@@ -207,6 +237,7 @@ static int strata_joint_forward(struct mos_data_image *data,const void *raw,u64 
  if(ARRAY_SIZE(strata_graph_decode_counters)!=1){rc=-EINVAL;goto failed;}
  counters[0]=strata_graph_decode_counters[0];counters[0].target=signal+1024;
  JOINT_CHECK(mos_strata_frame_prepare_counters(source,&target,counters,1));
+ joint_trace_prepare(o);
  o->fences[0]=strata_graph_decode_fences[0];o->fences[0].cpu=release+1024;
  u32 prefix[256],prefix_words=joint_context_prefix(o,prefix);if(prefix_words*4>4096){rc=-E2BIG;goto failed;}
  /* Configuration is a separate device Op in its own page-aligned span.
