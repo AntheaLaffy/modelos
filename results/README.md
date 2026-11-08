@@ -1280,3 +1280,9 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261108-fixture-helper-unit-initial`:95 Python tests attempted, one live-role plan-geometry error; no later stage ran. Raw `/workspaces/perfaudit/fixture-tools/unit/result.json`; core correction7f16caa6 is on main; retry pending.
 
 - `perfaudit-20261108-fixture-helper-unit-recovery`:95-test attempt has one offload configured-root error and one obsolete admission-refusal expectation; no guest ran. Raw `/workspaces/perfaudit/fixture-tools/recovery/unit/result.json`; existing fixtures updated to current API.
+
+- `perfaudit-20261108-common-native-B1`:128/128 B1 native 179.396844 [179.160297,318.783387]ms, +5.19% versus retained captured;5/5 streams complete+exact; raw `/workspaces/modelos/jobs/perf-pair-1794141817797196653-b/client-done.json`.
+- `perfaudit-20261108-common-native-B64`:128/128 B64 native 380.749531 [377.107922,386.293074]ms, +7.81% versus retained captured;320/320 streams complete+exact; raw `/workspaces/modelos/jobs/perf-pair-1794141817797196653-b/client-done.json`.
+- `perfaudit-20261108-common-native-profile-B1`:128 Steps/128 valid device intervals,0 invalid; device177667936ns, compose592731ns, submit418587ns, move0bytes; raw `/workspaces/modelos/jobs/perf-pair-1794141817797196653-b/component-native-B1.json`; overlapping elapsed scopes.
+- `perfaudit-20261108-common-native-profile-B64`:128 Steps/128 valid device intervals,0 invalid; device363957248ns, compose642955ns, submit414794ns, move0bytes; raw `/workspaces/modelos/jobs/perf-pair-1794141817797196653-b/component-native-B64.json`; overlapping elapsed scopes.
+- `perfaudit-20261108-fixture-common-profile-validation`:95 Python tests/build/CPU/GPU pass; unit268c1293, Imagecf961130, suite framework26f69682. Raw `/workspaces/perfaudit/fixture-tools/validation/end.json` and linked suite receipts.

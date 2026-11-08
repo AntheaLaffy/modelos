@@ -18568,6 +18568,152 @@
         },
         "boundary": "elapsed counters; emit nested in compose; poll/owner/device overlap; device includes fences and copies; not additive CPU seconds"
       }
+    },
+    {
+      "id": "perfaudit-20261108-common-native-profile-B1",
+      "table": "q2-gpu-time",
+      "date": "2026-11-08T12:43:45.226336+00:00",
+      "commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+      "boundary": "One untimed warmed128/128 native request; common version8 counters, overlapping elapsed scopes; device includes fences/copies, not pure kernels or CPU task-clock.",
+      "configuration": {
+        "engine": "modelos",
+        "gpu_path": "native",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 1,
+        "image_commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+        "diagnostic": true,
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794141817797196653-b/component-native-B1.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "wire_version": 8,
+        "scope": "prefill and decode",
+        "engine": {
+          "steps": 128,
+          "step_elapsed_ns": 178033504,
+          "metadata_ns": 197492,
+          "compose_ns": 592731,
+          "emit_ns": 322607,
+          "submit_ns": 418587,
+          "poll_ns": 15969557,
+          "move_ns": 0,
+          "move_bytes": 0,
+          "kernels": 36635,
+          "dma_bytes": 21061092,
+          "acquires": 1463,
+          "device_intervals": 128,
+          "device_ns": 177667936,
+          "invalid_device_intervals": 0,
+          "prefill_device_ns": 2029376,
+          "decode_device_ns": 175638560,
+          "input_copy_ns": null,
+          "output_copy_ns": null,
+          "index_copy_bytes": null,
+          "reused_input_bytes": null,
+          "copy_ranges": null,
+          "prefill_steps": 1,
+          "decode_steps": 127
+        },
+        "owner_ns": {
+          "core_poll": 28210518,
+          "core_post": 5578566,
+          "text_poll": 3455930,
+          "network_poll": 27831680,
+          "send": 19751232,
+          "event": 12533083,
+          "receive": 55110813,
+          "flush": 273927,
+          "active_loop": 173199397,
+          "idle_wait": 4397052
+        },
+        "text_handoff": {
+          "calls": 1,
+          "dispatch_ns": 261,
+          "service_ns": 264221,
+          "return_ns": 312,
+          "role_change_ns": 111505
+        },
+        "boundary": "elapsed counters; emit nested in compose; poll/owner/device overlap; device includes fences and copies; not additive CPU seconds"
+      }
+    },
+    {
+      "id": "perfaudit-20261108-common-native-profile-B64",
+      "table": "q2-gpu-time",
+      "date": "2026-11-08T12:43:45.226336+00:00",
+      "commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+      "boundary": "One untimed warmed128/128 native request; common version8 counters, overlapping elapsed scopes; device includes fences/copies, not pure kernels or CPU task-clock.",
+      "configuration": {
+        "engine": "modelos",
+        "gpu_path": "native",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 64,
+        "image_commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+        "diagnostic": true,
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794141817797196653-b/component-native-B64.json"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "wire_version": 8,
+        "scope": "prefill and decode",
+        "engine": {
+          "steps": 128,
+          "step_elapsed_ns": 364310429,
+          "metadata_ns": 1095939,
+          "compose_ns": 642955,
+          "emit_ns": 344234,
+          "submit_ns": 414794,
+          "poll_ns": 30579936,
+          "move_ns": 0,
+          "move_bytes": 0,
+          "kernels": 43691,
+          "dma_bytes": 37669120,
+          "acquires": 1328,
+          "device_intervals": 128,
+          "device_ns": 363957248,
+          "invalid_device_intervals": 0,
+          "prefill_device_ns": 46170272,
+          "decode_device_ns": 317786976,
+          "input_copy_ns": null,
+          "output_copy_ns": null,
+          "index_copy_bytes": null,
+          "reused_input_bytes": null,
+          "copy_ranges": null,
+          "prefill_steps": 1,
+          "decode_steps": 127
+        },
+        "owner_ns": {
+          "core_poll": 54021702,
+          "core_post": 9851369,
+          "text_poll": 6844478,
+          "network_poll": 54706217,
+          "send": 39947320,
+          "event": 49724467,
+          "receive": 108235426,
+          "flush": 2264680,
+          "active_loop": 365871528,
+          "idle_wait": 50190409
+        },
+        "text_handoff": {
+          "calls": 1,
+          "dispatch_ns": 483,
+          "service_ns": 9216920,
+          "return_ns": 258,
+          "role_change_ns": 115666
+        },
+        "boundary": "elapsed counters; emit nested in compose; poll/owner/device overlap; device includes fences and copies; not additive CPU seconds"
+      }
     }
   ],
   "notes": [

@@ -11905,6 +11905,126 @@
         "min_ms": 352.26334002800286,
         "max_ms": 356.2889239983633
       }
+    },
+    {
+      "id": "perfaudit-20261108-common-native-B1",
+      "table": "q1-serving",
+      "date": "2026-11-08T12:43:45.226336+00:00",
+      "commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+      "boundary": "Full text HTTP/SSE TCP, five samples including initial promotion; expected output counts, mismatches report-only. Compare retained captured17ce02be with fresh nativecf961130; shared-host diagnostic, not a quiet-host or identical-build pair.",
+      "configuration": {
+        "engine": "modelos",
+        "gpu_path": "native",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 1,
+        "image_commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+        "diagnostic": true,
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794141817797196653-b/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794141817797196653-b/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794141817797196653-b/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "shape": "128/128",
+        "batch": 1,
+        "gpu_path": "native",
+        "offered_streams": 5,
+        "complete_streams": 5,
+        "exact_streams": 5,
+        "latency_ms_samples": [
+          318.783387017902,
+          179.26360201090574,
+          179.16029697516933,
+          179.39684400334954,
+          179.59195299772546
+        ],
+        "complete_latency_ms_samples": [
+          318.783387017902,
+          179.26360201090574,
+          179.16029697516933,
+          179.39684400334954,
+          179.59195299772546
+        ],
+        "median_ms": 179.39684400334954,
+        "min_ms": 179.16029697516933,
+        "max_ms": 318.783387017902
+      },
+      "comparison": {
+        "reference": "perfaudit-20261108-common-captured-B1",
+        "delta_percent": 5.194927069535371,
+        "regression_gt3_disjoint": true,
+        "within10_percent": true
+      }
+    },
+    {
+      "id": "perfaudit-20261108-common-native-B64",
+      "table": "q1-serving",
+      "date": "2026-11-08T12:43:45.226336+00:00",
+      "commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+      "boundary": "Full text HTTP/SSE TCP, five samples including initial promotion; expected output counts, mismatches report-only. Compare retained captured17ce02be with fresh nativecf961130; shared-host diagnostic, not a quiet-host or identical-build pair.",
+      "configuration": {
+        "engine": "modelos",
+        "gpu_path": "native",
+        "input_tokens": 128,
+        "output_tokens": 128,
+        "batch": 64,
+        "image_commit": "cf961130b92ba93ef5ab52f73a6a6a6853777936",
+        "diagnostic": true,
+        "quiet_host": false
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794141817797196653-b/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794141817797196653-b/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perf-pair-1794141817797196653-b/closed-gates.jsonl"
+        }
+      ],
+      "status": "current",
+      "values": {
+        "shape": "128/128",
+        "batch": 64,
+        "gpu_path": "native",
+        "offered_streams": 320,
+        "complete_streams": 320,
+        "exact_streams": 320,
+        "latency_ms_samples": [
+          380.74953097384423,
+          385.02934598363936,
+          377.10792204597965,
+          378.2960300450213,
+          386.2930739996955
+        ],
+        "complete_latency_ms_samples": [
+          380.74953097384423,
+          385.02934598363936,
+          377.10792204597965,
+          378.2960300450213,
+          386.2930739996955
+        ],
+        "median_ms": 380.74953097384423,
+        "min_ms": 377.10792204597965,
+        "max_ms": 386.2930739996955
+      },
+      "comparison": {
+        "reference": "perfaudit-20261108-common-captured-B64",
+        "delta_percent": 7.808853323946341,
+        "regression_gt3_disjoint": true,
+        "within10_percent": true
+      }
     }
   ],
   "notes": [
