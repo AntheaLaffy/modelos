@@ -90,12 +90,16 @@ int mos_engine_instance_batch(struct engine_instance *context,u32 phase,u32 coun
 int mos_engine_instance_placement_post(struct engine_instance *context,u32 resident,u64 step);
 int mos_engine_instance_placement_poll(struct engine_instance *context,u64 step);
 int mos_engine_instance_unload(struct engine_instance *context);
+int mos_admit_batch_for(u64 instance,u64 session,u32 count,const struct mos_submission *items,u64 now,struct mos_handle *handles);
+u32 mos_admission_capacity_for(u64 instance);
 int mos_admit_batch(u64 session,u32 count,const struct mos_submission *items,u64 now,struct mos_handle *handles);
 u32 mos_admission_capacity(void);
 int mos_advance(struct mos_event *event);
 int mos_submit(void);
 int mos_in_flight(void);
 struct mos_ready_work {u32 prefill,decode;};
+int mos_ready_work_for(u64 instance,struct mos_ready_work *out);
+int mos_step_budget_for(u64 instance,u32 prefill_tokens,u32 prefill_batch,u32 decode_batch);
 void mos_ready_work(struct mos_ready_work *out);
 int mos_step_budget(u32 prefill_tokens,u32 prefill_batch,u32 decode_batch);
 int mos_poll(struct mos_event *events);

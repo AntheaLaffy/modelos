@@ -296,7 +296,7 @@ pub unsafe extern "C" fn mos_text_http_prepare(
                     .map(|value| {
                         value
                             .as_u64()
-                            .filter(|value| *value < 151936)
+                            .filter(|value| *value < tokenizer.get_vocab_size(true) as u64)
                             .map(|value| value as u32)
                     })
                     .collect::<Option<Vec<_>>>()
@@ -529,5 +529,26 @@ pub extern "C" fn mos_text_http_drop(id: u32) {
         if let Some(value) = REQUESTS.lock().unwrap().get_mut(slot as usize) {
             *value = None;
         }
+    }
+}
+
+/// Select the compiled Model using the same JSON parser as generation.
+/// No selector preserves the default service. Names match the shared trace.
+/// # Safety
+/// Body is readable for bytes; this serialized call runs on the encoder role.
+#[no_mangle]
+pub unsafe extern "C" fn mos_text_http_image(body:*const u8,bytes:usize)->i32 {
+    let body:serde_json::Value=match serde_json::from_slice(std::slice::from_raw_parts(body,bytes)) {
+        Ok(value)=>value,Err(_)=>return -1,
+    };
+    let name=body.get("model").or_else(||body.get("model_id"));
+    match name {
+        None|Some(serde_json::Value::Null)=>1,
+        Some(serde_json::Value::String(s))=>match s.as_str() {
+            "Qwen3-0.6B"|"qwen3-0.6b"|"checked-CPU-fixture"=>1,
+            "Qwen3.8-Flash-Next"|"qwen3.8-flash-next-iq3_s"=>2,
+            _=>-1,
+        },
+        _=>-1,
     }
 }

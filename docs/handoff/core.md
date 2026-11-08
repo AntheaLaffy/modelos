@@ -2355,3 +2355,10 @@ call it; HTTP Model2 is still unqualified. Consolidatedmusl rebuild passed.
 Owner text worker now carries selected Model through prepare CPUfence and
 adopt; event/drop have Model-scoped wrappers. Null retains existing default
 ABI. Next sharedHTTP scopes Request IDs/engine calls and drives Flash load.
+
+SharedHTTP prerequisites: atomic batch admission/capacity and ready/budget
+now have Instance-scoped ABI, default wrappers retained. Textencoder parses
+model/model_id with production serde parser and selects actualModel before
+tokenization; missing/unknown Model returns existing error, no payloadalias.
+ExplicitIDs use selected tokenizer vocab bound. HTTP routing/scheduler next.
+unit-http-scoped-text-r1 PASS91 after82c8fd3c.

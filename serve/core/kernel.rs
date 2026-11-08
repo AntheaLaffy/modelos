@@ -232,47 +232,45 @@ pub struct Submission {
 /// requests keep running between transactions; a single HTTP batch is admitted
 /// before the next GPU advance, matching the reference engine's batch envelope.
 #[no_mangle]
-pub unsafe extern "C" fn mos_admission_capacity() -> u32 {
-    service().admission_capacity() as u32
+pub unsafe extern "C" fn mos_admission_capacity_for(instance:u64) -> u32 {
+    registry::get(instance).map(|s|s.admission_capacity() as u32).unwrap_or(0)
 }
 #[no_mangle]
-pub unsafe extern "C" fn mos_admit_batch(
-    session: u64,
-    count: u32,
-    submissions: *const Submission,
-    now: u64,
-    handles: *mut Handle,
-) -> i32 {
-    if count == 0 || count as usize > SLOTS || count as usize > IMAGE_BOUNDS.max_batch {
-        return -22;
-    }
-    if count as usize > service().admission_capacity() { return -90; }
-    extern "C" { fn mos_engine_admit_check(count: u32, items: *const Submission) -> i32; }
-    let status = mos_engine_admit_check(count, submissions);
-    if status != 0 { return status; }
-    if count as usize > service().available_admissions() { return -28; }
+pub unsafe extern "C" fn mos_admission_capacity() -> u32 {
+    mos_admission_capacity_for(*core::ptr::addr_of!(DEFAULT_INSTANCE))
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_admit_batch_for(instance:u64,session:u64,count:u32,
+    submissions:*const Submission,now:u64,handles:*mut Handle)->i32 {
+    let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
+    if count==0||count as usize>SLOTS||submissions.is_null()||handles.is_null() {return -22;}
+    if count as usize>s.admission_capacity() {return -90;}
+    extern "C" {fn mos_engine_instance_admit_check(context:*mut core::ffi::c_void,
+        count:u32,items:*const Submission)->i32;}
+    let status=mos_engine_instance_admit_check(s.engine.context,count,submissions);
+    if status!=0 {return status;}
+    if count as usize>s.available_admissions() {return -28;}
     for index in 0..count as usize {
-        let item = &*submissions.add(index);
-        let status = mos_admit(
-            session,
-            item.id,
-            item.prompt,
-            item.count,
-            item.budget,
-            now,
-            handles.add(index),
-        );
-        if status != 0 {
-            let mut rollback_failed = false;
-            for previous in 0..index {
-                rollback_failed |= service()
-                    .withdraw_admission(session, *handles.add(previous))
-                    .is_err();
+        let item=&*submissions.add(index);
+        let status=if item.count==0||item.prompt.is_null() {-22} else {
+            match s.admit(Admission{session,sharing_scope:1,request:item.id,output:item.budget,
+                first_deadline:now.saturating_add(1_000_000_000),token_interval:50_000_000},
+                core::slice::from_raw_parts(item.prompt,item.count as usize)) {
+                Ok(handle)=>{handles.add(index).write(handle);0},Err(e)=>errno::<()>(Err(e)),
             }
-            return if rollback_failed { -5 } else { status };
+        };
+        if status!=0 {
+            let mut failed=false;
+            for previous in 0..index {failed|=s.withdraw_admission(session,*handles.add(previous)).is_err();}
+            return if failed {-5}else{status};
         }
     }
     0
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_admit_batch(session:u64,count:u32,submissions:*const Submission,
+    now:u64,handles:*mut Handle)->i32 {
+    mos_admit_batch_for(*core::ptr::addr_of!(DEFAULT_INSTANCE),session,count,submissions,now,handles)
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_advance_for(instance:u64,out: *mut Event)->i32 {
@@ -332,16 +330,22 @@ pub unsafe extern "C" fn mos_poll_for(instance:u64,out: *mut Event)->i32 {
 #[no_mangle]
 pub unsafe extern "C" fn mos_poll(out: *mut Event)->i32 {mos_poll_for(*core::ptr::addr_of!(DEFAULT_INSTANCE),out)}
 #[no_mangle]
-pub unsafe extern "C" fn mos_step_budget(tokens: u32, prefill: u32, decode: u32) -> i32 {
-    errno(service().configure_step_budget(StepBudget {
-        prefill_tokens: tokens,
-        prefill_batch: prefill as usize,
-        decode_batch: decode as usize,
-    }))
+pub unsafe extern "C" fn mos_step_budget_for(instance:u64,tokens:u32,prefill:u32,decode:u32)->i32 {
+    let s=match registry::get(instance) {Ok(s)=>s,Err(e)=>return errno::<()>(Err(e))};
+    errno(s.configure_step_budget(StepBudget{prefill_tokens:tokens,prefill_batch:prefill as usize,decode_batch:decode as usize}))
 }
 #[no_mangle]
-pub unsafe extern "C" fn mos_ready_work(out: *mut ReadyWork) {
-    out.write(service().ready_work());
+pub unsafe extern "C" fn mos_step_budget(tokens:u32,prefill:u32,decode:u32)->i32 {
+    mos_step_budget_for(*core::ptr::addr_of!(DEFAULT_INSTANCE),tokens,prefill,decode)
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_ready_work_for(instance:u64,out:*mut ReadyWork)->i32 {
+    if out.is_null() {return -22;}
+    match registry::get(instance) {Ok(s)=>{out.write(s.ready_work());0},Err(e)=>errno::<()>(Err(e))}
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_ready_work(out:*mut ReadyWork) {
+    let _=mos_ready_work_for(*core::ptr::addr_of!(DEFAULT_INSTANCE),out);
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_cancel_for(instance:u64,session: u64, h: Handle)->i32 {

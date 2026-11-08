@@ -40,6 +40,8 @@ int mos_owner_text_init(void) {
 }
 struct text_call {
     struct mos_text_model *model;
+    bool routed;
+    int image;
     const void *in;
     void *out;
     size_t bytes, capacity;
@@ -58,12 +60,20 @@ static void encode(void *p) {
     struct text_call *c = p;
     if (profiling)
         c->entered = role_now_ns();
+    if (c->routed) {
+        c->image=mos_text_http_image(c->in,c->bytes);
+        if (c->image<0 || (c->image==2&&!c->model)) {
+            c->result=c->image<0?-EINVAL:-ENODEV;
+            return;
+        }
+        if (c->image==1) c->model=NULL;
+    }
     c->result = c->model ? mos_text_model_http_prepare(c->model, c->in, c->bytes, c->out, c->capacity)
                          : mos_text_http_prepare(c->in, c->bytes, c->out, c->capacity);
     if (profiling)
         c->finished = role_now_ns();
 }
-int mos_owner_text_post_open_for(struct mos_text_model *model, const void *in, size_t bytes, void *out, size_t capacity) {
+static int post_open(struct mos_text_model *model, bool routed, const void *in, size_t bytes, void *out, size_t capacity) {
     if (pending)
         return -EBUSY;
     boundary = role_next_boundary();
@@ -76,7 +86,7 @@ int mos_owner_text_post_open_for(struct mos_text_model *model, const void *in, s
         if (profiling)
             accounting[4] += role_now_ns() - begin;
     }
-    call = (struct text_call){.model = model, .in = in, .out = out, .bytes = bytes, .capacity = capacity};
+    call = (struct text_call){.model = model, .routed = routed, .image = 1, .in = in, .out = out, .bytes = bytes, .capacity = capacity};
     if (profiling) {
         call.posted = role_now_ns();
     }
@@ -156,3 +166,11 @@ void mos_owner_text_drop_for(struct mos_text_model *model, unsigned id) {
     if (model) mos_text_model_http_drop(model, id);
     else mos_text_http_drop(id);
 }
+
+int mos_owner_text_post_open_for(struct mos_text_model *model,const void *in,size_t bytes,void *out,size_t capacity) {
+    return post_open(model,false,in,bytes,out,capacity);
+}
+int mos_owner_text_post_open_routed(struct mos_text_model *flash,const void *in,size_t bytes,void *out,size_t capacity) {
+    return post_open(flash,true,in,bytes,out,capacity);
+}
+int mos_owner_text_image(void) {return call.image;}
