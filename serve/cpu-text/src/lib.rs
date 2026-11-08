@@ -78,6 +78,12 @@ pub unsafe extern "C" fn mos_text_init(json: *const u8, bytes: usize, slots: usi
     REQUESTS.lock().unwrap().resize_with(slots, || None);
     0
 }
+/// Owner checks this only after its encoder/network Ops are fenced. A
+/// terminal publication retains its decoder until the explicit HTTP drop.
+#[no_mangle]
+pub extern "C" fn mos_text_live() -> u32 {
+    REQUESTS.lock().unwrap().iter().filter(|request| request.is_some()).count() as u32
+}
 /// # Safety
 /// `text` must be readable for `bytes` bytes; `output` must be writable for
 /// `capacity` aligned u32 values and must not overlap the input.

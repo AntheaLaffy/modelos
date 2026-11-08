@@ -7,7 +7,7 @@ The one image builds this component from its current sources through:
 ```
 
 The image is `arch/x86/boot/bzImage` under that output. Its `build-done.json`
-pins the paired disk, text source/tool digests and resulting AOT object digest.
+names the paired disk and compiled text outputs by fixed paths and producing commits.
 The same image boots without a GPU for the CPU fixture; it has no Linux TCP
 text gateway. Current use and shared gates are in [the test plan](../../docs/test-plan.md).
 
@@ -59,3 +59,15 @@ Upstream code retains its licenses and attribution:
 The old Linux-task/socket bindings and standalone linker are historical source
 in `experiments/pre-one-system/serve/cpu-text/`. They cannot be combined with
 the current two-context AOT object. Only `./modelos build` links the role image.
+
+The model API in `bridge.h` accepts caller-owned metadata instead of using a
+model-count table. Each model owns its encoder/owner modules, BPE vocabulary,
+Request IDs, decoder state, Wasm heaps, tables and call-depth guards. Kernel
+activation supplies disjoint model-object linear/table regions; the legacy
+default uses the existing reserved regions. Initialization is serialized;
+later encode and owner Ops operate on their model's independent descriptors.
+After CPU/network users fence, close still refuses live Request IDs. Explicit
+drop after terminal network cleanup permits module destruction and caller
+retirement of the RAM objects. The default entrypoints remain compatibility
+wrappers around the default model. This API alone does not register a second
+GPU provider or route its HTTP requests.

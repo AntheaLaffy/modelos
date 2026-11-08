@@ -17,11 +17,19 @@ struct text_context {
     struct mos_text_instance instance;
     struct w2c_env environment;
     u32 input, encoded, decoded, wire;
+    bool initialized;
 } __attribute__((aligned(64)));
-static struct text_context contexts[MOS_TEXT_CONTEXTS];
+/* Caller storage is a model-owned RAM object; no model-count registry. */
+struct mos_text_model {
+    struct text_context contexts[MOS_TEXT_CONTEXTS];
+    bool started, ready;
+} __attribute__((aligned(64)));
+static struct mos_text_model default_model;
+extern int mos_text_bind_model_memory(void *,size_t,void *,size_t) __attribute__((weak));
+#define MODEL_API __attribute__((used,retain,visibility("default")))
 static int (*entropy)(unsigned char *, size_t);
 static unsigned long long (*cpu_clock)(void);
-static bool started, ready;
+static bool runtime_started;
 static w2c_mos__text *wasm(struct text_context *c) { return &c->instance.module; }
 void mos_text_set_entropy(int (*fill)(unsigned char *, size_t)) {
     __atomic_store_n(&entropy, fill, __ATOMIC_RELEASE);
@@ -44,6 +52,7 @@ static int init_context(struct text_context *c, const void *json, size_t bytes,
                         size_t slots) {
     c->environment.module = wasm(c);
     wasm2c_mos__text_instantiate(wasm(c), &c->environment);
+    c->initialized = true;
     u32 address = w2c_mos__text_mos_text_alloc(wasm(c), bytes);
     memcpy(wasm(c)->w2c_memory.data + address, json, bytes);
     int result = (int32_t)w2c_mos__text_mos_text_init(wasm(c), address, bytes, slots);
@@ -56,23 +65,33 @@ static int init_context(struct text_context *c, const void *json, size_t bytes,
     c->wire = w2c_mos__text_mos_text_alloc(wasm(c), WIRE_BYTES);
     return 0;
 }
-int mos_text_init(const void *json, size_t bytes, size_t slots) {
-    if (started || !__atomic_load_n(&entropy, __ATOMIC_ACQUIRE) || bytes > UINT32_MAX ||
+MODEL_API int mos_text_model_init(struct mos_text_model *model, size_t storage_bytes, const struct mos_text_model_memory *memory, const void *json, size_t bytes, size_t slots) {
+    if (!model || storage_bytes < sizeof(*model) || (uintptr_t)model % 64 || model->started || !__atomic_load_n(&entropy, __ATOMIC_ACQUIRE) || bytes > UINT32_MAX ||
         !slots || slots > 128)
         return -1;
-    started = true;
-    wasm_rt_init();
+    /* Initialization is serialized by the caller, with no live text Op on
+     * this model. Allocation binding is used only while instantiating;
+     * subsequent grow touches each module's own retained linear region. */
+    if (mos_text_bind_model_memory) {
+        if (!memory && model != &default_model) return -1;
+        int rc=mos_text_bind_model_memory(memory?memory->linear:NULL,
+            memory?memory->linear_bytes:0,memory?memory->table:NULL,
+            memory?memory->table_bytes:0);
+        if (rc) return rc;
+    } else if (memory) return -1;
+    memset(model,0,sizeof(*model));model->started = true;
+    if (!runtime_started) { wasm_rt_init(); runtime_started = true; }
     /* Initialization is serialized; serving never initializes an instance. */
-    int result = init_context(&contexts[OWNER], json, bytes, slots);
+    int result = init_context(&model->contexts[OWNER], json, bytes, slots);
     if (!result)
-        result = init_context(&contexts[ENCODER], json, bytes, 1);
-    ready = result == 0;
+        result = init_context(&model->contexts[ENCODER], json, bytes, 1);
+    model->ready = result == 0;
     return result;
 }
-int mos_text_encode(const void *text, size_t bytes, unsigned int *output, size_t capacity) {
-    if (!ready || bytes > INPUT_BYTES)
+MODEL_API int mos_text_model_encode(struct mos_text_model *model, const void *text, size_t bytes, unsigned int *output, size_t capacity) {
+    if (!model || !model->ready || bytes > INPUT_BYTES)
         return -1;
-    struct text_context *c = &contexts[ENCODER];
+    struct text_context *c = &model->contexts[ENCODER];
     memcpy(wasm(c)->w2c_memory.data + c->input, text, bytes);
     int result = (int32_t)w2c_mos__text_mos_text_encode(
         wasm(c), c->input, bytes, c->encoded,
@@ -81,10 +100,10 @@ int mos_text_encode(const void *text, size_t bytes, unsigned int *output, size_t
         memcpy(output, wasm(c)->w2c_memory.data + c->encoded, result * 4U);
     return result;
 }
-int mos_text_http_prepare(const void *body, size_t bytes, void *wire, size_t capacity) {
-    if (!ready || bytes > INPUT_BYTES)
+MODEL_API int mos_text_model_http_prepare(struct mos_text_model *model, const void *body, size_t bytes, void *wire, size_t capacity) {
+    if (!model || !model->ready || bytes > INPUT_BYTES)
         return -1;
-    struct text_context *c = &contexts[ENCODER];
+    struct text_context *c = &model->contexts[ENCODER];
     memcpy(wasm(c)->w2c_memory.data + c->input, body, bytes);
     int result = (int32_t)w2c_mos__text_mos_text_http_prepare(
         wasm(c), c->input, bytes, c->wire, capacity < WIRE_BYTES ? capacity : WIRE_BYTES);
@@ -92,25 +111,24 @@ int mos_text_http_prepare(const void *body, size_t bytes, void *wire, size_t cap
         memcpy(wire, wasm(c)->w2c_memory.data + c->wire, result);
     return result;
 }
-int mos_text_http_adopt(void *wire, size_t bytes) {
-    if (!ready || bytes < 16 || bytes > WIRE_BYTES)
+MODEL_API int mos_text_model_http_adopt(struct mos_text_model *model, void *wire, size_t bytes) {
+    if (!model || !model->ready || bytes < 16 || bytes > WIRE_BYTES)
         return -1;
-    struct text_context *c = &contexts[OWNER];
+    struct text_context *c = &model->contexts[OWNER];
     memcpy(wasm(c)->w2c_memory.data + c->wire, wire, bytes);
     int result = (int32_t)w2c_mos__text_mos_text_http_adopt(wasm(c), c->wire, bytes);
     if (result >= 0)
         memcpy(wire, wasm(c)->w2c_memory.data + c->wire, result);
     return result;
 }
-int mos_text_http_open(const void *body, size_t bytes, void *wire, size_t capacity) {
-    int result = mos_text_http_prepare(body, bytes, wire, capacity);
-    return result < 0 ? result : mos_text_http_adopt(wire, result);
+MODEL_API int mos_text_model_http_open(struct mos_text_model *model, const void *body, size_t bytes, void *wire, size_t capacity) {
+    int result = mos_text_model_http_prepare(model, body, bytes, wire, capacity);
+    return result < 0 ? result : mos_text_model_http_adopt(model, wire, result);
 }
-int mos_text_http_event(unsigned int id, unsigned int op, unsigned int value, void *output,
-                        size_t capacity) {
-    if (!ready)
+MODEL_API int mos_text_model_http_event(struct mos_text_model *model, unsigned int id, unsigned int op, unsigned int value, void *output, size_t capacity) {
+    if (!model || !model->ready)
         return -1;
-    struct text_context *c = &contexts[OWNER];
+    struct text_context *c = &model->contexts[OWNER];
     int result = (int32_t)w2c_mos__text_mos_text_http_event(
         wasm(c), id, op, value, c->decoded,
         capacity < DECODE_BYTES ? capacity : DECODE_BYTES);
@@ -118,18 +136,18 @@ int mos_text_http_event(unsigned int id, unsigned int op, unsigned int value, vo
         memcpy(output, wasm(c)->w2c_memory.data + c->decoded, result);
     return result;
 }
-void mos_text_http_drop(unsigned int id) {
-    if (ready)
-        w2c_mos__text_mos_text_http_drop(wasm(&contexts[OWNER]), id);
+MODEL_API void mos_text_model_http_drop(struct mos_text_model *model, unsigned int id) {
+    if (model && model->ready)
+        w2c_mos__text_mos_text_http_drop(wasm(&model->contexts[OWNER]), id);
 }
-void mos_text_profile(unsigned int op, unsigned long long output[4]) {
+MODEL_API void mos_text_model_profile(struct mos_text_model *model, unsigned int op, unsigned long long output[4]) {
     memset(output, 0, 32);
-    if (!ready)
+    if (!model || !model->ready)
         return;
     /* The role adapter refuses profile/reset while the encoder Op is pending.
      * Each component retains its clock boundary; add the separate work totals. */
     for (unsigned i = 0; i < MOS_TEXT_CONTEXTS; i++) {
-        struct text_context *c = &contexts[i];
+        struct text_context *c = &model->contexts[i];
         unsigned long long sample[4];
         w2c_mos__text_mos_text_profile(wasm(c), op, c->decoded);
         memcpy(sample, wasm(c)->w2c_memory.data + c->decoded, sizeof(sample));
@@ -137,14 +155,13 @@ void mos_text_profile(unsigned int op, unsigned long long output[4]) {
             output[k] += sample[k];
     }
 }
-int mos_text_reset(size_t slot) {
-    return ready ? (int32_t)w2c_mos__text_mos_text_reset(wasm(&contexts[OWNER]), slot) : -1;
+MODEL_API int mos_text_model_reset(struct mos_text_model *model, size_t slot) {
+    return model && model->ready ? (int32_t)w2c_mos__text_mos_text_reset(wasm(&model->contexts[OWNER]), slot) : -1;
 }
-int mos_text_step(size_t slot, unsigned int token, unsigned int final_token, void *output,
-                  size_t capacity) {
-    if (!ready)
+MODEL_API int mos_text_model_step(struct mos_text_model *model, size_t slot, unsigned int token, unsigned int final_token, void *output, size_t capacity) {
+    if (!model || !model->ready)
         return -1;
-    struct text_context *c = &contexts[OWNER];
+    struct text_context *c = &model->contexts[OWNER];
     int result = (int32_t)w2c_mos__text_mos_text_step(
         wasm(c), slot, token, final_token, c->decoded,
         capacity < DECODE_BYTES ? capacity : DECODE_BYTES);
@@ -152,3 +169,29 @@ int mos_text_step(size_t slot, unsigned int token, unsigned int final_token, voi
         memcpy(output, wasm(c)->w2c_memory.data + c->decoded, result);
     return result;
 }
+
+MODEL_API size_t mos_text_model_bytes(void) {return sizeof(struct mos_text_model);}
+MODEL_API int mos_text_model_close(struct mos_text_model *model) {
+    if (!model || !model->started) return -1;
+    /* Caller first fences every CPU Op and network user. A terminal SSE
+     * publication does not drop its Request; do not free that decoder. */
+    for (unsigned i=0;i<MOS_TEXT_CONTEXTS;i++)
+        if (model->contexts[i].initialized &&
+            w2c_mos__text_mos_text_live(wasm(&model->contexts[i]))) return -16;
+    model->ready = false;
+    for (unsigned i=0;i<MOS_TEXT_CONTEXTS;i++)
+        if (model->contexts[i].initialized)
+            wasm2c_mos__text_free(wasm(&model->contexts[i]));
+    memset(model,0,sizeof(*model));return 0;
+}
+/* Existing single-model callers retain their original default binding. */
+int mos_text_init(const void *json, size_t bytes, size_t slots) {return mos_text_model_init(&default_model, sizeof(default_model), NULL, json, bytes, slots);}
+int mos_text_encode(const void *text, size_t bytes, unsigned int *output, size_t capacity) {return mos_text_model_encode(&default_model, text, bytes, output, capacity);}
+int mos_text_http_prepare(const void *body, size_t bytes, void *wire, size_t capacity) {return mos_text_model_http_prepare(&default_model, body, bytes, wire, capacity);}
+int mos_text_http_adopt(void *wire, size_t bytes) {return mos_text_model_http_adopt(&default_model, wire, bytes);}
+int mos_text_http_open(const void *body, size_t bytes, void *wire, size_t capacity) {return mos_text_model_http_open(&default_model, body, bytes, wire, capacity);}
+int mos_text_http_event(unsigned int id, unsigned int op, unsigned int value, void *output, size_t capacity) {return mos_text_model_http_event(&default_model, id, op, value, output, capacity);}
+void mos_text_http_drop(unsigned int id) {mos_text_model_http_drop(&default_model, id);}
+void mos_text_profile(unsigned int op, unsigned long long output[4]) {mos_text_model_profile(&default_model, op, output);}
+int mos_text_reset(size_t slot) {return mos_text_model_reset(&default_model, slot);}
+int mos_text_step(size_t slot, unsigned int token, unsigned int final_token, void *output, size_t capacity) {return mos_text_model_step(&default_model, slot, token, final_token, output, capacity);}
