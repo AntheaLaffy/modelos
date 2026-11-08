@@ -9,6 +9,7 @@ import subprocess
 import time
 from pathlib import Path
 from serve.eval.guest import launch
+from serve.eval.stock import initial_script
 
 
 class HealthSetupError(RuntimeError):
@@ -32,13 +33,13 @@ def initrd(run, script, modules, driver=False, network=None):
         src = next((ROOT / "usr/lib/modules").rglob(name + ".ko.xz"))
         (root / (name + ".ko")).unlink(missing_ok=True)
         (root / (name + ".ko")).write_bytes(lzma.decompress(src.read_bytes()))
-    init = (root / "init").read_text()
+    init = initial_script((root / "init").read_text())
     init = init[: init.index("insmod /drm.ko")]
     init += "\n".join("insmod /" + m + ".ko" for m in modules) + "\n"
     if network:
         init += f"ip addr add {network} dev eth0\nip link set eth0 up\n"
     if driver:
-        original = (INIT / "init").read_text()
+        original = initial_script((INIT / "init").read_text())
         init += 'for arg in $(cat /proc/cmdline); do case "$arg" in hw_relaxed=*) hw_relaxed=${arg#*=};; esac; done\n'
         setup = original[
             original.index("insmod /drm.ko") : original.index("echo PERF_DRIVER_READY")

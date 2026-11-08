@@ -5,6 +5,7 @@ This preserves the frozen baseline setup; it never launches or queues a guest.
 
 import lzma
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,6 +13,13 @@ import subprocess
 
 INIT = Path("/workspaces/modelos/baselines/stock-init")
 MODULES = Path("/workspaces/modelos/baselines/stock-root/usr/lib/modules")
+
+
+def initial_script(text):
+    # perflocal belonged to the retired lane-local init. Every current worker
+    # uses its own absolute job path through the existing workspace mount.
+    return "\n".join(line for line in text.splitlines()
+        if "perflocal" not in line and not line.startswith("mkdir -p /sysroot/workspaces/")) + "\n"
 
 
 def prepare(job):
@@ -22,7 +30,7 @@ def prepare(job):
         (root / (name + ".ko")).write_bytes(
             lzma.decompress(next(MODULES.rglob(name + ".ko.xz")).read_bytes())
         )
-    script = (root / "init").read_text()
+    script = initial_script((root / "init").read_text())
     script = script.replace(
         "ip link set lo up",
         "ip link set lo up\ninsmod /failover.ko\ninsmod /net_failover.ko\ninsmod /virtio_net.ko\nip addr add 10.0.2.15/24 dev eth0\nip link set eth0 up\nip route add default via 10.0.2.2",
@@ -30,7 +38,7 @@ def prepare(job):
     script = script.replace(
         " NVreg_DynamicPowerManagement=0x00 NVreg_RestrictProfilingToAdminUsers=0", ""
     )
-    script = script.replace("@MODELOS_STOCK_JOB@", str(job / "guest.sh"))
+    script = re.sub(r"(?m)^chroot /sysroot /bin/bash .+$", "chroot /sysroot /bin/bash " + str(job / "guest.sh"), script)
     (root / "init").unlink()
     (root / "init").write_text(script)
     (root / "init").chmod(0o755)
