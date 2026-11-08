@@ -939,10 +939,14 @@ def collect_training_forward(vm, config):
     records = re.findall(r"M7_TRAINING_LOGITS physical=([0-9a-f]+) bytes=(\d+) rows=64 vocabulary=151936 dtype=BF16 retained_ram=1 compute_fenced=1", log)
     if len(records) != 1 or "M7_TRAINING_FORWARD_PASS rows=64 causal_requests=1 projections=56" not in log:
         raise AssertionError("Real initial LoRA forward/receipt missing or duplicated")
+    step = probe.get("reference_step", 0)
+    expected = f"initial_B_zero={int(step == 0)} compute_fenced=1 backward=0 optimizer=0 reference_step={step}"
+    if expected not in log:
+        raise AssertionError("Different native restored-state forward identity")
     physical, size = int(records[0][0], 16), int(records[0][1])
     if size != 64 * 151936 * 2 or physical < 0x100000 or physical + size > 24 << 30:
         raise AssertionError("Invalid training logits receipt extent")
-    path = vm.run_dir / "training-initial-logits.bf16"
+    path = vm.run_dir / ("training-initial-logits.bf16" if step == 0 else "training-restored-logits.bf16")
     if path.exists() or sys.byteorder != "little":
         raise AssertionError("Unsupported or duplicate training logits receipt")
     reply = vm.qmp("human-monitor-command", {"command-line":
@@ -967,11 +971,13 @@ def collect_training_forward(vm, config):
     tolerance = probe["tolerance"]
     error = abs(loss - reference)
     result = dict(pass_=error <= tolerance["absolute"] + tolerance["relative"] * abs(reference),
-        native_initial_loss=loss, reference_initial_loss=reference, absolute_error=error,
+        native_loss=loss, reference_loss=reference, reference_step=step, absolute_error=error,
         tolerance=tolerance, row_losses=row_losses, logits_file=path.name,
         reference_producer_commit=probe["reference_producer_commit"],
-        boundary="Full actual native initial LoRA forward; first loss derived on host from fenced BF16 logits. Initial B is zero; no native Round, gradient, backward, optimizer or eight-step loss qualification.")
-    save(vm.run_dir / "training-initial-forward.json", result)
+        boundary="Full actual native LoRA forward on retained reference state; loss derived on host from fenced BF16 logits. State restoration is not a native optimizer transition; no Round, gradient, full backward/optimizer or eight-step curve qualification.")
+    if step == 0:
+        result.update(native_initial_loss=loss, reference_initial_loss=reference)
+    save(vm.run_dir / ("training-initial-forward.json" if step == 0 else "training-restored-forward.json"), result)
     if not result["pass_"]:
         raise AssertionError("Initial native LoRA loss differs from pinned PyTorch tolerance")
     return result

@@ -454,3 +454,14 @@ adapters with initial B zero. This qualifies neither a nonzero adapter update
 nor a training Round, native full backward/Adam graph or eight-loss curve.
 Raw: `/workspaces/modelos/jobs/uefi-training-owner-forward-{cpu,gpu}-r1/done.json`
 and GPU `modelos/training-initial-forward.json`/`training-initial-logits.bf16`.
+
+
+`lora_state --step1` restores the retained state before reference Step1:
+112 BF16 weights and224 actual BF16 Adam moments. Every optimizer scalar must
+be1, shapes/extents/finiteness and zero padding are checked, second moments
+must be nonnegative, and a zero-B stand-in is rejected. The one EFI Image
+links those immutable inputs; owner activation copies all336 tensors into
+separate mutable objects and records the restored reference step. The next
+combined forward uses the nonzero adapters and compares its host-derived loss
+with reference loss1 under the unchanged tolerance. This is a restored-state
+forward gate, not a native transition from Step0 or an eight-Step curve.

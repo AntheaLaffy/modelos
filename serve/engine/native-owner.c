@@ -57,6 +57,9 @@ struct source_image {
     bool captured_kv;
     const u8 *training_initial;
     u64 training_initial_bytes;
+    const u8 *training_moments;
+    u64 training_moment_bytes;
+    u32 training_step;
     const struct mos_training_initial_parameter *training_parameters;
     u32 training_parameter_count;
     const u32 *training_forward_ids;
@@ -81,6 +84,10 @@ static const struct source_image source_default_image={
     .training_initial=mos_training_initial_weights,
     .training_initial_bytes=36700160ULL,
     .training_parameters=training_initial_parameters,.training_parameter_count=MOS_TRAINING_PARAMETERS,
+    .training_step=MOS_TRAINING_RESTORE_STEP,
+#endif
+#if MOS_TRAINING_RESTORE_STEP
+    .training_moments=mos_training_moments,.training_moment_bytes=73400320ULL,
 #endif
 #if MOS_TRAINING_FORWARD
     .training_forward_ids=training_forward_ids,
@@ -745,13 +752,16 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
     return 0;
 }
 /* Actual persistent Job objects. Initial bytes are immutable EFI inputs;
- * each Instance owns distinct RAM tensors. Moments are separate zero objects.
+ * each Instance owns distinct RAM tensors. Moments are separate zero or
+ * explicitly restored objects; restoring stock state is no native update.
  * This is binding only: no Step, gradient or training completion is invented. */
 static int source_training_bind(struct source_instance *model) {
     const struct source_image *in=model->input;
     if(!in->training_parameter_count)return in->training_initial || in->training_parameters?-EINVAL:0;
     if(model->training_job.bound || !model->training_programs || in->training_parameter_count!=112 ||
        !in->training_initial || !in->training_parameters || in->training_initial_bytes!=36700160ULL)return -EINVAL;
+    if(in->training_step>1 || (in->training_step==0 && (in->training_moments || in->training_moment_bytes)) ||
+       (in->training_step==1 && (!in->training_moments || in->training_moment_bytes!=2*in->training_initial_bytes)))return -EINVAL;
     struct mos_object_id ids[112*3];u64 cursor=0;
     for(unsigned i=0;i<112;i++) {
         const struct mos_training_initial_parameter *p=&in->training_parameters[i];
@@ -765,7 +775,8 @@ static int source_training_bind(struct source_instance *model) {
             o->allocated=true;
             rc=mos_role_object_location(o->id,&o->physical,&o->bytes,&o->tier);if(rc)return rc;
             if(o->tier || o->bytes!=bytes)return -EINVAL;
-            if(j)memset(role_va(o->physical),0,bytes);
+            if(j && in->training_moments)memcpy(role_va(o->physical),in->training_moments+2*cursor+(j-1)*bytes,bytes);
+            else if(j)memset(role_va(o->physical),0,bytes);
             else memcpy(role_va(o->physical),in->training_initial+cursor,bytes);
             ids[i*3+j]=o->id;
         }
@@ -791,7 +802,7 @@ static int source_training_bind(struct source_instance *model) {
         model->lora.partial=model->training_scratch.va;
         model->lora.z=model->lora.partial+131072;model->lora.delta=model->lora.z+16384;
     }
-    pr_info("M7_TRAINING_JOB_BOUND parameters=112 persistent_tensors=336 weight_bytes=%llu moment_bytes=%llu gradients=0 steps=0\n",cursor,2*cursor);
+    pr_info("M7_TRAINING_JOB_BOUND parameters=112 persistent_tensors=336 weight_bytes=%llu moment_bytes=%llu gradients=0 steps=0 reference_step=%u restored_moments=%u\n",cursor,2*cursor,in->training_step,in->training_moments?1U:0U);
     return 0;
 }
 static int source_training_release(struct source_instance *model) {
@@ -1158,6 +1169,6 @@ static int source_training_probe(struct source_instance *model) {
     rc=source_release(model,&work);if(rc)return rc;
     rc=mos_native_training_receipt(role_va(model->training_readback.physical),64U*151936*2);
     if(rc<0)return rc;
-    pr_info("M7_TRAINING_FORWARD_PASS rows=64 causal_requests=1 projections=56 initial_B_zero=1 compute_fenced=1 backward=0 optimizer=0\n");
+    pr_info("M7_TRAINING_FORWARD_PASS rows=64 causal_requests=1 projections=56 initial_B_zero=%u compute_fenced=1 backward=0 optimizer=0 reference_step=%u\n",model->input->training_step==0?1U:0U,model->input->training_step);
     return 0;
 }
