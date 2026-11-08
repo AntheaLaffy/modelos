@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Opaque production programs; Rust owns admission, lifetime and scheduling. */
 #include "backend.h"
+#include "../../platform/profile.h"
 #include "core.h"
 #include "family-data.h"
 static struct l1_context generic_context;
@@ -100,7 +101,7 @@ static NvU32 generic_i32[GENERIC_SLOTS * GENERIC_SEQUENCE];
 static unsigned char generic_u8[GENERIC_SLOTS];
 static u64 generic_calls[2][GENERIC_SLOTS + 1];
 static bool generic_accounting;
-static u64 generic_account[16];
+static u64 generic_account[MOS_PROFILE_WORDS];
 
 bool modelos_l1_serving(void) { return smp_load_acquire(&generic_ready); }
 bool mos_engine_ready(void) { return modelos_l1_serving(); }
@@ -111,7 +112,7 @@ static void generic_copy(void __iomem *target, const void *source, unsigned byte
     u64 start = generic_accounting ? ktime_get_ns() : 0;
     memcpy_toio(target, source, bytes);
     if (generic_accounting)
-        generic_account[5] += ktime_get_ns() - start;
+        generic_account[MOS_PROFILE_INPUT_COPY_NS] += ktime_get_ns() - start;
 }
 static int generic_write(const struct generic_slot *s, const NvU64 *values, unsigned count) {
     if (!s->width)
@@ -180,7 +181,7 @@ static int generic_publish_indices(const struct generic_program *p, unsigned cou
                             ? min(previous->count, next.count)
                             : 0;
         if (generic_accounting)
-            generic_account[11] += kept * s->width;
+            generic_account[MOS_PROFILE_REUSED_INPUT_BYTES] += kept * s->width;
         for (unsigned at = kept; at < next.count;) {
             unsigned end = at < next.prefix ? min(next.count, next.prefix) : next.count;
             const NvU64 *values =
@@ -197,8 +198,8 @@ static int generic_publish_indices(const struct generic_program *p, unsigned cou
             generic_copy((char __iomem *)generic_pointer(s) + (next.offset + at) * s->width,
                          source, bytes);
             if (generic_accounting) {
-                generic_account[10] += bytes;
-                generic_account[12]++;
+                generic_account[MOS_PROFILE_INDEX_COPY_BYTES] += bytes;
+                generic_account[MOS_PROFILE_COPY_RANGES]++;
             }
             at = end;
         }
@@ -454,15 +455,16 @@ static int generic_poll_program(u32 *out) {
         pr_info("MODEL_GPU_BUCKET phase=%u batch=%u requests=%u\n", phase, p->batch, count);
     if (generic_accounting) {
         u64 gpu_end = state_gpu_time(&generic_context);
-        generic_account[1 + phase]++;
-        if (gpu_start && gpu_end >= gpu_start && gpu_end - gpu_start < 5ULL * NSEC_PER_SEC) {
-            generic_account[8] += gpu_end - gpu_start;
-            generic_account[14 + phase] += gpu_end - gpu_start;
-            generic_account[9]++;
-        }
+        generic_account[MOS_PROFILE_STEPS]++;
+        generic_account[phase?MOS_PROFILE_DECODE_STEPS:MOS_PROFILE_PREFILL_STEPS]++;
+        if (gpu_start && gpu_end >= gpu_start) {
+            generic_account[MOS_PROFILE_DEVICE_NS] += gpu_end - gpu_start;
+            generic_account[phase?MOS_PROFILE_DECODE_DEVICE_NS:MOS_PROFILE_PREFILL_DEVICE_NS] += gpu_end - gpu_start;
+            generic_account[MOS_PROFILE_DEVICE_INTERVALS]++;
+        } else generic_account[MOS_PROFILE_INVALID_DEVICE_INTERVALS]++;
     }
-    if (generic_accounting && generic_account[1] + generic_account[2] == 1 &&
-        !generic_account[9])
+    if (generic_accounting && generic_account[MOS_PROFILE_STEPS] == 1 &&
+        !generic_account[MOS_PROFILE_DEVICE_INTERVALS])
         pr_info("IMAGE_PROFILE_TIMER_INVALID first=%llu last=%llu mapped=%u\n",
                 state_profile.first_gpu, state_profile.last_gpu, !!state_profile.timer);
     u64 output_start = generic_accounting ? ktime_get_ns() : 0;
@@ -474,8 +476,8 @@ static int generic_poll_program(u32 *out) {
             return -EIO;
     }
     if (generic_accounting) {
-        generic_account[6] += ktime_get_ns() - output_start;
-        generic_account[3 + phase] += ktime_get_ns() - start + prepared;
+        generic_account[MOS_PROFILE_OUTPUT_COPY_NS] += ktime_get_ns() - output_start;
+        generic_account[MOS_PROFILE_STEP_NS] += ktime_get_ns() - start + prepared;
     }
     return 1;
 }
@@ -507,15 +509,13 @@ int mos_engine_profile(u32 op, u64 *out) {
         state_profile.enabled = op;
         state_profile.backend_clock = true;
         if (op) {
-            memset(generic_account, 0, sizeof(generic_account));
+            mos_profile_reset(generic_account,MOS_PROFILE_CAPTURED_FIELDS);
             state_profile.launch_ns = 0;
         }
     }
     if (out) {
-        /* v4:10 index bytes written,11 reused bytes,12 copy ranges.
-         * The first ten words and GPU-duration words14/15 retain v3 meanings. */
-        generic_account[0] = 4;
-        generic_account[7] = state_profile.launch_ns;
+        generic_account[MOS_PROFILE_FORMAT] = MOS_PROFILE_VERSION;
+        generic_account[MOS_PROFILE_SUBMIT_NS] = state_profile.launch_ns;
         memcpy(out, generic_account, sizeof(generic_account));
     }
     return 0;

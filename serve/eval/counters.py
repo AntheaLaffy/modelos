@@ -11,6 +11,14 @@ NATIVE = ('step_elapsed_ns', 'steps', 'metadata_ns', 'compose_ns', 'emit_ns', 's
           'poll_ns', 'move_ns', 'move_bytes', 'kernels', 'copy_bytes', 'acquires',
           'device_intervals', 'device_ns', 'invalid_device_intervals')
 
+# serve/platform/profile.h is the common producer wire contract.
+FIELDS = ('steps', 'step_elapsed_ns', 'metadata_ns', 'compose_ns', 'emit_ns',
+          'submit_ns', 'poll_ns', 'move_ns', 'move_bytes', 'kernels', 'dma_bytes',
+          'acquires', 'device_intervals', 'device_ns', 'invalid_device_intervals',
+          'prefill_device_ns', 'decode_device_ns', 'input_copy_ns', 'output_copy_ns',
+          'index_copy_bytes', 'reused_input_bytes', 'copy_ranges',
+          'prefill_steps', 'decode_steps')
+
 
 def decode(stats):
     """Read the actual wire version; never invent an additive time partition."""
@@ -21,7 +29,11 @@ def decode(stats):
                   prefill_device_ns=None, decode_device_ns=None)
     value = lambda i: raw[i] if i < len(raw) else None
     scope = None
-    if version in (6, 7):
+    if version == 8:
+        engine = {name: value(i) if raw[1] & (1 << i) else None
+                  for i, name in enumerate(FIELDS, 2)}
+        scope = 'prefill and decode'
+    elif version in (6, 7):
         engine.update(zip(NATIVE, raw[1:]))
         scope = 'prefill and decode' if version == 7 else 'decode only'
     elif version in (3, 4):

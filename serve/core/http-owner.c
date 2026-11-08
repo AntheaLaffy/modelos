@@ -7,6 +7,7 @@ void get_random_bytes(void *, size_t);
 #include "core.h"
 #include "net.h"
 #include "../platform/objects.h"
+#include "../platform/profile.h"
 #define OWNER_CONNECTIONS MOS_NET_SLOTS
 #define OWNER_REQUESTS 128
 #define OWNER_BATCH 64
@@ -494,7 +495,7 @@ static int parse_header(unsigned index) {
             struct mos_prefix_stats p;
             mos_stats(&a);
             mos_prefix_stats(&p);
-            u64 engine[16] = {}, text[9] = {};
+            u64 engine[MOS_PROFILE_WORDS] = {}, text[9] = {};
             mos_engine_profile(2, engine);
             bool text_available = !mos_owner_text_profile(2, text);
             char json[4096];

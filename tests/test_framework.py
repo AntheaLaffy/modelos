@@ -20,6 +20,10 @@ class FrameworkReview(unittest.TestCase):
     def test_profile_layouts_keep_overlaps_and_unmeasured_fields(self):
         from serve.eval.counters import decode
 
+        common = decode(dict(engine_profile=[8, (1 << 2) | (1 << 15)] + list(range(2, 26))))
+        self.assertEqual(common['engine']['steps'], 2)
+        self.assertEqual(common['engine']['device_ns'], 15)
+        self.assertIsNone(common['engine']['compose_ns'])
         native = decode(dict(engine_profile=[7] + list(range(1, 16))))
         self.assertEqual(native['engine']['compose_ns'], 4)
         self.assertEqual(native['engine']['emit_ns'], 5)

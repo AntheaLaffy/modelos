@@ -196,15 +196,21 @@ int mos_engine_instance_profile(struct engine_instance *c,u32 op, u64 *out) {
         mos_gpu_profile(op,NULL);
         source_profile_control(&c->model,op);
         if(op<=1) {
-            memset(c->model.times,0,sizeof(c->model.times));
-            c->model.times[0]=6;c->model.profiling=op==1;
+            if(op==1)mos_profile_reset(c->model.times,MOS_PROFILE_NATIVE_FIELDS);
+            c->model.profiling=op==1;
             c->model.profile_step=false;
         }
-        if(c->last_captured)return mos_gpu_profile(op,out);
-        if(out)memcpy(out,c->model.times,sizeof(c->model.times));return 0;
+        if(out) {
+            u64 captured[MOS_PROFILE_WORDS]={};
+            int rc=mos_gpu_profile(2,captured);if(rc)return rc;
+            memcpy(out,c->model.times,sizeof(c->model.times));
+            out[MOS_PROFILE_FORMAT]=MOS_PROFILE_VERSION;
+            mos_profile_merge(out,captured);
+        }
+        return 0;
     }
     if (out)
-        memset(out, 0, 16 * sizeof(*out));
+        memset(out, 0, MOS_PROFILE_WORDS * sizeof(*out));
     return 0;
 }
 int mos_engine_instance_reserve(struct engine_instance *c,const struct mos_work *w, const u32 *prompt) {

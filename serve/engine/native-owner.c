@@ -2,6 +2,7 @@
 /* One source-defined provider behind core/engine.c. All device storage comes
  * from the same ObjectMemory/PTE writer and actual producer-owned arena. */
 #include "../platform/objects.h"
+#include "../platform/profile.h"
 #include "../platform/native.h"
 #include "../platform/training.h"
 #include "../hw/m3/runtime.h"
@@ -151,7 +152,7 @@ struct source_instance {
      * [1]post-observed [2]steps [3]metadata [4]compose [5]emit [6]post [7]poll
      * [8]Move elapsed [9]Move bytes [10]kernels [11]DMA bytes [12]acquires
      * [13]valid device clocks [14]device elapsed [15]invalid device clocks. */
-    u64 times[16],posted_ns,gpu_start;
+    u64 times[MOS_PROFILE_WORDS],posted_ns,gpu_start;
     /* Diagnostic completion deltas include dependency scheduling, cache
      * stalls and any preceding copy. They are not isolated kernel math. */
     u32 profile_role[SOURCE_TRAINING_FRAMES];
@@ -493,11 +494,11 @@ static int source_emit(void *context,const struct mos_native_model_op *op) {
     unsigned before=model->ops,before_words=model->words;
     int rc=source_emit_inner(model,op);
     if(begin) {
-        model->times[5]+=role_now_ns()-begin;
+        model->times[MOS_PROFILE_EMIT_NS]+=role_now_ns()-begin;
         if(!rc) {
-            if(op->kind==0)model->times[10]++;
-            if(op->kind==1)model->times[11]+=op->copy_bytes;
-            if(op->kind!=2 && before && model->words!=before_words)model->times[12]++;
+            if(op->kind==0)model->times[MOS_PROFILE_KERNELS]++;
+            if(op->kind==1)model->times[MOS_PROFILE_DMA_BYTES]+=op->copy_bytes;
+            if(op->kind!=2 && before && model->words!=before_words)model->times[MOS_PROFILE_ACQUIRES]++;
         }
     }
     return rc;
@@ -527,7 +528,7 @@ static int source_upload_frames(struct source_instance *model) {
     memmove(push+23,push,model->words*4);
     memcpy(push,prefix,sizeof(prefix));
     model->words+=23;model->ops++;model->frame_upload_pending=true;
-    if(model->profile_step){model->times[11]+=bytes;model->times[12]++;}
+    if(model->profile_step){model->times[MOS_PROFILE_DMA_BYTES]+=bytes;model->times[MOS_PROFILE_ACQUIRES]++;}
     return 0;
 }
 static int source_post(struct source_instance *model) {
@@ -541,14 +542,14 @@ static int source_post(struct source_instance *model) {
     wmb();
     int rc=mos_native_post(&model->channel,model->frame_input.va+(u64)source_stream_frames(model)*SOURCE_FRAME_BYTES,
         model->words,source_signal(model),model->release,&model->ticket);
-    if(begin)model->times[6]+=role_now_ns()-begin;
+    if(begin)model->times[MOS_PROFILE_SUBMIT_NS]+=role_now_ns()-begin;
     if(!rc)model->pending=true;return rc;
 }
 static int source_poll_stream(struct source_instance *model) {
     if(!model->pending)return -EINVAL;
     u64 begin=model->profile_step?role_now_ns():0;
     int rc=mos_native_poll(&model->channel,model->ticket);
-    if(begin)model->times[7]+=role_now_ns()-begin;
+    if(begin)model->times[MOS_PROFILE_POLL_NS]+=role_now_ns()-begin;
     if(rc==1) {
         model->pending=false;
         if(model->frame_upload_pending)model->frame_constants_ready=true;
@@ -629,7 +630,7 @@ static bool source_compute_cache_reuse(struct source_instance *model,const struc
     model->words+=c->words;model->frames_used=c->frames;model->ops=c->ops;model->release=c->release;
     model->chain_frame=c->chain_frame;model->chainable=c->chainable;model->chain_system=c->chain_system;
     if(model->profile_step) {
-        model->times[10]+=c->frames;model->times[11]+=c->copy_bytes;model->times[12]+=c->acquires;
+        model->times[MOS_PROFILE_KERNELS]+=c->frames;model->times[MOS_PROFILE_DMA_BYTES]+=c->copy_bytes;model->times[MOS_PROFILE_ACQUIRES]+=c->acquires;
     }
     return true;
 }
@@ -639,10 +640,10 @@ static void source_compute_cache_save(struct source_instance *model,const struct
     struct source_compute_cache *c=&model->compiled;c->valid=false;
     if(model->training_programs || model->profile_roles || model->pending || model->round_cpu_write || !model->frames_used ||
        !model->count || model->count>64 || prefix_words>model->words || model->words>SOURCE_COMMAND_BYTES/4)return;
-    if(model->profile_step && (model->times[11]<prefix_copy_bytes || model->times[12]<prefix_acquires))return;
+    if(model->profile_step && (model->times[MOS_PROFILE_DMA_BYTES]<prefix_copy_bytes || model->times[MOS_PROFILE_ACQUIRES]<prefix_acquires))return;
     c->profiled=model->profile_step;
-    c->copy_bytes=c->profiled?model->times[11]-prefix_copy_bytes:0;
-    c->acquires=c->profiled?model->times[12]-prefix_acquires:0;
+    c->copy_bytes=c->profiled?model->times[MOS_PROFILE_DMA_BYTES]-prefix_copy_bytes:0;
+    c->acquires=c->profiled?model->times[MOS_PROFILE_ACQUIRES]-prefix_acquires:0;
     c->forward=*f;c->count=model->count;memcpy(c->last,model->last,model->count*sizeof(u32));
     c->prefix_words=prefix_words;c->prefix_ops=prefix_ops;c->prefix_release=prefix_release;
     c->words=model->words-prefix_words;
@@ -1163,7 +1164,7 @@ static int source_submit(struct source_instance *model,u32 phase,u32 count,const
     memcpy(model->work,w,count*sizeof(*w));model->count=count;
     /* Current work determines KV residency once per Step. Hot immutable
      * weights retain their already-admitted GPU storage for every shape. */
-    if(begin)model->times[3]+=role_now_ns()-begin;
+    if(begin)model->times[MOS_PROFILE_METADATA_NS]+=role_now_ns()-begin;
     model->wanted_tier=count>=8 || rows>=512;
     rc=source_move_next(model);if(rc<0)return rc;
     if(rc>0){model->step_queued=true;return 0;}
@@ -1187,12 +1188,14 @@ static int source_poll(struct source_instance *model,u32 *out) {
     if(model->profile_step) {
         u64 elapsed=role_now_ns()-model->posted_ns;
         u64 timestamp=((u64)source_signal(model)[3]<<32)|source_signal(model)[2];
-        model->times[1]+=elapsed;model->times[2]++;
+        model->times[MOS_PROFILE_STEP_NS]+=elapsed;model->times[MOS_PROFILE_STEPS]++;
+        model->times[model->forward.phase?MOS_PROFILE_DECODE_STEPS:MOS_PROFILE_PREFILL_STEPS]++;
         if(model->profile_timestamp && model->gpu_start &&
            timestamp>model->gpu_start && timestamp-model->gpu_start<=elapsed+1000000) {
-            model->times[13]++;model->times[14]+=timestamp-model->gpu_start;
+            model->times[MOS_PROFILE_DEVICE_INTERVALS]++;model->times[MOS_PROFILE_DEVICE_NS]+=timestamp-model->gpu_start;
+            model->times[model->forward.phase?MOS_PROFILE_DECODE_DEVICE_NS:MOS_PROFILE_PREFILL_DEVICE_NS]+=timestamp-model->gpu_start;
             if(model->profile_roles)source_profile_collect(model,timestamp);
-        } else {model->times[15]++;if(model->profile_roles)model->role_invalid++;}
+        } else {model->times[MOS_PROFILE_INVALID_DEVICE_INTERVALS]++;if(model->profile_roles)model->role_invalid++;}
         model->profile_step=false;
     }
     model->step_queued=false;

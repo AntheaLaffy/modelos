@@ -18,9 +18,6 @@ static const char *source_moving_name(unsigned index) {
 }
 static int source_compute_post(struct source_instance *model) {
     model->profile_step=model->profiling;
-    /* v7 counts prefill as well as decode, so one-token requests expose their
-     * real Step costs. Unprofiled requests retain the existing path. */
-    if(model->profiling)model->times[0]=7;
     /* One detailed Step per reset; hundreds of extra SYS releases on every
      * Step would perturb the device interval used to explain the gap. The
      * remaining Steps retain only the existing final timestamp release. */
@@ -31,7 +28,7 @@ static int source_compute_post(struct source_instance *model) {
     struct mos_native_forward forward;
     rc=source_attention_forward(model,&forward);if(rc){model->ops=0;return rc;}
     unsigned prefix_words=model->words,prefix_ops=model->ops,prefix_release=model->release;
-    u64 prefix_copy_bytes=model->times[11],prefix_acquires=model->times[12];
+    u64 prefix_copy_bytes=model->times[MOS_PROFILE_DMA_BYTES],prefix_acquires=model->times[MOS_PROFILE_ACQUIRES];
     bool reused=source_compute_cache_reuse(model,&forward);
     if(!reused) {
         if(model->training_forward) {
@@ -91,7 +88,7 @@ static int source_compute_post(struct source_instance *model) {
         model->profile_timestamp=true;
     }
     rc=source_upload_frames(model);if(rc){model->ops=0;return rc;}
-    if(begin)model->times[4]+=role_now_ns()-begin;
+    if(begin)model->times[MOS_PROFILE_COMPOSE_NS]+=role_now_ns()-begin;
     rc=source_post(model);
     if(!rc && !reused)pr_info("M6_NATIVE_STEP_POST phase=%u rows=%u requests=%u kernels=%u ops=%u words=%u release=%u compiled_reuse=%u\n",
         model->forward.phase,model->forward.rows,model->count,
@@ -181,8 +178,8 @@ static int source_move_poll(struct source_instance *model) {
             source_moving_name(model->move_index),o->tier,o->bytes,o->map,
             min_t(u64,o->bytes,8192),guard->bytes-16384,o->va,role_now_ns()-model->move_started);
         if(model->profiling) {
-            model->times[8]+=role_now_ns()-model->move_started;
-            model->times[9]+=model->move_bytes;
+            model->times[MOS_PROFILE_MOVE_NS]+=role_now_ns()-model->move_started;
+            model->times[MOS_PROFILE_MOVE_BYTES]+=model->move_bytes;
         }
         model->move_stage=0;return 1;
     }
