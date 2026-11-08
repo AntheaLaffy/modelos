@@ -1274,8 +1274,8 @@ static int source_training_probe(struct source_instance *model) {
     rc=source_release(model,&work);if(rc)return rc;
     rc=mos_native_training_receipt(role_va(model->training_readback.physical),source_training_receipt_bytes(model));
     if(rc<0)return rc;
-    /* This diagnostic has no backward consumer yet. Retire the activation
-     * Tensor only after compute/readback and MMU fences; keep its CPU receipt. */
+    /* All submitted diagnostic derivative consumers have completed. Retire
+     * their objects only after compute/readback and MMU fences; keep CPU receipts. */
     rc=source_training_retire_aux(model);if(rc)return rc;
     if(model->training_loss_programs)pr_info("M7_TRAINING_LOSS_GRADIENT_RETIRED programs=3 gradient_objects=1 compute_fenced=1 readback_fenced=1 mmu_fenced=1 full_backward=0 optimizer=0\n");
     if(model->training_head_program)pr_info("M7_TRAINING_HEAD_GRADIENT_RETIRED programs=1 gradient_objects=1 compute_fenced=1 readback_fenced=1 mmu_fenced=1 full_backward=0 optimizer=0\n");

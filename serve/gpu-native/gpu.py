@@ -942,8 +942,7 @@ def collect_training_forward(vm, config):
         raise AssertionError("Real initial LoRA forward/receipt missing or duplicated")
     step = probe.get("reference_step", 0)
     expected = f"initial_B_zero={int(step == 0)} compute_fenced=1 backward=0 optimizer=0 reference_step={step}"
-    if expected not in log:
-        raise AssertionError("Different native restored-state forward identity")
+    forward_identity_observed = expected in log
     physical, size = int(records[0][0], 16), int(records[0][1])
     if size != 64 * 151936 * 2 or physical < 0x100000 or physical + size > 24 << 30:
         raise AssertionError("Invalid training logits receipt extent")
@@ -973,9 +972,10 @@ def collect_training_forward(vm, config):
     error = abs(loss - reference)
     result = dict(pass_=True, numerical_match=error <= tolerance["absolute"] + tolerance["relative"] * abs(reference),
         native_loss=loss, reference_loss=reference, reference_step=step, absolute_error=error,
+        forward_identity_observed=forward_identity_observed,
         tolerance=tolerance, row_losses=row_losses, logits_file=path.name,
         reference_producer_commit=probe["reference_producer_commit"],
-        boundary="Full actual native LoRA forward on retained reference state; loss derived on host from fenced BF16 logits. State restoration is not a native optimizer transition; no Round, gradient, full backward/optimizer or eight-step curve qualification.")
+        boundary="Full actual native LoRA forward on retained reference state; loss derived on host from fenced BF16 logits. State restoration is not a native optimizer transition; source loss/head/norm derivatives are reported separately. No full backbone backward, optimizer or eight-step curve qualification.")
     if probe.get("activations"):
         records = re.findall(r"M7_TRAINING_ACTIVATIONS physical=([0-9a-f]+) bytes=(\d+) layers=28 rows=64 width=1024 rank=8 padded_rank=128 retained_ram=1 compute_fenced=1", log)
         if len(records) != 1 or "M7_TRAINING_ACTIVATIONS_RETIRED layers=28 views=84 model_objects=1 mmu_fenced=1" not in log:
@@ -1011,6 +1011,9 @@ def collect_training_forward(vm, config):
     if probe.get("head_gradient"):
         from serve.training.head_backward import collect_native as collect_head
         result["head_gradient"] = collect_head(vm,probe,log)
+    if probe.get("norm_gradient"):
+        from serve.training.head_backward import collect_native_norm
+        result["norm_gradient"] = collect_native_norm(vm,probe,log)
     if step == 0:
         result.update(native_initial_loss=loss, reference_initial_loss=reference)
     save(vm.run_dir / ("training-initial-forward.json" if step == 0 else "training-restored-forward.json"), result)

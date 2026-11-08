@@ -266,3 +266,43 @@ def collect_native(vm, probe, log):
             boundary="Both actual pre-fusion operands; RMS normalization uses their FP32 sum before residual BF16 rounding")
     (vm.run_dir / "training-head-gradient.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
+
+
+def collect_native_norm(vm, probe, log):
+    """Report the actual final fused norm derivative without numerical gates."""
+    import filecmp
+    import math
+    import struct
+
+    mode = probe["norm_gradient"]
+    root = Path(mode["compiled"])
+    source = json.loads((root / "norm.json").read_text())
+    records = re.findall(r"M7_TRAINING_FINAL_NORM_GRADIENT physical=([0-9a-f]+) bytes=(\d+) rows=64 width=1024 dtype=BF16 retained_ram=1 compute_fenced=1",log)
+    if not records:
+        return dict(completed=False,boundary="No final RMSNorm derivative receipt observed")
+    address,size = int(records[0][0],16),int(records[0][1])
+    path = vm.run_dir / "training-final-norm-gradient.bf16"
+    vm.qmp("human-monitor-command",{"command-line":
+        f"pmemsave 0x{address:x} {size} {json.dumps(str(path))}"})
+    actual = path.read_bytes()
+    reference = (root / "norm-reference.bf16").read_bytes()
+    failures,differences,compared,maximum = 0,0,0,0.0
+    for (a,),(b,) in zip(struct.iter_unpack("<H",actual),struct.iter_unpack("<H",reference)):
+        x = struct.unpack("<f",struct.pack("<I",a<<16))[0]
+        y = struct.unpack("<f",struct.pack("<I",b<<16))[0]
+        error = abs(x-y)
+        maximum = max(maximum,error)
+        failures += int(not math.isfinite(x) or error>TOLERANCE["absolute"]+TOLERANCE["relative"]*abs(y))
+        differences += int(a!=b)
+        compared += 1
+    result = dict(pass_=True,completed=len(actual)==ROWS*WIDTH*2,file=path.name,bytes=size,
+        programs=1,compared_elements=compared,eager_failures=failures,
+        eager_mismatch_rate=differences/compared if compared else None,max_absolute=maximum,
+        tolerance=TOLERANCE,native_cuda_exact=filecmp.cmp(path,root / "norm-cuda.bf16",shallow=False),
+        inputs_exact=filecmp.cmp(vm.run_dir / "training-final-norm-inputs.bf16",source["input_source"]["inputs"],shallow=False),
+        head_gradient_input_exact=filecmp.cmp(vm.run_dir / "training-head-gradient.bf16",source["input_source"]["gradient"],shallow=False),
+        producer_commit=source["producer_commit"],gradient_objects=1,compute_fenced=True,readback_fenced=True,
+        mmu_retired="M7_TRAINING_FINAL_NORM_GRADIENT_RETIRED" in log,
+        boundary="Actual native final fused add/RMSNorm derivative after native loss and head backward, using preserved pre-fusion BF16 operands and current norm weight. Its Gradient is fenced and retired. Same derivative feeds both residual branches; full backbone backward, native optimizer transition and eight-step curve pending.")
+    (vm.run_dir / "training-final-norm-gradient.json").write_text(json.dumps(result,indent=2)+"\n")
+    return result

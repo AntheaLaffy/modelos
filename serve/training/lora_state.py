@@ -314,8 +314,9 @@ def emit(directory, output, forward=None):
         probe["loss_gradient"] = dict(compiled=gradient["compiled"], logits=str(logits),
             producer_commit=evidence["producer_commit"], tolerance=evidence["comparison"]["tolerance"],
             labels_match=evidence["labels"] == probe["labels"])
-    if probe and forward.get("head_gradient"):
-        probe["head_gradient"] = dict(forward["head_gradient"])
+    for name in ("head_gradient", "norm_gradient"):
+        if probe and forward.get(name):
+            probe[name] = dict(forward[name])
     header.write_text("#define MOS_TRAINING_PARAMETERS 112U\n"
         "extern const u8 mos_training_initial_weights[], mos_training_initial_weights_end[];\n"
         "static const struct mos_training_initial_parameter training_initial_parameters[]={\n"

@@ -63,9 +63,9 @@ def prepare(source, compiled, output):
         raise
 
 
-def prepare_head(source, compiled, output):
+def prepare_derivative(source, compiled, output, *, description, role):
     source, compiled, output = map(Path, (source, compiled, output))
-    evidence = json.loads((compiled / "head.json").read_text())
+    evidence = json.loads((compiled / description).read_text())
     manifest = json.loads((source / "image.json").read_text())
     image = manifest["layout"]
     original = source / manifest["payload"]["file"]
@@ -81,7 +81,7 @@ def prepare_head(source, compiled, output):
             stream.write(bytes(offset - stream.tell()))
             with module.open("rb") as src:
                 shutil.copyfileobj(src, stream, 1 << 20)
-            image["programs"].append(dict(role="head_gradient", entry=call["entry"],
+            image["programs"].append(dict(role=role, entry=call["entry"],
                 offset=offset, bytes=module.stat().st_size,
                 provenance=dict(input=str(module), producer_commit=evidence["producer_commit"])))
             image["programs_bytes"] = stream.tell() - image["programs_offset"]
@@ -92,13 +92,21 @@ def prepare_head(source, compiled, output):
             stream.write(HEADER.pack(*values))
         manifest.update(producer_commit=producer_commit(), source_image=str(source / "image.json"),
             payload=dict(file="image.bin", bytes=image["bytes"]),
-            head_gradient_program=dict(compiled=str(compiled), producer_commit=evidence["producer_commit"],
-                comparison=evidence["comparison"], boundary="Source-compiled ELF; native execution not yet measured"))
+            **{role + "_program":dict(compiled=str(compiled), producer_commit=evidence["producer_commit"],
+                comparison=evidence["comparison"], boundary="Source-compiled ELF; native execution not yet measured")})
         (output / "image.json").write_text(json.dumps(manifest, indent=2) + "\n")
         return manifest
     except BaseException:
         shutil.rmtree(output)
         raise
+
+
+def prepare_head(source, compiled, output):
+    return prepare_derivative(source,compiled,output,description="head.json",role="head_gradient")
+
+
+def prepare_norm(source, compiled, output):
+    return prepare_derivative(source,compiled,output,description="norm.json",role="final_norm_gradient")
 
 
 if __name__ == "__main__":
