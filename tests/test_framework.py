@@ -55,6 +55,59 @@ class FrameworkReview(unittest.TestCase):
         self.assertFalse(row['regression'])
         self.assertIsNone(pair(dict(closed=[a, a]), dict(closed=[b]))[0]['b_vs_a_percent'])
 
+    def test_training_image_preserves_weights_and_all_compiler_programs(self):
+        from serve.image.native_image import HEADER, PAGE
+        from serve.training.loss_image import prepare_derivative, prepare_program_catalog
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source, compiled = root / "source", root / "compiled"
+            source.mkdir(); compiled.mkdir()
+            values = list(HEADER.unpack(bytes(HEADER.size)))
+            values[:4] = [b"MOSNAT01", 2, PAGE, 3 * PAGE]
+            values[4:10] = [PAGE, PAGE, 2 * PAGE, 0, 2 * PAGE, PAGE]
+            values[14] = 1
+            original = HEADER.pack(*values).ljust(PAGE, b"\0") + b"W" * PAGE + b"P" * PAGE
+            (source / "image.bin").write_bytes(original)
+            manifest = dict(configuration={}, producer_commit="fixture",
+                payload=dict(file="image.bin", bytes=len(original)), layout=dict(
+                    bytes=len(original), programs_offset=2*PAGE, programs_bytes=PAGE,
+                    programs=[dict(role="existing", entry="old", offset=2*PAGE, bytes=PAGE)]))
+            (source / "image.json").write_text(json.dumps(manifest))
+            calls = []
+            for index, payload in enumerate((b"compiled-one", b"compiled-two")):
+                name = f"gradient-{index}.cubin"
+                (compiled / name).write_bytes(payload)
+                calls.append(dict(program=index, cubin=name, entry=f"entry_{index}"))
+            (compiled / "attention.json").write_text(json.dumps(dict(
+                producer_commit="fixture", comparison={}, observed_calls=calls)))
+            output = root / "output"
+            assembled = prepare_derivative(source, compiled, output,
+                description="attention.json", role="attention_backward")
+            payload = (output / "image.bin").read_bytes()
+            self.assertEqual(payload[PAGE:len(original)], original[PAGE:])
+            header = HEADER.unpack(payload[:HEADER.size])
+            self.assertEqual(header[3], len(payload))
+            self.assertEqual(header[14], 3)
+            programs = assembled["layout"]["programs"]
+            self.assertEqual([program["role"] for program in programs],
+                             ["existing", "attention_backward_0", "attention_backward_1"])
+            for program, call in zip(programs[1:], calls):
+                self.assertEqual(payload[program["offset"]:program["offset"]+program["bytes"]],
+                                 (compiled / call["cubin"]).read_bytes())
+            # A catalog extent outside its file cannot become a linked native
+            # program. Its failed output is removed, and inputs stay intact.
+            catalog = root / "catalog"; catalog.mkdir()
+            bad = dict(manifest)
+            bad["layout"] = dict(manifest["layout"], programs=[dict(
+                role="existing", entry="bad", offset=0, bytes=PAGE)])
+            (catalog / "image.json").write_text(json.dumps(bad))
+            (catalog / "image.bin").write_bytes(b"short")
+            with self.assertRaises(EOFError):
+                prepare_program_catalog(source, catalog, root / "failed")
+            self.assertFalse((root / "failed").exists())
+            self.assertEqual((source / "image.bin").read_bytes(), original)
+
     def test_training_inputs_freeze_and_report_label_alignment(self):
         from serve.training import reference
 

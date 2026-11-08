@@ -1,4 +1,4 @@
-"""Append qualified loss derivative ELFs to the one immutable ModelImage."""
+"""Assemble compiler-authored training programs into an immutable ModelImage."""
 import argparse
 import json
 from pathlib import Path
@@ -7,83 +7,40 @@ import shutil
 from serve.image.native_image import HEADER, PAGE, align
 from serve.image.native_model import producer_commit
 
-ENTRIES = ["triton_red_fused__to_copy_prepare_softmax_online_0",
-           "triton_per_fused__to_copy_prepare_softmax_online_1",
-           "triton_poi_fused__softmax__to_copy_arange_div_eq_sub_unsqueeze_2"]
 ROLES = ["loss_partial", "loss_reduce", "loss_gradient"]
 
 
 def qualified(root):
-    root = Path(root)
-    d = json.loads((root / "gradient.json").read_text())
-    return d
+    return json.loads((Path(root) / "gradient.json").read_text())
 
 
-def prepare(source, compiled, output):
-    source, compiled, output = map(Path,(source,compiled,output))
-    evidence = qualified(compiled)
-    manifest = json.loads((source / "image.json").read_text())
-    image = manifest["layout"]
-    names = [p["role"] for p in image["programs"]]
-    if any(n in names for n in ROLES) or not {"lora_add_q","lora_add_v"}.issubset(names):
-        raise ValueError("Require the paired LoRA Image without loss programs")
-    original = source / manifest["payload"]["file"]
-    if original.parent != source or original.stat().st_size != image["bytes"]:
-        raise ValueError("Different source ModelImage extent")
-    with original.open("rb") as stream:
-        values = list(HEADER.unpack(stream.read(HEADER.size)))
-    if tuple(values[:3]) != (b"MOSNAT01",2,PAGE) or values[3] != image["bytes"] or values[14] != len(image["programs"]):
-        raise ValueError("Different source ModelImage header")
-    output.mkdir(parents=True,exist_ok=False)
-    try:
-        with (output / "image.bin").open("xb") as stream, original.open("rb") as prior:
-            shutil.copyfileobj(prior,stream,1<<20)
-            for i, role in enumerate(ROLES):
-                module = compiled / f"gradient-{i}.cubin"
-                offset = align(stream.tell())
-                stream.write(bytes(offset-stream.tell()))
-                with module.open("rb") as src:
-                    shutil.copyfileobj(src,stream,1<<20)
-                image["programs"].append(dict(role=role,entry=ENTRIES[i],offset=offset,
-                    bytes=module.stat().st_size,provenance=dict(input=str(module),producer_commit=evidence["producer_commit"])))
-            image["programs_bytes"] = stream.tell()-image["programs_offset"]
-            image["bytes"] = align(stream.tell())
-            stream.write(bytes(image["bytes"]-stream.tell()))
-            values[3],values[9],values[14] = image["bytes"],image["programs_bytes"],len(image["programs"])
-            stream.seek(0)
-            stream.write(HEADER.pack(*values))
-        manifest.update(producer_commit=producer_commit(),source_image=str(source/"image.json"),
-            payload=dict(file="image.bin",bytes=image["bytes"]),
-            loss_gradient_programs=dict(compiled=str(compiled),producer_commit=evidence["producer_commit"],
-                boundary="Immutable source-compiled ELFs only; native loss-gradient execution unqualified"))
-        (output/"image.json").write_text(json.dumps(manifest,indent=2)+"\n")
-        return manifest
-    except BaseException:
-        shutil.rmtree(output)
-        raise
-
-
-def prepare_derivative(source, compiled, output, *, description, role):
-    source, compiled, output = map(Path, (source, compiled, output))
-    evidence = json.loads((compiled / description).read_text())
+def _assemble(source, output, modules, metadata):
+    """Copy weight bytes once and replace/append bounded program extents."""
+    source, output = Path(source), Path(output)
     manifest = json.loads((source / "image.json").read_text())
     image = manifest["layout"]
     original = source / manifest["payload"]["file"]
-    call = evidence["observed_calls"][0]
-    module = compiled / call["cubin"]
     with original.open("rb") as stream:
         values = list(HEADER.unpack(stream.read(HEADER.size)))
     output.mkdir(parents=True, exist_ok=False)
     try:
         with (output / "image.bin").open("xb") as stream, original.open("rb") as prior:
             shutil.copyfileobj(prior, stream, 1 << 20)
-            offset = align(stream.tell())
-            stream.write(bytes(offset - stream.tell()))
-            with module.open("rb") as src:
-                shutil.copyfileobj(src, stream, 1 << 20)
-            image["programs"].append(dict(role=role, entry=call["entry"],
-                offset=offset, bytes=module.stat().st_size,
-                provenance=dict(input=str(module), producer_commit=evidence["producer_commit"])))
+            programs = {program["role"]: program for program in image["programs"]}
+            for path, source_offset, program in modules:
+                offset = align(stream.tell())
+                stream.write(bytes(offset - stream.tell()))
+                with Path(path).open("rb") as module:
+                    module.seek(source_offset)
+                    remaining = program["bytes"]
+                    while remaining:
+                        block = module.read(min(remaining, 1 << 20))
+                        if not block:
+                            raise EOFError("Truncated program extent: " + program["role"])
+                        stream.write(block)
+                        remaining -= len(block)
+                programs[program["role"]] = dict(program, offset=offset)
+            image["programs"] = list(programs.values())
             image["programs_bytes"] = stream.tell() - image["programs_offset"]
             image["bytes"] = align(stream.tell())
             stream.write(bytes(image["bytes"] - stream.tell()))
@@ -91,14 +48,38 @@ def prepare_derivative(source, compiled, output, *, description, role):
             stream.seek(0)
             stream.write(HEADER.pack(*values))
         manifest.update(producer_commit=producer_commit(), source_image=str(source / "image.json"),
-            payload=dict(file="image.bin", bytes=image["bytes"]),
-            **{role + "_program":dict(compiled=str(compiled), producer_commit=evidence["producer_commit"],
-                comparison=evidence["comparison"], boundary="Source-compiled ELF; native execution not yet measured")})
+            payload=dict(file="image.bin", bytes=image["bytes"]), **metadata)
         (output / "image.json").write_text(json.dumps(manifest, indent=2) + "\n")
         return manifest
     except BaseException:
         shutil.rmtree(output)
         raise
+
+
+def _compiled_module(compiled, evidence, call, role):
+    module = Path(compiled) / call["cubin"]
+    return module, 0, dict(role=role, entry=call["entry"], bytes=module.stat().st_size,
+        provenance=dict(input=str(module), producer_commit=evidence["producer_commit"]))
+
+
+def prepare(source, compiled, output):
+    evidence = qualified(compiled)
+    modules = [_compiled_module(compiled, evidence, call, role)
+        for role, call in zip(ROLES, evidence["observed_calls"])]
+    return _assemble(source, output, modules, dict(loss_gradient_programs=dict(
+        compiled=str(compiled), producer_commit=evidence["producer_commit"],
+        boundary="Compiler-authored loss programs; native execution measured separately")))
+
+
+def prepare_derivative(source, compiled, output, *, description, role):
+    evidence = json.loads((Path(compiled) / description).read_text())
+    calls = {call["program"]: call for call in evidence["observed_calls"]}
+    roles = {index: role if len(calls) == 1 else f"{role}_{index}" for index in calls}
+    modules = [_compiled_module(compiled, evidence, call, roles[index]) for index, call in calls.items()]
+    return _assemble(source, output, modules, {role + "_program":dict(
+        compiled=str(compiled), producer_commit=evidence["producer_commit"],
+        program_roles=roles, comparison=evidence["comparison"],
+        boundary="Complete compiler program set; native execution measured separately")})
 
 
 def prepare_head(source, compiled, output):
@@ -202,47 +183,14 @@ def emit_program_template(description, role="post_norm_gradient"):
 
 def prepare_program_catalog(source, catalog, output):
     """Use the current kernel catalog while preserving training weights/ELFs."""
-    source, catalog, output = map(Path, (source, catalog, output))
-    manifest = json.loads((source / "image.json").read_text())
+    catalog = Path(catalog)
     kernels = json.loads((catalog / "image.json").read_text())
-    image = manifest["layout"]
-    original = source / manifest["payload"]["file"]
-    program_source = catalog / kernels["payload"]["file"]
-    with original.open("rb") as stream:
-        values = list(HEADER.unpack(stream.read(HEADER.size)))
-    output.mkdir(parents=True, exist_ok=False)
-    try:
-        with (output / "image.bin").open("xb") as stream, original.open("rb") as prior, program_source.open("rb") as modules:
-            shutil.copyfileobj(prior, stream, 1 << 20)
-            programs = {program["role"]: program for program in image["programs"]}
-            for program in kernels["layout"]["programs"]:
-                offset = align(stream.tell())
-                stream.write(bytes(offset - stream.tell()))
-                modules.seek(program["offset"])
-                remaining = program["bytes"]
-                while remaining:
-                    block = modules.read(min(remaining, 1 << 20))
-                    if not block:
-                        raise EOFError("Truncated kernel catalog extent: " + program["role"])
-                    stream.write(block)
-                    remaining -= len(block)
-                programs[program["role"]] = dict(program, offset=offset,
-                    provenance=dict(catalog_image=str(catalog / "image.json"),
-                                    producer_commit=kernels["producer_commit"]))
-            image["programs"] = list(programs.values())
-            image["programs_bytes"] = stream.tell() - image["programs_offset"]
-            image["bytes"] = align(stream.tell())
-            stream.write(bytes(image["bytes"] - stream.tell()))
-            values[3], values[9], values[14] = image["bytes"], image["programs_bytes"], len(image["programs"])
-            stream.seek(0)
-            stream.write(HEADER.pack(*values))
-        manifest.update(producer_commit=producer_commit(), source_image=str(source / "image.json"),
-            payload=dict(file="image.bin", bytes=image["bytes"]),
-            program_catalog=dict(image=str(catalog / "image.json"), producer_commit=kernels["producer_commit"],
-                configuration_match=manifest["configuration"] == kernels["configuration"],
-                boundary="Current serving kernel catalog with unchanged training weight bytes and retained derivative programs; numerical comparisons remain observations"))
-        (output / "image.json").write_text(json.dumps(manifest, indent=2) + "\n")
-        return manifest
-    except BaseException:
-        shutil.rmtree(output)
-        raise
+    prior = json.loads((Path(source) / "image.json").read_text())
+    path = catalog / kernels["payload"]["file"]
+    modules = [(path, program["offset"], dict(program,
+        provenance=dict(catalog_image=str(catalog / "image.json"), producer_commit=kernels["producer_commit"])))
+        for program in kernels["layout"]["programs"]]
+    return _assemble(source, output, modules, dict(program_catalog=dict(
+        image=str(catalog / "image.json"), producer_commit=kernels["producer_commit"],
+        configuration_match=prior["configuration"] == kernels["configuration"],
+        boundary="Current serving kernels with unchanged training weights and retained derivative programs")))
