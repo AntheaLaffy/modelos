@@ -1298,7 +1298,7 @@ static int source_placement_post(struct source_instance *model,u32 resident,u64 
     if(resident>1 || !model->live || !step)return -EINVAL;
     if(step<=model->placement_id)return -ESTALE;
     if(model->pending || model->step_queued || model->placement_queued || model->move_stage)return -EBUSY;
-    for(unsigned i=0;i<64;i++)if(model->owners[i])return -EBUSY;
+    for(unsigned i=0;i<ARRAY_SIZE(model->owners);i++)if(model->owners[i])return -EBUSY;
     if(model->reserved_slots)return -EBUSY;
     int rc=source_take_channel(model);if(rc)return rc;
     model->placement_id=step;model->placement_target=resident;model->placement_queued=true;
@@ -1328,7 +1328,7 @@ static int source_retire_object(struct source_object *o) {
 }
 static int source_unload(struct source_instance *model) {
     if(model->pending || model->step_queued || model->placement_queued || model->move_stage)return -EBUSY;
-    for(unsigned i=0;i<64;i++)if(model->owners[i])return -EBUSY;
+    for(unsigned i=0;i<ARRAY_SIZE(model->owners);i++)if(model->owners[i])return -EBUSY;
     int rc=source_drop_channel(model);if(rc)return rc;
     rc=source_training_release(model);if(rc)return rc;
     struct source_object *objects[]={&model->image,&model->staging,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weights,&model->move_guard,&model->training_scratch,&model->training_readback,&model->training_tape,&model->training_gradient,&model->training_loss_workspace,&model->training_labels,&model->training_hidden_gradient,&model->training_norm_inputs,&model->training_norm_gradient,&model->training_down_gradient,&model->training_silu_gradient,&model->training_gate_up_gradient};

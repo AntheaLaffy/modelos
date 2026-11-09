@@ -841,7 +841,10 @@ static void request_capacity_pool(void) {
         for(u32 p=0;p<255;p++){u32 slot=model->slot[owner][p];assert(slot && slot<source_kv_slots(model) && !seen[slot]);seen[slot]=true;}
     }
     assert(model->reserved_slots==MOS_REQUEST_CAPACITY*255);
-    for(u32 owner=0;owner<MOS_REQUEST_CAPACITY;owner++)assert(source_release(model,work+owner)==0);
+    for(u32 owner=0;owner+1<MOS_REQUEST_CAPACITY;owner++)assert(source_release(model,work+owner)==0);
+    assert(source_unload(model)==-EBUSY);
+    assert(source_placement_post(model,0,1)==-EBUSY);
+    assert(source_release(model,work+MOS_REQUEST_CAPACITY-1)==0);
     assert(!model->reserved_slots);
     for(u32 slot=1;slot<source_kv_slots(model);slot++)assert(!model->used[slot]);
     assert(SOURCE_SCRATCH_BYTES>512ULL<<20);
