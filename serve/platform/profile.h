@@ -69,14 +69,18 @@ static inline void mos_profile_reset(u64 *values,u64 available) {
 /* Only active producers participate. A field missing from either active
  * provider stays unavailable even though its observed partial sum is retained. */
 static inline void mos_profile_merge(u64 *out,const u64 *other) {
-    if(!other[MOS_PROFILE_STEPS]&&!other[MOS_PROFILE_PARKS]&&!other[MOS_PROFILE_WAKES])return;
+    u64 events=(out[MOS_PROFILE_AVAILABLE]|other[MOS_PROFILE_AVAILABLE])&MOS_PROFILE_PLACEMENT_FIELDS;
+    if(!other[MOS_PROFILE_STEPS]&&!other[MOS_PROFILE_PARKS]&&!other[MOS_PROFILE_WAKES]) {
+        out[MOS_PROFILE_AVAILABLE]|=events;
+        return;
+    }
     if(!out[MOS_PROFILE_STEPS]&&!out[MOS_PROFILE_PARKS]&&!out[MOS_PROFILE_WAKES]) {
         for(unsigned i=0;i<MOS_PROFILE_WORDS;i++)out[i]=other[i];
+        out[MOS_PROFILE_AVAILABLE]|=events;
         return;
     }
     /* Placement events belong to the Instance lifecycle. A compute backend
      * that emits no placement event contributes no missing lifecycle work. */
-    u64 events=(out[MOS_PROFILE_AVAILABLE]|other[MOS_PROFILE_AVAILABLE])&MOS_PROFILE_PLACEMENT_FIELDS;
     out[MOS_PROFILE_AVAILABLE]=(out[MOS_PROFILE_AVAILABLE]&other[MOS_PROFILE_AVAILABLE])|events;
     for(unsigned i=MOS_PROFILE_STEPS;i<MOS_PROFILE_WORDS;i++)out[i]+=other[i];
 }

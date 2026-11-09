@@ -1464,6 +1464,7 @@ static int source_placement_poll(struct source_instance *model,u64 step) {
     if(!model->placement_queued || step!=model->placement_id)return -ESTALE;
     if(model->move_stage) {int rc=source_move_poll(model);if(rc!=1)return rc;}
     int rc=source_move_next(model);if(rc<0)return rc;if(rc>0)return 0;
+    source_placement_phase(model,SOURCE_PLACEMENT_READY);
     rc=source_drop_channel(model);if(rc)return rc;
     source_placement_phase(model,SOURCE_PLACEMENT_READY);
     model->times[model->placement_target?MOS_PROFILE_WAKE_NS:MOS_PROFILE_PARK_NS]+=model->placement_at-model->placement_begin;
