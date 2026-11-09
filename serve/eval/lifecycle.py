@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -26,7 +27,7 @@ def control(base,path):
 
 class Backend:
     def __init__(self,model,root,job):
-        self.model=model;self.root=root;self.job=job;self.child=None
+        self.model=model;self.root=root;self.job=job;self.child=None;self.ipc=None
         self.base='http://127.0.0.1:'+str(model['port'])
         self.root.mkdir(parents=True,exist_ok=True)
 
@@ -46,7 +47,11 @@ class Backend:
         else:
             argv,env=command(self.model['engine'],self.model['path'],self.root,ROOT)
             argv[argv.index('--port')+1]=str(self.model['port'])
-            if self.model['engine']=='vllm':argv+=['--enable-sleep-mode']
+            if self.model['engine']=='vllm':
+                argv+=['--enable-sleep-mode']
+                # AF_UNIX addresses cannot inherit long job/cache roots.
+                self.ipc=tempfile.TemporaryDirectory(prefix='vllm-',dir='/run')
+                env['VLLM_RPC_BASE_PATH']=self.ipc.name
         with (self.root/'server.log').open('ab') as log:
             self.child=subprocess.Popen(argv,env=dict(os.environ,**env),stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
         deadline=time.monotonic()+1200
@@ -63,6 +68,7 @@ class Backend:
         from serve.eval.process import stop_group
         if self.child is not None:
             stop_group(self.child);self.child=None
+        if self.ipc is not None:self.ipc.cleanup();self.ipc=None
 
     def park(self,level):
         if self.model['engine']=='vllm':control(self.base,'/sleep?level='+str(level))

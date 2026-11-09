@@ -17,6 +17,25 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_lifecycle_unix_socket_is_independent_of_long_job_root(self):
+        from serve.eval.lifecycle import Backend
+        import socket
+        from uuid import uuid4
+        original=tempfile.TemporaryDirectory
+        with original() as folder:
+            root=Path(folder)
+            backend=Backend(dict(engine="vllm",path="model",port=8000),root/("long-job-root-"*12),root)
+            def ipc(**kwargs):return original(prefix=kwargs["prefix"],dir=folder)
+            with patch("serve.eval.lifecycle.tempfile.TemporaryDirectory",side_effect=ipc),patch("serve.eval.lifecycle.subprocess.Popen") as start,patch("serve.eval.lifecycle.request",return_value={}):
+                backend.start()
+            env=start.call_args.kwargs["env"]
+            self.assertGreater(len(env["TMPDIR"]),107)
+            rpc=Path(env["VLLM_RPC_BASE_PATH"])
+            with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as connection:
+                connection.bind(str(rpc/str(uuid4())))
+            with patch("serve.eval.process.stop_group"):backend.stop()
+            self.assertFalse(rpc.exists())
+
     def test_lifecycle_level_two_reloads_after_waking(self):
         from serve.eval.lifecycle import Backend
         with tempfile.TemporaryDirectory() as folder:
