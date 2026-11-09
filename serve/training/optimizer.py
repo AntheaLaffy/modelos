@@ -85,6 +85,7 @@ def run(config, output):
     torch.set_num_threads(4)
     compiled_stages = {}
     artifacts = {}
+    artifact_names = {}
     # Export needs Triton's CompiledKernel, not host static/fast wrappers.
     with compiler_config.patch(
         emulate_precision_casts=True,
@@ -130,7 +131,9 @@ def run(config, output):
                         previous_modules = set(codecache.PyCodeCache.modules)
                         actual = compiled(device_input)
                         torch.cuda.synchronize()
-                        artifact = stage if key == (stage,2,BLOCK) else f"{stage}-step{after:g}-elements{elements}"
+                        if key not in artifact_names:
+                            artifact_names[key] = stage if stage not in artifacts else f"{stage}-step{after:g}-elements{elements}"
+                        artifact = artifact_names[key]
                         if artifact not in artifacts:
                             artifacts[artifact] = extract(codecache,compiled,device_input,
                                 output,artifact,previous_modules,elements=elements)
@@ -160,7 +163,7 @@ def run(config, output):
         tolerance=TOLERANCE,
         kernels=artifacts,
         cases=cases,
-        boundary="TorchInductor AdamW component on actual second-Step tensors; no native optimizer or training loss curve",
+        boundary="TorchInductor AdamW component on retained parameter, gradient and moment tensors at their recorded optimizer steps; no native optimizer or training loss curve",
     )
     write(output / "optimizer.json", manifest)
     done = dict(
@@ -188,7 +191,6 @@ def extract(
     *,
     elements=BLOCK,
     input_views=None,
-    allowed_extents=None,
 ):
     candidates = []
     for module in codecache.PyCodeCache.modules:

@@ -77,7 +77,6 @@ def run(config, output, packed_source):
                         previous,
                         elements=64 * width,
                         input_views=dict(qkv=inputs[0], delta=inputs[1]),
-                        allowed_extents=(64 * width, 64 * 4096),
                     )
                 difference = (actual.float() - expected.float()).abs()
                 valid = torch.isfinite(actual) & torch.isfinite(expected)
