@@ -119,6 +119,47 @@ class FrameworkReview(unittest.TestCase):
                             str(source), "-o", str(root / "check")], check=True)
             subprocess.run([str(root / "check")], check=True)
 
+    def test_backbone_groups_share_modules_and_keep_gradient_dependencies(self):
+        from serve.training.loss_image import emit_programs
+        programs=[]
+        for layer in (1,0):
+            description=dict(kernel_role="layer_backward",output_buffer="gradient",receipt=f"BACKBONE_{layer}",
+                buffers={name:dict(bytes=8,shape=[1,4]) for name in ("hidden","upstream","gradient")},
+                operands=dict(hidden=("MOS_TRAINING_TAPE",layer*8,None),
+                    upstream=("MOS_TRAINING_NORM_GRADIENT",0,None) if layer else ("MOS_TRAINING_PROGRAM_GRADIENT",0,"backbone_layer_1"),
+                    gradient=("MOS_TRAINING_OUTPUT",0,None)),
+                observed_calls=[dict(program=0,parameter_bytes=24,entry="shared",cubin="shared.cubin",grid=[1,1,1],block=[32,1,1],dynamic_shared=0,
+                    parameters=[dict(buffer=name,add=0,bytes=8,offset=i*8) for i,name in enumerate(("hidden","upstream","gradient"))])])
+            programs.append((f"backbone_layer_{layer}",description))
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);source=root/"check.c"
+            source.write_text("#include <stdint.h>\n#include <stddef.h>\n#include <stdbool.h>\n#include <assert.h>\n#include <string.h>\n"
+                "typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n"
+                '#include "serve/engine/native-forward.h"\n#include "serve/platform/training.h"\n'
+                +emit_programs(programs)+"int main(void){\n"
+                "assert(MOS_TRAINING_PROGRAMS==2 && MOS_TRAINING_EXTRA_ROLES==1 && MOS_TRAINING_LAUNCHES==2);\n"
+                'assert(!strcmp(training_programs[0].role,"backbone_layer_1"));\n'
+                'assert(!strcmp(training_programs[1].launches[0].role,"layer_backward"));\n'
+                'assert(!strcmp(training_programs[1].launches[0].bindings[1].role,"backbone_layer_1"));\n'
+                "assert(training_programs[0].launches[0].bindings[1].source==MOS_TRAINING_NORM_GRADIENT);\n"
+                "assert(training_programs[1].launches[0].bindings[1].source==MOS_TRAINING_PROGRAM_GRADIENT);\n"
+                "assert(training_programs[0].launches[0].bindings[0].offset==8);return 0;}\n")
+            subprocess.run(["cc","-std=gnu11","-I",str(Path(__file__).parents[1]),str(source),"-o",str(root/"check")],check=True)
+            subprocess.run([str(root/"check")],check=True)
+
+    def test_bf16_file_comparison_crosses_stream_chunk_boundary(self):
+        from serve.training.backward import metrics_files
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);reference=root/"reference.bf16";actual=root/"actual.bf16"
+            prefix=b"\x80\x3f"*(1<<19)
+            reference.write_bytes(prefix+b"\x80\x3f");actual.write_bytes(prefix+b"\x00\x40")
+            result=metrics_files(actual,reference,dict(absolute=0.0,relative=0.0))
+            self.assertTrue(result["lengths_match"])
+            self.assertEqual(result["elements"],(1<<19)+1)
+            self.assertEqual(result["bit_mismatches"],1)
+            self.assertEqual(result["failures"],1)
+            self.assertEqual(result["max_absolute"],1.0)
+
     def test_attention_freeze_keeps_image_before_native_operands_exist(self):
         from serve.training.head_backward import freeze
         from serve.training.reference import recipe
