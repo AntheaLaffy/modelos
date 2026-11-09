@@ -417,23 +417,16 @@ fn forward_c_abi_and_callback_failure_do_not_publish_partial_work() {
 }
 
 #[test]
-fn serial_library_branch_requires_a_real_zero_source_and_semaphore_binding() {
-    let mut f = forward(8192, 64, 8);
-    f.counters = 0;
-    let last: Vec<_> = (0..64).map(|i| (i + 1) * 128 - 1).collect();
-    let mut seen_serial = false;
-    assert_eq!(
-        f.build(&last, |op| {
-            if let Op::Kernel(k) = op {
-                if k.role == Role::Tensor128x256K32 {
-                    seen_serial = true;
-                }
-            }
-            Ok(())
-        }),
-        Err(Error::Invalid)
-    );
-    assert!(!seen_serial);
+fn parallel_split_linears_need_no_serial_zero_source() {
+    let mut f=forward(8192,64,8);
+    f.counters=0;f.counter_zero=0;
+    let last:Vec<_>=(0..64).map(|i|(i+1)*128-1).collect();
+    f.build(&last,|op| {
+        if let Op::Copy{source,destination,..}=op {
+            assert_ne!(source,0);assert_ne!(destination,0);
+        }
+        Ok(())
+    }).unwrap();
 }
 
 #[test]
@@ -666,56 +659,6 @@ fn training_tape_preserves_x_and_each_reduced_z_before_scratch_reuse() {
     let alias=LoraTape{address:lora.z,bytes:LoraTape::BYTES,final_inputs:0,qkv_layer_bytes:0,saved:LayerTape::default()};let mut staged=0;
     assert_eq!(f.build_with_lora_tape(&[63],Some(&lora),Some(&alias),|_|{staged+=1;Ok(())}),Err(Error::Invalid));
     assert_eq!(staged,0);
-}
-
-#[test]
-fn unsplit_linears_bind_the_measured_static_shape_abi() {
-    for rows in [4,16] {
-        let f=forward(rows,rows,8);let last:Vec<_>=(0..rows).collect();
-        let (mut output,mut down)=(0,0);
-        f.build(&last,|op| {
-            if let Op::Kernel(k)=op {
-                if matches!(k.role,Role::UnsplitOutput|Role::UnsplitDown) {
-                    if k.role==Role::UnsplitOutput {output+=1;} else {down+=1;}
-                    assert_eq!(k.grid,[64,1,1]);assert_eq!(k.block,[128,1,1]);
-                    assert_eq!(k.shared,16384);assert_eq!(k.parameters.len(),48);
-                    assert_eq!(word(k.parameters,24),rows);
-                    assert_eq!(wide(k.parameters,16),f.hidden);
-                    assert!(k.parameters[28..].iter().all(|x|*x==0));
-                }
-            }
-            Ok(())
-        }).unwrap();
-        assert_eq!(output,28);assert_eq!(down,if rows==16 {28} else {0});
-    }
-    let mut m=modelos_gpu_native::unsplit::Matrix {rows:16,columns:1024,inner:3072,
-        input:0x10000000,weight:0x20000000,output:0x30000000};
-    assert!(m.build().is_ok());m.output=m.input;assert!(m.build().is_err());
-    m.output=0x30000000;m.rows=4;assert!(m.build().is_err());
-}
-
-#[test]
-fn unsplit_qkv_and_gate_up_preserve_live_outputs_and_geometry() {
-    for rows in [4,16] {
-        let f=forward(rows,rows,8);let last:Vec<_>=(0..rows).collect();
-        let (mut qkv,mut gate)=(0,0);
-        f.build(&last,|op| {
-            if let Op::Kernel(k)=op {
-                if matches!(k.role,Role::UnsplitQkv|Role::UnsplitGateUp) {
-                    let q=k.role==Role::UnsplitQkv;
-                    if q {qkv+=1;} else {gate+=1;}
-                    assert_eq!(k.grid,if q {[128,1,1]} else {[96,1,1]});
-                    assert_eq!(k.block,[128,1,1]);assert_eq!(k.shared,if q {24576} else {20480});
-                    assert_eq!(k.parameters.len(),48);assert_eq!(word(k.parameters,24),rows);
-                    assert_eq!(wide(k.parameters,0),f.hidden);
-                    assert_eq!(wide(k.parameters,16),if q {f.qkv} else {f.gate_up});
-                    assert!(k.parameters[28..].iter().all(|x|*x==0));
-                }
-            }
-            Ok(())
-        }).unwrap();
-        assert_eq!((qkv,gate),(28,28));
-    }
 }
 
 #[test]
