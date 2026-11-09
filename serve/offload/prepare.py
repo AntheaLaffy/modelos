@@ -102,8 +102,6 @@ def prepare(repo, output, source_catalog=None):
         if catalog_provenance["file"] != "catalog.bin":
             raise ValueError("Unsupported catalog payload path")
         catalog = (directory / "catalog.bin").read_bytes()
-        if len(catalog) > 1 << 20:
-            raise ValueError("Changed offload source catalog payload")
         payload += bytes(-len(payload) % 8)
         header += f"#define MOS_OFFLOAD_CATALOG_OFFSET {len(payload)}ULL\n"
         header += f"#define MOS_OFFLOAD_CATALOG_BYTES {len(catalog)}ULL\n"

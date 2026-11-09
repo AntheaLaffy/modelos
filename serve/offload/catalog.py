@@ -31,7 +31,7 @@ GEOMETRY = {
 
 def key(name, objects):
     number = objects[name]["key"]
-    if type(number) is not int or not 0 < number <= 4096:
+    if type(number) is not int or not 0 < number < 1 << (16 * 8):
         raise ValueError("Invalid model object number")
     return number.to_bytes(16, "big")
 
@@ -48,7 +48,7 @@ def tensor_bytes(dtype, shape):
     if elements >= 1 << 64 or shape[0] % block:
         raise ValueError("Invalid quantized row geometry")
     count = elements // block * size
-    if not 0 < count < 1 << 48:
+    if not 0 < count < 1 << 64:
         raise ValueError("Source tensor byte count overflow")
     return count
 
@@ -66,7 +66,7 @@ def compile_catalog(files, objects, capacity):
     extents, sources, end = [], {}, 0
     for number, (name, source) in enumerate(sorted(files.items()), 1):
         size, at = source["bytes"], 0
-        if type(size) is not int or not 0 < size < 1 << 48:
+        if type(size) is not int or not 0 < size < 1 << 64:
             raise ValueError("Invalid source size")
         for extent in source["extents"]:
             offset, sector, count = (extent[k] for k in ("offset", "sector", "bytes"))
@@ -86,9 +86,9 @@ def compile_catalog(files, objects, capacity):
         sources[name] = dict(number=number, logical=end, bytes=size)
         end += size
     if (
-        not 0 < end <= 1 << 48
+        not 0 < end < 1 << 64
         or not 1 <= len(extents) <= 8192
-        or not 1 <= len(objects) <= 4096
+        or not 1 <= len(objects) < 1 << 32
     ):
         raise ValueError("Unsupported catalog extent/object capacity")
     if any(

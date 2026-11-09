@@ -1981,6 +1981,22 @@ except BlockingIOError:sys.exit(7)
                 prepare(config,root/"overlap.h")
             self.assertEqual(payload.read_bytes(),b"R"*128+b"D"*4096+b"P"*4096)
 
+    def test_source_catalog_uses_abi_and_device_capacity_for_large_groups(self):
+        from serve.offload.catalog import compile_catalog, key, tensor_bytes
+        root=Path(__file__).resolve().parents[1]
+        size=1<<50
+        files={"bank":dict(bytes=size,extents=[dict(offset=0,sector=0,bytes=size)])}
+        objects=[dict(name=f"member/{n:06}",file="bank",offset=n*64,kind=2,bytes=64) for n in range(4100)]
+        objects.append(dict(name="wide",file="bank",offset=0,kind=1,dtype=1,shape=[1<<49]))
+        payload,manifest=compile_catalog(files,objects,size)
+        self.assertEqual(tensor_bytes(1,[1<<49]),size)
+        self.assertEqual(int.from_bytes(key("wide",manifest["objects"]),"big"),4101)
+        with tempfile.TemporaryDirectory() as directory:
+            directory=Path(directory);catalog=directory/"catalog.bin";catalog.write_bytes(payload)
+            executable=directory/"catalog"
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined","-I",str(root),str(root/"tests/source-catalog.c"),"-o",str(executable)],check=True)
+            subprocess.run([str(executable),str(catalog)],check=True)
+
     def test_group_selection_and_leases_share_the_same_residency_mechanism(self):
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:

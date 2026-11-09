@@ -39,8 +39,8 @@ int mos_source_catalog_validate(const void *input,mos_u64 bytes,const struct mos
  if(!input||!out||(unsigned long)input%8||bytes<128)return -22;
  const struct mos_source_catalog *h=input;
  if(memcmp(h->magic,"MOSCAT02",8)||h->version!=2||h->header_bytes!=128||h->bytes!=bytes||
-    !h->capacity||!h->logical_bytes||h->logical_bytes>((mos_u64)1<<48)||
-    !h->extents||h->extents>8192||!h->objects||h->objects>4096||
+    !h->capacity||!h->logical_bytes||
+    !h->extents||h->extents>8192||!h->objects||
     h->extents_offset!=128||h->objects_offset!=128+(mos_u64)h->extents*24||
     h->objects_offset>bytes||(mos_u64)h->objects*80!=bytes-h->objects_offset||
     source_nonzero(h->reserved,64))return -22;
