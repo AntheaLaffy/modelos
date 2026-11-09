@@ -399,7 +399,7 @@ def emit_core(manifest, header, device_bytes, output, *, captured_bytes=0):
     config = manifest["configuration"]
     minimum = manifest["layout"]["weights_bytes"] + manifest["layout"]["rope_bytes"]
     if not captured_bytes:
-        head = config["hidden_size"] // config["num_attention_heads"]
+        head = config["head_dim"]
         minimum += config["num_hidden_layers"] * 2 * capacity["kv_slots"] * config["num_key_value_heads"] * head * 2
     minimum += (512 + 64 + 16) * (1 << 20)
     if (

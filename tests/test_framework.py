@@ -1785,6 +1785,22 @@ except BlockingIOError:sys.exit(7)
             self.assertEqual((root / "eval-boot.log").read_text(), "retain console")
             self.assertFalse(json.loads((root / "done.json").read_text())["pass_"])
 
+    def test_native_pool_reservation_uses_declared_head_width(self):
+        from serve.image.native_image import emit_core, HEADER, PAGE
+        from serve.image.native_numerics import from_command
+        numerical=from_command(json.dumps(["worker","--attention-backend","triton","--triton-attention-num-kv-splits","2"]))
+        manifest=dict(configuration=dict(max_position_embeddings=40960,vocab_size=151936,hidden_size=1024,num_attention_heads=16,num_key_value_heads=8,num_hidden_layers=28,head_dim=128),
+            numerical=numerical,layout=dict(weights_bytes=PAGE,rope_bytes=PAGE))
+        header=HEADER.pack(b"MOSNAT01",2,PAGE,*([0]*7),bytes(32),bytes(32),bytes(32),0,0,1,2,bytes(32))
+        with tempfile.TemporaryDirectory() as temporary:
+            output=Path(temporary)/"image.rs"
+            # Qwen's declared head width is128, not hidden/heads=64.
+            #16GiB cannot hold this actual native pool plus its other storage.
+            with self.assertRaises(ValueError):emit_core(manifest,header,16<<30,output)
+            emit_core(manifest,header,20<<30,output)
+            self.assertIn("max_sequence:8192",output.read_text())
+            self.assertIn("max_prompt:8191",output.read_text())
+
     def test_native_weight_layout_validates_hf_sources_without_a_graph_or_gpu_addresses(self):
         import copy
         import struct
