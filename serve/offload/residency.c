@@ -11,7 +11,7 @@
 int mos_strata_tier_bind(struct mos_strata_tier_instance *instance,
 	const struct mos_strata_tier_image *image,struct mos_strata_residency *residency,
 	mos_u64 capacity,void *backing,
-	int (*ram)(void *,mos_u32,mos_u64,mos_u64,const void **))
+	int (*ram)(void *,mos_u64,mos_u32,mos_u64,mos_u64,const void **))
 {
 	mos_u64 count;
 	if (!instance || !image || !residency || !ram || !image->layers ||
@@ -44,7 +44,7 @@ int mos_strata_tier_expert(const struct mos_strata_tier_instance *instance,
 	view->flags=entry->flags;view->slot=entry->slot;view->pcie_num=image->pcie_num[layer];
 	if (!entry->flags || entry->flags&~(MOS_STRATA_RAM|MOS_STRATA_GPU|MOS_MEMORY_DISK)) return -ENODATA;
 	if (entry->flags&MOS_STRATA_RAM) {
-		ret=instance->ram(instance->backing,entry->ram_allocation,entry->ram_offset,
+		ret=instance->ram(instance->backing,key,entry->ram_allocation,entry->ram_offset,
 			view->format->blob_bytes,&view->ram);
 		if (ret) return ret;
 		view->ram_gpu_va=entry->ram_gpu_va;

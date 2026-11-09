@@ -22,7 +22,9 @@ struct mos_strata_tier_instance {
 	const struct mos_strata_tier_image *image;
 	struct mos_strata_residency *residency;
 	void *backing;
-	int (*ram)(void *,mos_u32,mos_u64,mos_u64,const void **);
+ /* Resolve a member against its current physical allocation, never treating
+  * an allocation ID as the logical member key. */
+	int (*ram)(void *,mos_u64,mos_u32,mos_u64,mos_u64,const void **);
 };
 struct mos_strata_expert_view {
 	const struct mos_strata_expert_format *format;

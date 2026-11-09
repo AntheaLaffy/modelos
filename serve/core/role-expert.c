@@ -42,7 +42,7 @@ static int roles(void *owner,unsigned count,mos_u64 boundary)
  }
  active_workers=count;return 0;
 }
-static int ram(void *owner,mos_u32 allocation,mos_u64 offset,mos_u64 bytes,const void **out)
+static int ram(void *owner,mos_u64 key,mos_u32 allocation,mos_u64 offset,mos_u64 bytes,const void **out)
 {
  for(unsigned i=0;i<sizeof(mos_dispatch_fixture_spans)/sizeof(mos_dispatch_fixture_spans[0]);i++){
   const struct mos_dispatch_fixture_span *f=&mos_dispatch_fixture_spans[i];

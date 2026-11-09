@@ -42,7 +42,7 @@ static int offload_tasks(void *owner,void *context,mos_u32 count,int (*task)(voi
  pr_info("ROLE_EXPERT_PHASE rows=%llu workers=%u mailbox=1 elapsed_ns=%llu\n",rows,workers,role_now_ns()-begin);
  return rc;
 }
-static int offload_ram(void *owner,mos_u32 allocation,mos_u64 offset,mos_u64 bytes,const void **out)
+static int offload_ram(void *owner,mos_u64 key,mos_u32 allocation,mos_u64 offset,mos_u64 bytes,const void **out)
 {
  for(unsigned i=0;i<ARRAY_SIZE(mos_dispatch_fixture_spans);i++){
   const struct mos_dispatch_fixture_span *f=&mos_dispatch_fixture_spans[i];
@@ -61,7 +61,7 @@ static int offload_expert_dispatch_task(void *context,mos_u32 first)
      mos_dispatch_ids,MOS_DISPATCH_TOKENS,10,offload_output);
 }
 static int offload_expert_execute(const void *expected,void *backing,
-    int (*ram)(void *,mos_u32,mos_u64,mos_u64,const void **),bool coordinator)
+    int (*ram)(void *,mos_u64,mos_u32,mos_u64,mos_u64,const void **),bool coordinator)
 {
  if(mos_offload_bind(2))return -EINVAL;
  /* The previous dispatch has drained its row workers before its arena can

@@ -8,8 +8,9 @@ static mos_u32 pcie[2];
 static const struct mos_strata_residency initial[4]={
  {.flags=MOS_STRATA_RAM,.slot=-1},{.flags=MOS_STRATA_RAM,.slot=-1},
  {.flags=MOS_STRATA_RAM,.slot=-1},{.flags=MOS_STRATA_RAM,.slot=-1}};
-static int ram(void *p,mos_u32 bank,mos_u64 at,mos_u64 bytes,const void **out)
-{(void)p;(void)bank;(void)at;(void)bytes;(void)out;assert(0);return -1;}
+static unsigned reads;static char backing[16];
+static int ram(void *p,mos_u64 key,mos_u32 bank,mos_u64 at,mos_u64 bytes,const void **out)
+{assert(key==2&&bank==901&&at==4096&&bytes==sizeof(backing));reads++;*out=backing;return 0;}
 static void poison(const int *slots)
 {for(unsigned n=0;n<4;n++)assert(slots[n]==(int)0xa5a5a5a5U);}
 int main(void)
@@ -37,6 +38,12 @@ int main(void)
  }
  memcpy(ar,initial,sizeof(ar));struct mos_strata_residency saved[4];memcpy(saved,ar,sizeof(ar));
  assert(mos_strata_tier_slots(&a,(int *)ar,sizeof(ar))==-22&&!memcmp(ar,saved,sizeof(ar)));
+ /* Logical member2 survives a Move into Object901 at a nonzero offset. */
+ formats[1].blob_bytes=sizeof(backing);
+ ar[2]=(struct mos_strata_residency){.flags=MOS_MEMORY_RAM,.slot=-1,
+  .ram_allocation=901,.ram_offset=4096,.bytes=sizeof(backing),.cpu=(mos_u64)(unsigned long)backing};
+ struct mos_strata_expert_view view;
+ assert(!mos_strata_tier_expert(&a,1,0,&view)&&view.ram==backing&&reads==1);
  mos_strata_tier_unbind(&a);assert(mos_strata_tier_slots(&a,as,sizeof(as))==-22);
  return 0;
 }

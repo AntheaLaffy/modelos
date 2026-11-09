@@ -7,12 +7,15 @@
 #define INSTANCE_API __attribute__((used,retain,visibility("default")))
 static int instance_fail(struct mos_strata_instance *m,int rc,int unknown)
 {m->result=unknown?-117:(rc<0?rc:-5);m->state=unknown?MOS_STRATA_INSTANCE_QUARANTINED:MOS_STRATA_INSTANCE_FAILED;return m->result;}
-static int instance_ram(void *opaque,mos_u32 allocation,mos_u64 offset,mos_u64 bytes,const void **out)
+static int instance_ram(void *opaque,mos_u64 key,mos_u32 allocation,mos_u64 offset,mos_u64 bytes,const void **out)
 {
  struct mos_strata_instance *m=opaque;mos_u64 actual;
  const struct mos_strata_tier_image *image=m->binding.image;
- if(offset||allocation>=(mos_u64)image->layers*image->experts)return -22;
- int rc=mos_expert_set_get(&m->experts,allocation/image->experts,allocation%image->experts,out,&actual,0);
+ if(key>=(mos_u64)image->layers*image->experts)return -22;
+ /* The cache owns the fenced view. Allocation/offset are physical metadata,
+  * not a member number; a Move may rotate this member into another Object. */
+ (void)allocation;(void)offset;
+ int rc=mos_expert_set_get(&m->experts,key/image->experts,key%image->experts,out,&actual,0);
  return rc?rc:actual==bytes?0:-22;
 }
 static int instance_init_cpu(void *opaque,mos_u32 child)
