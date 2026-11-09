@@ -874,8 +874,11 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
         rc=source_va_add(&total,(u64)28*2*SOURCE_KV_SLOTS*2048);if(rc)return rc;
     }
     if(model->input->training_forward_ids) {
-        for(unsigned i=0;i<112;i++) {
-            rc=source_va_add(&total,i%4==1?524288:262144);if(rc)return rc;
+        if(model->input->training_parameter_count>ARRAY_SIZE(model->training_objects))return -ENOSPC;
+        for(unsigned i=0;i<model->input->training_parameter_count;i++) {
+            for(unsigned j=0;j<ARRAY_SIZE(model->training_objects[i]);j++) {
+                rc=source_va_add(&total,model->input->training_parameters[i].bytes);if(rc)return rc;
+            }
         }
         rc=source_va_add(&total,409600);if(rc)return rc;
         rc=source_va_add(&total,source_training_receipt_bytes(model));if(rc)return rc;
@@ -946,11 +949,14 @@ static int source_training_bind(struct source_instance *model) {
     int rc=mos_role_training_bind(model->training_job.storage,sizeof(model->training_job.storage),ids,ARRAY_SIZE(ids));
     if(rc)return rc;model->training_job.bound=true;
     if(in->training_forward_ids) {
-        for(unsigned i=0;i<112;i++) {
+        for(unsigned i=0;i<in->training_parameter_count;i++) {
+            for(unsigned j=0;j<ARRAY_SIZE(model->training_objects[i]);j++) {
+                struct source_object *tensor=&model->training_objects[i][j];
+                model->next_va=ALIGN(model->next_va,4096);
+                rc=source_map(model,tensor,model->next_va);if(rc)return rc;
+                model->next_va+=tensor->bytes;
+            }
             struct source_object *o=&model->training_objects[i][0];
-            model->next_va=ALIGN(model->next_va,4096);
-            rc=source_map(model,o,model->next_va);if(rc)return rc;
-            model->next_va+=o->bytes;
             struct mos_native_lora_layer *layer=&model->lora.layers[i/4];
             switch(i%4) {
             case 0:layer->a_q=o->va;break;case 1:layer->b_q=o->va;break;

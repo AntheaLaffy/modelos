@@ -34,7 +34,10 @@ static int source_training_launch_post(struct source_instance *model,const struc
             address=source_weight_address(model,offset,binding->bytes);
             if(!address)return -EINVAL;
             offset=address-object->va;break;
-        case MOS_TRAINING_PARAMETER: {
+        case MOS_TRAINING_PARAMETER:
+        case MOS_TRAINING_FIRST_MOMENT:
+        case MOS_TRAINING_SECOND_MOMENT: {
+            unsigned component=binding->source-MOS_TRAINING_PARAMETER;
             unsigned j=0;
             for(;j<model->input->training_parameter_count;j++) {
                 const struct mos_training_initial_parameter *parameter=&model->input->training_parameters[j];
@@ -43,7 +46,7 @@ static int source_training_launch_post(struct source_instance *model,const struc
                 }
             }
             if(j==model->input->training_parameter_count || j>=ARRAY_SIZE(model->training_objects))return -EINVAL;
-            object=&model->training_objects[j][0];break;
+            object=&model->training_objects[j][component];break;
         }
         case MOS_TRAINING_TAPE:object=&model->training_tape;break;
         case MOS_TRAINING_NORM_INPUTS:object=&model->training_norm_inputs;break;
