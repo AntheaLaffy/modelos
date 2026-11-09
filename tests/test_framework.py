@@ -17,6 +17,26 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_custom_backend_environment_overrides_reach_the_child(self):
+        from serve.eval.lifecycle import Backend,CheckpointBackend
+        import time
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            output=root/"environment.json"
+            model=dict(engine="sglang-stock",path="model",port=8000,
+                argv=[sys.executable,"-c","import os,json,time;open(os.environ['OUTPUT'],'w').write(json.dumps(dict(home=os.environ['HOME'],tmp=os.environ['TMPDIR'])));time.sleep(60)"],
+                env=dict(HOME="{job}/custom-home",TMPDIR="{job}/custom-tmp",OUTPUT=str(output)))
+            backend=Backend(model,root/"target",root)
+            try:
+                with patch("serve.eval.lifecycle.request",return_value={}):backend.start()
+                deadline=time.monotonic()+5
+                while not output.exists() and time.monotonic()<deadline:time.sleep(.01)
+                self.assertEqual(json.loads(output.read_text()),dict(home=str(root/"custom-home"),tmp=str(root/"custom-tmp")))
+            finally:backend.stop()
+            restored=CheckpointBackend(dict(model,checkpoint=dict(environment=dict(PATH="custom-bin",LD_LIBRARY_PATH="custom-libs"))),root/"restored",root)
+            self.assertEqual(restored.environment["PATH"],"custom-bin")
+            self.assertEqual(restored.environment["LD_LIBRARY_PATH"],"custom-libs")
+
     def test_restored_child_is_owned_and_reaped(self):
         from serve.eval.lifecycle import RestoredProcess
         pid=os.fork()

@@ -165,8 +165,11 @@ def guest(job):
                             not in (vm.run_dir / "eval-boot.log").read_text(errors="replace")
                         ):
                             raise ValueError("SGLang model warmup is still running")
-                        if cfg.get("lifecycle") and not (job/"lifecycle/ready.json").exists():
-                            raise ValueError("Lifecycle second engine still warming")
+                        if cfg.get("lifecycle"):
+                            ready=job/"lifecycle/ready.json"
+                            if not ready.exists():raise ValueError("Lifecycle second engine still warming")
+                            state=json.loads(ready.read_text())
+                            if state.get("error"):raise RuntimeError("Lifecycle startup failed: "+state["error"])
                         model = served_model(base, cfg)
                         break
                     except (OSError, ValueError, KeyError, IndexError, TypeError):

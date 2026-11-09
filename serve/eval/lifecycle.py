@@ -50,7 +50,7 @@ class Backend:
         for name in ('home','tmp','triton','inductor','cache'):(self.root/name).mkdir(exist_ok=True)
         if 'argv' in self.model:
             argv=[self.expand(v) for v in self.model['argv']]
-            env=dict(HOME=str(self.root/'home'),TMPDIR=str(self.root/'tmp'),XDG_CACHE_HOME=str(self.root/'cache'),**{k:self.expand(v) for k,v in self.model.get('env',{}).items()})
+            env=dict(HOME=str(self.root/'home'),TMPDIR=str(self.root/'tmp'),XDG_CACHE_HOME=str(self.root/'cache')) | {k:self.expand(v) for k,v in self.model.get('env',{}).items()}
             if self.model.get('server_config'):
                 text=json.dumps(self.model['server_config'])
                 (self.root/'server.json').write_text(self.expand(text)+'\n')
@@ -145,7 +145,7 @@ class CheckpointBackend(Backend):
         self.checkpoint=model['checkpoint'];self.stage=None;self.stdio_mount=None;self.root_mount=None;self.sequence=0
         from serve.eval.baselines import command
         _,env=command(model['engine'],model['path'],root,ROOT)
-        self.environment=dict(os.environ,**env,**self.checkpoint.get('environment',{}))
+        self.environment=dict(os.environ) | env | self.checkpoint.get('environment',{})
 
     def tool(self,argv,name,**kwargs):
         with (self.stage/(name+'-console.log')).open('ab') as log:
@@ -303,4 +303,10 @@ def run(job,cfg,activation):
         boundary='Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. Flash A completes a production chat request before trigger; A process termination plus target wake/reload/fresh start to B first observed token. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation.')
 
 
-if __name__=='__main__':servers(Path(sys.argv[1]))
+if __name__=='__main__':
+    job=Path(sys.argv[1])
+    try:servers(job)
+    except BaseException as error:
+        from serve.eval.result import save
+        save(job/'lifecycle/ready.json',dict(error=repr(error)))
+        raise

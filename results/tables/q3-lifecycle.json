@@ -1338,6 +1338,20 @@
         "/workspaces/modelos/jobs/uefi-criu-adapter-cpu-r1/done.json"
       ],
       "boundary": "Post-push host unit suite and actual CPU job completion, using retained build90; no CRIU restore qualification"
+    },
+    {
+      "commit": "eb2fccaa",
+      "unit_pass": true,
+      "python_tests": 112,
+      "build_pass": true,
+      "build_number": 91,
+      "cpu_pass": true,
+      "raw_data": [
+        "/workspaces/uefi/unit-boot-diagnostics-r1/result.json",
+        "/workspaces/uefi/build/build-done.json",
+        "/workspaces/modelos/jobs/uefi-boot-diagnostics-cpu-r1/done.json"
+      ],
+      "boundary": "Post-push host tests, one current image build and actual CPU job; no successful disk-backed SGLang/CRIU activation yet"
     }
   ],
   "measurement_notes": [
@@ -1348,6 +1362,22 @@
     {
       "commit_basis": "a4aebc81",
       "boundary": "CPU suite completed successfully at /workspaces/modelos/jobs/uefi-criu-adapter-cpu-r1/done.json. Startup log fingerprints, fixed64-request launch traces, idle tick thresholds and NMI counts now remain observations, not additional request-completion criteria. Raw boot logs remain intact."
+    }
+  ],
+  "adapter_failures": [
+    {
+      "job": "/workspaces/modelos/jobs/uefi-lifecycle-sglang-disk-gpu-r1",
+      "stage": "target process environment construction",
+      "error": "TypeError: duplicate HOME keyword",
+      "activation_samples": [],
+      "boundary": "Readonly ext4 timing disk mounted; Python adapter fails before target startup/reference or measured activation. No latency result exists."
+    },
+    {
+      "job": "/workspaces/modelos/jobs/uefi-lifecycle-criu-disk-gpu-r1",
+      "stage": "target process environment construction",
+      "error": "TypeError: duplicate PATH keyword",
+      "activation_samples": [],
+      "boundary": "Readonly ext4 timing disk mounted; Python adapter fails before target startup/reference or measured activation. No latency result exists."
     }
   ]
 }
