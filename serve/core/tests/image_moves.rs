@@ -326,6 +326,7 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         assert_eq!(mos_offload_image_unbind(),0);
         assert_eq!(memory().stats(Tier::Ram).free_bytes,0x4000);
         assert_eq!(memory().stats(Tier::Disk).free_bytes,16384+1536);
+        assert_eq!(mos_offload_image_bind(core::ptr::dangling_mut()),0);
         // Direct Model Object initialization uses the same real Move Step,
         // no extra RAM allocation and no transient placement publication.
         let target=memory().allocate(modelos_core::memory::Kind::Expert,Tier::Ram,1536,64).unwrap();
@@ -349,6 +350,7 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         memory().free(target).unwrap();
         assert_eq!(memory().stats(Tier::Ram).free_bytes,0x4000);
         assert_eq!(memory().stats(Tier::Disk).free_bytes,16384+1536);
+        assert_eq!(mos_offload_image_unbind(),0);
         // Standalone CPU Ops share the SAME coordinator/ACTIVE ownership as
         // Move->CPU, with an explicit ticket rather than a global completion.
         let mut cpu_value=0u64;

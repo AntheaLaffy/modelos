@@ -6,39 +6,32 @@
 #include <assert.h>
 #include <stdbool.h>
 #include "serve/offload/expert-set.h"
-static void *role_va(mos_u64 address){return (void *)(uintptr_t)address;}
+static mos_u64 role_pa(const void *address){return (uintptr_t)address;}
 #include "serve/offload/catalog.c"
 #include "serve/offload/expert-input.c"
 #include "serve/offload/expert-set.c"
 #include "serve/memory/placement.c"
-static unsigned char disk[2*3*16*1024],scratch[16];
-static bool reserved,resident,active;
+static unsigned char disk[2*3*16*1024];
+static bool reserved,active;
 static int disk_error,post_error;
-static mos_u64 source;
+static mos_u64 source,target;
 static unsigned reads;
-static int (*continuation)(void *,mos_u32);
-static void *context;
-int mos_offload_image_reserve_typed(mos_u32 slot,mos_u64 logical,mos_u64 destination,mos_u64 bytes,mos_u32 kind)
+int mos_offload_image_reserve_into(mos_u32 slot,mos_u64 logical,mos_u64 destination,mos_u64 bytes)
 {
- assert(slot==7&&!destination&&bytes==16&&kind==2);
- if(reserved)return -16;
- assert(logical<=sizeof(disk)-bytes);source=logical;reserved=true;return 0;
+ assert(slot==7&&bytes==16);if(reserved)return -16;
+ assert(logical<=sizeof(disk)-bytes);source=logical;target=destination;reserved=true;return 0;
 }
-int mos_offload_image_target(mos_u32 slot,mos_u64 *address,mos_u64 *bytes)
-{assert(slot==7&&reserved);*address=(uintptr_t)scratch;*bytes=16;return 0;}
-int mos_offload_image_post_cpu(mos_u32 slot,int (*run)(void *,mos_u32),void *opaque)
+int mos_offload_image_post(mos_u32 slot)
 {
  assert(slot==7&&reserved&&!active);if(post_error)return post_error;
- continuation=run;context=opaque;active=true;return 0;
+ active=true;return 0;
 }
 int mos_offload_image_poll(void)
 {
- assert(active);active=false;reads++;
- if(disk_error){reserved=false;return -5;}
- memcpy(scratch,disk+source,16);assert(!continuation(context,0));resident=true;return 1;
+ assert(active);active=reserved=false;reads++;
+ if(disk_error)return -5;
+ memcpy((void *)(uintptr_t)target,disk+source,16);return 1;
 }
-int mos_offload_image_release(mos_u32 slot)
-{assert(slot==7&&resident&&reserved&&!active);resident=reserved=false;return 0;}
 static void ready(struct mos_expert_set *s)
 {
  for(unsigned n=0;n<80&&s->state!=MOS_EXPERT_SET_READY;n++)assert(!mos_expert_set_poll(s)||s->state==MOS_EXPERT_SET_READY);
@@ -133,6 +126,19 @@ int main(void)
  }
  assert(mos_expert_set_get(&w,1,0,&ap,&bytes,0)==-22);
  assert(!mos_expert_set_put(&w));
+ /* A layer spans multiple noncontiguous banks and another shares a bank.
+  * Exactly sized views preserve GPU aliases; undersized banks change nothing. */
+ struct mos_expert_set split={0};struct mos_expert_entry se[4]={0};
+ assert(!mos_expert_set_bind(&split,alayers,2,se,4,7));
+ unsigned char fragments[3][96];
+ struct mos_expert_backing sb[3]={{{123,10,1},fragments[0],64,0x800000},
+  {{123,11,1},fragments[1],96,0xa00000},{{123,12,1},fragments[2],48,0xc00000}};
+ assert(mos_expert_set_backing(&split,sb,2)==-28&&split.capacity==4&&!se[0].ram);
+ assert(!mos_expert_set_backing(&split,sb,3));
+ assert(se[0].layer==0&&se[0].gpu==0x800000&&se[0].object.slot==10);
+ assert(se[1].layer==0&&se[1].gpu==0xa00000&&se[1].object.slot==11);
+ assert(se[2].layer==1&&se[2].gpu==0xa00030&&se[2].object.slot==11);
+ assert(se[3].layer==1&&se[3].gpu==0xc00000&&se[3].object.slot==12);
  /* A GPU-only layer needs no RAM views, and still joins empty CPU borrows. */
  struct mos_expert_layer gl=images[0];gl.ram_slots=0;struct mos_expert_entry ge[2]={0};struct mos_expert_set g={0};
  assert(!mos_expert_set_bind(&g,&gl,1,ge,2,7));

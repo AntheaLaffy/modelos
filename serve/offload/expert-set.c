@@ -52,26 +52,42 @@ EXPERT_SET_API int mos_expert_set_bind(struct mos_expert_set *s,const struct mos
  }
  *s=(struct mos_expert_set){.layers=layers,.layer_count=count,.entries=entries,.capacity=capacity,.slot=slot};return 0;
 }
+EXPERT_SET_API mos_u64 mos_expert_set_pack(const struct mos_expert_set *s,struct mos_expert_cursor *c,
+ const struct mos_expert_backing *b,struct mos_expert_entry *entries)
+{
+ mos_u64 offset=0;
+ while(c->layer<s->layer_count) {
+  const struct mos_expert_layer *l=s->layers+c->layer;
+  if(c->slot==l->ram_slots){c->layer++;c->slot=0;continue;}
+  mos_u64 n=l->format->blob_bytes,fit=(b->bytes-offset)/n;
+  mos_u32 count=l->ram_slots-c->slot;if(fit<count)count=fit;
+  if(!count)break;
+  if(entries)for(mos_u32 k=0;k<count;k++)entries[c->view+k]=(struct mos_expert_entry){
+   .object=b->object,.ram=(unsigned char *)b->ram+offset+n*k,
+   .gpu=b->gpu?b->gpu+offset+n*k:0,.bytes=n,.layer=c->layer};
+  offset+=n*count;c->slot+=count;c->view+=count;
+ }
+ return offset;
+}
 EXPERT_SET_API int mos_expert_set_backing(struct mos_expert_set *s,const struct mos_expert_backing *banks,mos_u32 count)
 {
- if(!s||!banks||count!=s->layer_count||s->borrowed||s->state!=MOS_EXPERT_SET_IDLE)return -22;
+ if(!s||(!banks&&count)||s->borrowed||s->state!=MOS_EXPERT_SET_IDLE)return -22;
  mos_u64 views=0,bytes=0;
- for(mos_u32 l=0;l<count;l++) {
-  const struct mos_expert_backing *b=banks+l;
-  mos_u64 n=s->layers[l].format->blob_bytes,slots=s->layers[l].ram_slots;
-  if((slots&&n>~(mos_u64)0/slots)||n*slots>b->bytes||
-     (!b->ram&&b->bytes)||b->bytes>~0UL-(unsigned long)b->ram||
-     (b->gpu&&b->bytes>~(mos_u64)0-b->gpu)||b->bytes>~(mos_u64)0-bytes)return -22;
-  views+=slots;bytes+=b->bytes;
- }
+ for(mos_u32 l=0;l<s->layer_count;l++)views+=s->layers[l].ram_slots;
  if(views>s->capacity)return -28;
- mos_u32 at=0;
- for(mos_u32 l=0;l<count;l++)for(mos_u32 k=0;k<s->layers[l].ram_slots;k++) {
-  const struct mos_expert_backing *b=banks+l;mos_u64 n=s->layers[l].format->blob_bytes;
-  s->entries[at++]=(struct mos_expert_entry){.object=b->object,.ram=(unsigned char *)b->ram+n*k,
-   .gpu=b->gpu?b->gpu+n*k:0,.bytes=n,.layer=l};
+ struct mos_expert_cursor cursor={0};
+ for(mos_u32 k=0;k<count;k++) {
+  const struct mos_expert_backing *b=banks+k;
+  if((!b->ram&&b->bytes)||b->bytes>~0UL-(unsigned long)b->ram||
+     (b->gpu&&b->bytes>~(mos_u64)0-b->gpu)||b->bytes>~(mos_u64)0-bytes)return -22;
+  bytes+=b->bytes;mos_expert_set_pack(s,&cursor,b,0);
  }
- s->capacity=at;s->allocated_bytes=bytes;return 0;
+ /* Empty layers require no physical bank. */
+ const struct mos_expert_backing empty={0};mos_expert_set_pack(s,&cursor,&empty,0);
+ if(cursor.layer!=s->layer_count)return -28;
+ cursor=(struct mos_expert_cursor){0};
+ for(mos_u32 k=0;k<count;k++)mos_expert_set_pack(s,&cursor,banks+k,s->entries);
+ s->capacity=views;s->allocated_bytes=bytes;return 0;
 }
 EXPERT_SET_API int mos_expert_set_post(struct mos_expert_set *s,mos_u32 layer,const int *ids,mos_u32 count)
 {

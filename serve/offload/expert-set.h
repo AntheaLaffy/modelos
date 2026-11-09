@@ -10,6 +10,7 @@ struct mos_expert_layer {
  mos_u32 experts,ram_slots;
 };
 struct mos_expert_backing {struct mos_object_id object;void *ram;mos_u64 bytes,gpu;};
+struct mos_expert_cursor {mos_u32 layer,slot,view;};
 enum mos_expert_entry_state {MOS_EXPERT_ENTRY_EMPTY,MOS_EXPERT_ENTRY_PLANNED,MOS_EXPERT_ENTRY_REPLACING,MOS_EXPERT_ENTRY_OWNED,MOS_EXPERT_ENTRY_READY};
 struct mos_expert_entry {
  struct mos_object_id object;
@@ -42,8 +43,13 @@ int mos_expert_set_bind(struct mos_expert_set *,const struct mos_expert_layer *,
 /* Bind caller-owned, fenced RAM backing. Layer quotas pack their actual
  * formats without a maximum-blob stride. Backing outlives clear and every
  * CPU borrow; the Model releases these Objects only after clear completes.
- * There is one backing per Image layer; quotas use each layer's format. */
+ * A layer may span several physical backings; a backing may hold several
+ * layers. No Expert crosses a backing boundary. Quotas use Image formats. */
 int mos_expert_set_backing(struct mos_expert_set *,const struct mos_expert_backing *,mos_u32);
+/* Same layout for admission and binding. Null entries plans bytes only;
+ * otherwise writes views at cursor.view. Backing is caller-owned/fenced. */
+mos_u64 mos_expert_set_pack(const struct mos_expert_set *,struct mos_expert_cursor *,
+ const struct mos_expert_backing *,struct mos_expert_entry *);
 /* Owner snapshots the selected RAM expert IDs from the live route words.
  * Fully validates capacity before allocation. Empty selection is allowed.
  * Caller supplies the ready-word fence and retains its selected source view. */
