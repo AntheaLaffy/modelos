@@ -1,4 +1,14 @@
 use super::*;
+use std::boxed::Box;
+// Exercise the production in-place constructor on owned backing. Returning
+// a debug-build Instance by value makes several request-table stack copies.
+fn load_instance<E: Engine>(image: Image, engine: E, policy: Policy) -> Result<Box<Instance<E>>> {
+    let mut storage = Box::<Instance<E>>::new_uninit();
+    unsafe {
+        Instance::load_into(storage.as_mut_ptr(), image, engine, policy)?;
+        Ok(storage.assume_init())
+    }
+}
 struct Cpu {
     fail: bool,
     copies: [u32; 4],
@@ -45,7 +55,7 @@ impl Engine for Cpu {
         Ok(())
     }
 }
-fn instance(policy: Policy, batch: usize) -> Instance<Cpu> {
+fn instance(policy: Policy, batch: usize) -> Box<Instance<Cpu>> {
     let id = Identity {
         weights: [1; 32],
         code: [2; 32],
@@ -71,7 +81,7 @@ fn instance(policy: Policy, batch: usize) -> Instance<Cpu> {
         },
     );
     image.validate(id).unwrap();
-    Instance::load(
+    load_instance(
         image,
         Cpu {
             fail: false,
@@ -185,7 +195,7 @@ fn prefill_chunks_yield_to_admitted_decode_deadlines() {
     assert_eq!(c.accounting().steps, 6);
 }
 
-fn prefix_instance() -> Instance<Cpu> {
+fn prefix_instance() -> Box<Instance<Cpu>> {
     let mut c = instance(Policy::Deadline, 1);
     c.image.bounds.max_prompt = 128;
     c.image.bounds.max_sequence = 256;
@@ -364,11 +374,11 @@ impl Engine for Delayed {
         Ok(())
     }
 }
-fn delayed() -> Instance<Delayed> {
+fn delayed() -> Box<Instance<Delayed>> {
     let base = instance(Policy::Deadline, 2);
     let mut image = Image::candidate(base.image.identity, base.image.bounds);
     image.validate(base.image.identity).unwrap();
-    Instance::load(
+    load_instance(
         image,
         Delayed {
             cpu: Cpu {

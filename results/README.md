@@ -1452,3 +1452,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261109-source-window-draft-frames`: unit107pass;9source transactions/23publications/2793088frame bytes. Window8/1/6QMDs2093/1948/2077; MTPprompt8/1/6QMDs37/23/33; MTPdraft1/4/6QMDs280/288/292. [Raw](/workspaces/perfaudit/mtp-capture-frames/input/image.json). Input recovery only, no GPU replay/speed result.
 
 - `perfaudit-20261109-mtp-program-inputs-host`: unit107, actual port/residual binding and canonical consumer pass;26banks/105entries/54525952B,0observed byte differences. [Raw](/workspaces/perfaudit/mtp-program-inputs/end.json). No GPU/512row claim; capacity128 work now takes priority.
+
+- `perfaudit-20261109-capacity128-host-stack-attempt`: first unit stops on debug fixture Instance stack copies at128requests. [Raw](/workspaces/perfaudit/unit-capacity128.log). Fixtures now use the runtime in-place constructor on owned backing; build/GPU not started.

@@ -179,7 +179,10 @@ static int reserve_both(struct engine_instance *c,const struct mos_work *w,const
     int rc=source_reserve_budget(&c->model,w,prompt,budget);if(rc)return rc;
     if(!source_uses_captured_kv(&c->model)||w->handle.slot>=mos_gpu_request_capacity())return 0;
     rc=mos_gpu_reserve(w,prompt);
-    if(!rc)rc=mos_gpu_bind_slots(w,c->model.slot[w->handle.slot],c->model.credits[w->handle.slot]);
+    if(!rc) {
+        rc=mos_gpu_bind_slots(w,c->model.slot[w->handle.slot],c->model.credits[w->handle.slot]);
+        if(rc){int release=mos_gpu_release(w);if(release)return release;}
+    }
     if(rc){int release=source_release(&c->model,w);return release?release:rc;}
     return 0;
 }
