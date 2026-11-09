@@ -196,6 +196,16 @@ class CheckpointBackend(Backend):
         self.stage=None
 
 
+def block_reads():
+    """Linux block counters count sectors in512-byte units, independent of LBA size."""
+    devices={};errors=[]
+    for device in Path('/sys/class/block').iterdir():
+        if (device/'partition').exists():continue
+        try:devices[device.name]=int((device/'stat').read_text().split()[2])*512
+        except (OSError,ValueError,IndexError) as error:errors.append(dict(device=device.name,error=repr(error)))
+    return dict(bytes_read=devices,errors=errors,boundary='Guest block-device counters; excludes9p workspace reads; includes all activity on each reported device')
+
+
 def servers(job):
     from serve.eval.process import own_descendants
     from serve.eval.result import save
@@ -218,6 +228,7 @@ def servers(job):
                     with (root/'idle-cost.jsonl').open('a') as journal:journal.write(json.dumps(parked)+'\n')
                     save(root/'idle-cost.json',parked)
                     active.start();result=dict(parked_target=parked)
+                elif self.path=='/counters':result=block_reads()
                 elif self.path=='/activate':
                     active.stop();stopped=time.monotonic_ns()
                     target.activate(level);awake=time.monotonic_ns()
@@ -266,12 +277,14 @@ def run(job,cfg,activation):
         active_reply=request(active_base,'/v1/chat/completions',dict(model=active['served_model'],messages=[dict(role='user',content=active_case['text'])],temperature=0,max_tokens=1,stream=False,reasoning_effort='none',chat_template_kwargs=dict(enable_thinking=False)),active.get('headers'))
         active_count=active_reply.get('usage',{}).get('completion_tokens')
         cold=[evict(path) for path in target.get('cold_files',[])] if mode.get('level')==2 or target['engine']!='vllm' else []
+        before_io=control(controller,'/counters')
         first=[];begin=time.monotonic_ns();phases=control(controller,'/activate');ready=time.monotonic_ns()
         measured,ids=measure(target_base,[case],128,1,job/'lifecycle/harness.jsonl',f'activation-{index}',backend=backend,model_name=target.get('served_model','perf'),cache_policy='preflushed',on_first_token=first.append)
+        after_io=control(controller,'/counters')
         actual=ids[0];expected=case['output_ids']
         mismatch=abs(len(actual)-len(expected))+sum(a!=b for a,b in zip(actual,expected)) if actual is not None else None
         row=dict(sample=index,activation_to_first_ns=first[0]-begin if first else None,control_to_ready_ns=ready-begin,completed=measured['protocol_completed'],active_completed_tokens=active_count,
-            token_mismatches=mismatch,token_mismatch_rate=mismatch/max(len(actual),len(expected)) if mismatch is not None else None,text_mismatch=measured['output_texts'][0]!=case['output_text'],output_ids=actual,output_text=measured['output_texts'][0],cold_files=cold,**phases)
+            token_mismatches=mismatch,token_mismatch_rate=mismatch/max(len(actual),len(expected)) if mismatch is not None else None,text_mismatch=measured['output_texts'][0]!=case['output_text'],output_ids=actual,output_text=measured['output_texts'][0],cold_files=cold,block_reads_before=before_io,block_reads_after=after_io,block_read_bytes={name:value-before_io['bytes_read'][name] for name,value in after_io['bytes_read'].items() if name in before_io['bytes_read']},**phases)
         rows.append(row);save(job/'lifecycle/activation.json',dict(samples=rows))
         if not measured['protocol_completed']:raise RuntimeError('Incomplete lifecycle output count')
         if index+1<len(references):control(controller,'/park')
