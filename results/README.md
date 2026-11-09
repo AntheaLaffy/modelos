@@ -1650,3 +1650,25 @@ all raw measurements, including earlier failed attempts.
 - Azure-conv guest_host_cpu_seconds_per_1000_output_tokens=0.7674522435181937: one complete256Request frozen trace, shared-host diagnostic; raw /workspaces/modelos/jobs/perfaudit-azure-conv-20261109-r3/replay-0-0.json.
 
 - Partial-large-batch pair r1: before1/build0/after1/host0;127row full forward composition passes, but both GPU clients reject missing replay token-length metadata before dispatch.0of635Requests executed each side, no performance pair. Raw /workspaces/perfaudit/partial-large-batch-pair-r1-end.json. Corrected identical input retry reuses retained before kernel/raw Image and current kernel.
+
+- Partial native large-batch tiled pair:635/635Requests,81280outputs each side. Median wave completion914.233684→746.02342ms (-18.399044680134548%), before range912.013841–1122.600215, after743.956923–1003.858905ms; ranges overlap, initial preparation retained. Decode device3862946240→3035337632ns for795decodeSteps each; includes fences/copies, not pure kernel time. Stream mismatch66.2992125984252%→63.62204724409449% report-only. Raw /workspaces/perfaudit/partial-large-batch-pair-r2-summary.json and both r2jobs.
+
+- Partial native127 before wave0: completion1122.600215ms, TTFTP50224.551559ms, TPOTP506.726000409448819ms;127streams complete,128outputs each, autoGPUroute/shared-host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-partial-large-batch-before-20261109-r2/requests-observed.jsonl.
+
+- Partial native127 before wave1: completion914.233684ms, TTFTP50112.319352ms, TPOTP505.968495409448819ms;127streams complete,128outputs each, autoGPUroute/shared-host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-partial-large-batch-before-20261109-r2/requests-observed.jsonl.
+
+- Partial native127 before wave2: completion912.013841ms, TTFTP50111.863109ms, TPOTP505.9569222598425196ms;127streams complete,128outputs each, autoGPUroute/shared-host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-partial-large-batch-before-20261109-r2/requests-observed.jsonl.
+
+- Partial native127 before wave3: completion912.592556ms, TTFTP50111.940082ms, TPOTP505.960940023622047ms;127streams complete,128outputs each, autoGPUroute/shared-host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-partial-large-batch-before-20261109-r2/requests-observed.jsonl.
+
+- Partial native127 before wave4: completion914.913897ms, TTFTP50112.320751ms, TPOTP505.974338472440945ms;127streams complete,128outputs each, autoGPUroute/shared-host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-partial-large-batch-before-20261109-r2/requests-observed.jsonl.
+
+- Partial native127 after wave0: completion1003.858905ms, TTFTP50279.025917ms, TPOTP505.358146811023622ms;127streams complete,128outputs each, autoGPUroute/shared-host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-partial-large-batch-after-20261109-r2/requests-observed.jsonl.
+
+- Partial native127 after wave1: completion746.132036ms, TTFTP50112.510112ms, TPOTP504.644367755905511ms;127streams complete,128outputs each, autoGPUroute/shared-host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-partial-large-batch-after-20261109-r2/requests-observed.jsonl.
+
+- Partial native127 after wave2: completion745.288332ms, TTFTP50112.298036ms, TPOTP504.641433228346457ms;127streams complete,128outputs each, autoGPUroute/shared-host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-partial-large-batch-after-20261109-r2/requests-observed.jsonl.
+
+- Partial native127 after wave3: completion743.956923ms, TTFTP50112.101237ms, TPOTP504.63138046456693ms;127streams complete,128outputs each, autoGPUroute/shared-host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-partial-large-batch-after-20261109-r2/requests-observed.jsonl.
+
+- Partial native127 after wave4: completion746.02342ms, TTFTP50112.463417ms, TPOTP504.643158921259843ms;127streams complete,128outputs each, autoGPUroute/shared-host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-partial-large-batch-after-20261109-r2/requests-observed.jsonl.
