@@ -103,3 +103,5 @@ the observed non-complement Strata RSS is about2.25GiB, plus the existing
 half-GiB margin, rounded up. This is correction of an observed admission
 failure, with the same models and public engine interface; no parameter sweep.
 Raw source: `/workspaces/modelos/jobs/uefi-lifecycle-vllm-level1-gpu-r2/`.
+
+The current mixed-engine sleep-1 case completes five activations with actual Flash-Next requests before each trigger: 1738.516, 1408.148, 1594.362, 1462.832, 1495.117 ms (median 1495.117 ms), with zero token-ID/text differences. This interval includes stopping the Strata process; vLLM wake itself takes47.110 to60.003 ms. The five parked RSS sums are retained in the Q3 table (shared mappings counted conservatively); NVML reports1,000,341,504 bytes and one compute context in each sample. Only one parked model was observed, so this is not a maximum-capacity result or simultaneous-serving SLO. The subsequent native first-object-map-22 suite failure is separate. Source: `/workspaces/modelos/jobs/uefi-lifecycle-vllm-level1-gpu-r3/client-done.json`.

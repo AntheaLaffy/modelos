@@ -86,7 +86,7 @@ class Backend:
 
     def resources(self):
         pids=[];pending=[self.child.pid] if self.child is not None else []
-        rss=0;errors=[]
+        rss=0;threads={};errors=[]
         while pending:
             pid=pending.pop()
             if pid in pids:continue
@@ -94,6 +94,7 @@ class Backend:
             try:
                 status=Path(f'/proc/{pid}/status').read_text().splitlines()
                 rss+=int(next(x for x in status if x.startswith('VmRSS:')).split()[1])*1024
+                threads[str(pid)]=int(next(x for x in status if x.startswith('Threads:')).split()[1])
                 children=set()
                 for task in Path(f'/proc/{pid}/task').iterdir():children.update(map(int,(task/'children').read_text().split()))
                 pending.extend(children)
@@ -109,7 +110,7 @@ class Backend:
                 vram=sum(values) if all(value is not None for value in values) else None
             finally:pynvml.nvmlShutdown()
         except Exception as error:errors.append(repr(error))
-        return dict(pids=pids,rss_bytes=rss,vram_bytes=vram,cuda_contexts=contexts,errors=errors,
+        return dict(pids=pids,threads=threads,thread_count=sum(threads.values()),rss_bytes=rss,vram_bytes=vram,cuda_contexts=contexts,errors=errors,
             boundary='One parked process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity')
 
 

@@ -790,16 +790,221 @@
         }
       ],
       "boundary": "One parked target tree RSS includes shared mappings conservatively. Raw NVML reports one compute context; aggregate fieldNone is an adapter constant error retained as observed, fixed for future runs. Guest OOM, not container/host OOM. This is one failed automatic-cache configuration, not a general capacity bound."
+    },
+    {
+      "id": "uefi-vllm-sleep1-flash-companion-r3",
+      "system": "vLLM0.32.0 plus Strata0.1.45.3",
+      "model": "Qwen3-0.6B plus Qwen3.8-Flash-Next IQ3_S",
+      "metric": "activation_to_first_token",
+      "status": "diagnostic",
+      "samples": [
+        {
+          "sample": 0,
+          "activation_to_first_ns": 1738515791,
+          "control_to_ready_ns": 1654954043,
+          "completed": true,
+          "active_completed_tokens": 1,
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "cold_files": [],
+          "park_active_ns": 1593353315,
+          "activate_target_ns": 60003225
+        },
+        {
+          "sample": 1,
+          "activation_to_first_ns": 1408148153,
+          "control_to_ready_ns": 1359553764,
+          "completed": true,
+          "active_completed_tokens": 1,
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "output_ids": [
+            576
+          ],
+          "output_text": " The",
+          "cold_files": [],
+          "park_active_ns": 1307112207,
+          "activate_target_ns": 50990961
+        },
+        {
+          "sample": 2,
+          "activation_to_first_ns": 1594362126,
+          "control_to_ready_ns": 1544623135,
+          "completed": true,
+          "active_completed_tokens": 1,
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "output_ids": [
+            1115
+          ],
+          "output_text": " <<",
+          "cold_files": [],
+          "park_active_ns": 1490270759,
+          "activate_target_ns": 52682896
+        },
+        {
+          "sample": 3,
+          "activation_to_first_ns": 1462831705,
+          "control_to_ready_ns": 1408382715,
+          "completed": true,
+          "active_completed_tokens": 1,
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "output_ids": [
+            847
+          ],
+          "output_text": " my",
+          "cold_files": [],
+          "park_active_ns": 1348408348,
+          "activate_target_ns": 55713365
+        },
+        {
+          "sample": 4,
+          "activation_to_first_ns": 1495116968,
+          "control_to_ready_ns": 1452547523,
+          "completed": true,
+          "active_completed_tokens": 1,
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "output_ids": [
+            2327
+          ],
+          "output_text": "init",
+          "cold_files": [],
+          "park_active_ns": 1404268213,
+          "activate_target_ns": 47109820
+        }
+      ],
+      "idle_cost_samples": [
+        {
+          "pids": [
+            254,
+            318,
+            317
+          ],
+          "rss_bytes": 7713452032,
+          "vram_bytes": 1000341504,
+          "cuda_contexts": [
+            {
+              "pid": 318,
+              "used_bytes": 1000341504
+            }
+          ],
+          "errors": [],
+          "boundary": "One parked process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+        },
+        {
+          "pids": [
+            254,
+            318,
+            317
+          ],
+          "rss_bytes": 6514278400,
+          "vram_bytes": 1000341504,
+          "cuda_contexts": [
+            {
+              "pid": 318,
+              "used_bytes": 1000341504
+            }
+          ],
+          "errors": [],
+          "boundary": "One parked process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+        },
+        {
+          "pids": [
+            254,
+            318,
+            317
+          ],
+          "rss_bytes": 6514991104,
+          "vram_bytes": 1000341504,
+          "cuda_contexts": [
+            {
+              "pid": 318,
+              "used_bytes": 1000341504
+            }
+          ],
+          "errors": [],
+          "boundary": "One parked process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+        },
+        {
+          "pids": [
+            254,
+            318,
+            317
+          ],
+          "rss_bytes": 6516125696,
+          "vram_bytes": 1000341504,
+          "cuda_contexts": [
+            {
+              "pid": 318,
+              "used_bytes": 1000341504
+            }
+          ],
+          "errors": [],
+          "boundary": "One parked process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+        },
+        {
+          "pids": [
+            254,
+            318,
+            317
+          ],
+          "rss_bytes": 6515572736,
+          "vram_bytes": 1000341504,
+          "cuda_contexts": [
+            {
+              "pid": 318,
+              "used_bytes": 1000341504
+            }
+          ],
+          "errors": [],
+          "boundary": "One parked process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+        }
+      ],
+      "required_samples": 5,
+      "median_ms": 1495.116968,
+      "min_ms": 1408.148153,
+      "max_ms": 1738.515791,
+      "observed_parked_models": 1,
+      "capacity_bound": null,
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/uefi-lifecycle-vllm-level1-gpu-r3/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/uefi-lifecycle-vllm-level1-gpu-r3/lifecycle/idle-cost.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/uefi-lifecycle-vllm-level1-gpu-r3/done.json"
+        }
+      ],
+      "suite_result": {
+        "cpu_pass": true,
+        "modelos_pass": false,
+        "error": "First native object mapping returns-22 after VA reservation; source_load line1031",
+        "cuda_health_pass": true,
+        "vendor": "0x10de"
+      },
+      "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. Flash A completes a production chat request before trigger; A process termination plus target wake/reload/fresh start to B first observed token. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation. All five completed, token-ID/text mismatch0. Guest32GiB, public Strata resident headroom3GiB. One parked model observed; no simultaneous-serving SLO or maximum-capacity claim. Subsequent native suite failure does not erase these completed baseline requests."
     }
   ],
   "plan_complete": false,
   "pending": [
-    "Canonical20sample activation per model/tier via same upstream client over tap/vhost TCP",
+    "Five-to-ten-sample activation per model/tier via same upstream client over tap/vhost TCP",
     "One parked model RSS/VRAM/context measurement and observed capacity",
     "SGLang and CRIU cold start5fresh guests; QEMU-inclusive and QEMU-subtracted",
     "Qwen3.8-Flash-Next IQ3_S: real Strata fresh process and CRIU restore beside Qwen3-0.6B; no model stand-in",
-    "Qwen3-0.6B vLLM0.32 sleep1 RAM/sleep2 NVMe, fresh SGLang and CUDA/CRIU, paired with actual Flash-Next",
-    "Corrected mixed-engine lifecycle adapter; obsolete small-model producer removed"
+    "Qwen3-0.6B vLLM0.32 sleep1 RAM/sleep2 NVMe, fresh SGLang and CUDA/CRIU, paired with actual Flash-Next"
   ],
   "models": [
     "Qwen3-0.6B",
