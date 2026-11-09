@@ -103,6 +103,13 @@ def main():
             check=True,
         )
         subprocess.run([str(block_test)], check=True)
+        nvme_test = output / "nvme-queue"
+        subprocess.run([
+            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            "-fsanitize=address,undefined", str(ROOT / "tests/nvme-queue.c"),
+            "-o", str(nvme_test),
+        ], check=True)
+        subprocess.run([str(nvme_test)], check=True)
         build(output / "client")
         subprocess.run(
             [

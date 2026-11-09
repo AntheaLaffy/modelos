@@ -76,7 +76,7 @@ pub unsafe extern "C" fn mos_strata_object_read_post(
     _: u64,
     bytes: u32,
 ) -> i32 {
-    assert!((*addr_of_mut!(FLIGHT)).is_none());
+    if (*addr_of_mut!(FLIGHT)).is_some() { return -16; }
     (*addr_of_mut!(READS))[READ_COUNT] = (source, bytes);
     READ_COUNT += 1;
     *addr_of_mut!(FLIGHT) = Some((cookie, bytes));

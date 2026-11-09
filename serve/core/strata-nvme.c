@@ -101,7 +101,7 @@ static int nv_admin(struct mos_nvme_command *c)
  while(!(rc=nv_poll(0))){if(role_tsc()-begin>nvme.timeout)return -5;role_pause();}
  return rc<0?rc:0;
 }
-static int role_nvme_post(struct mos_strata_disk *d,u64 cookie,u64 source,void *destination,unsigned bytes)
+static int role_nvme_post(u64 cookie,u64 source,void *destination,unsigned bytes)
 {
  if(!role_ram_contains(role_pa(destination),bytes))return -22;
  struct mos_nvme_queue *q=&nvme.q[1];

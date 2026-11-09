@@ -108,7 +108,7 @@ int mos_strata_disk_post(struct mos_strata_disk *d,u64 cookie,u64 sector,void *d
 {
  if(d!=&role_disk||!d->open||!cookie||!bytes||bytes>d->read_limit||(bytes&511)||!destination||
     (role_pa(destination)&511)||sector>d->capacity||(bytes>>9)>d->capacity-sector)return -22;
- if(d->nvme)return role_nvme_post(d,cookie,sector*512,destination,bytes);
+ if(d->nvme)return role_nvme_post(cookie,sector*512,destination,bytes);
  if(d->busy)return -16;
  struct role_desc *desc=(void *)role_disk_ring;
  volatile u16 *avail=(void *)(role_disk_ring+d->size*16);
@@ -158,7 +158,7 @@ int mos_strata_object_read_post(struct mos_strata_disk *d,u64 cookie,u64 source,
  if(d!=&role_disk||!d->open)return -22;
  if(!cookie||!bytes||d->capacity>~0UL/512||!role_ram_contains(destination,bytes)||source>d->capacity*512||
     bytes>d->capacity*512-source)return -22;
- if(d->nvme)return role_nvme_post(d,cookie,source,role_va(destination),bytes);
+ if(d->nvme)return role_nvme_post(cookie,source,role_va(destination),bytes);
  if(d->busy)return -16;
  u32 shift=source&511;bool copy=shift||(bytes&511)||(destination&511);
  u32 dma_bytes=copy?(shift+bytes+511)&~511U:bytes;
