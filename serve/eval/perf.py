@@ -66,8 +66,13 @@ def execute(job, inputs):
         if mount:mount.mkdir(parents=True,exist_ok=True)
         data_mounts=config.get("data_disks",[])
         for disk in data_mounts:Path(disk["mount"]).mkdir(parents=True,exist_ok=True)
+        read_roots=config.get("read_roots",[])
+        if read_roots:
+            # Include declared auxiliary inputs (stdio, scripts, corpora), not
+            # just large model/runtime roots. Preserve the same guest paths.
+            read_roots=[*read_roots,*(item["path"] for item in config.get("artifacts",[]))]
         prepare(job,disk_mount=mount,data_mounts=data_mounts,
-            read_roots=config.get("read_roots",[]),
+            read_roots=read_roots,
             switch_root=any(model.get("checkpoint") for model in mode.get("models",[])))
         save(job / "perf-prepared.json", dict(payload=payload(job),
             local_read_inputs=json.loads((job/"local-read-inputs.json").read_text())["roots"]))

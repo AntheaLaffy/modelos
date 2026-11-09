@@ -531,3 +531,20 @@ Cold file observations now stream to a per-sample JSONL receipt, preserving
 every row without accumulating them in RAM through later guests. Disk mount
 points are created in the local export before boot. Both failures are retained
 in Q3; only the affected cold jobs will be retried.
+
+The corrected SGLang NVMe cold job completed five fresh guests. QEMU-to-first
+HTTP token times (s):69.280691577,65.693868106,64.045913197,68.143069749,
+64.889399731; median65.693868106. Resume-to-first times (s):54.282977319,
+54.586533237,53.138912600,56.249190014,54.128423191;
+median54.282977319. All five outputs are `0`, with zero ID/text mismatches.
+Each guest observed360,411 files and zero resident pages after eviction;
+all per-file records remain in each `cold-files.jsonl`. The process-tree peak
+was36,096,106,496B under its36,507,222,016B budget. Source:
+`/workspaces/modelos/jobs/uefi-cold-sglang-nvme-gpu-r2/cold-start.json`.
+No extension of that five-guest case is planned.
+
+CRIU retry r2 mounted its disks, then lacked the declared stdio input in the
+partial local namespace. It produced no timing observation. Local preparation
+now includes all declared auxiliary artifacts along with configured read roots,
+and avoids copying a nested input a second time. The failed receipt remains at
+`/workspaces/modelos/jobs/uefi-cold-criu-nvme-gpu-r2/done.json`.

@@ -36,6 +36,11 @@ def prepare(job, *, disk_mount=None, switch_root=False, data_mounts=(), read_roo
     import json
     source=Path(__file__).resolve().parents[2]
     originals=[paths["stock_root"],*([source,*map(Path,read_roots)] if read_roots else [])]
+    originals=list(dict.fromkeys(p.resolve() for p in originals))
+    originals=[p for p in originals if not any(p!=other and p.is_relative_to(other) for other in originals)]
+    # The root remains the first entry consumed by the init construction.
+    originals.remove(paths["stock_root"].resolve())
+    originals.insert(0,paths["stock_root"].resolve())
     copies=[dict(source=str(p.resolve()),local=str(local_timing_copy(p))) for p in dict.fromkeys(originals)]
     workspace=(paths["local_timing"]/"inputs"/paths["workspace"].relative_to("/")
                if read_roots else paths["workspace"])
