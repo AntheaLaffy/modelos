@@ -976,9 +976,10 @@ static void prefix_aligned_blocks(void) {
     for(u32 p=0;p<1024;p++)assert(model->slot[0][p]==model->slot[1][p]);
     for(u32 p=1024;p<1152;p++)assert(model->slot[0][p]!=model->slot[1][p]);
     assert(model->reserved_slots==1152+128); /* One shared immutable1024-token prefix. */
-    assert(!source_release(model,&a) && !source_prefix(model,3,&cache));
-    assert(model->reserved_slots==1152);
-    assert(!source_release(model,&b) && !model->reserved_slots);
+    assert(!source_release(model,&a) && model->reserved_slots==1152);
+    assert(!source_release(model,&b) && model->reserved_slots==1024);
+    model->retained=true;
+    assert(!source_prefix(model,3,&cache) && !model->reserved_slots);
     for(u32 p=0;p<SOURCE_REQUESTS;p++)assert(!model->request_data[p].allocated);
     printf("PREFIX1024_HOST_PASS shared_tokens=1024 private_suffix=128 copies=0 no_gpu_math=1\n");
     free(model);
