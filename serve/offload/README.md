@@ -148,3 +148,30 @@ resident because replay/resume still reads it. The source-pack GPU gate checks
 park/restore/release ordering and the exact RAM delta independently of tokens.
 This Image lifetime is groundwork for model activation; it does not by itself
 qualify a second model or full IQ3S forward.
+
+## Prompt and speculative window staging
+
+`sequence.h` ports Strata's prompt-tail and greedy-window rules as spans for
+one Step engine. Conditioning consumes all prompt tokens except the last in
+Image-sized chunks. The last token becomes row0 of the first verification
+window. A window consumes the last emitted token plus MTP drafts; the first
+mismatch ends the accepted prefix, and the target model still emits its next
+token. Request output and context budgets bound commit and emission.
+
+`mos_strata_instance_start` borrows the Request's immutable token span through
+retirement, using its Image capacity instead of a fixed8-token copy. A
+`step.verify` descriptor selects its prefix only after the actual forward
+MODEL/CPU fences and before the commit publication. Prompt chunks commit all
+rows. PLE staging uses bounded scratch gathers, while only committed rows
+advance the live token history. The host Instance test exercises12rows with
+an early rejection and confirms only2rows commit; this is protocol evidence,
+not GPU arithmetic or a throughput result.
+
+The canonical production row object also includes `mos_mtp_stage` and
+`mos_mtp_prompt_stage`. Their record construction comes directly from the
+pinned Strata `MtpDrafter` source. `mos_mtp_inputs` names actual mapped views,
+byte extents, heads, context and row capacity. Catch-up stages only the accepted
+prefix, then the draft chain's cell positions. It performs no GPU arithmetic
+and supplies no synthetic completion. The native draft graph and residual/KV
+bindings must be supplied by the Model's owned Image before this becomes an
+end-to-end MTP path; the current host receipts do not qualify that path.
