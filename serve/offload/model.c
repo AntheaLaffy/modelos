@@ -59,6 +59,7 @@ struct joint_owner {
  u64 times[MOS_PROFILE_WORDS],step_begin,phase_at,step_source_bytes;u32 phase_kind,step_kind;
  u64 arena_used,qb,command_bytes,init_command_bytes,release_offset,copy_release_offset,counter_offset;
  u64 channel_lease,window_lease,context_epoch;
+ struct joint_object qmds;u64 qmd_copy_offset,qmd_copy_ticket;
  u64 tensor_command_offset,tensor_alias,tensor_alias_span,tensor_alias_lease,tensor_ticket,tensor_dma_ticket;
  u32 tensor_bank,tensor_phase;
  u64 reset_copies_offset,reset_command_offset,reset_copies;size_t reset_words;
@@ -523,7 +524,7 @@ static int joint_frame_prepare(struct joint_owner *o) {
  const struct mos_strata_graph_fence *fences=window?strata_graph_prefill_fences:strata_graph_decode_fences;
  u32 count=window?ARRAY_SIZE(strata_graph_prefill_counters):ARRAY_SIZE(strata_graph_decode_counters);
  u64 signal=o->frame.va+o->release_offset;u8 *cpu=o->frame.cpu,*release=cpu+o->release_offset;
- struct mos_strata_frame_target target={.qmds=cpu,.commands=cpu+o->qb+4096,.releases=release+16,.qmd_va=o->frame.va,.command_va=o->frame.va+o->qb+4096,.release_va=signal+16,
+ struct mos_strata_frame_target target={.qmds=cpu,.commands=cpu+o->qb+4096,.releases=release+16,.qmd_va=o->qmds.va,.command_va=o->frame.va+o->qb+4096,.release_va=signal+16,
   .qmd_bytes=o->qb,.command_bytes=o->command_bytes-4096,.release_bytes=ARRAY_SIZE(o->submissions)*16,.channel=&o->channel,.submissions=o->submissions,.capacity=ARRAY_SIZE(o->submissions)};
  struct mos_strata_counter_binding counters[MOS_STRATA_GRAPH_COUNTERS_MAX];
  for(u32 n=0;n<count;n++) {
@@ -564,11 +565,19 @@ static int joint_step_start(struct joint_owner *o,const int *tokens,u32 rows,u32
   o->command_bytes,(u8 *)o->frame.cpu+o->qb,words);if(rc)return rc;
  o->step_position=position;
  for(u32 n=0;n<rows;n++)o->instance.binding.io.output[n]=-1;
- o->step_phase=3;return 0;
+ o->step_phase=1;return 0;
 }
 static int joint_step_poll(struct joint_owner *o) {
  int rc;
  switch(o->step_phase) {
+ case 1:
+  o->qmd_copy_ticket=0;
+  rc=mos_native_post(&o->channel,o->frame.va+o->qmd_copy_offset,17,(u32 *)((u8 *)o->frame.cpu+o->release_offset+o->copy_release_offset),1,&o->qmd_copy_ticket);
+  if((rc==-EBUSY||rc==-EAGAIN)&&!o->qmd_copy_ticket)return 0;
+  if(rc)return rc;o->step_phase=2;return 0;
+ case 2:
+  rc=mos_native_poll(&o->channel,o->qmd_copy_ticket);if(rc!=1)return rc;
+  o->qmd_copy_ticket=0;o->step_phase=3;return 0;
  case 3: {
   struct mos_strata_instance_step step={.submissions=o->submissions,.count=o->step_publications,
    .fences=o->fences,.fence_count=o->step_fences,.verify=o->step_verify};
@@ -726,7 +735,8 @@ static int joint_bind_poll(struct joint_owner *o) {
             DIV_ROUND_UP_ULL(ALIGN(strata_graph_context.valid_bytes,2ULL<<20),joint_zero_chunk_bytes());
  o->init_command_bytes=ALIGN(copies*17*sizeof(u32),4096);
  o->tensor_command_offset=o->qb+o->command_bytes+o->init_command_bytes;
- o->reset_copies_offset=o->tensor_command_offset+ALIGN((u64)(data->source->count+o->programs.source->count)*expert_copy_stride(),4096);
+ o->qmd_copy_offset=o->tensor_command_offset+(u64)(data->source->count+o->programs.source->count)*expert_copy_stride();
+ o->reset_copies_offset=o->qmd_copy_offset+ALIGN(expert_copy_stride(),4096);
  for(u32 n=0;n<data->source->count;n++)if(joint_device_bank(o,n)) {
   const struct mos_data_bank *bank=data->source->banks+n;
   for(u32 k=bank->first;k<bank->first+bank->count;k++)if(data->source->spans[k].kind==MOS_DATA_ZERO)
@@ -738,6 +748,14 @@ static int joint_bind_poll(struct joint_owner *o) {
  o->counter_offset=o->copy_release_offset+16;
  u64 releases=ALIGN(o->counter_offset+ARRAY_SIZE(o->fences)*16,4096);
  JOINT_CHECK(joint_object_new(&o->frame,0,o->release_offset+releases,4096));
+ /* SKED chases every QMD pointer, so QMDs live in VRAM as in the source
+  * engine; commands and fences stay in RAM. One CE copy per Step publishes
+  * the descriptors prepared in the RAM frame. */
+ JOINT_CHECK(joint_object_new(&o->qmds,1,o->qb,4096));
+ {
+  struct mos_native_dma copy={o->frame.va,o->qmds.va,o->frame.va+o->release_offset+o->copy_release_offset,o->qb,1};
+  JOINT_CHECK(mos_native_dma_pushbuffer(&copy,(u32 *)((u8 *)o->frame.cpu+o->qmd_copy_offset)));
+ }
   o->load_phase=4;return 0;
  }
  case 4:
@@ -921,6 +939,7 @@ static int joint_close_poll(struct joint_owner *o) {
   rc=mos_role_gpu_poll(o->frame.map);if(!rc)return 0;
   if(rc!=1)break;o->frame.map=0;o->close_phase=10;return 0;
  case 10:
+  rc=joint_object_retire(&o->qmds);if(rc)break;
   rc=joint_object_retire(&o->frame);if(rc)break;
   o->close_phase=11;return 0;
  case 11:
