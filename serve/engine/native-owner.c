@@ -867,6 +867,7 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
         model->image.bytes,SOURCE_SCRATCH_BYTES,64ULL<<20,
     };
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_va_add(&total,objects[i]);if(rc)return rc;}
+    rc=source_va_add(&total,model->image.bytes);if(rc)return rc;
     if(!source_uses_captured_kv(model)) {
         rc=source_va_add(&total,(u64)28*2*SOURCE_KV_SLOTS*2048);if(rc)return rc;
     }
@@ -1072,16 +1073,15 @@ static int source_load(struct source_instance *model,const struct source_image *
     rc=source_alloc(model,&model->weights,0,0,weight_bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_alloc(model,&model->metadata,0,0,(u64)SOURCE_ROWS*(SOURCE_SEQUENCE*8+128)+65536);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_alloc(model,&model->move_guard,0,0,5*4096);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    /* Reuse this retired temporary VA for the live KV/scratch below. The PTE
-     * writer retains empty private tables; monotonically burning new VAs can
-     * otherwise consume its bounded directory despite little live storage. */
-    u64 temporary=ALIGN(model->next_va,2ULL<<20);
+    /* The PTE writer retains this mapping's small-page tables after unmap. Keep
+     * it above every live object: a live object sharing those 2 MiB slots would
+     * fall back to 4 KiB pages for its whole extent. */
+    u64 temporary=(model->move_va-model->image.bytes)&~((2ULL<<20)-1);
     rc=source_map(model,&model->image,temporary);if(rc)return source_activation_error("source_load",__LINE__,rc);
     pr_info("M6_NATIVE_MODEL_UPLOAD bytes=%llu source=%llx destination=%llx owned_bytes=%llu\n",weight_bytes,temporary+header->weights_offset,model->weights.va,model->weights.bytes);
     rc=source_copy_sync(model,temporary+header->weights_offset,model->weights.va,weight_bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=mos_role_gpu_unmap(model->image.map);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_wait_map(model->image.map);if(rc)return source_activation_error("source_load",__LINE__,rc);model->image.mapped=false;
-    model->next_va=temporary;
     pr_info("M6_NATIVE_MODEL_UPLOAD_PASS bytes=%llu release=%u\n",weight_bytes,*source_signal(model));
     if(!source_uses_captured_kv(model)) {
         rc=source_alloc(model,&model->kv,1,1,(u64)28*2*SOURCE_KV_SLOTS*2048);if(rc)return source_activation_error("source_load",__LINE__,rc);
