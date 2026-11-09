@@ -87,6 +87,46 @@ class Checkpoint:
         self.stack.close()
 
 
+def input_views(transaction, image, pre):
+    """Resolve observed MTP host ports/residual rows to source-owned views."""
+    if not transaction['kind'].startswith('mtp-'):
+        return None
+    info = transaction['protocol']
+    ports = {}
+    for name, index in (('tokens', 8), ('steps', 9), ('positions', 10), ('row', 11),
+                        ('drafts', 12), ('probabilities', 13), ('force', 14)):
+        address = info[index]
+        if not address:
+            ports[name] = None
+            continue
+        role = max((r for r in image['host_roles'] if r['cpu'] == address
+                    and r['seq'] <= pre.state['seq']), key=lambda r: r['seq'])
+        candidates = [(v['memory'], address-v['cpu']) for k, v in pre.views.items()
+            if 'memory' in v and k in pre.coverage and v['cpu'] <= address
+            and address+role['bytes'] <= v['cpu']+v['bytes']]
+        if not candidates:
+            raise ValueError('Mapped source input has no owned backing: ' + name)
+        memory, offset = candidates[-1]
+        aliases = [m['va']+offset-m['offset'] for m in pre.state['gpu_mappings']
+            if m['memory'] == memory and m['offset'] <= offset
+            and offset+role['bytes'] <= m['offset']+m['bytes']]
+        ports[name] = dict(memory=memory, offset=offset, bytes=role['bytes'],
+                           source_cpu=address, gpu_aliases=aliases)
+    residuals = {}
+    stride = info[19]*info[20]*4
+    for name, index in (('window', 15), ('input', 16), ('source', 17), ('prompt_source', 18)):
+        address = info[index]
+        if not address:
+            residuals[name] = None
+            continue
+        count = (transaction['rows'] if name == 'prompt_source' else info[3])*stride
+        memory, offset = pre.gpu_binding(address, count)
+        residuals[name] = dict(memory=memory, offset=offset, bytes=count, source_va=address)
+    return dict(max_rows=info[3], heads=info[7], context=info[22],
+        max_drafts=info[21], residual_row_bytes=stride, ports=ports, residuals=residuals,
+        coupled=info[23], forcing=info[24], min_probability_bits=info[25])
+
+
 def recover(transaction, image, payload, packets, decoder):
     frames, writes = [], {}
     with Checkpoint(image, transaction['before']) as pre, Checkpoint(image, transaction['after']) as post:
@@ -114,7 +154,7 @@ def recover(transaction, image, payload, packets, decoder):
                         data[lo-offset:hi-offset] = block
                 return bytes(data)
 
-            todo, inline, seen, counters = [], {}, {}, {}
+            todo, inline, seen, counters, programs, constants = [], {}, {}, {}, set(), set()
             for entry in launch['entries']:
                 data = bytes.fromhex(entry['bytes'])
                 todo.extend((value << 8, None) for sub, method, value in packets.method_packets(data) if method == 0x2b4)
@@ -132,6 +172,13 @@ def recover(transaction, image, payload, packets, decoder):
                 if bits(471, 468) != 5:
                     raise ValueError('Publication seq=%d names non-QMDv5 bytes at%x' % (launch['seq'], address))
                 seen[address] = qmd
+                program = (bits(1055, 1024) | bits(1076, 1056) << 32) << 4
+                if program:
+                    programs.add(program)
+                for cb in range(8):
+                    if bits(1856+cb*4, 1856+cb*4):
+                        va = (bits(1375+cb*64, 1344+cb*64) | bits(1394+cb*64, 1376+cb*64) << 32) << 6
+                        constants.add((cb, va, bits(1407+cb*64, 1395+cb*64) << 4))
                 for n, low in enumerate((480, 768, 896)):
                     if bits(288+n*16, 288+n*16):
                         target = bits(low+31, low) | bits(low+56, low+32) << 32
@@ -156,10 +203,13 @@ def recover(transaction, image, payload, packets, decoder):
                 pushes.append(dict(source_offset=offset, bytes=len(data)))
             frames.append(dict(seq=launch['seq'], channel=launch['channel'], work=launch['work'],
                 qmd_offset=qmd_offset, qmd_stride=392, qmds=len(seen), push=pushes,
-                completion=launch.get('completion'), counter_observations=list(counters.values())))
+                completion=launch.get('completion'), counter_observations=list(counters.values()),
+                counter_scope='transaction before/after checkpoints',
+                program_references=sorted(programs),
+                constant_buffers=[dict(slot=cb, va=va, bytes=size) for cb, va, size in sorted(constants)]))
     return dict(name=transaction['name'], kind=transaction['kind'], rows=transaction['rows'],
         protocol=transaction['protocol'], before=transaction['before'], after=transaction['after'],
-        publications=frames)
+        publications=frames, inputs=input_views(transaction, image, pre))
 
 
 def prepare(streams, output):
