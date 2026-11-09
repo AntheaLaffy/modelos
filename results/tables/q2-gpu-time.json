@@ -21988,6 +21988,196 @@
         },
         "boundary": "elapsed counters; emit nested in compose; poll/owner/device overlap; device includes fences and copies; not additive CPU seconds"
       }
+    },
+    {
+      "id": "perfaudit-20261109-output-split-negative",
+      "status": "complete-candidate-dropped",
+      "diagnostic": true,
+      "boundary": "Same127Request five-wave128/128 input;635/635Requests and81280outputs each, all first preparation retained, full ranges overlap. Whole-build shared-host/localNVMe diagnostic; no isolated statistical attribution. Mismatch report-only. Output projection extra split candidate does not pay and is dropped.",
+      "series": {
+        "before": {
+          "waves": [
+            {
+              "arrival_ns": 0,
+              "complete": 127,
+              "completion_ms": 614.483655,
+              "ttft_p50_ms": 125.010488,
+              "tpot_p50_ms": 3.8457423464566927
+            },
+            {
+              "arrival_ns": 3000000000,
+              "complete": 127,
+              "completion_ms": 597.242592,
+              "ttft_p50_ms": 108.238678,
+              "tpot_p50_ms": 3.843814196850394
+            },
+            {
+              "arrival_ns": 6000000000,
+              "complete": 127,
+              "completion_ms": 624.303926,
+              "ttft_p50_ms": 136.183214,
+              "tpot_p50_ms": 3.8381456377952756
+            },
+            {
+              "arrival_ns": 9000000000,
+              "complete": 127,
+              "completion_ms": 598.826509,
+              "ttft_p50_ms": 108.768708,
+              "tpot_p50_ms": 3.851788188976378
+            },
+            {
+              "arrival_ns": 12000000000,
+              "complete": 127,
+              "completion_ms": 622.862069,
+              "ttft_p50_ms": 134.578421,
+              "tpot_p50_ms": 3.8386514015748032
+            }
+          ],
+          "completion_ms": [
+            614.483655,
+            597.242592,
+            624.303926,
+            598.826509,
+            622.862069
+          ],
+          "median_ms": 614.483655,
+          "min_ms": 597.242592,
+          "max_ms": 624.303926,
+          "requests": 635,
+          "complete": 635,
+          "output_tokens": 81280,
+          "mismatch_rate_complete": 0.6330708661417322,
+          "ttft_p50_ms": 108.790891,
+          "ttft_p99_ms": 136.266044,
+          "tpot_p50_ms": 3.8453634251968505,
+          "tpot_p99_ms": 4.49546837007874
+        },
+        "after": {
+          "waves": [
+            {
+              "arrival_ns": 0,
+              "complete": 127,
+              "completion_ms": 597.144033,
+              "ttft_p50_ms": 123.917895,
+              "tpot_p50_ms": 3.716640275590551
+            },
+            {
+              "arrival_ns": 3000000000,
+              "complete": 127,
+              "completion_ms": 580.649154,
+              "ttft_p50_ms": 108.170927,
+              "tpot_p50_ms": 3.7138456141732283
+            },
+            {
+              "arrival_ns": 6000000000,
+              "complete": 127,
+              "completion_ms": 666.865787,
+              "ttft_p50_ms": 136.114134,
+              "tpot_p50_ms": 4.172780196850393
+            },
+            {
+              "arrival_ns": 9000000000,
+              "complete": 127,
+              "completion_ms": 665.165214,
+              "ttft_p50_ms": 135.100138,
+              "tpot_p50_ms": 4.168006944881889
+            },
+            {
+              "arrival_ns": 12000000000,
+              "complete": 127,
+              "completion_ms": 663.643597,
+              "ttft_p50_ms": 135.278445,
+              "tpot_p50_ms": 4.1548063464566924
+            }
+          ],
+          "completion_ms": [
+            597.144033,
+            580.649154,
+            666.865787,
+            665.165214,
+            663.643597
+          ],
+          "median_ms": 663.643597,
+          "min_ms": 580.649154,
+          "max_ms": 666.865787,
+          "requests": 635,
+          "complete": 635,
+          "output_tokens": 81280,
+          "mismatch_rate_complete": 0.6425196850393701,
+          "ttft_p50_ms": 123.976113,
+          "ttft_p99_ms": 136.241242,
+          "tpot_p50_ms": 4.166919724409449,
+          "tpot_p99_ms": 4.778224236220472
+        }
+      },
+      "completion_median_change_percent": 8.000203357728042,
+      "raw_data": [
+        {
+          "location": "/workspaces/perfaudit/output-split-r2-summary.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-output-split-after-20261109-r2"
+        }
+      ],
+      "explanation": "Candidate passes existing output/down scratch budget to output projection cost rule. Completion and TPOT worsen; restore unsplit output budget1 rather than keep an optional slow path. Generic model-independent rule remains. One native192rps SLO result is still required by latest b-now.",
+      "counters": {
+        "wire_version": 9,
+        "scope": "prefill and decode",
+        "engine": {
+          "steps": 670,
+          "step_elapsed_ns": 3118833872,
+          "metadata_ns": null,
+          "compose_ns": null,
+          "emit_ns": null,
+          "submit_ns": 2763403,
+          "poll_ns": null,
+          "move_ns": null,
+          "move_bytes": null,
+          "kernels": null,
+          "dma_bytes": null,
+          "acquires": null,
+          "device_intervals": 670,
+          "device_ns": 3115851168,
+          "invalid_device_intervals": 0,
+          "prefill_device_ns": 585241920,
+          "decode_device_ns": 2530609248,
+          "input_copy_ns": null,
+          "output_copy_ns": null,
+          "index_copy_bytes": null,
+          "reused_input_bytes": null,
+          "copy_ranges": null,
+          "prefill_steps": 20,
+          "decode_steps": 650,
+          "router_wait_ns": null,
+          "expert_input_ns": null,
+          "expert_cpu_ns": null,
+          "ple_ns": null,
+          "commit_ns": null,
+          "policy_ns": null,
+          "prefill_step_ns": null,
+          "decode_step_ns": null
+        },
+        "owner_ns": {
+          "core_poll": 269348844,
+          "core_post": 57338185,
+          "text_poll": 19165872,
+          "network_poll": 1414246881,
+          "send": 146075195,
+          "event": 298579536,
+          "receive": 718303548,
+          "flush": 26835245,
+          "active_loop": 3122066089,
+          "idle_wait": 9757620258
+        },
+        "text_handoff": {
+          "calls": 635,
+          "dispatch_ns": 1784910,
+          "service_ns": 74951946,
+          "return_ns": 1503316,
+          "role_change_ns": 1746921
+        },
+        "boundary": "elapsed counters; emit nested in compose; poll/owner/device overlap; device includes fences and copies; not additive CPU seconds"
+      }
     }
   ],
   "notes": [

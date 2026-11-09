@@ -1792,3 +1792,15 @@ all raw measurements, including earlier failed attempts.
 - Generic shape-cost r3 aggregate: completion median600.61259->614.483655ms (2.3094862197277743%), ranges573.975281..946.956434->597.242592..624.303926 overlap. TTFTP99478.591153->136.266044ms; TPOTP503.6739235118110236->3.8453634251968505ms; mismatch0.6330708661417322 report-only. Same635/81280complete, no isolated attribution. Raw /workspaces/perfaudit/generic-cost-r3-summary.json.
 
 - Output-split r1: build0/host0/GPU1,0Requests. GPU setup rejected19%rootfree under20%rule; coordinator3464b9c7 now sets15%free/85%used. No timings; retain all receipts, retry same Image/input. Raw /workspaces/perfaudit/output-split-r1-end.json.
+
+- Output split candidate wave0: completion597.144033ms, TTFTP50123.917895ms, TPOTP503.716640275590551ms;127complete128/128Requests, initial retained, shared-host/localNVMe. Raw /workspaces/perfaudit/output-split-r2-summary.json.
+
+- Output split candidate wave1: completion580.649154ms, TTFTP50108.170927ms, TPOTP503.7138456141732283ms;127complete128/128Requests, initial retained, shared-host/localNVMe. Raw /workspaces/perfaudit/output-split-r2-summary.json.
+
+- Output split candidate wave2: completion666.865787ms, TTFTP50136.114134ms, TPOTP504.172780196850393ms;127complete128/128Requests, initial retained, shared-host/localNVMe. Raw /workspaces/perfaudit/output-split-r2-summary.json.
+
+- Output split candidate wave3: completion665.165214ms, TTFTP50135.100138ms, TPOTP504.168006944881889ms;127complete128/128Requests, initial retained, shared-host/localNVMe. Raw /workspaces/perfaudit/output-split-r2-summary.json.
+
+- Output split candidate wave4: completion663.643597ms, TTFTP50135.278445ms, TPOTP504.1548063464566924ms;127complete128/128Requests, initial retained, shared-host/localNVMe. Raw /workspaces/perfaudit/output-split-r2-summary.json.
+
+- Output split candidate aggregate: median614.483655->663.643597ms (8.000203357728042%), TPOTP503.8453634251968505->4.166919724409449ms, TTFTP99136.266044->136.241242ms; full ranges overlap,635/81280complete. Mismatch0.6425196850393701report-only. Candidate dropped. Raw /workspaces/perfaudit/output-split-r2-summary.json.

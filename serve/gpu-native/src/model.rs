@@ -820,9 +820,7 @@ impl Forward<'_> {
                 f.rows,
                 1024,
                 2048,
-                // Both output projections have hidden-width rows, so they
-                // share the owner's admitted partial workspace budget.
-                f.down_splits,
+                1,
                 f.attention,
                 l.output_weight,
                 f.hidden,
