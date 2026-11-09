@@ -17,6 +17,18 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_checkpoint_tool_passes_an_owned_log_descriptor(self):
+        from serve.eval.lifecycle import CheckpointBackend
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);original=root/"original.log";original.write_bytes(b"captured\n")
+            backend=CheckpointBackend(dict(engine="sglang-stock",path="model",port=8000,checkpoint={}),root/"target",root)
+            backend.stage=root/"stage";backend.stage.mkdir()
+            working=backend.stage/"server.log";working.write_bytes(original.read_bytes())
+            with working.open("ab") as output:
+                backend.tool([sys.executable,"-c","import os,sys;os.write(int(sys.argv[1]),b'restored\\n')",str(output.fileno())],"inherit",pass_fds=(output.fileno(),))
+            self.assertEqual(original.read_bytes(),b"captured\n")
+            self.assertEqual(working.read_bytes(),b"captured\nrestored\n")
+
     def test_custom_backend_environment_overrides_reach_the_child(self):
         from serve.eval.lifecycle import Backend,CheckpointBackend
         import time

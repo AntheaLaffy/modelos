@@ -1352,6 +1352,13 @@
         "/workspaces/modelos/jobs/uefi-boot-diagnostics-cpu-r1/done.json"
       ],
       "boundary": "Post-push host tests, one current image build and actual CPU job; no successful disk-backed SGLang/CRIU activation yet"
+    },
+    {
+      "commit": "24ff2efd",
+      "unit_pass": true,
+      "python_tests": 113,
+      "raw_data": "/workspaces/uefi/unit-lifecycle-environment-r1/result.json",
+      "boundary": "Post-push host unit suite, including a real custom-backend child environment override; no CRIU qualification"
     }
   ],
   "measurement_notes": [
@@ -1378,6 +1385,14 @@
       "error": "TypeError: duplicate PATH keyword",
       "activation_samples": [],
       "boundary": "Readonly ext4 timing disk mounted; Python adapter fails before target startup/reference or measured activation. No latency result exists."
+    },
+    {
+      "job": "/workspaces/modelos/jobs/uefi-lifecycle-criu-disk-gpu-r2",
+      "stage": "public CRIU restore file reopen",
+      "error": "Captured stdout has size29103; external workspace lookup sees29677 despite caller-namespace bind. Restore fails before HTTP readiness.",
+      "activation_samples": [],
+      "raw_data": "/workspaces/modelos/jobs/uefi-lifecycle-criu-disk-gpu-r2/lifecycle/target/restore-0/restore.log",
+      "boundary": "Actual public CRIU process-tree restore attempted; no model request completed and no latency exists. Historical log/checkpoint left unchanged; next attempt uses public path inherit-fd."
     }
   ]
 }

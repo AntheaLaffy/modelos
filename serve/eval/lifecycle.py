@@ -1,5 +1,6 @@
 """Mixed-engine lifecycle baselines through the shared guest and HTTP client."""
 import json
+from contextlib import ExitStack
 import signal
 import shutil
 import os
@@ -142,7 +143,7 @@ class CheckpointBackend(Backend):
     """Restore public CRIU images; the checkpoint and cited logs stay immutable."""
     def __init__(self,model,root,job):
         super().__init__(model,root,job)
-        self.checkpoint=model['checkpoint'];self.stage=None;self.stdio_mount=None;self.root_mount=None;self.sequence=0
+        self.checkpoint=model['checkpoint'];self.stage=None;self.root_mount=None;self.sequence=0
         from serve.eval.baselines import command
         _,env=command(model['engine'],model['path'],root,ROOT)
         self.environment=dict(os.environ) | env | self.checkpoint.get('environment',{})
@@ -161,13 +162,6 @@ class CheckpointBackend(Backend):
             for module in cp.get('modules',[]):self.tool([cp['modprobe'],module],'modules')
         rootfs=self.stage/'rootfs';rootfs.mkdir()
         self.tool(['/run/busybox','mount','--bind','/',rootfs],'rootfs');self.root_mount=rootfs
-        if cp.get('stdio'):
-            # Bind an owned working file in this guest only. Never truncate the
-            # original checkpoint's cited stdout on the workspace filesystem.
-            stdio=cp['stdio'];working=self.stage/'server.log'
-            shutil.copyfile(stdio['input'],working)
-            self.tool(['/run/busybox','mount','--bind',working,stdio['path']],'stdio')
-            self.stdio_mount=stdio['path']
         argv=[cp['binary'],'restore','-L',cp['plugins'],'-D',self.expand(cp['images']),'-v4',
             '--shell-job','--tcp-established','--link-remap','--file-locks','--manage-cgroups=ignore',
             '--external','mnt[]:sm','--ghost-limit',str(cp.get('ghost_limit_bytes',64<<20)),
@@ -175,7 +169,17 @@ class CheckpointBackend(Backend):
             '--mntns-compat-mode','--root',str(rootfs),'--restore-detached','--restore-sibling',
             '--pidfile',str(self.stage/'restored.pid'),'-o','restore.log']
         for name,mount in cp['mounts'].items():argv+=['--external','mnt['+name+']:'+self.expand(mount)]
-        self.tool(argv,'restore')
+        with ExitStack() as files:
+            inherited=[]
+            if cp.get('stdio'):
+                # Public CRIU path inheritance reaches the new mount namespace;
+                # a bind beneath an external mount does not. Only our log changes.
+                stdio=cp['stdio'];working=self.stage/'server.log'
+                shutil.copyfile(stdio['input'],working)
+                output=files.enter_context(working.open('ab'))
+                inherited.append(output.fileno())
+                argv+=['--inherit-fd','fd['+str(output.fileno())+']:'+stdio['path'].lstrip('/')]
+            self.tool(argv,'restore',pass_fds=tuple(inherited))
         self.child=RestoredProcess(int((self.stage/'restored.pid').read_text()))
         deadline=time.monotonic()+120
         while True:
@@ -189,8 +193,6 @@ class CheckpointBackend(Backend):
         if self.child is not None:
             if self.child.poll() is None:os.kill(self.child.pid,signal.SIGKILL)
             self.child.wait(timeout=30);self.child=None
-        if self.stdio_mount is not None:
-            self.tool(['/run/busybox','umount',self.stdio_mount],'unmount-stdio');self.stdio_mount=None
         if self.root_mount is not None:
             self.tool(['/run/busybox','umount',self.root_mount],'unmount-rootfs');self.root_mount=None
         self.stage=None
