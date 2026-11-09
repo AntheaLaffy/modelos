@@ -118,8 +118,8 @@ u32 mos_strata_object_read_limit(struct mos_strata_disk *d,u64 source,u64 destin
  u32 payload=capacity-(source&511);
  return payload>=512?payload&~511U:payload;
 }
-/* A single owner fills/polls each hardware queue. Virtio fences a batch of
- * descriptor chains; NVMe retires independent model-object read cookies. */
+/* A single owner fills/polls each hardware queue. Both transports retire
+ * independent model-object cookies, including out-of-order completions. */
 int mos_strata_disk_post(struct mos_strata_disk *d,u64 cookie,u64 sector,void *destination,size_t bytes)
 {
  if(d!=&role_disk||!d->open||!cookie||!bytes||bytes>d->read_limit||(bytes&511)||!destination||
@@ -151,7 +151,7 @@ int mos_strata_disk_poll(struct mos_strata_disk *d,struct mos_strata_disk_comple
  if((u16)(next-d->completed)>d->active)return -5;
  volatile struct role_used *entry=(void *)&used[2+4*(d->completed%d->size)];
  u32 head=entry->id;
- if(head%3||head/3>=d->size/3)return -5;
+ if(head%3||head/3>=(unsigned)d->size/3)return -5;
  unsigned slot=head/3;struct role_block_request *r=role_reads+slot;
  int rc=role_block_complete(r,entry->bytes,role_disk_status[slot]);if(rc<0)return rc;
  out->cookie=r->cookie;out->result=rc?-5:0;

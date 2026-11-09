@@ -4,18 +4,16 @@
 #include <string.h>
 #include <assert.h>
 typedef uint64_t u64;typedef uint32_t u32;
-static void *role_va(uint64_t a){return (void *)(uintptr_t)a;}
+static uint64_t role_pa(const void *a){return (uintptr_t)a;}
 #include "serve/offload/data-input.c"
 #include "serve/offload/data-image.c"
 static unsigned char raw[4096],objects[2][2<<20];
 static unsigned allocated,freed,leases,unmapped,ready,fail,unknown,copied;
 static unsigned expected_bytes=4096,expected_alignment[2]={4096,4096};
 static int (*task)(void *,mos_u32);static void *context;
-int mos_offload_image_reserve_typed(mos_u32 a,mos_u64 b,mos_u64 c,mos_u64 d,mos_u32 e){(void)a;(void)b;(void)c;(void)d;(void)e;abort();}
-int mos_offload_image_target(mos_u32 a,mos_u64 *b,mos_u64 *c){(void)a;(void)b;(void)c;abort();}
-int mos_offload_image_post_cpu(mos_u32 a,int (*b)(void *,mos_u32),void *c){(void)a;(void)b;(void)c;abort();}
+int mos_offload_image_reserve_into(mos_u32 a,mos_u64 b,mos_u64 c,mos_u64 d){(void)a;(void)b;(void)c;(void)d;abort();}
+int mos_offload_image_post(mos_u32 a){(void)a;abort();}
 int mos_offload_image_poll(void){abort();}
-int mos_offload_image_release(mos_u32 a){(void)a;abort();}
 int mos_offload_coordinator_post(int (*fn)(void *,mos_u32),void *opaque,mos_u64 *ticket){task=fn;context=opaque;*ticket=1;return 0;}
 int mos_offload_coordinator_poll(mos_u64 ticket){assert(ticket==1);if(!ready)return 0;int rc=task(context,0);assert(!rc);copied++;return 1;}
 int mos_role_ram_alloc(u32 kind,u64 bytes,u64 alignment,struct mos_object_id *id){assert(!kind&&bytes==expected_bytes&&allocated<2&&alignment==expected_alignment[allocated]);*id=(struct mos_object_id){1,allocated++,1};return 0;}
