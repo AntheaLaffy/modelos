@@ -2,7 +2,7 @@
 //! Single-owner C binding to the canonical VRAM allocator and PTE writer.
 //! All object storage is the same ObjectMemory used by CPU and move Ops.
 use super::{capacity, memory};
-use core::ptr::addr_of_mut;
+use core::{mem::MaybeUninit, ptr::addr_of_mut};
 use modelos_core::memory::{AddressReservations, Error, Kind, Location, ObjectId, Range, Tier};
 use modelos_gpu_memory::{
     kernel::KernelHardware, CopyComplete, Mapping, PageTables, PendingCopyDestination, PendingMap,
@@ -37,7 +37,8 @@ struct Owner {
     next: u64,
     slots: [Slot; capacity::MAPPINGS],
 }
-static mut OWNER: Option<Owner> = None;
+static mut OWNER: MaybeUninit<Owner> = MaybeUninit::uninit();
+static mut OWNER_READY: bool = false;
 
 fn code(error: Error) -> i32 {
     match error {
@@ -49,7 +50,8 @@ fn code(error: Error) -> i32 {
     }
 }
 unsafe fn owner() -> Result<&'static mut Owner, i32> {
-    (&mut *addr_of_mut!(OWNER)).as_mut().ok_or(-19)
+    if !*addr_of_mut!(OWNER_READY) { return Err(-19); }
+    Ok(&mut *addr_of_mut!(OWNER).cast::<Owner>())
 }
 
 /// Register only a producer-reserved VRAM arena, never unused-looking BAR space.
@@ -66,7 +68,7 @@ pub unsafe extern "C" fn mos_role_memory_add_vram(address: u64, bytes: u64) -> i
 /// objects. The root is inherited; its existing mappings are never replaced.
 #[no_mangle]
 pub unsafe extern "C" fn mos_role_gpu_init(root: u64, tier: u32, va: u64, bytes: u64) -> i32 {
-    if (*addr_of_mut!(OWNER)).is_some() {
+    if *addr_of_mut!(OWNER_READY) {
         return -16;
     }
     let tier = match tier {
@@ -89,26 +91,26 @@ pub unsafe extern "C" fn mos_role_gpu_init(root: u64, tier: u32, va: u64, bytes:
         Ok(a) => a,
         Err(e) => return code(e),
     };
-    addr_of_mut!(OWNER).write(Some(Owner {
-        tables,
-        root: Location { tier, address: root },
-        primary: Range { address: va, bytes },
-        image_addresses: None,
-        hw: KernelHardware::new(),
-        addresses,
-        next: 0,
-        slots: [const {
-            Slot {
-                ticket: 0,
-                range: Range {
-                    address: 0,
-                    bytes: 0,
-                },
-                alias: None,
-                state: State::Empty,
-            }
-        }; capacity::MAPPINGS],
-    }));
+    // Construct the owner in its static storage. A whole Owner temporary grows
+    // with object metadata and can exceed the boot stack before publication.
+    let target = addr_of_mut!(OWNER).cast::<Owner>();
+    addr_of_mut!((*target).tables).write(tables);
+    addr_of_mut!((*target).root).write(Location { tier, address: root });
+    addr_of_mut!((*target).primary).write(Range { address: va, bytes });
+    addr_of_mut!((*target).image_addresses).write(None);
+    addr_of_mut!((*target).hw).write(KernelHardware::new());
+    addr_of_mut!((*target).addresses).write(addresses);
+    addr_of_mut!((*target).next).write(0);
+    let slots = addr_of_mut!((*target).slots).cast::<Slot>();
+    for index in 0..capacity::MAPPINGS {
+        slots.add(index).write(Slot {
+            ticket: 0,
+            range: Range { address: 0, bytes: 0 },
+            alias: None,
+            state: State::Empty,
+        });
+    }
+    addr_of_mut!(OWNER_READY).write(true);
     0
 }
 

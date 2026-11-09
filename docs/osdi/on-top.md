@@ -243,3 +243,13 @@ serving-sized metadata table. Mapping metadata now follows ObjectMemory's
 capacity; physical backing, page tables, VA ownership and fenced retirement
 remain independently admitted. Stock CUDA health passes after the failed job,
 with vendor0x10de. This attempt establishes no native update or loss curve.
+
+
+The retry in `/workspaces/modelos/jobs/uefi-native-adam-transition-gpu-r2/`
+(build98) stops before ModelImage acquisition, with `-EINVAL`; CUDA health
+again passes with vendor0x10de. The enlarged owner constructor has an actual
+0x118000-byte stack frame in that build, exceeding the1MiB boot stack and
+covering adjacent boot metadata. The owner is now initialized field by field
+in its static storage, publishing readiness only after every field is valid.
+The focused C-ABI/MMU test initializes it on a1MiB thread stack. Neither
+failed transition attempt is counted as native optimizer execution.

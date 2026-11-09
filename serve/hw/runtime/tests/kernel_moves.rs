@@ -84,7 +84,12 @@ fn actual_kernel_move_abi_retains_both_ranges_and_rejects_old_tickets() {
                 .unwrap();
             assert_eq!(gpu::mos_role_memory_add_vram(0x600000, 16 << 20), 0);
             let va = 0x4200000000;
-            assert_eq!(gpu::mos_role_gpu_init(0x100000, 1, va, 4 << 30), 0);
+            // The actual boot stack is1MiB. Keep initialization on that stack
+            // while the remaining mock-MMU coverage uses its larger test stack.
+            let initialized = std::thread::Builder::new().stack_size(1 << 20)
+                .spawn(move || gpu::mos_role_gpu_init(0x100000, 1, va, 4 << 30))
+                .unwrap().join().unwrap();
+            assert_eq!(initialized, 0);
             // The actual role ABI adopts an explicitly proved private domain,
             // preserving the old arena, then maps a leased source Image VA.
             let high=0x7fa527600000;
