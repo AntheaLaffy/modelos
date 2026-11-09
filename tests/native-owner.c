@@ -793,7 +793,8 @@ static struct flash_span_fixture flash_span;
 u32 mos_strata_model_capacity(void *p){assert(p==&flash_span);return ARRAY_SIZE(flash_span.output);}
 int mos_strata_model_reset_post(void *p){assert(p==&flash_span&&!flash_span.pending);flash_span.reset=true;return 0;}
 int mos_strata_model_reset_poll(void *p){assert(p==&flash_span&&flash_span.reset);flash_span.reset=false;return 1;}
-int mos_strata_model_post(void *p,const int *tokens,u32 rows,u32 position,struct mos_speculation *verify) {
+int mos_strata_model_post(void *p,u32 phase,const int *tokens,u32 rows,u32 position,struct mos_speculation *verify) {
+ assert(phase==(position>=10));
  assert(p==&flash_span&&!flash_span.pending&&!verify&&rows&&rows<=ARRAY_SIZE(flash_span.output));
  flash_span.tokens=tokens;flash_span.rows=rows;flash_span.position=position;
  flash_span.pending=true;flash_span.complete=false;flash_span.posts++;return 0;
