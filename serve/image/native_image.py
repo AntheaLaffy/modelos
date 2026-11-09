@@ -361,7 +361,7 @@ def emit_header(manifest, output):
     geometry=manifest["configuration"]
     lines = [
         "#define MOS_NATIVE_CATALOG_KEY " + str(manifest.get("catalog",{}).get("key",1)) + "ULL",
-        "#define MOS_NATIVE_MODEL_NAME " + json.dumps(manifest.get("catalog",{}).get("name","Qwen3-0.6B")),
+        "#define MOS_NATIVE_MODEL_NAME " + json.dumps(manifest.get("catalog",{}).get("name",geometry.get("model_type","native"))),
         "#define MOS_NATIVE_BATCH " + str(capacity["batch"]) + "U",
         "#define MOS_NATIVE_ROWS " + str(capacity["rows"]) + "U",
         "#define MOS_NATIVE_LAYERS " + str(geometry["num_hidden_layers"]) + "U",

@@ -118,7 +118,7 @@ native = image_inputs["native_kernel"]
 model = image_inputs["native_model"]
 model_dir = Path(model["directory"])
 model_manifest = json.loads((model_dir / "image.json").read_text())
-catalog_path=a.catalog or image_inputs.get("catalog")
+catalog_path=a.catalog or image_inputs.get("catalog") or json.loads((REPO/"serve/image/inputs.json").read_text())["catalog"]
 if catalog_path:
     from serve.image.native_image import apply_catalog
     model_manifest=apply_catalog(model_manifest,catalog_path)

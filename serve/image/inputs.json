@@ -28,5 +28,6 @@
   "offload_graphs": {
     "directory": "/workspaces/core/flash-graph-inputs-r2",
     "live_bindings": "/workspaces/core/flash-live-bindings-r1/image.json"
-  }
+  },
+  "catalog": "models/catalog/qwen3-0.6b.toml"
 }

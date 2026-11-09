@@ -1,0 +1,10 @@
+name = "Qwen3-0.6B"
+key = 1
+architecture = "qwen3"
+source = "Qwen/Qwen3-0.6B"
+
+[serving]
+batch = 128
+context = 8192
+kv_tokens = 147456
+prefill_rows = 8192
