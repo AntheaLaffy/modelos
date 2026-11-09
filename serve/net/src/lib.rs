@@ -12,8 +12,7 @@ use smoltcp::{
     time::{Duration, Instant},
     wire::{EthernetAddress, HardwareAddress, IpCidr, Ipv4Address},
 };
-//128 admitted Requests plus transport backlog/teardown storage.
-const SLOTS: usize = 256;
+const SLOTS: usize = 128;
 const RX: usize = 16384;
 const TX: usize = 32768;
 const FRAME: usize = 1536;

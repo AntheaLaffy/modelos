@@ -1532,3 +1532,13 @@ all raw measurements, including earlier failed attempts.
 - capacity128 native128/128 open224req/s seed20261109: 3895/6657complete,2762failed, interactive goodput129.833333req/s, TPOT P997.888251ms, stream mismatch66.469833%;30s,2336prompt cyclic pool, no99%SLO; raw `/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json`.
 
 - All15capacity-open traces complete execution;56925streams complete and29421fail connect(curl7,HTTP0). Adapter failure reflects incomplete requests, not absent raw samples. Unit/CPU/GPU after span pass. TCP has128slots shared by admitted Requests, listener and teardown: expand resident transport storage to256so request capacity does not consume the entire listener/backlog pool; one160req/s five-sample before/after pair pending.
+
+- TCP256candidate160req/s repeat0: goodput124.433333req/s (TCP128before123.966667);3738/4859complete,1121failed, TPOT P998.054788ms, mismatch65.088283%;30s, raw `/workspaces/modelos/jobs/perfaudit-transport-open160-20261109-r1/client-done.json`. Candidate rejected; restoreTCP128.
+
+- TCP256candidate160req/s repeat1: goodput123.766667req/s (TCP128before123.366667);3718/4744complete,1026failed, TPOT P998.123771ms, mismatch64.174287%;30s, raw `/workspaces/modelos/jobs/perfaudit-transport-open160-20261109-r1/client-done.json`. Candidate rejected; restoreTCP128.
+
+- TCP256candidate160req/s repeat2: goodput123.366667req/s (TCP128before123.733333);3703/4833complete,1130failed, TPOT P998.152744ms, mismatch66.324602%;30s, raw `/workspaces/modelos/jobs/perfaudit-transport-open160-20261109-r1/client-done.json`. Candidate rejected; restoreTCP128.
+
+- TCP256candidate160req/s repeat3: goodput123.133333req/s (TCP128before123.533333);3694/4780complete,1086failed, TPOT P998.152129ms, mismatch65.240931%;30s, raw `/workspaces/modelos/jobs/perfaudit-transport-open160-20261109-r1/client-done.json`. Candidate rejected; restoreTCP128.
+
+- TCP256candidate160req/s repeat4: goodput123.500000req/s (TCP128before123.266667);3728/4788complete,1060failed, TPOT P998.109986ms, mismatch64.726395%;30s, raw `/workspaces/modelos/jobs/perfaudit-transport-open160-20261109-r1/client-done.json`. Candidate rejected; restoreTCP128.

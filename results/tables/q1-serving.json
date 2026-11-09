@@ -30551,6 +30551,84 @@
           "location": "/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json"
         }
       ]
+    },
+    {
+      "id": "perfaudit-20261109-transport256-rejected",
+      "date": "2026-11-09T11:47:14.887990+00:00",
+      "status": "current",
+      "diagnostic": true,
+      "engine": "modelos",
+      "gpu_path": "native",
+      "mode": "open_loop",
+      "shape": "128/128",
+      "rate": 160,
+      "boundary": "five30s traces, identical seeds/2336prompt cyclic corpus; build90;128Request capacity; TCP128\u2192256candidate shows overlapping goodput ranges and continued curl7failures, so restore128actual transport storage; no capacity sweep",
+      "values": {
+        "before_goodput_rps": [
+          123.96666666666667,
+          123.36666666666666,
+          123.73333333333333,
+          123.53333333333333,
+          123.26666666666667
+        ],
+        "after_goodput_rps": [
+          124.43333333333334,
+          123.76666666666667,
+          123.36666666666666,
+          123.13333333333334,
+          123.5
+        ],
+        "requests": [
+          4859,
+          4744,
+          4833,
+          4780,
+          4788
+        ],
+        "complete": [
+          3738,
+          3718,
+          3703,
+          3694,
+          3728
+        ],
+        "failed_or_short": [
+          1121,
+          1026,
+          1130,
+          1086,
+          1060
+        ],
+        "ttft_p99_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "tpot_p99_ms": [
+          8.054788023622047,
+          8.123770929133858,
+          8.152744259842521,
+          8.152128787401574,
+          8.109986346456694
+        ],
+        "mismatch_rate_complete": [
+          0.6508828250401284,
+          0.6417428725121033,
+          0.6632460167431812,
+          0.652409312398484,
+          0.6472639484978541
+        ]
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-transport-open160-20261109-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json"
+        }
+      ]
     }
   ],
   "notes": [
