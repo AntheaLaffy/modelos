@@ -410,7 +410,7 @@ class Guest:
                 *self.payload,
             ]
             if self.disk is None:
-                start = self.command.index("-object")
+                start = self.command.index("iothread,id=eval-disk-io") - 1
                 end = self.command.index("-drive", start + 6)
                 del self.command[start:end]
             if self.nvme and self.disk:
