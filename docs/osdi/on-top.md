@@ -137,3 +137,12 @@ expert-file-read increment is zero. The slower first sample stays in Q4;
 no rerun or sample removal is used. GPU work is this baseline alone, with
 no ModelOS functional suites appended. Source:
 `/workspaces/modelos/jobs/uefi-strata-fresh-prompts-gpu-r1/strata-baseline/http-matrix.json`.
+
+The first reverse Qwen-to-Flash attempt has one completed sample because its
+Flash corpus contained one input despite a requested five. It is retained
+as a one-sample diagnostic:124273.872ms total,361.517ms stopping Qwen,
+123337.021ms starting Strata, zero output differences,64030601216 guest
+virtio read bytes. Target parking leaves no process/context. Guest input
+pages were evicted; host backing-page residency was not measured. This
+observation is not a five-sample result and will not be extended or merged.
+The adapter now reports requested, available and completed counts directly.
