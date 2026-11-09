@@ -1716,3 +1716,5 @@ all raw measurements, including earlier failed attempts.
 - Vocabulary tensor after wave3: completion708.28735ms, TTFTP50112.202403ms, TPOTP504.351306881889764ms,127streams complete; shared-host/autoGPUroute/initial preparation retained. Raw /workspaces/perfaudit/partial-head-r1-summary.json.
 
 - Vocabulary tensor after wave4: completion708.392549ms, TTFTP50112.141112ms, TPOTP504.351459149606299ms,127streams complete; shared-host/autoGPUroute/initial preparation retained. Raw /workspaces/perfaudit/partial-head-r1-summary.json.
+
+- Prefill-batch candidate r1: build1/GPU-1,0Requests; link failed on mos_offload_rows_post/poll from coordinator Flash40367cdf, missing existing partial-link export roots. Raw /workspaces/perfaudit/prefill-batch-build-r1.log. Add two ABI roots, retry identical case; no performance result.
