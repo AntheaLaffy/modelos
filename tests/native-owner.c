@@ -459,8 +459,8 @@ static void instance_states(void) {
     completion=1;assert(source_poll(a,&out)==1 && out==101 && a->positions[0]==3);
     assert(source_release(a,&wa)==0 && b->reserved_slots==source_kv_charge(4) && b->slot[0][0]);
     assert(source_release(b,&wb)==0 && !channel_held);
-    free(role_va(a->scratch.physical));free(role_va(a->metadata.physical));free(role_va(a->frames.physical));free(role_va(a->frame_input.physical));free(a);
-    free(role_va(b->scratch.physical));free(role_va(b->metadata.physical));free(role_va(b->frames.physical));free(role_va(b->frame_input.physical));free(b);
+    free(role_va(a->scratch.physical));free(role_va(a->metadata.physical));free(role_va(a->frames.physical));free(role_va(a->frame_input.physical));free(a->forward.layers);free(a);
+    free(role_va(b->scratch.physical));free(role_va(b->metadata.physical));free(role_va(b->frames.physical));free(role_va(b->frame_input.physical));free(b->forward.layers);free(b);
     channel_model=NULL;completion=posts=0;
 }
 /* Reject a full graph before publication; allow the larger LoRA Image to
@@ -479,7 +479,7 @@ static void training_private_capacity(void) {
         assert(source_emit(model,&kernel)==-ENOSPC && !model->pending && posts==before);
         assert(source_reset_stream(model)==0 && !model->ops && !model->frames_used);
         free(role_va(model->metadata.physical));free(role_va(model->frame_input.physical));
-        free(role_va(model->frames.physical));free(role_va(model->scratch.physical));free(model);
+        free(role_va(model->frames.physical));free(role_va(model->scratch.physical));free(model->forward.layers);free(model);
     }
     compute_mock=false;
 }
@@ -554,7 +554,7 @@ static void adjacent_compute_dependencies(void) {
     assert(model->frames_used==1 && legacy_qkv_calls==3);
     compute_mock=false;copy_count=0;
     free(role_va(model->scratch.physical));free(role_va(model->metadata.physical));free(role_va(model->frames.physical));
-    free(role_va(model->frame_input.physical));free(model);
+    free(role_va(model->frame_input.physical));free(model->forward.layers);free(model);
 }
 /* CPU reuse contract only: real model/token, Move and completion gates remain
  * in the canonical GPU suite. Simulate mutated GPU QMDs in separate backing. */
@@ -612,7 +612,7 @@ static void prepared_compute_reuse(void) {
     source_compute_cache_save(model,&f,pw,po,pr,0,0);assert(!model->compiled.valid);
     compute_mock=false;copy_count=0;
     free(role_va(model->scratch.physical));free(role_va(model->metadata.physical));free(role_va(model->frames.physical));
-    free(role_va(model->frame_input.physical));free(model);
+    free(role_va(model->frame_input.physical));free(model->forward.layers);free(model);
 }
 static void instance_mapping_bounds(void) {
     struct source_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b));assert(a && b);
@@ -686,7 +686,7 @@ static void parking_states(void) {
     }
     for(unsigned i=1;i<SOURCE_PLACEMENT_OBJECTS;i++)free(role_va(source_moving_object(model,i)->physical));
     free(role_va(model->move_guard.physical));free(role_va(model->metadata.physical));
-    free(role_va(model->frame_input.physical));free(model);
+    free(role_va(model->frame_input.physical));free(model->forward.layers);free(model);
     channel_model=NULL;moving=NULL;move_to=NULL;completion=posts=copy_count=0;
 }
 #ifdef KERNEL_REGISTRY_TEST
@@ -896,7 +896,7 @@ static void long_request_pool(void) {
     assert(source_reserve_budget(model,&w,prompt,128)==-EINVAL);
     assert(!model->request_data[w.handle.slot].allocated);
     printf("LONG_KV_ADMISSION_HOST_PASS context=%u physical_pool_slots=%u grid_expansion=0 no_gpu_math=1\n",SOURCE_SEQUENCE,source_kv_slots(model));
-    free(prompt);free(model);
+    free(prompt);free(model->forward.layers);free(model);
 }
 static void request_metadata_free_failure(void) {
     struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;source_kv_pool_init(model);
@@ -911,7 +911,7 @@ static void request_metadata_free_failure(void) {
     assert(model->kv_blocks[1+(first-1)/SOURCE_KV_BLOCK_TOKENS].refs && model->credits[1]==4 && model->reserved_slots==source_kv_charge(4));
     assert(!source_release(model,&b) && !model->reserved_slots);
     assert(!model->request_data[0].allocated && !model->request_data[1].allocated);
-    free(model);
+    free(model->forward.layers);free(model);
 }
 static void request_index_metadata_extent(void) {
     struct source_instance *model=calloc(1,sizeof(*model));assert(model);
@@ -928,7 +928,7 @@ static void request_index_metadata_extent(void) {
         (unsigned long long)SOURCE_INDEX_CAPACITY,(unsigned long long)SOURCE_METADATA_BYTES,
         (unsigned long long)SOURCE_ROWS*(SOURCE_SEQUENCE*8ULL+128)+65536);
     free(role_va(model->scratch.physical));free(role_va(model->metadata.physical));
-    free(role_va(model->frames.physical));free(role_va(model->frame_input.physical));free(model);
+    free(role_va(model->frames.physical));free(role_va(model->frame_input.physical));free(model->forward.layers);free(model);
 }
 static void prefix_block_lifetimes(void) {
     struct source_instance *model=calloc(1,sizeof(*model));assert(model);
@@ -977,7 +977,7 @@ static void prefix_block_lifetimes(void) {
     assert(!source_release(model,&b) && !source_release(model,&c) && !model->reserved_slots);
     assert(model->free_blocks==(source_kv_slots(model)-1)/SOURCE_KV_BLOCK_TOKENS);
     free(role_va(model->kv.physical));free(role_va(model->scratch.physical));free(role_va(model->metadata.physical));
-    free(role_va(model->frames.physical));free(role_va(model->frame_input.physical));free(model);
+    free(role_va(model->frames.physical));free(role_va(model->frame_input.physical));free(model->forward.layers);free(model);
     channel_model=NULL;completion=posts=0;
     printf("PREFIX_BLOCK_HOST_PASS immutable_alias=1 private_partial_tail=1 replacement_keeps_readers=1 no_gpu_math=1\n");
 }
@@ -1024,7 +1024,7 @@ static void fragmented_request_blocks(void) {
     for(u32 i=0;i<4;i++)if(i!=1)assert(!source_release(model,w+i));
     assert(model->free_blocks==initial && !model->reserved_slots);
     printf("BLOCK_KV_HOST_PASS block_tokens=%u fragmented_admission=1 fenced_reuse=1 no_gpu_math=1\n",SOURCE_KV_BLOCK_TOKENS);
-    free(seen);free(model);
+    free(seen);free(model->forward.layers);free(model);
 }
 static void request_capacity_pool(void) {
     struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;source_kv_pool_init(model);
@@ -1049,7 +1049,7 @@ static void request_capacity_pool(void) {
     assert(model->free_blocks==(source_kv_slots(model)-1)/SOURCE_KV_BLOCK_TOKENS);
     printf("REQUEST_METADATA_HOST_PASS requests=%u owned_live_bytes=%zu fixed_grid_bytes_at_context_limit=%zu release_fenced=1 no_gpu_math=1\n",MOS_REQUEST_CAPACITY,(size_t)MOS_REQUEST_CAPACITY*(128+255)*sizeof(u32),(size_t)MOS_REQUEST_CAPACITY*(1024+SOURCE_SEQUENCE)*sizeof(u32));
     assert(SOURCE_SCRATCH_BYTES>512ULL<<20);
-    free(seen);free(model);
+    free(seen);free(model->forward.layers);free(model);
 }
 int main(void) {
     captured_request_rows();
@@ -1306,6 +1306,7 @@ int main(void) {
     for(unsigned j=0;j<2;j++)free(role_va(objects[j]->physical));
     free(role_va(source_model.move_guard.physical));
     free(role_va(source_model.scratch.physical));
+    free(source_model.forward.layers);source_model.forward.layers=NULL;
     free(role_va(source_model.frames.physical));free(role_va(source_model.frame_input.physical));free(role_va(source_model.metadata.physical));
     /* Resolve weights after Image backing has gone, using the Image's actual
      * file base rather than a hard-coded header size or stale RAM pointer. */
