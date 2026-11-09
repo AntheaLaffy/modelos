@@ -167,6 +167,20 @@ async def main():
             "dispatch P999 us",
             round(result["dispatch_p999_us"], 3),
         )
+    # A finite source pool does not restrict a measured arrival window.
+    small = a.output / "small-cases.jsonl"
+    small.write_text("\n".join(corpus.read_text().splitlines()[:3])+"\n")
+    wrapped_config = json.loads(config.read_text())
+    wrapped_config.update(corpus=str(small),output=str(a.output/"wrapped.json"),raw_output=str(a.output/"wrapped.jsonl"))
+    wrapped = a.output / "wrapped-config.json";wrapped.write_text(json.dumps(wrapped_config))
+    process = await asyncio.create_subprocess_exec(str(a.binary),str(wrapped));assert await process.wait()==0
+    observed=json.loads((a.output/"wrapped.json").read_text())
+    records=[json.loads(line) for line in (a.output/"wrapped.jsonl").read_text().splitlines()]
+    assert observed["requests"]>3 and observed["corpus_unique_prompts"]==3
+    assert observed["corpus_reused_requests"]==observed["requests"]-3
+    assert [r["request_index"] for r in records]==list(range(len(records)))
+    assert observed["failed_or_short"]==sum(int(r["case_id"])%3==1 for r in records)
+    print("FINITE_CORPUS_TRACE_PASS unique=3 independent_arrivals=",len(records))
     # The same compiled generator consumes arbitrary lengths and recorded ties,
     # repeated prefixes, per-request model routing and one uniform time scale.
     replay = a.output / "replay.jsonl"

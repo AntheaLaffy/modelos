@@ -30051,6 +30051,66 @@
           "location": "/workspaces/modelos/jobs/perfaudit-granted-shared-perf-20261108/client-done.json"
         }
       ]
+    },
+    {
+      "id": "perfaudit-20261109-capacity128-native-closed",
+      "date": "2026-11-09T10:02:33.598358+00:00",
+      "status": "current",
+      "diagnostic": true,
+      "engine": "modelos",
+      "gpu_path": "native",
+      "mode": "closed_loop",
+      "shape": "128/128",
+      "batch": 128,
+      "boundary": "complete text HTTP/SSE; five samples including first promotion;640 complete streams81920output tokens; reference worker batch64, mismatch report-only; shared host",
+      "configuration": {
+        "build": 88,
+        "closed_repeats": 5,
+        "capacity": 128
+      },
+      "values": {
+        "latency_ms": [
+          1220.5465239821933,
+          652.0833369577304,
+          653.1479950062931,
+          652.3567200056277,
+          653.12814200297
+        ],
+        "ttft_ms": [
+          686.79666594835,
+          116.02947796927765,
+          115.84601103095338,
+          115.086195000913,
+          115.78519898466766
+        ],
+        "latency_median_ms": 653.12814200297,
+        "latency_min_ms": 652.0833369577304,
+        "latency_max_ms": 1220.5465239821933,
+        "complete_streams": 640,
+        "output_tokens": 81920,
+        "stream_mismatch_rates": [
+          0.671875,
+          0.671875,
+          0.671875,
+          0.671875,
+          0.671875
+        ],
+        "token_mismatch_rates": [
+          0.43707275390625,
+          0.43707275390625,
+          0.43707275390625,
+          0.43707275390625,
+          0.43707275390625
+        ]
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-capacity128-perf-20261109-r2/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-capacity128-perf-20261109-r2/closed-gates.jsonl"
+        }
+      ]
     }
   ],
   "notes": [

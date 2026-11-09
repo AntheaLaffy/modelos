@@ -1464,3 +1464,15 @@ all raw measurements, including earlier failed attempts.
 - capacity128 r12: unit/build86/CPU/full GPU pass, including captured B64 after logical-row remapping. First B128 perf request fails text preparation -7 before samples (`perfaudit-capacity128-perf-20261109-r1`). Remove64-row text staging and native extend refusal; text capacity follows configured decoder storage.
 
 - capacity128 r13: unit/build87 pass; actual AOT128-row test returns-7 because encoder has one unused request slot, distinct from the128-slot decoder. Raw `/workspaces/perfaudit/capacity128-r13-text-aot.log`; prepare now uses wire extent, while decoder adoption owns actual slot admission. No guest/perf started.
+
+- native128/128 B128 repeat0: 1220.546524ms text HTTP/SSE,128complete streams×128tokens, stream mismatch67.187500%, token mismatch43.707275%; build88, shared host, raw `/workspaces/modelos/jobs/perfaudit-capacity128-perf-20261109-r2/client-done.json`.
+
+- native128/128 B128 repeat1: 652.083337ms text HTTP/SSE,128complete streams×128tokens, stream mismatch67.187500%, token mismatch43.707275%; build88, shared host, raw `/workspaces/modelos/jobs/perfaudit-capacity128-perf-20261109-r2/client-done.json`.
+
+- native128/128 B128 repeat2: 653.147995ms text HTTP/SSE,128complete streams×128tokens, stream mismatch67.187500%, token mismatch43.707275%; build88, shared host, raw `/workspaces/modelos/jobs/perfaudit-capacity128-perf-20261109-r2/client-done.json`.
+
+- native128/128 B128 repeat3: 652.356720ms text HTTP/SSE,128complete streams×128tokens, stream mismatch67.187500%, token mismatch43.707275%; build88, shared host, raw `/workspaces/modelos/jobs/perfaudit-capacity128-perf-20261109-r2/client-done.json`.
+
+- native128/128 B128 repeat4: 653.128142ms text HTTP/SSE,128complete streams×128tokens, stream mismatch67.187500%, token mismatch43.707275%; build88, shared host, raw `/workspaces/modelos/jobs/perfaudit-capacity128-perf-20261109-r2/client-done.json`.
+
+- capacity128 r14: unit/build88/AOT128text+ID decoder/CPU/GPU pass. Open160warmup777offered638complete139curl7failures; first30s measured trace refuses finite2336prompt pool before traffic. Preserve raw warmup and failed receipt; new client cycles the same shuffled pool and reports distinct/reused prompts, arrival RNG unchanged. Closed five samples are complete and will not rerun.
