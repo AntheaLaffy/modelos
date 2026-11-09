@@ -1326,5 +1326,11 @@
       ],
       "boundary": "Post-push host unit suite and actual CPU job completion, using retained build90; no CRIU restore qualification"
     }
+  ],
+  "measurement_notes": [
+    {
+      "commit_basis": "af8d5c57",
+      "boundary": "sleep2 completed five requests through9p; host weight eviction was observed, guest eviction was not measured. Future disk-backed cases report guest eviction and block counters without rejecting residual cache pages. No completed case is rerun or extended."
+    }
   ]
 }

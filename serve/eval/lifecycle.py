@@ -228,6 +228,16 @@ def servers(job):
                     with (root/'idle-cost.jsonl').open('a') as journal:journal.write(json.dumps(parked)+'\n')
                     save(root/'idle-cost.json',parked)
                     active.start();result=dict(parked_target=parked)
+                elif self.path=='/prepare':
+                    from serve.eval.cold import evict
+                    files=[];errors=[]
+                    for path in target.model.get('guest_cold_files',[]):
+                        path=Path(target.expand(path))
+                        for file in (path.rglob('*') if path.is_dir() else [path]):
+                            if file.is_dir():continue
+                            try:files.append(evict(file))
+                            except OSError as failure:errors.append(dict(path=str(file),error=repr(failure)))
+                    result=dict(files=files,errors=errors)
                 elif self.path=='/counters':result=block_reads()
                 elif self.path=='/activate':
                     active.stop();stopped=time.monotonic_ns()
@@ -277,6 +287,7 @@ def run(job,cfg,activation):
         active_reply=request(active_base,'/v1/chat/completions',dict(model=active['served_model'],messages=[dict(role='user',content=active_case['text'])],temperature=0,max_tokens=1,stream=False,reasoning_effort='none',chat_template_kwargs=dict(enable_thinking=False)),active.get('headers'))
         active_count=active_reply.get('usage',{}).get('completion_tokens')
         cold=[evict(path) for path in target.get('cold_files',[])] if mode.get('level')==2 or target['engine']!='vllm' else []
+        guest_cold=control(controller,'/prepare')
         before_io=control(controller,'/counters')
         first=[];begin=time.monotonic_ns();phases=control(controller,'/activate');ready=time.monotonic_ns()
         measured,ids=measure(target_base,[case],128,1,job/'lifecycle/harness.jsonl',f'activation-{index}',backend=backend,model_name=target.get('served_model','perf'),cache_policy='preflushed',on_first_token=first.append)
@@ -284,7 +295,7 @@ def run(job,cfg,activation):
         actual=ids[0];expected=case['output_ids']
         mismatch=abs(len(actual)-len(expected))+sum(a!=b for a,b in zip(actual,expected)) if actual is not None else None
         row=dict(sample=index,activation_to_first_ns=first[0]-begin if first else None,control_to_ready_ns=ready-begin,completed=measured['protocol_completed'],active_completed_tokens=active_count,
-            token_mismatches=mismatch,token_mismatch_rate=mismatch/max(len(actual),len(expected)) if mismatch is not None else None,text_mismatch=measured['output_texts'][0]!=case['output_text'],output_ids=actual,output_text=measured['output_texts'][0],cold_files=cold,block_reads_before=before_io,block_reads_after=after_io,block_read_bytes={name:value-before_io['bytes_read'][name] for name,value in after_io['bytes_read'].items() if name in before_io['bytes_read']},**phases)
+            token_mismatches=mismatch,token_mismatch_rate=mismatch/max(len(actual),len(expected)) if mismatch is not None else None,text_mismatch=measured['output_texts'][0]!=case['output_text'],output_ids=actual,output_text=measured['output_texts'][0],cold_files=cold,guest_cold_files=guest_cold,block_reads_before=before_io,block_reads_after=after_io,block_read_bytes={name:value-before_io['bytes_read'][name] for name,value in after_io['bytes_read'].items() if name in before_io['bytes_read']},**phases)
         rows.append(row);save(job/'lifecycle/activation.json',dict(samples=rows))
         if not measured['protocol_completed']:raise RuntimeError('Incomplete lifecycle output count')
         if index+1<len(references):control(controller,'/park')
