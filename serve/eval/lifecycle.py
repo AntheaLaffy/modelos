@@ -29,6 +29,14 @@ def request(base,path,body=None,headers=None):
         raise
 
 
+def discard_request_body(handler):
+    remaining=int(handler.headers.get('Content-Length',0))
+    while remaining:
+        chunk=handler.rfile.read(min(remaining,64<<10))
+        if not chunk:break
+        remaining-=len(chunk)
+
+
 def control(base,path):
     return request(base,path,{})
 
@@ -222,6 +230,7 @@ def servers(job):
     error=[]
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
+            discard_request_body(self)
             try:
                 before=time.monotonic_ns()
                 if self.path in ('/begin','/park'):

@@ -17,6 +17,19 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_lifecycle_control_drains_body_before_large_reply(self):
+        from serve.eval.lifecycle import discard_request_body,request
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                discard_request_body(self)
+                body=json.dumps(dict(files=["checkpoint-file"]*12000)).encode()
+                self.send_response(200);self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
+            def log_message(self,*args):pass
+        with ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
+            thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+            try:self.assertEqual(len(request("http://127.0.0.1:"+str(server.server_port),"/prepare",{})["files"]),12000)
+            finally:server.shutdown();thread.join()
+
     def test_checkpoint_tool_passes_an_owned_log_descriptor(self):
         from serve.eval.lifecycle import CheckpointBackend
         with tempfile.TemporaryDirectory() as folder:
