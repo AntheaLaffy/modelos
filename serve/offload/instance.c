@@ -133,9 +133,17 @@ static int instance_publication_prepare(void *opaque,mos_u32 cursor)
 {
  struct mos_strata_instance *m=opaque;if(!cursor)return 1;
  if(cursor!=1||m->step.count!=2)return -22;
- const struct mos_strata_graph_fence *f=m->step.fences+m->step.forward_fence;
- mos_u64 value=f->width==4?__atomic_load_n((const volatile mos_u32 *)f->cpu,__ATOMIC_ACQUIRE):__atomic_load_n((const volatile mos_u64 *)f->cpu,__ATOMIC_ACQUIRE);
- if(!m->graph.cpu_complete||value!=f->value)return 0;
+ /* Only the forward publication is in flight here. Its independent MODEL
+  * release must be observed along with all CPU windows; sorted counter VA
+  * order does not identify which of forward/commit owns the first slot. */
+ if(!m->graph.cpu_complete)return 0;
+ int forward=0;
+ for(mos_u32 n=0;n<m->step.fence_count;n++) {
+  const struct mos_strata_graph_fence *f=m->step.fences+n;
+  mos_u64 value=f->width==4?__atomic_load_n((const volatile mos_u32 *)f->cpu,__ATOMIC_ACQUIRE):__atomic_load_n((const volatile mos_u64 *)f->cpu,__ATOMIC_ACQUIRE);
+  if(value==f->value)forward=1;
+ }
+ if(!forward)return 0;
  if(!m->commit_phase){
   int released=instance_release_readers(m);if(released)return released;
   m->cpu_error=0;int rc=mos_offload_coordinator_post(instance_commit_cpu,m,&m->commit_ticket);
@@ -164,7 +172,7 @@ INSTANCE_API int mos_strata_instance_start(struct mos_strata_instance *m,const s
  const int *tokens,mos_u32 rows,mos_u64 position)
 {
  if(!m||!s||!tokens||!rows||rows>m->binding.io.max_tokens||position>2147483646ULL-rows||
-    !s->submissions||!s->count||s->count>2||!s->fences||s->fence_count!=s->count||s->forward_fence>=s->fence_count)return -22;
+    !s->submissions||!s->count||s->count>2||!s->fences||s->fence_count!=s->count)return -22;
  if(m->state!=MOS_STRATA_INSTANCE_READY)return -16;
  if(s->verify&&(s->count!=2||!s->verify->remaining))return -22;
  for(mos_u32 n=0;n<rows;n++)if(tokens[n]<0)return -22;

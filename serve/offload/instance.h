@@ -26,11 +26,11 @@ struct mos_strata_instance_binding {
  struct mos_strata_dispatch_ops ops;
 };
 /* A native FIFO tail is distinct from the forward MODEL release. For a
- * two-publication prefill, forward_fence names the first publication's real
- * model counter; its CPU commit must finish before the second publication. */
+ * two-publication prefill, the first publication must release an actual
+ * MODEL counter; its CPU commit finishes before the second publication. */
 struct mos_strata_instance_step {
  const struct mos_strata_graph_submission *submissions;mos_u32 count;
- const struct mos_strata_graph_fence *fences;mos_u32 fence_count,forward_fence;
+ const struct mos_strata_graph_fence *fences;mos_u32 fence_count;
  /* Null for prompt chunks. Otherwise choose the accepted prefix from the
   * actual forward outputs before publishing the commit graph. Retained by
   * the Request through the final GPU and CPU fences. */

@@ -88,7 +88,7 @@ static void execute(struct fixture *f,int token,int prefill)
  struct mos_strata_graph_submission submissions[2]={{(void *)1,4096,8,f->native,1,1},{(void *)1,8192,8,f->native+1,2,1}};
  /* Forward counter is deliberately index1; sorted VA order is not graph order. */
  struct mos_strata_graph_fence fences[2]={{f->model,11,4},{f->model+1,9,4}};
- struct mos_strata_instance_step s={submissions,prefill?2:1,fences,prefill?2:1,prefill?1:0};
+ struct mos_strata_instance_step s={submissions,prefill?2:1,fences,prefill?2:1,NULL};
  f->model[0]=11;f->model[1]=9;for(unsigned n=0;n<4;n++)f->words[n]=99;
  assert(!mos_strata_instance_start(active,&s,&token,1,17));
  assert(mos_strata_instance_close(active)==-16&&mos_strata_instance_retire_step(active)==-16);
@@ -125,7 +125,7 @@ static void verify_prefix(void)
  struct mos_speculation verify={.remaining=100};
  struct mos_strata_graph_submission submissions[2]={{(void *)1,4096,8,f->native,1,1},{(void *)1,8192,8,f->native+1,2,1}};
  struct mos_strata_graph_fence fences[2]={{f->model,11,4},{f->model+1,9,4}};
- struct mos_strata_instance_step step={submissions,2,fences,2,1,&verify};
+ struct mos_strata_instance_step step={submissions,2,fences,2,&verify};
  assert(!mos_strata_instance_start(active,&step,tokens,12,17));
  int rc=0;
  for(unsigned spin=0;spin<8000&&!rc;spin++) {
