@@ -56,8 +56,13 @@ extern int mos_gpu_kv(u32,u64 *,u64 *);
 #define SOURCE_KV_BLOCK_TOKENS 16U
 #define SOURCE_KV_BLOCKS ((SOURCE_STORAGE_SLOTS-1)/SOURCE_KV_BLOCK_TOKENS)
 struct source_kv_block {u32 refs,next;};
+/* A Step's causal index lists cover Requests, not every prefill row.
+ * A prefill row contributes a new query; its prior prefix appears once per
+ * Request. Decode contributes one list per Request as well. */
+#define SOURCE_INDEX_CAPACITY ((u64)SOURCE_REQUESTS*SOURCE_SEQUENCE)
+#define SOURCE_METADATA_BYTES (SOURCE_INDEX_CAPACITY*8+(u64)SOURCE_ROWS*128+65536)
 #define SOURCE_ATTN_INDICES 4096U
-#define SOURCE_ATTN_SPLITS (SOURCE_ATTN_INDICES+SOURCE_REQUESTS*SOURCE_SEQUENCE*8U)
+#define SOURCE_ATTN_SPLITS (SOURCE_ATTN_INDICES+SOURCE_INDEX_CAPACITY*8)
 #define SOURCE_ATTN_UNEVEN (SOURCE_ATTN_SPLITS+4096U)
 #define SOURCE_INPUT_IDS (SOURCE_ATTN_UNEVEN+4096U)
 #define SOURCE_INPUT_POSITIONS (SOURCE_INPUT_IDS+SOURCE_ROWS*8U)
@@ -657,7 +662,7 @@ static int source_attention_forward(struct source_instance *model,struct mos_nat
        model->attention_metadata-model->scratch.va>model->scratch.bytes ||
        SOURCE_ATTN_BYTES>model->scratch.bytes-(model->attention_metadata-model->scratch.va) ||
        !model->count || model->count>SOURCE_REQUESTS || !model->forward.rows || model->forward.rows>SOURCE_ROWS ||
-       model->indices_used>SOURCE_REQUESTS*SOURCE_SEQUENCE)return -EINVAL;
+       model->indices_used>SOURCE_INDEX_CAPACITY)return -EINVAL;
     *f=model->forward;
     /* Bind a read-only view of final normalized rows when the current Request
      * order is contiguous. Hidden scratch stays leased through the final
@@ -833,6 +838,16 @@ static u64 source_meta(struct source_instance *model,u64 *cursor,u64 bytes) {
 static void *source_meta_cpu(struct source_instance *model,u64 va) {
     return role_va(model->metadata.physical+va-model->metadata.va);
 }
+static int source_metadata_bind(struct source_instance *model) {
+    struct mos_native_forward *f=&model->forward;u64 cursor=0;
+#define SOURCE_META(field,bytes) do {f->field=source_meta(model,&cursor,bytes);if(!f->field)return -ENOSPC;} while(0)
+    SOURCE_META(ids,SOURCE_ROWS*8);SOURCE_META(positions,SOURCE_ROWS*8);SOURCE_META(slots,SOURCE_ROWS*8);
+    SOURCE_META(lengths,SOURCE_ROWS*4);SOURCE_META(indptr,(SOURCE_ROWS+1)*4);
+    SOURCE_META(indices,SOURCE_INDEX_CAPACITY*8);SOURCE_META(splits,SOURCE_ROWS*4);
+    SOURCE_META(uneven,4096);SOURCE_META(tokens,SOURCE_REQUESTS*8);SOURCE_META(counter_zero,SOURCE_REQUESTS*4);SOURCE_META(qo,(SOURCE_REQUESTS+1)*8);
+#undef SOURCE_META
+    return 0;
+}
 static int source_take_channel(struct source_instance *model) {
     if(model->lease)return 0;
     struct mos_native_aliases inherited;int rc=m3_native_channel_acquire(&inherited,&model->lease);if(rc)return rc;
@@ -871,7 +886,7 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
     const u64 objects[]={
         (u64)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096,
         (u64)source_stream_frames(model)*SOURCE_FRAME_BYTES,*staging_bytes,weights,
-        (u64)SOURCE_ROWS*(SOURCE_SEQUENCE*8+128)+65536,5*4096,
+        SOURCE_METADATA_BYTES,5*4096,
         model->image.bytes,SOURCE_SCRATCH_BYTES,64ULL<<20,
     };
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_va_add(&total,objects[i]);if(rc)return rc;}
@@ -1090,7 +1105,7 @@ static int source_load(struct source_instance *model,const struct source_image *
      * serving Step promotes this object through the existing copy/MMU Move
      * fences, then every shape retains it on the already-admitted GPU tier. */
     rc=source_alloc(model,&model->weights,0,0,weight_bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    rc=source_alloc(model,&model->metadata,0,0,(u64)SOURCE_ROWS*(SOURCE_SEQUENCE*8+128)+65536);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    rc=source_alloc(model,&model->metadata,0,0,SOURCE_METADATA_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_alloc(model,&model->move_guard,0,0,5*4096);if(rc)return source_activation_error("source_load",__LINE__,rc);
     /* The PTE writer retains this mapping's small-page tables after unmap. Keep
      * it above every live object: a live object sharing those 2 MiB slots would
@@ -1146,13 +1161,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     pr_info("M6_NATIVE_WEIGHT_POLICY initial_tier=0 serving_tier=1 bytes=%llu stable_va=%llx\n",
         model->weights.bytes,model->weights.va);
 #undef SOURCE_BUFFER
-    cursor=0;
-#define SOURCE_META(field,bytes) do {f->field=source_meta(model,&cursor,bytes);if(!f->field)return -ENOSPC;} while(0)
-    SOURCE_META(ids,SOURCE_ROWS*8);SOURCE_META(positions,SOURCE_ROWS*8);SOURCE_META(slots,SOURCE_ROWS*8);
-    SOURCE_META(lengths,SOURCE_ROWS*4);SOURCE_META(indptr,(SOURCE_ROWS+1)*4);
-    SOURCE_META(indices,(u64)SOURCE_ROWS*SOURCE_SEQUENCE*8);SOURCE_META(splits,SOURCE_ROWS*4);
-    SOURCE_META(uneven,4096);SOURCE_META(tokens,SOURCE_REQUESTS*8);SOURCE_META(counter_zero,SOURCE_REQUESTS*4);SOURCE_META(qo,(SOURCE_REQUESTS+1)*8);
-#undef SOURCE_META
+    rc=source_metadata_bind(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_training_bind(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_drop_channel(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
     /* Programs and tensors now have their own backing. The temporary input
@@ -1294,7 +1303,7 @@ static int source_submit(struct source_instance *model,u32 phase,u32 count,const
         if(!phase) {
             for(unsigned t=0;t<w[i].position;t++) {
                 u32 slot=model->slot[owner][t];if(!slot)return -EINVAL;
-                if(index>=SOURCE_ROWS*SOURCE_SEQUENCE)return -ENOSPC;
+                if(index>=SOURCE_INDEX_CAPACITY)return -ENOSPC;
                 indices[index++]=slot;
             }
             indptr[i+1]=index;
@@ -1306,7 +1315,7 @@ static int source_submit(struct source_instance *model,u32 phase,u32 count,const
             if(phase) {
                 for(unsigned t=0;t<=p;t++) {
                     u32 slot=model->slot[owner][t];if(!slot)return -EINVAL;
-                    if(index>=SOURCE_ROWS*SOURCE_SEQUENCE)return -ENOSPC;
+                    if(index>=SOURCE_INDEX_CAPACITY)return -ENOSPC;
                     indices[index++]=slot;
                 }
                 indptr[row+1]=index;

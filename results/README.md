@@ -1550,3 +1550,25 @@ all raw measurements, including earlier failed attempts.
 - Logical context build92 and four focused host tests pass; raw /workspaces/perfaudit/logical-kv-r2-end.json. Block-pool step keeps147457native/73729shared physical cells, allocates16-token blocks and charges tail slack; GPU long-context/prefix execution remains pending.
 
 - Block KV build93 + focused native/shared owner test PASS; raw /workspaces/perfaudit/block-kv-r1-end.json. Next new case:5s-idle to first token,128/128B1, five samples per path; cache reset before idle and no measurement-control requests during the quiet interval.
+
+- Idle5s native repeat0: TTFT542.707504ms, complete718.153427ms, observed idle5.000252407s;1stream/128output tokens complete, mismatch0.000000%; retained engine/shared host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-idle5-block-kv-20261109-r1/client-done.json.
+
+- Idle5s native repeat1: TTFT19.575508ms, complete304.933855ms, observed idle5.000211582s;1stream/128output tokens complete, mismatch0.000000%; retained engine/shared host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-idle5-block-kv-20261109-r1/client-done.json.
+
+- Idle5s native repeat2: TTFT6.321248ms, complete250.365078ms, observed idle5.000160324s;1stream/128output tokens complete, mismatch0.000000%; retained engine/shared host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-idle5-block-kv-20261109-r1/client-done.json.
+
+- Idle5s native repeat3: TTFT6.982132ms, complete233.460252ms, observed idle5.000230574s;1stream/128output tokens complete, mismatch0.000000%; retained engine/shared host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-idle5-block-kv-20261109-r1/client-done.json.
+
+- Idle5s native repeat4: TTFT22.390006ms, complete298.920089ms, observed idle5.000239526s;1stream/128output tokens complete, mismatch0.000000%; retained engine/shared host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-idle5-block-kv-20261109-r1/client-done.json.
+
+- Idle5s captured repeat0: TTFT25.077872ms, complete383.075099ms, observed idle5.000259172s;1stream/128output tokens complete, mismatch0.000000%; retained engine/shared host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-idle5-block-kv-20261109-r1/client-done.json.
+
+- Idle5s captured repeat1: TTFT22.731891ms, complete383.646249ms, observed idle5.000114066s;1stream/128output tokens complete, mismatch0.000000%; retained engine/shared host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-idle5-block-kv-20261109-r1/client-done.json.
+
+- Idle5s captured repeat2: TTFT22.900296ms, complete391.131635ms, observed idle5.000198184s;1stream/128output tokens complete, mismatch0.000000%; retained engine/shared host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-idle5-block-kv-20261109-r1/client-done.json.
+
+- Idle5s captured repeat3: TTFT22.269881ms, complete396.248164ms, observed idle5.000289986s;1stream/128output tokens complete, mismatch0.000000%; retained engine/shared host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-idle5-block-kv-20261109-r1/client-done.json.
+
+- Idle5s captured repeat4: TTFT21.005905ms, complete392.282766ms, observed idle5.000066933s;1stream/128output tokens complete, mismatch0.000000%; retained engine/shared host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-idle5-block-kv-20261109-r1/client-done.json.
+
+- Native causal-index metadata requested extent537985024→9502720bytes (504MiB reduction), sizing128Request histories instead of8192prefill-row histories. No measured latency/peak-memory gain claimed; production metadata binding is now covered by the host fixture.

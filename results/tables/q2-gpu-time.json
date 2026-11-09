@@ -19309,6 +19309,478 @@
           "location": "/workspaces/modelos/jobs/perfaudit-native-mixed32-profile-20261109-r1/client-done.json"
         }
       ]
+    },
+    {
+      "id": "perfaudit-idle5-block-kv-20261109-native",
+      "date": "2026-11-09",
+      "status": "diagnostic",
+      "diagnostic": true,
+      "engine": "modelos",
+      "gpu_path": "native",
+      "mode": "idle-to-first-token",
+      "shape": "128/128-B1",
+      "boundary": "Shared host, retained engine, cache flush before five-second host sleep; no reset/metrics traffic after sleep before timed text HTTP/SSE; initial provider preparation retained, not cold boot or quiet-host regression pair.",
+      "values": {
+        "requested_idle_s": 5,
+        "samples": [
+          {
+            "gpu_path": "native",
+            "batch": 1,
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "latency_s": 0.7181534269475378,
+            "client_response_headers_s": [
+              0.104521
+            ],
+            "client_ttft_s": 0.542707503947895,
+            "client_stream_tail_s": 0.1754459229996428,
+            "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+            "output_tokens_per_second": 178.2348941006315,
+            "qualified": true,
+            "complete_streams": 1,
+            "completion_token_counts": [
+              128
+            ],
+            "protocol_completed": true,
+            "per_token_sse_qualified": null,
+            "token_gate": "128/128",
+            "exact_streams": 1,
+            "stream_mismatch_rate": 0.0,
+            "token_mismatch_rate": 0.0,
+            "exact_gate": "token_ids_and_text",
+            "requested_idle_s": 5,
+            "observed_idle_s": 5.000252407,
+            "idle_boundary": "Cache flush completes before host sleep; no reset or metrics traffic between sleep and timed text HTTP/SSE request; retained engine, initial provider preparation included",
+            "repeat": 0,
+            "gate_policy": {
+              "policy": "report-mismatch-completion-count",
+              "gate": "expected_output_token_count",
+              "mismatch_rate_complete": 0.0,
+              "mismatch_rate_offered": 0.0,
+              "failed_or_short": 0,
+              "pass_": true,
+              "goodput_with_exact": null,
+              "goodput_without_exact": null
+            }
+          },
+          {
+            "gpu_path": "native",
+            "batch": 1,
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "latency_s": 0.30493385501904413,
+            "client_response_headers_s": [
+              0.003065
+            ],
+            "client_ttft_s": 0.019575508020352572,
+            "client_stream_tail_s": 0.28535834699869156,
+            "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+            "output_tokens_per_second": 419.7631646771592,
+            "qualified": true,
+            "complete_streams": 1,
+            "completion_token_counts": [
+              128
+            ],
+            "protocol_completed": true,
+            "per_token_sse_qualified": null,
+            "token_gate": "128/128",
+            "exact_streams": 1,
+            "stream_mismatch_rate": 0.0,
+            "token_mismatch_rate": 0.0,
+            "exact_gate": "token_ids_and_text",
+            "requested_idle_s": 5,
+            "observed_idle_s": 5.000211582,
+            "idle_boundary": "Cache flush completes before host sleep; no reset or metrics traffic between sleep and timed text HTTP/SSE request; retained engine, initial provider preparation included",
+            "repeat": 1,
+            "gate_policy": {
+              "policy": "report-mismatch-completion-count",
+              "gate": "expected_output_token_count",
+              "mismatch_rate_complete": 0.0,
+              "mismatch_rate_offered": 0.0,
+              "failed_or_short": 0,
+              "pass_": true,
+              "goodput_with_exact": null,
+              "goodput_without_exact": null
+            }
+          },
+          {
+            "gpu_path": "native",
+            "batch": 1,
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "latency_s": 0.250365077983588,
+            "client_response_headers_s": [
+              0.00305
+            ],
+            "client_ttft_s": 0.006321248016320169,
+            "client_stream_tail_s": 0.2440438299672678,
+            "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+            "output_tokens_per_second": 511.25341054310576,
+            "qualified": true,
+            "complete_streams": 1,
+            "completion_token_counts": [
+              128
+            ],
+            "protocol_completed": true,
+            "per_token_sse_qualified": null,
+            "token_gate": "128/128",
+            "exact_streams": 1,
+            "stream_mismatch_rate": 0.0,
+            "token_mismatch_rate": 0.0,
+            "exact_gate": "token_ids_and_text",
+            "requested_idle_s": 5,
+            "observed_idle_s": 5.000160324,
+            "idle_boundary": "Cache flush completes before host sleep; no reset or metrics traffic between sleep and timed text HTTP/SSE request; retained engine, initial provider preparation included",
+            "repeat": 2,
+            "gate_policy": {
+              "policy": "report-mismatch-completion-count",
+              "gate": "expected_output_token_count",
+              "mismatch_rate_complete": 0.0,
+              "mismatch_rate_offered": 0.0,
+              "failed_or_short": 0,
+              "pass_": true,
+              "goodput_with_exact": null,
+              "goodput_without_exact": null
+            }
+          },
+          {
+            "gpu_path": "native",
+            "batch": 1,
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "latency_s": 0.23346025199862197,
+            "client_response_headers_s": [
+              0.003519
+            ],
+            "client_ttft_s": 0.006982131977565587,
+            "client_stream_tail_s": 0.22647812002105638,
+            "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+            "output_tokens_per_second": 548.2732024154396,
+            "qualified": true,
+            "complete_streams": 1,
+            "completion_token_counts": [
+              128
+            ],
+            "protocol_completed": true,
+            "per_token_sse_qualified": null,
+            "token_gate": "128/128",
+            "exact_streams": 1,
+            "stream_mismatch_rate": 0.0,
+            "token_mismatch_rate": 0.0,
+            "exact_gate": "token_ids_and_text",
+            "requested_idle_s": 5,
+            "observed_idle_s": 5.000230574,
+            "idle_boundary": "Cache flush completes before host sleep; no reset or metrics traffic between sleep and timed text HTTP/SSE request; retained engine, initial provider preparation included",
+            "repeat": 3,
+            "gate_policy": {
+              "policy": "report-mismatch-completion-count",
+              "gate": "expected_output_token_count",
+              "mismatch_rate_complete": 0.0,
+              "mismatch_rate_offered": 0.0,
+              "failed_or_short": 0,
+              "pass_": true,
+              "goodput_with_exact": null,
+              "goodput_without_exact": null
+            }
+          },
+          {
+            "gpu_path": "native",
+            "batch": 1,
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "latency_s": 0.298920089029707,
+            "client_response_headers_s": [
+              0.002389
+            ],
+            "client_ttft_s": 0.022390005993656814,
+            "client_stream_tail_s": 0.2765300830360502,
+            "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+            "output_tokens_per_second": 428.20808870854853,
+            "qualified": true,
+            "complete_streams": 1,
+            "completion_token_counts": [
+              128
+            ],
+            "protocol_completed": true,
+            "per_token_sse_qualified": null,
+            "token_gate": "128/128",
+            "exact_streams": 1,
+            "stream_mismatch_rate": 0.0,
+            "token_mismatch_rate": 0.0,
+            "exact_gate": "token_ids_and_text",
+            "requested_idle_s": 5,
+            "observed_idle_s": 5.000239526,
+            "idle_boundary": "Cache flush completes before host sleep; no reset or metrics traffic between sleep and timed text HTTP/SSE request; retained engine, initial provider preparation included",
+            "repeat": 4,
+            "gate_policy": {
+              "policy": "report-mismatch-completion-count",
+              "gate": "expected_output_token_count",
+              "mismatch_rate_complete": 0.0,
+              "mismatch_rate_offered": 0.0,
+              "failed_or_short": 0,
+              "pass_": true,
+              "goodput_with_exact": null,
+              "goodput_without_exact": null
+            }
+          }
+        ],
+        "ttft_ms": [
+          542.707503947895,
+          19.575508020352572,
+          6.321248016320169,
+          6.982131977565587,
+          22.390005993656814
+        ],
+        "ttft_ms_median": 19.575508020352572,
+        "ttft_ms_min": 6.321248016320169,
+        "ttft_ms_max": 542.707503947895,
+        "complete_streams": 5,
+        "output_tokens": 640
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-idle5-block-kv-20261109-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/perfaudit/idle5-block-kv-r1-end.json"
+        }
+      ]
+    },
+    {
+      "id": "perfaudit-idle5-block-kv-20261109-captured",
+      "date": "2026-11-09",
+      "status": "diagnostic",
+      "diagnostic": true,
+      "engine": "modelos",
+      "gpu_path": "captured",
+      "mode": "idle-to-first-token",
+      "shape": "128/128-B1",
+      "boundary": "Shared host, retained engine, cache flush before five-second host sleep; no reset/metrics traffic after sleep before timed text HTTP/SSE; initial provider preparation retained, not cold boot or quiet-host regression pair.",
+      "values": {
+        "requested_idle_s": 5,
+        "samples": [
+          {
+            "gpu_path": "captured",
+            "batch": 1,
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "latency_s": 0.38307509903097525,
+            "client_response_headers_s": [
+              0.003221
+            ],
+            "client_ttft_s": 0.02507787203649059,
+            "client_stream_tail_s": 0.35799722699448466,
+            "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+            "output_tokens_per_second": 334.13813720544124,
+            "qualified": true,
+            "complete_streams": 1,
+            "completion_token_counts": [
+              128
+            ],
+            "protocol_completed": true,
+            "per_token_sse_qualified": null,
+            "token_gate": "128/128",
+            "exact_streams": 1,
+            "stream_mismatch_rate": 0.0,
+            "token_mismatch_rate": 0.0,
+            "exact_gate": "token_ids_and_text",
+            "requested_idle_s": 5,
+            "observed_idle_s": 5.000259172,
+            "idle_boundary": "Cache flush completes before host sleep; no reset or metrics traffic between sleep and timed text HTTP/SSE request; retained engine, initial provider preparation included",
+            "repeat": 0,
+            "gate_policy": {
+              "policy": "report-mismatch-completion-count",
+              "gate": "expected_output_token_count",
+              "mismatch_rate_complete": 0.0,
+              "mismatch_rate_offered": 0.0,
+              "failed_or_short": 0,
+              "pass_": true,
+              "goodput_with_exact": null,
+              "goodput_without_exact": null
+            }
+          },
+          {
+            "gpu_path": "captured",
+            "batch": 1,
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "latency_s": 0.38364624901441857,
+            "client_response_headers_s": [
+              0.002746
+            ],
+            "client_ttft_s": 0.0227318910183385,
+            "client_stream_tail_s": 0.36091435799608007,
+            "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+            "output_tokens_per_second": 333.6406919885965,
+            "qualified": true,
+            "complete_streams": 1,
+            "completion_token_counts": [
+              128
+            ],
+            "protocol_completed": true,
+            "per_token_sse_qualified": null,
+            "token_gate": "128/128",
+            "exact_streams": 1,
+            "stream_mismatch_rate": 0.0,
+            "token_mismatch_rate": 0.0,
+            "exact_gate": "token_ids_and_text",
+            "requested_idle_s": 5,
+            "observed_idle_s": 5.000114066,
+            "idle_boundary": "Cache flush completes before host sleep; no reset or metrics traffic between sleep and timed text HTTP/SSE request; retained engine, initial provider preparation included",
+            "repeat": 1,
+            "gate_policy": {
+              "policy": "report-mismatch-completion-count",
+              "gate": "expected_output_token_count",
+              "mismatch_rate_complete": 0.0,
+              "mismatch_rate_offered": 0.0,
+              "failed_or_short": 0,
+              "pass_": true,
+              "goodput_with_exact": null,
+              "goodput_without_exact": null
+            }
+          },
+          {
+            "gpu_path": "captured",
+            "batch": 1,
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "latency_s": 0.39113163499860093,
+            "client_response_headers_s": [
+              0.003036
+            ],
+            "client_ttft_s": 0.022900295967701823,
+            "client_stream_tail_s": 0.3682313390308991,
+            "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+            "output_tokens_per_second": 327.25555425977717,
+            "qualified": true,
+            "complete_streams": 1,
+            "completion_token_counts": [
+              128
+            ],
+            "protocol_completed": true,
+            "per_token_sse_qualified": null,
+            "token_gate": "128/128",
+            "exact_streams": 1,
+            "stream_mismatch_rate": 0.0,
+            "token_mismatch_rate": 0.0,
+            "exact_gate": "token_ids_and_text",
+            "requested_idle_s": 5,
+            "observed_idle_s": 5.000198184,
+            "idle_boundary": "Cache flush completes before host sleep; no reset or metrics traffic between sleep and timed text HTTP/SSE request; retained engine, initial provider preparation included",
+            "repeat": 2,
+            "gate_policy": {
+              "policy": "report-mismatch-completion-count",
+              "gate": "expected_output_token_count",
+              "mismatch_rate_complete": 0.0,
+              "mismatch_rate_offered": 0.0,
+              "failed_or_short": 0,
+              "pass_": true,
+              "goodput_with_exact": null,
+              "goodput_without_exact": null
+            }
+          },
+          {
+            "gpu_path": "captured",
+            "batch": 1,
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "latency_s": 0.39624816400464624,
+            "client_response_headers_s": [
+              0.002652
+            ],
+            "client_ttft_s": 0.022269880981184542,
+            "client_stream_tail_s": 0.3739782830234617,
+            "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+            "output_tokens_per_second": 323.0298879025194,
+            "qualified": true,
+            "complete_streams": 1,
+            "completion_token_counts": [
+              128
+            ],
+            "protocol_completed": true,
+            "per_token_sse_qualified": null,
+            "token_gate": "128/128",
+            "exact_streams": 1,
+            "stream_mismatch_rate": 0.0,
+            "token_mismatch_rate": 0.0,
+            "exact_gate": "token_ids_and_text",
+            "requested_idle_s": 5,
+            "observed_idle_s": 5.000289986,
+            "idle_boundary": "Cache flush completes before host sleep; no reset or metrics traffic between sleep and timed text HTTP/SSE request; retained engine, initial provider preparation included",
+            "repeat": 3,
+            "gate_policy": {
+              "policy": "report-mismatch-completion-count",
+              "gate": "expected_output_token_count",
+              "mismatch_rate_complete": 0.0,
+              "mismatch_rate_offered": 0.0,
+              "failed_or_short": 0,
+              "pass_": true,
+              "goodput_with_exact": null,
+              "goodput_without_exact": null
+            }
+          },
+          {
+            "gpu_path": "captured",
+            "batch": 1,
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "latency_s": 0.3922827659989707,
+            "client_response_headers_s": [
+              0.001614
+            ],
+            "client_ttft_s": 0.02100590500049293,
+            "client_stream_tail_s": 0.3712768609984778,
+            "client_timing_boundary": "headers: requests send through HTTP response headers, including TCP/server wait; TTFT: upstream send through first token; tail: first token through complete SSE; overlapping intervals, not an additive server partition",
+            "output_tokens_per_second": 326.2952418366904,
+            "qualified": true,
+            "complete_streams": 1,
+            "completion_token_counts": [
+              128
+            ],
+            "protocol_completed": true,
+            "per_token_sse_qualified": null,
+            "token_gate": "128/128",
+            "exact_streams": 1,
+            "stream_mismatch_rate": 0.0,
+            "token_mismatch_rate": 0.0,
+            "exact_gate": "token_ids_and_text",
+            "requested_idle_s": 5,
+            "observed_idle_s": 5.000066933,
+            "idle_boundary": "Cache flush completes before host sleep; no reset or metrics traffic between sleep and timed text HTTP/SSE request; retained engine, initial provider preparation included",
+            "repeat": 4,
+            "gate_policy": {
+              "policy": "report-mismatch-completion-count",
+              "gate": "expected_output_token_count",
+              "mismatch_rate_complete": 0.0,
+              "mismatch_rate_offered": 0.0,
+              "failed_or_short": 0,
+              "pass_": true,
+              "goodput_with_exact": null,
+              "goodput_without_exact": null
+            }
+          }
+        ],
+        "ttft_ms": [
+          25.07787203649059,
+          22.7318910183385,
+          22.900295967701823,
+          22.269880981184542,
+          21.00590500049293
+        ],
+        "ttft_ms_median": 22.7318910183385,
+        "ttft_ms_min": 21.00590500049293,
+        "ttft_ms_max": 25.07787203649059,
+        "complete_streams": 5,
+        "output_tokens": 640
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-idle5-block-kv-20261109-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/perfaudit/idle5-block-kv-r1-end.json"
+        }
+      ]
     }
   ],
   "notes": [

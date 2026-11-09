@@ -223,8 +223,8 @@ static void move_until_forward(void) {
 static u64 initialize_test_instance(struct source_instance *model,u64 base) {
     struct mos_native_forward *f=&model->forward;
     model->live=true;source_kv_pool_init(model);
-    model->metadata.physical=(uintptr_t)calloc(1,65536);model->metadata.va=base;
-    model->metadata.bytes=65536;model->metadata.mapped=true;
+    model->metadata.physical=(uintptr_t)calloc(1,SOURCE_METADATA_BYTES);model->metadata.va=base;
+    model->metadata.bytes=SOURCE_METADATA_BYTES;model->metadata.mapped=true;
     model->frame_input=(struct source_object){.allocated=true,.mapped=true,
         .physical=(uintptr_t)calloc(1,(uint64_t)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096),
         .va=base+(1ULL<<30),.bytes=(uint64_t)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096};
@@ -235,10 +235,8 @@ static u64 initialize_test_instance(struct source_instance *model,u64 base) {
         .physical=(uintptr_t)calloc(1,SOURCE_ATTN_BYTES),.va=base+(3ULL<<30),.bytes=SOURCE_ATTN_BYTES};
     model->attention_metadata=model->scratch.va;
     assert(model->metadata.physical && model->frames.physical && model->frame_input.physical && model->scratch.physical);
-    uint64_t cursor=model->metadata.va;
-    f->ids=cursor;cursor+=4096;f->positions=cursor;cursor+=4096;f->slots=cursor;cursor+=4096;
-    f->lengths=cursor;cursor+=4096;f->indptr=cursor;cursor+=4096;f->indices=cursor;cursor+=4096;f->tokens=cursor;cursor+=4096;f->counter_zero=cursor;cursor+=4096;f->qo=cursor;cursor+=4096;
-    return cursor;
+    assert(!source_metadata_bind(model));
+    return f->qo+ALIGN((SOURCE_REQUESTS+1)*8,4096);
 }
 /* Exercise two independent caller-owned states through the production native
  * methods. One device lease is shared; no GPU arithmetic is supplied here. */
@@ -894,6 +892,23 @@ static void request_metadata_free_failure(void) {
     assert(!model->request_data[0].allocated && !model->request_data[1].allocated);
     free(model);
 }
+static void request_index_metadata_extent(void) {
+    struct source_instance *model=calloc(1,sizeof(*model));assert(model);
+    u64 end=initialize_test_instance(model,0x6500000000);
+    struct mos_native_forward *f=&model->forward;
+    assert(f->indices+SOURCE_INDEX_CAPACITY*8<=f->splits);
+    assert(end<=model->metadata.va+model->metadata.bytes);
+    u64 *indices=source_meta_cpu(model,f->indices),*qo=source_meta_cpu(model,f->qo);
+    u32 *splits=source_meta_cpu(model,f->splits);
+    indices[SOURCE_INDEX_CAPACITY-1]=37;splits[0]=91;qo[SOURCE_REQUESTS]=SOURCE_ROWS;
+    memset(source_meta_cpu(model,f->counter_zero),0,4096);
+    assert(indices[SOURCE_INDEX_CAPACITY-1]==37 && splits[0]==91 && qo[SOURCE_REQUESTS]==SOURCE_ROWS);
+    printf("REQUEST_INDEX_METADATA_HOST_PASS indices=%llu requested_bytes=%llu prior_row_grid_bytes=%llu no_gpu_math=1\n",
+        (unsigned long long)SOURCE_INDEX_CAPACITY,(unsigned long long)SOURCE_METADATA_BYTES,
+        (unsigned long long)SOURCE_ROWS*(SOURCE_SEQUENCE*8ULL+128)+65536);
+    free(role_va(model->scratch.physical));free(role_va(model->metadata.physical));
+    free(role_va(model->frames.physical));free(role_va(model->frame_input.physical));free(model);
+}
 static void fragmented_request_blocks(void) {
     struct source_instance *model=calloc(1,sizeof(*model));assert(model);
     model->live=true;source_kv_pool_init(model);u32 initial=model->free_blocks;
@@ -944,6 +959,7 @@ int main(void) {
     long_request_pool();
     request_metadata_free_failure();
     fragmented_request_blocks();
+    request_index_metadata_extent();
     captured_context_handback();
     /* A retained diagnostic skips forward on reload, but cannot leave the
      * fresh activation Tensor behind. Real mapped/MMU retirement is covered
