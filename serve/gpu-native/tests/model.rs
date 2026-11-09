@@ -192,9 +192,11 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
 }
 #[test]
 fn changed_placement_is_used_and_failed_round_stops_emission() {
-    let mut f = forward(5, 5, 8);
+    let f = forward(5, 5, 8);
     let last = [0, 1, 2, 3, 4];
-    f.layers[0].qkv_weight = 0x6100000000;
+    let mut layers=f.layers.to_vec();
+    layers[0].qkv_weight=0x6100000000;
+    let f=Forward{config:f.config,layers:&layers};
     let mut calls = 0;
     assert_eq!(
         f.build(&last, |op| {

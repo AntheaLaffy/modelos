@@ -1776,3 +1776,5 @@ all raw measurements, including earlier failed attempts.
 - Unified profile validation r1: build1/host1/GPU-1,0Requests. Geometry transition missing generatedMOS_NATIVE_ROWS and prefix mock layer-pointer/bounds failures; subsequent uefi fixes require current-main retry. No timing-cleanup performance claim. Raw /workspaces/perfaudit/unified-profile-r1-end.json. Next Image geometry cost rule removes five exact(n,k)keys and historical row recipe cases.
 
 - Generic-cost r1: build1/Rust101/owner0/GPU-1,0Requests. Matmul2/2 and model11/15; obsolete fixed-policy expectations plus C/Rust Image ABI mismatch. No timing result. Raw /workspaces/perfaudit/generic-cost-r1-end.json.
+
+- Generic-cost r2: build0/Rust101/owner0/GPU1,0Requests. Rust relocation fixture borrowed-layer mutation; GPU setup rejects configured local-NVMe boot snapshot via old absolute-prefix check. No timings. Raw /workspaces/perfaudit/generic-cost-r2-end.json.

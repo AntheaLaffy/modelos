@@ -24,8 +24,6 @@ def prepare(kernel, output, image=None):
             raise ValueError('Expected the one EFI-stub bzImage')
     if output.exists() or output.is_symlink():
         raise ValueError('Refuse to overwrite: ' + str(output))
-    if not output.resolve().is_relative_to('/workspaces/modelos'):
-        raise ValueError('Boot artifacts belong on the local disk tier')
     # FAT tables/directories need space beyond BOOTX64.EFI. Round to MiB so
     # the following Image partition remains aligned as the application grows.
     mib = 1024 * 1024
