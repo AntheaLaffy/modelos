@@ -180,7 +180,9 @@ struct source_instance {
     bool frame_constants_ready,frame_upload_pending;
     struct source_compute_cache compiled;
     u32 release;
-    u32 last[SOURCE_REQUESTS],owners[SOURCE_REQUESTS],positions[SOURCE_REQUESTS],prompt[SOURCE_REQUESTS][1024],slot[SOURCE_REQUESTS][SOURCE_SEQUENCE];
+    u32 last[SOURCE_REQUESTS],owners[SOURCE_REQUESTS],positions[SOURCE_REQUESTS];
+    struct source_object request_data[SOURCE_REQUESTS];
+    u32 *prompt[SOURCE_REQUESTS],*slot[SOURCE_REQUESTS];
     u32 credits[SOURCE_REQUESTS],reserved_slots;
     struct mos_work work[SOURCE_REQUESTS];u32 ends[SOURCE_REQUESTS];
     bool used[SOURCE_STORAGE_SLOTS];
@@ -1155,6 +1157,26 @@ static int source_admit_check(struct source_instance *model,u32 count,const stru
     if(need>source_kv_slots(model)-1)return -EMSGSIZE;
     return need>source_kv_slots(model)-1-model->reserved_slots?-ENOSPC:0;
 }
+/* CPU metadata follows a Request's admitted demand, not Request x context.
+ * GPU inputs are copied into the existing fenced Step metadata object. */
+static int source_request_drop(struct source_instance *model,u32 owner) {
+    int rc=source_retire_object(&model->request_data[owner]);if(rc)return rc;
+    model->prompt[owner]=model->slot[owner]=NULL;return 0;
+}
+static int source_request_allocate(struct source_instance *model,u32 owner,u32 tokens,u32 slots) {
+    struct source_object *o=&model->request_data[owner];
+    if(o->allocated)return -EBUSY;
+    u64 bytes=((u64)tokens+slots)*sizeof(u32);
+    int rc=mos_role_ram_alloc(4,bytes,64,&o->id);if(rc)return rc;
+    o->allocated=true;
+    rc=mos_role_object_location(o->id,&o->physical,&o->bytes,&o->tier);
+    if(!rc && (o->tier || o->bytes<bytes))rc=-EINVAL;
+    if(rc){int drop=source_request_drop(model,owner);return drop?drop:rc;}
+    model->slot[owner]=role_va(o->physical);
+    model->prompt[owner]=model->slot[owner]+slots;
+    memset(model->slot[owner],0,(size_t)slots*sizeof(u32));
+    return 0;
+}
 static int source_reserve_budget(struct source_instance *model,const struct mos_work *w,const u32 *prompt,u32 budget) {
     unsigned owner=w->handle.slot;
     if(!model->live || model->retained || model->placement_queued || owner>=SOURCE_REQUESTS || !w->request || model->owners[owner] ||
@@ -1162,6 +1184,7 @@ static int source_reserve_budget(struct source_instance *model,const struct mos_
     for(unsigned i=0;i<w->count;i++)if(prompt[i]>=151936)return -EINVAL;
     u32 need=w->count+budget-1;
     if(need>source_kv_slots(model)-1-model->reserved_slots)return -ENOSPC;
+    int rc=source_request_allocate(model,owner,w->count,need);if(rc)return rc;
     /* Reserve actual physical cells once at admission. Both Program paths
      * consume this same index list; a Request number is never a KV bank. */
     u32 cursor=1;
@@ -1169,7 +1192,7 @@ static int source_reserve_budget(struct source_instance *model,const struct mos_
         while(cursor<source_kv_slots(model) && model->used[cursor])cursor++;
         if(cursor==source_kv_slots(model)) {
             for(u32 q=0;q<p;q++){model->used[model->slot[owner][q]]=false;model->slot[owner][q]=0;}
-            return -ENOSPC;
+            int drop=source_request_drop(model,owner);return drop?drop:-ENOSPC;
         }
         model->slot[owner][p]=cursor;model->used[cursor++]=true;
     }
@@ -1186,13 +1209,19 @@ static int source_release(struct source_instance *model,const struct mos_work *w
     if(model->step_queued)
         for(unsigned i=0;i<model->count;i++)
             if(model->work[i].handle.slot==owner)return -EBUSY;
-    for(unsigned i=0;i<SOURCE_SEQUENCE;i++) {
-        u32 slot=model->slot[owner][i];
-        if(slot) {if(slot>=source_kv_slots(model) || !model->used[slot])return -EINVAL;
-            model->used[slot]=false;model->slot[owner][i]=0;}
+    u32 need=model->credits[owner];
+    if(need) {
+        if(need>model->reserved_slots || !model->slot[owner])return -EINVAL;
+        for(u32 i=0;i<need;i++) {
+            u32 slot=model->slot[owner][i];
+            if(!slot || slot>=source_kv_slots(model) || !model->used[slot])return -EINVAL;
+        }
+        for(u32 i=0;i<need;i++)model->used[model->slot[owner][i]]=false;
+        model->reserved_slots-=need;model->credits[owner]=0;
     }
-    if(!model->credits[owner] || model->credits[owner]>model->reserved_slots)return -EINVAL;
-    model->reserved_slots-=model->credits[owner];model->credits[owner]=0;
+    /* If RAM retirement fails, keep its object and owner so retry cannot
+     * double-release the already fenced physical KV cells. */
+    int rc=source_request_drop(model,owner);if(rc)return rc;
     model->owners[owner]=model->positions[owner]=0;return 0;
 }
 static int source_prefill_quantum(struct source_instance *model,u32 requested,u32 count,const struct mos_work *w) {
@@ -1334,6 +1363,9 @@ static int source_unload(struct source_instance *model) {
     if(model->pending || model->step_queued || model->placement_queued || model->move_stage)return -EBUSY;
     for(unsigned i=0;i<ARRAY_SIZE(model->owners);i++)if(model->owners[i])return -EBUSY;
     int rc=source_drop_channel(model);if(rc)return rc;
+    for(unsigned i=0;i<ARRAY_SIZE(model->request_data);i++) {
+        rc=source_request_drop(model,i);if(rc)return rc;
+    }
     rc=source_training_release(model);if(rc)return rc;
     struct source_object *objects[]={&model->image,&model->staging,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weights,&model->move_guard,&model->training_scratch,&model->training_readback,&model->training_tape,&model->training_gradient,&model->training_loss_workspace,&model->training_labels,&model->training_hidden_gradient,&model->training_norm_inputs,&model->training_norm_gradient,&model->training_down_gradient,&model->training_silu_gradient,&model->training_gate_up_gradient};
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_retire_object(objects[i]);if(rc)return rc;}

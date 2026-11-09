@@ -109,7 +109,7 @@ int mos_role_gpu_move_commit(u64 ticket) {
     moving_committed=true;moving_ready=false;return 0;
 }
 #define CONTEXT_NAMESPACE 0xc0710ULL
-static struct {void *data;u64 bytes;u32 generation;} context_objects[16];
+static struct {void *data;u64 bytes;u32 generation;} context_objects[MOS_REQUEST_CAPACITY+16];
 /* This fixture owns RAM Program contexts only; it has no real GPU PTEs. */
 u64 mos_role_object_stats(u64 bytes[15]) {
     memset(bytes,0,15*sizeof(*bytes));u64 count=0;
@@ -864,6 +864,8 @@ static void request_capacity_pool(void) {
     for(u32 owner=0;owner<MOS_REQUEST_CAPACITY;owner++) {
         work[owner]=(struct mos_work){.handle={.slot=owner},.request=owner+1,.count=128};
         assert(source_reserve_budget(model,work+owner,prompt,128)==0);
+        assert(model->request_data[owner].allocated && model->request_data[owner].bytes==(128+255)*sizeof(u32));
+        assert(model->prompt[owner]==model->slot[owner]+255);
         for(u32 p=0;p<255;p++){u32 slot=model->slot[owner][p];assert(slot && slot<source_kv_slots(model) && !seen[slot]);seen[slot]=true;}
     }
     assert(model->reserved_slots==MOS_REQUEST_CAPACITY*255);
@@ -872,7 +874,10 @@ static void request_capacity_pool(void) {
     assert(source_placement_post(model,0,1)==-EBUSY);
     assert(source_release(model,work+MOS_REQUEST_CAPACITY-1)==0);
     assert(!model->reserved_slots);
+    for(u32 owner=0;owner<MOS_REQUEST_CAPACITY;owner++)
+        assert(!model->request_data[owner].allocated && !model->prompt[owner] && !model->slot[owner]);
     for(u32 slot=1;slot<source_kv_slots(model);slot++)assert(!model->used[slot]);
+    printf("REQUEST_METADATA_HOST_PASS requests=%u owned_live_bytes=%zu fixed_grid_removed_bytes=%zu release_fenced=1 no_gpu_math=1\n",MOS_REQUEST_CAPACITY,(size_t)MOS_REQUEST_CAPACITY*(128+255)*sizeof(u32),(size_t)MOS_REQUEST_CAPACITY*(1024+SOURCE_SEQUENCE)*sizeof(u32));
     assert(SOURCE_SCRATCH_BYTES>512ULL<<20);
     free(seen);free(model);
 }
