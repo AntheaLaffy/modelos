@@ -321,6 +321,18 @@ def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
         raise
 
 
+def serving_capacity(manifest):
+    """Image admission and storage choices; context does not multiply KV RAM.
+
+    Retain the existing native pool footprint while admitting longer logical
+    sequences. The shared captured pool still reports its actual own extent.
+    """
+    config = manifest["configuration"]
+    sequence = min(8192, config["max_position_embeddings"])
+    return dict(sequence=sequence, output=min(128, sequence-1), batch=128,
+                kv_slots=147457, vocab=config["vocab_size"])
+
+
 def emit_header(manifest, output):
     """Emit checked input descriptors, without ELF offsets or device layout."""
     image = manifest["layout"]
@@ -331,7 +343,12 @@ def emit_header(manifest, output):
     if type(cores) is not int or not 1 <= cores <= 65535:
         raise ValueError("Invalid native producer device resource count")
     numerical = validate_numerics(manifest.get("numerical"))
+    capacity = serving_capacity(manifest)
     lines = [
+        "#define MOS_NATIVE_MAX_SEQUENCE " + str(capacity["sequence"]) + "U",
+        "#define MOS_NATIVE_MAX_OUTPUT " + str(capacity["output"]) + "U",
+        "#define MOS_NATIVE_KV_SLOTS " + str(capacity["kv_slots"]) + "U",
+        "#define MOS_NATIVE_VOCAB " + str(capacity["vocab"]) + "U",
         "#define MOS_NATIVE_ATTENTION_MAXIMUM " + str(numerical["max_kv_splits"]) + "U",
         "/* Native ModelImage input descriptors; owner chooses all GPU storage. */",
         "#define MOS_NATIVE_IMAGE_BYTES " + str(image["bytes"]) + "ULL",
@@ -378,8 +395,13 @@ def emit_core(manifest, header, device_bytes, output, *, captured_bytes=0):
         or any(values[index] != bytes(32) for index in (10, 11, 12, 17))
     ):
         raise ValueError("Different semantic input header")
+    capacity = serving_capacity(manifest)
+    config = manifest["configuration"]
     minimum = manifest["layout"]["weights_bytes"] + manifest["layout"]["rope_bytes"]
-    minimum += 28 * 2 * 16385 * 2048 + (512 + 64 + 16) * (1 << 20)
+    if not captured_bytes:
+        head = config["hidden_size"] // config["num_attention_heads"]
+        minimum += config["num_hidden_layers"] * 2 * capacity["kv_slots"] * config["num_key_value_heads"] * head * 2
+    minimum += (512 + 64 + 16) * (1 << 20)
     if (
         type(device_bytes) is not int
         or not minimum <= device_bytes <= 32 << 30
@@ -409,7 +431,7 @@ def emit_core(manifest, header, device_bytes, output, *, captured_bytes=0):
         + str(host_bytes)
         + ",weights_device:"
         + str(device_bytes)
-        + ",request_host:1<<20,request_device:0,max_prompt:1024,max_output:128,"
-        "max_sequence:1152,vocab:151936,max_batch:128,prefill_quantum:1024};\n"
+        + f",request_host:1<<20,request_device:0,max_prompt:{capacity['sequence']-1},max_output:{capacity['output']},"
+        + f"max_sequence:{capacity['sequence']},vocab:{capacity['vocab']},max_batch:{capacity['batch']},prefill_quantum:{capacity['sequence']-1}}};\n"
     )
     Path(output).write_text(identity + bounds)

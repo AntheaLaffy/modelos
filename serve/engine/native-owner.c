@@ -43,8 +43,8 @@ static_assert(SOURCE_QMD_BYTES==512 && SOURCE_PROFILE_OFFSET+16<=SOURCE_QMD_BYTE
 #define SOURCE_COPY_ALIAS_BYTES (4ULL<<30)
 #define SOURCE_REQUESTS MOS_REQUEST_CAPACITY
 #define SOURCE_ROWS 8192U
-#define SOURCE_SEQUENCE 1152U
-#define SOURCE_KV_SLOTS (SOURCE_REQUESTS*SOURCE_SEQUENCE+1U)
+#define SOURCE_SEQUENCE MOS_NATIVE_MAX_SEQUENCE
+#define SOURCE_KV_SLOTS MOS_NATIVE_KV_SLOTS
 #ifdef MOS_CAPTURED_KV_SLOTS
 #define SOURCE_STORAGE_SLOTS ((SOURCE_KV_SLOTS>MOS_CAPTURED_KV_SLOTS)?SOURCE_KV_SLOTS:MOS_CAPTURED_KV_SLOTS)
 extern int mos_gpu_kv(u32,u64 *,u64 *);
@@ -62,7 +62,7 @@ extern int mos_gpu_kv(u32,u64 *,u64 *);
 #define SOURCE_ATTN_BYTES (SOURCE_INPUT_QO+4096U)
 /* Row tensors plus output/attention workspaces for the admitted Requests.
  * Page rounding covers the per-view alignment gaps and the counter page. */
-#define SOURCE_SCRATCH_BYTES ALIGN((u64)SOURCE_ROWS*(2*2048+8192+4096+12288+6144+1024*8*2)+(u64)SOURCE_REQUESTS*(16*8*128*4+16*8*4+2048+151936*6)+SOURCE_ATTN_BYTES+8192,2ULL<<20)
+#define SOURCE_SCRATCH_BYTES ALIGN((u64)SOURCE_ROWS*(2*2048+8192+4096+12288+6144+1024*8*2)+(u64)SOURCE_REQUESTS*(16*8*128*4+16*8*4+2048+MOS_NATIVE_VOCAB*6)+SOURCE_ATTN_BYTES+8192,2ULL<<20)
 struct source_object {struct mos_object_id id;u64 physical,bytes,va,map;u32 tier;bool allocated,mapped;
  struct mos_group_image group_image;struct mos_group group;struct mos_residency resident;};
 struct source_qmd_template {u32 grid[3],block[3],shared,words[96];bool valid;};
@@ -1151,7 +1151,8 @@ static int source_admit_check(struct source_instance *model,u32 count,const stru
     if(!model->live || model->retained || model->placement_queued || !count || count>SOURCE_REQUESTS || !items)return -EINVAL;
     u64 need=0;
     for(unsigned i=0;i<count;i++) {
-        if(!items[i].count || items[i].count>1024 || !items[i].budget || items[i].budget>128)return -EINVAL;
+        if(!items[i].count || items[i].count>=SOURCE_SEQUENCE || !items[i].budget ||
+           items[i].budget>MOS_NATIVE_MAX_OUTPUT || items[i].budget>SOURCE_SEQUENCE-items[i].count)return -EINVAL;
         need+=(u64)items[i].count+items[i].budget-1;
     }
     if(need>source_kv_slots(model)-1)return -EMSGSIZE;
@@ -1180,8 +1181,9 @@ static int source_request_allocate(struct source_instance *model,u32 owner,u32 t
 static int source_reserve_budget(struct source_instance *model,const struct mos_work *w,const u32 *prompt,u32 budget) {
     unsigned owner=w->handle.slot;
     if(!model->live || model->retained || model->placement_queued || owner>=SOURCE_REQUESTS || !w->request || model->owners[owner] ||
-       !w->count || w->count>1024 || !prompt || !budget || budget>128)return -EINVAL;
-    for(unsigned i=0;i<w->count;i++)if(prompt[i]>=151936)return -EINVAL;
+       !w->count || w->count>=SOURCE_SEQUENCE || !prompt || !budget ||
+       budget>MOS_NATIVE_MAX_OUTPUT || budget>SOURCE_SEQUENCE-w->count)return -EINVAL;
+    for(unsigned i=0;i<w->count;i++)if(prompt[i]>=MOS_NATIVE_VOCAB)return -EINVAL;
     u32 need=w->count+budget-1;
     if(need>source_kv_slots(model)-1-model->reserved_slots)return -ENOSPC;
     int rc=source_request_allocate(model,owner,w->count,need);if(rc)return rc;
@@ -1201,7 +1203,7 @@ static int source_reserve_budget(struct source_instance *model,const struct mos_
     model->positions[owner]=0;return 0;
 }
 static int source_reserve(struct source_instance *model,const struct mos_work *w,const u32 *prompt) {
-    return source_reserve_budget(model,w,prompt,128);
+    return source_reserve_budget(model,w,prompt,MOS_NATIVE_MAX_OUTPUT);
 }
 static int source_release(struct source_instance *model,const struct mos_work *w) {
     unsigned owner=w->handle.slot;
@@ -1239,7 +1241,7 @@ static int source_submit(struct source_instance *model,u32 phase,u32 count,const
         unsigned owner=w[i].handle.slot;
         if(owner>=SOURCE_REQUESTS || seen[owner] || model->owners[owner]!=w[i].request ||
            w[i].position!=model->positions[owner] || w[i].position>=SOURCE_SEQUENCE ||
-           (!phase && w[i].position>=w[i].count) || (phase && (w[i].position<w[i].count || w[i].token>=151936)))return -EINVAL;
+           (!phase && w[i].position>=w[i].count) || (phase && (w[i].position<w[i].count || w[i].token>=MOS_NATIVE_VOCAB)))return -EINVAL;
         seen[owner]=true;
         unsigned length=phase?1:min(w[i].count-w[i].position,model->quantum);
         if(length>SOURCE_ROWS-rows || length>SOURCE_SEQUENCE-w[i].position)return -ENOSPC;

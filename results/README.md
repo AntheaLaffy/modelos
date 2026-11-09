@@ -1542,3 +1542,5 @@ all raw measurements, including earlier failed attempts.
 - TCP256candidate160req/s repeat3: goodput123.133333req/s (TCP128before123.533333);3694/4780complete,1086failed, TPOT P998.152129ms, mismatch65.240931%;30s, raw `/workspaces/modelos/jobs/perfaudit-transport-open160-20261109-r1/client-done.json`. Candidate rejected; restoreTCP128.
 
 - TCP256candidate160req/s repeat4: goodput123.500000req/s (TCP128before123.266667);3728/4788complete,1060failed, TPOT P998.109986ms, mismatch64.726395%;30s, raw `/workspaces/modelos/jobs/perfaudit-transport-open160-20261109-r1/client-done.json`. Candidate rejected; restoreTCP128.
+
+- Request-owned metadata: build91 and two focused owner/registry tests pass (native/shared provider variants);128short Requests use196096metadata bytes. Raw `/workspaces/perfaudit/request-metadata-r1-end.json`. Next logical-context change declares8192in Image descriptors while native physical pool147457cells/shared73729cells remain fixed resources; no end-to-end8192claim yet.

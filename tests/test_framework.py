@@ -1529,6 +1529,10 @@ except BlockingIOError:sys.exit(7)
             (root / "platform.h").write_text("/* Host-only platform declarations are supplied by native-owner.c. */\n")
             (root / "training-state-data.h").write_text("#define MOS_TRAINING_PARAMETERS 0U\n")
             (root / "native-image-data.h").write_text(
+                "#define MOS_NATIVE_MAX_SEQUENCE 8192U\n"
+                "#define MOS_NATIVE_MAX_OUTPUT 128U\n"
+                "#define MOS_NATIVE_KV_SLOTS 147457U\n"
+                "#define MOS_NATIVE_VOCAB 151936U\n"
                 "#define MOS_NATIVE_IMAGE_BYTES 4096ULL\n"
                 "#define MOS_NATIVE_DEVICE_CORES 170U\n"
                 "#define MOS_NATIVE_ATTENTION_MAXIMUM 2U\n"
@@ -1905,7 +1909,7 @@ except BlockingIOError:sys.exit(7)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             emit_header(
-                dict(layout=image, numerical=numerical, rotary_producer=dict(device_cores=170)),
+                dict(layout=image, configuration=weight_meta["configuration"], numerical=numerical, rotary_producer=dict(device_cores=170)),
                 root / "data.h",
             )
             (root / "check.c").write_text(

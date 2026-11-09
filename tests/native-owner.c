@@ -857,6 +857,28 @@ static void captured_request_rows(void) {
     assert(!engine_captured_work(c,MOS_REQUEST_CAPACITY+1,work,mapped));
     free(c);
 }
+static void long_request_pool(void) {
+    struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;model->used[0]=true;
+    u32 *prompt=calloc(SOURCE_SEQUENCE,sizeof(*prompt));assert(prompt);
+    struct mos_work w={.handle={.slot=MOS_REQUEST_CAPACITY-1},.request=42};
+    for(unsigned n=0;n<2;n++) {
+        w.count=n?SOURCE_SEQUENCE-MOS_NATIVE_MAX_OUTPUT:2048;
+        u32 need=w.count+MOS_NATIVE_MAX_OUTPUT-1;
+        struct mos_submission item={.count=w.count,.budget=MOS_NATIVE_MAX_OUTPUT};
+        assert(!source_admit_check(model,1,&item));
+        assert(!source_reserve_budget(model,&w,prompt,MOS_NATIVE_MAX_OUTPUT));
+        assert(model->credits[w.handle.slot]==need && model->request_data[w.handle.slot].bytes==(w.count+need)*sizeof(u32));
+        for(u32 i=0;i<need;i++)assert(model->slot[w.handle.slot][i] && model->used[model->slot[w.handle.slot][i]]);
+        model->step_queued=true;model->count=1;model->work[0]=w;
+        assert(source_release(model,&w)==-EBUSY && model->request_data[w.handle.slot].allocated);
+        model->step_queued=false;assert(!source_release(model,&w) && !model->reserved_slots);
+    }
+    w.count=SOURCE_SEQUENCE-1;
+    assert(source_reserve_budget(model,&w,prompt,MOS_NATIVE_MAX_OUTPUT)==-EINVAL);
+    assert(!model->request_data[w.handle.slot].allocated);
+    printf("LONG_KV_ADMISSION_HOST_PASS context=%u physical_pool_slots=%u grid_expansion=0 no_gpu_math=1\n",SOURCE_SEQUENCE,source_kv_slots(model));
+    free(prompt);free(model);
+}
 static void request_capacity_pool(void) {
     struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;model->used[0]=true;
     u32 prompt[128]={0};struct mos_work work[MOS_REQUEST_CAPACITY];
@@ -877,13 +899,14 @@ static void request_capacity_pool(void) {
     for(u32 owner=0;owner<MOS_REQUEST_CAPACITY;owner++)
         assert(!model->request_data[owner].allocated && !model->prompt[owner] && !model->slot[owner]);
     for(u32 slot=1;slot<source_kv_slots(model);slot++)assert(!model->used[slot]);
-    printf("REQUEST_METADATA_HOST_PASS requests=%u owned_live_bytes=%zu fixed_grid_removed_bytes=%zu release_fenced=1 no_gpu_math=1\n",MOS_REQUEST_CAPACITY,(size_t)MOS_REQUEST_CAPACITY*(128+255)*sizeof(u32),(size_t)MOS_REQUEST_CAPACITY*(1024+SOURCE_SEQUENCE)*sizeof(u32));
+    printf("REQUEST_METADATA_HOST_PASS requests=%u owned_live_bytes=%zu fixed_grid_bytes_at_context_limit=%zu release_fenced=1 no_gpu_math=1\n",MOS_REQUEST_CAPACITY,(size_t)MOS_REQUEST_CAPACITY*(128+255)*sizeof(u32),(size_t)MOS_REQUEST_CAPACITY*(1024+SOURCE_SEQUENCE)*sizeof(u32));
     assert(SOURCE_SCRATCH_BYTES>512ULL<<20);
     free(seen);free(model);
 }
 int main(void) {
     captured_request_rows();
     request_capacity_pool();
+    long_request_pool();
     captured_context_handback();
     /* A retained diagnostic skips forward on reload, but cannot leave the
      * fresh activation Tensor behind. Real mapped/MMU retirement is covered
