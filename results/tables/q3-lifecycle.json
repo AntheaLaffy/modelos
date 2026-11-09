@@ -15265,6 +15265,19 @@
       "producer_commit": "99d3d2e6a4341d4146d3093b972013163d45d9df",
       "source": "/workspaces/modelos/jobs/uefi-cold-native-nvme-gpu-r5/done.json",
       "boundary": "Five fresh OVMF/NVMe pure-native guests,128/1 full HTTP/SSE. Image cold-file pages evicted before each boot. QEMU process start and guest-resume to first token separately. Includes prior boot probe removal, single initial weight upload, local NVMe transport, and active-KV residency fix: not an isolated attribution to any one change or comparison with the historical iSCSI/captured boot."
+    },
+    {
+      "id": "uefi-cold-native-nvme-r6-build",
+      "system": "ModelOS",
+      "model": "Qwen3-0.6B",
+      "metric": "cold_qemu_start_to_first_token",
+      "status": "failed-build",
+      "samples": [],
+      "completed_samples": 0,
+      "requested_samples": 5,
+      "source": "/workspaces/uefi/cold-native-build-r6.log",
+      "error": "Shared tree changed during build: engine.c fallthrough macro collision; offload/model.c references missing strata_graph_templates in generated header.",
+      "boundary": "Owner and ELF loader focused tests passed. Build failed before GPU submission; no guest or timing observation. Program-clear performance effect remains unmeasured."
     }
   ],
   "plan_complete": false,

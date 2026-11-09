@@ -605,3 +605,13 @@ accounting, not elapsed time. Program setup now clears only allocator padding
 outside the ELF image, and uses that Program's owned extent as loader capacity.
 The loader continues to initialize all live image bytes; no published padding
 is left uninitialized. The next five-guest case measures the affected phase.
+
+The Program-clear candidate has no measured performance result yet: owner and
+ELF relocation tests passed, but r6's build encountered concurrent Flash
+interface changes (`fallthrough` macro expansion and missing generated
+`strata_graph_templates`) before any GPU job was submitted. The failed build
+log remains `/workspaces/uefi/cold-native-build-r6.log`; Q3 retains the attempt.
+The common launcher's existing QEMU initialization record now also samples
+process CPU time, RSS, minor/major faults and block I/O before and after its
+capabilities wait. Counter failures are reported as observations, never guest
+readiness conditions. No host/VFIO or baseline server flags are changed.

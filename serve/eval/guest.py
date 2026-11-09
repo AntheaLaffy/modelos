@@ -394,6 +394,21 @@ class Guest:
                 self.save()
                 return
 
+    def process_counters(self):
+        """Observe startup work without imposing another guest readiness gate."""
+        try:
+            root=Path(f"/proc/{self.pid}")
+            fields=(root/"stat").read_text().rsplit(")",1)[1].split()
+            tick_ns=1_000_000_000//os.sysconf("SC_CLK_TCK")
+            io=dict(line.split(":",1) for line in (root/"io").read_text().splitlines())
+            return dict(monotonic_ns=time.monotonic_ns(),
+                user_cpu_ns=int(fields[11])*tick_ns,system_cpu_ns=int(fields[12])*tick_ns,
+                minor_faults=int(fields[7]),major_faults=int(fields[9]),
+                rss_bytes=int(fields[21])*os.sysconf("SC_PAGE_SIZE"),
+                read_bytes=int(io["read_bytes"]),write_bytes=int(io["write_bytes"]))
+        except (OSError,ValueError,IndexError,KeyError) as error:
+            return dict(error=repr(error))
+
     def start(self):
         try:
             allowed = os.sched_getaffinity(0)
@@ -543,8 +558,10 @@ class Guest:
             self.qmp_file = self.qmp_socket.makefile("rwb", buffering=0)
             json.loads(self.qmp_file.readline())
             greeted = time.monotonic_ns()
+            before_capabilities=self.process_counters()
             self.qmp("qmp_capabilities")
             capabilities_ready = time.monotonic_ns()
+            after_capabilities=self.process_counters()
             # QMP greets early, but capabilities wait until immutable loader payloads
             # have been read. This is startup only; the guest has not executed yet.
             self.qmp_socket.settimeout(10)
@@ -565,6 +582,8 @@ class Guest:
                 socket_wait_ns=socket_ready-self.record["qemu_start_monotonic_ns"],
                 greeting_wait_ns=greeted-socket_ready,
                 capabilities_wait_ns=capabilities_ready-greeted,
+                before_capabilities=before_capabilities,
+                after_capabilities=after_capabilities,
                 thread_pinning_ns=self.record["guest_resume_monotonic_ns"]-capabilities_ready,
             )
             self.qmp("cont")
