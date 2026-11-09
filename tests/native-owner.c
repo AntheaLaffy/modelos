@@ -563,23 +563,6 @@ static void adjacent_compute_dependencies(void) {
     model->program[MOS_NATIVE_QKV_FUSION_ROLE].entry.parameter_bytes=84;
     assert(!source_reset_stream(model) && !source_emit(model,&fused));
     assert(model->frames_used==1 && legacy_qkv_calls==3);
-    /* Contiguous CE transfers retain their order but only the final SYS
-     * release. Compute before/after the run still has its explicit acquire. */
-    assert(!source_reset_stream(model) && !model->dma_tail);
-    kernel.role=0;model->profile_step=true;
-    u64 acq=model->times[MOS_PROFILE_ACQUIRES];
-    assert(!source_emit(model,&kernel) && model->words==14);
-    assert(!source_emit(model,&copy) && model->words==37 && model->dma_tail);
-    assert(!source_emit(model,&copy) && model->words==48 && model->release==3);
-    assert(!source_emit(model,&copy) && model->words==59 && model->release==4);
-    assert(model->times[MOS_PROFILE_ACQUIRES]==acq+1);
-    assert(!source_emit(model,&kernel) && model->words==79 && !model->dma_tail);
-    assert(source_commands(model)[60]==4); /* acquire waits for the run tail */
-    assert(model->times[MOS_PROFILE_ACQUIRES]==acq+2);
-    assert(!source_reset_stream(model) && !model->dma_tail);
-    assert(!source_emit(model,&copy) && model->words==17);
-    assert(!source_emit(model,&copy) && model->words==28 && model->release==2);
-    model->profile_step=false;
     compute_mock=false;copy_count=0;
     free(role_va(model->scratch.physical));free(role_va(model->metadata.physical));free(role_va(model->frames.physical));
     free(role_va(model->frame_input.physical));free(model->forward.layers);free(model);

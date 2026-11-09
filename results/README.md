@@ -1924,3 +1924,21 @@ all raw measurements, including earlier failed attempts.
 - 2026-11-09 adjacent DMA r1: build_exit1, GPU not launched (-1),0 measured Requests; stale code-only disk inputs, full rebuild retry; raw `/workspaces/perfaudit/dma-chain-r1-end.json`.
 
 - 2026-11-09 adjacent DMA focused emitter/cache retry: exit0, ASAN/UBSAN in2KV modes; no GPU/performance result; `/workspaces/perfaudit/dma-emitter-focused-r2-end.json`.
+
+- 2026-11-09 adjacent DMA native192 complete: 5116 -> 5127; single30s pair, raw `/workspaces/modelos/jobs/perfaudit-dma-chain-native192-20261109-r2`.
+- 2026-11-09 adjacent DMA native192 failed_or_short: 754 -> 743; single30s pair, raw `/workspaces/modelos/jobs/perfaudit-dma-chain-native192-20261109-r2`.
+- 2026-11-09 adjacent DMA native192 complete_output_tokens: 654848 -> 656256; single30s pair, raw `/workspaces/modelos/jobs/perfaudit-dma-chain-native192-20261109-r2`.
+- 2026-11-09 adjacent DMA native192 ttft_p50_ms: 7.740658 -> 7.650008; single30s pair, raw `/workspaces/modelos/jobs/perfaudit-dma-chain-native192-20261109-r2`.
+- 2026-11-09 adjacent DMA native192 ttft_p99_ms: None -> None; single30s pair, raw `/workspaces/modelos/jobs/perfaudit-dma-chain-native192-20261109-r2`.
+- 2026-11-09 adjacent DMA native192 tpot_p50_ms: 5.523396346456693 -> 5.501995519685039; single30s pair, raw `/workspaces/modelos/jobs/perfaudit-dma-chain-native192-20261109-r2`.
+- 2026-11-09 adjacent DMA native192 tpot_p99_ms: 5.774494251968504 -> 5.737082472440945; single30s pair, raw `/workspaces/modelos/jobs/perfaudit-dma-chain-native192-20261109-r2`.
+- 2026-11-09 adjacent DMA native192 guest_host_cpu_seconds_per_1000_output_tokens: 0.049385506254886635 -> 0.04927954944411937; single30s pair, raw `/workspaces/modelos/jobs/perfaudit-dma-chain-native192-20261109-r2`.
+- 2026-11-09 adjacent DMA native192 mismatch_rate_complete: 0.6528537920250196 -> 0.6500877706260971; single30s pair, raw `/workspaces/modelos/jobs/perfaudit-dma-chain-native192-20261109-r2`.
+- 2026-11-09 adjacent DMA native192 acquires: 88924 -> 36860; overlapping elapsed, no additive partition.
+- 2026-11-09 adjacent DMA native192 steps: 8941 -> 8959; overlapping elapsed, no additive partition.
+- 2026-11-09 adjacent DMA native192 device_ns: 28724786048 -> 28726117568; overlapping elapsed, no additive partition.
+- 2026-11-09 adjacent DMA native192 prefill_device_ns: 8168685600 -> 8170616160; overlapping elapsed, no additive partition.
+- 2026-11-09 adjacent DMA native192 decode_device_ns: 20556100448 -> 20555501408; overlapping elapsed, no additive partition.
+- 2026-11-09 adjacent DMA native192 compose_ns: 1454964198 -> 1457950551; overlapping elapsed, no additive partition.
+- 2026-11-09 adjacent DMA native192 emit_ns: 889012362 -> 891026661; overlapping elapsed, no additive partition.
+- 2026-11-09 adjacent DMA native192 effective goodput170.5333333333->170.9req/s (+0.215%);87.34241908%complete/SLO fraction, not192capacity; candidate dropped.

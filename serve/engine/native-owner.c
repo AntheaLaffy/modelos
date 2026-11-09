@@ -159,7 +159,7 @@ struct source_compute_cache {
     unsigned count,prefix_words,prefix_ops,prefix_release;
     unsigned words,frames,ops,release,chain_frame;
     u64 copy_bytes,acquires;
-    bool valid,chainable,chain_system,profiled,local_bound,dma_tail;
+    bool valid,chainable,chain_system,profiled,local_bound;
 };
 /* All mutable model state is caller-owned. The device channel is still one
  * serialized lease; the emit callback carries this same Instance explicitly. */
@@ -194,7 +194,7 @@ struct source_instance {
     struct source_program program[SOURCE_PROGRAM_ROLES+1];
     struct mos_native_forward forward;
     unsigned frames_used,words,ops,quantum,count,chain_frame;
-    bool chainable,chain_system,round_cpu_write,local_bound,dma_tail;
+    bool chainable,chain_system,round_cpu_write,local_bound;
     bool frame_constants_ready,frame_upload_pending;
     struct source_compute_cache compiled;
     u32 release;
@@ -431,7 +431,7 @@ static void source_profile_control(struct source_instance *model,u32 op) {
 static int source_reset_stream(struct source_instance *model) {
     if(model->pending)return -EBUSY;
     model->frames_used=model->words=model->ops=model->release=0;
-    model->chainable=model->round_cpu_write=model->frame_upload_pending=model->local_bound=model->dma_tail=false;return 0;
+    model->chainable=model->round_cpu_write=model->frame_upload_pending=model->local_bound=false;return 0;
 }
 /* Entry resources/programs/nonzero constant banks are immutable per loaded
  * Instance. Cache only kernel geometry, not arguments or a Step graph.
@@ -466,13 +466,7 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
         model->program[op->role].entry.local_bytes && !model->local_bound;
     bool chain=op->kind==0 && model->chainable && model->frames_used &&
         op->role<ARRAY_SIZE(source_roles) && !bind_local;
-    /* Adjacent non-pipelined CE transfers share the last SYS release, as in
-     * mos_native_dma_batch_pushbuffer. Replace only the previous six-word
-     * release; retain the first compute-to-copy wait and the final copy-to-
-     * compute wait. No consumer can observe an intermediate copy here. */
-    bool copy_chain=op->kind==1 && model->dma_tail;
-    if(copy_chain)cursor-=6;
-    if(model->ops && !chain && !copy_chain) {
+    if(model->ops && !chain) {
         int rc=mos_native_acquire_pushbuffer(source_signal_va(model),model->release,push+cursor);
         if(rc)return rc;cursor+=6;
     }
@@ -529,7 +523,6 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
             (op->role==MOS_NATIVE_KV_ROLE && model->kv.allocated && !model->kv.tier);
         model->chain_frame=frame;model->chainable=true;model->frames_used++;
     } else return -EINVAL;
-    model->dma_tail=op->kind==1;
     model->words=cursor;model->ops++;model->release=release;return 0;
 }
 static int source_emit(void *,const struct mos_native_model_op *);
@@ -563,7 +556,6 @@ static int source_emit(void *context,const struct mos_native_model_op *op) {
         return source_emit_legacy_qkv(model,op);
     u64 begin=model->profile_step?role_now_ns():0;
     unsigned before=model->ops,before_words=model->words;
-    bool copy_chain=op->kind==1 && model->dma_tail;
     int rc=source_emit_inner(model,op);
     if(rc)pr_err("MODEL_OP_ERROR kind=%u role=%u status=%d ops=%u frames=%u words=%u frame_capacity=%u command_bytes=%u\n",
         op->kind,op->role,rc,model->ops,model->frames_used,model->words,source_stream_frames(model),source_stream_commands(model));
@@ -572,7 +564,7 @@ static int source_emit(void *context,const struct mos_native_model_op *op) {
         if(!rc) {
             if(op->kind==0)model->times[MOS_PROFILE_KERNELS]++;
             if(op->kind==1)model->times[MOS_PROFILE_DMA_BYTES]+=op->copy_bytes;
-            if(op->kind!=2 && before && !copy_chain && model->words!=before_words)model->times[MOS_PROFILE_ACQUIRES]++;
+            if(op->kind!=2 && before && model->words!=before_words)model->times[MOS_PROFILE_ACQUIRES]++;
         }
     }
     return rc;
@@ -712,7 +704,7 @@ static bool source_compute_cache_reuse(struct source_instance *model,const struc
        memcmp(&c->forward,f,sizeof(*f)) || memcmp(c->last,model->last,model->count*sizeof(u32)))return false;
     memcpy(source_commands(model)+model->words,c->push,c->words*sizeof(u32));
     model->words+=c->words;model->frames_used=c->frames;model->ops=c->ops;model->release=c->release;
-    model->chain_frame=c->chain_frame;model->chainable=c->chainable;model->chain_system=c->chain_system;model->local_bound=c->local_bound;model->dma_tail=c->dma_tail;
+    model->chain_frame=c->chain_frame;model->chainable=c->chainable;model->chain_system=c->chain_system;model->local_bound=c->local_bound;
     if(model->profile_step) {
         model->times[MOS_PROFILE_KERNELS]+=c->frames;model->times[MOS_PROFILE_DMA_BYTES]+=c->copy_bytes;model->times[MOS_PROFILE_ACQUIRES]+=c->acquires;
     }
@@ -733,7 +725,7 @@ static void source_compute_cache_save(struct source_instance *model,const struct
     c->words=model->words-prefix_words;
     memcpy(c->push,source_commands(model)+prefix_words,c->words*sizeof(u32));
     c->frames=model->frames_used;c->ops=model->ops;c->release=model->release;
-    c->chain_frame=model->chain_frame;c->chainable=model->chainable;c->chain_system=model->chain_system;c->local_bound=model->local_bound;c->dma_tail=model->dma_tail;
+    c->chain_frame=model->chain_frame;c->chainable=model->chainable;c->chain_system=model->chain_system;c->local_bound=model->local_bound;
     c->valid=true;
 }
 /* Image backing is released after upload; retain its coordinate system in
