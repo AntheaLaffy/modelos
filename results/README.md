@@ -1648,3 +1648,5 @@ all raw measurements, including earlier failed attempts.
 - Azure-conv guest_host_cpu_seconds=48.13: one complete256Request frozen trace, shared-host diagnostic; raw /workspaces/modelos/jobs/perfaudit-azure-conv-20261109-r3/replay-0-0.json.
 
 - Azure-conv guest_host_cpu_seconds_per_1000_output_tokens=0.7674522435181937: one complete256Request frozen trace, shared-host diagnostic; raw /workspaces/modelos/jobs/perfaudit-azure-conv-20261109-r3/replay-0-0.json.
+
+- Partial-large-batch pair r1: before1/build0/after1/host0;127row full forward composition passes, but both GPU clients reject missing replay token-length metadata before dispatch.0of635Requests executed each side, no performance pair. Raw /workspaces/perfaudit/partial-large-batch-pair-r1-end.json. Corrected identical input retry reuses retained before kernel/raw Image and current kernel.
