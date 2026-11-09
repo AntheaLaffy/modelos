@@ -1432,3 +1432,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261108-replay-channel-preparation`: actual instance physical4915200,4096bytes,3replay-enabled roots;2producer captures and native12288/2560/72-byte components pass; DMA20480bytes,0differences,vendor10de. Default unit/build/CPU/GPU pass. [Raw](/workspaces/modelos/jobs/perfaudit-replay-flags-consumer-20261108-r1/done.json). Preparation only: no missing-page touch or fault latency.
 
 - `perfaudit-20261108-fault-consumer-source-staging`: unit/build/CPU pass; GPU preparation FileNotFoundErrorbefore guest,0fault samples. [Raw](/workspaces/modelos/jobs/perfaudit-fault-consumer-20261108-r1/done.json). Frozen source stops before backbone.py; current source now contains it; retry same kernel.
+
+- `perfaudit-20261108-first-touch-fault-attempt`: first4096-byte hole at0x4200006000times out(-110),0completed latency samples/0replay receipts, notifier2d; preceding native components/DMA and subsequentCUDAhealth pass. [Raw](/workspaces/modelos/jobs/perfaudit-fault-consumer-20261108-r2/native-context/done.json). Hardware probe paused for Flash architecture; no replay recovery claim.
