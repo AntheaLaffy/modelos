@@ -83,9 +83,10 @@ def execute(job, inputs):
     return result
 
 
-def sample_files(config, payload, disk):
+def sample_files(config, payload, disk, job):
     """Evict the actual boot files and timing disk before QEMU starts."""
     from pathlib import Path
+    import json
 
     from serve.eval.guest import local_timing_copy
     files = [Path(disk)] if disk else []
@@ -96,11 +97,21 @@ def sample_files(config, payload, disk):
     files.extend(Path(path) for path in config["cold_sample"].get("files", []))
     files=[local_timing_copy(path) for path in files]
     files.extend(Path(row["local"]) for row in config.get("local_read_inputs",[]))
-    result=[]
-    for path in dict.fromkeys(files):
-        entries=path.rglob("*") if path.is_dir() else [path]
-        for entry in entries:
-            if entry.is_file() and not entry.is_symlink():result.append(evict(entry))
+    # Keep every file observation on disk rather than retaining hundreds of
+    # thousands of dictionaries through each fresh guest and its siblings.
+    receipt=job/"cold-files.jsonl"
+    result=dict(receipt=str(receipt),files=0,pages=0,resident_before=0,resident_after=0,fully_evicted=True)
+    with receipt.open("w") as output:
+        for path in dict.fromkeys(files):
+            entries=path.rglob("*") if path.is_dir() else [path]
+            for entry in entries:
+                if entry.is_file() and not entry.is_symlink():
+                    row=evict(entry)
+                    output.write(json.dumps(row)+"\n")
+                    result["files"]+=1
+                    for key in ("pages","resident_before","resident_after"):
+                        result[key]+=row[key]
+                    result["fully_evicted"] &= row["fully_evicted"]
     return result
 
 

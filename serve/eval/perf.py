@@ -283,7 +283,7 @@ def guest(job):
             disk = Path(disk_path) if disk_path else None
             if cfg.get("cold_sample"):
                 from serve.eval.cold import sample_files
-                result["cold_files"] = sample_files(cfg, payload, disk)
+                result["cold_files"] = sample_files(cfg, payload, disk, job)
             with launch(
                 payload,
                 job / "guest",

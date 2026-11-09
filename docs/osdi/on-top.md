@@ -503,10 +503,31 @@ carries control and results. The existing9p protocol/cache flags are retained.
 Kernel/initrd and cold-file accounting now name the actual local files after
 copying; cold eviction runs before QEMU starts. The focused host test passes
 for nested-file refresh, stale-file removal, execution mode and hard-link reuse
-of a prior flat disk cache. No new baseline timing is available yet.
+of a prior flat disk cache. The first local-NVMe baseline observations are recorded below.
 
 Prepared input trees total about38.29GB before Python/CUDA/JIT-cache inputs;
 `/workspaces/uefi/nvme-baseline-size-r1.json` retains each tree's allocated
 size. The three new jobs request five observations each: fresh SGLang cold,
 CRIU cold and vLLM level1 wake, with the prior server flags unchanged.
 Pipeline: `/workspaces/uefi/nvme-baselines-r1.log`.
+
+Local-NVMe vLLM sleep-level1 wake completed all five128/1 requests, with
+zero ID/text mismatches. Wake-only times (ms) are63.388,43.565,44.496,
+43.128,48.437 (median44.496). Flash-stop plus target wake and first-token
+HTTP times (s) are1.730,1.796,1.478,1.516,1.745 (median1.730).
+These are separate boundaries; neither is a cold-guest result. Sources:
+`/workspaces/modelos/jobs/uefi-vllm-level1-nvme-gpu-r1/done.json` and its
+`local-read-inputs.json` retain all paths, five samples and idle observations.
+
+Fresh SGLang NVMe cold completed two guests at85.722821484 and73.176307841s
+from QEMU start,54.003201324 and53.586839702s from resume. Each observed
+360,431 files with zero pages resident after eviction. The third guest was
+terminated when the process tree exceeded its34GiB admitted budget; this is
+an incomplete attempt, not a five-guest result. Its full per-file records stay
+in `/workspaces/modelos/jobs/uefi-cold-sglang-nvme-gpu-r1/cold-start.json`.
+CRIU's first NVMe guest powered off before restore because the local workspace
+lacked its checkpoint disk mount directory. No CRIU timing was obtained.
+Cold file observations now stream to a per-sample JSONL receipt, preserving
+every row without accumulating them in RAM through later guests. Disk mount
+points are created in the local export before boot. Both failures are retained
+in Q3; only the affected cold jobs will be retried.

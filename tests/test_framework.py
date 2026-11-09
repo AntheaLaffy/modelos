@@ -210,6 +210,21 @@ finally:os.close(fd)
             self.assertTrue((root/'parking.json').is_file())
             self.assertFalse(any('/other' in path for _,path in calls))
 
+    def test_cold_tree_keeps_each_observation_without_retaining_rows(self):
+        from serve.eval.cold import sample_files
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);tree=root/"inputs";tree.mkdir()
+            (tree/"one").write_bytes(b"a"*8192)
+            (tree/"two").write_bytes(b"b"*4096)
+            (tree/"link").symlink_to(tree/"one")
+            with patch("serve.eval.guest.local_timing_copy",side_effect=lambda path:path):
+                row=sample_files(dict(cold_sample=dict(files=[str(tree)])),[],None,root)
+            observations=[json.loads(line) for line in Path(row["receipt"]).read_text().splitlines()]
+            self.assertEqual(row["files"],2)
+            self.assertEqual(row["pages"],3)
+            self.assertEqual({Path(x["path"]).name for x in observations},{"one","two"})
+            self.assertEqual(row["resident_after"],sum(x["resident_after"] for x in observations))
+
     def test_cold_request_precedes_its_reference_and_keeps_mismatches(self):
         from serve.eval.cold import run_client, phases
         with tempfile.TemporaryDirectory() as folder:

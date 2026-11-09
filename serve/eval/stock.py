@@ -68,7 +68,15 @@ def prepare(job, *, disk_mount=None, switch_root=False, data_mounts=(), read_roo
             (root/(name+".ko")).unlink(missing_ok=True)
             (root/(name+".ko")).write_bytes(lzma.decompress(next(MODULES.rglob(name+".ko.xz")).read_bytes()))
         loads="\n".join("insmod /"+name+".ko || poweroff -f" for name in modules)
-        commands="\n".join("mount -t ext4 -o ro,noload /dev/"+device+" /sysroot"+str(mount)+" || poweroff -f" for device,mount in mounts)
+        # Mount destinations belong to the exported local workspace, which
+        # contains declared read roots rather than the entire remote tree.
+        for _,mount in mounts:
+            target=Path(mount)
+            if target.is_relative_to(paths["workspace"]):
+                (workspace/target.relative_to(paths["workspace"])).mkdir(parents=True,exist_ok=True)
+            else:
+                (root_copy/target.relative_to("/")).mkdir(parents=True,exist_ok=True)
+        commands="\n".join("mkdir -p /sysroot"+str(mount)+"\nmount -t ext4 -o ro,noload /dev/"+device+" /sysroot"+str(mount)+" || poweroff -f" for device,mount in mounts)
         script=script.replace("echo PERF_DRIVER_READY",loads+"\n"+commands+"\necho PERF_DRIVER_READY")
     script = script.replace(
         "ip link set lo up",
