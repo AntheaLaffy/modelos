@@ -44,6 +44,9 @@ def evict(path):
     try:
         size = os.fstat(fd).st_size
         before, pages = resident(fd, size)
+        # Newly prepared initrds may still have dirty pages. Publish those
+        # bytes before requesting eviction; otherwise DONTNEED retains them.
+        os.fdatasync(fd)
         os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
         after, _ = resident(fd, size)
         return dict(path=str(path), pages=pages, resident_before=before, resident_after=after,
