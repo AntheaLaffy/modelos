@@ -29,39 +29,39 @@ def state(repo, inputs, catalog=None, linux_source=None):
         ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], cwd=repo
     ).decode().split("\0")
     source = [metadata(repo/name) for name in sorted(set(names)) if name]
-    files, inspected = {}, set()
+    files, walked, parsed = {}, set(), set()
 
-    def add(path, directory=False):
+    def add(path, directory=False, manifest=False):
         path = Path(path).absolute()
         key = str(path)
-        if key in inspected:
-            return
-        inspected.add(key)
         files[key] = metadata(path)
         if path.is_dir():
-            if directory:
+            if directory and key not in walked:
+                walked.add(key)
                 for root, dirs, members in os.walk(path):
                     dirs[:] = sorted(d for d in dirs if d not in (".git", "__pycache__"))
-                    for name in sorted(members):
-                        add(Path(root)/name)
+                    for name in sorted(members):add(Path(root)/name)
             return
-        if path.suffix == ".json" and path.is_file():
+        # Payloads can themselves be JSON (for example a tokenizer). Only
+        # explicit manifests describe dependencies; payload bytes are stat-only.
+        if manifest and key not in parsed and path.is_file():
+            parsed.add(key)
             references(json.loads(path.read_text()), path.parent)
 
-    def references(value, base, directories=False):
+    def references(value, base, directories=False, field=None):
         if isinstance(value, dict):
-            for child in value.values():references(child, base, directories)
+            for key, child in value.items():references(child, base, directories, key)
         elif isinstance(value, list):
-            for child in value:references(child, base, directories)
+            for child in value:references(child, base, directories, field)
         elif isinstance(value, str) and value:
             path = Path(value)
             if not path.is_absolute():path = base/path
-            if Path(value).is_absolute() or path.exists():add(path, directories)
+            if Path(value).is_absolute() or path.exists():
+                add(path, directories, manifest=field == "manifest")
 
-    # Register the root before following references, including cycles.
-    files[str(inputs)] = metadata(inputs);inspected.add(str(inputs))
+    files[str(inputs)] = metadata(inputs)
     references(json.loads(inputs.read_text()), inputs.parent, True)
-    if catalog:add(Path(catalog).resolve())
+    if catalog:add(Path(catalog).resolve(), manifest=True)
     linux = None
     if linux_source and (Path(linux_source)/".git").exists():
         root = Path(linux_source)
