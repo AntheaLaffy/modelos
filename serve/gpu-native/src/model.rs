@@ -539,14 +539,14 @@ fn gemm(
     rows: u32,
     n: u32,
     k: u32,
-    down_hint: u32,
+    split_budget: u32,
     input: u64,
     weight: u64,
     output: u64,
     partial: u64,
     sink: &mut impl FnMut(Op<'_>) -> Result<()>,
 ) -> Result<()> {
-    let (role, splits) = linear_recipe(rows, n, k, f.device_cores, down_hint)?;
+    let (role, splits) = linear_recipe(rows, n, k, f.device_cores, split_budget)?;
     if role == Role::Gemv {
         let l = Gemv {
             columns: n,
@@ -820,7 +820,9 @@ impl Forward<'_> {
                 f.rows,
                 1024,
                 2048,
-                1,
+                // Both output projections have hidden-width rows, so they
+                // share the owner's admitted partial workspace budget.
+                f.down_splits,
                 f.attention,
                 l.output_weight,
                 f.hidden,
