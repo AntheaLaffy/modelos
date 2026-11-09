@@ -39,8 +39,10 @@ def prepare(job, *, disk_mount=None, switch_root=False, data_mounts=(), read_roo
     copies=[dict(source=str(p.resolve()),local=str(local_timing_copy(p))) for p in dict.fromkeys(originals)]
     workspace=paths["local_timing"]/"inputs"/paths["workspace"].relative_to("/")
     workspace.mkdir(parents=True,exist_ok=True)
+    root_copy=Path(copies[0]["local"])
     for name in ["workspaces","run","var/tmp"]:
-        (local_timing_copy(paths["stock_root"])/name).mkdir(parents=True,exist_ok=True)
+        (root_copy/name).mkdir(parents=True,exist_ok=True)
+    (root_copy/paths["local_timing"].relative_to("/")).mkdir(parents=True,exist_ok=True)
     # A writable job share carries control/results. Keep frozen source on
     # NVMe even when that job mount shadows its subtree in the input mirror.
     commands=[]
@@ -107,7 +109,9 @@ def prepare(job, *, disk_mount=None, switch_root=False, data_mounts=(), read_roo
 
 def payload(job):
     """The existing accepted stock boot payload; guest.py supplies all setup."""
-    from serve.eval.guest import local_timing_copy
+    import json
+    copies=json.loads((job/"local-read-inputs.json").read_text())
+    root_copy=next(row["local"] for row in copies if row["source"]==str(paths["stock_root"].resolve()))
     return [
         "qemu-system-x86_64",
         "-kernel",
@@ -117,7 +121,7 @@ def payload(job):
         "-append",
         "console=ttyS0 panic=-1 efi=noruntime",
         "-virtfs",
-        f"local,path={local_timing_copy(paths['stock_root'])},mount_tag=perfroot,security_model=none,readonly=on",
+        f"local,path={root_copy},mount_tag=perfroot,security_model=none,readonly=on",
         "-virtfs",
         f"local,path={paths['local_timing']/'inputs'/paths['workspace'].relative_to('/')},mount_tag=workspace,security_model=none",
         "-virtfs",

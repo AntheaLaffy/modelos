@@ -237,6 +237,9 @@ class Guest:
         if not self.run_dir.is_relative_to("/workspaces"):
             raise SetupError("Guest artifacts must stay under /workspaces")
         self.payload, old_disk = normalize(list(map(str, command)))
+        for index,option in enumerate(self.payload[:-1]):
+            if option in ("-kernel","-initrd"):
+                self.payload[index+1]=str(local_timing_copy(self.payload[index+1]))
         if no_disk and not self.cpu_only:
             raise SetupError("No-disk negative test is CPU-only")
         selected_disk = None if no_disk else timing_disk or old_disk or DEFAULT_DISK
