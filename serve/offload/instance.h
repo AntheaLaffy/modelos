@@ -23,6 +23,7 @@ struct mos_strata_instance_binding {
  struct mos_expert_entry *entries;mos_u32 entry_count,scratch_slot;
  int *selected;mos_u32 selected_capacity;
  const struct mos_source_object *ple_source;
+ const unsigned char *ple_buffer;mos_u64 ple_buffer_physical;
  struct mos_strata_dispatch_ops ops;
 };
 /* A native FIFO tail is distinct from the forward MODEL release. For a

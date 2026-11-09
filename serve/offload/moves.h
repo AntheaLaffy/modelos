@@ -33,6 +33,11 @@ int mos_offload_image_load(mos_u32);
 int mos_offload_image_post(mos_u32);
 /* Nonblocking Move->CPU: keep callback/context until poll fences the graph. */
 int mos_offload_image_post_cpu(mos_u32,int (*)(void *,mos_u32),void *);
+/* Cold row batch, all in flight together. Row n lands at destination+n*stride
+ * and starts shifts[n] bytes in. Destination stays pinned until poll is nonzero.
+ * Post is -16 while a Move holds the queue; poll is 0 pending,1 fenced,-5 failed. */
+int mos_offload_rows_post(const mos_u64 *offsets,mos_u32 count,mos_u32 bytes,mos_u64 destination,mos_u64 stride,mos_u32 *shifts);
+int mos_offload_rows_poll(void);
 int mos_offload_image_poll(void);
 /* Boot owner retains callback/context and exclusively owns CPU1. The CPU Op
  * depends on the disk Move; placement commits only after both fence. */

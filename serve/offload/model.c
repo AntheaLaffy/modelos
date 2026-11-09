@@ -12,7 +12,7 @@
 #include "../core/core.h"
 #include "../cpu-text/bridge.h"
 void get_random_bytes(void *,size_t);
-struct joint_object {struct mos_object_id id;u64 bytes,va,lease,map;u32 tier;void *cpu;};
+struct joint_object {struct mos_object_id id;u64 bytes,va,lease,map,physical;u32 tier;void *cpu;};
 static struct {struct joint_object local,valid,headers,samplers,zero;bool ready;} joint_device;
 enum expert_placement_state {EXPERT_PLACE_SELECT,EXPERT_PLACE_POST,EXPERT_PLACE_POLL,
  EXPERT_PLACE_COMMIT,EXPERT_PLACE_REFRESH,EXPERT_PLACE_REFRESH_POLL};
@@ -59,7 +59,7 @@ struct joint_owner {
  u64 times[MOS_PROFILE_WORDS],step_begin,phase_at,step_source_bytes;u32 phase_kind,step_kind;
  u64 arena_used,qb,command_bytes,init_command_bytes,release_offset,copy_release_offset,counter_offset;
  u64 channel_lease,window_lease,context_epoch;
- struct joint_object qmds;u64 qmd_copy_offset,qmd_copy_ticket;
+ struct joint_object qmds,ple_rows;u64 qmd_copy_offset,qmd_copy_ticket;
  u64 tensor_command_offset,tensor_alias,tensor_alias_span,tensor_alias_lease,tensor_ticket,tensor_dma_ticket;
  u32 tensor_bank,tensor_phase;
  u64 reset_copies_offset,reset_command_offset,reset_copies;size_t reset_words;
@@ -83,7 +83,7 @@ static int joint_wait_map(u64 ticket) {
 }
 static int joint_object_new(struct joint_object *o,u32 tier,u64 bytes,u64 alignment) {
  int rc=tier?mos_role_vram_alloc(4,bytes,alignment,&o->id):mos_role_ram_alloc(4,bytes,alignment,&o->id);if(rc)return rc;
- u64 physical;rc=mos_role_object_location(o->id,&physical,&o->bytes,&o->tier);if(rc)return rc;
+ rc=mos_role_object_location(o->id,&o->physical,&o->bytes,&o->tier);if(rc)return rc;
  if(o->tier!=tier||o->bytes<bytes)return -EINVAL;
  if(!tier){o->cpu=mos_owner_ram_address(o->id,o->bytes);if(!o->cpu)return -EINVAL;memset(o->cpu,0,o->bytes);}
  rc=mos_role_gpu_va_acquire(o->bytes,alignment,&o->lease,&o->va);if(rc)return rc;
@@ -752,6 +752,7 @@ static int joint_bind_poll(struct joint_owner *o) {
   * engine; commands and fences stay in RAM. One CE copy per Step publishes
   * the descriptors prepared in the RAM frame. */
  JOINT_CHECK(joint_object_new(&o->qmds,1,o->qb,4096));
+ JOINT_CHECK(joint_object_new(&o->ple_rows,0,(u64)MOS_PLE_ROWS*MOS_PLE_ROW_STRIDE,4096));
  {
   struct mos_native_dma copy={o->frame.va,o->qmds.va,o->frame.va+o->release_offset+o->copy_release_offset,o->qb,1};
   JOINT_CHECK(mos_native_dma_pushbuffer(&copy,(u32 *)((u8 *)o->frame.cpu+o->qmd_copy_offset)));
@@ -773,7 +774,7 @@ static int joint_bind_poll(struct joint_owner *o) {
   const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
   const struct mos_source_object *ple=mos_source_object_find(offload_source,mos_offload_ple_source_key);
 #define JV(n) (o->views[MOS_STRATA_ROLE_##n].cpu)
- struct mos_strata_instance_binding binding={.image=image,.residency=o->residency,.residency_bytes=sizeof(o->residency),.layers=o->layers,.entries=o->entries,.entry_count=ARRAY_SIZE(o->entries),.selected=o->selected,.selected_capacity=ARRAY_SIZE(o->selected),.scratch_slot=MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,.ple_source=ple,
+ struct mos_strata_instance_binding binding={.image=image,.ple_buffer=o->ple_rows.cpu,.ple_buffer_physical=o->ple_rows.physical,.residency=o->residency,.residency_bytes=sizeof(o->residency),.layers=o->layers,.entries=o->entries,.entry_count=ARRAY_SIZE(o->entries),.selected=o->selected,.selected_capacity=ARRAY_SIZE(o->selected),.scratch_slot=MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,.ple_source=ple,
   .io={.tokens=JV(TOK),.steps=JV(STEP),.positions=JV(POS),.commit=JV(COMMIT),.output=JV(OUT),.ids=JV(IDS),.gpu_slots=o->slots.cpu,
    .input=JV(X),.cpu_output=JV(YMISS),.ple=JV(PLE),.seq=JV(SEQ),.flag=JV(FLAG),.a=JV(FLAGA),.b=JV(FLAGB),.slot_bytes=o->slots.bytes,.ple_bytes=o->views[MOS_STRATA_ROLE_PLE].bytes,.max_tokens=MOS_STRATA_LIVE_MAX_T,.top_k=MOS_IMAGE_ROUTE_TOP_K},
   .plan={.counts=o->plans[0].cpu,.start=o->plans[1].cpu,.dst=o->plans[2].cpu,.tok=o->plans[3].cpu,.ptr=o->plans[4].cpu,.ptr2=o->plans[5].cpu,.start2=o->plans[6].cpu,.dst2=o->plans[7].cpu,
@@ -940,6 +941,7 @@ static int joint_close_poll(struct joint_owner *o) {
   if(rc!=1)break;o->frame.map=0;o->close_phase=10;return 0;
  case 10:
   rc=joint_object_retire(&o->qmds);if(rc)break;
+  rc=joint_object_retire(&o->ple_rows);if(rc)break;
   rc=joint_object_retire(&o->frame);if(rc)break;
   o->close_phase=11;return 0;
  case 11:

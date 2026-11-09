@@ -4,10 +4,10 @@
 use super::offload::{kernel, Native, Task};
 use core::{cell::UnsafeCell, ffi::c_void, ptr::addr_of_mut};
 use modelos_core::{
-    disk::{DiskDevice, Extent, ExtentQueue, RoleBlockQueue},
+    disk::{BlockQueue, DiskDevice, Extent, ExtentQueue, RoleBlockQueue},
     mailbox::{MailboxDevice, Slot},
     memory::{Kind, Lease, Location, Move, ObjectId, Range, Tier},
-    step::{Device, Node, Op, Rows, Status, Step},
+    step::{Device, Node, Op, Posted, Rows, Status, Step},
 };
 // Eight boot descriptors can all remain parked; input scratch must not alias
 // the last descriptor. Keep the C moves.h slot boundary identical.
@@ -26,6 +26,25 @@ struct Active {
     copy_fence_ns: *mut u64,
 }
 static mut ACTIVE: Option<Active> = None;
+// Cold rows are a few sectors each and share the physical queue at once. A
+// Move Step carries one object; this path carries a whole row batch.
+const SECTOR: u64 = 512;
+const ROW_READS: usize = 256;
+#[derive(Clone, Copy)]
+struct RowRead {
+    source: u64,
+    destination: u64,
+    bytes: u32,
+}
+struct RowBatch {
+    queue: RoleBlockQueue,
+    reads: [RowRead; ROW_READS],
+    count: usize,
+    posted: usize,
+    done: usize,
+    failed: bool,
+}
+static mut ROW_BATCH: Option<RowBatch> = None;
 static mut DISK: *mut c_void = core::ptr::null_mut();
 const SOURCES: usize = 2; // The metadata adapter and the sole timing medium.
 const EXTENTS: usize = 8192;
@@ -345,7 +364,7 @@ pub unsafe extern "C" fn mos_offload_image_load_cpu(
     }
 }
 unsafe fn start(slot: u32, cpu: Option<(Task, *mut c_void)>, copy_fence_ns: *mut u64) -> i32 {
-    if (*addr_of_mut!(ACTIVE)).is_some() {
+    if (*addr_of_mut!(ACTIVE)).is_some() || (*addr_of_mut!(ROW_BATCH)).is_some() {
         return -16;
     }
     if DISK.is_null() || POISONED || slot as usize >= OBJECTS {
@@ -425,6 +444,110 @@ unsafe fn start(slot: u32, cpu: Option<(Task, *mut c_void)>, copy_fence_ns: *mut
         copy_fence_ns,
     });
     0
+}
+
+/// Read `count` rows of `bytes` from the bound source, all in flight together.
+/// Row n lands sector-aligned at destination+n*stride; shifts[n] is the row's
+/// byte offset inside that landing area. -16 while the queue has another user.
+/// # Safety
+/// Serialized owner only. Destination stays pinned and writable until poll
+/// returns nonzero; offsets and shifts hold `count` entries.
+#[no_mangle]
+pub unsafe extern "C" fn mos_offload_rows_post(
+    offsets: *const u64,
+    count: u32,
+    bytes: u32,
+    destination: u64,
+    stride: u64,
+    shifts: *mut u32,
+) -> i32 {
+    if (*addr_of_mut!(ACTIVE)).is_some() || (*addr_of_mut!(ROW_BATCH)).is_some() {
+        return -16;
+    }
+    if DISK.is_null() || POISONED || offsets.is_null() || shifts.is_null() || count == 0 || bytes == 0 {
+        return -22;
+    }
+    let source = &(*addr_of_mut!(SOURCE))[CURRENT];
+    let extents = &source.extents[..source.count];
+    let mut reads = [RowRead { source: 0, destination: 0, bytes: 0 }; ROW_READS];
+    let mut total = 0;
+    for n in 0..count as usize {
+        let mut at = *offsets.add(n);
+        let mut left = bytes as u64;
+        let start = destination + n as u64 * stride;
+        let mut place = start;
+        while left > 0 {
+            let index = extents.partition_point(|e| e.logical <= at);
+            let Some(extent) = index.checked_sub(1).and_then(|i| extents.get(i)) else {
+                return -22;
+            };
+            let within = at - extent.logical;
+            if within >= extent.bytes || total == ROW_READS {
+                return -22;
+            }
+            let run = left.min(extent.bytes - within);
+            let physical = extent.physical + within;
+            let first = physical & !(SECTOR - 1);
+            let end = (physical + run + SECTOR - 1) & !(SECTOR - 1);
+            if place + (end - first) > start + stride {
+                return -22;
+            }
+            if place == start {
+                shifts.add(n).write((physical - first) as u32);
+            }
+            reads[total] = RowRead { source: first, destination: place, bytes: (end - first) as u32 };
+            total += 1;
+            place += end - first;
+            at += run;
+            left -= run;
+        }
+    }
+    let queue = match RoleBlockQueue::from_raw(DISK) {
+        Ok(q) => q,
+        Err(_) => return -22,
+    };
+    *addr_of_mut!(ROW_BATCH) = Some(RowBatch { queue, reads, count: total, posted: 0, done: 0, failed: false });
+    0
+}
+
+/// Zero is pending, one is every row fenced, -5 is a fenced read failure.
+/// # Safety
+/// Serialized owner only, after a successful post.
+#[no_mangle]
+pub unsafe extern "C" fn mos_offload_rows_poll() -> i32 {
+    let Some(batch) = (&mut *addr_of_mut!(ROW_BATCH)).as_mut() else {
+        return -16;
+    };
+    loop {
+        match batch.queue.poll() {
+            Ok(None) => break,
+            Ok(Some(result)) => {
+                batch.done += 1;
+                batch.failed |= result.is_err();
+            }
+            Err(_) => {
+                POISONED = true;
+                role_runtime_fault()
+            }
+        }
+    }
+    while batch.posted < batch.count {
+        let read = batch.reads[batch.posted];
+        match batch.queue.post(read.source, read.destination, read.bytes) {
+            Ok(Posted::Accepted) => batch.posted += 1,
+            Ok(Posted::Busy) => break,
+            Err(_) => {
+                POISONED = true;
+                role_runtime_fault()
+            }
+        }
+    }
+    if batch.done < batch.count {
+        return 0;
+    }
+    let failed = batch.failed;
+    *addr_of_mut!(ROW_BATCH) = None;
+    if failed { -5 } else { 1 }
 }
 
 /// Post a Move Step without lending the queue or object table to a worker.

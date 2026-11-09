@@ -114,7 +114,7 @@ static int instance_ple_chunk(struct mos_strata_instance *m)
  mos_u32 cap=sizeof(m->ple.tokens)/sizeof(*m->ple.tokens),rows=left<cap?left:cap;
  mos_u64 stride=m->binding.io.ple_bytes/m->binding.io.max_tokens;
  return mos_ple_input_start(&m->ple,m->binding.ple_source,m->tokens+m->ple_cursor,rows,
-  m->ple_history,m->binding.scratch_slot,
+  m->ple_history,m->binding.ple_buffer,m->binding.ple_buffer_physical,
   m->binding.io.ple+(mos_u64)m->ple_cursor*(stride/sizeof(float)),stride*rows);
 }
 static int instance_ple_post(void *opaque)
