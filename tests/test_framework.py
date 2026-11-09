@@ -440,6 +440,14 @@ finally:os.close(fd)
             self.assertFalse((root / "failed").exists())
             self.assertEqual((source / "image.bin").read_bytes(), original)
 
+    def test_optimizer_span_includes_padded_matrix_row_gaps(self):
+        from serve.training.optimizer import tensor_span
+        from types import SimpleNamespace
+        padded_view=SimpleNamespace(shape=(2048,8),stride=lambda:(128,1),element_size=lambda:2,numel=lambda:2048*8)
+        self.assertEqual(tensor_span(padded_view),(0,524048))
+        contiguous=SimpleNamespace(shape=(4,8192),stride=lambda:(8192,1),element_size=lambda:2,numel=lambda:4*8192)
+        self.assertEqual(tensor_span(contiguous),(0,65536))
+
     def test_native_gradient_adam_freeze_preserves_the_actual_inputs(self):
         from serve.training import reference
         with tempfile.TemporaryDirectory() as temporary:
@@ -460,6 +468,12 @@ finally:os.close(fd)
                 self.assertTrue(os.path.samefile(path,native[key]))
             for name in ['weights.bin','moments.bin']:
                 self.assertTrue(os.path.samefile(storage/'training-native-gradient'/name,source/name))
+            snapshot=source/'native-step.safetensors';snapshot.write_bytes(b'retained native AdamW snapshot')
+            second=root/'snapshot-storage';second.mkdir()
+            config=dict(manifest=str(source/'reference.json'),optimizer=dict(snapshot=str(snapshot),native_layout=str(source/'state.json'),producer_commit='stock-update'))
+            frozen=reference.freeze(config,second)['optimizer']
+            self.assertTrue(os.path.samefile(frozen['snapshot'],snapshot))
+            self.assertTrue(os.path.samefile(frozen['native_layout'],source/'state.json'))
 
     def test_training_inputs_freeze_and_report_label_alignment(self):
         from serve.training import reference

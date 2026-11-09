@@ -204,3 +204,14 @@ receipt and all outputs remain at
 stock CUDA health passes afterwards. No computation is rerun to repair this
 report. Missing package metadata is now optional and each future completed
 case is journaled before final metadata assembly.
+
+The retained AdamW report is recovered without a GPU rerun at
+`/workspaces/uefi/native-gradient-adam-retained-r2/optimizer.json`. CPU
+re-evaluation of all280 retained CUDA/reference output pairs finds every
+case within the published tolerance,245 exact, maximum absolute difference
+4.656612873077393e-10. The two actual CUDA programs and ABI records are
+retained; the original job's metadata failure remains unchanged. The finalizer
+uses the original fixed reference input after submission snapshots were
+cleaned. The next ABI writes persistent parameter/moment Tensor views directly,
+including padded row gaps; these are compiler-authored mutations using the
+same AdamW expressions, not another mathematical implementation.
