@@ -8,7 +8,8 @@
 //! address, recorded plan, allocation or launch is consumed or published.
 use crate::{Error, Result};
 
-const MAX_REQUESTS: usize = 128;
+/// Capacity of this planner's owned per-Request tables.
+pub const MAX_REQUESTS: usize = 128;
 
 fn requests(v: &[u32]) -> Result<()> {
     if v.is_empty() || v.len() > MAX_REQUESTS {

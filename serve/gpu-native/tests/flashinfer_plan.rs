@@ -13,7 +13,8 @@ fn invalid_requests_and_unadmitted_resources_never_produce_a_plan() {
     assert_eq!(partition_pages(0, 8, &[129], 128), Err(Error::Invalid));
     assert_eq!(partition_pages(680, 0, &[129], 128), Err(Error::Invalid));
     assert_eq!(partition_pages(680, 8, &[], 128), Err(Error::Invalid));
-    assert_eq!(partition_pages(680, 8, &[1; 65], 128), Err(Error::Invalid));
+    assert!(partition_pages(680, 8, &[1; MAX_REQUESTS], 128).is_ok());
+    assert_eq!(partition_pages(680, 8, &[1; MAX_REQUESTS+1], 128), Err(Error::Invalid));
     assert_eq!(
         partition_pages(680, 8, &[u32::MAX], 128),
         Err(Error::Bounds)
