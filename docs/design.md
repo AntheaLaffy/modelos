@@ -500,7 +500,7 @@ does not imply that a firmware or privileged-core defect is contained locally.
 
 ### 3.2 Thesis and story
 
-Written with the operator's consent (quotes 83, 84, 101, 188 to 193). Changing it needs that consent again (quotes 190, 191).
+Written with the operator's consent (quotes 83, 84, 101, 188 to 195). Changing it needs that consent again (quotes 190, 191).
 
 **Thesis.** Processes, pages, files, sockets and the driver stack beneath them were built to run arbitrary programs side by side. Large models run better when these abstractions are torn down and replaced by units that match how a model runs.
 
