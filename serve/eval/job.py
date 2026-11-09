@@ -502,7 +502,7 @@ def run(job):
                             else [("cpu", "cpu", False), ("modelos", "modelos", False)]
                         )
                     )
-                    if suite == "gpu" and inputs["build"].get("training_state", {}).get("forward"):
+                    if suite == "gpu" and (inputs["build"].get("training_state") or {}).get("forward"):
                         sides = [("modelos", "modelos", False)]
                     if suite == "cpu" and inputs.get("uefi"):
                         sides.append(("cpu", "cpu-boot-adapter", True))
