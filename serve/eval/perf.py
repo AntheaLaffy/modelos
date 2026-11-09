@@ -88,6 +88,72 @@ def execute(job, inputs):
     return result
 
 
+def scene(job, inputs, cfg):
+    """One configured ModelOS Request scene, using the canonical compiled client.
+
+    Activation and measured traffic are separate. No component, CPU or GPU
+    suite runs ahead of measurement; all actual outputs/counters are retained.
+    """
+    import http.client
+    from serve.eval.counters import decode
+
+    disk = Path(inputs['build']['disk'])
+    target = cfg['scene']['model']
+    with launch(['qemu-system-x86_64'], job / 'guest',
+            profile=cfg.get('profile', 'small'), timing_disk=disk,
+            firmware_disk=disk, nvme=True, lock_held=True,
+            data_disks=[entry['path'] for entry in cfg.get('data_disks', [])]) as vm:
+        def control(method, path):
+            connection = http.client.HTTPConnection(vm.host, cfg.get('port', 8000), timeout=30)
+            try:
+                connection.request(method, path, body=b'')
+                response = connection.getresponse(); data = response.read()
+                if response.status not in (200, 202):
+                    raise RuntimeError('%s %s returned%d: %s' % (method, path, response.status, data.decode(errors='replace')))
+                return json.loads(data)
+            finally:
+                connection.close()
+
+        deadline = time.monotonic() + cfg.get('ready_timeout_s', 600)
+        while 'SERVE_READY port=8000' not in (vm.run_dir/'eval-boot.log').read_text(errors='replace'):
+            if vm.poll() is not None or time.monotonic() >= deadline:
+                raise RuntimeError('Scene owner did not become ready; see guest/eval-boot.log')
+            time.sleep(.1)
+        before = control('GET', '/modelos/control/stats')
+        model = next(row for row in before['models'] if row['id'] == target)
+        if model['state'] != 'ready':
+            from urllib.parse import quote
+            control('POST', '/modelos/control/load/' + quote(target))
+        while True:
+            active = control('GET', '/modelos/control/stats')
+            state = next(row['state'] for row in active['models'] if row['id'] == target)
+            save(job/'activation.json', dict(before=before, after=active, target=target))
+            if state == 'ready':break
+            if state == 'failed' or vm.poll() is not None or time.monotonic() >= deadline:
+                raise RuntimeError('Scene model activation failed: ' + state)
+            time.sleep(.1)
+        control('POST', '/modelos_profile/reset')
+        cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().splitlines() if line.strip()]
+        base = 'http://%s:%d' % (vm.host, cfg.get('port', 8000))
+        config = dict(engine='modelos', protocol='sglang', model=target,
+            url=base+'/generate', replay=cfg['corpus'], replay_time_scale=1,
+            model_map={row['model_id']:dict(url=base+'/generate', model=row['model_id']) for row in cases},
+            allow_missing_reference=True, capture_reference=True, diagnostic=True,
+            timeout_ms=cfg.get('request_timeout_ms', 120000),
+            launcher_manifest=str(vm.run_dir/'launcher.json'),
+            qemu_pids=[vm.pid, *map(int, vm.record['vhost_threads'])],
+            output=str(job/'requests.json'), raw_output=str(job/'observed.jsonl'))
+        save(job/'loadgen-config.json', config)
+        with (job/'loadgen.log').open('w') as log, client_affinity():
+            subprocess.run([str(job/'loadgen'), str(job/'loadgen-config.json')], stdout=log, stderr=subprocess.STDOUT, check=True)
+        measured = json.loads((job/'requests.json').read_text())
+        stats = control('GET', '/modelos_stats')
+        save(job/'profile.json', dict(stats=stats, counters=decode(stats)))
+        return dict(pass_=measured['complete']==len(cases), diagnostic=True,
+            measurements=measured, counters=decode(stats),
+            boundary='Configured model traffic only, shared canonical owner and compiled HTTP client; activation excluded, other resident models listed in activation.json; request counts accepted and mismatches observed')
+
+
 def guest(job):
     import signal
 
@@ -104,6 +170,9 @@ def guest(job):
     child = None
     try:
         verify(cfg)
+        if cfg.get("scene"):
+            result.update(scene(job, inputs, cfg))
+            return 0 if result["pass_"] else 1
         keys = ["engine", "python", "oracle_provenance"]
         if not (cfg.get("replay") or cfg.get("replays") or cfg.get("lifecycle") or cfg.get("cold_sample")):
             keys += ["corpus", "long_corpus", "open_rates", "open_duration"]

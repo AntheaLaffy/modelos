@@ -154,27 +154,29 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
         raise ValueError("replay_smoke requires replay or replays")
     if require_corpus and not replay_paths and not config.get("corpus"):
         raise ValueError("Missing perf corpus")
-    environment = config.get("client_environment")
-    if not environment:
-        raise ValueError("Missing pinned client_environment tree")
-    python = Path(config["python"])
-    environment = Path(environment)
-    if ".." in python.parts or not python.is_relative_to(environment):
-        raise ValueError("python must be inside client_environment")
-    for link in environment.rglob("*"):
-        if link.is_symlink() and not link.resolve().is_relative_to(environment.resolve()):
-            if link.resolve() != python.resolve():
-                raise ValueError("External client-environment link is not frozen: " + str(link))
-    target_env = Path(copy(environment, directory=True))
-    interpreter = target_env / python.relative_to(environment)
-    if str(python) not in declared or not python.is_file():
-        raise ValueError("Missing declared Python interpreter")
-    if target_env != environment:
-        interpreter.unlink()
-        shutil.copy2(python, interpreter)
-    config["python"] = str(interpreter)
-    config["client_environment"] = str(target_env)
-    receipts.append(dict(source=str(python), path=str(interpreter), directory=False))
+    # Compiled scenes consume the canonical loadgen; no Python client tree.
+    if not config.get("scene"):
+        environment = config.get("client_environment")
+        if not environment:
+            raise ValueError("Missing pinned client_environment tree")
+        python = Path(config["python"])
+        environment = Path(environment)
+        if ".." in python.parts or not python.is_relative_to(environment):
+            raise ValueError("python must be inside client_environment")
+        for link in environment.rglob("*"):
+            if link.is_symlink() and not link.resolve().is_relative_to(environment.resolve()):
+                if link.resolve() != python.resolve():
+                    raise ValueError("External client-environment link is not frozen: " + str(link))
+        target_env = Path(copy(environment, directory=True))
+        interpreter = target_env / python.relative_to(environment)
+        if str(python) not in declared or not python.is_file():
+            raise ValueError("Missing declared Python interpreter")
+        if target_env != environment:
+            interpreter.unlink()
+            shutil.copy2(python, interpreter)
+        config["python"] = str(interpreter)
+        config["client_environment"] = str(target_env)
+        receipts.append(dict(source=str(python), path=str(interpreter), directory=False))
 
     payload = list(config.get("payload", []))
     i = 1
