@@ -2008,7 +2008,7 @@ except BlockingIOError:sys.exit(7)
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
             executable=Path(directory)/"tier-slots"
-            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined","-I",str(root),str(root/"serve/core/strata-tier.c"),str(root/"serve/memory/placement.c"),str(root/"tests/strata-tier-slots.c"),"-o",str(executable)],check=True)
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined","-I",str(root),str(root/"serve/offload/residency.c"),str(root/"serve/memory/placement.c"),str(root/"tests/residency-slots.c"),"-o",str(executable)],check=True)
             subprocess.run([str(executable)],check=True)
 
     def test_fresh_tensor_views_wait_for_cpu_and_retire_all_mmu_fences(self):

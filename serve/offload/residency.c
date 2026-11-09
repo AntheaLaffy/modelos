@@ -7,7 +7,7 @@
 #include <errno.h>
 #include <string.h>
 #endif
-#include "strata-tier.h"
+#include "residency.h"
 int mos_strata_tier_bind(struct mos_strata_tier_instance *instance,
 	const struct mos_strata_tier_image *image,struct mos_strata_residency *residency,
 	mos_u64 capacity,void *backing,

@@ -9,8 +9,8 @@ The table contains both CPU addresses and GPU-visible operands. Its optional
 The routed-data adapter binds layer/member geometry from its Image and exports
 GPU slots from this table. The native provider binds its owned Tensor and KV
 backings and resolves their device addresses through the same Select API.
-The retained `strata-tier` functions are the format/RAM-reader adapter for the
-production CPU dispatcher; its residency storage is the shared table.
+The `serve/offload/residency` format/RAM-reader adapter retains the production
+CPU dispatcher ABI; its residency storage is the shared table.
 
 `move.h` gives an owner one transaction over any number of members, including
 members of different groups. ObjectMemory reserves the physical destinations.

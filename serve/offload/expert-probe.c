@@ -4,7 +4,7 @@
 #include "mailbox.h"
 #include "moves.h"
 #include "../core/strata-dispatch.h"
-#include "../core/strata-tier.c"
+#include "residency.c"
 #include "strata-tier-data.h"
 #include "strata-dispatch-data.h"
 __attribute__((used,retain,visibility("default")))

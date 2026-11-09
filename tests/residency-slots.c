@@ -2,7 +2,7 @@
 /* Actual Instance placement snapshot; no GPU execution or fake DMA fence. */
 #include <assert.h>
 #include <string.h>
-#include "serve/core/strata-tier.h"
+#include "serve/offload/residency.h"
 static struct mos_strata_expert_format formats[2];
 static mos_u32 pcie[2];
 static const struct mos_strata_residency initial[4]={

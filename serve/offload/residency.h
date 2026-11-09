@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
-#ifndef MODELOS_STRATA_TIER_H
-#define MODELOS_STRATA_TIER_H
-#include "strata-cpu.h"
+#ifndef MODELOS_OFFLOAD_RESIDENCY_H
+#define MODELOS_OFFLOAD_RESIDENCY_H
+#include "../core/strata-cpu.h"
 #include "../memory/placement.h"
 #define MOS_STRATA_RAM MOS_MEMORY_RAM
 #define MOS_STRATA_GPU MOS_MEMORY_GPU

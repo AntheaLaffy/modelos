@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #ifndef MODELOS_STRATA_DISPATCH_H
 #define MODELOS_STRATA_DISPATCH_H
-#include "strata-tier.h"
+#include "../offload/residency.h"
 struct mos_strata_dispatch_job {
 	struct mos_strata_expert_format format;
 	const void *blob;
