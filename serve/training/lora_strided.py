@@ -5,26 +5,28 @@ from pathlib import Path
 TOLERANCE = dict(absolute=1e-6, relative=0.02)
 
 
-def mutate(qkv, delta, start, width):
-    qkv[:, start : start + width].add_(delta * 2)
+def mutate(qkv, delta, start, width, scale):
+    qkv[:, start : start + width].add_(delta * scale)
     return qkv
 
 
 def run(config, output, packed_source):
     from serve.eval.result import source_identity
-    from serve.training.reference import recipe, write
+    from serve.training.reference import verify, write
     from serve.training.optimizer import extract, validate_config
     import torch
     from safetensors import safe_open
     from torch._inductor import codecache, config as compiler_config
 
     producer = source_identity()["commit"]
+    settings = verify(config)["settings"]
+    scale = settings["alpha"] / settings["rank"]
     mode = validate_config(dict(config, optimizer=config["lora_scale_add"]))
     output, packed_source = Path(output), Path(packed_source)
     output.mkdir()
     compiled = {
-        "q": torch.compile(lambda x, d: mutate(x, d, 0, 2048), fullgraph=True, dynamic=False),
-        "v": torch.compile(lambda x, d: mutate(x, d, 3072, 1024), fullgraph=True, dynamic=False),
+        "q": torch.compile(lambda x, d: mutate(x, d, 0, 2048, scale), fullgraph=True, dynamic=False),
+        "v": torch.compile(lambda x, d: mutate(x, d, 3072, 1024, scale), fullgraph=True, dynamic=False),
     }
     kernels, cases = {}, []
     model = Path(config["manifest"]).parent / "model" / "model.safetensors"
@@ -60,7 +62,7 @@ def run(config, output, packed_source):
                 ("v", packed[1], 3072, 1024),
             ):
                 before = actual.clone()
-                mutate(expected, delta, start, width)
+                mutate(expected, delta, start, width, scale)
                 previous = set(codecache.PyCodeCache.modules)
                 actual = compiled[target](actual, delta)
                 torch.cuda.synchronize()
@@ -119,7 +121,7 @@ def run(config, output, packed_source):
         format="modelos-lora-strided-v1",
         producer_commit=producer,
         reference_producer_commit=mode["producer_commit"],
-        settings=recipe(),
+        settings=settings,
         tolerance=TOLERANCE,
         kernels=kernels,
         cases=cases,

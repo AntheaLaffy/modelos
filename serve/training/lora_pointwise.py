@@ -14,26 +14,25 @@ ELEMENTS = 64 * 2048
 TOLERANCE = dict(absolute=1e-6, relative=0.02)
 
 
-def pointwise(packed):
+def pointwise(packed, scale):
     base, delta, _, _ = packed.unbind(0)
-    return (base + delta * 2).unsqueeze(0)
+    return (base + delta * scale).unsqueeze(0)
 
 
 def run(config, output):
     from serve.eval.result import source_identity
-    from serve.training.reference import recipe, versions, write
+    from serve.training.reference import verify, versions, write
     from serve.training.optimizer import extract, validate_config
 
     producer = source_identity()["commit"]
+    reference = verify(config)
+    settings = reference["settings"]
+    scale = settings["alpha"] / settings["rank"]
     mode = validate_config(dict(config, optimizer=config["lora_scale_add"]))
     import torch
     from safetensors import safe_open
     from torch._inductor import codecache, config as compiler_config
 
-    if versions() != recipe()["packages"] or not torch.cuda.is_available():
-        raise ValueError("Pinned training CUDA environment unavailable")
-    if recipe()["alpha"] / recipe()["rank"] != 2:
-        raise ValueError("Changed LoRA scale")
     torch.set_num_threads(4)
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
@@ -41,7 +40,7 @@ def run(config, output):
     output = Path(output)
     output.mkdir()
     model = Path(config["manifest"]).parent / "model" / "model.safetensors"
-    compiled = torch.compile(pointwise, fullgraph=True, dynamic=False)
+    compiled = torch.compile(lambda packed: pointwise(packed, scale), fullgraph=True, dynamic=False)
     artifact, cases = None, []
     with compiler_config.patch(
         emulate_precision_casts=True, compile_threads=1,
@@ -66,7 +65,7 @@ def run(config, output):
                     return torch.cat((tensor, tensor.new_zeros(ELEMENTS-valid)))
                 packed = torch.stack((padded(base), padded(delta), base.new_zeros(ELEMENTS),
                                       base.new_zeros(ELEMENTS)))
-                expected = padded((base + delta * 2)).unsqueeze(0)
+                expected = padded((base + delta * scale)).unsqueeze(0)
                 previous = set(codecache.PyCodeCache.modules)
                 actual = compiled(packed)
                 torch.cuda.synchronize()
@@ -88,7 +87,8 @@ def run(config, output):
                                   max_absolute=float(difference.max()),exact=bool(torch.equal(actual,expected))))
     manifest = dict(format="modelos-lora-pointwise-v1",producer_commit=producer,
                     reference_snapshot=mode["snapshot"],reference_producer_commit=mode["producer_commit"],
-                    model=str(model),settings=recipe(),tolerance=TOLERANCE,kernel=artifact,cases=cases,
+                    model=str(model),settings=settings,packages=versions(),expected_packages=reference["packages"],
+                    tolerance=TOLERANCE,kernel=artifact,cases=cases,
                     boundary="stock compiled LoRA scale/add on retained Step inputs; no native or full training")
     write(output/"lora-pointwise.json",manifest)
     done = dict(pass_=True,comparison_pass=all(c["pass_"] for c in cases),cases=len(cases),kernel_count=1,

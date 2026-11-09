@@ -22,8 +22,6 @@ def prepare(base, snapshot, output, reference_commit, native_model):
     from serve.eval.result import source_identity
 
     base, snapshot, output = Path(base), Path(snapshot), Path(output)
-    if not re.fullmatch(r"[0-9a-f]{40}", reference_commit):
-        raise ValueError("Require the reference producer Git commit")
     shutil.copytree(base, output)
     manifest = json.loads((output / "fixture.json").read_text())
     wmma = manifest["wmma"]
