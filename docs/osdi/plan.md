@@ -88,7 +88,7 @@ Numbers below were measured before this setup was frozen, with 4 vCPUs, user net
 
 **Rule (quotes 190, 191): no AI changes the paper's story without the operator's consent.** The story is the thesis, framing, narrative and headline claims. Training scope and specific system design details are outside this rule.
 
-The story is `docs/design.md` section 3.2, written with the operator's consent (quotes 83, 84, 101, 188 to 194). Tear down the abstractions built to run arbitrary programs, and replace them with units that match how a model runs. A model run is defined by a compute graph over fixed operators, with weights and requests as data, so it runs in kernel mode and the kernel perceives it. Early numbers leave the story in place (quote 86).
+The story is `docs/design.md` section 3.2, written with the operator's consent (quotes 83, 84, 101, 188 to 195). Tear down the abstractions built to run arbitrary programs, and replace them with units that match how a model runs. A model run is defined by a compute graph over fixed operators, with weights and requests as data, so it runs in kernel mode and the kernel perceives it. Early numbers leave the story in place (quote 86).
 
 1. Problem: what LLM serving pays for the general-purpose stack, on complete requests and over a model's lifecycle.
 2. Why the boundary can go: a model is defined by a compute graph over fixed operators, so it runs in kernel mode and the kernel perceives it; weights are data, so a bad model costs output quality (quotes 192 to 194).
