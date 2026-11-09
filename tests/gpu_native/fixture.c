@@ -2,10 +2,10 @@
 /* Called by the one owner after RM-free bring-up/placement activation. */
 #include "platform.h"
 #include "objects.h"
-#include "native.h"
-#include "../platform/native.h"
-#include "../platform/training.h"
-#include "../hw/m3/runtime.h"
+#include "../../serve/gpu-native/native.h"
+#include "../../serve/platform/native.h"
+#include "../../serve/platform/training.h"
+#include "../../serve/hw/m3/runtime.h"
 
 struct native_input { const u8 *data; size_t bytes; };
 struct native_argument { int buffer; u32 offset; u64 value; u32 bytes; };

@@ -104,7 +104,7 @@ endpoint or second runner is involved.
 The C channel exports call the same Rust `Channel`; their state layout is
 checked against `native.h`, without a second FIFO writer.
 
-`fixture.c` is the one-image acceptance entry. It consumes the platform's
+`tests/gpu_native/fixture.c` is the one-image acceptance entry. It consumes the platform's
 explicit placement and exclusive inherited channel lease. Program, bank0,
 QMD and pushbuffer use allocated/mapped VRAM objects; input, release and output
 use owner RAM objects mapped SYS_COH. It uses the runtime bulk writer and MMU

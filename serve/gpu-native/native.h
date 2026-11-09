@@ -218,7 +218,7 @@ int mos_native_copy_parameters(const struct mos_native_copy *,
                                struct mos_native_copy_launch *);
 /* Acceptance fixture: caller must have activated the declared placement and
  * fenced the captured provider. Failure retains objects/channel until reset;
- * do not continue serving after a nonzero return. Build includes fixture.c and
+ * do not continue serving after a nonzero return. Build includes tests/gpu_native/fixture.c and
  * generates native-fixture-data.h from the pinned asset bundle. */
 int mos_native_fixture_run(void);
 #endif

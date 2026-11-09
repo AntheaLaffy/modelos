@@ -164,7 +164,7 @@ for name, path in [
 # Native acceptance uses the same provider, object table and exclusive channel
 # handoff, before the HTTP owner starts. No second image or launch path.
 with (GPU / "service.c").open("a") as stream:
-    stream.write('#include "' + str(REPO / "serve/gpu-native/fixture.c") + '"\n')
+    stream.write('#include "' + str(REPO / "tests/gpu_native/fixture.c") + '"\n')
 run(
     [
         "python3",
