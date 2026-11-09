@@ -192,6 +192,7 @@ def guest(job):
                 result.update(measured)
                 if cfg.get("cold_sample"):
                     from serve.eval.cold import phases
+                    result["cold_start"]["cold_files"] = result["cold_files"]
                     result["cold_start"]["phases"] = phases((vm.run_dir / "eval-boot.log").read_text(errors="replace"))
     except BaseException as error:
         result["error"] = repr(error)

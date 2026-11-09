@@ -101,8 +101,8 @@ def run_client(job, cfg, activation):
     from serve.eval.boundary import measure, original_worker
     from serve.eval.result import save
 
-    case = next(json.loads(line) for line in Path(cfg["corpus"]).read_text().splitlines()
-                if len(json.loads(line)["input_ids"]) == 128)
+    with Path(cfg["corpus"]).open() as corpus:
+        case = next(case for line in corpus if (case := json.loads(line)) and len(case["input_ids"]) == 128)
     case = dict(case, output_tokens=1)
     engine = cfg["engine"]
     backend = "sglang" if engine.startswith("sglang") or engine in ("modelos", "modelos-control") else "vllm"

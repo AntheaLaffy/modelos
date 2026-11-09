@@ -17,6 +17,38 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_cold_request_precedes_its_reference_and_keeps_mismatches(self):
+        from serve.eval.cold import run_client, phases
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            corpus=root/"corpus.jsonl"
+            corpus.write_text(json.dumps(dict(case_id="cold",text="prompt",input_ids=list(range(128))))+"\n")
+            launcher=root/"launcher.json"
+            launcher.write_text(json.dumps(dict(qemu_start_monotonic_ns=10,guest_resume_monotonic_ns=30)))
+            calls=[]
+            def measured(*args,**kwargs):
+                calls.append("cold")
+                self.assertEqual(kwargs["cache_policy"],"preflushed")
+                kwargs["on_first_token"](70)
+                return dict(protocol_completed=True,output_texts=["observed"]),[[5]]
+            def reference(*args,**kwargs):
+                self.assertEqual(calls,["cold"])
+                calls.append("reference")
+                return dict(output_ids=[6],output_text="reference",reference_boundary="untimed original worker")
+            with patch("serve.eval.boundary.measure",side_effect=measured),patch("serve.eval.boundary.original_worker",side_effect=reference):
+                result=run_client(root,dict(engine="sglang-stock",corpus=str(corpus)),dict(base="http://guest",served_model="perf",launcher=str(launcher)))
+            self.assertTrue(result["pass_"])
+            row=result["cold_start"]
+            self.assertEqual(row["qemu_to_first_ns"],60)
+            self.assertEqual(row["guest_resume_to_first_ns"],40)
+            self.assertEqual(row["qemu_initialization_ns"],20)
+            self.assertEqual(row["token_mismatch_rate"],1)
+            self.assertTrue(row["text_mismatch"])
+            self.assertTrue((root/"cold-reference.json").exists())
+            spans=phases("ROLE_STARTUP phase=gpu_boot_restore elapsed_ns=50 total_ns=80\nROLE_RESTORE phase=copy elapsed_ns=20 total_ns=40\n")
+            self.assertEqual([x["kind"] for x in spans],["STARTUP","RESTORE"])
+            self.assertEqual(spans[1]["elapsed_ns"],20)
+
     def test_native_completed_bytes_report_quality_without_veto(self):
         import importlib
         native=importlib.import_module("serve.gpu-native.gpu")

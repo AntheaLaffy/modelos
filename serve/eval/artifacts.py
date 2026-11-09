@@ -126,6 +126,10 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
     ]:
         if config.get(key):
             config[key] = copy(config[key])
+    if config.get("cold_start"):
+        mode = dict(config["cold_start"])
+        mode["files"] = [copy(path) for path in mode.get("files", [])]
+        config["cold_start"] = mode
     if config.get("lifecycle"):
         mode=dict(config["lifecycle"])
         mode["models"]=[dict(model,path=copy(model["path"],directory=True),corpus=copy(model["corpus"]))
