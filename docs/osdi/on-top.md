@@ -279,3 +279,13 @@ Operator quote187 cancels the eight-loss curve: the deliverable is one correct
 forward/backward/optimizer Step and its time against PyTorch at the same model
 and batch. The unexecuted recipe-wide optimizer export entry is removed.
 Cold startup, parked capacity and Qwen3-8B serving now precede training timing.
+
+
+The existing five cold ModelOS guests spend QEMU initialization nanoseconds
+[10298405900, 11385400520, 12231213344, 11384461142, 13228623081], median11385400520.
+The shared launcher now prefaults VFIO guest RAM on its admitted host worker
+cores before VFIO pins it, instead of faulting pages serially during mapping.
+This uses the same RAM budget and applies equally to baseline guests. QMP
+socket, greeting, capability and thread-pinning spans are retained separately
+in each cold row. A new five-guest cold measurement will establish its effect;
+no startup improvement is inferred from the launcher change alone.

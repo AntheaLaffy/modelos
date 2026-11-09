@@ -105,7 +105,7 @@ def normalize(command):
             continue
         if key == "-global" and value.startswith("q35-pcihost.pci-hole64-size="):
             continue
-        if key == "-object" and value.startswith("iothread,"):
+        if key == "-object" and value.startswith(("iothread,", "memory-backend-ram,")):
             continue
         if key == "-drive":
             if "if=pflash" in value:
@@ -362,10 +362,19 @@ class Guest:
             shutil.copyfile(FIRMWARE / "OVMF_VARS_4M.fd", self.run_dir / "eval-vars.fd")
             qmp = self.run_dir / "eval-qmp.sock"
             qmp.unlink(missing_ok=True)
+            # VFIO pins guest RAM before CPUs run. Populate it in parallel
+            # first, inside the existing whole-guest memory reservation.
+            machine = "q35,accel=kvm"
+            ram = []
+            if self.gpu and not self.cpu_only:
+                ram = ["-object", f"memory-backend-ram,id=eval-ram,size={self.memory_mib}M,prealloc=on,prealloc-threads={len(HOST_CPUS)}"]
+                machine += ",memory-backend=eval-ram"
+            self.record["memory_prefault_threads"] = len(HOST_CPUS) if ram else 0
             self.command = [
                 "qemu-system-x86_64",
+                *ram,
                 "-machine",
-                "q35,accel=kvm",
+                machine,
                 "-cpu",
                 "host,host-phys-bits=on",
                 "-global",
@@ -464,12 +473,15 @@ class Guest:
                 if time.monotonic() > deadline:
                     raise SetupError("QMP initialization timed out")
                 time.sleep(0.01)
+            socket_ready = time.monotonic_ns()
             self.qmp_socket = socket.socket(socket.AF_UNIX)
             self.qmp_socket.settimeout(180)
             self.qmp_socket.connect(str(qmp))
             self.qmp_file = self.qmp_socket.makefile("rwb", buffering=0)
             json.loads(self.qmp_file.readline())
+            greeted = time.monotonic_ns()
             self.qmp("qmp_capabilities")
+            capabilities_ready = time.monotonic_ns()
             # QMP greets early, but capabilities wait until immutable loader payloads
             # have been read. This is startup only; the guest has not executed yet.
             self.qmp_socket.settimeout(10)
@@ -486,6 +498,13 @@ class Guest:
                 )
             self.host_threads()
             self.record["guest_resume_monotonic_ns"] = time.monotonic_ns()
+            self.record["qemu_initialization"] = dict(
+                socket_wait_ns=socket_ready-self.record["qemu_start_monotonic_ns"],
+                greeting_wait_ns=greeted-socket_ready,
+                capabilities_wait_ns=capabilities_ready-greeted,
+                thread_pinning_ns=self.record["guest_resume_monotonic_ns"]-capabilities_ready,
+                memory_prefault_threads=self.record["memory_prefault_threads"],
+            )
             self.qmp("cont")
             self.record["pinned_before_boot"] = True
             self.save()

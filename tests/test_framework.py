@@ -159,7 +159,7 @@ finally:os.close(fd)
             corpus=root/"corpus.jsonl"
             corpus.write_text(json.dumps(dict(case_id="cold",text="prompt",input_ids=list(range(128))))+"\n")
             launcher=root/"launcher.json"
-            launcher.write_text(json.dumps(dict(qemu_start_monotonic_ns=10,guest_resume_monotonic_ns=30)))
+            launcher.write_text(json.dumps(dict(qemu_start_monotonic_ns=10,guest_resume_monotonic_ns=30,qemu_initialization=dict(socket_wait_ns=12,capabilities_wait_ns=8))))
             calls=[]
             def measured(*args,**kwargs):
                 calls.append("cold")
@@ -177,6 +177,7 @@ finally:os.close(fd)
             self.assertEqual(row["qemu_to_first_ns"],60)
             self.assertEqual(row["guest_resume_to_first_ns"],40)
             self.assertEqual(row["qemu_initialization_ns"],20)
+            self.assertEqual(row["qemu_initialization"]["capabilities_wait_ns"],8)
             self.assertEqual(row["token_mismatch_rate"],1)
             self.assertTrue(row["text_mismatch"])
             self.assertTrue((root/"cold-reference.json").exists())

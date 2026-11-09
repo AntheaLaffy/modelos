@@ -157,6 +157,7 @@ def run_client(job, cfg, activation):
     row = dict(qemu_to_first_ns=observed-start if observed else None,
         guest_resume_to_first_ns=observed-resumed if observed else None,
         qemu_initialization_ns=resumed-start, qemu_to_complete_ns=complete-start,
+        qemu_initialization=launcher.get("qemu_initialization"),
         completed=measured["protocol_completed"], first_token_observations=len(first),
         output_ids=actual, output_text=measured["output_texts"][0],
         token_mismatches=differences,
