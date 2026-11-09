@@ -150,7 +150,7 @@ static int expert_stage_start(struct joint_owner *o) {
  u64 offset=o->expert_stride;
  for(u32 layer=0;layer<ARRAY_SIZE(o->layers);layer++) {
   u64 bytes=o->layers[layer].format->blob_bytes;
-  o->expert_spare[layer]=(struct mos_expert_backing){stage->id,(u8 *)stage->cpu+offset,bytes,stage->va+offset};
+  o->expert_spare[layer]=(struct mos_expert_backing){stage->id,(u8 *)stage->cpu+offset,bytes,stage->va+offset,offset};
   offset+=ALIGN(bytes,4096);
  }
  for(u32 slot=0;slot<o->expert_slots;slot++) {
@@ -216,7 +216,7 @@ static int expert_ram_poll(struct joint_owner *o) {
  }
  rc=mos_role_gpu_poll(pool->map);if(rc!=1)return rc<0?expert_ram_error(o,"map_fence",rc):0;
  struct mos_expert_backing *backing=o->expert_backing+o->ram_cursor;
- *backing=(struct mos_expert_backing){pool->id,pool->cpu,pool->bytes,pool->va};
+ *backing=(struct mos_expert_backing){pool->id,pool->cpu,pool->bytes,pool->va,0};
  o->ram_remaining-=mos_expert_set_pack(&o->instance.experts,&o->ram_layout,backing,0);
  o->ram_cursor++;return 0;
 }
@@ -284,10 +284,8 @@ static int expert_placement_poll(struct joint_owner *o) {
    o->placement_items[1]=(struct mos_move_item){.group=group,.key=old-1,.target=o->residency[old-1]};
    target=&o->placement_items[1].target;target->flags=MOS_MEMORY_RAM|MOS_MEMORY_DISK;target->slot=-1;target->gpu_va=0;
    const struct mos_expert_backing *spare=o->expert_spare+o->entries[candidate].layer;
-   u64 physical,bytes;u32 tier;
-   rc=mos_role_object_location(spare->object,&physical,&bytes,&tier);if(rc)return rc;
    target->cpu=(u64)(unsigned long)spare->ram;target->ram_allocation=spare->object.slot;
-   target->ram_offset=role_pa(spare->ram)-physical;target->ram_gpu_va=spare->gpu;
+   target->ram_offset=spare->offset;target->ram_gpu_va=spare->gpu;
    count++;
   }
   rc=mos_move_begin(&o->placement_move,o->placement_items,count);if(rc)return rc;

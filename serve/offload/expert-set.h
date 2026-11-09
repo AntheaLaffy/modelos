@@ -9,13 +9,13 @@ struct mos_expert_layer {
  const struct mos_source_object *tensors[3];
  mos_u32 experts,ram_slots;
 };
-struct mos_expert_backing {struct mos_object_id object;void *ram;mos_u64 bytes,gpu;};
+struct mos_expert_backing {struct mos_object_id object;void *ram;mos_u64 bytes,gpu,offset;};
 struct mos_expert_cursor {mos_u32 layer,slot,view;};
 enum mos_expert_entry_state {MOS_EXPERT_ENTRY_EMPTY,MOS_EXPERT_ENTRY_PLANNED,MOS_EXPERT_ENTRY_REPLACING,MOS_EXPERT_ENTRY_OWNED,MOS_EXPERT_ENTRY_READY};
 struct mos_expert_entry {
  struct mos_object_id object;
  void *ram;
- mos_u64 bytes,age,gpu;
+ mos_u64 bytes,age,gpu,offset;
  mos_u32 layer,expert,selected;
  enum mos_expert_entry_state state;
 };

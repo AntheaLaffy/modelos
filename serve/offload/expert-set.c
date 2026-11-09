@@ -34,7 +34,7 @@ static void expert_set_publish(struct mos_expert_set *s,struct mos_expert_entry 
 {
  struct mos_residency *r=expert_set_member(s,e);if(!r)return;
  r->cpu=(mos_u64)(unsigned long)e->ram;r->bytes=e->bytes;
- r->ram_allocation=(mos_u64)e->layer*s->layers[e->layer].experts+e->expert;r->ram_offset=0;
+ r->ram_allocation=e->object.slot;r->ram_offset=e->offset;
  r->ram_gpu_va=e->gpu;
  r->epoch++;__atomic_thread_fence(__ATOMIC_RELEASE);r->flags|=MOS_MEMORY_RAM;
 }
@@ -64,7 +64,7 @@ EXPERT_SET_API mos_u64 mos_expert_set_pack(const struct mos_expert_set *s,struct
   if(!count)break;
   if(entries)for(mos_u32 k=0;k<count;k++)entries[c->view+k]=(struct mos_expert_entry){
    .object=b->object,.ram=(unsigned char *)b->ram+offset+n*k,
-   .gpu=b->gpu?b->gpu+offset+n*k:0,.bytes=n,.layer=c->layer};
+   .gpu=b->gpu?b->gpu+offset+n*k:0,.bytes=n,.offset=b->offset+offset+n*k,.layer=c->layer};
   offset+=n*count;c->slot+=count;c->view+=count;
  }
  return offset;
@@ -79,7 +79,7 @@ EXPERT_SET_API int mos_expert_set_backing(struct mos_expert_set *s,const struct 
  for(mos_u32 k=0;k<count;k++) {
   const struct mos_expert_backing *b=banks+k;
   if((!b->ram&&b->bytes)||b->bytes>~0UL-(unsigned long)b->ram||
-     (b->gpu&&b->bytes>~(mos_u64)0-b->gpu)||b->bytes>~(mos_u64)0-bytes)return -22;
+     (b->gpu&&b->bytes>~(mos_u64)0-b->gpu)||b->bytes>~(mos_u64)0-b->offset||b->bytes>~(mos_u64)0-bytes)return -22;
   bytes+=b->bytes;mos_expert_set_pack(s,&cursor,b,0);
  }
  /* Empty layers require no physical bank. */
@@ -201,8 +201,8 @@ EXPERT_SET_API int mos_expert_set_exchange(struct mos_expert_set *s,mos_u32 inde
  if(s->borrowed||s->active||s->state==MOS_EXPERT_SET_LOADING||s->state==MOS_EXPERT_SET_QUARANTINED)return -16;
  struct mos_expert_entry *e=s->entries+index;
  if(e->layer>=s->layer_count||expert>=s->layers[e->layer].experts||spare->bytes!=e->bytes||!spare->ram||!spare->gpu)return -22;
- struct mos_expert_backing previous={e->object,e->ram,e->bytes,e->gpu};
- e->object=spare->object;e->ram=spare->ram;e->gpu=spare->gpu;
+ struct mos_expert_backing previous={e->object,e->ram,e->bytes,e->gpu,e->offset};
+ e->object=spare->object;e->ram=spare->ram;e->gpu=spare->gpu;e->offset=spare->offset;
  e->expert=expert;e->age=0;e->selected=0;e->state=MOS_EXPERT_ENTRY_READY;
  *spare=previous;return 0;
 }

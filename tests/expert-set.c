@@ -59,8 +59,8 @@ int main(void)
  unsigned char aram[192],bram[48],cram[48];
  struct mos_object_id aid={123,1,1},bid={123,2,1},cid={123,3,1};
  assert(!mos_expert_set_bind(&a,alayers,2,ae,4,7));assert(!mos_expert_set_bind(&b,&blayer,1,be,1,7));
- struct mos_expert_backing ab[2]={{aid,aram,96,0x200000},{{123,9,1},aram+96,96,0x600000}};
- struct mos_expert_backing bb={bid,bram,sizeof(bram),0};
+ struct mos_expert_backing ab[2]={{aid,aram,96,0x200000,0},{{123,9,1},aram+96,96,0x600000,0}};
+ struct mos_expert_backing bb={bid,bram,sizeof(bram),0,0};
  assert(!mos_expert_set_backing(&a,ab,2));
  assert(!mos_expert_set_backing(&b,&bb,1));
  struct mos_group_image ashape={.rows=2,.members=2,.stride=48,.variants=~0U};
@@ -109,7 +109,7 @@ int main(void)
  /* Clear releases logical views only. The Model's one backing Object remains
   * owned until its own fenced retirement, including failed disk restores. */
  struct mos_expert_set c={0};struct mos_expert_entry ce[1]={0};struct mos_expert_layer clayer=images[0];clayer.ram_slots=1;
- assert(!mos_expert_set_bind(&c,&clayer,1,ce,1,7));struct mos_expert_backing cb={cid,cram,sizeof(cram),0};assert(!mos_expert_set_backing(&c,&cb,1));
+ assert(!mos_expert_set_bind(&c,&clayer,1,ce,1,7));struct mos_expert_backing cb={cid,cram,sizeof(cram),0,0};assert(!mos_expert_set_backing(&c,&cb,1));
  assert(!mos_expert_set_post(&c,0,&one,1));disk_error=1;
  for(unsigned n=0;n<12&&c.state!=MOS_EXPERT_SET_FAILED;n++)mos_expert_set_poll(&c);
  assert(c.state==MOS_EXPERT_SET_FAILED&&!c.active&&c.allocated_bytes==48&&mos_expert_set_acquire(&c)==-16);
@@ -118,7 +118,7 @@ int main(void)
  struct mos_source_object wt[3];struct mos_expert_layer wl={.format=&format,.experts=1024,.ram_slots=1024};
  for(unsigned r=0;r<3;r++){wt[r]=tensors[0][r];wt[r].shape[2]=1024;wt[r].bytes=16*1024;wt[r].logical=r*16*1024;wl.tensors[r]=wt+r;}
  static struct mos_expert_entry we[1024];static unsigned char wr[1024*48];struct mos_expert_set w={0};
- assert(!mos_expert_set_bind(&w,&wl,1,we,1024,7));struct mos_expert_backing wb={{123,4,1},wr,sizeof(wr),0};assert(!mos_expert_set_backing(&w,&wb,1));
+ assert(!mos_expert_set_bind(&w,&wl,1,we,1024,7));struct mos_expert_backing wb={{123,4,1},wr,sizeof(wr),0,0};assert(!mos_expert_set_backing(&w,&wb,1));
  int far[2]={511,1023};assert(!mos_expert_set_post(&w,0,far,2));ready(&w);assert(!mos_expert_set_acquire(&w));
  for(unsigned n=0;n<2;n++){
   assert(!mos_expert_set_get(&w,0,far[n],&ap,&bytes,&object)&&object.slot==4);
@@ -131,26 +131,26 @@ int main(void)
  struct mos_expert_set split={0};struct mos_expert_entry se[4]={0};
  assert(!mos_expert_set_bind(&split,alayers,2,se,4,7));
  unsigned char fragments[3][96];
- struct mos_expert_backing sb[3]={{{123,10,1},fragments[0],64,0x800000},
-  {{123,11,1},fragments[1],96,0xa00000},{{123,12,1},fragments[2],48,0xc00000}};
+ struct mos_expert_backing sb[3]={{{123,10,1},fragments[0],64,0x800000,1024},
+  {{123,11,1},fragments[1],96,0xa00000,2048},{{123,12,1},fragments[2],48,0xc00000,4096}};
  assert(mos_expert_set_backing(&split,sb,2)==-28&&split.capacity==4&&!se[0].ram);
  assert(!mos_expert_set_backing(&split,sb,3));
  assert(se[0].layer==0&&se[0].gpu==0x800000&&se[0].object.slot==10);
  assert(se[1].layer==0&&se[1].gpu==0xa00000&&se[1].object.slot==11);
- assert(se[2].layer==1&&se[2].gpu==0xa00030&&se[2].object.slot==11);
+ assert(se[2].layer==1&&se[2].gpu==0xa00030&&se[2].object.slot==11&&se[2].offset==2096);
  assert(se[3].layer==1&&se[3].gpu==0xc00000&&se[3].object.slot==12);
  /* A fenced CE download can rotate a same-format spare without touching
   * payload bytes or changing ownership of either parent allocation. */
  unsigned char spare_ram[48];memset(spare_ram,0x6d,sizeof(spare_ram));
- struct mos_expert_backing spare={{123,99,1},spare_ram,sizeof(spare_ram),0xe00000};
- struct mos_expert_backing original={se[0].object,se[0].ram,se[0].bytes,se[0].gpu};
+ struct mos_expert_backing spare={{123,99,1},spare_ram,sizeof(spare_ram),0xe00000,8192};
+ struct mos_expert_backing original={se[0].object,se[0].ram,se[0].bytes,se[0].gpu,se[0].offset};
  memset(se[0].ram,0x37,se[0].bytes);split.borrowed=1;
  assert(mos_expert_set_exchange(&split,0,1,&spare)==-16&&spare.object.slot==99);
  split.borrowed=0;spare.bytes--;
  assert(mos_expert_set_exchange(&split,0,1,&spare)==-22&&se[0].object.slot==10);
  spare.bytes++;assert(!mos_expert_set_exchange(&split,0,1,&spare));
- assert(se[0].object.slot==99&&se[0].ram==spare_ram&&se[0].gpu==0xe00000&&se[0].expert==1);
- assert(spare.object.slot==original.object.slot&&spare.ram==original.ram&&spare.gpu==original.gpu);
+ assert(se[0].object.slot==99&&se[0].ram==spare_ram&&se[0].gpu==0xe00000&&se[0].expert==1&&se[0].offset==8192);
+ assert(spare.object.slot==original.object.slot&&spare.ram==original.ram&&spare.gpu==original.gpu&&spare.offset==original.offset);
  for(unsigned n=0;n<48;n++){assert(spare_ram[n]==0x6d);assert(((unsigned char *)spare.ram)[n]==0x37);}
  /* A GPU-only layer needs no RAM views, and still joins empty CPU borrows. */
  struct mos_expert_layer gl=images[0];gl.ram_slots=0;struct mos_expert_entry ge[2]={0};struct mos_expert_set g={0};
@@ -165,10 +165,11 @@ int main(void)
  struct mos_residency members[2]={{.flags=MOS_MEMORY_DISK,.slot=-1},{.flags=MOS_MEMORY_DISK,.slot=-1}};
  struct mos_group group;assert(!mos_group_bind(&group,&shape,members,sizeof(members),0));
  assert(!mos_expert_set_bind(&placed,&clayer,1,pe,1,7));
- struct mos_expert_backing pb={cid,pram,sizeof(pram),0x200000};
+ struct mos_expert_backing pb={cid,pram,sizeof(pram),0x200000,4096};
  assert(!mos_expert_set_backing(&placed,&pb,1));
  placed.group=&group;
  int zero=0;assert(!mos_expert_set_post(&placed,0,&zero,1));ready(&placed);
+ assert(members[0].ram_allocation==cid.slot&&members[0].ram_offset==4096);
  struct mos_selection location;assert(!mos_group_acquire(&group,0,&location));
  assert(location.variant==MOS_SELECT_PCIE&&location.gpu==0x200000&&location.cpu==(uintptr_t)pram);
  one=1;assert(mos_expert_set_post(&placed,0,&one,1)==-16);
@@ -179,6 +180,7 @@ int main(void)
  assert(members[0].flags==MOS_MEMORY_DISK&&!members[0].cpu&&!members[0].ram_gpu_va);
  ready(&placed);assert(!mos_group_select(&group,1,~0U,&location));
  assert(location.variant==MOS_SELECT_PCIE&&location.gpu==0x200000&&placed.evictions==1);
+ assert(members[1].ram_allocation==cid.slot&&members[1].ram_offset==4096);
  before=reads;assert(!mos_expert_set_post(&placed,0,&one,1));ready(&placed);assert(reads==before);
  do{rc=mos_expert_set_clear(&placed);}while(!rc);assert(rc==1&&members[1].flags==MOS_MEMORY_DISK);
  assert(!mos_expert_set_post(&c,0,&one,1));post_error=-22;
