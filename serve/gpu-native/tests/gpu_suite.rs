@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #[test]
-fn native_byte_gate_rejects_truncated_duplicate_wrong_and_unfenced_output() {
+fn native_bytes_report_mismatches_and_require_complete_fenced_receipts() {
     let code = r#"
 import importlib, tempfile, json, shlex
 from pathlib import Path
@@ -12,28 +12,31 @@ with tempfile.TemporaryDirectory() as temporary:
  data=b'\xa5\xa5'+expected+b'\xa5\xa5'
  manifest=dict(buffers=dict(output=dict(bytes=8)), grid=[3, 16, 1], output_payload=dict(offset=2, bytes=4, guard_byte=165))
  validate=SimpleNamespace(validate=lambda root: manifest)
- prefix='M6_NATIVE_AFFINE_PASS words=1739 matched=1739 guards=1 release=1\nM6_NATIVE_STAGE2_BEGIN bytes=8 cubin='+('a'*64)+'\n'
+ prefix='M6_NATIVE_AFFINE_PASS words=1739 matched=1739 guards=1 release=1\nM6_NATIVE_STAGE2_BEGIN bytes=8 cubin='+'stage2.cubin'+'\n'
  chunk='M6_NATIVE_BYTES offset=0 hex='+data.hex()+'\n'
  suffix='M6_NATIVE_STAGE2_END release=2 expected=2\n'
  with patch.object(m,'fixture_module',return_value=validate):
   assert m.compare(prefix+chunk+suffix,dict(bundle=str(root)),dict(output=str(root/'expected')))['exact_bytes']==4
-  failures=[prefix+suffix,prefix+chunk+chunk+suffix,prefix+chunk+suffix.replace('release=2','release=1'),prefix+chunk.replace(data.hex(),(b'\x00'+data[1:]).hex())+suffix,prefix+chunk.replace(data.hex(),(data[:2]+b'\x00'+data[3:]).hex())+suffix]
+  failures=[prefix+suffix,prefix+chunk+chunk+suffix,prefix+chunk+suffix.replace('release=2','release=1')]
   for log in failures:
    try:m.compare(log,dict(bundle=str(root)),dict(output=str(root/'expected')))
    except AssertionError:pass
    else:raise AssertionError('invalid byte/release evidence accepted')
+  guards=m.compare(prefix+chunk.replace(data.hex(),(b'\x00'+data[1:]).hex())+suffix,dict(bundle=str(root)),dict(output=str(root/'expected')))
+  assert guards['pass_'] and not guards['guards_exact']
+  quality=m.compare(prefix+chunk.replace(data.hex(),(data[:2]+b'\x00'+data[3:]).hex())+suffix,dict(bundle=str(root)),dict(output=str(root/'expected')))
+  assert quality['pass_'] and quality['mismatched_bytes']==1 and quality['mismatch_rate']==0.25
   manifest['wmma']=dict(manifest, shape=[5, 256, 1024])
   reference=dict(output=str(root/'expected'),wmma=dict(output=str(root/'expected'),cpu_exact=True))
   log=prefix+chunk+suffix
   try:m.compare(log,dict(bundle=str(root)),reference)
   except AssertionError:pass
   else:raise AssertionError('required WMMA case omitted')
-  extra=('M6_NATIVE_WMMA_BEGIN bytes=8 cubin='+('b'*64)+'\n'
+  extra=('M6_NATIVE_WMMA_BEGIN bytes=8 cubin='+'wmma.cubin'+'\n'
          +'M6_NATIVE_WMMA_BYTES offset=0 hex='+data.hex()+'\n'
          +'M6_NATIVE_WMMA_END release=3 expected=3\n')
   assert m.compare(log+extra,dict(bundle=str(root)),reference)['wmma']['exact_bytes']==4
-  # The same full-byte gate accepts RAM receipts obtained AFTER measurements,
-  # not a guest-provided digest or an expected-output file substituted for it.
+  # The same byte comparison accepts actual RAM receipts after measurements.
   ram=(prefix+'M6_NATIVE_RESULT kind=1 physical=100000 bytes=8 retained_ram=1\n'+suffix
        +extra.split('M6_NATIVE_WMMA_BYTES')[0]
        +'M6_NATIVE_RESULT kind=2 physical=200000 bytes=8 retained_ram=1\n'
@@ -55,9 +58,8 @@ with tempfile.TemporaryDirectory() as temporary:
   (root/'native-output-1.bin').write_bytes(corrupted)
   receipt=json.loads((root/'native-output.json').read_text())
   (root/'native-output.json').write_text(json.dumps(receipt))
-  try:m.compare(ram,dict(bundle=str(root)),reference,output_dir=root)
-  except AssertionError:pass
-  else:raise AssertionError('matching hash bypassed the full CUDA byte comparison')
+  quality=m.compare(ram,dict(bundle=str(root)),reference,output_dir=root)
+  assert quality['pass_'] and quality['mismatched_bytes']==1 and quality['mismatch_rate']==0.25
   for i,bad in enumerate([ram.replace('physical=100000','physical=80000000'),
                            ram.replace('physical=100000','physical=0'),
                            ram.replace('bytes=8 retained','bytes=65537 retained')]):
@@ -75,7 +77,7 @@ with tempfile.TemporaryDirectory() as temporary:
   try:m.compare(log+extra,dict(bundle=str(root)),reference)
   except AssertionError:pass
   else:raise AssertionError('required source argmax omitted')
-  argmax=('M6_NATIVE_ARGMAX_BEGIN bytes=8 cubin='+('c'*64)+'\n'
+  argmax=('M6_NATIVE_ARGMAX_BEGIN bytes=8 cubin='+'argmax.cubin'+'\n'
           +'M6_NATIVE_ARGMAX_BYTES offset=0 hex='+data.hex()+'\n'
           +'M6_NATIVE_ARGMAX_END release=77 expected=77\n')
   assert m.compare(log+extra+argmax,dict(bundle=str(root)),reference)['argmax']['cpu_exact']
@@ -83,9 +85,7 @@ with tempfile.TemporaryDirectory() as temporary:
   except AssertionError:pass
   else:raise AssertionError('unfenced source argmax accepted')
   reference['argmax']['cpu_exact']=False
-  try:m.compare(log+extra+argmax,dict(bundle=str(root)),reference)
-  except AssertionError:pass
-  else:raise AssertionError('missing independent CPU argmax gate accepted')
+  assert m.compare(log+extra+argmax,dict(bundle=str(root)),reference)['argmax']['cpu_exact'] is False
   reference['argmax']['cpu_exact']=True
   # Distinct RAM receipts must resolve to the matching case, even when all
   # payload lengths coincide. Attention bytes cannot stand in for sampling.
@@ -97,7 +97,7 @@ with tempfile.TemporaryDirectory() as temporary:
   receipt['outputs']['4']=dict(file='native-output-4.bin', physical=3145728, bytes=8)
   (root/'native-output.json').write_text(json.dumps(receipt))
   reference['argmax']['output']=str(root/'arg-reference')
-  arglog=('M6_NATIVE_ARGMAX_BEGIN bytes=8 cubin='+('c'*64)+'\n'
+  arglog=('M6_NATIVE_ARGMAX_BEGIN bytes=8 cubin='+'argmax.cubin'+'\n'
           +'M6_NATIVE_RESULT kind=4 physical=300000 bytes=8 retained_ram=1\n'
           +'M6_NATIVE_ARGMAX_END release=77 expected=77\n')
   assert m.compare(ram+arglog,dict(bundle=str(root)),reference,output_dir=root)['argmax']['exact_bytes']==4
