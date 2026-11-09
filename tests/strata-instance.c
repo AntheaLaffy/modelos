@@ -52,7 +52,7 @@ int mos_expert_set_get(const struct mos_expert_set *e,mos_u32 l,mos_u32 id,const
 int mos_expert_set_put(struct mos_expert_set *e){assert(e->borrowed&&!cpu_ticket);e->borrowed=0;return 0;}
 int mos_expert_set_clear(struct mos_expert_set *e){assert(!e->borrowed&&!cpu_ticket);clears++;e->state=MOS_EXPERT_SET_IDLE;return 1;}
 int mos_ple_input_start(struct mos_ple_input *p,const struct mos_source_object *s,const int *tok,mos_u32 n,int h[2],mos_u32 slot,float *out,mos_u64 bytes)
-{assert(s&&n==1&&out&&bytes>=10240&&!p->state);p->history=h;p->tokens[0]=*tok;p->state=MOS_PLE_HASH_POST;return 0;}
+{assert(s&&n==1&&out&&bytes>=10240&&!p->state);p->history=h;p->tokens[0]=*tok;p->count=n;p->state=MOS_PLE_HASH_POST;return 0;}
 int mos_ple_input_poll(struct mos_ple_input *p){p->history[0]=p->tokens[0];p->state=MOS_PLE_READY;return 1;}
 int mos_ple_input_retire(struct mos_ple_input *p){assert(p->state==MOS_PLE_READY);memset(p,0,sizeof(*p));return 0;}
 int mos_strata_tokens_stage(int *tok,int *step,int *pos,mos_u32 max,const int *input,mos_u32 n,mos_u64 p,const mos_u64 shape[9])
@@ -103,7 +103,7 @@ static void execute(struct fixture *f,int token,int prefill)
   rc=mos_strata_instance_poll(active);
  }
  assert(rc==1&&active->state==MOS_STRATA_INSTANCE_DONE&&computes==active->binding.image->layers&&!clears);
- assert(f->tok==token&&f->pos==17&&f->words[1]==active->binding.image->layers&&active->history[0]==token);
+ assert(f->tok==token&&f->pos==17&&f->words[1]==active->binding.image->layers&&active->history[1]==token);
  assert(posts==(prefill?2:1)&&commits==(unsigned)prefill&&!gpu_ticket&&!cpu_ticket);
  for(unsigned layer=0;layer<active->binding.image->layers;layer++)
   assert(f->residency[layer*active->binding.image->experts].last_used>0);

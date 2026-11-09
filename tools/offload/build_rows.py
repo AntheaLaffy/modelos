@@ -59,7 +59,7 @@ extern "C" int mos_strata_token_stage(int *tokens,int *steps,int *positions,mos_
 '''+'''
 extern "C" int mos_strata_tokens_stage(int *h_tok_,int *h_step_,int *h_pos_,mos_u32 max_t_,const int *tokens,mos_u32 T,mos_u64 pos0,const mos_u64 *shape){
  using namespace strata::kernels;
- if(!h_tok_ || !h_step_ || !h_pos_ || !tokens || !shape || !T || T>max_t_ || max_t_>8 || pos0+T>2147483646ULL)return -22;
+ if(!h_tok_ || !h_step_ || !h_pos_ || !tokens || !shape || !T || T>max_t_ || pos0+T>2147483646ULL)return -22;
  QsaShapes s;s.n_head=shape[0];s.n_head_kv=shape[1];s.head_dim=shape[2];s.n_rot=shape[3];s.idx_n_head=shape[4];s.idx_dim=shape[5];s.idx_block=shape[6];s.idx_top_k=shape[7];s.page_size=shape[8];
  struct {int64_t n_head,n_head_kv,idx_q_heads;} g{s.n_head,s.n_head_kv,s.idx_n_head};
  int *pk=h_pos_+(size_t)max_t_*g.n_head;int *pi=pk+(size_t)max_t_*g.n_head_kv;
@@ -67,7 +67,7 @@ extern "C" int mos_strata_tokens_stage(int *h_tok_,int *h_step_,int *h_pos_,mos_
  return 0;
 }
 extern "C" int mos_strata_commit_stage(int *h_commit_,mos_u32 max_t_,mos_u32 n_keep,mos_u64 last_pos0_){
- if(!h_commit_ || !n_keep || n_keep>max_t_ || max_t_>8 || last_pos0_+n_keep>2147483646ULL)return -22;
+ if(!h_commit_ || !n_keep || n_keep>max_t_ || last_pos0_+n_keep>2147483646ULL)return -22;
 '''+commit_stage+'''
  return 0;
 }

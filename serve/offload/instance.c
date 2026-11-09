@@ -42,7 +42,14 @@ static int instance_input_cpu(void *opaque,mos_u32 child)
 static int instance_commit_cpu(void *opaque,mos_u32 child)
 {
  struct mos_strata_instance *m=opaque;if(child)return -22;
- return m->cpu_error=mos_strata_commit_stage(m->binding.io.commit,m->binding.io.max_tokens,m->rows,m->position);
+ mos_u32 keep=m->rows;
+ if(m->step.verify) {
+  int rc=mos_speculation_accept(m->step.verify,m->tokens,m->binding.io.output,m->rows,&keep);
+  if(rc)return m->cpu_error=rc;
+ }
+ int rc=mos_strata_commit_stage(m->binding.io.commit,m->binding.io.max_tokens,keep,m->position);
+ if(!rc)m->kept=keep;
+ return m->cpu_error=rc;
 }
 static int instance_close_cpu(void *opaque,mos_u32 child)
 {
@@ -96,14 +103,29 @@ static int instance_inputs_put(void *opaque,mos_u32 layer)
   * layers/Steps; the next routed set may replace unborrowed cold entries. */
  return 0;
 }
+static int instance_ple_chunk(struct mos_strata_instance *m)
+{
+ mos_u32 left=m->rows-m->ple_cursor;
+ mos_u32 cap=sizeof(m->ple.tokens)/sizeof(*m->ple.tokens),rows=left<cap?left:cap;
+ mos_u64 stride=m->binding.io.ple_bytes/m->binding.io.max_tokens;
+ return mos_ple_input_start(&m->ple,m->binding.ple_source,m->tokens+m->ple_cursor,rows,
+  m->ple_history,m->binding.scratch_slot,
+  m->binding.io.ple+(mos_u64)m->ple_cursor*(stride/sizeof(float)),stride*rows);
+}
 static int instance_ple_post(void *opaque)
 {
- struct mos_strata_instance *m=opaque;
- return mos_ple_input_start(&m->ple,m->binding.ple_source,m->tokens,m->rows,m->history,
-  m->binding.scratch_slot,m->binding.io.ple,m->binding.io.ple_bytes);
+ struct mos_strata_instance *m=opaque;m->ple_cursor=0;
+ memcpy(m->ple_history,m->history,sizeof(m->history));return instance_ple_chunk(m);
 }
 static int instance_ple_poll(void *opaque)
-{return mos_ple_input_poll(&((struct mos_strata_instance *)opaque)->ple);}
+{
+ struct mos_strata_instance *m=opaque;
+ int rc=mos_ple_input_poll(&m->ple);if(rc!=1)return rc;
+ m->ple_cursor+=m->ple.count;
+ if(m->ple_cursor==m->rows)return 1;
+ rc=mos_ple_input_retire(&m->ple);if(rc)return rc;
+ rc=instance_ple_chunk(m);return rc?rc:0;
+}
 static int instance_publication_prepare(void *opaque,mos_u32 cursor)
 {
  struct mos_strata_instance *m=opaque;if(!cursor)return 1;
@@ -125,7 +147,7 @@ INSTANCE_API int mos_strata_instance_open(struct mos_strata_instance *m,const st
     !b->residency||(mos_u64)b->image->layers*b->image->experts>b->residency_bytes/sizeof(*b->residency)||!b->layers||!b->entries||!b->entry_count||!b->ple_source||
     !b->io.tokens||!b->io.steps||!b->io.positions||!b->io.commit||!b->io.output||!b->io.ids||!b->io.input||!b->io.cpu_output||!b->io.ple||
     !b->io.seq||!b->io.flag||!b->io.a||!b->io.b||!b->io.gpu_slots||(mos_u64)b->image->layers*b->image->experts>b->io.slot_bytes/sizeof(*b->io.gpu_slots)||
-    !b->io.max_tokens||b->io.max_tokens>sizeof(m->tokens)/sizeof(*m->tokens)||!b->io.shape[6]||
+    !b->io.max_tokens||!b->io.shape[6]||
     !b->selected||!b->io.top_k||(mos_u64)b->io.max_tokens*b->io.top_k>b->selected_capacity||!b->plan.counts||!b->plan.start||!b->plan.dst||!b->plan.tok||!b->plan.ptr||!b->plan.ptr2||!b->plan.start2||!b->plan.dst2||
     b->plan.cap<(mos_u64)b->io.max_tokens*b->io.top_k||b->plan.cap>128||!b->plan.staging_cap||b->plan.staging_cap>64||!b->plan.cache_base||!b->plan.cache_blob||
     (b->plan.pcie_mode!=1&&b->plan.pcie_mode!=2)||b->plan.pcie_num>256||
@@ -140,10 +162,11 @@ INSTANCE_API int mos_strata_instance_start(struct mos_strata_instance *m,const s
  if(!m||!s||!tokens||!rows||rows>m->binding.io.max_tokens||position>2147483646ULL-rows||
     !s->submissions||!s->count||s->count>2||!s->fences||s->fence_count!=s->count||s->forward_fence>=s->fence_count)return -22;
  if(m->state!=MOS_STRATA_INSTANCE_READY)return -16;
+ if(s->verify&&(s->count!=2||!s->verify->remaining))return -22;
  for(mos_u32 n=0;n<rows;n++)if(tokens[n]<0)return -22;
  for(mos_u32 n=0;n<s->fence_count;n++)if(!s->fences[n].cpu||(s->fences[n].width!=4&&s->fences[n].width!=8)||
     ((unsigned long)s->fences[n].cpu&(s->fences[n].width-1)))return -22;
- m->step=*s;memcpy(m->tokens,tokens,rows*sizeof(*tokens));m->rows=rows;m->position=position;
+ m->step=*s;m->tokens=tokens;m->rows=rows;m->kept=rows;m->position=position;
  m->commit_phase=0;m->commit_ticket=0;m->state=MOS_STRATA_INSTANCE_INPUT_POST;return 0;
 }
 INSTANCE_API int mos_strata_instance_poll(struct mos_strata_instance *m)
@@ -178,7 +201,10 @@ INSTANCE_API int mos_strata_instance_poll(struct mos_strata_instance *m)
   }
  case MOS_STRATA_INSTANCE_GRAPH:
   rc=mos_strata_graph_poll(&m->graph);if(rc<0)return instance_fail(m,rc,m->graph.state==MOS_GRAPH_QUARANTINED);
-  if(rc==1){m->state=MOS_STRATA_INSTANCE_DONE;return 1;}return 0;
+  if(rc==1){
+   for(mos_u32 n=0;n<m->kept;n++){m->history[0]=m->history[1];m->history[1]=m->tokens[n];}
+   m->state=MOS_STRATA_INSTANCE_DONE;return 1;
+  }return 0;
  case MOS_STRATA_INSTANCE_READY:case MOS_STRATA_INSTANCE_DONE:case MOS_STRATA_INSTANCE_CLOSED:return 1;
  case MOS_STRATA_INSTANCE_FAILED:case MOS_STRATA_INSTANCE_QUARANTINED:return m->result;
  default:return -16;

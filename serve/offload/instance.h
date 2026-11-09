@@ -5,6 +5,7 @@
 #include "graph.h"
 #include "expert-set.h"
 #include "ple-input.h"
+#include "sequence.h"
 /* These are this Instance's admitted READY Tensor views. The caller owns all
  * mappings/programs/control templates and channel through the MODEL fence. */
 struct mos_strata_live_io {
@@ -30,6 +31,10 @@ struct mos_strata_instance_binding {
 struct mos_strata_instance_step {
  const struct mos_strata_graph_submission *submissions;mos_u32 count;
  const struct mos_strata_graph_fence *fences;mos_u32 fence_count,forward_fence;
+ /* Null for prompt chunks. Otherwise choose the accepted prefix from the
+  * actual forward outputs before publishing the commit graph. Retained by
+  * the Request through the final GPU and CPU fences. */
+ struct mos_speculation *verify;
 };
 enum mos_strata_instance_state {MOS_STRATA_INSTANCE_EMPTY,MOS_STRATA_INSTANCE_INIT_POST,
  MOS_STRATA_INSTANCE_INIT_POLL,MOS_STRATA_INSTANCE_READY,MOS_STRATA_INSTANCE_INPUT_POST,
@@ -45,8 +50,9 @@ struct mos_strata_instance {
  struct mos_expert_set experts;
  struct mos_ple_input ple;
  mos_u64 ticket,commit_ticket,position,route_clock;
- int tokens[8],history[2],cpu_error,result;
- mos_u32 rows,commit_phase,leased,leased_layer;
+ const int *tokens; /* Request-held immutable span through retirement. */
+ int history[2],ple_history[2],cpu_error,result;
+ mos_u32 rows,kept,ple_cursor,commit_phase,leased,leased_layer;
  enum mos_strata_instance_state state;
 };
 /* Only owner progress posts; C++ production setup/staging runs on the existing
