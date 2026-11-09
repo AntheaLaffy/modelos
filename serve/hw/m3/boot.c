@@ -486,7 +486,8 @@ int m3_gpu_invalidate_poll(u64 fence) {
     completed_mmu_fence = next_mmu_fence;
     return 1;
 }
-int m3_gpu_translate(u64 root, u32 tier, u64 va, u64 *physical, u32 *target_tier) {
+static int gpu_translate(u64 root, u32 tier, u64 va, u64 *physical, u32 *target_tier,
+    void (*visit)(u32,u64,u32,u64,int)) {
     static const u8 shifts[] = {56, 47, 38, 29, 21};
     u64 table = root, entry;
     u32 aperture = tier ? 1 : 2;
@@ -498,7 +499,8 @@ int m3_gpu_translate(u64 root, u32 tier, u64 va, u64 *physical, u32 *target_tier
                                                                   : 511)) *
                                (depth == 4 ? 16 : 8);
         int rc;
-        rc = table_read(slot, aperture, &entry);
+        entry=0;rc = table_read(slot, aperture, &entry);
+        if(visit)visit(depth,slot,aperture,entry,rc);
         if (rc)
             return rc;
         if (entry & 1) {
@@ -512,9 +514,10 @@ int m3_gpu_translate(u64 root, u32 tier, u64 va, u64 *physical, u32 *target_tier
         }
         if (depth == 4) {
             if ((entry >> 1) & 3) {
-                u64 leaf;
-                rc = table_read((entry & 0x000fffffffffff00ULL) + ((va >> 16) & 31) * 8,
-                                (entry >> 1) & 3, &leaf);
+                u64 leaf=0,at=(entry & 0x000fffffffffff00ULL) + ((va >> 16) & 31) * 8;
+                u32 space=(entry >> 1) & 3;
+                rc = table_read(at,space,&leaf);
+                if(visit)visit(5,at,space,leaf,rc);
                 if (rc)
                     return rc;
                 if (leaf & 1) {
@@ -525,13 +528,16 @@ int m3_gpu_translate(u64 root, u32 tier, u64 va, u64 *physical, u32 *target_tier
                     return 0;
                 }
             }
-            rc = table_read(slot + 8, aperture, &entry);
+            entry=0;rc = table_read(slot + 8, aperture, &entry);
+            if(visit)visit(6,slot+8,aperture,entry,rc);
             if (rc)
                 return rc;
             if (!((entry >> 1) & 3))
                 return -ENOENT;
-            rc = table_read((entry & 0x000ffffffffff000ULL) + ((va >> 12) & 511) * 8,
-                            (entry >> 1) & 3, &entry);
+            u64 at=(entry & 0x000ffffffffff000ULL) + ((va >> 12) & 511) * 8;
+            u32 space=(entry >> 1) & 3;entry=0;
+            rc = table_read(at,space,&entry);
+            if(visit)visit(7,at,space,entry,rc);
             if (rc)
                 return rc;
             if (!(entry & 1))
@@ -548,6 +554,19 @@ int m3_gpu_translate(u64 root, u32 tier, u64 va, u64 *physical, u32 *target_tier
         table = entry & 0x000ffffffffff000ULL;
     }
     return -EINVAL;
+}
+int m3_gpu_translate(u64 root,u32 tier,u64 va,u64 *physical,u32 *target_tier) {
+    return gpu_translate(root,tier,va,physical,target_tier,NULL);
+}
+static void report_map_entry(u32 level,u64 slot,u32 aperture,u64 entry,int status) {
+    pr_err("GPU_MAP_ENTRY level=%u slot=%llx aperture=%u entry=%llx status=%d\n",
+        level,slot,aperture,entry,status);
+}
+void m3_gpu_map_error(u64 va,u64 physical,u64 bytes,u32 tier,int status) {
+    u64 existing=0;u32 existing_tier=0;
+    int translated=gpu_translate(model_root,model_root_tier,va,&existing,&existing_tier,report_map_entry);
+    pr_err("GPU_MAP_ERROR va=%llx physical=%llx bytes=%llu tier=%u status=%d root=%llx root_tier=%u existing_status=%d existing_physical=%llx existing_tier=%u\n",
+        va,physical,bytes,tier,status,model_root,model_root_tier,translated,existing,existing_tier);
 }
 int m3_gsp_post(u32 type, const u8 *payload, u32 bytes, u32 *sequence) {
     u32 slots, tail;

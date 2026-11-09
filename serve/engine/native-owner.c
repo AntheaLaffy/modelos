@@ -329,6 +329,7 @@ static int source_map(struct source_instance *model,struct source_object *o,u64 
        o->bytes>model->va_bytes-(va-model->va_base) ||
        va>model->move_va || o->bytes>model->move_va-va)return -EINVAL;
     int rc=mos_role_gpu_map(o->id,va,&o->map);if(rc) {
+        m3_gpu_map_error(va,o->physical,o->bytes,o->tier,rc);
         u64 stats[15],objects=mos_role_object_stats(stats);
         pr_err("M5_NATIVE_OBJECT_MAP_FAIL bytes=%llu tier=%u va=%llx status=%d objects=%llu vram_program_bytes=%llu\n",
             o->bytes,o->tier,va,rc,objects,stats[9]);return rc;

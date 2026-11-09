@@ -22,6 +22,7 @@ static void *role_va(uint64_t p){return (void *)(uintptr_t)p;}
 static uint64_t role_now_ns(void){static uint64_t t;return ++t;}
 static void role_pause(void){}
 uint64_t mos_gpu_clock(void){return 0;}
+void m3_gpu_map_error(uint64_t va,uint64_t physical,uint64_t bytes,uint32_t tier,int status){}
 #include "serve/core/core.h"
 struct mos_object_id;
 int role_gpu_image_acquire(struct mos_object_id *,uint64_t *);

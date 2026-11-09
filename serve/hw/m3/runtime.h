@@ -15,6 +15,8 @@ int m3_gpu_read_words(u64 address, u32 tier, u64 *values, u32 count);
 int m3_gpu_write_words(u64 address, u32 tier, const u64 *values, u32 count);
 int m3_gpu_flush(void);
 int m3_gpu_root(u64 *root, u32 *tier);
+/* Read-only mapping-failure evidence from the same canonical VA walker. */
+void m3_gpu_map_error(u64 va,u64 physical,u64 bytes,u32 tier,int status);
 /* Read-only owner fault evidence: VA low/high, instance low/high, info.
  * Same BAR registers used by boot fault_walk; does not acknowledge/reset. */
 int m3_gpu_fault_snapshot(u32 words[5]);
