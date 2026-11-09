@@ -6,6 +6,7 @@
 #include "model.h"
 #include "../memory/move.h"
 #include "../memory/policy.h"
+#include "../platform/profile.h"
 #include "../core/core.h"
 #include "../cpu-text/bridge.h"
 void get_random_bytes(void *,size_t);
@@ -832,16 +833,12 @@ FLASH_API int mos_strata_model_poll(void *model,mos_u32 *output) {
 }
 FLASH_API int mos_strata_model_close_poll(void *model) {return model?joint_close_poll(model):-EINVAL;}
 FLASH_API int mos_strata_model_close(void *model) {return model?joint_close(model):-EINVAL;}
-FLASH_API int mos_strata_model_stats(void *model,mos_u64 out[16]) {
- if(!model||!out)return -EINVAL;struct joint_owner *o=model;if(o->close_phase)return -EBUSY;memset(out,0,16*sizeof(*out));
- out[0]=o->steps_done;out[1]=o->completed_layers;out[2]=o->instance.experts.loads;
- out[3]=o->instance.experts.source_bytes;out[4]=strata_graph_decode_source.qmd_count;
- out[5]=o->step_position;out[6]=o->step_token;out[7]=o->last_output;
- if(o->instance.binding.io.seq)out[8]=READ_ONCE(*o->instance.binding.io.seq);
- if(o->instance.binding.io.flag)out[9]=READ_ONCE(*o->instance.binding.io.flag);
- if(o->fences[0].cpu)out[10]=READ_ONCE(*(const u32 *)o->fences[0].cpu);
- out[11]=o->instance.state;out[12]=o->instance.graph.state;out[13]=o->instance.graph.window.state;
- out[14]=o->reset_phase;out[15]=o->load_phase;return 0;
+FLASH_API int mos_strata_model_stats(void *model,mos_u64 *out) {
+ struct joint_owner *o=model;if(!o||!out)return -EINVAL;
+ /* The engine exports the shared profile wire layout. Layer IDs, source
+  * bytes and state-machine phases are not durations in that layout. */
+ mos_profile_reset(out,MOS_PROFILE_BIT(STEPS));
+ out[MOS_PROFILE_STEPS]=o->steps_done;return 0;
 }
 FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  struct joint_owner *o=model;if(!o||!out||o->load_phase!=10)return -EINVAL;if(o->close_phase)return -EBUSY;
