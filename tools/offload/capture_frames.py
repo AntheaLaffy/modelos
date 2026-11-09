@@ -127,6 +127,45 @@ def input_views(transaction, image, pre):
         coupled=info[23], forcing=info[24], min_probability_bits=info[25])
 
 
+def context_binding(transaction, checkpoint, packets):
+    """Retain the context geometry that owns this Program's source operands.
+
+    Maintenance on every channel in the same context share participates.
+    Only hardware binding registers are exported; PCAS work and scheduler
+    reference counters must not be replayed as context initialization.
+    Bindings name source extents, not a grant of those extents to an Instance.
+    """
+    fields = dict(local_size_hi=0x2e4, local_size_lo=0x2e8, local_count=0x2ec,
+        qmd_version=0x288, spa_version=0x310, texture_version=0x7ac,
+        valid_bytes=0x208, header_limit=0x157c, sampler_limit=0x1564)
+    addresses = dict(local=(0x790, 0x794), valid=(0x200, 0x204),
+        headers=(0x1574, 0x1578), samplers=(0x155c, 0x1560),
+        local_window=(0x7b0, 0x7b4), shared_window=(0x2a0, 0x2a4))
+    methods = set(fields.values()) | {v for pair in addresses.values() for v in pair}
+    registers = {}
+    for launch in sorted(transaction['setups'] + transaction['launches'], key=lambda v: v['seq']):
+        for entry in launch['entries']:
+            for sub, method, value in packets.method_packets(bytes.fromhex(entry['bytes'])):
+                if sub == 1 and method in methods:
+                    registers[method] = value
+    # A missing binding has no inferred storage or earlier Image fallback.
+    result = {name: registers[method] for name, method in fields.items()}
+    pointers = {name: registers[hi] << 32 | registers[lo]
+        for name, (hi, lo) in addresses.items()}
+    bindings = {}
+    for name in ('local', 'valid', 'headers', 'samplers'):
+        address = pointers[name]
+        mapping = next(v for v in checkpoint.state['gpu_mappings']
+            if v['va'] <= address < v['va'] + v['bytes'])
+        offset = address - mapping['va']
+        bindings[name] = dict(va=address, memory=mapping['memory'],
+            offset=mapping['offset'] + offset, bytes=mapping['bytes'] - offset)
+    result.update(local_window=pointers['local_window'], shared_window=pointers['shared_window'],
+        local_bytes=bindings['local']['bytes'], header_bytes=bindings['headers']['bytes'],
+        sampler_bytes=bindings['samplers']['bytes'], source_bindings=bindings)
+    return result
+
+
 def recover(transaction, image, payload, packets, decoder):
     frames, writes = [], {}
     with Checkpoint(image, transaction['before']) as pre, Checkpoint(image, transaction['after']) as post:
@@ -209,7 +248,8 @@ def recover(transaction, image, payload, packets, decoder):
                 constant_buffers=[dict(slot=cb, va=va, bytes=size) for cb, va, size in sorted(constants)]))
     return dict(name=transaction['name'], kind=transaction['kind'], rows=transaction['rows'],
         protocol=transaction['protocol'], before=transaction['before'], after=transaction['after'],
-        publications=frames, inputs=input_views(transaction, image, pre))
+        publications=frames, inputs=input_views(transaction, image, pre),
+        context=context_binding(transaction, pre, packets))
 
 
 def prepare(streams, output):
