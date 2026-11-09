@@ -170,6 +170,7 @@ def run(directory, output, attention="source", batch=1, maximum=None):
     scratch = torch.empty((512 << 20,), device="cuda", dtype=torch.uint8)
     metadata = torch.zeros((ROWS * (SEQUENCE * 8 + 128) + 65536,), device="cuda", dtype=torch.uint8)
     f = binding.Forward()
+    f.configure(manifest["configuration"])
     f.kv_slots = SLOTS
     f.max_sequences = ROWS
     f.metadata_shared = 16
@@ -184,7 +185,7 @@ def run(directory, output, attention="source", batch=1, maximum=None):
         ("final_norm", "model.norm.weight"),
     ]:
         setattr(f, field, named[name])
-    for i, layer in enumerate(f.layers):
+    for i, layer in enumerate(f.layer_table):
         prefix = f"model.layers.{i}."
         for field, suffix in [
             ("input_norm", "input_layernorm.weight"),

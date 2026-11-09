@@ -386,6 +386,11 @@ fn forward_c_abi_and_callback_failure_do_not_publish_partial_work() {
         .write_all(source.as_bytes())
         .unwrap();
     assert!(cc.wait().unwrap().success());
+    let python=format!("import ctypes,importlib,sys;sys.path.insert(0,{:?});m=importlib.import_module('serve.gpu-native.linear_check');assert ctypes.sizeof(m.Forward)=={};assert m.Forward.layers.offset=={};assert m.Forward.layer_count.offset=={}",
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").to_string_lossy(),
+        std::mem::size_of::<ForwardImage>(),std::mem::offset_of!(ForwardImage,layers),
+        std::mem::offset_of!(ForwardConfig,layer_count));
+    assert!(Command::new("python3").args(["-c",&python]).status().unwrap().success());
     unsafe extern "C" fn stop(context: *mut core::ffi::c_void, op: *const ModelOp) -> i32 {
         let count = unsafe { &mut *context.cast::<u32>() };
         *count += 1;

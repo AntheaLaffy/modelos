@@ -304,8 +304,23 @@ class Forward(c.Structure):
                 "qo",
             )
         ]
-        + [("layers", Layer * 28)]
+        + [(name,c.c_uint32) for name in ("layer_count","hidden_size",
+            "intermediate_size","query_heads","kv_heads","head_dim",
+            "vocab_size","reserved_geometry")]
+        + [("layers",c.POINTER(Layer))]
     )
+
+    def configure(self, configuration):
+        for target, source in (
+            ("layer_count","num_hidden_layers"), ("hidden_size","hidden_size"),
+            ("intermediate_size","intermediate_size"),
+            ("query_heads","num_attention_heads"), ("kv_heads","num_key_value_heads"),
+            ("head_dim","head_dim"), ("vocab_size","vocab_size"),
+        ):
+            setattr(self,target,configuration[source])
+        # Retain the host layer array for every synchronous callback using it.
+        self.layer_table=(Layer*self.layer_count)()
+        self.layers=self.layer_table
 
 
 class Op(c.Structure):
@@ -334,6 +349,9 @@ def linear_ops(library, kind, m, x, weight, output, partial, counters, zero):
     objects; no captured arguments or implementation clone is used.
     """
     f = Forward()
+    f.configure(dict(num_hidden_layers=28,hidden_size=LINEARS[0][2],
+        intermediate_size=LINEARS[3][2],num_attention_heads=16,
+        num_key_value_heads=8,head_dim=128,vocab_size=LINEARS[-1][1]))
     for name, t in Forward._fields_:
         if t is c.c_uint64:
             setattr(f, name, zero)
@@ -363,7 +381,7 @@ def linear_ops(library, kind, m, x, weight, output, partial, counters, zero):
         f.activation = f.attention + m*2048*2
         f.qkv = f.activation + m*3072*2
         f.gate_up = f.qkv + m*4096*2
-    for layer in f.layers:
+    for layer in f.layer_table:
         for name, _ in Layer._fields_:
             setattr(layer, name, weight)
         if m in (4,16):
