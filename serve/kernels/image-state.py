@@ -69,17 +69,22 @@ def restore_observer_tags(image):
             item['observer_owned']=imports[(item['client'],item['memory'],item['mapping'])]
 
 
-def compile_state(run, metadata_only=False):
+def compile_state(run, metadata_only=False, *, raw=None, record_source=None):
     from importlib.util import module_from_spec, spec_from_file_location
     # Reuse the existing instruction decoder only for the recorded CPU store.
     if not metadata_only:
         spec = spec_from_file_location('normalizer', Path(__file__).resolve().parents[1] / 'gpu-l1/normalize.py')
         module = module_from_spec(spec)
         spec.loader.exec_module(module)
-    slot_files = sorted(run.glob('slots-*-prompt-a-*.json'))
-    pid = (slot_files[0].name.split('-')[1] if slot_files else
-           max(run.glob('events-*.bin'), key=lambda p: p.stat().st_size).stem.split('-')[1])
-    raw = run / ('events-' + pid + '.bin')
+    if raw is None:
+        slot_files = sorted(run.glob('slots-*-prompt-a-*.json'))
+        pid = (slot_files[0].name.split('-')[1] if slot_files else
+               max(run.glob('events-*.bin'), key=lambda p: p.stat().st_size).stem.split('-')[1])
+        raw = run / ('events-' + pid + '.bin')
+    else:
+        raw = Path(raw)
+        pid = raw.stem.split('-')[-1]
+    source = records if record_source is None else record_source
     maps, allocations, gpu_maps, snapshots, stores, gaps = {}, {}, {}, [], [], Counter()
     indices = {}
     host_entry = {}
@@ -88,7 +93,7 @@ def compile_state(run, metadata_only=False):
     active = None
     auxiliary = 0
     publications, userds = [], {}
-    for r in records(raw):
+    for r in source(raw):
         kind, data = r['kind'], r['data']
         if kind in (5, 34) and r['result'] == 0:
             maps[r['c']] = dict(cpu=r['a'], bytes=r['b'], prot=struct.unpack_from('<I', data)[0], source='mmap' if kind==5 else 'registered CPU view')
