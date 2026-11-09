@@ -89,6 +89,45 @@ def execute(job, inputs):
     return result
 
 
+
+def parked_cost(control, requests, target, samples, job, timeout):
+    """Observe real parked object tiers and verify wake by completed Requests."""
+    from urllib.parse import quote
+    result=dict(diagnostic=True,samples=[],
+        boundary='One target Instance across park/wake cycles. Object-tier deltas use the final unloaded state; global shared reservations are retained. This does not establish a many-instance capacity maximum.')
+    def wait(state):
+        deadline=time.monotonic()+timeout
+        while True:
+            stats=control('GET','/modelos/control/stats')
+            row=next(row for row in stats['models'] if row['id']==target)
+            if row['state']==state:return stats
+            if row['state']=='failed' or time.monotonic()>=deadline:
+                raise RuntimeError('Model transition did not complete: '+target+' '+row['state'])
+            time.sleep(.05)
+    try:
+        for index in range(samples):
+            active=wait('ready');model=next(row for row in active['models'] if row['id']==target)
+            suffix='/'+quote(target) if model.get('instance') else ''
+            begin=time.monotonic_ns();control('POST','/modelos/control/park'+suffix)
+            parked=wait('retained')
+            row=dict(sample=index,active=active,parked=parked,
+                park_to_retained_ns=time.monotonic_ns()-begin,
+                observed_parked_instances=sum(model['state']=='retained' for model in parked['models']))
+            result['samples'].append(row);save(job/'parking.json',result)
+            begin=time.monotonic_ns();control('POST','/modelos/control/load'+suffix)
+            row['restored']=wait('ready');row['wake_to_ready_ns']=time.monotonic_ns()-begin
+            row['traffic']=requests('parking-'+str(index)+'-wake')
+            save(job/'parking.json',result)
+        control('POST','/modelos/control/unload'+suffix)
+        result['unloaded']=wait('unloaded')
+        for row in result['samples']:
+            row['parked_delta_bytes']={tier:[value-base for value,base in zip(values,result['unloaded']['bytes'][tier])]
+                for tier,values in row['parked']['bytes'].items()}
+        return result
+    finally:
+        save(job/'parking.json',result)
+
+
 def scene(job, inputs, cfg):
     """One configured ModelOS Request scene, using the canonical compiled client.
 
@@ -156,14 +195,20 @@ def scene(job, inputs, cfg):
             launcher_manifest=str(vm.run_dir/'launcher.json'),
             qemu_pids=[vm.pid, *map(int, vm.record['vhost_threads'])],
             output=str(job/'requests.json'), raw_output=str(job/'observed.jsonl'))
-        save(job/'loadgen-config.json', config)
-        with (job/'loadgen.log').open('w') as log, client_affinity():
-            subprocess.run([str(job/'loadgen'), str(job/'loadgen-config.json')], stdout=log, stderr=subprocess.STDOUT, check=True)
-        measured = json.loads((job/'requests.json').read_text())
+        def requests(name):
+            current=dict(config,output=str(job/(name+'.json')),raw_output=str(job/(name+'-observed.jsonl')))
+            path=job/(name+'-config.json');save(path,current)
+            with (job/(name+'.log')).open('w') as log, client_affinity():
+                subprocess.run([str(job/'loadgen'),str(path)],stdout=log,stderr=subprocess.STDOUT,check=True)
+            return json.loads(Path(current['output']).read_text())
+        measured=requests('requests')
+        parking=None
+        if cfg['scene'].get('park_samples'):
+            parking=parked_cost(control,requests,target,cfg['scene']['park_samples'],job,cfg.get('ready_timeout_s',600))
         stats = control('GET', '/modelos_stats')
         save(job/'profile.json', dict(stats=stats, counters=decode(stats)))
-        return dict(pass_=measured['complete']==len(cases), diagnostic=True,
-            measurements=measured, counters=decode(stats),
+        return dict(pass_=measured['complete']==len(cases) and (parking is None or all(row['traffic']['complete']==len(cases) for row in parking['samples'])), diagnostic=True,
+            measurements=measured, counters=decode(stats),parking=parking,
             boundary='Configured model traffic only, shared canonical owner and compiled HTTP client; activation excluded, other resident models listed in activation.json; request counts accepted and mismatches observed')
 
 

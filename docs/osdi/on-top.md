@@ -331,3 +331,14 @@ The boot-native Move holds the disk/coordinator port before source-program
 activation starts polling its own Image. Boot preparation now joins the pending
 default-Image fence before those next users borrow the shared port. The failed
 attempt is retained separately from all completed five-sample cold rows.
+
+
+Build102 cold overlap job
+`/workspaces/modelos/jobs/uefi-cold-overlap-gpu-r2/` completes all five requests
+with matching outputs and fully evicted disk pages. QEMU-to-first seconds:
+[30.3806,24.7367,25.3492,22.7524,20.9302], median24.7367. Guest-resume-to-first
+median14.3122s; QEMU initialization median9.7709s. Text-owner time is
+2.4546�2.4714s; native acceptance3.0377�4.5004s. The native Image is now
+1296539648 bytes; its restore takes1.8508�3.1383s. Shared-tree changes also
+altered the Image and mapping granules, so these phase differences do not
+isolate the early-read patch. All full raw samples remain in the Q3 table.

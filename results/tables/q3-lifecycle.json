@@ -10098,6 +10098,913 @@
       "source": "/workspaces/modelos/jobs/uefi-cold-prefault-gpu-r2",
       "build": 100,
       "boundary": "Five fresh guests with parallel RAM prefault; each measured disk fully evicted, all one-token requests complete and outputs match. No startup improvement observed; launcher prefault policy removed. Earlier rows remain separate."
+    },
+    {
+      "id": "uefi-modelos-cold-overlap-r2",
+      "system": "ModelOS",
+      "model": "Qwen3-0.6B",
+      "metric": "cold_qemu_start_to_first_token",
+      "status": "diagnostic",
+      "samples": [
+        {
+          "qemu_to_first_ns": 30380628486,
+          "guest_resume_to_first_ns": 13183100796,
+          "qemu_initialization_ns": 17197527690,
+          "qemu_to_complete_ns": 30381931121,
+          "qemu_initialization": {
+            "socket_wait_ns": 20750272,
+            "greeting_wait_ns": 263384,
+            "capabilities_wait_ns": 17175141932,
+            "thread_pinning_ns": 1372102
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": [
+            {
+              "path": "/workspaces/modelos/snapshots/submission-guee7mz_/uefi.raw",
+              "pages": 1249981,
+              "resident_before": 1249479,
+              "resident_after": 0,
+              "fully_evicted": true
+            }
+          ],
+          "phases": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 428022627,
+              "total_ns": 428022627
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "image_wait",
+              "elapsed_ns": 2261148943,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "aliases",
+              "elapsed_ns": 1086912,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "payload_restore",
+              "elapsed_ns": 647140,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "engine_attach",
+              "elapsed_ns": 554478034,
+              "total_ns": 2817361029
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 5430129604,
+              "total_ns": 5858152231
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 3037732858,
+              "total_ns": 8895885089
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 2454631095,
+              "total_ns": 11350516184
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "zero",
+              "elapsed_ns": 395362149,
+              "bytes": 9976442880,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "copy",
+              "elapsed_ns": 157643869,
+              "bytes": 2870697984,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 1850801787,
+              "bytes": 1296539648,
+              "slot": 5,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 1798322579,
+              "bytes": 1296539648,
+              "slot": 5,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 52253774,
+              "bytes": 1296539648,
+              "slot": 5,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 30959007,
+              "bytes": 46137344,
+              "slot": 6,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 28318464,
+              "bytes": 46137344,
+              "slot": 6,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 2429013,
+              "bytes": 46137344,
+              "slot": 6,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 717138735,
+              "bytes": 588646056,
+              "slot": 7,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 692921830,
+              "bytes": 588646056,
+              "slot": 7,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 23973759,
+              "bytes": 588646056,
+              "slot": 7,
+              "total_ns": null
+            },
+            {
+              "kind": "TEXT",
+              "phase": "tokenizer_init",
+              "elapsed_ns": 333126082,
+              "contexts": 2,
+              "total_ns": null
+            }
+          ],
+          "sample": 0,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-overlap-gpu-r2/cold-0"
+        },
+        {
+          "qemu_to_first_ns": 24736747734,
+          "guest_resume_to_first_ns": 14965841087,
+          "qemu_initialization_ns": 9770906647,
+          "qemu_to_complete_ns": 24738023932,
+          "qemu_initialization": {
+            "socket_wait_ns": 20374842,
+            "greeting_wait_ns": 488053,
+            "capabilities_wait_ns": 9748494546,
+            "thread_pinning_ns": 1549206
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": [
+            {
+              "path": "/workspaces/modelos/snapshots/submission-guee7mz_/uefi.raw",
+              "pages": 1249981,
+              "resident_before": 0,
+              "resident_after": 0,
+              "fully_evicted": true
+            }
+          ],
+          "phases": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 638757771,
+              "total_ns": 638757771
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "image_wait",
+              "elapsed_ns": 2902879495,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "aliases",
+              "elapsed_ns": 1076568,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "payload_restore",
+              "elapsed_ns": 638978,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "engine_attach",
+              "elapsed_ns": 546284842,
+              "total_ns": 3450879883
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 5698112977,
+              "total_ns": 6336870748
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 4148659843,
+              "total_ns": 10485530591
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 2471375251,
+              "total_ns": 12956905842
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "zero",
+              "elapsed_ns": 395033784,
+              "bytes": 9976442880,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "copy",
+              "elapsed_ns": 149808839,
+              "bytes": 2870697984,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 2943263603,
+              "bytes": 1296539648,
+              "slot": 5,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 2889776487,
+              "bytes": 1296539648,
+              "slot": 5,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 53253064,
+              "bytes": 1296539648,
+              "slot": 5,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 38782088,
+              "bytes": 46137344,
+              "slot": 6,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 36382766,
+              "bytes": 46137344,
+              "slot": 6,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 2184197,
+              "bytes": 46137344,
+              "slot": 6,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 711947442,
+              "bytes": 588646056,
+              "slot": 7,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 687512617,
+              "bytes": 588646056,
+              "slot": 7,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 24190240,
+              "bytes": 588646056,
+              "slot": 7,
+              "total_ns": null
+            },
+            {
+              "kind": "TEXT",
+              "phase": "tokenizer_init",
+              "elapsed_ns": 336136963,
+              "contexts": 2,
+              "total_ns": null
+            }
+          ],
+          "sample": 1,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-overlap-gpu-r2/cold-1"
+        },
+        {
+          "qemu_to_first_ns": 25349195531,
+          "guest_resume_to_first_ns": 14312218240,
+          "qemu_initialization_ns": 11036977291,
+          "qemu_to_complete_ns": 25351253276,
+          "qemu_initialization": {
+            "socket_wait_ns": 20942382,
+            "greeting_wait_ns": 2993494,
+            "capabilities_wait_ns": 11011640663,
+            "thread_pinning_ns": 1400752
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": [
+            {
+              "path": "/workspaces/modelos/snapshots/submission-guee7mz_/uefi.raw",
+              "pages": 1249981,
+              "resident_before": 0,
+              "resident_after": 0,
+              "fully_evicted": true
+            }
+          ],
+          "phases": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 419449024,
+              "total_ns": 419449024
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "image_wait",
+              "elapsed_ns": 2356257677,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "aliases",
+              "elapsed_ns": 1077752,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "payload_restore",
+              "elapsed_ns": 641659,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "engine_attach",
+              "elapsed_ns": 552316032,
+              "total_ns": 2910293120
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 5140214053,
+              "total_ns": 5559663077
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 4500375193,
+              "total_ns": 10060038270
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 2455677000,
+              "total_ns": 12515715270
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "zero",
+              "elapsed_ns": 395171186,
+              "bytes": 9976442880,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "copy",
+              "elapsed_ns": 155689574,
+              "bytes": 2870697984,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 3138332026,
+              "bytes": 1296539648,
+              "slot": 5,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 3085467557,
+              "bytes": 1296539648,
+              "slot": 5,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 52612795,
+              "bytes": 1296539648,
+              "slot": 5,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 34596877,
+              "bytes": 46137344,
+              "slot": 6,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 32176551,
+              "bytes": 46137344,
+              "slot": 6,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 2209159,
+              "bytes": 46137344,
+              "slot": 6,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 884829802,
+              "bytes": 588646056,
+              "slot": 7,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 860757988,
+              "bytes": 588646056,
+              "slot": 7,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 23850802,
+              "bytes": 588646056,
+              "slot": 7,
+              "total_ns": null
+            },
+            {
+              "kind": "TEXT",
+              "phase": "tokenizer_init",
+              "elapsed_ns": 331441961,
+              "contexts": 2,
+              "total_ns": null
+            }
+          ],
+          "sample": 2,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-overlap-gpu-r2/cold-2"
+        },
+        {
+          "qemu_to_first_ns": 22752373877,
+          "guest_resume_to_first_ns": 14369767444,
+          "qemu_initialization_ns": 8382606433,
+          "qemu_to_complete_ns": 22754487816,
+          "qemu_initialization": {
+            "socket_wait_ns": 20572246,
+            "greeting_wait_ns": 351078,
+            "capabilities_wait_ns": 8360210166,
+            "thread_pinning_ns": 1472943
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": [
+            {
+              "path": "/workspaces/modelos/snapshots/submission-guee7mz_/uefi.raw",
+              "pages": 1249981,
+              "resident_before": 0,
+              "resident_after": 0,
+              "fully_evicted": true
+            }
+          ],
+          "phases": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 435038653,
+              "total_ns": 435038653
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "image_wait",
+              "elapsed_ns": 2977493241,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "aliases",
+              "elapsed_ns": 1073063,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "payload_restore",
+              "elapsed_ns": 638136,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "engine_attach",
+              "elapsed_ns": 544731278,
+              "total_ns": 3523935718
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 5791305492,
+              "total_ns": 6226344145
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 3902078736,
+              "total_ns": 10128422881
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 2455099640,
+              "total_ns": 12583522521
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "zero",
+              "elapsed_ns": 395094367,
+              "bytes": 9976442880,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "copy",
+              "elapsed_ns": 148177688,
+              "bytes": 2870697984,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 2301233305,
+              "bytes": 1296539648,
+              "slot": 5,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 2249411767,
+              "bytes": 1296539648,
+              "slot": 5,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 51601055,
+              "bytes": 1296539648,
+              "slot": 5,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 43808321,
+              "bytes": 46137344,
+              "slot": 6,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 41383334,
+              "bytes": 46137344,
+              "slot": 6,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 2280276,
+              "bytes": 46137344,
+              "slot": 6,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 1103479664,
+              "bytes": 588646056,
+              "slot": 7,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 1079279700,
+              "bytes": 588646056,
+              "slot": 7,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 23982577,
+              "bytes": 588646056,
+              "slot": 7,
+              "total_ns": null
+            },
+            {
+              "kind": "TEXT",
+              "phase": "tokenizer_init",
+              "elapsed_ns": 333067022,
+              "contexts": 2,
+              "total_ns": null
+            }
+          ],
+          "sample": 3,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-overlap-gpu-r2/cold-3"
+        },
+        {
+          "qemu_to_first_ns": 20930220337,
+          "guest_resume_to_first_ns": 14136091341,
+          "qemu_initialization_ns": 6794128996,
+          "qemu_to_complete_ns": 20932312125,
+          "qemu_initialization": {
+            "socket_wait_ns": 20591023,
+            "greeting_wait_ns": 5274422,
+            "capabilities_wait_ns": 6766923630,
+            "thread_pinning_ns": 1339921
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": [
+            {
+              "path": "/workspaces/modelos/snapshots/submission-guee7mz_/uefi.raw",
+              "pages": 1249981,
+              "resident_before": 0,
+              "resident_after": 0,
+              "fully_evicted": true
+            }
+          ],
+          "phases": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 438273926,
+              "total_ns": 438273926
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "image_wait",
+              "elapsed_ns": 2645172446,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "aliases",
+              "elapsed_ns": 1082152,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "payload_restore",
+              "elapsed_ns": 642988,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "engine_attach",
+              "elapsed_ns": 547518271,
+              "total_ns": 3194415857
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 5471632363,
+              "total_ns": 5909906289
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 3897372551,
+              "total_ns": 9807278840
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 2461431768,
+              "total_ns": 12268710608
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "zero",
+              "elapsed_ns": 395259625,
+              "bytes": 9976442880,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "copy",
+              "elapsed_ns": 150805693,
+              "bytes": 2870697984,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 2922710932,
+              "bytes": 1296539648,
+              "slot": 5,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 2869502946,
+              "bytes": 1296539648,
+              "slot": 5,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 53001271,
+              "bytes": 1296539648,
+              "slot": 5,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 38873185,
+              "bytes": 46137344,
+              "slot": 6,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 36500692,
+              "bytes": 46137344,
+              "slot": 6,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 2173167,
+              "bytes": 46137344,
+              "slot": 6,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 485764776,
+              "bytes": 588646056,
+              "slot": 7,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 461631222,
+              "bytes": 588646056,
+              "slot": 7,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 23926915,
+              "bytes": 588646056,
+              "slot": 7,
+              "total_ns": null
+            },
+            {
+              "kind": "TEXT",
+              "phase": "tokenizer_init",
+              "elapsed_ns": 334890253,
+              "contexts": 2,
+              "total_ns": null
+            }
+          ],
+          "sample": 4,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-overlap-gpu-r2/cold-4"
+        }
+      ],
+      "medians": {
+        "qemu_to_first_ns": 24736747734,
+        "qemu_initialization_ns": 9770906647,
+        "guest_resume_to_first_ns": 14312218240
+      },
+      "source": "/workspaces/modelos/jobs/uefi-cold-overlap-gpu-r2",
+      "build": 102,
+      "boundary": "Five fresh guests; complete one-token outputs match and disk pages fully evicted. Early native Image Move and port join enabled. Earlier cold samples remain separate; concurrent shared-tree changes mean phase differences do not isolate this patch."
     }
   ],
   "plan_complete": false,
