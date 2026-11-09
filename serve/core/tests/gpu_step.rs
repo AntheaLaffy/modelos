@@ -142,7 +142,11 @@ fn placement_lifecycle() {
         },
     );
     image.validate(id).unwrap();
-    let mut instance = Instance::load(image, gpu_step::Gpu::new(), Policy::Deadline).unwrap();
+    let mut backing = Box::<Instance<gpu_step::Gpu>>::new_uninit();
+    let mut instance = unsafe {
+        Instance::load_into(backing.as_mut_ptr(), image, gpu_step::Gpu::new(), Policy::Deadline).unwrap();
+        backing.assume_init()
+    };
     assert_eq!(instance.park(), Err(Error::State));
     instance.quiesce().unwrap();
     instance.park().unwrap();
