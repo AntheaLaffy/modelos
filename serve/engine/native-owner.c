@@ -593,13 +593,23 @@ static int source_poll_stream(struct source_instance *model) {
     }
     return rc;
 }
-static int source_copy_sync(struct source_instance *model,u64 from,u64 to,u32 bytes) {
+static int source_copy_chunk(struct source_instance *model,u64 from,u64 to,u32 bytes) {
     int rc=source_reset_stream(model);if(rc)return rc;
     struct mos_native_model_op op={.kind=1,.source=from,.destination=to,.copy_bytes=bytes};
     rc=source_emit(model,&op);if(rc)return rc;rc=source_post(model);if(rc)return rc;
     u64 end=role_now_ns()+10ULL*1000000000;
     while((rc=source_poll_stream(model))==0) {if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();}
     return rc==1?0:rc;
+}
+/* The copy-engine Op carries a u32 length, while an Image can exceed4GiB.
+ * Each chunk retains the same mapped objects until its completion fence. */
+static int source_copy_sync(struct source_instance *model,u64 from,u64 to,u64 bytes) {
+    while(bytes) {
+        u32 count=min_t(u64,bytes,1ULL<<30);
+        int rc=source_copy_chunk(model,from,to,count);if(rc)return rc;
+        from+=count;to+=count;bytes-=count;
+    }
+    return 0;
 }
 /* Hot per-token inputs, attention indices and GPU-generated split metadata
  * stay in existing cached scratch. CPU keeps the causal staging records and
@@ -1050,7 +1060,6 @@ static int source_load(struct source_instance *model,const struct source_image *
     rc=source_retire_object(&model->staging);if(rc)return source_activation_error("source_load",__LINE__,rc);
     const struct mos_native_model_header *header=role_va(model->image.physical);
     u64 weight_bytes=header->programs_offset-header->weights_offset;
-    if(weight_bytes>~0U)return -EINVAL;
     /* Stage immutable weights in owned RAM during activation. The first
      * serving Step promotes this object through the existing copy/MMU Move
      * fences, then every shape retains it on the already-admitted GPU tier. */

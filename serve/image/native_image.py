@@ -329,9 +329,22 @@ def serving_capacity(manifest):
     sequences. The shared captured pool still reports its actual own extent.
     """
     config = manifest["configuration"]
-    sequence = min(8192, config["max_position_embeddings"])
-    return dict(sequence=sequence, output=sequence-1, batch=128,
-                kv_slots=147457, vocab=config["vocab_size"])
+    demand = manifest.get("serving", {})
+    sequence = min(demand.get("context",8192), config["max_position_embeddings"])
+    batch = demand.get("batch",128)
+    tokens = demand.get("kv_tokens",128*1152)
+    slots = (tokens+15)//16*16+1
+    return dict(sequence=sequence, output=sequence-1, batch=batch,
+                rows=demand.get("prefill_rows",8192),
+                kv_slots=slots, vocab=config["vocab_size"])
+
+
+def apply_catalog(manifest, path):
+    """A model's registration and admitted demand are data beside its source."""
+    import tomllib
+    catalog=tomllib.loads(Path(path).read_text())
+    manifest=dict(manifest,catalog=catalog,serving=catalog.get("serving",{}))
+    return manifest
 
 
 def emit_header(manifest, output):
@@ -345,7 +358,19 @@ def emit_header(manifest, output):
         raise ValueError("Invalid native producer device resource count")
     numerical = validate_numerics(manifest.get("numerical"))
     capacity = serving_capacity(manifest)
+    geometry=manifest["configuration"]
     lines = [
+        "#define MOS_NATIVE_CATALOG_KEY " + str(manifest.get("catalog",{}).get("key",1)) + "ULL",
+        "#define MOS_NATIVE_MODEL_NAME " + json.dumps(manifest.get("catalog",{}).get("name","Qwen3-0.6B")),
+        "#define MOS_NATIVE_BATCH " + str(capacity["batch"]) + "U",
+        "#define MOS_NATIVE_ROWS " + str(capacity["rows"]) + "U",
+        "#define MOS_NATIVE_LAYERS " + str(geometry["num_hidden_layers"]) + "U",
+        "#define MOS_NATIVE_HIDDEN " + str(geometry["hidden_size"]) + "U",
+        "#define MOS_NATIVE_INTERMEDIATE " + str(geometry["intermediate_size"]) + "U",
+        "#define MOS_NATIVE_QUERY_HEADS " + str(geometry["num_attention_heads"]) + "U",
+        "#define MOS_NATIVE_KV_HEADS " + str(geometry["num_key_value_heads"]) + "U",
+        "#define MOS_NATIVE_HEAD_DIM " + str(geometry["head_dim"]) + "U",
+        "#define MOS_NATIVE_EPSILON_BITS " + str(struct.unpack("<I",struct.pack("<f",geometry.get("rms_norm_eps",1e-6)))[0]) + "U",
         "#define MOS_NATIVE_MAX_SEQUENCE " + str(capacity["sequence"]) + "U",
         "#define MOS_NATIVE_MAX_OUTPUT " + str(capacity["output"]) + "U",
         "#define MOS_NATIVE_KV_SLOTS " + str(capacity["kv_slots"]) + "U",
@@ -406,20 +431,19 @@ def emit_core(manifest, header, device_bytes, output, *, captured_bytes=0):
     minimum += (512 + 64 + 16) * (1 << 20)
     if (
         type(device_bytes) is not int
-        or not minimum <= device_bytes <= 32 << 30
+        or device_bytes < minimum
         or device_bytes % PAGE
     ):
         raise ValueError("Native owned VRAM pool cannot admit model capacities")
     if (
         type(captured_bytes) is not int
         or captured_bytes < 0
-        or device_bytes + captured_bytes > 32 << 30
     ):
         raise ValueError("Captured and native reservations exceed device capacity")
     device_bytes += captured_bytes
     host_bytes = 8 << 30 if captured_bytes else 4 << 30
     identity = "const IMAGE_ID:Identity=Identity{weights:" + str(
-        list(b"qwen3-0.6b BF16".ljust(32, b"\0"))
+        list(manifest.get("catalog",{}).get("name",config.get("model_type","native")).encode()[:32].ljust(32,b"\0"))
     )
     identity += (
         ",code:"

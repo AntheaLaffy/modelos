@@ -1,0 +1,12 @@
+name = "Qwen3-8B"
+key = 3
+architecture = "qwen3"
+source = "Qwen/Qwen3-8B"
+
+# Initial admitted workload: one sequence, including both requested HTTP cases.
+# Dimensions and tensor geometry are read from the checkpoint configuration.
+[serving]
+batch = 1
+context = 8192
+kv_tokens = 8192
+prefill_rows = 2048

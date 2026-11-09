@@ -29,6 +29,7 @@ HERE = REPO / "serve/platform"
 p = argparse.ArgumentParser()
 p.add_argument("--out", type=Path, default=paths["build"])
 p.add_argument("--code-only", action="store_true")
+p.add_argument("--catalog", type=Path)
 p.add_argument("--inputs", type=Path, default=REPO / "serve/image/inputs.json")
 p.add_argument("--linux-source", type=Path, default=os.environ.get("MODELOS_LINUX_SOURCE"))
 a = p.parse_args()
@@ -117,6 +118,10 @@ native = image_inputs["native_kernel"]
 model = image_inputs["native_model"]
 model_dir = Path(model["directory"])
 model_manifest = json.loads((model_dir / "image.json").read_text())
+catalog_path=a.catalog or image_inputs.get("catalog")
+if catalog_path:
+    from serve.image.native_image import apply_catalog
+    model_manifest=apply_catalog(model_manifest,catalog_path)
 emit_native_header(model_manifest, GPU / "native-image-data.h")
 training_state = emit_training_state(image_inputs.get("training_state", {}).get("directory"), GPU,
     image_inputs.get("training_state", {}).get("forward"))
@@ -253,7 +258,7 @@ if not (fixture_path.is_file() and fixture_path.stat().st_size == len(fixture)
         and fixture_path.read_bytes() == fixture):
     fixture_path.write_bytes(fixture)
 segments = [
-    (1, 0x300000000, paths["models"] / "qwen3-0.6b/hf/tokenizer.json"),
+    (1, 0x300000000, Path(model["tokenizer"]) if model.get("tokenizer") else paths["models"] / "qwen3-0.6b/hf/tokenizer.json"),
     (2, 0x310000000, OUT / "fixture.bin"),
     (4, bringup["parameters"]["plan_base"], boot_plan),
     (5, 0x600000000, offload_payload),
@@ -273,6 +278,17 @@ arenas = [
     (0x40000000, 512 << 20, 4),
     (0x400000000, 2 << 30, 4),
 ]
+native_segment=next(row for row in segments if row[0]==6)
+native_bytes=native_segment[2].stat().st_size
+occupied=[(start,start+count) for start,count,_ in arenas]
+occupied += [(start,start+path.stat().st_size) for kind,start,path in segments if kind!=6 and start]
+start=native_segment[1]
+if any(start<end and begin<start+native_bytes for begin,end in occupied):
+    start=(max(end for _,end in occupied)+(2<<20)-1)&~((2<<20)-1)
+    segments=[(kind,start if kind==6 else address,path) for kind,address,path in segments]
+# Peak includes the immutable input and its mutable weight backing. Round
+# configured RAM up to GiB; the shared launcher admits this entire amount.
+required_memory_mib=max(32768,((start+native_bytes+model_manifest["layout"]["weights_bytes"]+(4<<30)+(1<<30)-1)//(1<<30))*1024)
 image = prepare_disk(
     OUT, paths["images"], segments, arenas, a.code_only
 )
@@ -412,6 +428,8 @@ receipt.write_text(
             pass_=True,
             kernel=str(OUT / "arch/x86/boot/bzImage"),
             disk=str(image),
+            required_memory_mib=required_memory_mib,
+            catalog=model_manifest.get("catalog"),
             image_cleanup=image_cleanup,
             oracle=str(oracle),
             oracle_provenance=oracle_provenance,
