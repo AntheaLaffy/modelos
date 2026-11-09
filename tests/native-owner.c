@@ -229,7 +229,9 @@ static void move_until_forward(void) {
 }
 static u64 initialize_test_instance(struct source_instance *model,u64 base) {
     struct mos_native_forward *f=&model->forward;
-    model->input=&source_default_image;
+    static struct source_image native_image;
+    native_image=source_default_image;native_image.captured_kv=false;
+    model->input=&native_image;
     f->layer_count=model->input->layer_count;f->hidden_size=model->input->hidden_size;
     f->intermediate_size=model->input->intermediate_size;f->query_heads=model->input->query_heads;
     f->kv_heads=model->input->kv_heads;f->head_dim=model->input->head_dim;f->vocab_size=model->input->vocab_size;
