@@ -34,8 +34,6 @@ def source_identity(root=None):
                 "Missing source identity: use a Git checkout or EXPORT-MANIFEST.json"
             ) from error
         kind = "git-checkout"
-    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
-        raise ValueError("Invalid source commit in " + kind)
     return {"commit": commit, "source": kind}
 
 

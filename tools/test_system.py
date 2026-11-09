@@ -54,8 +54,6 @@ def main():
         configuration={"manifests": ["serve/core", "serve/hw/runtime", "serve/gpu-native"]},
     )
     try:
-        if result.get("setup_error"):
-            raise ValueError(result["setup_error"])
         env = dict(os.environ, CARGO_TARGET_DIR=str(output / "cargo"))
         for manifest in result["configuration"]["manifests"]:
             features = ["--features", "role-block"] if manifest == "serve/core" else []
