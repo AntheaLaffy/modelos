@@ -409,11 +409,12 @@ static int joint_device_initialize(struct joint_owner *o) {
   joint_device.local.bytes,joint_device.valid.bytes,joint_device.headers.bytes+joint_device.samplers.bytes,value);
  return 0;
 }
-static u32 joint_context_prefix(struct joint_owner *o,u32 *p) {
+static int joint_context_prefix(struct joint_owner *o,u32 *p,u32 capacity) {
  u32 at=0;u64 checkpoint=o->frame.va+o->frame.bytes-4096+128;
-#define JOINT_REG(m,v) do{p[at++]=0x20012000U|((m)/4);p[at++]=(u32)(v);}while(0)
+#define JOINT_SPACE(n) do{if((n)>capacity-at)return -ENOSPC;}while(0)
+#define JOINT_REG(m,v) do{JOINT_SPACE(2);p[at++]=0x20012000U|((m)/4);p[at++]=(u32)(v);}while(0)
  /* Disjoint16B SYS releases record context progress, never model readiness. */
-#define JOINT_MARK(n) do{u64 dest=checkpoint+(n)*16;p[at++]=0x200426c0U;p[at++]=dest>>32;p[at++]=dest;p[at++]=(n)?0x4a430000U|(n):0x4a434f4eU;p[at++]=(n)?4:0;}while(0)
+#define JOINT_MARK(n) do{JOINT_SPACE(5);u64 dest=checkpoint+(n)*16;p[at++]=0x200426c0U;p[at++]=dest>>32;p[at++]=dest;p[at++]=(n)?0x4a430000U|(n):0x4a434f4eU;p[at++]=(n)?4:0;}while(0)
  JOINT_REG(0,0xcec0);JOINT_REG(0x288,strata_graph_context.qmd_version);JOINT_REG(0x310,strata_graph_context.spa_version);
  JOINT_REG(0x7ac,strata_graph_context.texture_version);JOINT_MARK(1);
  JOINT_REG(0x2a0,strata_graph_context.shared_window>>32);JOINT_REG(0x2a4,strata_graph_context.shared_window);
@@ -461,6 +462,7 @@ static u32 joint_context_prefix(struct joint_owner *o,u32 *p) {
  JOINT_REG(0x21c,0x1011);JOINT_MARK(0);
 #undef JOINT_MARK
 #undef JOINT_REG
+#undef JOINT_SPACE
  return at;
 }
 /* Rebuild only after the prior MODEL, native tail and CPU window fences.
@@ -503,9 +505,8 @@ static int joint_step_start(struct joint_owner *o,const int *tokens,u32 rows,u32
  o->step_tokens=tokens;o->step_rows=rows;o->step_verify=verify;
  int rc=joint_channel_get(o);if(rc)return rc;
  rc=joint_frame_prepare(o);if(rc)return rc;
- u32 prefix[256];o->prefix_words=joint_context_prefix(o,prefix);
- if(o->prefix_words*sizeof(u32)>4096)return -E2BIG;
- memcpy((u8 *)o->frame.cpu+o->qb,prefix,o->prefix_words*sizeof(u32));
+ int words=joint_context_prefix(o,(void *)((u8 *)o->frame.cpu+o->qb),4096/sizeof(u32));
+ if(words<0)return words;o->prefix_words=words;
  memset((u8 *)o->frame.cpu+o->frame.bytes-4096+128,0,128);
  o->step_position=position;o->context_ticket=0;
  o->step_began=role_now_ns();
