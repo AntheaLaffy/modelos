@@ -183,6 +183,7 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
     use crate::{
         disk::DiskDevice,
