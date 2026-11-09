@@ -407,3 +407,22 @@ storage and the Image builder's fixed147457 KV slots would require more than
 Image input construction now takes rotary dimensions/base from configuration
 and keeps the producer's actual kernel entry instead of requiring the
 1024-wide norm symbol. This changes input construction, not runtime execution.
+
+The corrected stock PyTorch timing job
+`/workspaces/modelos/jobs/uefi-train-step-torch-gpu-r2/` completes five trials
+from the same retained state. Step nanoseconds are[14921604256, 45658191, 44226093, 44255609, 44061300], median44255609.
+All five losses are1.9229024648666382 and no nonfinite loss is observed.
+The first14921.604ms sample remains in the complete result. Each interval
+contains original forward/cross-entropy/backward/AdamW through CUDA sync;
+state restoration and zero_grad are outside. Native median195.783ms is
+4.4239 times the stock median44.256ms in these jobs. Stock repeats within
+one guest; native uses five fresh VMs and its graph has additional component
+validation derivatives. This is no isolated GPU arithmetic comparison. Native
+loss1.8928223160022013 and its eager-gradient differences remain reported.
+
+The rotary geometry/input and retained0.6B layout tests pass after56fca0e9;
+the initial rotary test's missing struct import was a test-code failure and
+was fixed before this pass. Receipt logs for the actual owner C-ABI test are
+`/workspaces/uefi/train-step-owner-test-r1.log` (pass). Timed training progress
+now journals the completed timing samples alongside loss after every trial,
+so a later failure preserves earlier measurements.

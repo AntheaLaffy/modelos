@@ -20233,6 +20233,49 @@
           "error": "Guest command discarded performance configuration and ran the old reference recipe; no timing comparison is available from that job"
         }
       }
+    },
+    {
+      "id": "uefi-stock-training-step-time-r2",
+      "table": "q2-gpu-time",
+      "date": "2026-11-09T14:53:48.049858+00:00",
+      "commit": "c383cb6f",
+      "status": "diagnostic",
+      "boundary": "Original PyTorch forward/cross-entropy/backward/AdamW through CUDA synchronization; same restored state before each trial; excludes restoration and zero_grad; five trials in one stock guest versus five fresh native VMs; all first-call costs retained; native graph also includes component-validation derivatives; not an isolated kernel comparison or continuous training curve",
+      "configuration": {
+        "model": "Qwen3-0.6B",
+        "batch": 1,
+        "sequence": 64,
+        "lora_rank": 8,
+        "trainable_parameters": 1146880,
+        "samples": 5,
+        "state": "/workspaces/modelos/jobs/train-reference-r1/training-reference/data/step.safetensors"
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/uefi-train-step-torch-gpu-r2/training-reference/data/done.json"
+        }
+      ],
+      "values": {
+        "step_times_ns": [
+          14921604256,
+          45658191,
+          44226093,
+          44255609,
+          44061300
+        ],
+        "median_step_ns": 44255609,
+        "losses": [
+          1.9229024648666382,
+          1.9229024648666382,
+          1.9229024648666382,
+          1.9229024648666382,
+          1.9229024648666382
+        ],
+        "nonfinite_losses": [],
+        "native_median_over_stock_median": 4.423909927439932,
+        "native_row": "uefi-native-training-step-time-r1",
+        "native_vs_eager_loss_absolute_error": 0.030080148864436884
+      }
     }
   ],
   "notes": [

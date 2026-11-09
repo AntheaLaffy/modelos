@@ -286,7 +286,7 @@ def run(config, output):
             nonfinite_losses.append(dict(step=index, value=repr(value)))
         losses.append(value if math.isfinite(value) else None)
         write(output / "progress.json", dict(completed_steps=len(losses), losses=losses,
-            nonfinite_losses=nonfinite_losses))
+            step_times_ns=step_times, nonfinite_losses=nonfinite_losses))
         print("TRAINING_STEP", index, value, flush=True)
 
     for index in range(performance['samples'] if performance else settings["steps"]):
