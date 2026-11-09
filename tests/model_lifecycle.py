@@ -74,7 +74,9 @@ def execute_sample(vm, job, target, scene, qwen_case):
         while child.poll() is None:
             status, stats=control(vm,"GET","/modelos/control/stats")
             progress=dict(monotonic_ns=time.monotonic_ns(),status=status,
-                          models=stats.get("models",[]),tokens_out=stats.get("tokens_out"))
+                          models=stats.get("models",[]),tokens_out=stats.get("tokens_out"),
+                          objects=stats.get("objects"),bytes=stats.get("bytes"),
+                          free_bytes=stats.get("free_bytes"))
             result["last_progress"]=progress
             with (target/"progress.jsonl").open("a") as stream:
                 stream.write(json.dumps(progress,separators=(",",":"))+"\n")
@@ -124,6 +126,7 @@ def execute_sample(vm, job, target, scene, qwen_case):
                 raise RuntimeError("Flash activation failed")
             time.sleep(0.05)
         result["activation_to_ready_ns"]=time.monotonic_ns()-started
+        result["after_activation"]=stats
         result["flash_instance"]=flash.get("instance")
         finish(child, output, 1)
         flash=dict(scene["flash_case"], arrival_ns=0)
