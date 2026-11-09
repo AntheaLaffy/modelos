@@ -1442,3 +1442,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261109-prefill-span-link-attempt`: unit105pass, final kernel link missingmos_dispatch_publish_placement; CPU/GPU not started. [Raw](/workspaces/perfaudit/prefill-span-build.log). Current main already retains publisher at both partial links; rebuilding.
 
 - `perfaudit-20261109-prefill-span-partial-link-retry`: unit105pass; partial link treatsmos_strata_dispatch_createas filename(missing-u), CPU/GPU not started. [Raw](/workspaces/perfaudit/prefill-span-current-build.log). Core fixfa379b2c retained; same-build retry follows.
+
+- `perfaudit-20261109-prefill-span-build-cpu`: unit105/build82/CPU pass for serving prompt spans and prefill publications. [Raw](/workspaces/perfaudit/prefill-span-linked-end.json). Image max_t8; no512-row/MTP GPU or performance result.
