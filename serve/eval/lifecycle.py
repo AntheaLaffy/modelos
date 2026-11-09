@@ -36,14 +36,14 @@ class Backend:
     def start(self):
         from serve.eval.baselines import command
         if self.child is not None:return
+        for name in ('home','tmp','triton','inductor','cache'):(self.root/name).mkdir(exist_ok=True)
         if 'argv' in self.model:
             argv=[self.expand(v) for v in self.model['argv']]
-            env={k:self.expand(v) for k,v in self.model.get('env',{}).items()}
+            env=dict(HOME=str(self.root/'home'),TMPDIR=str(self.root/'tmp'),XDG_CACHE_HOME=str(self.root/'cache'),**{k:self.expand(v) for k,v in self.model.get('env',{}).items()})
             if self.model.get('server_config'):
                 text=json.dumps(self.model['server_config'])
                 (self.root/'server.json').write_text(self.expand(text)+'\n')
         else:
-            for name in ('home','tmp','triton','inductor'):(self.root/name).mkdir(exist_ok=True)
             argv,env=command(self.model['engine'],self.model['path'],self.root,ROOT)
             argv[argv.index('--port')+1]=str(self.model['port'])
             if self.model['engine']=='vllm':argv+=['--enable-sleep-mode']
