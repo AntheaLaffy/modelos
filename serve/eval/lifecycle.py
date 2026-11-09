@@ -77,11 +77,15 @@ class Backend:
         pids=[];pending=[self.child.pid] if self.child is not None else []
         rss=0;errors=[]
         while pending:
-            pid=pending.pop();pids.append(pid)
+            pid=pending.pop()
+            if pid in pids:continue
+            pids.append(pid)
             try:
                 status=Path(f'/proc/{pid}/status').read_text().splitlines()
                 rss+=int(next(x for x in status if x.startswith('VmRSS:')).split()[1])*1024
-                pending.extend(map(int,Path(f'/proc/{pid}/task/{pid}/children').read_text().split()))
+                children=set()
+                for task in Path(f'/proc/{pid}/task').iterdir():children.update(map(int,(task/'children').read_text().split()))
+                pending.extend(children)
             except (OSError,StopIteration) as error:errors.append(repr(error))
         contexts=None;vram=None
         try:
