@@ -132,7 +132,7 @@ def native_snapshot(mode, reference, output):
 def run(config, output):
     from serve.training.reference import verify, versions, write
 
-    from serve.eval.result import source_identity
+    from serve.eval.result import source_identity, save
 
     producer = source_identity()["commit"]
     reference = verify(config)
@@ -211,6 +211,7 @@ def run(config, output):
                             stage=stage,kernel=artifact,step=after,prior_index=index-1 if stage=="update" else None,
                             prior_prefix=elements*2 if stage=="update" else 0,elements=elements,
                             comparison=comparison(actual,first_expected if stage=="moments" else expected[:1])))
+                        save(output/"optimizer-cases.json",dict(cases=cases))
                         if stage=="moments":
                             # Transport actual device bytes into the update,
                             # preserving the eager BF16 moment rounding.
@@ -225,7 +226,7 @@ def run(config, output):
         settings=settings,
         optimizer_steps=observed_steps,
         step=next(iter(observed_steps.values()))["after"] if len({s["after"] for s in observed_steps.values()})==1 else None,
-        packages=versions(), expected_packages=reference["packages"],
+        packages=versions(), expected_packages=reference.get("packages"),
         tolerance=TOLERANCE,
         kernels=artifacts,
         cases=cases,

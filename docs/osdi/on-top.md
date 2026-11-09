@@ -194,3 +194,13 @@ The next stock AdamW update consumes these actual native Gradients, with
 logical parameter extents and padding read from the Image/state metadata.
 It supplies a reference for native parameter/moment updates; it does not
 substitute a host update for native training.
+
+The first actual-gradient AdamW job completes the original stock update for
+112 parameters/1146880 elements and writes280 compiled CUDA case triples
+plus two program/ABI sets. Its terminal result fails only while constructing
+final metadata: the older reference manifest has no `packages` field. Raw
+receipt and all outputs remain at
+`/workspaces/modelos/jobs/uefi-training-native-gradient-adam-gpu-r1/`;
+stock CUDA health passes afterwards. No computation is rerun to repair this
+report. Missing package metadata is now optional and each future completed
+case is journaled before final metadata assembly.

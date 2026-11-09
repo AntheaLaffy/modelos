@@ -87,7 +87,7 @@ def run(config, output):
                                   max_absolute=float(difference.max()),exact=bool(torch.equal(actual,expected))))
     manifest = dict(format="modelos-lora-pointwise-v1",producer_commit=producer,
                     reference_snapshot=mode["snapshot"],reference_producer_commit=mode["producer_commit"],
-                    model=str(model),settings=settings,packages=versions(),expected_packages=reference["packages"],
+                    model=str(model),settings=settings,packages=versions(),expected_packages=reference.get("packages"),
                     tolerance=TOLERANCE,kernel=artifact,cases=cases,
                     boundary="stock compiled LoRA scale/add on retained Step inputs; no native or full training")
     write(output/"lora-pointwise.json",manifest)

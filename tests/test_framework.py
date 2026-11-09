@@ -440,6 +440,27 @@ finally:os.close(fd)
             self.assertFalse((root / "failed").exists())
             self.assertEqual((source / "image.bin").read_bytes(), original)
 
+    def test_native_gradient_adam_freeze_preserves_the_actual_inputs(self):
+        from serve.training import reference
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);source=root/'source';source.mkdir();storage=root/'storage';storage.mkdir()
+            (source/'inputs.json').write_text(json.dumps(dict(input_ids=[[1,2]],labels=[[2,3]])))
+            (source/'reference.json').write_text(json.dumps(dict(settings=reference.recipe(),files=['inputs.json'],model_files=[],runtime_files=[])))
+            (source/'state.json').write_text(json.dumps(dict(payload=dict(file='weights.bin'),optimizer_payload=dict(file='moments.bin'))))
+            for name in ['weights.bin','moments.bin','gradient.bf16']:(source/name).write_bytes(name.encode())
+            for name in ['backbone.json','receipt.json']:(source/name).write_text('{}')
+            native={key:str(source/file) for key,file in [('state','state.json'),('backbone','backbone.json'),('receipt','receipt.json'),('gradient','gradient.bf16')]}
+            config=dict(manifest=str(source/'reference.json'),optimizer=dict(producer_commit='native-producer',native_gradient=native))
+            frozen=reference.freeze(config,storage)['optimizer']
+            self.assertEqual(frozen['producer_commit'],'native-producer')
+            self.assertNotIn('snapshot',frozen)
+            for key,path in frozen['native_gradient'].items():
+                self.assertTrue(Path(path).is_relative_to(storage))
+                self.assertEqual(Path(path).read_bytes(),Path(native[key]).read_bytes())
+                self.assertTrue(os.path.samefile(path,native[key]))
+            for name in ['weights.bin','moments.bin']:
+                self.assertTrue(os.path.samefile(storage/'training-native-gradient'/name,source/name))
+
     def test_training_inputs_freeze_and_report_label_alignment(self):
         from serve.training import reference
 
