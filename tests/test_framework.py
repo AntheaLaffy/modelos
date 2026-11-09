@@ -1579,6 +1579,16 @@ except BlockingIOError:sys.exit(7)
             (root / "platform.h").write_text("/* Host-only platform declarations are supplied by native-owner.c. */\n")
             (root / "training-state-data.h").write_text("#define MOS_TRAINING_PARAMETERS 0U\n")
             (root / "native-image-data.h").write_text(
+                "#define MOS_NATIVE_CATALOG_KEY 1ULL\n"
+                "#define MOS_NATIVE_MODEL_NAME \"Qwen3-0.6B\"\n"
+                "#define MOS_NATIVE_ROWS 8192U\n"
+                "#define MOS_NATIVE_LAYERS 28U\n"
+                "#define MOS_NATIVE_HIDDEN 1024U\n"
+                "#define MOS_NATIVE_INTERMEDIATE 3072U\n"
+                "#define MOS_NATIVE_QUERY_HEADS 16U\n"
+                "#define MOS_NATIVE_KV_HEADS 8U\n"
+                "#define MOS_NATIVE_HEAD_DIM 128U\n"
+                "#define MOS_NATIVE_EPSILON_BITS 0x358637bdU\n"
                 "#define MOS_NATIVE_MAX_SEQUENCE 8192U\n"
                 "#define MOS_NATIVE_MAX_OUTPUT 8191U\n"
                 "#define MOS_NATIVE_KV_SLOTS 147457U\n"

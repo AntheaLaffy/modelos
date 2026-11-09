@@ -29,19 +29,19 @@
 #define SOURCE_TRAINING_GROUPS SOURCE_PROGRAM_ROLES
 #endif
 #define SOURCE_FAULT_ROLE SOURCE_PROGRAM_ROLES
-#define SOURCE_FRAMES 512U
+#define SOURCE_FRAMES ((MOS_NATIVE_LAYERS+1U)*SOURCE_KERNELS)
 #define SOURCE_TRAINING_FRAMES 1024U
 #define SOURCE_FRAME_BYTES 2560U
 #define SOURCE_CONSTANT_BYTES 2048U
 #define SOURCE_QMD_BYTES (SOURCE_FRAME_BYTES-SOURCE_CONSTANT_BYTES)
 #define SOURCE_QMD_OFFSET (SOURCE_FRAMES*SOURCE_CONSTANT_BYTES)
 static_assert(SOURCE_QMD_BYTES==512,"frame staging extents");
-#define SOURCE_COMMAND_BYTES 65536U
+#define SOURCE_COMMAND_BYTES (SOURCE_FRAMES*30U*sizeof(u32))
 /* Each retained leaf type needs its own object-sized copy interval. A large
  * object can still use4KiB leaves when producer directories already exist. */
-#define SOURCE_COPY_ALIAS_BYTES (4ULL<<30)
+#define SOURCE_COPY_ALIAS_BYTES (2*source_copy_alias_span(model))
 #define SOURCE_REQUESTS MOS_REQUEST_CAPACITY
-#define SOURCE_ROWS 8192U
+#define SOURCE_ROWS MOS_NATIVE_ROWS
 #define SOURCE_SEQUENCE MOS_NATIVE_MAX_SEQUENCE
 #define SOURCE_KV_SLOTS MOS_NATIVE_KV_SLOTS
 #ifdef MOS_CAPTURED_KV_SLOTS
@@ -71,7 +71,12 @@ struct source_kv_block {u32 refs,next;};
 #define SOURCE_ATTN_BYTES (SOURCE_INPUT_QO+4096U)
 /* Row tensors plus output/attention workspaces for the admitted Requests.
  * Page rounding covers the per-view alignment gaps and the counter page. */
-#define SOURCE_SCRATCH_BYTES ALIGN((u64)SOURCE_ROWS*(2*2048+8192+4096+12288+6144+1024*8*2)+(u64)SOURCE_REQUESTS*(16*8*128*4+16*8*4+2048+MOS_NATIVE_VOCAB*6)+SOURCE_ATTN_BYTES+8192,2ULL<<20)
+#define SOURCE_HIDDEN_BYTES (MOS_NATIVE_HIDDEN*2U)
+#define SOURCE_QUERY_BYTES (MOS_NATIVE_QUERY_HEADS*MOS_NATIVE_HEAD_DIM*2U)
+#define SOURCE_QKV_BYTES ((MOS_NATIVE_QUERY_HEADS+2U*MOS_NATIVE_KV_HEADS)*MOS_NATIVE_HEAD_DIM*2U)
+#define SOURCE_GATE_BYTES (MOS_NATIVE_INTERMEDIATE*4U)
+#define SOURCE_ACTIVATION_BYTES (MOS_NATIVE_INTERMEDIATE*2U)
+#define SOURCE_SCRATCH_BYTES ALIGN((u64)SOURCE_ROWS*(2*SOURCE_HIDDEN_BYTES+SOURCE_QKV_BYTES+SOURCE_QUERY_BYTES+SOURCE_GATE_BYTES+SOURCE_ACTIVATION_BYTES+MOS_NATIVE_HIDDEN*8*2)+(u64)SOURCE_REQUESTS*(MOS_NATIVE_QUERY_HEADS*8*MOS_NATIVE_HEAD_DIM*4+MOS_NATIVE_QUERY_HEADS*8*4+SOURCE_HIDDEN_BYTES+MOS_NATIVE_VOCAB*6)+SOURCE_ATTN_BYTES+65536,2ULL<<20)
 struct source_object {struct mos_object_id id;u64 physical,bytes,va,map;u32 tier;bool allocated,mapped;
  struct mos_group_image group_image;struct mos_group group;struct mos_residency resident;};
 struct source_qmd_template {u32 grid[3],block[3],shared,words[96];bool valid;};
@@ -84,6 +89,7 @@ struct source_image {
     const struct mos_native_tensor_source *tensors;
     const struct mos_native_program_source *programs;
     u32 tensor_count,program_count,device_cores,attention_maximum;
+    u32 layer_count,hidden_size,intermediate_size,query_heads,kv_heads,head_dim,vocab_size,epsilon_bits,kv_slots;
     bool captured_kv;
     const u8 *training_initial;
     u64 training_initial_bytes;
@@ -116,6 +122,9 @@ static const struct source_image source_default_image={
     .bytes=MOS_NATIVE_IMAGE_BYTES,.tensors=native_tensor_sources,.programs=native_program_sources,
     .tensor_count=ARRAY_SIZE(native_tensor_sources),.program_count=ARRAY_SIZE(native_program_sources),
     .device_cores=MOS_NATIVE_DEVICE_CORES,.attention_maximum=MOS_NATIVE_ATTENTION_MAXIMUM,
+    .layer_count=MOS_NATIVE_LAYERS,.hidden_size=MOS_NATIVE_HIDDEN,.intermediate_size=MOS_NATIVE_INTERMEDIATE,
+    .query_heads=MOS_NATIVE_QUERY_HEADS,.kv_heads=MOS_NATIVE_KV_HEADS,.head_dim=MOS_NATIVE_HEAD_DIM,
+    .vocab_size=MOS_NATIVE_VOCAB,.epsilon_bits=MOS_NATIVE_EPSILON_BITS,.kv_slots=MOS_NATIVE_KV_SLOTS,
     .acquire=source_default_acquire,.put=source_default_put,.release=source_default_release,
 #if MOS_TRAINING_PARAMETERS
     .training_initial=mos_training_initial_weights,
@@ -177,7 +186,7 @@ struct source_instance {
     u64 attention_metadata;
     u32 indices_used;
     u64 va_lease,va_base,va_bytes;
-    struct source_object weights,kv,scratch,frames,frame_input,metadata,image,local,move_guard,staging;
+    struct source_object weights,kv,scratch,frames,frame_input,metadata,image,local,move_guard,staging,layer_storage;
     u64 move_va,move_alias,move_ticket,move_bytes,move_started;
     u32 move_stage,move_index,move_tier,wanted_tier;
     struct mos_move_op move_op;struct mos_move_item move_item;
@@ -218,7 +227,7 @@ static u32 source_kv_slots(const struct source_instance *model) {
     return SOURCE_KV_SLOTS;
 }
 static int source_kv_layer(struct source_instance *model,u32 layer,u64 *k,u64 *v) {
-    if(layer>=28 || !k || !v || !model->input)return -EINVAL;
+    if(!model->input || layer>=model->input->layer_count || !k || !v)return -EINVAL;
     if(source_uses_captured_kv(model)) {
 #ifdef MOS_CAPTURED_KV_SLOTS
         if(source_captured_owner!=model)return -EBUSY;
@@ -227,7 +236,7 @@ static int source_kv_layer(struct source_instance *model,u32 layer,u64 *k,u64 *v
         return -EOPNOTSUPP;
 #endif
     }
-    u64 bytes=(u64)28*2*SOURCE_KV_SLOTS*MOS_NATIVE_KV_CELL_BYTES;
+    u64 bytes=(u64)model->input->layer_count*2*source_kv_slots(model)*MOS_NATIVE_KV_CELL_BYTES;
     if(!model->kv.allocated || !model->kv.mapped || model->kv.bytes<bytes ||
        model->kv.va>~0ULL-bytes)return -EINVAL;
     struct mos_selection selected;int rc=mos_group_select(&model->kv.group,0,~0U,&selected);if(rc)return rc;
@@ -631,7 +640,7 @@ static int source_attention_forward(struct source_instance *model,struct mos_nat
     bool contiguous=f->hidden && model->last[0]<f->rows;
     for(unsigned i=1;i<model->count;i++)
         if(model->last[i]!=model->last[0]+i || model->last[i]>=f->rows)contiguous=false;
-    if(contiguous)f->selected=f->hidden+(u64)model->last[0]*2048;
+    if(contiguous)f->selected=f->hidden+(u64)model->last[0]*model->input->hidden_size*2;
     f->indptr=model->attention_metadata;
     f->indices=model->attention_metadata+SOURCE_ATTN_INDICES;
     f->splits=model->attention_metadata+SOURCE_ATTN_SPLITS;
@@ -707,6 +716,12 @@ static u64 source_weight_address(struct source_instance *model,u64 offset,u64 by
     struct mos_selection selected;
     if(mos_group_select(&model->weights.group,0,~0U,&selected)||selected.variant==MOS_SELECT_WAIT)return 0;
     return selected.gpu+offset;
+}
+static u64 source_copy_alias_span(const struct source_instance *model) {
+    u64 bytes=max_t(u64,model->input->bytes,SOURCE_SCRATCH_BYTES);
+    u64 kv=(u64)model->input->layer_count*2*source_kv_slots(model)*MOS_NATIVE_KV_CELL_BYTES;
+    bytes=max_t(u64,bytes,kv);
+    return ALIGN(max_t(u64,bytes,2ULL<<30),2ULL<<20);
 }
 #include "native-relocation.c"
 static int source_image_acquire(struct source_instance *model) {
@@ -852,7 +867,7 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_va_add(&total,objects[i]);if(rc)return rc;}
     rc=source_va_add(&total,model->image.bytes);if(rc)return rc;
     if(!source_uses_captured_kv(model)) {
-        rc=source_va_add(&total,(u64)28*2*SOURCE_KV_SLOTS*MOS_NATIVE_KV_CELL_BYTES);if(rc)return rc;
+        rc=source_va_add(&total,(u64)model->input->layer_count*2*source_kv_slots(model)*MOS_NATIVE_KV_CELL_BYTES);if(rc)return rc;
     }
     if(model->input->training_forward_ids) {
         if(model->input->training_parameter_count>ARRAY_SIZE(model->training_objects))return -ENOSPC;
@@ -1077,7 +1092,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     rc=source_wait_map(model->image.map);if(rc)return source_activation_error("source_load",__LINE__,rc);model->image.mapped=false;
     pr_info("M6_NATIVE_MODEL_UPLOAD_PASS bytes=%llu release=%u\n",weight_bytes,*source_signal(model));
     if(!source_uses_captured_kv(model)) {
-        rc=source_alloc(model,&model->kv,1,1,(u64)28*2*SOURCE_KV_SLOTS*MOS_NATIVE_KV_CELL_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
+        rc=source_alloc(model,&model->kv,1,1,(u64)model->input->layer_count*2*source_kv_slots(model)*MOS_NATIVE_KV_CELL_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
     }
     rc=source_alloc(model,&model->scratch,1,0,SOURCE_SCRATCH_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
     /* Upstream extend attention spills32B/lane. Reserve a complete arena for
@@ -1090,11 +1105,20 @@ static int source_load(struct source_instance *model,const struct source_image *
     f->kv_slots=source_kv_slots(model);f->max_sequences=8192;f->metadata_shared=16;
     /* Keep SGLang's live split policy on the producer's checked device
      * resources. A one-unit substitute changes the numerical reduction. */
-    f->device_cores=model->input->device_cores;f->down_splits=8;f->epsilon_bits=0x358637bd;f->attention_maximum=model->input->attention_maximum;
+    f->device_cores=model->input->device_cores;f->down_splits=8;f->epsilon_bits=input->epsilon_bits;f->attention_maximum=model->input->attention_maximum;
     f->embedding=source_tensor(model,"model.embed_tokens.weight");f->head=source_tensor(model,"lm_head.weight");
     f->rope=source_tensor(model,"rotary.cos_sin");f->final_norm=source_tensor(model,"model.norm.weight");
     if(!f->embedding || !f->head || !f->rope || !f->final_norm)return -EINVAL;
-    for(unsigned i=0;i<28;i++) {
+    f->layer_count=input->layer_count;f->hidden_size=input->hidden_size;
+    f->intermediate_size=input->intermediate_size;f->query_heads=input->query_heads;
+    f->kv_heads=input->kv_heads;f->head_dim=input->head_dim;f->vocab_size=input->vocab_size;
+    rc=mos_role_ram_alloc(4,(u64)f->layer_count*sizeof(*f->layers),64,&model->layer_storage.id);
+    if(rc)return rc;model->layer_storage.allocated=true;
+    rc=mos_role_object_location(model->layer_storage.id,&model->layer_storage.physical,&model->layer_storage.bytes,&model->layer_storage.tier);
+    if(rc)return rc;
+    f->layers=role_va(model->layer_storage.physical);
+    memset(f->layers,0,(u64)f->layer_count*sizeof(*f->layers));
+    for(unsigned i=0;i<f->layer_count;i++) {
         struct mos_native_layer *l=&f->layers[i];char name[96];
 #define SOURCE_WEIGHT(field,suffix) do {snprintf(name,sizeof(name),"model.layers.%u." suffix,i);l->field=source_tensor(model,name);if(!l->field)return -EINVAL;} while(0)
         SOURCE_WEIGHT(input_norm,"input_layernorm.weight");SOURCE_WEIGHT(qkv_weight,"self_attn.qkv_proj.weight");
@@ -1106,13 +1130,13 @@ static int source_load(struct source_instance *model,const struct source_image *
     }
     u64 cursor=0;
 #define SOURCE_BUFFER(field,bytes) do {f->field=source_scratch(model,&cursor,bytes);if(!f->field)return -ENOSPC;} while(0)
-    SOURCE_BUFFER(residual,(u64)SOURCE_ROWS*2048);SOURCE_BUFFER(hidden,(u64)SOURCE_ROWS*2048);
-    SOURCE_BUFFER(qkv,(u64)SOURCE_ROWS*8192);SOURCE_BUFFER(attention,(u64)SOURCE_ROWS*4096);
-    SOURCE_BUFFER(gate_up,(u64)SOURCE_ROWS*12288);SOURCE_BUFFER(activation,(u64)SOURCE_ROWS*6144);
+    SOURCE_BUFFER(residual,(u64)SOURCE_ROWS*SOURCE_HIDDEN_BYTES);SOURCE_BUFFER(hidden,(u64)SOURCE_ROWS*SOURCE_HIDDEN_BYTES);
+    SOURCE_BUFFER(qkv,(u64)SOURCE_ROWS*SOURCE_QKV_BYTES);SOURCE_BUFFER(attention,(u64)SOURCE_ROWS*SOURCE_QUERY_BYTES);
+    SOURCE_BUFFER(gate_up,(u64)SOURCE_ROWS*SOURCE_GATE_BYTES);SOURCE_BUFFER(activation,(u64)SOURCE_ROWS*SOURCE_ACTIVATION_BYTES);
     /* Decode workspaces follow admitted Request rows; prefill uses extend
      * attention and does not allocate decode partials per new token. */
-    SOURCE_BUFFER(mid,(u64)SOURCE_REQUESTS*16*8*128*4);SOURCE_BUFFER(lse,(u64)SOURCE_REQUESTS*16*8*4);
-    SOURCE_BUFFER(partial,(u64)SOURCE_ROWS*1024*8*2);SOURCE_BUFFER(selected,SOURCE_REQUESTS*2048);
+    SOURCE_BUFFER(mid,(u64)SOURCE_REQUESTS*MOS_NATIVE_QUERY_HEADS*8*MOS_NATIVE_HEAD_DIM*4);SOURCE_BUFFER(lse,(u64)SOURCE_REQUESTS*MOS_NATIVE_QUERY_HEADS*8*4);
+    SOURCE_BUFFER(partial,(u64)SOURCE_ROWS*MOS_NATIVE_HIDDEN*8*2);SOURCE_BUFFER(selected,SOURCE_REQUESTS*SOURCE_HIDDEN_BYTES);
     SOURCE_BUFFER(logits,SOURCE_REQUESTS*MOS_NATIVE_VOCAB*2);SOURCE_BUFFER(logits_f32,SOURCE_REQUESTS*MOS_NATIVE_VOCAB*4);SOURCE_BUFFER(counters,4096);
     model->attention_metadata=source_scratch(model,&cursor,SOURCE_ATTN_BYTES);if(!model->attention_metadata)return -ENOSPC;
     pr_info("M6_NATIVE_MODEL_CAPACITY rows=%u scratch_used=%llu scratch_owned=%llu kv_owned=%llu local_owned=%llu\n",
@@ -1129,7 +1153,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     source_kv_pool_init(model);model->live=true;
     pr_info("M5_NATIVE_IMAGE_BOUND bytes=%llu tensors=%u programs=%u device_cores=%u attention_maximum=%u\n",
         input->bytes,input->tensor_count,input->program_count,input->device_cores,input->attention_maximum);
-    pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=%u layers=28 rm_linked=0 captured_graph=0\n",weight_bytes,role_count);
+    pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=%u layers=%u rm_linked=0 captured_graph=0\n",weight_bytes,role_count,f->layer_count);
     return 0;
 }
 static u32 source_kv_charge(u32 tokens) {
@@ -1275,7 +1299,7 @@ static int source_prefix(struct source_instance *model,u32 op,const struct mos_w
         rc=source_take_channel(model);if(rc)return rc;
         u64 from=(u64)model->slot[cache][full]*MOS_NATIVE_KV_CELL_BYTES;
         u64 to=(u64)model->slot[owner][full]*MOS_NATIVE_KV_CELL_BYTES;
-        for(u32 layer=0;layer<ARRAY_SIZE(model->forward.layers);layer++) {
+        for(u32 layer=0;layer<model->forward.layer_count;layer++) {
             const struct mos_native_layer *l=&model->forward.layers[layer];
             rc=source_copy_sync(model,l->k+from,l->k+to,tail*MOS_NATIVE_KV_CELL_BYTES);if(rc)break;
             rc=source_copy_sync(model,l->v+from,l->v+to,tail*MOS_NATIVE_KV_CELL_BYTES);if(rc)break;
@@ -1444,7 +1468,7 @@ static int source_unload(struct source_instance *model) {
         rc=source_request_drop(model,i);if(rc)return rc;
     }
     rc=source_training_release(model);if(rc)return rc;
-    struct source_object *objects[]={&model->image,&model->staging,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weights,&model->move_guard,&model->training_scratch,&model->training_readback,&model->training_tape,&model->training_gradient,&model->training_loss_workspace,&model->training_labels,&model->training_hidden_gradient,&model->training_norm_inputs,&model->training_norm_gradient,&model->training_down_gradient,&model->training_silu_gradient,&model->training_gate_up_gradient};
+    struct source_object *objects[]={&model->image,&model->staging,&model->layer_storage,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weights,&model->move_guard,&model->training_scratch,&model->training_readback,&model->training_tape,&model->training_gradient,&model->training_loss_workspace,&model->training_labels,&model->training_hidden_gradient,&model->training_norm_inputs,&model->training_norm_gradient,&model->training_down_gradient,&model->training_silu_gradient,&model->training_gate_up_gradient};
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_retire_object(objects[i]);if(rc)return rc;}
     for(unsigned i=0;i<model->input->training_derivative_count;i++) {
         rc=source_retire_object(&model->training_derivatives[i]);if(rc)return rc;

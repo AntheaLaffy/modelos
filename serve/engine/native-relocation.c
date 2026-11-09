@@ -114,7 +114,7 @@ static int source_compute_post(struct source_instance *model) {
                         rc=mos_native_training_norm_gradient(&norm,model,source_emit);
                         if(!rc && model->training_down_program) {
                             const struct mos_native_down_gradient down={model->training_norm_gradient.va,
-                                forward.layers[27].down_weight,model->training_down_gradient.va};
+                                forward.layers[forward.layer_count-1].down_weight,model->training_down_gradient.va};
                             rc=mos_native_training_down_gradient(&down,model,source_emit);
                             if(!rc && model->training_silu_program) {
                                 const struct mos_native_silu_gradient silu={model->training_down_gradient.va,
@@ -122,7 +122,7 @@ static int source_compute_post(struct source_instance *model) {
                                 rc=mos_native_training_silu_gradient(&silu,model,source_emit);
                                 if(!rc && model->training_gate_up_program) {
                                     const struct mos_native_gate_up_gradient gate_up={model->training_silu_gradient.va,
-                                        forward.layers[27].gate_up_weight,model->training_gate_up_gradient.va};
+                                        forward.layers[forward.layer_count-1].gate_up_weight,model->training_gate_up_gradient.va};
                                     rc=mos_native_training_gate_up_gradient(&gate_up,model,source_emit);
                                     for(unsigned i=0;!rc && i<model->input->training_derivative_count;i++)
                                         rc=source_training_program_post(model,&model->input->training_derivatives[i],i);
@@ -174,14 +174,14 @@ static int source_move_next(struct source_instance *model) {
         u32 tier=model->placement_queued?model->placement_target:(i?1U:model->wanted_tier);
         if(!o->allocated || o->tier==tier)continue;
         if(!o->mapped || !model->move_guard.mapped ||
-           !model->move_va || !o->bytes || o->bytes>2ULL<<30)return -EINVAL;
+           !model->move_va || !o->bytes || o->bytes>source_copy_alias_span(model))return -EINVAL;
         /* Mapping granule, not object size, selects the alias. Even a large
          * object can retain4KiB producer directories; mixing that alias with
          * previous2MiB leaves makes the next Move fail before publication. */
         int granule=mos_role_gpu_mapping_granule(o->map);
         if(granule<0)return granule;
         if(granule!=4096 && granule!=(2<<20))return -EINVAL;
-        u64 alias=model->move_va+(granule==4096?2ULL<<30:0),ticket;
+        u64 alias=model->move_va+(granule==4096?source_copy_alias_span(model):0),ticket;
         model->move_item=(struct mos_move_item){.group=&o->group,.key=0,.target=o->resident};
         struct mos_residency *target=&model->move_item.target;
         target->flags=tier?MOS_MEMORY_GPU:MOS_MEMORY_RAM;
@@ -213,13 +213,17 @@ static int source_move_poll(struct source_instance *model) {
         rc=mos_role_gpu_poll(model->move_ticket);if(rc!=1)return rc;
         u64 source,destination,bytes;
         rc=mos_role_gpu_move_copy(model->move_ticket,&source,&destination,&bytes);if(rc)return rc;
-        if(source!=o->va || destination!=model->move_alias || bytes!=o->bytes || bytes<4096 || bytes>~0U)return -EINVAL;
+        if(source!=o->va || destination!=model->move_alias || bytes!=o->bytes || bytes<4096)return -EINVAL;
         rc=source_reset_stream(model);if(rc)return rc;
         /* Copy independent boundary samples from the still-live old mapping,
          * then all bytes into the reserved destination on the same CAB5. */
         rc=source_move_emit(model,source,guard->va,4096);if(rc)return rc;
         rc=source_move_emit(model,source+bytes-4096,guard->va+4096,4096);if(rc)return rc;
-        rc=source_move_emit(model,source,destination,bytes);if(rc)return rc;
+        for(u64 offset=0;offset<bytes;) {
+            u32 count=min_t(u64,bytes-offset,1ULL<<30);
+            rc=source_move_emit(model,source+offset,destination+offset,count);if(rc)return rc;
+            offset+=count;
+        }
         rc=source_post(model);if(rc)return rc;
         model->move_stage=2;return 0;
     }

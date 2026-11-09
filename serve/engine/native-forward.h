@@ -12,7 +12,8 @@ struct mos_native_forward {
     u64 ids,positions,slots,lengths,indptr,indices,splits,uneven;
     u64 residual,hidden,qkv,attention,gate_up,activation,mid,lse;
     u64 partial,selected,logits,tokens,embedding,rope,final_norm,head,logits_f32,counters,counter_zero,qo;
-    struct mos_native_layer layers[28];
+    u32 layer_count,hidden_size,intermediate_size,query_heads,kv_heads,head_dim,vocab_size,reserved_geometry;
+    struct mos_native_layer *layers;
 };
 /* Fixed rank8/alpha16. Owner-held padded A[128,1024], B[width,128].
  * All operands remain leased through the final GPU fence; compiled rows=64.

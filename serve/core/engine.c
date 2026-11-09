@@ -61,11 +61,16 @@ int mos_engine_instance_create(struct engine_instance **out) {
     if(rc || tier || bytes<sizeof(struct engine_instance)) {
         int drop=mos_role_object_free(id);return drop?drop:rc?rc:-EINVAL;
     }
-    struct engine_instance *c=role_va(physical);memset(c,0,sizeof(*c));c->owner=id;c->image_key=1;
+    struct engine_instance *c=role_va(physical);memset(c,0,sizeof(*c));c->owner=id;c->image_key=MOS_NATIVE_CATALOG_KEY;
     if(!service_engine)service_engine=c;
     *out=c;return 0;
 }
 int mos_engine_image_post(u64 image,struct engine_instance **out) {
+ if(image==MOS_NATIVE_CATALOG_KEY) {
+  int rc=mos_engine_instance_create(out);if(rc)return rc;
+  rc=source_load(&(*out)->model,&source_default_image);
+  if(rc)(*out)->load_error=rc;return rc;
+ }
  if(image!=2||!role_has_gpu||!mos_strata_model_create||!mos_strata_image_post||!mos_offload_image_describe)return -ENODEV;
  int rc=mos_engine_instance_create(out);if(rc)return rc;
  struct engine_instance *c=*out;c->image_key=2;
@@ -74,7 +79,9 @@ int mos_engine_image_post(u64 image,struct engine_instance **out) {
  if(rc){c->load_error=rc;return rc;}c->load_phase=1;return 0;
 }
 int mos_engine_image_poll(struct engine_instance *c) {
- if(!c||c->image_key!=2)return -EINVAL;if(c->load_error)return c->load_error;int rc;
+ if(!c)return -EINVAL;if(c->load_error)return c->load_error;
+ if(c->image_key==MOS_NATIVE_CATALOG_KEY)return c->model.live?1:0;
+ if(c->image_key!=2)return -EINVAL;int rc;
  switch(c->load_phase) {
  case 1:
   rc=mos_strata_model_prepare_poll(c->flash);if(!rc)return 0;if(rc!=1)break;
