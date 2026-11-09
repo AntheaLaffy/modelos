@@ -88,6 +88,10 @@ pub unsafe extern "C" fn mos_role_sort_u32(items:*mut u32,count:u32,
 }
 /// Largest admitted physical extent available to an object. Serialized owner.
 #[no_mangle]
+pub unsafe extern "C" fn mos_role_memory_aligned_ram_bytes(alignment: u64) -> u64 {
+    memory().free_aligned_bytes(Tier::Ram,alignment).unwrap_or(0)
+}
+#[no_mangle]
 pub unsafe extern "C" fn mos_role_memory_largest_ram_bytes(alignment: u64) -> u64 {
     memory().largest_free_aligned(Tier::Ram,alignment).unwrap_or(0)
 }

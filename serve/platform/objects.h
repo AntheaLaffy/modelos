@@ -53,6 +53,8 @@ u64 mos_role_object_stats(u64 bytes[15]);
 int mos_role_sort_u32(u32 *items,u32 count,int (*compare)(u32,u32,const void *),const void *context);
 u64 mos_role_memory_free_bytes(void);
 u64 mos_role_memory_free_vram_bytes(void);
+/* Full allocation granules summed across disjoint physical RAM extents. */
+u64 mos_role_memory_aligned_ram_bytes(u64 alignment);
 u64 mos_role_memory_largest_ram_bytes(u64 alignment);
 u64 mos_role_memory_largest_vram_bytes(u64 alignment);
 #endif

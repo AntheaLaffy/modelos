@@ -180,10 +180,10 @@ impl<const R: usize> RangeAllocator<R> {
         self.live[self.live_count] = Range::EMPTY;
         Ok(())
     }
-    pub fn stats(&self) -> Stats { self.stats_aligned(1) }
+    pub fn stats(&self) -> Stats { self.stats_aligned(1).0 }
     /// Free extents usable by an allocation with this alignment. Other
     /// accounting remains physical bytes, including unusable prefix slack.
-    fn stats_aligned(&self, alignment: u64) -> Stats {
+    fn stats_aligned(&self, alignment: u64) -> (Stats,u64) {
         let align = |address: u64| address.checked_add(alignment - 1)
             .map(|n| n & !(alignment - 1)).unwrap_or(u64::MAX);
         let total_bytes = self.regions[..self.region_count]
@@ -192,6 +192,7 @@ impl<const R: usize> RangeAllocator<R> {
             .sum();
         let allocated_bytes: u64 = self.live[..self.live_count].iter().map(|r| r.bytes).sum();
         let mut largest_free = 0;
+        let mut aligned_free = 0;
         for region in &self.regions[..self.region_count] {
             let mut cursor = region.address;
             let end = region.address + region.bytes;
@@ -202,18 +203,22 @@ impl<const R: usize> RangeAllocator<R> {
                 if r.address + r.bytes <= cursor {
                     continue;
                 }
-                largest_free = largest_free.max(r.address.saturating_sub(align(cursor)));
+                let gap = r.address.saturating_sub(align(cursor));
+                largest_free = largest_free.max(gap);
+                aligned_free += gap & !(alignment-1);
                 cursor = cursor.max(r.address + r.bytes);
             }
-            largest_free = largest_free.max(end.saturating_sub(align(cursor)));
+            let gap = end.saturating_sub(align(cursor));
+            largest_free = largest_free.max(gap);
+            aligned_free += gap & !(alignment-1);
         }
-        Stats {
+        (Stats {
             total_bytes,
             allocated_bytes,
             free_bytes: total_bytes - allocated_bytes,
             largest_free,
             allocations: self.live_count,
-        }
+        },aligned_free)
     }
 }
 impl<const R: usize> Default for RangeAllocator<R> {
@@ -418,7 +423,13 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     }
     pub fn largest_free_aligned(&self, tier: Tier, alignment: u64) -> Result<u64> {
         if !alignment.is_power_of_two() {return Err(Error::Invalid);}
-        Ok(self.pools[tier as usize].stats_aligned(alignment).largest_free)
+        Ok(self.pools[tier as usize].stats_aligned(alignment).0.largest_free)
+    }
+    /// Sum of full aligned granules across every currently free extent.
+    /// Unlike largest_free_aligned this admits a bank split across objects.
+    pub fn free_aligned_bytes(&self, tier: Tier, alignment: u64) -> Result<u64> {
+        if !alignment.is_power_of_two() {return Err(Error::Invalid);}
+        Ok(self.pools[tier as usize].stats_aligned(alignment).1)
     }
     fn index(&self, id: ObjectId) -> Result<usize> {
         let at = id.slot as usize;
@@ -1025,6 +1036,22 @@ mod tests {
         assert_eq!(memory.largest_free_aligned(Tier::Ram,4096).unwrap(),0);
         memory.free(object).unwrap();
         assert_eq!(memory.largest_free_aligned(Tier::Ram,4096).unwrap(),capacity);
+    }
+
+    #[test]
+    fn bank_capacity_spans_disjoint_aligned_extents() {
+        let mut memory=ObjectMemory::<8,8>::new(9);
+        for address in [3,0x4003] {
+            memory.add_range(Tier::Ram,Range {address,bytes:10000}).unwrap();
+        }
+        assert_eq!(memory.largest_free_aligned(Tier::Ram,4096).unwrap(),5907);
+        assert_eq!(memory.free_aligned_bytes(Tier::Ram,4096).unwrap(),8192);
+        assert!(memory.allocate(Kind::Expert,Tier::Ram,8192,4096).is_err());
+        let a=memory.allocate(Kind::Expert,Tier::Ram,4096,4096).unwrap();
+        let b=memory.allocate(Kind::Expert,Tier::Ram,4096,4096).unwrap();
+        assert_eq!(memory.free_aligned_bytes(Tier::Ram,4096).unwrap(),0);
+        memory.free(a).unwrap();memory.free(b).unwrap();
+        assert_eq!(memory.free_aligned_bytes(Tier::Ram,4096).unwrap(),8192);
     }
 
 }

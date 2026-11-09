@@ -9,11 +9,12 @@ struct mos_expert_layer {
  const struct mos_source_object *tensors[3];
  mos_u32 experts,ram_slots;
 };
+struct mos_expert_backing {struct mos_object_id object;void *ram;mos_u64 bytes,gpu;};
 enum mos_expert_entry_state {MOS_EXPERT_ENTRY_EMPTY,MOS_EXPERT_ENTRY_PLANNED,MOS_EXPERT_ENTRY_REPLACING,MOS_EXPERT_ENTRY_OWNED,MOS_EXPERT_ENTRY_READY};
 struct mos_expert_entry {
  struct mos_object_id object;
  void *ram;
- mos_u64 bytes,age;
+ mos_u64 bytes,age,gpu;
  mos_u32 layer,expert,selected;
  enum mos_expert_entry_state state;
 };
@@ -29,8 +30,8 @@ struct mos_expert_set {
  struct mos_expert_entry *entries;
  struct mos_expert_input input;
  /* Optional group publication belongs to the same owner as this cache.
-  * ram_gpu_va is published only after the backing mapping fences. */
- struct mos_group *group;mos_u64 ram_gpu_va;
+  * Each backing's GPU alias has already fenced when it is bound. */
+ struct mos_group *group;
  mos_u64 loads,hits,source_bytes,allocated_bytes,clock,evictions;
  mos_u32 layer_count,capacity,slot,layer,count,cursor,active;
  enum mos_expert_set_state state;
@@ -40,8 +41,9 @@ int mos_expert_set_bind(struct mos_expert_set *,const struct mos_expert_layer *,
  struct mos_expert_entry *,mos_u32 capacity,mos_u32 scratch_slot);
 /* Bind caller-owned, fenced RAM backing. Layer quotas pack their actual
  * formats without a maximum-blob stride. Backing outlives clear and every
- * CPU borrow; the Model releases its one Object only after clear completes. */
-int mos_expert_set_backing(struct mos_expert_set *,struct mos_object_id,void *,mos_u64);
+ * CPU borrow; the Model releases these Objects only after clear completes.
+ * There is one backing per Image layer; quotas use each layer's format. */
+int mos_expert_set_backing(struct mos_expert_set *,const struct mos_expert_backing *,mos_u32);
 /* Owner snapshots the selected RAM expert IDs from the live route words.
  * Fully validates capacity before allocation. Empty selection is allowed.
  * Caller supplies the ready-word fence and retains its selected source view. */

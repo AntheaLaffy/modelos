@@ -34,7 +34,9 @@ struct joint_owner {
  struct joint_object arena,frame;
  /* One mapping contains the Model's typed Expert slots. Independent copies
   * outlive RAM-cache eviction; all mutations happen after the MODEL fence. */
- struct joint_object expert_pool,expert_stage,expert_ram;
+ struct joint_object expert_pool,expert_stage,expert_ram[ARRAY_SIZE(strata_image_formats)];
+ struct mos_expert_backing expert_backing[ARRAY_SIZE(strata_image_formats)];
+ u32 ram_cursor;
  u32 expert_keys[ARRAY_SIZE(strata_image_initial)],expert_targets[ARRAY_SIZE(strata_image_initial)];
  u32 expert_layers[ARRAY_SIZE(strata_image_initial)],expert_profile[ARRAY_SIZE(strata_image_initial)];
  u64 expert_offsets[ARRAY_SIZE(strata_image_initial)];
@@ -157,28 +159,45 @@ static int expert_ram_start(struct joint_owner *o) {
 #if defined(MOS_MODEL_DESCRIPTION)
  headroom[0]+=offload_image_description.context*sizeof(u32);
 #endif
- u64 alignment=2ULL<<20;
- u64 free=mos_role_memory_largest_ram_bytes(alignment),budget=free>headroom[0]?free-headroom[0]:0;
- budget&=~(alignment-1);
+ u64 alignment=2ULL<<20,free=mos_role_memory_aligned_ram_bytes(alignment);
+ u64 budget=free>headroom[0]?free-headroom[0]:0;
  o->instance.experts.group=&o->instance.tier.group;
  const struct mos_strata_tier_image *image=o->instance.binding.image;
  bool progress;
  do {
   progress=false;
   for(u32 l=0;l<image->layers;l++) {
-   u64 bytes=o->layers[l].format->blob_bytes;
-   if(o->layers[l].ram_slots+o->gpu_layer_slots[l]<image->experts&&bytes<=budget) {
-    o->layers[l].ram_slots++;o->expert_ram.bytes+=bytes;budget-=bytes;progress=true;
+   u64 n=o->layers[l].format->blob_bytes,slots=o->layers[l].ram_slots;
+   u64 bytes=ALIGN((slots+1)*n,alignment)-ALIGN(slots*n,alignment);
+   if(slots+o->gpu_layer_slots[l]<image->experts&&bytes<=budget) {
+    o->layers[l].ram_slots++;budget-=bytes;progress=true;
    }
   }
  }while(progress);
- if(!o->expert_ram.bytes)return mos_expert_set_backing(&o->instance.experts,(struct mos_object_id){0},NULL,0);
- o->expert_ram.bytes=ALIGN(o->expert_ram.bytes,alignment);
- rc=mos_role_ram_alloc(2,o->expert_ram.bytes,alignment,&o->expert_ram.id);if(rc)return rc;
- o->expert_ram.cpu=mos_owner_ram_address(o->expert_ram.id,o->expert_ram.bytes);if(!o->expert_ram.cpu)return -EINVAL;
- rc=mos_expert_set_backing(&o->instance.experts,o->expert_ram.id,o->expert_ram.cpu,o->expert_ram.bytes);if(rc)return rc;
- rc=mos_role_gpu_va_acquire(o->expert_ram.bytes,alignment,&o->expert_ram.lease,&o->expert_ram.va);if(rc)return rc;
- return mos_role_gpu_map(o->expert_ram.id,o->expert_ram.va,&o->expert_ram.map);
+ return 0;
+}
+/* Bind each typed layer bank independently. Large free regions contribute
+ * together; no single physical extent has to hold the entire RAM tier. */
+static int expert_ram_poll(struct joint_owner *o) {
+ if(o->ram_cursor==ARRAY_SIZE(o->expert_ram)) {
+  int rc=mos_expert_set_backing(&o->instance.experts,o->expert_backing,ARRAY_SIZE(o->expert_backing));
+  return rc?rc:1;
+ }
+ u32 layer=o->ram_cursor;
+ struct joint_object *pool=o->expert_ram+layer;
+ u64 bytes=(u64)o->layers[layer].ram_slots*o->layers[layer].format->blob_bytes;
+ if(!bytes){o->ram_cursor++;return 0;}
+ int rc;
+ if(!pool->bytes) {
+  pool->bytes=ALIGN(bytes,2ULL<<20);
+  rc=mos_role_ram_alloc(2,pool->bytes,2ULL<<20,&pool->id);if(rc)return rc;
+  pool->cpu=mos_owner_ram_address(pool->id,pool->bytes);if(!pool->cpu)return -EINVAL;
+  rc=mos_role_gpu_va_acquire(pool->bytes,2ULL<<20,&pool->lease,&pool->va);if(rc)return rc;
+  return mos_role_gpu_map(pool->id,pool->va,&pool->map);
+ }
+ rc=mos_role_gpu_poll(pool->map);if(rc!=1)return rc;
+ o->expert_backing[layer]=(struct mos_expert_backing){pool->id,pool->cpu,pool->bytes,pool->va};
+ o->ram_cursor++;return 0;
 }
 static u64 expert_copy_push(struct joint_owner *o,u32 slot,u32 direction) {
  return o->expert_stage.va+2*o->expert_stride+((u64)slot*3+direction)*expert_copy_stride();
@@ -256,7 +275,7 @@ static int expert_placement_poll(struct joint_owner *o) {
    o->placement_items[1]=(struct mos_move_item){.group=group,.key=old-1,.target=o->residency[old-1]};
    target=&o->placement_items[1].target;target->flags=MOS_MEMORY_RAM|MOS_MEMORY_DISK;target->slot=-1;target->gpu_va=0;
    target->cpu=(u64)(unsigned long)o->entries[candidate].ram;target->ram_allocation=old-1;target->ram_offset=0;
-   target->ram_gpu_va=o->expert_ram.va+(u64)((u8 *)o->entries[candidate].ram-(u8 *)o->expert_ram.cpu);
+   target->ram_gpu_va=o->entries[candidate].gpu;
    count++;
   }
   rc=mos_move_begin(&o->placement_move,o->placement_items,count);if(rc)return rc;
@@ -305,9 +324,8 @@ static int expert_placement_poll(struct joint_owner *o) {
 }
 /* Unmap/MMU retirement is polled before releasing either object's backing. */
 static int expert_pool_retire(struct joint_owner *o) {
- struct joint_object *objects[]={&o->expert_pool,&o->expert_stage,&o->expert_ram};
- for(u32 n=0;n<ARRAY_SIZE(objects);n++) {
-  struct joint_object *object=objects[n];if(!object->bytes)continue;
+ for(u32 n=0;n<2+ARRAY_SIZE(o->expert_ram);n++) {
+  struct joint_object *object=n==0?&o->expert_pool:n==1?&o->expert_stage:o->expert_ram+n-2;if(!object->bytes)continue;
   if(object->map) {
    if(!o->placement_phase){int rc=mos_role_gpu_unmap(object->map);
     if(rc==-EBUSY||rc==-EAGAIN)return 0;if(rc)return rc;o->placement_phase=1;return 0;}
@@ -625,17 +643,16 @@ static int joint_bind_poll(struct joint_owner *o) {
 #endif
  case 11:
   JOINT_CHECK(expert_pool_start(o));
-  if(!o->expert_slots){JOINT_CHECK(expert_ram_start(o));o->load_phase=o->expert_ram.map?21:18;return 0;}
+  if(!o->expert_slots){JOINT_CHECK(expert_ram_start(o));o->load_phase=21;return 0;}
   o->load_phase=12;return 0;
  case 12:
   rc=mos_role_gpu_poll(o->expert_pool.map);if(rc!=1){if(rc<0)goto failed;return 0;}
   JOINT_CHECK(expert_stage_start(o));o->load_phase=13;return 0;
  case 13:
   rc=mos_role_gpu_poll(o->expert_stage.map);if(rc!=1){if(rc<0)goto failed;return 0;}
-  JOINT_CHECK(expert_ram_start(o));o->load_phase=o->expert_ram.map?21:14;return 0;
+  JOINT_CHECK(expert_ram_start(o));o->load_phase=21;return 0;
  case 21:
-  rc=mos_role_gpu_poll(o->expert_ram.map);if(rc!=1){if(rc<0)goto failed;return 0;}
-  o->instance.experts.ram_gpu_va=o->expert_ram.va;
+  rc=expert_ram_poll(o);if(rc!=1){if(rc<0)goto failed;return 0;}
   o->load_phase=o->expert_slots?14:18;return 0;
  case 14: {
   if(o->warm_cursor==o->expert_slots){o->load_phase=18;return 0;}
@@ -872,7 +889,8 @@ FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  out[0]+=o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes;
 #endif
  out[0]+=joint_device.headers.bytes+joint_device.samplers.bytes;
- out[0]+=o->expert_stage.bytes+o->expert_ram.bytes;
+ out[0]+=o->expert_stage.bytes;
+ for(u32 l=0;l<ARRAY_SIZE(o->expert_ram);l++)out[0]+=o->expert_ram[l].bytes;
  out[1]=joint_device.local.bytes+joint_device.valid.bytes+o->expert_pool.bytes;out[2]=0;
 #if defined(MOS_MODEL_DESCRIPTION)
  out[2]+=offload_image_description.context*sizeof(mos_u32);

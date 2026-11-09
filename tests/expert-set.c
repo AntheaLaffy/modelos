@@ -66,8 +66,10 @@ int main(void)
  unsigned char aram[192],bram[48],cram[48];
  struct mos_object_id aid={123,1,1},bid={123,2,1},cid={123,3,1};
  assert(!mos_expert_set_bind(&a,alayers,2,ae,4,7));assert(!mos_expert_set_bind(&b,&blayer,1,be,1,7));
- assert(!mos_expert_set_backing(&a,aid,aram,sizeof(aram)));
- assert(!mos_expert_set_backing(&b,bid,bram,sizeof(bram)));
+ struct mos_expert_backing ab[2]={{aid,aram,96,0x200000},{{123,9,1},aram+96,96,0x600000}};
+ struct mos_expert_backing bb={bid,bram,sizeof(bram),0};
+ assert(!mos_expert_set_backing(&a,ab,2));
+ assert(!mos_expert_set_backing(&b,&bb,1));
  int ids[3]={1,0,1},one=0;assert(!mos_expert_set_post(&a,0,ids,3));ids[0]=99;
  assert(!mos_expert_set_post(&b,0,&one,1));
  for(unsigned n=0;n<160&&(a.state!=MOS_EXPERT_SET_READY||b.state!=MOS_EXPERT_SET_READY);n++){
@@ -81,6 +83,7 @@ int main(void)
  assert(!mos_expert_set_get(&a,0,0,&ap,&bytes,&object)&&bytes==48&&object.slot==aid.slot);expected(ap,0,0);
  assert(!mos_expert_set_get(&b,0,0,&bp,&bytes,&object)&&bytes==48&&object.slot==bid.slot);expected(bp,1,0);
  assert(ap!=bp&&mos_expert_set_clear(&a)==-16);
+ assert(ae[0].gpu==0x200000&&ae[2].gpu==0x600000&&ae[2].object.slot==9);
  assert(!mos_expert_set_put(&a)&&!mos_expert_set_put(&b));
  int selected[96];for(unsigned n=0;n<96;n++)selected[n]=n%2;
  unsigned before=reads;selected[95]=2;
@@ -102,7 +105,7 @@ int main(void)
  /* Clear releases logical views only. The Model's one backing Object remains
   * owned until its own fenced retirement, including failed disk restores. */
  struct mos_expert_set c={0};struct mos_expert_entry ce[1]={0};struct mos_expert_layer clayer=images[0];clayer.ram_slots=1;
- assert(!mos_expert_set_bind(&c,&clayer,1,ce,1,7));assert(!mos_expert_set_backing(&c,cid,cram,sizeof(cram)));
+ assert(!mos_expert_set_bind(&c,&clayer,1,ce,1,7));struct mos_expert_backing cb={cid,cram,sizeof(cram),0};assert(!mos_expert_set_backing(&c,&cb,1));
  assert(!mos_expert_set_post(&c,0,&one,1));disk_error=1;
  for(unsigned n=0;n<12&&c.state!=MOS_EXPERT_SET_FAILED;n++)mos_expert_set_poll(&c);
  assert(c.state==MOS_EXPERT_SET_FAILED&&!c.active&&c.allocated_bytes==48&&mos_expert_set_acquire(&c)==-16);
@@ -111,7 +114,7 @@ int main(void)
  struct mos_source_object wt[3];struct mos_expert_layer wl={.format=&format,.experts=1024,.ram_slots=1024};
  for(unsigned r=0;r<3;r++){wt[r]=tensors[0][r];wt[r].shape[2]=1024;wt[r].bytes=16*1024;wt[r].logical=r*16*1024;wl.tensors[r]=wt+r;}
  static struct mos_expert_entry we[1024];static unsigned char wr[1024*48];struct mos_expert_set w={0};
- assert(!mos_expert_set_bind(&w,&wl,1,we,1024,7));assert(!mos_expert_set_backing(&w,(struct mos_object_id){123,4,1},wr,sizeof(wr)));
+ assert(!mos_expert_set_bind(&w,&wl,1,we,1024,7));struct mos_expert_backing wb={{123,4,1},wr,sizeof(wr),0};assert(!mos_expert_set_backing(&w,&wb,1));
  int far[2]={511,1023};assert(!mos_expert_set_post(&w,0,far,2));ready(&w);assert(!mos_expert_set_acquire(&w));
  for(unsigned n=0;n<2;n++){
   assert(!mos_expert_set_get(&w,0,far[n],&ap,&bytes,&object)&&object.slot==4);
@@ -122,7 +125,7 @@ int main(void)
  /* A GPU-only layer needs no RAM views, and still joins empty CPU borrows. */
  struct mos_expert_layer gl=images[0];gl.ram_slots=0;struct mos_expert_entry ge[2]={0};struct mos_expert_set g={0};
  assert(!mos_expert_set_bind(&g,&gl,1,ge,2,7));
- assert(!mos_expert_set_backing(&g,(struct mos_object_id){0},0,0));
+ struct mos_expert_backing gb={0};assert(!mos_expert_set_backing(&g,&gb,1));
  assert(!g.capacity&&!mos_expert_set_post(&g,0,0,0));assert(mos_expert_set_poll(&g)==1);
  assert(!mos_expert_set_acquire(&g)&&!mos_expert_set_put(&g)&&mos_expert_set_clear(&g)==1);
  /* The device alias describes only fenced, loaded cache contents.
@@ -132,8 +135,9 @@ int main(void)
  struct mos_residency members[2]={{.flags=MOS_MEMORY_DISK,.slot=-1},{.flags=MOS_MEMORY_DISK,.slot=-1}};
  struct mos_group group;assert(!mos_group_bind(&group,&shape,members,sizeof(members),0));
  assert(!mos_expert_set_bind(&placed,&clayer,1,pe,1,7));
- assert(!mos_expert_set_backing(&placed,cid,pram,sizeof(pram)));
- placed.group=&group;placed.ram_gpu_va=0x200000;
+ struct mos_expert_backing pb={cid,pram,sizeof(pram),0x200000};
+ assert(!mos_expert_set_backing(&placed,&pb,1));
+ placed.group=&group;
  int zero=0;assert(!mos_expert_set_post(&placed,0,&zero,1));ready(&placed);
  struct mos_selection location;assert(!mos_group_acquire(&group,0,&location));
  assert(location.variant==MOS_SELECT_PCIE&&location.gpu==0x200000&&location.cpu==(uintptr_t)pram);

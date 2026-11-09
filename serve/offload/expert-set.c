@@ -35,7 +35,7 @@ static void expert_set_publish(struct mos_expert_set *s,struct mos_expert_entry 
  struct mos_residency *r=expert_set_member(s,e);if(!r)return;
  r->cpu=(mos_u64)(unsigned long)e->ram;r->bytes=e->bytes;
  r->ram_allocation=(mos_u64)e->layer*s->layers[e->layer].experts+e->expert;r->ram_offset=0;
- r->ram_gpu_va=s->ram_gpu_va?s->ram_gpu_va+(mos_u64)((unsigned char *)e->ram-(unsigned char *)s->entries[0].ram):0;
+ r->ram_gpu_va=e->gpu;
  r->epoch++;__atomic_thread_fence(__ATOMIC_RELEASE);r->flags|=MOS_MEMORY_RAM;
 }
 EXPERT_SET_API int mos_expert_set_bind(struct mos_expert_set *s,const struct mos_expert_layer *layers,
@@ -52,16 +52,26 @@ EXPERT_SET_API int mos_expert_set_bind(struct mos_expert_set *s,const struct mos
  }
  *s=(struct mos_expert_set){.layers=layers,.layer_count=count,.entries=entries,.capacity=capacity,.slot=slot};return 0;
 }
-EXPERT_SET_API int mos_expert_set_backing(struct mos_expert_set *s,struct mos_object_id object,void *ram,mos_u64 bytes)
+EXPERT_SET_API int mos_expert_set_backing(struct mos_expert_set *s,const struct mos_expert_backing *banks,mos_u32 count)
 {
- if(!s||(!ram&&bytes)||s->borrowed||s->state!=MOS_EXPERT_SET_IDLE)return -22;
- mos_u64 at=0;mos_u32 count=0;
- for(mos_u32 l=0;l<s->layer_count;l++)for(mos_u32 k=0;k<s->layers[l].ram_slots;k++) {
-  mos_u64 n=s->layers[l].format->blob_bytes;
-  if(count==s->capacity||at>bytes||n>bytes-at)return -28;
-  s->entries[count++]=(struct mos_expert_entry){.object=object,.ram=(unsigned char *)ram+at,.bytes=n,.layer=l};at+=n;
+ if(!s||!banks||count!=s->layer_count||s->borrowed||s->state!=MOS_EXPERT_SET_IDLE)return -22;
+ mos_u64 views=0,bytes=0;
+ for(mos_u32 l=0;l<count;l++) {
+  const struct mos_expert_backing *b=banks+l;
+  mos_u64 n=s->layers[l].format->blob_bytes,slots=s->layers[l].ram_slots;
+  if((slots&&n>~(mos_u64)0/slots)||n*slots>b->bytes||
+     (!b->ram&&b->bytes)||b->bytes>~0UL-(unsigned long)b->ram||
+     (b->gpu&&b->bytes>~(mos_u64)0-b->gpu)||b->bytes>~(mos_u64)0-bytes)return -22;
+  views+=slots;bytes+=b->bytes;
  }
- s->capacity=count;s->allocated_bytes=bytes;return 0;
+ if(views>s->capacity)return -28;
+ mos_u32 at=0;
+ for(mos_u32 l=0;l<count;l++)for(mos_u32 k=0;k<s->layers[l].ram_slots;k++) {
+  const struct mos_expert_backing *b=banks+l;mos_u64 n=s->layers[l].format->blob_bytes;
+  s->entries[at++]=(struct mos_expert_entry){.object=b->object,.ram=(unsigned char *)b->ram+n*k,
+   .gpu=b->gpu?b->gpu+n*k:0,.bytes=n,.layer=l};
+ }
+ s->capacity=at;s->allocated_bytes=bytes;return 0;
 }
 EXPERT_SET_API int mos_expert_set_post(struct mos_expert_set *s,mos_u32 layer,const int *ids,mos_u32 count)
 {
