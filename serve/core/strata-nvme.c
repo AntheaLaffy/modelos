@@ -105,7 +105,7 @@ static int role_nvme_post(u64 cookie,u64 source,void *destination,unsigned bytes
 {
  if(!role_ram_contains(role_pa(destination),bytes))return -22;
  struct mos_nvme_queue *q=&nvme.q[1];
- if(nvme.active>=q->depth-1)return -16;
+ if(nvme.active+1U>=q->depth)return -16;
  unsigned slot=0;while(slot<q->depth&&nvme.reads[slot].active)slot++;
  if(slot==q->depth)return -16;
  u64 start=source+nvme.offset*512;
@@ -187,7 +187,8 @@ static int nv_partition(struct mos_strata_disk *d)
  for(unsigned i=0;i<count;i++){
   const u8 *e=nvme.bounce+i*128;
   if(!memcmp(e,type,16)){
-   if(found)return -22;found=true;start=nv_u64(e+32);end=nv_u64(e+40);
+   if(found)return -22;
+   found=true;start=nv_u64(e+32);end=nv_u64(e+40);
    if(start<first||end>last||start>end)return -22;
   }
  }
