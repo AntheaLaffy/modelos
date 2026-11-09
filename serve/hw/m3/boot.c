@@ -409,7 +409,53 @@ int m3_gpu_flush(void) {
     readl(bar + 0x700000);
     return 0;
 }
-int m3_gpu_invalidate_post(u64 root, u32 tier, u64 *fence) {
+/* Blackwell VF MMU ring1, C369 entries; no RM or interrupt dependency. */
+int m3_gpu_fault_buffer_bind(struct m3_fault_buffer *ring,u64 physical,u64 bytes) {
+    if(!gpu_ready || !bar)return -ENODEV;
+    if(!ring || !bytes || (physical&4095) || (bytes&31) || bytes/32>0xfffff ||
+        physical>>52 || !mos_role_memory_contains(physical,bytes))return -EINVAL;
+    /* Disable before changing address/geometry. Freshly handed-off channels
+     * are fenced by the owner; no outstanding GPU fault writer may remain. */
+    u32 size=readl(bar+0xb83030);
+    writel(size&~BIT(31),bar+0xb83030);readl(bar+0xb83030);
+    memset(__va(physical),0,bytes);clflush_cache_range(__va(physical),bytes);
+    writel(physical>>32,bar+0xb83024);
+    writel((u32)physical|5,bar+0xb83020); /* physical SYS_COH */
+    u32 get=readl(bar+0xb8302c)&0xfffff;
+    if(get>=bytes/32)return -EOVERFLOW;
+    writel(get,bar+0xb83028);
+    writel(get|BIT(30)|BIT(31),bar+0xb83028); /* clear corrupt/overflow */
+    writel((u32)(bytes/32)|BIT(31),bar+0xb83030);
+    readl(bar+0xb83030);
+    *ring=(struct m3_fault_buffer){physical,bytes/32,get};return 0;
+}
+int m3_gpu_fault_buffer_poll(struct m3_fault_buffer *ring,struct m3_gpu_fault *fault) {
+    if(!gpu_ready || !bar)return -ENODEV;
+    if(!ring || !fault || !ring->entries || ring->get>=ring->entries)return -EINVAL;
+    u32 put=readl(bar+0xb8302c);
+    if(put&(BIT(30)|BIT(31)))return -EOVERFLOW;
+    u32 *entry=__va(ring->physical+(u64)ring->get*32);
+    u32 info=READ_ONCE(entry[7]);
+    /* VALID is the device's release; PUT can lag or lead the entry write. */
+    if(!(info&BIT(31)))return 0;
+    rmb();
+    *fault=(struct m3_gpu_fault){
+        .address=((u64)READ_ONCE(entry[3])<<32)|(READ_ONCE(entry[2])&~4095U),
+        .instance=((u64)READ_ONCE(entry[1])<<32)|(READ_ONCE(entry[0])&~4095U),
+        .timestamp=((u64)READ_ONCE(entry[5])<<32)|READ_ONCE(entry[4]),
+        .info=info,.engine=READ_ONCE(entry[6])};
+    WRITE_ONCE(entry[7],info&~BIT(31));wmb();
+    ring->get=(ring->get+1)%ring->entries;
+    writel(ring->get,bar+0xb83028);
+    return 1;
+}
+int m3_gpu_fault_buffer_disable(struct m3_fault_buffer *ring) {
+    if(!gpu_ready || !bar)return -ENODEV;
+    if(!ring || !ring->entries)return -EINVAL;
+    writel(readl(bar+0xb83030)&~BIT(31),bar+0xb83030);
+    readl(bar+0xb83030);ring->entries=0;return 0;
+}
+static int invalidate_post(u64 root,u32 tier,u32 replay,u64 *fence) {
     if (!gpu_ready || !fence || root & 4095 || root >> 52 || tier > 1)
         return -EINVAL;
     if (readl(bar + 0xb830b0) & BIT(31))
@@ -420,9 +466,15 @@ int m3_gpu_invalidate_post(u64 root, u32 tier, u64 *fence) {
     writel((u32)(root >> 12) << 4 | (tier ? 0 : 2), bar + 0xb830a0);
     writel(root >> 40, bar + 0xb830a4);
     /* ALL_VA,SYS_MEMBAR,global ACK,all caches/all TLBs,TRIGGER. */
-    writel(0x800000c1, bar + 0xb830b0);
+    writel(0x800000c1 | (replay<<3), bar + 0xb830b0);
     *fence = ++next_mmu_fence;
     return 0;
+}
+int m3_gpu_invalidate_post(u64 root,u32 tier,u64 *fence) {
+    return invalidate_post(root,tier,0,fence);
+}
+int m3_gpu_replay_post(u64 root,u32 tier,u64 *fence) {
+    return invalidate_post(root,tier,2,fence);
 }
 int m3_gpu_invalidate_poll(u64 fence) {
     if (!gpu_ready || !fence || fence > next_mmu_fence)
