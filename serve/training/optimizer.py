@@ -129,6 +129,95 @@ def native_snapshot(mode, reference, output):
     return path
 
 
+def mutate_moments(gradient, first, second, denominator, settings, step):
+    import torch
+    values=pointwise_moments(torch.stack((gradient,gradient,first,second)),settings,step)
+    first.copy_(values[0]);second.copy_(values[1]);denominator.copy_(values[2])
+    return denominator
+
+
+def mutate_parameter(parameter, first, denominator, settings, step):
+    import torch
+    value=pointwise_update(torch.stack((parameter,first,first,denominator)),settings,step)
+    parameter.copy_(value[0])
+    return parameter
+
+
+def tensor_span(tensor):
+    if not tensor.numel():return 0,0
+    distances=[(size-1)*stride*tensor.element_size() for size,stride in zip(tensor.shape,tensor.stride())]
+    return sum(min(0,d) for d in distances),sum(max(0,d) for d in distances)+tensor.element_size()
+
+
+def export_mutations(reference, mode, output):
+    """Compile direct persistent-Tensor updates on the Image's padded layout."""
+    import os
+    import torch
+    from safetensors import safe_open
+    from torch._inductor import codecache,config as compiler_config
+    from serve.eval.result import source_identity,save
+    from serve.training.reference import versions,write
+    output=Path(output);output.mkdir()
+    os.link(mode['snapshot'],output/'input.safetensors')
+    os.link(mode['native_layout'],output/'parameter-layout.json')
+    layout=json.loads(Path(mode['native_layout']).read_text())
+    settings=reference['settings']['optimizer'];compiled={};kernels={};names={};cases=[]
+    torch.set_num_threads(4)
+    def store(path,value):
+        with path.open('wb') as stream:
+            for part in value.detach().reshape(-1).split(1<<19):
+                stream.write(part.cpu().contiguous().view(torch.uint16).numpy().tobytes())
+    with compiler_config.patch(emulate_precision_casts=True,compile_threads=1,use_static_cuda_launcher=False,use_fast_triton_launcher=False), safe_open(mode['snapshot'],framework='pt',device='cpu') as snapshot,torch.no_grad():
+        for parameter_index,row in enumerate(layout['parameters']):
+            prefix=row['name'];shape=tuple(row['shape']);padded=tuple(row['padded_shape'])
+            def thin(value):return value[:shape[0],:shape[1]]
+            def full(value):
+                result=torch.zeros(padded,dtype=torch.bfloat16,device='cuda')
+                thin(result).copy_(value.cuda());return result
+            state={name:full(snapshot.get_tensor(prefix+suffix)) for name,suffix in [
+                ('parameter','.before'),('gradient','.gradient'),('first','.optimizer_before.exp_avg'),('second','.optimizer_before.exp_avg_sq')]}
+            state['denominator']=torch.zeros_like(state['parameter'])
+            step=snapshot.get_tensor(prefix+'.optimizer_after.step').item()
+            expected={name:full(snapshot.get_tensor(prefix+suffix)) for name,suffix in [
+                ('parameter','.after'),('first','.optimizer_after.exp_avg'),('second','.optimizer_after.exp_avg_sq')]}
+            denominator=thin(expected['second']).sqrt()/((1-settings['betas'][1]**step)**0.5)
+            expected['denominator']=full(denominator+settings['eps'])
+            for stage,active,written,function in [
+                ('moments',['gradient','first','second','denominator'],['first','second','denominator'],mutate_moments),
+                ('update',['parameter','first','denominator'],['parameter'],mutate_parameter)]:
+                key=(stage,shape,padded,step)
+                if key not in compiled:
+                    compiled[key]=torch.compile(lambda *args,function=function,step=step:function(*args,settings,step),fullgraph=True,dynamic=False)
+                    names[key]=stage+'_'+str(sum(name.startswith(stage+'_') for name in kernels))
+                artifact=names[key];call=compiled[key]
+                previous=set(codecache.PyCodeCache.modules)
+                saved={name:state[name].clone() for name in active} if artifact not in kernels else None
+                call(*(thin(state[name]) for name in active));torch.cuda.synchronize()
+                if artifact not in kernels:
+                    kernels[artifact]=extract(codecache,call,tuple(thin(saved[name]) for name in active),output,artifact,previous,
+                        elements=shape[0]*shape[1],input_views=saved)
+                    kernels[artifact]['written_buffers']=written
+                    kernels[artifact]['buffer_views']={name:dict(shape=list(padded),bytes=value.numel()*value.element_size()) for name,value in saved.items()}
+                index=len(cases);checks={}
+                for name in written:
+                    actual=state[name].cpu();target=expected[name].cpu();checks[name]=comparison(actual,target)
+                    store(output/('native-adam-'+str(index)+'-'+name+'-cuda.bf16'),actual)
+                    store(output/('native-adam-'+str(index)+'-'+name+'-reference.bf16'),target)
+                cases.append(dict(index=index,parameter_index=parameter_index,parameter=prefix,stage=stage,kernel=artifact,
+                    step=step,shape=list(shape),padded_shape=list(padded),written_buffers=written,comparison=checks))
+                save(output/'native-adam-cases.json',dict(cases=cases))
+    manifest=dict(format='modelos-adamw-mutation-v1',producer_commit=source_identity()['commit'],reference_producer_commit=mode['producer_commit'],
+        reference_snapshot=str(output/'input.safetensors'),parameter_layout=str(output/'parameter-layout.json'),parameters=layout['parameters'],
+        settings=settings,packages=versions(),expected_packages=reference.get('packages'),kernels=kernels,cases=cases,tolerance=TOLERANCE,
+        boundary='Compiler-authored in-place parameter/moment/denominator programs on the native padded Tensor layout. Inputs and stock expected updates come from the completed actual-native-gradient AdamW snapshot. No native optimizer transition or loss curve yet.')
+    write(output/'native-adam.json',manifest)
+    checks=[check for case in cases for check in case['comparison'].values()]
+    done=dict(pass_=True,comparison_pass=all(check['pass_'] for check in checks),cases=len(cases),kernel_count=len(kernels),
+        exact_buffers=sum(check['exact'] for check in checks),buffers=len(checks),max_absolute=max(check['max_absolute'] for check in checks),
+        artifacts={path.name:None for path in output.iterdir() if path.is_file()},boundary=manifest['boundary'])
+    write(output/'done.json',done);return done
+
+
 def run(config, output):
     from serve.training.reference import verify, versions, write
 
@@ -137,6 +226,8 @@ def run(config, output):
     producer = source_identity()["commit"]
     reference = verify(config)
     mode = validate_config(config)
+    if mode.get("native_layout"):
+        return export_mutations(reference,mode,output)
     import torch
     from safetensors import safe_open
     from torch._inductor import codecache
@@ -322,10 +413,8 @@ def extract(
                 offset = arg.data_ptr() - tensor.data_ptr()
                 if (
                     arg.dtype == torch.bfloat16
-                    and 0 <= offset
-                    and offset + arg.numel() * arg.element_size()
-                    <= tensor.numel() * tensor.element_size()
-                    and arg.is_contiguous()
+                    and offset + tensor_span(arg)[0] >= tensor_span(tensor)[0]
+                    and offset + tensor_span(arg)[1] <= tensor_span(tensor)[1]
                 ):
                     descriptor = dict(buffer=name, add=guard + offset, bytes=8)
                     break

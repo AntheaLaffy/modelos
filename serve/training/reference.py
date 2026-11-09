@@ -123,6 +123,9 @@ def freeze(config, storage):
             snapshot = storage / "training-step.safetensors"
             os.link(mode["snapshot"], snapshot)
             frozen[component] = dict(snapshot=str(snapshot), producer_commit=mode["producer_commit"])
+            if mode.get("native_layout"):
+                layout=storage/"training-parameter-layout.json";os.link(mode["native_layout"],layout)
+                frozen[component]["native_layout"]=str(layout)
     if "loss_backward" in config:
         from serve.training.loss_backward import validate_config
         mode = validate_config(config)
