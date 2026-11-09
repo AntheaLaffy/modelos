@@ -1582,3 +1582,47 @@ all raw measurements, including earlier failed attempts.
 - Long/prefix integration first GPU attempt: build0/host0/GPU1, HTTP readiness failure,0of20functional Requests executed; raw /workspaces/perfaudit/long-prefix-feature-r1-end.json and job guest/eval-boot.log. Retry same functional path after native Image Move fix; output budget now constrained by remaining8192context instead of128software cap, required for177of256frozen azure-conv Requests(max594outputs).
 
 - Second long/prefix functional attempt: build0/host0/GPU1,0of21Requests executed before readiness failure; raw /workspaces/perfaudit/long-prefix-feature-r2-end.json. Retry with subsequent shared-port join fix0b97272d. Replay adapter no longer requires absent reference vectors or a full-trace warmup; unavailable comparisons report null, cadence/dispatch remain observations.
+
+- Long/prefix GPU functional r3: build0, focused host0(two methods), GPU0;21/21Requests,3154output tokens complete. Prefix3hits,18publishes,3072input tokens skipped. Independent comparison unavailable21/21, mismatch null. One functional guest, not a campaign; native long/restored-prefix route, no atomicB16 or speedup claim. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3.
+
+- Long/prefix functional long-feature-single: 2048/128, TTFT452.162508ms, TPOT2.606835283464567ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional long-feature-concurrent-0: 2048/128, TTFT90.349963ms, TPOT5.866834842519685ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional long-feature-concurrent-1: 2048/128, TTFT22.315356ms, TPOT6.3661512677165355ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional long-feature-concurrent-2: 2048/128, TTFT90.353817ms, TPOT5.866888173228346ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional long-feature-concurrent-3: 2048/128, TTFT90.342975ms, TPOT5.866893755905512ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional long-feature-concurrent-4: 2048/128, TTFT90.355765ms, TPOT5.866982968503938ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional long-feature-concurrent-5: 2048/128, TTFT158.765997ms, TPOT5.360866905511811ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional long-feature-concurrent-6: 2048/128, TTFT158.767536ms, TPOT5.360882307086614ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional long-feature-concurrent-7: 2048/128, TTFT158.773321ms, TPOT5.360901716535433ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional long-feature-concurrent-8: 2048/128, TTFT158.769444ms, TPOT5.360964062992126ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional long-feature-concurrent-9: 2048/128, TTFT222.727556ms, TPOT4.886225606299213ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional long-feature-concurrent-10: 2048/128, TTFT222.725329ms, TPOT4.886226409448819ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional long-feature-concurrent-11: 2048/128, TTFT222.729565ms, TPOT4.886301803149607ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional long-feature-concurrent-12: 2048/128, TTFT222.732532ms, TPOT4.886264196850394ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional long-feature-concurrent-13: 2048/128, TTFT346.575884ms, TPOT3.928810133858268ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional long-feature-concurrent-14: 2048/128, TTFT346.575462ms, TPOT3.92879174015748ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional long-feature-concurrent-15: 2048/128, TTFT346.579042ms, TPOT3.928873755905512ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional context8192-feature: 8064/128, TTFT326.386404ms, TPOT6.105327897637795ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional output594-feature: 2048/594, TTFT15.157445ms, TPOT2.795022119730185ms, 594outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional prefix1024-suffix-0: 1033/128, TTFT7.340665ms, TPOT2.3060149921259843ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
+
+- Long/prefix functional prefix1024-suffix-1: 1031/128, TTFT7.674466ms, TPOT2.3097608897637794ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
