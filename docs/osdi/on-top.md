@@ -183,3 +183,14 @@ compiled execution is exact. Raw data:
 Native all-layer execution, persistent optimizer updates and the eight-loss
 curve remain pending. The layer collector now supports disjoint fenced
 physical extents instead of dropping otherwise completed layer results.
+
+Native full-backbone execution now completes28 layer Gradients,40370176
+bytes, matching the retained compiled CUDA output byte for byte. The native
+upstream Gradient also matches; compute, readback and MMU retirement are
+observed. Eager differences remain exactly the reported12.2268% from the
+CUDA export, with no nonfinite values. Source:
+`/workspaces/modelos/jobs/uefi-training-native-backbone-gpu-r6/modelos/training-backbone-gradient.json`.
+The next stock AdamW update consumes these actual native Gradients, with
+logical parameter extents and padding read from the Image/state metadata.
+It supplies a reference for native parameter/moment updates; it does not
+substitute a host update for native training.

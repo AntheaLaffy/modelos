@@ -110,9 +110,19 @@ def freeze(config, storage):
             continue
         from serve.training.optimizer import validate_config
         mode = validate_config(dict(config, optimizer=config[component]))
-        snapshot = storage / "training-step.safetensors"
-        os.link(mode["snapshot"], snapshot)
-        frozen[component] = dict(snapshot=str(snapshot), producer_commit=mode["producer_commit"])
+        if mode.get("native_gradient"):
+            source=mode["native_gradient"];directory=storage/"training-native-gradient";directory.mkdir()
+            native={}
+            for name,file in [("state","state.json"),("backbone","backbone.json"),("receipt","receipt.json"),("gradient","gradient.bf16")]:
+                target_path=directory/file;os.link(source[name],target_path);native[name]=str(target_path)
+            state=json.loads(Path(source["state"]).read_text())
+            for key in ["payload","optimizer_payload"]:
+                file=state[key]["file"];os.link(Path(source["state"]).parent/file,directory/file)
+            frozen[component]=dict(native_gradient=native,producer_commit=mode["producer_commit"])
+        else:
+            snapshot = storage / "training-step.safetensors"
+            os.link(mode["snapshot"], snapshot)
+            frozen[component] = dict(snapshot=str(snapshot), producer_commit=mode["producer_commit"])
     if "loss_backward" in config:
         from serve.training.loss_backward import validate_config
         mode = validate_config(config)

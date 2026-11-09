@@ -482,7 +482,8 @@ def run(job):
                     from serve.eval.perf import execute
 
                     r["measurements"] = execute(job, inputs)
-                elif not (inputs.get("strata_baseline") or inputs.get("lifecycle")):
+                elif not (inputs.get("strata_baseline") or inputs.get("lifecycle") or
+                          (inputs.get("training_reference") and not inputs["training_reference"].get("after_modelos"))):
                     # Configured baseline measurements are independent of the
                     # ModelOS functional suites; those run as their own jobs.
                     sides = (

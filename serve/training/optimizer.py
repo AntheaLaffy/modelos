@@ -65,6 +65,70 @@ def comparison(actual, expected):
     return result
 
 
+def native_snapshot(mode, reference, output):
+    """Use the retained native Gradients in one unmodified stock AdamW step."""
+    import math
+    import torch
+    from safetensors.torch import save_file
+    from serve.training.reference import write
+
+    source=mode['native_gradient']
+    state_path=Path(source['state']);state=json.loads(state_path.read_text())
+    backbone=json.loads(Path(source['backbone']).read_text())
+    receipt=json.loads(Path(source['receipt']).read_text())
+    layout={row['name']:row for row in backbone['output_layout']}
+    layers={row['layer']:row for row in backbone['layers']}
+    layer_offsets={};cursor=0
+    for row in receipt['extents']:
+        layer_offsets[row['layer']]=cursor;cursor+=row['bytes']
+    def read(path, offset, shape):
+        path=Path(path);count=math.prod(shape);size=count*2
+        capacity=path.stat().st_size
+        if offset<0 or offset%2 or offset>capacity or size>capacity-offset:
+            raise ValueError('Training tensor exceeds source extent: '+str(path))
+        mapped=torch.from_file(str(path),shared=False,size=offset//2+count,dtype=torch.bfloat16)
+        return mapped[offset//2:].reshape(shape)
+    parameters=[];before={};bindings=[]
+    settings=reference['settings']['optimizer']
+    for row in state['parameters']:
+        name=row['name'];shape=row['shape'];padded=row['padded_shape']
+        def logical(path, offset):
+            return read(path,offset,padded)[:shape[0],:shape[1]].contiguous().cuda()
+        weight=logical(state_path.parent/state['payload']['file'],row['offset'])
+        parameter=torch.nn.Parameter(weight);parameters.append(parameter)
+        operand=next(name for name,binding in layers[row['layer']]['operands'].items()
+            if binding[0]=='MOS_TRAINING_PARAMETER' and binding[1]==row['offset'])
+        gradient_offset=layer_offsets[row['layer']]+layout[operand]['offset']
+        parameter.grad=logical(source['gradient'],gradient_offset)
+        moments=[logical(state_path.parent/state['optimizer_payload']['file'],row['moments'][kind]['offset'])
+                 for kind in ['first','second']]
+        step=state.get('optimizer_step_observations',{}).get(name,state['step'])
+        step_device=parameter.device if settings.get('capturable') or settings.get('fused') else 'cpu'
+        before[name+'.before']=parameter.detach().cpu().clone()
+        before[name+'.gradient']=parameter.grad.cpu().clone()
+        before[name+'.optimizer_before.step']=torch.tensor(float(step))
+        before[name+'.optimizer_before.exp_avg']=moments[0].cpu().clone()
+        before[name+'.optimizer_before.exp_avg_sq']=moments[1].cpu().clone()
+        bindings.append(dict(name=name,parameter=parameter,moments=moments,step=torch.tensor(float(step),device=step_device),
+                             gradient_offset=gradient_offset,shape=shape))
+    optimizer=torch.optim.AdamW(parameters,**settings)
+    for row in bindings:
+        optimizer.state[row['parameter']].update(step=row['step'],exp_avg=row['moments'][0],exp_avg_sq=row['moments'][1])
+    optimizer.step();torch.cuda.synchronize()
+    for row in bindings:
+        name=row['name'];parameter=row['parameter'];after=optimizer.state[parameter]
+        before[name+'.after']=parameter.detach().cpu().clone()
+        for key in ['step','exp_avg','exp_avg_sq']:
+            before[name+'.optimizer_after.'+key]=after[key].cpu().clone()
+    path=output/'native-step.safetensors';save_file(before,str(path))
+    write(output/'native-step.json',dict(source=source,parameters=len(bindings),
+        elements=sum(math.prod(row['shape']) for row in bindings),
+        bindings=[{key:value for key,value in row.items() if key in ['name','gradient_offset','shape']} for row in bindings],
+        input_completed=receipt.get('completed'),
+        boundary='One original torch.optim.AdamW CUDA update on actual native all-layer Gradients and retained native initializer weights/moments; stock result for the next native comparison, not a native parameter transition or loss curve'))
+    return path
+
+
 def run(config, output):
     from serve.training.reference import verify, versions, write
 
@@ -81,6 +145,8 @@ def run(config, output):
     output = Path(output)
     output.mkdir()
     settings = reference["settings"]["optimizer"]
+    if mode.get("native_gradient"):
+        mode=dict(mode,snapshot=str(native_snapshot(mode,reference,output)))
     cases = []
     torch.set_num_threads(4)
     compiled_stages = {}
