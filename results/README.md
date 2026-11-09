@@ -1896,3 +1896,27 @@ all raw measurements, including earlier failed attempts.
 - Semantic compose debug probe after3: 379984ns/Step;127rows,100builds/sample, no owner/QMD/GPU; raw /workspaces/perfaudit/compose-step-after-r1-samples.json.
 
 - Semantic compose debug probe after4: 297270ns/Step;127rows,100builds/sample, no owner/QMD/GPU; raw /workspaces/perfaudit/compose-step-after-r1-samples.json.
+
+- 2026-11-09 local-arena-chain-native192 complete: 5064 -> 5116; one30s native192 before/after, full raw `/workspaces/modelos/jobs/perfaudit-local-chain-native192-20261109-r1`.
+- 2026-11-09 local-arena-chain-native192 failed_or_short: 806 -> 754; one30s native192 before/after, full raw `/workspaces/modelos/jobs/perfaudit-local-chain-native192-20261109-r1`.
+- 2026-11-09 local-arena-chain-native192 complete_output_tokens: 648192 -> 654848; one30s native192 before/after, full raw `/workspaces/modelos/jobs/perfaudit-local-chain-native192-20261109-r1`.
+- 2026-11-09 local-arena-chain-native192 ttft_p50_ms: 7.850287 -> 7.740658; one30s native192 before/after, full raw `/workspaces/modelos/jobs/perfaudit-local-chain-native192-20261109-r1`.
+- 2026-11-09 local-arena-chain-native192 ttft_p99_ms: None -> None; one30s native192 before/after, full raw `/workspaces/modelos/jobs/perfaudit-local-chain-native192-20261109-r1`.
+- 2026-11-09 local-arena-chain-native192 tpot_p50_ms: 5.578037236220472 -> 5.523396346456693; one30s native192 before/after, full raw `/workspaces/modelos/jobs/perfaudit-local-chain-native192-20261109-r1`.
+- 2026-11-09 local-arena-chain-native192 tpot_p99_ms: 5.846418031496063 -> 5.774494251968504; one30s native192 before/after, full raw `/workspaces/modelos/jobs/perfaudit-local-chain-native192-20261109-r1`.
+- 2026-11-09 local-arena-chain-native192 guest_host_cpu_seconds_per_1000_output_tokens: 0.0498154867693523 -> 0.049385506254886635; one30s native192 before/after, full raw `/workspaces/modelos/jobs/perfaudit-local-chain-native192-20261109-r1`.
+- 2026-11-09 local-arena-chain-native192 mismatch_rate_complete: 0.6492890995260664 -> 0.6528537920250196; one30s native192 before/after, full raw `/workspaces/modelos/jobs/perfaudit-local-chain-native192-20261109-r1`.
+- 2026-11-09 local-arena-chain-native192 acquires: 269023 -> 88924; overlapping elapsed counters, device includes copies/fences.
+- 2026-11-09 local-arena-chain-native192 steps: 8855 -> 8941; overlapping elapsed counters, device includes copies/fences.
+- 2026-11-09 local-arena-chain-native192 device_ns: 28921838752 -> 28724786048; overlapping elapsed counters, device includes copies/fences.
+- 2026-11-09 local-arena-chain-native192 prefill_device_ns: 8561024864 -> 8168685600; overlapping elapsed counters, device includes copies/fences.
+- 2026-11-09 local-arena-chain-native192 decode_device_ns: 20360813888 -> 20556100448; overlapping elapsed counters, device includes copies/fences.
+- 2026-11-09 local-arena-chain-native192 compose_ns: 1241132940 -> 1454964198; overlapping elapsed counters, device includes copies/fences.
+- 2026-11-09 local-arena-chain-native192 emit_ns: 983279144 -> 889012362; overlapping elapsed counters, device includes copies/fences.
+- 2026-11-09 local-arena-chain-native192 goodput:168.8 ->170.53333333333333req/s; 87.1550255537% completion/SLO fraction, not192capacity.
+- 2026-11-09 SGLang guest busy_poll50us+idle=poll64/1B1 sample0: 5.7964869774878025ms,1/1complete,mismatch0; raw `/workspaces/modelos/jobs/perfaudit-sglang-poll-20261109-r1/done.json`.
+- 2026-11-09 SGLang guest busy_poll50us+idle=poll64/1B1 sample1: 6.3126590102910995ms,1/1complete,mismatch0; raw `/workspaces/modelos/jobs/perfaudit-sglang-poll-20261109-r1/done.json`.
+- 2026-11-09 SGLang guest busy_poll50us+idle=poll64/1B1 sample2: 6.277546985074878ms,1/1complete,mismatch0; raw `/workspaces/modelos/jobs/perfaudit-sglang-poll-20261109-r1/done.json`.
+- 2026-11-09 SGLang guest busy_poll50us+idle=poll64/1B1 sample3: 6.37091399403289ms,1/1complete,mismatch0; raw `/workspaces/modelos/jobs/perfaudit-sglang-poll-20261109-r1/done.json`.
+- 2026-11-09 SGLang guest busy_poll50us+idle=poll64/1B1 sample4: 6.213330023456365ms,1/1complete,mismatch0; raw `/workspaces/modelos/jobs/perfaudit-sglang-poll-20261109-r1/done.json`.
+- 2026-11-09 SGLang polling64/1B1 median:6.277546985074878ms [5.7964869774878025,6.37091399403289], historical5.660750030ms; no observed benefit.
