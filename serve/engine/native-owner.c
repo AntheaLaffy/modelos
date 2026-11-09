@@ -1001,10 +1001,14 @@ static int source_training_release(struct source_instance *model) {
     }
     return 0;
 }
+static int source_activation_error(const char *phase,unsigned line,int rc) {
+    pr_err("MODEL_ACTIVATION_ERROR phase=%s line=%u status=%d\n",phase,line,rc);
+    return rc;
+}
 static int source_load(struct source_instance *model,const struct source_image *input) {
     int training=source_lora_programs(input);if(training<0)return training;
     int loss=source_loss_programs(input);if(loss<0)return loss;
-    int rc=source_bind_image(model,input);if(rc)return rc;
+    int rc=source_bind_image(model,input);if(rc)return source_activation_error("source_load",__LINE__,rc);
     if(model->live)return 0;
     model->training_programs=training;model->training_loss_programs=loss;
     for(unsigned i=0;loss && i<input->program_count;i++) {
@@ -1014,8 +1018,8 @@ static int source_load(struct source_instance *model,const struct source_image *
         if(!strcmp(input->programs[i].role,"silu_gradient"))model->training_silu_program=true;
         if(!strcmp(input->programs[i].role,"gate_up_gradient"))model->training_gate_up_program=true;
     }
-    rc=source_image_acquire(model);if(rc)return rc;
-    rc=m3_gpu_placement(&model->placement);if(rc)return rc;
+    rc=source_image_acquire(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    rc=m3_gpu_placement(&model->placement);if(rc)return source_activation_error("source_load",__LINE__,rc);
     if(model->placement.version!=M3_OWNER_PLACEMENT_VERSION ||
        model->placement.va&((1ULL<<32)-1) || model->placement.va_bytes<=8ULL<<30 ||
        model->placement.va>=1ULL<<40)return -EINVAL;
@@ -1023,17 +1027,17 @@ static int source_load(struct source_instance *model,const struct source_image *
     if(model->placement.va_bytes<12ULL<<30 || model->placement.va_bytes&((2ULL<<20)-1) ||
        model->placement.va_bytes>(1ULL<<40)-model->placement.va)return -EINVAL;
     size_t staging_bytes;
-    rc=source_reserve_addresses(model,&staging_bytes);if(rc)return rc;
-    rc=source_take_channel(model);if(rc)return rc;
-    rc=source_alloc(model,&model->frame_input,0,4,(u64)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096);if(rc)return rc;
-    rc=source_alloc(model,&model->frames,1,4,(u64)source_stream_frames(model)*SOURCE_FRAME_BYTES);if(rc)return rc;
-    rc=source_alloc(model,&model->staging,0,4,staging_bytes);if(rc)return rc;
+    rc=source_reserve_addresses(model,&staging_bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    rc=source_take_channel(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    rc=source_alloc(model,&model->frame_input,0,4,(u64)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    rc=source_alloc(model,&model->frames,1,4,(u64)source_stream_frames(model)*SOURCE_FRAME_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    rc=source_alloc(model,&model->staging,0,4,staging_bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
     const struct mos_native_program_source *fault=NULL;
     for(unsigned i=0;i<model->input->program_count;i++)if(!strcmp(model->input->programs[i].role,"assertfail"))fault=&model->input->programs[i];
     if(!fault || !fault->function_only)return -EINVAL;
-    rc=source_program_load(model,SOURCE_FAULT_ROLE,fault,0);if(rc)return rc;
+    rc=source_program_load(model,SOURCE_FAULT_ROLE,fault,0);if(rc)return source_activation_error("source_load",__LINE__,rc);
     size_t offset;const u8 *elf=role_va(model->image.physical+fault->offset);
-    rc=mos_native_function_offset(elf,fault->bytes,(const u8 *)"__assertfail",12,&offset);if(rc)return rc;
+    rc=mos_native_function_offset(elf,fault->bytes,(const u8 *)"__assertfail",12,&offset);if(rc)return source_activation_error("source_load",__LINE__,rc);
     u64 fault_va=model->program[SOURCE_FAULT_ROLE].object.va+offset;
     unsigned role_count=0;
     for(unsigned i=0;i<SOURCE_PROGRAM_ROLES;i++) {
@@ -1055,36 +1059,36 @@ static int source_load(struct source_instance *model,const struct source_image *
     }
     /* No program or frame points at staging after the final copy release.
      * Retire its mapping through the MMU fence before returning its RAM. */
-    rc=source_retire_object(&model->staging);if(rc)return rc;
+    rc=source_retire_object(&model->staging);if(rc)return source_activation_error("source_load",__LINE__,rc);
     const struct mos_native_model_header *header=role_va(model->image.physical);
     u64 weight_bytes=header->programs_offset-header->weights_offset;
     if(weight_bytes>~0U)return -EINVAL;
     /* Stage immutable weights in owned RAM during activation. The first
      * serving Step promotes this object through the existing copy/MMU Move
      * fences, then every shape retains it on the already-admitted GPU tier. */
-    rc=source_alloc(model,&model->weights,0,0,weight_bytes);if(rc)return rc;
-    rc=source_alloc(model,&model->metadata,0,0,(u64)SOURCE_ROWS*(SOURCE_SEQUENCE*8+128)+65536);if(rc)return rc;
-    rc=source_alloc(model,&model->move_guard,0,0,5*4096);if(rc)return rc;
+    rc=source_alloc(model,&model->weights,0,0,weight_bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    rc=source_alloc(model,&model->metadata,0,0,(u64)SOURCE_ROWS*(SOURCE_SEQUENCE*8+128)+65536);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    rc=source_alloc(model,&model->move_guard,0,0,5*4096);if(rc)return source_activation_error("source_load",__LINE__,rc);
     /* Reuse this retired temporary VA for the live KV/scratch below. The PTE
      * writer retains empty private tables; monotonically burning new VAs can
      * otherwise consume its bounded directory despite little live storage. */
     u64 temporary=ALIGN(model->next_va,2ULL<<20);
-    rc=source_map(model,&model->image,temporary);if(rc)return rc;
+    rc=source_map(model,&model->image,temporary);if(rc)return source_activation_error("source_load",__LINE__,rc);
     pr_info("M6_NATIVE_MODEL_UPLOAD bytes=%llu source=%llx destination=%llx owned_bytes=%llu\n",weight_bytes,temporary+header->weights_offset,model->weights.va,model->weights.bytes);
-    rc=source_copy_sync(model,temporary+header->weights_offset,model->weights.va,weight_bytes);if(rc)return rc;
-    rc=mos_role_gpu_unmap(model->image.map);if(rc)return rc;
-    rc=source_wait_map(model->image.map);if(rc)return rc;model->image.mapped=false;
+    rc=source_copy_sync(model,temporary+header->weights_offset,model->weights.va,weight_bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    rc=mos_role_gpu_unmap(model->image.map);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    rc=source_wait_map(model->image.map);if(rc)return source_activation_error("source_load",__LINE__,rc);model->image.mapped=false;
     model->next_va=temporary;
     pr_info("M6_NATIVE_MODEL_UPLOAD_PASS bytes=%llu release=%u\n",weight_bytes,*source_signal(model));
     if(!source_uses_captured_kv(model)) {
-        rc=source_alloc(model,&model->kv,1,1,(u64)28*2*SOURCE_KV_SLOTS*2048);if(rc)return rc;
+        rc=source_alloc(model,&model->kv,1,1,(u64)28*2*SOURCE_KV_SLOTS*2048);if(rc)return source_activation_error("source_load",__LINE__,rc);
     }
-    rc=source_alloc(model,&model->scratch,1,0,512ULL<<20);if(rc)return rc;
+    rc=source_alloc(model,&model->scratch,1,0,512ULL<<20);if(rc)return source_activation_error("source_load",__LINE__,rc);
     /* Upstream extend attention spills32B/lane. Reserve a complete arena for
      * 512 TPC slots * 2 SM * 64 warps * 32 lanes, before accepting any launch.
      * This is a safe capacity ceiling, not a physical SM/topology claim. */
     model->next_va=ALIGN(model->next_va,1ULL<<17);
-    rc=source_alloc(model,&model->local,1,0,64ULL<<20);if(rc)return rc;
+    rc=source_alloc(model,&model->local,1,0,64ULL<<20);if(rc)return source_activation_error("source_load",__LINE__,rc);
     model->local_storage=(struct mos_native_local){model->local.va,model->local.bytes,32,512};
     struct mos_native_forward *f=&model->forward;
     f->kv_slots=source_kv_slots(model);f->max_sequences=8192;f->metadata_shared=16;
@@ -1102,7 +1106,7 @@ static int source_load(struct source_instance *model,const struct source_image *
         SOURCE_WEIGHT(output_weight,"self_attn.o_proj.weight");SOURCE_WEIGHT(post_norm,"post_attention_layernorm.weight");
         SOURCE_WEIGHT(gate_up_weight,"mlp.gate_up_proj.weight");SOURCE_WEIGHT(down_weight,"mlp.down_proj.weight");
 #undef SOURCE_WEIGHT
-        rc=source_kv_layer(model,i,&l->k,&l->v);if(rc)return rc;
+        rc=source_kv_layer(model,i,&l->k,&l->v);if(rc)return source_activation_error("source_load",__LINE__,rc);
     }
     u64 cursor=0;
 #define SOURCE_BUFFER(field,bytes) do {f->field=source_scratch(model,&cursor,bytes);if(!f->field)return -ENOSPC;} while(0)
@@ -1128,11 +1132,11 @@ static int source_load(struct source_instance *model,const struct source_image *
     SOURCE_META(indices,(u64)SOURCE_ROWS*SOURCE_SEQUENCE*8);SOURCE_META(splits,SOURCE_ROWS*4);
     SOURCE_META(uneven,4096);SOURCE_META(tokens,64*8);SOURCE_META(counter_zero,64*4);SOURCE_META(qo,65*8);
 #undef SOURCE_META
-    rc=source_training_bind(model);if(rc)return rc;
-    rc=source_drop_channel(model);if(rc)return rc;
+    rc=source_training_bind(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    rc=source_drop_channel(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
     /* Programs and tensors now have their own backing. The temporary input
      * mapping and every upload have fenced; no CPU/ELF user remains. */
-    rc=source_image_drop(model);if(rc)return rc;
+    rc=source_image_drop(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
     model->used[0]=true;model->live=true;
     pr_info("M5_NATIVE_IMAGE_BOUND bytes=%llu tensors=%u programs=%u device_cores=%u attention_maximum=%u\n",
         input->bytes,input->tensor_count,input->program_count,input->device_cores,input->attention_maximum);
