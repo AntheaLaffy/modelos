@@ -1944,3 +1944,120 @@ all raw measurements, including earlier failed attempts.
 - 2026-11-09 adjacent DMA native192 effective goodput170.5333333333->170.9req/s (+0.215%);87.34241908%complete/SLO fraction, not192capacity; candidate dropped.
 
 - 2026-11-09 short-component r1: build0,GPU1,0of5requested component samples; wrong capability dispatch then missingopen_config. All unintended capability data retained under `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r1`; no short-latency result.
+
+- 2026-11-09 native64/1B1 profiled sample0 client_latency_ms: 2.524016017559916; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample1 client_latency_ms: 2.5211169850081205; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample2 client_latency_ms: 2.5475610163994133; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample3 client_latency_ms: 2.5086560053750873; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample4 client_latency_ms: 2.873104007449001; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample0 client_client_ttft_s_ms: 2.478857000824064; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample1 client_client_ttft_s_ms: 2.485934004653245; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample2 client_client_ttft_s_ms: 2.5080740451812744; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample3 client_client_ttft_s_ms: 2.471425978001207; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample4 client_client_ttft_s_ms: 2.8305239975452423; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample0 client_client_stream_tail_s_ms: 0.045159016735851765; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample1 client_client_stream_tail_s_ms: 0.035182980354875326; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample2 client_client_stream_tail_s_ms: 0.03948697121813893; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample3 client_client_stream_tail_s_ms: 0.03723002737388015; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample4 client_client_stream_tail_s_ms: 0.042580009903758764; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample0 engine_device_ns_ms: 1.861152; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample1 engine_device_ns_ms: 1.86096; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample2 engine_device_ns_ms: 1.85472; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample3 engine_device_ns_ms: 1.852032; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample4 engine_device_ns_ms: 1.85248; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample0 engine_compose_ns_ms: 0.193697; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample1 engine_compose_ns_ms: 0.191043; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample2 engine_compose_ns_ms: 0.196512; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample3 engine_compose_ns_ms: 0.19048; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample4 engine_compose_ns_ms: 0.19469; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample0 engine_emit_ns_ms: 0.12037; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample1 engine_emit_ns_ms: 0.117949; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample2 engine_emit_ns_ms: 0.11728; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample3 engine_emit_ns_ms: 0.117818; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample4 engine_emit_ns_ms: 0.119337; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample0 engine_submit_ns_ms: 0.003765; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample1 engine_submit_ns_ms: 0.003411; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample2 engine_submit_ns_ms: 0.003439; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample3 engine_submit_ns_ms: 0.003378; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample4 engine_submit_ns_ms: 0.003406; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample0 engine_metadata_ns_ms: 0.003788; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample1 engine_metadata_ns_ms: 0.001659; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample2 engine_metadata_ns_ms: 0.001949; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample3 engine_metadata_ns_ms: 0.001681; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample4 engine_metadata_ns_ms: 0.003172; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample0 engine_poll_ns_ms: 0.110466; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample1 engine_poll_ns_ms: 0.114644; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample2 engine_poll_ns_ms: 0.10817; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample3 engine_poll_ns_ms: 0.106062; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample4 engine_poll_ns_ms: 0.105497; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample0 owner_ns_core_post_ms: 0.854286; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample1 owner_ns_core_post_ms: 0.851075; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample2 owner_ns_core_post_ms: 0.866049; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample3 owner_ns_core_post_ms: 0.849424; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample4 owner_ns_core_post_ms: 0.867713; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample0 owner_ns_core_poll_ms: 0.223957; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample1 owner_ns_core_poll_ms: 0.228018; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample2 owner_ns_core_poll_ms: 0.22463; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample3 owner_ns_core_poll_ms: 0.218935; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample4 owner_ns_core_poll_ms: 0.219705; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample0 owner_ns_network_poll_ms: 0.254324; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample1 owner_ns_network_poll_ms: 0.262776; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample2 owner_ns_network_poll_ms: 0.272497; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample3 owner_ns_network_poll_ms: 0.253503; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample4 owner_ns_network_poll_ms: 0.279131; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample0 owner_ns_receive_ms: 0.44156; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample1 owner_ns_receive_ms: 0.44735; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample2 owner_ns_receive_ms: 0.454149; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample3 owner_ns_receive_ms: 0.43972; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample4 owner_ns_receive_ms: 0.458445; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample0 owner_ns_send_ms: 0.150656; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample1 owner_ns_send_ms: 0.154931; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample2 owner_ns_send_ms: 0.155339; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample3 owner_ns_send_ms: 0.154182; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample4 owner_ns_send_ms: 0.154717; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample0 text_handoff_dispatch_ns_ms: 0.016332; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample1 text_handoff_dispatch_ns_ms: 0.013781; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample2 text_handoff_dispatch_ns_ms: 0.012214; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample3 text_handoff_dispatch_ns_ms: 0.011308; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample4 text_handoff_dispatch_ns_ms: 0.013442; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample0 text_handoff_service_ns_ms: 0.073066; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample1 text_handoff_service_ns_ms: 0.106088; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample2 text_handoff_service_ns_ms: 0.11696; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample3 text_handoff_service_ns_ms: 0.088698; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample4 text_handoff_service_ns_ms: 0.114645; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample0 text_handoff_return_ns_ms: 0.001372; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample1 text_handoff_return_ns_ms: 0.000455; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample2 text_handoff_return_ns_ms: 0.001348; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample3 text_handoff_return_ns_ms: 0.00059; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample4 text_handoff_return_ns_ms: 0.000886; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample0 text_handoff_role_change_ns_ms: 0.016241; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample1 text_handoff_role_change_ns_ms: 0.013735; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample2 text_handoff_role_change_ns_ms: 0.012085; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample3 text_handoff_role_change_ns_ms: 0.011062; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample4 text_handoff_role_change_ns_ms: 0.0133; full raw `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r2/client-done.json`, elapsed intervals overlap.
+- 2026-11-09 native64/1B1 profiled sample0 kernels: 285; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample0 dma_bytes: 1810724; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample0 acquires: 11; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample0 move_ns: 0; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample0 move_bytes: 0; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample1 kernels: 285; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample1 dma_bytes: 1810724; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample1 acquires: 11; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample1 move_ns: 0; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample1 move_bytes: 0; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample2 kernels: 285; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample2 dma_bytes: 1810724; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample2 acquires: 11; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample2 move_ns: 0; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample2 move_bytes: 0; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample3 kernels: 285; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample3 dma_bytes: 1810724; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample3 acquires: 11; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample3 move_ns: 0; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample3 move_bytes: 0; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample4 kernels: 285; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample4 dma_bytes: 1810724; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample4 acquires: 11; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample4 move_ns: 0; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native64/1B1 profiled sample4 move_bytes: 0; one prefillStep,1/1complete,mismatch0.
+- 2026-11-09 native Step logging evidence:9290lines/1003999characters in retained local-chain native192 guest log; same-shape short profile6lines/636characters. No logging cost assigned until pair.

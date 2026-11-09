@@ -154,9 +154,6 @@ static int source_compute_post(struct source_instance *model) {
     rc=source_upload_frames(model);if(rc){model->ops=0;return rc;}
     if(begin)model->times[MOS_PROFILE_COMPOSE_NS]+=role_now_ns()-begin;
     rc=source_post(model);
-    if(!rc && !reused)pr_info("M6_NATIVE_STEP_POST phase=%u rows=%u requests=%u kernels=%u ops=%u words=%u release=%u compiled_reuse=%u\n",
-        model->forward.phase,model->forward.rows,model->count,
-        model->frames_used,model->ops,model->words,model->release,reused?1U:0U);
     return rc;
 }
 static int source_move_next(struct source_instance *model) {
