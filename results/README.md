@@ -1572,3 +1572,5 @@ all raw measurements, including earlier failed attempts.
 - Idle5s captured repeat4: TTFT21.005905ms, complete392.282766ms, observed idle5.000066933s;1stream/128output tokens complete, mismatch0.000000%; retained engine/shared host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-idle5-block-kv-20261109-r1/client-done.json.
 
 - Native causal-index metadata requested extent537985024→9502720bytes (504MiB reduction), sizing128Request histories instead of8192prefill-row histories. No measured latency/peak-memory gain claimed; production metadata binding is now covered by the host fixture.
+
+- Request-index metadata build94 and focused native/shared owner contract PASS; requested9502720bytes, previous537985024bytes. Raw /workspaces/perfaudit/request-index-r1-end.json. Remaining native-owner logits/training/output vocabulary extents use Image descriptor; specialized kernels unchanged.

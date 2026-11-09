@@ -993,7 +993,7 @@ static int source_training_bind(struct source_instance *model) {
             rc=source_alloc(model,&model->training_gradient,1,3,MOS_TRAINING_LOGITS_BYTES);if(rc)return rc;
             rc=source_alloc(model,&model->training_loss_workspace,1,0,8192);if(rc)return rc;
             rc=source_alloc(model,&model->training_labels,0,0,4096);if(rc)return rc;
-            for(unsigned i=0;i<64;i++)if(in->training_forward_labels[i]>=151936)return -EINVAL;
+            for(unsigned i=0;i<64;i++)if(in->training_forward_labels[i]>=MOS_NATIVE_VOCAB)return -EINVAL;
             memcpy(role_va(model->training_labels.physical),in->training_forward_labels,64*sizeof(u64));
         }
         if(model->training_head_program) {
@@ -1154,7 +1154,7 @@ static int source_load(struct source_instance *model,const struct source_image *
      * attention and does not allocate decode partials per new token. */
     SOURCE_BUFFER(mid,(u64)SOURCE_REQUESTS*16*8*128*4);SOURCE_BUFFER(lse,(u64)SOURCE_REQUESTS*16*8*4);
     SOURCE_BUFFER(partial,(u64)SOURCE_ROWS*1024*8*2);SOURCE_BUFFER(selected,SOURCE_REQUESTS*2048);
-    SOURCE_BUFFER(logits,SOURCE_REQUESTS*151936*2);SOURCE_BUFFER(logits_f32,SOURCE_REQUESTS*151936*4);SOURCE_BUFFER(counters,4096);
+    SOURCE_BUFFER(logits,SOURCE_REQUESTS*MOS_NATIVE_VOCAB*2);SOURCE_BUFFER(logits_f32,SOURCE_REQUESTS*MOS_NATIVE_VOCAB*4);SOURCE_BUFFER(counters,4096);
     model->attention_metadata=source_scratch(model,&cursor,SOURCE_ATTN_BYTES);if(!model->attention_metadata)return -ENOSPC;
     pr_info("M6_NATIVE_MODEL_CAPACITY rows=%u scratch_used=%llu scratch_owned=%llu kv_owned=%llu local_owned=%llu\n",
         SOURCE_ROWS,cursor,model->scratch.bytes,model->kv.bytes,model->local.bytes);
@@ -1350,7 +1350,7 @@ static int source_poll(struct source_instance *model,u32 *out) {
     }
     int rc=source_poll_stream(model);if(rc!=1)return rc;
     u64 *tokens=source_meta_cpu(model,model->forward.tokens);
-    for(unsigned i=0;i<model->count;i++)if(tokens[i]>=151936)return -EIO;
+    for(unsigned i=0;i<model->count;i++)if(tokens[i]>=MOS_NATIVE_VOCAB)return -EIO;
     for(unsigned i=0;i<model->count;i++) {
         out[i]=tokens[i];unsigned owner=model->work[i].handle.slot;model->positions[owner]=model->ends[i];
     }
