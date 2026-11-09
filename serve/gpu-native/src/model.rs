@@ -147,6 +147,18 @@ pub struct Lora {
 /// backward. Per layer: x[64,1024], zq[64,128], zv[64,128], all BF16.
 /// It is a current-round operand, never part of an immutable launch graph.
 #[repr(C)]
+#[derive(Clone,Copy,Default)]
+pub struct SavedActivation { pub offset:u64, pub bytes:u64 }
+#[repr(C)]
+#[derive(Clone,Copy,Default)]
+pub struct LayerTape {
+    pub layer_bytes:u64,
+    pub input_hidden:SavedActivation, pub input_residual:SavedActivation,
+    pub post_hidden:SavedActivation, pub post_residual:SavedActivation,
+    pub gate_up:SavedActivation, pub rotated_qkv:SavedActivation, pub attention:SavedActivation,
+}
+#[repr(C)]
+#[derive(Clone,Copy)]
 pub struct LoraTape {
     pub address: u64,
     pub bytes: u64,
@@ -154,12 +166,23 @@ pub struct LoraTape {
     pub final_inputs: u64,
     /// Raw packed QKV bytes saved per layer, after adapters and before norm/RoPE.
     pub qkv_layer_bytes: u64,
+    pub saved:LayerTape,
 }
 impl LoraTape {
     pub const LAYER_BYTES: u64 = 163840;
     pub const BYTES: u64 = 28 * Self::LAYER_BYTES;
+    fn save(&self, layer:usize, layers:usize, view:SavedActivation, source:u64,
+        sink:&mut impl FnMut(Op<'_>)->Result<()>) -> Result<()> {
+        if view.bytes==0 {return Ok(());}
+        let destination=self.address+Self::BYTES+layers as u64*self.qkv_layer_bytes+layer as u64*self.saved.layer_bytes+view.offset;
+        sink(Op::Copy{source,destination,bytes:view.bytes as u32})
+    }
     fn validate(&self, lora: &Lora) -> Result<()> {
-        let required = Self::BYTES.checked_add(self.qkv_layer_bytes.checked_mul(lora.layers.len() as u64).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?;
+        let per_layer=self.qkv_layer_bytes.checked_add(self.saved.layer_bytes).ok_or(Error::Bounds)?;
+        let required=Self::BYTES.checked_add(per_layer.checked_mul(lora.layers.len() as u64).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?;
+        for view in [self.saved.input_hidden,self.saved.input_residual,self.saved.post_hidden,self.saved.post_residual,self.saved.gate_up,self.saved.rotated_qkv,self.saved.attention] {
+            if view.offset>self.saved.layer_bytes || view.bytes>self.saved.layer_bytes-view.offset || view.bytes>u32::MAX as u64 {return Err(Error::Bounds);}
+        }
         let end = self.address.checked_add(self.bytes).ok_or(Error::Bounds)?;
         if self.address == 0 || self.address & 15 != 0 || self.bytes < required || end > 1 << 57 {
             return Err(Error::Bounds);
@@ -738,6 +761,12 @@ impl Forward {
             )?;
         }
         for (i, l) in f.layers.iter().enumerate() {
+            if let Some(t)=tape {
+                // Layer zero consumes the embedding directly; its unused
+                // pre-add hidden slot is never read by that layer's adjoint.
+                if i!=0 {t.save(i,f.layers.len(),t.saved.input_hidden,f.hidden,&mut sink)?;}
+                t.save(i,f.layers.len(),t.saved.input_residual,f.residual,&mut sink)?;
+            }
             if i == 0 {
                 helper(
                     RMS_NORM,
@@ -790,6 +819,7 @@ impl Forward {
             fused[80..84].copy_from_slice(&f.epsilon_bits.to_le_bytes());
             emit(Role::QkvFusion, &fused, [3 * f.rows, 1, 1],
                 [128, 1, 1], 0, &mut sink)?;
+            if let Some(t)=tape {t.save(i,f.layers.len(),t.saved.rotated_qkv,f.qkv,&mut sink)?;}
             if f.phase == 0 {
                 let a = ExtendAttention {
                     rows: f.rows,
@@ -847,6 +877,7 @@ impl Forward {
                     )?;
                 }
             }
+            if let Some(t)=tape {t.save(i,f.layers.len(),t.saved.attention,f.attention,&mut sink)?;}
             gemm(
                 f,
                 f.rows,
@@ -859,6 +890,10 @@ impl Forward {
                 f.partial,
                 &mut sink,
             )?;
+            if let Some(t)=tape {
+                t.save(i,f.layers.len(),t.saved.post_hidden,f.hidden,&mut sink)?;
+                t.save(i,f.layers.len(),t.saved.post_residual,f.residual,&mut sink)?;
+            }
             if i==27 {
                 if let Some(t)=tape.filter(|t| t.final_inputs!=0) {
                     sink(Op::Copy {source:f.hidden,destination:t.final_inputs+262144,bytes:131072})?;
@@ -885,6 +920,7 @@ impl Forward {
                 f.partial,
                 &mut sink,
             )?;
+            if let Some(t)=tape {t.save(i,f.layers.len(),t.saved.gate_up,f.gate_up,&mut sink)?;}
             helper(
                 SILU_MUL,
                 Role::Silu,

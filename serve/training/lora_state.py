@@ -281,6 +281,21 @@ def emit(directory, output, forward=None):
         probe["attention_inputs"]["views"].append(dict(name="raw_qkv",source="MOS_TRAINING_TAPE",
             rows=rows,width=(q_heads+2*kv_heads)*head_dim,bytes=packed_bytes,
             offset=geometry["num_hidden_layers"]*layer_bytes+layer*packed_bytes))
+        saved=[];cursor=0
+        for name,width in (("input_hidden",geometry["hidden_size"]),("input_residual",geometry["hidden_size"]),
+            ("post_hidden",geometry["hidden_size"]),("post_residual",geometry["hidden_size"]),
+            ("gate_up",2*geometry["intermediate_size"]),("rotated_qkv",(q_heads+2*kv_heads)*head_dim),("attention",q_heads*head_dim)):
+            size=rows*width*2
+            saved.append(dict(name=name,offset=cursor,bytes=size,shape=[rows,width]))
+            cursor=(cursor+size+4095)&~4095
+        saved_offset=geometry["num_hidden_layers"]*(layer_bytes+packed_bytes)
+        probe["attention_inputs"]["saved_layout"]=dict(layer_bytes=cursor,offset=saved_offset,views=saved,
+            boundary="Per-layer native forward operands. Layer zero has no pre-add input_hidden; its adjoint does not consume that slot.")
+        probe["attention_inputs"]["views"].extend([
+            dict(name="raw_qkv_layers",source="MOS_TRAINING_TAPE",rows=geometry["num_hidden_layers"]*rows,width=(q_heads+2*kv_heads)*head_dim,
+                bytes=geometry["num_hidden_layers"]*packed_bytes,offset=geometry["num_hidden_layers"]*layer_bytes),
+            dict(name="saved_layers",source="MOS_TRAINING_TAPE",rows=1,width=geometry["num_hidden_layers"]*cursor//2,
+                bytes=geometry["num_hidden_layers"]*cursor,offset=saved_offset)])
     header.write_text(f"#define MOS_TRAINING_PARAMETERS {len(records)}U\n"
         "extern const u8 mos_training_initial_weights[], mos_training_initial_weights_end[];\n"
         "static const struct mos_training_initial_parameter training_initial_parameters[]={\n"
@@ -305,8 +320,11 @@ def emit(directory, output, forward=None):
                 stream.write(emit_programs(programs))
     if probe and probe.get("attention_inputs"):
         views = probe["attention_inputs"]["views"]
+        saved=probe["attention_inputs"]["saved_layout"]
+        tape_initializer="{.layer_bytes=%dULL," % saved["layer_bytes"]+",".join(".%s={%dULL,%dULL}" % (view["name"],view["offset"],view["bytes"]) for view in saved["views"])+"}"
         with header.open("a") as stream:
-            stream.write(f"#define MOS_TRAINING_VIEWS {len(views)}U\n"
+            stream.write("#define MOS_TRAINING_LAYER_TAPE "+tape_initializer+"\n"
+                +f"#define MOS_TRAINING_VIEWS {len(views)}U\n"
                 f"#define MOS_TRAINING_QKV_LAYER_BYTES {probe['attention_inputs']['qkv_layer_bytes']}ULL\n"
                 "static const struct mos_training_view training_views[]={\n"
                 + "".join('{"%s",%s,%d,%d,%dULL,%dULL},\n' %

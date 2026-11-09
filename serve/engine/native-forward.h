@@ -22,7 +22,12 @@ struct mos_native_lora {
     u64 partial,z,delta;
     struct mos_native_lora_layer layers[28];
 };
-struct mos_native_lora_tape {u64 address,bytes,final_inputs,qkv_layer_bytes;};
+struct mos_native_saved_activation {u64 offset,bytes;};
+struct mos_native_layer_tape {
+    u64 layer_bytes;
+    struct mos_native_saved_activation input_hidden,input_residual,post_hidden,post_residual,gate_up,rotated_qkv,attention;
+};
+struct mos_native_lora_tape {u64 address,bytes,final_inputs,qkv_layer_bytes;struct mos_native_layer_tape saved;};
 enum mos_native_role { MOS_NATIVE_EMBEDDING_ROLE,MOS_NATIVE_RMS_ROLE,MOS_NATIVE_GEMM_ROLE,
     MOS_NATIVE_QK_ROLE,MOS_NATIVE_ROPE_ROLE,MOS_NATIVE_KV_ROLE,MOS_NATIVE_ATTN1_ROLE,
     MOS_NATIVE_ATTN2_ROLE,MOS_NATIVE_ADD_RMS_ROLE,MOS_NATIVE_SILU_ROLE,MOS_NATIVE_SPLITK_ROLE,

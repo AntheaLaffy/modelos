@@ -74,6 +74,7 @@ struct source_image {
     const struct mos_training_view *training_views;
     u32 training_view_count;
     u64 training_qkv_layer_bytes;
+    struct mos_native_layer_tape training_layer_tape;
     const struct mos_training_initial_parameter *training_parameters;
     u32 training_parameter_count;
     const u32 *training_forward_ids;
@@ -113,6 +114,7 @@ static const struct source_image source_default_image={
 #if MOS_TRAINING_VIEWS
     .training_views=training_views,.training_view_count=MOS_TRAINING_VIEWS,
     .training_qkv_layer_bytes=MOS_TRAINING_QKV_LAYER_BYTES,
+    .training_layer_tape=MOS_TRAINING_LAYER_TAPE,
 #endif
 #ifdef MOS_CAPTURED_KV_SLOTS
     .captured_kv=true,
@@ -273,7 +275,7 @@ static int source_loss_programs(const struct source_image *input) {
 }
 static_assert(MOS_NATIVE_LOSS_PARTIAL_ROLE==33 && MOS_NATIVE_LOSS_GRADIENT_ROLE==35,"loss role ABI");
 static u64 source_training_tape_bytes(const struct source_instance *model) {
-    return MOS_TRAINING_TAPE_BYTES+ARRAY_SIZE(model->lora.layers)*model->input->training_qkv_layer_bytes;
+    return MOS_TRAINING_TAPE_BYTES+ARRAY_SIZE(model->lora.layers)*(model->input->training_qkv_layer_bytes+model->input->training_layer_tape.layer_bytes);
 }
 static u64 source_training_receipt_bytes(const struct source_instance *model) {
     if(model->input->training_derivative_count || model->input->training_view_count) {
@@ -969,7 +971,7 @@ static int source_training_bind(struct source_instance *model) {
                 rc=source_alloc(model,&model->training_workspaces[i],1,0,in->training_derivatives[i].workspace_bytes);if(rc)return rc;
             }
         }
-        model->tape=(struct mos_native_lora_tape){model->training_tape.va,source_training_tape_bytes(model),model->training_norm_inputs.va,in->training_qkv_layer_bytes};
+        model->tape=(struct mos_native_lora_tape){model->training_tape.va,source_training_tape_bytes(model),model->training_norm_inputs.va,in->training_qkv_layer_bytes,in->training_layer_tape};
         model->lora.partial=model->training_scratch.va;
         model->lora.z=model->lora.partial+131072;model->lora.delta=model->lora.z+16384;
     }
