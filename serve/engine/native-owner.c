@@ -1023,6 +1023,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     int loss=source_loss_programs(input);if(loss<0)return loss;
     int rc=source_bind_image(model,input);if(rc)return source_activation_error("source_load",__LINE__,rc);
     if(model->live)return 0;
+    u64 activation_phase=role_now_ns();
     model->training_programs=training;model->training_loss_programs=loss;
     for(unsigned i=0;loss && i<input->program_count;i++) {
         if(!strcmp(input->programs[i].role,"head_gradient"))model->training_head_program=true;
@@ -1075,10 +1076,13 @@ static int source_load(struct source_instance *model,const struct source_image *
     rc=source_retire_object(&model->staging);if(rc)return source_activation_error("source_load",__LINE__,rc);
     const struct mos_native_model_header *header=role_va(model->image.physical);
     u64 weight_bytes=header->programs_offset-header->weights_offset;
-    /* Stage immutable weights in owned RAM during activation. The first
-     * serving Step promotes this object through the existing copy/MMU Move
-     * fences, then every shape retains it on the already-admitted GPU tier. */
-    rc=source_alloc(model,&model->weights,0,0,weight_bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    u64 activation_end=role_now_ns();
+    pr_info("ROLE_MODEL_ACTIVATE phase=programs elapsed_ns=%llu\n",activation_end-activation_phase);
+    activation_phase=activation_end;
+    /* Every serving Step keeps weights on the admitted GPU tier. Upload the
+     * immutable initializer there once, without a second RAM Tensor/copy and
+     * a redundant first-request promotion. Parking still uses fenced Moves. */
+    rc=source_alloc(model,&model->weights,1,0,weight_bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_alloc(model,&model->metadata,0,0,SOURCE_METADATA_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_alloc(model,&model->move_guard,0,0,5*4096);if(rc)return source_activation_error("source_load",__LINE__,rc);
     /* The PTE writer retains this mapping's small-page tables after unmap. Keep
@@ -1091,6 +1095,9 @@ static int source_load(struct source_instance *model,const struct source_image *
     rc=mos_role_gpu_unmap(model->image.map);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_wait_map(model->image.map);if(rc)return source_activation_error("source_load",__LINE__,rc);model->image.mapped=false;
     pr_info("M6_NATIVE_MODEL_UPLOAD_PASS bytes=%llu release=%u\n",weight_bytes,*source_signal(model));
+    activation_end=role_now_ns();
+    pr_info("ROLE_MODEL_ACTIVATE phase=weights elapsed_ns=%llu\n",activation_end-activation_phase);
+    activation_phase=activation_end;
     if(!source_uses_captured_kv(model)) {
         rc=source_alloc(model,&model->kv,1,1,(u64)model->input->layer_count*2*source_kv_slots(model)*MOS_NATIVE_KV_CELL_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
     }
@@ -1141,7 +1148,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     model->attention_metadata=source_scratch(model,&cursor,SOURCE_ATTN_BYTES);if(!model->attention_metadata)return -ENOSPC;
     pr_info("M6_NATIVE_MODEL_CAPACITY rows=%u scratch_used=%llu scratch_owned=%llu kv_owned=%llu local_owned=%llu\n",
         SOURCE_ROWS,cursor,model->scratch.bytes,model->kv.bytes,model->local.bytes);
-    pr_info("M6_NATIVE_WEIGHT_POLICY initial_tier=0 serving_tier=1 bytes=%llu stable_va=%llx\n",
+    pr_info("M6_NATIVE_WEIGHT_POLICY initial_tier=1 serving_tier=1 bytes=%llu stable_va=%llx\n",
         model->weights.bytes,model->weights.va);
 #undef SOURCE_BUFFER
     rc=source_metadata_bind(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
@@ -1151,6 +1158,7 @@ static int source_load(struct source_instance *model,const struct source_image *
      * mapping and every upload have fenced; no CPU/ELF user remains. */
     rc=source_image_drop(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
     source_kv_pool_init(model);model->live=true;
+    pr_info("ROLE_MODEL_ACTIVATE phase=buffers elapsed_ns=%llu\n",role_now_ns()-activation_phase);
     pr_info("M5_NATIVE_IMAGE_BOUND bytes=%llu tensors=%u programs=%u device_cores=%u attention_maximum=%u\n",
         input->bytes,input->tensor_count,input->program_count,input->device_cores,input->attention_maximum);
     pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=%u layers=%u rm_linked=0 captured_graph=0\n",weight_bytes,role_count,f->layer_count);

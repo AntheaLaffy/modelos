@@ -103,7 +103,7 @@ def phases(log):
     spans = [dict(kind=kind, phase=phase, elapsed_ns=int(elapsed),
                   total_ns=int(total) if total else None)
         for kind, phase, elapsed, total in re.findall(
-            r"ROLE_(STARTUP|RESTORE) phase=(\S+) elapsed_ns=(\d+)(?: total_ns=(\d+))?", log)]
+            r"ROLE_(STARTUP|RESTORE|MODEL_ACTIVATE) phase=(\S+) elapsed_ns=(\d+)(?: total_ns=(\d+))?", log)]
     for zero_bytes, zero_ns, copy_bytes, copy_ns in re.findall(
         r"ROLE_RESTORE_COPY zero_bytes=(\d+) zero_ns=(\d+) copy_bytes=(\d+) copy_ns=(\d+)", log):
         spans.extend([dict(kind="RESTORE_COPY", phase="zero", elapsed_ns=int(zero_ns), bytes=int(zero_bytes), total_ns=None),

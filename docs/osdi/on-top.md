@@ -481,3 +481,17 @@ fixture (4.626s; `/workspaces/uefi/8b-registry-host-r1.log`). Its fixture is
 now switched to nondefault key3 to exercise actual catalog selection instead
 of only retaining the old default. This remains host registry behaviour,
 not8B arithmetic or HTTP serving.
+
+The nondefault key3 Rust/C registry host test also passes in4.678s:
+`/workspaces/uefi/8b-registry-host-r2.log`; no GPU arithmetic is exercised.
+
+Retained cold-overlap-r2 text_owner nanoseconds are
+[2454631095,2471375251,2455677000,2455099640,2461431768]; nested tokenizer
+initialization is[333126082,336136963,331441961,333067022,334890253].
+Thus the observed~2.12s remainder is outside tokenizer initialization; these
+old samples do not isolate its cause. Weight activation previously copied
+the Image into a second RAM Tensor and promoted it on the first request,
+although every serving Step keeps weights on GPU. Activation now uploads
+straight to the admitted GPU Tensor. Programs, weight upload and buffer
+binding retain separate activation spans. Its five-guest cold effect is
+unmeasured until the matching geometry-aware Rust implementation links.
