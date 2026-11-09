@@ -74,6 +74,8 @@ Operator: "我们肯定是要有分层并且允许不同的调度 policy" (170);
 - More VRAM for Experts (31.44 GiB granted by RM against 26 GiB free under Strata), and polled workers in place of host-callback threads on misses.
 - Several models share the tiers under one policy, which Strata does not attempt.
 
+**Flash architecture (quotes 174, 175: "几百倍肯定是架构问题").** Flash runs as a Model on the one Step engine, with the whole Expert bank resident from activation, prompts through the prefill graph in chunks, decode in draft-head windows checked by one pass over all layers, one GPU graph with resident Experts decided on the device, and misses on all CPU workers at once. Strata's algorithm is implemented directly on this framework, and tuning follows it.
+
 **Order.** Fix the wrong Flash output. Build the framework with two users at once, Flash Experts and Qwen KV and tensors. Run Strata's policies on it and compare. Then speculation, then the items above. KV on first touch and N-gram rows by fault follow as more users of the same mechanism.
 
 ## 0. Performance focus (quote 41, 2026-11-01)
