@@ -24,7 +24,7 @@ def validate_config(config):
     image = json.loads(image_path.read_text())
     geometry = image["configuration"]
     last_layer = geometry["num_hidden_layers"] - 1
-    if mode.get("operation") in ("attention", "qk_norm_rope", "qkv"):
+    if mode.get("operation") in ("attention", "qk_norm_rope", "qkv", "layer"):
         return dict(mode, configuration=geometry, image_producer_commit=image["producer_commit"],
                     payload=str(image_path.parent / image["payload"]["file"]))
     if mode.get("operation") in ("gate_up", "output"):
@@ -52,11 +52,11 @@ def freeze(config, storage):
     mode = validate_config(config)
     target = storage / "training-head"
     target.mkdir()
-    if mode.get("operation") in ("final_norm", "post_norm", "silu", "gate_up", "output", "attention", "qk_norm_rope", "qkv"):
+    if mode.get("operation") in ("final_norm", "post_norm", "silu", "gate_up", "output", "attention", "qk_norm_rope", "qkv", "layer"):
         os.link(mode["image"], target / "image.json")
         os.link(mode["payload"], target / Path(mode["payload"]).name)
         frozen = dict(operation=mode["operation"], image=str(target / "image.json"))
-        for name in ("gradient", "inputs", "residual_gradient", "attention_output"):
+        for name in ("gradient", "inputs", "residual_gradient", "attention_output", "raw_inputs", "saved_inputs"):
             if name in mode:
                 os.link(mode[name], target / (name + ".bf16"))
                 frozen[name] = str(target / (name + ".bf16"))
@@ -103,7 +103,7 @@ def head_gradient(loss_gradient, head_weight):
 
 
 def run(config, output):
-    if config["head_backward"].get("operation")=="qkv":
+    if config["head_backward"].get("operation") in ("qkv","layer"):
         from serve.training.projection_backward import run as run_projection
         return run_projection(config,output)
     if config["head_backward"].get("operation") in ("attention", "qk_norm_rope"):
