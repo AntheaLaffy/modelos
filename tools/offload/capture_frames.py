@@ -44,7 +44,11 @@ class Checkpoint:
             and k in self.coverage and offset >= 0 and offset + size <= v['bytes']]
         if not candidates:
             raise ValueError('Source command backing has no indexed CPU alias')
-        identity = candidates[-1]
+        return self.read_index(candidates[-1], offset, size)
+
+    def read_index(self, identity, offset, size):
+        if offset < 0 or size < 0 or offset + size > self.views[identity]['bytes']:
+            raise ValueError('Command read exceeds its recorded CPU alias')
         if identity not in self.indices:
             self.indices[identity] = self.stack.enter_context(
                 Path(self.coverage[identity]['index']).open('rb', buffering=0))
@@ -69,6 +73,11 @@ class Checkpoint:
         return bytes(output)
 
     def gpu(self, address, size):
+        # The driver semaphore pool is an explicit same-VA pinned CPU view,
+        # not an RM allocation with a memory handle.
+        for pool in self.state['semaphore_pools']:
+            if pool['va'] <= address and address + size <= pool['va'] + pool['bytes']:
+                return self.read_index(pool['mapping'], address - pool['va'], size)
         return self.read(*self.gpu_binding(address, size), size)
 
     def __enter__(self):
