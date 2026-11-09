@@ -64,7 +64,7 @@ pub unsafe extern "C" fn mos_text_free(pointer: *mut u8, bytes: usize) {
 /// `json` must remain readable for `bytes` bytes for this serialized call.
 #[no_mangle]
 pub unsafe extern "C" fn mos_text_init(json: *const u8, bytes: usize, slots: usize) -> i32 {
-    if slots == 0 || slots > 128 {
+    if slots == 0 || u32::try_from(slots).is_err() {
         return -7;
     }
     tokenizers::utils::parallelism::set_parallelism(false);
@@ -255,7 +255,7 @@ pub unsafe extern "C" fn mos_text_http_prepare(
             },
             _ => return -1,
         };
-        if texts.is_empty() || texts.len() > 64 {
+        if texts.is_empty() || texts.len() > REQUESTS.lock().unwrap().len() {
             return -7;
         }
         account(2, start);
@@ -289,7 +289,7 @@ pub unsafe extern "C" fn mos_text_http_prepare(
                     None => return -1,
                 }
             };
-        if rows.is_empty() || rows.len() > 64 {
+        if rows.is_empty() || rows.len() > REQUESTS.lock().unwrap().len() {
             return -7;
         }
         match rows
@@ -359,11 +359,11 @@ pub unsafe extern "C" fn mos_text_http_adopt(wire: *mut u8, bytes: usize) -> i32
     let word =
         |at: usize| u32::from_le_bytes(wire[at * 4..at * 4 + 4].try_into().unwrap()) as usize;
     let count = word(3);
-    if word(0) != 0x31534f4d || word(1) != 9 || word(2) != bytes - 16 || !(1..=64).contains(&count)
+    if word(0) != 0x31534f4d || word(1) != 9 || word(2) != bytes - 16 || count == 0 || count > (words - 4) / 4
     {
         return -1;
     }
-    let mut rows = [(0, 0); 64];
+    let mut rows = vec![(0, 0); count];
     let mut at = 4;
     for row in rows.iter_mut().take(count) {
         if words - at < 3 {
@@ -386,18 +386,16 @@ pub unsafe extern "C" fn mos_text_http_adopt(wire: *mut u8, bytes: usize) -> i32
         return -1;
     }
     let mut requests = REQUESTS.lock().unwrap();
-    let mut slots = [0; 64];
-    let mut found = 0;
+    let mut slots = Vec::with_capacity(count);
     for (slot, request) in requests.iter().enumerate() {
         if request.is_none() {
-            slots[found] = slot;
-            found += 1;
-            if found == count {
+            slots.push(slot);
+            if slots.len() == count {
                 break;
             }
         }
     }
-    if found != count {
+    if slots.len() != count {
         return -7;
     }
     // Preflight every row and all ID credit before changing either the wire

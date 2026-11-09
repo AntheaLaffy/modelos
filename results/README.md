@@ -1460,3 +1460,5 @@ all raw measurements, including earlier failed attempts.
 - capacity128 r9: 111 Python host tests, one lifecycle HTTP-error reporting error; no GPU/perf run. Raw `/workspaces/perfaudit/unit-capacity128-r9/result.json`; fix preserves HTTP status and controller body via writable error.msg.
 
 - capacity128 r11: unit/build85/CPU pass; inherited VA collision resolved; forced captured B64 fails post -95 after B1, before new perf. Raw `/workspaces/modelos/jobs/perfaudit-capacity128-gpu-20261109-r11/done.json`. Scheduler handles now lease independent actual captured table rows; validation pending.
+
+- capacity128 r12: unit/build86/CPU/full GPU pass, including captured B64 after logical-row remapping. First B128 perf request fails text preparation -7 before samples (`perfaudit-capacity128-perf-20261109-r1`). Remove64-row text staging and native extend refusal; text capacity follows configured decoder storage.

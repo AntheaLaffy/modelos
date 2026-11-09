@@ -24,7 +24,6 @@ fn uncaptured_extents_and_invalid_metadata_bindings() {
     for (rows, requests, max_extend, stride) in [
         (0, 1, 1, 4096),
         (5, 6, 1, 4096),
-        (65, 65, 1, 4096),
         (65, 5, 66, 4096),
         (65, 5, 0, 4096),
         (65, 5, 13, 1023),
@@ -46,6 +45,18 @@ fn uncaptured_extents_and_invalid_metadata_bindings() {
     let mut c = config();
     c.indices = 1 << 57;
     assert!(c.build().is_err());
+}
+#[test]
+fn request_grid_follows_the_actual_query_metadata() {
+    for requests in [65, 128, 257] {
+        let mut c = config();
+        c.rows = requests;
+        c.requests = requests;
+        c.max_extend = 1;
+        let launch = c.build().unwrap();
+        assert_eq!(launch.grid, [requests, 16, 1]);
+        assert_eq!(&launch.parameters[160..164], &requests.to_le_bytes());
+    }
 }
 #[test]
 fn all_original_extend_calls_match_every_compiler_argument_byte() {

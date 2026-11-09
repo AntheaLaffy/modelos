@@ -32,7 +32,6 @@ impl ExtendAttention {
         if self.rows == 0
             || self.rows > i32::MAX as u32 / 4096
             || self.requests == 0
-            || self.requests > 64
             || self.requests > self.rows
             || self.max_extend == 0
             || self.max_extend > self.rows

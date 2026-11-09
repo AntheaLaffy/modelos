@@ -50,8 +50,8 @@ if a.second_tokenizer:
  def storage():
   backing=ctypes.create_string_buffer(size+63)
   return backing,Ptr((ctypes.addressof(backing)+63)&~63)
- def activate(ptr,path):
-  raw=path.read_bytes();assert lib.mos_text_model_init(ptr,size,None,raw,len(raw),1)==0
+ def activate(ptr,path,slots=1):
+  raw=path.read_bytes();assert lib.mos_text_model_init(ptr,size,None,raw,len(raw),slots)==0
  def encode(ptr,text,expected):
   raw=text.encode();out=(UInt*32768)();n=lib.mos_text_model_encode(ptr,raw,len(raw),out,len(out))
   assert n>=0 and list(out[:n])==expected,(text,n,list(out[:max(0,n)]),expected)
@@ -87,6 +87,19 @@ if a.second_tokenizer:
  lib.mos_text_model_http_drop(second,two_id);assert lib.mos_text_model_close(second)==0
  assert lib.mos_text_model_close(third)==-16
  lib.mos_text_model_http_drop(third,three_id);assert lib.mos_text_model_close(third)==0
+ # Real production prepare/adopt must cover the full configured decoder table.
+ activate(third,a.tokenizer,128)
+ for field,values in (("text",["A short request"]*128),("input_ids",[[10,20,30]]*128)):
+  body=json.dumps({field:values,"stream":True,"sampling_params":{"max_new_tokens":1}}).encode()
+  n=lib.mos_text_model_http_open(third,body,len(body),wire,len(wire));assert n>0,n
+  words=struct.unpack('<'+'I'*(n//4),wire.raw[:n]);assert words[3]==128
+  at=4;owners=[]
+  for _ in range(128):owners.append(words[at]);at+=3+words[at+1]
+  assert len(set(owners))==128 and set(owners)==set(range(1,129))
+  assert lib.mos_text_model_close(third)==-16
+  for owner in owners:lib.mos_text_model_http_drop(third,owner)
+ assert lib.mos_text_model_close(third)==0
+ print('TEXT_BATCH_CAPACITY_PASS text_and_input_ids=128 distinct_decoder_owners=128 fenced_drop_reuse=1')
  # Default legacy owner/encoder remains valid after all explicit owners close.
  output=(UInt*128)();text=b'hello world';n=lib.mos_text_encode(text,len(text),output,len(output))
  assert n>=0 and list(output[:n])==t1.encode(text.decode()).ids
