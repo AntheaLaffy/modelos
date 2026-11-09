@@ -1922,3 +1922,5 @@ all raw measurements, including earlier failed attempts.
 - 2026-11-09 SGLang polling64/1B1 median:6.277546985074878ms [5.7964869774878025,6.37091399403289], historical5.660750030ms; no observed benefit.
 
 - 2026-11-09 adjacent DMA r1: build_exit1, GPU not launched (-1),0 measured Requests; stale code-only disk inputs, full rebuild retry; raw `/workspaces/perfaudit/dma-chain-r1-end.json`.
+
+- 2026-11-09 adjacent DMA focused emitter/cache retry: exit0, ASAN/UBSAN in2KV modes; no GPU/performance result; `/workspaces/perfaudit/dma-emitter-focused-r2-end.json`.
