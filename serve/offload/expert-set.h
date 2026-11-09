@@ -62,6 +62,11 @@ int mos_expert_set_acquire(struct mos_expert_set *);
 int mos_expert_set_get(const struct mos_expert_set *,mos_u32 layer,mos_u32 expert,
  const void **ram,mos_u64 *bytes,struct mos_object_id *object);
 int mos_expert_set_put(struct mos_expert_set *);
+/* After the caller's copy fence, exchange a cache entry's RAM view with an
+ * equal-format spare. This moves descriptors only; the owning Objects and
+ * mappings stay pinned. Group placement publication is the caller's Move. */
+int mos_expert_set_exchange(struct mos_expert_set *,mos_u32 entry,mos_u32 expert,
+ struct mos_expert_backing *);
 /* At a caller-proven work fence: bounded one-object retirement per call.
  *0 pending,1 empty,<0 retained error. Quarantined or borrowed sets cannot
  * clear. The caller retains the backing Object and may release it only after

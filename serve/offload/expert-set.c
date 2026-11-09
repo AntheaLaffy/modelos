@@ -194,6 +194,18 @@ EXPERT_SET_API int mos_expert_set_put(struct mos_expert_set *s)
  if(!s||!s->borrowed)return -116;
  s->borrowed=0;return 0;
 }
+EXPERT_SET_API int mos_expert_set_exchange(struct mos_expert_set *s,mos_u32 index,mos_u32 expert,
+ struct mos_expert_backing *spare)
+{
+ if(!s||!spare||index>=s->capacity)return -22;
+ if(s->borrowed||s->active||s->state==MOS_EXPERT_SET_LOADING||s->state==MOS_EXPERT_SET_QUARANTINED)return -16;
+ struct mos_expert_entry *e=s->entries+index;
+ if(e->layer>=s->layer_count||expert>=s->layers[e->layer].experts||spare->bytes!=e->bytes||!spare->ram||!spare->gpu)return -22;
+ struct mos_expert_backing previous={e->object,e->ram,e->bytes,e->gpu};
+ e->object=spare->object;e->ram=spare->ram;e->gpu=spare->gpu;
+ e->expert=expert;e->age=0;e->selected=0;e->state=MOS_EXPERT_ENTRY_READY;
+ *spare=previous;return 0;
+}
 EXPERT_SET_API int mos_expert_set_clear(struct mos_expert_set *s)
 {
  if(!s||!s->layer_count)return -22;

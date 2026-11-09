@@ -139,6 +139,19 @@ int main(void)
  assert(se[1].layer==0&&se[1].gpu==0xa00000&&se[1].object.slot==11);
  assert(se[2].layer==1&&se[2].gpu==0xa00030&&se[2].object.slot==11);
  assert(se[3].layer==1&&se[3].gpu==0xc00000&&se[3].object.slot==12);
+ /* A fenced CE download can rotate a same-format spare without touching
+  * payload bytes or changing ownership of either parent allocation. */
+ unsigned char spare_ram[48];memset(spare_ram,0x6d,sizeof(spare_ram));
+ struct mos_expert_backing spare={{123,99,1},spare_ram,sizeof(spare_ram),0xe00000};
+ struct mos_expert_backing original={se[0].object,se[0].ram,se[0].bytes,se[0].gpu};
+ memset(se[0].ram,0x37,se[0].bytes);split.borrowed=1;
+ assert(mos_expert_set_exchange(&split,0,1,&spare)==-16&&spare.object.slot==99);
+ split.borrowed=0;spare.bytes--;
+ assert(mos_expert_set_exchange(&split,0,1,&spare)==-22&&se[0].object.slot==10);
+ spare.bytes++;assert(!mos_expert_set_exchange(&split,0,1,&spare));
+ assert(se[0].object.slot==99&&se[0].ram==spare_ram&&se[0].gpu==0xe00000&&se[0].expert==1);
+ assert(spare.object.slot==original.object.slot&&spare.ram==original.ram&&spare.gpu==original.gpu);
+ for(unsigned n=0;n<48;n++){assert(spare_ram[n]==0x6d);assert(((unsigned char *)spare.ram)[n]==0x37);}
  /* A GPU-only layer needs no RAM views, and still joins empty CPU borrows. */
  struct mos_expert_layer gl=images[0];gl.ram_slots=0;struct mos_expert_entry ge[2]={0};struct mos_expert_set g={0};
  assert(!mos_expert_set_bind(&g,&gl,1,ge,2,7));

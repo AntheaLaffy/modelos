@@ -1272,6 +1272,32 @@
         "vendor": "0x10de"
       },
       "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. Flash A completes a production chat request before trigger; A process termination plus target wake/reload/fresh start to B first observed token. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation. Five completed requests; token-ID/text mismatch0. Qwen weights use the workspace9p mount backed by host local storage, not guest virtio block IO. Host mincore reports all HF weight pages evicted before each sample; guest cache state is not proven. Do not label this a matched NVMe activation row. Flash uses the readonly virtio disk. No simultaneous-serving SLO or maximum-capacity claim."
+    },
+    {
+      "id": "modelos-direct-transport-flash-128-1-smoke",
+      "system": "ModelOS",
+      "model": "Qwen3.8-Flash-Next",
+      "metric": "activation_disk",
+      "mode": "shared-owner-diagnostic-smoke",
+      "status": "diagnostic",
+      "samples": 1,
+      "activation_to_ready_ms": 59432.854814,
+      "activation_to_first_token_ms": 113599.477709,
+      "request_ttft_ms": 53960.941908,
+      "warm_reset_request_ttft_ms": 49160.711109,
+      "output_text": " the",
+      "output_ids": [
+        279
+      ],
+      "complete_requests": 4,
+      "complete_output_tokens": 258,
+      "raw_data": [
+        "/workspaces/modelos/jobs/core-direct-transport-gpu-r1/native-context/many-model/done.json",
+        "/workspaces/modelos/jobs/core-direct-transport-gpu-r1/native-context/many-model/both-models-128-observed.jsonl",
+        "/workspaces/modelos/jobs/core-direct-transport-gpu-r1/native-context/many-model/flash-warm-reset-observed.jsonl",
+        "/workspaces/modelos/jobs/core-direct-transport-gpu-r1/done.json"
+      ],
+      "boundary": "Activation with Qwen3-0.6B serving; compiled HTTP client, Flash128/1, one diagnostic smoke. Source data preserved. Many-model subscene passes, overall suite fails later default B64 row-domain post. No final five-sample population, cache-cold attribution, paired speedup or whole-bank residency claim."
     }
   ],
   "plan_complete": false,
