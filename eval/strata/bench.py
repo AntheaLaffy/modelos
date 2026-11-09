@@ -169,6 +169,8 @@ def main():
     p.add_argument('--headroom-gib', type=float)
     p.add_argument('--shape', action='append', help='input:output:concurrency')
     p.add_argument('--reference-dir', type=Path)
+    p.add_argument('--fresh-prompts', action='store_true')
+    p.add_argument('--samples', type=int, default=1)
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     sys.path[:0] = [str(a.source), str(a.source / 'tools')]
@@ -184,10 +186,10 @@ def main():
             '--max-context', str(a.context), '--kv', 'int8']
     if 'ple' in files:
         args += ['--ple-gguf', str(files['ple'])]
-    if a.mode == 'http-quality':
+    if a.mode == 'http-quality' or a.fresh_prompts:
         # Public option: evaluate each full prompt, with the reference's EOG exclusions.
         args += ['--prompt-cache', '0']
-    else:
+    if a.mode != 'http-quality':
         args += ['--batch', str(a.slots), '--batch-max-context', str(a.slot_context), '--batch-mtp']
     if a.resident_required:
         args += ['--no-low-ram', '--resident-experts']
@@ -202,7 +204,7 @@ def main():
     save(a.out / 'config.json', {'args': args, 'mode': a.mode, 'precision': model['precision'],
          'boundary': 'production OpenAI HTTP/SSE with server tokenization' if a.mode.startswith('http') else 'native token-ID pipe, no TCP',
          'before_load': counters(), 'executable': str(a.engine),
-         'resident_required': a.resident_required, 'headroom_gib': a.headroom_gib,
+         'resident_required': a.resident_required, 'headroom_gib': a.headroom_gib, 'fresh_prompts': a.fresh_prompts,
          'engine_environment': {k: v for k, v in env.items() if k.startswith('STRATA_')}})
     vocab = json.loads((files['pack'] / 'tokenizer/vocab.json').read_text())
     tokens = [None] * len(vocab)
@@ -218,11 +220,13 @@ def main():
         cells = []
         if a.mode == 'http':
             for cell, (length, output, clients) in enumerate(shapes, 1):
-                items = text_prompts(tok, length, clients, cell, preparer)
-                for item in items:
-                    item['output_tokens'] = output
-                cells.append(items)
-            manifest = {'kind': 'matrix', 'warmup': text_prompts(tok, 64, 1, 0, preparer), 'cells': cells}
+                for sample in range(a.samples if a.fresh_prompts else 1):
+                    items = text_prompts(tok, length, clients, cell*a.samples+sample, preparer)
+                    for item in items:
+                        item['output_tokens'] = output
+                    cells.append(items)
+            manifest = {'kind': 'matrix', 'warmup': text_prompts(tok, 64, 1, 0, preparer),
+                        'cells': cells, 'fresh_prompts': a.fresh_prompts}
         else:
             for name in ('quality.json', 'generation-quality.json'):
                 reference = json.loads((a.reference_dir / name).read_text())

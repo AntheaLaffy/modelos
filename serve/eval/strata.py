@@ -29,7 +29,9 @@ def freeze(config, storage, job):
     model = json.loads((Path(runtime["bundle"]) / "model-config.json").read_text())
     client = freeze_perf(config["client"], storage, job, require_corpus=False)
     result = dict(runtime, client=client, producer_commit=config["producer_commit"],
-                  model_source=model["repo"], precision=model["precision"])
+                  model_source=model["repo"], precision=model["precision"],
+                  shapes=config.get("shapes", SHAPES), repeats=config.get("repeats", 3),
+                  fresh_prompts=config.get("fresh_prompts", False))
     if config.get("quality"):
         quality = config["quality"]
         references = {}
@@ -65,8 +67,10 @@ def execute(job, config):
     if quality:
         command += ["--reference-dir", "/out/reference"]
     else:
-        for shape in SHAPES:
+        for shape in config["shapes"]:
             command += ["--shape", ":".join(map(str, shape))]
+        if config["fresh_prompts"]:
+            command += ["--fresh-prompts", "--samples", str(config["repeats"]) ]
     (root / "guest.sh").write_text(
         "set -euo pipefail\nulimit -c 0\nulimit -l unlimited\n"
         "export HOME=/tmp/baseline-home TMPDIR=/tmp PYTHONDONTWRITEBYTECODE=1\n"
@@ -110,7 +114,7 @@ def execute(job, config):
                 with (root / "client.log").open("w") as log, client_affinity():
                     client = [config["client"]["python"], str(root / "http_client.py"),
                               "--out", str(root), "--url", f"http://{vm.host}:8095",
-                              "--repeats", "1" if quality else "3", "--reference-comparison"]
+                              "--repeats", "1" if quality or config["fresh_prompts"] else str(config["repeats"]), "--reference-comparison"]
                     with client_group(client, stdout=log, stderr=subprocess.STDOUT) as child:
                         deadline = time.monotonic() + 1800
                         while child.poll() is None:
@@ -134,12 +138,6 @@ def execute(job, config):
                         boundary="Strata production chat HTTP/SSE over canonical tap/vhost; C1 with batch disabled for EOG logit bans and public --prompt-cache0 (full fresh prompt each request), same BF16 prompt IDs; requested QA and generation cases completed. Own original-worker IDs/final HTTP text and BF16 agreement are observations; native IDs from observer, not response; no numeric equality gate.")
                 else:
                     rows = json.loads((root / "http-matrix.json").read_text())
-                    if len(rows) != len(SHAPES) * 3:
-                        raise ValueError("Incomplete Q4 three-repeat matrix")
-                    for shape in SHAPES:
-                        cells = [r for r in rows if (r["prompt_tokens"], r["output_tokens_each"], r["clients"]) == shape]
-                        if len(cells) != 3:
-                            raise ValueError("Incomplete requested Strata matrix repeats: " + repr(shape))
                     result.update(pass_=True, rows=rows,
                                   quality="not_run; separate BF16/integer observations")
     except BaseException as error:

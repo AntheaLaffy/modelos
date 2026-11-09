@@ -91,8 +91,9 @@ async def cohort(inputs, model):
     prefill_seconds=sum(x.get('prompt_ms',0) for x in native_stats)/1000
     uncached_inputs=sum(max(0,len(r['input_ids'])-r['native'].get('reused',0)) for r in records)
     size, busy = delta['disk_read_bytes'], delta['disk_busy_ms']
+    fresh=config.get('fresh_prompts', False)
     return {'prompt_tokens': len(inputs[0]['input_ids']), 'output_tokens_each': inputs[0].get('output_tokens', 16),
-        'clients': len(inputs), 'cache': 'warm fresh user text; production chat-prefix reuse retained',
+        'clients': len(inputs), 'cache': 'public prompt cache disabled; distinct measured prompts; reference afterwards' if fresh else 'warm fresh user text; production chat-prefix reuse retained',
         'client': client_identity,
         'boundary': 'production Strata OpenAI HTTP/SSE over TCP; text input, server tokenization; common SGLang SSE-comment-compatible client',
         'output_tok_s': sum(len(x['output_ids']) for x in records)/elapsed, 'cohort_elapsed_s': elapsed,
@@ -139,7 +140,7 @@ async def main():
     quality_rows = {}
     for cell_index, cell in enumerate(manifest['cells']):
         references = []
-        if a.reference_comparison:
+        if a.reference_comparison and not manifest.get('fresh_prompts'):
             # Each B1 original-worker request is untimed and independent of
             # the measured cohort. Observer IDs remain an explicit boundary.
             for item in cell:
@@ -150,6 +151,11 @@ async def main():
             row = await cohort(cell, model)
             row['repeat'] = repeat
             if a.reference_comparison:
+                if manifest.get('fresh_prompts'):
+                    for item in cell:
+                        reference = await cohort([item], model)
+                        references.append(reference['requests'][0])
+                    (a.out/f'original-worker-{cell_index}.json').write_text(json.dumps(references)+'\n')
                 (a.out/f'observed-cell-{cell_index}-repeat-{repeat}.json').write_text(json.dumps(row)+'\n')
                 matches = [actual['output_ids'] == reference['output_ids'] and
                            actual['sglang_client']['generated_text'] == reference['sglang_client']['generated_text']

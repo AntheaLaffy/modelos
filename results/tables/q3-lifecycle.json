@@ -7460,6 +7460,334 @@
         }
       ],
       "boundary": "Five fresh shared-launcher guests; all128/1 requests complete and match. Checkpoint/kernel and disk pages evicted; generated initrd retains192 pages in sample2 and128 in sample3. Attempted-cold diagnostic, not fully evicted final comparison. No sample removed or rerun. Post-request process accounting is outside token timing. Subsequent native suite request times out; stock CUDA health passes."
+    },
+    {
+      "id": "uefi-modelos-cold-r1",
+      "system": "ModelOS",
+      "model": "Qwen3-0.6B",
+      "metric": "cold_qemu_start_to_first_token",
+      "status": "diagnostic",
+      "samples": [
+        {
+          "qemu_to_first_ns": 26174079202,
+          "guest_resume_to_first_ns": 15875673302,
+          "qemu_initialization_ns": 10298405900,
+          "qemu_to_complete_ns": 26175097103,
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": [
+            {
+              "path": "/workspaces/modelos/snapshots/submission-gzk__nke/uefi.raw",
+              "pages": 1249981,
+              "resident_before": 1167140,
+              "resident_after": 0,
+              "fully_evicted": true
+            }
+          ],
+          "phases": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 444746249,
+              "total_ns": 444746249
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "engine_attach",
+              "elapsed_ns": 1083172403,
+              "total_ns": 2607107103
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 4898586473,
+              "total_ns": 5343332722
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 2252066439,
+              "total_ns": 7595399161
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 6455121729,
+              "total_ns": 14050520890
+            }
+          ],
+          "sample": 0,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-modelos-gpu-r1/cold-0"
+        },
+        {
+          "qemu_to_first_ns": 26086836409,
+          "guest_resume_to_first_ns": 14701435889,
+          "qemu_initialization_ns": 11385400520,
+          "qemu_to_complete_ns": 26089119280,
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": [
+            {
+              "path": "/workspaces/modelos/snapshots/submission-gzk__nke/uefi.raw",
+              "pages": 1249981,
+              "resident_before": 0,
+              "resident_after": 0,
+              "fully_evicted": true
+            }
+          ],
+          "phases": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 434190044,
+              "total_ns": 434190044
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "engine_attach",
+              "elapsed_ns": 552790762,
+              "total_ns": 2660826040
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 4919145835,
+              "total_ns": 5353335879
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 2005648895,
+              "total_ns": 7358984774
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 5528243035,
+              "total_ns": 12887227809
+            }
+          ],
+          "sample": 1,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-modelos-gpu-r1/cold-1"
+        },
+        {
+          "qemu_to_first_ns": 27814983260,
+          "guest_resume_to_first_ns": 15583769916,
+          "qemu_initialization_ns": 12231213344,
+          "qemu_to_complete_ns": 27816063709,
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": [
+            {
+              "path": "/workspaces/modelos/snapshots/submission-gzk__nke/uefi.raw",
+              "pages": 1249981,
+              "resident_before": 0,
+              "resident_after": 0,
+              "fully_evicted": true
+            }
+          ],
+          "phases": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 440012918,
+              "total_ns": 440012918
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "engine_attach",
+              "elapsed_ns": 547566819,
+              "total_ns": 3555894120
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 5817579462,
+              "total_ns": 6257592380
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 2027123510,
+              "total_ns": 8284715890
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 5509632279,
+              "total_ns": 13794348169
+            }
+          ],
+          "sample": 2,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-modelos-gpu-r1/cold-2"
+        },
+        {
+          "qemu_to_first_ns": 25324901683,
+          "guest_resume_to_first_ns": 13940440541,
+          "qemu_initialization_ns": 11384461142,
+          "qemu_to_complete_ns": 25327218504,
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": [
+            {
+              "path": "/workspaces/modelos/snapshots/submission-gzk__nke/uefi.raw",
+              "pages": 1249981,
+              "resident_before": 0,
+              "resident_after": 0,
+              "fully_evicted": true
+            }
+          ],
+          "phases": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 425324000,
+              "total_ns": 425324000
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "engine_attach",
+              "elapsed_ns": 553936250,
+              "total_ns": 2487762726
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 4742651025,
+              "total_ns": 5167975025
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 1819580226,
+              "total_ns": 6987555251
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 5109205663,
+              "total_ns": 12096760914
+            }
+          ],
+          "sample": 3,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-modelos-gpu-r1/cold-3"
+        },
+        {
+          "qemu_to_first_ns": 29236616144,
+          "guest_resume_to_first_ns": 16007993063,
+          "qemu_initialization_ns": 13228623081,
+          "qemu_to_complete_ns": 29241281125,
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": [
+            {
+              "path": "/workspaces/modelos/snapshots/submission-gzk__nke/uefi.raw",
+              "pages": 1249981,
+              "resident_before": 0,
+              "resident_after": 0,
+              "fully_evicted": true
+            }
+          ],
+          "phases": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 429594609,
+              "total_ns": 429594609
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "engine_attach",
+              "elapsed_ns": 550965773,
+              "total_ns": 3610877060
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 5889617799,
+              "total_ns": 6319212408
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 1682117052,
+              "total_ns": 8001329460
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 6180438979,
+              "total_ns": 14181768439
+            }
+          ],
+          "sample": 4,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-modelos-gpu-r1/cold-4"
+        }
+      ],
+      "required_samples": 5,
+      "median_ms": 26174.079202,
+      "guest_resume_subtracted_median_ms": 15583.769916,
+      "producer_commit": "287916fe9a7daa0ee67a9b60b1fd3096b9eda28a",
+      "framework_commit": "7672a6487a36655cb316ccd522a4e3d822e43759",
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/uefi-cold-modelos-gpu-r1/cold-start.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/uefi-cold-modelos-gpu-r1/done.json"
+        }
+      ],
+      "boundary": "Five fresh UEFI/NVMe guests; image pages fully evicted before each boot. Canonical tap HTTP/SSE128/1; all requests complete, token/text mismatch rates zero. QEMU process start and guest-resume clocks reported separately. Boot selftest remains included. Same image CPU and GPU functional suites pass; no post-request Linux process measurement applies to ModelOS."
     }
   ],
   "plan_complete": false,

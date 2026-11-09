@@ -113,3 +113,16 @@ Fresh stock SGLang from guest ext4/virtio completes five activations in 59622.95
 The separate-checkpoint-disk CRIU case completes five activations: 10926.689, 12317.908, 11935.319, 11232.671, 11000.537 ms (median 11232.671 ms), each with zero token-ID/text differences. Each activation reads5,067,345,920 bytes on vdb; Flash remains on the original readonly vda pack. B retains no live process/context while parked. These are distinct from the earlier partial one-sample case and remain complete in Q3. The host reports a post-measurement guest-exit race, fixed by leaving guest lifetime under the launcher.
 
 CRIU cold start across five fresh guests completes all requests and matches: QEMU-to-first-token median 34758.857 ms, guest-resume median 20095.668 ms. All five rows remain in Q3. Two generated initrds retain192 and128 pages, so this is attempted-cold diagnostic data. After each first request, the restored target has four processes,69 threads, one compute context and9,741,271,040 NVML VRAM bytes; shared RSS is counted conservatively. No full OS allocator/interrupt-cost claim follows from these process measurements.
+
+ModelOS cold start now completes five fresh UEFI/NVMe guests (build94):
+QEMU-to-first-token median26174.079ms and guest-resume median15583.770ms,
+all128/1 requests complete with zero token-ID/text differences. Image pages
+are fully evicted before every boot. Startup phases retain image metadata,
+GPU restore, native selftest and text-owner initialization; the9s target
+remains unmet. All five phase series and producer commits are in Q3. CPU
+and GPU functional suites pass on this image. This is not a matched ratio
+to the SGLang/CRIU attempted-cold rows with residual initrd pages.
+The Strata fresh-prompt case disables its public prompt cache, measures
+distinct requests before their untimed original-worker references, and
+reports observed native reuse rather than treating a repeated cached prompt
+as fresh prefill. Baseline jobs run independently of ModelOS suites.
