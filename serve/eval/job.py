@@ -716,7 +716,7 @@ def enqueue(job, inputs, wait, commit):
             "serve/training/optimizer_native.py",
             "tests/gpu_native/lora_forward.py",
             "serve/training/lora_pointwise_native.py",
-            "serve/training/lora_base.py",
+            "tests/gpu_native/lora_base.py",
             "serve/training/lora_strided_native.py",
             "serve/gpu-native/model_oracle.py",
             "serve/gpu-native/matmul_inventory.py",

@@ -1193,7 +1193,7 @@ def compare(log, config, oracle_result, output_dir=None):
         from serve.training.lora_strided_native import compare as compare_strided
         result["training_lora_strided"]=compare_strided(Path(config["bundle"]),manifest,oracle_result["training_lora_strided"],output_dir)
     if "training_lora_base" in manifest:
-        from serve.training.lora_base import compare as compare_base
+        from tests.gpu_native.lora_base import compare as compare_base
         result["training_lora_base"]=compare_base(Path(config["bundle"]),manifest,oracle_result["training_lora_base"],output_dir)
     if "training_lora_pointwise" in manifest:
         from serve.training.lora_pointwise_native import compare as compare_pointwise
