@@ -23,27 +23,34 @@ def validate_config(config):
     return config["optimizer"]
 
 
+def moment_values(gradient, first, second, settings, step):
+    import torch
+
+    beta1, beta2 = settings["betas"]
+    first = torch.lerp(first, gradient, 1 - beta1)
+    second = torch.addcmul(second * beta2, gradient, gradient, value=1 - beta2)
+    denominator = second.sqrt() / ((1 - beta2**step) ** 0.5)
+    return first, second, denominator + settings["eps"]
+
+
+def parameter_value(parameter, first, denominator, settings, step):
+    import torch
+
+    parameter = parameter * (1 - settings["lr"] * settings["weight_decay"])
+    return torch.addcdiv(parameter, first, denominator,
+                        value=-settings["lr"] / (1 - settings["betas"][0] ** step))
+
+
 def pointwise_moments(packed, settings, step):
     import torch
 
-    _, g, m, v = packed.unbind(0)
-    beta1, beta2 = settings["betas"]
-    m = torch.lerp(m, g, 1 - beta1)
-    v = torch.addcmul(v * beta2, g, g, value=1 - beta2)
-    denominator = v.sqrt() / ((1 - beta2**step) ** 0.5)
-    denominator = denominator + settings["eps"]
-    return torch.stack((m, v, denominator))
+    _, gradient, first, second = packed.unbind(0)
+    return torch.stack(moment_values(gradient, first, second, settings, step))
 
 
 def pointwise_update(packed, settings, step):
-    import torch
-
-    p, m, v, denominator = packed.unbind(0)
-    # m is a real BF16 output of the preceding kernel. A fused lerp/addcdiv
-    # can otherwise elide this eager rounding even with precision emulation.
-    p = p * (1 - settings["lr"] * settings["weight_decay"])
-    p = torch.addcdiv(p, m, denominator, value=-settings["lr"] / (1 - settings["betas"][0] ** step))
-    return p.unsqueeze(0)
+    parameter, first, _, denominator = packed.unbind(0)
+    return parameter_value(parameter, first, denominator, settings, step).unsqueeze(0)
 
 
 def comparison(actual, expected):
@@ -130,16 +137,13 @@ def native_snapshot(mode, reference, output):
 
 
 def mutate_moments(gradient, first, second, denominator, settings, step):
-    import torch
-    values=pointwise_moments(torch.stack((gradient,gradient,first,second)),settings,step)
+    values=moment_values(gradient,first,second,settings,step)
     first.copy_(values[0]);second.copy_(values[1]);denominator.copy_(values[2])
     return denominator
 
 
 def mutate_parameter(parameter, first, denominator, settings, step):
-    import torch
-    value=pointwise_update(torch.stack((parameter,first,first,denominator)),settings,step)
-    parameter.copy_(value[0])
+    parameter.copy_(parameter_value(parameter,first,denominator,settings,step))
     return parameter
 
 

@@ -215,3 +215,11 @@ uses the original fixed reference input after submission snapshots were
 cleaned. The next ABI writes persistent parameter/moment Tensor views directly,
 including padded row gaps; these are compiler-authored mutations using the
 same AdamW expressions, not another mathematical implementation.
+
+The first direct-mutation export is retained as a failed ABI attempt at
+`/workspaces/modelos/jobs/uefi-native-adam-mutation-gpu-r1/`. The wrapper's
+stack/unbind creates five compiled programs, including stack/copy work,
+before the exporter can publish a native ABI. No native parameter update
+or completed mutation cohort is claimed. Shared AdamW value functions now
+feed the packed reference adapter and direct Tensor mutations separately,
+removing that temporary packing while keeping one mathematical definition.
