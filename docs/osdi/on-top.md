@@ -308,3 +308,16 @@ verifies that each frozen input retains its original bytes. The cold retry's
 explicit declarations remain valid; no completed cold case is repeated for
 this harness cleanup. Debug C-ABI retry now passes at
 `/workspaces/uefi/unit-owner-init-r1/debug-result-r2.json`.
+
+
+Parallel-prefault cold job
+`/workspaces/modelos/jobs/uefi-cold-prefault-gpu-r2/` completes all five guests,
+with fully evicted disk pages and matching one-token outputs. QEMU-to-first
+seconds are[28.0697,40.8968,47.2524,44.1226,25.2668], median40.8968;
+QEMU initialization median21.6989s, guest-resume-to-first median17.9102s.
+Greeting wait ranges5.9777�29.9441s, while capability negotiation takes
+1.0811�1.7166s. These samples establish no improvement over the earlier
+26.1741s median, and the prefault policy is removed. All five full raw rows
+remain in the Q3 table. In these guests, text-owner startup takes5.3528�7.2823s;
+GPU boot/restore takes5.6840�7.1828s. The spans have different boundaries and
+are not summed with nested image-wait/copy spans.

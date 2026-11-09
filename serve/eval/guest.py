@@ -105,7 +105,7 @@ def normalize(command):
             continue
         if key == "-global" and value.startswith("q35-pcihost.pci-hole64-size="):
             continue
-        if key == "-object" and value.startswith(("iothread,", "memory-backend-ram,")):
+        if key == "-object" and value.startswith("iothread,"):
             continue
         if key == "-drive":
             if "if=pflash" in value:
@@ -362,19 +362,10 @@ class Guest:
             shutil.copyfile(FIRMWARE / "OVMF_VARS_4M.fd", self.run_dir / "eval-vars.fd")
             qmp = self.run_dir / "eval-qmp.sock"
             qmp.unlink(missing_ok=True)
-            # VFIO pins guest RAM before CPUs run. Populate it in parallel
-            # first, inside the existing whole-guest memory reservation.
-            machine = "q35,accel=kvm"
-            ram = []
-            if self.gpu and not self.cpu_only:
-                ram = ["-object", f"memory-backend-ram,id=eval-ram,size={self.memory_mib}M,prealloc=on,prealloc-threads={len(HOST_CPUS)}"]
-                machine += ",memory-backend=eval-ram"
-            self.record["memory_prefault_threads"] = len(HOST_CPUS) if ram else 0
             self.command = [
                 "qemu-system-x86_64",
-                *ram,
                 "-machine",
-                machine,
+                "q35,accel=kvm",
                 "-cpu",
                 "host,host-phys-bits=on",
                 "-global",
@@ -503,7 +494,6 @@ class Guest:
                 greeting_wait_ns=greeted-socket_ready,
                 capabilities_wait_ns=capabilities_ready-greeted,
                 thread_pinning_ns=self.record["guest_resume_monotonic_ns"]-capabilities_ready,
-                memory_prefault_threads=self.record["memory_prefault_threads"],
             )
             self.qmp("cont")
             self.record["pinned_before_boot"] = True
