@@ -44,6 +44,7 @@ static int offload_tasks(void *owner,void *context,mos_u32 count,int (*task)(voi
 }
 static int offload_ram(void *owner,mos_u64 key,mos_u32 allocation,mos_u64 offset,mos_u64 bytes,const void **out)
 {
+ (void)key;
  for(unsigned i=0;i<ARRAY_SIZE(mos_dispatch_fixture_spans);i++){
   const struct mos_dispatch_fixture_span *f=&mos_dispatch_fixture_spans[i];
   if(f->allocation==allocation&&offset>=f->offset&&bytes<=f->bytes&&offset-f->offset<=f->bytes-bytes){

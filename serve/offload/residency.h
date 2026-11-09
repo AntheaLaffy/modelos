@@ -38,7 +38,7 @@ extern "C" {
 #endif
 int mos_strata_tier_bind(struct mos_strata_tier_instance *,
 	const struct mos_strata_tier_image *,struct mos_strata_residency *,mos_u64,
-	void *,int (*)(void *,mos_u32,mos_u64,mos_u64,const void **));
+	void *,int (*)(void *,mos_u64,mos_u32,mos_u64,mos_u64,const void **));
 int mos_strata_tier_expert(const struct mos_strata_tier_instance *,mos_u32,
 	mos_u32,struct mos_strata_expert_view *);
 /* Snapshot this Instance's current placement into its mapped GPU routing

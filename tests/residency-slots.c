@@ -10,7 +10,7 @@ static const struct mos_strata_residency initial[4]={
  {.flags=MOS_STRATA_RAM,.slot=-1},{.flags=MOS_STRATA_RAM,.slot=-1}};
 static unsigned reads;static char backing[16];
 static int ram(void *p,mos_u64 key,mos_u32 bank,mos_u64 at,mos_u64 bytes,const void **out)
-{assert(key==2&&bank==901&&at==4096&&bytes==sizeof(backing));reads++;*out=backing;return 0;}
+{(void)p;assert(key==2&&bank==901&&at==4096&&bytes==sizeof(backing));reads++;*out=backing;return 0;}
 static void poison(const int *slots)
 {for(unsigned n=0;n<4;n++)assert(slots[n]==(int)0xa5a5a5a5U);}
 int main(void)

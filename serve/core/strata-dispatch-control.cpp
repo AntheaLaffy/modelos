@@ -42,6 +42,7 @@ static int tasks(void *,void *context,mos_u32 count,int (*task)(void *,mos_u32))
  for(unsigned n=0;n<count;n++){int ret=task(context,n);if(ret)return ret;}return 0;
 }
 static int ram(void *owner,mos_u64 key,mos_u32 allocation,mos_u64 offset,mos_u64 bytes,const void **result){
+ (void)key;
     for(const auto &f:mos_dispatch_fixture_spans)
         if(f.allocation==allocation && offset>=f.offset && bytes<=f.bytes && offset-f.offset<=f.bytes-bytes){
             *result=(const char *)owner+f.fixture_offset+offset-f.offset;return 0;}
