@@ -1430,3 +1430,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261108-granted-native-128-128-b64`: 377.994056ms [377.534830,378.133035], all five samples retained, 320/320complete/exact streams; [raw](/workspaces/modelos/jobs/perfaudit-granted-shared-perf-20261108/client-done.json). Shared-host HTTP/SSE diagnostic.
 
 - `perfaudit-20261108-replay-channel-preparation`: actual instance physical4915200,4096bytes,3replay-enabled roots;2producer captures and native12288/2560/72-byte components pass; DMA20480bytes,0differences,vendor10de. Default unit/build/CPU/GPU pass. [Raw](/workspaces/modelos/jobs/perfaudit-replay-flags-consumer-20261108-r1/done.json). Preparation only: no missing-page touch or fault latency.
+
+- `perfaudit-20261108-fault-consumer-source-staging`: unit/build/CPU pass; GPU preparation FileNotFoundErrorbefore guest,0fault samples. [Raw](/workspaces/modelos/jobs/perfaudit-fault-consumer-20261108-r1/done.json). Frozen source stops before backbone.py; current source now contains it; retry same kernel.
