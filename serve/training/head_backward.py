@@ -24,7 +24,7 @@ def validate_config(config):
     image = json.loads(image_path.read_text())
     geometry = image["configuration"]
     last_layer = geometry["num_hidden_layers"] - 1
-    if mode.get("operation") in ("attention", "qk_norm_rope"):
+    if mode.get("operation") in ("attention", "qk_norm_rope", "qkv"):
         return dict(mode, configuration=geometry, image_producer_commit=image["producer_commit"],
                     payload=str(image_path.parent / image["payload"]["file"]))
     if mode.get("operation") in ("gate_up", "output"):
@@ -52,7 +52,7 @@ def freeze(config, storage):
     mode = validate_config(config)
     target = storage / "training-head"
     target.mkdir()
-    if mode.get("operation") in ("final_norm", "post_norm", "silu", "gate_up", "output", "attention", "qk_norm_rope"):
+    if mode.get("operation") in ("final_norm", "post_norm", "silu", "gate_up", "output", "attention", "qk_norm_rope", "qkv"):
         os.link(mode["image"], target / "image.json")
         os.link(mode["payload"], target / Path(mode["payload"]).name)
         frozen = dict(operation=mode["operation"], image=str(target / "image.json"))
@@ -63,6 +63,12 @@ def freeze(config, storage):
         if "inputs_receipt" in mode:
             os.link(mode["inputs_receipt"],target/"inputs-receipt.json")
             frozen["inputs_receipt"]=str(target/"inputs-receipt.json")
+        if "state" in mode:
+            state_path=Path(mode["state"])
+            state=json.loads(state_path.read_text())
+            os.link(state_path,target/"state.json")
+            os.link(state_path.parent/state["payload"]["file"],target/state["payload"]["file"])
+            frozen["state"]=str(target/"state.json")
         for name in ("weight", "producer_commit", "image_producer_commit"):
             if name in mode:
                 frozen[name] = mode[name]
@@ -97,6 +103,9 @@ def head_gradient(loss_gradient, head_weight):
 
 
 def run(config, output):
+    if config["head_backward"].get("operation")=="qkv":
+        from serve.training.projection_backward import run as run_projection
+        return run_projection(config,output)
     if config["head_backward"].get("operation") in ("attention", "qk_norm_rope"):
         from serve.training.attention_backward import run as run_attention
         return run_attention(config, output)

@@ -38,11 +38,13 @@ def execute(job, config):
             "output":("training-post-norm-gradient.bf16", None),
             "attention":("training-output-gradient.bf16", "training-attention-qkv.bf16"),
             "qk_norm_rope":("training-attention-gradient.bf16", "training-attention-raw_qkv.bf16"),
+            "qkv":("training-qk_norm_rope-gradient.bf16","training-activations.bf16"),
             "final_norm":("training-head-gradient.bf16","training-final-norm-inputs.bf16"),
             "post_norm":("training-gate-up-gradient.bf16","training-post-norm-inputs.bf16"),
         }[operation]
         mode=dict(config["head_backward"],gradient=str(job/"modelos"/gradient))
         if inputs:mode["inputs"]=str(job/"modelos"/inputs)
+        if operation=="qkv":mode["attention_output"]=str(job/"modelos/training-attention-raw_qkv.bf16")
         if operation in ("attention","qk_norm_rope"):mode["attention_output"]=str(job/"modelos"/("training-attention-qkv.bf16" if operation=="qk_norm_rope" else "training-attention-attention.bf16"))
         if operation=="qk_norm_rope":mode["inputs_receipt"]=str(job/"modelos/training-attention-inputs.json")
         if operation=="post_norm":mode["residual_gradient"]=str(job/"modelos/training-final-norm-gradient.bf16")
