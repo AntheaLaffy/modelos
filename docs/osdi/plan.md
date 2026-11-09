@@ -88,14 +88,15 @@ Numbers below were measured before this setup was frozen, with 4 vCPUs, user net
 
 **Rule (quotes 190, 191): no AI changes the paper's story without the operator's consent.** The story is the thesis, framing, narrative and headline claims. Training scope and specific system design details are outside this rule.
 
-The thesis stays the design's section 3.2 until results say otherwise, with the operator's candidate insight (quote 83) held as a hypothesis: many traditional OS and stack abstractions are unnecessary and harmful, so tear them down and find new ones. No narrative changes from early numbers (quote 86).
+The story is `docs/design.md` section 3.2, written with the operator's consent (quotes 83, 84, 101, 188 to 194). Tear down the abstractions built to run arbitrary programs, and replace them with units that match how a model runs. A model run is defined by a compute graph over fixed operators, with weights and requests as data, so it runs in kernel mode and the kernel perceives it. Early numbers leave the story in place (quote 86).
 
 1. Problem: what LLM serving pays for the general-purpose stack, on complete requests and over a model's lifecycle.
-2. Why adding abstractions on top is hard (quote 84): for each capability, the best on-top system, what it still pays and what stops it.
-3. Design: the Target OS section of the design; the units of running a model, in training or inference, differ from processes and pages (quote 101): Image, Instance, Request, Job, Step, model objects; they change with load; no processes, virtual memory, files, sockets or RM; GPU, CPU, disk and NIC under one mechanism.
-4. Implementation: capture as the migration path, ring-0 service, residency path; disclosure of coding agents.
-5. Evaluation: Q1 complete requests against production; Q2 where time goes and what GPU time came back; Q3 lifecycle; Q4 offload at 32 GiB; Q5 generality; Q6 what remains: kernel text by subsystem, threads, allocators and interrupts while serving, against stock Linux.
-6. Related work: GPUReplay and record-replay as mechanism; Gdev, tinygrad, libmc; LithOS, PTask; Medusa, Prism, Aegaeon, vLLM sleep, CRIUgpu; Exokernel, Arrakis, IX, unikernels; ProbeLogits.
+2. Why the boundary can go: a model is defined by a compute graph over fixed operators, so it runs in kernel mode and the kernel perceives it; weights are data, so a bad model costs output quality (quotes 192 to 194).
+3. Why adding abstractions on top is hard (quote 84): for each capability, the best on-top system, what it still pays and what stops it.
+4. Design: the Target OS section of the design; the units of running a model, in training or inference, differ from processes and pages (quote 101): Image, Instance, Request, Job, Step, model objects; they change with load; no processes, virtual memory, files, sockets or RM; GPU, CPU, disk and NIC under one mechanism.
+5. Implementation: capture as the migration path, ring-0 service, residency path; disclosure of coding agents.
+6. Evaluation: Q1 complete requests against production; Q2 where time goes and what GPU time came back; Q3 lifecycle; Q4 offload at 32 GiB; Q5 generality; Q6 what remains: kernel text by subsystem, threads, allocators and interrupts while serving, against stock Linux.
+7. Related work: GPUReplay and record-replay as mechanism; Gdev, tinygrad, libmc; LithOS, PTask; Medusa, Prism, Aegaeon, vLLM sleep, CRIUgpu; Exokernel, Arrakis, IX, unikernels; ProbeLogits.
 
 One figure or table per evaluation question, each from section 2's definitions.
 
