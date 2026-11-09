@@ -51,7 +51,7 @@ class Backend:
         self.disk_mount=mount if isinstance(mount,str) else str(job/'lifecycle/model')
 
     def expand(self,value):
-        return value.replace('{job}',str(self.job)).replace('{model_disk}',self.disk_mount)
+        return value.replace('{job}',str(self.job)).replace('{backend}',str(self.root)).replace('{model_disk}',self.disk_mount)
 
     def start(self):
         from serve.eval.baselines import command
@@ -71,6 +71,12 @@ class Backend:
                 # AF_UNIX addresses cannot inherit long job/cache roots.
                 self.ipc=tempfile.TemporaryDirectory(prefix='vllm-',dir='/run')
                 env['VLLM_RPC_BASE_PATH']=self.ipc.name
+        if self.model['engine']=='strata':
+            hooks=self.root/'hooks';hooks.mkdir(exist_ok=True)
+            shutil.copyfile(ROOT/'eval/strata/observe.py',hooks/'sitecustomize.py')
+            env['STRATA_OBSERVE_OUT']=str(self.root)
+            env['PYTHONPATH']=str(hooks)+':'+str(ROOT/'eval/strata')+':'+env.get('PYTHONPATH','')
+            (self.root/'config.json').write_text(json.dumps(dict(fresh_prompts=True))+'\n')
         with (self.root/'server.log').open('ab') as log:
             self.child=subprocess.Popen(argv,env=dict(os.environ,**env),stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
         deadline=time.monotonic()+1200
@@ -276,6 +282,30 @@ def servers(job):
         server.server_close();target.stop();active.stop()
 
 
+def target_request(job, base, model, case, index):
+    if model['engine']=='strata':
+        import asyncio
+        from eval.strata.http_client import cohort
+        root=job/'lifecycle';root.mkdir(exist_ok=True)
+        (root/'config.json').write_text(json.dumps(dict(fresh_prompts=True))+'\n')
+        row=asyncio.run(cohort([dict(case,output_tokens=1)],model['served_model'],base,root))
+        actual=row['requests'][0]
+        result=dict(protocol_completed=len(actual['output_ids'])==1,
+                    output_texts=[actual['sglang_client']['generated_text']])
+        # Upstream start_time and TTFT use the host CLOCK_MONOTONIC clock.
+        first=int((actual['started']+actual['ttft_s'])*1e9)
+        from serve.eval.result import save
+        save(root/('target-'+str(index)+'.json'),row)
+        return result,actual['output_ids'],first
+    from serve.eval.boundary import measure
+    first=[]
+    backend='sglang' if model['engine'].startswith('sglang') else 'vllm'
+    result,ids=measure(base,[case],len(case['input_ids']),1,job/'lifecycle/harness.jsonl',
+        'activation-'+str(index),backend=backend,model_name=model.get('served_model','perf'),
+        cache_policy='preflushed',on_first_token=first.append)
+    return result,ids[0],first[0] if first else None
+
+
 def run(job,cfg,activation):
     from serve.eval.boundary import measure,original_worker
     from serve.eval.cold import evict
@@ -292,7 +322,13 @@ def run(job,cfg,activation):
             case=json.loads(line)
             if len(case['input_ids'])==128:cases.append(dict(case,output_tokens=1))
             if len(cases)==samples:break
-    references=[dict(case,**original_worker(target_base,case,backend=backend,model_name=target.get('served_model','perf'))) for case in cases]
+    if target['engine']=='strata':
+        references=[]
+        for index,case in enumerate(cases):
+            measured,ids,_=target_request(job,target_base,target,case,'reference-'+str(index))
+            references.append(dict(case,output_ids=ids,output_text=measured['output_texts'][0]))
+    else:
+        references=[dict(case,**original_worker(target_base,case,backend=backend,model_name=target.get('served_model','perf'))) for case in cases]
     control(controller,'/begin')
     rows=[]
     with Path(active['corpus']).open() as corpus:active_case=json.loads(next(corpus))
@@ -303,18 +339,18 @@ def run(job,cfg,activation):
         cold=[evict(path) for path in target.get('cold_files',[])] if mode.get('level')==2 or target['engine']!='vllm' else []
         guest_cold=control(controller,'/prepare')
         before_io=control(controller,'/counters')
-        first=[];begin=time.monotonic_ns();phases=control(controller,'/activate');ready=time.monotonic_ns()
-        measured,ids=measure(target_base,[case],128,1,job/'lifecycle/harness.jsonl',f'activation-{index}',backend=backend,model_name=target.get('served_model','perf'),cache_policy='preflushed',on_first_token=first.append)
+        begin=time.monotonic_ns();phases=control(controller,'/activate');ready=time.monotonic_ns()
+        measured,actual,first=target_request(job,target_base,target,case,index)
         after_io=control(controller,'/counters')
-        actual=ids[0];expected=case['output_ids']
+        expected=case['output_ids']
         mismatch=abs(len(actual)-len(expected))+sum(a!=b for a,b in zip(actual,expected)) if actual is not None else None
-        row=dict(sample=index,activation_to_first_ns=first[0]-begin if first else None,control_to_ready_ns=ready-begin,completed=measured['protocol_completed'],active_completed_tokens=active_count,
+        row=dict(sample=index,activation_to_first_ns=first-begin if first else None,control_to_ready_ns=ready-begin,completed=measured['protocol_completed'],active_completed_tokens=active_count,
             token_mismatches=mismatch,token_mismatch_rate=mismatch/max(len(actual),len(expected)) if mismatch is not None else None,text_mismatch=measured['output_texts'][0]!=case['output_text'],output_ids=actual,output_text=measured['output_texts'][0],cold_files=cold,guest_cold_files=guest_cold,block_reads_before=before_io,block_reads_after=after_io,block_read_bytes={name:value-before_io['bytes_read'][name] for name,value in after_io['bytes_read'].items() if name in before_io['bytes_read']},**phases)
         rows.append(row);save(job/'lifecycle/activation.json',dict(samples=rows))
         if not measured['protocol_completed']:raise RuntimeError('Incomplete lifecycle output count')
         if index+1<len(references):control(controller,'/park')
     return dict(pass_=True,diagnostic=True,lifecycle=rows,idle_cost=json.loads((job/'lifecycle/idle-cost.json').read_text()),idle_cost_samples=[json.loads(line) for line in (job/'lifecycle/idle-cost.jsonl').read_text().splitlines()],
-        boundary='Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. Flash A completes a production chat request before trigger; A process termination plus target wake/reload/fresh start to B first observed token. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation.')
+        boundary='Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. The active model completes a production chat request before trigger; stopping it and target wake/reload/fresh start are reported separately. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation.')
 
 
 if __name__=='__main__':

@@ -28,19 +28,13 @@ exec(compile(compatible_client, '<sglang-chat-sse-comments>', 'exec'), upstream.
 client_identity = dict(upstream=inspect.getsourcefile(upstream),
     adjustment='ignore SSE comment lines; used for every compared server')
 
-p = argparse.ArgumentParser(description=__doc__)
-p.add_argument('--out', type=Path, required=True)
-p.add_argument('--url', default='http://127.0.0.1:18095')
-p.add_argument('--repeats', type=int, default=1)
-p.add_argument('--reference-comparison', action='store_true')
-a = p.parse_args()
 os.environ['OPENAI_API_KEY'] = 'modelos-local-benchmark'
 upstream.args = SimpleNamespace(disable_stream=False, disable_ignore_eos=False,
     return_logprob=False, top_logprobs_num=0, cache_report=False, header=None)
 
 
-def observe(op, **kwargs):
-    request = urllib.request.Request(a.url+'/__modelos_observe',
+def observe(url, op, **kwargs):
+    request = urllib.request.Request(url+'/__modelos_observe',
         data=json.dumps(dict(op=op, **kwargs)).encode(), headers={'Content-Type': 'application/json'})
     sent = time.monotonic_ns()
     with urllib.request.urlopen(request, timeout=60) as response:
@@ -50,20 +44,20 @@ def observe(op, **kwargs):
     return value
 
 
-async def cohort(inputs, model):
+async def cohort(inputs, model, url, out):
     async def one(item):
-        request = upstream.RequestFuncInput(prompt=item['text'], api_url=a.url+'/v1/chat/completions',
+        request = upstream.RequestFuncInput(prompt=item['text'], api_url=url+'/v1/chat/completions',
             prompt_len=len(item['input_ids']), output_len=item.get('output_tokens', 16), model=model,
             lora_name='', image_data=None, extra_request_body={'temperature': 0, 'seed': 42,
                 'presence_penalty': 0, 'frequency_penalty': 0, 'repetition_penalty': 1,
                 'reasoning_effort': 'none', 'chat_template_kwargs': {'enable_thinking': False},
                 'stream_options': {'include_usage': True}, **item.get('sampling', {})})
         return await upstream.async_request_openai_chat_completions(request)
-    bracket = observe('begin')
+    bracket = observe(url, 'begin')
     cpu = time.process_time()
     results = await asyncio.gather(*(one(item) for item in inputs))
     cpu = time.process_time()-cpu
-    account = observe('end', requests=len(inputs))
+    account = observe(url, 'end', requests=len(inputs))
     account['begin_clock_bracket'] = bracket
     assert all(r.success for r in results), [asdict(r) for r in results]
     native = {tuple(x['input_ids']): x for row in account['records'] for x in row['engine']}
@@ -85,7 +79,7 @@ async def cohort(inputs, model):
     last=max(x['engine_token_ns'][-1] for x in records)
     decode_tokens=sum(max(0,len(x['output_ids'])-1) for x in records)
     delta = account['counters_delta']
-    config=json.loads((a.out/'config.json').read_text())
+    config=json.loads((out/'config.json').read_text())
     expert_before,expert_after=account['expert_file_MB_before'],account['expert_file_MB_after']
     native_stats=[x['native'] for x in records]
     prefill_seconds=sum(x.get('prompt_ms',0) for x in native_stats)/1000
@@ -117,7 +111,7 @@ async def cohort(inputs, model):
         **account['resources'], 'account': account, 'requests': records}
 
 
-async def main():
+async def main(a):
     deadline = time.monotonic()+1200
     readiness_error = None
     while True:
@@ -134,7 +128,7 @@ async def main():
     manifest = json.loads((a.out/'http-prompts.json').read_text())
     model = manifest['model']
     if manifest['warmup']:
-        warm = await cohort(manifest['warmup'], model)
+        warm = await cohort(manifest['warmup'], model, a.url, a.out)
         (a.out/'http-warmup.json').write_text(json.dumps(warm)+'\n')
     rows = []
     quality_rows = {}
@@ -144,16 +138,16 @@ async def main():
             # Each B1 original-worker request is untimed and independent of
             # the measured cohort. Observer IDs remain an explicit boundary.
             for item in cell:
-                reference = await cohort([item], model)
+                reference = await cohort([item], model, a.url, a.out)
                 references.append(reference['requests'][0])
             (a.out/f'original-worker-{cell_index}.json').write_text(json.dumps(references)+'\n')
         for repeat in range(a.repeats):
-            row = await cohort(cell, model)
+            row = await cohort(cell, model, a.url, a.out)
             row['repeat'] = repeat
             if a.reference_comparison:
                 if manifest.get('fresh_prompts'):
                     for item in cell:
-                        reference = await cohort([item], model)
+                        reference = await cohort([item], model, a.url, a.out)
                         references.append(reference['requests'][0])
                     (a.out/f'original-worker-{cell_index}.json').write_text(json.dumps(references)+'\n')
                 (a.out/f'observed-cell-{cell_index}-repeat-{repeat}.json').write_text(json.dumps(row)+'\n')
@@ -193,13 +187,21 @@ async def main():
             boundary='Completed quality requests; reference mismatches are reported without failing the run'))+'\n')
 
 
-try:
-    asyncio.run(main())
-except BaseException:
+if __name__ == '__main__':
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--out', type=Path, required=True)
+    p.add_argument('--url', default='http://127.0.0.1:18095')
+    p.add_argument('--repeats', type=int, default=1)
+    p.add_argument('--reference-comparison', action='store_true')
+    a = p.parse_args()
+
     try:
-        observe('done', success=False)
-    except OSError as error:
-        print(f'Observer cleanup failed: {error!r}', file=sys.stderr, flush=True)
-    raise
-else:
-    observe('done', success=True)
+        asyncio.run(main(a))
+    except BaseException:
+        try:
+            observe(a.url, 'done', success=False)
+        except OSError as error:
+            print(f'Observer cleanup failed: {error!r}', file=sys.stderr, flush=True)
+        raise
+    else:
+        observe(a.url, 'done', success=True)

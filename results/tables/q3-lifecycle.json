@@ -995,7 +995,27 @@
         "cuda_health_pass": true,
         "vendor": "0x10de"
       },
-      "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. Flash A completes a production chat request before trigger; A process termination plus target wake/reload/fresh start to B first observed token. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation. All five completed, token-ID/text mismatch0. Guest32GiB, public Strata resident headroom3GiB. One parked model observed; no simultaneous-serving SLO or maximum-capacity claim. Subsequent native suite failure does not erase these completed baseline requests."
+      "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. Flash A completes a production chat request before trigger; A process termination plus target wake/reload/fresh start to B first observed token. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation. All five completed, token-ID/text mismatch0. Guest32GiB, public Strata resident headroom3GiB. One parked model observed; no simultaneous-serving SLO or maximum-capacity claim. Subsequent native suite failure does not erase these completed baseline requests.",
+      "phase_series_ns": {
+        "park_active_ns": [
+          1593353315,
+          1307112207,
+          1490270759,
+          1348408348,
+          1404268213
+        ],
+        "activate_target_ns": [
+          60003225,
+          50990961,
+          52682896,
+          55713365,
+          47109820
+        ]
+      },
+      "phase_medians_ms": {
+        "park_active_ns": 1404.268213,
+        "activate_target_ns": 52.682896
+      }
     },
     {
       "id": "uefi-vllm-sleep2-flash-companion-r1",
@@ -1271,7 +1291,27 @@
         "cuda_health_pass": true,
         "vendor": "0x10de"
       },
-      "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. Flash A completes a production chat request before trigger; A process termination plus target wake/reload/fresh start to B first observed token. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation. Five completed requests; token-ID/text mismatch0. Qwen weights use the workspace9p mount backed by host local storage, not guest virtio block IO. Host mincore reports all HF weight pages evicted before each sample; guest cache state is not proven. Do not label this a matched NVMe activation row. Flash uses the readonly virtio disk. No simultaneous-serving SLO or maximum-capacity claim."
+      "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. Flash A completes a production chat request before trigger; A process termination plus target wake/reload/fresh start to B first observed token. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation. Five completed requests; token-ID/text mismatch0. Qwen weights use the workspace9p mount backed by host local storage, not guest virtio block IO. Host mincore reports all HF weight pages evicted before each sample; guest cache state is not proven. Do not label this a matched NVMe activation row. Flash uses the readonly virtio disk. No simultaneous-serving SLO or maximum-capacity claim.",
+      "phase_series_ns": {
+        "park_active_ns": [
+          1065414415,
+          704790934,
+          1168288045,
+          945195778,
+          1044446280
+        ],
+        "activate_target_ns": [
+          1732187511,
+          1789671393,
+          1844672978,
+          1617572029,
+          1535565857
+        ]
+      },
+      "phase_medians_ms": {
+        "park_active_ns": 1044.44628,
+        "activate_target_ns": 1732.187511
+      }
     },
     {
       "id": "modelos-direct-transport-flash-128-1-smoke",
@@ -1608,7 +1648,27 @@
         "error": "Following ModelOS guest request timed out",
         "cuda_health_pass": true
       },
-      "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. Flash A completes a production chat request before trigger; A process termination plus target wake/reload/fresh start to B first observed token. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation. Five requests complete with zero token-ID/text differences. Guest HF weight mincore pages0 before and after each eviction; virtio read1203851264 bytes per activation. Parked B process tree is absent; excludes OS, controller and A memory. No maximum-capacity claim. Completed data retained despite later native timeout."
+      "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. Flash A completes a production chat request before trigger; A process termination plus target wake/reload/fresh start to B first observed token. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation. Five requests complete with zero token-ID/text differences. Guest HF weight mincore pages0 before and after each eviction; virtio read1203851264 bytes per activation. Parked B process tree is absent; excludes OS, controller and A memory. No maximum-capacity claim. Completed data retained despite later native timeout.",
+      "phase_series_ns": {
+        "park_active_ns": [
+          1269346319,
+          1149723238,
+          1088297387,
+          1065384299,
+          1088803422
+        ],
+        "activate_target_ns": [
+          56198604489,
+          52948526069,
+          48408256072,
+          29228563411,
+          48098274030
+        ]
+      },
+      "phase_medians_ms": {
+        "park_active_ns": 1088.803422,
+        "activate_target_ns": 48408.256072
+      }
     },
     {
       "id": "uefi-criu-disk-r3-partial",
@@ -7063,7 +7123,27 @@
           "location": "/workspaces/modelos/jobs/uefi-lifecycle-criu-separate-gpu-r1/done.json"
         }
       ],
-      "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. Flash A completes a production chat request before trigger; A process termination plus target wake/reload/fresh start to B first observed token. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation. All five requests completed and matched. Each restore reads5067345920bytes from vdb; small vda reads are reported separately. B process/context absent while parked, excluding OS/controller/A and retained checkpoint disk. Original Flash pack reused readonly, checkpoint volume logical18GiB/allocated6727700480bytes. Suite exits after measurements because PID1 observes client-done before host client termination; this does not erase completed rows. No maximum-capacity or simultaneous-serving SLO claim."
+      "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. Flash A completes a production chat request before trigger; A process termination plus target wake/reload/fresh start to B first observed token. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation. All five requests completed and matched. Each restore reads5067345920bytes from vdb; small vda reads are reported separately. B process/context absent while parked, excluding OS/controller/A and retained checkpoint disk. Original Flash pack reused readonly, checkpoint volume logical18GiB/allocated6727700480bytes. Suite exits after measurements because PID1 observes client-done before host client termination; this does not erase completed rows. No maximum-capacity or simultaneous-serving SLO claim.",
+      "phase_series_ns": {
+        "park_active_ns": [
+          765699967,
+          1651942010,
+          1973957002,
+          742617097,
+          743531068
+        ],
+        "activate_target_ns": [
+          10111340739,
+          10599195420,
+          9917095059,
+          10443274318,
+          10208345417
+        ]
+      },
+      "phase_medians_ms": {
+        "park_active_ns": 765.699967,
+        "activate_target_ns": 10208.345417
+      }
     },
     {
       "id": "uefi-criu-cold-r1",

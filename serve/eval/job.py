@@ -637,7 +637,8 @@ def enqueue(job, inputs, wait, commit):
         "serve/image/disk.py",
     ]
     if (inputs.get("perf") or inputs.get("lifecycle",{})).get("lifecycle"):
-        names += ["serve/eval/lifecycle.py","serve/eval/baselines.py"]
+        names += ["serve/eval/lifecycle.py","serve/eval/baselines.py",
+                  "eval/strata/bench.py","eval/strata/observe.py","eval/strata/http_client.py"]
     if inputs.get("idle"):
         names.append("tests/idle.py")
     if inputs.get("training_reference"):
