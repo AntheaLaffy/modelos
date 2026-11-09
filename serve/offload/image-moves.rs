@@ -472,7 +472,12 @@ pub unsafe extern "C" fn mos_offload_rows_post(
     let reads = &mut *addr_of_mut!(ROW_TABLE);
     let mut total = 0;
     for n in 0..count as usize {
-        let mut at = *offsets.add(n);
+        // Extents carry each source in its own DOMAIN, as import_source does.
+        let offset = *offsets.add(n);
+        if offset > source.logical_bytes || bytes as u64 > source.logical_bytes - offset {
+            return -22;
+        }
+        let mut at = offset + CURRENT as u64 * DOMAIN;
         let mut left = bytes as u64;
         let start = destination + n as u64 * stride;
         let mut place = start;
