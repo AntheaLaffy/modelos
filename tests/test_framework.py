@@ -17,6 +17,19 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_lifecycle_level_two_reloads_after_waking(self):
+        from serve.eval.lifecycle import Backend
+        with tempfile.TemporaryDirectory() as folder:
+            backend=Backend(dict(engine="vllm",port=8000),Path(folder)/"target",Path(folder))
+            calls=[]
+            with patch("serve.eval.lifecycle.control",side_effect=lambda base,path:calls.append(path)),patch("serve.eval.lifecycle.request",side_effect=lambda base,path,body:calls.append((path,body))):
+                backend.activate(2)
+            self.assertEqual(calls,["/wake_up",("/collective_rpc",dict(method="reload_weights"))])
+            calls=[]
+            with patch("serve.eval.lifecycle.control",side_effect=lambda base,path:calls.append(path)):
+                backend.activate(1)
+            self.assertEqual(calls,["/wake_up"])
+
     def test_cold_residency_is_bounded_by_a_window_under_address_limit(self):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/"sparse.raw"
