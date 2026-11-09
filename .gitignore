@@ -3,7 +3,8 @@
 /out/
 /dist/
 /src/
-/models/
+/models/*
+!/models/catalog/
 /artifacts/
 /traces/
 /logs/

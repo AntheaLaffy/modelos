@@ -426,3 +426,14 @@ was fixed before this pass. Receipt logs for the actual owner C-ABI test are
 `/workspaces/uefi/train-step-owner-test-r1.log` (pass). Timed training progress
 now journals the completed timing samples alongside loss after every trial,
 so a later failure preserves earlier measurements.
+
+Qwen3-8B now has one catalog entry, `models/catalog/qwen3-8b.toml`, which
+selects the initial admitted single-sequence8192-context workload. Geometry
+comes from the actual checkpoint configuration. Its resulting block KV
+footprint is1208107008 bytes (8193 physical cells across36 layers), beside
+16381747200 packed weight bytes. These are input/admission sizes, not measured
+serving throughput or maximum model capacity. The native owner now constructs
+per-layer tables and scratch from Image geometry; large weight uploads and
+relocations split actual copy-engine lengths without dropping bytes.
+Serving remains unmeasured pending the matching Rust Forward geometry ABI,
+shape-correct Programs and model-name routing in the shared HTTP/text owner.
