@@ -879,6 +879,21 @@ static void long_request_pool(void) {
     printf("LONG_KV_ADMISSION_HOST_PASS context=%u physical_pool_slots=%u grid_expansion=0 no_gpu_math=1\n",SOURCE_SEQUENCE,source_kv_slots(model));
     free(prompt);free(model);
 }
+static void request_metadata_free_failure(void) {
+    struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;model->used[0]=true;
+    u32 prompt[3]={10,20,30};
+    struct mos_work a={.handle={.slot=0},.request=71,.count=3},b={.handle={.slot=1},.request=72,.count=3};
+    assert(!source_reserve_budget(model,&a,prompt,2));u32 first=model->slot[0][0];
+    reject_registry_free=2;
+    assert(source_release(model,&a)==-EIO);
+    assert(model->owners[0]==71 && !model->credits[0] && !model->reserved_slots && model->request_data[0].allocated);
+    assert(!source_reserve_budget(model,&b,prompt,2) && model->slot[1][0]==first);
+    reject_registry_free=0;assert(!source_release(model,&a));
+    assert(model->used[first] && model->credits[1]==4 && model->reserved_slots==4);
+    assert(!source_release(model,&b) && !model->reserved_slots);
+    assert(!model->request_data[0].allocated && !model->request_data[1].allocated);
+    free(model);
+}
 static void request_capacity_pool(void) {
     struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;model->used[0]=true;
     u32 prompt[128]={0};struct mos_work work[MOS_REQUEST_CAPACITY];
@@ -907,6 +922,7 @@ int main(void) {
     captured_request_rows();
     request_capacity_pool();
     long_request_pool();
+    request_metadata_free_failure();
     captured_context_handback();
     /* A retained diagnostic skips forward on reload, but cannot leave the
      * fresh activation Tensor behind. Real mapped/MMU retirement is covered
