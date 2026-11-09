@@ -6,45 +6,28 @@ typedef uint8_t u8;
 typedef uint32_t u32;
 typedef uint64_t u64;
 #include "../serve/core/block-ring.h"
-
 int main(void) {
-    struct role_block_batch b = {0};
-    const u32 chunk = 1U << 20;
-    /* Reuse every slot across successive batches, retiring out of order.
-     * No early logical completion is permitted. */
-    for (unsigned round = 0; round < 4; round++) {
-        assert(role_block_begin(&b, 32 * chunk, chunk, 32) == 32);
-        assert(role_block_pending(&b) == 32);
-        assert(role_block_begin(&b, 512, chunk, 32) == -16);
-        for (unsigned i = 0; i < 32; i++) {
-            unsigned slot = i ^ 13;
-            assert(b.bytes[slot] == chunk);
-            assert(role_block_complete(&b, slot * 3, chunk + 1, 0) == (i == 31));
-        }
-        assert(!b.pending && !b.error);
-    }
-    assert(role_block_begin(&b, 2 * chunk + 512, chunk, 32) == 3);
-    assert(b.bytes[2] == 512);
-    assert(role_block_complete(&b, 3, 1, 1) == 0); /* I/O error fences only this DMA. */
-    assert(b.error == -5 && role_block_pending(&b) == 2);
-    assert(role_block_complete(&b, 3, 1, 1) == -5); /* duplicate */
-    assert(role_block_pending(&b) == 2);
-    assert(role_block_complete(&b, 0, chunk + 1, 0) == 0);
-    assert(role_block_complete(&b, 6, 513, 0) == 1);
-    assert(!b.pending && b.error == -5);
-    assert(role_block_begin(&b, 512, chunk, 32) == 1);
-    for (unsigned i = 0; i < 5; i++) {
-        u32 head[] = {1, 96, 0, 0, 0};
-        u32 length[] = {513, 513, 514, 1, 513};
-        u8 status[] = {0, 0, 0, 0, 255};
-        assert(role_block_complete(&b, head[i], length[i], status[i]) == -5);
-        assert(b.pending == 1); /* Malformed completion cannot return ownership. */
-    }
-    assert(role_block_complete(&b, 0, 513, 0) == 1);
-    assert(role_block_begin(&b, 0, chunk, 32) == -22);
-    assert(role_block_begin(&b, 513, chunk, 32) == -22);
-    assert(role_block_begin(&b, chunk + 512, chunk, 1) == -22);
-    assert(role_block_begin(&b, 0xfffffe00U, chunk, 32) == -22);
-    puts("BLOCK_RING_PASS: 32 requests, out-of-order fences, partial error drain, malformed/duplicate ownership retained");
-    return 0;
+ /* Actual1024-descriptor virtqueue: three descriptors per read. */
+ enum {slots=1024/3};struct role_block_request q[slots]={0};
+ for(unsigned round=0;round<4;round++) {
+  for(unsigned i=0;i<slots;i++) {
+   assert(role_block_find(q,slots)==(int)i);
+   assert(!role_block_begin(q+i,1+(u64)round*slots+i,512*(i+1)));
+   assert(role_block_begin(q+i,999,512)==-16);
+  }
+  assert(role_block_find(q,slots)==-16);
+  for(unsigned i=0;i<slots;i++) {
+   unsigned k=(i*37)%slots;u64 cookie=q[k].cookie;
+   assert(role_block_complete(q+k,q[k].bytes+2,0)==-5&&q[k].active);
+   assert(role_block_complete(q+k,1,255)==-5&&q[k].active);
+   assert(!role_block_complete(q+k,q[k].bytes+1,0)&&q[k].cookie==cookie);
+   assert(role_block_complete(q+k,q[k].bytes+1,0)==-5);
+  }
+ }
+ assert(!role_block_begin(q,10000,1024));
+ assert(role_block_complete(q,1,1)==1&&!q->active); /* I/O error is fenced. */
+ assert(role_block_begin(q,0,512)==-22&&!q->active);
+ assert(role_block_begin(q,1,513)==-22&&!q->active);
+ puts("BLOCK_RING_PASS:341 independent cookies, out-of-order fences, depth backpressure, slot reuse, malformed/duplicate ownership retained");
+ return 0;
 }

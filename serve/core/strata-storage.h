@@ -13,12 +13,13 @@ u64 mos_strata_disk_bytes(struct mos_strata_disk *);
 u32 mos_strata_disk_read_limit(struct mos_strata_disk *);
 u32 mos_strata_object_read_limit(struct mos_strata_disk *,u64 source,u64 destination,u32 bytes);
 /* No waits, allocation or IRQs. NVMe accepts up to SQ depth minus one reads;
- * every request owns its PRPs and staging until its cookie completes. post: 0 accepted, -16 busy, negative error.
+ * virtio uses one three-descriptor chain per read. Each owns its PRPs or
+ * chain/staging until its cookie completes. post: 0 accepted, -16 busy, negative error.
  * poll: 0 pending, 1 fenced (result may fail), negative means no known fence.
  * Each post is within the negotiated device segment limit, sector aligned,
  * into contiguous admitted RAM. Aligned object reads use that same negotiated
  * limit. Byte-read geometry comes from object_read_limit: per-request MDTS
- * staging on NVMe, negotiated descriptor/static staging capacity on virtio.
+ * staging on NVMe, negotiated descriptor/per-request staging capacity on virtio.
  * One owner, no mixing blocking read/close while a DMA is in flight. */
 /* Byte-addressed disk -> RAM model-object transport, including bounded bounce
  * staging for unaligned rows. A completion fences the entire object slice. */
