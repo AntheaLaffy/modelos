@@ -63,7 +63,7 @@ struct joint_owner {
  u32 tensor_bank,tensor_phase;
  u64 reset_copies_offset,reset_command_offset,reset_copies;size_t reset_words;
  bool context_bound,context_current;
- u32 step_phase,step_position,completed_layers,steps_done,last_output;
+ u32 step_phase,step_position,completed_layers,steps_done,last_output,workers_active;
  const int *step_tokens;u32 step_rows,step_publications,step_fences;
  struct mos_speculation *step_verify;
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
@@ -383,11 +383,19 @@ static void joint_fatal(void *opaque,const char *message){pr_err("ROLE_STRATA_JO
 static int joint_batch(void *owner,const struct mos_strata_dispatch_job *jobs,mos_u32 count){return -EINVAL;}
 static int joint_tasks(void *owner,void *context,mos_u32 count,int (*fn)(void *,mos_u32)) {
  struct joint_owner *o=owner;
- u32 workers=min_t(u32,o->instance.binding.ops.workers,count);
+ u32 workers=o->instance.binding.ops.workers;
  if(!count)return 0;
- if(mos_offload_workers(workers,role_next_boundary()))return -117;
- int rc=mos_offload_tasks(owner,context,count,fn);if(rc==-117)return rc;
- return mos_offload_workers(0,role_next_boundary())?-117:rc;
+ /* Row workers stay up for the whole Step: each layer has several row phases. */
+ if(o->workers_active!=workers) {
+  if(mos_offload_workers(workers,role_next_boundary()))return -117;
+  o->workers_active=workers;
+ }
+ return mos_offload_tasks(owner,context,count,fn);
+}
+static int joint_workers_park(struct joint_owner *o) {
+ if(!o->workers_active)return 0;
+ if(mos_offload_workers(0,role_next_boundary()))return -117;
+ o->workers_active=0;return 0;
 }
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
 static int joint_text_entropy(unsigned char *p,size_t n) {get_random_bytes(p,n);return 0;}
@@ -581,6 +589,7 @@ static int joint_step_poll(struct joint_owner *o) {
 static int joint_step_retire(struct joint_owner *o) {
  if(o->step_phase!=5)return -EBUSY;
  int rc=mos_strata_instance_retire_step(&o->instance);if(rc)return rc;
+ rc=joint_workers_park(o);if(rc)return rc;
  rc=joint_channel_put(o);if(rc)return rc;
  o->step_phase=0;return 0;
 }
@@ -932,7 +941,8 @@ failed:
  return o->close_error;
 }
 static int joint_close(struct joint_owner *o) {
- int rc;do{rc=joint_close_poll(o);if(!rc)role_pause();}while(!rc);
+ int rc=joint_workers_park(o);if(rc)return rc;
+ do{rc=joint_close_poll(o);if(!rc)role_pause();}while(!rc);
  return rc==1?0:rc;
 }
 /* New-sequence state is restored only with every previous user fenced.
