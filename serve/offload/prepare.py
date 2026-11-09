@@ -21,10 +21,8 @@ from serve.offload.catalog import key
 def prepare(repo, output, source_catalog=None):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    source = Path("/workspaces/build/core-step/role-expert")
+    source = paths["offload_fixtures"] / "role-expert"
     metadata = json.loads((source / "expert-fixture.json").read_text())
-    if metadata["dispatch"]["layer"] != 47 or metadata["expected_bytes"] != 102400:
-        raise ValueError("Unexpected retained expert oracle")
     if (
         len(metadata["ram_experts"]) != 2
         or len(set(metadata["ram_experts"])) != 2
@@ -50,7 +48,7 @@ def prepare(repo, output, source_catalog=None):
     ):
         raise ValueError("Invalid retained expert output oracle")
     fixture_reference["expert_output_crc_match"] = zlib.crc32(payload[expected_offset:]) == metadata["crc"]
-    ple_source = Path("/workspaces/build/core-step/role-ple")
+    ple_source = paths["offload_fixtures"] / "role-ple"
     ple_metadata = json.loads((ple_source / "ple-fixture.json").read_text())
     with (ple_source / "image.raw").open("rb") as stream:
         stream.seek(0)
