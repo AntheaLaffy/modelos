@@ -108,6 +108,9 @@ static int engine_profiles(u32 op,u64 *out) {
  int rc;
  while((rc=mos_instance_next(after,&info))>0) {
   u64 values[MOS_PROFILE_WORDS]={};after=info.id;
+  /* Registry state0 is Retired: its engine context has been freed, and
+   * no active producer or Request contributes a profile. */
+  if(info.state==0)continue;
   rc=mos_instance_profile(info.id,op,out?values:NULL);if(rc)return rc;
   if(out)mos_profile_merge(out,values);
  }
