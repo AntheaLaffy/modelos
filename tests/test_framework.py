@@ -17,6 +17,23 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_cold_residency_is_bounded_by_a_window_under_address_limit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/"sparse.raw"
+            with path.open("wb") as stream:stream.truncate((1<<30)+4097)
+            script="""import os,resource,sys
+from serve.eval.cold import resident
+resource.setrlimit(resource.RLIMIT_AS,(256<<20,256<<20))
+fd=os.open(sys.argv[1],os.O_RDONLY)
+try:
+ present,pages=resident(fd,os.fstat(fd).st_size)
+ assert pages==(1<<18)+2,(present,pages)
+ assert 0<=present<=pages,(present,pages)
+finally:os.close(fd)
+"""
+            run=subprocess.run([sys.executable,"-c",script,str(path)],capture_output=True,text=True)
+            self.assertEqual(run.returncode,0,run.stderr)
+
     def test_cold_request_precedes_its_reference_and_keeps_mismatches(self):
         from serve.eval.cold import run_client, phases
         with tempfile.TemporaryDirectory() as folder:

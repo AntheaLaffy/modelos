@@ -18,17 +18,25 @@ libc.munmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
 
 
 def resident(fd, size):
-    p = libc.mmap(None, size, 0, 2, fd, 0)
-    if p == ctypes.c_void_p(-1).value:
-        raise OSError(ctypes.get_errno(), "mmap mincore")
-    try:
-        n = (size + 4095) // 4096
-        v = (ctypes.c_ubyte * n)()
-        if libc.mincore(p, size, v):
-            raise OSError(ctypes.get_errno(), "mincore")
-        return sum(x & 1 for x in v), n
-    finally:
-        libc.munmap(p, size)
+    # File-page accounting must not reserve a checkpoint/disk-sized process
+    # address range. Each page-aligned window bounds both the VA and vector.
+    pages = (size + 4095) // 4096
+    present = 0
+    window = 64 << 20
+    for offset in range(0, size, window):
+        length = min(window, size-offset)
+        p = libc.mmap(None, length, 0, 2, fd, offset)
+        if p == ctypes.c_void_p(-1).value:
+            raise OSError(ctypes.get_errno(), "mmap mincore")
+        try:
+            count = (length + 4095) // 4096
+            vector = (ctypes.c_ubyte * count)()
+            if libc.mincore(p, length, vector):
+                raise OSError(ctypes.get_errno(), "mincore")
+            present += sum(value & 1 for value in vector)
+        finally:
+            libc.munmap(p, length)
+    return present, pages
 
 
 def evict(path):
