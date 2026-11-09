@@ -409,6 +409,22 @@ impl<const TABLES: usize> PageTables<TABLES> {
         }
         memory.allocate(kind, Tier::Vram, bytes, alignment)
     }
+    /// Whether every 2 MiB slot of this range can take a large leaf. One retired
+    /// small directory makes map() use 4 KiB leaves for the whole object.
+    pub fn large_slots_free<const O: usize, const R: usize, H: Hardware>(
+        &mut self,
+        memory: &mut ObjectMemory<O, R>,
+        hw: &mut H,
+        va: u64,
+        bytes: u64,
+    ) -> bool {
+        for offset in (0..bytes).step_by(LARGE as usize) {
+            if matches!(self.slot(memory, hw, va + offset, false, LARGE), Err(Error::Busy)) {
+                return false;
+            }
+        }
+        true
+    }
     /// Metadata admission failures roll back before any hardware publication.
     /// MMU backpressure returns a retained operation which retries on finish.
     /// Partial hardware failures retain leases and quarantine the table until

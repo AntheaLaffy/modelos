@@ -188,10 +188,35 @@ pub unsafe extern "C" fn mos_role_gpu_va_acquire(
     // The private root handoff admits a complete user address domain. Its
     // broker already excludes server/owner windows and exact Image bindings;
     // it must also own dynamic leases, independently of physical VRAM size.
-    let (result, image) = match o.image_addresses.as_mut() {
-        Some(addresses) => (addresses.reserve(bytes, alignment), true),
-        None => (o.addresses.reserve(bytes, alignment), false),
+    let image = o.image_addresses.is_some();
+    // Page tables are retained until device reset, so a released small object
+    // leaves its directory behind. A large object moves past such ranges and
+    // keeps 2 MiB leaves; 4 KiB leaves would exhaust the table pool.
+    const LARGE_LEAF: u64 = 2 << 20;
+    let large = alignment >= LARGE_LEAF && bytes & (LARGE_LEAF - 1) == 0;
+    let mut skipped = [0u64; 8];
+    let mut held = 0;
+    let result = loop {
+        let result = match o.image_addresses.as_mut() {
+            Some(addresses) => addresses.reserve(bytes, alignment),
+            None => o.addresses.reserve(bytes, alignment),
+        };
+        let Ok(lease) = result else { break result };
+        if !large
+            || held == skipped.len()
+            || o.tables.large_slots_free(memory(), &mut o.hw, lease.range.address, bytes)
+        {
+            break result;
+        }
+        skipped[held] = lease.ticket;
+        held += 1;
     };
+    for ticket in &skipped[..held] {
+        let _ = match o.image_addresses.as_mut() {
+            Some(addresses) => addresses.release(*ticket),
+            None => o.addresses.release(*ticket),
+        };
+    }
     match result {
         Ok(lease) => {
             ticket.write(lease.ticket | if image { IMAGE_TICKET } else { 0 });
