@@ -12,6 +12,11 @@ struct mos_strata_graph_submission {
  mos_u64 push;
  mos_u32 words,*release,value,work;
 };
+/* Prefix an unsubmitted Program in its admitted command backing. The
+ * original commands, release word and tail value stay unchanged; binding
+ * and graph execute in one FIFO publication with one completion protocol. */
+int mos_program_prepend(struct mos_strata_graph_submission *,mos_u64 backing_va,
+ void *backing,mos_u64 backing_bytes,const void *prefix,mos_u32 words);
 /* Independently observed MODEL graph releases, distinct from per-publication
  * queue fences. Native post resets its release word; it must never overwrite
  * these model-owned counters. Provider resets them only after a prior fence. */

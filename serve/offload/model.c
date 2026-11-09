@@ -50,8 +50,7 @@ struct joint_owner {
  struct mos_policy_observation observations[ARRAY_SIZE(strata_image_initial)];
  u32 policy_windows,policy_moves;
  u64 arena_used,qb,channel_lease,window_lease;
- u64 context_ticket,step_began,context_began;
- u32 step_phase,prefix_words,step_position,completed_layers,steps_done,last_output;
+ u32 step_phase,step_position,completed_layers,steps_done,last_output;
  const int *step_tokens;u32 step_rows,step_publications,step_fences;
  struct mos_speculation *step_verify;
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
@@ -412,25 +411,23 @@ static int joint_device_initialize(struct joint_owner *o) {
  return 0;
 }
 static int joint_context_prefix(struct joint_owner *o,u32 *p,u32 capacity) {
- u32 at=0;u64 checkpoint=o->frame.va+o->frame.bytes-4096+128;
+ u32 at=0;
 #define JOINT_SPACE(n) do{if((n)>capacity-at)return -ENOSPC;}while(0)
 #define JOINT_REG(m,v) do{JOINT_SPACE(2);p[at++]=0x20012000U|((m)/4);p[at++]=(u32)(v);}while(0)
- /* Disjoint16B SYS releases record context progress, never model readiness. */
-#define JOINT_MARK(n) do{JOINT_SPACE(5);u64 dest=checkpoint+(n)*16;p[at++]=0x200426c0U;p[at++]=dest>>32;p[at++]=dest;p[at++]=(n)?0x4a430000U|(n):0x4a434f4eU;p[at++]=(n)?4:0;}while(0)
  JOINT_REG(0,0xcec0);JOINT_REG(0x288,strata_graph_context.qmd_version);JOINT_REG(0x310,strata_graph_context.spa_version);
- JOINT_REG(0x7ac,strata_graph_context.texture_version);JOINT_MARK(1);
+ JOINT_REG(0x7ac,strata_graph_context.texture_version);
  JOINT_REG(0x2a0,strata_graph_context.shared_window>>32);JOINT_REG(0x2a4,strata_graph_context.shared_window);
- JOINT_REG(0x7b0,strata_graph_context.local_window>>32);JOINT_REG(0x7b4,strata_graph_context.local_window);JOINT_MARK(2);
- JOINT_REG(0x790,joint_device.local.va>>32);JOINT_REG(0x794,joint_device.local.va);JOINT_MARK(3);
- JOINT_REG(0x2e4,strata_graph_context.local_size_hi);JOINT_REG(0x2e8,strata_graph_context.local_size_lo);JOINT_REG(0x2ec,strata_graph_context.local_count);JOINT_MARK(4);
- JOINT_REG(0x200,joint_device.valid.va>>32);JOINT_REG(0x204,joint_device.valid.va);JOINT_REG(0x208,strata_graph_context.valid_bytes);JOINT_MARK(5);
+ JOINT_REG(0x7b0,strata_graph_context.local_window>>32);JOINT_REG(0x7b4,strata_graph_context.local_window);
+ JOINT_REG(0x790,joint_device.local.va>>32);JOINT_REG(0x794,joint_device.local.va);
+ JOINT_REG(0x2e4,strata_graph_context.local_size_hi);JOINT_REG(0x2e8,strata_graph_context.local_size_lo);JOINT_REG(0x2ec,strata_graph_context.local_count);
+ JOINT_REG(0x200,joint_device.valid.va>>32);JOINT_REG(0x204,joint_device.valid.va);JOINT_REG(0x208,strata_graph_context.valid_bytes);
  JOINT_REG(0x1574,joint_device.headers.va>>32);JOINT_REG(0x1578,joint_device.headers.va);JOINT_REG(0x157c,strata_graph_context.header_limit);
- JOINT_REG(0x155c,joint_device.samplers.va>>32);JOINT_REG(0x1560,joint_device.samplers.va);JOINT_REG(0x1564,strata_graph_context.sampler_limit);JOINT_MARK(6);
+ JOINT_REG(0x155c,joint_device.samplers.va>>32);JOINT_REG(0x1560,joint_device.samplers.va);JOINT_REG(0x1564,strata_graph_context.sampler_limit);
  /* CWD reference counters belong to the adopted device context, not this
   * model. Native fixtures/Steps already used group63; a model binding
   * must not rewind another context's scheduler initialization.
   * Keep inherited scheduler accounting while rebinding model storage. */
- JOINT_MARK(7);
+ 
  /* NVCEC0_INVALIDATE_SHADER_CACHES_NO_WFI_CONSTANT is bit12.
   * Bit2 is reserved, not the report semaphore FLUSH_DISABLE flag. The
   * retained source prefill also emits 0x1000 for this method. */
@@ -446,23 +443,21 @@ static int joint_context_prefix(struct joint_owner *o,u32 *p,u32 capacity) {
   * Work retains its DECREMENT_DEPENDENCE(7) commands and all dependencies;
   * prefetch neither executes a model node nor consumes a dependence. */
  const u32 *work=(const void *)((const u8 *)o->frame.cpu+o->qb+4096);
- u32 words=o->submissions[0].words,roots=0;
+ u32 words=o->submissions[0].words;
  for(u32 cursor=0;cursor<words;){
   u32 h=work[cursor],op=h>>29,sub=(h>>13)&7,method=(h&0x1fff)*4,n=(h>>16)&0x1fff;
   if(!h){cursor++;continue;}
   if(op==4){
-   if(sub==1&&method==0x2b4){JOINT_REG(0x2b4,n);JOINT_REG(0x2c0,8);roots++;}
+   if(sub==1&&method==0x2b4){JOINT_REG(0x2b4,n);JOINT_REG(0x2c0,8);}
    cursor++;continue;
   }
   for(u32 k=0;k<n;k++){
    u32 m=method+4*(op==1?k:op==5?(k?1:0):0);
-   if(sub==1&&m==0x2b4){JOINT_REG(0x2b4,work[cursor+1+k]);JOINT_REG(0x2c0,8);roots++;}
+   if(sub==1&&m==0x2b4){JOINT_REG(0x2b4,work[cursor+1+k]);JOINT_REG(0x2c0,8);}
   }
   cursor+=n+1;
  }
- pr_info("ROLE_STRATA_JOINT_GRAPH_BIND prefetch_roots=%u action=8 model_nodes_executed=0 dependencies_preserved=1\n",roots);
- JOINT_REG(0x21c,0x1011);JOINT_MARK(0);
-#undef JOINT_MARK
+ JOINT_REG(0x21c,0x1011);
 #undef JOINT_REG
 #undef JOINT_SPACE
  return at;
@@ -487,9 +482,8 @@ static int joint_frame_prepare(struct joint_owner *o) {
  int rc=mos_strata_frame_prepare_counters(source,&target,counters,count);if(rc)return rc;
  o->step_publications=source->count;o->step_fences=count;return 0;
 }
-/* Owner-facing post/poll: no wait loop crosses a context/GPU/CPU Op.
- * A fresh descriptor set and SKED/cache bind precede every model Step,
- * including after another Instance has borrowed the device. */
+/* Owner-facing post/poll. Context binding, descriptor invalidation and the
+ * graph form one Program publication; there is no extra bind Op or fence. */
 static int joint_channel_get(struct joint_owner *o) {
  if(o->channel_lease)return 0;
  struct mos_native_aliases aliases;int rc=m3_native_channel_acquire(&aliases,&o->channel_lease);if(rc)return rc;
@@ -508,28 +502,16 @@ static int joint_step_start(struct joint_owner *o,const int *tokens,u32 rows,u32
  int rc=joint_channel_get(o);if(rc)return rc;
  rc=joint_frame_prepare(o);if(rc)return rc;
  int words=joint_context_prefix(o,(void *)((u8 *)o->frame.cpu+o->qb),4096/sizeof(u32));
- if(words<0)return words;o->prefix_words=words;
- memset((u8 *)o->frame.cpu+o->frame.bytes-4096+128,0,128);
- o->step_position=position;o->context_ticket=0;
- o->step_began=role_now_ns();
+ if(words<0)return words;
+ rc=mos_program_prepend(o->submissions,o->frame.va+o->qb,(u8 *)o->frame.cpu+o->qb,
+  49152,(u8 *)o->frame.cpu+o->qb,words);if(rc)return rc;
+ o->step_position=position;
  for(u32 n=0;n<rows;n++)o->instance.binding.io.output[n]=-1;
- o->step_phase=1;return 0;
+ o->step_phase=3;return 0;
 }
 static int joint_step_poll(struct joint_owner *o) {
- int rc;u8 *release=(u8 *)o->frame.cpu+o->frame.bytes-4096;
+ int rc;
  switch(o->step_phase) {
- case 1:
-  rc=mos_native_post(&o->channel,o->frame.va+o->qb,o->prefix_words,
-   (u32 *)(release+128),0x4a434f4eU,&o->context_ticket);
-  if((rc==-EAGAIN||rc==-EBUSY)&&!o->context_ticket)return 0;
-  if(rc)return rc;
-  o->context_began=role_now_ns();o->step_phase=2;
-  pr_info("ROLE_STRATA_JOINT_CONTEXT_POST ticket=%llu words=%u separate_op=1 flush_enabled=1\n",o->context_ticket,o->prefix_words);
-  return 0;
- case 2:
-  rc=mos_native_poll(&o->channel,o->context_ticket);if(rc!=1)return rc;
-  pr_info("ROLE_STRATA_JOINT_CONTEXT_PASS ticket=%llu elapsed_ns=%llu separate_op=1 before_model_publication=1\n",o->context_ticket,role_now_ns()-o->context_began);
-  o->context_ticket=0;o->step_phase=3;return 0;
  case 3: {
   struct mos_strata_instance_step step={.submissions=o->submissions,.count=o->step_publications,
    .fences=o->fences,.fence_count=o->step_fences,.verify=o->step_verify};

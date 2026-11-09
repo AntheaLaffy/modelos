@@ -13,6 +13,20 @@ static int reloc_disjoint(const void *a,mos_u64 an,const void *b,mos_u64 bn)
  mos_u64 x=(unsigned long)a,y=(unsigned long)b;
  return a&&b&&an&&bn&&an<=~0UL-x&&bn<=~0UL-y&&(x+an<=y||y+bn<=x);
 }
+RELOC_API int mos_program_prepend(struct mos_strata_graph_submission *s,mos_u64 va,
+ void *backing,mos_u64 bytes,const void *prefix,mos_u32 words)
+{
+ mos_u64 added=(mos_u64)words*4;
+ if(!s||!backing||(!prefix&&words)||((va|(unsigned long)backing|s->push)&3)||
+    bytes>~(mos_u64)0-va||bytes>~0UL-(unsigned long)backing||
+    s->push<va||s->push-va>bytes||added>s->push-va||
+    (mos_u64)s->words*4>bytes-(s->push-va)||words>~(mos_u32)0-s->words||
+    added>~0UL-(unsigned long)prefix)return -22;
+ if(!words)return 0;
+ void *to=(unsigned char *)backing+(s->push-va-added);
+ if(!reloc_disjoint(s,sizeof(*s),to,added))return -22;
+ memmove(to,prefix,added);s->push-=added;s->words+=words;return 0;
+}
 static mos_u32 reloc_index(const struct mos_strata_qmd_source *s,mos_u32 count,mos_u64 address)
 {
  mos_u32 lo=0,hi=count;

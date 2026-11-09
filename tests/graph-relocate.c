@@ -168,5 +168,23 @@ int main(void)
   unchanged(output,sizeof(output));unchanged(push_out,sizeof(push_out));unchanged(releases,sizeof(releases));unchanged((void *)submissions,sizeof(submissions));
   private_push[1]=saved;
  }
+ /* A Program keeps its original GPU tail when binding is prepended.
+  * Source and destination may overlap in the reserved prefix area. */
+ unsigned char commands[160];for(unsigned n=0;n<sizeof(commands);n++)commands[n]=n;
+ unsigned char original[32];memcpy(original,commands+96,sizeof(original));
+ mos_u32 bind[4]={0x20012000,0xcec0,0x20012077,0x1011},tail=7;
+ memcpy(commands,bind,sizeof(bind));
+ struct mos_strata_graph_submission program={.push=va+96,.words=8,.release=&tail,.value=7,.work=1};
+ assert(!mos_program_prepend(&program,va,commands,sizeof(commands),commands,4));
+ assert(program.push==va+80&&program.words==12&&program.release==&tail&&program.value==7&&tail==7);
+ assert(!memcmp(commands+80,bind,sizeof(bind))&&!memcmp(commands+96,original,sizeof(original)));
+ unsigned char saved[160];memcpy(saved,commands,sizeof(saved));
+ struct mos_strata_graph_submission saved_program=program;
+ assert(mos_program_prepend(&program,va,commands,sizeof(commands),commands,24)==-22);
+ assert(!memcmp(commands,saved,sizeof(saved))&&!memcmp(&program,&saved_program,sizeof(program)));
+ /* Exercise memmove in the real backing rather than a disjoint scratch. */
+ program.push=va+96;program.words=8;
+ assert(!mos_program_prepend(&program,va,commands,sizeof(commands),commands+64,6));
+ assert(program.push==va+72&&program.words==14&&!memcmp(commands+96,original,sizeof(original)));
  return 0;
 }
