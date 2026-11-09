@@ -461,4 +461,5 @@ def emit_core(manifest, header, device_bytes, output, *, captured_bytes=0):
         + f",request_host:1<<20,request_device:0,max_prompt:{capacity['sequence']-1},max_output:{capacity['output']},"
         + f"max_sequence:{capacity['sequence']},vocab:{capacity['vocab']},max_batch:{capacity['batch']},prefill_quantum:{capacity['sequence']-1}}};\n"
     )
-    Path(output).write_text(identity + bounds)
+    key="const IMAGE_KEY:u64="+str(manifest.get("catalog",{}).get("key",1))+";\n"
+    Path(output).write_text(key + identity + bounds)

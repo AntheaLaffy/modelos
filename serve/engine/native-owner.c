@@ -387,9 +387,9 @@ static int source_alloc(struct source_instance *model,struct source_object *o,u3
     if(!tier)memset(role_va(o->physical),0,o->bytes);
     return 0;
 }
-/* A complete64-row LoRA forward has more Ops than the serving graph. Its
- * paired Image admits a larger PRIVATE stream before any GPU publication;
- * ordinary Images retain the existing512-frame/64KiB capacities. */
+/* The serving stream covers the Image's actual layer count. A LoRA Image
+ * admits its derivative launches in the same private staging before any
+ * GPU publication. Command capacity covers each staged Op's wire extent. */
 static unsigned source_stream_frames(const struct source_instance *model) {
     unsigned frames=model->training_programs?SOURCE_TRAINING_FRAMES:SOURCE_FRAMES;
     if(model->input)for(unsigned i=0;i<model->input->training_derivative_count;i++)frames+=model->input->training_derivatives[i].launch_count;

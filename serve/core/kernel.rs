@@ -103,7 +103,7 @@ unsafe fn bind_default() -> Result<()> {
 unsafe fn create_instance(image_key:u64,round_robin:u32)->Result<u64> {
     // Only the compiled, qualified Image is currently registered. A new key
     // must acquire its own descriptor/payload, never alias these model bytes.
-    if image_key!=1 {return Err(Error::Invalid);}
+    if image_key!=IMAGE_KEY {return Err(Error::Invalid);}
     let mut image=Image::candidate(IMAGE_ID,IMAGE_BOUNDS);image.validate(IMAGE_ID)?;
     let result=registry::create(image_key,image,if round_robin==0 {Policy::Deadline} else {Policy::RoundRobin});
     let binding=bind_default();
@@ -188,7 +188,7 @@ fn errno<T>(r: Result<T>) -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn mos_init(round_robin:u32)->i32 {
     if *core::ptr::addr_of!(DEFAULT_INSTANCE)!=0 {return -16;}
-    match create_instance(1,round_robin) {
+    match create_instance(IMAGE_KEY,round_robin) {
         Ok(id)=>{core::ptr::addr_of_mut!(DEFAULT_INSTANCE).write(id);errno(bind_default())},
         Err(e)=>errno::<()>(Err(e)),
     }

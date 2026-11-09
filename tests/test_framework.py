@@ -1606,6 +1606,7 @@ except BlockingIOError:sys.exit(7)
             link = []
             if registry:
                 (root / "image.rs").write_text(
+                    "const IMAGE_KEY:u64=1;\n"
                     "const IMAGE_ID:Identity=Identity{weights:[1;32],code:[2;32],layout:1,platform:1,adapter:0};\n"
                     "const IMAGE_BOUNDS:Envelope=Envelope{host:1000000,device:1000000,weights_host:20,weights_device:20,request_host:1024,request_device:1024,max_prompt:16,max_output:16,max_sequence:32,vocab:1000,max_batch:8,prefill_quantum:16};\n"
                 )

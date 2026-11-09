@@ -464,3 +464,14 @@ Program/control/graph probe implementations and private test helpers are
 deleted from platform/image.c. Flash's real activation/retirement ports stay.
 No startup speedup is measured by this deletion; a five-guest measurement of
 the rebuilt path is pending the matching native Forward implementation.
+
+The geometry-aware owner host test now passes for both captured-KV and native
+configurations after adapting the mocks' capacity constants, copy aliases,
+layer-table retirement and native pool selection. Both affected tests pass
+in5.314s; receipt `/workspaces/uefi/8b-owner-host-r6.log`. These host mocks
+qualify ownership/admission only, without GPU arithmetic.
+
+The default Instance registry now uses the catalog's generated Image key,
+instead of always registering key1. The C catalog name/key ports expose the
+same selection to the shared HTTP owner. Matching Rust GPU geometry/Program
+and HTTP/text model routing remain necessary before an8B serving result.
