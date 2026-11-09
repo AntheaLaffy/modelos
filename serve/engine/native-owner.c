@@ -1188,7 +1188,7 @@ static int source_admit_check(struct source_instance *model,u32 count,const stru
     u64 need=0;
     for(unsigned i=0;i<count;i++) {
         if(!items[i].count || items[i].count>=SOURCE_SEQUENCE || !items[i].budget ||
-           items[i].budget>MOS_NATIVE_MAX_OUTPUT || items[i].budget>SOURCE_SEQUENCE-items[i].count)return -EINVAL;
+           items[i].budget>SOURCE_SEQUENCE-items[i].count)return -EINVAL;
         need+=source_kv_charge(items[i].count+items[i].budget-1);
     }
     if(need>(u64)((source_kv_slots(model)-1)/SOURCE_KV_BLOCK_TOKENS)*SOURCE_KV_BLOCK_TOKENS)return -EMSGSIZE;
@@ -1218,7 +1218,7 @@ static int source_reserve_budget(struct source_instance *model,const struct mos_
     unsigned owner=w->handle.slot;
     if(!model->live || model->retained || model->placement_queued || owner>=SOURCE_REQUESTS || !w->request || model->owners[owner] ||
        !w->count || w->count>=SOURCE_SEQUENCE || !prompt || !budget ||
-       budget>MOS_NATIVE_MAX_OUTPUT || budget>SOURCE_SEQUENCE-w->count)return -EINVAL;
+       budget>SOURCE_SEQUENCE-w->count)return -EINVAL;
     for(unsigned i=0;i<w->count;i++)if(prompt[i]>=MOS_NATIVE_VOCAB)return -EINVAL;
     u32 need=w->count+budget-1;
     u32 charge=source_kv_charge(need);
@@ -1237,9 +1237,6 @@ static int source_reserve_budget(struct source_instance *model,const struct mos_
     model->credits[owner]=need;model->reserved_slots+=charge;
     memcpy(model->prompt[owner],prompt,w->count*4);model->owners[owner]=w->request;
     model->positions[owner]=0;return 0;
-}
-static int source_reserve(struct source_instance *model,const struct mos_work *w,const u32 *prompt) {
-    return source_reserve_budget(model,w,prompt,MOS_NATIVE_MAX_OUTPUT);
 }
 static int source_kv_validate(struct source_instance *model,const u32 *slots,u32 need) {
     if(need && !slots)return -EINVAL;

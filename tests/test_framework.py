@@ -1554,7 +1554,7 @@ except BlockingIOError:sys.exit(7)
             (root / "training-state-data.h").write_text("#define MOS_TRAINING_PARAMETERS 0U\n")
             (root / "native-image-data.h").write_text(
                 "#define MOS_NATIVE_MAX_SEQUENCE 8192U\n"
-                "#define MOS_NATIVE_MAX_OUTPUT 128U\n"
+                "#define MOS_NATIVE_MAX_OUTPUT 8191U\n"
                 "#define MOS_NATIVE_KV_SLOTS 147457U\n"
                 "#define MOS_NATIVE_KV_CELL_BYTES 2048U\n"
                 "#define MOS_NATIVE_VOCAB 151936U\n"

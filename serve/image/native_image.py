@@ -329,7 +329,7 @@ def serving_capacity(manifest):
     """
     config = manifest["configuration"]
     sequence = min(8192, config["max_position_embeddings"])
-    return dict(sequence=sequence, output=min(128, sequence-1), batch=128,
+    return dict(sequence=sequence, output=sequence-1, batch=128,
                 kv_slots=147457, vocab=config["vocab_size"])
 
 

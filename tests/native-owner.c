@@ -891,12 +891,14 @@ static void long_request_pool(void) {
     struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;source_kv_pool_init(model);
     u32 *prompt=calloc(SOURCE_SEQUENCE,sizeof(*prompt));assert(prompt);
     struct mos_work w={.handle={.slot=MOS_REQUEST_CAPACITY-1},.request=42};
-    for(unsigned n=0;n<2;n++) {
-        w.count=n?SOURCE_SEQUENCE-MOS_NATIVE_MAX_OUTPUT:2048;
-        u32 need=w.count+MOS_NATIVE_MAX_OUTPUT-1;
-        struct mos_submission item={.count=w.count,.budget=MOS_NATIVE_MAX_OUTPUT};
+    const u32 counts[]={2048,SOURCE_SEQUENCE-128,SOURCE_SEQUENCE-594,1};
+    const u32 budgets[]={128,128,594,SOURCE_SEQUENCE-1};
+    for(unsigned n=0;n<ARRAY_SIZE(counts);n++) {
+        w.count=counts[n];u32 budget=budgets[n];
+        u32 need=w.count+budget-1;
+        struct mos_submission item={.count=w.count,.budget=budget};
         assert(!source_admit_check(model,1,&item));
-        assert(!source_reserve_budget(model,&w,prompt,MOS_NATIVE_MAX_OUTPUT));
+        assert(!source_reserve_budget(model,&w,prompt,budget));
         assert(model->credits[w.handle.slot]==need && model->request_data[w.handle.slot].bytes==(w.count+need)*sizeof(u32));
         for(u32 i=0;i<need;i++)assert(model->slot[w.handle.slot][i] && model->kv_blocks[1+(model->slot[w.handle.slot][i]-1)/SOURCE_KV_BLOCK_TOKENS].refs);
         model->step_queued=true;model->count=1;model->work[0]=w;
@@ -904,7 +906,7 @@ static void long_request_pool(void) {
         model->step_queued=false;assert(!source_release(model,&w) && !model->reserved_slots);
     }
     w.count=SOURCE_SEQUENCE-1;
-    assert(source_reserve_budget(model,&w,prompt,MOS_NATIVE_MAX_OUTPUT)==-EINVAL);
+    assert(source_reserve_budget(model,&w,prompt,128)==-EINVAL);
     assert(!model->request_data[w.handle.slot].allocated);
     printf("LONG_KV_ADMISSION_HOST_PASS context=%u physical_pool_slots=%u grid_expansion=0 no_gpu_math=1\n",SOURCE_SEQUENCE,source_kv_slots(model));
     free(prompt);free(model);
@@ -1175,7 +1177,7 @@ int main(void) {
     source_model.compiled.valid=false;
     posts=0;completion=0;copy_count=0;
     struct mos_work w={.handle={.slot=0},.request=1,.count=3};uint32_t prompt[]={10,20,30},out[1];
-    assert(source_reserve(&source_model,&w,prompt)==0);assert(source_reserve(&source_model,&w,prompt)==-EINVAL);
+    assert(source_reserve_budget(&source_model,&w,prompt,128)==0);assert(source_reserve_budget(&source_model,&w,prompt,128)==-EINVAL);
     assert(source_model.reserved_slots==source_kv_charge(130));
     struct mos_submission batch[SOURCE_REQUESTS];
     for(unsigned i=0;i<SOURCE_REQUESTS;i++)batch[i]=(struct mos_submission){.count=512,.budget=1};
@@ -1203,7 +1205,7 @@ int main(void) {
     assert(f->phase==0 && f->max_extend==3 && qo[0]==0 && qo[1]==3);
     assert(indptr[0]==0 && indptr[1]==0); /* No retained prefix yet. */
     struct mos_work other={.handle={.slot=1},.request=9,.count=3};
-    assert(source_reserve(&source_model,&other,prompt)==0);
+    assert(source_reserve_budget(&source_model,&other,prompt,128)==0);
     assert(source_release(&source_model,&other)==0); /* Unrelated GPU work owns no slot here. */
     *(uint32_t *)source_meta_cpu(&source_model,f->counter_zero)=41;
     assert(source_release(&source_model,&w)==-EBUSY);assert(source_submit(&source_model,0,1,&w)==-EBUSY);
@@ -1254,7 +1256,7 @@ int main(void) {
     assert(source_release(&source_model,&short_request)==0 && source_model.reserved_slots==0);
     /* Chunked prefill references only previous chunks, while qo indexes new
      * rows. A later decode uses all committed prefix and the current token. */
-    w.position=0;w.request=2;assert(source_reserve(&source_model,&w,prompt)==0);
+    w.position=0;w.request=2;assert(source_reserve_budget(&source_model,&w,prompt,128)==0);
     assert(source_prefill_quantum(&source_model,2,1,&w)==2);completion=0;
     assert(source_submit(&source_model,0,1,&w)==0 && posts==3);
     assert(qo[1]==2 && indptr[1]==0 && f->max_extend==2);
@@ -1265,7 +1267,7 @@ int main(void) {
     completion=1;assert(source_poll(&source_model,out)==1 && source_model.positions[0]==3);
     assert(source_release(&source_model,&w)==0);
     for(unsigned i=1;i<ARRAY_SIZE(source_model.kv_blocks);i++)assert(!source_model.kv_blocks[i].refs);
-    w.position=0;w.request=3;assert(source_reserve(&source_model,&w,prompt)==0);
+    w.position=0;w.request=3;assert(source_reserve_budget(&source_model,&w,prompt,128)==0);
     /* Admission already owns this Request's physical KV cells. Exhausting
      * unowned cells cannot invalidate or reallocate its accepted prefix. */
     source_model.free_block=source_model.free_blocks=0;
@@ -1285,7 +1287,7 @@ int main(void) {
         bind_object_group(objects[j]);
         for(unsigned i=0;i<8192;i++)((u8 *)role_va(objects[j]->physical))[i]=(u8)(i*13+j*71);
     }
-    w.request=4;completion=0;assert(source_reserve(&source_model,&w,prompt)==0);
+    w.request=4;completion=0;assert(source_reserve_budget(&source_model,&w,prompt,128)==0);
     assert(source_prefill_quantum(&source_model,64,1,&w)==64);
     assert(source_submit(&source_model,0,1,&w)==0 && source_model.step_queued && source_model.move_stage==1 && !source_model.pending);
     assert(source_release(&source_model,&w)==-EBUSY);assert(source_submit(&source_model,0,1,&w)==-EBUSY);
@@ -1298,7 +1300,7 @@ int main(void) {
     /* A wider prefill restores KV; hot weights remain GPU-resident. */
     uint32_t large[512];for(unsigned i=0;i<512;i++)large[i]=i;
     w=(struct mos_work){.handle={.slot=0},.request=5,.count=512};
-    completion=0;assert(source_reserve(&source_model,&w,large)==0);assert(source_prefill_quantum(&source_model,512,1,&w)==512);
+    completion=0;assert(source_reserve_budget(&source_model,&w,large,128)==0);assert(source_prefill_quantum(&source_model,512,1,&w)==512);
     assert(source_submit(&source_model,0,1,&w)==0);move_until_forward();
     completion=1;assert(source_poll(&source_model,out)==1);assert(source_release(&source_model,&w)==0);
     for(unsigned j=0;j<2;j++) {
@@ -1308,7 +1310,7 @@ int main(void) {
     /* A real copy-byte mismatch must fail the accepted Step, not launch its
      * forward or release its Request under a successful-looking completion. */
     w=(struct mos_work){.handle={.slot=0},.request=6,.count=3};
-    completion=0;assert(source_reserve(&source_model,&w,prompt)==0);assert(source_prefill_quantum(&source_model,64,1,&w)==64);
+    completion=0;assert(source_reserve_budget(&source_model,&w,prompt,128)==0);assert(source_prefill_quantum(&source_model,64,1,&w)==64);
     assert(source_submit(&source_model,0,1,&w)==0);moving_ready=true;assert(source_poll(&source_model,out)==0);
     completion=1;assert(source_poll(&source_model,out)==0);moving_ready=true;assert(source_poll(&source_model,out)==0);
     free(move_from);move_from=NULL;corrupt_copy=true;
