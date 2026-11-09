@@ -30111,6 +30111,86 @@
           "location": "/workspaces/modelos/jobs/perfaudit-capacity128-perf-20261109-r2/closed-gates.jsonl"
         }
       ]
+    },
+    {
+      "id": "perfaudit-20261109-native-mixed32-before-prefill-span",
+      "date": "2026-11-09T10:22:00.055453+00:00",
+      "status": "current",
+      "diagnostic": true,
+      "engine": "modelos",
+      "gpu_path": "native",
+      "mode": "open_loop",
+      "shape": "mixed",
+      "rate": 32,
+      "boundary": "five10-second Poisson traces, complete text HTTP/SSE including server tokenizer; instrumented common counter windows include response drain, shared host; elapsed totals overlap and do not partition request P99",
+      "configuration": {
+        "open_repeats": 5,
+        "duration_s": 10,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107,
+          20261108,
+          20261109
+        ],
+        "build": 88
+      },
+      "values": {
+        "requests": [
+          327,
+          306,
+          336,
+          322,
+          337
+        ],
+        "complete": [
+          327,
+          306,
+          336,
+          322,
+          337
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "ttft_p99_ms": [
+          77.532831,
+          80.763351,
+          69.27441,
+          73.178428,
+          71.365038
+        ],
+        "tpot_p99_ms": [
+          4.461437818897638,
+          3.5045378188976377,
+          3.467367456692913,
+          3.4375067874015746,
+          3.2745501732283464
+        ],
+        "mismatch_rate_complete": [
+          0.42813455657492355,
+          0.4117647058823529,
+          0.47619047619047616,
+          0.43788819875776397,
+          0.43026706231454004
+        ],
+        "interactive_goodput_rps": [
+          32.7,
+          30.6,
+          33.6,
+          32.2,
+          33.7
+        ]
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-native-mixed32-profile-20261109-r1/client-done.json"
+        }
+      ]
     }
   ],
   "notes": [

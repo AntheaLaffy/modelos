@@ -814,9 +814,10 @@ static int post_instance(u64 instance) {
     struct mos_ready_work ready;
     if (mos_ready_work_for(instance,&ready)) return -EINVAL;
     if (!ready.prefill&&!ready.decode) return 0;
-    /* The Image clamps an unrestricted owner preference to its actual
-     * prompt/quantum bounds. Decode competition still selects short chunks. */
-    if (mos_step_budget_for(instance,ready.decode ? 128 : ~0U, ready.decode ? 4 : OWNER_BATCH,
+    /* The Image/provider chooses a supported prompt span. A fixed128-token
+     * slice repeats whole native model Steps and decode queue turns for a
+     * long prompt; its actual row/shape capacity bounds this preference. */
+    if (mos_step_budget_for(instance,~0U, ready.decode ? 4 : OWNER_BATCH,
                         OWNER_BATCH))
         return -EINVAL;
     u64 start = component_timers ? ktime_get_ns() : 0;

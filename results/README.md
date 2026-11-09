@@ -1478,3 +1478,15 @@ all raw measurements, including earlier failed attempts.
 - capacity128 r14: unit/build88/AOT128text+ID decoder/CPU/GPU pass. Open160warmup777offered638complete139curl7failures; first30s measured trace refuses finite2336prompt pool before traffic. Preserve raw warmup and failed receipt; new client cycles the same shuffled pool and reports distinct/reused prompts, arrival RNG unchanged. Closed five samples are complete and will not rerun.
 
 - Finite-pool client post-push unit passes115Python host tests (plus Rust/compiled transport). Three source prompts drive69independent arrivals with ordinal/reuse accounting; raw `/workspaces/perfaudit/unit-capacity128-open-r1/result.json`. Native mixed32profiling records common counters over each whole arrival/drain window; aggregate durations do not form an additive request P99 split.
+
+- native mixed32 before span fix repeat0: 327/327complete; TTFT P9977.532831ms, TPOT P994.461438ms, interactive goodput32.7req/s, stream mismatch42.813456%;10s instrumented HTTP/SSE, raw `/workspaces/modelos/jobs/perfaudit-native-mixed32-profile-20261109-r1/client-done.json`.
+
+- native mixed32 before span fix repeat1: 306/306complete; TTFT P9980.763351ms, TPOT P993.504538ms, interactive goodput30.6req/s, stream mismatch41.176471%;10s instrumented HTTP/SSE, raw `/workspaces/modelos/jobs/perfaudit-native-mixed32-profile-20261109-r1/client-done.json`.
+
+- native mixed32 before span fix repeat2: 336/336complete; TTFT P9969.274410ms, TPOT P993.467367ms, interactive goodput33.6req/s, stream mismatch47.619048%;10s instrumented HTTP/SSE, raw `/workspaces/modelos/jobs/perfaudit-native-mixed32-profile-20261109-r1/client-done.json`.
+
+- native mixed32 before span fix repeat3: 322/322complete; TTFT P9973.178428ms, TPOT P993.437507ms, interactive goodput32.2req/s, stream mismatch43.788820%;10s instrumented HTTP/SSE, raw `/workspaces/modelos/jobs/perfaudit-native-mixed32-profile-20261109-r1/client-done.json`.
+
+- native mixed32 before span fix repeat4: 337/337complete; TTFT P9971.365038ms, TPOT P993.274550ms, interactive goodput33.7req/s, stream mismatch43.026706%;10s instrumented HTTP/SSE, raw `/workspaces/modelos/jobs/perfaudit-native-mixed32-profile-20261109-r1/client-done.json`.
+
+- Capacity-open continuation used build88s frozen pre-fix loadgen and again stopped before the30s measured trace; raw `perfaudit-capacity128-open-20261109-r1` preserved. Rebuild the canonical image/client before the next measurement. Concurrent unit reports two stale Flash-post fixture ABI errors, already corrected by core on main. No test blocks measurement.
