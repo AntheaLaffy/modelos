@@ -152,6 +152,34 @@ finally:os.close(fd)
             run=subprocess.run([sys.executable,"-c",script,str(path)],capture_output=True,text=True)
             self.assertEqual(run.returncode,0,run.stderr)
 
+    def test_parked_cost_preserves_other_models_and_counts_real_wake_requests(self):
+        from serve.eval.perf import parked_cost
+        state='ready';calls=[]
+        def control(method,path):
+            nonlocal state
+            calls.append((method,path))
+            if method=='POST':
+                state={'/modelos/control/park':'retained','/modelos/control/load':'ready','/modelos/control/unload':'unloaded'}[path]
+            ram={'ready':70,'retained':40,'unloaded':10}[state]
+            return dict(models=[dict(id='target',state=state),dict(id='other',state='retained',instance=2)],
+                bytes=dict(ram=[ram,0,0,0,0],vram=[100,0,0,0,0],disk=[0]*5))
+        requested=[]
+        def traffic(name):
+            self.assertEqual(state,'ready');requested.append(name)
+            return dict(complete=1,mismatch_rate_complete=1.0)
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);result=parked_cost(control,traffic,'target',5,root,10)
+            self.assertEqual(len(result['samples']),5)
+            self.assertEqual(len(requested),5)
+            self.assertEqual(result['unloaded']['models'][1]['state'],'retained')
+            for row in result['samples']:
+                self.assertEqual(row['observed_parked_instances'],2)
+                self.assertEqual(row['parked_delta_bytes']['ram'],[30,0,0,0,0])
+                self.assertEqual(row['parked_delta_bytes']['vram'],[0]*5)
+                self.assertEqual(row['traffic']['mismatch_rate_complete'],1.0)
+            self.assertTrue((root/'parking.json').is_file())
+            self.assertFalse(any('/other' in path for _,path in calls))
+
     def test_cold_request_precedes_its_reference_and_keeps_mismatches(self):
         from serve.eval.cold import run_client, phases
         with tempfile.TemporaryDirectory() as folder:
