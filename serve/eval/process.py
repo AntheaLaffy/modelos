@@ -78,7 +78,7 @@ GUEST_FATAL_MARKERS = (
 )
 
 
-class GuestFault(RuntimeError):
+class GuestFault(BaseException):
     pass
 
 

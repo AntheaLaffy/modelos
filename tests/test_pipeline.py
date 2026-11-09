@@ -28,7 +28,8 @@ started=time.monotonic()
 try:
     with client_group([sys.executable,"-c","import os,time;os.fork();time.sleep(60)"]) as client:
         pid=client.pid
-        client.wait(timeout=60)
+        try: client.wait(timeout=60)
+        except Exception: raise AssertionError("fatal cancellation entered an HTTP retry handler")
 except GuestFault as error:
     assert "ROLE_RUNTIME_ERROR" in str(error), str(error)
 else: raise AssertionError("fatal marker did not interrupt client")
