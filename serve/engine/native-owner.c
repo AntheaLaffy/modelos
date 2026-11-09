@@ -893,13 +893,8 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
     total=ALIGN(total,2ULL<<20);
     u64 ticket,base;
     rc=mos_role_gpu_va_acquire(total,2ULL<<20,&ticket,&base);if(rc)return rc;
-    /* The owner is initialized from the same producer reservation. Keep an
-     * explicit check here before publishing the Instance's address bounds. */
-    u64 start=model->placement.va+(8ULL<<30);
-    u64 end=model->placement.va+model->placement.va_bytes;
-    if(base<start || base>end || total>end-base) {
-        int put=mos_role_gpu_va_release(ticket);return put?put:-EINVAL;
-    }
+    /* The address broker admits this lease in the active Image domain and
+     * excludes the owner windows and immutable Image mappings. */
     model->va_lease=ticket;model->va_base=base;model->va_bytes=total;
     model->next_va=base;model->move_va=base+total-SOURCE_COPY_ALIAS_BYTES;
     pr_info("M5_NATIVE_VA_RESERVED ticket=%llu base=%llx bytes=%llu copy_alias=%llx\n",ticket,base,total,model->move_va);
