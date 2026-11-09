@@ -570,3 +570,14 @@ startup spans. The failed request receipt is
 Existing failure paths now identify placement versus forward composition and
 report the failed Op and its actual stream capacity, to locate the failure
 without adding an acceptance gate.
+
+Native cold retry r4 locates the failure at placement: its first128-token
+single Request tried to demote the entire16,913,530,880B private KV pool to
+RAM and received-28, while total free RAM was30,265,037,788B. Total free
+bytes do not establish that the requested allocation/mapping can fit.
+No forward had launched, and no first-token timing was obtained. Source:
+`/workspaces/modelos/jobs/uefi-cold-native-nvme-gpu-r4/cold-0/guest/eval-boot.log`.
+The row-count/batch thresholds no longer demote an active Instance's KV.
+Requests retain the GPU KV already reserved by admission; explicit drained
+park/wake Steps still move it. The next affected five-guest cold case measures
+this change; no speedup is claimed from the failed attempts.

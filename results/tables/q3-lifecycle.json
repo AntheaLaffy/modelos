@@ -14604,6 +14604,105 @@
         }
       ],
       "boundary": "Pure-native Image built and reached SERVE_READY. First128/1 Step post returned-28; no completed cold request or end-to-end timing. Retained spans describe boot/activation only, not successful serving."
+    },
+    {
+      "id": "uefi-cold-native-nvme-gpu-r4",
+      "system": "ModelOS",
+      "model": "Qwen3-0.6B",
+      "metric": "cold_qemu_start_to_first_token",
+      "status": "failed-request",
+      "samples": [],
+      "completed_samples": 0,
+      "requested_samples": 5,
+      "error": "RuntimeError(\"GuestFault('Guest fatal marker ROLE_RUNTIME_ERROR: owner Step post failed status=-5; buffers quarantinedROLE_RUNTIME_ERROR')\")",
+      "producer_commit": "5a977c7e0c22c46a2143cff611d74287c38a88a4",
+      "source": "/workspaces/modelos/jobs/uefi-cold-native-nvme-gpu-r4/done.json",
+      "boot_phases": [
+        {
+          "kind": "STARTUP",
+          "phase": "image_metadata",
+          "elapsed_ns": 340867175,
+          "total_ns": 340867175
+        },
+        {
+          "kind": "STARTUP",
+          "phase": "gpu_boot_restore",
+          "elapsed_ns": 1281871701,
+          "total_ns": 1622738876
+        },
+        {
+          "kind": "STARTUP",
+          "phase": "native_acceptance",
+          "elapsed_ns": 551967511,
+          "total_ns": 2174706387
+        },
+        {
+          "kind": "MODEL_ACTIVATE",
+          "phase": "programs",
+          "elapsed_ns": 1957517817,
+          "total_ns": null
+        },
+        {
+          "kind": "MODEL_ACTIVATE",
+          "phase": "weights",
+          "elapsed_ns": 467283576,
+          "total_ns": null
+        },
+        {
+          "kind": "MODEL_ACTIVATE",
+          "phase": "buffers",
+          "elapsed_ns": 667676320,
+          "total_ns": null
+        },
+        {
+          "kind": "STARTUP",
+          "phase": "text_owner",
+          "elapsed_ns": 3427710246,
+          "total_ns": 5602416633
+        },
+        {
+          "kind": "NATIVE_IMAGE",
+          "phase": "restore",
+          "elapsed_ns": 191739727,
+          "bytes": 1296539648,
+          "slot": 4,
+          "total_ns": null
+        },
+        {
+          "kind": "NATIVE_IMAGE",
+          "phase": "read",
+          "elapsed_ns": 140632467,
+          "bytes": 1296539648,
+          "slot": 4,
+          "total_ns": null
+        },
+        {
+          "kind": "NATIVE_IMAGE",
+          "phase": "crc",
+          "elapsed_ns": 50918107,
+          "bytes": 1296539648,
+          "slot": 4,
+          "total_ns": null
+        },
+        {
+          "kind": "TEXT",
+          "phase": "tokenizer_init",
+          "elapsed_ns": 332364071,
+          "contexts": 2,
+          "total_ns": null
+        }
+      ],
+      "failure_observation": {
+        "stage": "placement",
+        "status": -28,
+        "rows": 128,
+        "count": 1,
+        "kv_bytes": 16913530880,
+        "kv_tier": 1,
+        "wanted_tier": 0,
+        "free_ram_bytes": 30265037788
+      },
+      "boundary": "Native Image reached HTTP readiness but first Request tried moving the entire16.9GB admitted KV pool to RAM, and the placement returned-28. No completed cold request or first-token timing."
     }
   ],
   "plan_complete": false,

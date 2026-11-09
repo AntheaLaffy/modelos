@@ -1275,14 +1275,14 @@ int main(void) {
     assert(source_submit(&source_model,0,1,&w)==0 && posts==5 && source_model.pending);
     assert(source_model.positions[0]==0);
     completion=1;assert(source_poll(&source_model,out)==1 && source_model.positions[0]==w.count);
-    /* A sparse Step moves KV through two MMU fences and a copy semaphore,
-     * retains hot weights on the GPU, then launches the same model forward. */
+    /* A Request restores RAM-resident KV through two MMU fences and a copy
+     * semaphore while retaining hot weights, regardless of its row count. */
     assert(source_release(&source_model,&w)==0);source_kv_pool_init(&source_model);
     source_model.move_va=0x4700000000;
     source_model.move_guard=(struct source_object){.allocated=true,.mapped=true,.tier=0,.bytes=5*4096,.va=0x4800000000,.physical=(uintptr_t)malloc(5*4096)};
     struct source_object *objects[]={&source_model.kv,&source_model.weights};
     for(unsigned j=0;j<2;j++) {
-        *objects[j]=(struct source_object){.allocated=true,.mapped=true,.tier=1,.bytes=8192,.va=0x4900000000+(u64)j*8192,.map=10+j,.id={.slot=100+j},.physical=(uintptr_t)malloc(8192)};
+        *objects[j]=(struct source_object){.allocated=true,.mapped=true,.tier=j?1:0,.bytes=8192,.va=0x4900000000+(u64)j*8192,.map=10+j,.id={.slot=100+j},.physical=(uintptr_t)malloc(8192)};
         bind_object_group(objects[j]);
         for(unsigned i=0;i<8192;i++)((u8 *)role_va(objects[j]->physical))[i]=(u8)(i*13+j*71);
     }
@@ -1293,21 +1293,22 @@ int main(void) {
     move_until_forward();
     completion=1;assert(source_poll(&source_model,out)==1);assert(source_release(&source_model,&w)==0);
     for(unsigned j=0;j<2;j++) {
-        assert(objects[j]->tier==(j?1U:0U));
+        assert(objects[j]->tier==1);
         for(unsigned i=0;i<8192;i++)assert(((u8 *)role_va(objects[j]->physical))[i]==(u8)(i*13+j*71));
     }
-    /* A wider prefill restores KV; hot weights remain GPU-resident. */
+    /* The next prefill keeps the already-admitted KV and weights resident. */
     uint32_t large[512];for(unsigned i=0;i<512;i++)large[i]=i;
     w=(struct mos_work){.handle={.slot=0},.request=5,.count=512};
     completion=0;assert(source_reserve_budget(&source_model,&w,large,128)==0);assert(source_prefill_quantum(&source_model,512,1,&w)==512);
-    assert(source_submit(&source_model,0,1,&w)==0);move_until_forward();
+    assert(source_submit(&source_model,0,1,&w)==0 && !source_model.move_stage && source_model.pending);
     completion=1;assert(source_poll(&source_model,out)==1);assert(source_release(&source_model,&w)==0);
     for(unsigned j=0;j<2;j++) {
         assert(objects[j]->tier==1);
         for(unsigned i=0;i<8192;i++)assert(((u8 *)role_va(objects[j]->physical))[i]==(u8)(i*13+j*71));
     }
-    /* A real copy-byte mismatch must fail the accepted Step, not launch its
-     * forward or release its Request under a successful-looking completion. */
+    /* Restore RAM-resident KV again. A real copy-byte mismatch must retain
+     * the accepted Request rather than publish its forward or release it. */
+    source_model.kv.tier=0;bind_object_group(&source_model.kv);
     w=(struct mos_work){.handle={.slot=0},.request=6,.count=3};
     completion=0;assert(source_reserve_budget(&source_model,&w,prompt,128)==0);assert(source_prefill_quantum(&source_model,64,1,&w)==64);
     assert(source_submit(&source_model,0,1,&w)==0);moving_ready=true;assert(source_poll(&source_model,out)==0);

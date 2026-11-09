@@ -1408,10 +1408,12 @@ static int source_submit(struct source_instance *model,u32 phase,u32 count,const
      * fences. Never clear them while a preceding Step can still write them. */
     memset(source_meta_cpu(model,f->counter_zero),0,4096);
     memcpy(model->work,w,count*sizeof(*w));model->count=count;
-    /* Current work determines KV residency once per Step. Hot immutable
-     * weights retain their already-admitted GPU storage for every shape. */
+    /* Admission already reserves this Instance's active KV on the GPU.
+     * A short Request does not release that reservation or park the Instance;
+     * keep its KV resident instead of moving the entire pool before prefill.
+     * Explicit drained placement Steps still demote and restore the objects. */
     if(begin)model->times[MOS_PROFILE_METADATA_NS]+=role_now_ns()-begin;
-    model->wanted_tier=count>=8 || rows>=512;
+    model->wanted_tier=1;
     rc=source_move_next(model);
     if(rc<0) {
         pr_err("MODEL_STEP_COMPOSE_ERROR stage=placement status=%d rows=%u count=%u kv_bytes=%llu kv_tier=%u wanted_tier=%u free_ram=%llu\n",
