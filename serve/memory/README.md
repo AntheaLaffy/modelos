@@ -12,6 +12,16 @@ backings and resolves their device addresses through the same Select API.
 The `serve/offload/residency` format/RAM-reader adapter retains the production
 CPU dispatcher ABI; its residency storage is the shared table.
 
+The routed cache publishes RAM addresses only when its source Move completes.
+Eviction clears that member's RAM location and respects graph read leases;
+CPU task completion alone does not release GPU operands. The Model maps its
+large-page-aligned RAM bank and publishes the fenced device alias for the
+production GPU-over-PCIe variant. Promotion and demotion publish through the
+same table. Slot/offset views for the production dispatcher are rebuilt at
+placement publication rather than at every layer. These integration changes
+have host coverage; whole-bank residency and the PCIe path still need device
+qualification.
+
 `move.h` gives an owner one transaction over any number of members, including
 members of different groups. ObjectMemory reserves the physical destinations.
 `begin` retains the old locations and excludes new readers. The device owner
