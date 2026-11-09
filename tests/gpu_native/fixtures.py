@@ -347,7 +347,7 @@ def validate(root):
             ):
                 raise ValueError("Changed argmax fixture buffer: " + name)
     if "training_lora_strided" in manifest:
-        from serve.training.lora_strided_native import validate as validate_strided
+        from tests.gpu_native.lora_strided import validate as validate_strided
         validate_strided(root,manifest)
     if "training_lora_base" in manifest:
         from tests.gpu_native.lora_base import validate as validate_base
@@ -491,7 +491,7 @@ def cuda_oracle(root):
             from tests.gpu_native import lora_forward
             result["training_lora_forward"]=lora_forward.cuda(root,m,api,sys.modules[__name__])
         if "training_lora_strided" in m:
-            from serve.training import lora_strided_native
+            from tests.gpu_native import lora_strided as lora_strided_native
             result["training_lora_strided"]=lora_strided_native.cuda(root,m,api,sys.modules[__name__])
         if "training_lora_base" in m:
             from tests.gpu_native import lora_base
@@ -581,7 +581,7 @@ def emit_header(root, affine, output):
     pointwise_cases=lora_pointwise_native.emit_header(root,m,lines)
     from tests.gpu_native import lora_base
     base_cases=lora_base.emit_header(root,m,lines)
-    from serve.training import lora_strided_native
+    from tests.gpu_native import lora_strided as lora_strided_native
     strided_cases=lora_strided_native.emit_header(root,m,lines)
     lines.append("#define M6_FIXTURE_RESULT_SLOTS " + str(5 + len(training_cases) + len(optimizer_cases) + len(forward_cases) + len(pointwise_cases) + len(base_cases) + len(strided_cases)))
     lines.append("#define M6_FIXTURE_MAX_OBJECTS " + str(max(7,6 + len(inputs))))
