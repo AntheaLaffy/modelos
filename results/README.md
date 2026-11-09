@@ -1440,3 +1440,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261109-serving-prefill-span-host`: actual owner adapter posts10prompt tokens as8+1conditioning and1final-token rows(3posts), then decode at10; unit105passes. [Raw](/workspaces/perfaudit/unit-prefill-owner-fixed.log). Controlled host fences only, no GPU/Flash performance claim.
 
 - `perfaudit-20261109-prefill-span-link-attempt`: unit105pass, final kernel link missingmos_dispatch_publish_placement; CPU/GPU not started. [Raw](/workspaces/perfaudit/prefill-span-build.log). Current main already retains publisher at both partial links; rebuilding.
+
+- `perfaudit-20261109-prefill-span-partial-link-retry`: unit105pass; partial link treatsmos_strata_dispatch_createas filename(missing-u), CPU/GPU not started. [Raw](/workspaces/perfaudit/prefill-span-current-build.log). Core fixfa379b2c retained; same-build retry follows.
