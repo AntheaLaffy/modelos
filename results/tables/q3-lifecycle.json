@@ -10268,6 +10268,15 @@
       "error": "HTTP failure after280 completed loadgen requests; boot log MODEL_REQUEST_ERROR stage=text status=-7",
       "build_number": 92,
       "boundary": "Actual CPU functional request failure, not numerical/stream differences. Core encoder wire-capacity fix354ca28d landed after this build. ModelOS cold job was not submitted by the prior shell chain."
+    },
+    {
+      "id": "uefi-cold-overlap-r1",
+      "source": "/workspaces/modelos/jobs/uefi-cold-overlap-gpu-r1",
+      "build": 101,
+      "completed_cold_samples": 0,
+      "error": "HTTP readiness timeout after native DMA fixture; default native Image Move owns the port before source-program activation",
+      "gpu_vendor_after": "0x10de",
+      "boundary": "One attempted cold guest; no first token or startup speedup measurement"
     }
   ],
   "retired_inputs": [

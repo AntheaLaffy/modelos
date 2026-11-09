@@ -321,3 +321,13 @@ Greeting wait ranges5.9777�29.9441s, while capability negotiation takes
 remain in the Q3 table. In these guests, text-owner startup takes5.3528�7.2823s;
 GPU boot/restore takes5.6840�7.1828s. The spans have different boundaries and
 are not summed with nested image-wait/copy spans.
+
+
+The first overlapped-Image boot (build101,
+`/workspaces/modelos/jobs/uefi-cold-overlap-gpu-r1/`) reaches GPU bring-up and
+completes native affine/attention/WMMA/argmax/DMA fixtures, then times out before
+HTTP readiness. There is no completed cold request. Vendor remains0x10de.
+The boot-native Move holds the disk/coordinator port before source-program
+activation starts polling its own Image. Boot preparation now joins the pending
+default-Image fence before those next users borrow the shared port. The failed
+attempt is retained separately from all completed five-sample cold rows.

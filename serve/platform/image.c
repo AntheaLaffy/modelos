@@ -421,7 +421,15 @@ out:
     return rc;
 }
 int role_offload_source_prepare(void) {
-    return role_has_gpu?role_gpu_image_wait():0;
+    if(!role_has_gpu)return 0;
+    int rc=role_gpu_image_wait();if(rc)return rc;
+    /* Source-program activation uses the same disk/coordinator port next.
+     * Finish its boot Image Move before a different owner waits on that port. */
+    while(native_disk && native_active_slot==native_slot) {
+        rc=role_image_source_restore_poll(native_slot);if(rc<0)return rc;
+        if(!rc)role_pause();
+    }
+    return 0;
 }
 
 /* Runtime model Image lifetime, independent of tokenizer/boot/fixture Images.
