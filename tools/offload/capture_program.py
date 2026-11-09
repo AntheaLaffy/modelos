@@ -140,7 +140,8 @@ def prepare(state, output):
             elif kind in (8, 19, 23, 47, 48):
                 pages[b][c // 4096] = (0 if kind == 19 else
                     FILE_REFERENCE | record['payload'] if kind in (47, 48) else record['payload'])
-                if kind == 23 and not auxiliary:
+                # Anonymous CPU observations have no GPU backing to replay.
+                if kind == 23 and not auxiliary and views[b].get('memory') is not None:
                     lo = views[b]['cpu'] + c
                     for address, n in unowned(lo, len(data)):
                         pending.append(dict(memory=views[b]['memory'], offset=c + address - lo,
