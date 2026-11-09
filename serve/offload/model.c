@@ -736,7 +736,7 @@ static int joint_bind_poll(struct joint_owner *o) {
  o->init_command_bytes=ALIGN(copies*17*sizeof(u32),4096);
  o->tensor_command_offset=o->qb+o->command_bytes+o->init_command_bytes;
  o->qmd_copy_offset=o->tensor_command_offset+(u64)(data->source->count+o->programs.source->count)*expert_copy_stride();
- o->reset_copies_offset=o->qmd_copy_offset+ALIGN(expert_copy_stride(),4096);
+ o->reset_copies_offset=ALIGN(o->qmd_copy_offset+expert_copy_stride(),4096);
  for(u32 n=0;n<data->source->count;n++)if(joint_device_bank(o,n)) {
   const struct mos_data_bank *bank=data->source->banks+n;
   for(u32 k=bank->first;k<bank->first+bank->count;k++)if(data->source->spans[k].kind==MOS_DATA_ZERO)
