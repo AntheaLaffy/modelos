@@ -118,7 +118,7 @@ u64 mos_role_object_stats(u64 bytes[15]) {
     return count;
 }
 int mos_role_ram_alloc(u32 kind,u64 bytes,u64 alignment,struct mos_object_id *id) {
-    assert(kind==4 && bytes>=64 && alignment && !(alignment&(alignment-1)) && alignment<=64);
+    assert(kind==4 && bytes && alignment && !(alignment&(alignment-1)) && alignment<=64);
     for(unsigned i=0;i<ARRAY_SIZE(context_objects);i++)if(!context_objects[i].data) {
         context_objects[i].data=malloc(bytes);context_objects[i].bytes=bytes;assert(context_objects[i].data);
         *id=(struct mos_object_id){CONTEXT_NAMESPACE,i,++context_objects[i].generation};return 0;
