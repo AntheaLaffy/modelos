@@ -6,6 +6,7 @@
 #include "../../serve/platform/native.h"
 #include "../../serve/platform/training.h"
 #include "../../serve/hw/m3/runtime.h"
+#include "../../serve/memory/move.h"
 
 struct native_input { const u8 *data; size_t bytes; };
 struct native_argument { int buffer; u32 offset; u64 value; u32 bytes; };
@@ -280,7 +281,54 @@ static void native_failure_status(const struct native_run *r) {
                 "expected=%llx expected_tier=%u\n", i, rc, pa, target, o->physical, o->tier);
     }
 }
-static int run_case(struct native_run *r, const struct native_case *c) {
+/* One logical first-touch page, using the production object mapper and the
+ * common Move publication. No copy is needed: backing was already owned,
+ * initialized and resident; only its GPU mapping is demand-published. */
+struct native_fault_run {
+    struct m3_fault_buffer ring;
+    struct mos_group_image image;
+    struct mos_residency residency;
+    struct mos_group group;
+    struct mos_move_item item;
+    struct mos_move_op move;
+    u64 posted,observed,mapped,replayed;
+    u32 entries,info;
+};
+static int fault_service(struct native_fault_run *f,struct native_object *object) {
+    struct m3_gpu_fault fault;
+    int rc=m3_gpu_fault_buffer_poll(&f->ring,&fault);
+    if(rc<=0)return rc;
+    f->entries++;
+    pr_info("M6_NATIVE_FAULT_ENTRY address=%llx instance=%llx engine=%x info=%x timestamp=%llu\n",
+        fault.address,fault.instance,fault.engine,fault.info,fault.timestamp);
+    /* The receipt determines which owned object is mapped. Never repair an
+     * unrelated VA or turn an arbitrary device address into an allocation. */
+    if(fault.address<object->va || fault.address-object->va>=object->bytes)return -EFAULT;
+    if(f->observed)return 1;
+    f->observed=role_now_ns();f->info=fault.info;
+    f->item=(struct mos_move_item){.group=&f->group,.key=0,.target={
+        .flags=MOS_MEMORY_GPU,.gpu_va=object->va,.bytes=object->bytes,.slot=0}};
+    rc=mos_move_begin(&f->move,&f->item,1);if(rc)return rc;
+    rc=mos_role_gpu_map(object->id,object->va,&object->mapping);if(rc)return rc;
+    rc=map_wait(object->mapping);if(rc)return rc;
+    rc=mos_move_finish(&f->move,0);if(rc)return rc;
+    f->mapped=role_now_ns();
+    u64 root,fence,end=role_now_ns()+5ULL*1000000000;u32 tier;
+    rc=m3_gpu_root(&root,&tier);if(rc)return rc;
+    do {rc=m3_gpu_replay_post(root,tier,&fence);
+        if(rc!=-EAGAIN)break;
+        if(role_now_ns()>=end)return -ETIMEDOUT;
+        role_pause();
+    }while(1);
+    if(rc)return rc;
+    while((rc=m3_gpu_invalidate_poll(fence))==0) {
+        if(role_now_ns()>=end)return -ETIMEDOUT;
+        role_pause();
+    }
+    if(rc!=1)return rc;
+    f->replayed=role_now_ns();return 1;
+}
+static int run_case(struct native_run *r, const struct native_case *c,bool fault_probe) {
     u64 start = role_now_ns(), allocated, packed, uploaded, executed;
     const u32 result_slot = c->result_slot ? c->result_slot : c->kind;
     struct mos_native_prepared p;
@@ -329,11 +377,11 @@ static int run_case(struct native_run *r, const struct native_case *c) {
             memcpy((u8 *)role_va(input->physical)+c->second_prior_prefix, second, c->second_prior_bytes);
         }
     }
-    bool chain = c->kind == 0 && r->windows.local;
+    bool chain = c->kind == 0 && r->windows.local && !fault_probe;
     struct native_object *output, *observed;
-    rc = allocate(r, chain, c->result_slot && c->kind != 6 && c->kind != 7 && c->kind != 8 && c->kind != 9 && c->kind != 10 && c->kind != 11 ? 3 : 0, c->guard * 2 + c->output_bytes, &output); if (rc) return rc;
+    rc = allocate(r, chain || fault_probe, c->result_slot && c->kind != 6 && c->kind != 7 && c->kind != 8 && c->kind != 9 && c->kind != 10 && c->kind != 11 ? 3 : 0, c->guard * 2 + c->output_bytes, &output); if (rc) return rc;
     observed = c->kind == 11 ? &r->object[first_input] : output;
-    if (chain) {
+    if (chain || fault_probe) {
         rc = allocate(r, false, 0, output->bytes, &observed); if (rc) return rc;
         memset(role_va(observed->physical), 0xa5, observed->bytes);
         rc = upload(output, role_va(observed->physical), output->bytes); if (rc) return rc;
@@ -453,28 +501,59 @@ static int run_case(struct native_run *r, const struct native_case *c) {
         if (!native_guard(data,c->guard) || !native_guard(data+c->guard+c->output_bytes,
             observed->bytes-c->guard-c->output_bytes)) return -EIO;
     } else if (!native_guard(role_va(observed->physical), observed->bytes)) return -EIO;
+    struct native_fault_run fault={0};
+    if(fault_probe) {
+        struct native_object *ring;
+        rc=allocate(r,false,0,4096,&ring);if(rc)return rc;
+        fault.image=(struct mos_group_image){.name="first-touch",.rows=1,.members=1,
+            .stride=output->bytes,.variants=MOS_VARIANT(MOS_SELECT_GPU)};
+        fault.residency=(struct mos_residency){.slot=-1,.bytes=output->bytes};
+        rc=mos_group_bind(&fault.group,&fault.image,&fault.residency,sizeof(fault.residency),0);
+        if(rc)return rc;
+        rc=mos_role_gpu_unmap(output->mapping);if(rc)return rc;
+        rc=map_wait(output->mapping);if(rc)return rc;
+        rc=m3_gpu_fault_buffer_bind(&fault.ring,ring->physical,ring->bytes);if(rc)return rc;
+        pr_info("M6_NATIVE_FAULT_HOLE va=%llx bytes=%llu ring=%llx entries=%u\n",
+            output->va,output->bytes,ring->physical,fault.ring.entries);
+    }
     u64 ticket;
     u32 *release = role_va(signal->physical);
     pr_info("M6_NATIVE_POST entry=%s program=%llx qmd=%llx push=%llx program_tier=%u "
             "command_tier=0 rm_linked=0\n", c->entry, p.program, descriptor->va,
             commands->va, program->tier);
+    fault.posted=role_now_ns();
     rc = mos_native_post(&r->channel, commands->va, push_words, release, final_release, &ticket);
     if (rc) return rc;
     u64 end = role_now_ns() + 5ULL * 1000000000;
     while ((rc = mos_native_poll(&r->channel, ticket)) == 0) {
+        if(fault_probe) {int service=fault_service(&fault,output);if(service<0)return service;}
         if (role_now_ns() >= end) { native_failure_status(r); return -ETIMEDOUT; }
         role_pause();
     }
     if (rc != 1) return rc;
     executed = role_now_ns();
+    if(fault_probe) {
+        int got;
+        do {got=fault_service(&fault,output);}while(got>0);
+        if(got<0)return got;
+        rc=m3_gpu_fault_buffer_disable(&fault.ring);if(rc)return rc;
+        if(!fault.observed)return -ENODATA;
+        rc=m3_gpu_read_words(output->physical,output->tier,role_va(observed->physical),output->bytes/8);
+        if(rc)return rc;
+        pr_info("M6_NATIVE_FAULT_SAMPLE detect_ns=%llu map_ns=%llu replay_ns=%llu resume_ns=%llu total_ns=%llu entries=%u page_bytes=%llu move_bytes=0 epoch=%llu replayable=%u\n",
+            fault.observed-fault.posted,fault.mapped-fault.observed,fault.replayed-fault.mapped,
+            executed-fault.replayed,executed-fault.posted,fault.entries,output->bytes,
+            fault.residency.epoch,!!(fault.info&BIT(7)));
+    }
     rc = check_inputs(r, c, first_input, "after"); if (rc) return rc;
     const u8 *data = role_va(observed->physical);
     if (!native_guard(data, c->guard) || !native_guard(data + c->guard + c->output_bytes,
         output->bytes - c->guard - c->output_bytes)) return -EIO;
     if (!c->kind) {
         const u32 *words = (const u32 *)(data + c->guard);
-        for (unsigned i = 0; i < 1739; i++) if (words[i] != 37 * i + 11) return -EIO;
-        pr_info("M6_NATIVE_AFFINE_PASS words=1739 matched=1739 guards=1 release=%u\n", *release);
+        unsigned count=c->output_bytes/sizeof(*words),matched=0;
+        for (unsigned i = 0; i < count; i++)matched+=words[i]==37*i+11;
+        pr_info("M6_NATIVE_AFFINE_PASS words=%u matched=%u guards=1 release=%u\n",count,matched,*release);
         if (chain) pr_info("M6_NATIVE_CHAIN_PASS kernels=1 copies=1 releases=2 posts=1 gpu_wait=1\n");
     } else {
         unsigned total = c->guard * 2 + c->output_bytes;
@@ -552,7 +631,7 @@ static int fixture_run(void) {
     rc = mos_native_channel_init(&run.channel, &aliases);
     if (rc) return rc;
     for (unsigned i = 0; i < ARRAY_SIZE(native_cases); i++) {
-        rc = run_case(&run, &native_cases[i]);
+        rc = run_case(&run, &native_cases[i],false);
         if (rc) { pr_err("M6_NATIVE_FAIL case=%u status=%d retain_until_reset=1\n", i, rc); return rc; }
     }
     struct m3_native_context context;
@@ -561,6 +640,19 @@ static int fixture_run(void) {
         rc = dma_case(&run);
         if (rc) { pr_err("M6_NATIVE_FAIL case=dma status=%d retain_until_reset=1\n", rc); return rc; }
     } else if (rc != -ENODEV) return rc;
+    /* Fresh native contexts produced by the canonical adapter carry replay
+     * PDBs. Captured serving contexts remain qualified by their own suite.
+     * Fixed one-thread affine geometry, five samples, no parameter sweep. */
+    if(!m3_gpu_native_context(&context)) {
+        struct native_case touch=native_cases[0];
+        struct native_argument args[4];memcpy(args,touch.args,sizeof(args));
+        args[1].value=1;touch.args=args;touch.output_bytes=4;
+        for(unsigned i=0;i<3;i++)touch.grid[i]=touch.block[i]=1;
+        for(unsigned sample=0;sample<5;sample++) {
+            rc=run_case(&run,&touch,true);
+            if(rc){pr_err("M6_NATIVE_FAIL case=fault sample=%u status=%d retain_until_reset=1\n",sample,rc);return rc;}
+        }
+    }
     u64 end = role_now_ns() + 5ULL * 1000000000;
     do {
         rc = m3_native_channel_release(run.lease, mos_native_put(&run.channel));

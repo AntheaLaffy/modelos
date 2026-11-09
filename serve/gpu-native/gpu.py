@@ -544,6 +544,13 @@ def replay(job, config, oracle_result, cold=False):
                     "M6_NATIVE_CHAIN_PASS kernels=1 copies=1 releases=2 posts=1 gpu_wait=1" in log)
                 collect(vm, config)
                 result["components"] = compare(log, config, oracle_result, output_dir=root)
+                result["page_fault_samples"] = [
+                    {key:int(value) for key,value in re.findall(r"(\w+)=(\d+)",line)}
+                    for line in re.findall(r"^M6_NATIVE_FAULT_SAMPLE (.*)$",log,re.M)]
+                result["page_fault_boundary"] = (
+                    "one-thread first-touch VRAM page, owner-polled actual replay ring, "
+                    "common Move publication after MMU map fence, START_ACK_ALL, kernel SYS release; "
+                    "CPU elapsed includes polling and submission, not pure hardware latency")
                 result["dma_receipt_observed"] = (
                     "M6_NATIVE_DMA_PASS bytes=20480 payload=12345 guard=37 transfers=3 releases=3 retired=1 virtual=1" in log)
                 data = (root / "native-output-3.bin").read_bytes()
