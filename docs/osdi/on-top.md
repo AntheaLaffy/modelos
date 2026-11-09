@@ -452,3 +452,15 @@ KV storage, then attempted28 layer copies. Receipt:
 `/workspaces/uefi/8b-owner-host-r1.log`. The mock now sizes and initializes
 every Image-declared layer. This is a host-test migration failure; no8B GPU
 request ran and no serving result is inferred.
+
+The second owner host retry reaches the stream-capacity test, which still
+asserted the old512-frame/64KiB serving constants. Its checks now use the
+Image-sized capacity and continue exercising complete-stream admission and
+overflow before publication. The failed receipt remains
+`/workspaces/uefi/8b-owner-host-r2.log`.
+
+After229570e6 removed the three Flash probe calls from boot, their unused
+Program/control/graph probe implementations and private test helpers are
+deleted from platform/image.c. Flash's real activation/retirement ports stay.
+No startup speedup is measured by this deletion; a five-guest measurement of
+the rebuilt path is pending the matching native Forward implementation.

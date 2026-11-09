@@ -470,8 +470,8 @@ static void training_private_capacity(void) {
     for(unsigned training=0;training<2;training++) {
         struct source_instance *model=calloc(1,sizeof(*model));assert(model);
         model->training_programs=training;initialize_test_instance(model,0x6500000000);
-        assert(source_stream_frames(model)==(training?1024U:512U));
-        assert(source_stream_commands(model)==(training?131072U:65536U));
+        assert(source_stream_frames(model)==(training?SOURCE_TRAINING_FRAMES:SOURCE_FRAMES));
+        assert(source_stream_commands(model)==(training?2U*SOURCE_COMMAND_BYTES:SOURCE_COMMAND_BYTES));
         assert(source_qmd_offset(model,0)==(u64)source_stream_frames(model)*SOURCE_CONSTANT_BYTES);
         model->program[0].ready=true;model->program[0].entry.constant0_bytes=1024;
         struct mos_native_model_op kernel={.kind=0,.role=0};
