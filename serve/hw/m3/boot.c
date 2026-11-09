@@ -80,8 +80,10 @@ static int table_read(u64 physical, u32 aperture, u64 *value) {
     /* Aperture values are VER3 PDE encodings: VID1,SYS_COH2,SYS_NCOH3.
      * PRAMIN is physical VRAM, unlike the model's virtual BAR1 aperture. */
     if (aperture == 2 || aperture == 3) {
-        if (!arena(physical, 8))
+        if (!arena(physical, 8)) {
+            pr_err("GPU_TABLE_ACCESS_ERROR operation=read tier=ram physical=%llx bytes=8\n",physical);
             return -EINVAL;
+        }
         *value = READ_ONCE(*(u64 *)__va(physical));
         return 0;
     }

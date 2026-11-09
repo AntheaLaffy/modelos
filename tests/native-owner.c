@@ -243,6 +243,8 @@ static u64 initialize_test_instance(struct source_instance *model,u64 base) {
 /* Exercise two independent caller-owned states through the production native
  * methods. One device lease is shared; no GPU arithmetic is supplied here. */
 static unsigned captured_kv_reads;
+int m3_gpu_image_domain(struct m3_image_domain *domain) {return -ENODEV;}
+int m3_gpu_translate(u64 root,u32 tier,u64 va,u64 *physical,u32 *target_tier) {return -ENODEV;}
 int mos_gpu_kv(u32 layer,u64 *k,u64 *v) {
     assert(layer<28);captured_kv_reads++;
     *k=0x2500000000+(u64)layer*0x10000000;*v=*k+0x8000000;return 0;

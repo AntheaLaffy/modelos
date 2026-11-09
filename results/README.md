@@ -1454,3 +1454,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261109-mtp-program-inputs-host`: unit107, actual port/residual binding and canonical consumer pass;26banks/105entries/54525952B,0observed byte differences. [Raw](/workspaces/perfaudit/mtp-program-inputs/end.json). No GPU/512row claim; capacity128 work now takes priority.
 
 - `perfaudit-20261109-capacity128-host-stack-attempt`: first unit stops on debug fixture Instance stack copies at128requests. [Raw](/workspaces/perfaudit/unit-capacity128.log). Fixtures now use the runtime in-place constructor on owned backing; build/GPU not started.
+
+- `perfaudit-20261109-capacity128-first-gpu-map-attempt`: unit108/build83/CPU pass; owner activation maps1380352B at0x120000000 and returns-22 before inference. StockCUDAhealth passes/vendor10de. [Raw](/workspaces/modelos/jobs/perfaudit-capacity128-gpu-20261109-r5/modelos/eval-boot.log). Perf not started.

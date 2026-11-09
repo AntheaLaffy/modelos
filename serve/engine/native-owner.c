@@ -331,8 +331,11 @@ static int source_map(struct source_instance *model,struct source_object *o,u64 
     int rc=mos_role_gpu_map(o->id,va,&o->map);if(rc) {
         m3_gpu_map_error(va,o->physical,o->bytes,o->tier,rc);
         u64 stats[15],objects=mos_role_object_stats(stats);
-        pr_err("M5_NATIVE_OBJECT_MAP_FAIL bytes=%llu tier=%u va=%llx status=%d objects=%llu vram_program_bytes=%llu\n",
-            o->bytes,o->tier,va,rc,objects,stats[9]);return rc;
+        struct m3_image_domain domain;u64 existing=0;u32 existing_tier=0;
+        int translated=m3_gpu_image_domain(&domain);
+        if(!translated)translated=m3_gpu_translate(domain.root,domain.tier,va,&existing,&existing_tier);
+        pr_err("M5_NATIVE_OBJECT_MAP_FAIL bytes=%llu tier=%u physical=%llx va=%llx status=%d objects=%llu vram_program_bytes=%llu translation_status=%d existing_physical=%llx existing_tier=%u\n",
+            o->bytes,o->tier,o->physical,va,rc,objects,stats[9],translated,existing,existing_tier);return rc;
     }
     o->mapped=true;o->va=va;rc=source_wait_map(o->map);if(rc)return rc;
  o->group_image=(struct mos_group_image){.rows=1,.members=1,.stride=o->bytes,
