@@ -32269,6 +32269,141 @@
         }
       ],
       "explanation": "Existing masked library entries now cover actual non-exact large rows. Prefill elapsed policy1294520128\u2192580940800ns,20\u219219Steps. Combined completion median head708.392549\u2192600.61259ms. Next cleanup deletes per-kernel RELEASE1 profiling/logging from runtime, retaining shared Step counters/final timestamp. Its effect is not yet measured, prior observations unchanged."
+    },
+    {
+      "id": "perfaudit-20261109-generic-cost-r3",
+      "status": "complete-diagnostic-pair-throughput-cost-remains",
+      "diagnostic": true,
+      "boundary": "Same retained127Request five-wave128/128 case,635Requests/81280outputs complete. Initial preparation retained, full ranges overlap. Current6c0dda87Image includes shape-cost rule, uniform profiling cleanup and concurrent owner/Image geometry changes; localNVMe boot tier also changed. Whole-build diagnostic, no isolated attribution or8B arithmetic claim. Mismatch report-only.",
+      "series": {
+        "before": {
+          "waves": [
+            {
+              "arrival_ns": 0,
+              "complete": 127,
+              "completion_ms": 946.956434,
+              "ttft_p50_ms": 478.494101,
+              "tpot_p50_ms": 3.6797324566929137
+            },
+            {
+              "arrival_ns": 3000000000,
+              "complete": 127,
+              "completion_ms": 573.975281,
+              "ttft_p50_ms": 107.032745,
+              "tpot_p50_ms": 3.6700862913385826
+            },
+            {
+              "arrival_ns": 6000000000,
+              "complete": 127,
+              "completion_ms": 600.61259,
+              "ttft_p50_ms": 133.917921,
+              "tpot_p50_ms": 3.668619362204724
+            },
+            {
+              "arrival_ns": 9000000000,
+              "complete": 127,
+              "completion_ms": 599.790487,
+              "ttft_p50_ms": 133.569182,
+              "tpot_p50_ms": 3.6655851732283464
+            },
+            {
+              "arrival_ns": 12000000000,
+              "complete": 127,
+              "completion_ms": 601.256759,
+              "ttft_p50_ms": 133.867458,
+              "tpot_p50_ms": 3.6747165826771653
+            }
+          ],
+          "completion_ms": [
+            946.956434,
+            573.975281,
+            600.61259,
+            599.790487,
+            601.256759
+          ],
+          "median_ms": 600.61259,
+          "min_ms": 573.975281,
+          "max_ms": 946.956434,
+          "requests": 635,
+          "complete": 635,
+          "output_tokens": 81280,
+          "mismatch_rate_complete": 0.6440944881889764,
+          "ttft_p50_ms": 133.655415,
+          "ttft_p99_ms": 478.591153,
+          "tpot_p50_ms": 3.6739235118110236,
+          "tpot_p99_ms": 4.267902645669292
+        },
+        "after": {
+          "waves": [
+            {
+              "arrival_ns": 0,
+              "complete": 127,
+              "completion_ms": 614.483655,
+              "ttft_p50_ms": 125.010488,
+              "tpot_p50_ms": 3.8457423464566927
+            },
+            {
+              "arrival_ns": 3000000000,
+              "complete": 127,
+              "completion_ms": 597.242592,
+              "ttft_p50_ms": 108.238678,
+              "tpot_p50_ms": 3.843814196850394
+            },
+            {
+              "arrival_ns": 6000000000,
+              "complete": 127,
+              "completion_ms": 624.303926,
+              "ttft_p50_ms": 136.183214,
+              "tpot_p50_ms": 3.8381456377952756
+            },
+            {
+              "arrival_ns": 9000000000,
+              "complete": 127,
+              "completion_ms": 598.826509,
+              "ttft_p50_ms": 108.768708,
+              "tpot_p50_ms": 3.851788188976378
+            },
+            {
+              "arrival_ns": 12000000000,
+              "complete": 127,
+              "completion_ms": 622.862069,
+              "ttft_p50_ms": 134.578421,
+              "tpot_p50_ms": 3.8386514015748032
+            }
+          ],
+          "completion_ms": [
+            614.483655,
+            597.242592,
+            624.303926,
+            598.826509,
+            622.862069
+          ],
+          "median_ms": 614.483655,
+          "min_ms": 597.242592,
+          "max_ms": 624.303926,
+          "requests": 635,
+          "complete": 635,
+          "output_tokens": 81280,
+          "mismatch_rate_complete": 0.6330708661417322,
+          "ttft_p50_ms": 108.790891,
+          "ttft_p99_ms": 136.266044,
+          "tpot_p50_ms": 3.8453634251968505,
+          "tpot_p99_ms": 4.49546837007874
+        }
+      },
+      "completion_median_change_percent": 2.3094862197277743,
+      "raw_data": [
+        {
+          "location": "/workspaces/perfaudit/generic-cost-r3-summary.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-generic-cost-after-20261109-r3"
+        },
+        {
+          "location": "/workspaces/perfaudit/generic-cost-r3-end.json"
+        }
+      ],
+      "explanation": "Build0/host0/GPU0. Rust matmul2/2/model13/13 and owner2/2 pass. Completion median worsens; TPOT median worsens, TTFTP99 improves. Current rule still needs throughput optimization; generic dimensions retained rather than restoring model keys."
     }
   ],
   "notes": [

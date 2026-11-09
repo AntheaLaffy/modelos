@@ -1778,3 +1778,15 @@ all raw measurements, including earlier failed attempts.
 - Generic-cost r1: build1/Rust101/owner0/GPU-1,0Requests. Matmul2/2 and model11/15; obsolete fixed-policy expectations plus C/Rust Image ABI mismatch. No timing result. Raw /workspaces/perfaudit/generic-cost-r1-end.json.
 
 - Generic-cost r2: build0/Rust101/owner0/GPU1,0Requests. Rust relocation fixture borrowed-layer mutation; GPU setup rejects configured local-NVMe boot snapshot via old absolute-prefix check. No timings. Raw /workspaces/perfaudit/generic-cost-r2-end.json.
+
+- Generic shape-cost r3 wave0: completion614.483655ms, TTFTP50125.010488ms, TPOTP503.8457423464566927ms,127complete128/128Requests; whole-build/localNVMe/initial retained. Raw /workspaces/perfaudit/generic-cost-r3-summary.json.
+
+- Generic shape-cost r3 wave1: completion597.242592ms, TTFTP50108.238678ms, TPOTP503.843814196850394ms,127complete128/128Requests; whole-build/localNVMe/initial retained. Raw /workspaces/perfaudit/generic-cost-r3-summary.json.
+
+- Generic shape-cost r3 wave2: completion624.303926ms, TTFTP50136.183214ms, TPOTP503.8381456377952756ms,127complete128/128Requests; whole-build/localNVMe/initial retained. Raw /workspaces/perfaudit/generic-cost-r3-summary.json.
+
+- Generic shape-cost r3 wave3: completion598.826509ms, TTFTP50108.768708ms, TPOTP503.851788188976378ms,127complete128/128Requests; whole-build/localNVMe/initial retained. Raw /workspaces/perfaudit/generic-cost-r3-summary.json.
+
+- Generic shape-cost r3 wave4: completion622.862069ms, TTFTP50134.578421ms, TPOTP503.8386514015748032ms,127complete128/128Requests; whole-build/localNVMe/initial retained. Raw /workspaces/perfaudit/generic-cost-r3-summary.json.
+
+- Generic shape-cost r3 aggregate: completion median600.61259->614.483655ms (2.3094862197277743%), ranges573.975281..946.956434->597.242592..624.303926 overlap. TTFTP99478.591153->136.266044ms; TPOTP503.6739235118110236->3.8453634251968505ms; mismatch0.6330708661417322 report-only. Same635/81280complete, no isolated attribution. Raw /workspaces/perfaudit/generic-cost-r3-summary.json.
