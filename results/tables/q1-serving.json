@@ -32077,6 +32077,198 @@
         }
       ],
       "explanation": "PrefillSteps165\u219220, but observed rows8100/5724/8170/2838/8184/3080/8118/4554 hit genericWMMA instead of exact2048/4096/8192recipes; prefill elapsed666708576\u21921294520128ns. Extend existing masked1025..4096and4097..8192library recipes, retain actual row/stride and serial down semaphores; next combined result pending, no additional policy parameter sweep."
+    },
+    {
+      "id": "perfaudit-20261109-masked-prefill-combined",
+      "status": "complete-diagnostic-pair",
+      "diagnostic": true,
+      "boundary": "Retained five-wave head and policy-alone baselines; one new same-input after-side.635/635Requests and81280outputs each,127Request128/128waves. All first preparation retained; overlapping full ranges and whole-build shared-host diagnostic. No TTFTP99 improvement claim; current478.591153ms versus head335.413953ms.",
+      "series": {
+        "head": {
+          "waves": [
+            {
+              "arrival_ns": 0,
+              "complete": 127,
+              "completion_ms": 804.40793,
+              "ttft_p50_ms": 137.05529,
+              "tpot_p50_ms": 4.91105320472441
+            },
+            {
+              "arrival_ns": 3000000000,
+              "complete": 127,
+              "completion_ms": 708.193046,
+              "ttft_p50_ms": 112.008146,
+              "tpot_p50_ms": 4.350003062992125
+            },
+            {
+              "arrival_ns": 6000000000,
+              "complete": 127,
+              "completion_ms": 710.177122,
+              "ttft_p50_ms": 112.412613,
+              "tpot_p50_ms": 4.360957818897638
+            },
+            {
+              "arrival_ns": 9000000000,
+              "complete": 127,
+              "completion_ms": 708.28735,
+              "ttft_p50_ms": 112.202403,
+              "tpot_p50_ms": 4.351306881889764
+            },
+            {
+              "arrival_ns": 12000000000,
+              "complete": 127,
+              "completion_ms": 708.392549,
+              "ttft_p50_ms": 112.141112,
+              "tpot_p50_ms": 4.351459149606299
+            }
+          ],
+          "completion_ms": [
+            804.40793,
+            708.193046,
+            710.177122,
+            708.28735,
+            708.392549
+          ],
+          "median_ms": 708.392549,
+          "min_ms": 708.193046,
+          "max_ms": 804.40793,
+          "requests": 635,
+          "complete": 635,
+          "output_tokens": 81280,
+          "mismatch_rate_complete": 0.6425196850393701,
+          "ttft_p50_ms": 112.392031,
+          "ttft_p99_ms": 335.413953,
+          "tpot_p50_ms": 4.351459149606299,
+          "tpot_p99_ms": 5.395601393700788
+        },
+        "policy": {
+          "waves": [
+            {
+              "arrival_ns": 0,
+              "complete": 127,
+              "completion_ms": 915.601233,
+              "ttft_p50_ms": 446.789608,
+              "tpot_p50_ms": 3.68218842519685
+            },
+            {
+              "arrival_ns": 3000000000,
+              "complete": 127,
+              "completion_ms": 733.003278,
+              "ttft_p50_ms": 265.809086,
+              "tpot_p50_ms": 3.672816842519685
+            },
+            {
+              "arrival_ns": 6000000000,
+              "complete": 127,
+              "completion_ms": 731.411064,
+              "ttft_p50_ms": 265.08948,
+              "tpot_p50_ms": 3.665591811023622
+            },
+            {
+              "arrival_ns": 9000000000,
+              "complete": 127,
+              "completion_ms": 736.795025,
+              "ttft_p50_ms": 269.594549,
+              "tpot_p50_ms": 3.673324527559055
+            },
+            {
+              "arrival_ns": 12000000000,
+              "complete": 127,
+              "completion_ms": 728.686151,
+              "ttft_p50_ms": 260.622095,
+              "tpot_p50_ms": 3.678712566929134
+            }
+          ],
+          "completion_ms": [
+            915.601233,
+            733.003278,
+            731.411064,
+            736.795025,
+            728.686151
+          ],
+          "median_ms": 733.003278,
+          "min_ms": 728.686151,
+          "max_ms": 915.601233,
+          "requests": 635,
+          "complete": 635,
+          "output_tokens": 81280,
+          "mismatch_rate_complete": 0.6283464566929133,
+          "ttft_p50_ms": 265.130139,
+          "ttft_p99_ms": 446.854341,
+          "tpot_p50_ms": 3.6781693779527562,
+          "tpot_p99_ms": 6.853364488188976
+        },
+        "after": {
+          "waves": [
+            {
+              "arrival_ns": 0,
+              "complete": 127,
+              "completion_ms": 946.956434,
+              "ttft_p50_ms": 478.494101,
+              "tpot_p50_ms": 3.6797324566929137
+            },
+            {
+              "arrival_ns": 3000000000,
+              "complete": 127,
+              "completion_ms": 573.975281,
+              "ttft_p50_ms": 107.032745,
+              "tpot_p50_ms": 3.6700862913385826
+            },
+            {
+              "arrival_ns": 6000000000,
+              "complete": 127,
+              "completion_ms": 600.61259,
+              "ttft_p50_ms": 133.917921,
+              "tpot_p50_ms": 3.668619362204724
+            },
+            {
+              "arrival_ns": 9000000000,
+              "complete": 127,
+              "completion_ms": 599.790487,
+              "ttft_p50_ms": 133.569182,
+              "tpot_p50_ms": 3.6655851732283464
+            },
+            {
+              "arrival_ns": 12000000000,
+              "complete": 127,
+              "completion_ms": 601.256759,
+              "ttft_p50_ms": 133.867458,
+              "tpot_p50_ms": 3.6747165826771653
+            }
+          ],
+          "completion_ms": [
+            946.956434,
+            573.975281,
+            600.61259,
+            599.790487,
+            601.256759
+          ],
+          "median_ms": 600.61259,
+          "min_ms": 573.975281,
+          "max_ms": 946.956434,
+          "requests": 635,
+          "complete": 635,
+          "output_tokens": 81280,
+          "mismatch_rate_complete": 0.6440944881889764,
+          "ttft_p50_ms": 133.655415,
+          "ttft_p99_ms": 478.591153,
+          "tpot_p50_ms": 3.6739235118110236,
+          "tpot_p99_ms": 4.267902645669292
+        }
+      },
+      "completion_median_changes_percent": {
+        "head": -15.214722282461512,
+        "policy": -18.06140463126279
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/perfaudit/prefill-tiles-r1-summary.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-prefill-tiles-after-20261109-r1"
+        }
+      ],
+      "explanation": "Existing masked library entries now cover actual non-exact large rows. Prefill elapsed policy1294520128\u2192580940800ns,20\u219219Steps. Combined completion median head708.392549\u2192600.61259ms. Next cleanup deletes per-kernel RELEASE1 profiling/logging from runtime, retaining shared Step counters/final timestamp. Its effect is not yet measured, prior observations unchanged."
     }
   ],
   "notes": [

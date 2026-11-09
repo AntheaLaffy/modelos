@@ -1740,3 +1740,35 @@ all raw measurements, including earlier failed attempts.
 - Prefill batch alone after wave3: completion736.795025ms, TTFTP50269.594549ms, TPOTP503.673324527559055ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-batch-r2-summary.json.
 
 - Prefill batch alone after wave4: completion728.686151ms, TTFTP50260.622095ms, TPOTP503.678712566929134ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-batch-r2-summary.json.
+
+- Masked-prefill combined: build/host/GPU PASS;635/635Requests and81280outputs. Median head708.392549→600.61259ms (-15.214722282461512%); policy-alone733.003278→600.61259ms (-18.06140463126279%). Full ranges overlap, initial preparation retained. TTFTP99 478.591153ms does not improve head335.413953ms. Prefill device1294520128→580940800ns; mismatch64.40944881889764%report-only. Raw /workspaces/perfaudit/prefill-tiles-r1-summary.json.
+
+- Masked-prefill head wave0: completion804.40793ms, TTFTP50137.05529ms, TPOTP504.91105320472441ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-tiles-r1-summary.json.
+
+- Masked-prefill head wave1: completion708.193046ms, TTFTP50112.008146ms, TPOTP504.350003062992125ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-tiles-r1-summary.json.
+
+- Masked-prefill head wave2: completion710.177122ms, TTFTP50112.412613ms, TPOTP504.360957818897638ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-tiles-r1-summary.json.
+
+- Masked-prefill head wave3: completion708.28735ms, TTFTP50112.202403ms, TPOTP504.351306881889764ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-tiles-r1-summary.json.
+
+- Masked-prefill head wave4: completion708.392549ms, TTFTP50112.141112ms, TPOTP504.351459149606299ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-tiles-r1-summary.json.
+
+- Masked-prefill policy wave0: completion915.601233ms, TTFTP50446.789608ms, TPOTP503.68218842519685ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-tiles-r1-summary.json.
+
+- Masked-prefill policy wave1: completion733.003278ms, TTFTP50265.809086ms, TPOTP503.672816842519685ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-tiles-r1-summary.json.
+
+- Masked-prefill policy wave2: completion731.411064ms, TTFTP50265.08948ms, TPOTP503.665591811023622ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-tiles-r1-summary.json.
+
+- Masked-prefill policy wave3: completion736.795025ms, TTFTP50269.594549ms, TPOTP503.673324527559055ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-tiles-r1-summary.json.
+
+- Masked-prefill policy wave4: completion728.686151ms, TTFTP50260.622095ms, TPOTP503.678712566929134ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-tiles-r1-summary.json.
+
+- Masked-prefill after wave0: completion946.956434ms, TTFTP50478.494101ms, TPOTP503.6797324566929137ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-tiles-r1-summary.json.
+
+- Masked-prefill after wave1: completion573.975281ms, TTFTP50107.032745ms, TPOTP503.6700862913385826ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-tiles-r1-summary.json.
+
+- Masked-prefill after wave2: completion600.61259ms, TTFTP50133.917921ms, TPOTP503.668619362204724ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-tiles-r1-summary.json.
+
+- Masked-prefill after wave3: completion599.790487ms, TTFTP50133.569182ms, TPOTP503.6655851732283464ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-tiles-r1-summary.json.
+
+- Masked-prefill after wave4: completion601.256759ms, TTFTP50133.867458ms, TPOTP503.6747165826771653ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-tiles-r1-summary.json.

@@ -35,8 +35,7 @@
 #define SOURCE_CONSTANT_BYTES 2048U
 #define SOURCE_QMD_BYTES (SOURCE_FRAME_BYTES-SOURCE_CONSTANT_BYTES)
 #define SOURCE_QMD_OFFSET (SOURCE_FRAMES*SOURCE_CONSTANT_BYTES)
-#define SOURCE_PROFILE_OFFSET (96U*4U)
-static_assert(SOURCE_QMD_BYTES==512 && SOURCE_PROFILE_OFFSET+16<=SOURCE_QMD_BYTES,"frame staging extents");
+static_assert(SOURCE_QMD_BYTES==512,"frame staging extents");
 #define SOURCE_COMMAND_BYTES 65536U
 /* Each retained leaf type needs its own object-sized copy interval. A large
  * object can still use4KiB leaves when producer directories already exist. */
@@ -204,13 +203,7 @@ struct source_instance {
      * [8]Move elapsed [9]Move bytes [10]kernels [11]DMA bytes [12]acquires
      * [13]valid device clocks [14]device elapsed [15]invalid device clocks. */
     u64 times[MOS_PROFILE_WORDS],posted_ns,gpu_start;
-    /* Diagnostic completion deltas include dependency scheduling, cache
-     * stalls and any preceding copy. They are not isolated kernel math. */
-    u32 profile_role[SOURCE_TRAINING_FRAMES+MOS_TRAINING_LAUNCHES];
-    u64 role_ns[SOURCE_PROGRAM_ROLES],role_count[SOURCE_PROGRAM_ROLES];
-    u64 role_steps,role_invalid,role_tail_ns;
-    bool profiling,profile_step,profile_timestamp,profile_roles;
-    u32 profile_rows;
+    bool profiling,profile_step,profile_timestamp;
 };
 /* The captured provider exposes one fixed KV bank set. This is a device
  * resource lease, not the mutable state of another model Instance. */
@@ -409,53 +402,10 @@ static u32 *source_frame_qmd(struct source_instance *model,unsigned index) {retu
 static u32 *source_commands(struct source_instance *model) {return role_va(model->frame_input.physical+(u64)source_stream_frames(model)*SOURCE_FRAME_BYTES);}
 static u64 source_signal_va(struct source_instance *model) {return model->frame_input.va+(u64)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model);}
 static u32 *source_signal(struct source_instance *model) {return role_va(model->frame_input.physical+(u64)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model));}
-/* QMDv5 RELEASE1 four-word timestamp; official clcec0qmd.h indexed
- * release fields. Use unused CPU-frame bytes, disjoint from CB/QMD storage.
- * The normal release0/dependent links and final completion stay unchanged.
- * This extra SYS release exists only in untimed diagnostic Steps. */
-static void source_profile_qmd(struct source_instance *model,unsigned frame,unsigned role,u32 *qmd) {
-    u64 va=model->frame_input.va+source_qmd_offset(model,frame)+SOURCE_PROFILE_OFFSET;
-    memset((u8 *)source_frame_qmd(model,frame)+SOURCE_PROFILE_OFFSET,0,16);
-    qmd[9]|=(1U<<16)|(1U<<19); /* enable1, FOUR_WORDS=0, FE_SYSMEMBAR=1 */
-    qmd[24]=va;qmd[25]=va>>32;qmd[26]=frame+1;qmd[27]=0;
-    model->profile_role[frame]=role;
-}
-static void source_profile_collect(struct source_instance *model,u64 finish) {
-    u64 previous=model->gpu_start;
-    if(!previous || !model->frames_used || finish<=previous)goto invalid;
-    /* Reject the entire Step on stale/missing/reordered/out-of-range records,
-     * so an absent timestamp cannot look like an inexpensive kernel class. */
-    for(unsigned i=0;i<model->frames_used;i++) {
-        const u32 *r=(void *)((u8 *)source_frame_qmd(model,i)+SOURCE_PROFILE_OFFSET);
-        u64 stamp=((u64)r[3]<<32)|r[2];
-        if(r[0]!=i+1 || r[1] || stamp<=previous || stamp>finish ||
-           model->profile_role[i]>=SOURCE_PROGRAM_ROLES)goto invalid;
-        previous=stamp;
-    }
-    previous=model->gpu_start;
-    for(unsigned i=0;i<model->frames_used;i++) {
-        const u32 *r=(void *)((u8 *)source_frame_qmd(model,i)+SOURCE_PROFILE_OFFSET);
-        u64 stamp=((u64)r[3]<<32)|r[2];unsigned role=model->profile_role[i];
-        model->role_ns[role]+=stamp-previous;model->role_count[role]++;previous=stamp;
-    }
-    model->role_tail_ns+=finish-previous;model->role_steps++;return;
-invalid:
-    model->role_invalid++;
-}
+/* Profile resets invalidate counted preparation; all elapsed fields use the
+ * shared counter path and the Step's existing final completion timestamp. */
 static void source_profile_control(struct source_instance *model,u32 op) {
-    if(op<=1) {
-        /* A newly enabled profile needs its own counted preparation. Detailed
-         * RELEASE1 mutations and non-profiled cached counters cannot leak in. */
-        model->compiled.valid=false;
-        memset(model->role_ns,0,sizeof(model->role_ns));memset(model->role_count,0,sizeof(model->role_count));
-        model->role_steps=model->role_invalid=model->role_tail_ns=0;model->profile_roles=false;
-    } else if(op==2 && model->profiling) {
-        for(unsigned i=0;i<SOURCE_PROGRAM_ROLES;i++)if(model->role_count[i])
-            pr_info("M6_NATIVE_ROLE_PROFILE rows=%u role=%s kernels=%llu ns=%llu valid_steps=%llu invalid_steps=%llu boundary=completion_delta_including_dependencies_and_preceding_copies\n",
-                model->profile_rows,source_roles[i],model->role_count[i],model->role_ns[i],model->role_steps,model->role_invalid);
-        pr_info("M6_NATIVE_ROLE_TAIL rows=%u ns=%llu valid_steps=%llu invalid_steps=%llu\n",
-            model->profile_rows,model->role_tail_ns,model->role_steps,model->role_invalid);
-    }
+    if(op<=1)model->compiled.valid=false;
 }
 static int source_reset_stream(struct source_instance *model) {
     if(model->pending)return -EBUSY;
@@ -543,7 +493,6 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
          * retain their original system ordering. */
         model->chain_system=op->role==MOS_NATIVE_ARGMAX_ROLE ||
             (op->role==MOS_NATIVE_KV_ROLE && model->kv.allocated && !model->kv.tier);
-        if(model->profile_roles)source_profile_qmd(model,frame,op->role,qmd);
         model->chain_frame=frame;model->chainable=!l.local_bytes;model->frames_used++;
     } else return -EINVAL;
     model->words=cursor;model->ops++;model->release=release;return 0;
@@ -703,11 +652,11 @@ static int source_attention_forward(struct source_instance *model,struct mos_nat
 /* Metadata copies are composed before this lookup on every Step. Their byte
  * lengths may change as causal prefixes grow. Only the following compute
  * stream and CPU CB/QMD staging are retained; prefix commands remain fresh.
- * Only the one detailed profiling Step rebuilds. Other profiled Steps retain
- * the real warm path, with cached compute Ops counted on every replay. */
+ * Profiled Steps retain the real warm path, with cached compute Ops counted
+ * on every replay after the first counted preparation. */
 static bool source_compute_cache_reuse(struct source_instance *model,const struct mos_native_forward *f) {
     const struct source_compute_cache *c=&model->compiled;
-    if(model->training_programs || model->profile_roles || model->pending || model->round_cpu_write || !c->valid ||
+    if(model->training_programs || model->pending || model->round_cpu_write || !c->valid ||
        (model->profile_step && !c->profiled) ||
        !model->count || model->count>SOURCE_REQUESTS || c->count!=model->count ||
        c->prefix_words!=model->words || c->prefix_ops!=model->ops || c->prefix_release!=model->release ||
@@ -725,7 +674,7 @@ static void source_compute_cache_save(struct source_instance *model,const struct
                                      unsigned prefix_words,unsigned prefix_ops,unsigned prefix_release,
                                      u64 prefix_copy_bytes,u64 prefix_acquires) {
     struct source_compute_cache *c=&model->compiled;c->valid=false;
-    if(model->training_programs || model->profile_roles || model->pending || model->round_cpu_write || !model->frames_used ||
+    if(model->training_programs || model->pending || model->round_cpu_write || !model->frames_used ||
        !model->count || model->count>SOURCE_REQUESTS || prefix_words>model->words || model->words>SOURCE_COMMAND_BYTES/4)return;
     if(model->profile_step && (model->times[MOS_PROFILE_DMA_BYTES]<prefix_copy_bytes || model->times[MOS_PROFILE_ACQUIRES]<prefix_acquires))return;
     c->profiled=model->profile_step;
@@ -1429,8 +1378,7 @@ static int source_poll(struct source_instance *model,u32 *out) {
            timestamp>model->gpu_start && timestamp-model->gpu_start<=elapsed+1000000) {
             model->times[MOS_PROFILE_DEVICE_INTERVALS]++;model->times[MOS_PROFILE_DEVICE_NS]+=timestamp-model->gpu_start;
             model->times[model->forward.phase?MOS_PROFILE_DECODE_DEVICE_NS:MOS_PROFILE_PREFILL_DEVICE_NS]+=timestamp-model->gpu_start;
-            if(model->profile_roles)source_profile_collect(model,timestamp);
-        } else {model->times[MOS_PROFILE_INVALID_DEVICE_INTERVALS]++;if(model->profile_roles)model->role_invalid++;}
+        } else model->times[MOS_PROFILE_INVALID_DEVICE_INTERVALS]++;
         model->profile_step=false;
     }
     model->step_queued=false;

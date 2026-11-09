@@ -85,11 +85,6 @@ static int source_training_program_post(struct source_instance *model,const stru
 }
 static int source_compute_post(struct source_instance *model) {
     model->profile_step=model->profiling;
-    /* One detailed Step per reset; hundreds of extra SYS releases on every
-     * Step would perturb the device interval used to explain the gap. The
-     * remaining Steps retain only the existing final timestamp release. */
-    model->profile_roles=model->profile_step && !model->role_steps && !model->role_invalid;
-    if(model->profile_roles)model->profile_rows=model->forward.rows;
     u64 begin=model->profile_step?role_now_ns():0;
     int rc=source_reset_stream(model);if(rc)return rc;
     struct mos_native_forward forward;

@@ -519,28 +519,13 @@ static void adjacent_compute_dependencies(void) {
         kernel.role=0;assert(source_emit(model,&kernel)==0);
         assert(((source_frame_qmd(model,1))[19]>>16&3)==(i?1:3));
     }
-    /* Profiling uses its own second release; release0/dependencies stay real.
-     * Missing/out-of-order/stale records must reject the whole diagnostic Step. */
-    assert(source_reset_stream(model)==0);model->profile_step=true;model->profile_roles=true;
+    /* Unified profiling leaves kernel release/dependency descriptors alone. */
+    assert(source_reset_stream(model)==0);model->profile_step=true;
     assert(source_emit(model,&kernel)==0 && source_emit(model,&kernel)==0);
     first=source_frame_qmd(model,0);second=source_frame_qmd(model,1);
     assert(!(first[9]&1) && (second[9]&1));
-    assert((first[9]>>16&15)==9 && (second[9]>>16&15)==9);
-    assert((((u64)first[25]<<32)|first[24])==model->frame_input.va+source_qmd_offset(model,0)+SOURCE_PROFILE_OFFSET);
-    assert(first[26]==1 && second[26]==2);
-    u32 *r0=(void *)((u8 *)source_frame_qmd(model,0)+SOURCE_PROFILE_OFFSET),*r1=(void *)((u8 *)source_frame_qmd(model,1)+SOURCE_PROFILE_OFFSET);
-    assert(!r0[0] && !r1[0]);model->gpu_start=100;
-    r0[0]=1;r0[2]=110;r1[0]=2;r1[2]=130;
-    source_profile_collect(model,140);
-    assert(model->role_steps==1 && !model->role_invalid && model->role_count[0]==2 && model->role_ns[0]==30 && model->role_tail_ns==10);
-    r1[2]=109;source_profile_collect(model,140);
-    assert(model->role_steps==1 && model->role_invalid==1 && model->role_ns[0]==30);
-    r1[2]=141;source_profile_collect(model,140);
-    r1[2]=130;r0[0]=99;source_profile_collect(model,140);
-    assert(model->role_invalid==3 && model->role_steps==1);
-    source_profile_control(model,1);assert(!model->role_steps && !model->role_invalid && !model->role_count[0] && !model->role_ns[0]);
-    model->profile_step=false;model->profile_roles=false;assert(source_reset_stream(model)==0 && source_emit(model,&kernel)==0);
-    assert(!((source_frame_qmd(model,0))[9]>>16));
+    assert(!((first[9]|second[9])&(1U<<16)));
+    model->profile_step=false;
     assert(!source_reset_stream(model));
     const u32 roles[]={MOS_NATIVE_QK_ROLE,MOS_NATIVE_ROPE_ROLE,MOS_NATIVE_KV_ROLE};
     for(unsigned i=0;i<3;i++) {
@@ -600,8 +585,6 @@ static void prepared_compute_reuse(void) {
     assert(source_reset_stream(model)==0 && source_emit(model,&input)==0);
     model->profiling=model->profile_step=true;
     assert(!source_compute_cache_reuse(model,&f)); /* Old uncounted preparation. */
-    model->profile_roles=true;assert(!source_compute_cache_reuse(model,&f));
-    model->profile_roles=false;
     u64 prefix_bytes=model->times[MOS_PROFILE_DMA_BYTES],prefix_acquires=model->times[MOS_PROFILE_ACQUIRES];
     assert(source_emit(model,&kernel)==0);
     struct mos_native_model_op middle=input;middle.copy_bytes=32;
@@ -614,9 +597,8 @@ static void prepared_compute_reuse(void) {
     assert(source_compute_cache_reuse(model,&f));
     assert(model->times[MOS_PROFILE_KERNELS]==kernels+2 && model->times[MOS_PROFILE_DMA_BYTES]==copies+32 && model->times[MOS_PROFILE_ACQUIRES]==acquires+3);
     assert(!(source_frame_qmd(model,0)[9]&(1U<<16))); /* No diagnostic QMD retained. */
-    model->profile_roles=true;
     assert(source_reset_stream(model)==0 && source_emit(model,&input)==0);
-    assert(!source_compute_cache_reuse(model,&f));
+    assert(source_compute_cache_reuse(model,&f));
     source_profile_control(model,1);assert(!model->compiled.valid);
     model->profiling=model->profile_step=false;
     assert(source_emit(model,&kernel)==0 && !model->compiled.valid && !model->frame_constants_ready);
