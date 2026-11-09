@@ -13,7 +13,9 @@ struct mos_object_id {
 int mos_role_memory_add_vram(u64 physical, u64 bytes);
 /* tier 0=RAM,1=VRAM; managed VA must be an Image-reserved interval. */
 int mos_role_gpu_init(u64 root, u32 tier, u64 va, u64 bytes);
-/* Device-owned address leases, separate from physical object capacity. A lease
+/* Device-owned address leases use the admitted private Image domain when
+ * that root is bound, otherwise the producer arena. Physical object capacity
+ * is independent. A lease
  * is released only after all maps, aliases and MMU fences have retired. */
 int mos_role_gpu_va_acquire(u64 bytes, u64 alignment, u64 *ticket, u64 *address);
 int mos_role_gpu_va_acquire_at(u64 va, u64 bytes, u64 *ticket);

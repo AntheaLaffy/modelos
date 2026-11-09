@@ -112,10 +112,14 @@ static int expert_pool_start(struct joint_owner *o) {
  }
  if(!pool->bytes)return 0;
  pool->bytes=ALIGN(pool->bytes,2ULL<<20);
- int rc=mos_role_vram_alloc(2,pool->bytes,2ULL<<20,&pool->id);if(rc)return rc;pool->tier=1;
- rc=mos_role_gpu_va_acquire(pool->bytes,2ULL<<20,&pool->lease,&pool->va);if(rc)return rc;
+ int rc=mos_role_vram_alloc(2,pool->bytes,2ULL<<20,&pool->id);
+ if(rc){pr_err("MODEL_POOL_ERROR operation=allocate bytes=%llu status=%d\n",pool->bytes,rc);return rc;}pool->tier=1;
+ rc=mos_role_gpu_va_acquire(pool->bytes,2ULL<<20,&pool->lease,&pool->va);
+ if(rc){pr_err("MODEL_POOL_ERROR operation=reserve_va bytes=%llu status=%d\n",pool->bytes,rc);return rc;}
  o->instance.binding.plan.cache_base=pool->va;
- return mos_role_gpu_map(pool->id,pool->va,&pool->map);
+ rc=mos_role_gpu_map(pool->id,pool->va,&pool->map);
+ if(rc)pr_err("MODEL_POOL_ERROR operation=map bytes=%llu va=%llx status=%d\n",pool->bytes,pool->va,rc);
+ return rc;
 }
 /* Immutable upload/download descriptors never rewrite fetched commands. */
 static u64 expert_copy_stride(void) {return ALIGN(17*sizeof(u32),sizeof(u64));}

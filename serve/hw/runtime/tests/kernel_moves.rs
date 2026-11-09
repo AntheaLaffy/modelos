@@ -96,6 +96,15 @@ fn actual_kernel_move_abi_retains_both_ranges_and_rejects_old_tickets() {
                 4<<30,512<<20,va-(8<<30),12<<30),0);
             assert_eq!(gpu::mos_role_gpu_va_acquire_at(4<<30,4096,&mut exact),-28);
             assert_eq!(gpu::mos_role_gpu_va_acquire_at(va-(8<<30),4096,&mut exact),-28);
+            // The private domain, rather than the old 4GiB arena, admits
+            // dynamic VA independently of the physical memory reservation.
+            let mut large=0;let mut address=0;
+            assert_eq!(gpu::mos_role_gpu_va_acquire(8<<30,2<<20,&mut large,&mut address),0);
+            assert_ne!(large & (1<<63),0);
+            assert_eq!(address & ((2<<20)-1),0);
+            assert!(address+(8<<30)<=4<<30 || address>=(4<<30)+(512<<20));
+            assert!(address+(8<<30)<=va-(8<<30) || address>=va+(4<<30));
+            assert_eq!(gpu::mos_role_gpu_va_release(large),0);
             let program=memory().allocate(Kind::Program,Tier::Vram,4096,4096).unwrap();
             let mut mapped=0;
             assert_eq!(gpu::mos_role_gpu_map(program,high,&mut mapped),-22);

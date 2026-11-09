@@ -178,9 +178,16 @@ pub unsafe extern "C" fn mos_role_gpu_va_acquire(
         Ok(o) => o,
         Err(e) => return e,
     };
-    match o.addresses.reserve(bytes, alignment) {
+    // The private root handoff admits a complete user address domain. Its
+    // broker already excludes server/owner windows and exact Image bindings;
+    // it must also own dynamic leases, independently of physical VRAM size.
+    let (result, image) = match o.image_addresses.as_mut() {
+        Some(addresses) => (addresses.reserve(bytes, alignment), true),
+        None => (o.addresses.reserve(bytes, alignment), false),
+    };
+    match result {
         Ok(lease) => {
-            ticket.write(lease.ticket);
+            ticket.write(lease.ticket | if image { IMAGE_TICKET } else { 0 });
             address.write(lease.range.address);
             0
         }
