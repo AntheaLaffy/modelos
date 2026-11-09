@@ -170,7 +170,7 @@ def program_operands(description, role):
 
 def program_description(directory, name):
     """Resolve the ABI from each actual compiler module, including padding."""
-    from serve.training.optimizer_native import parameter_layout
+    from serve.kernels.abi import parameter_layout
     directory = Path(directory)
     description = json.loads((directory / name).read_text())
     for call in description["observed_calls"]:

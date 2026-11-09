@@ -71,7 +71,7 @@ def interpret_launch(runner, args, kwargs, result):
 
 def export(codecache, previous, compiled, inputs, output,
            input_names=("logits", "labels"), output_name="gradient"):
-    from serve.training.optimizer_native import parameter_layout
+    from serve.kernels.abi import parameter_layout
     import torch
 
     modules = [m for m in codecache.PyCodeCache.modules if m not in previous]

@@ -1215,6 +1215,6 @@ def compare(log, config, oracle_result, output_dir=None):
         from tests.gpu_native.lora_pointwise import compare as compare_pointwise
         result["training_lora_pointwise"]=compare_pointwise(Path(config["bundle"]),manifest,oracle_result["training_lora_pointwise"],output_dir)
     if "training_optimizer" in manifest:
-        from serve.training.optimizer_native import compare as compare_optimizer
+        from tests.gpu_native.optimizer import compare as compare_optimizer
         result["training_optimizer"] = compare_optimizer(Path(config["bundle"]), manifest, oracle_result["training_optimizer"], output_dir)
     return result

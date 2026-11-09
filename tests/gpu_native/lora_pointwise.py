@@ -3,7 +3,8 @@
 import json
 from pathlib import Path
 import shutil
-from serve.training import backward, optimizer_native
+from serve.training import backward
+from tests.gpu_native import optimizer as optimizer_native
 
 ELEMENTS = 131072
 

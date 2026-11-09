@@ -339,7 +339,7 @@ class FrameworkReview(unittest.TestCase):
                 "serve/training/attention_backward.py",
                 "serve/training/optimizer.py",
                 "serve/training/loss_backward.py",
-                "serve/training/optimizer_native.py",
+                "serve/kernels/abi.py",
                 "serve/training/job.py",
                 "serve/training/recipe.json",
                 "serve/training/text.txt",
