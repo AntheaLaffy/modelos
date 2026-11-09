@@ -475,7 +475,7 @@ pub fn linear_recipe(m: u32, n: u32, k: u32, down_hint: u32) -> Result<(Role, u3
             (Wmma32K128, 5),
             (Wmma32K128, 1),
         ],
-        2048 | 4096 => [
+        1025..=4096 => [
             (PrefillGateUp, 1),
             (PrefillQkv, 1),
             (PrefillGateUp, 1),
@@ -540,7 +540,7 @@ pub fn linear_recipe(m: u32, n: u32, k: u32, down_hint: u32) -> Result<(Role, u3
             (Tensor64x128K64, 1),
             (Gemm, 1),
         ],
-        8192 => [
+        4097..=8192 => [
             (PrefillGateUp, 1),
             (Tensor128x64K64, 1),
             (PrefillGateUp, 1),
@@ -556,7 +556,7 @@ pub fn linear_recipe(m: u32, n: u32, k: u32, down_hint: u32) -> Result<(Role, u3
         ],
     };
     let (role, splits) = choices[kind];
-    Ok((role, splits, m == 8192 && kind == 3))
+    Ok((role, splits, (4097..=8192).contains(&m) && kind == 3))
 }
 fn gemm(
     f: &Forward,

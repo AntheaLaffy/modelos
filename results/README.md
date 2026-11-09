@@ -1718,3 +1718,25 @@ all raw measurements, including earlier failed attempts.
 - Vocabulary tensor after wave4: completion708.392549ms, TTFTP50112.141112ms, TPOTP504.351459149606299ms,127streams complete; shared-host/autoGPUroute/initial preparation retained. Raw /workspaces/perfaudit/partial-head-r1-summary.json.
 
 - Prefill-batch candidate r1: build1/GPU-1,0Requests; link failed on mos_offload_rows_post/poll from coordinator Flash40367cdf, missing existing partial-link export roots. Raw /workspaces/perfaudit/prefill-batch-build-r1.log. Add two ABI roots, retry identical case; no performance result.
+
+- Prefill-batch cap removal alone:635/635Requests,81280outputs each side; median708.392549→733.003278ms(3.4741654234988317%), TTFTP99 335.413953→446.854341ms. Prefill165→20Steps but device666708576→1294520128ns; actual non-exact large rows fall to genericWMMA. No benefit claim; fix masked large-shape library dispatch next. Raw /workspaces/perfaudit/prefill-batch-r2-summary.json.
+
+- Prefill batch alone before wave0: completion804.40793ms, TTFTP50137.05529ms, TPOTP504.91105320472441ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-batch-r2-summary.json.
+
+- Prefill batch alone before wave1: completion708.193046ms, TTFTP50112.008146ms, TPOTP504.350003062992125ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-batch-r2-summary.json.
+
+- Prefill batch alone before wave2: completion710.177122ms, TTFTP50112.412613ms, TPOTP504.360957818897638ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-batch-r2-summary.json.
+
+- Prefill batch alone before wave3: completion708.28735ms, TTFTP50112.202403ms, TPOTP504.351306881889764ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-batch-r2-summary.json.
+
+- Prefill batch alone before wave4: completion708.392549ms, TTFTP50112.141112ms, TPOTP504.351459149606299ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-batch-r2-summary.json.
+
+- Prefill batch alone after wave0: completion915.601233ms, TTFTP50446.789608ms, TPOTP503.68218842519685ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-batch-r2-summary.json.
+
+- Prefill batch alone after wave1: completion733.003278ms, TTFTP50265.809086ms, TPOTP503.672816842519685ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-batch-r2-summary.json.
+
+- Prefill batch alone after wave2: completion731.411064ms, TTFTP50265.08948ms, TPOTP503.665591811023622ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-batch-r2-summary.json.
+
+- Prefill batch alone after wave3: completion736.795025ms, TTFTP50269.594549ms, TPOTP503.673324527559055ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-batch-r2-summary.json.
+
+- Prefill batch alone after wave4: completion728.686151ms, TTFTP50260.622095ms, TPOTP503.678712566929134ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-batch-r2-summary.json.

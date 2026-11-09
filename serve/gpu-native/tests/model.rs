@@ -68,7 +68,7 @@ fn wide(p: &[u8], at: usize) -> u64 {
 }
 #[test]
 fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
-    for (rows, outputs, splits) in [(1, 1, 1), (5, 5, 8), (65, 5, 8), (127, 127, 8), (513, 1, 8), (8192, 64, 1)] {
+    for (rows, outputs, splits) in [(1, 1, 1), (5, 5, 8), (65, 5, 8), (127, 127, 8), (513, 1, 8), (2032, 16, 1), (8128, 127, 1), (8192, 64, 1)] {
         let f = forward(rows, outputs, splits);
         let last: Vec<_> = (0..outputs).map(|i| (i + 1) * rows / outputs - 1).collect();
         let mut seen = [0u32; Role::QkvFusion as usize + 1];
@@ -147,7 +147,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                     bytes,
                 } => {
                     if (source, destination) == (f.counter_zero, f.counters) {
-                        assert_eq!(bytes, if rows == 8192 { 1024 } else { outputs * 4 });
+                        assert_eq!(bytes, if rows > 4096 { 1024 } else { outputs * 4 });
                         resets += 1;
                     } else {
                         assert_eq!(source, f.hidden + u64::from(last[copies]) * 2048);
@@ -195,7 +195,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
         );
         assert_eq!(
             resets,
-            if rows == 8192 {
+            if rows > 4096 {
                 28
             } else if outputs == 1 {
                 1
