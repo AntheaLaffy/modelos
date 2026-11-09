@@ -1438,3 +1438,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261109-chunk-mtp-host-staging`: unit105/build80/CPU pass; production MTP staging host check catches up2of12verified rows, leaves10rejected rows unstaged, prompts12rows with137heads and3owned force words. [Raw](/workspaces/perfaudit/architecture-mtp/end.json). No GPU draft/Flash performance claim.
 
 - `perfaudit-20261109-serving-prefill-span-host`: actual owner adapter posts10prompt tokens as8+1conditioning and1final-token rows(3posts), then decode at10; unit105passes. [Raw](/workspaces/perfaudit/unit-prefill-owner-fixed.log). Controlled host fences only, no GPU/Flash performance claim.
+
+- `perfaudit-20261109-prefill-span-link-attempt`: unit105pass, final kernel link missingmos_dispatch_publish_placement; CPU/GPU not started. [Raw](/workspaces/perfaudit/prefill-span-build.log). Current main already retains publisher at both partial links; rebuilding.
