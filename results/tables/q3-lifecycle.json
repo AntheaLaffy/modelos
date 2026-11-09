@@ -1009,5 +1009,17 @@
   "models": [
     "Qwen3-0.6B",
     "Qwen3.8-Flash-Next"
+  ],
+  "tool_preparation": [
+    {
+      "pass_": true,
+      "source_commit": "9539417",
+      "version": "4.2.1",
+      "source": "https://github.com/checkpoint-restore/criu/archive/refs/tags/v4.2.1.tar.gz",
+      "boundary": "Restore missing public CRIU userspace tool only; no GPU operation or checkpoint replay. Existing CUDA plugin/checkpoint inputs stay unchanged.",
+      "binary": "/workspaces/modelos/tools/criu/root/usr/sbin/criu",
+      "observed_version": "Version: 4.2.1",
+      "build": "/workspaces/uefi/build/tooling/criu-4.2.1"
+    }
   ]
 }

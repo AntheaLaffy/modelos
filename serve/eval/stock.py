@@ -23,7 +23,7 @@ def initial_script(text):
         if "perflocal" not in line and not line.startswith("mkdir -p /sysroot/workspaces/")) + "\n"
 
 
-def prepare(job, *, disk_mount=None):
+def prepare(job, *, disk_mount=None, switch_root=False):
     root = job / "init-root"
     shutil.copytree(INIT, root, symlinks=True, copy_function=os.link)
     for name in ["failover", "net_failover", "virtio_net"]:
@@ -59,6 +59,9 @@ def prepare(job, *, disk_mount=None):
         ),
         script,
     )
+    if switch_root:
+        script=script.replace('chroot /sysroot /bin/bash '+str(job/'guest.sh'),
+            'cp /bin/busybox /sysroot/run/busybox\nexec /bin/busybox switch_root /sysroot /bin/bash '+str(job/'guest.sh'))
     (root / "init").unlink()
     (root / "init").write_text(script)
     (root / "init").chmod(0o755)

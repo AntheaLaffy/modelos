@@ -1,5 +1,7 @@
 """Mixed-engine lifecycle baselines through the shared guest and HTTP client."""
 import json
+import signal
+import shutil
 import os
 from pathlib import Path
 import subprocess
@@ -37,7 +39,10 @@ class Backend:
         self.root.mkdir(parents=True,exist_ok=True)
 
     def expand(self,value):
-        return value.replace('{job}',str(self.job)).replace('{model_disk}',str(self.job/'lifecycle/model'))
+        mode=(json.loads((self.job/'inputs.json').read_text()).get('perf') or json.loads((self.job/'inputs.json').read_text()).get('lifecycle',{})).get('lifecycle',{}) if (self.job/'inputs.json').exists() else {}
+        mount=mode.get('disk_mount')
+        disk_mount=mount if isinstance(mount,str) else str(self.job/'lifecycle/model')
+        return value.replace('{job}',str(self.job)).replace('{model_disk}',disk_mount)
 
     def start(self):
         from serve.eval.baselines import command
@@ -114,6 +119,82 @@ class Backend:
             boundary='One parked process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity')
 
 
+
+class RestoredProcess:
+    """The public restore-sibling API leaves the restored PID our child."""
+    def __init__(self,pid):self.pid=pid;self.returncode=None
+
+    def poll(self):
+        if self.returncode is None:
+            pid,status=os.waitpid(self.pid,os.WNOHANG)
+            if pid:self.returncode=os.waitstatus_to_exitcode(status)
+        return self.returncode
+
+    def wait(self,timeout):
+        deadline=time.monotonic()+timeout
+        while self.poll() is None:
+            if time.monotonic()>deadline:raise subprocess.TimeoutExpired('restored namespace',timeout)
+            time.sleep(.02)
+        return self.returncode
+
+
+class CheckpointBackend(Backend):
+    """Restore public CRIU images; the checkpoint and cited logs stay immutable."""
+    def __init__(self,model,root,job):
+        super().__init__(model,root,job)
+        self.checkpoint=model['checkpoint'];self.stage=None;self.stdio_mount=None;self.sequence=0
+        from serve.eval.baselines import command
+        _,env=command(model['engine'],model['path'],root,ROOT)
+        self.environment=dict(os.environ,**env,**self.checkpoint.get('environment',{}))
+
+    def tool(self,argv,name,**kwargs):
+        with (self.stage/(name+'-console.log')).open('ab') as log:
+            subprocess.run(list(map(str,argv)),env=self.environment,stdin=subprocess.DEVNULL,
+                stdout=log,stderr=subprocess.STDOUT,check=True,timeout=360,**kwargs)
+
+    def start(self):
+        if self.child is not None:return
+        self.stage=self.root/('restore-'+str(self.sequence));self.sequence+=1;self.stage.mkdir()
+        cp=self.checkpoint
+        Path('/proc/sys/kernel/io_uring_disabled').write_text('2\n')
+        if self.sequence==1:
+            for module in cp.get('modules',[]):self.tool([cp['modprobe'],module],'modules')
+        rootfs=self.stage/'rootfs';rootfs.mkdir()
+        self.tool(['/run/busybox','mount','--bind','/',rootfs],'rootfs')
+        if cp.get('stdio'):
+            # Bind an owned working file in this guest only. Never truncate the
+            # original checkpoint's cited stdout on the workspace filesystem.
+            stdio=cp['stdio'];working=self.stage/'server.log'
+            shutil.copyfile(stdio['input'],working)
+            self.tool(['/run/busybox','mount','--bind',working,stdio['path']],'stdio')
+            self.stdio_mount=stdio['path']
+        argv=[cp['binary'],'restore','-L',cp['plugins'],'-D',self.expand(cp['images']),'-v4',
+            '--shell-job','--tcp-established','--link-remap','--file-locks','--manage-cgroups=ignore',
+            '--external','mnt[]:sm','--ghost-limit',str(cp.get('ghost_limit_bytes',64<<20)),
+            '--external','mnt[perfroot]:'+str(rootfs),'-W',str(self.stage),
+            '--mntns-compat-mode','--root',str(rootfs),'--restore-detached','--restore-sibling',
+            '--pidfile',str(self.stage/'restored.pid'),'-o','restore.log']
+        for name,mount in cp['mounts'].items():argv+=['--external','mnt['+name+']:'+self.expand(mount)]
+        self.tool(argv,'restore')
+        self.child=RestoredProcess(int((self.stage/'restored.pid').read_text()))
+        deadline=time.monotonic()+120
+        while True:
+            try:request(self.base,self.model.get('health','/v1/models'));return
+            except (OSError,ValueError):
+                if self.child.poll() is not None or time.monotonic()>deadline:
+                    raise RuntimeError('Restored HTTP readiness failed: '+str(self.stage))
+                time.sleep(.1)
+
+    def stop(self):
+        if self.child is not None:
+            if self.child.poll() is None:os.kill(self.child.pid,signal.SIGKILL)
+            self.child.wait(timeout=30);self.child=None
+        if self.stdio_mount is not None:
+            self.tool(['/run/busybox','umount',self.stdio_mount],'unmount-stdio');self.stdio_mount=None
+        if self.stage is not None:
+            self.tool(['/run/busybox','umount',self.stage/'rootfs'],'unmount-rootfs');self.stage=None
+
+
 def servers(job):
     from serve.eval.process import own_descendants
     from serve.eval.result import save
@@ -122,7 +203,8 @@ def servers(job):
     mode=(inputs.get('perf') or inputs['lifecycle'])['lifecycle']
     root=job/'lifecycle';root.mkdir(exist_ok=True)
     active=Backend(mode['models'][0],root/'active',job)
-    target=Backend(mode['models'][1],root/'target',job)
+    target_type=CheckpointBackend if mode['models'][1].get('checkpoint') else Backend
+    target=target_type(mode['models'][1],root/'target',job)
     level=mode.get('level',1)
     error=[]
     class Handler(BaseHTTPRequestHandler):

@@ -59,9 +59,11 @@ def execute(job, inputs):
             if not config.get("disk"):
                 raise ValueError("Specify the accepted baseline local raw disk")
             shutil.copyfile(script, job / "guest.sh")
-        mount = job / "lifecycle/model" if config.get("lifecycle",{}).get("disk_mount") else None
+        mode=config.get("lifecycle",{})
+        configured_mount=mode.get("disk_mount")
+        mount=(Path(configured_mount) if isinstance(configured_mount,str) else job/"lifecycle/model") if configured_mount else None
         if mount:mount.mkdir(parents=True,exist_ok=True)
-        prepare(job, disk_mount=mount)
+        prepare(job,disk_mount=mount,switch_root=any(model.get("checkpoint") for model in mode.get("models",[])))
         save(job / "perf-prepared.json", dict(payload=payload(job)))
     command = [
         "flock",
