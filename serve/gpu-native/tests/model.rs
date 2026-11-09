@@ -98,6 +98,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                         let expected_rows = if linears == 113 { outputs } else { rows };
                         if linears == 113 && outputs == 127 {
                             assert_eq!(k.role,Role::Tensor128x64K64);
+                            assert_eq!(k.grid,[16,149,1]);
                         }
                         if k.role == Role::Gemv {
                             assert_eq!(expected_rows, 1);
