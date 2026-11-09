@@ -170,3 +170,16 @@ retained adapters preserve both packed and strided scale/add outputs exactly
 against the prior scale2 expressions. This checks arithmetic preservation,
 not CUDA export, native integration or a training loss curve. Raw receipt:
 `/workspaces/uefi/validate-lora-scale-r1.json`.
+
+The focused training job now completes the actual native forward tape and
+the stock-CUDA28-layer backbone export. The restored-state native loss is
+1.892822316 versus the original worker1.922902465; this is one diagnostic
+forward, not an optimizer transition. CUDA exports66 programs and40370176
+gradient bytes for1146880 logical trainable parameters. Compared with eager
+on the same tape,2467991/20185088 elements differ,863369 exceed the stated
+tolerance, and none are nonfinite; these are retained observations. Repeated
+compiled execution is exact. Raw data:
+`/workspaces/modelos/jobs/uefi-training-backbone-prepare-gpu-r8/`.
+Native all-layer execution, persistent optimizer updates and the eight-loss
+curve remain pending. The layer collector now supports disjoint fenced
+physical extents instead of dropping otherwise completed layer results.

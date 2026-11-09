@@ -144,9 +144,10 @@ def prepare(source,compiled,output):
 
 
 def collect(vm,probe,log):
-    """Retain the contiguous CPU receipt and stream its numerical comparison."""
+    """Read fenced layer extents in logical order and compare without a layout gate."""
     import filecmp
     import re
+    import shutil
     from serve.training.backward import metrics_files
     mode=probe['backbone_gradient'];root=Path(mode['compiled'])
     evidence=json.loads((root/'backbone.json').read_text())
@@ -157,13 +158,21 @@ def collect(vm,probe,log):
     if not extents:return result
     contiguous=all(a['physical']+a['bytes']==b['physical'] for a,b in zip(extents,extents[1:]))
     result['contiguous_receipt']=contiguous
-    if not contiguous:
-        result['readback_observation']='Noncontiguous extents; no combined physical read issued'
-        return result
     path=vm.run_dir/'training-backbone-gradient.bf16';size=sum(row['bytes'] for row in extents)
-    vm.qmp('human-monitor-command',{'command-line':f'pmemsave 0x{extents[0]["physical"]:x} {size} {json.dumps(str(path))}'})
+    reads=[dict(physical=extents[0]['physical'],bytes=size,file=path)] if contiguous else [
+        dict(physical=row['physical'],bytes=row['bytes'],file=vm.run_dir/('training-backbone-layer-'+str(row['layer'])+'.bf16'))
+        for row in extents]
+    result['readbacks']=[]
+    for read in reads:
+        reply=vm.qmp('human-monitor-command',{'command-line':f'pmemsave 0x{read["physical"]:x} {read["bytes"]} {json.dumps(str(read["file"]))}'})
+        result['readbacks'].append(dict(physical=read['physical'],bytes=read['bytes'],file=read['file'].name,
+            observed_bytes=read['file'].stat().st_size,qmp_reply=reply))
+    if not contiguous:
+        with path.open('wb') as output:
+            for read in reads:
+                with read['file'].open('rb') as source:shutil.copyfileobj(source,output,1<<20)
     comparison=metrics_files(path,root/'backbone-reference.bf16',evidence['comparison']['tolerance'])
-    result.update(file=path.name,bytes=size,comparison=comparison,completed=path.stat().st_size==evidence['output_bytes'] and len(extents)==len(evidence['layers']),
+    result.update(file=path.name,bytes=size,comparison=comparison,completed=path.stat().st_size==evidence['output_bytes'] and len(extents)==len(evidence['layers']) and all(row['observed_bytes']==row['bytes'] for row in result['readbacks']),
         native_cuda_exact=filecmp.cmp(path,root/'backbone-cuda.bf16',shallow=False),
         upstream_gradient_input_exact=filecmp.cmp(vm.run_dir/'training-final-norm-gradient.bf16',root/'native-upstream.bf16',shallow=False),
         logical_parameter_elements=evidence['logical_parameter_elements'],compute_fenced=True,readback_fenced=True,

@@ -290,6 +290,29 @@ finally:os.close(fd)
                             str(source), "-o", str(root / "check")], check=True)
             subprocess.run([str(root / "check")], check=True)
 
+    def test_backbone_readback_joins_disjoint_fenced_layer_extents(self):
+        from serve.training.backbone import collect
+        from types import SimpleNamespace
+        import shlex
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);compiled=root/'compiled';compiled.mkdir()
+            first=b"\x80\x3f\x00\x40";second=b"\x40\x40\x80\x40"
+            for name in ['backbone-reference.bf16','backbone-cuda.bf16']:(compiled/name).write_bytes(first+second)
+            for folder,name in [(compiled,'native-upstream.bf16'),(root,'training-final-norm-gradient.bf16')]:
+                (folder/name).write_bytes(first)
+            (compiled/'backbone.json').write_text(json.dumps(dict(output_bytes=8,layers=[1,0],logical_parameter_elements=4,
+                comparison=dict(tolerance=dict(absolute=0.0,relative=0.0)),producer_commit='fixture')))
+            memory={0x100000:first,0x200000:second};calls=[]
+            def qmp(command,argument):
+                fields=shlex.split(argument['command-line']);calls.append(fields)
+                Path(fields[3]).write_bytes(memory[int(fields[1],16)]);return ''
+            log=''.join(f'M7_TRAINING_BACKBONE_{layer}_GRADIENT physical={address:x} bytes=4 rows=1 width=2 dtype=BF16 retained_ram=1 compute_fenced=1\nM7_TRAINING_BACKBONE_{layer}_GRADIENT_RETIRED\n' for layer,address in [(1,0x100000),(0,0x200000)])
+            measured=collect(SimpleNamespace(run_dir=root,qmp=qmp),dict(backbone_gradient=dict(compiled=str(compiled))),log)
+            self.assertTrue(measured['completed']);self.assertFalse(measured['contiguous_receipt'])
+            self.assertTrue(measured['native_cuda_exact']);self.assertEqual(len(calls),2)
+            self.assertEqual((root/'training-backbone-gradient.bf16').read_bytes(),first+second)
+            self.assertEqual([row['observed_bytes'] for row in measured['readbacks']],[4,4])
+
     def test_backbone_groups_share_modules_and_keep_gradient_dependencies(self):
         from serve.training.loss_image import emit_programs
         programs=[]
