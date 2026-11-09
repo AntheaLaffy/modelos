@@ -1436,3 +1436,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261108-first-touch-fault-attempt`: first4096-byte hole at0x4200006000times out(-110),0completed latency samples/0replay receipts, notifier2d; preceding native components/DMA and subsequentCUDAhealth pass. [Raw](/workspaces/modelos/jobs/perfaudit-fault-consumer-20261108-r2/native-context/done.json). Hardware probe paused for Flash architecture; no replay recovery claim.
 
 - `perfaudit-20261109-chunk-mtp-host-staging`: unit105/build80/CPU pass; production MTP staging host check catches up2of12verified rows, leaves10rejected rows unstaged, prompts12rows with137heads and3owned force words. [Raw](/workspaces/perfaudit/architecture-mtp/end.json). No GPU draft/Flash performance claim.
+
+- `perfaudit-20261109-serving-prefill-span-host`: actual owner adapter posts10prompt tokens as8+1conditioning and1final-token rows(3posts), then decode at10; unit105passes. [Raw](/workspaces/perfaudit/unit-prefill-owner-fixed.log). Controlled host fences only, no GPU/Flash performance claim.

@@ -175,3 +175,19 @@ prefix, then the draft chain's cell positions. It performs no GPU arithmetic
 and supplies no synthetic completion. The native draft graph and residual/KV
 bindings must be supplied by the Model's owned Image before this becomes an
 end-to-end MTP path; the current host receipts do not qualify that path.
+
+The serving owner now calls the span API itself. Prefill quantum takes rows
+from the Request-held prompt up to the Image capacity, stopping before the
+final prompt token. Multi-row Model work selects the prefill source and both
+of its actual publications/counters; the final prompt token is one row and
+returns the first generated prediction. The output API returns a model-owned
+view of the committed rows. MODEL counter sorting no longer dictates the
+forward/commit order: before the second publication, the owner joins the
+first publication's observed MODEL release and all CPU windows. Context
+commands are composed into bounded owned storage, without the old256-word
+stack buffer and copy. The per-Step64-QMD diagnostic rewriting is removed.
+
+The current admitted Image still declares8rows. This code does not turn its
+opaque graph into a512-row graph or qualify variable-row arithmetic. A larger
+compiled prefill and the complete MTP compute/residual/KV binding remain
+required for the full architecture; no intermediate Flash GPU run is claimed.
