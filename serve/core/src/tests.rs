@@ -1,5 +1,6 @@
 use super::*;
-use std::boxed::Box;
+extern crate std;
+use self::std::boxed::Box;
 // Exercise the production in-place constructor on owned backing. Returning
 // a debug-build Instance by value makes several request-table stack copies.
 fn load_instance<E: Engine>(image: Image, engine: E, policy: Policy) -> Result<Box<Instance<E>>> {
