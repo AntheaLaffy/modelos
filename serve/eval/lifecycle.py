@@ -149,6 +149,7 @@ def run(job,cfg,activation):
     from serve.eval.result import save
     from urllib.parse import urlsplit
     mode=cfg['lifecycle'];active,target=mode['models'];samples=mode.get('samples',5)
+    backend='sglang' if target['engine'].startswith('sglang') else 'vllm'
     host=urlsplit(activation['base']).hostname
     target_base=f"http://{host}:{target['port']}";active_base=f"http://{host}:{active['port']}"
     controller=f"http://{host}:{mode.get('control_port',8002)}"
@@ -158,7 +159,7 @@ def run(job,cfg,activation):
             case=json.loads(line)
             if len(case['input_ids'])==128:cases.append(dict(case,output_tokens=1))
             if len(cases)==samples:break
-    references=[dict(case,**original_worker(target_base,case,backend=target['engine'],model_name=target.get('served_model','perf'))) for case in cases]
+    references=[dict(case,**original_worker(target_base,case,backend=backend,model_name=target.get('served_model','perf'))) for case in cases]
     control(controller,'/begin')
     rows=[]
     with Path(active['corpus']).open() as corpus:active_case=json.loads(next(corpus))
@@ -168,7 +169,7 @@ def run(job,cfg,activation):
         active_count=active_reply.get('usage',{}).get('completion_tokens')
         cold=[evict(path) for path in target.get('cold_files',[])] if mode.get('level')==2 or target['engine']!='vllm' else []
         first=[];begin=time.monotonic_ns();phases=control(controller,'/activate');ready=time.monotonic_ns()
-        measured,ids=measure(target_base,[case],128,1,job/'lifecycle/harness.jsonl',f'activation-{index}',backend=target['engine'],model_name=target.get('served_model','perf'),cache_policy='preflushed',on_first_token=first.append)
+        measured,ids=measure(target_base,[case],128,1,job/'lifecycle/harness.jsonl',f'activation-{index}',backend=backend,model_name=target.get('served_model','perf'),cache_policy='preflushed',on_first_token=first.append)
         actual=ids[0];expected=case['output_ids']
         mismatch=abs(len(actual)-len(expected))+sum(a!=b for a,b in zip(actual,expected)) if actual is not None else None
         row=dict(sample=index,activation_to_first_ns=first[0]-begin if first else None,control_to_ready_ns=ready-begin,completed=measured['protocol_completed'],active_completed_tokens=active_count,

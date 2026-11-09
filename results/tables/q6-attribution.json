@@ -1,15 +1,75 @@
 {
   "schema_version": 1,
-  "question": "Q6 attribution",
+  "question": "Q6 what remains",
   "plan": "docs/osdi/plan.md",
   "plan_version": 2,
-  "status": "not_run",
-  "boundary": "Final design, same Image/kernels/engine Linux vs ModelOS; kernel-only contribution distinguished",
+  "status": "diagnostic",
+  "boundary": "Executable text by subsystem from the existing kernel conformance reports; includes boot/init. Exclusive symbol-name heuristics under LTO, not source attribution or kernel-only performance. Runtime cost and stock-Linux comparison remain unmeasured.",
   "required_metrics": [
-    "same_image_linux",
-    "modelos",
-    "production_baselines",
-    "kernel_alone"
+    "kernel_text_by_subsystem",
+    "runtime_threads",
+    "runtime_allocators",
+    "runtime_interrupts",
+    "production_linux_comparison"
   ],
-  "rows": []
+  "rows": [
+    {
+      "id": "existing-conformance-native-2026-11-05",
+      "system": "ModelOS",
+      "status": "diagnostic",
+      "image_label": "native-2026-11-05",
+      "date": "2026-11-05",
+      "text_bytes": 12475068,
+      "subsystem_bytes": {
+        "RM": 2858790,
+        "tokenizer": 4927471,
+        "service": 18480,
+        "net": 354837,
+        "sched and tasks": 43267,
+        "softirq/timers/RCU/workqueues": 70215,
+        "mm": 60762,
+        "fs": 490,
+        "boot": 67189,
+        "unclassified": 1748451,
+        "padding_or_unsized": 2325116
+      },
+      "raw_data": [
+        {
+          "location": "docs/conformance.md"
+        }
+      ],
+      "method": "SHF_EXECINSTR interval union; exclusive symbol-name classification, explicit unclassified and padding bytes; LTO absence means removed or inlined. Historical compiled native image, not a stock Linux production process/runtime measurement."
+    },
+    {
+      "id": "existing-conformance-one-main-live-gpu-placement",
+      "system": "ModelOS",
+      "status": "diagnostic",
+      "image_label": "one-main-live-gpu-placement",
+      "date": "2026-11-06",
+      "text_bytes": 5397181,
+      "subsystem_bytes": {
+        "RM": 1766,
+        "tokenizer": 4868917,
+        "service": 68384,
+        "net": 29056,
+        "sched and tasks": 0,
+        "softirq/timers/RCU/workqueues": 211,
+        "mm": 5968,
+        "fs": 0,
+        "boot": 3892,
+        "unclassified": 395891,
+        "padding_or_unsized": 23096
+      },
+      "raw_data": [
+        {
+          "location": "docs/conformance.md"
+        }
+      ],
+      "method": "SHF_EXECINSTR interval union; exclusive symbol-name classification, explicit unclassified and padding bytes; LTO absence means removed or inlined. Historical compiled native image, not a stock Linux production process/runtime measurement."
+    }
+  ],
+  "pending": [
+    "Current Image symbol/text export after in-progress build",
+    "Serving-time threads, allocator and interrupt counts against stock Linux; absence of named symbols alone does not supply these counts"
+  ]
 }

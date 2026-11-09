@@ -158,7 +158,7 @@ def guest(job):
                 deadline = time.monotonic() + 600
                 while True:
                     try:
-                        if cfg["engine"].startswith("sglang") and not cfg.get("cold_sample") and (
+                        if cfg["engine"].startswith("sglang") and not (cfg.get("cold_sample") or cfg.get("lifecycle")) and (
                             "The server is fired up and ready to roll!"
                             not in (vm.run_dir / "eval-boot.log").read_text(errors="replace")
                         ):
