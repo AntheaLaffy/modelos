@@ -41,17 +41,18 @@ static_assert(SOURCE_QMD_BYTES==512 && SOURCE_PROFILE_OFFSET+16<=SOURCE_QMD_BYTE
 /* Each retained leaf type needs its own object-sized copy interval. A large
  * object can still use4KiB leaves when producer directories already exist. */
 #define SOURCE_COPY_ALIAS_BYTES (4ULL<<30)
+#define SOURCE_REQUESTS MOS_REQUEST_CAPACITY
 #define SOURCE_ROWS 8192U
-#define SOURCE_KV_SLOTS 16385U
+#define SOURCE_SEQUENCE 1152U
+#define SOURCE_KV_SLOTS (SOURCE_REQUESTS*SOURCE_SEQUENCE+1U)
 #ifdef MOS_CAPTURED_KV_SLOTS
-#define SOURCE_STORAGE_SLOTS MOS_CAPTURED_KV_SLOTS
+#define SOURCE_STORAGE_SLOTS ((SOURCE_KV_SLOTS>MOS_CAPTURED_KV_SLOTS)?SOURCE_KV_SLOTS:MOS_CAPTURED_KV_SLOTS)
 extern int mos_gpu_kv(u32,u64 *,u64 *);
 #else
 #define SOURCE_STORAGE_SLOTS SOURCE_KV_SLOTS
 #endif
-#define SOURCE_SEQUENCE 1152U
 #define SOURCE_ATTN_INDICES 4096U
-#define SOURCE_ATTN_SPLITS (SOURCE_ATTN_INDICES+64U*SOURCE_SEQUENCE*8U)
+#define SOURCE_ATTN_SPLITS (SOURCE_ATTN_INDICES+SOURCE_REQUESTS*SOURCE_SEQUENCE*8U)
 #define SOURCE_ATTN_UNEVEN (SOURCE_ATTN_SPLITS+4096U)
 #define SOURCE_INPUT_IDS (SOURCE_ATTN_UNEVEN+4096U)
 #define SOURCE_INPUT_POSITIONS (SOURCE_INPUT_IDS+SOURCE_ROWS*8U)
@@ -59,6 +60,9 @@ extern int mos_gpu_kv(u32,u64 *,u64 *);
 #define SOURCE_INPUT_LENGTHS (SOURCE_INPUT_SLOTS+SOURCE_ROWS*8U)
 #define SOURCE_INPUT_QO (SOURCE_INPUT_LENGTHS+SOURCE_ROWS*4U)
 #define SOURCE_ATTN_BYTES (SOURCE_INPUT_QO+4096U)
+/* Row tensors plus output/attention workspaces for the admitted Requests.
+ * Page rounding covers the per-view alignment gaps and the counter page. */
+#define SOURCE_SCRATCH_BYTES ALIGN((u64)SOURCE_ROWS*(2*2048+8192+4096+12288+6144+1024*8*2)+(u64)SOURCE_REQUESTS*(16*8*128*4+16*8*4+2048+151936*6)+SOURCE_ATTN_BYTES+8192,2ULL<<20)
 struct source_object {struct mos_object_id id;u64 physical,bytes,va,map;u32 tier;bool allocated,mapped;
  struct mos_group_image group_image;struct mos_group group;struct mos_residency resident;};
 struct source_qmd_template {u32 grid[3],block[3],shared,words[96];bool valid;};
@@ -133,7 +137,7 @@ static const struct source_image source_default_image={
  * from this CPU input every Step; the hardware-owned copy is never read back. */
 struct source_compute_cache {
     struct mos_native_forward forward;
-    u32 last[64],push[SOURCE_COMMAND_BYTES/4];
+    u32 last[SOURCE_REQUESTS],push[SOURCE_COMMAND_BYTES/4];
     unsigned count,prefix_words,prefix_ops,prefix_release;
     unsigned words,frames,ops,release,chain_frame;
     u64 copy_bytes,acquires;
@@ -176,9 +180,9 @@ struct source_instance {
     bool frame_constants_ready,frame_upload_pending;
     struct source_compute_cache compiled;
     u32 release;
-    u32 last[64],owners[64],positions[64],prompt[64][1024],slot[64][SOURCE_SEQUENCE];
-    u32 credits[64],reserved_slots;
-    struct mos_work work[64];u32 ends[64];
+    u32 last[SOURCE_REQUESTS],owners[SOURCE_REQUESTS],positions[SOURCE_REQUESTS],prompt[SOURCE_REQUESTS][1024],slot[SOURCE_REQUESTS][SOURCE_SEQUENCE];
+    u32 credits[SOURCE_REQUESTS],reserved_slots;
+    struct mos_work work[SOURCE_REQUESTS];u32 ends[SOURCE_REQUESTS];
     bool used[SOURCE_STORAGE_SLOTS];
     /* Optional decode-only v6 counters (warm preparation retained). CPU emit is nested in compose;
      * device time includes kernel, semaphore and memory stalls, not pure math.
@@ -640,8 +644,8 @@ static int source_attention_forward(struct source_instance *model,struct mos_nat
        model->attention_metadata<model->scratch.va ||
        model->attention_metadata-model->scratch.va>model->scratch.bytes ||
        SOURCE_ATTN_BYTES>model->scratch.bytes-(model->attention_metadata-model->scratch.va) ||
-       !model->count || model->count>64 || !model->forward.rows || model->forward.rows>SOURCE_ROWS ||
-       model->indices_used>64U*SOURCE_SEQUENCE)return -EINVAL;
+       !model->count || model->count>SOURCE_REQUESTS || !model->forward.rows || model->forward.rows>SOURCE_ROWS ||
+       model->indices_used>SOURCE_REQUESTS*SOURCE_SEQUENCE)return -EINVAL;
     *f=model->forward;
     /* Bind a read-only view of final normalized rows when the current Request
      * order is contiguous. Hidden scratch stays leased through the final
@@ -687,7 +691,7 @@ static bool source_compute_cache_reuse(struct source_instance *model,const struc
     const struct source_compute_cache *c=&model->compiled;
     if(model->training_programs || model->profile_roles || model->pending || model->round_cpu_write || !c->valid ||
        (model->profile_step && !c->profiled) ||
-       !model->count || model->count>64 || c->count!=model->count ||
+       !model->count || model->count>SOURCE_REQUESTS || c->count!=model->count ||
        c->prefix_words!=model->words || c->prefix_ops!=model->ops || c->prefix_release!=model->release ||
        c->words>SOURCE_COMMAND_BYTES/4-model->words ||
        memcmp(&c->forward,f,sizeof(*f)) || memcmp(c->last,model->last,model->count*sizeof(u32)))return false;
@@ -704,7 +708,7 @@ static void source_compute_cache_save(struct source_instance *model,const struct
                                      u64 prefix_copy_bytes,u64 prefix_acquires) {
     struct source_compute_cache *c=&model->compiled;c->valid=false;
     if(model->training_programs || model->profile_roles || model->pending || model->round_cpu_write || !model->frames_used ||
-       !model->count || model->count>64 || prefix_words>model->words || model->words>SOURCE_COMMAND_BYTES/4)return;
+       !model->count || model->count>SOURCE_REQUESTS || prefix_words>model->words || model->words>SOURCE_COMMAND_BYTES/4)return;
     if(model->profile_step && (model->times[MOS_PROFILE_DMA_BYTES]<prefix_copy_bytes || model->times[MOS_PROFILE_ACQUIRES]<prefix_acquires))return;
     c->profiled=model->profile_step;
     c->copy_bytes=c->profiled?model->times[MOS_PROFILE_DMA_BYTES]-prefix_copy_bytes:0;
@@ -856,7 +860,7 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
         (u64)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096,
         (u64)source_stream_frames(model)*SOURCE_FRAME_BYTES,*staging_bytes,weights,
         (u64)SOURCE_ROWS*(SOURCE_SEQUENCE*8+128)+65536,5*4096,
-        model->image.bytes,512ULL<<20,64ULL<<20,
+        model->image.bytes,SOURCE_SCRATCH_BYTES,64ULL<<20,
     };
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_va_add(&total,objects[i]);if(rc)return rc;}
     if(!source_uses_captured_kv(model)) {
@@ -1078,7 +1082,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     if(!source_uses_captured_kv(model)) {
         rc=source_alloc(model,&model->kv,1,1,(u64)28*2*SOURCE_KV_SLOTS*2048);if(rc)return source_activation_error("source_load",__LINE__,rc);
     }
-    rc=source_alloc(model,&model->scratch,1,0,512ULL<<20);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    rc=source_alloc(model,&model->scratch,1,0,SOURCE_SCRATCH_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
     /* Upstream extend attention spills32B/lane. Reserve a complete arena for
      * 512 TPC slots * 2 SM * 64 warps * 32 lanes, before accepting any launch.
      * This is a safe capacity ceiling, not a physical SM/topology claim. */
@@ -1108,12 +1112,11 @@ static int source_load(struct source_instance *model,const struct source_image *
     SOURCE_BUFFER(residual,(u64)SOURCE_ROWS*2048);SOURCE_BUFFER(hidden,(u64)SOURCE_ROWS*2048);
     SOURCE_BUFFER(qkv,(u64)SOURCE_ROWS*8192);SOURCE_BUFFER(attention,(u64)SOURCE_ROWS*4096);
     SOURCE_BUFFER(gate_up,(u64)SOURCE_ROWS*12288);SOURCE_BUFFER(activation,(u64)SOURCE_ROWS*6144);
-    /* Decode has at most64 Request rows; prefill uses extend attention and
-     * does not allocate decode partials per new token. This leaves the
-     * source8192-row prefill chunk inside the declared4GiB arena. */
-    SOURCE_BUFFER(mid,64ULL*16*8*128*4);SOURCE_BUFFER(lse,64ULL*16*8*4);
-    SOURCE_BUFFER(partial,(u64)SOURCE_ROWS*1024*8*2);SOURCE_BUFFER(selected,64*2048);
-    SOURCE_BUFFER(logits,64*151936*2);SOURCE_BUFFER(logits_f32,64*151936*4);SOURCE_BUFFER(counters,4096);
+    /* Decode workspaces follow admitted Request rows; prefill uses extend
+     * attention and does not allocate decode partials per new token. */
+    SOURCE_BUFFER(mid,(u64)SOURCE_REQUESTS*16*8*128*4);SOURCE_BUFFER(lse,(u64)SOURCE_REQUESTS*16*8*4);
+    SOURCE_BUFFER(partial,(u64)SOURCE_ROWS*1024*8*2);SOURCE_BUFFER(selected,SOURCE_REQUESTS*2048);
+    SOURCE_BUFFER(logits,SOURCE_REQUESTS*151936*2);SOURCE_BUFFER(logits_f32,SOURCE_REQUESTS*151936*4);SOURCE_BUFFER(counters,4096);
     model->attention_metadata=source_scratch(model,&cursor,SOURCE_ATTN_BYTES);if(!model->attention_metadata)return -ENOSPC;
     pr_info("M6_NATIVE_MODEL_CAPACITY rows=%u scratch_used=%llu scratch_owned=%llu kv_owned=%llu local_owned=%llu\n",
         SOURCE_ROWS,cursor,model->scratch.bytes,model->kv.bytes,model->local.bytes);
@@ -1125,7 +1128,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     SOURCE_META(ids,SOURCE_ROWS*8);SOURCE_META(positions,SOURCE_ROWS*8);SOURCE_META(slots,SOURCE_ROWS*8);
     SOURCE_META(lengths,SOURCE_ROWS*4);SOURCE_META(indptr,(SOURCE_ROWS+1)*4);
     SOURCE_META(indices,(u64)SOURCE_ROWS*SOURCE_SEQUENCE*8);SOURCE_META(splits,SOURCE_ROWS*4);
-    SOURCE_META(uneven,4096);SOURCE_META(tokens,64*8);SOURCE_META(counter_zero,64*4);SOURCE_META(qo,65*8);
+    SOURCE_META(uneven,4096);SOURCE_META(tokens,SOURCE_REQUESTS*8);SOURCE_META(counter_zero,SOURCE_REQUESTS*4);SOURCE_META(qo,(SOURCE_REQUESTS+1)*8);
 #undef SOURCE_META
     rc=source_training_bind(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_drop_channel(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
@@ -1139,31 +1142,35 @@ static int source_load(struct source_instance *model,const struct source_image *
     return 0;
 }
 static int source_admit_check(struct source_instance *model,u32 count,const struct mos_submission *items) {
-    if(!model->live || model->retained || model->placement_queued || !count || count>64 || !items)return -EINVAL;
+    if(!model->live || model->retained || model->placement_queued || !count || count>SOURCE_REQUESTS || !items)return -EINVAL;
     u64 need=0;
     for(unsigned i=0;i<count;i++) {
         if(!items[i].count || items[i].count>1024 || !items[i].budget || items[i].budget>128)return -EINVAL;
         need+=(u64)items[i].count+items[i].budget-1;
     }
-    if(need>SOURCE_KV_SLOTS-1)return -EMSGSIZE;
-    return need>SOURCE_KV_SLOTS-1-model->reserved_slots?-ENOSPC:0;
+    if(need>source_kv_slots(model)-1)return -EMSGSIZE;
+    return need>source_kv_slots(model)-1-model->reserved_slots?-ENOSPC:0;
 }
 static int source_reserve_budget(struct source_instance *model,const struct mos_work *w,const u32 *prompt,u32 budget) {
     unsigned owner=w->handle.slot;
-    if(!model->live || model->retained || model->placement_queued || owner>=64 || !w->request || model->owners[owner] ||
+    if(!model->live || model->retained || model->placement_queued || owner>=SOURCE_REQUESTS || !w->request || model->owners[owner] ||
        !w->count || w->count>1024 || !prompt || !budget || budget>128)return -EINVAL;
     for(unsigned i=0;i<w->count;i++)if(prompt[i]>=151936)return -EINVAL;
     u32 need=w->count+budget-1;
-    if(need>SOURCE_KV_SLOTS-1-model->reserved_slots)return -ENOSPC;
+    if(need>source_kv_slots(model)-1-model->reserved_slots)return -ENOSPC;
+    /* Reserve actual physical cells once at admission. Both Program paths
+     * consume this same index list; a Request number is never a KV bank. */
+    u32 cursor=1;
+    for(u32 p=0;p<need;p++) {
+        while(cursor<source_kv_slots(model) && model->used[cursor])cursor++;
+        if(cursor==source_kv_slots(model)) {
+            for(u32 q=0;q<p;q++){model->used[model->slot[owner][q]]=false;model->slot[owner][q]=0;}
+            return -ENOSPC;
+        }
+        model->slot[owner][p]=cursor;model->used[cursor++]=true;
+    }
     model->credits[owner]=need;model->reserved_slots+=need;
     memcpy(model->prompt[owner],prompt,w->count*4);model->owners[owner]=w->request;
-#ifdef MOS_CAPTURED_KV_SLOTS
-    /* Only the qualified captured Image borrows its fixed Request banks. */
-    if(source_uses_captured_kv(model))for(u32 p=0;p<need;p++) {
-        u32 slot=owner*SOURCE_SEQUENCE+p+1;
-        model->slot[owner][p]=slot;model->used[slot]=true;
-    }
-#endif
     model->positions[owner]=0;return 0;
 }
 static int source_reserve(struct source_instance *model,const struct mos_work *w,const u32 *prompt) {
@@ -1171,7 +1178,7 @@ static int source_reserve(struct source_instance *model,const struct mos_work *w
 }
 static int source_release(struct source_instance *model,const struct mos_work *w) {
     unsigned owner=w->handle.slot;
-    if(owner>=64 || model->owners[owner]!=w->request)return -EINVAL;
+    if(owner>=SOURCE_REQUESTS || model->owners[owner]!=w->request)return -EINVAL;
     if(model->step_queued)
         for(unsigned i=0;i<model->count;i++)
             if(model->work[i].handle.slot==owner)return -EBUSY;
@@ -1185,7 +1192,7 @@ static int source_release(struct source_instance *model,const struct mos_work *w
     model->owners[owner]=model->positions[owner]=0;return 0;
 }
 static int source_prefill_quantum(struct source_instance *model,u32 requested,u32 count,const struct mos_work *w) {
-    if(!requested || !count || count>64 || model->step_queued)return -EINVAL;
+    if(!requested || !count || count>SOURCE_REQUESTS || model->step_queued)return -EINVAL;
     for(unsigned i=0;i<count;i++)if(w[i].position>=w[i].count)return -EINVAL;
     model->quantum=min_t(u32,requested,SOURCE_ROWS/count);return model->quantum;
 }
@@ -1193,11 +1200,11 @@ static int source_submit(struct source_instance *model,u32 phase,u32 count,const
     u64 begin=model->profiling?role_now_ns():0;
     if(!model->live || model->retained || model->placement_queued || model->step_queued)return -EBUSY;
     model->profile_step=false;
-    if(!w || !count || count>64 || phase>1 || (!phase && !model->quantum))return -EINVAL;
-    struct mos_native_forward *f=&model->forward;unsigned rows=0;bool seen[64]={0};
+    if(!w || !count || count>SOURCE_REQUESTS || phase>1 || (!phase && !model->quantum))return -EINVAL;
+    struct mos_native_forward *f=&model->forward;unsigned rows=0;bool seen[SOURCE_REQUESTS]={0};
     for(unsigned i=0;i<count;i++) {
         unsigned owner=w[i].handle.slot;
-        if(owner>=64 || seen[owner] || model->owners[owner]!=w[i].request ||
+        if(owner>=SOURCE_REQUESTS || seen[owner] || model->owners[owner]!=w[i].request ||
            w[i].position!=model->positions[owner] || w[i].position>=SOURCE_SEQUENCE ||
            (!phase && w[i].position>=w[i].count) || (phase && (w[i].position<w[i].count || w[i].token>=151936)))return -EINVAL;
         seen[owner]=true;
@@ -1223,11 +1230,7 @@ static int source_submit(struct source_instance *model,u32 phase,u32 count,const
             indptr[i+1]=index;
         }
         for(unsigned p=w[i].position;p<model->ends[i];p++) {
-            if(!model->slot[owner][p]) {
-                unsigned slot=1;while(slot<SOURCE_KV_SLOTS && model->used[slot])slot++;
-                if(slot==SOURCE_KV_SLOTS)return -ENOSPC;
-                model->slot[owner][p]=slot;model->used[slot]=true;
-            }
+            if(!model->slot[owner][p])return -EINVAL;
             ids[row]=phase?w[i].token:model->prompt[owner][p];positions[row]=p;
             slots[row]=model->slot[owner][p];lengths[row]=p+1;
             if(phase) {
@@ -1360,7 +1363,7 @@ static int source_training_probe(struct source_instance *model) {
     rc=source_reserve_budget(model,&work,model->input->training_forward_ids,1);if(rc)return rc;
     model->quantum=64;model->training_forward=true;
     rc=source_submit(model,0,1,&work);if(rc)return rc;
-    u64 end=role_now_ns()+60ULL*1000000000;u32 output[64];
+    u64 end=role_now_ns()+60ULL*1000000000;u32 output[SOURCE_REQUESTS];
     while((rc=source_poll(model,output))==0) {
         if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();
     }

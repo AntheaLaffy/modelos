@@ -205,7 +205,7 @@ fn complete_plan_admission_is_atomic_and_workspace_bounded() {
     // Live mixed Request lengths, including prefix-only/zero-query rows and
     // resource changes. Guard bytes and workspace ownership survive admission.
     for sm in [1, 4, 17, 170, 1024] {
-        for batch in [1, 3, 5, 32, 64] {
+        for batch in [1, 3, 5, 32, 64, 128] {
             let q: Vec<_> = (0..batch).map(|i| (i % 3 * 31 + 1) as u32).collect();
             let kv: Vec<_> = (0..batch).map(|i| (i * 113 % 1153) as u32).collect();
             let resources = Resources {

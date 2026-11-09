@@ -1051,7 +1051,7 @@ unsafe fn model_forward(
         return -22;
     }
     let f = unsafe { &*forward };
-    if (lora.is_null() && outputs != f.outputs as usize) || outputs > 64 {
+    if (lora.is_null() && outputs != f.outputs as usize) || outputs > f.max_sequences as usize {
         return -22;
     }
     let rows = unsafe { core::slice::from_raw_parts(last_rows, outputs) };

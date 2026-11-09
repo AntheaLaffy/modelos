@@ -831,7 +831,24 @@ static void flash_prompt_spans(void) {
  for(unsigned i=0;i<ARRAY_SIZE(context_objects);i++)assert(!context_objects[i].data);
  puts("FLASH_SPAN_OWNER_HOST_PASS prompt_chunks=8+1 final_token=1 posts=3 borrowed_inputs_and_output_fences=1 next_decode_position=10 no_gpu_math=1");
 }
+static void request_capacity_pool(void) {
+    struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;model->used[0]=true;
+    u32 prompt[128]={0};struct mos_work work[MOS_REQUEST_CAPACITY];
+    bool *seen=calloc(source_kv_slots(model),sizeof(*seen));assert(seen);
+    for(u32 owner=0;owner<MOS_REQUEST_CAPACITY;owner++) {
+        work[owner]=(struct mos_work){.handle={.slot=owner},.request=owner+1,.count=128};
+        assert(source_reserve_budget(model,work+owner,prompt,128)==0);
+        for(u32 p=0;p<255;p++){u32 slot=model->slot[owner][p];assert(slot && slot<source_kv_slots(model) && !seen[slot]);seen[slot]=true;}
+    }
+    assert(model->reserved_slots==MOS_REQUEST_CAPACITY*255);
+    for(u32 owner=0;owner<MOS_REQUEST_CAPACITY;owner++)assert(source_release(model,work+owner)==0);
+    assert(!model->reserved_slots);
+    for(u32 slot=1;slot<source_kv_slots(model);slot++)assert(!model->used[slot]);
+    assert(SOURCE_SCRATCH_BYTES>512ULL<<20);
+    free(seen);free(model);
+}
 int main(void) {
+    request_capacity_pool();
     captured_context_handback();
     /* A retained diagnostic skips forward on reload, but cannot leave the
      * fresh activation Tensor behind. Real mapped/MMU retirement is covered

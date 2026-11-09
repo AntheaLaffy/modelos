@@ -1450,3 +1450,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261109-program-recovery-cpu-page-attempt`: unit107pass; publication recovery stops on ordinary CPU page without GPU backing. [Raw](/workspaces/perfaudit/mtp-capture-program/end.json). Journal selection corrected; no GPU run.
 
 - `perfaudit-20261109-source-window-draft-frames`: unit107pass;9source transactions/23publications/2793088frame bytes. Window8/1/6QMDs2093/1948/2077; MTPprompt8/1/6QMDs37/23/33; MTPdraft1/4/6QMDs280/288/292. [Raw](/workspaces/perfaudit/mtp-capture-frames/input/image.json). Input recovery only, no GPU replay/speed result.
+
+- `perfaudit-20261109-mtp-program-inputs-host`: unit107, actual port/residual binding and canonical consumer pass;26banks/105entries/54525952B,0observed byte differences. [Raw](/workspaces/perfaudit/mtp-program-inputs/end.json). No GPU/512row claim; capacity128 work now takes priority.

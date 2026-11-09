@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Allocation-free model ownership; the caller serializes core entry.
-pub const SLOTS: usize = 64;
+pub const SLOTS: usize = 128;
 pub const PREFIX_TOKENS: usize = 64;
 // Capacity of exact keys, independent of the legacy default cache quantum.
 pub const PREFIX_KEY_TOKENS: usize = 1024;

@@ -710,9 +710,9 @@ impl Forward {
             || f.rows == 0
             || f.rows > f.max_sequences
             || f.outputs == 0
-            || f.outputs > 64
+            || f.outputs > f.max_sequences
             || outputs == 0
-            || outputs > 64
+            || outputs > f.max_sequences
             || adapters.is_none() && outputs != f.outputs
             || last_rows.iter().any(|&r| r >= f.rows)
             || f.down_splits == 0

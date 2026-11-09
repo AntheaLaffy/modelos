@@ -8,8 +8,10 @@
 //! address, recorded plan, allocation or launch is consumed or published.
 use crate::{Error, Result};
 
+const MAX_REQUESTS: usize = 128;
+
 fn requests(v: &[u32]) -> Result<()> {
-    if v.is_empty() || v.len() > 64 {
+    if v.is_empty() || v.len() > MAX_REQUESTS {
         return Err(Error::Invalid);
     }
     if v.iter().any(|&n| n > i32::MAX as u32) {
@@ -142,8 +144,8 @@ pub struct Plan {
     info: [u64; 15],
     decode: bool,
     count: usize,
-    queries: [u32; 64],
-    chunks: [u32; 64],
+    queries: [u32; MAX_REQUESTS],
+    chunks: [u32; MAX_REQUESTS],
     chunk_size: u32,
     int_bytes: usize,
     float_bytes: usize,
@@ -161,8 +163,8 @@ impl Plan {
             info: [0; 15],
             decode,
             count,
-            queries: [0; 64],
-            chunks: [0; 64],
+            queries: [0; MAX_REQUESTS],
+            chunks: [0; MAX_REQUESTS],
             chunk_size: 0,
             int_bytes: 0,
             float_bytes: 0,
@@ -335,7 +337,7 @@ pub fn prefill_plan(queries: &[u32], lengths: &[u32], resources: Resources) -> R
     } else {
         16
     };
-    let mut packed = [0; 64];
+    let mut packed = [0; MAX_REQUESTS];
     for (i, &q) in queries.iter().enumerate() {
         packed[i] = q * 2;
     }

@@ -9,6 +9,7 @@
 typedef uint32_t u32;
 typedef uint64_t u64;
 #endif
+#define MOS_REQUEST_CAPACITY 128U
 struct mos_handle {u32 slot,generation;};
 struct mos_work {struct mos_handle handle;u32 request,position,token,count;};
 struct mos_event {struct mos_handle handle;u32 request;u64 session;u32 token,sequence;bool terminal,cancelled;};

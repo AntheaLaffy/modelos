@@ -74,11 +74,12 @@ static bool generic_cache_reserved, generic_cache_valid, generic_borrowed[GENERI
 #endif
 static unsigned generic_prefix_tokens = GENERIC_INITIAL_PREFIX;
 static bool generic_prefix_enabled = true;
+static NvU64 generic_bank_indices[GENERIC_SLOTS][GENERIC_SEQUENCE];
 static unsigned generic_kv(unsigned owner, unsigned position) {
     unsigned bank = generic_borrowed[owner] && position < generic_cache_tokens
                         ? generic_cache_bank
                         : generic_banks[owner];
-    return bank * GENERIC_SEQUENCE + position + 1;
+    return generic_bank_indices[bank][position];
 }
 static unsigned generic_quantum = GENERIC_DEFAULT_QUANTUM;
 static NvU64 generic_values[GENERIC_MAX_TOKENS], generic_positions[GENERIC_MAX_TOKENS],
@@ -87,7 +88,6 @@ static NvU64 generic_lengths[GENERIC_SLOTS], generic_rows[GENERIC_SLOTS],
     generic_offsets[GENERIC_SLOTS + 1];
 /* Reusable index lists follow logical KV banks. Prefix publication changes
  * which list a Request borrows, not its entries. No per-Step full rebuild. */
-static NvU64 generic_bank_indices[GENERIC_SLOTS][GENERIC_SEQUENCE];
 static const NvU64 generic_zero_indices[GENERIC_SEQUENCE];
 struct generic_index_row {
     unsigned offset, count, bank, prefix_bank, prefix;
@@ -654,7 +654,7 @@ int mos_engine_prefix(u32 op, const struct mos_work *w) {
         if (!generic_cache_valid || w->position != generic_cache_tokens)
             return -EINVAL;
         for (unsigned t = 0; t < generic_cache_tokens; t++)
-            generic_i32[t] = generic_cache_bank * GENERIC_SEQUENCE + t + 1;
+            generic_i32[t] = generic_bank_indices[generic_cache_bank][t];
         generic_table_write(owner, 0, generic_cache_tokens);
         wmb();
     } else
@@ -700,8 +700,17 @@ static NV_STATUS generic_attach(struct l1_context *c, void *source) {
 }
 
 /* The owner may interleave native Steps only at complete program fences. */
+u32 mos_gpu_request_capacity(void) {return GENERIC_SLOTS;}
+int mos_gpu_bind_slots(const struct mos_work *w,const u32 *slots,u32 count) {
+    u32 owner=w->handle.slot;
+    if(owner>=GENERIC_SLOTS || generic_owner[owner]!=w->request || !slots || count>GENERIC_SEQUENCE)return -EINVAL;
+    for(u32 i=0;i<count;i++)if(!slots[i] || slots[i]>(u32)GENERIC_SLOTS*GENERIC_SEQUENCE)return -EINVAL;
+    for(u32 i=0;i<count;i++)generic_bank_indices[generic_banks[owner]][i]=slots[i];
+    generic_index_cache_valid=false;return 0;
+}
 int mos_gpu_supports(u32 phase,u32 count,const struct mos_work *work) {
     if(!generic_ready || !count || count>64 || phase>1)return 0;
+    for(unsigned i=0;i<count;i++)if(work[i].handle.slot>=GENERIC_SLOTS)return 0;
     if(phase)return generic_choose(1,count,1,0)!=NULL;
     for(unsigned i=0;i<count;i++) {
         if(work[i].position>=work[i].count)return 0;

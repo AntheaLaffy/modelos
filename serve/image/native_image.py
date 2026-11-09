@@ -410,6 +410,6 @@ def emit_core(manifest, header, device_bytes, output, *, captured_bytes=0):
         + ",weights_device:"
         + str(device_bytes)
         + ",request_host:1<<20,request_device:0,max_prompt:1024,max_output:128,"
-        "max_sequence:1152,vocab:151936,max_batch:64,prefill_quantum:1024};\n"
+        "max_sequence:1152,vocab:151936,max_batch:128,prefill_quantum:1024};\n"
     )
     Path(output).write_text(identity + bounds)

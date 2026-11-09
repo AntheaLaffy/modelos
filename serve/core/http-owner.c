@@ -10,7 +10,7 @@ void get_random_bytes(void *, size_t);
 #include "../platform/profile.h"
 #define OWNER_CONNECTIONS MOS_NET_SLOTS
 #define OWNER_REQUESTS 128
-#define OWNER_BATCH 64
+#define OWNER_BATCH MOS_REQUEST_CAPACITY
 #define HEAD_BYTES (16U << 10)
 #define BODY_BYTES (128U << 10)
 #define EVENT_BYTES (64U << 10)

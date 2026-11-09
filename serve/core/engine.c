@@ -5,6 +5,8 @@
 extern bool mos_gpu_ready(void);
 extern int mos_gpu_load(void),mos_gpu_reserve(const struct mos_work *,const u32 *),mos_gpu_release(const struct mos_work *);
 extern int mos_gpu_prefill_quantum(u32,u32,const struct mos_work *),mos_gpu_submit(u32,u32,const struct mos_work *),mos_gpu_poll(u32 *);
+extern u32 mos_gpu_request_capacity(void);
+extern int mos_gpu_bind_slots(const struct mos_work *,const u32 *,u32);
 extern int mos_gpu_profile(u32,u64 *),mos_gpu_supports(u32,u32,const struct mos_work *),mos_gpu_resume(void);
 #include "../engine/native-owner.c"
 #include "../offload/sequence.h"
@@ -44,8 +46,8 @@ struct engine_instance {
     bool flash_owned,flash_new;
     u32 gpu_path; /* 0=qualified capture/native fallback,1=captured,2=native. */
     u64 captured_epoch;
-    bool captured_pending,last_captured,fixture_slots[64],fixture_pending;
-    struct mos_work fixture_work[64];
+    bool captured_pending,last_captured,fixture_slots[MOS_REQUEST_CAPACITY],fixture_pending;
+    struct mos_work fixture_work[MOS_REQUEST_CAPACITY];
     unsigned fixture_count,fixture_phase;
 };
 static struct engine_instance *service_engine;
@@ -162,7 +164,7 @@ int mos_engine_instance_select(struct engine_instance *c) {
         if(old->image_key==2&&(old->flash_owned||old->flash_phase||old->load_phase!=4))return -EBUSY;
         if(old->fixture_pending || old->model.pending || old->model.step_queued ||
            old->model.move_stage || old->model.placement_queued)return -EBUSY;
-        for(unsigned i=0;i<64;i++)if(old->fixture_slots[i] || old->model.owners[i])return -EBUSY;
+        for(unsigned i=0;i<MOS_REQUEST_CAPACITY;i++)if(old->fixture_slots[i] || old->model.owners[i])return -EBUSY;
     }
     service_engine=c;return 0;
 }
@@ -175,8 +177,9 @@ int mos_engine_instance_path(struct engine_instance *c,u32 mode) {
 }
 static int reserve_both(struct engine_instance *c,const struct mos_work *w,const u32 *prompt,u32 budget) {
     int rc=source_reserve_budget(&c->model,w,prompt,budget);if(rc)return rc;
-    if(!source_uses_captured_kv(&c->model))return 0;
+    if(!source_uses_captured_kv(&c->model)||w->handle.slot>=mos_gpu_request_capacity())return 0;
     rc=mos_gpu_reserve(w,prompt);
+    if(!rc)rc=mos_gpu_bind_slots(w,c->model.slot[w->handle.slot],c->model.credits[w->handle.slot]);
     if(rc){int release=source_release(&c->model,w);return release?release:rc;}
     return 0;
 }
@@ -241,8 +244,8 @@ int mos_engine_instance_release(struct engine_instance *c,const struct mos_work 
         int rc=mos_role_object_free(c->flash_prompt_owner);if(rc)return rc;
         c->flash_prompt=NULL;c->flash_owned=false;return 0;
     }
-    if(role_has_gpu){int rc=source_release(&c->model,w);return rc?rc:source_uses_captured_kv(&c->model)?mos_gpu_release(w):0;}
-    if (w->handle.slot >= 64 || !c->fixture_slots[w->handle.slot])
+    if(role_has_gpu){int rc=source_release(&c->model,w);return rc?rc:source_uses_captured_kv(&c->model)&&w->handle.slot<mos_gpu_request_capacity()?mos_gpu_release(w):0;}
+    if (w->handle.slot >= MOS_REQUEST_CAPACITY || !c->fixture_slots[w->handle.slot])
         return -EINVAL;
     c->fixture_slots[w->handle.slot] = false;
     return 0;
@@ -298,7 +301,7 @@ static int engine_submit(struct engine_instance *c,u32 phase,u32 count,const str
         for(unsigned i=0;i<count;i++)c->model.ends[i]=w[i].position+(phase?1:min(w[i].count-w[i].position,c->model.quantum));
         c->model.step_queued=c->captured_pending=c->last_captured=true;return 0;
     }
-    if (c->fixture_pending || !count || count > 64 || phase > 1)
+    if (c->fixture_pending || !count || count > MOS_REQUEST_CAPACITY || phase > 1)
         return -EINVAL;
     memcpy(c->fixture_work, w, count * sizeof(*w));
     c->fixture_count = count;
@@ -326,7 +329,7 @@ static int engine_poll(struct engine_instance *c,u32 *out) {
     for (unsigned i = 0; i < c->fixture_count; i++) {
         const struct mos_work *w = &c->fixture_work[i];
         unsigned index = c->fixture_phase ? w->position - role_fixture_inputs + 1 : 0;
-        if (w->handle.slot >= 64 || !c->fixture_slots[w->handle.slot] || index >= role_fixture_outputs)
+        if (w->handle.slot >= MOS_REQUEST_CAPACITY || !c->fixture_slots[w->handle.slot] || index >= role_fixture_outputs)
             return -EINVAL;
         if (index && w->token != role_fixture_output[index - 1])
             return -EIO;
@@ -400,7 +403,7 @@ int mos_engine_instance_unload(struct engine_instance *c) {
     } else if(role_has_gpu) {int rc=source_unload(&c->model);if(rc)return rc;}
     else {
         if(c->fixture_pending)return -EBUSY;
-        for(unsigned i=0;i<64;i++)if(c->fixture_slots[i])return -EBUSY;
+        for(unsigned i=0;i<MOS_REQUEST_CAPACITY;i++)if(c->fixture_slots[i])return -EBUSY;
     }
     struct mos_object_id id=c->owner;
     int rc=mos_role_object_free(id);if(rc)return rc;
