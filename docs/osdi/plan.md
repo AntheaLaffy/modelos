@@ -86,6 +86,8 @@ Numbers below were measured before this setup was frozen, with 4 vCPUs, user net
 
 ## 5. Paper outline
 
+**Rule (quotes 190, 191): no AI changes the paper's story without the operator's consent.** The story is the thesis, framing, narrative and headline claims. Training scope and specific system design details are outside this rule.
+
 The thesis stays the design's section 3.2 until results say otherwise, with the operator's candidate insight (quote 83) held as a hypothesis: many traditional OS and stack abstractions are unnecessary and harmful, so tear them down and find new ones. No narrative changes from early numbers (quote 86).
 
 1. Problem: what LLM serving pays for the general-purpose stack, on complete requests and over a model's lifecycle.
