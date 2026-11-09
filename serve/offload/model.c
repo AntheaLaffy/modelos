@@ -59,7 +59,7 @@ struct joint_owner {
  u64 times[MOS_PROFILE_WORDS],step_begin,phase_at,step_source_bytes;u32 phase_kind,step_kind;
  u64 arena_used,qb,command_bytes,init_command_bytes,release_offset,copy_release_offset,counter_offset;
  u64 channel_lease,window_lease,context_epoch;
- u64 tensor_command_offset,tensor_alias,tensor_alias_lease,tensor_ticket,tensor_dma_ticket;
+ u64 tensor_command_offset,tensor_alias,tensor_alias_span,tensor_alias_lease,tensor_ticket,tensor_dma_ticket;
  u32 tensor_bank,tensor_phase;
  bool context_bound,context_current;
  u32 step_phase,step_position,completed_layers,steps_done,last_output;
@@ -598,7 +598,8 @@ static int joint_immutable_poll(struct joint_owner *o) {
   if(!o->tensor_alias_lease) {
    u64 bytes=0;for(u32 n=0;n<source->count;n++)if(source->banks[n].tier)bytes=max_t(u64,bytes,source->banks[n].bytes);
    for(u32 n=0;n<programs->count;n++)bytes=max_t(u64,bytes,programs->banks[n].bytes);
-   rc=mos_role_gpu_va_acquire(ALIGN(bytes,2ULL<<20),2ULL<<20,&o->tensor_alias_lease,&o->tensor_alias);if(rc)return rc;
+   o->tensor_alias_span=ALIGN(bytes,2ULL<<20);
+   rc=mos_role_gpu_va_acquire(2*o->tensor_alias_span,2ULL<<20,&o->tensor_alias_lease,&o->tensor_alias);if(rc)return rc;
   }
   u64 *mapping;u32 tier;
   if(o->tensor_bank<source->count) {
@@ -608,7 +609,12 @@ static int joint_immutable_poll(struct joint_owner *o) {
    const struct mos_program_bank *bank=programs->banks+o->tensor_bank-source->count;
    mapping=&o->programs.maps[bank->first].ticket;tier=1;
   }
-  rc=mos_role_gpu_move_post(*mapping,tier,o->tensor_alias,&o->tensor_ticket);if(rc)return rc;
+  /* Reuse the native owner's granule-separated alias layout. An empty
+   *4KiB directory remains a directory after unmap; it cannot become a2MiB
+   *leaf merely because the next Object has a different physical alignment. */
+  int granule=mos_role_gpu_mapping_granule(*mapping);if(granule<0)return granule;
+  u64 alias=o->tensor_alias+(granule==4096?o->tensor_alias_span:0);
+  rc=mos_role_gpu_move_post(*mapping,tier,alias,&o->tensor_ticket);if(rc)return rc;
   *mapping=o->tensor_ticket;o->tensor_phase=1;return 0;
  }
  if(o->tensor_phase==1) {
