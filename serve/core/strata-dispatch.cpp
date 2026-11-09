@@ -108,6 +108,7 @@ struct mos_strata_dispatch {
     MosImageSource source;
     std::vector<int32_t> resident;
     std::vector<uint64_t> slot_offsets;
+    mos_u64 placement_base=~0ULL;
     core::GpuPlanSink sink;
     mos_strata_dispatch_plan *plan=nullptr;
     std::vector<mos_strata_dispatch_job> batch;
@@ -208,6 +209,30 @@ void native_quant_act(const NativeFmt &f,const float *x,void *out){
     q8k_quant_avx2(x,out,f.n_embd);
 }
 }
+/* The owner calls this only after Move's GPU fence. The production
+ * algorithm reads these stable views for every layer in the next Program. */
+extern "C" int mos_dispatch_publish_placement(mos_strata_dispatch *runtime,mos_u64 cache_base)
+{
+    if(!runtime || mos_active_ops)return -16;
+    mos_active=runtime;mos_active_ops=&runtime->ops;
+    int max_slot=-1,result=0;
+    for(size_t i=0;i<runtime->resident.size();i++) {
+        const auto &e=runtime->instance->residency[i];
+        runtime->resident[i]=(e.flags&MOS_STRATA_GPU)?e.slot:-1;
+        if(runtime->resident[i]>max_slot)max_slot=runtime->resident[i];
+    }
+    runtime->slot_offsets.assign((size_t)max_slot+1,~0ULL);
+    for(size_t i=0;i<runtime->resident.size();i++)if(runtime->resident[i]>=0) {
+        const auto &e=runtime->instance->residency[i];
+        if(e.gpu_va<cache_base){result=-22;break;}
+        auto &offset=runtime->slot_offsets[e.slot];
+        uint64_t value=e.gpu_va-cache_base;
+        if(offset!=~0ULL && offset!=value){result=-22;break;}
+        offset=value;
+    }
+    if(!result)runtime->placement_base=cache_base;
+    mos_active=nullptr;mos_active_ops=nullptr;return result;
+}
 extern "C" mos_strata_dispatch *mos_strata_dispatch_create(mos_strata_tier_instance *instance,
     const mos_strata_dispatch_ops *ops)
 {
@@ -225,7 +250,9 @@ extern "C" mos_strata_dispatch *mos_strata_dispatch_create(mos_strata_tier_insta
     }
     runtime->dispatch.pool=&runtime->pool;runtime->dispatch.src=&runtime->source;
     runtime->dispatch.n_expert=image->experts;
-    mos_active=nullptr;mos_active_ops=nullptr;return runtime;
+    mos_active=nullptr;mos_active_ops=nullptr;
+    if(mos_dispatch_publish_placement(runtime,0)){mos_strata_dispatch_destroy(runtime);return nullptr;}
+    return runtime;
 }
 extern "C" int mos_strata_dispatch_cpu(mos_strata_dispatch *runtime,mos_u32 layer,
     const float *activation,const int *ids,mos_u32 tokens,mos_u32 top,float *output)
@@ -253,23 +280,13 @@ extern "C" int mos_strata_dispatch_run(mos_strata_dispatch *runtime,mos_u32 laye
        plan->cap<tokens*top || plan->cap>128 || !plan->staging_cap || plan->staging_cap>64 ||
        !plan->cache_base || !plan->cache_blob || plan->pcie_num>256 ||
        (plan->pcie_mode!=1 && plan->pcie_mode!=2)))return -22;
+    if(plan && runtime->placement_base!=plan->cache_base){
+        int rc=mos_dispatch_publish_placement(runtime,plan->cache_base);if(rc)return rc;
+    }
     mos_active=runtime;mos_active_ops=&runtime->ops;
-    for(size_t i=0;i<runtime->resident.size();i++)runtime->resident[i]=runtime->instance->residency[i].slot;
     auto &d=runtime->dispatch;d.layers=layer;d.failed=false;d.fail=nullptr;d.host_res=runtime->resident.data();
     d.plan=nullptr;runtime->plan=plan;
     if(plan){
-        int max_slot=-1;
-        for(const auto &e:runtime->resident)if(e>max_slot)max_slot=e;
-        runtime->slot_offsets.assign((size_t)max_slot+1,~0ULL);
-        for(size_t i=0;i<runtime->resident.size();i++)if(runtime->resident[i]>=0){
-            const auto &e=runtime->instance->residency[i];
-            if(!(e.flags&MOS_STRATA_GPU) || e.gpu_va<plan->cache_base)
-                mos_dispatch_fatal("GPU expert outside admitted cache");
-            auto &offset=runtime->slot_offsets[e.slot];
-            uint64_t value=e.gpu_va-plan->cache_base;
-            if(offset!=~0ULL && offset!=value)mos_dispatch_fatal("ambiguous GPU slot identity");
-            offset=value;
-        }
         auto &p=runtime->sink;
         p.counts=plan->counts;p.start=plan->start;p.dst=plan->dst;p.tok=plan->tok;
         p.ptr=(unsigned long long *)plan->ptr;p.ptr2=(unsigned long long *)plan->ptr2;

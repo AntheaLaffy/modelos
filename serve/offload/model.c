@@ -202,8 +202,10 @@ static int expert_placement_cpu(void *opaque,mos_u32 child) {
   memset((u8 *)o->expert_stage.cpu+entry->bytes,0,o->expert_stride-entry->bytes);
   return o->placement_error=0;
  }
- return o->placement_error=mos_strata_tier_slots(&o->instance.tier,
+ int rc=mos_strata_tier_slots(&o->instance.tier,
   o->instance.binding.io.gpu_slots,o->instance.binding.io.slot_bytes);
+ if(!rc)rc=mos_dispatch_publish_placement(o->instance.dispatch,o->instance.binding.plan.cache_base);
+ return o->placement_error=rc;
 }
 static int expert_policy_candidate(const void *context,mos_mem_u32 index,mos_mem_u64 *key) {
  const struct joint_owner *o=context;const struct mos_expert_entry *entry=o->entries+index;

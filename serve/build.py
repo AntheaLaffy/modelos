@@ -338,6 +338,7 @@ run(
         OUT / "core-target/x86_64-unknown-none/release/libmodelos_kernel_core.a",
         *offload_objects,
         "-u",
+        "mos_dispatch_publish_placement",
         "mos_strata_dispatch_create",
         "-u",
         "mos_strata_dispatch_cpu",

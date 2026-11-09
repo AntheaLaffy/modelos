@@ -42,6 +42,9 @@ extern "C" {
 mos_u64 mos_strata_dispatch_phase_rows(void *context);
 struct mos_strata_dispatch *mos_strata_dispatch_create(
 	struct mos_strata_tier_instance *,const struct mos_strata_dispatch_ops *);
+/* Rebuild the production port's immutable slot views at a fenced placement
+ * publication, never once per layer dispatch. cache_base names the pool. */
+int mos_dispatch_publish_placement(struct mos_strata_dispatch *,mos_u64 cache_base);
 /* CPU contributions only; resident GPU rows are zero, like the production
  * coordinator before the GPU combine. No graph/TCP/token serving in this API. */
 int mos_strata_dispatch_cpu(struct mos_strata_dispatch *,mos_u32,const float *,
