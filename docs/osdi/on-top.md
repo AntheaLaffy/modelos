@@ -649,3 +649,21 @@ parallel-prefault policy or fallback is added. Its affected five-guest case
 reuses the passing Image and records the same startup counters. Existing
 baseline totals describe the prior memory backend until a retained candidate
 is validated and matched baseline cold cases are measured.
+
+The shared-memfd case completed five native cold requests with the same r8
+Image, all outputs `0`, zero ID/text mismatches and all timing files fully
+evicted. QEMU-to-first (s):15.688755944,15.715548380,15.735325280,
+15.691322652,15.781076365; median15.715548380. Resume-to-first (s):
+8.110198631,8.147339386,8.160606143,8.116036997,8.179179736;
+median8.147339386. QEMU initialization median7.575285655s versus9.623496260s
+in r8; total median improved1.324570610s, while resume-to-first regressed
+0.786008127s (10.68%). This tradeoff is retained explicitly, not described as
+an across-the-board gain. Source:
+`/workspaces/modelos/jobs/uefi-cold-native-memfd-gpu-r9/cold-start.json`.
+The startup system CPU spans are about7.0s with about8.39 million minor
+faults and no additional block reads; shared memfd uses small pages under the
+host's existing shared-memory THP policy. This is consistent with cheaper
+initial population but does not independently prove the source of the guest
+regression. Both old and new cases remain complete. SGLang/CRIU cold totals
+will be measured once with the same retained common backend before a matched
+end-to-end comparison; vLLM's wake boundary excludes guest boot.
