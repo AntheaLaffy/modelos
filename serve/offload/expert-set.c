@@ -35,7 +35,7 @@ static void expert_set_publish(struct mos_expert_set *s,struct mos_expert_entry 
  struct mos_residency *r=expert_set_member(s,e);if(!r)return;
  r->cpu=(mos_u64)(unsigned long)e->ram;r->bytes=e->bytes;
  r->ram_allocation=(mos_u64)e->layer*s->layers[e->layer].experts+e->expert;r->ram_offset=0;
- r->ram_gpu_va=s->ram_gpu_va?s->ram_gpu_va+(unsigned char *)e->ram-(unsigned char *)s->entries[0].ram:0;
+ r->ram_gpu_va=s->ram_gpu_va?s->ram_gpu_va+(mos_u64)((unsigned char *)e->ram-(unsigned char *)s->entries[0].ram):0;
  r->epoch++;__atomic_thread_fence(__ATOMIC_RELEASE);r->flags|=MOS_MEMORY_RAM;
 }
 EXPERT_SET_API int mos_expert_set_bind(struct mos_expert_set *s,const struct mos_expert_layer *layers,
@@ -69,16 +69,7 @@ EXPERT_SET_API int mos_expert_set_post(struct mos_expert_set *s,mos_u32 layer,co
  if(s->borrowed||(s->state!=MOS_EXPERT_SET_IDLE&&s->state!=MOS_EXPERT_SET_READY))return -16;
  /* Validate the entire route before changing cache metadata. Duplicate IDs
   * consume one admitted entry regardless of the number of routing rows. */
- mos_u32 /* Admit replacements before changing any key. All existing route hits
-  * and all members retained by an earlier GPU read remain protected. */
- mos_u32 missing=size,available=0;
- for(mos_u32 n=first;n<end;n++) {
-  struct mos_expert_entry *e=s->entries+n;
-  if(e->selected)missing--;
-  else if(!expert_set_pinned(s,e))available++;
- }
- if(missing>available)return -16;
- size=0;
+ mos_u32 size=0;
  for(mos_u32 n=0;n<count;n++){
   if(ids[n]<0||(mos_u32)ids[n]>=s->layers[layer].experts)return -22;
   mos_u32 j=0;for(;j<n;j++)if(ids[j]==ids[n])break;
@@ -87,12 +78,19 @@ EXPERT_SET_API int mos_expert_set_post(struct mos_expert_set *s,mos_u32 layer,co
  mos_u32 first,end;expert_set_bounds(s,layer,&first,&end);
  if(size>end-first)return -28;
  for(mos_u32 n=first;n<end;n++)s->entries[n].selected=0;
- /* Protect every existing input before choosing a victim: a missing ID
-  * early in the route must not evict a later hit in the same route. */
  for(mos_u32 n=0;n<count;n++){
   mos_u32 at=expert_set_find(s,layer,ids[n]);
   if(at<s->capacity)s->entries[at].selected=1;
  }
+ /* Admit replacements before changing any key. Existing route hits and
+  * members retained by an earlier GPU read remain protected. */
+ mos_u32 missing=size,available=0;
+ for(mos_u32 n=first;n<end;n++) {
+  struct mos_expert_entry *e=s->entries+n;
+  if(e->selected)missing--;
+  else if(!expert_set_pinned(s,e))available++;
+ }
+ if(missing>available)return -16;
  size=0;
  for(mos_u32 n=0;n<count;n++){
   mos_u32 j=0;for(;j<n;j++)if(ids[j]==ids[n])break;
@@ -107,8 +105,6 @@ EXPERT_SET_API int mos_expert_set_post(struct mos_expert_set *s,mos_u32 layer,co
     if(victim==s->capacity||s->clock-e->age>s->clock-s->entries[victim].age)victim=k;
    }
    at=victim;struct mos_expert_entry *e=s->entries+at;
-   /* A replacement keeps the old Object ID/bytes until poll fences its
-    * retirement. Only the logical lookup key describes the new input. */
    expert_set_unpublish(s,e);
    e->layer=layer;e->expert=ids[n];
    e->state=e->state==MOS_EXPERT_ENTRY_EMPTY?MOS_EXPERT_ENTRY_PLANNED:MOS_EXPERT_ENTRY_REPLACING;

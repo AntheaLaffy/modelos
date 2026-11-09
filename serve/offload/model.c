@@ -253,7 +253,7 @@ static int expert_placement_poll(struct joint_owner *o) {
    o->placement_items[1]=(struct mos_move_item){.group=group,.key=old-1,.target=o->residency[old-1]};
    target=&o->placement_items[1].target;target->flags=MOS_MEMORY_RAM|MOS_MEMORY_DISK;target->slot=-1;target->gpu_va=0;
    target->cpu=(u64)(unsigned long)o->entries[candidate].ram;target->ram_allocation=old-1;target->ram_offset=0;
-   target->ram_gpu_va=o->expert_ram.va+(u8 *)o->entries[candidate].ram-(u8 *)o->expert_ram.cpu;
+   target->ram_gpu_va=o->expert_ram.va+(u64)((u8 *)o->entries[candidate].ram-(u8 *)o->expert_ram.cpu);
    count++;
   }
   rc=mos_move_begin(&o->placement_move,o->placement_items,count);if(rc)return rc;
