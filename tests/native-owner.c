@@ -77,7 +77,7 @@ static struct source_object *moving;
 static u8 *move_from,*move_to;
 static u32 target_tier;
 static u64 next_move=1000;
-static struct mos_native_dma copies[16];
+static struct mos_native_dma copies[SOURCE_FRAMES];
 static unsigned copy_count;
 int mos_role_gpu_move_post(u64 ticket,u32 tier,u64 alias,u64 *out) {
     assert(!channel_model->pending);
@@ -138,7 +138,7 @@ int mos_role_object_location(struct mos_object_id id,u64 *address,u64 *bytes,u32
 static u8 *copy_address(u64 va,u32 bytes) {
     if(moving && va>=moving->va && va-moving->va<=moving->bytes && bytes<=moving->bytes-(va-moving->va))
         return (moving_committed?move_to:move_from)+va-moving->va;
-    struct source_object *storage[]={&channel_model->frames,&channel_model->frame_input,&channel_model->metadata,&channel_model->scratch};
+    struct source_object *storage[]={&channel_model->frames,&channel_model->frame_input,&channel_model->metadata,&channel_model->scratch,&channel_model->kv};
     for(unsigned i=0;i<ARRAY_SIZE(storage);i++) {
         struct source_object *o=storage[i];
         if(va>=o->va && va-o->va<=o->bytes && bytes<=o->bytes-(va-o->va))
@@ -909,6 +909,57 @@ static void request_index_metadata_extent(void) {
     free(role_va(model->scratch.physical));free(role_va(model->metadata.physical));
     free(role_va(model->frames.physical));free(role_va(model->frame_input.physical));free(model);
 }
+static void prefix_block_lifetimes(void) {
+    struct source_instance *model=calloc(1,sizeof(*model));assert(model);
+    initialize_test_instance(model,0x6500000000);
+    struct mos_work cache={.handle={.slot=SOURCE_REQUESTS-1},.request=~0U,.count=17};
+    assert(!source_prefix(model,0,&cache));
+    assert(!model->credits[cache.handle.slot] && !model->reserved_slots);
+    u32 prompt[33]={0};
+    struct mos_work a={.handle={.slot=0},.request=21,.count=33};
+    struct mos_work b={.handle={.slot=1},.request=22,.count=33,.position=17};
+    struct mos_work c={.handle={.slot=2},.request=23,.count=33};
+    assert(!source_reserve_budget(model,&a,prompt,1));
+    model->positions[0]=33;model->step_queued=true;
+    assert(source_prefix(model,1,&a)==-EBUSY);model->step_queued=false;
+    assert(!source_prefix(model,1,&a));
+    u32 block=1+(model->slot[0][0]-1)/SOURCE_KV_BLOCK_TOKENS;
+    assert(model->kv_blocks[block].refs==2);
+    assert(!source_reserve_budget(model,&b,prompt,1));
+    u32 private_tail=model->slot[1][16];
+    const u32 mock_slots=128;
+    model->kv=(struct source_object){.mapped=true,.tier=1,.va=0x7500000000,
+        .bytes=(u64)ARRAY_SIZE(model->forward.layers)*2*mock_slots*MOS_NATIVE_KV_CELL_BYTES};
+    model->kv.physical=(uintptr_t)calloc(1,model->kv.bytes);assert(model->kv.physical);
+    for(u32 i=0;i<ARRAY_SIZE(model->forward.layers);i++) {
+        struct mos_native_layer *l=&model->forward.layers[i];
+        l->k=model->kv.va+(u64)i*2*mock_slots*MOS_NATIVE_KV_CELL_BYTES;
+        l->v=l->k+(u64)mock_slots*MOS_NATIVE_KV_CELL_BYTES;
+        memset((u8 *)role_va(model->kv.physical)+l->k-model->kv.va+(u64)model->slot[0][16]*MOS_NATIVE_KV_CELL_BYTES,i+1,MOS_NATIVE_KV_CELL_BYTES);
+        memset((u8 *)role_va(model->kv.physical)+l->v-model->kv.va+(u64)model->slot[0][16]*MOS_NATIVE_KV_CELL_BYTES,i+65,MOS_NATIVE_KV_CELL_BYTES);
+    }
+    completion=1;copy_count=0;unsigned before=posts;
+    assert(!source_prefix(model,2,&b) && posts-before==2*ARRAY_SIZE(model->forward.layers));
+    assert(model->positions[1]==17 && model->slot[1][0]==model->slot[0][0]);
+    assert(model->slot[1][16]==private_tail && private_tail!=model->slot[0][16]);
+    for(u32 i=0;i<ARRAY_SIZE(model->forward.layers);i++) {
+        struct mos_native_layer *l=&model->forward.layers[i];
+        assert(*((u8 *)role_va(model->kv.physical)+l->k-model->kv.va+(u64)private_tail*MOS_NATIVE_KV_CELL_BYTES)==i+1);
+        assert(*((u8 *)role_va(model->kv.physical)+l->v-model->kv.va+(u64)private_tail*MOS_NATIVE_KV_CELL_BYTES)==i+65);
+    }
+    assert(model->kv_blocks[block].refs==3);
+    assert(!source_release(model,&a) && model->kv_blocks[block].refs==2);
+    assert(!source_reserve_budget(model,&c,prompt,1));model->positions[2]=33;
+    assert(!source_prefix(model,1,&c) && model->kv_blocks[block].refs==1);
+    assert(!source_prefix(model,3,&cache) && !model->prefix_owner);
+    assert(model->kv_blocks[block].refs==1); /* Old reader survives replacement and cache release. */
+    assert(!source_release(model,&b) && !source_release(model,&c) && !model->reserved_slots);
+    assert(model->free_blocks==(source_kv_slots(model)-1)/SOURCE_KV_BLOCK_TOKENS);
+    free(role_va(model->kv.physical));free(role_va(model->scratch.physical));free(role_va(model->metadata.physical));
+    free(role_va(model->frames.physical));free(role_va(model->frame_input.physical));free(model);
+    channel_model=NULL;completion=posts=0;
+    printf("PREFIX_BLOCK_HOST_PASS immutable_alias=1 private_partial_tail=1 replacement_keeps_readers=1 no_gpu_math=1\n");
+}
 static void fragmented_request_blocks(void) {
     struct source_instance *model=calloc(1,sizeof(*model));assert(model);
     model->live=true;source_kv_pool_init(model);u32 initial=model->free_blocks;
@@ -959,6 +1010,7 @@ int main(void) {
     long_request_pool();
     request_metadata_free_failure();
     fragmented_request_blocks();
+    prefix_block_lifetimes();
     request_index_metadata_extent();
     captured_context_handback();
     /* A retained diagnostic skips forward on reload, but cannot leave the

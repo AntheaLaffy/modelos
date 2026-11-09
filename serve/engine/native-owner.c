@@ -197,6 +197,7 @@ struct source_instance {
     struct mos_work work[SOURCE_REQUESTS];u32 ends[SOURCE_REQUESTS];
     struct source_kv_block kv_blocks[SOURCE_KV_BLOCKS+1];
     u32 free_block,free_blocks;
+    u32 prefix_owner,prefix_tokens;
     /* Optional decode-only v6 counters (warm preparation retained). CPU emit is nested in compose;
      * device time includes kernel, semaphore and memory stalls, not pure math.
      * [1]post-observed [2]steps [3]metadata [4]compose [5]emit [6]post [7]poll
@@ -233,12 +234,12 @@ static int source_kv_layer(struct source_instance *model,u32 layer,u64 *k,u64 *v
         return -EOPNOTSUPP;
 #endif
     }
-    u64 bytes=(u64)28*2*SOURCE_KV_SLOTS*2048;
+    u64 bytes=(u64)28*2*SOURCE_KV_SLOTS*MOS_NATIVE_KV_CELL_BYTES;
     if(!model->kv.allocated || !model->kv.mapped || model->kv.bytes<bytes ||
        model->kv.va>~0ULL-bytes)return -EINVAL;
     struct mos_selection selected;int rc=mos_group_select(&model->kv.group,0,~0U,&selected);if(rc)return rc;
     if(selected.variant==MOS_SELECT_WAIT)return -EAGAIN;
-    *k=selected.gpu+(u64)layer*2*SOURCE_KV_SLOTS*2048;*v=*k+(u64)SOURCE_KV_SLOTS*2048;
+    *k=selected.gpu+(u64)layer*2*SOURCE_KV_SLOTS*MOS_NATIVE_KV_CELL_BYTES;*v=*k+(u64)SOURCE_KV_SLOTS*MOS_NATIVE_KV_CELL_BYTES;
     return 0;
 }
 static int source_bind_image(struct source_instance *model,const struct source_image *input) {
@@ -892,7 +893,7 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_va_add(&total,objects[i]);if(rc)return rc;}
     rc=source_va_add(&total,model->image.bytes);if(rc)return rc;
     if(!source_uses_captured_kv(model)) {
-        rc=source_va_add(&total,(u64)28*2*SOURCE_KV_SLOTS*2048);if(rc)return rc;
+        rc=source_va_add(&total,(u64)28*2*SOURCE_KV_SLOTS*MOS_NATIVE_KV_CELL_BYTES);if(rc)return rc;
     }
     if(model->input->training_forward_ids) {
         if(model->input->training_parameter_count>ARRAY_SIZE(model->training_objects))return -ENOSPC;
@@ -1118,7 +1119,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     rc=source_wait_map(model->image.map);if(rc)return source_activation_error("source_load",__LINE__,rc);model->image.mapped=false;
     pr_info("M6_NATIVE_MODEL_UPLOAD_PASS bytes=%llu release=%u\n",weight_bytes,*source_signal(model));
     if(!source_uses_captured_kv(model)) {
-        rc=source_alloc(model,&model->kv,1,1,(u64)28*2*SOURCE_KV_SLOTS*2048);if(rc)return source_activation_error("source_load",__LINE__,rc);
+        rc=source_alloc(model,&model->kv,1,1,(u64)28*2*SOURCE_KV_SLOTS*MOS_NATIVE_KV_CELL_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
     }
     rc=source_alloc(model,&model->scratch,1,0,SOURCE_SCRATCH_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
     /* Upstream extend attention spills32B/lane. Reserve a complete arena for
@@ -1240,6 +1241,26 @@ static int source_reserve_budget(struct source_instance *model,const struct mos_
 static int source_reserve(struct source_instance *model,const struct mos_work *w,const u32 *prompt) {
     return source_reserve_budget(model,w,prompt,MOS_NATIVE_MAX_OUTPUT);
 }
+static int source_kv_validate(struct source_instance *model,const u32 *slots,u32 need) {
+    if(need && !slots)return -EINVAL;
+        for(u32 i=0;i<need;i+=SOURCE_KV_BLOCK_TOKENS) {
+            u32 slot=slots[i];
+            if(!slot || slot>=source_kv_slots(model) || (slot-1)%SOURCE_KV_BLOCK_TOKENS ||
+               !model->kv_blocks[1+(slot-1)/SOURCE_KV_BLOCK_TOKENS].refs)return -EINVAL;
+        }
+    return 0;
+}
+static void source_kv_put(struct source_instance *model,const u32 *slots,u32 need) {
+        /* Reverse insertion keeps a released chain in logical block order.
+         * Fences above cover every write before the final reference drops. */
+        for(u32 blocks=source_kv_charge(need)/SOURCE_KV_BLOCK_TOKENS;blocks;blocks--) {
+            u32 block=1+(slots[(blocks-1)*SOURCE_KV_BLOCK_TOKENS]-1)/SOURCE_KV_BLOCK_TOKENS;
+            if(!--model->kv_blocks[block].refs) {
+                model->kv_blocks[block].next=model->free_block;model->free_block=block;model->free_blocks++;
+                model->reserved_slots-=SOURCE_KV_BLOCK_TOKENS;
+            }
+        }
+}
 static int source_release(struct source_instance *model,const struct mos_work *w) {
     unsigned owner=w->handle.slot;
     if(owner>=SOURCE_REQUESTS || model->owners[owner]!=w->request)return -EINVAL;
@@ -1248,27 +1269,75 @@ static int source_release(struct source_instance *model,const struct mos_work *w
             if(model->work[i].handle.slot==owner)return -EBUSY;
     u32 need=model->credits[owner];
     if(need) {
-        if(!model->slot[owner])return -EINVAL;
-        for(u32 i=0;i<need;i+=SOURCE_KV_BLOCK_TOKENS) {
-            u32 slot=model->slot[owner][i];
-            if(!slot || slot>=source_kv_slots(model) || (slot-1)%SOURCE_KV_BLOCK_TOKENS ||
-               !model->kv_blocks[1+(slot-1)/SOURCE_KV_BLOCK_TOKENS].refs)return -EINVAL;
-        }
-        /* Reverse insertion keeps a released chain in logical block order.
-         * Fences above cover every write before the final reference drops. */
-        for(u32 blocks=source_kv_charge(need)/SOURCE_KV_BLOCK_TOKENS;blocks;blocks--) {
-            u32 block=1+(model->slot[owner][(blocks-1)*SOURCE_KV_BLOCK_TOKENS]-1)/SOURCE_KV_BLOCK_TOKENS;
-            if(!--model->kv_blocks[block].refs) {
-                model->kv_blocks[block].next=model->free_block;model->free_block=block;model->free_blocks++;
-                model->reserved_slots-=SOURCE_KV_BLOCK_TOKENS;
-            }
-        }
-        model->credits[owner]=0;
+        int rc=source_kv_validate(model,model->slot[owner],need);if(rc)return rc;
+        source_kv_put(model,model->slot[owner],need);model->credits[owner]=0;
     }
     /* If RAM retirement fails, keep its object and owner so retry cannot
      * double-release the already fenced physical KV cells. */
     int rc=source_request_drop(model,owner);if(rc)return rc;
     model->owners[owner]=model->positions[owner]=0;return 0;
+}
+/* The framework owns prefix keys and sharing scopes. This provider owns
+ * immutable physical block references behind its Reserve/Publish/Restore/
+ * Release contract. The framework's reserved Request slot holds only the
+ * cache's actual index metadata, never another model or a copied KV arena. */
+static int source_prefix(struct source_instance *model,u32 op,const struct mos_work *w) {
+    if(!model->live || model->retained || model->pending || model->step_queued || model->placement_queued)return -EBUSY;
+    if(!w || w->handle.slot>=SOURCE_REQUESTS)return -EINVAL;
+    u32 owner=w->handle.slot;
+    if(op==0) {
+        if(model->prefix_owner || model->owners[owner] || !w->request || !w->count || w->count>=SOURCE_SEQUENCE)return -EINVAL;
+        int rc=source_request_allocate(model,owner,0,w->count);if(rc)return rc;
+        model->owners[owner]=w->request;model->prefix_owner=owner+1;model->prefix_tokens=w->count;return 0;
+    }
+    if(!model->prefix_owner)return -EINVAL;
+    u32 cache=model->prefix_owner-1,tokens=model->prefix_tokens;
+    if(op==3) {
+        if(owner!=cache || model->owners[cache]!=w->request)return -EINVAL;
+        int rc=source_release(model,w);if(rc)return rc;
+        model->prefix_owner=model->prefix_tokens=0;return 0;
+    }
+    if(owner==cache || model->owners[owner]!=w->request || model->credits[owner]<tokens)return -EINVAL;
+    int rc=source_kv_validate(model,model->slot[owner],tokens);if(rc)return rc;
+    rc=source_kv_validate(model,model->slot[cache],model->credits[cache]);if(rc)return rc;
+    if(op==1) {
+        if(model->positions[owner]<tokens)return -EBUSY;
+        /* Acquire the new references before releasing the old entry. Older
+         * readers retain their own references, even across key replacement. */
+        for(u32 p=0;p<tokens;p+=SOURCE_KV_BLOCK_TOKENS)
+            model->kv_blocks[1+(model->slot[owner][p]-1)/SOURCE_KV_BLOCK_TOKENS].refs++;
+        source_kv_put(model,model->slot[cache],model->credits[cache]);
+        memcpy(model->slot[cache],model->slot[owner],tokens*sizeof(u32));
+        model->credits[cache]=tokens;return 0;
+    }
+    if(op!=2 || model->credits[cache]!=tokens || w->position!=tokens || w->count<=tokens)return -EINVAL;
+    u32 full=tokens/SOURCE_KV_BLOCK_TOKENS*SOURCE_KV_BLOCK_TOKENS,tail=tokens-full;
+    if(tail) {
+        /* Only the complete immutable blocks alias. A partial block's prefix
+         * is copied into the reader's own suffix block, so later writers
+         * never share a mutable cell. One-time restore copies retain the
+         * normal device fences and channel lease. */
+        rc=source_take_channel(model);if(rc)return rc;
+        u64 from=(u64)model->slot[cache][full]*MOS_NATIVE_KV_CELL_BYTES;
+        u64 to=(u64)model->slot[owner][full]*MOS_NATIVE_KV_CELL_BYTES;
+        for(u32 layer=0;layer<ARRAY_SIZE(model->forward.layers);layer++) {
+            const struct mos_native_layer *l=&model->forward.layers[layer];
+            rc=source_copy_sync(model,l->k+from,l->k+to,tail*MOS_NATIVE_KV_CELL_BYTES);if(rc)break;
+            rc=source_copy_sync(model,l->v+from,l->v+to,tail*MOS_NATIVE_KV_CELL_BYTES);if(rc)break;
+        }
+        if(rc) {
+            /* An accepted but uncertain copy still owns this Request. */
+            if(model->pending){model->step_queued=true;model->count=1;model->work[0]=*w;}
+            else {int drop=source_drop_channel(model);if(drop)return drop;}
+            return rc;
+        }
+        rc=source_drop_channel(model);if(rc)return rc;
+    }
+    for(u32 p=0;p<full;p+=SOURCE_KV_BLOCK_TOKENS)
+        model->kv_blocks[1+(model->slot[cache][p]-1)/SOURCE_KV_BLOCK_TOKENS].refs++;
+    source_kv_put(model,model->slot[owner],full);
+    memcpy(model->slot[owner],model->slot[cache],full*sizeof(u32));
+    model->positions[owner]=tokens;return 0;
 }
 static int source_prefill_quantum(struct source_instance *model,u32 requested,u32 count,const struct mos_work *w) {
     if(!requested || !count || count>SOURCE_REQUESTS || model->step_queued)return -EINVAL;
@@ -1377,8 +1446,10 @@ static int source_placement_post(struct source_instance *model,u32 resident,u64 
     if(resident>1 || !model->live || !step)return -EINVAL;
     if(step<=model->placement_id)return -ESTALE;
     if(model->pending || model->step_queued || model->placement_queued || model->move_stage)return -EBUSY;
-    for(unsigned i=0;i<ARRAY_SIZE(model->owners);i++)if(model->owners[i])return -EBUSY;
-    if(model->reserved_slots)return -EBUSY;
+    for(unsigned i=0;i<ARRAY_SIZE(model->owners);i++)
+        if(model->owners[i] && i+1!=model->prefix_owner)return -EBUSY;
+    u32 cached=model->prefix_owner?source_kv_charge(model->credits[model->prefix_owner-1]):0;
+    if(model->reserved_slots!=cached)return -EBUSY;
     int rc=source_take_channel(model);if(rc)return rc;
     model->placement_id=step;model->placement_target=resident;model->placement_queued=true;
     pr_info("M5_NATIVE_PLACEMENT_POST step=%llu resident=%u empty_batch=1 owners=0 weights_tier=%u\n",step,resident,model->weights.tier);
@@ -1407,7 +1478,13 @@ static int source_retire_object(struct source_object *o) {
 }
 static int source_unload(struct source_instance *model) {
     if(model->pending || model->step_queued || model->placement_queued || model->move_stage)return -EBUSY;
-    for(unsigned i=0;i<ARRAY_SIZE(model->owners);i++)if(model->owners[i])return -EBUSY;
+    for(unsigned i=0;i<ARRAY_SIZE(model->owners);i++)
+        if(model->owners[i] && i+1!=model->prefix_owner)return -EBUSY;
+    if(model->prefix_owner) {
+        u32 cache=model->prefix_owner-1;
+        struct mos_work w={.handle={.slot=cache},.request=model->owners[cache]};
+        int rc=source_prefix(model,3,&w);if(rc)return rc;
+    }
     int rc=source_drop_channel(model);if(rc)return rc;
     for(unsigned i=0;i<ARRAY_SIZE(model->request_data);i++) {
         rc=source_request_drop(model,i);if(rc)return rc;

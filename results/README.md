@@ -1574,3 +1574,5 @@ all raw measurements, including earlier failed attempts.
 - Native causal-index metadata requested extent537985024→9502720bytes (504MiB reduction), sizing128Request histories instead of8192prefill-row histories. No measured latency/peak-memory gain claimed; production metadata binding is now covered by the host fixture.
 
 - Request-index metadata build94 and focused native/shared owner contract PASS; requested9502720bytes, previous537985024bytes. Raw /workspaces/perfaudit/request-index-r1-end.json. Remaining native-owner logits/training/output vocabulary extents use Image descriptor; specialized kernels unchanged.
+
+- Index-layout GPU job: build0/host0/perf1, failed HTTP readiness at ROLE_RUNTIME_ERROR after STRATA_NVME ready, zero requests measured; raw /workspaces/modelos/jobs/perfaudit-request-index-idle5-20261109-r1. Stop idle/open-loop/trace/prefix campaigns per quote183. Prefix block-reference backend implementation awaiting focused verification and coordinator engine activation.

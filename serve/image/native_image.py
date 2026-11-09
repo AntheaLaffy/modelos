@@ -348,6 +348,7 @@ def emit_header(manifest, output):
         "#define MOS_NATIVE_MAX_SEQUENCE " + str(capacity["sequence"]) + "U",
         "#define MOS_NATIVE_MAX_OUTPUT " + str(capacity["output"]) + "U",
         "#define MOS_NATIVE_KV_SLOTS " + str(capacity["kv_slots"]) + "U",
+        "#define MOS_NATIVE_KV_CELL_BYTES " + str(manifest["configuration"]["num_key_value_heads"] * manifest["configuration"]["head_dim"] * 2) + "U",
         "#define MOS_NATIVE_VOCAB " + str(capacity["vocab"]) + "U",
         "#define MOS_NATIVE_ATTENTION_MAXIMUM " + str(numerical["max_kv_splits"]) + "U",
         "/* Native ModelImage input descriptors; owner chooses all GPU storage. */",
