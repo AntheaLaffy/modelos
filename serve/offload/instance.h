@@ -52,7 +52,7 @@ struct mos_strata_instance {
  mos_u64 ticket,commit_ticket,position,route_clock;
  const int *tokens; /* Request-held immutable span through retirement. */
  int history[2],ple_history[2],cpu_error,result;
- mos_u32 rows,kept,ple_cursor,commit_phase,leased,leased_layer;
+ mos_u32 rows,kept,ple_cursor,commit_phase,leased;
  enum mos_strata_instance_state state;
 };
 /* Only owner progress posts; C++ production setup/staging runs on the existing

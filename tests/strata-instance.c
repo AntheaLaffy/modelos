@@ -108,6 +108,8 @@ static void execute(struct fixture *f,int token,int prefill)
  assert(posts==(prefill?2:1)&&commits==(unsigned)prefill&&!gpu_ticket&&!cpu_ticket);
  for(unsigned layer=0;layer<active->binding.image->layers;layer++)
   assert(f->residency[layer*active->binding.image->experts].last_used>0);
+ for(mos_u64 key=0;key<active->tier.group.count;key++)assert(!active->tier.residency[key].readers);
+ assert(!active->leased);
  assert(!mos_strata_instance_retire_step(active));
 }
 static void verify_prefix(void)
@@ -136,6 +138,8 @@ static void verify_prefix(void)
  assert(rc==1&&posts==2&&commits==1&&active->kept==2);
  assert(active->ple_cursor==12&&active->history[0]==11&&active->history[1]==12);
  assert(verify.accepted==1&&verify.emitted==2&&verify.verified_rows==12);
+ for(mos_u64 key=0;key<active->tier.group.count;key++)assert(!active->tier.residency[key].readers);
+ assert(!active->leased);
  assert(!mos_strata_instance_retire_step(active));
  int prompt[129]={0};struct mos_prompt_span span;
  assert(mos_prompt_span(prompt,129,0,512,0,&span)==1&&span.rows==128);
