@@ -339,6 +339,7 @@ run(
         *offload_objects,
         "-u",
         "mos_dispatch_publish_placement",
+        "-u",
         "mos_strata_dispatch_create",
         "-u",
         "mos_strata_dispatch_cpu",
