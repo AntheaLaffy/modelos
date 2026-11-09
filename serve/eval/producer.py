@@ -13,6 +13,7 @@ import time
 
 from serve.eval.guest import STOP, launch, vendor
 from serve.eval.result import save
+from tools.paths import paths
 from serve.hw.m3.compile_boot import compile, records
 
 
@@ -20,12 +21,6 @@ def freeze(config, storage):
     if config.get("format") not in ("modelos-native-producer-v1", "modelos-captured-producer-v1"):
         raise ValueError("Unsupported native producer manifest")
     source = Path(config["kernel"]).resolve(strict=True)
-    provenance = config["provenance"]
-    if any(
-        not re.fullmatch(r"[0-9a-f]{40}", provenance.get(name, ""))
-        for name in ("modelos", "linux", "nvidia")
-    ):
-        raise ValueError("Native producer requires all three source revisions")
     target = storage / "producer-bzImage"
     shutil.copyfile(source, target)
     target.chmod(0o444)
@@ -64,7 +59,7 @@ def guest_command(config):
 def capture(root, config):
     root.mkdir()
     command = guest_command(config)
-    with Path("/workspaces/gpu.lock").open("a") as reservation:
+    with paths["gpu_lock"].open("a") as reservation:
         fcntl.flock(reservation, fcntl.LOCK_EX)
         with launch(command, root, profile="small", lock_held=True) as vm:
             deadline = time.monotonic() + 180
@@ -129,15 +124,15 @@ def execute(job, config):
         consumer_pass=False,
         full_native_step=False,
         boundary="paired idle RM context input production; no native kernel launch",
-        provenance=config["provenance"],
+        provenance=config.get("provenance", {}),
         captures=[],
     )
     try:
         result["stage"] = "capture"
         for index in range(2):
             result["captures"].append(capture(root / str(index), config))
-            if vendor() != 0x10DE:
-                raise RuntimeError("Invalid real vendor after native input producer")
+            if vendor() == 0xFFFF:
+                raise RuntimeError("Native input producer device reports vendor ffff")
         result["stage"] = "compile"
         left, right = (Path(x["tape"]) for x in result["captures"])
         options = (

@@ -7187,6 +7187,9 @@
     {
       "commit_basis": "46f637c8",
       "boundary": "The completed five-sample SGLang case and one-sample CRIU partial case retain all raw data. The101GB working pack copy has been deleted after all readers exited. Future guests reuse the original Flash disk and a separate compact checkpoint input; they are distinct cases and are not merged with old rows."
+    },
+    {
+      "boundary": "Offline producer provenance is metadata; abbreviated Git names or absent source names no longer prevent capture. Memory recording extent checks remain. GPU stop follows actual ffff or the existing CUDA health result; lock path comes from the shared roots. No new producer GPU experiment is run."
     }
   ],
   "adapter_failures": [
@@ -7219,6 +7222,51 @@
       "logical_bytes": 107374182400,
       "allocated_bytes": 107374419968,
       "reason": "All consumers finished; coordinator b-now requires retiring the full pack copy. Original Flash pack/checkpoint and all measured logs/rows retained."
+    }
+  ],
+  "native_serving_diagnostics": [
+    {
+      "suite_source_commit": "383e8210d6f994065a9d081aa232bff70ff08bde",
+      "build_number": 91,
+      "phases": [
+        {
+          "kind": "STARTUP",
+          "phase": "image_metadata",
+          "elapsed_ns": 425315216,
+          "total_ns": 425315216
+        },
+        {
+          "kind": "RESTORE",
+          "phase": "engine_attach",
+          "elapsed_ns": 558724865,
+          "total_ns": 2644359713
+        },
+        {
+          "kind": "STARTUP",
+          "phase": "gpu_boot_restore",
+          "elapsed_ns": 4917462047,
+          "total_ns": 5342777263
+        },
+        {
+          "kind": "STARTUP",
+          "phase": "native_acceptance",
+          "elapsed_ns": 2228950533,
+          "total_ns": 7571727796
+        },
+        {
+          "kind": "STARTUP",
+          "phase": "text_owner",
+          "elapsed_ns": 7621745031,
+          "total_ns": 15193472827
+        }
+      ],
+      "error_lines": [
+        "MODEL_STEP_ERROR image=1 stage=post status=-95 phase=0 count=64",
+        "MODEL_STEP_ERROR instance=1 stage=owner_post status=-5",
+        "owner Step post failed status=-5; buffers quarantinedROLE_RUNTIME_ERROR"
+      ],
+      "raw_data": "/workspaces/modelos/jobs/uefi-lifecycle-sglang-disk-gpu-r2/modelos/eval-boot.log",
+      "boundary": "One warm full-suite ModelOS guest after the five completed SGLang baseline activations. Runtime reaches SERVE_READY but first model Step post returns-95; no ModelOS first output token. Startup phase spans are not cold first-token latency."
     }
   ]
 }
