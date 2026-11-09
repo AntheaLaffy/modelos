@@ -884,7 +884,9 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
         rc=source_va_add(&total,source_training_receipt_bytes(model));if(rc)return rc;
         rc=source_va_add(&total,source_training_tape_bytes(model));if(rc)return rc;
         for(unsigned i=0;i<model->input->training_derivative_count;i++) {
-            rc=source_va_add(&total,model->input->training_derivatives[i].output_bytes);if(rc)return rc;
+            if(model->input->training_derivatives[i].output_bytes) {
+                rc=source_va_add(&total,model->input->training_derivatives[i].output_bytes);if(rc)return rc;
+            }
             if(model->input->training_derivatives[i].workspace_bytes) {
                 rc=source_va_add(&total,model->input->training_derivatives[i].workspace_bytes);if(rc)return rc;
             }
@@ -991,7 +993,9 @@ static int source_training_bind(struct source_instance *model) {
         }
         if(in->training_derivative_count>ARRAY_SIZE(model->training_derivatives))return -ENOSPC;
         for(unsigned i=0;i<in->training_derivative_count;i++) {
-            rc=source_alloc(model,&model->training_derivatives[i],1,3,in->training_derivatives[i].output_bytes);if(rc)return rc;
+            if(in->training_derivatives[i].output_bytes) {
+                rc=source_alloc(model,&model->training_derivatives[i],1,3,in->training_derivatives[i].output_bytes);if(rc)return rc;
+            }
             if(in->training_derivatives[i].workspace_bytes) {
                 rc=source_alloc(model,&model->training_workspaces[i],1,0,in->training_derivatives[i].workspace_bytes);if(rc)return rc;
             }
@@ -1447,6 +1451,7 @@ static int source_training_probe(struct source_instance *model) {
     u64 derivative_offset=MOS_TRAINING_GATE_UP_RECEIPT_BYTES;
     for(unsigned i=0;i<model->input->training_derivative_count;i++) {
         u64 bytes=model->input->training_derivatives[i].output_bytes;
+        if(!bytes)continue;
         rc=source_copy_sync(model,model->training_derivatives[i].va,
             model->training_readback.va+derivative_offset,bytes);if(rc)return rc;
         derivative_offset+=bytes;
@@ -1472,6 +1477,12 @@ static int source_training_probe(struct source_instance *model) {
     rc=source_release(model,&work);if(rc)return rc;
     rc=mos_native_training_receipt(role_va(model->training_readback.physical),source_training_receipt_bytes(model),model->input->training_derivatives,model->input->training_derivative_count,model->input->training_views,model->input->training_view_count);
     if(rc<0)return rc;
+    bool updated=false;
+    for(unsigned i=0;i<model->input->training_derivative_count;i++)updated|=model->input->training_derivatives[i].mutates;
+    if(updated)for(unsigned i=0;i<model->input->training_parameter_count;i++)for(unsigned j=0;j<3;j++) {
+        const struct source_object *object=&model->training_objects[i][j];
+        pr_info("M7_TRAINING_STATE parameter=%u component=%u physical=%llx bytes=%llu compute_fenced=1\n",i,j,object->physical,object->bytes);
+    }
     /* All submitted diagnostic derivative consumers have completed. Retire
      * their objects only after compute/readback and MMU fences; keep CPU receipts. */
     rc=source_training_retire_aux(model);if(rc)return rc;
@@ -1481,9 +1492,9 @@ static int source_training_probe(struct source_instance *model) {
     if(model->training_down_program)pr_info("M7_TRAINING_DOWN_GRADIENT_RETIRED programs=1 gradient_objects=1 compute_fenced=1 readback_fenced=1 mmu_fenced=1 full_backward=0 optimizer=0\n");
     if(model->training_silu_program)pr_info("M7_TRAINING_SILU_GRADIENT_RETIRED programs=1 gradient_objects=1 compute_fenced=1 readback_fenced=1 mmu_fenced=1 full_backward=0 optimizer=0\n");
     if(model->training_gate_up_program)pr_info("M7_TRAINING_GATE_UP_GRADIENT_RETIRED programs=1 gradient_objects=1 compute_fenced=1 readback_fenced=1 mmu_fenced=1 full_backward=0 optimizer=0\n");
-    for(unsigned i=0;i<model->input->training_derivative_count;i++)
+    for(unsigned i=0;i<model->input->training_derivative_count;i++)if(model->input->training_derivatives[i].output_bytes)
         pr_info("M7_TRAINING_%s_GRADIENT_RETIRED programs=%u gradient_objects=1 compute_fenced=1 readback_fenced=1 mmu_fenced=1 full_backward=0 optimizer=0\n",model->input->training_derivatives[i].receipt,model->input->training_derivatives[i].launch_count);
     pr_info("M7_TRAINING_ACTIVATIONS_RETIRED layers=28 views=84 model_objects=1 mmu_fenced=1\n");
-    pr_info("M7_TRAINING_FORWARD_PASS rows=64 causal_requests=1 projections=56 initial_B_zero=%u compute_fenced=1 backward=0 optimizer=0 reference_step=%u\n",model->input->training_step==0?1U:0U,model->input->training_step);
+    pr_info("M7_TRAINING_FORWARD_PASS rows=64 causal_requests=1 projections=56 initial_B_zero=%u compute_fenced=1 backward=%u optimizer=%u reference_step=%u\n",model->input->training_step==0?1U:0U,model->input->training_derivative_count?1U:0U,updated?1U:0U,model->input->training_step);
     return 0;
 }

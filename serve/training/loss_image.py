@@ -170,9 +170,13 @@ def program_operands(description, role):
 
 def program_description(directory, name):
     """Resolve the ABI from each actual compiler module, including padding."""
+    directory = Path(directory)
+    return resolve_program_abi(directory,json.loads((directory / name).read_text()))
+
+
+def resolve_program_abi(directory, description):
     from serve.kernels.abi import parameter_layout
     directory = Path(directory)
-    description = json.loads((directory / name).read_text())
     for call in description["observed_calls"]:
         abi = parameter_layout(directory / call["cubin"], call["entry"])
         call["parameter_bytes"] = abi["bytes"]
@@ -193,7 +197,7 @@ def _program_template(description, role):
     import struct
     buffers = description["buffers"]
     operands, output, receipt = program_operands(description, role)
-    workspace = 0
+    workspace = description.get("workspace_bytes",0)
     for name, buffer in buffers.items():
         if name.startswith("temporary-"):
             operands[name] = ("MOS_TRAINING_WORKSPACE", workspace, None)
@@ -227,11 +231,13 @@ def _program_template(description, role):
             + "_op,.bindings=" + name + "_bindings,.binding_count=" + str(len(bindings)) + "}")
     declarations.append("static const struct mos_training_launch " + symbol + "_launches[]={\n"
                         + ",\n".join(launches) + "};\n")
-    shape = buffers[output]["shape"]
+    shape = buffers[output]["shape"] if output is not None else [0,0]
+    output_bytes = buffers[output]["bytes"] if output is not None else 0
     initializer = ("{.role=" + json.dumps(role) + ",.receipt=" + json.dumps(receipt)
         + ",.launches=" + symbol + "_launches,.launch_count=" + str(len(launches))
         + ",.rows=" + str(shape[0]) + ",.width=" + str(shape[1])
-        + ",.output_bytes=" + str(buffers[output]["bytes"]) + "ULL,.workspace_bytes=" + str(workspace) + "ULL}")
+        + ",.output_bytes=" + str(output_bytes) + "ULL,.workspace_bytes=" + str(workspace)
+        + "ULL,.mutates=" + str(int(description.get("mutates",False))) + "U}")
     return "".join(declarations), initializer
 
 

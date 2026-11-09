@@ -34,7 +34,7 @@ struct mos_training_launch {
 struct mos_training_program {
     const char *role,*receipt;
     const struct mos_training_launch *launches;
-    u32 launch_count,rows,width;
+    u32 launch_count,rows,width,mutates;
     u64 output_bytes,workspace_bytes;
 };
 /* Caller-owned opaque Rust Job storage; role binding asserts size/alignment.

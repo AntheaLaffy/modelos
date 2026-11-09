@@ -343,6 +343,66 @@ def run(config, output):
     return done
 
 
+def native_programs(directory, backbone):
+    """Bind mutation ABIs to parameter/moment objects and the live Gradients."""
+    import copy
+    from serve.training.loss_image import resolve_program_abi
+    directory=Path(directory);evidence=json.loads((directory/'native-adam.json').read_text())
+    backward=json.loads((Path(backbone)/'backbone.json').read_text())
+    layers={row['layer']:row for row in backward['layers']};views={row['name']:row for row in backward['output_layout']}
+    indices={name:index for index,name in enumerate(evidence['kernels'])}
+    buffers={};operands={};calls=[];workspace=0
+    for case in evidence['cases']:
+        parameter=evidence['parameters'][case['parameter_index']]
+        kernel=evidence['kernels'][case['kernel']];rename={}
+        gradient_name=next(name for name,binding in layers[parameter['layer']]['operands'].items()
+            if binding[0]=='MOS_TRAINING_PARAMETER' and binding[1]==parameter['offset'])
+        sources=dict(parameter=('MOS_TRAINING_PARAMETER',parameter['offset'],None),
+            first=('MOS_TRAINING_FIRST_MOMENT',parameter['offset'],None),second=('MOS_TRAINING_SECOND_MOMENT',parameter['offset'],None),
+            gradient=('MOS_TRAINING_PROGRAM_GRADIENT',views[gradient_name]['offset'],'backbone_layer_'+str(parameter['layer'])),
+            denominator=('MOS_TRAINING_WORKSPACE',0,None))
+        for name,view in kernel['buffer_views'].items():
+            key=name+'_'+str(case['parameter_index']);rename[name]=key;buffers[key]=dict(view);operands[key]=sources[name]
+            if name=='denominator':workspace=max(workspace,view['bytes'])
+        arguments=copy.deepcopy(kernel['parameters'])
+        for argument in arguments:
+            if 'buffer' in argument:argument['buffer']=rename[argument['buffer']]
+        calls.append(dict(program=indices[case['kernel']],cubin=kernel['cubin'],entry=kernel['entry'],parameters=arguments,
+            grid=kernel['grid'],block=kernel['block'],dynamic_shared=kernel['dynamic_shared']))
+    description=dict(producer_commit=evidence['producer_commit'],buffers=buffers,operands=operands,observed_calls=calls,
+        output_buffer=None,receipt='ADAMW',workspace_bytes=workspace,kernel_role='adamw',mutates=True)
+    return [('adamw_update',resolve_program_abi(directory,description))]
+
+
+def prepare_mutations(source, compiled, backbone, output):
+    from serve.training.loss_image import _assemble,_compiled_module,compiler_roles
+    description=native_programs(compiled,backbone)[0][1]
+    roles=compiler_roles(description,'adamw');calls={call['program']:call for call in description['observed_calls']}
+    modules=[_compiled_module(compiled,description,call,roles[index]) for index,call in calls.items()]
+    return _assemble(source,output,modules,dict(optimizer_programs=dict(compiled=str(compiled),backbone=str(backbone),producer_commit=description['producer_commit'])))
+
+
+def collect_mutations(vm, probe, log):
+    import filecmp,re
+    from serve.training.backward import metrics_files
+    root=Path(probe['optimizer']['compiled']);evidence=json.loads((root/'native-adam.json').read_text())
+    results=[]
+    for parameter,component,address,size in re.findall(r'M7_TRAINING_STATE parameter=(\d+) component=(\d+) physical=([0-9a-f]+) bytes=(\d+) compute_fenced=1',log):
+        index,part=int(parameter),int(component);name=['parameter','first','second'][part]
+        stage='update' if part==0 else 'moments'
+        case=next(case for case in evidence['cases'] if case['parameter_index']==index and case['stage']==stage)
+        path=vm.run_dir/('training-state-'+parameter+'-'+name+'.bf16')
+        reply=vm.qmp('human-monitor-command',{'command-line':f'pmemsave 0x{int(address,16):x} {size} {json.dumps(str(path))}'})
+        tag='native-adam-'+str(case['index'])+'-'+name
+        results.append(dict(parameter=index,component=name,file=path.name,bytes=int(size),observed_bytes=path.stat().st_size,qmp_reply=reply,
+            native_cuda_exact=filecmp.cmp(path,root/(tag+'-cuda.bf16'),shallow=False),
+            comparison=metrics_files(path,root/(tag+'-reference.bf16'),evidence['tolerance'])))
+    result=dict(pass_=True,completed=len(results)==len(evidence['parameters'])*3 and all(row['bytes']==row['observed_bytes'] for row in results),
+        tensors=len(results),native_cuda_exact=all(row['native_cuda_exact'] for row in results) if results else None,results=results,
+        boundary='Actual persistent parameter and two Adam moments after the native mutation Program fence. One restored-state optimizer transition; no eight-step curve claimed.')
+    (vm.run_dir/'training-optimizer.json').write_text(json.dumps(result,indent=2)+'\n');return result
+
+
 def extract(
     codecache,
     compiled,

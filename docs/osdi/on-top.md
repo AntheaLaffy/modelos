@@ -223,3 +223,12 @@ before the exporter can publish a native ABI. No native parameter update
 or completed mutation cohort is claimed. Shared AdamW value functions now
 feed the packed reference adapter and direct Tensor mutations separately,
 removing that temporary packing while keeping one mathematical definition.
+
+The direct-mutation CUDA ABI now completes224 stages with six programs;
+every written padded parameter/moment/denominator buffer matches the stock
+expected update exactly (maximum absolute difference0). Source:
+`/workspaces/modelos/jobs/uefi-native-adam-mutation-gpu-r2/training-reference/data/`.
+The native linker binds those programs to persistent parameter/moment
+objects and live all-layer Gradients. Pure mutations have no fabricated
+result Tensor; a single reused denominator workspace serves the update
+group. Native state readback will establish the actual transition.

@@ -75,6 +75,7 @@ int mos_native_training_receipt(const u8 *data,size_t bytes,const struct mos_tra
     u64 offset=MOS_TRAINING_GATE_UP_RECEIPT_BYTES;
     for(unsigned i=0;i<count;i++) {
         const struct mos_training_program *program=&programs[i];
+        if(!program->output_bytes)continue;
         if(offset>bytes || program->output_bytes>bytes-offset)return -EINVAL;
         pr_info("M7_TRAINING_%s_GRADIENT physical=%llx bytes=%llu rows=%u width=%u dtype=BF16 retained_ram=1 compute_fenced=1\n",
             program->receipt,physical+offset,program->output_bytes,program->rows,program->width);

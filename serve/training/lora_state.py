@@ -259,6 +259,8 @@ def emit(directory, output, forward=None):
     for name in ("head_gradient", "norm_gradient", "down_gradient", "silu_gradient", "gate_up_gradient", "post_norm_gradient", "attention_output_gradient", "attention_gradient", "qk_norm_rope_gradient", "qkv_projection_gradient", "layer_gradient", "backbone_gradient"):
         if probe and forward.get(name):
             probe[name] = dict(forward[name])
+    if probe and forward.get("optimizer"):
+        probe["optimizer"]=dict(forward["optimizer"])
     if probe and forward.get("attention_inputs"):
         image_path = Path(forward["attention_inputs"]["image"])
         image = json.loads(image_path.read_text())
@@ -319,6 +321,9 @@ def emit(directory, output, forward=None):
         if probe.get("backbone_gradient"):
             from serve.training.backbone import native_programs
             programs.extend(native_programs(probe["backbone_gradient"]["compiled"]))
+        if probe.get("optimizer"):
+            from serve.training.optimizer import native_programs as optimizer_programs
+            programs.extend(optimizer_programs(probe['optimizer']['compiled'],probe['optimizer']['backbone']))
         if programs:
             with header.open("a") as stream:
                 stream.write(emit_programs(programs))

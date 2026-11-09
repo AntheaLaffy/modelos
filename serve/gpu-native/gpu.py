@@ -1046,6 +1046,9 @@ def collect_training_forward(vm, config):
     if step == 0:
         result.update(native_initial_loss=loss, reference_initial_loss=reference)
     save(vm.run_dir / ("training-initial-forward.json" if step == 0 else "training-restored-forward.json"), result)
+    if probe.get("optimizer"):
+        from serve.training.optimizer import collect_mutations
+        result["optimizer"]=collect_mutations(vm,probe,log)
     return result
 
 
