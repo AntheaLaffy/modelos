@@ -137,6 +137,19 @@ try:
                 dict(c, output_text=text, **({"output_ids": tokens} if tokens is not None else {}))
                 for c, tokens, text in zip(group, ids, original["output_texts"])
             ]
+        idle_s = cfg.get("idle_seconds", 0)
+        observed_idle_s = None
+        measured_options = options
+        if idle_s:
+            # Reset before the quiet interval. The timed call must be the
+            # first service traffic after sleep, including no metrics query.
+            harness._flush_cache_with_retry(
+                base, "/flush_cache" if backend == "sglang" else "/reset_prefix_cache"
+            )
+            idle_begin = time.monotonic_ns()
+            time.sleep(idle_s)
+            observed_idle_s = (time.monotonic_ns() - idle_begin) / 1e9
+            measured_options = dict(options, cache_policy="preflushed")
         measured, output = measure(
             base,
             expected,
@@ -144,7 +157,7 @@ try:
             output_len,
             job / "closed-harness.jsonl",
             f"production-{gpu_path or engine}-{shape}-B{batch}",
-            **options,
+            **measured_options,
         )
         # Keep the failed gate reviewable outside Git, without selecting responses.
         with (job / "closed-gates.jsonl").open("a") as gates:
@@ -194,6 +207,9 @@ try:
             token_mismatch_rate=1 - matching_tokens / (batch * output_len) if token_ids else None,
             exact_gate=measured["exact_gate"],
         )
+        if idle_s:
+            row.update(requested_idle_s=idle_s, observed_idle_s=observed_idle_s,
+                       idle_boundary="Cache flush completes before host sleep; no reset or metrics traffic between sleep and timed text HTTP/SSE request; retained engine, initial provider preparation included")
         row.update(
             repeat=repeat,
             gate_policy=policy(
