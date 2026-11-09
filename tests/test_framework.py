@@ -3105,6 +3105,17 @@ except BlockingIOError:sys.exit(7)
         self.assertEqual(comparison["token_mismatch_rate"],0.5)
         self.assertTrue(comparison["text_mismatch"])
 
+    def test_gpu_replay_submission_uses_perf_queue(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);config=root/"config.json"
+            for key,value in [("scene",dict(model="model")),("replay","trace.jsonl"),("replays",["trace.jsonl"]),("open_config","load.json")]:
+                config.write_text(json.dumps({key:value}))
+                # Stop before any build copy or VM; observe the actual selected suite.
+                with patch.object(job,"BASE",root),patch.object(job,"record",side_effect=RuntimeError("selected suite")) as record:
+                    with self.assertRaisesRegex(RuntimeError,"selected suite"):
+                        job.prepare_submission(root/key,"gpu",config=config)
+                self.assertEqual(record.call_args.args[0],"gpu" if key=="open_config" else "perf")
+
     def test_replay_runs_once_with_unavailable_references_and_reports_cadence(self):
         from types import SimpleNamespace
         from serve.eval import replay
