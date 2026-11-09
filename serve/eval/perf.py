@@ -142,6 +142,7 @@ def scene(job, inputs, cfg):
     with launch(['qemu-system-x86_64'], job / 'guest',
             profile=cfg.get('profile', 'small'), timing_disk=disk,
             firmware_disk=disk, nvme=True, lock_held=True,
+            role_memory_mib=inputs['build'].get('required_memory_mib',32768),
             data_disks=[entry['path'] for entry in cfg.get('data_disks', [])]) as vm:
         def control(method, path):
             connection = http.client.HTTPConnection(vm.host, cfg.get('port', 8000), timeout=30)

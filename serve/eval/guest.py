@@ -204,7 +204,7 @@ class Guest:
         self.profile = profile
         # CPU fixture's highest required Image object starts at24GiB;26GiB
         # leaves room for it and firmware. Frozen GPU profiles stay32GiB.
-        self.memory_mib = 26624 if self.cpu_only else 32768
+        self.memory_mib = max(26624 if self.cpu_only else 32768, role_memory_mib)
         self.vcpus = PROFILES[profile]
         self.lock_held = lock_held
         self.process = None

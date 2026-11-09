@@ -66,7 +66,7 @@ int mos_engine_instance_create(struct engine_instance **out) {
     *out=c;return 0;
 }
 int mos_engine_image_post(u64 image,struct engine_instance **out) {
- if(image==MOS_NATIVE_CATALOG_KEY) {
+ if(image==MOS_NATIVE_CATALOG_KEY && role_has_gpu) {
   int rc=mos_engine_instance_create(out);if(rc)return rc;
   rc=source_load(&(*out)->model,&source_default_image);
   if(rc)(*out)->load_error=rc;return rc;
@@ -101,7 +101,25 @@ int mos_engine_image_poll(struct engine_instance *c) {
  c->load_error=rc<0?rc:-EIO;return c->load_error;
 }
 u64 mos_engine_instance_image(struct engine_instance *c) {return c?c->image_key:0;}
+const char *mos_engine_native_model_name(void) {return MOS_NATIVE_MODEL_NAME;}
 int mos_engine_instance_bounds(struct engine_instance *c,u64 out[12]) {
+ if(c && out && c->image_key==MOS_NATIVE_CATALOG_KEY && c->model.live) {
+  struct source_instance *m=&c->model;
+  u64 host=sizeof(*c)+m->metadata.bytes+m->frame_input.bytes;
+  u64 device=m->kv.bytes+m->scratch.bytes+m->frames.bytes+m->local.bytes;
+  for(unsigned i=0;i<ARRAY_SIZE(m->program);i++) {
+   const struct source_object *o=&m->program[i].object;
+   if(o->tier)device+=o->bytes;else host+=o->bytes;
+  }
+  // Admit promotion and parking of the same weights, rather than charging
+  // only whichever tier happened to hold them at activation.
+  out[0]=host+m->weights.bytes;out[1]=device+m->weights.bytes;
+  out[2]=m->weights.bytes;out[3]=m->weights.bytes;
+  out[4]=1<<20;out[5]=0;out[6]=MOS_NATIVE_MAX_SEQUENCE-1;
+  out[7]=MOS_NATIVE_MAX_OUTPUT;out[8]=MOS_NATIVE_MAX_SEQUENCE;
+  out[9]=MOS_NATIVE_VOCAB;out[10]=MOS_NATIVE_BATCH;out[11]=MOS_NATIVE_ROWS;
+  return 0;
+ }
  if(!c||!out||c->image_key!=2||c->load_phase!=4)return -EINVAL;
  u64 model[3],image[2];int rc=mos_strata_model_memory(c->flash,model);if(rc)return rc;
  rc=mos_strata_image_memory(c->flash_image,image);if(rc)return rc;

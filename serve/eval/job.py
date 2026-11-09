@@ -195,6 +195,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
             timing_disk=timing_disk,
             lock_held=True,
             gpu=not cpu,
+            role_memory_mib=26624 if cpu else boot['build'].get('required_memory_mib',32768),
             firmware_disk=firmware_disk,
             nvme=nvme,
         ) as vm:

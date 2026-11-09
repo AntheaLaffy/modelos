@@ -1581,6 +1581,7 @@ except BlockingIOError:sys.exit(7)
             (root / "native-image-data.h").write_text(
                 "#define MOS_NATIVE_CATALOG_KEY 1ULL\n"
                 "#define MOS_NATIVE_MODEL_NAME \"Qwen3-0.6B\"\n"
+                "#define MOS_NATIVE_BATCH 128U\n"
                 "#define MOS_NATIVE_ROWS 8192U\n"
                 "#define MOS_NATIVE_LAYERS 28U\n"
                 "#define MOS_NATIVE_HIDDEN 1024U\n"

@@ -441,7 +441,8 @@ def emit_core(manifest, header, device_bytes, output, *, captured_bytes=0):
     ):
         raise ValueError("Captured and native reservations exceed device capacity")
     device_bytes += captured_bytes
-    host_bytes = 8 << 30 if captured_bytes else 4 << 30
+    host_bytes = max(8 << 30 if captured_bytes else 4 << 30,
+                     manifest["layout"]["weights_bytes"]+manifest["layout"]["rope_bytes"])
     identity = "const IMAGE_ID:Identity=Identity{weights:" + str(
         list(manifest.get("catalog",{}).get("name",config.get("model_type","native")).encode()[:32].ljust(32,b"\0"))
     )
