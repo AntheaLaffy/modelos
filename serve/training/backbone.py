@@ -141,3 +141,33 @@ def prepare(source,compiled,output):
         calls={call['program']:call for call in description['observed_calls']}
         modules.extend(_compiled_module(directory,description,call,roles[index]) for index,call in calls.items())
     return _assemble(source,output,modules,dict(backbone_programs=dict(compiled=str(compiled),producer_commit=evidence['producer_commit'])))
+
+
+def collect(vm,probe,log):
+    """Retain the contiguous CPU receipt and stream its numerical comparison."""
+    import filecmp
+    import re
+    from serve.training.backward import metrics_files
+    mode=probe['backbone_gradient'];root=Path(mode['compiled'])
+    evidence=json.loads((root/'backbone.json').read_text())
+    rows=re.findall(r'M7_TRAINING_BACKBONE_(\d+)_GRADIENT physical=([0-9a-f]+) bytes=(\d+) rows=(\d+) width=(\d+) dtype=BF16 retained_ram=1 compute_fenced=1',log)
+    extents=[dict(layer=int(layer),physical=int(address,16),bytes=int(size)) for layer,address,size,_,_ in rows]
+    result=dict(pass_=True,completed=False,layers=len(extents),extents=extents,
+        boundary='Native all-layer backbone on owner-leased operands, separately fenced and retired layer Gradients. No optimizer transition or loss curve claimed.')
+    if not extents:return result
+    contiguous=all(a['physical']+a['bytes']==b['physical'] for a,b in zip(extents,extents[1:]))
+    result['contiguous_receipt']=contiguous
+    if not contiguous:
+        result['readback_observation']='Noncontiguous extents; no combined physical read issued'
+        return result
+    path=vm.run_dir/'training-backbone-gradient.bf16';size=sum(row['bytes'] for row in extents)
+    vm.qmp('human-monitor-command',{'command-line':f'pmemsave 0x{extents[0]["physical"]:x} {size} {json.dumps(str(path))}'})
+    comparison=metrics_files(path,root/'backbone-reference.bf16',evidence['comparison']['tolerance'])
+    result.update(file=path.name,bytes=size,comparison=comparison,completed=path.stat().st_size==evidence['output_bytes'] and len(extents)==len(evidence['layers']),
+        native_cuda_exact=filecmp.cmp(path,root/'backbone-cuda.bf16',shallow=False),
+        upstream_gradient_input_exact=filecmp.cmp(vm.run_dir/'training-final-norm-gradient.bf16',root/'native-upstream.bf16',shallow=False),
+        logical_parameter_elements=evidence['logical_parameter_elements'],compute_fenced=True,readback_fenced=True,
+        mmu_retired=all(f'M7_TRAINING_BACKBONE_{row["layer"]}_GRADIENT_RETIRED' in log for row in extents),
+        producer_commit=evidence['producer_commit'])
+    (vm.run_dir/'training-backbone-gradient.json').write_text(json.dumps(result,indent=2)+'\n')
+    return result

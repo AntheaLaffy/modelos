@@ -1037,6 +1037,9 @@ def collect_training_forward(vm, config):
         result["layer_gradient"] = collect_native_projection(vm,probe,log,
             name="layer_gradient",prefix="layer",wire="LAYER",
             upstream="training-final-norm-gradient.bf16")
+    if probe.get("backbone_gradient"):
+        from serve.training.backbone import collect
+        result["backbone_gradient"]=collect(vm,probe,log)
     if probe.get("attention_inputs"):
         from serve.training.attention_backward import collect_inputs
         result["attention_inputs"] = collect_inputs(vm, probe, log)

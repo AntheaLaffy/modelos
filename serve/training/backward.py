@@ -215,6 +215,7 @@ def validate(root, manifest):
 
 def metrics(actual, reference, case):
     lengths_match = len(actual) == len(reference) == case["output_payload"]["bytes"]
+    tolerance=case.get("tolerance",TOLERANCE)
     maximum, failures, elements = 0.0, 0, 0
     for index, (a, b) in enumerate(
         zip(struct.iter_unpack("<H", actual), struct.iter_unpack("<H", reference))
@@ -226,7 +227,7 @@ def metrics(actual, reference, case):
         if index % case["shape"][1] >= case["valid_columns"]:
             valid = valid and left == right == 0
         else:
-            valid = valid and difference <= TOLERANCE["absolute"] + TOLERANCE["relative"] * abs(
+            valid = valid and difference <= tolerance["absolute"] + tolerance["relative"] * abs(
                 right
             )
         failures += not valid
@@ -235,7 +236,24 @@ def metrics(actual, reference, case):
     return dict(pass_=True, numerical_match=failures == 0 and lengths_match,
         lengths_match=lengths_match, failures=failures, elements=elements,
         mismatch_rate=failures / elements if elements else None,
-        max_absolute=maximum, tolerance=TOLERANCE)
+        max_absolute=maximum, tolerance=tolerance)
+
+
+def metrics_files(actual_path,reference_path,tolerance):
+    """Compare BF16 outputs in bounded chunks, preserving the full files."""
+    actual_path,reference_path=Path(actual_path),Path(reference_path)
+    total=failures=different=nonfinite=0;maximum=0.0
+    with actual_path.open('rb') as actual,reference_path.open('rb') as reference:
+        while block:=actual.read(1<<20):
+            expected=reference.read(len(block));width=len(block)//2
+            observed=metrics(block,expected,dict(shape=[1,width],valid_columns=width,output_payload=dict(bytes=len(block)),tolerance=tolerance))
+            total+=observed['elements'];failures+=observed['failures'];maximum=max(maximum,observed['max_absolute'])
+            for left,right in zip(struct.iter_unpack('<H',block),struct.iter_unpack('<H',expected)):
+                different+=left!=right
+                nonfinite+=(left[0]&0x7f80)==0x7f80 or (right[0]&0x7f80)==0x7f80
+    return dict(lengths_match=actual_path.stat().st_size==reference_path.stat().st_size,elements=total,failures=failures,
+        bit_mismatches=different,mismatch_rate=different/total if total else None,nonfinite=nonfinite,
+        max_absolute=maximum if not nonfinite else None,tolerance=tolerance)
 
 
 def reduction_arguments(shape, pointers):
