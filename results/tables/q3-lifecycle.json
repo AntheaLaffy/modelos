@@ -7867,7 +7867,389 @@
           "location": "/workspaces/modelos/jobs/uefi-cold-modelos-gpu-r1/done.json"
         }
       ],
-      "boundary": "Five fresh UEFI/NVMe guests; image pages fully evicted before each boot. Canonical tap HTTP/SSE128/1; all requests complete, token/text mismatch rates zero. QEMU process start and guest-resume clocks reported separately. Boot selftest remains included. Same image CPU and GPU functional suites pass; no post-request Linux process measurement applies to ModelOS."
+      "boundary": "Five fresh UEFI/NVMe guests; image pages fully evicted before each boot. Canonical tap HTTP/SSE128/1; all requests complete, token/text mismatch rates zero. QEMU process start and guest-resume clocks reported separately. Boot selftest remains included. Same image CPU and GPU functional suites pass; no post-request Linux process measurement applies to ModelOS.",
+      "startup_detail_samples": [
+        {
+          "sample": "cold-0",
+          "spans": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 444746249,
+              "total_ns": 444746249
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "image_wait",
+              "elapsed_ns": 1522206525,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "aliases",
+              "elapsed_ns": 1086690,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "payload_restore",
+              "elapsed_ns": 641485,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "engine_attach",
+              "elapsed_ns": 1083172403,
+              "total_ns": 2607107103
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 4898586473,
+              "total_ns": 5343332722
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 2252066439,
+              "total_ns": 7595399161
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 6455121729,
+              "total_ns": 14050520890
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "zero",
+              "elapsed_ns": 753475397,
+              "bytes": 9976442880,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "copy",
+              "elapsed_ns": 328252942,
+              "bytes": 2870697984,
+              "total_ns": null
+            },
+            {
+              "kind": "TEXT",
+              "phase": "tokenizer_init",
+              "elapsed_ns": 403195409,
+              "contexts": 2,
+              "total_ns": null
+            }
+          ],
+          "owner_before_tokenizer_ns": 6051926320,
+          "boundary": "Existing boot logs, not new samples; owner_before_tokenizer subtracts the tokenizer span from its enclosing owner phase. Nested restore and copy spans overlap parent spans and must not be added."
+        },
+        {
+          "sample": "cold-1",
+          "spans": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 434190044,
+              "total_ns": 434190044
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "image_wait",
+              "elapsed_ns": 2106258307,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "aliases",
+              "elapsed_ns": 1133773,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "payload_restore",
+              "elapsed_ns": 643198,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "engine_attach",
+              "elapsed_ns": 552790762,
+              "total_ns": 2660826040
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 4919145835,
+              "total_ns": 5353335879
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 2005648895,
+              "total_ns": 7358984774
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 5528243035,
+              "total_ns": 12887227809
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "zero",
+              "elapsed_ns": 395349009,
+              "bytes": 9976442880,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "copy",
+              "elapsed_ns": 155980396,
+              "bytes": 2870697984,
+              "total_ns": null
+            },
+            {
+              "kind": "TEXT",
+              "phase": "tokenizer_init",
+              "elapsed_ns": 331058673,
+              "contexts": 2,
+              "total_ns": null
+            }
+          ],
+          "owner_before_tokenizer_ns": 5197184362,
+          "boundary": "Existing boot logs, not new samples; owner_before_tokenizer subtracts the tokenizer span from its enclosing owner phase. Nested restore and copy spans overlap parent spans and must not be added."
+        },
+        {
+          "sample": "cold-2",
+          "spans": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 440012918,
+              "total_ns": 440012918
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "image_wait",
+              "elapsed_ns": 3006559650,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "aliases",
+              "elapsed_ns": 1129565,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "payload_restore",
+              "elapsed_ns": 638086,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "engine_attach",
+              "elapsed_ns": 547566819,
+              "total_ns": 3555894120
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 5817579462,
+              "total_ns": 6257592380
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 2027123510,
+              "total_ns": 8284715890
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 5509632279,
+              "total_ns": 13794348169
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "zero",
+              "elapsed_ns": 394781273,
+              "bytes": 9976442880,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "copy",
+              "elapsed_ns": 151334437,
+              "bytes": 2870697984,
+              "total_ns": null
+            },
+            {
+              "kind": "TEXT",
+              "phase": "tokenizer_init",
+              "elapsed_ns": 334403959,
+              "contexts": 2,
+              "total_ns": null
+            }
+          ],
+          "owner_before_tokenizer_ns": 5175228320,
+          "boundary": "Existing boot logs, not new samples; owner_before_tokenizer subtracts the tokenizer span from its enclosing owner phase. Nested restore and copy spans overlap parent spans and must not be added."
+        },
+        {
+          "sample": "cold-3",
+          "spans": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 425324000,
+              "total_ns": 425324000
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "image_wait",
+              "elapsed_ns": 1932049161,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "aliases",
+              "elapsed_ns": 1134219,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "payload_restore",
+              "elapsed_ns": 643096,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "engine_attach",
+              "elapsed_ns": 553936250,
+              "total_ns": 2487762726
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 4742651025,
+              "total_ns": 5167975025
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 1819580226,
+              "total_ns": 6987555251
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 5109205663,
+              "total_ns": 12096760914
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "zero",
+              "elapsed_ns": 395503788,
+              "bytes": 9976442880,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "copy",
+              "elapsed_ns": 156966504,
+              "bytes": 2870697984,
+              "total_ns": null
+            },
+            {
+              "kind": "TEXT",
+              "phase": "tokenizer_init",
+              "elapsed_ns": 385438277,
+              "contexts": 2,
+              "total_ns": null
+            }
+          ],
+          "owner_before_tokenizer_ns": 4723767386,
+          "boundary": "Existing boot logs, not new samples; owner_before_tokenizer subtracts the tokenizer span from its enclosing owner phase. Nested restore and copy spans overlap parent spans and must not be added."
+        },
+        {
+          "sample": "cold-4",
+          "spans": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 429594609,
+              "total_ns": 429594609
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "image_wait",
+              "elapsed_ns": 3058176554,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "aliases",
+              "elapsed_ns": 1102766,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "payload_restore",
+              "elapsed_ns": 631967,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE",
+              "phase": "engine_attach",
+              "elapsed_ns": 550965773,
+              "total_ns": 3610877060
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 5889617799,
+              "total_ns": 6319212408
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 1682117052,
+              "total_ns": 8001329460
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 6180438979,
+              "total_ns": 14181768439
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "zero",
+              "elapsed_ns": 394709283,
+              "bytes": 9976442880,
+              "total_ns": null
+            },
+            {
+              "kind": "RESTORE_COPY",
+              "phase": "copy",
+              "elapsed_ns": 154820010,
+              "bytes": 2870697984,
+              "total_ns": null
+            },
+            {
+              "kind": "TEXT",
+              "phase": "tokenizer_init",
+              "elapsed_ns": 337522105,
+              "contexts": 2,
+              "total_ns": null
+            }
+          ],
+          "owner_before_tokenizer_ns": 5842916874,
+          "boundary": "Existing boot logs, not new samples; owner_before_tokenizer subtracts the tokenizer span from its enclosing owner phase. Nested restore and copy spans overlap parent spans and must not be added."
+        }
+      ]
     },
     {
       "id": "uefi-qwen-to-strata-single-input-r1",
@@ -8103,6 +8485,1067 @@
         }
       ],
       "boundary": "One real Qwen chat completion precedes stopping Qwen and fresh Strata startup from original readonly guest virtio pack. Only one128/1 Flash input existed despite requested5; this is a one-sample diagnostic, not the requested five-sample case. Output count completes and token/text difference is zero. Target holds no process/context while parked. Guest file pages evicted; host backing-page residency unmeasured. Never extended or merged with the separate corrected five-input case."
+    },
+    {
+      "id": "uefi-qwen-to-strata-five-inputs-r2",
+      "system": "Strata0.1.45.3",
+      "model": "Qwen3.8-Flash-Next mixed IQ3_S/IQ4_NL",
+      "active_model": "Qwen3-0.6B vLLM",
+      "metric": "activation_to_first_token",
+      "status": "diagnostic",
+      "requested_samples": 5,
+      "available_inputs": 5,
+      "completed_samples": 5,
+      "samples": [
+        {
+          "sample": 0,
+          "activation_to_first_ns": 118404921812,
+          "control_to_ready_ns": 117952314247,
+          "completed": true,
+          "active_completed_tokens": 1,
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "output_ids": [
+            16
+          ],
+          "output_text": "1",
+          "cold_files": [],
+          "guest_cold_files": {
+            "files": [
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/compat-bf16.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/native_experts.txt",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/PREPARED",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/conversions.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/dense.bin",
+                "pages": 375497,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/index.txt",
+                "pages": 23,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/tokenizer.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/chat_template.jinja",
+                "pages": 3,
+                "resident_before": 3,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/token_type.json",
+                "pages": 182,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/merges.txt",
+                "pages": 819,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/vocab.json",
+                "pages": 1401,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
+                "pages": 13383185,
+                "resident_before": 491430,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf",
+                "pages": 7031284,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-inventory.json",
+                "pages": 2,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-q2_0.gguf.report.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-manifest.json",
+                "pages": 3,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-inventory.md",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/dense.txt",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/draft_vocab.bin",
+                "pages": 58,
+                "resident_before": 58,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/PREPARED",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/experts.bin",
+                "pages": 172800,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/dense.bin",
+                "pages": 28345,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              }
+            ],
+            "errors": []
+          },
+          "block_reads_before": {
+            "bytes_read": {
+              "vda": 69746922496
+            },
+            "errors": [],
+            "boundary": "Guest block-device counters; excludes9p workspace reads; includes all activity on each reported device"
+          },
+          "block_reads_after": {
+            "bytes_read": {
+              "vda": 134198166528
+            },
+            "errors": [],
+            "boundary": "Guest block-device counters; excludes9p workspace reads; includes all activity on each reported device"
+          },
+          "block_read_bytes": {
+            "vda": 64451244032
+          },
+          "park_active_ns": 322814928,
+          "activate_target_ns": 117625322298
+        },
+        {
+          "sample": 1,
+          "activation_to_first_ns": 115846871779,
+          "control_to_ready_ns": 111030232622,
+          "completed": true,
+          "active_completed_tokens": 1,
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "output_ids": [
+            16
+          ],
+          "output_text": "1",
+          "cold_files": [],
+          "guest_cold_files": {
+            "files": [
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/compat-bf16.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/native_experts.txt",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/PREPARED",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/conversions.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/dense.bin",
+                "pages": 375497,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/index.txt",
+                "pages": 23,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/tokenizer.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/chat_template.jinja",
+                "pages": 3,
+                "resident_before": 3,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/token_type.json",
+                "pages": 182,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/merges.txt",
+                "pages": 819,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/vocab.json",
+                "pages": 1401,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
+                "pages": 13383185,
+                "resident_before": 432952,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf",
+                "pages": 7031284,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-inventory.json",
+                "pages": 2,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-q2_0.gguf.report.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-manifest.json",
+                "pages": 3,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-inventory.md",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/dense.txt",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/draft_vocab.bin",
+                "pages": 58,
+                "resident_before": 58,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/PREPARED",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/experts.bin",
+                "pages": 172800,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/dense.bin",
+                "pages": 28345,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              }
+            ],
+            "errors": []
+          },
+          "block_reads_before": {
+            "bytes_read": {
+              "vda": 134198232064
+            },
+            "errors": [],
+            "boundary": "Guest block-device counters; excludes9p workspace reads; includes all activity on each reported device"
+          },
+          "block_reads_after": {
+            "bytes_read": {
+              "vda": 197342725120
+            },
+            "errors": [],
+            "boundary": "Guest block-device counters; excludes9p workspace reads; includes all activity on each reported device"
+          },
+          "block_read_bytes": {
+            "vda": 63144493056
+          },
+          "park_active_ns": 342648900,
+          "activate_target_ns": 110682409064
+        },
+        {
+          "sample": 2,
+          "activation_to_first_ns": 108116762794,
+          "control_to_ready_ns": 107636416690,
+          "completed": true,
+          "active_completed_tokens": 1,
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "output_ids": [
+            16
+          ],
+          "output_text": "1",
+          "cold_files": [],
+          "guest_cold_files": {
+            "files": [
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/compat-bf16.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/native_experts.txt",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/PREPARED",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/conversions.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/dense.bin",
+                "pages": 375497,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/index.txt",
+                "pages": 23,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/tokenizer.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/chat_template.jinja",
+                "pages": 3,
+                "resident_before": 3,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/token_type.json",
+                "pages": 182,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/merges.txt",
+                "pages": 819,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/vocab.json",
+                "pages": 1401,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
+                "pages": 13383185,
+                "resident_before": 437015,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf",
+                "pages": 7031284,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-inventory.json",
+                "pages": 2,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-q2_0.gguf.report.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-manifest.json",
+                "pages": 3,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-inventory.md",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/dense.txt",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/draft_vocab.bin",
+                "pages": 58,
+                "resident_before": 58,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/PREPARED",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/experts.bin",
+                "pages": 172800,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/dense.bin",
+                "pages": 28345,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              }
+            ],
+            "errors": []
+          },
+          "block_reads_before": {
+            "bytes_read": {
+              "vda": 197342790656
+            },
+            "errors": [],
+            "boundary": "Guest block-device counters; excludes9p workspace reads; includes all activity on each reported device"
+          },
+          "block_reads_after": {
+            "bytes_read": {
+              "vda": 261220045824
+            },
+            "errors": [],
+            "boundary": "Guest block-device counters; excludes9p workspace reads; includes all activity on each reported device"
+          },
+          "block_read_bytes": {
+            "vda": 63877255168
+          },
+          "park_active_ns": 342653323,
+          "activate_target_ns": 107288833497
+        },
+        {
+          "sample": 3,
+          "activation_to_first_ns": 109479089057,
+          "control_to_ready_ns": 108984948145,
+          "completed": true,
+          "active_completed_tokens": 1,
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "output_ids": [
+            16
+          ],
+          "output_text": "1",
+          "cold_files": [],
+          "guest_cold_files": {
+            "files": [
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/compat-bf16.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/native_experts.txt",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/PREPARED",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/conversions.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/dense.bin",
+                "pages": 375497,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/index.txt",
+                "pages": 23,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/tokenizer.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/chat_template.jinja",
+                "pages": 3,
+                "resident_before": 3,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/token_type.json",
+                "pages": 182,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/merges.txt",
+                "pages": 819,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/vocab.json",
+                "pages": 1401,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
+                "pages": 13383185,
+                "resident_before": 397188,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf",
+                "pages": 7031284,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-inventory.json",
+                "pages": 2,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-q2_0.gguf.report.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-manifest.json",
+                "pages": 3,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-inventory.md",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/dense.txt",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/draft_vocab.bin",
+                "pages": 58,
+                "resident_before": 58,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/PREPARED",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/experts.bin",
+                "pages": 172800,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/dense.bin",
+                "pages": 28345,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              }
+            ],
+            "errors": []
+          },
+          "block_reads_before": {
+            "bytes_read": {
+              "vda": 261220111360
+            },
+            "errors": [],
+            "boundary": "Guest block-device counters; excludes9p workspace reads; includes all activity on each reported device"
+          },
+          "block_reads_after": {
+            "bytes_read": {
+              "vda": 325299442688
+            },
+            "errors": [],
+            "boundary": "Guest block-device counters; excludes9p workspace reads; includes all activity on each reported device"
+          },
+          "block_read_bytes": {
+            "vda": 64079331328
+          },
+          "park_active_ns": 343137793,
+          "activate_target_ns": 108637500634
+        },
+        {
+          "sample": 4,
+          "activation_to_first_ns": 104371855469,
+          "control_to_ready_ns": 103872165475,
+          "completed": true,
+          "active_completed_tokens": 1,
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "output_ids": [
+            16
+          ],
+          "output_text": "1",
+          "cold_files": [],
+          "guest_cold_files": {
+            "files": [
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/compat-bf16.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/native_experts.txt",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/PREPARED",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/conversions.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/dense.bin",
+                "pages": 375497,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/index.txt",
+                "pages": 23,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/tokenizer.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/chat_template.jinja",
+                "pages": 3,
+                "resident_before": 3,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/token_type.json",
+                "pages": 182,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/merges.txt",
+                "pages": 819,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/pack/tokenizer/vocab.json",
+                "pages": 1401,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
+                "pages": 13383185,
+                "resident_before": 408384,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf",
+                "pages": 7031284,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-inventory.json",
+                "pages": 2,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-q2_0.gguf.report.json",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-manifest.json",
+                "pages": 3,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/mtp-inventory.md",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/dense.txt",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/draft_vocab.bin",
+                "pages": 58,
+                "resident_before": 58,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/PREPARED",
+                "pages": 1,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/experts.bin",
+                "pages": 172800,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              },
+              {
+                "path": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/model/mtp/rt/dense.bin",
+                "pages": 28345,
+                "resident_before": 0,
+                "resident_after": 0,
+                "fully_evicted": true
+              }
+            ],
+            "errors": []
+          },
+          "block_reads_before": {
+            "bytes_read": {
+              "vda": 325299508224
+            },
+            "errors": [],
+            "boundary": "Guest block-device counters; excludes9p workspace reads; includes all activity on each reported device"
+          },
+          "block_reads_after": {
+            "bytes_read": {
+              "vda": 388985508864
+            },
+            "errors": [],
+            "boundary": "Guest block-device counters; excludes9p workspace reads; includes all activity on each reported device"
+          },
+          "block_read_bytes": {
+            "vda": 63686000640
+          },
+          "park_active_ns": 342948053,
+          "activate_target_ns": 103524487490
+        }
+      ],
+      "idle_cost_samples": [
+        {
+          "pids": [],
+          "threads": {},
+          "thread_count": 0,
+          "rss_bytes": 0,
+          "vram_bytes": 0,
+          "cuda_contexts": [],
+          "errors": [],
+          "boundary": "Target process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+        },
+        {
+          "pids": [],
+          "threads": {},
+          "thread_count": 0,
+          "rss_bytes": 0,
+          "vram_bytes": 0,
+          "cuda_contexts": [],
+          "errors": [],
+          "boundary": "Target process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+        },
+        {
+          "pids": [],
+          "threads": {},
+          "thread_count": 0,
+          "rss_bytes": 0,
+          "vram_bytes": 0,
+          "cuda_contexts": [],
+          "errors": [],
+          "boundary": "Target process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+        },
+        {
+          "pids": [],
+          "threads": {},
+          "thread_count": 0,
+          "rss_bytes": 0,
+          "vram_bytes": 0,
+          "cuda_contexts": [],
+          "errors": [],
+          "boundary": "Target process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+        },
+        {
+          "pids": [],
+          "threads": {},
+          "thread_count": 0,
+          "rss_bytes": 0,
+          "vram_bytes": 0,
+          "cuda_contexts": [],
+          "errors": [],
+          "boundary": "Target process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+        }
+      ],
+      "framework_commit": "2ce8dfc0e096aa2885da848ef4e279cee5ca15fc",
+      "median_ms": 109479.089057,
+      "phase_series_ns": {
+        "park_active_ns": [
+          322814928,
+          342648900,
+          342653323,
+          343137793,
+          342948053
+        ],
+        "activate_target_ns": [
+          117625322298,
+          110682409064,
+          107288833497,
+          108637500634,
+          103524487490
+        ]
+      },
+      "phase_medians_ms": {
+        "park_active_ns": 342.653323,
+        "activate_target_ns": 108637.500634
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/perf-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/done.json"
+        }
+      ],
+      "boundary": "Five distinct128/1 Flash production chat requests after stopping an actual completed Qwen request. Shared tap/vhost, upstream SGLang chat client, original readonly Flash virtio pack. Fresh Strata process per activation; public prompt cache disabled; guest model-file pages evicted; host backing-page residency unmeasured. Output count complete and token/text mismatch rates zero in all five. Target parking leaves no process/context. No simultaneous serving SLO or retained active model; separate from the earlier single-input observation."
     }
   ],
   "plan_complete": false,

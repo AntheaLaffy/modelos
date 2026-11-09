@@ -146,3 +146,27 @@ virtio read bytes. Target parking leaves no process/context. Guest input
 pages were evicted; host backing-page residency was not measured. This
 observation is not a five-sample result and will not be extended or merged.
 The adapter now reports requested, available and completed counts directly.
+
+Reverse activation now completes five distinct Qwen-to-Flash requests:
+118.405,115.847,108.117,109.479,104.372s (median109.479s). Stopping
+Qwen has median342.653ms; fresh Strata startup has median108637.501ms.
+Each request matches its own reference. Guest block reads are63.14 to64.45GB
+per activation; parked Flash has no process/context. All five rows remain
+separate from the earlier one-input diagnostic in Q3.
+
+Cold-image startup attribution from the same five retained logs now includes
+restore image wait, zero/copy work and tokenizer initialization. The latter
+is331.059 to403.195ms; the enclosing text-owner phase has another
+4723.767 to6051.926ms before tokenizer initialization. The call is
+`modelos_serve_prepare`: `mos_init` and the prefix initializer precede the
+text initializer. The engine/Instance loading path is under the coordinator's
+current ownership; these observations do not identify its internal cause.
+GPU-native fixtures and three boot probes occupy a separate1.682 to2.252s
+startup phase. Their ownership effects must be separated before removal;
+no initialization is skipped to manufacture a cold-start number.
+
+The retained LoRA scale is16/8. Focused CPU eager BF16 checks over all56
+retained adapters preserve both packed and strided scale/add outputs exactly
+against the prior scale2 expressions. This checks arithmetic preservation,
+not CUDA export, native integration or a training loss curve. Raw receipt:
+`/workspaces/uefi/validate-lora-scale-r1.json`.

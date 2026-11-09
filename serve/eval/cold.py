@@ -97,12 +97,20 @@ def sample_files(config, payload, disk):
 
 
 def phases(log):
-    """Keep named startup spans separate from nested restore diagnostics."""
+    """Retain nested spans as observations; elapsed values must not be summed."""
     import re
 
-    return [dict(kind=kind, phase=phase, elapsed_ns=int(elapsed), total_ns=int(total))
+    spans = [dict(kind=kind, phase=phase, elapsed_ns=int(elapsed),
+                  total_ns=int(total) if total else None)
         for kind, phase, elapsed, total in re.findall(
-            r"ROLE_(STARTUP|RESTORE) phase=(\S+) elapsed_ns=(\d+) total_ns=(\d+)", log)]
+            r"ROLE_(STARTUP|RESTORE) phase=(\S+) elapsed_ns=(\d+)(?: total_ns=(\d+))?", log)]
+    for zero_bytes, zero_ns, copy_bytes, copy_ns in re.findall(
+        r"ROLE_RESTORE_COPY zero_bytes=(\d+) zero_ns=(\d+) copy_bytes=(\d+) copy_ns=(\d+)", log):
+        spans.extend([dict(kind="RESTORE_COPY", phase="zero", elapsed_ns=int(zero_ns), bytes=int(zero_bytes), total_ns=None),
+                      dict(kind="RESTORE_COPY", phase="copy", elapsed_ns=int(copy_ns), bytes=int(copy_bytes), total_ns=None)])
+    for contexts, elapsed in re.findall(r"ROLE_TEXT_READY contexts=(\d+) elapsed_ns=(\d+)", log):
+        spans.append(dict(kind="TEXT", phase="tokenizer_init", elapsed_ns=int(elapsed), contexts=int(contexts), total_ns=None))
+    return spans
 
 
 def run_client(job, cfg, activation):
