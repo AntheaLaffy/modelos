@@ -293,19 +293,18 @@ struct native_fault_run {
     struct mos_move_op move;
     u64 posted,observed,mapped,replayed;
     u32 entries,info;
+    struct m3_gpu_fault first;
 };
 static int fault_service(struct native_fault_run *f,struct native_object *object) {
     struct m3_gpu_fault fault;
     int rc=m3_gpu_fault_buffer_poll(&f->ring,&fault);
     if(rc<=0)return rc;
     f->entries++;
-    pr_info("M6_NATIVE_FAULT_ENTRY address=%llx instance=%llx engine=%x info=%x timestamp=%llu\n",
-        fault.address,fault.instance,fault.engine,fault.info,fault.timestamp);
     /* The receipt determines which owned object is mapped. Never repair an
      * unrelated VA or turn an arbitrary device address into an allocation. */
     if(fault.address<object->va || fault.address-object->va>=object->bytes)return -EFAULT;
     if(f->observed)return 1;
-    f->observed=role_now_ns();f->info=fault.info;
+    f->observed=role_now_ns();f->info=fault.info;f->first=fault;
     f->item=(struct mos_move_item){.group=&f->group,.key=0,.target={
         .flags=MOS_MEMORY_GPU,.gpu_va=object->va,.bytes=object->bytes,.slot=0}};
     rc=mos_move_begin(&f->move,&f->item,1);if(rc)return rc;
@@ -540,6 +539,8 @@ static int run_case(struct native_run *r, const struct native_case *c,bool fault
         if(!fault.observed)return -ENODATA;
         rc=m3_gpu_read_words(output->physical,output->tier,role_va(observed->physical),output->bytes/8);
         if(rc)return rc;
+        pr_info("M6_NATIVE_FAULT_ENTRY address=%llx instance=%llx engine=%x info=%x timestamp=%llu\n",
+            fault.first.address,fault.first.instance,fault.first.engine,fault.first.info,fault.first.timestamp);
         pr_info("M6_NATIVE_FAULT_SAMPLE detect_ns=%llu map_ns=%llu replay_ns=%llu resume_ns=%llu total_ns=%llu entries=%u page_bytes=%llu move_bytes=0 epoch=%llu replayable=%u\n",
             fault.observed-fault.posted,fault.mapped-fault.observed,fault.replayed-fault.mapped,
             executed-fault.replayed,executed-fault.posted,fault.entries,output->bytes,
