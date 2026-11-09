@@ -954,11 +954,20 @@ int main(void) {
     struct mos_work w={.handle={.slot=0},.request=1,.count=3};uint32_t prompt[]={10,20,30},out[1];
     assert(source_reserve(&source_model,&w,prompt)==0);assert(source_reserve(&source_model,&w,prompt)==-EINVAL);
     assert(source_model.reserved_slots==130);
-    struct mos_submission batch[64];
-    for(unsigned i=0;i<64;i++)batch[i]=(struct mos_submission){.count=512,.budget=1};
-    assert(source_admit_check(&source_model,64,batch)==-EMSGSIZE); /* Never fits, not retryable overload. */
-    for(unsigned i=0;i<64;i++)batch[i]=(struct mos_submission){.count=128,.budget=128};
-    assert(source_admit_check(&source_model,64,batch)==-ENOSPC); /* Fits an empty pool, existing request owns credits. */
+    struct mos_submission batch[SOURCE_REQUESTS];
+    for(unsigned i=0;i<SOURCE_REQUESTS;i++)batch[i]=(struct mos_submission){.count=512,.budget=1};
+    assert(source_admit_check(&source_model,SOURCE_REQUESTS,batch)==0);
+    /* Native storage now scales with Request capacity. Fill it through actual
+     * reservations instead of assuming the retired fixed KV cell count. */
+    uint32_t full_prompt[1024]={0};struct mos_work occupants[SOURCE_REQUESTS];
+    for(unsigned i=1;i<SOURCE_REQUESTS;i++) {
+        occupants[i]=(struct mos_work){.handle={.slot=i},.request=i+1,.count=1024};
+        assert(!source_reserve_budget(&source_model,occupants+i,full_prompt,128));
+    }
+    for(unsigned i=0;i<SOURCE_REQUESTS;i++)batch[i]=(struct mos_submission){.count=128,.budget=128};
+    assert(source_admit_check(&source_model,SOURCE_REQUESTS,batch)==-ENOSPC);
+    for(unsigned i=1;i<SOURCE_REQUESTS;i++)assert(!source_release(&source_model,occupants+i));
+    assert(source_model.reserved_slots==130);
     assert(source_prefill_quantum(&source_model,64,1,&w)==64);
     forward_error=-ENOSPC;
     assert(source_submit(&source_model,0,1,&w)==-ENOSPC && posts==0 && !source_model.pending);
