@@ -743,6 +743,53 @@
         }
       ],
       "boundary": "Five fresh frozen-setup guests, canonical tap/vhost TCP and upstream HTTP/SSE128/1 client; QEMU process start to first observed output token; independent non-streaming original-worker request afterwards. All five complete and match. Input weight/kernel pages fully evicted; dirty generated initrd pages remain resident in this attempt, so attempted-cold diagnostic only. Full GPU suite subsequently fails at native first-object mapping-22; this does not erase the completed baseline samples. No extra samples or rerun of this case."
+    },
+    {
+      "id": "uefi-vllm-sleep1-strata-companion-guest-oom",
+      "system": "vLLM0.32.0 plus Strata0.1.45.3",
+      "model": "Qwen3-0.6B plus Qwen3.8-Flash-Next IQ3_S",
+      "metric": "parked_cost_and_companion_admission",
+      "status": "diagnostic",
+      "plan_eligible": false,
+      "activation_samples": [],
+      "parked_cost": {
+        "pids": [
+          254,
+          317,
+          316
+        ],
+        "rss_bytes": 7717187584,
+        "vram_bytes": null,
+        "cuda_contexts": [
+          {
+            "pid": 317,
+            "used_bytes": 1000341504
+          }
+        ],
+        "errors": [
+          "AttributeError(\"module 'pynvml' has no attribute 'NVML_VALUE_NOT_AVAILABLE'\")"
+        ],
+        "boundary": "One parked process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity",
+        "end": 1794207701.1305678
+      },
+      "raw_context_reported_bytes": 1000341504,
+      "observed_outcome": "Target sleeps; Flash companion is killed by the32GiB guest OOM killer before readiness. No activation latency exists.",
+      "guest_memory_bytes": 34359738368,
+      "active_expert_cache_gib": 21.6,
+      "active_oom_anon_rss_kib": 23958200,
+      "active_oom_shared_rss_kib": 990104,
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/uefi-lifecycle-vllm-level1-gpu-r2/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/uefi-lifecycle-vllm-level1-gpu-r2/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/uefi/lifecycle-vllm-level1-r2-initial-parked.json"
+        }
+      ],
+      "boundary": "One parked target tree RSS includes shared mappings conservatively. Raw NVML reports one compute context; aggregate fieldNone is an adapter constant error retained as observed, fixed for future runs. Guest OOM, not container/host OOM. This is one failed automatic-cache configuration, not a general capacity bound."
     }
   ],
   "plan_complete": false,

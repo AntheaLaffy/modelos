@@ -17,6 +17,21 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_lifecycle_http_failure_keeps_the_controller_reason(self):
+        from serve.eval.lifecycle import request
+        from urllib.error import HTTPError
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body=b'{"error":"companion OOM"}'
+                self.send_response(500);self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
+            def log_message(self,*args):pass
+        with ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
+            thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+            try:
+                with self.assertRaisesRegex(HTTPError,"companion OOM"):
+                    request("http://127.0.0.1:"+str(server.server_port),"/activate",{})
+            finally:server.shutdown();thread.join()
+
     def test_lifecycle_nvml_uses_the_returned_optional_memory_value(self):
         from serve.eval.lifecycle import Backend
         from types import SimpleNamespace

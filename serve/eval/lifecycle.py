@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import urllib.error
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -16,9 +17,13 @@ sys.path.insert(0,str(ROOT))
 def request(base,path,body=None,headers=None):
     data=None if body is None else json.dumps(body).encode()
     req=urllib.request.Request(base+path,data=data,headers={'Content-Type':'application/json',**(headers or {})})
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=900) as reply:
-        raw=reply.read()
-        return json.loads(raw) if raw else {}
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=900) as reply:
+            raw=reply.read()
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as error:
+        error.reason=str(error.reason)+'; endpoint='+base+path+'; response='+error.read().decode(errors='replace')
+        raise
 
 
 def control(base,path):

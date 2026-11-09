@@ -91,3 +91,15 @@ and its sibling `generation-quality.json`. Timing source:
 The llama.cpp b12032 CPU-expert comparison and a matched Q3 mixed-engine
 activation scene remain pending. New cases use one engine configuration and
 5 to10numbers, following quotes163/164; there is no parameter sweep.
+
+The mixed-engine attempt retains a real vLLM level1 parked Qwen target:
+7,717,187,584B summed process-tree RSS (shared mappings counted conservatively)
+and one NVML compute process reporting1,000,341,504B. The original aggregate
+VRAM field is missing because of an adapter error, retained in the raw record.
+Flash/Strata then allocates a21.60GiB expert complement and is killed by the
+32GiB guest OOM killer before readiness. No activation sample or general
+parked-capacity bound follows. The retry reserves3GiB of Strata host headroom:
+the observed non-complement Strata RSS is about2.25GiB, plus the existing
+half-GiB margin, rounded up. This is correction of an observed admission
+failure, with the same models and public engine interface; no parameter sweep.
+Raw source: `/workspaces/modelos/jobs/uefi-lifecycle-vllm-level1-gpu-r2/`.
