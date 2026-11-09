@@ -550,6 +550,8 @@ static int source_emit(void *context,const struct mos_native_model_op *op) {
     u64 begin=model->profile_step?role_now_ns():0;
     unsigned before=model->ops,before_words=model->words;
     int rc=source_emit_inner(model,op);
+    if(rc)pr_err("MODEL_OP_ERROR kind=%u role=%u status=%d ops=%u frames=%u words=%u frame_capacity=%u command_bytes=%u\n",
+        op->kind,op->role,rc,model->ops,model->frames_used,model->words,source_stream_frames(model),source_stream_commands(model));
     if(begin) {
         model->times[MOS_PROFILE_EMIT_NS]+=role_now_ns()-begin;
         if(!rc) {
@@ -1403,9 +1405,15 @@ static int source_submit(struct source_instance *model,u32 phase,u32 count,const
      * weights retain their already-admitted GPU storage for every shape. */
     if(begin)model->times[MOS_PROFILE_METADATA_NS]+=role_now_ns()-begin;
     model->wanted_tier=count>=8 || rows>=512;
-    rc=source_move_next(model);if(rc<0)return rc;
+    rc=source_move_next(model);
+    if(rc<0) {
+        pr_err("MODEL_STEP_COMPOSE_ERROR stage=placement status=%d rows=%u count=%u kv_bytes=%llu kv_tier=%u wanted_tier=%u free_ram=%llu\n",
+            rc,rows,count,model->kv.bytes,model->kv.tier,model->wanted_tier,mos_role_memory_free_bytes());
+        return rc;
+    }
     if(rc>0){model->step_queued=true;return 0;}
     rc=source_compute_post(model);
+    if(rc)pr_err("MODEL_STEP_COMPOSE_ERROR stage=forward status=%d rows=%u count=%u\n",rc,rows,count);
     if(!rc)model->step_queued=true;
     return rc;
 }

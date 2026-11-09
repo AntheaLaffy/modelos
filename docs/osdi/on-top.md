@@ -548,3 +548,25 @@ partial local namespace. It produced no timing observation. Local preparation
 now includes all declared auxiliary artifacts along with configured read roots,
 and avoids copying a nested input a second time. The failed receipt remains at
 `/workspaces/modelos/jobs/uefi-cold-criu-nvme-gpu-r2/done.json`.
+
+CRIU NVMe cold retry r3 completed five fresh guests. QEMU-to-first HTTP token
+(s):24.614368420,27.353190680,30.408454981,25.007483124,20.998541725;
+median25.007483124. Resume-to-first (s):13.301704695,13.417223314,
+12.613437852,14.225166289,12.607222930; median13.301704695.
+All five outputs are `0`, with zero ID/text mismatches. Each guest observed
+360,416 local files with zero resident pages after eviction. The complete
+observations and per-file JSONL paths remain at
+`/workspaces/modelos/jobs/uefi-cold-criu-nvme-gpu-r3/cold-start.json`.
+This completes the requested NVMe baseline rerun; completed SGLang/vLLM/CRIU
+cases will not be extended.
+
+The pure-native NVMe boot change built successfully (build104) and reached
+HTTP readiness, but its first request failed at Step post with-28. No cold
+first-token number is reported. Retained boot spans (s) include native Image
+restore0.1962, programs1.9672, weight upload0.4680, buffer setup0.6683 and
+tokenizer0.3378. These spans are nested and must not be added to containing
+startup spans. The failed request receipt is
+`/workspaces/modelos/jobs/uefi-cold-native-nvme-gpu-r3/done.json`.
+Existing failure paths now identify placement versus forward composition and
+report the failed Op and its actual stream capacity, to locate the failure
+without adding an acceptance gate.
