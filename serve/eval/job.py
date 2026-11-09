@@ -238,13 +238,13 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
             r["qemu_start_monotonic_ns"] = vm.record["qemu_start_monotonic_ns"]
             r["resume_monotonic_ns"] = vm.record["guest_resume_monotonic_ns"]
             training = boot["build"].get("training_state")
-            if not cpu and training and training.get("forward") and boot.get("training_reference", {}).get("after_modelos"):
+            if not cpu and training and training.get("forward"):
                 # A training export consumes the fenced native tape. HTTP,
                 # placement cycling and component regressions are separate jobs.
                 import importlib
                 native = importlib.import_module("serve.gpu-native.gpu")
                 r["training_forward"] = native.collect_training_forward(vm, training)
-                r.update(pass_=True, boundary="Focused native LoRA forward/tape collection followed by the configured stock backward export; no HTTP or CPU suite")
+                r.update(pass_=True, boundary="Focused native LoRA forward/tape/Gradient collection; stock export runs only when explicitly configured; no HTTP or CPU suite")
                 return r
             if role:
                 r["image_ram"] = [
@@ -502,7 +502,7 @@ def run(job):
                             else [("cpu", "cpu", False), ("modelos", "modelos", False)]
                         )
                     )
-                    if suite == "gpu" and inputs.get("training_reference", {}).get("after_modelos"):
+                    if suite == "gpu" and inputs["build"].get("training_state", {}).get("forward"):
                         sides = [("modelos", "modelos", False)]
                     if suite == "cpu" and inputs.get("uefi"):
                         sides.append(("cpu", "cpu-boot-adapter", True))
