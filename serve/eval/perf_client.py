@@ -286,8 +286,28 @@ try:
         )
         path = job / (name + "-config.json")
         save(path, config)
+        profile = None
+        if engine == "modelos" and cfg.get("component_profiles"):
+            profile = dict(boundary="same open arrival window plus response drain; aggregate owner/compose/submit/device elapsed intervals, not a per-request additive P99 partition")
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            try:
+                request = urllib.request.Request(base + "/modelos_profile/reset", method="POST", data=b"")
+                with opener.open(request, timeout=10) as reply:
+                    profile["reset_status"] = reply.status
+            except (OSError, ValueError) as error:
+                profile["reset_error"] = repr(error)
         subprocess.run([str(job / "loadgen"), str(path)], check=True)
-        return json.loads(Path(config["output"]).read_text())
+        row = json.loads(Path(config["output"]).read_text())
+        if profile is not None:
+            try:
+                with opener.open(base + "/modelos_stats", timeout=10) as reply:
+                    stats = json.load(reply)
+                profile.update(stats=stats, counters=decode_counters(stats))
+            except (OSError, ValueError) as error:
+                profile["sample_error"] = repr(error)
+            save(job / (name + "-profile.json"), profile)
+            row["counter_profile"] = profile
+        return row
 
     for gpu_path, shape in [
         (path, shape)

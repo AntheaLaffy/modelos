@@ -1476,3 +1476,5 @@ all raw measurements, including earlier failed attempts.
 - native128/128 B128 repeat4: 653.128142ms text HTTP/SSE,128complete streams×128tokens, stream mismatch67.187500%, token mismatch43.707275%; build88, shared host, raw `/workspaces/modelos/jobs/perfaudit-capacity128-perf-20261109-r2/client-done.json`.
 
 - capacity128 r14: unit/build88/AOT128text+ID decoder/CPU/GPU pass. Open160warmup777offered638complete139curl7failures; first30s measured trace refuses finite2336prompt pool before traffic. Preserve raw warmup and failed receipt; new client cycles the same shuffled pool and reports distinct/reused prompts, arrival RNG unchanged. Closed five samples are complete and will not rerun.
+
+- Finite-pool client post-push unit passes115Python host tests (plus Rust/compiled transport). Three source prompts drive69independent arrivals with ordinal/reuse accounting; raw `/workspaces/perfaudit/unit-capacity128-open-r1/result.json`. Native mixed32profiling records common counters over each whole arrival/drain window; aggregate durations do not form an additive request P99 split.
