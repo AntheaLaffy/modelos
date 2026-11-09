@@ -22,6 +22,10 @@ int mos_offload_image_bind_view(struct mos_strata_disk *,mos_u32 source,
 int mos_offload_image_reserve(mos_u32,mos_u64 source,mos_u64 destination,mos_u64 bytes);
 /* Same reservation/Move; kind0=tensor,1=KV,2=expert,3=gradient,4=program. */
 int mos_offload_image_reserve_typed(mos_u32,mos_u64 source,mos_u64 destination,mos_u64 bytes,mos_u32 kind);
+/* Initialize an already allocated RAM Object range. Caller excludes readers
+ * until image_poll fences; the port pins both Objects and frees no target.
+ * Post with image_post; completion needs no scratch release. */
+int mos_offload_image_reserve_into(mos_u32,mos_u64 source,mos_u64 destination,mos_u64 bytes);
 int mos_offload_image_load(mos_u32);
 /* The same serialized owner can overlap device bring-up with this Move.
  * post returns0 on admission; poll returns0 pending,1 committed,<0 failure.

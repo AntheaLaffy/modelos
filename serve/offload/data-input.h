@@ -8,7 +8,7 @@ enum mos_data_source_kind {MOS_DATA_ZERO,MOS_DATA_RAW,MOS_DATA_PACK};
  * PACK positions are logical offsets in the already admitted source1 view. */
 struct mos_data_span {mos_u64 offset,bytes,source;mos_u32 kind,reserved;};
 enum mos_data_phase {MOS_DATA_EMPTY,MOS_DATA_NEXT,MOS_DATA_RESERVE,
- MOS_DATA_MOVE_POST,MOS_DATA_MOVE_POLL,MOS_DATA_RELEASE,MOS_DATA_CPU_POST,
+ MOS_DATA_MOVE_POST,MOS_DATA_MOVE_POLL,MOS_DATA_CPU_POST,
  MOS_DATA_CPU_POLL,MOS_DATA_READY,MOS_DATA_FAILED,MOS_DATA_UNCERTAIN};
 struct mos_data_input {
  const struct mos_data_span *spans;const unsigned char *raw;
@@ -23,8 +23,9 @@ struct mos_data_input {
 int mos_data_input_start(struct mos_data_input *,const struct mos_data_span *,mos_u32,
  void *destination,mos_u64 bytes,const void *raw,mos_u64 raw_bytes,
  mos_u64 pack_logical_bytes,mos_u32 scratch_slot);
-/* Each CPU Op copies/zeros at most64KiB. PACK uses the existing sole Move->CPU
- * port with one bounded scratch allocation.0 pending,1 all intervals fenced. */
+/* A PACK span is one Move directly into its Model Object, filled by the
+ * transport's queue geometry. RAW/ZERO spans are CPU Ops. No extra scratch
+ * allocation or post-DMA CPU copy.0 pending,1 all intervals fenced. */
 int mos_data_input_poll(struct mos_data_input *);
 /* Unknown publication retains context, operands and scratch for recovery. */
 int mos_data_input_retire(struct mos_data_input *);

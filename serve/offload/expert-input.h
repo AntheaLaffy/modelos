@@ -4,19 +4,17 @@
 #include "catalog.h"
 /* Instance-owned restoration of one routed expert's typed gate/up/down data.
  * Caller pins the destination Expert object and keeps the selected immutable
- * source bound through all polls. Only the owner touches this state; the CPU
- * continuation borrows copy operands after its disk fence. No allocation or
- * alternate reader/queue here. One scratch slot of the shared Move port.
+ * source bound through all polls. The shared Move port pins both Objects
+ * and reads each typed part directly into its final RAM range; no scratch
+ * allocation, post-DMA CPU copy or alternate queue. Only the owner polls.
  * Destination is unreadable until poll returns1; it remains caller-owned. */
 enum mos_expert_input_state {
  MOS_EXPERT_EMPTY,MOS_EXPERT_RESERVE,MOS_EXPERT_POST,MOS_EXPERT_POLL,
- MOS_EXPERT_RELEASE,MOS_EXPERT_READY,MOS_EXPERT_FAILED,MOS_EXPERT_QUARANTINED
+ MOS_EXPERT_READY,MOS_EXPERT_FAILED,MOS_EXPERT_QUARANTINED
 };
 struct mos_expert_input {
  struct mos_source_expert_part parts[3];
  void *destination;
- const void *source;
- void *copy_destination;
  mos_u64 copy_bytes,copied_bytes;
  mos_u32 slot,part;
  enum mos_expert_input_state state;

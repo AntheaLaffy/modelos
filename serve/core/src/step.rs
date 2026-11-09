@@ -35,9 +35,10 @@ pub enum Op<'a> {
         args: u64,
         rows: Rows,
     },
-    /// The owner reserves both placements with ObjectMemory::begin_move[_at].
-    /// Keep this plan through every copy, mapping and TLB fence, then drop the
-    /// Step before committing/aborting it in that SAME ObjectMemory table.
+    /// A relocation reserves both placements with ObjectMemory::begin_move;
+    /// initialization uses copy_range with both existing object leases held.
+    /// Keep the plan/leases through every copy, mapping and TLB fence. Drop
+    /// the Step before committing a relocation or returning copy leases.
     Move {
         plan: &'a Move,
     },

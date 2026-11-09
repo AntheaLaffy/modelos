@@ -601,6 +601,35 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         let (at, object) = self.movable(id)?;
         self.reserve_move(at, object, tier, alignment)
     }
+    /// Bind an initialization/copy Op between pinned object subranges.
+    /// This descriptor does not reserve new backing or change either object's
+    /// placement. It cannot be committed/aborted as a relocation: neither
+    /// source nor target has a pending placement. Return both leases only
+    /// after the transfer fence; publication belongs to the enclosing group.
+    /// # Safety
+    /// The owner keeps both leases and excludes other writers/source changes
+    /// and all readers of the destination range until the copy fences.
+    pub unsafe fn copy_range(&self, source: &Lease, target: &Lease,
+        source_offset: u64, target_offset: u64, bytes: u64) -> Result<Move> {
+        let mut object=self.get(source.id)?;
+        let destination=self.get(target.id)?;
+        if object.version!=source.version || destination.version!=target.version {
+            return Err(Error::Stale);
+        }
+        if bytes==0 || source_offset>object.bytes || bytes>object.bytes-source_offset ||
+            target_offset>destination.bytes || bytes>destination.bytes-target_offset {
+            return Err(Error::Invalid);
+        }
+        object.location.address+=source_offset;object.bytes=bytes;
+        let destination=Location {tier:destination.location.tier,
+            address:destination.location.address+target_offset};
+        if object.location.tier==destination.tier &&
+            object.location.address<destination.address+bytes &&
+            destination.address<object.location.address+bytes {
+            return Err(Error::Invalid);
+        }
+        Ok(Move {object,destination})
+    }
     fn reserve_move(
         &mut self,
         at: usize,
@@ -811,6 +840,26 @@ mod tests {
         let b=va.reserve_at(r,4096).unwrap();
         assert_ne!(a.ticket,b.ticket);
         assert_eq!(va.release(a.ticket),Err(Error::Stale));
+    }
+    #[test]
+    fn copy_range_pins_existing_backing_without_placement_or_scratch_allocation() {
+        let mut m=ObjectMemory::<4,4>::new(91);
+        m.add_range(Tier::Disk,Range {address:8192,bytes:4096}).unwrap();
+        m.add_range(Tier::Ram,Range {address:32768,bytes:4096}).unwrap();
+        let source=m.allocate(Kind::Tensor,Tier::Disk,2048,1).unwrap();
+        let target=m.allocate(Kind::Tensor,Tier::Ram,2048,1).unwrap();
+        let a=m.pin(source).unwrap();let b=m.pin(target).unwrap();
+        let free=m.stats(Tier::Ram).free_bytes;
+        let plan=unsafe {m.copy_range(&a,&b,17,29,1024)}.unwrap();
+        assert_eq!((plan.object().location.address,plan.destination().address,plan.object().bytes),(8209,32797,1024));
+        assert_eq!(m.stats(Tier::Ram).free_bytes,free);
+        assert_eq!(m.free(target),Err(Error::Busy));
+        assert_eq!(m.begin_move(target,Tier::Ram,1).unwrap_err(),Error::Busy);
+        assert_eq!(unsafe {m.copy_range(&a,&b,1025,0,1024)}.unwrap_err(),Error::Invalid);
+        assert_eq!(m.commit_move(plan).unwrap_err().0,Error::Stale);
+        m.unpin(a).unwrap();m.unpin(b).unwrap();
+        assert_eq!(m.get(target).unwrap().location.address,32768);
+        m.free(source).unwrap();m.free(target).unwrap();
     }
     #[test]
     fn inherited_address_exclusions_merge_and_never_become_leases() {

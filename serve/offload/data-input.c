@@ -34,35 +34,31 @@ int mos_data_input_start(struct mos_data_input *i,const struct mos_data_span *sp
 }
 __attribute__((used,retain,visibility("default")))
 int mos_data_input_poll(struct mos_data_input *i) {
- if(!i)return -22;int rc;mos_u64 address,bytes;
+ if(!i)return -22;int rc;
  switch(i->phase) {
  case MOS_DATA_NEXT: {
   if(i->span==i->count){i->phase=MOS_DATA_READY;return 1;}
   const struct mos_data_span *s=&i->spans[i->span];
-  i->copy_bytes=s->bytes-i->position;if(i->copy_bytes>65536)i->copy_bytes=65536;
+  i->copy_bytes=s->bytes-i->position;
   i->copy_destination=i->destination+s->offset+i->position;i->zero=s->kind==MOS_DATA_ZERO;
   if(s->kind==MOS_DATA_PACK)i->phase=MOS_DATA_RESERVE;
   else {i->copy_source=i->zero?0:i->raw+s->source+i->position;i->phase=MOS_DATA_CPU_POST;}
   return 0;
  }
  case MOS_DATA_RESERVE:
-  rc=mos_offload_image_reserve_typed(i->slot,i->spans[i->span].source+i->position,0,i->copy_bytes,0);
+  rc=mos_offload_image_reserve_into(i->slot,i->spans[i->span].source+i->position,
+   role_pa(i->copy_destination),i->copy_bytes);
   if(rc==-16)return 0;if(rc)return data_input_fail(i,rc);
-  i->scratch=1;rc=mos_offload_image_target(i->slot,&address,&bytes);
-  if(rc||bytes!=i->copy_bytes)return data_input_fail(i,-117);
-  i->copy_source=role_va(address);i->phase=MOS_DATA_MOVE_POST;return 0;
+  i->scratch=1;i->phase=MOS_DATA_MOVE_POST;return 0;
  case MOS_DATA_MOVE_POST:
-  rc=mos_offload_image_post_cpu(i->slot,data_input_copy,i);if(rc==-16)return 0;
+  rc=mos_offload_image_post(i->slot);if(rc==-16)return 0;
   if(rc)return data_input_fail(i,-117);
-  i->move_ops++;i->cpu_ops++;i->phase=MOS_DATA_MOVE_POLL;return 0;
+  i->move_ops++;i->phase=MOS_DATA_MOVE_POLL;return 0;
  case MOS_DATA_MOVE_POLL:
   rc=mos_offload_image_poll();if(!rc)return 0;
   if(rc==-5){i->scratch=0;return data_input_fail(i,-5);}
   if(rc!=1)return data_input_fail(i,-117);
-  i->phase=MOS_DATA_RELEASE;return 0;
- case MOS_DATA_RELEASE:
-  rc=mos_offload_image_release(i->slot);if(rc==-16)return 0;
-  if(rc)return data_input_fail(i,-117);i->scratch=0;break;
+  i->scratch=0;break;
  case MOS_DATA_CPU_POST:
   i->ticket=0;rc=mos_offload_coordinator_post(data_input_copy,i,&i->ticket);
   if(rc==-16&&!i->ticket)return 0;

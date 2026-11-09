@@ -56,6 +56,7 @@ static mut FLIGHT: Option<(u64, u32)> = None;
 static mut READY: bool = false;
 static mut FAIL: bool = false;
 static mut COPIED: u64 = 0;
+static mut LAST_DESTINATION: u64 = 0;
 static mut READS: [(u64, u32); 32] = [(0, 0); 32];
 static mut READ_COUNT: usize = 0;
 #[no_mangle]
@@ -77,10 +78,11 @@ pub unsafe extern "C" fn mos_strata_object_read_post(
     _: *mut c_void,
     cookie: u64,
     source: u64,
-    _: u64,
+    destination: u64,
     bytes: u32,
 ) -> i32 {
     if (*addr_of_mut!(FLIGHT)).is_some() { return -16; }
+    LAST_DESTINATION=destination;
     (*addr_of_mut!(READS))[READ_COUNT] = (source, bytes);
     READ_COUNT += 1;
     *addr_of_mut!(FLIGHT) = Some((cookie, bytes));
@@ -322,6 +324,29 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
             assert_eq!(mos_offload_image_release(slot),0);
         }
         assert_eq!(mos_offload_image_unbind(),0);
+        assert_eq!(memory().stats(Tier::Ram).free_bytes,0x4000);
+        assert_eq!(memory().stats(Tier::Disk).free_bytes,16384+1536);
+        // Direct Model Object initialization uses the same real Move Step,
+        // no extra RAM allocation and no transient placement publication.
+        let target=memory().allocate(modelos_core::memory::Kind::Expert,Tier::Ram,1536,64).unwrap();
+        let target_location=memory().get(target).unwrap().location;
+        let free=memory().stats(Tier::Ram).free_bytes;
+        assert_eq!(mos_offload_image_reserve_into(8,0x1011,target_location.address+128,73),0);
+        assert_eq!(memory().stats(Tier::Ram).free_bytes,free);
+        assert_eq!(memory().free(target),Err(modelos_core::memory::Error::Busy));
+        assert_eq!(mos_offload_image_post(8),0);READY=false;
+        assert_eq!(mos_offload_image_poll(),0);
+        assert_eq!(mos_offload_image_poll(),0);
+        assert_eq!(LAST_DESTINATION,target_location.address+128);
+        assert_eq!(mos_offload_image_reserve_into(8,0,0x100000,16),-22);
+        READY=true;loop {let rc=mos_offload_image_poll();if rc!=0 {assert_eq!(rc,1);break;}}
+        assert_eq!(memory().get(target).unwrap().location,target_location);
+        assert_eq!(memory().stats(Tier::Ram).free_bytes,free);
+        assert_eq!(mos_offload_image_location(8,&mut address,&mut bytes),-16);
+        assert_eq!(mos_offload_image_reserve_into(8,0x1011,target_location.address+128,73),0);
+        FAIL=true;assert_eq!(mos_offload_image_load(8),-5);
+        assert_eq!(memory().get(target).unwrap().location,target_location);
+        memory().free(target).unwrap();
         assert_eq!(memory().stats(Tier::Ram).free_bytes,0x4000);
         assert_eq!(memory().stats(Tier::Disk).free_bytes,16384+1536);
         // Standalone CPU Ops share the SAME coordinator/ACTIVE ownership as

@@ -14,6 +14,7 @@ use modelos_core::{
 const OBJECTS: usize = 9;
 static mut PLANS: [Option<Move>; OBJECTS] = [const { None }; OBJECTS];
 static mut RESIDENT: [Option<ObjectId>; OBJECTS] = [None; OBJECTS];
+static mut FILLS: [Option<(Lease, Lease)>; OBJECTS] = [const { None }; OBJECTS];
 static mut BORROWED: [Option<Lease>; OBJECTS] = [const { None }; OBJECTS];
 struct Active {
     id: u64,
@@ -214,35 +215,11 @@ pub unsafe extern "C" fn mos_offload_image_reserve_typed(
         4 => Kind::Program,
         _ => return -22,
     };
-    if (*addr_of_mut!(ACTIVE)).is_some() {
-        return -16;
-    }
-    if DISK.is_null() || POISONED || slot as usize >= OBJECTS || bytes == 0 {
-        return -22;
-    }
-    let view = &(*addr_of_mut!(SOURCE))[CURRENT];
-    if source > view.logical_bytes || bytes > view.logical_bytes - source {
-        return -22;
-    }
-    let source = source + CURRENT as u64 * DOMAIN;
-    let i = slot as usize;
-    let plans = &mut *addr_of_mut!(PLANS);
-    let resident = &mut *addr_of_mut!(RESIDENT);
-    if plans[i].is_some() || resident[i].is_some() {
-        return -16;
-    }
-    let memory = super::memory();
-    let id = match memory.import(
-        kind,
-        Tier::Disk,
-        Range {
-            address: source,
-            bytes,
-        },
-    ) {
-        Ok(id) => id,
-        Err(_) => return -22,
+    let (i,id)=match import_source(slot,source,bytes,kind) {
+        Ok(value)=>value,Err(error)=>return error,
     };
+    let memory=super::memory();
+    let plans=&mut *addr_of_mut!(PLANS);
     let plan = if destination == 0 {
         memory.begin_move(id, Tier::Ram, if kind == Kind::Program { 4096 } else { 64 })
     } else {
@@ -267,6 +244,81 @@ pub unsafe extern "C" fn mos_offload_image_reserve_typed(
             -22
         }
     }
+}
+
+unsafe fn import_source(slot:u32,source:u64,bytes:u64,kind:Kind)->Result<(usize,ObjectId),i32> {
+    if (*addr_of_mut!(ACTIVE)).is_some() {
+        return Err(-16);
+    }
+    if DISK.is_null() || POISONED || slot as usize >= OBJECTS || bytes == 0 {
+        return Err(-22);
+    }
+    let view = &(*addr_of_mut!(SOURCE))[CURRENT];
+    if source > view.logical_bytes || bytes > view.logical_bytes - source {
+        return Err(-22);
+    }
+    let source = source + CURRENT as u64 * DOMAIN;
+    let i = slot as usize;
+    let plans = &*addr_of_mut!(PLANS);
+    let resident = &*addr_of_mut!(RESIDENT);
+    if plans[i].is_some() || resident[i].is_some() {
+        return Err(-16);
+    }
+    let memory = super::memory();
+    let id = match memory.import(
+        kind,
+        Tier::Disk,
+        Range {
+            address: source,
+            bytes,
+        },
+    ) {
+        Ok(id) => id,
+        Err(_) => return Err(-22),
+    };
+    Ok((i,id))
+}
+
+/// Initialize a caller-owned Model Object directly from the selected Image.
+/// No scratch backing, CPU memcpy or placement change is needed. The same
+/// Move Step/extent queue pins the source and the existing destination.
+/// # Safety
+/// The serialized owner excludes readers/writers of the destination interval
+/// until image_poll fences. A reserved fill cannot be retired before posting.
+#[no_mangle]
+pub unsafe extern "C" fn mos_offload_image_reserve_into(
+    slot:u32,source:u64,destination:u64,bytes:u64,
+) -> i32 {
+    let Some(end)=destination.checked_add(bytes) else {return -22;};
+    let target={
+        let memory=super::memory();
+        memory.objects().find(|o|o.location.tier==Tier::Ram &&
+            o.location.address<=destination && end<=o.location.address+o.bytes)
+    };
+    let Some(target)=target else {return -22;};
+    let (i,id)=match import_source(slot,source,bytes,target.kind) {
+        Ok(value)=>value,Err(error)=>return error,
+    };
+    let memory=super::memory();
+    let source=match memory.pin(id) {
+        Ok(lease)=>lease,Err(_)=>{if memory.free(id).is_err(){role_runtime_fault();}return -22;},
+    };
+    let target_lease=match memory.pin(target.id) {
+        Ok(lease)=>lease,Err(_)=>{
+            if memory.unpin(source).is_err()||memory.free(id).is_err(){role_runtime_fault();}
+            return -16;
+        },
+    };
+    let plan=match memory.copy_range(&source,&target_lease,0,destination-target.location.address,bytes) {
+        Ok(plan)=>plan,Err(_)=>{
+            if memory.unpin(source).is_err()||memory.unpin(target_lease).is_err()||memory.free(id).is_err(){role_runtime_fault();}
+            return -22;
+        },
+    };
+    (*addr_of_mut!(PLANS))[i]=Some(plan);
+    (*addr_of_mut!(FILLS))[i]=Some((source,target_lease));
+    (*addr_of_mut!(ORIGIN))[i]=CURRENT;
+    0
 }
 
 /// Boot is allowed to drive this Step synchronously, before serving begins.
@@ -569,6 +621,14 @@ unsafe fn finish(i: usize, result: bool) -> i32 {
     let plan = plans[i].take().unwrap();
     let object = plan.object().id;
     let memory = super::memory();
+    if let Some((source,target))=(*addr_of_mut!(FILLS))[i].take() {
+        // Ended Step and every DMA fence precede returning these leases.
+        // Destination storage stays owned by its original Model Object.
+        if memory.unpin(source).is_err()||memory.unpin(target).is_err()||memory.free(object).is_err() {
+            role_runtime_fault();
+        }
+        return if result {0} else {-5};
+    }
     let finished = if result {
         memory.commit_move(plan)
     } else {
