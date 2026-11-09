@@ -15,6 +15,29 @@ static mos_u32 expert_set_find(const struct mos_expert_set *s,mos_u32 layer,mos_
  for(mos_u32 n=first;n<end;n++)if(s->entries[n].state!=MOS_EXPERT_ENTRY_EMPTY&&s->entries[n].expert==expert)return n;
  return s->capacity;
 }
+/* A cache view and its group member describe one backing. Never retire a
+ * CPU view while a device graph still holds that member's read lease. */
+static struct mos_residency *expert_set_member(const struct mos_expert_set *s,const struct mos_expert_entry *e)
+{return s->group?s->group->table+(mos_u64)e->layer*s->layers[e->layer].experts+e->expert:0;}
+static int expert_set_pinned(const struct mos_expert_set *s,const struct mos_expert_entry *e)
+{
+ if(e->state==MOS_EXPERT_ENTRY_EMPTY)return 0;
+ const struct mos_residency *r=expert_set_member(s,e);return r&&(r->readers||r->moving);
+}
+static void expert_set_unpublish(struct mos_expert_set *s,struct mos_expert_entry *e)
+{
+ if(e->state==MOS_EXPERT_ENTRY_EMPTY)return;
+ struct mos_residency *r=expert_set_member(s,e);if(!r)return;
+ r->flags&=~MOS_MEMORY_RAM;r->cpu=0;r->ram_gpu_va=0;r->ram_offset=0;r->ram_allocation=0;r->epoch++;
+}
+static void expert_set_publish(struct mos_expert_set *s,struct mos_expert_entry *e)
+{
+ struct mos_residency *r=expert_set_member(s,e);if(!r)return;
+ r->cpu=(mos_u64)(unsigned long)e->ram;r->bytes=e->bytes;
+ r->ram_allocation=(mos_u64)e->layer*s->layers[e->layer].experts+e->expert;r->ram_offset=0;
+ r->ram_gpu_va=s->ram_gpu_va?s->ram_gpu_va+(unsigned char *)e->ram-(unsigned char *)s->entries[0].ram:0;
+ r->epoch++;__atomic_thread_fence(__ATOMIC_RELEASE);r->flags|=MOS_MEMORY_RAM;
+}
 EXPERT_SET_API int mos_expert_set_bind(struct mos_expert_set *s,const struct mos_expert_layer *layers,
  mos_u32 count,struct mos_expert_entry *entries,mos_u32 capacity,mos_u32 slot)
 {
@@ -46,7 +69,16 @@ EXPERT_SET_API int mos_expert_set_post(struct mos_expert_set *s,mos_u32 layer,co
  if(s->borrowed||(s->state!=MOS_EXPERT_SET_IDLE&&s->state!=MOS_EXPERT_SET_READY))return -16;
  /* Validate the entire route before changing cache metadata. Duplicate IDs
   * consume one admitted entry regardless of the number of routing rows. */
- mos_u32 size=0;
+ mos_u32 /* Admit replacements before changing any key. All existing route hits
+  * and all members retained by an earlier GPU read remain protected. */
+ mos_u32 missing=size,available=0;
+ for(mos_u32 n=first;n<end;n++) {
+  struct mos_expert_entry *e=s->entries+n;
+  if(e->selected)missing--;
+  else if(!expert_set_pinned(s,e))available++;
+ }
+ if(missing>available)return -16;
+ size=0;
  for(mos_u32 n=0;n<count;n++){
   if(ids[n]<0||(mos_u32)ids[n]>=s->layers[layer].experts)return -22;
   mos_u32 j=0;for(;j<n;j++)if(ids[j]==ids[n])break;
@@ -70,13 +102,14 @@ EXPERT_SET_API int mos_expert_set_post(struct mos_expert_set *s,mos_u32 layer,co
    mos_u32 victim=s->capacity;
    for(mos_u32 k=first;k<end;k++){
     struct mos_expert_entry *e=s->entries+k;
-    if(e->selected||e->layer!=layer)continue;
+    if(e->selected||e->layer!=layer||expert_set_pinned(s,e))continue;
     if(e->state==MOS_EXPERT_ENTRY_EMPTY){victim=k;break;}
     if(victim==s->capacity||s->clock-e->age>s->clock-s->entries[victim].age)victim=k;
    }
    at=victim;struct mos_expert_entry *e=s->entries+at;
    /* A replacement keeps the old Object ID/bytes until poll fences its
     * retirement. Only the logical lookup key describes the new input. */
+   expert_set_unpublish(s,e);
    e->layer=layer;e->expert=ids[n];
    e->state=e->state==MOS_EXPERT_ENTRY_EMPTY?MOS_EXPERT_ENTRY_PLANNED:MOS_EXPERT_ENTRY_REPLACING;
   }
@@ -101,7 +134,7 @@ EXPERT_SET_API int mos_expert_set_poll(struct mos_expert_set *s)
    return expert_set_fail(s,rc);
   }
   if(s->input.copied_bytes!=e->bytes||mos_expert_input_retire(&s->input))return expert_set_fail(s,-117);
-  e->state=MOS_EXPERT_ENTRY_READY;s->loads++;s->source_bytes+=e->bytes;s->cursor++;s->active=0;return 0;
+  e->state=MOS_EXPERT_ENTRY_READY;expert_set_publish(s,e);s->loads++;s->source_bytes+=e->bytes;s->cursor++;s->active=0;return 0;
  }
  if(s->cursor==s->count){s->state=MOS_EXPERT_SET_READY;return 1;}
  mos_u32 at,end;expert_set_bounds(s,s->layer,&at,&end);
@@ -145,7 +178,8 @@ EXPERT_SET_API int mos_expert_set_clear(struct mos_expert_set *s)
  if(s->borrowed||s->state==MOS_EXPERT_SET_LOADING||s->state==MOS_EXPERT_SET_QUARANTINED||s->active)return -16;
  for(mos_u32 n=0;n<s->capacity;n++)if(s->entries[n].state!=MOS_EXPERT_ENTRY_EMPTY){
   struct mos_expert_entry *e=s->entries+n;
-  e->state=MOS_EXPERT_ENTRY_EMPTY;e->selected=0;e->expert=0;e->age=0;return 0;
+  if(expert_set_pinned(s,e))return -16;
+  expert_set_unpublish(s,e);e->state=MOS_EXPERT_ENTRY_EMPTY;e->selected=0;e->expert=0;e->age=0;return 0;
  }
  s->state=MOS_EXPERT_SET_IDLE;s->result=0;s->count=s->cursor=0;return 1;
 }

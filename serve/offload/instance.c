@@ -20,7 +20,7 @@ static int instance_init_cpu(void *opaque,mos_u32 child)
  struct mos_strata_instance *m=opaque;struct mos_strata_instance_binding *b=&m->binding;int rc;
  if(child)return -22;
  rc=mos_strata_tier_bind(&m->tier,b->image,b->residency,b->residency_bytes,m,instance_ram);if(rc)return m->cpu_error=rc;
- for(mos_u32 n=0;n<(mos_u64)b->image->layers*b->image->experts;n++)b->residency[n]=(struct mos_strata_residency){.flags=MOS_STRATA_RAM,.ram_allocation=n,.slot=-1,.bytes=b->residency[n].bytes};
+ for(mos_u32 n=0;n<(mos_u64)b->image->layers*b->image->experts;n++)b->residency[n]=(struct mos_strata_residency){.flags=MOS_MEMORY_DISK,.slot=-1,.bytes=b->residency[n].bytes};
  rc=mos_strata_tier_slots(&m->tier,b->io.gpu_slots,b->io.slot_bytes);if(rc)return m->cpu_error=rc;
  m->dispatch=mos_strata_dispatch_create(&m->tier,&b->ops);return m->cpu_error=m->dispatch?0:-12;
 }

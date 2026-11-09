@@ -2,6 +2,7 @@
 #ifndef MODELOS_EXPERT_SET_H
 #define MODELOS_EXPERT_SET_H
 #include "expert-input.h"
+#include "../memory/placement.h"
 #include "../platform/objects.h"
 struct mos_expert_layer {
  const struct mos_strata_expert_format *format;
@@ -27,6 +28,9 @@ struct mos_expert_set {
  const struct mos_expert_layer *layers;
  struct mos_expert_entry *entries;
  struct mos_expert_input input;
+ /* Optional group publication belongs to the same owner as this cache.
+  * ram_gpu_va is published only after the backing mapping fences. */
+ struct mos_group *group;mos_u64 ram_gpu_va;
  mos_u64 loads,hits,source_bytes,allocated_bytes,clock,evictions;
  mos_u32 layer_count,capacity,slot,layer,count,cursor,active;
  enum mos_expert_set_state state;

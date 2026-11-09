@@ -10,6 +10,7 @@ static void *role_va(mos_u64 address){return (void *)(uintptr_t)address;}
 #include "serve/offload/catalog.c"
 #include "serve/offload/expert-input.c"
 #include "serve/offload/expert-set.c"
+#include "serve/memory/placement.c"
 static unsigned char disk[2*3*16*1024],scratch[16];
 static bool reserved,resident,active;
 static int disk_error,post_error;
@@ -124,6 +125,28 @@ int main(void)
  assert(!mos_expert_set_backing(&g,(struct mos_object_id){0},0,0));
  assert(!g.capacity&&!mos_expert_set_post(&g,0,0,0));assert(mos_expert_set_poll(&g)==1);
  assert(!mos_expert_set_acquire(&g)&&!mos_expert_set_put(&g)&&mos_expert_set_clear(&g)==1);
+ /* The device alias describes only fenced, loaded cache contents.
+  * A whole-graph reader prevents the same physical view being recycled. */
+ struct mos_expert_set placed={0};struct mos_expert_entry pe[1]={0};unsigned char pram[48];
+ struct mos_group_image shape={.rows=1,.members=2,.stride=48,.variants=~0U};
+ struct mos_residency members[2]={{.flags=MOS_MEMORY_DISK,.slot=-1},{.flags=MOS_MEMORY_DISK,.slot=-1}};
+ struct mos_group group;assert(!mos_group_bind(&group,&shape,members,sizeof(members),0));
+ assert(!mos_expert_set_bind(&placed,&clayer,1,pe,1,7));
+ assert(!mos_expert_set_backing(&placed,cid,pram,sizeof(pram)));
+ placed.group=&group;placed.ram_gpu_va=0x200000;
+ int zero=0;assert(!mos_expert_set_post(&placed,0,&zero,1));ready(&placed);
+ struct mos_selection location;assert(!mos_group_acquire(&group,0,&location));
+ assert(location.variant==MOS_SELECT_PCIE&&location.gpu==0x200000&&location.cpu==(uintptr_t)pram);
+ one=1;assert(mos_expert_set_post(&placed,0,&one,1)==-16);
+ assert(pe[0].expert==0&&(members[0].flags&MOS_MEMORY_RAM)&&!placed.evictions);
+ assert(mos_expert_set_clear(&placed)==-16);
+ assert(!mos_group_release(&group,0,location.epoch));
+ assert(!mos_expert_set_post(&placed,0,&one,1));
+ assert(members[0].flags==MOS_MEMORY_DISK&&!members[0].cpu&&!members[0].ram_gpu_va);
+ ready(&placed);assert(!mos_group_select(&group,1,~0U,&location));
+ assert(location.variant==MOS_SELECT_PCIE&&location.gpu==0x200000&&placed.evictions==1);
+ before=reads;assert(!mos_expert_set_post(&placed,0,&one,1));ready(&placed);assert(reads==before);
+ do{rc=mos_expert_set_clear(&placed);}while(!rc);assert(rc==1&&members[1].flags==MOS_MEMORY_DISK);
  assert(!mos_expert_set_post(&c,0,&one,1));post_error=-22;
  for(unsigned n=0;n<12&&c.state!=MOS_EXPERT_SET_QUARANTINED;n++)mos_expert_set_poll(&c);
  assert(c.state==MOS_EXPERT_SET_QUARANTINED&&reserved&&mos_expert_set_clear(&c)==-16&&ce[0].ram==cram);

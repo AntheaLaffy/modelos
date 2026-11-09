@@ -156,7 +156,10 @@ static int expert_ram_start(struct joint_owner *o) {
 #if defined(MOS_MODEL_DESCRIPTION)
  headroom[0]+=offload_image_description.context*sizeof(u32);
 #endif
- u64 free=mos_role_memory_largest_ram_bytes(64),budget=free>headroom[0]?free-headroom[0]:0;
+ u64 alignment=2ULL<<20;
+ u64 free=mos_role_memory_largest_ram_bytes(alignment),budget=free>headroom[0]?free-headroom[0]:0;
+ budget&=~(alignment-1);
+ o->instance.experts.group=&o->instance.tier.group;
  const struct mos_strata_tier_image *image=o->instance.binding.image;
  bool progress;
  do {
@@ -169,16 +172,19 @@ static int expert_ram_start(struct joint_owner *o) {
   }
  }while(progress);
  if(!o->expert_ram.bytes)return mos_expert_set_backing(&o->instance.experts,(struct mos_object_id){0},NULL,0);
- rc=mos_role_ram_alloc(2,o->expert_ram.bytes,64,&o->expert_ram.id);if(rc)return rc;
+ o->expert_ram.bytes=ALIGN(o->expert_ram.bytes,alignment);
+ rc=mos_role_ram_alloc(2,o->expert_ram.bytes,alignment,&o->expert_ram.id);if(rc)return rc;
  o->expert_ram.cpu=mos_owner_ram_address(o->expert_ram.id,o->expert_ram.bytes);if(!o->expert_ram.cpu)return -EINVAL;
- return mos_expert_set_backing(&o->instance.experts,o->expert_ram.id,o->expert_ram.cpu,o->expert_ram.bytes);
+ rc=mos_expert_set_backing(&o->instance.experts,o->expert_ram.id,o->expert_ram.cpu,o->expert_ram.bytes);if(rc)return rc;
+ rc=mos_role_gpu_va_acquire(o->expert_ram.bytes,alignment,&o->expert_ram.lease,&o->expert_ram.va);if(rc)return rc;
+ return mos_role_gpu_map(o->expert_ram.id,o->expert_ram.va,&o->expert_ram.map);
 }
 static u64 expert_copy_push(struct joint_owner *o,u32 slot,u32 direction) {
  return o->expert_stage.va+2*o->expert_stride+((u64)slot*3+direction)*expert_copy_stride();
 }
 static void expert_publish(struct joint_owner *o,u32 slot,u32 key) {
  struct mos_strata_residency *r=o->residency+key;
- r->flags=MOS_STRATA_GPU;r->slot=slot;r->gpu_va=o->expert_pool.va+o->expert_offsets[slot];
+ r->flags=MOS_MEMORY_GPU|MOS_MEMORY_DISK;r->slot=slot;r->gpu_va=o->expert_pool.va+o->expert_offsets[slot];
  r->gpu_offset=o->expert_offsets[slot];r->gpu_allocation=o->expert_pool.id.slot;o->expert_keys[slot]=key+1;
 }
 static int expert_placement_cpu(void *opaque,mos_u32 child) {
@@ -240,12 +246,14 @@ static int expert_placement_poll(struct joint_owner *o) {
   u32 old=o->expert_keys[chosen],count=1;
   o->placement_items[0]=(struct mos_move_item){.group=group,.key=o->placement_key,.target=o->residency[o->placement_key]};
   struct mos_residency *target=&o->placement_items[0].target;
-  target->flags=MOS_MEMORY_GPU;target->slot=chosen;target->gpu_va=o->expert_pool.va+o->expert_offsets[chosen];
-  target->gpu_offset=o->expert_offsets[chosen];target->gpu_allocation=o->expert_pool.id.slot;target->cpu=0;
+  target->flags=MOS_MEMORY_GPU|MOS_MEMORY_DISK;target->slot=chosen;target->gpu_va=o->expert_pool.va+o->expert_offsets[chosen];
+  target->gpu_offset=o->expert_offsets[chosen];target->gpu_allocation=o->expert_pool.id.slot;
+  target->cpu=0;target->ram_gpu_va=0;target->ram_allocation=0;target->ram_offset=0;
   if(old) {
    o->placement_items[1]=(struct mos_move_item){.group=group,.key=old-1,.target=o->residency[old-1]};
-   target=&o->placement_items[1].target;target->flags=MOS_MEMORY_RAM;target->slot=-1;target->gpu_va=0;
-   target->cpu=(u64)(unsigned long)o->entries[candidate].ram;target->ram_gpu_va=0;
+   target=&o->placement_items[1].target;target->flags=MOS_MEMORY_RAM|MOS_MEMORY_DISK;target->slot=-1;target->gpu_va=0;
+   target->cpu=(u64)(unsigned long)o->entries[candidate].ram;target->ram_allocation=old-1;target->ram_offset=0;
+   target->ram_gpu_va=o->expert_ram.va+(u8 *)o->entries[candidate].ram-(u8 *)o->expert_ram.cpu;
    count++;
   }
   rc=mos_move_begin(&o->placement_move,o->placement_items,count);if(rc)return rc;
@@ -619,14 +627,18 @@ static int joint_bind_poll(struct joint_owner *o) {
 #endif
  case 11:
   JOINT_CHECK(expert_pool_start(o));
-  if(!o->expert_slots){JOINT_CHECK(expert_ram_start(o));o->load_phase=18;return 0;}
+  if(!o->expert_slots){JOINT_CHECK(expert_ram_start(o));o->load_phase=o->expert_ram.map?21:18;return 0;}
   o->load_phase=12;return 0;
  case 12:
   rc=mos_role_gpu_poll(o->expert_pool.map);if(rc!=1){if(rc<0)goto failed;return 0;}
   JOINT_CHECK(expert_stage_start(o));o->load_phase=13;return 0;
  case 13:
   rc=mos_role_gpu_poll(o->expert_stage.map);if(rc!=1){if(rc<0)goto failed;return 0;}
-  JOINT_CHECK(expert_ram_start(o));o->load_phase=14;return 0;
+  JOINT_CHECK(expert_ram_start(o));o->load_phase=o->expert_ram.map?21:14;return 0;
+ case 21:
+  rc=mos_role_gpu_poll(o->expert_ram.map);if(rc!=1){if(rc<0)goto failed;return 0;}
+  o->instance.experts.ram_gpu_va=o->expert_ram.va;
+  o->load_phase=o->expert_slots?14:18;return 0;
  case 14: {
   if(o->warm_cursor==o->expert_slots){o->load_phase=18;return 0;}
   u32 key=o->expert_targets[o->warm_cursor],layer=o->expert_layers[o->warm_cursor];

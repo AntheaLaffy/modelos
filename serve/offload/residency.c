@@ -42,7 +42,7 @@ int mos_strata_tier_expert(const struct mos_strata_tier_instance *instance,
  entry=&instance->residency[key];
 	memset(view,0,sizeof(*view));view->format=&image->formats[layer];
 	view->flags=entry->flags;view->slot=entry->slot;view->pcie_num=image->pcie_num[layer];
-	if (!entry->flags || entry->flags&~(MOS_STRATA_RAM|MOS_STRATA_GPU)) return -ENODATA;
+	if (!entry->flags || entry->flags&~(MOS_STRATA_RAM|MOS_STRATA_GPU|MOS_MEMORY_DISK)) return -ENODATA;
 	if (entry->flags&MOS_STRATA_RAM) {
 		ret=instance->ram(instance->backing,entry->ram_allocation,entry->ram_offset,
 			view->format->blob_bytes,&view->ram);

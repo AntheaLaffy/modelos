@@ -45,7 +45,13 @@ int mos_expert_set_post(struct mos_expert_set *e,mos_u32 l,const int *ids,mos_u3
 {unsigned expected=0;for(unsigned k=0;k<active->rows*active->binding.io.top_k;k++)
  if(!(active->tier.residency[l*active->binding.image->experts+active->binding.io.ids[k]].flags&MOS_STRATA_GPU))expected++;
  assert(!e->borrowed&&n==expected&&ids);e->layer=l;e->state=MOS_EXPERT_SET_LOADING;return 0;}
-int mos_expert_set_poll(struct mos_expert_set *e){e->state=MOS_EXPERT_SET_READY;return 1;}
+int mos_expert_set_poll(struct mos_expert_set *e){
+ for(unsigned k=0;k<active->rows*active->binding.io.top_k;k++) {
+  struct mos_residency *r=active->tier.residency+(mos_u64)e->layer*active->binding.image->experts+active->binding.io.ids[k];
+  if(!(r->flags&MOS_STRATA_GPU))r->flags|=MOS_MEMORY_RAM;
+ }
+ e->state=MOS_EXPERT_SET_READY;return 1;
+}
 int mos_expert_set_acquire(struct mos_expert_set *e){assert(!e->borrowed);e->borrowed=1;return 0;}
 int mos_expert_set_get(const struct mos_expert_set *e,mos_u32 l,mos_u32 id,const void **p,mos_u64 *n,struct mos_object_id *o)
 {static char blob[16];assert(e->borrowed&&l==e->layer&&!id);*p=blob;*n=16;return 0;}
