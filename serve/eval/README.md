@@ -30,3 +30,8 @@ B24/B48/prefix adapter scenarios are not_run until the system supports them;
 archiving their old source does not qualify those features. See
 [the migration record](../../docs/handoff/tests.md). Baseline command definitions
 remain in `baselines.py`, with accepted stock preparation in `stock.py`.
+
+The production text component's standalone lifetime/ownership regression is
+[`tests/text_lifetime.py`](../../tests/text_lifetime.py). It takes an already
+built C/AOT-Wasm library and actual tokenizer files; it is a host component
+test, separate from the runtime and GPU jobs.

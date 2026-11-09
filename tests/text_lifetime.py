@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Milestone regression: a terminal SSE event must not release its owner's ID.
+"""A terminal SSE event must not release its owner's ID.
 
 Run against the actual production tokenizer/Wasm C library, with one slot.
 The interleaving reproduces a second HTTP owner arriving between terminal
