@@ -178,6 +178,10 @@ static int expert_ram_start(struct joint_owner *o) {
 }
 /* Bind each typed layer bank independently. Large free regions contribute
  * together; no single physical extent has to hold the entire RAM tier. */
+static int expert_ram_error(struct joint_owner *o,const char *operation,int rc) {
+ pr_err("MODEL_POOL_ERROR tier=ram layer=%u operation=%s bytes_requested=%llu status=%d\n",
+  o->ram_cursor,operation,o->expert_ram[o->ram_cursor].bytes,rc);return rc;
+}
 static int expert_ram_poll(struct joint_owner *o) {
  if(o->ram_cursor==ARRAY_SIZE(o->expert_ram)) {
   int rc=mos_expert_set_backing(&o->instance.experts,o->expert_backing,ARRAY_SIZE(o->expert_backing));
@@ -190,12 +194,13 @@ static int expert_ram_poll(struct joint_owner *o) {
  int rc;
  if(!pool->bytes) {
   pool->bytes=ALIGN(bytes,2ULL<<20);
-  rc=mos_role_ram_alloc(2,pool->bytes,2ULL<<20,&pool->id);if(rc)return rc;
-  pool->cpu=mos_owner_ram_address(pool->id,pool->bytes);if(!pool->cpu)return -EINVAL;
-  rc=mos_role_gpu_va_acquire(pool->bytes,2ULL<<20,&pool->lease,&pool->va);if(rc)return rc;
-  return mos_role_gpu_map(pool->id,pool->va,&pool->map);
+  rc=mos_role_ram_alloc(2,pool->bytes,2ULL<<20,&pool->id);if(rc)return expert_ram_error(o,"allocate",rc);
+  pool->cpu=mos_owner_ram_address(pool->id,pool->bytes);if(!pool->cpu)return expert_ram_error(o,"cpu_view",-EINVAL);
+  rc=mos_role_gpu_va_acquire(pool->bytes,2ULL<<20,&pool->lease,&pool->va);if(rc)return expert_ram_error(o,"reserve_va",rc);
+  rc=mos_role_gpu_map(pool->id,pool->va,&pool->map);
+  return rc?expert_ram_error(o,"map",rc):0;
  }
- rc=mos_role_gpu_poll(pool->map);if(rc!=1)return rc;
+ rc=mos_role_gpu_poll(pool->map);if(rc!=1)return rc<0?expert_ram_error(o,"map_fence",rc):0;
  o->expert_backing[layer]=(struct mos_expert_backing){pool->id,pool->cpu,pool->bytes,pool->va};
  o->ram_cursor++;return 0;
 }

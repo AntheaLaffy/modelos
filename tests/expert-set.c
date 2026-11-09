@@ -70,6 +70,10 @@ int main(void)
  struct mos_expert_backing bb={bid,bram,sizeof(bram),0};
  assert(!mos_expert_set_backing(&a,ab,2));
  assert(!mos_expert_set_backing(&b,&bb,1));
+ struct mos_group_image ashape={.rows=2,.members=2,.stride=48,.variants=~0U};
+ struct mos_residency ar[4];for(unsigned i=0;i<4;i++)ar[i]=(struct mos_residency){.flags=MOS_MEMORY_DISK,.slot=-1};
+ struct mos_group ag;assert(!mos_group_bind(&ag,&ashape,ar,sizeof(ar),0));a.group=&ag;
+
  int ids[3]={1,0,1},one=0;assert(!mos_expert_set_post(&a,0,ids,3));ids[0]=99;
  assert(!mos_expert_set_post(&b,0,&one,1));
  for(unsigned n=0;n<160&&(a.state!=MOS_EXPERT_SET_READY||b.state!=MOS_EXPERT_SET_READY);n++){
@@ -93,6 +97,12 @@ int main(void)
  assert(!mos_expert_set_post(&a,1,&one,1));ready(&a);
  int mixed[2]={1,0};assert(!mos_expert_set_post(&a,1,mixed,2));ready(&a);
  assert(a.loads==4&&a.hits==3&&!a.evictions&&a.allocated_bytes==sizeof(aram));
+ struct mos_selection bank_view;
+ assert(!mos_group_select(&ag,0,~0U,&bank_view)&&bank_view.variant==MOS_SELECT_PCIE&&bank_view.gpu==0x200030);
+ assert(!mos_group_select(&ag,1,~0U,&bank_view)&&bank_view.gpu==0x200000);
+ assert(!mos_group_select(&ag,2,~0U,&bank_view)&&bank_view.gpu==0x600000);
+ assert(!mos_group_select(&ag,3,~0U,&bank_view)&&bank_view.gpu==0x600030);
+
  assert(!mos_expert_set_acquire(&a));
  assert(!mos_expert_set_get(&a,1,0,&ap,&bytes,0));expected(ap,1,0);
  assert(!mos_expert_set_get(&a,1,1,&ap,&bytes,0));expected(ap,1,1);
@@ -101,6 +111,7 @@ int main(void)
  one=1;assert(!mos_expert_set_post(&b,0,&one,1));ready(&b);assert(b.evictions==1&&b.loads==2);
  assert(!mos_expert_set_acquire(&b));assert(!mos_expert_set_get(&b,0,1,&bp,&bytes,0));expected(bp,1,1);assert(!mos_expert_set_put(&b));
  int rc;do{rc=mos_expert_set_clear(&a);}while(!rc);assert(rc==1&&a.allocated_bytes==sizeof(aram));
+ for(unsigned i=0;i<4;i++)assert(ar[i].flags==MOS_MEMORY_DISK&&!ar[i].ram_gpu_va);
  do{rc=mos_expert_set_clear(&b);}while(!rc);assert(rc==1&&b.allocated_bytes==sizeof(bram));
  /* Clear releases logical views only. The Model's one backing Object remains
   * owned until its own fenced retirement, including failed disk restores. */

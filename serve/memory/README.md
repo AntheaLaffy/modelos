@@ -14,9 +14,12 @@ CPU dispatcher ABI; its residency storage is the shared table.
 
 The routed cache publishes RAM addresses only when its source Move completes.
 Eviction clears that member's RAM location and respects graph read leases;
-CPU task completion alone does not release GPU operands. The Model maps its
-large-page-aligned RAM bank and publishes the fenced device alias for the
-production GPU-over-PCIe variant. Promotion and demotion publish through the
+CPU task completion alone does not release GPU operands. The Model maps separate large-page-aligned layer banks and publishes each
+fenced device alias for the
+production GPU-over-PCIe variant. Quotas use the sum of usable aligned
+physical extents, rather than requiring the entire tier to fit in the largest
+free extent. Backing descriptors carry independent Object IDs and aliases.
+Promotion and demotion publish through the
 same table. Slot/offset views for the production dispatcher are rebuilt at
 placement publication rather than at every layer. These integration changes
 have host coverage; whole-bank residency and the PCIe path still need device
