@@ -88,3 +88,34 @@ fn owner_capacity_maps_a_full_weight_pack_and_preserves_fenced_retirement() {
         eprintln!("native weights mock-map bytes={bytes} private_tables={table_count} object_metadata_bytes={}",std::mem::size_of::<Memory>());
     }).unwrap().join().unwrap();
 }
+
+#[test]
+fn model_can_use_the_vram_grant_without_starving_system_page_tables() {
+    std::thread::Builder::new().stack_size(16 << 20).spawn(|| {
+        type Memory = ObjectMemory<{capacity::OBJECTS}, {capacity::RANGES}>;
+        let mut memory = Memory::new(91);
+        let bytes = 20 << 30;
+        memory.add_range(Tier::Ram,Range {address:32<<30,bytes:4<<20}).unwrap();
+        memory.add_range(Tier::Vram,Range {address:4<<30,bytes}).unwrap();
+        let root=Location {tier:Tier::Vram,address:0x100000};
+        let va=0x4200000000;
+        let mut tables=PageTables::<{capacity::TABLES}>::new_in(root,Range {address:va,bytes},Tier::Ram).unwrap();
+        let object=memory.allocate(Kind::Expert,Tier::Vram,bytes,2<<20).unwrap();
+        assert_eq!(memory.stats(Tier::Vram).allocated_bytes,bytes);
+        let mut hw=Device::default();
+        let quiet=unsafe {Quiescent::after_work_fence()};
+        let pending=tables.map(&mut memory,&mut hw,object,va,&quiet).ok().unwrap();
+        assert_eq!(memory.free(object),Err(Error::Busy));
+        let (error,pending)=pending.finish(&mut tables,&mut hw).err().unwrap();
+        assert_eq!(error,Error::Busy);hw.ready=true;
+        let mapping=pending.finish(&mut tables,&mut hw).ok().unwrap();
+        assert_eq!(mapping.bytes(),bytes);
+        assert!(memory.objects().filter(|o|o.kind==Kind::Program).all(|o|o.location.tier==Tier::Ram));
+        assert!(memory.stats(Tier::Ram).allocated_bytes>0);
+        assert_eq!(memory.stats(Tier::Vram).allocated_bytes,bytes);
+        let pending=tables.unmap(&mut memory,&mut hw,mapping,&quiet).ok().unwrap();
+        pending.finish(&mut memory,&mut tables,&mut hw).ok().unwrap();
+        memory.free(object).unwrap();
+        assert_eq!(memory.stats(Tier::Vram).allocated_bytes,0);
+    }).unwrap().join().unwrap();
+}

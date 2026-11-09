@@ -74,12 +74,13 @@ pub unsafe extern "C" fn mos_role_gpu_init(root: u64, tier: u32, va: u64, bytes:
         1 => Tier::Vram,
         _ => return -22,
     };
-    let tables = match PageTables::new(
+    let tables = match PageTables::new_in(
         Location {
             tier,
             address: root,
         },
         Range { address: va, bytes },
+        Tier::Ram,
     ) {
         Ok(t) => t,
         Err(e) => return code(e),
@@ -134,7 +135,7 @@ pub unsafe extern "C" fn mos_role_gpu_image_domain(
               Range { address:protected_va, bytes:protected_bytes }] {
         if let Err(e)=addresses.reserve_at(r,4096) { return code(e); }
     }
-    let tables=match PageTables::new(o.root,Range { address:va, bytes }) {
+    let tables=match PageTables::new_in(o.root,Range { address:va, bytes },Tier::Ram) {
         Ok(t)=>t, Err(e)=>return code(e)
     };
     o.tables=tables;

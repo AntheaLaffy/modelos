@@ -219,12 +219,20 @@ fn child(entry: u64, alignment: u64) -> Result<Location, Error> {
 pub struct PageTables<const TABLES: usize> {
     root: Location,
     managed: Range,
+    table_tier: Tier,
     tables: [Option<Lease>; TABLES],
     uncertain: bool,
 }
 impl<const TABLES: usize> PageTables<TABLES> {
     pub fn new(root: Location, managed: Range) -> Result<Self, Error> {
+        Self::new_in(root, managed, Tier::Vram)
+    }
+    /// Table storage is a device-owner decision, separate from model backing.
+    /// Host tables remain pinned and GPU accessible through the same aperture
+    /// encoding and invalidation protocol as device-local tables.
+    pub fn new_in(root: Location, managed: Range, table_tier: Tier) -> Result<Self, Error> {
         aperture(root.tier)?;
+        aperture(table_tier)?;
         let limit = end(managed)?;
         if root.address & (PAGE - 1) != 0
             || root.address & !ADDRESS != 0
@@ -237,6 +245,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
         Ok(Self {
             root,
             managed,
+            table_tier,
             tables: [const { None }; TABLES],
             uncertain: false,
         })
@@ -268,7 +277,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
             .iter()
             .position(Option::is_none)
             .ok_or(Error::Capacity)?;
-        let id = memory.allocate(Kind::Program, Tier::Vram, PAGE, PAGE)?;
+        let id = memory.allocate(Kind::Program, self.table_tier, PAGE, PAGE)?;
         // Retain this allocation even if a subsequent MMIO operation fails.
         self.tables[slot] = Some(memory.pin(id)?);
         let location = memory.get(id)?.location;
