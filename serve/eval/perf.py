@@ -119,7 +119,19 @@ def scene(job, inputs, cfg):
             if vm.poll() is not None or time.monotonic() >= deadline:
                 raise RuntimeError('Scene owner did not become ready; see guest/eval-boot.log')
             time.sleep(.1)
+        from urllib.parse import quote
         before = control('GET', '/modelos/control/stats')
+        for identity in cfg['scene'].get('unload_models', []):
+            row=next(row for row in before['models'] if row['id']==identity)
+            path='/modelos/control/unload'+('/'+quote(identity) if row.get('instance') else '')
+            control('POST',path)
+            while True:
+                before=control('GET','/modelos/control/stats')
+                state=next(row['state'] for row in before['models'] if row['id']==identity)
+                if state=='unloaded':break
+                if state=='failed' or vm.poll() is not None or time.monotonic()>=deadline:
+                    raise RuntimeError('Scene model unload failed: '+identity+' '+state)
+                time.sleep(.1)
         model = next(row for row in before['models'] if row['id'] == target)
         if model['state'] != 'ready':
             from urllib.parse import quote

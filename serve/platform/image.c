@@ -389,11 +389,7 @@ int role_gpu_image_load(void) {
     rc = role_tokenizer_bytes && role_fixture_inputs && (!role_has_gpu || m3_boot_begin)
              ? 0
              : -EINVAL;
-    if (!rc && role_has_gpu) {
-        if (prefetch_slot < 0) {
-            rc = -EINVAL;
-            goto out;
-        }
+    if (!rc && role_has_gpu && prefetch_slot >= 0) {
         rc = mos_offload_image_post(prefetch_slot);
         if (rc)
             goto out;

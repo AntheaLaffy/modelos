@@ -7,6 +7,14 @@ import struct
 from pathlib import Path
 
 
+def prepare_headers(config, target):
+    """Compile both program backends; boot ownership is selected separately."""
+    root, target = Path(config['directory']), Path(target)
+    target.mkdir(parents=True, exist_ok=True)
+    for name in ('state-data.h', 'family-data.h', 'bringup-aliases.h'):
+        shutil.copyfile(root / name, target / name)
+
+
 def prepare(config, target):
     root, target = Path(config["directory"]), Path(target)
     manifest = root / "input.json"
@@ -37,9 +45,7 @@ def prepare(config, target):
     captured_bytes = data["captured_device_bytes"]
     if type(captured_bytes) is not int or captured_bytes < 0 or owner[2] + captured_bytes > 32 << 30:
         raise ValueError("Captured and native reservations exceed device capacity")
-    target.mkdir(parents=True, exist_ok=True)
-    for name in expected - {"plan.bin", "memory.bin"}:
-        shutil.copyfile(root / name, target / name)
+    prepare_headers(config, target)
     report = dict(
         format=data["format"],
         files=[str(root / name) for name in sorted(expected)],

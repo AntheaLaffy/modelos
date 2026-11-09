@@ -130,3 +130,34 @@ def prepare(config, output):
         return plan, report
     finally:
         candidate.unlink(missing_ok=True)
+
+
+def prepare_program(config, output):
+    """Emit a named native bootstrap with its actual paired owner reservation.
+
+    The captured backend remains compiled, while this boot grants its device
+    memory to the native owner and restores no captured model snapshot.
+    """
+    from serve.hw.m3.program import emit, operations
+
+    metadata = json.loads((Path(config['directory']) / 'bootstrap.json').read_text())
+    output = Path(output); output.mkdir(parents=True, exist_ok=True)
+    plan = output / 'named-boot.bin'
+    named = config['program']
+    generated = emit(named['directory'], plan, named.get('parameters'))
+    owners, contexts, roots = [], [], 0
+    for kind, address, value, payload in operations(plan):
+        if kind == 29:owners.append(payload)
+        elif kind == 30:contexts.append(payload)
+        elif kind == 27:roots += 1
+    if len(owners) != 1 or len(owners[0]) != 64 or len(contexts) != 1 or roots != 1:
+        raise ValueError('Native bootstrap lacks its owner, context or page-table root')
+    values = struct.unpack('<8Q', owners[0])
+    context = metadata['plan']['native_context']
+    if values[0] != 1 or values[7] != context['channel']:
+        raise ValueError('Native bootstrap owner and context name different channels')
+    owner = dict(zip(('version', 'vram', 'vram_bytes', 'va', 'va_bytes',
+        'physical_handle', 'virtual_handle', 'channel'), values))
+    return plan, None, dict(owner=owner, native_context=context, captured_device_bytes=0,
+        named_program=generated, program=named, producer=str(Path(config['directory'])),
+        boundary='Named paired native bootstrap; real owner grant, no captured model memory')

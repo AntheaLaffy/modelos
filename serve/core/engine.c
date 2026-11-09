@@ -216,11 +216,13 @@ int mos_native_model_input_present(void) {return source_image_present();}
 int mos_engine_async(void) { return 1; }
 bool mos_engine_instance_ready(struct engine_instance *c) {
     if(!c)return false;if(c->image_key==2)return c->load_phase==4&&!c->load_error;
-    return role_has_gpu ? c->model.live && mos_gpu_ready() : role_fixture_outputs != 0; }
+    return role_has_gpu ? c->model.live && (!source_uses_captured_kv(&c->model)||mos_gpu_ready()) : role_fixture_outputs != 0; }
 int mos_engine_instance_load(struct engine_instance *c) {
     if(!c)return -ENODEV;
     if(c->image_key==2)return c->load_phase==4?0:-EBUSY;
-    if(role_has_gpu){int rc=mos_gpu_load();if(rc)return source_activation_error("captured_load",__LINE__,rc);c->last_captured=false;
+    if(role_has_gpu){int rc=0;
+        if(source_default_image.captured_kv){rc=mos_gpu_load();if(rc)return source_activation_error("captured_load",__LINE__,rc);}
+        c->last_captured=false;
         rc=source_load(&c->model,&source_default_image);return rc?rc:source_training_probe(&c->model);}
     return role_fixture_inputs && role_fixture_outputs ? 0 : -ENODEV;
 }

@@ -102,7 +102,14 @@ if strata_graph_report:
 
 
 captured = image_inputs["captured"]
-boot_plan, captured_payload, boot_report = prepare_captured(captured, GPU)
+native_boot_selected=image_inputs.get("gpu_path", "auto")=="native"
+if native_boot_selected:
+    from serve.image.captured import prepare_headers
+    from serve.image.native_boot import prepare_program
+    prepare_headers(captured, GPU)
+    boot_plan, captured_payload, boot_report=prepare_program(image_inputs["native_boot"], GPU)
+else:
+    boot_plan, captured_payload, boot_report = prepare_captured(captured, GPU)
 from serve.hw.m3.program import hardware_header
 bringup = boot_report["named_program"]
 hardware_header(bringup["parameters"], GPU / "bringup-parameters.h")
@@ -120,7 +127,8 @@ if training_state is not None:
 with (model_dir / model_manifest["payload"]["file"]).open("rb") as stream:
     model_header = stream.read(NATIVE_HEADER.size)
 with (GPU / "native-image-data.h").open("a") as stream:
-    stream.write("#define MOS_CAPTURED_KV_SLOTS (64U*1152U+1U)\n")
+    if not native_boot_selected:
+        stream.write("#define MOS_CAPTURED_KV_SLOTS (64U*1152U+1U)\n")
     stream.write(f"static const u8 native_expected_header[{NATIVE_HEADER.size}]={{" + ",".join(map(str, model_header)) + "};\n")
 # The source cache is shared by system and CI builds. Hold this through the
 # complete build so another builder cannot update HEAD under an active make.
@@ -247,11 +255,12 @@ if not (fixture_path.is_file() and fixture_path.stat().st_size == len(fixture)
 segments = [
     (1, 0x300000000, paths["models"] / "qwen3-0.6b/hf/tokenizer.json"),
     (2, 0x310000000, OUT / "fixture.bin"),
-    (3, 0x100000000, captured_payload),
     (4, bringup["parameters"]["plan_base"], boot_plan),
     (5, 0x600000000, offload_payload),
     (6, 0x380000000, model_dir / model_manifest["payload"]["file"]),
 ]
+if captured_payload:
+    segments.insert(2,(3, 0x100000000, captured_payload))
 if strata_program_payload:
     segments.append((7, 0, strata_program_payload))
 if strata_data_payload:
@@ -420,7 +429,7 @@ receipt.write_text(
             strata_graphs=strata_graph_report,
             bringup_component=boot_report.get("named_program"),
             captured=captured,
-            gpu_paths=["captured", "native"],
+            gpu_paths=["native"] if native_boot_selected else ["captured", "native"],
             native_gpu=True,
             source_native=False,
             gpu_relocation=True,
