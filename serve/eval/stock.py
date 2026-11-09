@@ -23,7 +23,7 @@ def initial_script(text):
         if "perflocal" not in line and not line.startswith("mkdir -p /sysroot/workspaces/")) + "\n"
 
 
-def prepare(job, *, disk_mount=None, switch_root=False, data_mounts=()):
+def prepare(job, *, disk_mount=None, switch_root=False, data_mounts=(), read_roots=()):
     root = job / "init-root"
     shutil.copytree(INIT, root, symlinks=True, copy_function=os.link)
     for name in ["failover", "net_failover", "virtio_net"]:
@@ -32,6 +32,31 @@ def prepare(job, *, disk_mount=None, switch_root=False, data_mounts=()):
             lzma.decompress(next(MODULES.rglob(name + ".ko.xz")).read_bytes())
         )
     script = initial_script((root / "init").read_text())
+    from serve.eval.guest import local_timing_copy
+    import json
+    source=Path(__file__).resolve().parents[2]
+    originals=[paths["stock_root"],source,*map(Path,read_roots)]
+    copies=[dict(source=str(p.resolve()),local=str(local_timing_copy(p))) for p in dict.fromkeys(originals)]
+    workspace=paths["local_timing"]/"inputs"/paths["workspace"].relative_to("/")
+    workspace.mkdir(parents=True,exist_ok=True)
+    for name in ["workspaces","run","var/tmp"]:
+        (local_timing_copy(paths["stock_root"])/name).mkdir(parents=True,exist_ok=True)
+    # A writable job share carries control/results. Keep frozen source on
+    # NVMe even when that job mount shadows its subtree in the input mirror.
+    commands=[]
+    if source.is_relative_to(job):
+        commands+=["mkdir -p /sysroot/run/modelos-source",
+                   "mount --bind /sysroot"+str(source)+" /sysroot/run/modelos-source || poweroff -f"]
+    commands+=["mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose job /sysroot"+str(job)+" || poweroff -f"]
+    if source.is_relative_to(job):
+        commands+=["mount --bind /sysroot/run/modelos-source /sysroot"+str(source)+" || poweroff -f"]
+    commands+=["mkdir -p /sysroot"+str(paths["local_timing"]),
+               "mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose,ro localtiming /sysroot"+str(paths["local_timing"])+" || poweroff -f"]
+    script=script.replace("echo PERF_DRIVER_READY","\n".join(commands)+"\necho PERF_DRIVER_READY")
+    # The mount point is an empty directory in the local namespace; the
+    # actual writable job files are exported independently below it.
+    (workspace/job.relative_to(paths["workspace"])).mkdir(parents=True,exist_ok=True)
+    (job/"local-read-inputs.json").write_text(json.dumps(copies,indent=2)+"\n")
     mounts=([("vda",disk_mount)] if disk_mount else [])+[(disk["device"],disk["mount"]) for disk in data_mounts]
     if mounts:
         modules=("virtio_blk","mbcache","jbd2","crc16","crc32c_generic","ext4")
@@ -82,6 +107,7 @@ def prepare(job, *, disk_mount=None, switch_root=False, data_mounts=()):
 
 def payload(job):
     """The existing accepted stock boot payload; guest.py supplies all setup."""
+    from serve.eval.guest import local_timing_copy
     return [
         "qemu-system-x86_64",
         "-kernel",
@@ -91,7 +117,11 @@ def payload(job):
         "-append",
         "console=ttyS0 panic=-1 efi=noruntime",
         "-virtfs",
-        f"local,path={paths['stock_root']},mount_tag=perfroot,security_model=none,readonly=on",
+        f"local,path={local_timing_copy(paths['stock_root'])},mount_tag=perfroot,security_model=none,readonly=on",
         "-virtfs",
-        "local,path=/workspaces,mount_tag=workspace,security_model=none",
+        f"local,path={paths['local_timing']/'inputs'/paths['workspace'].relative_to('/')},mount_tag=workspace,security_model=none",
+        "-virtfs",
+        f"local,path={job},mount_tag=job,security_model=none",
+        "-virtfs",
+        f"local,path={paths['local_timing']},mount_tag=localtiming,security_model=none,readonly=on",
     ]

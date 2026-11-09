@@ -66,8 +66,11 @@ def execute(job, inputs):
         if mount:mount.mkdir(parents=True,exist_ok=True)
         data_mounts=config.get("data_disks",[])
         for disk in data_mounts:Path(disk["mount"]).mkdir(parents=True,exist_ok=True)
-        prepare(job,disk_mount=mount,data_mounts=data_mounts,switch_root=any(model.get("checkpoint") for model in mode.get("models",[])))
-        save(job / "perf-prepared.json", dict(payload=payload(job)))
+        prepare(job,disk_mount=mount,data_mounts=data_mounts,
+            read_roots=config.get("read_roots",[]),
+            switch_root=any(model.get("checkpoint") for model in mode.get("models",[])))
+        save(job / "perf-prepared.json", dict(payload=payload(job),
+            local_read_inputs=json.loads((job/"local-read-inputs.json").read_text())))
     command = [
         "flock",
         "--no-fork",

@@ -31,25 +31,60 @@ DEFAULT_DISK = paths["default_disk"]
 
 
 def local_timing_copy(source):
-    """Timed reads come from the local NVMe for every system (plan, frozen setup).
+    """One local-NVMe mirror for timed files and baseline filesystem trees.
 
-    /workspaces is a network volume. One copy per source path, refreshed when
-    the source changes, so the space used stays bounded.
+    Preserve guest paths beneath inputs/workspaces. Existing flat file copies
+    remain valid and are hard-linked into this namespace without another copy.
+    Directory refresh uses size/mtime, never content digests.
     """
     source = Path(source).resolve()
     if not source.is_relative_to(paths["workspace"]):
         return source
-    target = paths["local_timing"] / "inputs" / "__".join(source.parts[1:])
-    state = source.stat()
-    if target.exists():
-        held = target.stat()
-        if held.st_size == state.st_size and held.st_mtime_ns == state.st_mtime_ns:
-            return target
-    target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_name(f"{target.name}.{os.getpid()}")
-    subprocess.run(["cp", "--sparse=always", "--", str(source), str(temporary)], check=True)
-    os.utime(temporary, ns=(state.st_atime_ns, state.st_mtime_ns))
-    os.replace(temporary, target)
+    base=paths["local_timing"]/"inputs"
+    target=base/source.relative_to("/")
+    base.mkdir(parents=True,exist_ok=True)
+    with (paths["local_timing"]/".copy.lock").open("a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        state=source.stat()
+        if source.is_file():
+            if target.exists():
+                held=target.stat()
+                if (held.st_size,held.st_mtime_ns)==(state.st_size,state.st_mtime_ns):
+                    return target
+            legacy=base/"__".join(source.parts[1:])
+            if not target.exists() and legacy.is_file():
+                held=legacy.stat()
+                if (held.st_size,held.st_mtime_ns)==(state.st_size,state.st_mtime_ns):
+                    target.parent.mkdir(parents=True,exist_ok=True)
+                    os.link(legacy,target)
+                    return target
+            required=state.st_blocks*512
+        else:
+            required=0
+            for directory,_,names in os.walk(source):
+                for name in names:
+                    entry=Path(directory)/name
+                    if entry.is_symlink():continue
+                    current=entry.stat()
+                    destination=target/entry.relative_to(source)
+                    held=destination.stat() if destination.is_file() else None
+                    if held is None or (current.st_size,current.st_mtime_ns)!=(held.st_size,held.st_mtime_ns):
+                        required+=current.st_blocks*512
+        capacity=shutil.disk_usage(paths["local_timing"])
+        if capacity.free-required<capacity.total*.15:
+            raise SetupError("Local timing copy would fill g485 root above85%: "+str(source))
+        target.parent.mkdir(parents=True,exist_ok=True)
+        if source.is_dir():
+            target.mkdir(exist_ok=True)
+            subprocess.run(["rsync","-aHS","--delete","--",str(source)+"/",str(target)+"/"],check=True)
+        else:
+            temporary=target.with_name(f"{target.name}.{os.getpid()}")
+            try:
+                subprocess.run(["cp","--sparse=always","--",str(source),str(temporary)],check=True)
+                os.utime(temporary,ns=(state.st_atime_ns,state.st_mtime_ns))
+                os.replace(temporary,target)
+            finally:
+                temporary.unlink(missing_ok=True)
     return target
 
 
@@ -63,8 +98,8 @@ class SetupError(RuntimeError):
 
 def require_disk_headroom():
     disk = shutil.disk_usage("/")
-    if disk.free < disk.total * 0.20:
-        raise SetupError("GPU jobs require at least 20% free on g485's root disk")
+    if disk.free < disk.total * 0.15:
+        raise SetupError("GPU jobs require g485 root below85% used")
 
 
 def vendor():

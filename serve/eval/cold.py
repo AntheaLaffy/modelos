@@ -87,13 +87,21 @@ def sample_files(config, payload, disk):
     """Evict the actual boot files and timing disk before QEMU starts."""
     from pathlib import Path
 
+    from serve.eval.guest import local_timing_copy
     files = [Path(disk)] if disk else []
     files.extend(Path(volume["path"]) for volume in config.get("data_disks",[]))
     for index, argument in enumerate(payload[:-1]):
         if argument in ("-kernel", "-initrd"):
             files.append(Path(payload[index+1]))
     files.extend(Path(path) for path in config["cold_sample"].get("files", []))
-    return [evict(path) for path in dict.fromkeys(files)]
+    files=[local_timing_copy(path) for path in files]
+    files.extend(Path(row["local"]) for row in config.get("local_read_inputs",[]))
+    result=[]
+    for path in dict.fromkeys(files):
+        entries=path.rglob("*") if path.is_dir() else [path]
+        for entry in entries:
+            if entry.is_file() and not entry.is_symlink():result.append(evict(entry))
+    return result
 
 
 def phases(log):
