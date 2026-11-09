@@ -228,7 +228,12 @@ int mos_engine_instance_load(struct engine_instance *c) {
         rc=source_load(&c->model,&source_default_image);return rc?rc:source_training_probe(&c->model);}
     return role_fixture_inputs && role_fixture_outputs ? 0 : -ENODEV;
 }
-int mos_engine_prefix_start(void) { return 0; }
+int mos_engine_prefix_start(void) {
+    if(!role_has_gpu)return 0;
+    /* The existing framework owns the exact scoped key and one cache slot;
+     * the provider charges only that slot's actual index metadata. */
+    return mos_prefix_layout(1,1024,MOS_NATIVE_MAX_SEQUENCE-1,1024*sizeof(u32),0);
+}
 int mos_engine_instance_profile(struct engine_instance *c,u32 op, u64 *out) {
     if(!c)return -ENODEV;
     if(c->image_key==2) {
@@ -292,10 +297,23 @@ int mos_engine_instance_release(struct engine_instance *c,const struct mos_work 
     c->fixture_slots[w->handle.slot] = false;
     return 0;
 }
+static int engine_prefix(struct engine_instance *c,u32 op,const struct mos_work *w) {
+    if(!w || w->handle.slot>=MOS_REQUEST_CAPACITY)return -EINVAL;
+    if(c->captured_pending || c->model.step_queued)return -EBUSY;
+    u32 owner=w->handle.slot,row=c->captured_rows[owner];
+    if(op==2 && row) {
+        /* The native block cache shares immutable cells. A captured input
+         * row must not later write the restored prefix as a whole prefill. */
+        struct mos_work captured=*w;captured.handle.slot=row-1;
+        int rc=mos_gpu_release(&captured);if(rc)return rc;
+        c->captured_rows[owner]=0;
+    }
+    return source_prefix(&c->model,op,w);
+}
 int mos_engine_instance_prefix(struct engine_instance *c,u32 op, const struct mos_work *w) {
     if(!c)return -ENODEV;
     if(c->image_key==2)return op==1?1:-EOPNOTSUPP;
-    if(role_has_gpu)return op==1?1:-EOPNOTSUPP;
+    if(role_has_gpu)return engine_prefix(c,op,w);
     return op == 1 ? 1 : 0;
 }
 int mos_engine_instance_prefill_quantum(struct engine_instance *c,u32 requested, u32 count, const struct mos_work *w) {

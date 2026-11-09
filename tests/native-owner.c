@@ -993,27 +993,30 @@ static void prefix_block_lifetimes(void) {
     printf("PREFIX_BLOCK_HOST_PASS immutable_alias=1 private_partial_tail=1 replacement_keeps_readers=1 no_gpu_math=1\n");
 }
 static void prefix_aligned_blocks(void) {
-    struct source_instance *model=calloc(1,sizeof(*model));assert(model);
+    struct engine_instance *engine=calloc(1,sizeof(*engine));assert(engine);
+    struct source_instance *model=&engine->model;
     model->live=true;source_kv_pool_init(model);
     struct mos_work cache={.handle={.slot=SOURCE_REQUESTS-1},.request=~0U,.count=1024};
-    assert(!source_prefix(model,0,&cache));
+    assert(!engine_prefix(engine,0,&cache));
     u32 prompt[1152]={0};
     struct mos_work a={.handle={.slot=0},.request=11,.count=1152};
     struct mos_work b={.handle={.slot=1},.request=12,.count=1152,.position=1024};
     assert(!source_reserve_budget(model,&a,prompt,1));model->positions[0]=1152;
-    assert(!source_prefix(model,1,&a));
+    assert(!engine_prefix(engine,1,&a));
     assert(!source_reserve_budget(model,&b,prompt,1));unsigned before=posts;
-    assert(!source_prefix(model,2,&b) && posts==before && model->positions[1]==1024);
+    engine->captured_rows[1]=4;unsigned released=captured_releases;
+    assert(!engine_prefix(engine,2,&b) && posts==before && model->positions[1]==1024);
+    assert(!engine->captured_rows[1] && captured_releases==released+1);
     for(u32 p=0;p<1024;p++)assert(model->slot[0][p]==model->slot[1][p]);
     for(u32 p=1024;p<1152;p++)assert(model->slot[0][p]!=model->slot[1][p]);
     assert(model->reserved_slots==1152+128); /* One shared immutable1024-token prefix. */
     assert(!source_release(model,&a) && model->reserved_slots==1152);
     assert(!source_release(model,&b) && model->reserved_slots==1024);
     model->retained=true;
-    assert(!source_prefix(model,3,&cache) && !model->reserved_slots);
+    assert(!engine_prefix(engine,3,&cache) && !model->reserved_slots);
     for(u32 p=0;p<SOURCE_REQUESTS;p++)assert(!model->request_data[p].allocated);
     printf("PREFIX1024_HOST_PASS shared_tokens=1024 private_suffix=128 copies=0 no_gpu_math=1\n");
-    free(model);
+    free(engine);
 }
 static void fragmented_request_blocks(void) {
     struct source_instance *model=calloc(1,sizeof(*model));assert(model);
