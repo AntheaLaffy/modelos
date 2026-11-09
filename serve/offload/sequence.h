@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #ifndef MODELOS_OFFLOAD_SEQUENCE_H
 #define MODELOS_OFFLOAD_SEQUENCE_H
-#include "../core/core.h"
+#include "../core/strata-cpu.h"
 /* Strata generate.cpp prompt/greedy-window algorithm, expressed as spans for
  * the one Step engine. No owner loop, device queue or model-sized allocation.
  * Image geometry supplies capacities; Requests pin all span storage. */
