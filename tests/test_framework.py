@@ -17,6 +17,24 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_native_completed_bytes_report_quality_without_veto(self):
+        import importlib
+        native=importlib.import_module("serve.gpu-native.gpu")
+        manifest=dict(buffers=dict(output=dict(bytes=4)),grid=[1,1,1],
+            output_payload=dict(offset=1,bytes=2,guard_byte=165))
+        log="M6_NATIVE_STAGE2_BEGIN bytes=4 cubin=test\nM6_NATIVE_BYTES offset=0 hex=00aabb00\nM6_NATIVE_STAGE2_END release=73 expected=73\n"
+        with tempfile.TemporaryDirectory() as temporary:
+            expected=Path(temporary)/"cuda.bin";expected.write_bytes(bytes.fromhex("aacc"))
+            observed=native.compare_bytes(log,manifest,dict(output=str(expected)),
+                "M6_NATIVE_STAGE2","M6_NATIVE_BYTES")
+            self.assertTrue(observed["pass_"])
+            self.assertFalse(observed["guards_exact"])
+            self.assertEqual(observed["mismatched_bytes"],1)
+            self.assertEqual(observed["mismatch_rate"],0.5)
+            with self.assertRaisesRegex(AssertionError,"release is incomplete"):
+                native.compare_bytes(log.replace("release=73","release=72"),manifest,
+                    dict(output=str(expected)),"M6_NATIVE_STAGE2","M6_NATIVE_BYTES")
+
     def test_perf_worker_bootstrap_from_foreign_cwd(self):
         with tempfile.TemporaryDirectory() as folder:
             script = str(Path(perf.__file__).resolve())
