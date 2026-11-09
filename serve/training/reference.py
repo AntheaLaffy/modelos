@@ -327,5 +327,10 @@ def run(config, output):
     return result
 
 
+def main(argv=None):
+    config_path, output = sys.argv[1:] if argv is None else argv
+    return run(json.loads(Path(config_path).read_text()), output)
+
+
 if __name__ == "__main__":
-    run(dict(manifest=sys.argv[1]), sys.argv[2])
+    main()

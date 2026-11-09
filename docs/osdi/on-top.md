@@ -381,3 +381,20 @@ Qwen3-8B weight-object packing completes at
 payload bytes, streamed from the five official shards. The independent output
 head is stored as its own Tensor. CPU tests cover cross-shard concatenation and
 retained0.6B compatibility; this is not an8B GPU Program or serving result.
+
+Native training timing job
+`/workspaces/modelos/jobs/uefi-train-step-native-gpu-r1/` completes five fresh
+VM transitions from the same retained state. Step nanoseconds are
+[343970233,195358128,195782828,195504639,195908961], median195782828.
+Each includes forward, loss, full backward and AdamW through the native compute
+fence; binding, reservation, initialization and diagnostic readback are outside.
+The graph also includes component-validation derivative Programs. All five
+336-Tensor optimizer receipts and full-backbone receipts match retained
+compiled CUDA; the previously observed eager-PyTorch differences remain.
+
+The companion PyTorch job
+`/workspaces/modelos/jobs/uefi-train-step-torch-gpu-r1/` produces no timing
+samples: its guest command discarded the performance configuration and ran the
+old eight-step reference recipe. It remains a failed timing attempt despite
+exit0. The worker now receives the complete frozen configuration, including
+the retained state and requested trial count. There is no timing ratio yet.

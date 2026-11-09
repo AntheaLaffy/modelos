@@ -20136,6 +20136,103 @@
       ],
       "counter_boundary": "Replay did not collect component counters; aggregate HTTP quantiles cannot establish owner/compose/submit/device partition.",
       "next_change": "Masked tiled linear dispatch previously selected only exact128rows; prefix cache reserves one scheduler slot, so127row decode used generic WMMA. Extend the existing128row envelope to66..128 while keeping actual row/stride parameters; preexisting65recipe stays. Before/after same127row case pending, no gain claimed yet."
+    },
+    {
+      "id": "uefi-native-training-step-time-r1",
+      "table": "q2-gpu-time",
+      "date": "2026-11-09T14:49:34.274593+00:00",
+      "commit": "91b6aef8",
+      "status": "diagnostic",
+      "boundary": "One restored-state forward/loss/backward/AdamW transition per fresh VM; CPU submit through native compute fence; binding, reservation, initialization and diagnostic readback excluded; includes component-validation derivative programs in addition to full backbone; not a continuous training curve",
+      "configuration": {
+        "model": "Qwen3-0.6B",
+        "batch": 1,
+        "sequence": 64,
+        "lora_rank": 8,
+        "samples": 5
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/uefi-train-step-native-gpu-r1"
+        }
+      ],
+      "values": {
+        "samples": [
+          {
+            "sample": 0,
+            "elapsed_ns": 343970233,
+            "input_rows": 64,
+            "boundary": "CPU submit through completed native forward/backward/optimizer fence; excludes binding, reservation, initialization and diagnostic readback",
+            "native_loss": 1.8928223160022013,
+            "reference_loss": 1.9229024648666382,
+            "optimizer_tensors": 336,
+            "optimizer_completed": true,
+            "optimizer_native_cuda_exact": true,
+            "backbone_completed": true,
+            "backbone_native_cuda_exact": true
+          },
+          {
+            "sample": 1,
+            "elapsed_ns": 195358128,
+            "input_rows": 64,
+            "boundary": "CPU submit through completed native forward/backward/optimizer fence; excludes binding, reservation, initialization and diagnostic readback",
+            "native_loss": 1.8928223160022013,
+            "reference_loss": 1.9229024648666382,
+            "optimizer_tensors": 336,
+            "optimizer_completed": true,
+            "optimizer_native_cuda_exact": true,
+            "backbone_completed": true,
+            "backbone_native_cuda_exact": true
+          },
+          {
+            "sample": 2,
+            "elapsed_ns": 195782828,
+            "input_rows": 64,
+            "boundary": "CPU submit through completed native forward/backward/optimizer fence; excludes binding, reservation, initialization and diagnostic readback",
+            "native_loss": 1.8928223160022013,
+            "reference_loss": 1.9229024648666382,
+            "optimizer_tensors": 336,
+            "optimizer_completed": true,
+            "optimizer_native_cuda_exact": true,
+            "backbone_completed": true,
+            "backbone_native_cuda_exact": true
+          },
+          {
+            "sample": 3,
+            "elapsed_ns": 195504639,
+            "input_rows": 64,
+            "boundary": "CPU submit through completed native forward/backward/optimizer fence; excludes binding, reservation, initialization and diagnostic readback",
+            "native_loss": 1.8928223160022013,
+            "reference_loss": 1.9229024648666382,
+            "optimizer_tensors": 336,
+            "optimizer_completed": true,
+            "optimizer_native_cuda_exact": true,
+            "backbone_completed": true,
+            "backbone_native_cuda_exact": true
+          },
+          {
+            "sample": 4,
+            "elapsed_ns": 195908961,
+            "input_rows": 64,
+            "boundary": "CPU submit through completed native forward/backward/optimizer fence; excludes binding, reservation, initialization and diagnostic readback",
+            "native_loss": 1.8928223160022013,
+            "reference_loss": 1.9229024648666382,
+            "optimizer_tensors": 336,
+            "optimizer_completed": true,
+            "optimizer_native_cuda_exact": true,
+            "backbone_completed": true,
+            "backbone_native_cuda_exact": true
+          }
+        ],
+        "median_step_ns": 195782828,
+        "torch_attempt": {
+          "location": "/workspaces/modelos/jobs/uefi-train-step-torch-gpu-r1",
+          "completed_recipe_steps": 8,
+          "step_times_ns": [],
+          "performance_state": null,
+          "error": "Guest command discarded performance configuration and ran the old reference recipe; no timing comparison is available from that job"
+        }
+      }
     }
   ],
   "notes": [

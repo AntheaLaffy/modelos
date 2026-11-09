@@ -516,6 +516,19 @@ finally:os.close(fd)
             self.assertTrue(os.path.samefile(frozen['snapshot'],snapshot))
             self.assertTrue(os.path.samefile(frozen['native_layout'],source/'state.json'))
 
+    def test_training_worker_cli_preserves_performance_state_and_sample_count(self):
+        from serve.training import reference
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);config=root/'worker.json'
+            settings=dict(manifest='frozen/reference.json',
+                          performance=dict(samples=5,state='frozen/state.safetensors'))
+            config.write_text(json.dumps(settings))
+            with patch.object(reference,'run',return_value='completed') as execute:
+                self.assertEqual(reference.main([str(config),str(root/'output')]),'completed')
+            execute.assert_called_once_with(settings,str(root/'output'))
+
     def test_training_inputs_freeze_and_report_label_alignment(self):
         from serve.training import reference
 

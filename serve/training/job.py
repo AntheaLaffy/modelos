@@ -68,11 +68,9 @@ def execute(job, config):
                    TMPDIR=str(cache / "tmp"), PYTHONDONTWRITEBYTECODE="1",
                    CUBLAS_WORKSPACE_CONFIG=":4096:8", TOKENIZERS_PARALLELISM="false")
         worker = "head_backward.py" if head_backward else "loss_backward.py" if loss_backward else "lora_pointwise.py" if lora else "optimizer.py" if optimizer else "reference.py"
-        argument = config["manifest"]
-        if optimizer or lora or loss_backward or head_backward:
-            manifest = root / "component-input.json"
-            manifest.write_text(json.dumps(config, indent=2) + "\n")
-            argument = str(manifest)
+        manifest = root / "component-input.json"
+        manifest.write_text(json.dumps(config, indent=2) + "\n")
+        argument = str(manifest)
         argv = [str(paths["venvs"] / "perf-sglang/bin/python"),
                 str(Path(__file__).with_name(worker)), argument,
                 str(root / "data")]
