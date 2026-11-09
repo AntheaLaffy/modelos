@@ -23,8 +23,11 @@ last dependent CPU/GPU reader fences.
 
 Expert swaps use one transaction for promotion and demotion. Native Tensor/KV
 relocation uses the same transaction around its existing copy and MMU Ops.
-This is common ownership/publication, not yet a multi-copy pushbuffer backend:
-the current adapters still serialize their device copies.
+Expert exchange downloads the victim then uploads the new member in one
+ordered CE pushbuffer with a single final SYS release. Its CPU commit and
+both publications follow that fence. Native Tensor/KV mapping relocation still
+submits objects separately; copy/compute overlap and larger multi-member
+batches remain to be integrated.
 
 `policy.h` defines owner-side `fill`, `observe`, `plan`, `route`, and `batch`
 hooks. Policies borrow counters between Steps and never run inside Select.
@@ -35,7 +38,7 @@ decayed-frequency observation, prefetch, measured-cost routing and request
 batching have not yet moved into implementations here.
 
 Remaining integration includes Image serialization of group extents, a mapped
-full residency table for device programs, a batched copy backend, boot-measured
+full residency table for device programs, larger batched copy backends, boot-measured
 tier costs, changing policy at a drain, and Select trace/replay. The current
 providers continue using ObjectMemory's actual physical admission. No guessed
 bandwidth or latency is used to make a routing decision.

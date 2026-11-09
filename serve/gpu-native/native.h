@@ -13,6 +13,10 @@ int mos_native_argmax_parameters(const struct mos_native_argmax *, u8 parameters
  * channel lease through actual GPU release; aliases must not overlap. */
 struct mos_native_dma { u64 source, destination, release; u32 bytes, value; };
 int mos_native_dma_pushbuffer(const struct mos_native_dma *, u32 *words17);
+/* Ordered batch, one final SYS release from the last descriptor. capacity is
+ * in words. No intermediate descriptor completion is published. */
+int mos_native_dma_batch_pushbuffer(const struct mos_native_dma *,size_t count,
+ u32 *,size_t capacity,size_t *written);
 struct mos_native_symbol { const u8 *name; size_t name_bytes; u64 address; };
 struct mos_native_windows { u64 shared, local; };
 struct mos_native_bank { u64 address; u32 bytes; };

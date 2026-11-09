@@ -94,3 +94,41 @@ fn bad_intervals_never_publish_commands() {
     .build()
     .is_ok());
 }
+
+#[test]
+fn exchange_batch_has_ordered_transfers_and_only_the_final_release() {
+    use modelos_gpu_native::dma::batch;
+    use modelos_gpu_native::ffi::mos_native_dma_batch_pushbuffer;
+    let copies = [
+        DmaCopy { source: 0x80000, destination: 0x40000, release: 0x60000, bytes: 4096, value: 2 },
+        DmaCopy { source: 0x20000, destination: 0x80000, release: 0x60000, bytes: 4096, value: 1 },
+    ];
+    let mut words = [0xa5a5a5a5; 64];
+    let count = batch(&copies, &mut words).unwrap();
+    assert_eq!(count, 28);
+    assert_eq!(&words[..11], &copies[0].build().unwrap()[..11]);
+    assert_eq!(&words[11..22], &copies[1].build().unwrap()[..11]);
+    assert_eq!(&words[22..count], &copies[1].build().unwrap()[11..]);
+    assert!(words[count..].iter().all(|&v| v == 0xa5a5a5a5));
+    let mut actual = [0; 64]; let mut written = 0;
+    unsafe { assert_eq!(mos_native_dma_batch_pushbuffer(copies.as_ptr(), copies.len(), actual.as_mut_ptr(), actual.len(), &mut written), 0); }
+    assert_eq!(written,count);assert_eq!(&actual[..count],&words[..count]);
+}
+
+#[test]
+fn batch_validates_every_transfer_against_the_tail_before_writing() {
+    use modelos_gpu_native::dma::batch;
+    let mut copies = [
+        DmaCopy { source: 0x80000, destination: 0x40000, release: 0x60000, bytes: 4096, value: 2 },
+        DmaCopy { source: 0x20000, destination: 0x80000, release: 0x60000, bytes: 4096, value: 1 },
+    ];
+    let mut words = [0xa5a5a5a5; 64];
+    assert!(batch(&copies, &mut words[..27]).is_err());
+    assert_eq!(words,[0xa5a5a5a5;64]);
+    copies[1].release = 0x40000;
+    assert!(batch(&copies,&mut words).is_err()); // actual final release aliases the first destination
+    assert_eq!(words,[0xa5a5a5a5;64]);
+    copies[1].release = 0x60000;copies[1].bytes = 0;
+    assert!(batch(&copies,&mut words).is_err());
+    assert_eq!(words,[0xa5a5a5a5;64]);
+}

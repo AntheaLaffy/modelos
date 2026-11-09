@@ -880,6 +880,27 @@ pub unsafe extern "C" fn mos_native_dma_pushbuffer(
 }
 
 /// # Safety
+/// copies contains count immutable descriptors. out contains capacity disjoint
+/// writable words; written is writable and disjoint from both. All mappings,
+/// descriptors and commands remain leased until the final GPU release.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_dma_batch_pushbuffer(
+    copies: *const crate::dma::DmaCopy, count: usize,
+    out: *mut u32, capacity: usize, written: *mut usize,
+) -> i32 {
+    status((|| {
+        if copies.is_null() || out.is_null() || written.is_null() {
+            return Err(Error::Invalid);
+        }
+        let copies = unsafe { slice::from_raw_parts(copies, count) };
+        let output = unsafe { slice::from_raw_parts_mut(out, capacity) };
+        let words = crate::dma::batch(copies, output)?;
+        unsafe { written.write(words) };
+        Ok(())
+    })())
+}
+
+/// # Safety
 /// windows is readable/aligned, push points to 14 disjoint writable words.
 /// Both 4-GiB windows are reserved and excluded from global object mappings.
 /// This prepares words only. Failure leaves push unchanged.

@@ -69,3 +69,30 @@ impl DmaCopy {
         ])
     }
 }
+
+/// Ordered transfers in one CE pushbuffer with one final SYS-flushing release.
+/// The final item's completion is the batch completion. Transfers may depend
+/// on earlier transfers (including a download before overwriting its source).
+/// The owner retains every source, destination and command through that fence.
+/// Validation completes before any output is written.
+pub fn batch(copies: &[DmaCopy], out: &mut [u32]) -> Result<usize> {
+    const TRANSFER: usize = 11;
+    const RELEASE: usize = 6;
+    let tail = copies.last().ok_or(Error::Invalid)?;
+    let words = copies.len().checked_mul(TRANSFER)
+        .and_then(|n| n.checked_add(RELEASE)).ok_or(Error::Bounds)?;
+    if words > out.len() { return Err(Error::Bounds); }
+    let completed = |copy: &DmaCopy| DmaCopy {
+        source: copy.source, destination: copy.destination, bytes: copy.bytes,
+        release: tail.release, value: tail.value,
+    };
+    // Protect the actual final release against every transfer, not merely
+    // against the last transfer. No intermediate release is emitted.
+    for copy in copies { completed(copy).build()?; }
+    for (i, copy) in copies.iter().enumerate() {
+        let packet = completed(copy).build()?;
+        out[i*TRANSFER..(i+1)*TRANSFER].copy_from_slice(&packet[..TRANSFER]);
+    }
+    out[copies.len()*TRANSFER..words].copy_from_slice(&tail.build()?[TRANSFER..]);
+    Ok(words)
+}

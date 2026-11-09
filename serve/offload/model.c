@@ -39,6 +39,7 @@ struct joint_owner {
  struct mos_expert_input warm_input;
  u64 expert_stride,placement_cpu_ticket,placement_dma_ticket;
  u32 expert_slots,placement_phase,placement_entry,placement_slot,placement_work;
+ size_t expert_batch_words;
  int placement_error;
  struct mos_move_op placement_move;struct mos_move_item placement_items[2];
  const struct mos_policy_hooks *policy;
@@ -120,18 +121,22 @@ static u64 expert_copy_stride(void) {return ALIGN(17*sizeof(u32),sizeof(u64));}
 
 static int expert_stage_start(struct joint_owner *o) {
  struct joint_object *stage=&o->expert_stage;
- stage->bytes=2*o->expert_stride+ALIGN((u64)o->expert_slots*2*expert_copy_stride(),4096);
+ stage->bytes=2*o->expert_stride+ALIGN((u64)o->expert_slots*3*expert_copy_stride(),4096);
  int rc=mos_role_ram_alloc(2,stage->bytes,4096,&stage->id);if(rc)return rc;
  stage->cpu=mos_owner_ram_address(stage->id,stage->bytes);
  if(!stage->cpu)return -EINVAL;
  rc=mos_role_gpu_va_acquire(stage->bytes,4096,&stage->lease,&stage->va);if(rc)return rc;
- for(u32 slot=0;slot<o->expert_slots;slot++)for(u32 direction=0;direction<2;direction++) {
+ for(u32 slot=0;slot<o->expert_slots;slot++) {
   u64 gpu=o->expert_pool.va+o->expert_offsets[slot];
   u64 bytes=ALIGN(o->layers[o->expert_layers[slot]].format->blob_bytes,4096);
-  struct mos_native_dma copy={direction?gpu:stage->va,direction?stage->va+o->expert_stride:gpu,
-   o->frame.va+o->frame.bytes-4096+256,bytes,direction+1};
-  u32 *commands=(void *)((u8 *)stage->cpu+2*o->expert_stride+((u64)slot*2+direction)*expert_copy_stride());
-  rc=mos_native_dma_pushbuffer(&copy,commands);if(rc)return rc;
+  u64 release=o->frame.va+o->frame.bytes-4096+256;
+  struct mos_native_dma copies[]={{gpu,stage->va+o->expert_stride,release,bytes,2},
+                                {stage->va,gpu,release,bytes,1}};
+  u32 *commands=(void *)((u8 *)stage->cpu+2*o->expert_stride+(u64)slot*3*expert_copy_stride());
+  rc=mos_native_dma_pushbuffer(copies+1,commands);if(rc)return rc;
+  commands=(void *)((u8 *)commands+expert_copy_stride());
+  rc=mos_native_dma_batch_pushbuffer(copies,ARRAY_SIZE(copies),commands,
+   2*expert_copy_stride()/sizeof(*commands),&o->expert_batch_words);if(rc)return rc;
  }
  return mos_role_gpu_map(stage->id,stage->va,&stage->map);
 }
@@ -158,7 +163,7 @@ static int expert_ram_start(struct joint_owner *o) {
  return mos_expert_set_backing(&o->instance.experts,o->expert_ram.id,o->expert_ram.cpu,o->expert_ram.bytes);
 }
 static u64 expert_copy_push(struct joint_owner *o,u32 slot,u32 direction) {
- return o->expert_stage.va+2*o->expert_stride+((u64)slot*2+direction)*expert_copy_stride();
+ return o->expert_stage.va+2*o->expert_stride+((u64)slot*3+direction)*expert_copy_stride();
 }
 static void expert_publish(struct joint_owner *o,u32 slot,u32 key) {
  struct mos_strata_residency *r=o->residency+key;
@@ -235,20 +240,22 @@ static int expert_placement_poll(struct joint_owner *o) {
   if(o->placement_phase==6){o->placement_phase=0;return 1;}
   if(o->placement_phase==9){o->placement_phase=10;return 0;}
   o->placement_phase=3;return 0;
- case 3:case 10: {
-  u32 download=o->placement_phase==3&&o->expert_keys[o->placement_slot];
-  u64 push=expert_copy_push(o,o->placement_slot,download);
+ case 3: {
+  u32 exchange=!!o->expert_keys[o->placement_slot];
+  u64 push=expert_copy_push(o,o->placement_slot,exchange);
   o->placement_dma_ticket=0;
-  rc=mos_native_post(&o->channel,push,17,(u32 *)(release+256),download+1,&o->placement_dma_ticket);
+  rc=mos_native_post(&o->channel,push,exchange?o->expert_batch_words:17,
+   (u32 *)(release+256),1,&o->placement_dma_ticket);
   if((rc==-EBUSY||rc==-EAGAIN)&&!o->placement_dma_ticket)return 0;
-  if(rc)return rc;o->placement_phase=download?7:4;return 0;
+  if(rc)return rc;o->placement_phase=4;return 0;
  }
- case 7:
-  rc=mos_native_poll(&o->channel,o->placement_dma_ticket);if(rc!=1)return rc;
-  o->placement_dma_ticket=0;o->placement_phase=8;return 0;
- case 4: {
+ case 4:
   rc=mos_native_poll(&o->channel,o->placement_dma_ticket);if(rc!=1)return rc;
   o->placement_dma_ticket=0;
+  /* Both CE transfers have fenced. The downloaded victim may now replace
+   * the promoted member's RAM view before the whole Move is published. */
+  o->placement_phase=o->expert_keys[o->placement_slot]?8:10;return 0;
+ case 10: {
   u32 slot=o->placement_slot,old=o->expert_keys[slot];
   
   struct mos_expert_entry *entry=o->entries+o->placement_entry;
