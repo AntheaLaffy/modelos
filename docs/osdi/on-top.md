@@ -262,3 +262,20 @@ the retained native Gradient example. Each completed Step keeps its own full
 CUDA/reference buffers and journal. This prepares coefficients for continuous
 native training; these example-input ABI exports are not an eight-step native
 curve. The native transition retry remains the immediate measurement.
+
+
+The native restored-state transition now completes in build99, source
+`/workspaces/modelos/jobs/uefi-native-adam-transition-gpu-r3/`.
+All336 persistent parameter/moment Tensors match the retained compiled CUDA
+update byte for byte; comparison failures0. All28-layer native Gradients also
+match compiled CUDA. The previously reported eager-gradient mismatch rate
+12.2268% remains an observation (no nonfinite values). Forward loss from fenced
+native logits is1.8928223160 against stock1.9229024649. The actual Step posts
+1863 kernels/2181 Ops; no timing comparison with PyTorch is yet available.
+The focused actual C-ABI/MMU test passes with owner initialization on a1MiB
+stack (`/workspaces/uefi/unit-owner-init-r1/result.json`).
+
+Operator quote187 cancels the eight-loss curve: the deliverable is one correct
+forward/backward/optimizer Step and its time against PyTorch at the same model
+and batch. The unexecuted recipe-wide optimizer export entry is removed.
+Cold startup, parked capacity and Qwen3-8B serving now precede training timing.
