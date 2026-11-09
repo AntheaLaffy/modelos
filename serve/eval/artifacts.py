@@ -63,19 +63,16 @@ def snapshot_tree(source, target, *, immutable=False, existing=False):
 
 
 def freeze_perf(config, storage, job, *, require_corpus=True):
-    """Require declared paths for all consumed inputs and rewrite them to owned copies.
+    """Freeze consumed paths; optional declarations select immutable references.
 
     Writable shares must be inside this job. Immutable guest trees are copied
     as trees, including symlink metadata; the host OS remains a frozen runtime
     prerequisite. Broad workspace shares cannot be frozen safely.
     """
     config = dict(config)
-    declared, immutable_inputs = set(), set()
+    immutable_inputs = set()
     for item in config.get("artifacts", []):
-        path = Path(item["path"])
-        if not path.is_absolute() or ".." in path.parts:
-            raise ValueError("Artifact paths must be absolute: " + str(path))
-        declared.add(str(path))
+        path = Path(item["path"]).resolve()
         if type(item.get("immutable", False)) is not bool:
             raise ValueError("immutable must be a producer boolean")
         if item.get("immutable"):
@@ -84,10 +81,8 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
     frozen = {}
 
     def copy(path, directory=False):
-        path = Path(path)
+        path = Path(path).resolve()
         key = str(path)
-        if not path.is_absolute() or ".." in path.parts or key not in declared:
-            raise ValueError("Missing artifact pin: " + key)
         if key in frozen:
             return frozen[key]
         if directory and (
@@ -169,8 +164,8 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
                     raise ValueError("External client-environment link is not frozen: " + str(link))
         target_env = Path(copy(environment, directory=True))
         interpreter = target_env / python.relative_to(environment)
-        if str(python) not in declared or not python.is_file():
-            raise ValueError("Missing declared Python interpreter")
+        if not python.is_file():
+            raise ValueError("Missing Python interpreter: " + str(python))
         if target_env != environment:
             interpreter.unlink()
             shutil.copy2(python, interpreter)

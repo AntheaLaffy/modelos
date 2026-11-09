@@ -298,3 +298,13 @@ The unoptimized C-ABI test also overflows its1MiB test-thread stack; it now uses
 the existing16MiB mock stack for debug constructors, while optimized tests keep
 the actual1MiB production boundary. The completed build99 native transition and
 optimized small-stack result remain unchanged; neither failure is a GPU fault.
+
+
+The input freezer no longer demands a second declaration of every path already
+named by the job. It snapshots consumed files/trees by default; optional
+producer declarations still select immutable references. The filesystem test
+mutates the original corpus, disk, kernel, replay and tokenizer afterwards and
+verifies that each frozen input retains its original bytes. The cold retry's
+explicit declarations remain valid; no completed cold case is repeated for
+this harness cleanup. Debug C-ABI retry now passes at
+`/workspaces/uefi/unit-owner-init-r1/debug-result-r2.json`.

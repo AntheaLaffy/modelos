@@ -3282,12 +3282,8 @@ except BlockingIOError:sys.exit(7)
                 python=str(python),
                 payload=["qemu", "-kernel", str(kernel)],
             )
-            with self.assertRaisesRegex(ValueError, "pin"):
-                artifacts.freeze_perf(dict(config, artifacts=[]), store, root / "job")
-            config["artifacts"] = [
-                dict(path=str(p)) for p in [corpus, disk, kernel, python, replay, tokenizer]
-            ]
-            config["artifacts"].append(dict(path=str(env)))
+            # Consumed paths are sufficient. Producer declarations only choose
+            # immutable sharing; unannotated inputs still get independent copies.
             frozen = artifacts.freeze_perf(config, store, root / "job")
             corpus.write_text("changed")
             disk.write_text("changed")
