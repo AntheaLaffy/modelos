@@ -122,7 +122,7 @@ def prepare(job, *, disk_mount=None, switch_root=False, data_mounts=(), read_roo
     )
 
 
-def payload(job):
+def payload(job, *, kernel_args=()):
     """The existing accepted stock boot payload; guest.py supplies all setup."""
     import json
     mirror=json.loads((job/"local-read-inputs.json").read_text())
@@ -134,7 +134,7 @@ def payload(job):
         "-initrd",
         str(job / "init.cpio.gz"),
         "-append",
-        "console=ttyS0 panic=-1 efi=noruntime",
+        " ".join(("console=ttyS0 panic=-1 efi=noruntime", *kernel_args)),
         "-virtfs",
         f"local,path={root_copy},mount_tag=perfroot,security_model=none,readonly=on",
         "-virtfs",

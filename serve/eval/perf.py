@@ -74,7 +74,7 @@ def execute(job, inputs):
         prepare(job,disk_mount=mount,data_mounts=data_mounts,
             read_roots=read_roots,
             switch_root=any(model.get("checkpoint") for model in mode.get("models",[])))
-        save(job / "perf-prepared.json", dict(payload=payload(job),
+        save(job / "perf-prepared.json", dict(payload=payload(job,kernel_args=config.get("kernel_args",())),
             local_read_inputs=json.loads((job/"local-read-inputs.json").read_text())["roots"]))
     command = [
         "flock",

@@ -108,6 +108,20 @@ class BuildReuseReview(unittest.TestCase):
             self.assertTrue(json.loads(stdout.getvalue())['build_reused'])
             self.assertEqual(receipt.stat().st_mtime_ns,before)
 
+    def test_stock_boot_payload_preserves_explicit_kernel_arguments(self):
+        from serve.eval import stock
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            (root/'local-read-inputs.json').write_text(json.dumps(dict(
+                roots=[dict(source=str(stock.paths['stock_root'].resolve()),local=str(root/'local-root'))],
+                workspace=str(root/'workspace'))))
+            default=stock.payload(root)
+            polling=stock.payload(root,kernel_args=['idle=poll'])
+            at=default.index('-append')+1
+            self.assertEqual(polling[:at],default[:at])
+            self.assertEqual(polling[at+1:],default[at+1:])
+            self.assertEqual(polling[at].split(),default[at].split()+['idle=poll'])
+
     def test_baseline_submission_does_not_read_a_modelos_build(self):
         from serve.eval import job
         from serve.eval.build import needs_modelos
