@@ -1462,3 +1462,5 @@ all raw measurements, including earlier failed attempts.
 - capacity128 r11: unit/build85/CPU pass; inherited VA collision resolved; forced captured B64 fails post -95 after B1, before new perf. Raw `/workspaces/modelos/jobs/perfaudit-capacity128-gpu-20261109-r11/done.json`. Scheduler handles now lease independent actual captured table rows; validation pending.
 
 - capacity128 r12: unit/build86/CPU/full GPU pass, including captured B64 after logical-row remapping. First B128 perf request fails text preparation -7 before samples (`perfaudit-capacity128-perf-20261109-r1`). Remove64-row text staging and native extend refusal; text capacity follows configured decoder storage.
+
+- capacity128 r13: unit/build87 pass; actual AOT128-row test returns-7 because encoder has one unused request slot, distinct from the128-slot decoder. Raw `/workspaces/perfaudit/capacity128-r13-text-aot.log`; prepare now uses wire extent, while decoder adoption owns actual slot admission. No guest/perf started.

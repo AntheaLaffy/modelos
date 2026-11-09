@@ -255,7 +255,7 @@ pub unsafe extern "C" fn mos_text_http_prepare(
             },
             _ => return -1,
         };
-        if texts.is_empty() || texts.len() > REQUESTS.lock().unwrap().len() {
+        if texts.is_empty() {
             return -7;
         }
         account(2, start);
@@ -289,7 +289,7 @@ pub unsafe extern "C" fn mos_text_http_prepare(
                     None => return -1,
                 }
             };
-        if rows.is_empty() || rows.len() > REQUESTS.lock().unwrap().len() {
+        if rows.is_empty() {
             return -7;
         }
         match rows

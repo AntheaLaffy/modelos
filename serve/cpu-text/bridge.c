@@ -67,7 +67,7 @@ static int init_context(struct text_context *c, const void *json, size_t bytes,
 }
 MODEL_API int mos_text_model_init(struct mos_text_model *model, size_t storage_bytes, const struct mos_text_model_memory *memory, const void *json, size_t bytes, size_t slots) {
     if (!model || storage_bytes < sizeof(*model) || (uintptr_t)model % 64 || model->started || !__atomic_load_n(&entropy, __ATOMIC_ACQUIRE) || bytes > UINT32_MAX ||
-        !slots || slots > 128)
+        !slots || slots > UINT32_MAX)
         return -1;
     /* Initialization is serialized by the caller, with no live text Op on
      * this model. Allocation binding is used only while instantiating;
