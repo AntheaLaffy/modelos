@@ -51,6 +51,11 @@ extern int mos_gpu_kv(u32,u64 *,u64 *);
 #else
 #define SOURCE_STORAGE_SLOTS SOURCE_KV_SLOTS
 #endif
+/* Allocation granularity, independent of the kernel's per-token index ABI.
+ * Cell zero remains the kernels' sentinel; complete blocks start at cell one. */
+#define SOURCE_KV_BLOCK_TOKENS 16U
+#define SOURCE_KV_BLOCKS ((SOURCE_STORAGE_SLOTS-1)/SOURCE_KV_BLOCK_TOKENS)
+struct source_kv_block {u32 refs,next;};
 #define SOURCE_ATTN_INDICES 4096U
 #define SOURCE_ATTN_SPLITS (SOURCE_ATTN_INDICES+SOURCE_REQUESTS*SOURCE_SEQUENCE*8U)
 #define SOURCE_ATTN_UNEVEN (SOURCE_ATTN_SPLITS+4096U)
@@ -185,7 +190,8 @@ struct source_instance {
     u32 *prompt[SOURCE_REQUESTS],*slot[SOURCE_REQUESTS];
     u32 credits[SOURCE_REQUESTS],reserved_slots;
     struct mos_work work[SOURCE_REQUESTS];u32 ends[SOURCE_REQUESTS];
-    bool used[SOURCE_STORAGE_SLOTS];
+    struct source_kv_block kv_blocks[SOURCE_KV_BLOCKS+1];
+    u32 free_block,free_blocks;
     /* Optional decode-only v6 counters (warm preparation retained). CPU emit is nested in compose;
      * device time includes kernel, semaphore and memory stalls, not pure math.
      * [1]post-observed [2]steps [3]metadata [4]compose [5]emit [6]post [7]poll
@@ -1021,6 +1027,7 @@ static int source_activation_error(const char *phase,unsigned line,int rc) {
     pr_err("MODEL_ACTIVATION_ERROR phase=%s line=%u status=%d\n",phase,line,rc);
     return rc;
 }
+static void source_kv_pool_init(struct source_instance *);
 static int source_load(struct source_instance *model,const struct source_image *input) {
     int training=source_lora_programs(input);if(training<0)return training;
     int loss=source_loss_programs(input);if(loss<0)return loss;
@@ -1151,11 +1158,20 @@ static int source_load(struct source_instance *model,const struct source_image *
     /* Programs and tensors now have their own backing. The temporary input
      * mapping and every upload have fenced; no CPU/ELF user remains. */
     rc=source_image_drop(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    model->used[0]=true;model->live=true;
+    source_kv_pool_init(model);model->live=true;
     pr_info("M5_NATIVE_IMAGE_BOUND bytes=%llu tensors=%u programs=%u device_cores=%u attention_maximum=%u\n",
         input->bytes,input->tensor_count,input->program_count,input->device_cores,input->attention_maximum);
     pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=%u layers=28 rm_linked=0 captured_graph=0\n",weight_bytes,role_count);
     return 0;
+}
+static u32 source_kv_charge(u32 tokens) {
+    return ((tokens+SOURCE_KV_BLOCK_TOKENS-1)/SOURCE_KV_BLOCK_TOKENS)*SOURCE_KV_BLOCK_TOKENS;
+}
+static void source_kv_pool_init(struct source_instance *model) {
+    u32 count=(source_kv_slots(model)-1)/SOURCE_KV_BLOCK_TOKENS;
+    for(u32 b=1;b<=count;b++)
+        model->kv_blocks[b]=(struct source_kv_block){.next=b<count?b+1:0};
+    model->free_block=count?1:0;model->free_blocks=count;
 }
 static int source_admit_check(struct source_instance *model,u32 count,const struct mos_submission *items) {
     if(!model->live || model->retained || model->placement_queued || !count || count>SOURCE_REQUESTS || !items)return -EINVAL;
@@ -1163,10 +1179,10 @@ static int source_admit_check(struct source_instance *model,u32 count,const stru
     for(unsigned i=0;i<count;i++) {
         if(!items[i].count || items[i].count>=SOURCE_SEQUENCE || !items[i].budget ||
            items[i].budget>MOS_NATIVE_MAX_OUTPUT || items[i].budget>SOURCE_SEQUENCE-items[i].count)return -EINVAL;
-        need+=(u64)items[i].count+items[i].budget-1;
+        need+=source_kv_charge(items[i].count+items[i].budget-1);
     }
-    if(need>source_kv_slots(model)-1)return -EMSGSIZE;
-    return need>source_kv_slots(model)-1-model->reserved_slots?-ENOSPC:0;
+    if(need>(u64)((source_kv_slots(model)-1)/SOURCE_KV_BLOCK_TOKENS)*SOURCE_KV_BLOCK_TOKENS)return -EMSGSIZE;
+    return need>(u64)model->free_blocks*SOURCE_KV_BLOCK_TOKENS?-ENOSPC:0;
 }
 /* CPU metadata follows a Request's admitted demand, not Request x context.
  * GPU inputs are copied into the existing fenced Step metadata object. */
@@ -1195,20 +1211,20 @@ static int source_reserve_budget(struct source_instance *model,const struct mos_
        budget>MOS_NATIVE_MAX_OUTPUT || budget>SOURCE_SEQUENCE-w->count)return -EINVAL;
     for(unsigned i=0;i<w->count;i++)if(prompt[i]>=MOS_NATIVE_VOCAB)return -EINVAL;
     u32 need=w->count+budget-1;
-    if(need>source_kv_slots(model)-1-model->reserved_slots)return -ENOSPC;
+    u32 charge=source_kv_charge(need);
+    if(charge/SOURCE_KV_BLOCK_TOKENS>model->free_blocks)return -ENOSPC;
     int rc=source_request_allocate(model,owner,w->count,need);if(rc)return rc;
-    /* Reserve actual physical cells once at admission. Both Program paths
-     * consume this same index list; a Request number is never a KV bank. */
-    u32 cursor=1;
-    for(u32 p=0;p<need;p++) {
-        while(cursor<source_kv_slots(model) && model->used[cursor])cursor++;
-        if(cursor==source_kv_slots(model)) {
-            for(u32 q=0;q<p;q++){model->used[model->slot[owner][q]]=false;model->slot[owner][q]=0;}
-            int drop=source_request_drop(model,owner);return drop?drop:-ENOSPC;
-        }
-        model->slot[owner][p]=cursor;model->used[cursor++]=true;
+    /* Pop whole physical blocks, then expand only the Request's actual
+     * token indices for both Program paths. No scan of other Requests and
+     * no requirement that a logical sequence occupy contiguous blocks. */
+    for(u32 p=0;p<need;p+=SOURCE_KV_BLOCK_TOKENS) {
+        u32 block=model->free_block;
+        model->free_block=model->kv_blocks[block].next;model->free_blocks--;
+        model->kv_blocks[block]=(struct source_kv_block){.refs=1};
+        u32 base=1+(block-1)*SOURCE_KV_BLOCK_TOKENS;
+        for(u32 j=0;j<min_t(u32,SOURCE_KV_BLOCK_TOKENS,need-p);j++)model->slot[owner][p+j]=base+j;
     }
-    model->credits[owner]=need;model->reserved_slots+=need;
+    model->credits[owner]=need;model->reserved_slots+=charge;
     memcpy(model->prompt[owner],prompt,w->count*4);model->owners[owner]=w->request;
     model->positions[owner]=0;return 0;
 }
@@ -1223,13 +1239,22 @@ static int source_release(struct source_instance *model,const struct mos_work *w
             if(model->work[i].handle.slot==owner)return -EBUSY;
     u32 need=model->credits[owner];
     if(need) {
-        if(need>model->reserved_slots || !model->slot[owner])return -EINVAL;
-        for(u32 i=0;i<need;i++) {
+        if(!model->slot[owner])return -EINVAL;
+        for(u32 i=0;i<need;i+=SOURCE_KV_BLOCK_TOKENS) {
             u32 slot=model->slot[owner][i];
-            if(!slot || slot>=source_kv_slots(model) || !model->used[slot])return -EINVAL;
+            if(!slot || slot>=source_kv_slots(model) || (slot-1)%SOURCE_KV_BLOCK_TOKENS ||
+               !model->kv_blocks[1+(slot-1)/SOURCE_KV_BLOCK_TOKENS].refs)return -EINVAL;
         }
-        for(u32 i=0;i<need;i++)model->used[model->slot[owner][i]]=false;
-        model->reserved_slots-=need;model->credits[owner]=0;
+        /* Reverse insertion keeps a released chain in logical block order.
+         * Fences above cover every write before the final reference drops. */
+        for(u32 blocks=source_kv_charge(need)/SOURCE_KV_BLOCK_TOKENS;blocks;blocks--) {
+            u32 block=1+(model->slot[owner][(blocks-1)*SOURCE_KV_BLOCK_TOKENS]-1)/SOURCE_KV_BLOCK_TOKENS;
+            if(!--model->kv_blocks[block].refs) {
+                model->kv_blocks[block].next=model->free_block;model->free_block=block;model->free_blocks++;
+                model->reserved_slots-=SOURCE_KV_BLOCK_TOKENS;
+            }
+        }
+        model->credits[owner]=0;
     }
     /* If RAM retirement fails, keep its object and owner so retry cannot
      * double-release the already fenced physical KV cells. */

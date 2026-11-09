@@ -1546,3 +1546,5 @@ all raw measurements, including earlier failed attempts.
 - Request-owned metadata: build91 and two focused owner/registry tests pass (native/shared provider variants);128short Requests use196096metadata bytes. Raw `/workspaces/perfaudit/request-metadata-r1-end.json`. Next logical-context change declares8192in Image descriptors while native physical pool147457cells/shared73729cells remain fixed resources; no end-to-end8192claim yet.
 
 - Logical8192/context-vs-physical-pool host validation: three focused methods pass, including2048and8064+128Request admission and fenced release in native/shared builds. Raw `/workspaces/perfaudit/unit-logical-kv-r1.log`; GPUlongcontextpending. Correct standalone KV extent accounting to read declared head_dim128, not hidden1024/heads16=64.
+
+- Logical context build92 and four focused host tests pass; raw /workspaces/perfaudit/logical-kv-r2-end.json. Block-pool step keeps147457native/73729shared physical cells, allocates16-token blocks and charges tail slack; GPU long-context/prefix execution remains pending.

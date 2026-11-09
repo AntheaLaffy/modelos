@@ -222,7 +222,7 @@ static void move_until_forward(void) {
 }
 static u64 initialize_test_instance(struct source_instance *model,u64 base) {
     struct mos_native_forward *f=&model->forward;
-    model->live=true;model->used[0]=true;
+    model->live=true;source_kv_pool_init(model);
     model->metadata.physical=(uintptr_t)calloc(1,65536);model->metadata.va=base;
     model->metadata.bytes=65536;model->metadata.mapped=true;
     model->frame_input=(struct source_object){.allocated=true,.mapped=true,
@@ -422,7 +422,7 @@ static void instance_states(void) {
     u32 pa[]={10,20,30},pb[]={40,50,60},out;
     assert(source_reserve_budget(a,&wa,pa,2)==0);
     assert(source_reserve_budget(b,&wb,pb,2)==0);
-    assert(a->reserved_slots==4 && b->reserved_slots==4);
+    assert(a->reserved_slots==source_kv_charge(4) && b->reserved_slots==source_kv_charge(4));
     assert(source_prefill_quantum(a,2,1,&wa)==2);
     assert(source_prefill_quantum(b,3,1,&wb)==3);
     completion=0;
@@ -431,7 +431,7 @@ static void instance_states(void) {
     assert(channel_model==a && a->quantum==2 && b->quantum==3);
     assert(source_poll(b,&out)==-EINVAL); /* Cannot consume the other ticket. */
     assert(source_release(a,&wa)==-EBUSY);
-    assert(source_release(b,&wb)==0 && a->reserved_slots==4 && !b->reserved_slots);
+    assert(source_release(b,&wb)==0 && a->reserved_slots==source_kv_charge(4) && !b->reserved_slots);
     assert(a->owners[0]==7 && !b->owners[0] && a->prompt[0][0]==10);
     *(u64 *)source_meta_cpu(a,a->forward.tokens)=101;
     assert(source_poll(a,&out)==0 && a->positions[0]==0);
@@ -447,7 +447,7 @@ static void instance_states(void) {
     assert(*(u64 *)source_meta_cpu(a,a->forward.ids)==30);
     assert(*(u64 *)source_meta_cpu(b,b->forward.ids)==40);
     completion=1;assert(source_poll(a,&out)==1 && out==101 && a->positions[0]==3);
-    assert(source_release(a,&wa)==0 && b->reserved_slots==4 && b->slot[0][0]);
+    assert(source_release(a,&wa)==0 && b->reserved_slots==source_kv_charge(4) && b->slot[0][0]);
     assert(source_release(b,&wb)==0 && !channel_held);
     free(role_va(a->scratch.physical));free(role_va(a->metadata.physical));free(role_va(a->frames.physical));free(role_va(a->frame_input.physical));free(a);
     free(role_va(b->scratch.physical));free(role_va(b->metadata.physical));free(role_va(b->frames.physical));free(role_va(b->frame_input.physical));free(b);
@@ -858,7 +858,7 @@ static void captured_request_rows(void) {
     free(c);
 }
 static void long_request_pool(void) {
-    struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;model->used[0]=true;
+    struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;source_kv_pool_init(model);
     u32 *prompt=calloc(SOURCE_SEQUENCE,sizeof(*prompt));assert(prompt);
     struct mos_work w={.handle={.slot=MOS_REQUEST_CAPACITY-1},.request=42};
     for(unsigned n=0;n<2;n++) {
@@ -868,7 +868,7 @@ static void long_request_pool(void) {
         assert(!source_admit_check(model,1,&item));
         assert(!source_reserve_budget(model,&w,prompt,MOS_NATIVE_MAX_OUTPUT));
         assert(model->credits[w.handle.slot]==need && model->request_data[w.handle.slot].bytes==(w.count+need)*sizeof(u32));
-        for(u32 i=0;i<need;i++)assert(model->slot[w.handle.slot][i] && model->used[model->slot[w.handle.slot][i]]);
+        for(u32 i=0;i<need;i++)assert(model->slot[w.handle.slot][i] && model->kv_blocks[1+(model->slot[w.handle.slot][i]-1)/SOURCE_KV_BLOCK_TOKENS].refs);
         model->step_queued=true;model->count=1;model->work[0]=w;
         assert(source_release(model,&w)==-EBUSY && model->request_data[w.handle.slot].allocated);
         model->step_queued=false;assert(!source_release(model,&w) && !model->reserved_slots);
@@ -880,7 +880,7 @@ static void long_request_pool(void) {
     free(prompt);free(model);
 }
 static void request_metadata_free_failure(void) {
-    struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;model->used[0]=true;
+    struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;source_kv_pool_init(model);
     u32 prompt[3]={10,20,30};
     struct mos_work a={.handle={.slot=0},.request=71,.count=3},b={.handle={.slot=1},.request=72,.count=3};
     assert(!source_reserve_budget(model,&a,prompt,2));u32 first=model->slot[0][0];
@@ -889,13 +889,32 @@ static void request_metadata_free_failure(void) {
     assert(model->owners[0]==71 && !model->credits[0] && !model->reserved_slots && model->request_data[0].allocated);
     assert(!source_reserve_budget(model,&b,prompt,2) && model->slot[1][0]==first);
     reject_registry_free=0;assert(!source_release(model,&a));
-    assert(model->used[first] && model->credits[1]==4 && model->reserved_slots==4);
+    assert(model->kv_blocks[1+(first-1)/SOURCE_KV_BLOCK_TOKENS].refs && model->credits[1]==4 && model->reserved_slots==source_kv_charge(4));
     assert(!source_release(model,&b) && !model->reserved_slots);
     assert(!model->request_data[0].allocated && !model->request_data[1].allocated);
     free(model);
 }
+static void fragmented_request_blocks(void) {
+    struct source_instance *model=calloc(1,sizeof(*model));assert(model);
+    model->live=true;source_kv_pool_init(model);u32 initial=model->free_blocks;
+    u32 prompt[49]={0};struct mos_work w[4];
+    for(u32 i=0;i<4;i++)w[i]=(struct mos_work){.handle={.slot=i},.request=100+i,.count=i==3?49:17};
+    for(u32 i=0;i<3;i++)assert(!source_reserve_budget(model,w+i,prompt,1));
+    assert(model->free_blocks==initial-6);
+    u32 gap=model->slot[1][0];assert(!source_release(model,w+1));
+    assert(!source_reserve_budget(model,w+3,prompt,1));
+    assert(model->slot[3][0]==gap);
+    assert(model->slot[3][32]!=model->slot[3][31]+1); /* Reuse the hole, then a distinct free run. */
+    bool *seen=calloc(source_kv_slots(model),1);assert(seen);
+    for(u32 i=0;i<4;i++)if(i!=1)
+        for(u32 p=0;p<model->credits[i];p++){u32 cell=model->slot[i][p];assert(!seen[cell]);seen[cell]=true;}
+    for(u32 i=0;i<4;i++)if(i!=1)assert(!source_release(model,w+i));
+    assert(model->free_blocks==initial && !model->reserved_slots);
+    printf("BLOCK_KV_HOST_PASS block_tokens=%u fragmented_admission=1 fenced_reuse=1 no_gpu_math=1\n",SOURCE_KV_BLOCK_TOKENS);
+    free(seen);free(model);
+}
 static void request_capacity_pool(void) {
-    struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;model->used[0]=true;
+    struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;source_kv_pool_init(model);
     u32 prompt[128]={0};struct mos_work work[MOS_REQUEST_CAPACITY];
     bool *seen=calloc(source_kv_slots(model),sizeof(*seen));assert(seen);
     for(u32 owner=0;owner<MOS_REQUEST_CAPACITY;owner++) {
@@ -905,7 +924,7 @@ static void request_capacity_pool(void) {
         assert(model->prompt[owner]==model->slot[owner]+255);
         for(u32 p=0;p<255;p++){u32 slot=model->slot[owner][p];assert(slot && slot<source_kv_slots(model) && !seen[slot]);seen[slot]=true;}
     }
-    assert(model->reserved_slots==MOS_REQUEST_CAPACITY*255);
+    assert(model->reserved_slots==MOS_REQUEST_CAPACITY*source_kv_charge(255));
     for(u32 owner=0;owner+1<MOS_REQUEST_CAPACITY;owner++)assert(source_release(model,work+owner)==0);
     assert(source_unload(model)==-EBUSY);
     assert(source_placement_post(model,0,1)==-EBUSY);
@@ -913,7 +932,8 @@ static void request_capacity_pool(void) {
     assert(!model->reserved_slots);
     for(u32 owner=0;owner<MOS_REQUEST_CAPACITY;owner++)
         assert(!model->request_data[owner].allocated && !model->prompt[owner] && !model->slot[owner]);
-    for(u32 slot=1;slot<source_kv_slots(model);slot++)assert(!model->used[slot]);
+    for(u32 block=1;block<ARRAY_SIZE(model->kv_blocks);block++)assert(!model->kv_blocks[block].refs);
+    assert(model->free_blocks==(source_kv_slots(model)-1)/SOURCE_KV_BLOCK_TOKENS);
     printf("REQUEST_METADATA_HOST_PASS requests=%u owned_live_bytes=%zu fixed_grid_bytes_at_context_limit=%zu release_fenced=1 no_gpu_math=1\n",MOS_REQUEST_CAPACITY,(size_t)MOS_REQUEST_CAPACITY*(128+255)*sizeof(u32),(size_t)MOS_REQUEST_CAPACITY*(1024+SOURCE_SEQUENCE)*sizeof(u32));
     assert(SOURCE_SCRATCH_BYTES>512ULL<<20);
     free(seen);free(model);
@@ -923,6 +943,7 @@ int main(void) {
     request_capacity_pool();
     long_request_pool();
     request_metadata_free_failure();
+    fragmented_request_blocks();
     captured_context_handback();
     /* A retained diagnostic skips forward on reload, but cannot leave the
      * fresh activation Tensor behind. Real mapped/MMU retirement is covered
@@ -1027,7 +1048,7 @@ int main(void) {
     posts=0;completion=0;copy_count=0;
     struct mos_work w={.handle={.slot=0},.request=1,.count=3};uint32_t prompt[]={10,20,30},out[1];
     assert(source_reserve(&source_model,&w,prompt)==0);assert(source_reserve(&source_model,&w,prompt)==-EINVAL);
-    assert(source_model.reserved_slots==130);
+    assert(source_model.reserved_slots==source_kv_charge(130));
     struct mos_submission batch[SOURCE_REQUESTS];
     for(unsigned i=0;i<SOURCE_REQUESTS;i++)batch[i]=(struct mos_submission){.count=512,.budget=1};
     assert(source_admit_check(&source_model,SOURCE_REQUESTS,batch)==0);
@@ -1041,7 +1062,7 @@ int main(void) {
     for(unsigned i=0;i<SOURCE_REQUESTS;i++)batch[i]=(struct mos_submission){.count=128,.budget=128};
     assert(source_admit_check(&source_model,SOURCE_REQUESTS,batch)==-ENOSPC);
     for(unsigned i=1;i<SOURCE_REQUESTS;i++)assert(!source_release(&source_model,occupants+i));
-    assert(source_model.reserved_slots==130);
+    assert(source_model.reserved_slots==source_kv_charge(130));
     assert(source_prefill_quantum(&source_model,64,1,&w)==64);
     forward_error=-ENOSPC;
     assert(source_submit(&source_model,0,1,&w)==-ENOSPC && posts==0 && !source_model.pending);
@@ -1101,7 +1122,7 @@ int main(void) {
     assert(source_release(&source_model,&w)==0);
     assert(source_model.reserved_slots==0 && source_admit_check(&source_model,64,batch)==0);
     struct mos_work short_request={.handle={.slot=2},.request=10,.count=3};
-    assert(source_reserve_budget(&source_model,&short_request,prompt,1)==0 && source_model.reserved_slots==3);
+    assert(source_reserve_budget(&source_model,&short_request,prompt,1)==0 && source_model.reserved_slots==source_kv_charge(3));
     assert(source_release(&source_model,&short_request)==0 && source_model.reserved_slots==0);
     /* Chunked prefill references only previous chunks, while qo indexes new
      * rows. A later decode uses all committed prefix and the current token. */
@@ -1115,11 +1136,11 @@ int main(void) {
     for(unsigned i=0;i<2;i++)assert(indices[i]==source_model.slot[0][i]);
     completion=1;assert(source_poll(&source_model,out)==1 && source_model.positions[0]==3);
     assert(source_release(&source_model,&w)==0);
-    for(unsigned i=1;i<SOURCE_KV_SLOTS;i++)assert(!source_model.used[i]);
+    for(unsigned i=1;i<ARRAY_SIZE(source_model.kv_blocks);i++)assert(!source_model.kv_blocks[i].refs);
     w.position=0;w.request=3;assert(source_reserve(&source_model,&w,prompt)==0);
     /* Admission already owns this Request's physical KV cells. Exhausting
      * unowned cells cannot invalidate or reallocate its accepted prefix. */
-    memset(source_model.used,1,sizeof(source_model.used));
+    source_model.free_block=source_model.free_blocks=0;
     assert(source_prefill_quantum(&source_model,w.count,1,&w)==(int)w.count);
     completion=0;
     assert(source_submit(&source_model,0,1,&w)==0 && posts==5 && source_model.pending);
@@ -1127,7 +1148,7 @@ int main(void) {
     completion=1;assert(source_poll(&source_model,out)==1 && source_model.positions[0]==w.count);
     /* A sparse Step moves KV through two MMU fences and a copy semaphore,
      * retains hot weights on the GPU, then launches the same model forward. */
-    assert(source_release(&source_model,&w)==0);memset(source_model.used,0,sizeof(source_model.used));source_model.used[0]=true;
+    assert(source_release(&source_model,&w)==0);source_kv_pool_init(&source_model);
     source_model.move_va=0x4700000000;
     source_model.move_guard=(struct source_object){.allocated=true,.mapped=true,.tier=0,.bytes=5*4096,.va=0x4800000000,.physical=(uintptr_t)malloc(5*4096)};
     struct source_object *objects[]={&source_model.kv,&source_model.weights};
