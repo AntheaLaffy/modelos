@@ -362,9 +362,15 @@ try:
         ])
         for gpu_path in paths:
             select_path(gpu_path)
+            repeats = {}
             for shape,batch in diagnostic_shapes:
+                key = (shape, batch)
+                repeat = repeats.get(key, 0)
+                repeats[key] = repeat + 1
                 input_len,output_len=map(int,shape.split("/"))
                 tag=f"B{batch}" if shape=="128/128" else f"{input_len}-{output_len}-B{batch}"
+                if repeat:
+                    tag += f"-r{repeat}"
                 group = [c for c in pools[shape] if c.get("batch", batch) == batch][:batch]
                 expected = [dict(c, **c["references"][engine]) for c in group]
                 # Qualify and warm this provider/shape before resetting clocks.
@@ -401,11 +407,13 @@ try:
                     gpu_path=gpu_path,
                     batch=batch,
                     shape=shape,
+                    repeat=repeat,
                     decode_steps=output_len-1,
                     qualified=qualified,
+                    measurement=measured,
                     stats=stats,
                     counters=decode_counters(stats),
-                    boundary="untimed diagnostic after shape warmup; common counters include prefill and decode; one detailed Step then counted rebuild and warm preparation; emit nested in compose; device interval includes semaphore/memory/copies, poll overlaps device",
+                    boundary="profiled diagnostic after shape warmup, excluded from uninstrumented latency populations; reset invalidates counted preparation; common counters cover prefill and decode; emit nested in compose; device includes fences/copies and overlaps owner/poll; client headers/TTFT/tail overlap server intervals, not an additive partition",
                     actual_ids=outputs,
                     expected_ids=[c["output_ids"] for c in expected],
                     actual_texts=measured["output_texts"],
