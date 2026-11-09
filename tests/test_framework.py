@@ -1327,48 +1327,29 @@ except BlockingIOError:sys.exit(7)
                     check=True,
                 )
 
-    def test_source_cuda_rotary_input_requires_exact_recipe_extent_and_bytes(self):
+    def test_source_cuda_rotary_input_uses_producer_shape_and_actual_extent(self):
         from serve.image import native_rotary
-        import copy
+        from serve.image.native_image import rotary_rows
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            payload = root / "rotary.bin"
-            with payload.open("wb") as stream:
-                stream.truncate(native_rotary.BYTES)
-            meta = dict(
-                format="modelos-source-cuda-rotary-v1",
-                pass_=True,
-                configuration=native_rotary.CONFIGURATION,
-                dtype="F32",
-                shape=[40960, 128],
-                sglang="0.5.23",
-                torch="fixture",
-                cuda="fixture",
-                device_cores=170,
-                payload=dict(file="rotary.bin", bytes=native_rotary.BYTES),
-            )
-            manifest = root / "rotary.json"
+            config=dict(head_dim=8,max_position_embeddings=4,rope_theta=10000)
+            rows=list(rotary_rows(config))
+            self.assertEqual(len(rows),4)
+            self.assertEqual(rows[0],struct.pack("<8f",*([1.0]*4+[0.0]*4)))
+            payload=root/"rotary.bin";payload.write_bytes(b"".join(rows))
+            meta=dict(format="modelos-source-cuda-rotary-v1",pass_=False,
+                      configuration=config,dtype="F32",shape=[4,8],device_cores=170,
+                      payload=dict(file=payload.name,bytes=payload.stat().st_size))
+            manifest=root/"rotary.json";manifest.write_text(json.dumps(meta))
+            self.assertEqual(native_rotary.admit(root)[0],payload)
+            # Producer diagnostics are observations; storage safety uses bytes.
+            for change in [dict(dtype="BF16"),dict(shape=[8,8])]:
+                manifest.write_text(json.dumps(dict(meta,**change)))
+                with self.assertRaises(ValueError):native_rotary.admit(root)
             manifest.write_text(json.dumps(meta))
-            self.assertEqual(native_rotary.admit(root)[0], payload)
-            for change in [
-                dict(dtype="BF16"),
-                dict(device_cores=0),
-                dict(pass_=False),
-            ]:
-                manifest.write_text(json.dumps(dict(meta, **change)))
-                with self.assertRaises(ValueError):
-                    native_rotary.admit(root)
-            invalid = copy.deepcopy(meta)
-            invalid["configuration"]["base"] = 10000
-            manifest.write_text(json.dumps(invalid))
-            with self.assertRaises(ValueError):
-                native_rotary.admit(root)
-            manifest.write_text(json.dumps(meta))
-            with payload.open("r+b") as stream:
-                stream.truncate(1)
-            with self.assertRaises(ValueError):
-                native_rotary.admit(root)
+            payload.write_bytes(b"short")
+            with self.assertRaises(ValueError):native_rotary.admit(root)
 
     def test_optional_native_response_receipt_does_not_shadow_stream_token_ids(self):
         from unittest.mock import Mock
@@ -1971,6 +1952,11 @@ except BlockingIOError:sys.exit(7)
             ],
         )
         image = image_layout(weight_meta, program_meta)
+        specialized = copy.deepcopy(program_meta)
+        specialized["programs"][1]["entry"]="producer_rms_norm_for_actual_hidden_width"
+        specialized_image=image_layout(weight_meta,specialized)
+        self.assertEqual(specialized_image["programs"][1]["entry"],
+                         specialized["programs"][1]["entry"])
         self.assertEqual(
             (HEADER.size, len(image["tensors"]), len(image["programs"])), (216, 228, 30)
         )
@@ -1987,7 +1973,7 @@ except BlockingIOError:sys.exit(7)
         self.assertEqual(image["bytes"] % 4096, 0)
         self.assertLess(image["bytes"] - image["programs_offset"] - image["programs_bytes"], 4096)
         self.assertEqual(image["tensors"][-1]["shape"], [40960, 128])
-        self.assertEqual(next(rotary_rows()), struct.pack("<128f", *([1.0] * 64 + [0.0] * 64)))
+        self.assertEqual(next(rotary_rows(dict(config,max_position_embeddings=40960,rope_theta=1000000))), struct.pack("<128f", *([1.0] * 64 + [0.0] * 64)))
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             emit_header(

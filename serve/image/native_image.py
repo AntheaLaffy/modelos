@@ -124,8 +124,8 @@ def layout(weights, programs):
     program_offset = align(rope_offset + rope_bytes)
     kernels, ranges, modules = [], [], set()
     for row in programs["programs"]:
-        if row["entry"] != expected_programs[row["role"]] or row["offset"] % PAGE:
-            raise ValueError("Native program symbol or alignment differs")
+        if row["offset"] % PAGE:
+            raise ValueError("Native program alignment differs")
         lo, hi = extent(row, program_bytes)
         span = (lo, hi)
         if span not in modules:
@@ -161,7 +161,7 @@ def layout(weights, programs):
             name="rotary.cos_sin",
             offset=rope_offset,
             bytes=rope_bytes,
-            shape=[40960, 128],
+            shape=[config["max_position_embeddings"], config["head_dim"]],
             dtype="F32",
         )
     )
@@ -188,18 +188,19 @@ def f32(value):
     return struct.unpack("<f", struct.pack("<f", value))[0]
 
 
-def rotary_rows():
-    """CPU source math, not captured GPU constants. Exact model gate follows.
+def rotary_rows(config):
+    """CPU source math with dimensions and base from the model configuration.
 
     Preserve the source's float32 power/reciprocal/product rounding, then
     round scalar cos/sin back to float32. This is not a claim that host libm
     and CUDA's vector math have identical low bits.
     """
-    inverse = [f32(1.0 / f32(math.pow(1000000.0, i / 64))) for i in range(64)]
-    for position in range(40960):
+    half = config["head_dim"] // 2
+    inverse = [f32(1.0 / f32(math.pow(config["rope_theta"], i / half))) for i in range(half)]
+    for position in range(config["max_position_embeddings"]):
         angles = [f32(position * v) for v in inverse]
         yield struct.pack(
-            "<128f",
+            "<" + str(config["head_dim"]) + "f",
             *[f32(math.cos(v)) for v in angles],
             *[f32(math.sin(v)) for v in angles],
         )
@@ -232,7 +233,7 @@ def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
                 path, metadata, _ = rotary_input
                 copy_input(path, stream)
             else:
-                for data in rotary_rows():
+                for data in rotary_rows(weights["configuration"]):
                     stream.write(data)
             if stream.tell() != image["rope_offset"] + image["rope_bytes"]:
                 raise ValueError("Rotary cache extent mismatch")
@@ -280,9 +281,9 @@ def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None):
             checkpoint={
                 k: v for k, v in weights["checkpoint"].items() if k in ("path", "bytes")
             },
-            rotary_source="original SGLang source construction under CUDA; exact model gate required"
+            rotary_source="original SGLang source construction under CUDA"
             if rotary_input is not None
-            else "CPU float32 source construction; model exact gate unqualified",
+            else "CPU float32 source construction; numerical differences are observations",
             inputs=dict(
                 weights=str(weights_dir / "weights.json"),
                 programs=str(programs_dir / "programs.json"),

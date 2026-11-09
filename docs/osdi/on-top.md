@@ -398,3 +398,12 @@ samples: its guest command discarded the performance configuration and ran the
 old eight-step reference recipe. It remains a failed timing attempt despite
 exit0. The worker now receives the complete frozen configuration, including
 the retained state and requested trial count. There is no timing ratio yet.
+
+The complete-configuration worker regression test and retained-state freezer
+test pass after c383cb6f. The Qwen3-8B input path still encounters serving
+assumptions beyond checkpoint packing: the native owner uses28-layer/1024-wide
+storage and the Image builder's fixed147457 KV slots would require more than
+32GiB together with the8B weights. No8B serving sample has completed.
+Image input construction now takes rotary dimensions/base from configuration
+and keeps the producer's actual kernel entry instead of requiring the
+1024-wide norm symbol. This changes input construction, not runtime execution.
