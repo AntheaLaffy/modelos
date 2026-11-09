@@ -53,6 +53,8 @@ if reusable(previous, initial_state):
     raise SystemExit(0)
 memory_admission = Admission(build_need, "build").acquire()
 atexit.register(memory_admission.release)
+# Source may advance while this invocation waits for memory capacity.
+initial_state = current_build_state()
 memory_peak = BuildPeak()
 atexit.register(memory_peak.finish)
 receipt_path.unlink(missing_ok=True)

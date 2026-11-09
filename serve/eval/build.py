@@ -29,7 +29,7 @@ def state(repo, inputs, catalog=None, linux_source=None):
         ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], cwd=repo
     ).decode().split("\0")
     source = [metadata(repo/name) for name in sorted(set(names)) if name]
-    files, walked, parsed = {}, set(), set()
+    files, walked, parsed, directory_ids = {}, set(), set(), set()
 
     def add(path, directory=False, manifest=False):
         path = Path(path).absolute()
@@ -38,8 +38,15 @@ def state(repo, inputs, catalog=None, linux_source=None):
         if path.is_dir():
             if directory and key not in walked:
                 walked.add(key)
-                for root, dirs, members in os.walk(path):
+                for root, dirs, members in os.walk(path, followlinks=True):
+                    info = Path(root).stat()
+                    identity = info.st_dev, info.st_ino
+                    if identity in directory_ids:
+                        dirs[:] = []
+                        continue
+                    directory_ids.add(identity)
                     dirs[:] = sorted(d for d in dirs if d not in (".git", "__pycache__"))
+                    files[str(Path(root))] = metadata(root)
                     for name in sorted(members):add(Path(root)/name)
             return
         # Payloads can themselves be JSON (for example a tokenizer). Only
@@ -62,7 +69,7 @@ def state(repo, inputs, catalog=None, linux_source=None):
     files[str(inputs)] = metadata(inputs)
     references(json.loads(inputs.read_text()), inputs.parent, True)
     if catalog:add(Path(catalog).resolve(), manifest=True)
-    linux = None
+    linux = dict(path=str(Path(linux_source).resolve()), identity=None, changed=[]) if linux_source else None
     if linux_source and (Path(linux_source)/".git").exists():
         root = Path(linux_source)
         dirty = subprocess.check_output(["git", "ls-files", "--modified", "--others", "--exclude-standard", "-z"], cwd=root).decode().split("\0")

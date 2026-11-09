@@ -67,7 +67,12 @@ class BuildReuseReview(unittest.TestCase):
             (bundle/'tokenizer.json').write_text(json.dumps(dict(vocab={'\\u0000':0, 'x'*10000:1})))
             inputs=root/'inputs.json';inputs.write_text(json.dumps(dict(model=dict(directory=str(bundle)),manifest=str(manifest))))
             output=root/'kernel';output.write_bytes(b'compiled')
+            linked=root/'linked';linked.mkdir();(linked/'constant.bin').write_bytes(b'linked')
+            (bundle/'linked').symlink_to(linked,target_is_directory=True)
+            (linked/'cycle').symlink_to(bundle,target_is_directory=True)
             original=state(repo,inputs)
+            self.assertIn(str(linked/'constant.bin').replace(str(linked),str(bundle/'linked')), {row['path'] for row in original['inputs']})
+            self.assertNotEqual(state(repo,inputs,linux_source=root/'linux-a'),state(repo,inputs,linux_source=root/'linux-b'))
             receipt=dict(pass_=True,reuse_state=original,reuse_outputs=[metadata(output)])
             self.assertTrue(reusable(receipt,state(repo,inputs)))
             external.write_bytes(b'changed external')
@@ -79,6 +84,25 @@ class BuildReuseReview(unittest.TestCase):
             self.assertTrue(reusable(receipt,state(repo,inputs)))
             output.unlink()
             self.assertFalse(reusable(receipt,state(repo,inputs)))
+
+    def test_build_cli_cache_hit_never_acquires_memory_or_rewrites_receipt(self):
+        import contextlib, io, runpy
+        from serve.eval.build import metadata
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);inputs=root/'inputs.json';inputs.write_text('{}')
+            output=root/'kernel';output.write_bytes(b'compiled')
+            receipt=root/'build-done.json'
+            receipt.write_text(json.dumps(dict(pass_=True,reuse_state={'unchanged':True},
+                reuse_outputs=[metadata(output)],source_identity={'commit':'fixture'})))
+            before=receipt.stat().st_mtime_ns
+            stdout=io.StringIO()
+            with patch.object(sys,'argv',['serve/build.py','--out',str(root),'--inputs',str(inputs)]),patch('os.sched_setaffinity'),patch('serve.eval.build.state',return_value={'unchanged':True}),patch('serve.eval.memory.Admission.acquire',side_effect=AssertionError('cache hit reserved memory')),contextlib.redirect_stdout(stdout):
+                with self.assertRaises(SystemExit) as exit:
+                    runpy.run_module('serve.build',run_name='__main__')
+            self.assertEqual(exit.exception.code,0)
+            self.assertTrue(json.loads(stdout.getvalue())['build_reused'])
+            self.assertEqual(receipt.stat().st_mtime_ns,before)
 
     def test_baseline_submission_does_not_read_a_modelos_build(self):
         from serve.eval import job
