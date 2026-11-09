@@ -17,6 +17,23 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_lifecycle_nvml_uses_the_returned_optional_memory_value(self):
+        from serve.eval.lifecycle import Backend
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            backend=Backend(dict(port=8000),root/"target",root)
+            backend.child=SimpleNamespace(pid=os.getpid())
+            values=[SimpleNamespace(pid=os.getpid(),usedGpuMemory=123)]
+            nvml=SimpleNamespace(nvmlInit=lambda:None,nvmlShutdown=lambda:None,
+                nvmlDeviceGetHandleByIndex=lambda index:0,nvmlDeviceGetComputeRunningProcesses=lambda handle:values)
+            with patch.dict(sys.modules,{"pynvml":nvml}):
+                measured=backend.resources()
+                self.assertEqual(measured["vram_bytes"],123)
+                self.assertEqual(measured["cuda_contexts"],[dict(pid=os.getpid(),used_bytes=123)])
+                values[0].usedGpuMemory=None
+                self.assertIsNone(backend.resources()["vram_bytes"])
+
     def test_lifecycle_unix_socket_is_independent_of_long_job_root(self):
         from serve.eval.lifecycle import Backend
         import socket

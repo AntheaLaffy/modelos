@@ -100,7 +100,8 @@ class Backend:
             try:
                 device=pynvml.nvmlDeviceGetHandleByIndex(0)
                 contexts=[dict(pid=p.pid,used_bytes=p.usedGpuMemory) for p in pynvml.nvmlDeviceGetComputeRunningProcesses(device) if p.pid in pids]
-                vram=sum(p['used_bytes'] for p in contexts if p['used_bytes']!=pynvml.NVML_VALUE_NOT_AVAILABLE)
+                values=[p['used_bytes'] for p in contexts]
+                vram=sum(values) if all(value is not None for value in values) else None
             finally:pynvml.nvmlShutdown()
         except Exception as error:errors.append(repr(error))
         return dict(pids=pids,rss_bytes=rss,vram_bytes=vram,cuda_contexts=contexts,errors=errors,
@@ -124,7 +125,9 @@ def servers(job):
                 before=time.monotonic_ns()
                 if self.path in ('/begin','/park'):
                     target.park(level)
-                    parked=target.resources();save(root/'idle-cost.json',parked)
+                    parked=target.resources()
+                    with (root/'idle-cost.jsonl').open('a') as journal:journal.write(json.dumps(parked)+'\n')
+                    save(root/'idle-cost.json',parked)
                     active.start();result=dict(parked_target=parked)
                 elif self.path=='/activate':
                     active.stop();stopped=time.monotonic_ns()
@@ -183,7 +186,7 @@ def run(job,cfg,activation):
         rows.append(row);save(job/'lifecycle/activation.json',dict(samples=rows))
         if not measured['protocol_completed']:raise RuntimeError('Incomplete lifecycle output count')
         if index+1<len(references):control(controller,'/park')
-    return dict(pass_=True,diagnostic=True,lifecycle=rows,idle_cost=json.loads((job/'lifecycle/idle-cost.json').read_text()),
+    return dict(pass_=True,diagnostic=True,lifecycle=rows,idle_cost=json.loads((job/'lifecycle/idle-cost.json').read_text()),idle_cost_samples=[json.loads(line) for line in (job/'lifecycle/idle-cost.jsonl').read_text().splitlines()],
         boundary='Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. Flash A completes a production chat request before trigger; A process termination plus target wake/reload/fresh start to B first observed token. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation.')
 
 
