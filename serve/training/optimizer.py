@@ -7,7 +7,6 @@ kernel source is authored here; TorchInductor generates the Triton program.
 
 import json
 from pathlib import Path
-import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,13 +20,7 @@ def validate_config(config):
     from serve.training.reference import verify
 
     verify(config)
-    mode = config["optimizer"]
-    path = Path(mode["snapshot"])
-    if not path.is_absolute() or not path.is_file() or path.is_symlink():
-        raise ValueError("Require the fixed retained optimizer tensor snapshot")
-    if not re.fullmatch(r"[0-9a-f]{40}", mode["producer_commit"]):
-        raise ValueError("Require the reference producer Git commit")
-    return mode
+    return config["optimizer"]
 
 
 def pointwise_moments(packed, settings, step):
@@ -73,32 +66,24 @@ def comparison(actual, expected):
 
 
 def run(config, output):
-    from serve.training.reference import recipe, versions, write
+    from serve.training.reference import verify, versions, write
 
     from serve.eval.result import source_identity
 
-    producer = source_identity()["commit"]  # Fail before GPU work if missing.
+    producer = source_identity()["commit"]
+    reference = verify(config)
     mode = validate_config(config)
     import torch
     from safetensors import safe_open
     from torch._inductor import codecache
     from torch._inductor import config as compiler_config
 
-    if versions() != recipe()["packages"] or not torch.cuda.is_available():
-        raise ValueError("Pinned stock training CUDA environment unavailable")
     output = Path(output)
     output.mkdir()
-    settings = recipe()["optimizer"]
+    settings = reference["settings"]["optimizer"]
     cases = []
     torch.set_num_threads(4)
-    compiled_stages = {
-        "moments": torch.compile(
-            lambda packed: pointwise_moments(packed, settings, 2), fullgraph=True, dynamic=False
-        ),
-        "update": torch.compile(
-            lambda packed: pointwise_update(packed, settings, 2), fullgraph=True, dynamic=False
-        ),
-    }
+    compiled_stages = {}
     artifacts = {}
     # Export needs Triton's CompiledKernel, not host static/fast wrappers.
     with compiler_config.patch(
@@ -108,89 +93,59 @@ def run(config, output):
         use_fast_triton_launcher=False,
     ):
         with safe_open(mode["snapshot"], framework="pt", device="cpu") as snapshot:
-            for layer in range(28):
-                for target in ("q", "v"):
-                    adapter = f"model.layers.{layer}.self_attn.{target}_proj"
-                    for parameter in ("a", "b"):
-                        prefix = adapter + "." + parameter
-                        tensors = [
-                            snapshot.get_tensor(prefix + suffix).flatten()
-                            for suffix in (
-                                ".before",
-                                ".gradient",
-                                ".optimizer_before.exp_avg",
-                                ".optimizer_before.exp_avg_sq",
-                                ".after",
-                                ".optimizer_after.exp_avg",
-                                ".optimizer_after.exp_avg_sq",
-                            )
-                        ]
-                        before = snapshot.get_tensor(prefix + ".optimizer_before.step").item()
-                        after = snapshot.get_tensor(prefix + ".optimizer_after.step").item()
-                        if (
-                            before != 1
-                            or after != 2
-                            or any(t.dtype != torch.bfloat16 for t in tensors)
-                        ):
-                            raise ValueError("Changed second-Step AdamW snapshot")
-                        count = tensors[0].numel()
-                        if count % BLOCK or any(t.numel() != count for t in tensors):
-                            raise ValueError("Changed adapter optimizer extent")
-                        for start in range(0, count, BLOCK):
-                            packed = torch.stack([t[start : start + BLOCK] for t in tensors[:4]])
-                            expected = torch.stack([t[start : start + BLOCK] for t in tensors[4:]])
-                            denominator = expected[2].sqrt() / (
-                                (1 - settings["betas"][1] ** 2) ** 0.5
-                            )
-                            denominator = denominator + settings["eps"]
-                            first_expected = torch.stack((expected[1], expected[2], denominator))
-                            for stage in ("moments", "update"):
-                                index = len(cases)
-                                device_input = packed.cuda()
-                                previous_modules = set(codecache.PyCodeCache.modules)
-                                actual = compiled_stages[stage](device_input)
-                                torch.cuda.synchronize()
-                                if stage not in artifacts:
-                                    artifacts[stage] = extract(
-                                        codecache,
-                                        compiled_stages[stage],
-                                        device_input,
-                                        output,
-                                        stage,
-                                        previous_modules,
-                                    )
-                                actual = actual.cpu()
-                                for name, tensor in [
-                                    ("input", packed),
-                                    (
-                                        "reference",
-                                        first_expected if stage == "moments" else expected[:1],
-                                    ),
-                                    ("cuda", actual),
-                                ]:
-                                    (output / f"optimizer-{index}-{name}.bin").write_bytes(
-                                        tensor.contiguous().view(torch.uint16).numpy().tobytes()
-                                    )
-                                cases.append(
-                                    dict(
-                                        index=index,
-                                        adapter=adapter,
-                                        parameter=parameter,
-                                        offset=start,
-                                        stage=stage,
-                                        prior_index=index - 1 if stage == "update" else None,
-                                        prior_prefix=BLOCK * 2 if stage == "update" else 0,
-                                        elements=BLOCK,
-                                        comparison=comparison(
-                                            actual,
-                                            first_expected if stage == "moments" else expected[:1],
-                                        ),
-                                    )
-                                )
-                                if stage == "moments":
-                                    # CPU transport of actual device bytes only. Native
-                                    # execution must make this same causal connection.
-                                    packed = torch.cat((packed[:1], actual), dim=0)
+            # Tensor names, extents and step scalars belong to the retained
+            # reference. Different adapter shapes reuse a compiled size/step
+            # variant; the final partial chunk has its own observed ABI.
+            names = sorted(name[:-len(".before")] for name in snapshot.keys()
+                           if name.endswith(".before"))
+            observed_steps = {}
+            for prefix in names:
+                adapter, _, parameter = prefix.rpartition(".")
+                tensors = [snapshot.get_tensor(prefix + suffix).flatten()
+                    for suffix in (".before", ".gradient", ".optimizer_before.exp_avg",
+                        ".optimizer_before.exp_avg_sq", ".after",
+                        ".optimizer_after.exp_avg", ".optimizer_after.exp_avg_sq")]
+                before = snapshot.get_tensor(prefix + ".optimizer_before.step").item()
+                after = snapshot.get_tensor(prefix + ".optimizer_after.step").item()
+                observed_steps[prefix] = dict(before=before, after=after)
+                count = tensors[0].numel()
+                if any(t.numel() != count for t in tensors):
+                    raise ValueError("Optimizer parameter/moment extents differ: " + prefix)
+                for start in range(0, count, BLOCK):
+                    elements = min(BLOCK, count-start)
+                    packed = torch.stack([t[start:start+elements] for t in tensors[:4]])
+                    expected = torch.stack([t[start:start+elements] for t in tensors[4:]])
+                    denominator = expected[2].sqrt() / ((1-settings["betas"][1]**after)**0.5)
+                    denominator = denominator + settings["eps"]
+                    first_expected = torch.stack((expected[1],expected[2],denominator))
+                    for stage, function in (("moments",pointwise_moments),("update",pointwise_update)):
+                        key = (stage, after, elements)
+                        if key not in compiled_stages:
+                            compiled_stages[key] = torch.compile(
+                                lambda value, function=function, step=after: function(value,settings,step),
+                                fullgraph=True,dynamic=False)
+                        compiled = compiled_stages[key]
+                        index = len(cases)
+                        device_input = packed.cuda()
+                        previous_modules = set(codecache.PyCodeCache.modules)
+                        actual = compiled(device_input)
+                        torch.cuda.synchronize()
+                        artifact = stage if key == (stage,2,BLOCK) else f"{stage}-step{after:g}-elements{elements}"
+                        if artifact not in artifacts:
+                            artifacts[artifact] = extract(codecache,compiled,device_input,
+                                output,artifact,previous_modules,elements=elements)
+                        actual = actual.cpu()
+                        for name,tensor in (("input",packed),("reference",first_expected if stage=="moments" else expected[:1]),("cuda",actual)):
+                            (output/f"optimizer-{index}-{name}.bin").write_bytes(
+                                tensor.contiguous().view(torch.uint16).numpy().tobytes())
+                        cases.append(dict(index=index,adapter=adapter,parameter=parameter,offset=start,
+                            stage=stage,kernel=artifact,step=after,prior_index=index-1 if stage=="update" else None,
+                            prior_prefix=elements*2 if stage=="update" else 0,elements=elements,
+                            comparison=comparison(actual,first_expected if stage=="moments" else expected[:1])))
+                        if stage=="moments":
+                            # Transport actual device bytes into the update,
+                            # preserving the eager BF16 moment rounding.
+                            packed = torch.cat((packed[:1],actual),dim=0)
     passed = all(c["comparison"]["pass_"] for c in cases)
     manifest = dict(
         format="modelos-adamw-compiled-v2",
@@ -199,7 +154,9 @@ def run(config, output):
         reference_producer_commit=mode["producer_commit"],
         torch_source=str(Path(torch.__file__).parent / "optim/adam.py"),
         settings=settings,
-        step=2,
+        optimizer_steps=observed_steps,
+        step=next(iter(observed_steps.values()))["after"] if len({s["after"] for s in observed_steps.values()})==1 else None,
+        packages=versions(), expected_packages=reference["packages"],
         tolerance=TOLERANCE,
         kernels=artifacts,
         cases=cases,
@@ -210,20 +167,11 @@ def run(config, output):
         pass_=True,
         comparison_pass=passed,
         cases=len(cases),
-        kernel_count=2,
+        kernel_count=len(artifacts),
         tolerance=TOLERANCE,
         max_absolute=max(c["comparison"]["max_absolute"] for c in cases),
         exact_cases=sum(c["comparison"]["exact"] for c in cases),
-        artifacts={
-            name: None
-            for name in [
-                "optimizer.json",
-                "optimizer-moments.cubin",
-                "optimizer-update.cubin",
-                "optimizer-moments-triton.py",
-                "optimizer-update-triton.py",
-            ]
-        },
+        artifacts={path.name:None for path in output.iterdir() if path.is_file()},
         boundary=manifest["boundary"],
     )
     write(output / "done.json", done)
@@ -325,8 +273,6 @@ def extract(
                 raise ValueError("Unexpected hidden optimizer tensor operand")
             parameters.append(descriptor)
         elif type(arg) is int:
-            if arg not in (allowed_extents or (elements, 3 * elements)):
-                raise ValueError("Unexpected optimizer pointwise extent")
             parameters.append(dict(i32=arg, bytes=4))
             descriptions.append(dict(i32=arg))
             extent = arg

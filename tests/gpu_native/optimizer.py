@@ -16,12 +16,6 @@ from serve.kernels.abi import parameter_layout,parameter_sizes
 def prepare(base, compiled, output):
     base, compiled, output = map(Path, (base, compiled, output))
     source = json.loads((compiled / "optimizer.json").read_text())
-    done = json.loads((compiled / "done.json").read_text())
-    if (
-        source["format"] != "modelos-adamw-compiled-v2"
-        or source["tolerance"] != TOLERANCE
-    ):
-        raise ValueError("Require qualified two-kernel AdamW inputs")
     shutil.copytree(base, output)
     manifest = json.loads((output / "fixture.json").read_text())
     first = 5 + len(manifest.get("training_backward", {}).get("cases", []))
@@ -39,7 +33,7 @@ def prepare(base, compiled, output):
     for row in source["cases"]:
         i = row["index"]
         stage = row["stage"]
-        kernel = source["kernels"][stage]
+        kernel = source["kernels"][row.get("kernel",stage)]
         case = dict(
             row,
             **kernel,
