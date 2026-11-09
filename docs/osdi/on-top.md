@@ -289,3 +289,12 @@ This uses the same RAM budget and applies equally to baseline guests. QMP
 socket, greeting, capability and thread-pinning spans are retained separately
 in each cold row. A new five-guest cold measurement will establish its effect;
 no startup improvement is inferred from the launcher change alone.
+
+
+`/workspaces/modelos/jobs/uefi-cold-prefault-gpu-r1/` produces no cold sample:
+input freezing fails before boot because the simplified configuration omitted
+its artifact declarations. Build100 is retained for the corrected submission.
+The unoptimized C-ABI test also overflows its1MiB test-thread stack; it now uses
+the existing16MiB mock stack for debug constructors, while optimized tests keep
+the actual1MiB production boundary. The completed build99 native transition and
+optimized small-stack result remain unchanged; neither failure is a GPU fault.
