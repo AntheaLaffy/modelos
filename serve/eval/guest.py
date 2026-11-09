@@ -28,6 +28,31 @@ HOST_CPUS = set(range(20, 24))
 PROFILES = {"small": 8, "offload": 20, "cpu-only": 8}
 DEVICES = ("0000:02:00.0", "0000:02:00.1")
 DEFAULT_DISK = paths["default_disk"]
+
+
+def local_timing_copy(source):
+    """Timed reads come from the local NVMe for every system (plan, frozen setup).
+
+    /workspaces is a network volume. One copy per source path, refreshed when
+    the source changes, so the space used stays bounded.
+    """
+    source = Path(source).resolve()
+    if not source.is_relative_to(paths["workspace"]):
+        return source
+    target = paths["local_timing"] / "inputs" / "__".join(source.parts[1:])
+    state = source.stat()
+    if target.exists():
+        held = target.stat()
+        if held.st_size == state.st_size and held.st_mtime_ns == state.st_mtime_ns:
+            return target
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(f"{target.name}.{os.getpid()}")
+    subprocess.run(["cp", "--sparse=always", "--", str(source), str(temporary)], check=True)
+    os.utime(temporary, ns=(state.st_atime_ns, state.st_mtime_ns))
+    os.replace(temporary, target)
+    return target
+
+
 FIRMWARE = paths["firmware"]
 STOP = paths["gpu_recovery_marker"]
 
@@ -190,14 +215,20 @@ class Guest:
             raise SetupError("CPU Image disk must exist")
         if self.disk and not self.disk.is_file():
             raise SetupError("Timing disk does not exist: "+str(self.disk))
-        self.data_disks=[Path(path).resolve() for path in data_disks]
+        self.data_disks=[local_timing_copy(path) for path in data_disks]
         self.firmware_disk = Path(firmware_disk).resolve() if firmware_disk else None
+        if self.disk:
+            same_device = self.firmware_disk == self.disk
+            self.disk = local_timing_copy(self.disk)
+            if same_device:
+                self.firmware_disk = self.disk
         self.nvme = nvme
         if self.firmware_disk:
             if any(k in ("-kernel", "-initrd", "-append", "-device") for k in self.payload[::2]):
                 raise SetupError("Firmware disk boot cannot use injected boot payloads")
             if (
-                not self.firmware_disk.is_relative_to(paths["state"])
+                not (self.firmware_disk.is_relative_to(paths["state"])
+                     or self.firmware_disk.is_relative_to(paths["local_timing"]))
                 or not self.firmware_disk.is_file()
             ):
                 raise SetupError("Firmware disk must be a local disk-tier artifact")
