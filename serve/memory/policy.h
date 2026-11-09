@@ -10,6 +10,9 @@ struct mos_policy_view {
  mos_mem_u32 slot_count,candidate_count;
  const void *context;
  int (*candidate)(const void *,mos_mem_u32,mos_mem_u64 *key);
+ const void *score_context;
+ mos_mem_u64 (*score)(const void *,mos_mem_u64 key);
+ mos_mem_u64 min_gain;
 };
 struct mos_policy_row {mos_mem_u64 age;mos_mem_u32 slot;};
 struct mos_policy_move {mos_mem_u64 key;mos_mem_u32 candidate,slot;};
@@ -27,9 +30,20 @@ struct mos_policy_hooks {
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* Recency is a policy, not a special case in the model's copy state machine.
- * Row compatibility comes from the Image group; scratch comes from its owner. */
-int mos_policy_recency_plan(void *,const struct mos_policy_view *,mos_mem_u64,
+/* Policies keep their own scores, separate from the residency mechanism.
+ * Q32 routing counts preserve fractional history without owner-core FP. */
+struct mos_frequency_config {
+ mos_mem_u32 numerator,denominator,interval,move_limit;
+ mos_mem_u64 min_gain;
+};
+struct mos_frequency_state {
+ const struct mos_frequency_config *config;
+ mos_mem_u64 *scores,count;
+};
+mos_mem_u64 mos_policy_recency_score(const void *,mos_mem_u64);
+mos_mem_u64 mos_policy_frequency_score(const void *,mos_mem_u64);
+int mos_policy_frequency_observe(void *,const struct mos_policy_observation *,mos_mem_u64);
+int mos_policy_score_plan(void *,const struct mos_policy_view *,mos_mem_u64,
  struct mos_policy_row *,mos_mem_u64,struct mos_policy_move *);
 #ifdef __cplusplus
 }

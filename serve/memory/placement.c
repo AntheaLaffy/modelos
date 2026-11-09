@@ -37,7 +37,7 @@ MEMORY_API int mos_group_acquire(struct mos_group *g,mos_mem_u64 key,struct mos_
  int rc=mos_group_select(g,key,~0U,out);if(rc)return rc;
  if(out->variant==MOS_SELECT_WAIT)return -11;
  if(g->table[key].readers==~(mos_mem_u32)0)return -28;
- g->table[key].readers++;return 0;
+ g->table[key].readers++;g->table[key].observed++;return 0;
 }
 MEMORY_API int mos_group_release(struct mos_group *g,mos_mem_u64 key,mos_mem_u64 epoch)
 {

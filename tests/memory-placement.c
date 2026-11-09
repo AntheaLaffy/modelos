@@ -49,10 +49,27 @@ int main(void)
  a[1]=(struct mos_residency){.flags=MOS_MEMORY_RAM,.last_used=9,.bytes=4096};
  a[4]=(struct mos_residency){.flags=MOS_MEMORY_RAM,.last_used=100,.bytes=4096};
  const mos_mem_u32 keys[]={1,4},slot_keys[]={1},slot_rows[]={0};
- struct mos_policy_view view={&ga,slot_keys,slot_rows,1,2,keys,candidate};
+ struct mos_policy_view view={.group=&ga,.slot_keys=slot_keys,.slot_rows=slot_rows,
+  .slot_count=1,.candidate_count=2,.context=keys,.candidate=candidate,
+  .score_context=&ga,.score=mos_policy_recency_score};
  struct mos_policy_row rows[2];struct mos_policy_move move;
- assert(mos_policy_recency_plan(0,&view,8192,rows,2,&move)==1&&move.key==1&&move.slot==0);
- assert(mos_policy_recency_plan(0,&view,4096,rows,2,&move)==0);
- a[1].readers=1;assert(mos_policy_recency_plan(0,&view,8192,rows,2,&move)==0);
+ assert(mos_policy_score_plan(0,&view,8192,rows,2,&move)==1&&move.key==1&&move.slot==0);
+ assert(mos_policy_score_plan(0,&view,4096,rows,2,&move)==0);
+ a[1].readers=1;assert(mos_policy_score_plan(0,&view,8192,rows,2,&move)==0);
+ a[1].readers=0;
+ mos_mem_u64 scores[6]={0};
+ const struct mos_frequency_config config={.numerator=7,.denominator=10,.interval=4,.move_limit=96,.min_gain=3ULL<<31};
+ struct mos_frequency_state frequency={&config,scores,6};
+ const struct mos_policy_observation initial[]={{.key=0,.count=9},{.key=1,.count=1}};
+ assert(!mos_policy_frequency_observe(&frequency,initial,2));
+ view.score=mos_policy_frequency_score;view.score_context=&frequency;view.min_gain=config.min_gain;
+ assert(mos_policy_score_plan(0,&view,8192,rows,2,&move)==0); // frequent GPU member survives a newer single access
+ const struct mos_policy_observation incoming={.key=1,.count=50};
+ assert(!mos_policy_frequency_observe(&frequency,&incoming,1));
+ assert(scores[0]==((9ULL<<32)/10)*7+((9ULL<<32)%10)*7/10);
+ assert(mos_policy_score_plan(0,&view,8192,rows,2,&move)==1&&move.key==1);
+ mos_mem_u64 other_scores[2]={0};struct mos_frequency_state other={&config,other_scores,2};
+ assert(!mos_policy_frequency_observe(&other,&incoming,1)&&other_scores[0]==0&&other_scores[1]==50ULL<<32);
+ assert(scores[0]!=0); // another Instance does not decay or modify this state
  return 0;
 }

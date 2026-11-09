@@ -31,11 +31,14 @@ batches remain to be integrated.
 
 `policy.h` defines owner-side `fill`, `observe`, `plan`, `route`, and `batch`
 hooks. Policies borrow counters between Steps and never run inside Select.
-Recency replacement has moved from the routed model into `policy.c`. Its
+Recency and decayed-frequency scores feed one replacement planner in `policy.c`. Its
 compatibility rows come from group geometry, and its copy budget counts both
-sides of a replacement. The other hooks describe the interface; profile fill,
-decayed-frequency observation, prefetch, measured-cost routing and request
-batching have not yet moved into implementations here.
+sides of a replacement. The Image selects the resident-tier preset from the source engine: adaptation
+every four windows, at most 96 exchanges, count decay 0.7, minimum gain 1.5.
+Counts use Q32 history and accumulate between adaptations; observation and
+planning run only after the graph fences. Recency remains an available score
+source. Profile fill is still in the adapter; prefetch, measured-cost routing
+and request batching remain to move into implementations here.
 
 Remaining integration includes Image serialization of group extents, a mapped
 full residency table for device programs, larger batched copy backends, boot-measured

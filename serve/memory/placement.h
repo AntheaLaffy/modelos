@@ -29,7 +29,7 @@ struct mos_residency {
  int slot;
  mos_mem_u64 ram_offset,gpu_offset,gpu_va,ram_gpu_va,last_used;
  mos_mem_u64 bytes,cpu,epoch;
- mos_mem_u32 readers,moving,preferred,reserved;
+ mos_mem_u32 readers,moving,preferred,observed;
 };
 struct mos_group { const struct mos_group_image *image;struct mos_residency *table;mos_mem_u64 count,table_va; };
 /* Filled from a device grant and boot measurements; zero cost means unknown,

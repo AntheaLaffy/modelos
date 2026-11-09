@@ -7,6 +7,7 @@
 #include "../memory/move.h"
 #include "../memory/policy.h"
 #include "../platform/profile.h"
+#include "../image/policy.h"
 #include "../core/core.h"
 #include "../cpu-text/bridge.h"
 void get_random_bytes(void *,size_t);
@@ -44,6 +45,10 @@ struct joint_owner {
  int placement_error;
  struct mos_move_op placement_move;struct mos_move_item placement_items[2];
  const struct mos_policy_hooks *policy;
+ struct mos_frequency_state frequency;
+ mos_mem_u64 priorities[ARRAY_SIZE(strata_image_initial)];
+ struct mos_policy_observation observations[ARRAY_SIZE(strata_image_initial)];
+ u32 policy_windows,policy_moves;
  u64 arena_used,qb,channel_lease,window_lease;
  u32 trace_qmd[64],trace_count;
  u64 context_ticket,step_began,context_began;
@@ -198,7 +203,20 @@ static int expert_policy_candidate(const void *context,mos_mem_u32 index,mos_mem
  if(entry->state!=MOS_EXPERT_ENTRY_READY)return 0;
  *key=(u64)entry->layer*o->instance.binding.image->experts+entry->expert;return 1;
 }
-static const struct mos_policy_hooks joint_policy={.plan=mos_policy_recency_plan};
+static const struct mos_policy_hooks joint_policy={.observe=mos_policy_frequency_observe,.plan=mos_policy_score_plan};
+static int joint_policy_observe(struct joint_owner *o) {
+ const struct mos_frequency_config *config=o->frequency.config;
+ o->policy_windows++;
+ if(o->policy_windows%config->interval)return 0;
+ mos_mem_u64 count=0;
+ for(mos_mem_u64 key=0;key<ARRAY_SIZE(o->residency);key++) {
+  struct mos_residency *r=o->residency+key;
+  if(r->observed)o->observations[count++]=(struct mos_policy_observation){.key=key,.count=r->observed};
+ }
+ int rc=o->policy->observe(&o->frequency,o->observations,count);if(rc)return rc;
+ for(mos_mem_u64 key=0;key<ARRAY_SIZE(o->residency);key++)o->residency[key].observed=0;
+ o->policy_moves=0;return 1;
+}
 /* CPU staging and real CE copies share the same owner ports as the graph.
  * The channel/frame, source Expert and both mappings remain owned on errors.
  * GPU residency is published only after every copy's observed release. */
@@ -210,8 +228,10 @@ static int expert_placement_poll(struct joint_owner *o) {
   struct mos_policy_row rows[ARRAY_SIZE(o->layers)];struct mos_policy_move move;
   struct mos_policy_view view={.group=&o->instance.tier.group,.slot_keys=o->expert_keys,
    .slot_rows=o->expert_layers,.slot_count=o->expert_slots,.candidate_count=o->instance.experts.capacity,
-   .context=o,.candidate=expert_policy_candidate};
-  rc=o->policy->plan(o,&view,~0ULL,rows,ARRAY_SIZE(rows),&move);if(rc<0)return rc;
+   .context=o,.candidate=expert_policy_candidate,.score_context=&o->frequency,
+   .score=mos_policy_frequency_score,.min_gain=o->frequency.config->min_gain};
+  if(o->policy_moves==o->frequency.config->move_limit){o->placement_phase=5;return 0;}
+  rc=o->policy->plan(&o->frequency,&view,~0ULL,rows,ARRAY_SIZE(rows),&move);if(rc<0)return rc;
   if(!rc){o->placement_phase=5;return 0;}
   u32 candidate=move.candidate,chosen=move.slot;o->placement_key=move.key;
   o->placement_entry=candidate;o->placement_slot=chosen;
@@ -266,7 +286,7 @@ static int expert_placement_poll(struct joint_owner *o) {
   struct mos_expert_entry *entry=o->entries+o->placement_entry;
   if(!old){entry->state=MOS_EXPERT_ENTRY_EMPTY;entry->age=0;entry->selected=0;}
   rc=mos_move_finish(&o->placement_move,0);if(rc)return rc;
-  o->expert_keys[slot]=o->placement_key+1;o->placement_phase=0;return 0;
+  o->expert_keys[slot]=o->placement_key+1;o->policy_moves++;o->placement_phase=0;return 0;
  }
  default:return -EINVAL;
  }
@@ -294,7 +314,8 @@ static int joint_native_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
 static int joint_program_start(struct joint_owner **out) {
  struct mos_object_id id;u64 bytes=ALIGN(sizeof(struct joint_owner),4096);
  int rc=mos_role_ram_alloc(4,bytes,4096,&id);if(rc)return rc;
- struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,sizeof(*o));o->id=id;o->policy=&joint_policy;*out=o;
+ struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,sizeof(*o));o->id=id;o->policy=&joint_policy;
+ o->frequency=(struct mos_frequency_state){&mos_image_frequency_policy,o->priorities,ARRAY_SIZE(o->priorities)};*out=o;
  u32 slot;rc=role_image_source_find(7,&slot);if(rc)return rc;
  rc=mos_program_image_start(&o->programs,&strata_program_source,slot,o->program_banks,ARRAY_SIZE(o->program_banks),o->program_maps,ARRAY_SIZE(o->program_maps));if(rc)return rc;
  return 0;
@@ -523,7 +544,8 @@ static int joint_step_poll(struct joint_owner *o) {
  }
  case 4:
   rc=mos_strata_instance_poll(&o->instance);if(rc!=1)return rc;
-  o->step_phase=6;return 0;
+  rc=joint_policy_observe(o);if(rc<0)return rc;
+  o->step_phase=rc?6:5;return rc?0:1;
  case 6:
   rc=expert_placement_poll(o);if(rc!=1)return rc;o->step_phase=5;return 1;
  case 5:return 1;
