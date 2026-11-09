@@ -57,7 +57,11 @@ def prepare(config, header):
             aliases.append((len(banks), a['va'], size))
         if len(aliases) == alias:
             raise ValueError('Tensor has no GPU alias')
-        banks.append((size, first, len(spans)-first, alias, len(aliases)-alias))
+        # File-backed immutable GPU weights keep their source execution tier.
+        # Banks with ZERO state still need a CPU-writable sequence reset view.
+        kinds = {s['kind'] for s in m['spans'] if s['allocation'] == allocation}
+        tier = int(b['host_bank'] is None and 'pack' in kinds and 'zero' not in kinds)
+        banks.append((size, first, len(spans)-first, alias, len(aliases)-alias, tier))
     ordered = sorted(aliases, key=lambda a: a[1])
     if not banks or any(a[1]+a[2] > b[1] for a, b in zip(ordered, ordered[1:])):
         raise ValueError('Overlapping fresh Tensor aliases')
@@ -89,7 +93,7 @@ def prepare(config, header):
         payload = combined
     lines = ['#include "data-image.h"', f'#define MOS_STRATA_DATA_BANKS {len(banks)}U',
              f'#define MOS_STRATA_DATA_MAPS {len(aliases)}U', 'static const struct mos_data_bank strata_data_banks[]={']
-    lines += ['{%dULL,%dU,%dU,%dU,%dU},' % row for row in banks]
+    lines += ['{%dULL,%dU,%dU,%dU,%dU,%dU},' % row for row in banks]
     lines += ['};', 'static const struct mos_data_span strata_data_spans[]={']
     lines += ['{%dULL,%dULL,%dULL,%dU,0},' % row for row in spans]
     lines += ['};', 'static const struct mos_program_alias strata_data_aliases[]={']
@@ -144,14 +148,14 @@ def controls(directory, model, raw, header, model_aliases, extra_raw_bytes=0):
             aliases.append((len(banks), a['va'], size))
         if len(aliases) == first:
             raise ValueError('Unmapped driver control backing')
-        banks.append((size, len(banks), 1, first, len(aliases)-first))
+        banks.append((size, len(banks), 1, first, len(aliases)-first, 0))
     ordered = sorted(aliases+model_aliases, key=lambda a: a[1])
     if not banks or any(a[1]+a[2] > b[1] for a,b in zip(ordered, ordered[1:])):
         raise ValueError('Overlapping model/control aliases')
     lines = [f'#define MOS_STRATA_CONTROL_BANKS {len(banks)}U',
              f'#define MOS_STRATA_CONTROL_MAPS {len(aliases)}U',
              'static const struct mos_data_bank strata_control_banks[]={']
-    lines += ['{%dULL,%dU,%dU,%dU,%dU},' % b for b in banks]
+    lines += ['{%dULL,%dU,%dU,%dU,%dU,%dU},' % b for b in banks]
     lines += ['};', 'static const struct mos_program_alias strata_control_aliases[]={']
     lines += ['{%dU,0,%dULL},' % (b,va) for b,va,size in aliases]
     lines += ['};', 'struct strata_control_binding {mos_u64 va,offset,bytes;mos_u32 bank,cb;};']

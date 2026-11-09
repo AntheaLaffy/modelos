@@ -607,7 +607,9 @@ STRATA_IMAGE_API int mos_strata_image_memory(void *activation,mos_u64 out[2]) {
  u64 physical,bytes;u32 tier;int rc=mos_role_object_location(a->owner,&physical,&bytes,&tier);if(rc)return rc;
  out[0]=bytes;out[1]=0;
  rc=mos_role_object_location(a->raw_object,&physical,&bytes,&tier);if(rc)return rc;out[0]+=bytes;
- for(u32 n=0;n<strata_data_source.count;n++)out[0]+=strata_data_source.banks[n].bytes;
+ for(u32 n=0;n<strata_data_source.count;n++) {
+  rc=mos_role_object_location(a->banks[n].object,&physical,&bytes,&tier);if(rc)return rc;out[tier]+=bytes;
+ }
  return 0;
 }
 STRATA_IMAGE_API int mos_strata_image_retire(void *activation) {

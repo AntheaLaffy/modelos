@@ -59,6 +59,8 @@ struct joint_owner {
  u64 times[MOS_PROFILE_WORDS],step_begin,phase_at,step_source_bytes;u32 phase_kind;
  u64 arena_used,qb,command_bytes,init_command_bytes,release_offset,copy_release_offset,counter_offset;
  u64 channel_lease,window_lease,context_epoch;
+ u64 tensor_command_offset,tensor_alias,tensor_alias_lease,tensor_ticket,tensor_dma_ticket;
+ u32 tensor_bank,tensor_phase;
  bool context_bound,context_current;
  u32 step_phase,step_position,completed_layers,steps_done,last_output;
  const int *step_tokens;u32 step_rows,step_publications,step_fences;
@@ -580,6 +582,46 @@ static int joint_step_retire(struct joint_owner *o) {
  rc=joint_channel_put(o);if(rc)return rc;
  o->step_phase=0;return 0;
 }
+/* Restore the original device placement of immutable Image weights. The
+ * existing ObjectMemory Move retains the old RAM range until CE and MMU
+ * fences complete; every graph operand keeps its original stable VA. */
+static int joint_tensor_poll(struct joint_owner *o) {
+ struct mos_data_image *data=o->load_data;const struct mos_data_source *source=data->source;int rc;
+ if(!o->tensor_phase) {
+  while(o->tensor_bank<source->count&&!source->banks[o->tensor_bank].tier)o->tensor_bank++;
+  if(o->tensor_bank==source->count) {
+   if(o->tensor_alias_lease){rc=mos_role_gpu_va_release(o->tensor_alias_lease);if(rc)return rc;o->tensor_alias_lease=0;}
+   return 1;
+  }
+  if(!o->tensor_alias_lease) {
+   u64 bytes=0;for(u32 n=0;n<source->count;n++)if(source->banks[n].tier)bytes=max_t(u64,bytes,source->banks[n].bytes);
+   rc=mos_role_gpu_va_acquire(ALIGN(bytes,2ULL<<20),2ULL<<20,&o->tensor_alias_lease,&o->tensor_alias);if(rc)return rc;
+  }
+  const struct mos_data_bank *bank=source->banks+o->tensor_bank;
+  rc=mos_role_gpu_move_post(data->maps[bank->alias].ticket,bank->tier,o->tensor_alias,&o->tensor_ticket);if(rc)return rc;
+  data->maps[bank->alias].ticket=o->tensor_ticket;o->tensor_phase=1;return 0;
+ }
+ if(o->tensor_phase==1) {
+  rc=mos_role_gpu_poll(o->tensor_ticket);if(rc!=1)return rc;
+  u64 from,to,bytes;rc=mos_role_gpu_move_copy(o->tensor_ticket,&from,&to,&bytes);if(rc)return rc;
+  if(bytes>~(u32)0)return -E2BIG; /* CE transfer field capacity. */
+  u64 push=o->frame.va+o->tensor_command_offset+(u64)o->tensor_bank*expert_copy_stride();
+  u32 *commands=(void *)((u8 *)o->frame.cpu+push-o->frame.va);
+  struct mos_native_dma copy={from,to,o->frame.va+o->release_offset+o->copy_release_offset,bytes,1};
+  rc=mos_native_dma_pushbuffer(&copy,commands);if(rc)return rc;
+  o->tensor_dma_ticket=0;
+  rc=mos_native_post(&o->channel,push,17,(u32 *)((u8 *)o->frame.cpu+o->release_offset+o->copy_release_offset),1,&o->tensor_dma_ticket);
+  if((rc==-EBUSY||rc==-EAGAIN)&&!o->tensor_dma_ticket)return 0;
+  if(rc)return rc;o->tensor_phase=2;return 0;
+ }
+ if(o->tensor_phase==2) {
+  rc=mos_native_poll(&o->channel,o->tensor_dma_ticket);if(rc!=1)return rc;
+  o->tensor_dma_ticket=0;rc=mos_role_gpu_move_commit(o->tensor_ticket);if(rc)return rc;
+  o->tensor_phase=3;return 0;
+ }
+ rc=mos_role_gpu_poll(o->tensor_ticket);if(rc!=1)return rc;
+ o->tensor_ticket=0;o->tensor_phase=0;o->tensor_bank++;return 0;
+}
 /* Activation is polled by the owner. Bulk control initialization, dispatch
  * construction and text parsing never wait inside a provider bind call. */
 static int joint_bind_poll(struct joint_owner *o) {
@@ -622,7 +664,8 @@ static int joint_bind_poll(struct joint_owner *o) {
  u64 copies=DIV_ROUND_UP_ULL(strata_graph_context.local_bytes,joint_zero_chunk_bytes())+
             DIV_ROUND_UP_ULL(ALIGN(strata_graph_context.valid_bytes,2ULL<<20),joint_zero_chunk_bytes());
  o->init_command_bytes=ALIGN(copies*17*sizeof(u32),4096);
- o->release_offset=o->qb+o->command_bytes+o->init_command_bytes;
+ o->tensor_command_offset=o->qb+o->command_bytes+o->init_command_bytes;
+ o->release_offset=o->tensor_command_offset+ALIGN((u64)data->source->count*expert_copy_stride(),4096);
  o->copy_release_offset=16+ARRAY_SIZE(o->submissions)*16;
  o->counter_offset=o->copy_release_offset+16;
  u64 releases=ALIGN(o->counter_offset+ARRAY_SIZE(o->fences)*16,4096);
@@ -635,6 +678,9 @@ static int joint_bind_poll(struct joint_owner *o) {
   if(strata_graph_context.local_window>=strata_graph_context.shared_window){rc=-EINVAL;goto failed;}
   JOINT_CHECK(mos_role_gpu_va_acquire_at(strata_graph_context.local_window,strata_graph_context.shared_window-strata_graph_context.local_window+(1ULL<<32),&o->window_lease));
   /* CPU setup and tokenizer parsing do not own a GPU execution interval. */
+  o->load_phase=22;return 0;
+ case 22:
+  rc=joint_tensor_poll(o);if(rc!=1){if(rc<0)goto failed;return 0;}
   JOINT_CHECK(joint_channel_put(o));o->load_phase=5;return 0;
  case 5: {
   const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
@@ -837,6 +883,7 @@ static int joint_reset_cpu(void *opaque,mos_u32 child) {
  struct mos_data_image *data=o->load_data;const struct mos_data_source *source=data->source;
  for(u32 n=0;n<source->count;n++) {
   const struct mos_data_bank *bank=source->banks+n;
+  if(bank->tier)continue; /* Immutable weights have no sequence ZERO spans. */
   u8 *target=mos_owner_ram_address(data->banks[n].object,bank->bytes);
   if(!target)return o->reset_error=-EINVAL;
   for(u32 k=bank->first;k<bank->first+bank->count;k++) {

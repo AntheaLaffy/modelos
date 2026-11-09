@@ -227,7 +227,10 @@ int mos_engine_instance_load(struct engine_instance *c) {
 int mos_engine_prefix_start(void) { return 0; }
 int mos_engine_instance_profile(struct engine_instance *c,u32 op, u64 *out) {
     if(!c)return -ENODEV;
-    if(c->image_key==2)return mos_strata_model_profile(c->flash,op,out);
+    if(c->image_key==2) {
+        if(!c->flash){if(out)mos_profile_reset(out,0);return 0;}
+        return mos_strata_model_profile(c->flash,op,out);
+    }
     if(role_has_gpu) {
         mos_gpu_profile(op,NULL);
         source_profile_control(&c->model,op);
