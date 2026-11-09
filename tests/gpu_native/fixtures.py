@@ -353,7 +353,7 @@ def validate(root):
         from tests.gpu_native.lora_base import validate as validate_base
         validate_base(root, manifest)
     if "training_lora_pointwise" in manifest:
-        from serve.training.lora_pointwise_native import validate as validate_pointwise
+        from tests.gpu_native.lora_pointwise import validate as validate_pointwise
         validate_pointwise(root, manifest)
     if "training_lora_forward" in manifest:
         from tests.gpu_native.lora_forward import validate as validate_forward
@@ -497,7 +497,7 @@ def cuda_oracle(root):
             from tests.gpu_native import lora_base
             result["training_lora_base"]=lora_base.cuda(root,m,api,sys.modules[__name__])
         if "training_lora_pointwise" in m:
-            from serve.training import lora_pointwise_native
+            from tests.gpu_native import lora_pointwise as lora_pointwise_native
             result["training_lora_pointwise"] = lora_pointwise_native.cuda(root,m,api,sys.modules[__name__])
         if "training_optimizer" in m:
             from serve.training import optimizer_native
@@ -577,7 +577,7 @@ def emit_header(root, affine, output):
     forward_cases=lora_forward.validate(root,m)
     if forward_cases:
         emit_backward(root,m,lines,cases=forward_cases,include_reduction=False)
-    from serve.training import lora_pointwise_native
+    from tests.gpu_native import lora_pointwise as lora_pointwise_native
     pointwise_cases=lora_pointwise_native.emit_header(root,m,lines)
     from tests.gpu_native import lora_base
     base_cases=lora_base.emit_header(root,m,lines)

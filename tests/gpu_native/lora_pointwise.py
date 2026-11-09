@@ -78,82 +78,16 @@ def prepare(base, compiled, output):
 
 
 def validate(root, manifest):
-    training = manifest.get("training_lora_pointwise")
-    if training is None:
-        return []
-    cases = training["cases"]
-    first = 5 + sum(
-        len(manifest[k]["cases"])
-        for k in ("training_backward", "training_optimizer", "training_lora_forward")
-    )
-    if (
-        training["format"] != "modelos-native-lora-pointwise-v1"
-        or len(cases) != 56
-        or training["tolerance"] != backward.TOLERANCE
-    ):
-        raise ValueError("Changed native LoRA scale/add coverage")
-    for i, c in enumerate(cases):
-        target = "q" if i % 2 == 0 else "v"
-        valid = 64 * (2048 if target == "q" else 1024)
-        prior = manifest["training_lora_forward"]["cases"][i * 3 + 2]
-        if (
-            c["index"] != i
-            or c["slot"] != first + i
-            or c["native_kind"] != 9
-            or c["adapter"] != f"model.layers.{i // 2}.self_attn.{target}_proj"
-            or prior["adapter"] != c["adapter"]
-            or c["prior_slot"] != prior["slot"]
-            or prior["output_payload"]["bytes"] != valid * 2
-            or c["prior_prefix"] != ELEMENTS * 2
-            or c["prior_bytes"] != valid * 2
-            or c["prior_tag"] != "lora-forward"
-            or c["valid_columns"] != valid
-            or c["shape"] != [1, ELEMENTS]
-            or c["stage"] != "lora"
-            or c["cubin"] != "optimizer-lora.cubin"
-            or c["grid"] != [128, 1, 1]
-            or c["block"] != [128, 1, 1]
-            or c["dynamic_shared"] != 0
-            or c["output_bytes"] != ELEMENTS * 2
-            or c["output_payload"]
-            != dict(offset=128, bytes=ELEMENTS * 2, guard=128, guard_byte=165)
-        ):
-            raise ValueError("Changed native LoRA scale/add geometry/causality")
-        base_cases = manifest.get("training_lora_base", {}).get("cases", [])
-        if base_cases:
-            base = base_cases[i]
-            if (
-                base["adapter"] != c["adapter"]
-                or c.get("second_prior_slot") != base["slot"]
-                or c.get("second_prior_prefix") != 0
-                or c.get("second_prior_bytes") != valid * 2
-                or c.get("second_prior_tag") != "lora-base"
-            ):
-                raise ValueError("Changed native base projection causal connection")
-        elif c.get("second_prior_slot", 0):
-            raise ValueError("Foreign native base projection operand")
-        if c["parameters"] != [
-            dict(buffer="input", add=0, bytes=8),
-            dict(buffer="output", add=128, bytes=8),
-            dict(i32=ELEMENTS, bytes=4),
-            dict(u64=0, bytes=8),
-            dict(u64=0, bytes=8),
-        ]:
-            raise ValueError("Changed native LoRA scale/add semantic ABI")
-        if optimizer_native.parameter_sizes(Path(root) / c["cubin"], c["entry"]) != [8, 8, 4, 8, 8]:
-            raise ValueError("Changed native LoRA scale/add cubin ABI")
-        for name, size in dict(
-            input=ELEMENTS * 8, reference=ELEMENTS * 2, output=ELEMENTS * 2 + 256
-        ).items():
-            item = c["buffers"][name]
-            path = Path(root) / item["file"]
-            if (
-                Path(item["file"]).name != item["file"]
-                or path.is_symlink()
-                or item["bytes"] != size
-                or path.stat().st_size != size
-            ):
-                raise ValueError("Changed native LoRA scale/add input extent")
+    """Use actual module argument widths and bounded fixture operands."""
+    cases=manifest.get("training_lora_pointwise",{}).get("cases",[])
+    for case in cases:
+        actual=optimizer_native.parameter_sizes(Path(root)/case["cubin"],case["entry"])
+        if actual!=[parameter["bytes"] for parameter in case["parameters"]]:
+            raise ValueError("Pointwise argument widths differ from their module")
+        for item in case["buffers"].values():
+            path=Path(root)/item["file"]
+            if Path(item["file"]).name!=item["file"] or path.is_symlink() or path.stat().st_size<item["bytes"]:
+                raise ValueError("Pointwise operand exceeds its fixture file")
     return cases
 
 

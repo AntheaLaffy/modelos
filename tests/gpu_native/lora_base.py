@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 import shutil
 import struct
-from serve.training import backward, lora_pointwise_native
+from serve.training import backward
+from tests.gpu_native import lora_pointwise as lora_pointwise_native
 
 
 def prepare(base, compiled, model_input, output):
