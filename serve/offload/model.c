@@ -56,7 +56,8 @@ struct joint_owner {
  mos_mem_u64 priorities[ARRAY_SIZE(strata_image_initial)];
  struct mos_policy_observation observations[ARRAY_SIZE(strata_image_initial)];
  u32 policy_windows,policy_moves;
- u64 arena_used,qb,command_bytes,channel_lease,window_lease,context_epoch;
+ u64 arena_used,qb,command_bytes,init_command_bytes,release_offset,copy_release_offset,counter_offset;
+ u64 channel_lease,window_lease,context_epoch;
  bool context_bound,context_current;
  u32 step_phase,step_position,completed_layers,steps_done,last_output;
  const int *step_tokens;u32 step_rows,step_publications,step_fences;
@@ -156,7 +157,7 @@ static int expert_stage_start(struct joint_owner *o) {
  for(u32 slot=0;slot<o->expert_slots;slot++) {
   u64 gpu=o->expert_pool.va+o->expert_offsets[slot];
   u64 bytes=ALIGN(o->layers[o->expert_layers[slot]].format->blob_bytes,4096);
-  u64 release=o->frame.va+o->frame.bytes-4096+256;
+  u64 release=o->frame.va+o->release_offset+o->copy_release_offset;
   struct mos_native_dma copy={stage->va,gpu,release,bytes,1};
   u32 *commands=(void *)((u8 *)stage->cpu+o->expert_command_offset+(u64)slot*3*expert_copy_stride());
   rc=mos_native_dma_pushbuffer(&copy,commands);if(rc)return rc;
@@ -259,7 +260,7 @@ static int joint_policy_observe(struct joint_owner *o) {
  * candidate alias. Only descriptors exchange; no CPU payload staging/copy.
  * Every parent Object/mapping remains owned until cache/graph retirement. */
 static int expert_placement_poll(struct joint_owner *o) {
- int rc;u8 *release=(u8 *)o->frame.cpu+o->frame.bytes-4096;
+ int rc;u8 *release=(u8 *)o->frame.cpu+o->release_offset;
  if(!o->expert_slots)return 1;
  switch(o->placement_phase) {
  case EXPERT_PLACE_SELECT: {
@@ -303,7 +304,7 @@ static int expert_placement_poll(struct joint_owner *o) {
  case EXPERT_PLACE_POST: {
   const struct mos_expert_entry *entry=o->entries+o->placement_entry;
   const struct mos_expert_backing *spare=o->expert_spare+entry->layer;
-  u64 gpu=o->expert_pool.va+o->expert_offsets[o->placement_slot],tail=o->frame.va+o->frame.bytes-4096+256;
+  u64 gpu=o->expert_pool.va+o->expert_offsets[o->placement_slot],tail=o->frame.va+o->release_offset+o->copy_release_offset;
   if(entry->bytes>~(u32)0)return -E2BIG; /* CE transfer field is32bits. */
   struct mos_native_dma copies[]={{gpu,spare->gpu,tail,entry->bytes,2},
                                 {entry->gpu,gpu,tail,entry->bytes,1}};
@@ -313,7 +314,7 @@ static int expert_placement_poll(struct joint_owner *o) {
   rc=mos_native_dma_batch_pushbuffer(copies+(exchange?0:1),exchange?2:1,commands,
    2*expert_copy_stride()/sizeof(*commands),&o->expert_batch_words);if(rc)return rc;
   o->placement_dma_ticket=0;
-  rc=mos_native_post(&o->channel,push,o->expert_batch_words,(u32 *)(release+256),1,&o->placement_dma_ticket);
+  rc=mos_native_post(&o->channel,push,o->expert_batch_words,(u32 *)(release+o->copy_release_offset),1,&o->placement_dma_ticket);
   if((rc==-EBUSY||rc==-EAGAIN)&&!o->placement_dma_ticket)return 0;
   if(rc)return rc;o->placement_phase=EXPERT_PLACE_POLL;return 0;
  }
@@ -417,24 +418,26 @@ static void joint_text_ready(struct joint_owner *o) {
   offload_image_description.vocab,(u64)MOS_STRATA_TEXT_BYTES,o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes);
 }
 #endif
+/* Bounded zero source reused by device-initialization copy Ops. */
+static u64 joint_zero_chunk_bytes(void) {return 4ULL<<20;}
 static int joint_device_initialize(struct joint_owner *o) {
  if(joint_device.ready)return 0;int rc;
  rc=joint_object_new(&joint_device.local,1,strata_graph_context.local_bytes,2ULL<<20);if(rc)return rc;
  rc=joint_object_new(&joint_device.valid,1,ALIGN(strata_graph_context.valid_bytes,2ULL<<20),2ULL<<20);if(rc)return rc;
  rc=joint_object_new(&joint_device.headers,0,strata_graph_context.pool_bytes,2ULL<<20);if(rc)return rc;
  rc=joint_object_new(&joint_device.samplers,0,strata_graph_context.pool_bytes,2ULL<<20);if(rc)return rc;
- struct joint_object zero={0};rc=joint_object_new(&zero,0,4ULL<<20,2ULL<<20);if(rc)return rc;
+ struct joint_object zero={0};rc=joint_object_new(&zero,0,joint_zero_chunk_bytes(),2ULL<<20);if(rc)return rc;
  /* Keep the already fetched CE pushbuffer away from the later CPU-written
   * model/context commands. A completed CE release does not invalidate GPU
   * command/L2 fetch state for an overlapping RAM address. No extra object. */
- u32 *commands=(void *)((u8 *)o->frame.cpu+o->qb+o->command_bytes);u32 words=0,value=0;u64 signal=o->frame.va+o->frame.bytes-4096;
+ u32 *commands=(void *)((u8 *)o->frame.cpu+o->qb+o->command_bytes);u32 words=0,value=0;u64 signal=o->frame.va+o->release_offset;
  struct joint_object *objects[]={&joint_device.local,&joint_device.valid};
  for(unsigned k=0;k<2;k++)for(u64 at=0;at<objects[k]->bytes;) {
-  u32 n=min_t(u64,zero.bytes,objects[k]->bytes-at);if(words+17>16384/4)return -ENOSPC;
+  u32 n=min_t(u64,zero.bytes,objects[k]->bytes-at);if(words+17>o->init_command_bytes/sizeof(*commands))return -ENOSPC;
   struct mos_native_dma copy={zero.va,objects[k]->va+at,signal,n,++value};
   rc=mos_native_dma_pushbuffer(&copy,commands+words);if(rc)return rc;words+=17;at+=n;
  }
- u64 ticket;rc=mos_native_post(&o->channel,o->frame.va+o->qb+o->command_bytes,words,(u32 *)((u8 *)o->frame.cpu+o->frame.bytes-4096),value,&ticket);if(rc)return rc;
+ u64 ticket;rc=mos_native_post(&o->channel,o->frame.va+o->qb+o->command_bytes,words,(u32 *)((u8 *)o->frame.cpu+o->release_offset),value,&ticket);if(rc)return rc;
  rc=joint_native_wait(o,ticket,10000000000ULL);if(rc)return rc;
  rc=joint_object_retire(&zero);if(rc)return rc;joint_device.ready=true;
  pr_info("ROLE_STRATA_JOINT_DEVICE local_bytes=%llu valid_bytes=%llu texture_bytes=%llu zero_copy_ops=%u fenced=1 device_owned=1\n",
@@ -506,13 +509,13 @@ static int joint_frame_prepare(struct joint_owner *o) {
  const struct mos_strata_counter_binding *input=window?strata_graph_prefill_counters:strata_graph_decode_counters;
  const struct mos_strata_graph_fence *fences=window?strata_graph_prefill_fences:strata_graph_decode_fences;
  u32 count=window?ARRAY_SIZE(strata_graph_prefill_counters):ARRAY_SIZE(strata_graph_decode_counters);
- u64 signal=o->frame.va+o->frame.bytes-4096;u8 *cpu=o->frame.cpu,*release=cpu+o->frame.bytes-4096;
- struct mos_strata_frame_target target={.qmds=cpu,.commands=cpu+o->qb+4096,.releases=release+64,.qmd_va=o->frame.va,.command_va=o->frame.va+o->qb+4096,.release_va=signal+64,
-  .qmd_bytes=o->qb,.command_bytes=o->command_bytes-4096,.release_bytes=256,.channel=&o->channel,.submissions=o->submissions,.capacity=ARRAY_SIZE(o->submissions)};
+ u64 signal=o->frame.va+o->release_offset;u8 *cpu=o->frame.cpu,*release=cpu+o->release_offset;
+ struct mos_strata_frame_target target={.qmds=cpu,.commands=cpu+o->qb+4096,.releases=release+16,.qmd_va=o->frame.va,.command_va=o->frame.va+o->qb+4096,.release_va=signal+16,
+  .qmd_bytes=o->qb,.command_bytes=o->command_bytes-4096,.release_bytes=ARRAY_SIZE(o->submissions)*16,.channel=&o->channel,.submissions=o->submissions,.capacity=ARRAY_SIZE(o->submissions)};
  struct mos_strata_counter_binding counters[MOS_STRATA_GRAPH_COUNTERS_MAX];
  for(u32 n=0;n<count;n++) {
-  counters[n]=input[n];counters[n].target=signal+1024+n*16;
-  o->fences[n]=fences[n];o->fences[n].cpu=release+1024+n*16;
+  counters[n]=input[n];counters[n].target=signal+o->counter_offset+n*16;
+  o->fences[n]=fences[n];o->fences[n].cpu=release+o->counter_offset+n*16;
  }
  int rc=mos_strata_frame_prepare_counters(source,&target,counters,count);if(rc)return rc;
  o->step_publications=source->count;o->step_fences=count;return 0;
@@ -612,7 +615,17 @@ static int joint_bind_poll(struct joint_owner *o) {
   for(u32 k=0;k<sources[n]->count;k++)bytes+=ALIGN((u64)sources[n]->publications[k].bytes,8);
   o->command_bytes=max_t(u64,o->command_bytes,ALIGN(bytes,4096));
  }
- JOINT_CHECK(joint_object_new(&o->frame,0,o->qb+o->command_bytes+16384+4096,4096));
+ /* Native REPORT_SEMAPHORE owns16 bytes including its timestamp. Keep
+  * initialization, publication tails, Expert copies and MODEL counters in
+  * separate extents sized from this Program family, not fixed offsets. */
+ u64 copies=DIV_ROUND_UP_ULL(strata_graph_context.local_bytes,joint_zero_chunk_bytes())+
+            DIV_ROUND_UP_ULL(ALIGN(strata_graph_context.valid_bytes,2ULL<<20),joint_zero_chunk_bytes());
+ o->init_command_bytes=ALIGN(copies*17*sizeof(u32),4096);
+ o->release_offset=o->qb+o->command_bytes+o->init_command_bytes;
+ o->copy_release_offset=16+ARRAY_SIZE(o->submissions)*16;
+ o->counter_offset=o->copy_release_offset+16;
+ u64 releases=ALIGN(o->counter_offset+ARRAY_SIZE(o->fences)*16,4096);
+ JOINT_CHECK(joint_object_new(&o->frame,0,o->release_offset+releases,4096));
   o->load_phase=4;return 0;
  }
  case 4:
@@ -694,7 +707,7 @@ static int joint_bind_poll(struct joint_owner *o) {
   rc=joint_channel_get(o);if(rc==-EBUSY||rc==-EAGAIN)return 0;if(rc)goto failed;
   o->placement_dma_ticket=0;
   rc=mos_native_post(&o->channel,expert_copy_push(o,o->warm_cursor,0),17,
-   (u32 *)((u8 *)o->frame.cpu+o->frame.bytes-4096+256),1,&o->placement_dma_ticket);
+   (u32 *)((u8 *)o->frame.cpu+o->release_offset+o->copy_release_offset),1,&o->placement_dma_ticket);
   if((rc==-EBUSY||rc==-EAGAIN)&&!o->placement_dma_ticket)return 0;if(rc)goto failed;
   o->load_phase=17;return 0;
  case 17:
