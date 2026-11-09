@@ -38,7 +38,7 @@ int mos_strata_model_poll(void *model,const int **output,mos_u32 *rows);
 int mos_strata_model_close_poll(void *model);
 int mos_strata_model_close(void *model);
 /* output has MOS_PROFILE_WORDS entries, using platform/profile.h. */
-int mos_strata_model_stats(void *model,mos_u64 *output);
+int mos_strata_model_profile(void *model,mos_u32 op,mos_u64 *output);
 int mos_strata_model_memory(void *model,mos_u64 output[3]);
 struct mos_text_model *mos_strata_model_text(void *model);
 #endif

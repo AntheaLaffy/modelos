@@ -100,12 +100,25 @@ static u64 profile_since(enum profile_stage stage, u64 begin) {
     profile_ns[stage] += end - begin;
     return end;
 }
+/* Every active Instance contributes through the same producer wire layout.
+ * This includes offload Models rather than sampling only the default model. */
+static int engine_profiles(u32 op,u64 *out) {
+ struct mos_instance_info info;u64 after=0;
+ if(out)mos_profile_reset(out,0);
+ int rc;
+ while((rc=mos_instance_next(after,&info))>0) {
+  u64 values[MOS_PROFILE_WORDS]={};after=info.id;
+  rc=mos_instance_profile(info.id,op,out?values:NULL);if(rc)return rc;
+  if(out)mos_profile_merge(out,values);
+ }
+ return rc;
+}
 static int reset_timers(void) {
     /* The caller drains Requests first. Do not reset counters under a text Op
      * or turn a live device interval into a falsely complete timing sample. */
     if (mos_in_flight() || mos_owner_text_profile(1, NULL))
         return -EBUSY;
-    if (mos_engine_profile(1, NULL))
+    if (engine_profiles(1, NULL))
         return -EIO;
     max_busy_poll_ns = max_encode_ns = max_busy_encode_ns = max_event_ns = max_busy_event_ns =
         max_net_poll_ns = max_post_ns = max_poll_gap_ns = max_finish_to_post_ns =
@@ -497,7 +510,7 @@ static int parse_header(unsigned index) {
             mos_stats(&a);
             mos_prefix_stats(&p);
             u64 engine[MOS_PROFILE_WORDS] = {}, text[9] = {};
-            mos_engine_profile(2, engine);
+            if(engine_profiles(2, engine))return -EIO;
             bool text_available = !mos_owner_text_profile(2, text);
             char json[4096];
             int length = scnprintf(

@@ -4,7 +4,7 @@
 /* Both GPU providers publish this one wire layout. Word1 says which fields
  * are measured, so unobserved work is never reported as a zero duration.
  * Elapsed CPU/owner/device intervals overlap; emit is nested in compose. */
-#define MOS_PROFILE_VERSION 8U
+#define MOS_PROFILE_VERSION 9U
 enum mos_profile_word {
     MOS_PROFILE_FORMAT, MOS_PROFILE_AVAILABLE,
     MOS_PROFILE_STEPS,
@@ -31,6 +31,12 @@ enum mos_profile_word {
     MOS_PROFILE_COPY_RANGES,
     MOS_PROFILE_PREFILL_STEPS,
     MOS_PROFILE_DECODE_STEPS,
+    MOS_PROFILE_ROUTER_WAIT_NS,
+    MOS_PROFILE_EXPERT_INPUT_NS,
+    MOS_PROFILE_EXPERT_CPU_NS,
+    MOS_PROFILE_PLE_NS,
+    MOS_PROFILE_COMMIT_NS,
+    MOS_PROFILE_POLICY_NS,
     MOS_PROFILE_WORDS
 };
 #define MOS_PROFILE_BIT(field) (1ULL << MOS_PROFILE_##field)

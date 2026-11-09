@@ -56,6 +56,7 @@ struct joint_owner {
  mos_mem_u64 priorities[ARRAY_SIZE(strata_image_initial)];
  struct mos_policy_observation observations[ARRAY_SIZE(strata_image_initial)];
  u32 policy_windows,policy_moves;
+ u64 times[MOS_PROFILE_WORDS],step_begin,phase_at,step_source_bytes;u32 phase_kind;
  u64 arena_used,qb,command_bytes,init_command_bytes,release_offset,copy_release_offset,counter_offset;
  u64 channel_lease,window_lease,context_epoch;
  bool context_bound,context_current;
@@ -893,27 +894,56 @@ FLASH_API int mos_strata_model_reset_poll(void *model) {
 FLASH_API mos_u32 mos_strata_model_capacity(void *model) {
  struct joint_owner *o=model;return o?o->instance.binding.io.max_tokens:0;
 }
+/* Wall intervals between owner progress events. Router waits include device
+ * execution and owner scheduling; CPU phases include their mailbox waits.
+ * They are not device-active time and must not be summed with that counter. */
+static u32 joint_profile_phase(const struct joint_owner *o) {
+ if(o->step_phase==6)return MOS_PROFILE_POLICY_NS;
+ if(o->instance.state!=MOS_STRATA_INSTANCE_GRAPH)return MOS_PROFILE_METADATA_NS;
+ if(o->instance.graph.cpu_complete)return MOS_PROFILE_COMMIT_NS;
+ switch(o->instance.graph.window.state) {
+ case MOS_WINDOW_INPUT_POST:case MOS_WINDOW_INPUT_POLL:return MOS_PROFILE_EXPERT_INPUT_NS;
+ case MOS_WINDOW_CPU_POST:case MOS_WINDOW_CPU_POLL:case MOS_WINDOW_INPUT_PUT:return MOS_PROFILE_EXPERT_CPU_NS;
+ case MOS_WINDOW_PLE_POST:case MOS_WINDOW_PLE_POLL:return MOS_PROFILE_PLE_NS;
+ default:return MOS_PROFILE_ROUTER_WAIT_NS;
+ }
+}
 FLASH_API int mos_strata_model_post(void *model,const int *tokens,mos_u32 rows,mos_u32 position,struct mos_speculation *verify) {
- if(!model)return -EINVAL;
- return joint_step_start(model,tokens,rows,position,verify);
+ if(!model)return -EINVAL;struct joint_owner *o=model;u64 begin=role_now_ns();
+ int rc=joint_step_start(o,tokens,rows,position,verify);if(rc)return rc;
+ o->phase_at=role_now_ns();o->step_begin=begin;
+ o->times[MOS_PROFILE_COMPOSE_NS]+=o->phase_at-begin;
+ o->step_source_bytes=o->instance.experts.source_bytes;o->phase_kind=MOS_PROFILE_METADATA_NS;return 0;
 }
 FLASH_API int mos_strata_model_poll(void *model,const int **output,mos_u32 *rows) {
  if(!model||!output||!rows)return -EINVAL;struct joint_owner *o=model;
- int rc=joint_step_poll(o);if(rc!=1)return rc;
+ u64 begin=role_now_ns();
+ if(o->phase_at)o->times[o->phase_kind]+=begin-o->phase_at;
+ int rc=joint_step_poll(o);
+ o->phase_at=role_now_ns();o->times[MOS_PROFILE_POLL_NS]+=o->phase_at-begin;
+ o->phase_kind=joint_profile_phase(o);if(rc!=1)return rc;
  const int *tokens=o->instance.binding.io.output;u32 kept=o->instance.kept;
  for(u32 n=0;n<kept;n++)if(READ_ONCE(tokens[n])<0)return -EIO;
  o->completed_layers=o->instance.graph.window.served;
  rc=joint_step_retire(o);if(rc)return rc;
- o->steps_done++;o->last_output=tokens[kept-1];*output=tokens;*rows=kept;return 1;
+ o->times[MOS_PROFILE_STEP_NS]+=role_now_ns()-o->step_begin;
+ o->times[MOS_PROFILE_STEPS]++;
+ o->times[MOS_PROFILE_MOVE_BYTES]+=o->instance.experts.source_bytes-o->step_source_bytes;
+ o->phase_at=0;o->steps_done++;o->last_output=tokens[kept-1];*output=tokens;*rows=kept;return 1;
 }
 FLASH_API int mos_strata_model_close_poll(void *model) {return model?joint_close_poll(model):-EINVAL;}
 FLASH_API int mos_strata_model_close(void *model) {return model?joint_close(model):-EINVAL;}
-FLASH_API int mos_strata_model_stats(void *model,mos_u64 *out) {
- struct joint_owner *o=model;if(!o||!out)return -EINVAL;
- /* The engine exports the shared profile wire layout. Layer IDs, source
-  * bytes and state-machine phases are not durations in that layout. */
- mos_profile_reset(out,MOS_PROFILE_BIT(STEPS));
- out[MOS_PROFILE_STEPS]=o->steps_done;return 0;
+FLASH_API int mos_strata_model_profile(void *model,mos_u32 op,mos_u64 *out) {
+ struct joint_owner *o=model;if(!o)return -EINVAL;
+ if(op==1)memset(o->times,0,sizeof(o->times));
+ if(out) {
+  memcpy(out,o->times,sizeof(o->times));out[MOS_PROFILE_FORMAT]=MOS_PROFILE_VERSION;
+  out[MOS_PROFILE_AVAILABLE]=MOS_PROFILE_BIT(STEPS)|MOS_PROFILE_BIT(STEP_NS)|MOS_PROFILE_BIT(COMPOSE_NS)|
+   MOS_PROFILE_BIT(POLL_NS)|MOS_PROFILE_BIT(METADATA_NS)|MOS_PROFILE_BIT(MOVE_BYTES)|
+   MOS_PROFILE_BIT(ROUTER_WAIT_NS)|MOS_PROFILE_BIT(EXPERT_INPUT_NS)|MOS_PROFILE_BIT(EXPERT_CPU_NS)|
+   MOS_PROFILE_BIT(PLE_NS)|MOS_PROFILE_BIT(COMMIT_NS)|MOS_PROFILE_BIT(POLICY_NS);
+ }
+ return 0;
 }
 FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  struct joint_owner *o=model;if(!o||!out||o->load_phase!=10)return -EINVAL;if(o->close_phase)return -EBUSY;
