@@ -846,7 +846,7 @@ else: raise AssertionError('unbounded host allocation')
             self.assertFalse((storage / "submission-owned").exists())
             self.assertTrue((storage / "submission-foreign").exists())
 
-    def test_host_memory_lock_covers_the_complete_lifetime(self):
+    def test_host_memory_reservations_cover_unpopulated_budgets(self):
         from serve.eval import memory
 
         with tempfile.TemporaryDirectory() as temp:
@@ -869,7 +869,7 @@ with memory.Admission(memory.build_need,'child') as admission:
                 patch.object(memory, "LOCK", lock),
                 patch.object(memory, "host_memory", return_value=(64 << 30, 64 << 30)),
             ):
-                with memory.Admission(1024, "parent") as reservation:
+                with memory.Admission(59392, "parent") as reservation:
                     child = subprocess.Popen(
                         [
                             sys.executable,
@@ -953,7 +953,7 @@ except BlockingIOError:sys.exit(7)
                         str(ready),
                     ],
                     stdin=subprocess.PIPE,
-                    pass_fds=(reservation.file.fileno(),),
+                    pass_fds=reservation.fds,
                 )
                 try:
                     for _ in range(100):

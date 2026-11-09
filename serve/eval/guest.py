@@ -527,7 +527,7 @@ class Guest:
                 stdin=subprocess.DEVNULL,
                 stdout=self.log,
                 stderr=subprocess.STDOUT,
-                pass_fds=(self.memory_guard.file.fileno(),),
+                pass_fds=self.memory_guard.fds,
             )
             deadline = time.monotonic() + 20
             while not qmp.exists():

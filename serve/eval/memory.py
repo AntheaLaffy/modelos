@@ -1,8 +1,8 @@
 from tools.paths import paths
 """Host memory admission shared by every guest and canonical system build.
 
-Hold one host-wide lock for the complete lifetime, including lazy QEMU RAM
-population. Checking MemAvailable and unlocking before spawn would race.
+Reserve complete lifetime budgets, including lazy QEMU RAM population.
+Only ledger updates serialize; independent reservations may run together.
 """
 
 import fcntl
@@ -12,6 +12,8 @@ import os
 from pathlib import Path
 import threading
 import time
+import uuid
+from contextlib import contextmanager
 
 LOCK = paths["host_memory_lock"]
 BUILD_PROFILE = paths["build_memory_profile"]
@@ -46,7 +48,44 @@ def host_memory():
             values[name] = int(fields[0]) * 1024
     if len(values) != 2:
         raise ValueError("Host must expose MemAvailable and MemTotal")
-    return values["MemTotal"], values["MemAvailable"]
+    total, available = values["MemTotal"], values["MemAvailable"]
+    # Respect every enclosing cgroup limit as well as physical host RAM.
+    relative = next(line[3:] for line in Path("/proc/self/cgroup").read_text().splitlines() if line.startswith("0::"))
+    root = Path("/sys/fs/cgroup")
+    current = root / relative.lstrip("/")
+    while current.is_relative_to(root):
+        maximum = current / "memory.max"
+        if maximum.is_file() and (limit := maximum.read_text().strip()) != "max":
+            usage = int((current / "memory.current").read_text())
+            stats = dict(line.split() for line in (current / "memory.stat").read_text().splitlines())
+            total = min(total, int(limit))
+            available = min(available, max(0, int(limit)-usage+int(stats.get("inactive_file", 0))))
+        if current == root:break
+        current = current.parent
+    return total, available
+
+
+@contextmanager
+def transaction(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def live_reservations(ledger):
+    active = []
+    for row in ledger.get("entries", []):
+        lease = Path(row["lease"])
+        if not lease.exists():continue
+        with lease.open("r") as held:
+            try:
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                active.append(row)
+            else:
+                lease.unlink()
+    return active
 
 
 class Admission:
@@ -55,51 +94,85 @@ class Admission:
             raise ValueError("Invalid host memory reservation")
         self.need, self.kind = need_mib, kind
         self.need_mib = None
-        self.file = None
+        self.file = self.guard = None
         self.record = {}
+
+    @property
+    def fds(self):
+        # Descendants retain both their reservation and the shared barrier
+        # against older workers that still take the lifetime exclusive lock.
+        return self.file.fileno(), self.guard.fileno()
 
     def acquire(self):
         if self.file is not None:
             raise ValueError("Memory admission already held")
         started = time.monotonic_ns()
+        ledger_path = LOCK.with_name(LOCK.name + ".reservations.json")
+        lease_dir = LOCK.with_name(LOCK.name + ".reservations")
+        LOCK.parent.mkdir(parents=True, exist_ok=True)
+        lease_dir.mkdir(exist_ok=True)
         try:
-            LOCK.parent.mkdir(parents=True, exist_ok=True)
-            self.file = LOCK.open("a")
-            # This is distinct from temporary outer guest.lock wrappers:
-            # those may hold their lock while waiting on the job queue.
-            fcntl.flock(self.file, fcntl.LOCK_EX)
-            # A waiting build reads the peak left by its predecessor only
-            # after that predecessor has finished and released this lock.
-            self.need_mib, basis = self.need() if callable(self.need) else (self.need, "explicit")
-            if type(self.need_mib) is not int or self.need_mib <= 0:
-                raise ValueError("Invalid host memory reservation")
-            required = (self.need_mib + MARGIN_MIB) * MIB
             while True:
-                total, available = host_memory()
-                if required > total:
-                    raise ValueError("Memory reservation plus margin exceeds this host")
-                if available >= required:
-                    break
+                self.guard = LOCK.open("a")
+                fcntl.flock(self.guard, fcntl.LOCK_SH)
+                with transaction(LOCK.with_name(LOCK.name + ".ledger-lock")):
+                    ledger = json.loads(ledger_path.read_text()) if ledger_path.exists() else {}
+                    active = live_reservations(ledger)
+                    self.need_mib, basis = self.need() if callable(self.need) else (self.need, "explicit")
+                    if type(self.need_mib) is not int or self.need_mib <= 0:
+                        raise ValueError("Invalid host memory reservation")
+                    # Credit anonymous resident pages once, never mapped file
+                    # cache already included in MemAvailable. A live inherited
+                    # lease whose owner exited keeps its complete budget.
+                    resident = {}
+                    for row in active:
+                        tree = tree_memory(row["pid"])
+                        if any(pid == row["pid"] and start == row["start"] for pid, start in tree):
+                            resident.update(tree)
+                    populated = sum(row["anonymous"] for row in resident.values())
+                    total, available = host_memory()
+                    need = self.need_mib*MIB
+                    if need + MARGIN_MIB*MIB > total:
+                        raise ValueError("Memory reservation plus margin exceeds this host")
+                    # Capacity cannot grow while any lease survives. This
+                    # protects not-yet-populated RAM even when an active job
+                    # frees pages between the process and host samples.
+                    capacity = min(total, available + populated) - MARGIN_MIB*MIB
+                    if active:capacity = min(capacity, ledger["capacity_bytes"])
+                    reserved = sum(row["bytes"] for row in active)
+                    ledger = dict(capacity_bytes=capacity, entries=active)
+                    if reserved + need <= capacity:
+                        lease = lease_dir / (uuid.uuid4().hex + ".lease")
+                        self.file = lease.open("x+")
+                        fcntl.flock(self.file, fcntl.LOCK_EX)
+                        own = tree_memory(os.getpid())
+                        start = next(start for pid, start in own if pid == os.getpid())
+                        active.append(dict(lease=str(lease), pid=os.getpid(), start=start,
+                                           bytes=need, kind=self.kind))
+                    temporary = ledger_path.with_suffix(".next")
+                    temporary.write_text(json.dumps(ledger, indent=2) + "\n")
+                    temporary.replace(ledger_path)
+                    if self.file is not None:
+                        self.record = dict(kind=self.kind, budget_basis=basis, lock=str(LOCK),
+                            ledger=str(ledger_path), reservation=str(lease), need_mib=self.need_mib,
+                            margin_mib=MARGIN_MIB, available_bytes=available, capacity_bytes=capacity,
+                            reserved_bytes=reserved+need, wait_ns=time.monotonic_ns()-started,
+                            held_through_lifetime=True)
+                        return self
+                self.guard.close();self.guard = None
                 time.sleep(1)
-            self.record = dict(
-                kind=self.kind,
-                budget_basis=basis,
-                lock=str(LOCK),
-                need_mib=self.need_mib,
-                margin_mib=MARGIN_MIB,
-                available_bytes=available,
-                wait_ns=time.monotonic_ns() - started,
-                held_through_lifetime=True,
-            )
-            return self
         except BaseException:
             self.release()
             raise
 
     def release(self):
-        if self.file is not None:
-            self.file.close()
-            self.file = None
+        # Closing, rather than LOCK_UN, keeps inherited descriptors effective
+        # until QEMU or compiler descendants also finish. The next transaction
+        # reaps the lease after the last owner closes or is killed.
+        for name in ("file", "guard"):
+            held = getattr(self, name)
+            if held is not None:
+                held.close();setattr(self, name, None)
 
     def __enter__(self):
         return self.acquire()
@@ -124,25 +197,31 @@ def build_need():
     return max(4096, math.ceil(peak * 1.5 / MIB) + 1024), "measured process-tree RSS peak"
 
 
-def tree_rss(pid):
-    """Sample each process once; VmRSS already includes its thread group."""
-    pending, seen, total = [pid], set(), 0
+def tree_memory(pid):
+    """One sample per process identity, including its thread-group RSS."""
+    pending, seen, rows = [pid], set(), {}
     while pending:
         current = pending.pop()
-        if current in seen:
-            continue
+        if current in seen:continue
         seen.add(current)
         try:
-            for line in Path(f"/proc/{current}/status").read_text().splitlines():
-                if line.startswith("VmRSS:"):
-                    total += int(line.split()[1]) * 1024
-                    break
-            pending.extend(
-                map(int, Path(f"/proc/{current}/task/{current}/children").read_text().split())
-            )
+            root = Path(f"/proc/{current}")
+            start = (root / "stat").read_text().rsplit(")", 1)[1].split()[19]
+            values = {}
+            for line in (root / "status").read_text().splitlines():
+                key, value = line.split(":", 1)
+                if key in ("VmRSS", "RssAnon", "RssShmem"):
+                    values[key] = int(value.split()[0])*1024
+            rows[current, start] = dict(rss=values.get("VmRSS", 0),
+                anonymous=values.get("RssAnon", 0)+values.get("RssShmem", 0))
+            pending.extend(map(int, (root / f"task/{current}/children").read_text().split()))
         except (FileNotFoundError, ProcessLookupError):
             continue
-    return total
+    return rows
+
+
+def tree_rss(pid):
+    return sum(row["rss"] for row in tree_memory(pid).values())
 
 
 class BuildPeak:
@@ -165,19 +244,20 @@ class BuildPeak:
             return self.report
         self.stop.set()
         self.thread.join()
-        old = json.loads(BUILD_PROFILE.read_text()) if BUILD_PROFILE.exists() else {}
-        self.report = dict(
-            peak_tree_rss_bytes=max(self.peak, old.get("peak_tree_rss_bytes", 0)),
-            this_build_peak_bytes=self.peak,
-            samples=self.samples,
-            interval_ms=100,
-            parallelism=4,
-            boundary="sampled sum of build process-tree RSS; shared pages counted conservatively",
-        )
-        BUILD_PROFILE.parent.mkdir(parents=True, exist_ok=True)
-        temporary = BUILD_PROFILE.with_suffix(".next")
-        temporary.write_text(json.dumps(self.report, indent=2) + "\n")
-        temporary.replace(BUILD_PROFILE)
+        with transaction(BUILD_PROFILE.with_suffix(".lock")):
+            old = json.loads(BUILD_PROFILE.read_text()) if BUILD_PROFILE.exists() else {}
+            self.report = dict(
+                peak_tree_rss_bytes=max(self.peak, old.get("peak_tree_rss_bytes", 0)),
+                this_build_peak_bytes=self.peak,
+                samples=self.samples,
+                interval_ms=100,
+                parallelism=4,
+                boundary="sampled sum of build process-tree RSS; shared pages counted conservatively",
+            )
+            BUILD_PROFILE.parent.mkdir(parents=True, exist_ok=True)
+            temporary = BUILD_PROFILE.with_suffix(".next")
+            temporary.write_text(json.dumps(self.report, indent=2) + "\n")
+            temporary.replace(BUILD_PROFILE)
         return self.report
 
 

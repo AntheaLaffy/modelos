@@ -69,7 +69,7 @@ os.environ["HOSTLDFLAGS"] = "-L" + str(tc / "lib/x86_64-linux-gnu")
 
 def run(cmd, **kw):
     subprocess.run(list(map(str, cmd)), check=True,
-                   pass_fds=(memory_admission.file.fileno(),), **kw)
+                   pass_fds=memory_admission.fds, **kw)
 
 
 pins = dict(

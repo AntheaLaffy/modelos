@@ -99,3 +99,65 @@ class BuildReuseReview(unittest.TestCase):
             self.assertEqual(captured['build'],{})
             self.assertFalse((jobs/'baseline'/'bzImage').exists())
             self.assertFalse(captured['uefi'])
+
+
+class MemoryReservationReview(unittest.TestCase):
+    def test_fitting_reservations_overlap_and_over_budget_waits_for_release(self):
+        from serve.eval import memory
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);lock=root/'lock'
+            script="""
+import sys
+from pathlib import Path
+from serve.eval import memory
+memory.LOCK=Path(sys.argv[1]);memory.host_memory=lambda:(64<<30,64<<30)
+with memory.Admission(int(sys.argv[2]),'child'):
+ print('admitted',flush=True);sys.stdin.read()
+"""
+            children=[]
+            with patch.object(memory,'LOCK',lock),patch.object(memory,'host_memory',return_value=(64<<30,64<<30)):
+                parent=memory.Admission(32768,'guest').acquire()
+                try:
+                    child=subprocess.Popen([sys.executable,'-c',script,str(lock),'4096'],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+                    children.append(child)
+                    import select
+                    self.assertTrue(select.select([child.stdout],[],[],3)[0], 'fitting build serialized behind guest')
+                    self.assertEqual(child.stdout.readline(),b'admitted\n')
+                    blocked=subprocess.Popen([sys.executable,'-c',script,str(lock),'32768'],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+                    children.append(blocked)
+                    self.assertFalse(select.select([blocked.stdout],[],[],.2)[0], 'unpopulated budgets overcommitted')
+                    parent.release()
+                    self.assertTrue(select.select([blocked.stdout],[],[],3)[0])
+                    self.assertEqual(blocked.stdout.readline(),b'admitted\n')
+                finally:
+                    parent.release()
+                    for child in children:child.communicate(timeout=5)
+
+    def test_crashed_reservation_is_reaped_without_a_timeout(self):
+        from serve.eval import memory
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder:
+            lock=Path(folder)/'lock'
+            script="""
+import os,sys
+from pathlib import Path
+from serve.eval import memory
+memory.LOCK=Path(sys.argv[1]);memory.host_memory=lambda:(64<<30,64<<30)
+memory.Admission(40960,'crashed').acquire();os._exit(0)
+"""
+            subprocess.run([sys.executable,'-c',script,str(lock)],check=True,timeout=5)
+            with patch.object(memory,'LOCK',lock),patch.object(memory,'host_memory',return_value=(64<<30,64<<30)):
+                with memory.Admission(40960,'replacement') as admission:
+                    ledger=json.loads(Path(admission.record['ledger']).read_text())
+                    self.assertEqual([row['kind'] for row in ledger['entries']],['replacement'])
+
+    def test_ancestor_and_nested_lease_do_not_credit_the_same_pages_twice(self):
+        from serve.eval import memory
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(memory,'LOCK',Path(folder)/'lock'),patch.object(memory,'host_memory',return_value=(64<<30,64<<30)):
+                with memory.Admission(1024,'outer') as outer, memory.Admission(1024,'inner') as inner:
+                    self.assertEqual(inner.record['reserved_bytes'],2048*memory.MIB)
+                    self.assertLessEqual(inner.record['capacity_bytes'],outer.record['capacity_bytes'])
+                    self.assertEqual(len(inner.fds),2)
