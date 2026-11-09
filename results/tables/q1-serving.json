@@ -33766,6 +33766,38 @@
         "model_exit_code": 0
       },
       "explanation": "Median5.660750030->6.277546985ms, +10.89599%; overlapping ranges, no benefit observed. Do not adopt polling as default. Independent graph128 job already retained; requested two baseline jobs now complete."
+    },
+    {
+      "id": "perfaudit-20261109-adjacent-dma-r1-setup-failure",
+      "status": "build-inputs-stale-no-gpu-requests",
+      "diagnostic": true,
+      "boundary": "Build/controller attempt only, zero GPU measurement requests, not a serving or kernel regression. Preserve original controller/build/host receipts.",
+      "build_exit_code": 1,
+      "gpu_exit_code": -1,
+      "host_exit_code": 1,
+      "requests_measured": 0,
+      "emitter_focused": {
+        "emitter_and_cache_exit_code": 1,
+        "boundary": "Existing emitter/cache cases, ASAN/UBSAN, both KV modes. Full owner separately fails in concurrently edited Flash prompt span."
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/perfaudit/dma-chain-r1-end.json"
+        },
+        {
+          "location": "/workspaces/perfaudit/dma-chain-build-r1.log"
+        },
+        {
+          "location": "/workspaces/perfaudit/dma-chain-host-r1-end.json"
+        },
+        {
+          "location": "/workspaces/perfaudit/unit-dma-chain-r1.log"
+        },
+        {
+          "location": "/workspaces/perfaudit/dma-emitter-focused-r1-end.json"
+        }
+      ],
+      "explanation": "code-only build refused stale disk inputs after shared input changes; full rebuild needed. Registry and4RustDMA tests pass; full owner stops at concurrent Flash prompt-span assertion before emitter cases. Original focused-controller shell redirected its heredoc stdin to /dev/null, so it did not execute the script; fixed supervisor is now a real file. Retry same one192 after-side following full build, not a new measurement campaign."
     }
   ],
   "notes": [

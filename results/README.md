@@ -1920,3 +1920,5 @@ all raw measurements, including earlier failed attempts.
 - 2026-11-09 SGLang guest busy_poll50us+idle=poll64/1B1 sample3: 6.37091399403289ms,1/1complete,mismatch0; raw `/workspaces/modelos/jobs/perfaudit-sglang-poll-20261109-r1/done.json`.
 - 2026-11-09 SGLang guest busy_poll50us+idle=poll64/1B1 sample4: 6.213330023456365ms,1/1complete,mismatch0; raw `/workspaces/modelos/jobs/perfaudit-sglang-poll-20261109-r1/done.json`.
 - 2026-11-09 SGLang polling64/1B1 median:6.277546985074878ms [5.7964869774878025,6.37091399403289], historical5.660750030ms; no observed benefit.
+
+- 2026-11-09 adjacent DMA r1: build_exit1, GPU not launched (-1),0 measured Requests; stale code-only disk inputs, full rebuild retry; raw `/workspaces/perfaudit/dma-chain-r1-end.json`.
