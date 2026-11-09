@@ -1832,3 +1832,67 @@ all raw measurements, including earlier failed attempts.
 - Native192once stream_mismatch_report_only: 0.6506808762581409; one30s sample/native128/128, failed streams excluded from goodput, conditional TTFT explicitly complete-only. Raw /workspaces/perfaudit/native-slo192-r3-summary.json.
 
 - Native192once guest_host_cpu_seconds_per_1000_output_tokens: 0.049770574304322086; one30s sample/native128/128, failed streams excluded from goodput, conditional TTFT explicitly complete-only. Raw /workspaces/perfaudit/native-slo192-r3-summary.json.
+
+- native-compose-after requests: 5870; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/compose-step-native192-r1-summary.json.
+
+- native-compose-after complete: 5064; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/compose-step-native192-r1-summary.json.
+
+- native-compose-after failed_or_short: 806; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/compose-step-native192-r1-summary.json.
+
+- native-compose-after complete_output_tokens: 648192; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/compose-step-native192-r1-summary.json.
+
+- native-compose-after ttft_p50_ms: 7.850287; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/compose-step-native192-r1-summary.json.
+
+- native-compose-after ttft_p99_ms: None; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/compose-step-native192-r1-summary.json.
+
+- native-compose-after tpot_p50_ms: 5.578037236220472; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/compose-step-native192-r1-summary.json.
+
+- native-compose-after tpot_p99_ms: 5.846418031496063; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/compose-step-native192-r1-summary.json.
+
+- native-compose-after mismatch_rate_complete: 0.6492890995260664; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/compose-step-native192-r1-summary.json.
+
+- native-compose-after guest_host_cpu_seconds_per_1000_output_tokens: 0.0498154867693523; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/compose-step-native192-r1-summary.json.
+
+- native-compose-after completed goodput: 168.8req/s; completion/SLO fraction0.8626916524701874; single sample, not maximum capacity.
+
+- sglang-graph128 requests: 5911; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/sglang-graph128-r1-summary.json.
+
+- sglang-graph128 complete: 5911; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/sglang-graph128-r1-summary.json.
+
+- sglang-graph128 failed_or_short: 0; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/sglang-graph128-r1-summary.json.
+
+- sglang-graph128 complete_output_tokens: 756608; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/sglang-graph128-r1-summary.json.
+
+- sglang-graph128 ttft_p50_ms: 39.108414; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/sglang-graph128-r1-summary.json.
+
+- sglang-graph128 ttft_p99_ms: 183.46063; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/sglang-graph128-r1-summary.json.
+
+- sglang-graph128 tpot_p50_ms: 4.941349708661417; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/sglang-graph128-r1-summary.json.
+
+- sglang-graph128 tpot_p99_ms: 5.710955677165354; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/sglang-graph128-r1-summary.json.
+
+- sglang-graph128 mismatch_rate_complete: 0.6533581458298088; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/sglang-graph128-r1-summary.json.
+
+- sglang-graph128 guest_host_cpu_seconds_per_1000_output_tokens: 0.11045349771612248; one192req/s30ssample, mismatch report-only, all arrivals retained; raw /workspaces/perfaudit/sglang-graph128-r1-summary.json.
+
+- sglang-graph128 completed goodput: 197.03333333333333req/s; completion/SLO fraction1.0; single sample, not maximum capacity.
+
+- Semantic compose debug probe before0: 625009ns/Step;127rows,100builds/sample, no owner/QMD/GPU; raw /workspaces/perfaudit/compose-step-before-r1-samples.json.
+
+- Semantic compose debug probe before1: 532566ns/Step;127rows,100builds/sample, no owner/QMD/GPU; raw /workspaces/perfaudit/compose-step-before-r1-samples.json.
+
+- Semantic compose debug probe before2: 533125ns/Step;127rows,100builds/sample, no owner/QMD/GPU; raw /workspaces/perfaudit/compose-step-before-r1-samples.json.
+
+- Semantic compose debug probe before3: 532364ns/Step;127rows,100builds/sample, no owner/QMD/GPU; raw /workspaces/perfaudit/compose-step-before-r1-samples.json.
+
+- Semantic compose debug probe before4: 530831ns/Step;127rows,100builds/sample, no owner/QMD/GPU; raw /workspaces/perfaudit/compose-step-before-r1-samples.json.
+
+- Semantic compose debug probe after0: 370369ns/Step;127rows,100builds/sample, no owner/QMD/GPU; raw /workspaces/perfaudit/compose-step-after-r1-samples.json.
+
+- Semantic compose debug probe after1: 296364ns/Step;127rows,100builds/sample, no owner/QMD/GPU; raw /workspaces/perfaudit/compose-step-after-r1-samples.json.
+
+- Semantic compose debug probe after2: 295970ns/Step;127rows,100builds/sample, no owner/QMD/GPU; raw /workspaces/perfaudit/compose-step-after-r1-samples.json.
+
+- Semantic compose debug probe after3: 379984ns/Step;127rows,100builds/sample, no owner/QMD/GPU; raw /workspaces/perfaudit/compose-step-after-r1-samples.json.
+
+- Semantic compose debug probe after4: 297270ns/Step;127rows,100builds/sample, no owner/QMD/GPU; raw /workspaces/perfaudit/compose-step-after-r1-samples.json.

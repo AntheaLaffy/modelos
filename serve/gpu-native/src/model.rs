@@ -535,17 +535,18 @@ pub fn linear_recipe(m:u32,n:u32,k:u32,cores:u32,max_splits:u32) -> Result<(Role
 }
 
 fn gemm(
-    recipe: (Role,u32),
+    f: &Forward,
     rows: u32,
     n: u32,
     k: u32,
+    split_budget: u32,
     input: u64,
     weight: u64,
     output: u64,
     partial: u64,
     sink: &mut impl FnMut(Op<'_>) -> Result<()>,
 ) -> Result<()> {
-    let (role, splits) = recipe;
+    let (role, splits) = linear_recipe(rows,n,k,f.device_cores,split_budget)?;
     if role == Role::Gemv {
         let l = Gemv {
             columns: n,
@@ -656,20 +657,12 @@ impl Forward<'_> {
         {
             return Err(Error::Invalid);
         }
-        // The layer stack repeats these same matrix geometries. Choose each
-        // program once for this Step, then bind its live operands per layer.
+        // Matrix geometry and final-row views belong to this Image.
         let hidden=f.hidden_size;
         let query=f.query_heads.checked_mul(f.head_dim).ok_or(Error::Bounds)?;
         let kv=f.kv_heads.checked_mul(f.head_dim).ok_or(Error::Bounds)?;
         let qkv=query.checked_add(kv.checked_mul(2).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?;
         let gate=f.intermediate_size.checked_mul(2).ok_or(Error::Bounds)?;
-        let linear=[
-            linear_recipe(f.rows,qkv,hidden,f.device_cores,1)?,
-            linear_recipe(f.rows,hidden,query,f.device_cores,1)?,
-            linear_recipe(f.rows,gate,hidden,f.device_cores,1)?,
-            linear_recipe(f.rows,hidden,f.intermediate_size,f.device_cores,f.down_splits)?,
-            linear_recipe(outputs,f.vocab_size,hidden,f.device_cores,1)?,
-        ];
         let e = TensorKernel {
             kind: EMBEDDING,
             rows: f.rows,
@@ -737,10 +730,11 @@ impl Forward<'_> {
                 )?;
             }
             gemm(
-                linear[0],
+                f,
                 f.rows,
                 qkv,
                 hidden,
+                1,
                 f.hidden,
                 l.qkv_weight,
                 f.qkv,
@@ -828,10 +822,11 @@ impl Forward<'_> {
             }
             if let Some(t)=tape {t.save(i,f.layers.len(),t.saved.attention,f.attention,&mut sink)?;}
             gemm(
-                linear[1],
+                f,
                 f.rows,
                 hidden,
                 query,
+                1,
                 f.attention,
                 l.output_weight,
                 f.hidden,
@@ -857,10 +852,11 @@ impl Forward<'_> {
                 &mut sink,
             )?;
             gemm(
-                linear[2],
+                f,
                 f.rows,
                 gate,
                 hidden,
+                1,
                 f.hidden,
                 l.gate_up_weight,
                 f.gate_up,
@@ -877,10 +873,11 @@ impl Forward<'_> {
                 &mut sink,
             )?;
             gemm(
-                linear[3],
+                f,
                 f.rows,
                 hidden,
                 f.intermediate_size,
+                f.down_splits,
                 f.activation,
                 l.down_weight,
                 f.hidden,
@@ -947,7 +944,7 @@ impl Forward<'_> {
             i = end;
         }
         gemm(
-            linear[4], outputs, f.vocab_size, hidden, f.selected, f.head, f.logits, f.partial, &mut sink,
+            f, outputs, f.vocab_size, hidden, 1, f.selected, f.head, f.logits, f.partial, &mut sink,
         )?;
         let cast = TensorKernel {
             kind: CAST_LOGITS,
