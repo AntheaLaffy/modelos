@@ -129,6 +129,12 @@ def program_operands(description, role):
             "norm_weight": ("MOS_TRAINING_WEIGHT", description["norm"]["offset"], None),
             "residual_gradient": ("MOS_TRAINING_OUTPUT", 0, None),
         }, "residual_gradient", "POST_NORM"
+    if role == "layer_backward":
+        operands,output,_=program_operands(description,"qkv_projection_gradient")
+        operands["upstream"]=("MOS_TRAINING_NORM_GRADIENT",0,None)
+        operands.update({name:("MOS_TRAINING_WEIGHT",tensor["offset"],None) for name,tensor in description["weights"].items()})
+        operands["rope"]=("MOS_TRAINING_WEIGHT",description["rope"]["offset"],None)
+        return operands,output,"LAYER"
     if role == "qkv_projection_gradient":
         operands={
             "raw_qkv_gradient": ("MOS_TRAINING_PROGRAM_GRADIENT",0,"qk_norm_rope_gradient"),

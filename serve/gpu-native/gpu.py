@@ -1025,6 +1025,11 @@ def collect_training_forward(vm, config):
         result["qkv_projection_gradient"] = collect_native_projection(vm, probe, log,
             name="qkv_projection_gradient", prefix="qkv", wire="QKV",
             upstream="training-qk_norm_rope-gradient.bf16")
+    if probe.get("layer_gradient"):
+        from serve.training.head_backward import collect_native_projection
+        result["layer_gradient"] = collect_native_projection(vm,probe,log,
+            name="layer_gradient",prefix="layer",wire="LAYER",
+            upstream="training-final-norm-gradient.bf16")
     if probe.get("attention_inputs"):
         from serve.training.attention_backward import collect_inputs
         result["attention_inputs"] = collect_inputs(vm, probe, log)

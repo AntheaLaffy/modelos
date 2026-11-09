@@ -256,7 +256,7 @@ def emit(directory, output, forward=None):
         probe["loss_gradient"] = dict(compiled=gradient["compiled"], logits=str(logits),
             producer_commit=evidence["producer_commit"], tolerance=evidence["comparison"]["tolerance"],
             labels_match=evidence["labels"] == probe["labels"])
-    for name in ("head_gradient", "norm_gradient", "down_gradient", "silu_gradient", "gate_up_gradient", "post_norm_gradient", "attention_output_gradient", "attention_gradient", "qk_norm_rope_gradient", "qkv_projection_gradient"):
+    for name in ("head_gradient", "norm_gradient", "down_gradient", "silu_gradient", "gate_up_gradient", "post_norm_gradient", "attention_output_gradient", "attention_gradient", "qk_norm_rope_gradient", "qkv_projection_gradient", "layer_gradient"):
         if probe and forward.get(name):
             probe[name] = dict(forward[name])
     if probe and forward.get("attention_inputs"):
@@ -312,9 +312,10 @@ def emit(directory, output, forward=None):
                                   ("attention_output_gradient", "output.json"),
                                   ("attention_gradient", "attention.json"),
                                   ("qk_norm_rope_gradient", "qk_norm_rope.json"),
-                                  ("qkv_projection_gradient", "qkv.json")):
+                                  ("qkv_projection_gradient", "qkv.json"),
+                                  ("layer_gradient", "layer.json")):
             if probe.get(name):
-                programs.append(("attention_backward" if name == "attention_gradient" else name, program_description(probe[name]["compiled"], description)))
+                programs.append(({"attention_gradient":"attention_backward","layer_gradient":"layer_backward"}.get(name,name), program_description(probe[name]["compiled"], description)))
         if programs:
             with header.open("a") as stream:
                 stream.write(emit_programs(programs))
