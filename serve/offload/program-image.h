@@ -9,7 +9,7 @@ struct mos_program_source {
  mos_u64 bytes;const struct mos_program_bank *banks;const struct mos_program_alias *aliases;
  mos_u32 count,maps;
 };
-struct mos_program_resident {struct mos_object_id object;mos_u32 allocated,reserved;};
+struct mos_program_resident {struct mos_object_id object;mos_u32 allocated,tier;};
 struct mos_program_mapping {mos_u64 lease,ticket;};
 enum mos_program_phase {MOS_PROGRAM_IDLE,MOS_PROGRAM_RESTORE,MOS_PROGRAM_RESTORING,
  MOS_PROGRAM_ACQUIRE,MOS_PROGRAM_ALLOCATE,MOS_PROGRAM_COPY,MOS_PROGRAM_LEASE,

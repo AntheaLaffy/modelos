@@ -13,7 +13,7 @@
 #include "../cpu-text/bridge.h"
 void get_random_bytes(void *,size_t);
 struct joint_object {struct mos_object_id id;u64 bytes,va,lease,map;u32 tier;void *cpu;};
-static struct {struct joint_object local,valid,headers,samplers;bool ready;} joint_device;
+static struct {struct joint_object local,valid,headers,samplers,zero;bool ready;} joint_device;
 enum expert_placement_state {EXPERT_PLACE_SELECT,EXPERT_PLACE_POST,EXPERT_PLACE_POLL,
  EXPERT_PLACE_COMMIT,EXPERT_PLACE_REFRESH,EXPERT_PLACE_REFRESH_POLL};
 struct joint_owner {
@@ -61,6 +61,7 @@ struct joint_owner {
  u64 channel_lease,window_lease,context_epoch;
  u64 tensor_command_offset,tensor_alias,tensor_alias_span,tensor_alias_lease,tensor_ticket,tensor_dma_ticket;
  u32 tensor_bank,tensor_phase;
+ u64 reset_copies_offset,reset_command_offset,reset_copies;size_t reset_words;
  bool context_bound,context_current;
  u32 step_phase,step_position,completed_layers,steps_done,last_output;
  const int *step_tokens;u32 step_rows,step_publications,step_fences;
@@ -429,20 +430,21 @@ static int joint_device_initialize(struct joint_owner *o) {
  rc=joint_object_new(&joint_device.valid,1,ALIGN(strata_graph_context.valid_bytes,2ULL<<20),2ULL<<20);if(rc)return rc;
  rc=joint_object_new(&joint_device.headers,0,strata_graph_context.pool_bytes,2ULL<<20);if(rc)return rc;
  rc=joint_object_new(&joint_device.samplers,0,strata_graph_context.pool_bytes,2ULL<<20);if(rc)return rc;
- struct joint_object zero={0};rc=joint_object_new(&zero,0,joint_zero_chunk_bytes(),2ULL<<20);if(rc)return rc;
+ struct joint_object *zero=&joint_device.zero;
+ rc=joint_object_new(zero,0,joint_zero_chunk_bytes(),2ULL<<20);if(rc)return rc;
  /* Keep the already fetched CE pushbuffer away from the later CPU-written
   * model/context commands. A completed CE release does not invalidate GPU
   * command/L2 fetch state for an overlapping RAM address. No extra object. */
  u32 *commands=(void *)((u8 *)o->frame.cpu+o->qb+o->command_bytes);u32 words=0,value=0;u64 signal=o->frame.va+o->release_offset;
  struct joint_object *objects[]={&joint_device.local,&joint_device.valid};
  for(unsigned k=0;k<2;k++)for(u64 at=0;at<objects[k]->bytes;) {
-  u32 n=min_t(u64,zero.bytes,objects[k]->bytes-at);if(words+17>o->init_command_bytes/sizeof(*commands))return -ENOSPC;
-  struct mos_native_dma copy={zero.va,objects[k]->va+at,signal,n,++value};
+  u32 n=min_t(u64,zero->bytes,objects[k]->bytes-at);if(words+17>o->init_command_bytes/sizeof(*commands))return -ENOSPC;
+  struct mos_native_dma copy={zero->va,objects[k]->va+at,signal,n,++value};
   rc=mos_native_dma_pushbuffer(&copy,commands+words);if(rc)return rc;words+=17;at+=n;
  }
  u64 ticket;rc=mos_native_post(&o->channel,o->frame.va+o->qb+o->command_bytes,words,(u32 *)((u8 *)o->frame.cpu+o->release_offset),value,&ticket);if(rc)return rc;
  rc=joint_native_wait(o,ticket,10000000000ULL);if(rc)return rc;
- rc=joint_object_retire(&zero);if(rc)return rc;joint_device.ready=true;
+ joint_device.ready=true;
  pr_info("ROLE_STRATA_JOINT_DEVICE local_bytes=%llu valid_bytes=%llu texture_bytes=%llu zero_copy_ops=%u fenced=1 device_owned=1\n",
   joint_device.local.bytes,joint_device.valid.bytes,joint_device.headers.bytes+joint_device.samplers.bytes,value);
  return 0;
@@ -582,21 +584,53 @@ static int joint_step_retire(struct joint_owner *o) {
  rc=joint_channel_put(o);if(rc)return rc;
  o->step_phase=0;return 0;
 }
-/* Restore device placement of immutable Image Programs and weights. The
- * existing ObjectMemory Move retains the old RAM range until CE and MMU
- * fences complete; every graph operand keeps its original stable VA. */
-static int joint_immutable_poll(struct joint_owner *o) {
+/* Host ports are the Image's explicit CPU/GPU exchange views. Their
+ * backing stays RAM; moving any other device bank leaves its stable VA. */
+static bool joint_cpu_bank(const struct joint_owner *o,u32 bank) {
+ for(u32 n=0;n<ARRAY_SIZE(o->views);n++)if(o->views[n].bank==bank)return true;
+ for(u32 n=0;n<ARRAY_SIZE(o->plans);n++)if(o->plans[n].bank==bank)return true;
+ return o->slots.bank==bank;
+}
+static bool joint_device_bank(const struct joint_owner *o,u32 bank) {
+ return o->load_data->source->banks[bank].tier&&!joint_cpu_bank(o,bank);
+}
+/* One immutable reset Program clears the Image's device ZERO spans in a
+ * single CE submission. CPU ports and constants are not destinations. */
+static int joint_reset_prepare(struct joint_owner *o) {
+ const struct mos_data_source *source=o->load_data->source;
+ struct mos_native_dma *copies=(void *)((u8 *)o->frame.cpu+o->reset_copies_offset);
+ u64 count=0,signal=o->frame.va+o->release_offset+o->copy_release_offset;
+ for(u32 n=0;n<source->count;n++) {
+  const struct mos_data_bank *bank=source->banks+n;
+  if(!o->load_data->banks[n].tier)continue;
+  u64 va=source->aliases[bank->alias].va;
+  for(u32 k=bank->first;k<bank->first+bank->count;k++) {
+   const struct mos_data_span *span=source->spans+k;
+   if(span->kind!=MOS_DATA_ZERO)continue;
+   for(u64 at=0;at<span->bytes;) {
+    u32 bytes=min_t(u64,joint_device.zero.bytes,span->bytes-at);
+    copies[count++]=(struct mos_native_dma){joint_device.zero.va,va+span->offset+at,signal,bytes,1};at+=bytes;
+   }
+  }
+ }
+ if(!count)return 0;
+ return mos_native_dma_batch_pushbuffer(copies,count,(void *)((u8 *)o->frame.cpu+o->reset_command_offset),
+  o->reset_copies*17,&o->reset_words);
+}
+/* Restore the Image's device Programs, weights and sequence workspace.
+ * ObjectMemory Move retains RAM until both CE and MMU fences complete. */
+static int joint_device_banks_poll(struct joint_owner *o) {
  struct mos_data_image *data=o->load_data;const struct mos_data_source *source=data->source;
  const struct mos_program_source *programs=o->programs.source;
  u32 count=source->count+programs->count;int rc;
  if(!o->tensor_phase) {
-  while(o->tensor_bank<source->count&&!source->banks[o->tensor_bank].tier)o->tensor_bank++;
+  while(o->tensor_bank<source->count&&!joint_device_bank(o,o->tensor_bank))o->tensor_bank++;
   if(o->tensor_bank==count) {
    if(o->tensor_alias_lease){rc=mos_role_gpu_va_release(o->tensor_alias_lease);if(rc)return rc;o->tensor_alias_lease=0;}
    return 1;
   }
   if(!o->tensor_alias_lease) {
-   u64 bytes=0;for(u32 n=0;n<source->count;n++)if(source->banks[n].tier)bytes=max_t(u64,bytes,source->banks[n].bytes);
+   u64 bytes=0;for(u32 n=0;n<source->count;n++)if(joint_device_bank(o,n))bytes=max_t(u64,bytes,source->banks[n].bytes);
    for(u32 n=0;n<programs->count;n++)bytes=max_t(u64,bytes,programs->banks[n].bytes);
    o->tensor_alias_span=ALIGN(bytes,2ULL<<20);
    rc=mos_role_gpu_va_acquire(2*o->tensor_alias_span,2ULL<<20,&o->tensor_alias_lease,&o->tensor_alias);if(rc)return rc;
@@ -636,6 +670,8 @@ static int joint_immutable_poll(struct joint_owner *o) {
   o->tensor_phase=3;return 0;
  }
  rc=mos_role_gpu_poll(o->tensor_ticket);if(rc!=1)return rc;
+ if(o->tensor_bank<source->count)data->banks[o->tensor_bank].tier=source->banks[o->tensor_bank].tier;
+ else o->programs.banks[o->tensor_bank-source->count].tier=1;
  o->tensor_ticket=0;o->tensor_phase=0;o->tensor_bank++;return 0;
 }
 /* Activation is polled by the owner. Bulk control initialization, dispatch
@@ -681,7 +717,14 @@ static int joint_bind_poll(struct joint_owner *o) {
             DIV_ROUND_UP_ULL(ALIGN(strata_graph_context.valid_bytes,2ULL<<20),joint_zero_chunk_bytes());
  o->init_command_bytes=ALIGN(copies*17*sizeof(u32),4096);
  o->tensor_command_offset=o->qb+o->command_bytes+o->init_command_bytes;
- o->release_offset=o->tensor_command_offset+ALIGN((u64)(data->source->count+o->programs.source->count)*expert_copy_stride(),4096);
+ o->reset_copies_offset=o->tensor_command_offset+ALIGN((u64)(data->source->count+o->programs.source->count)*expert_copy_stride(),4096);
+ for(u32 n=0;n<data->source->count;n++)if(joint_device_bank(o,n)) {
+  const struct mos_data_bank *bank=data->source->banks+n;
+  for(u32 k=bank->first;k<bank->first+bank->count;k++)if(data->source->spans[k].kind==MOS_DATA_ZERO)
+   o->reset_copies+=DIV_ROUND_UP_ULL(data->source->spans[k].bytes,joint_zero_chunk_bytes());
+ }
+ o->reset_command_offset=o->reset_copies_offset+ALIGN(o->reset_copies*sizeof(struct mos_native_dma),4096);
+ o->release_offset=o->reset_command_offset+ALIGN(o->reset_copies*17*sizeof(u32),4096);
  o->copy_release_offset=16+ARRAY_SIZE(o->submissions)*16;
  o->counter_offset=o->copy_release_offset+16;
  u64 releases=ALIGN(o->counter_offset+ARRAY_SIZE(o->fences)*16,4096);
@@ -696,7 +739,8 @@ static int joint_bind_poll(struct joint_owner *o) {
   /* CPU setup and tokenizer parsing do not own a GPU execution interval. */
   o->load_phase=22;return 0;
  case 22:
-  rc=joint_immutable_poll(o);if(rc!=1){if(rc<0)goto failed;return 0;}
+  rc=joint_device_banks_poll(o);if(rc!=1){if(rc<0)goto failed;return 0;}
+  JOINT_CHECK(joint_reset_prepare(o));
   JOINT_CHECK(joint_channel_put(o));o->load_phase=5;return 0;
  case 5: {
   const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
@@ -899,7 +943,7 @@ static int joint_reset_cpu(void *opaque,mos_u32 child) {
  struct mos_data_image *data=o->load_data;const struct mos_data_source *source=data->source;
  for(u32 n=0;n<source->count;n++) {
   const struct mos_data_bank *bank=source->banks+n;
-  if(bank->tier)continue; /* Immutable weights have no sequence ZERO spans. */
+  if(data->banks[n].tier)continue; /* Device state is cleared by its CE Program. */
   u8 *target=mos_owner_ram_address(data->banks[n].object,bank->bytes);
   if(!target)return o->reset_error=-EINVAL;
   for(u32 k=bank->first;k<bank->first+bank->count;k++) {
@@ -948,10 +992,28 @@ FLASH_API int mos_strata_model_reset_poll(void *model) {
   if((rc==-EBUSY||rc==-EAGAIN)&&!o->reset_ticket)return 0;
   if(rc)return o->reset_error=rc;o->reset_phase=2;return 0;
  }
- if(o->reset_phase!=2)return -EINVAL;
- rc=mos_offload_coordinator_poll(o->reset_ticket);if(!rc)return 0;
+ if(o->reset_phase==2) {
+  rc=mos_offload_coordinator_poll(o->reset_ticket);if(!rc)return 0;
+  if(rc!=1)return o->reset_error=rc;
+  if(o->reset_error)return o->reset_error;
+  o->reset_ticket=0;
+  if(!o->reset_words){o->reset_phase=0;return 1;}
+  o->reset_phase=3;return 0;
+ }
+ if(o->reset_phase==3) {
+  rc=joint_channel_get(o);if(rc==-EBUSY||rc==-EAGAIN)return 0;
+  if(rc)return o->reset_error=rc;o->reset_phase=4;return 0;
+ }
+ if(o->reset_phase==4) {
+  rc=mos_native_post(&o->channel,o->frame.va+o->reset_command_offset,o->reset_words,
+   (u32 *)((u8 *)o->frame.cpu+o->release_offset+o->copy_release_offset),1,&o->reset_ticket);
+  if((rc==-EBUSY||rc==-EAGAIN)&&!o->reset_ticket)return 0;
+  if(rc)return o->reset_error=rc;o->reset_phase=5;return 0;
+ }
+ if(o->reset_phase!=5)return -EINVAL;
+ rc=mos_native_poll(&o->channel,o->reset_ticket);if(!rc)return 0;
  if(rc!=1)return o->reset_error=rc;
- if(o->reset_error)return o->reset_error;
+ rc=joint_channel_put(o);if(rc)return o->reset_error=rc;
  o->reset_ticket=0;o->reset_phase=0;return 1;
 }
 FLASH_API mos_u32 mos_strata_model_capacity(void *model) {
@@ -1020,7 +1082,7 @@ FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
  out[0]+=o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes;
 #endif
- out[0]+=joint_device.headers.bytes+joint_device.samplers.bytes;
+ out[0]+=joint_device.headers.bytes+joint_device.samplers.bytes+joint_device.zero.bytes;
  out[0]+=o->expert_stage.bytes;
  for(u32 l=0;l<o->ram_banks;l++)out[0]+=o->expert_ram[l].bytes;
  out[1]=joint_device.local.bytes+joint_device.valid.bytes+o->expert_pool.bytes+strata_program_source.bytes;out[2]=0;

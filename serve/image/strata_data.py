@@ -57,10 +57,9 @@ def prepare(config, header):
             aliases.append((len(banks), a['va'], size))
         if len(aliases) == alias:
             raise ValueError('Tensor has no GPU alias')
-        # File-backed immutable GPU weights keep their source execution tier.
-        # Banks with ZERO state still need a CPU-writable sequence reset view.
-        kinds = {s['kind'] for s in m['spans'] if s['allocation'] == allocation}
-        tier = int(b['host_bank'] is None and 'pack' in kinds and 'zero' not in kinds)
+        # Preserve the producer's device tier. Live CPU ports remain RAM
+        # when the Instance binds them; sequence ZERO spans reset on device.
+        tier = int(b['host_bank'] is None)
         banks.append((size, first, len(spans)-first, alias, len(aliases)-alias, tier))
     ordered = sorted(aliases, key=lambda a: a[1])
     if not banks or any(a[1]+a[2] > b[1] for a, b in zip(ordered, ordered[1:])):
