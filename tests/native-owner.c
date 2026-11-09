@@ -950,9 +950,9 @@ static void prefix_block_lifetimes(void) {
     u32 private_tail=model->slot[1][16];
     const u32 mock_slots=128;
     model->kv=(struct source_object){.mapped=true,.tier=1,.va=0x7500000000,
-        .bytes=(u64)ARRAY_SIZE(model->forward.layers)*2*mock_slots*MOS_NATIVE_KV_CELL_BYTES};
+        .bytes=(u64)model->forward.layer_count*2*mock_slots*MOS_NATIVE_KV_CELL_BYTES};
     model->kv.physical=(uintptr_t)calloc(1,model->kv.bytes);assert(model->kv.physical);
-    for(u32 i=0;i<ARRAY_SIZE(model->forward.layers);i++) {
+    for(u32 i=0;i<model->forward.layer_count;i++) {
         struct mos_native_layer *l=&model->forward.layers[i];
         l->k=model->kv.va+(u64)i*2*mock_slots*MOS_NATIVE_KV_CELL_BYTES;
         l->v=l->k+(u64)mock_slots*MOS_NATIVE_KV_CELL_BYTES;
@@ -960,10 +960,10 @@ static void prefix_block_lifetimes(void) {
         memset((u8 *)role_va(model->kv.physical)+l->v-model->kv.va+(u64)model->slot[0][16]*MOS_NATIVE_KV_CELL_BYTES,i+65,MOS_NATIVE_KV_CELL_BYTES);
     }
     completion=1;copy_count=0;unsigned before=posts;
-    assert(!source_prefix(model,2,&b) && posts-before==2*ARRAY_SIZE(model->forward.layers));
+    assert(!source_prefix(model,2,&b) && posts-before==2*model->forward.layer_count);
     assert(model->positions[1]==17 && model->slot[1][0]==model->slot[0][0]);
     assert(model->slot[1][16]==private_tail && private_tail!=model->slot[0][16]);
-    for(u32 i=0;i<ARRAY_SIZE(model->forward.layers);i++) {
+    for(u32 i=0;i<model->forward.layer_count;i++) {
         struct mos_native_layer *l=&model->forward.layers[i];
         assert(*((u8 *)role_va(model->kv.physical)+l->k-model->kv.va+(u64)private_tail*MOS_NATIVE_KV_CELL_BYTES)==i+1);
         assert(*((u8 *)role_va(model->kv.physical)+l->v-model->kv.va+(u64)private_tail*MOS_NATIVE_KV_CELL_BYTES)==i+65);

@@ -445,3 +445,10 @@ so an older Rust object cannot silently interpret the new memory layout as
 its former fixed28-layer array. Rust implementation/link integration remains
 pending; no native GPU or HTTP success is inferred from the host descriptor
 test. Demand receipt: `/workspaces/uefi/8b-image-demand-r1.json`.
+
+The first geometry-aware owner host test fails in its prefix-copy mock:
+the test still used sizeof-array on the new layer pointer, constructed zero
+KV storage, then attempted28 layer copies. Receipt:
+`/workspaces/uefi/8b-owner-host-r1.log`. The mock now sizes and initializes
+every Image-declared layer. This is a host-test migration failure; no8B GPU
+request ran and no serving result is inferred.
