@@ -161,6 +161,7 @@ static int source_compute_post(struct source_instance *model) {
 }
 static int source_move_next(struct source_instance *model) {
     if(model->move_stage || model->pending)return -EBUSY;
+    source_placement_phase(model,SOURCE_PLACEMENT_SUBMIT);
     /* CPU command/signal, metadata and copy-guard RAM stay pinned. GPU
      * programs, frames and local storage can move only while fully drained;
      * their stable VAs keep every prepared launch binding valid. */
@@ -187,6 +188,7 @@ static int source_move_next(struct source_instance *model) {
         target->flags=tier?MOS_MEMORY_GPU:MOS_MEMORY_RAM;
         target->gpu_va=tier?o->va:0;target->ram_gpu_va=tier?0:o->va;target->cpu=0;
         int rc=mos_move_begin(&model->move_op,&model->move_item,1);if(rc)return rc;
+        source_placement_phase(model,SOURCE_PLACEMENT_MAP);
         rc=mos_role_gpu_move_post(o->map,tier,alias,&ticket);
         /* A failed mapping operation can retain an uncertain destination.
          * Keep the group locked together with ObjectMemory's backings. */
@@ -211,6 +213,7 @@ static int source_move_poll(struct source_instance *model) {
     switch(model->move_stage) {
     case 1: {
         rc=mos_role_gpu_poll(model->move_ticket);if(rc!=1)return rc;
+        source_placement_phase(model,SOURCE_PLACEMENT_SUBMIT);
         u64 source,destination,bytes;
         rc=mos_role_gpu_move_copy(model->move_ticket,&source,&destination,&bytes);if(rc)return rc;
         if(source!=o->va || destination!=model->move_alias || bytes!=o->bytes || bytes<4096)return -EINVAL;
@@ -225,16 +228,19 @@ static int source_move_poll(struct source_instance *model) {
             offset+=count;
         }
         rc=source_post(model);if(rc)return rc;
+        source_placement_phase(model,SOURCE_PLACEMENT_COPY);
         model->move_stage=2;return 0;
     }
     case 2:
         rc=source_poll_stream(model);if(rc!=1)return rc;
         /* This is the actual data semaphore. Only now may the runtime replace
          * the stable VA, remove the alias and start its MMU invalidation. */
+        source_placement_phase(model,SOURCE_PLACEMENT_MAP);
         rc=mos_role_gpu_move_commit(model->move_ticket);if(rc)return rc;
         model->move_stage=3;return 0;
     case 3:
         rc=mos_role_gpu_poll(model->move_ticket);if(rc!=1)return rc;
+        source_placement_phase(model,SOURCE_PLACEMENT_FENCE);
         rc=mos_role_object_location(o->id,&o->physical,&o->bytes,&o->tier);if(rc)return rc;
         if(o->tier!=model->move_tier || o->bytes!=model->move_bytes)return -EINVAL;
         model->move_item.target.cpu=o->tier?0:(u64)(unsigned long)role_va(o->physical);
@@ -257,6 +263,8 @@ static int source_move_poll(struct source_instance *model) {
             model->times[MOS_PROFILE_MOVE_NS]+=role_now_ns()-model->move_started;
             model->times[MOS_PROFILE_MOVE_BYTES]+=model->move_bytes;
         }
+        if(model->placement_queued)model->times[model->placement_target?MOS_PROFILE_WAKE_BYTES:MOS_PROFILE_PARK_BYTES]+=model->move_bytes;
+        source_placement_phase(model,SOURCE_PLACEMENT_READY);
         rc=mos_move_finish(&model->move_op,0);if(rc)return rc;
         model->move_stage=0;return 1;
     }

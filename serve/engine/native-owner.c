@@ -178,7 +178,7 @@ struct source_instance {
     bool training_forward;
     bool retained,placement_queued;
     u32 placement_target;
-    u64 placement_id;
+    u64 placement_id,placement_begin,placement_at;u32 placement_phase;
     struct m3_owner_placement placement;
     struct mos_native_windows windows;
     struct mos_native_channel channel;
@@ -214,6 +214,18 @@ struct source_instance {
     u64 times[MOS_PROFILE_WORDS],posted_ns,gpu_start;
     bool profiling,profile_step,profile_timestamp;
 };
+enum source_placement_phase {SOURCE_PLACEMENT_SUBMIT,SOURCE_PLACEMENT_COPY,
+    SOURCE_PLACEMENT_MAP,SOURCE_PLACEMENT_FENCE,SOURCE_PLACEMENT_READY};
+/* Guest-clock wall intervals partition the lifecycle Op, including owner
+ * progress gaps. COPY ends at the observed data semaphore; FENCE contains
+ * the following verification submission, not a claim of GPU active time. */
+static void source_placement_phase(struct source_instance *model,u32 phase) {
+    if(!model->placement_queued)return;
+    u64 now=role_now_ns();
+    u32 base=model->placement_target?MOS_PROFILE_WAKE_SUBMIT_NS:MOS_PROFILE_PARK_SUBMIT_NS;
+    model->times[base+model->placement_phase]+=now-model->placement_at;
+    model->placement_at=now;model->placement_phase=phase;
+}
 /* The captured provider exposes one fixed KV bank set. This is a device
  * resource lease, not the mutable state of another model Instance. */
 static struct source_instance *source_captured_owner;
@@ -1436,7 +1448,9 @@ static int source_placement_post(struct source_instance *model,u32 resident,u64 
         if(model->owners[i] && i+1!=model->prefix_owner)return -EBUSY;
     u32 cached=model->prefix_owner?source_kv_charge(model->credits[model->prefix_owner-1]):0;
     if(model->reserved_slots!=cached)return -EBUSY;
+    u64 begin=role_now_ns();
     int rc=source_take_channel(model);if(rc)return rc;
+    model->placement_begin=model->placement_at=begin;model->placement_phase=SOURCE_PLACEMENT_SUBMIT;
     model->placement_id=step;model->placement_target=resident;model->placement_queued=true;
     pr_info("M5_NATIVE_PLACEMENT_POST step=%llu resident=%u empty_batch=1 owners=0 weights_tier=%u\n",step,resident,model->weights.tier);
     for(unsigned i=0;i<SOURCE_PLACEMENT_OBJECTS;i++) {
@@ -1451,6 +1465,9 @@ static int source_placement_poll(struct source_instance *model,u64 step) {
     if(model->move_stage) {int rc=source_move_poll(model);if(rc!=1)return rc;}
     int rc=source_move_next(model);if(rc<0)return rc;if(rc>0)return 0;
     rc=source_drop_channel(model);if(rc)return rc;
+    source_placement_phase(model,SOURCE_PLACEMENT_READY);
+    model->times[model->placement_target?MOS_PROFILE_WAKE_NS:MOS_PROFILE_PARK_NS]+=model->placement_at-model->placement_begin;
+    model->times[model->placement_target?MOS_PROFILE_WAKES:MOS_PROFILE_PARKS]++;
     model->retained=!model->placement_target;model->placement_queued=false;
     pr_info("M5_NATIVE_PLACEMENT_PASS step=%llu resident=%u weights_tier=%u private_kv=%u kv_tier=%u copy_fenced=1 mmu_fenced=1\n",
         step,model->placement_target,model->weights.tier,model->kv.allocated,model->kv.tier);

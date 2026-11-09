@@ -19,7 +19,8 @@ FIELDS = ('steps', 'step_elapsed_ns', 'metadata_ns', 'compose_ns', 'emit_ns',
           'index_copy_bytes', 'reused_input_bytes', 'copy_ranges',
           'prefill_steps', 'decode_steps', 'router_wait_ns', 'expert_input_ns',
           'expert_cpu_ns', 'ple_ns', 'commit_ns', 'policy_ns',
-          'prefill_step_ns', 'decode_step_ns')
+          'prefill_step_ns', 'decode_step_ns',
+          'parks', 'wakes', 'park_ns', 'wake_ns', 'park_bytes', 'wake_bytes', 'park_submit_ns', 'park_copy_ns', 'park_map_ns', 'park_fence_ns', 'park_ready_ns', 'wake_submit_ns', 'wake_copy_ns', 'wake_map_ns', 'wake_fence_ns', 'wake_ready_ns')
 
 
 def decode(stats):
@@ -31,7 +32,7 @@ def decode(stats):
                   prefill_device_ns=None, decode_device_ns=None)
     value = lambda i: raw[i] if i < len(raw) else None
     scope = None
-    if version in (8, 9):
+    if version in (8, 9, 10):
         engine = {name: value(i) if raw[1] & (1 << i) else None
                   for i, name in enumerate(FIELDS, 2)}
         scope = 'prefill and decode'

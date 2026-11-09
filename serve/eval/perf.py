@@ -101,6 +101,11 @@ def execute(job, inputs):
 def parked_cost(control, requests, target, samples, job, timeout):
     """Observe real parked object tiers and verify wake by completed Requests."""
     from urllib.parse import quote
+    from serve.eval.counters import decode
+    def counters():return decode(control('GET','/modelos_stats'))['engine']
+    def difference(before,after,prefix):
+        return {key:after[key]-before[key] if after[key] is not None and before[key] is not None else None
+                for key in after if key.startswith(prefix)}
     result=dict(diagnostic=True,samples=[],
         boundary='One target Instance across park/wake cycles. Object-tier deltas use the final unloaded state; global shared reservations are retained. This does not establish a many-instance capacity maximum.')
     def wait(state):
@@ -116,14 +121,18 @@ def parked_cost(control, requests, target, samples, job, timeout):
         for index in range(samples):
             active=wait('ready');model=next(row for row in active['models'] if row['id']==target)
             suffix='/'+quote(target) if model.get('instance') else ''
+            initial_profile=counters()
             begin=time.monotonic_ns();control('POST','/modelos/control/park'+suffix)
             parked=wait('retained')
             row=dict(sample=index,active=active,parked=parked,
                 park_to_retained_ns=time.monotonic_ns()-begin,
                 observed_parked_instances=sum(model['state']=='retained' for model in parked['models']))
+            parked_profile=counters();row['park_profile']=difference(initial_profile,parked_profile,'park')
             result['samples'].append(row);save(job/'parking.json',result)
             begin=time.monotonic_ns();control('POST','/modelos/control/load'+suffix)
             row['restored']=wait('ready');row['wake_to_ready_ns']=time.monotonic_ns()-begin
+            row['wake_profile']=difference(parked_profile,counters(),'wake')
+            row['phase_boundary']='Guest-clock lifecycle Op wall intervals; submit includes CPU work, map includes MMU fence waits, copy ends at observed data semaphore, fence includes post-copy verification, ready is bookkeeping. Host timing retains the original 50ms polling bound.'
             row['traffic']=requests('parking-'+str(index)+'-wake')
             save(job/'parking.json',result)
         control('POST','/modelos/control/unload'+suffix)
