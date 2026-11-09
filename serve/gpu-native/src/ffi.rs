@@ -985,8 +985,8 @@ pub struct ModelOp {
 /// complete object extents and causal indices are validated by that owner.
 /// On ANY error discard the staged round: never post a partial forward graph.
 #[no_mangle]
-pub unsafe extern "C" fn mos_native_model_forward(
-    forward: *const crate::model::Forward,
+pub unsafe extern "C" fn mos_native_model_forward_image(
+    forward: *const crate::model::ForwardImage,
     last_rows: *const u32,
     outputs: usize,
     context: *mut core::ffi::c_void,
@@ -1005,12 +1005,12 @@ pub unsafe extern "C" fn mos_native_model_forward(
     }
 }
 /// # Safety
-/// Same private staging contract as mos_native_model_forward. The caller also
+/// Same private staging contract as mos_native_model_forward_image. The caller also
 /// owns/validates every adapter and scratch extent for the fixed64-row kernels.
 /// `outputs` counts selected logits; forward.outputs remains causal Requests.
 #[no_mangle]
-pub unsafe extern "C" fn mos_native_model_lora_forward(
-    forward: *const crate::model::Forward,
+pub unsafe extern "C" fn mos_native_model_lora_forward_image(
+    forward: *const crate::model::ForwardImage,
     lora: *const crate::model::Lora,
     last_rows: *const u32,
     outputs: usize,
@@ -1026,8 +1026,8 @@ pub unsafe extern "C" fn mos_native_model_lora_forward(
 /// Same complete-object/private-staging contract as the LoRA entry, plus an
 /// owner-held, disjoint activation Tensor that lives through all consumers.
 #[no_mangle]
-pub unsafe extern "C" fn mos_native_model_lora_tape_forward(
-    forward: *const crate::model::Forward,
+pub unsafe extern "C" fn mos_native_model_lora_tape_forward_image(
+    forward: *const crate::model::ForwardImage,
     lora: *const crate::model::Lora,
     tape: *const crate::model::LoraTape,
     last_rows: *const u32,
@@ -1039,7 +1039,7 @@ pub unsafe extern "C" fn mos_native_model_lora_tape_forward(
     unsafe { model_forward(forward, lora, tape, last_rows, outputs, context, emit) }
 }
 unsafe fn model_forward(
-    forward: *const crate::model::Forward,
+    forward: *const crate::model::ForwardImage,
     lora: *const crate::model::Lora,
     tape: *const crate::model::LoraTape,
     last_rows: *const u32,
@@ -1050,7 +1050,7 @@ unsafe fn model_forward(
     if forward.is_null() || last_rows.is_null() || emit.is_none() {
         return -22;
     }
-    let f = unsafe { &*forward };
+    let f = match unsafe { (&*forward).view() } {Ok(f)=>f,Err(_)=>return -22};
     if (lora.is_null() && outputs != f.outputs as usize) || outputs > f.max_sequences as usize {
         return -22;
     }

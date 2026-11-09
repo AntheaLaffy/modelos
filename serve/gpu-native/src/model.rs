@@ -308,7 +308,8 @@ impl Lora {
     }
 }
 #[repr(C)]
-pub struct Forward {
+#[derive(Clone, Copy)]
+pub struct ForwardConfig {
     pub rows: u32,
     pub outputs: u32,
     pub down_splits: u32,
@@ -348,7 +349,53 @@ pub struct Forward {
     pub counters: u64,
     pub counter_zero: u64,
     pub qo: u64,
-    pub layers: [Layer; 28],
+    pub layer_count: u32,
+    pub hidden_size: u32,
+    pub intermediate_size: u32,
+    pub query_heads: u32,
+    pub kv_heads: u32,
+    pub head_dim: u32,
+    pub vocab_size: u32,
+    pub reserved_geometry: u32,
+}
+/// The C owner holds the layer table through synchronous composition.
+#[repr(C)]
+pub struct ForwardImage {
+    pub config: ForwardConfig,
+    pub layers: *const Layer,
+}
+/// Borrowed layer storage makes the Rust composition API independent of the
+/// C pointer representation. There is one descriptor and one composer.
+pub struct Forward<'a> {
+    pub config: ForwardConfig,
+    pub layers: &'a [Layer],
+}
+impl core::ops::Deref for Forward<'_> {
+    type Target=ForwardConfig;
+    fn deref(&self)->&ForwardConfig {&self.config}
+}
+impl core::ops::DerefMut for Forward<'_> {
+    fn deref_mut(&mut self)->&mut ForwardConfig {&mut self.config}
+}
+impl ForwardImage {
+    /// # Safety
+    /// layers points to layer_count readable initialized Layers. The owner
+    /// keeps that table alive and unchanged for the returned borrow.
+    pub unsafe fn view(&self)->Result<Forward<'_>> {
+        if self.layers.is_null() || self.layers as usize % core::mem::align_of::<Layer>()!=0 ||
+           self.config.layer_count==0 ||
+           self.config.layer_count as usize > isize::MAX as usize/core::mem::size_of::<Layer>() {
+            return Err(Error::Invalid);
+        }
+        Ok(Forward{config:self.config,layers:unsafe {
+            core::slice::from_raw_parts(self.layers,self.config.layer_count as usize)
+        }})
+    }
+}
+impl Forward<'_> {
+    pub fn image(&self)->ForwardImage {
+        ForwardImage{config:self.config,layers:self.layers.as_ptr()}
+    }
 }
 /// CUDA launch payload has by-value ABI padding initialized by the source
 /// factories. The consumer checks its length against the admitted ELF entry.
@@ -555,7 +602,7 @@ fn gemm(
     Ok(())
 }
 
-impl Forward {
+impl Forward<'_> {
     /// `last_rows` is the current owner-selected final token row for each
     /// Request that finishes prefill, or each decode row. KV indptr/indices
     /// must describe its exact causal prefix. The owner validates their
@@ -593,7 +640,8 @@ impl Forward {
             tape.validate(adapters.ok_or(Error::Invalid)?)?;
         }
         let outputs = last_rows.len() as u32;
-        if f.phase > 1
+        if f.layer_count as usize != f.layers.len() || f.reserved_geometry != 0
+            || f.phase > 1
             || f.phase == 1 && f.rows != f.outputs
             || f.attention_maximum != 2
             || f.rows == 0
@@ -783,7 +831,7 @@ impl Forward {
                 t.save(i,f.layers.len(),t.saved.post_hidden,f.hidden,&mut sink)?;
                 t.save(i,f.layers.len(),t.saved.post_residual,f.residual,&mut sink)?;
             }
-            if i==27 {
+            if i+1==f.layers.len() {
                 if let Some(t)=tape.filter(|t| t.final_inputs!=0) {
                     sink(Op::Copy {source:f.hidden,destination:t.final_inputs+262144,bytes:131072})?;
                     sink(Op::Copy {source:f.residual,destination:t.final_inputs+393216,bytes:131072})?;

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 use modelos_gpu_native::{model::*, Cubin, Error};
-fn forward(rows: u32, outputs: u32, splits: u32) -> Forward {
+fn forward(rows: u32, outputs: u32, splits: u32) -> Forward<'static> {
     let mut p = 0x4200000000;
     let mut next = || {
         p += 0x4000000;
         p
     };
-    Forward {
+    Forward {config:ForwardConfig {
         rows,
         outputs,
         down_splits: splits,
@@ -46,7 +46,10 @@ fn forward(rows: u32, outputs: u32, splits: u32) -> Forward {
         counters: next(),
         counter_zero: next(),
         qo: next(),
-        layers: core::array::from_fn(|_| Layer {
+        layer_count:28,hidden_size:1024,intermediate_size:3072,
+        query_heads:16,kv_heads:8,head_dim:128,vocab_size:151936,reserved_geometry:0,
+        },
+        layers: Box::leak((0..28).map(|_| Layer {
             input_norm: next(),
             qkv_weight: next(),
             q_norm: next(),
@@ -57,7 +60,7 @@ fn forward(rows: u32, outputs: u32, splits: u32) -> Forward {
             post_norm: next(),
             gate_up_weight: next(),
             down_weight: next(),
-        }),
+        }).collect::<Vec<_>>().into_boxed_slice()),
     }
 }
 fn word(p: &[u8], at: usize) -> u32 {
@@ -356,12 +359,12 @@ fn every_forward_parameter_extent_matches_the_real_admitted_entry() {
 
 #[test]
 fn forward_c_abi_and_callback_failure_do_not_publish_partial_work() {
-    use modelos_gpu_native::ffi::{mos_native_model_forward, ModelOp};
+    use modelos_gpu_native::ffi::{mos_native_model_forward_image, ModelOp};
     use std::{
         io::Write,
         process::{Command, Stdio},
     };
-    let source=format!("#include <stddef.h>\n#include <stdint.h>\ntypedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;\n#include \"../engine/native-forward.h\"\n_Static_assert(sizeof(struct mos_native_forward)=={},\"forward size\");\n_Static_assert(offsetof(struct mos_native_forward,layers)=={},\"layers\");\n_Static_assert(sizeof(struct mos_native_model_op)=={},\"op size\");\n_Static_assert(offsetof(struct mos_native_model_op,parameters)=={},\"params\");\n",std::mem::size_of::<Forward>(),std::mem::offset_of!(Forward,layers),std::mem::size_of::<ModelOp>(),std::mem::offset_of!(ModelOp,parameters));
+    let source=format!("#include <stddef.h>\n#include <stdint.h>\ntypedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;\n#include \"../engine/native-forward.h\"\n_Static_assert(sizeof(struct mos_native_forward)=={},\"forward size\");\n_Static_assert(offsetof(struct mos_native_forward,layers)=={},\"layers\");\n_Static_assert(sizeof(struct mos_native_model_op)=={},\"op size\");\n_Static_assert(offsetof(struct mos_native_model_op,parameters)=={},\"params\");\n",std::mem::size_of::<ForwardImage>(),std::mem::offset_of!(ForwardImage,layers),std::mem::size_of::<ModelOp>(),std::mem::offset_of!(ModelOp,parameters));
     let mut cc = Command::new("cc")
         .args([
             "-std=c11",
@@ -392,8 +395,8 @@ fn forward_c_abi_and_callback_failure_do_not_publish_partial_work() {
     let mut count = 0u32;
     unsafe {
         assert_eq!(
-            mos_native_model_forward(
-                &f,
+            mos_native_model_forward_image(
+                &f.image(),
                 last.as_ptr(),
                 5,
                 (&mut count as *mut u32).cast(),
@@ -403,8 +406,8 @@ fn forward_c_abi_and_callback_failure_do_not_publish_partial_work() {
         );
         assert_eq!(count, 1);
         assert_eq!(
-            mos_native_model_forward(
-                &f,
+            mos_native_model_forward_image(
+                &f.image(),
                 last.as_ptr(),
                 4,
                 (&mut count as *mut u32).cast(),
@@ -464,7 +467,7 @@ fn final_row_copy_runs_preserve_gaps_and_request_order() {
 
 #[test]
 fn forward_callback_records_match_semantic_ops_with_zero_unused_payload() {
-    use modelos_gpu_native::ffi::{mos_native_model_forward, ModelOp};
+    use modelos_gpu_native::ffi::{mos_native_model_forward_image, ModelOp};
     unsafe extern "C" fn collect(context: *mut core::ffi::c_void, op: *const ModelOp) -> i32 {
         let records = unsafe { &mut *context.cast::<Vec<ModelOp>>() };
         // The synchronous ABI permits copying the record, never retaining its pointer.
@@ -476,7 +479,7 @@ fn forward_callback_records_match_semantic_ops_with_zero_unused_payload() {
         let last: Vec<_> = (0..outputs).map(|i| (i + 1) * rows / outputs - 1).collect();
         let mut records: Vec<ModelOp> = Vec::new();
         assert_eq!(unsafe {
-            mos_native_model_forward(&f, last.as_ptr(), outputs as usize,
+            mos_native_model_forward_image(&f.image(), last.as_ptr(), outputs as usize,
                 (&mut records as *mut Vec<ModelOp>).cast(), Some(collect))
         }, 0);
         let mut records = records.into_iter();

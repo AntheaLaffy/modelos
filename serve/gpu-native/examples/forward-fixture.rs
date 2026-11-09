@@ -2,20 +2,20 @@
 //! Host fixture binding of the production forward builder. No CUDA/runtime
 //! implementation is linked: the existing stock guest executes emitted Ops.
 use core::ffi::c_void;
-use modelos_gpu_native::{ffi::ModelOp, model::Forward};
+use modelos_gpu_native::{ffi::ModelOp, model::ForwardImage};
 
 /// # Safety
 /// Same borrowed-input/unpublished-callback contract as the production ABI.
 #[no_mangle]
 pub unsafe extern "C" fn modelos_fixture_forward(
-    forward: *const Forward,
+    forward: *const ForwardImage,
     last: *const u32,
     count: usize,
     context: *mut c_void,
     emit: Option<unsafe extern "C" fn(*mut c_void, *const ModelOp) -> i32>,
 ) -> i32 {
     unsafe {
-        modelos_gpu_native::ffi::mos_native_model_forward(forward, last, count, context, emit)
+        modelos_gpu_native::ffi::mos_native_model_forward_image(forward, last, count, context, emit)
     }
 }
 
@@ -25,7 +25,7 @@ pub unsafe extern "C" fn modelos_fixture_forward(
 /// Same borrowed/unpublished callback contract as modelos_fixture_forward.
 #[no_mangle]
 pub unsafe extern "C" fn modelos_fixture_triton_attention(
-    forward: *const Forward,
+    forward: *const ForwardImage,
     layer: u32,
     maximum: u32,
     context: *mut c_void,
@@ -37,10 +37,10 @@ pub unsafe extern "C" fn modelos_fixture_triton_attention(
         model::Role,
         Error,
     };
-    if forward.is_null() || callback.is_none() || layer >= 28 || maximum == 0 || maximum > 8 {
+    if forward.is_null() || callback.is_none() || layer >= unsafe { (*forward).config.layer_count } || maximum == 0 || maximum > 8 {
         return -22;
     }
-    let f = unsafe { &*forward };
+    let f = match unsafe { (&*forward).view() } {Ok(f)=>f,Err(_)=>return -22};
     let l = &f.layers[layer as usize];
     let emit = |role: Role, parameters: &[u8], grid, block, shared| -> Result<(), Error> {
         let mut record = ModelOp {
