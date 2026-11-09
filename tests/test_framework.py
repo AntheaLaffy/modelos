@@ -476,10 +476,11 @@ finally:os.close(fd)
                 self.assertTrue(os.path.samefile(storage/'training-native-gradient'/name,source/name))
             snapshot=source/'native-step.safetensors';snapshot.write_bytes(b'retained native AdamW snapshot')
             second=root/'snapshot-storage';second.mkdir()
-            config=dict(manifest=str(source/'reference.json'),optimizer=dict(snapshot=str(snapshot),native_layout=str(source/'state.json'),producer_commit='stock-update'))
+            config=dict(manifest=str(source/'reference.json'),optimizer=dict(snapshot=str(snapshot),native_layout=str(source/'state.json'),producer_commit='stock-update',recipe=True))
             frozen=reference.freeze(config,second)['optimizer']
             self.assertTrue(os.path.samefile(frozen['snapshot'],snapshot))
             self.assertTrue(os.path.samefile(frozen['native_layout'],source/'state.json'))
+            self.assertTrue(frozen['recipe'])
 
     def test_training_inputs_freeze_and_report_label_alignment(self):
         from serve.training import reference

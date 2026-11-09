@@ -253,3 +253,12 @@ covering adjacent boot metadata. The owner is now initialized field by field
 in its static storage, publishing readiness only after every field is valid.
 The focused C-ABI/MMU test initializes it on a1MiB thread stack. Neither
 failed transition attempt is counted as native optimizer execution.
+
+
+The retained stock reference has eight losses (2.8953621387 to0.2412409782).
+The same mutation exporter can now compile each of that recipe's optimizer
+Steps, checking its bias correction against original `torch.optim.AdamW` on
+the retained native Gradient example. Each completed Step keeps its own full
+CUDA/reference buffers and journal. This prepares coefficients for continuous
+native training; these example-input ABI exports are not an eight-step native
+curve. The native transition retry remains the immediate measurement.

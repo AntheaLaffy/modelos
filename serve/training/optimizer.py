@@ -153,7 +153,7 @@ def tensor_span(tensor):
     return sum(min(0,d) for d in distances),sum(max(0,d) for d in distances)+tensor.element_size()
 
 
-def export_mutations(reference, mode, output):
+def export_mutations(reference, mode, output, step_override=None):
     """Compile direct persistent-Tensor updates on the Image's padded layout."""
     import os
     import torch
@@ -181,9 +181,22 @@ def export_mutations(reference, mode, output):
             state={name:full(snapshot.get_tensor(prefix+suffix)) for name,suffix in [
                 ('parameter','.before'),('gradient','.gradient'),('first','.optimizer_before.exp_avg'),('second','.optimizer_before.exp_avg_sq')]}
             state['denominator']=torch.zeros_like(state['parameter'])
-            step=snapshot.get_tensor(prefix+'.optimizer_after.step').item()
-            expected={name:full(snapshot.get_tensor(prefix+suffix)) for name,suffix in [
-                ('parameter','.after'),('first','.optimizer_after.exp_avg'),('second','.optimizer_after.exp_avg_sq')]}
+            step=snapshot.get_tensor(prefix+'.optimizer_after.step').item() if step_override is None else step_override
+            if step_override is None:
+                expected={name:full(snapshot.get_tensor(prefix+suffix)) for name,suffix in [
+                    ('parameter','.after'),('first','.optimizer_after.exp_avg'),('second','.optimizer_after.exp_avg_sq')]}
+            else:
+                # Exercise this recipe Step's bias correction against original
+                # AdamW. These fixed example Gradients establish a Program ABI,
+                # never a replacement for each live native Step's Gradients.
+                parameter=torch.nn.Parameter(thin(state['parameter']).clone())
+                parameter.grad=thin(state['gradient']).clone()
+                optimizer=torch.optim.AdamW([parameter],**settings)
+                optimizer.state[parameter].update(step=torch.tensor(float(step-1)),
+                    exp_avg=thin(state['first']).clone(),exp_avg_sq=thin(state['second']).clone())
+                optimizer.step();torch.cuda.synchronize()
+                after=optimizer.state[parameter]
+                expected=dict(parameter=full(parameter),first=full(after['exp_avg']),second=full(after['exp_avg_sq']))
             denominator=thin(expected['second']).sqrt()/((1-settings['betas'][1]**step)**0.5)
             expected['denominator']=full(denominator+settings['eps'])
             for stage,active,written,function in [
@@ -222,6 +235,28 @@ def export_mutations(reference, mode, output):
     write(output/'done.json',done);return done
 
 
+
+def export_recipe_mutations(reference, mode, output):
+    """Compile the optimizer coefficients used by each Step of one recipe."""
+    from serve.eval.result import source_identity
+    from serve.training.reference import write
+    output=Path(output);output.mkdir()
+    steps=[]
+    manifest=dict(format='modelos-adamw-recipe-programs-v1',producer_commit=source_identity()['commit'],
+        reference_producer_commit=mode['producer_commit'],settings=reference['settings']['optimizer'],steps=steps,
+        boundary='Original AdamW and compiled mutation ABIs at every recipe optimizer Step, using the retained native Gradient example. No continuous native state evolution or training loss curve is claimed.')
+    for step in range(1,reference['settings']['steps']+1):
+        directory='step-'+str(step)
+        result=export_mutations(reference,mode,output/directory,step_override=step)
+        steps.append(dict(step=step,directory=directory,**result))
+        write(output/'native-adam-recipe.json',manifest)
+    done=dict(pass_=True,steps=len(steps),cases=sum(row['cases'] for row in steps),
+        kernel_count=sum(row['kernel_count'] for row in steps),
+        comparison_pass=all(row['comparison_pass'] for row in steps),
+        max_absolute=max(row['max_absolute'] for row in steps),boundary=manifest['boundary'])
+    write(output/'done.json',done);return done
+
+
 def run(config, output):
     from serve.training.reference import verify, versions, write
 
@@ -231,7 +266,7 @@ def run(config, output):
     reference = verify(config)
     mode = validate_config(config)
     if mode.get("native_layout"):
-        return export_mutations(reference,mode,output)
+        return (export_recipe_mutations if mode.get("recipe") else export_mutations)(reference,mode,output)
     import torch
     from safetensors import safe_open
     from torch._inductor import codecache

@@ -126,6 +126,8 @@ def freeze(config, storage):
             if mode.get("native_layout"):
                 layout=storage/"training-parameter-layout.json";os.link(mode["native_layout"],layout)
                 frozen[component]["native_layout"]=str(layout)
+        if mode.get("recipe"):
+            frozen[component]["recipe"]=True
     if "loss_backward" in config:
         from serve.training.loss_backward import validate_config
         mode = validate_config(config)
