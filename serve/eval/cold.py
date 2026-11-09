@@ -88,6 +88,7 @@ def sample_files(config, payload, disk):
     from pathlib import Path
 
     files = [Path(disk)] if disk else []
+    files.extend(Path(volume["path"]) for volume in config.get("data_disks",[]))
     for index, argument in enumerate(payload[:-1]):
         if argument in ("-kernel", "-initrd"):
             files.append(Path(payload[index+1]))

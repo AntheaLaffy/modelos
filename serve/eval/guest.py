@@ -158,6 +158,7 @@ class Guest:
         firmware_disk=None,
         nvme=False,
         recovery_health=False,
+        data_disks=(),
     ):
         if profile not in PROFILES:
             raise SetupError("Unknown guest profile")
@@ -189,6 +190,7 @@ class Guest:
             raise SetupError("CPU Image disk must exist")
         if self.disk and not self.disk.is_file():
             raise SetupError("Timing disk does not exist: "+str(self.disk))
+        self.data_disks=[Path(path).resolve() for path in data_disks]
         self.firmware_disk = Path(firmware_disk).resolve() if firmware_disk else None
         self.nvme = nvme
         if self.firmware_disk:
@@ -231,6 +233,7 @@ class Guest:
             network="tap/vhost-net; direct guest TCP; no SLIRP",
             host=self.host,
             timing_disk=str(self.disk),
+            data_disks=[str(path) for path in self.data_disks],
             vcpus=[],
             io_threads={},
             vhost_threads={},
@@ -411,6 +414,13 @@ class Guest:
             if not self.cpu_only:
                 for device in DEVICES if self.gpu else ():
                     self.command += ["-device", "vfio-pci,host=" + device]
+            # Additional readonly inputs follow the frozen GPU devices, so
+            # a checkpoint volume cannot move the captured GPU PCI address.
+            for index,disk in enumerate(self.data_disks):
+                identifier="eval-data-"+str(index)
+                self.command += ["-object","iothread,id="+identifier+"-io",
+                    "-drive",f"if=none,id={identifier},format=raw,cache=none,aio=io_uring,readonly=on,file={disk}",
+                    "-device",f"virtio-blk-pci,drive={identifier},iothread={identifier}-io,num-queues=4,queue-size=1024"]
             # Preserve the captured GPU BDF. An extra metadata adapter must
             # follow the frozen VFIO devices rather than consume their slot.
             if self.firmware_disk and self.firmware_disk != self.disk:
@@ -608,6 +618,7 @@ def launch(
     firmware_disk=None,
     nvme=False,
     recovery_health=False,
+    data_disks=(),
 ):
     return Guest(
         command,
@@ -623,4 +634,5 @@ def launch(
         firmware_disk=firmware_disk,
         nvme=nvme,
         recovery_health=recovery_health,
+        data_disks=data_disks,
     ).start()

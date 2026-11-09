@@ -63,7 +63,9 @@ def execute(job, inputs):
         configured_mount=mode.get("disk_mount")
         mount=(Path(configured_mount) if isinstance(configured_mount,str) else job/"lifecycle/model") if configured_mount else None
         if mount:mount.mkdir(parents=True,exist_ok=True)
-        prepare(job,disk_mount=mount,switch_root=any(model.get("checkpoint") for model in mode.get("models",[])))
+        data_mounts=config.get("data_disks",[])
+        for disk in data_mounts:Path(disk["mount"]).mkdir(parents=True,exist_ok=True)
+        prepare(job,disk_mount=mount,data_mounts=data_mounts,switch_root=any(model.get("checkpoint") for model in mode.get("models",[])))
         save(job / "perf-prepared.json", dict(payload=payload(job)))
     command = [
         "flock",
@@ -155,6 +157,7 @@ def guest(job):
                 lock_held=True,
                 firmware_disk=disk if modelos else None,
                 nvme=modelos,
+                data_disks=[disk["path"] for disk in cfg.get("data_disks",[])],
             ) as vm:
                 base = f"http://{vm.host}:{cfg.get("port",8000)}"
                 deadline = time.monotonic() + 600

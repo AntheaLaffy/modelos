@@ -126,6 +126,8 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
     ]:
         if config.get(key):
             config[key] = copy(config[key])
+    if config.get("data_disks"):
+        config["data_disks"]=[dict(disk,path=copy(disk["path"])) for disk in config["data_disks"]]
     if config.get("cold_start"):
         mode = dict(config["cold_start"])
         mode["files"] = [copy(path) for path in mode.get("files", [])]

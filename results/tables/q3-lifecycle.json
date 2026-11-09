@@ -2635,6 +2635,10 @@
     {
       "commit_basis": "a4aebc81",
       "boundary": "CPU suite completed successfully at /workspaces/modelos/jobs/uefi-criu-adapter-cpu-r1/done.json. Startup log fingerprints, fixed64-request launch traces, idle tick thresholds and NMI counts now remain observations, not additional request-completion criteria. Raw boot logs remain intact."
+    },
+    {
+      "commit_basis": "46f637c8",
+      "boundary": "The completed five-sample SGLang case and one-sample CRIU partial case retain all raw data. The101GB working pack copy has been deleted after all readers exited. Future guests reuse the original Flash disk and a separate compact checkpoint input; they are distinct cases and are not merged with old rows."
     }
   ],
   "adapter_failures": [
