@@ -53,8 +53,8 @@ if reusable(previous, initial_state):
     raise SystemExit(0)
 memory_admission = Admission(build_need, "build").acquire()
 atexit.register(memory_admission.release)
-# Source may advance while this invocation waits for memory capacity.
-initial_state = current_build_state()
+# Keep the original source snapshot: Python builder modules are already
+# loaded. A change while waiting makes this result ineligible for reuse.
 memory_peak = BuildPeak()
 atexit.register(memory_peak.finish)
 receipt_path.unlink(missing_ok=True)
