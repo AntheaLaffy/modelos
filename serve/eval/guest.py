@@ -99,8 +99,8 @@ class SetupError(RuntimeError):
 
 def require_disk_headroom():
     disk = shutil.disk_usage("/")
-    if disk.free < disk.total * 0.15:
-        raise SetupError("GPU jobs require g485 root below85% used")
+    if disk.free < disk.total * 0.20:
+        raise SetupError("GPU jobs require g485 root at least20% free")
 
 
 def vendor():
