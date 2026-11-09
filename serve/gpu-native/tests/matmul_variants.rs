@@ -164,60 +164,17 @@ for n in r['launches']:
 }
 
 #[test]
-fn qwen_matmul_policy_keeps_original_choices_or_exact_measured_unsplit() {
-    let Ok(root) = std::env::var("MODELOS_NATIVE_MATMUL_INVENTORY") else {
-        return;
-    };
-    let script = r#"import json,pathlib,struct,sys
-from serve.image.native_programs import PRODUCTION
-names={entry:role for role,_,entry in PRODUCTION}
-for n in json.load(open(pathlib.Path(sys.argv[1])/'inventory.json'))['launches']:
- if 'splitKreduce' in n['name']:continue
- dims={s[0]:int(s[1:]) for s in n['phase'].split(':')[1:]}
- p=bytes.fromhex(n['parameters'][0]['hex'])
- splits=1 if 'gemvx' in n['name'] else struct.unpack_from('<I',p,32)[0]
- serial=int('gemm_relu' in n['name'] and struct.unpack_from('<I',p,28)[0]==0 and splits>1)
- print(dims['m'],dims['n'],dims['k'],names[n['name']],splits,serial)
-"#;
-    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let out = std::process::Command::new("python3")
-        .args(["-c", script, &root])
-        .current_dir(repo)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let text = String::from_utf8(out.stdout).unwrap();
-    let mut count = 0;
-    for line in text.lines() {
-        let f: Vec<_> = line.split_whitespace().collect();
-        let (role, splits, serial) = modelos_gpu_native::model::linear_recipe(
-            f[0].parse().unwrap(),
-            f[1].parse().unwrap(),
-            f[2].parse().unwrap(),
-            8,
-        )
-        .unwrap();
-        let measured=if matches!(f[0],"4"|"16") {
-            match (f[1],f[2]) {
-                ("4096","1024")=>Some("gemm_unsplit_qkv"),
-                ("6144","1024")=>Some("gemm_unsplit_gate_up"),
-                ("1024","2048")=>Some("gemm_unsplit_output"),
-                ("1024","3072") if f[0]=="16"=>Some("gemm_unsplit_down"),
-                _=>None,
-            }
-        } else {None};
-        if let Some(name)=measured {
-            assert_eq!(role.name(),name,"{line}");assert_eq!(splits,1);assert!(!serial);
-        } else {
-            assert_eq!(role.name(), f[3], "{line}");
-            assert_eq!(splits.to_string(), f[4], "{line}");
-            assert_eq!(u32::from(serial).to_string(), f[5], "{line}");
+fn library_cost_rule_accepts_image_geometry_and_partial_rows() {
+    use modelos_gpu_native::model::{linear_recipe,Role};
+    // Real8B linears plus unrelated aligned geometry; no model/row whitelist.
+    for m in [1,3,7,31,63,127,2032,8128] {
+        for (n,k) in [(6144,4096),(4096,4096),(28672,4096),(4096,14336),
+                      (151936,4096),(1536,768),(768,2304),(196608,3072)] {
+            let (role,splits)=linear_recipe(m,n,k,170,8).unwrap();
+            assert!((1..=8).contains(&splits));
+            if m==1 {assert_eq!(role,Role::Gemv);assert_eq!(splits,1);}
         }
-        count += 1;
     }
-    assert!(count == 57 || count == 75, "only retained57 or full plan75 inventory is qualified");
+    assert!(linear_recipe(127,6144,4096,0,8).is_err());
+    assert!(linear_recipe(127,6144,0,170,8).is_err());
 }

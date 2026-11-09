@@ -1772,3 +1772,5 @@ all raw measurements, including earlier failed attempts.
 - Masked-prefill after wave3: completion599.790487ms, TTFTP50133.569182ms, TPOTP503.6655851732283464ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-tiles-r1-summary.json.
 
 - Masked-prefill after wave4: completion601.256759ms, TTFTP50133.867458ms, TPOTP503.6747165826771653ms;127streams complete, autoGPU/shared-host/initial preparation retained. Raw /workspaces/perfaudit/prefill-tiles-r1-summary.json.
+
+- Unified profile validation r1: build1/host1/GPU-1,0Requests. Geometry transition missing generatedMOS_NATIVE_ROWS and prefix mock layer-pointer/bounds failures; subsequent uefi fixes require current-main retry. No timing-cleanup performance claim. Raw /workspaces/perfaudit/unified-profile-r1-end.json. Next Image geometry cost rule removes five exact(n,k)keys and historical row recipe cases.

@@ -13,6 +13,55 @@ pub enum WmmaVariant {
     Tile32K64TwoStage,
     Tile16K128OneStage,
 }
+impl WmmaVariant {
+    /// Tile and iterator facts of the loaded library entry, shared with dispatch.
+    pub fn layout(self) -> (u32,u32,u32,i64,i64,[i64;8],u32,u32) {
+        match self {
+                Self::Tile16K128TwoStage => (
+                    16,
+                    16,
+                    128,
+                    4i64,
+                    28i64,
+                    [2i64, 16, -14, -14, 32, 0, 32, 32],
+                    32,
+                    16896,
+                ),
+                Self::Tile32K128TwoStage => (
+                    32,
+                    32,
+                    128,
+                    16,
+                    48,
+                    [2, 8, -6, -6, 32, 32, 64, 64],
+                    128,
+                    33792,
+                ),
+                Self::Tile32K64TwoStage => (
+                    32,
+                    32,
+                    64,
+                    32,
+                    32,
+                    [2, 8, -6, -6, 32, 32, 64, 64],
+                    128,
+                    17408,
+                ),
+                Self::Tile16K128OneStage => (
+                    16,
+                    16,
+                    128,
+                    4,
+                    28,
+                    [2, 16, -14, -14, 32, 0, 32, 32],
+                    32,
+                    8704,
+                ),
+            
+        }
+    }
+}
+
 #[repr(C)]
 pub struct WmmaGemm {
     pub rows: u32,
@@ -50,48 +99,7 @@ impl WmmaGemm {
     }
     pub fn build_variant(&self, variant: WmmaVariant) -> Result<WmmaLaunch> {
         let (tile_m, tile_n, tile_k, delta, steps, epilogue, threads, dynamic_shared) =
-            match variant {
-                WmmaVariant::Tile16K128TwoStage => (
-                    16,
-                    16,
-                    128,
-                    4i64,
-                    28i64,
-                    [2i64, 16, -14, -14, 32, 0, 32, 32],
-                    32,
-                    16896,
-                ),
-                WmmaVariant::Tile32K128TwoStage => (
-                    32,
-                    32,
-                    128,
-                    16,
-                    48,
-                    [2, 8, -6, -6, 32, 32, 64, 64],
-                    128,
-                    33792,
-                ),
-                WmmaVariant::Tile32K64TwoStage => (
-                    32,
-                    32,
-                    64,
-                    32,
-                    32,
-                    [2, 8, -6, -6, 32, 32, 64, 64],
-                    128,
-                    17408,
-                ),
-                WmmaVariant::Tile16K128OneStage => (
-                    16,
-                    16,
-                    128,
-                    4,
-                    28,
-                    [2, 16, -14, -14, 32, 0, 32, 32],
-                    32,
-                    8704,
-                ),
-            };
+            variant.layout();
         let (m, n, k, splits) = (self.rows, self.columns, self.inner, self.splits);
         if m == 0
             || m > i32::MAX as u32

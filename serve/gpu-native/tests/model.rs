@@ -75,6 +75,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
         let mut copies = 0;
         let mut linears = 0;
         let mut resets = 0;
+        let mut reductions = 0;
         f.build(&last, |op| {
             match op {
                 Op::Write { .. } => {
@@ -96,10 +97,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                     if linear {
                         linears += 1;
                         let expected_rows = if linears == 113 { outputs } else { rows };
-                        if linears == 113 && outputs == 127 {
-                            assert_eq!(k.role,Role::Tensor128x64K64);
-                            assert_eq!(k.grid,[16,149,1]);
-                        }
+                        if k.role != Role::Gemv && word(k.parameters,32)>1 {reductions+=1;}
                         if k.role == Role::Gemv {
                             assert_eq!(expected_rows, 1);
                             assert_eq!(k.block.iter().product::<u32>(), 64);
@@ -147,7 +145,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                     bytes,
                 } => {
                     if (source, destination) == (f.counter_zero, f.counters) {
-                        assert_eq!(bytes, if rows > 4096 { 1024 } else { outputs * 4 });
+                        assert_eq!(bytes, outputs * 4);
                         resets += 1;
                     } else {
                         assert_eq!(source, f.hidden + u64::from(last[copies]) * 2048);
@@ -185,24 +183,8 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
             seen[Role::Attention2 as usize],
             if f.phase == 1 { 28 } else { 0 }
         );
-        assert_eq!(
-            seen[Role::SplitK as usize],
-            match rows {
-                5 => 28,
-                65 | 127 => 56,
-                _ => 0,
-            }
-        );
-        assert_eq!(
-            resets,
-            if rows > 4096 {
-                28
-            } else if outputs == 1 {
-                1
-            } else {
-                0
-            }
-        );
+        assert_eq!(seen[Role::SplitK as usize],reductions);
+        assert_eq!(resets,u32::from(outputs==1));
     }
 }
 #[test]
@@ -215,7 +197,7 @@ fn changed_placement_is_used_and_failed_round_stops_emission() {
         f.build(&last, |op| {
             calls += 1;
             if let Op::Kernel(k) = op {
-                if k.role == Role::Gemm {
+                if matches!(k.role,Role::Gemm|Role::Wmma32K128|Role::Wmma32K64|Role::Wmma16OneStage) {
                     assert_eq!(wide(k.parameters, 288), f.layers[0].qkv_weight);
                     return Err(Error::Busy);
                 }

@@ -418,146 +418,75 @@ fn helper(
         sink,
     )
 }
-/// Per-matmul library dispatch, independent of Requests, phase or a model
-/// graph. The owner rebuilds every Step from live rows/bindings. These choices
-/// match ordinary cuBLAS's admitted Qwen linears; unprofiled extents use a
-/// valid generic WMMA fallback, and still require the model's exact gate.
-pub fn linear_recipe(m: u32, n: u32, k: u32, down_hint: u32) -> Result<(Role, u32, bool)> {
-    use Role::*;
-    let kind = match (n, k) {
-        (4096, 1024) => 0,
-        (1024, 2048) => 1,
-        (6144, 1024) => 2,
-        (1024, 3072) => 3,
-        (151936, 1024) => 4,
-        _ => return Err(Error::Unsupported),
-    };
-    if m == 0 {
-        return Err(Error::Invalid);
-    }
-    if m == 1 {
-        return Ok((Gemv, 1, false));
-    }
-    if matches!(m,4|16) && kind==0 {return Ok((UnsplitQkv,1,false));}
-    if matches!(m,4|16) && kind==2 {return Ok((UnsplitGateUp,1,false));}
-    if matches!(m,4|16) && kind==1 {return Ok((UnsplitOutput,1,false));}
-    if m==16 && kind==3 {return Ok((UnsplitDown,1,false));}
-    // The coarse gate/up tile underfills this shape; the measured64x64
-    // six-stage variant exposes more CTAs without rounded split partials.
-    if m == 512 && kind == 2 { return Ok((Tensor64K32SixStage, 1, false)); }
-    if m <= 16 {
-        let splits = if kind == 3 {
-            if m == 3 {
-                9
-            } else if m <= 5 {
-                16
-            } else {
-                1
-            }
-        } else {
-            1
-        };
-        return Ok((
-            if kind == 4 && m == 16 {
-                Wmma16OneStage
-            } else {
-                Gemm
-            },
-            splits,
-            false,
-        ));
-    }
-    let choices = match m {
-        32 => [
-            (Wmma32K128, 1),
-            (Wmma32K128, 5),
-            (Wmma32K128, 1),
-            (Wmma32K128, 5),
-            (Wmma32K128, 1),
-        ],
-        1025..=4096 => [
-            (PrefillGateUp, 1),
-            (PrefillQkv, 1),
-            (PrefillGateUp, 1),
-            (Tensor64x256K32FourStage, 1),
-            (Gemm, 1),
-        ],
-        64 => [
-            (Wmma32K128, 1),
-            (PrefillOutput, 5),
-            (Tensor64K32SixStage, 1),
-            (Tensor64K32SixStage, 8),
-            (Tensor128x64K64, 1),
-        ],
-        65 => [
-            (Wmma32K64, 1),
-            (Wmma32K64, 8),
-            (Wmma32K128, 1),
-            (Wmma32K64, 8),
-            (Gemm, 1),
-        ],
-        // These kernels mask their final row tile. Keep the actual row count
-        // and partial stride instead of losing the tiled recipe below128.
-        66..=128 => [
-            (Tensor64K32SixStage, 1),
-            (PrefillDown, 5),
-            (Tensor128x64K64, 1),
-            (PrefillDown, 5),
-            (Tensor128x64K64, 1),
-        ],
-        129 => [
-            (Wmma32K128, 1),
-            (Wmma32K128, 1),
-            (Tensor128x64K64, 1),
-            (Tensor128x64K32, 7),
-            (Gemm, 1),
-        ],
-        325 => [
-            (PrefillQkv, 1),
-            (Tensor128x64K64, 3),
-            (PrefillQkv, 1),
-            (Tensor64x128K64, 3),
-            (Gemm, 1),
-        ],
-        387 => [
-            (PrefillQkv, 1),
-            (Tensor128x64K64, 3),
-            (Tensor128x64K64, 1),
-            (Tensor128x64K32, 3),
-            (Gemm, 1),
-        ],
-        512 | 513 => [
-            (PrefillQkv, 1),
-            (PrefillOutput, 1),
-            (PrefillGateUp, 1),
-            (PrefillDown, 1),
-            (Gemm, 1),
-        ],
-        1024 => [
-            (PrefillGateUp, 1),
-            (Tensor128x64K64, 1),
-            (PrefillQkv, 1),
-            (Tensor64x128K64, 1),
-            (Gemm, 1),
-        ],
-        4097..=8192 => [
-            (PrefillGateUp, 1),
-            (Tensor128x64K64, 1),
-            (PrefillGateUp, 1),
-            (Tensor128x256K32, 3),
-            (Gemm, 1),
-        ],
-        _ => [
-            (Gemm, 1),
-            (Gemm, 1),
-            (Gemm, 1),
-            (Gemm, down_hint),
-            (Gemm, 1),
-        ],
-    };
-    let (role, splits) = choices[kind];
-    Ok((role, splits, (4097..=8192).contains(&m) && kind == 3))
+fn wmma_variant(role: Role) -> Option<WmmaVariant> {
+    Some(match role {
+        Role::Gemm => WmmaVariant::Tile16K128TwoStage,
+        Role::Wmma32K128 => WmmaVariant::Tile32K128TwoStage,
+        Role::Wmma32K64 => WmmaVariant::Tile32K64TwoStage,
+        Role::Wmma16OneStage => WmmaVariant::Tile16K128OneStage,
+        _ => return None,
+    })
 }
+fn tensor_variant(role: Role) -> Option<Variant> {
+    Some(match role {
+        Role::PrefillQkv => Variant::Tile128x128K32FourStage,
+        Role::PrefillOutput => Variant::Tile64x64K32TenStage,
+        Role::PrefillGateUp => Variant::Tile256x128K32ThreeStage,
+        Role::PrefillDown => Variant::Tile64x64K64SixStage,
+        Role::Tensor64K32SixStage => Variant::Tile64x64K32SixStage,
+        Role::Tensor128x64K64 => Variant::Tile128x64K64ThreeStage,
+        Role::Tensor128x64K32 => Variant::Tile128x64K32SixStage,
+        Role::Tensor64x128K64 => Variant::Tile64x128K64ThreeStage,
+        Role::Tensor128x256K32 => Variant::Tile128x256K32ThreeStage,
+        Role::Tensor64x256K32FourStage => Variant::Tile64x256K32FourStage,
+        _ => return None,
+    })
+}
+/// One model-independent library rule. Dimensions and core count come from
+/// the Image; max_splits bounds the owner's admitted partial workspace.
+/// Score scheduled CTA waves by padded dot-product/iterator work, then charge
+/// partial writes and reduction work. It is a work estimate, not nanoseconds.
+/// Kernel tile/iterator facts are the same metadata used to build its Params.
+pub fn linear_recipe(m:u32,n:u32,k:u32,cores:u32,max_splits:u32) -> Result<(Role,u32)> {
+    use Role::*;
+    if m==0 || n==0 || k==0 || cores==0 {return Err(Error::Invalid);}
+    // The actual library Params use signed32-bit element strides and aligned
+    // vector accesses. These are entry ABI bounds, not model dimension keys.
+    if n<96 || n%16!=0 || k%64!=0 ||
+       u64::from(m)*u64::from(n)>i32::MAX as u64 ||
+       u64::from(m)*u64::from(k)>i32::MAX as u64 ||
+       u64::from(n)*u64::from(k)>i32::MAX as u64 {return Err(Error::Bounds);}
+    if m==1 {return Ok((Gemv,1));}
+    let entries=[Gemm,Wmma32K128,Wmma32K64,Wmma16OneStage,
+        PrefillQkv,PrefillOutput,PrefillGateUp,PrefillDown,
+        Tensor64K32SixStage,Tensor128x64K64,Tensor128x64K32,
+        Tensor64x128K64,Tensor128x256K32,Tensor64x256K32FourStage];
+    let mut best=None;
+    for role in entries {
+        let (tm,tn,threads)=if let Some(v)=wmma_variant(role) {
+            let (tm,tn,_,_,_,_,threads,_)=v.layout();(tm,tn,threads)
+        } else {
+            let (tn,tm,_,_,_,_,threads,_)=tensor_variant(role).ok_or(Error::Unsupported)?.layout();(tm,tn,threads)
+        };
+        let tiled_n=n.div_ceil(tn);
+        let swizzle=if tiled_n>=6 {8} else if tiled_n>=3 {4} else if tiled_n>=2 {2} else {1};
+        let base=u128::from(m.div_ceil(tm))*u128::from(tiled_n.div_ceil(swizzle)*swizzle);
+        for splits in 1..=max_splits.max(1).min(k.div_ceil(64)).min(65535) {
+            let chunk=u128::from(k.div_ceil(splits).div_ceil(64))*64;
+            if u128::from(k).div_ceil(chunk)!=u128::from(splits) {continue;}
+            let waves=(base*u128::from(splits)).div_ceil(u128::from(cores));
+            let tile=u128::from(tm)*u128::from(tn);
+            let dot=tile.div_ceil(u128::from(threads));
+            let staged=u128::from(tm)+u128::from(tn);
+            let partial=if splits>1 {u128::from(m)*u128::from(n)*u128::from(splits+1)} else {0};
+            let score=waves*chunk*(dot+staged)+partial.div_ceil(u128::from(cores));
+            let key=(score,partial,role as u32,splits);
+            if best.as_ref().is_none_or(|(old,_,_)| key<*old) {best=Some((key,role,splits));}
+        }
+    }
+    best.map(|(_,role,splits)|(role,splits)).ok_or(Error::Unsupported)
+}
+
 fn gemm(
     f: &Forward,
     rows: u32,
@@ -570,17 +499,12 @@ fn gemm(
     partial: u64,
     sink: &mut impl FnMut(Op<'_>) -> Result<()>,
 ) -> Result<()> {
-    let (role, splits, serial) = linear_recipe(rows, n, k, down_hint)?;
-    if matches!(role,Role::UnsplitOutput|Role::UnsplitDown|Role::UnsplitQkv|Role::UnsplitGateUp) {
-        let l=crate::unsplit::Matrix {rows,columns:n,inner:k,input,weight,output}.build()?;
-        emit(role,&l.parameters,l.grid,[128,1,1],l.shared,sink)?;
-        return Ok(());
-    }
+    let (role, splits) = linear_recipe(rows, n, k, f.device_cores, down_hint)?;
     if role == Role::Gemv {
         let l = Gemv {
             columns: n,
             inner: k,
-            lanes: if n == 151936 { 8 } else { 16 },
+            lanes: if n >= k { 8 } else { 16 },
             reserved: 0,
             input,
             weight,
@@ -597,45 +521,18 @@ fn gemm(
         input,
         weight,
         source: output,
-        output: if splits > 1 && !serial {
+        output: if splits > 1 {
             partial
         } else {
             output
         },
     };
-    let wmma = match role {
-        Role::Gemm => Some(WmmaVariant::Tile16K128TwoStage),
-        Role::Wmma32K128 => Some(WmmaVariant::Tile32K128TwoStage),
-        Role::Wmma32K64 => Some(WmmaVariant::Tile32K64TwoStage),
-        Role::Wmma16OneStage => Some(WmmaVariant::Tile16K128OneStage),
-        _ => None,
-    };
+    let wmma = wmma_variant(role);
     if let Some(variant) = wmma {
         let p = g.build_variant(variant)?;
         emit(role, &p.parameters, p.grid, p.block, p.dynamic_shared, sink)?;
     } else {
-        let variant = match role {
-            Role::PrefillQkv => Variant::Tile128x128K32FourStage,
-            Role::PrefillOutput => Variant::Tile64x64K32TenStage,
-            Role::PrefillGateUp => Variant::Tile256x128K32ThreeStage,
-            Role::PrefillDown => Variant::Tile64x64K64SixStage,
-            Role::Tensor64K32SixStage => Variant::Tile64x64K32SixStage,
-            Role::Tensor128x64K64 => Variant::Tile128x64K64ThreeStage,
-            Role::Tensor128x64K32 => Variant::Tile128x64K32SixStage,
-            Role::Tensor64x128K64 => Variant::Tile64x128K64ThreeStage,
-            Role::Tensor128x256K32 => Variant::Tile128x256K32ThreeStage,
-            Role::Tensor64x256K32FourStage => Variant::Tile64x256K32FourStage,
-            _ => return Err(Error::Unsupported),
-        };
-        if serial
-            && (f.counters == 0
-                || f.counter_zero == 0
-                || (f.counters | f.counter_zero) & 3 != 0
-                || f.counters >= 1 << 57
-                || f.counter_zero >= 1 << 57)
-        {
-            return Err(Error::Invalid);
-        }
+        let variant = tensor_variant(role).ok_or(Error::Unsupported)?;
         let p = TensorMatrix {
             variant,
             rows,
@@ -646,22 +543,12 @@ fn gemm(
             weight,
             source: output,
             output: g.output,
-            semaphore: if serial { f.counters } else { 0 },
+            semaphore: 0,
         }
         .build()?;
-        if p.semaphore_bytes > 0 {
-            if p.semaphore_bytes > 4096 {
-                return Err(Error::Bounds);
-            }
-            sink(Op::Copy {
-                source: f.counter_zero,
-                destination: f.counters,
-                bytes: p.semaphore_bytes as u32,
-            })?;
-        }
         emit(role, &p.parameters, p.grid, p.block, p.dynamic_shared, sink)?;
     }
-    if splits > 1 && !serial {
+    if splits > 1 {
         let p = g.reduction()?;
         emit(Role::SplitK, &p.parameters, p.grid, [32, 16, 1], 0, sink)?;
     }
