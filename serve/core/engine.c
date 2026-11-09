@@ -6,6 +6,7 @@ extern bool mos_gpu_ready(void);
 extern int mos_gpu_load(void),mos_gpu_reserve(const struct mos_work *,const u32 *),mos_gpu_release(const struct mos_work *);
 extern int mos_gpu_prefill_quantum(u32,u32,const struct mos_work *),mos_gpu_submit(u32,u32,const struct mos_work *),mos_gpu_poll(u32 *);
 extern u32 mos_gpu_request_capacity(void);
+extern int mos_gpu_request_supported(u32,u32);
 extern int mos_gpu_bind_slots(const struct mos_work *,const u32 *,u32);
 extern int mos_gpu_profile(u32,u64 *),mos_gpu_supports(u32,u32,const struct mos_work *),mos_gpu_resume(void);
 #include "../engine/native-owner.c"
@@ -199,7 +200,8 @@ static bool engine_captured_work(const struct engine_instance *c,u32 count,
 }
 static int reserve_both(struct engine_instance *c,const struct mos_work *w,const u32 *prompt,u32 budget) {
     int rc=source_reserve_budget(&c->model,w,prompt,budget);if(rc)return rc;
-    if(!source_uses_captured_kv(&c->model))return 0;
+    if(!source_uses_captured_kv(&c->model) || w->position ||
+       !mos_gpu_request_supported(w->count,c->model.credits[w->handle.slot]))return 0;
     u32 row=engine_captured_free_row(c,mos_gpu_request_capacity());
     if(!row)return 0;
     struct mos_work captured=*w;captured.handle.slot=row-1;

@@ -704,6 +704,12 @@ u32 mos_gpu_request_capacity(void) {
     u32 rows=generic_table.elements/GENERIC_TABLE_STRIDE;
     return rows?min_t(u32,GENERIC_SLOTS,rows-1):0;
 }
+/* Pure qualification query: admission must not change an in-flight
+ * program's latched quantum or allocate a captured input row. */
+int mos_gpu_request_supported(u32 prompt,u32 slots) {
+    return prompt && prompt<=GENERIC_MAX_PROMPT && slots<=GENERIC_SEQUENCE &&
+        generic_can_finish(0,prompt);
+}
 int mos_gpu_bind_slots(const struct mos_work *w,const u32 *slots,u32 count) {
     u32 owner=w->handle.slot;
     if(owner>=mos_gpu_request_capacity() || generic_owner[owner]!=w->request || !slots || count>GENERIC_SEQUENCE)return -EINVAL;

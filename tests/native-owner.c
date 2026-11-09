@@ -36,6 +36,13 @@ static const u32 role_fixture_input[]={10,20,30},role_fixture_output[]={101,102}
 #include "serve/core/engine.c"
 int mos_role_training_bind(u64 *storage,size_t bytes,const struct mos_object_id *ids,size_t count) {abort();}
 int mos_role_training_release(u64 *storage) {abort();}
+static unsigned captured_reserves,captured_binds,captured_releases;
+static u32 captured_prompt_limit=1024,captured_slot_limit=1152;
+u32 mos_gpu_request_capacity(void){return 64;}
+int mos_gpu_request_supported(u32 prompt,u32 slots){return prompt<=captured_prompt_limit && slots<=captured_slot_limit;}
+int mos_gpu_reserve(const struct mos_work *w,const u32 *prompt){captured_reserves++;return 0;}
+int mos_gpu_bind_slots(const struct mos_work *w,const u32 *slots,u32 count){captured_binds++;return 0;}
+int mos_gpu_release(const struct mos_work *w){captured_releases++;return 0;}
 static bool retained_training_receipt;
 int mos_native_training_receipt(const u8 *data,size_t bytes,const struct mos_training_program *programs,u32 count,const struct mos_training_view *views,u32 view_count) {if(!data && !bytes)return retained_training_receipt?1:0;abort();}
 int mos_native_training_gate_up_gradient(const struct mos_native_gate_up_gradient *gate,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
@@ -856,6 +863,30 @@ static void captured_request_rows(void) {
     assert(!engine_captured_work(c,MOS_REQUEST_CAPACITY+1,work,mapped));
     free(c);
 }
+static void native_only_admissions(void) {
+    struct engine_instance *c=calloc(1,sizeof(*c));assert(c);
+    struct source_image image=source_default_image;image.captured_kv=true;
+    c->model.input=&image;c->model.live=true;source_kv_pool_init(&c->model);
+    u32 prompt[2048]={0};
+    struct mos_work w={.handle={.slot=SOURCE_REQUESTS-1},.request=1,.count=128};
+    unsigned before=captured_reserves;
+    assert(!reserve_both(c,&w,prompt,128) && c->captured_rows[w.handle.slot]==1);
+    assert(captured_reserves==before+1 && captured_binds);
+    struct mos_work mapped=w;mapped.handle.slot=0;
+    assert(!source_release(&c->model,&w) && !mos_gpu_release(&mapped));c->captured_rows[w.handle.slot]=0;
+    w.request++;w.count=2048;
+    assert(!reserve_both(c,&w,prompt,128) && !c->captured_rows[w.handle.slot]);
+    assert(captured_reserves==before+1 && c->model.credits[w.handle.slot]==2175);
+    assert(!source_release(&c->model,&w));
+    w.request++;w.count=1024;captured_slot_limit=1024;
+    assert(!reserve_both(c,&w,prompt,128) && !c->captured_rows[w.handle.slot]);
+    assert(captured_reserves==before+1);assert(!source_release(&c->model,&w));captured_slot_limit=1152;
+    w.request++;w.count=128;w.position=64;
+    assert(!reserve_both(c,&w,prompt,128) && !c->captured_rows[w.handle.slot]);
+    assert(captured_reserves==before+1 && c->model.reserved_slots);
+    assert(!source_release(&c->model,&w) && !c->model.reserved_slots);
+    free(c);puts("NATIVE_ADMISSION_HOST_PASS long_and_context_miss_keeps_native=1 restored_prefix_native_only=1 no_gpu_math=1");
+}
 static void long_request_pool(void) {
     struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;source_kv_pool_init(model);
     u32 *prompt=calloc(SOURCE_SEQUENCE,sizeof(*prompt));assert(prompt);
@@ -1032,6 +1063,7 @@ int main(void) {
     captured_request_rows();
     request_capacity_pool();
     long_request_pool();
+    native_only_admissions();
     request_metadata_free_failure();
     fragmented_request_blocks();
     prefix_block_lifetimes();
