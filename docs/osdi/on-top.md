@@ -342,3 +342,11 @@ median14.3122s; QEMU initialization median9.7709s. Text-owner time is
 1296539648 bytes; its restore takes1.8508�3.1383s. Shared-tree changes also
 altered the Image and mapping granules, so these phase differences do not
 isolate the early-read patch. All full raw samples remain in the Q3 table.
+
+
+The first parked-cost scene boots serving successfully but completes no cost
+sample: the prepared replay omitted its128/1 shape field and the compiled
+client reports `Bad shape`. Receipt:
+`/workspaces/modelos/jobs/uefi-parked-cost-gpu-r1/`. Scene-client errors now
+retain the actual client log message with its path rather than only a generic
+subprocess exception. No parked capacity is inferred from this failed input.

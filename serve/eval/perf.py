@@ -198,8 +198,12 @@ def scene(job, inputs, cfg):
         def requests(name):
             current=dict(config,output=str(job/(name+'.json')),raw_output=str(job/(name+'-observed.jsonl')))
             path=job/(name+'-config.json');save(path,current)
-            with (job/(name+'.log')).open('w') as log, client_affinity():
-                subprocess.run([str(job/'loadgen'),str(path)],stdout=log,stderr=subprocess.STDOUT,check=True)
+            log_path=job/(name+'.log')
+            with log_path.open('w') as log, client_affinity():
+                child=subprocess.run([str(job/'loadgen'),str(path)],stdout=log,stderr=subprocess.STDOUT)
+            if child.returncode:
+                raise RuntimeError('Scene client exited%d (%s): %s' %
+                    (child.returncode,log_path,log_path.read_text(errors='replace')[-3000:]))
             return json.loads(Path(current['output']).read_text())
         measured=requests('requests')
         parking=None

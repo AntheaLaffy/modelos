@@ -11184,6 +11184,13 @@
       "error": "HTTP readiness timeout after native DMA fixture; default native Image Move owns the port before source-program activation",
       "gpu_vendor_after": "0x10de",
       "boundary": "One attempted cold guest; no first token or startup speedup measurement"
+    },
+    {
+      "id": "uefi-parked-cost-r1",
+      "source": "/workspaces/modelos/jobs/uefi-parked-cost-gpu-r1",
+      "completed_samples": 0,
+      "error": "Compiled client reports Bad shape: prepared replay omitted shape=128/1",
+      "boundary": "Serving boot completes; client input fails before park/wake cost collection. No capacity sample measured."
     }
   ],
   "retired_inputs": [
