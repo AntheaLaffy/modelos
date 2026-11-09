@@ -146,7 +146,7 @@ def management(host, case):
     assert counts == [128]*len(tokens), ("Incomplete management output",counts)
     mismatch=[dict(token_ids=actual!=case["output_ids"],text=text!=case["output_text"]) for actual,text in zip(tokens,texts)]
     drained = wait_state(host, "drained")
-    # CPU fixture model owns no GPU object; all Image/system objects stay constant.
+    # Keep residency snapshots from each completed reload as observations.
     reloads=[]
     for _ in range(32):
         control(host, "unload")
@@ -189,7 +189,7 @@ def gpu_management(host, cases, request, paths=()):
             rows = [request(host, case) for case in cases]
             exact_after_reload.extend(rows)
             checked[path or "default"] = rows
-        # Compare the same residency phase: native's first exact request
+        # Report the same residency phase: native's first completed request
         # promotes staged weights. Ready alone still owns their RAM backing.
         restored = control(host)
         cycles.append(dict(cycle=cycle, unloaded=unloaded, ready=ready, restored=restored, paths=checked))
@@ -204,9 +204,10 @@ def gpu_management(host, cases, request, paths=()):
         reloads=len(cycles),
         cycles=cycles,
         exact_after_reload=exact_after_reload,
-        b64_before=before,
-        b64_after=after,
-        b64_before_median_ms=statistics.median(x["complete_ms"] for x in before),
-        b64_after_median_ms=statistics.median(x["complete_ms"] for x in after),
-        boundary="same-image B64 before/after unload+load; counter increment overhead is not isolated",
+        batch=largest_batch,
+        batch_before=before,
+        batch_after=after,
+        batch_before_median_ms=statistics.median(x["complete_ms"] for x in before),
+        batch_after_median_ms=statistics.median(x["complete_ms"] for x in after),
+        boundary=f"same-image B{largest_batch} before/after unload+load; counter increment overhead is not isolated",
     )

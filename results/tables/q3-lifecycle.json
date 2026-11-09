@@ -7575,6 +7575,13 @@
       "unit_pass": true,
       "raw_data": "/workspaces/uefi/unit-producer-metadata-r1/result.json",
       "boundary": "Post-push host unit suite; no offline producer GPU capture"
+    },
+    {
+      "commit": "e1852ad9",
+      "unit_pass": false,
+      "raw_data": "/workspaces/uefi/unit-cold-cpu-observations-r1/result.json",
+      "error": "Existing reload-accounting unit expected a residency difference to raise AssertionError; new policy records it. All other115-test suite cases pass.",
+      "boundary": "Test expectation updated to verify observed changed residency survives, rather than reintroducing a numerical gate. GPU request completion remains required."
     }
   ],
   "measurement_notes": [

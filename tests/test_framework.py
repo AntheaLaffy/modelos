@@ -1014,7 +1014,7 @@ except BlockingIOError:sys.exit(7)
             with self.assertRaises(AssertionError):
                 check(bad)
 
-    def test_gpu_reload_accounting_compares_after_real_request_promotion(self):
+    def test_gpu_reload_accounting_reports_after_real_request_promotion(self):
         from tests import cpu
 
         def exercise(leak=False):
@@ -1049,8 +1049,10 @@ except BlockingIOError:sys.exit(7)
         self.assertEqual(row["reloads"], 3)
         self.assertNotEqual(row["cycles"][0]["ready"]["bytes"], row["loaded"]["bytes"])
         self.assertEqual(row["restored"]["bytes"], row["loaded"]["bytes"])
-        with self.assertRaises(AssertionError):
-            exercise(leak=True)
+        leaking=exercise(leak=True)
+        self.assertNotEqual(leaking["restored"]["bytes"],leaking["loaded"]["bytes"])
+        self.assertEqual(leaking["reloads"],3)
+        self.assertEqual(leaking["batch"],64)
 
     def test_hot_weight_residency_requires_real_fenced_promotion_without_demotion(self):
         import importlib
