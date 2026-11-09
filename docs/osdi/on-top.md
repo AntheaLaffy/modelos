@@ -374,3 +374,10 @@ source bytes, and cross-shard Q/K/V concatenation with an independent untied
 head. This verifies input-object construction only, without a GPU or serving
 result. Image layout now retains that independent head and reads rotary extent
 from the model configuration instead of the0.6B vocabulary/width literals.
+
+
+Qwen3-8B weight-object packing completes at
+`/workspaces/uefi/qwen3-8b-weights-r1/weights.json`:291 objects and16381747200
+payload bytes, streamed from the five official shards. The independent output
+head is stored as its own Tensor. CPU tests cover cross-shard concatenation and
+retained0.6B compatibility; this is not an8B GPU Program or serving result.

@@ -504,7 +504,9 @@ def run(job):
                         )
                     )
                     if suite == "gpu" and (inputs["build"].get("training_state") or {}).get("forward"):
-                        sides = [("modelos", "modelos", False)]
+                        samples=inputs.get('training_samples',1)
+                        sides = [("modelos", "modelos", False)] if samples==1 else [
+                            ("modelos","modelos-"+str(index),False) for index in range(samples)]
                     if suite == "cpu" and inputs.get("uefi"):
                         sides.append(("cpu", "cpu-boot-adapter", True))
                     for side, label, boot_adapter in sides:
@@ -981,6 +983,8 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             inputs["perf"] = freeze_perf(perf_config, owned_storage, job)
         if suite == "gpu" and config is not None:
             capabilities = json.loads(config.read_text())
+            training_samples=capabilities.pop('training_samples',None)
+            if training_samples is not None:inputs['training_samples']=training_samples
             strata_config = capabilities.pop("strata_baseline", None)
             if strata_config is not None:
                 from serve.eval.strata import freeze as freeze_strata
@@ -1009,7 +1013,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
                 native = importlib.import_module("serve.gpu-native.gpu")
                 inputs["native_kernel"] = native.freeze(native_config, owned_storage)
             if capabilities or (
-                native_config is None and offload_config is None and training_config is None and lifecycle_config is None and strata_config is None
+                native_config is None and offload_config is None and training_config is None and lifecycle_config is None and strata_config is None and training_samples is None
             ):
                 inputs["capabilities"] = freeze_capabilities(capabilities, owned_storage, job)
         return enqueue(job, inputs, wait, r["repo_commit"])

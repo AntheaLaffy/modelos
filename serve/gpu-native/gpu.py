@@ -963,6 +963,10 @@ def collect_training_forward(vm, config):
         tolerance=tolerance, row_losses=row_losses, logits_file=path.name,
         reference_producer_commit=probe["reference_producer_commit"],
         boundary="Full actual native LoRA forward on retained reference state; loss derived on host from fenced BF16 logits. State restoration is not a native optimizer transition; source loss/head/norm derivatives are reported separately. No full backbone backward, optimizer or eight-step curve qualification.")
+    timing=re.search(r"M7_TRAINING_STEP_TIME elapsed_ns=(\d+) input_rows=(\d+) compute_fenced=1 readback_excluded=1",log)
+    if timing:
+        result['step_time']=dict(elapsed_ns=int(timing[1]),input_rows=int(timing[2]),
+            boundary='CPU submit through completed native forward/backward/optimizer fence; excludes binding, reservation, initialization and diagnostic readback')
     if probe.get("activations"):
         records = re.findall(r"M7_TRAINING_ACTIVATIONS physical=([0-9a-f]+) bytes=(\d+) layers=28 rows=64 width=1024 rank=8 padded_rank=128 retained_ram=1 compute_fenced=1", log)
         if len(records) != 1 or "M7_TRAINING_ACTIVATIONS_RETIRED layers=28 views=84 model_objects=1 mmu_fenced=1" not in log:

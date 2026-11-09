@@ -1518,12 +1518,15 @@ static int source_training_probe(struct source_instance *model) {
     struct mos_work work={.handle={.slot=0,.generation=1},.request=1,.count=64};
     rc=source_reserve_budget(model,&work,model->input->training_forward_ids,1);if(rc)return rc;
     model->quantum=64;model->training_forward=true;
+    u64 training_begin=role_now_ns();
     rc=source_submit(model,0,1,&work);if(rc)return rc;
     u64 end=role_now_ns()+60ULL*1000000000;u32 output[SOURCE_REQUESTS];
     while((rc=source_poll(model,output))==0) {
         if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();
     }
     if(rc!=1)return rc;
+    pr_info("M7_TRAINING_STEP_TIME elapsed_ns=%llu input_rows=%u compute_fenced=1 readback_excluded=1\n",
+        role_now_ns()-training_begin,work.count);
     model->training_forward=false;model->compiled.valid=false;
     rc=source_take_channel(model);if(rc)return rc;
     rc=source_copy_sync(model,model->forward.logits,model->training_readback.va,MOS_TRAINING_LOGITS_BYTES);if(rc)return rc;

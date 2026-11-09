@@ -508,8 +508,11 @@ finally:os.close(fd)
                 self.assertTrue(os.path.samefile(storage/'training-native-gradient'/name,source/name))
             snapshot=source/'native-step.safetensors';snapshot.write_bytes(b'retained native AdamW snapshot')
             second=root/'snapshot-storage';second.mkdir()
-            config=dict(manifest=str(source/'reference.json'),optimizer=dict(snapshot=str(snapshot),native_layout=str(source/'state.json'),producer_commit='stock-update'))
-            frozen=reference.freeze(config,second)['optimizer']
+            config=dict(manifest=str(source/'reference.json'),optimizer=dict(snapshot=str(snapshot),native_layout=str(source/'state.json'),producer_commit='stock-update'),performance=dict(samples=5,state=str(snapshot)))
+            prepared=reference.freeze(config,second)
+            self.assertTrue(os.path.samefile(prepared['performance']['state'],snapshot))
+            self.assertEqual(prepared['performance']['samples'],5)
+            frozen=prepared['optimizer']
             self.assertTrue(os.path.samefile(frozen['snapshot'],snapshot))
             self.assertTrue(os.path.samefile(frozen['native_layout'],source/'state.json'))
 

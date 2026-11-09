@@ -136,6 +136,11 @@ def freeze(config, storage):
     if "head_backward" in config:
         from serve.training.head_backward import freeze as freeze_head
         frozen["head_backward"] = freeze_head(config, storage)
+    if config.get('performance'):
+        performance=dict(config['performance'])
+        target=storage/'training-performance-state.safetensors'
+        os.link(performance['state'],target);performance['state']=str(target)
+        frozen['performance']=performance
     verify(frozen)
     return frozen
 
@@ -231,11 +236,24 @@ def run(config, output):
     save_file({name: p.detach().cpu().contiguous() for name, p in params.items()},
               str(output / "initial.safetensors"))
     losses = []
+    performance=config.get('performance');step_times=[];restored=None
+    if performance:
+        from safetensors.torch import load_file
+        restored=load_file(performance['state'],device='cpu')
 
     def step(index):
         nonlocal capture
         optimizer.zero_grad(set_to_none=True)
-        capture = index == settings["inventory_step"]
+        capture = not performance and index == settings["inventory_step"]
+        if performance:
+            import time
+            with torch.no_grad():
+                for name,param in params.items():
+                    param.copy_(restored[name+'.before'].to(param.device))
+                    optimizer.state[param]=dict(step=restored[name+'.optimizer_before.step'].clone(),
+                        exp_avg=restored[name+'.optimizer_before.exp_avg'].to(param.device),
+                        exp_avg_sq=restored[name+'.optimizer_before.exp_avg_sq'].to(param.device))
+            torch.cuda.synchronize();started=time.perf_counter_ns()
         if capture:
             for name, param in params.items():
                 keep(name + ".before", param)
@@ -255,6 +273,8 @@ def run(config, output):
                     keep(name + ".gradient", param.grad)
         with torch.profiler.record_function("training.optimizer"):
             optimizer.step()
+        if performance:
+            torch.cuda.synchronize();step_times.append(time.perf_counter_ns()-started)
         if capture:
             for name, param in params.items():
                 keep(name + ".after", param)
@@ -268,8 +288,8 @@ def run(config, output):
             nonfinite_losses=nonfinite_losses))
         print("TRAINING_STEP", index, value, flush=True)
 
-    for index in range(settings["steps"]):
-        if index == settings["inventory_step"]:
+    for index in range(performance['samples'] if performance else settings["steps"]):
+        if not performance and index == settings["inventory_step"]:
             with torch.profiler.profile(
                 activities=[torch.profiler.ProfilerActivity.CPU, torch.profiler.ProfilerActivity.CUDA],
                 record_shapes=True,
@@ -278,16 +298,18 @@ def run(config, output):
             profile.export_chrome_trace(str(output / "step-trace.json"))
         else:
             step(index)
-    launches = inventory(json.loads((output / "step-trace.json").read_text()))
+    launches = inventory(json.loads((output / "step-trace.json").read_text())) if not performance else []
     write(output / "kernels.json", dict(launches=launches, count=len(launches),
                                        classes=len({x["name"] for x in launches})))
-    save_file(snapshots, str(output / "step.safetensors"))
+    if not performance:save_file(snapshots, str(output / "step.safetensors"))
     save_file({name: p.detach().cpu().contiguous() for name, p in params.items()},
               str(output / "final.safetensors"))
     verify(config)
     result = dict(
         pass_=True, boundary="stock CUDA PyTorch reference only; no ModelOS training executed",
         losses=losses, settings=settings, packages=versions(), torch_version=torch.__version__,
+        step_times_ns=step_times,performance_state=performance['state'] if performance else None,
+        timing_boundary='Original PyTorch forward/cross-entropy/backward/AdamW through CUDA synchronization; same restored state before each trial; excludes restoration and zero_grad' if performance else None,
         torch_git=torch.version.git_version,
         runtime_files=list(dict.fromkeys([*meta["runtime_files"], inspect.getfile(type(model))])),
         input_observations=meta["input_observations"], gradient_observations=gradient_observations,
@@ -298,7 +320,7 @@ def run(config, output):
         input_manifest=config["manifest"], input_producer_commit=meta.get("producer_commit"),
         model_files=meta["model_files"],
         artifacts={name: str(output / name) for name in
-                   ("initial.safetensors", "final.safetensors", "step.safetensors", "step-trace.json", "kernels.json")},
+                   ("initial.safetensors", "final.safetensors", "step.safetensors", "step-trace.json", "kernels.json") if (output/name).exists()},
     )
     write(output / "done.json", result)
     return result
