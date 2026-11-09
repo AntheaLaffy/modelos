@@ -184,6 +184,9 @@ finally:os.close(fd)
             spans=phases("ROLE_STARTUP phase=gpu_boot_restore elapsed_ns=50 total_ns=80\nROLE_RESTORE phase=copy elapsed_ns=20 total_ns=40\n")
             self.assertEqual([x["kind"] for x in spans],["STARTUP","RESTORE"])
             self.assertEqual(spans[1]["elapsed_ns"],20)
+            spans=phases("ROLE_NATIVE_IMAGE_RESTORE_PASS slot=5 source_bytes=8192 move_ops=1 crc_cpu_ops=1 fenced=1 elapsed_ns=100 read_ns=75 crc_ns=10\n")
+            self.assertEqual([(row["phase"],row["elapsed_ns"]) for row in spans],[("restore",100),("read",75),("crc",10)])
+            self.assertTrue(all(row["bytes"]==8192 and row["total_ns"] is None for row in spans))
 
     def test_native_completed_bytes_report_quality_without_veto(self):
         import importlib

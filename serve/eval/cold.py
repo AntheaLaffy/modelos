@@ -108,6 +108,11 @@ def phases(log):
         r"ROLE_RESTORE_COPY zero_bytes=(\d+) zero_ns=(\d+) copy_bytes=(\d+) copy_ns=(\d+)", log):
         spans.extend([dict(kind="RESTORE_COPY", phase="zero", elapsed_ns=int(zero_ns), bytes=int(zero_bytes), total_ns=None),
                       dict(kind="RESTORE_COPY", phase="copy", elapsed_ns=int(copy_ns), bytes=int(copy_bytes), total_ns=None)])
+    for slot, size, elapsed, read_ns, crc_ns in re.findall(
+        r"ROLE_NATIVE_IMAGE_RESTORE_PASS slot=(\d+) source_bytes=(\d+) move_ops=1 crc_cpu_ops=1 fenced=1 elapsed_ns=(\d+) read_ns=(\d+) crc_ns=(\d+)", log):
+        for phase, duration in (("restore",elapsed),("read",read_ns),("crc",crc_ns)):
+            spans.append(dict(kind="NATIVE_IMAGE",phase=phase,elapsed_ns=int(duration),
+                              bytes=int(size),slot=int(slot),total_ns=None))
     for contexts, elapsed in re.findall(r"ROLE_TEXT_READY contexts=(\d+) elapsed_ns=(\d+)", log):
         spans.append(dict(kind="TEXT", phase="tokenizer_init", elapsed_ns=int(elapsed), contexts=int(contexts), total_ns=None))
     return spans

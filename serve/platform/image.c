@@ -38,7 +38,7 @@ static bool image_timing_adapter;
 static bool native_planned[ARRAY_SIZE(image.segment)];
 static int native_active_slot = -1, native_result;
 static struct mos_strata_disk *native_disk;
-static struct {u64 physical,bytes;u32 crc;} native_activation;
+static struct {u64 physical,bytes,begin,read_end,crc_end;u32 crc;} native_activation;
 static u32 crc32(const void *p, u64 bytes) {
     const u8 *s = p;
     u32 c;
@@ -82,8 +82,15 @@ static int claim(u64 p, u64 bytes, bool resident) {
 /* Only the boot owner drives this Step, between GPU protocol operations.
  * The payload is not visible to restore until its Move and CRC have fenced. */
 int role_gpu_image_progress(void) {
-    if (!prefetch_disk)
+    if (!prefetch_disk) {
+        /* The default native Image uses the same serialized disk port after
+         * the bootstrap read, while GPU protocol waits continue to poll. */
+        if (native_disk && native_active_slot==native_slot) {
+            int rc=role_image_source_restore_poll(native_slot);
+            if(rc<0)return rc;
+        }
         return prefetch_result;
+    }
     int rc = mos_offload_image_poll();
     if (!rc)
         return 0;
@@ -104,6 +111,8 @@ int role_gpu_image_progress(void) {
         role_panic("ROLE_IMAGE_PREFETCH_UNCERTAIN\n");
     mos_strata_disk_close(prefetch_disk);
     prefetch_disk = NULL;
+    if(!rc && native_slot>=0 && native_planned[native_slot])
+        return role_image_source_restore_post(native_slot);
     return rc;
 }
 int role_gpu_image_wait(void) {
@@ -117,7 +126,10 @@ int role_gpu_image_wait(void) {
 }
 static int native_image_crc(void *context,mos_u32 first) {
     typeof(native_activation) *activation=context;
-    return first || crc32(role_va(activation->physical),activation->bytes)!=activation->crc ? -EIO : 0;
+    activation->read_end=role_now_ns();
+    int rc=first || crc32(role_va(activation->physical),activation->bytes)!=activation->crc ? -EIO : 0;
+    activation->crc_end=role_now_ns();
+    return rc;
 }
 /* The serialized model owner retains the sole metadata port and context
  * through this Move->CPU Step. The existing bootstrap namespace pins its
@@ -148,7 +160,8 @@ int role_image_source_restore_post(u32 slot) {
     }
     rc=mos_offload_image_target(slot,&address,&bytes);if(rc)goto unbind;
     if(bytes!=ALIGN(s->bytes,512)){rc=-EINVAL;goto unbind;}
-    native_activation=(typeof(native_activation)){address,s->bytes,s->crc32};
+    native_activation=(typeof(native_activation)){.physical=address,.bytes=s->bytes,
+        .begin=role_now_ns(),.crc=s->crc32};
     rc=mos_offload_image_post_cpu(slot,native_image_crc,&native_activation);
     if(!rc)return 0;
 unbind:
@@ -171,8 +184,9 @@ int role_image_source_restore_poll(u32 slot) {
     if(mos_offload_image_unbind())return -EIO;
     mos_strata_disk_close(native_disk);native_disk=NULL;
     native_active_slot=-1;native_result=0;
-    if(rc>0)pr_info("ROLE_NATIVE_IMAGE_RESTORE_PASS slot=%u source_bytes=%llu move_ops=1 crc_cpu_ops=1 fenced=1\n",
-                   slot,image.segment[slot].bytes);
+    if(rc>0)pr_info("ROLE_NATIVE_IMAGE_RESTORE_PASS slot=%u source_bytes=%llu move_ops=1 crc_cpu_ops=1 fenced=1 elapsed_ns=%llu read_ns=%llu crc_ns=%llu\n",
+                   slot,image.segment[slot].bytes,role_now_ns()-native_activation.begin,
+                   native_activation.read_end-native_activation.begin,native_activation.crc_end-native_activation.read_end);
     return rc;
 }
 int role_image_source_acquire(u32 slot,struct mos_object_id *object,u64 *bytes) {
@@ -183,7 +197,11 @@ int role_image_source_acquire(u32 slot,struct mos_object_id *object,u64 *bytes) 
         /* Another borrower is not permission to overwrite resident bytes. */
         u64 address,capacity;
         if(!mos_offload_image_location(slot,&address,&capacity))return rc;
-        rc=role_image_source_restore_post(slot);if(rc)return rc;
+        if(native_disk) {
+            if(native_active_slot!=(int)slot)return -EBUSY;
+        } else {
+            rc=role_image_source_restore_post(slot);if(rc)return rc;
+        }
         do {rc=role_image_source_restore_poll(slot);if(!rc)role_pause();} while(!rc);
         if(rc<0)return rc;
         rc=mos_offload_image_acquire(slot,object);
