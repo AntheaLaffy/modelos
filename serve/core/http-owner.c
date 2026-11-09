@@ -350,9 +350,13 @@ static void poll_control(void) {
     if (control_failed) return;
     if (unload_requested && default_drained()) {
         int rc = mos_stop();
+        int stopped = rc;
         if (!rc) rc = role_model_image_release();
         unload_requested = false;
-        if (rc) control_failed = true;
+        if (rc) {
+            pr_err("ROLE_MODEL_UNLOAD_FAIL stop=%d release=%d\n", stopped, rc);
+            control_failed = true;
+        }
     }
     if (park_requested && default_drained()) {
         int rc = mos_park(); park_requested = false;
