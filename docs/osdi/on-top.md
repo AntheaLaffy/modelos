@@ -232,3 +232,14 @@ The native linker binds those programs to persistent parameter/moment
 objects and live all-layer Gradients. Pure mutations have no fabricated
 result Tensor; a single reused denominator workspace serves the update
 group. Native state readback will establish the actual transition.
+
+
+The first native AdamW transition attempt stops during activation, before any
+training launch, at a Gradient mapping (`-ENOSPC`, 1441792 bytes). Source:
+`/workspaces/modelos/jobs/uefi-native-adam-transition-gpu-r1/` (build97).
+The owner has512 mapping records although ObjectMemory has4096 object records;
+adding all336 persistent parameter/moment mappings exhausts that separate
+serving-sized metadata table. Mapping metadata now follows ObjectMemory's
+capacity; physical backing, page tables, VA ownership and fenced retirement
+remain independently admitted. Stock CUDA health passes after the failed job,
+with vendor0x10de. This attempt establishes no native update or loss curve.
