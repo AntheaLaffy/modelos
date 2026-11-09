@@ -29,12 +29,15 @@ mod role {
             bytes: u32,
         ) -> i32;
         fn mos_strata_object_read_poll(disk: *mut c_void, used: *mut Used) -> i32;
+        fn mos_strata_disk_read_limit(disk: *mut c_void) -> u32;
     }
     /// The fixed-memory, IRQ-free virtio-blk backend in strata-storage.c.
     pub struct RoleBlockQueue {
         disk: *mut c_void,
         next: u64,
-        expected: Option<u64>,
+        first: u64,
+        inflight: u32,
+        limit: u32,
     }
     impl RoleBlockQueue {
         /// # Safety
@@ -49,21 +52,25 @@ mod role {
             Ok(Self {
                 disk,
                 next: 1,
-                expected: None,
+                first: 1,
+                inflight: 0,
+                limit: mos_strata_disk_read_limit(disk),
             })
         }
     }
     impl BlockQueue for RoleBlockQueue {
+        fn max_bytes(&self, source: u64, destination: u64, bytes: u32) -> u32 {
+            if (source | destination | bytes as u64) & 511 == 0 { self.limit }
+            else { self.limit.saturating_sub(511).min(65024) }
+        }
         fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-            if self.expected.is_some() {
-                return Ok(Posted::Busy);
-            }
             let next = self.next.checked_add(1).ok_or(Error::Capacity)?;
             match unsafe {
                 mos_strata_object_read_post(self.disk, self.next, source, destination, bytes)
             } {
                 0 => {
-                    self.expected = Some(self.next);
+                    if self.inflight == 0 { self.first = self.next; }
+                    self.inflight += 1;
                     self.next = next;
                     Ok(Posted::Accepted)
                 }
@@ -72,17 +79,15 @@ mod role {
             }
         }
         fn poll(&mut self) -> Result<Option<Result<()>>> {
-            let Some(expected) = self.expected else {
-                return Ok(None);
-            };
+            if self.inflight == 0 { return Ok(None); }
             let mut used = Used {
                 cookie: 0,
                 result: 0,
             };
             match unsafe { mos_strata_object_read_poll(self.disk, &mut used) } {
                 0 => Ok(None),
-                1 if used.cookie == expected => {
-                    self.expected = None;
+                1 if used.cookie >= self.first && used.cookie < self.next => {
+                    self.inflight -= 1;
                     Ok(Some(if used.result == 0 {
                         Ok(())
                     } else {
@@ -105,7 +110,10 @@ pub trait BlockQueue {
     fn validate(&self, _source: u64, _bytes: u64) -> Result<()> {
         Ok(())
     }
+    /// Maximum physical slice at this address, including transport alignment.
+    fn max_bytes(&self, _source: u64, _destination: u64, _bytes: u32) -> u32 { u32::MAX }
     fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted>;
+    /// Completion of any accepted slice; a queue may retire out of order.
     /// Outer error: ownership uncertain. Inner error: read failed but fenced.
     fn poll(&mut self) -> Result<Option<Result<()>>>;
 }

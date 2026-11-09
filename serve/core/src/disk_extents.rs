@@ -16,7 +16,8 @@ struct Read {
     source: u64,
     destination: u64,
     remaining: u32,
-    flight: bool,
+    flight: u32,
+    error: Option<Error>,
 }
 pub struct ExtentQueue<'a, Q> {
     queue: Q,
@@ -75,13 +76,15 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
     fn post_slice(&mut self) -> Result<Posted> {
         let read = self.active.as_ref().ok_or(Error::Invalid)?;
         let (source, bytes) = self.slice(read.source, read.remaining)?;
+        let bytes = bytes.min(self.queue.max_bytes(source, read.destination, bytes));
+        if bytes == 0 { return Err(Error::Invalid); }
         match self.queue.post(source, read.destination, bytes) {
             Ok(Posted::Accepted) => {
                 let read = self.active.as_mut().unwrap();
                 read.source += bytes as u64;
                 read.destination += bytes as u64;
                 read.remaining -= bytes;
-                read.flight = true;
+                read.flight += 1;
                 Ok(Posted::Accepted)
             }
             Ok(Posted::Busy) => Ok(Posted::Busy),
@@ -128,7 +131,8 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
             source,
             destination,
             remaining: bytes,
-            flight: false,
+            flight: 0,
+            error: None,
         });
         match self.post_slice() {
             Ok(Posted::Busy) => {
@@ -145,25 +149,34 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
         let Some(read) = self.active.as_ref() else {
             return Ok(None);
         };
-        if read.flight {
-            match self.queue.poll() {
-                Ok(None) => return Ok(None),
-                Ok(Some(Ok(()))) => self.active.as_mut().unwrap().flight = false,
-                Ok(Some(Err(error))) => {
-                    self.active = None;
-                    return Ok(Some(Err(error)));
-                }
-                Err(_) => {
-                    self.quarantined = true;
-                    return Err(Error::Quarantined);
+        if read.flight != 0 {
+            loop {
+                match self.queue.poll() {
+                    Ok(None) => break,
+                    Ok(Some(result)) => {
+                        let read = self.active.as_mut().unwrap();
+                        read.flight -= 1;
+                        if let Err(error) = result { read.error = Some(error); }
+                        if read.flight == 0 { break; }
+                    }
+                    Err(_) => {
+                        self.quarantined = true;
+                        return Err(Error::Quarantined);
+                    }
                 }
             }
         }
-        if self.active.as_ref().unwrap().remaining == 0 {
-            self.active = None;
-            return Ok(Some(Ok(())));
+        // Keep the entire Move reserved on error until every accepted DMA
+        // has fenced, including completions that arrive out of order.
+        while self.active.as_ref().is_some_and(|r| r.remaining != 0 && r.error.is_none()) {
+            if self.post_slice()? == Posted::Busy { break; }
         }
-        self.post_slice()?;
+        let read = self.active.as_ref().unwrap();
+        if read.flight == 0 && (read.remaining == 0 || read.error.is_some()) {
+            let result = read.error.map_or(Ok(()), Err);
+            self.active = None;
+            return Ok(Some(result));
+        }
         Ok(None)
     }
 }
@@ -202,7 +215,7 @@ mod tests {
     }
     impl BlockQueue for Queue {
         fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-            assert!(!self.pending);
+            if self.pending { return Ok(Posted::Busy); }
             if self.post_error {
                 return Err(Error::Engine);
             }
@@ -230,6 +243,57 @@ mod tests {
                 Ok(())
             }))
         }
+    }
+    struct Pipelined {
+        posts: std::vec::Vec<(u64,u64,u32)>,
+        inflight: usize,
+        ready: usize,
+        fail: bool,
+    }
+    impl Pipelined {
+        fn new() -> Self { Self { posts: std::vec::Vec::new(), inflight: 0, ready: 0, fail: false } }
+    }
+    impl BlockQueue for Pipelined {
+        fn max_bytes(&self, _: u64, _: u64, _: u32) -> u32 { 256 }
+        fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
+            if self.inflight == 3 { return Ok(Posted::Busy); }
+            self.posts.push((source,destination,bytes)); self.inflight += 1;
+            Ok(Posted::Accepted)
+        }
+        fn poll(&mut self) -> Result<Option<Result<()>>> {
+            if self.ready == 0 { return Ok(None); }
+            self.ready -= 1; self.inflight -= 1;
+            let fail = core::mem::take(&mut self.fail);
+            Ok(Some(if fail { Err(Error::Engine) } else { Ok(()) }))
+        }
+    }
+    #[test]
+    fn extent_pipeline_fills_queue_and_drains_every_dma_before_failure() {
+        let mut q = ExtentQueue::new(Pipelined::new(), &EXTENTS, 16384).unwrap();
+        assert_eq!(q.post(BASE,4096,1536),Ok(Posted::Accepted));
+        assert_eq!(q.poll(),Ok(None));
+        assert_eq!(q.queue.posts,[(8192,4096,256),(8448,4352,256),(2048,4608,256)]);
+        assert_eq!(q.queue.inflight,3);
+        q.queue.ready=2;
+        assert_eq!(q.poll(),Ok(None));
+        assert_eq!(q.queue.posts.len(),5);
+        assert_eq!(q.queue.inflight,3);
+        q.queue.fail=true;q.queue.ready=1;
+        assert_eq!(q.poll(),Ok(None));
+        assert_eq!(q.queue.posts.len(),5);
+        assert!(q.active.is_some());
+        q.queue.ready=2;
+        assert_eq!(q.poll(),Ok(Some(Err(Error::Engine))));
+        assert!(q.active.is_none());assert_eq!(q.queue.inflight,0);
+        let mut q = ExtentQueue::new(Pipelined::new(), &EXTENTS, 16384).unwrap();
+        assert_eq!(q.post(BASE,4096,1536),Ok(Posted::Accepted));
+        assert_eq!(q.poll(),Ok(None));
+        q.queue.ready=3;
+        assert_eq!(q.poll(),Ok(None));
+        assert_eq!(q.queue.posts.len(),6);
+        q.queue.ready=3;
+        assert_eq!(q.poll(),Ok(Some(Ok(()))));
+        assert_eq!(q.queue.posts[5],(2816,5376,256));
     }
     const BASE: u64 = 1 << 48;
     const EXTENTS: [Extent; 2] = [

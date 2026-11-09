@@ -108,11 +108,8 @@ int mos_strata_disk_post(struct mos_strata_disk *d,u64 cookie,u64 sector,void *d
 {
  if(d!=&role_disk||!d->open||!cookie||!bytes||bytes>d->read_limit||(bytes&511)||!destination||
     (role_pa(destination)&511)||sector>d->capacity||(bytes>>9)>d->capacity-sector)return -22;
+ if(d->nvme)return role_nvme_post(d,cookie,sector*512,destination,bytes);
  if(d->busy)return -16;
- if(d->nvme){
-  int rc=role_nvme_post(d,sector,destination,bytes);if(rc)return rc;
-  d->busy=true;d->cookie=cookie;d->posted_bytes=bytes;return 0;
- }
  struct role_desc *desc=(void *)role_disk_ring;
  volatile u16 *avail=(void *)(role_disk_ring+d->size*16);
  unsigned slots=d->size/3;if(slots>ROLE_BLOCK_SLOTS)slots=ROLE_BLOCK_SLOTS;
@@ -133,12 +130,8 @@ int mos_strata_disk_post(struct mos_strata_disk *d,u64 cookie,u64 sector,void *d
 int mos_strata_disk_poll(struct mos_strata_disk *d,struct mos_strata_disk_completion *out)
 {
  if(d!=&role_disk||!d->open||!out)return -22;
+ if(d->nvme)return role_nvme_poll(d,out);
  if(!d->busy)return 0;
- if(d->nvme){
-  int rc=role_nvme_poll();if(rc<=0)return rc;
-  out->cookie=d->cookie;out->result=0;d->busy=false;
-  d->read_bytes+=d->posted_bytes;d->read_requests++;return 1;
- }
  volatile u16 *used=(void *)(((u64)(role_disk_ring+d->size*16+6+2*d->size)+4095)&~4095UL);
  u16 next=__atomic_load_n(&used[1],__ATOMIC_ACQUIRE);
  if(next==d->completed)return 0;
@@ -163,9 +156,10 @@ int mos_strata_disk_poll(struct mos_strata_disk *d,struct mos_strata_disk_comple
 int mos_strata_object_read_post(struct mos_strata_disk *d,u64 cookie,u64 source,u64 destination,u32 bytes)
 {
  if(d!=&role_disk||!d->open)return -22;
- if(d->busy)return -16;
- if(!bytes||d->capacity>~0UL/512||!role_ram_contains(destination,bytes)||source>d->capacity*512||
+ if(!cookie||!bytes||d->capacity>~0UL/512||!role_ram_contains(destination,bytes)||source>d->capacity*512||
     bytes>d->capacity*512-source)return -22;
+ if(d->nvme)return role_nvme_post(d,cookie,source,role_va(destination),bytes);
+ if(d->busy)return -16;
  u32 shift=source&511;bool copy=shift||(bytes&511)||(destination&511);
  u32 dma_bytes=copy?(shift+bytes+511)&~511U:bytes;
  if(copy&&(bytes>65024||dma_bytes>sizeof(role_object_bounce)))return -22;
@@ -177,7 +171,7 @@ int mos_strata_object_read_post(struct mos_strata_disk *d,u64 cookie,u64 source,
 int mos_strata_object_read_poll(struct mos_strata_disk *d,struct mos_strata_disk_completion *out)
 {
  int ret=mos_strata_disk_poll(d,out);
- if(ret==1){
+ if(ret==1&&!d->nvme){
   if(!out->result&&d->object_copy)memcpy(role_va(d->object_destination),role_object_bounce+d->object_shift,d->object_bytes);
   d->object_copy=false;
  }
@@ -214,7 +208,7 @@ void mos_strata_disk_close(struct mos_strata_disk *d)
 
 void mos_strata_disk_stats(struct mos_strata_disk *d,struct mos_strata_io_stats *s)
 {
- memset(s,0,sizeof(*s));if(d!=&role_disk)return;s->read_bytes=d->read_bytes;s->read_requests=d->read_requests;s->inflight=d->busy?1:0;s->peak_inflight=d->read_requests||d->busy?1:0;
+ memset(s,0,sizeof(*s));if(d!=&role_disk)return;s->read_bytes=d->read_bytes;s->read_requests=d->read_requests;s->inflight=d->nvme?nvme.active:(d->busy?1:0);s->peak_inflight=d->nvme?nvme.peak:(d->read_requests||d->busy?1:0);
 }
 
 #else

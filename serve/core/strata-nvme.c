@@ -12,6 +12,14 @@ struct mos_nvme_queue {
  u16 tail, head, cid, depth;
  u8 phase;
 };
+/* The SQ allocation is one page; its command size determines its capacity. */
+enum { NV_IO_DEPTH = 4096 / sizeof(struct mos_nvme_command) };
+struct mos_nvme_read {
+ u64 cookie;
+ void *destination;
+ unsigned bytes,copy_shift;
+ bool active,copy;
+};
 static struct {
  volatile u8 *bar;
  u32 bdf, stride, nsid, lba_shift, limit;
@@ -19,8 +27,8 @@ static struct {
  u8 *identify, *bounce;
  u64 *prps;
  struct mos_nvme_queue q[2];
- void *destination;
- unsigned copy_bytes, copy_shift;
+ struct mos_nvme_read reads[NV_IO_DEPTH];
+ unsigned active,peak,bounce_stride;
  bool enabled;
 } nvme;
 u64 mos_role_dma_alloc(u64,u64);
@@ -65,10 +73,10 @@ static int nv_queue(unsigned id,unsigned depth)
     nv_alloc(&q->cq_dma,(void **)&q->cq,4096))return -12;
  return 0;
 }
-static void nv_submit(unsigned id,struct mos_nvme_command *c)
+static void nv_submit(unsigned id,struct mos_nvme_command *c,u16 cid)
 {
  struct mos_nvme_queue *q=&nvme.q[id];
- c->op|=(u32)++q->cid<<16;
+ c->op|=(u32)cid<<16;
  q->sq[q->tail]=*c;q->tail=(q->tail+1)%q->depth;
  __atomic_thread_fence(__ATOMIC_RELEASE);
  nv_w32(0x1000+2*id*nvme.stride,q->tail);
@@ -89,20 +97,23 @@ static int nv_poll(unsigned id)
 }
 static int nv_admin(struct mos_nvme_command *c)
 {
- nv_submit(0,c);u64 begin=role_tsc();int rc;
+ nv_submit(0,c,++nvme.q[0].cid);u64 begin=role_tsc();int rc;
  while(!(rc=nv_poll(0))){if(role_tsc()-begin>nvme.timeout)return -5;role_pause();}
  return rc<0?rc:0;
 }
-static int role_nvme_post(struct mos_strata_disk *d,u64 sector,void *destination,unsigned bytes)
+static int role_nvme_post(struct mos_strata_disk *d,u64 cookie,u64 source,void *destination,unsigned bytes)
 {
  if(!role_ram_contains(role_pa(destination),bytes))return -22;
- u64 start=(sector+nvme.offset)*512;
+ struct mos_nvme_queue *q=&nvme.q[1];
+ if(nvme.active>=q->depth-1)return -16;
+ unsigned slot=0;while(slot<q->depth&&nvme.reads[slot].active)slot++;
+ if(slot==q->depth)return -16;
+ u64 start=source+nvme.offset*512;
  unsigned block=1U<<nvme.lba_shift,shift=start&(block-1);
  unsigned rounded=(shift+bytes+block-1)&~(block-1);
  if(rounded>nvme.limit)return -22;
- bool copy=shift||(bytes&(block-1));
- u64 physical=copy?nvme.bounce_dma:role_pa(destination);
- nvme.destination=destination;nvme.copy_bytes=copy?bytes:0;nvme.copy_shift=shift;
+ bool copy=shift||(bytes&(block-1))||(role_pa(destination)&3);
+ u64 physical=copy?nvme.bounce_dma+(u64)slot*nvme.bounce_stride:role_pa(destination);
  struct mos_nvme_command c={.op=2,.ns=nvme.nsid,.prp1=physical};
  unsigned first=4096-(physical&4095),remaining=rounded>first?rounded-first:0;
  if(remaining){
@@ -110,20 +121,39 @@ static int role_nvme_post(struct mos_strata_disk *d,u64 sector,void *destination
   if(remaining<=4096)c.prp2=next;
   else{
    unsigned count=(remaining+4095)/4096;
-   if(count>512)return -22;
-   for(unsigned i=0;i<count;i++)nvme.prps[i]=next+4096UL*i;
-   c.prp2=nvme.prps_dma;
+   if(count>4096/sizeof(u64))return -22;
+   u64 *prps=(void *)((u8 *)nvme.prps+slot*4096);
+   for(unsigned i=0;i<count;i++)prps[i]=next+4096UL*i;
+   c.prp2=nvme.prps_dma+(u64)slot*4096;
   }
  }
  u64 lba=start>>nvme.lba_shift;
  c.cdw[0]=lba;c.cdw[1]=lba>>32;c.cdw[2]=(rounded>>nvme.lba_shift)-1;
- nv_submit(1,&c);return 0;
+ nvme.reads[slot]=(struct mos_nvme_read){.cookie=cookie,.destination=destination,
+   .bytes=bytes,.copy_shift=shift,.active=true,.copy=copy};
+ nvme.active++;if(nvme.peak<nvme.active)nvme.peak=nvme.active;
+ nv_submit(1,&c,slot+1);return 0;
 }
-static int role_nvme_poll(void)
+static int role_nvme_poll(struct mos_strata_disk *d,struct mos_strata_disk_completion *out)
 {
- int rc=nv_poll(1);
- if(rc==1&&nvme.copy_bytes)memcpy(nvme.destination,nvme.bounce+nvme.copy_shift,nvme.copy_bytes);
- return rc;
+ if(!nvme.active)return 0;
+ struct mos_nvme_queue *q=&nvme.q[1];
+ volatile struct mos_nvme_completion *c=&q->cq[q->head];
+ u16 status=__atomic_load_n(&c->status,__ATOMIC_ACQUIRE);
+ if((status&1)!=q->phase)return 0;
+ u16 cid=c->cid;
+ /* An unrecognized completion is not a fence: retain every destination. */
+ if(!cid||cid>q->depth||!nvme.reads[cid-1].active||c->sq!=1||c->head>=q->depth)return -5;
+ struct mos_nvme_read *r=&nvme.reads[cid-1];
+ out->cookie=r->cookie;out->result=(status>>1)?-5:0;
+ if(!out->result){
+  if(r->copy)memcpy(r->destination,nvme.bounce+(u64)(cid-1)*nvme.bounce_stride+r->copy_shift,r->bytes);
+  d->read_bytes+=r->bytes;d->read_requests++;
+ }
+ r->active=false;nvme.active--;
+ if(++q->head==q->depth){q->head=0;q->phase^=1;}
+ __atomic_thread_fence(__ATOMIC_RELEASE);
+ nv_w32(0x1000+3*nvme.stride,q->head);return 1;
 }
 static u32 nv_crc(const u8 *data,unsigned bytes)
 {
@@ -183,17 +213,18 @@ static int role_nvme_open(struct mos_strata_disk *d)
  if(!(cap&(1ULL<<37))||((cap>>48)&15)||((cap&65535)+1)<2)return -22;
  nvme.bar=role_mmio_map(base,0x1000+4*nvme.stride,false);if(!nvme.bar)return -22;
  nv_w32(0x0c,~0U);nv_w32(0x14,0);if(nv_ready(false))return -5;
- unsigned depth=(cap&65535)+1;if(depth>8)depth=8;
+ unsigned depth=(cap&65535)+1;if(depth>NV_IO_DEPTH)depth=NV_IO_DEPTH;
  if(nv_queue(0,depth)||nv_queue(1,depth)||
     nv_alloc(&nvme.identify_dma,(void **)&nvme.identify,4096)||
-    nv_alloc(&nvme.prps_dma,(void **)&nvme.prps,4096)||
-    nv_alloc(&nvme.bounce_dma,(void **)&nvme.bounce,ROLE_BLK_READ_MAX+8192))return -12;
+    nv_alloc(&nvme.prps_dma,(void **)&nvme.prps,depth*4096))return -12;
  nv_w32(0x24,(depth-1)|((depth-1)<<16));nv_w64(0x28,nvme.q[0].sq_dma);nv_w64(0x30,nvme.q[0].cq_dma);
  nv_w32(0x14,1|(6<<16)|(4<<20));if(nv_ready(true))return -5;
  struct mos_nvme_command c={.op=6,.prp1=nvme.identify_dma,.cdw={1}};
  if(nv_admin(&c))return -5;
  unsigned mdts=nvme.identify[77];nvme.limit=ROLE_BLK_READ_MAX;
  if(mdts&&mdts<8&&nvme.limit>(4096U<<mdts))nvme.limit=4096U<<mdts;
+ nvme.bounce_stride=nvme.limit+8192;
+ if(nv_alloc(&nvme.bounce_dma,(void **)&nvme.bounce,depth*nvme.bounce_stride))return -12;
  c=(struct mos_nvme_command){.op=6,.prp1=nvme.identify_dma,.cdw={2}};
  if(nv_admin(&c))return -5;
  memcpy(&nvme.nsid,nvme.identify,4);if(!nvme.nsid||nvme.nsid==~0U)return -19;

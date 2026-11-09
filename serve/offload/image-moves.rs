@@ -26,7 +26,6 @@ struct Active {
 }
 static mut ACTIVE: Option<Active> = None;
 static mut DISK: *mut c_void = core::ptr::null_mut();
-static mut LIMIT: u32 = 0;
 const SOURCES: usize = 2; // The metadata adapter and the sole timing medium.
 const EXTENTS: usize = 8192;
 const DOMAIN: u64 = 1 << 48;
@@ -35,7 +34,6 @@ struct Source {
     capacity: u64,
     logical_bytes: u64,
     count: usize,
-    aligned: bool,
     extents: [Extent; EXTENTS],
 }
 impl Source {
@@ -44,7 +42,6 @@ impl Source {
         capacity: 0,
         logical_bytes: 0,
         count: 0,
-        aligned: false,
         extents: [Extent {
             logical: 0,
             physical: 0,
@@ -179,13 +176,9 @@ pub unsafe extern "C" fn mos_offload_image_bind_view(
         view.capacity = bytes;
         view.count = input.len();
         view.logical_bytes = end;
-        view.aligned = input
-            .iter()
-            .all(|e| (e.physical ^ e.logical) & 511 == 0 && e.bytes & 511 == 0);
         view.initialized = true;
     }
     DISK = disk;
-    LIMIT = limit;
     CURRENT = source as usize;
     0
 }
@@ -318,17 +311,9 @@ unsafe fn start(slot: u32, cpu: Option<(Task, *mut c_void)>, copy_fence_ns: *mut
         return -28;
     };
     LAST = id;
-    // Aligned Image payloads keep the negotiated bulk descriptor size.
-    // Unaligned cold rows retain the backend's bounded private bounce path.
-    let aligned =
-        (plan.object().location.address | plan.destination().address | plan.object().bytes) & 511
-            == 0;
+    // One Move owns the object. Its extent adapter fills the physical queue
+    // with disjoint slices and publishes only after every DMA fence.
     let source = &(*addr_of_mut!(SOURCE))[CURRENT];
-    let limit = if aligned && source.aligned {
-        LIMIT
-    } else {
-        LIMIT.saturating_sub(511).min(65024)
-    };
     let queue = match RoleBlockQueue::from_raw(DISK) {
         Ok(q) => q,
         Err(_) => return -22,
@@ -337,7 +322,7 @@ unsafe fn start(slot: u32, cpu: Option<(Task, *mut c_void)>, copy_fence_ns: *mut
         Ok(q) => q,
         Err(_) => return -22,
     };
-    let disk = match DiskDevice::new(queue, limit) {
+    let disk = match DiskDevice::new(queue, u32::MAX) {
         Ok(d) => d,
         Err(_) => return -22,
     };
