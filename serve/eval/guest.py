@@ -98,9 +98,10 @@ class SetupError(RuntimeError):
 
 
 def require_disk_headroom():
+    # Kubelet evicts near 90%; local timing copies keep use below 85%.
     disk = shutil.disk_usage("/")
-    if disk.free < disk.total * 0.20:
-        raise SetupError("GPU jobs require g485 root at least20% free")
+    if disk.free < disk.total * 0.15:
+        raise SetupError("GPU jobs require g485 root at least 15% free")
 
 
 def vendor():
