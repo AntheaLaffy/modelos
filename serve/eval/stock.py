@@ -35,9 +35,10 @@ def prepare(job, *, disk_mount=None, switch_root=False, data_mounts=(), read_roo
     from serve.eval.guest import local_timing_copy
     import json
     source=Path(__file__).resolve().parents[2]
-    originals=[paths["stock_root"],source,*map(Path,read_roots)]
+    originals=[paths["stock_root"],*([source,*map(Path,read_roots)] if read_roots else [])]
     copies=[dict(source=str(p.resolve()),local=str(local_timing_copy(p))) for p in dict.fromkeys(originals)]
-    workspace=paths["local_timing"]/"inputs"/paths["workspace"].relative_to("/")
+    workspace=(paths["local_timing"]/"inputs"/paths["workspace"].relative_to("/")
+               if read_roots else paths["workspace"])
     workspace.mkdir(parents=True,exist_ok=True)
     root_copy=Path(copies[0]["local"])
     for name in ["workspaces","run","var/tmp"]:
@@ -46,11 +47,12 @@ def prepare(job, *, disk_mount=None, switch_root=False, data_mounts=(), read_roo
     # A writable job share carries control/results. Keep frozen source on
     # NVMe even when that job mount shadows its subtree in the input mirror.
     commands=[]
-    if source.is_relative_to(job):
+    if read_roots and source.is_relative_to(job):
         commands+=["mkdir -p /sysroot/run/modelos-source",
                    "mount --bind /sysroot"+str(source)+" /sysroot/run/modelos-source || poweroff -f"]
-    commands+=["mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose job /sysroot"+str(job)+" || poweroff -f"]
-    if source.is_relative_to(job):
+    if read_roots:
+        commands+=["mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose job /sysroot"+str(job)+" || poweroff -f"]
+    if read_roots and source.is_relative_to(job):
         commands+=["mount --bind /sysroot/run/modelos-source /sysroot"+str(source)+" || poweroff -f"]
     commands+=["mkdir -p /sysroot"+str(paths["local_timing"]),
                "mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose,ro localtiming /sysroot"+str(paths["local_timing"])+" || poweroff -f"]
@@ -58,7 +60,7 @@ def prepare(job, *, disk_mount=None, switch_root=False, data_mounts=(), read_roo
     # The mount point is an empty directory in the local namespace; the
     # actual writable job files are exported independently below it.
     (workspace/job.relative_to(paths["workspace"])).mkdir(parents=True,exist_ok=True)
-    (job/"local-read-inputs.json").write_text(json.dumps(copies,indent=2)+"\n")
+    (job/"local-read-inputs.json").write_text(json.dumps(dict(roots=copies,workspace=str(workspace)),indent=2)+"\n")
     mounts=([("vda",disk_mount)] if disk_mount else [])+[(disk["device"],disk["mount"]) for disk in data_mounts]
     if mounts:
         modules=("virtio_blk","mbcache","jbd2","crc16","crc32c_generic","ext4")
@@ -110,8 +112,8 @@ def prepare(job, *, disk_mount=None, switch_root=False, data_mounts=(), read_roo
 def payload(job):
     """The existing accepted stock boot payload; guest.py supplies all setup."""
     import json
-    copies=json.loads((job/"local-read-inputs.json").read_text())
-    root_copy=next(row["local"] for row in copies if row["source"]==str(paths["stock_root"].resolve()))
+    mirror=json.loads((job/"local-read-inputs.json").read_text())
+    root_copy=next(row["local"] for row in mirror["roots"] if row["source"]==str(paths["stock_root"].resolve()))
     return [
         "qemu-system-x86_64",
         "-kernel",
@@ -123,7 +125,7 @@ def payload(job):
         "-virtfs",
         f"local,path={root_copy},mount_tag=perfroot,security_model=none,readonly=on",
         "-virtfs",
-        f"local,path={paths['local_timing']/'inputs'/paths['workspace'].relative_to('/')},mount_tag=workspace,security_model=none",
+        f"local,path={mirror['workspace']},mount_tag=workspace,security_model=none",
         "-virtfs",
         f"local,path={job},mount_tag=job,security_model=none",
         "-virtfs",

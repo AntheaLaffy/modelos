@@ -135,6 +135,33 @@ class FrameworkReview(unittest.TestCase):
                 backend.activate(1)
             self.assertEqual(calls,["/wake_up"])
 
+    def test_local_timing_mirror_refreshes_trees_and_reuses_existing_disk(self):
+        from serve.eval import guest
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);workspace=root/'workspace';local=root/'local'
+            tree=workspace/'model';tree.mkdir(parents=True)
+            nested=tree/'nested';nested.mkdir()
+            file=nested/'weights';file.write_bytes(b'first')
+            executable=tree/'worker';executable.write_text('worker');executable.chmod(0o755)
+            (tree/'alias').symlink_to('nested/weights')
+            with patch.dict(guest.paths,workspace=workspace,local_timing=local):
+                copied=guest.local_timing_copy(tree)
+                self.assertEqual((copied/'alias').read_bytes(),b'first')
+                self.assertTrue((copied/'worker').stat().st_mode&0o100)
+                # Editing an existing descendant does not change root mtime.
+                file.write_bytes(b'changed descendant')
+                executable.unlink()
+                guest.local_timing_copy(tree)
+                self.assertEqual((copied/'nested/weights').read_bytes(),b'changed descendant')
+                self.assertFalse((copied/'worker').exists())
+                disk=workspace/'disk.raw';disk.write_bytes(b'input')
+                legacy=local/'inputs'/'__'.join(disk.parts[1:])
+                legacy.write_bytes(disk.read_bytes())
+                stat=disk.stat();os.utime(legacy,ns=(stat.st_atime_ns,stat.st_mtime_ns))
+                mirrored=guest.local_timing_copy(disk)
+                self.assertTrue(os.path.samefile(legacy,mirrored))
+
     def test_cold_residency_is_bounded_by_a_window_under_address_limit(self):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/"sparse.raw"
