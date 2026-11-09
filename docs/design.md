@@ -500,41 +500,35 @@ does not imply that a firmware or privileged-core defect is contained locally.
 
 ### 3.2 Thesis and story
 
-Serving systems already implement request scheduling, KV allocation, sharing,
-preemption and recovery inside general-purpose processes. Training runtimes
-add graph scheduling, activation planning and checkpoints. A separate OS
-controls CPU scheduling, physical memory and devices without directly owning
-the model execution objects. ModelOS changes that abstraction boundary:
-Model Instance, Request and Job become the OS's resource owners ([Q8]–[Q10]).
+Written with the operator's consent (quotes 83, 84, 101, 188 to 193). Changing it needs that consent again (quotes 190, 191).
 
-The argument is architectural, not that every existing runtime lacks useful
-control or request isolation. Existing Linux runtimes can pin cores, reserve
-memory, bypass kernel I/O and improve lifecycle handling. ModelOS must show
-what joint ownership adds beyond those alternatives. The survey documents
-direct precedents in [related work](related-work.md), including UKL,
-request-centric dataplanes, Pie, MPK and GPU-resident execution.
+**Thesis.** Processes, pages, files, sockets and the driver stack beneath them were built to run arbitrary programs side by side. Large models run better when these abstractions are torn down and replaced by units that match how a model runs.
 
-Load-time specialization makes code, tensor layouts, resource envelopes and
-checked device interactions explicit. Dynamic request arrivals, token counts,
-routing, cache lifetimes and failures still require runtime decisions. The
-runtime does not disappear when the graph is compiled. Its decisions are made
-on model objects rather than a second layer of process abstractions
-([Q9], [Q10], [Q14], [Q24]).
+**Why they can be removed.** The boundary between user mode and kernel mode exists to contain arbitrary code. A model run is defined by a compute graph over a fixed set of compiled operators, and its weights and requests are data. The Image that carries the graph and its kernels is trusted once, when it is installed. Weights can be wrong or hostile and still only change the numbers those fixed operators compute, so a bad model costs output quality and stays out of the kernel's state. So the model runs in kernel mode, and the boundary loses its reason to exist.
 
-Three observations motivate experiments rather than predetermined speedups:
+**What removing the boundary gives.** The kernel now perceives what the model is doing: the graph, every Step, every tensor, KV block and expert, and data-dependent facts as they arise, such as the experts a router has just chosen for the next layer. Today this knowledge lives in user-space engines. Each engine rebuilds allocators, schedulers, memory tiers and polling threads inside a process, while the kernel beneath it manages pages, threads and file descriptors. Two resource managers do one job across narrow interfaces, and one of those interfaces is a closed driver.
 
-- Host/framework overhead and CPU interference exist, but the residual
-  Linux-only share after tuning is not established for the target small model.
-- Allocation and access paths differ by platform; shared physical memory does
-  not establish uniform coherence, a permanent duplicate weight footprint or
-  a fixed extra-KV benefit.
-- Engine initialization, warm model activation, retained-data recovery and
-  device-context adoption have different timing boundaries. Published cold
-  starts cannot be used as a universal upgrade baseline.
+**How far perception reaches.** The kernel sees what the graph and its running state reveal. Request arrivals, output lengths and the experts of later tokens stay uncertain, and policies still predict them. The gain is better information, available at the point of decision, for those policies.
 
-The [motivation evidence](research/motivation-numbers.md) supplies exact
-conditions and missing numbers. Existing results are reused where applicable
-([Q22]); ModelOS measures the remaining causal and implementation-specific gaps.
+**What replaces the old abstractions.** A model is an Image and its running form an Instance. Work is a Request or a Job moving through Steps of Ops. Memory is model objects: tensors, KV blocks, experts, gradients and programs, placed across VRAM, RAM and disk. One owner core posts and polls the GPU, CPU workers, disk and NIC under one mechanism, with TCP and HTTP in its loop. These units change with load (quote 101): batches, Step programs, placement, core roles and resident models all follow the work.
+
+**Why this needs a new OS (quote 84).** For each capability the paper takes the strongest system built on top of Linux and the vendor stack, and records what it still pays and what stops it: a closed driver, the process lifetime, the page cache, or a graph captured for one fixed shape. Systems where building on top was easy are reported as such.
+
+**Position against earlier work.** Exokernels, unikernels and UKL move the application closer to the hardware and keep it a general program. Kernel-bypass dataplanes free one device for one path. Here the graph-defined workload is the reason the boundary can go, and one owner holds every device, every model and the whole lifetime of each model.
+
+**Scope, stated plainly.** Engines on Linux can use the same model knowledge, so the evaluation measures what removal adds beyond the strongest of them. Operators and the structure of the Image are trusted at install. Weights and requests are untrusted data, and every index derived from model output is bounds-checked before use. Isolation between models covers per-model memory budgets (quote 186); stronger tenant isolation is future work. Routing-driven placement applies to routed models, and every other model benefits through the rest of the design.
+
+**What the evaluation must show, one result per abstraction removed.**
+
+| Removed | Replaced by | Result to show |
+|---|---|---|
+| Pages, LRU, faults | Object groups, placement driven by what the graph reveals | Models together well beyond VRAM still served near full hit rate, against LRU and static profiles |
+| Processes | Image and Instance | Model switching and cold start well ahead of sleep, checkpoint and fresh-process baselines |
+| Scheduler, captured graph shapes | Steps with rows as data | Concurrent throughput beyond the strongest engine on the same hardware |
+| Sockets, kernel network path | TCP and HTTP in the owner loop | Short-request latency, with the source of the gain broken down |
+| Files, page cache, driver allocation | Model objects placed directly | Activation and loading time, memory available to the model |
+
+The [motivation evidence](research/motivation-numbers.md) and [related work](related-work.md) supply exact conditions and precedents. Early numbers leave this story in place until the design has been built and measured (quote 86).
 
 ## 4. System model and interfaces
 
