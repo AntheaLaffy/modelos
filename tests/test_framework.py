@@ -723,7 +723,9 @@ finally:os.close(fd)
         from serve.eval.guest import normalize
 
         command = ["qemu-system-x86_64", "-kernel", "fixture"]
-        recorded = ["taskset", "-c", "20-23", "prlimit", "--as=unlimited", "--", *command]
+        recorded = ["taskset", "-c", "20-23", "prlimit", "--as=unlimited", "--", *command,
+            "-object", "memory-backend-memfd,id=eval-ram,size=32768M",
+            "-machine", "q35,accel=kvm,memory-backend=eval-ram"]
         self.assertEqual(normalize(recorded), normalize(command))
 
     def test_frozen_loader_bytes_are_admitted_outside_guest_ram_without_reading_them(self):

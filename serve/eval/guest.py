@@ -167,7 +167,7 @@ def normalize(command):
             continue
         if key == "-global" and value.startswith("q35-pcihost.pci-hole64-size="):
             continue
-        if key == "-object" and value.startswith("iothread,"):
+        if key == "-object" and value.startswith(("iothread,", "memory-backend-")):
             continue
         if key == "-drive":
             if "if=pflash" in value:
@@ -449,10 +449,15 @@ class Guest:
             shutil.copyfile(FIRMWARE / "OVMF_VARS_4M.fd", self.run_dir / "eval-vars.fd")
             qmp = self.run_dir / "eval-qmp.sock"
             qmp.unlink(missing_ok=True)
+            # One fresh, sealed RAM object for every engine. Shared memfd
+            # backing avoids anonymous-memory merge/huge-page population in
+            # the VFIO registration path without changing host memory policy.
             self.command = [
                 "qemu-system-x86_64",
+                "-object",
+                f"memory-backend-memfd,id=eval-ram,size={self.memory_mib}M",
                 "-machine",
-                "q35,accel=kvm",
+                "q35,accel=kvm,memory-backend=eval-ram",
                 "-cpu",
                 "host,host-phys-bits=on",
                 "-global",

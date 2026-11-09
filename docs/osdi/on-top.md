@@ -626,3 +626,26 @@ their native model/catalog/bootstrap selection. The prepared cold input is
 `/workspaces/uefi/cold-native-inputs-r4.json`; its producer/path receipt is
 `/workspaces/uefi/cold-input-sync-r1.json`. The pending five-guest case still
 measures the Program-clear change and records QEMU startup counters.
+
+Program-clear retry r8 completed five native NVMe guests, all outputs `0` and
+zero ID/text mismatches. QEMU-to-first (s):22.357594771,16.780342653,
+16.414384684,17.172888001,17.040118990; median17.040118990.
+Resume-to-first (s):7.361331259,7.379153429,7.325324186,7.343440901,
+7.416622730; median7.361331259. All timing disks had zero pages resident
+after eviction. Program-span median is1.921872588s versus1.964074042s
+in r5, an observed42.201454ms reduction; shared Flash inputs/runtime commits
+also changed between cases, so total-time differences are not isolated effects.
+Source: `/workspaces/modelos/jobs/uefi-cold-native-nvme-gpu-r8/cold-start.json`.
+
+QEMU initialization median remains9.623496260s. During its capabilities wait,
+system CPU increased by14.42,8.83,8.51,9.22,9.04s; process RSS rose from
+about32-41MB to34.414GB, with no increase in block reads or major faults.
+This locates the dominant observed cost in CPU-side memory population/pinning,
+not image reads. The exact kernel subroutine is not established. Host policy
+is THP `madvise`, shared-memory THP `never`, KSM enabled. The next candidate
+uses QEMU's supported shared memfd RAM backend, with lazy allocation and no
+host policy change, through the same common launcher for all engines. No
+parallel-prefault policy or fallback is added. Its affected five-guest case
+reuses the passing Image and records the same startup counters. Existing
+baseline totals describe the prior memory backend until a retained candidate
+is validated and matched baseline cold cases are measured.
