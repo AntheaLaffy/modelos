@@ -46,6 +46,7 @@ struct engine_instance {
     bool flash_owned,flash_new;
     u32 gpu_path; /* 0=qualified capture/native fallback,1=captured,2=native. */
     u64 captured_epoch;
+    u32 captured_rows[MOS_REQUEST_CAPACITY]; /* provider row+1; zero means native-only */
     bool captured_pending,last_captured,fixture_slots[MOS_REQUEST_CAPACITY],fixture_pending;
     struct mos_work fixture_work[MOS_REQUEST_CAPACITY];
     unsigned fixture_count,fixture_phase;
@@ -175,15 +176,40 @@ int mos_engine_instance_path(struct engine_instance *c,u32 mode) {
     if(c->captured_pending || c->model.step_queued)return -EBUSY;
     c->gpu_path=mode;return 0;
 }
+/* Request handles name scheduler slots, not rows in a captured input table.
+ * Lease the actual provider rows independently and keep source KV ownership. */
+static u32 engine_captured_free_row(const struct engine_instance *c,u32 capacity) {
+    for(u32 row=1;row<=capacity;row++) {
+        bool used=false;
+        for(unsigned owner=0;owner<ARRAY_SIZE(c->captured_rows);owner++)
+            if(c->captured_rows[owner]==row){used=true;break;}
+        if(!used)return row;
+    }
+    return 0;
+}
+static bool engine_captured_work(const struct engine_instance *c,u32 count,
+    const struct mos_work *work,struct mos_work *captured) {
+    if(!work || count>MOS_REQUEST_CAPACITY)return false;
+    for(u32 i=0;i<count;i++) {
+        u32 owner=work[i].handle.slot;
+        if(owner>=ARRAY_SIZE(c->captured_rows) || !c->captured_rows[owner])return false;
+        captured[i]=work[i];captured[i].handle.slot=c->captured_rows[owner]-1;
+    }
+    return true;
+}
 static int reserve_both(struct engine_instance *c,const struct mos_work *w,const u32 *prompt,u32 budget) {
     int rc=source_reserve_budget(&c->model,w,prompt,budget);if(rc)return rc;
-    if(!source_uses_captured_kv(&c->model)||w->handle.slot>=mos_gpu_request_capacity())return 0;
-    rc=mos_gpu_reserve(w,prompt);
+    if(!source_uses_captured_kv(&c->model))return 0;
+    u32 row=engine_captured_free_row(c,mos_gpu_request_capacity());
+    if(!row)return 0;
+    struct mos_work captured=*w;captured.handle.slot=row-1;
+    rc=mos_gpu_reserve(&captured,prompt);
     if(!rc) {
-        rc=mos_gpu_bind_slots(w,c->model.slot[w->handle.slot],c->model.credits[w->handle.slot]);
-        if(rc){int release=mos_gpu_release(w);if(release)return release;}
+        rc=mos_gpu_bind_slots(&captured,c->model.slot[w->handle.slot],c->model.credits[w->handle.slot]);
+        if(rc){int release=mos_gpu_release(&captured);if(release)return release;}
     }
     if(rc){int release=source_release(&c->model,w);return release?release:rc;}
+    c->captured_rows[w->handle.slot]=row;
     return 0;
 }
 int mos_native_model_input_present(void) {return source_image_present();}
@@ -247,7 +273,13 @@ int mos_engine_instance_release(struct engine_instance *c,const struct mos_work 
         int rc=mos_role_object_free(c->flash_prompt_owner);if(rc)return rc;
         c->flash_prompt=NULL;c->flash_owned=false;return 0;
     }
-    if(role_has_gpu){int rc=source_release(&c->model,w);return rc?rc:source_uses_captured_kv(&c->model)&&w->handle.slot<mos_gpu_request_capacity()?mos_gpu_release(w):0;}
+    if(role_has_gpu) {
+        int rc=source_release(&c->model,w);if(rc)return rc;
+        u32 row=c->captured_rows[w->handle.slot];if(!row)return 0;
+        struct mos_work captured=*w;captured.handle.slot=row-1;
+        rc=mos_gpu_release(&captured);if(!rc)c->captured_rows[w->handle.slot]=0;
+        return rc;
+    }
     if (w->handle.slot >= MOS_REQUEST_CAPACITY || !c->fixture_slots[w->handle.slot])
         return -EINVAL;
     c->fixture_slots[w->handle.slot] = false;
@@ -274,7 +306,9 @@ int mos_engine_instance_prefill_quantum(struct engine_instance *c,u32 requested,
     if(role_has_gpu) {
         int q=source_prefill_quantum(&c->model,requested,count,w);if(q<0)return q;
         if(c->gpu_path==2)return q;
-        int captured=mos_gpu_prefill_quantum(q,count,w);
+        struct mos_work captured_work[MOS_REQUEST_CAPACITY];
+        if(!engine_captured_work(c,count,w,captured_work))return c->gpu_path==1?-EOPNOTSUPP:q;
+        int captured=mos_gpu_prefill_quantum(q,count,captured_work);
         if(captured<0)return c->gpu_path==1?captured:q;
         c->model.quantum=captured;return captured;
     }
@@ -292,14 +326,16 @@ static int engine_submit(struct engine_instance *c,u32 phase,u32 count,const str
     if(c->image_key==2)return flash_submit(c,phase,count,w);
     if(role_has_gpu) {
         if(c->captured_pending || c->model.step_queued)return -EBUSY;
-        bool captured=source_uses_captured_kv(&c->model) && c->gpu_path!=2 && mos_gpu_supports(phase,count,w);
+        struct mos_work captured_work[MOS_REQUEST_CAPACITY];
+        bool captured=source_uses_captured_kv(&c->model) && c->gpu_path!=2 &&
+            engine_captured_work(c,count,w,captured_work) && mos_gpu_supports(phase,count,captured_work);
         if(!captured) {
             if(c->gpu_path==1)return -EOPNOTSUPP;
             c->last_captured=false;return source_submit(&c->model,phase,count,w);
         }
         int rc=source_drop_channel(&c->model);if(rc)return rc;
         rc=engine_restore_captured(c);if(rc)return rc;
-        rc=mos_gpu_submit(phase,count,w);if(rc)return rc;
+        rc=mos_gpu_submit(phase,count,captured_work);if(rc)return rc;
         memcpy(c->model.work,w,count*sizeof(*w));c->model.count=count;
         for(unsigned i=0;i<count;i++)c->model.ends[i]=w[i].position+(phase?1:min(w[i].count-w[i].position,c->model.quantum));
         c->model.step_queued=c->captured_pending=c->last_captured=true;return 0;

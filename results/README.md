@@ -1458,3 +1458,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261109-capacity128-first-gpu-map-attempt`: unit108/build83/CPU pass; owner activation maps1380352B at0x120000000 and returns-22 before inference. StockCUDAhealth passes/vendor10de. [Raw](/workspaces/modelos/jobs/perfaudit-capacity128-gpu-20261109-r5/modelos/eval-boot.log). Perf not started.
 
 - capacity128 r9: 111 Python host tests, one lifecycle HTTP-error reporting error; no GPU/perf run. Raw `/workspaces/perfaudit/unit-capacity128-r9/result.json`; fix preserves HTTP status and controller body via writable error.msg.
+
+- capacity128 r11: unit/build85/CPU pass; inherited VA collision resolved; forced captured B64 fails post -95 after B1, before new perf. Raw `/workspaces/modelos/jobs/perfaudit-capacity128-gpu-20261109-r11/done.json`. Scheduler handles now lease independent actual captured table rows; validation pending.

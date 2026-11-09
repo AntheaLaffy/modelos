@@ -834,6 +834,28 @@ static void flash_prompt_spans(void) {
  for(unsigned i=0;i<ARRAY_SIZE(context_objects);i++)assert(!context_objects[i].data);
  puts("FLASH_SPAN_OWNER_HOST_PASS prompt_chunks=8+1 final_token=1 posts=3 borrowed_inputs_and_output_fences=1 next_decode_position=10 no_gpu_math=1");
 }
+static void captured_request_rows(void) {
+    struct engine_instance *c=calloc(1,sizeof(*c));assert(c);
+    struct mos_work work[64],mapped[64];
+    /* Rust can reuse any scheduler slot after earlier requests retire. */
+    for(u32 i=0;i<ARRAY_SIZE(work);i++) {
+        u32 owner=MOS_REQUEST_CAPACITY-1-i;
+        u32 row=engine_captured_free_row(c,ARRAY_SIZE(work));assert(row==i+1);
+        c->captured_rows[owner]=row;
+        work[i]=(struct mos_work){.handle={.slot=owner,.generation=i+2},.request=i+11,.position=7,.token=21,.count=128};
+    }
+    assert(!engine_captured_free_row(c,ARRAY_SIZE(work)));
+    assert(engine_captured_work(c,ARRAY_SIZE(work),work,mapped));
+    for(u32 i=0;i<ARRAY_SIZE(work);i++) {
+        assert(mapped[i].handle.slot==i && mapped[i].handle.generation==work[i].handle.generation);
+        assert(mapped[i].request==work[i].request && mapped[i].position==7 && mapped[i].token==21 && mapped[i].count==128);
+    }
+    c->captured_rows[work[9].handle.slot]=0;
+    assert(!engine_captured_work(c,ARRAY_SIZE(work),work,mapped));
+    assert(engine_captured_free_row(c,ARRAY_SIZE(work))==10);
+    assert(!engine_captured_work(c,MOS_REQUEST_CAPACITY+1,work,mapped));
+    free(c);
+}
 static void request_capacity_pool(void) {
     struct source_instance *model=calloc(1,sizeof(*model));assert(model);model->live=true;model->used[0]=true;
     u32 prompt[128]={0};struct mos_work work[MOS_REQUEST_CAPACITY];
@@ -854,6 +876,7 @@ static void request_capacity_pool(void) {
     free(seen);free(model);
 }
 int main(void) {
+    captured_request_rows();
     request_capacity_pool();
     captured_context_handback();
     /* A retained diagnostic skips forward on reload, but cannot leave the
