@@ -582,24 +582,34 @@ static int joint_step_retire(struct joint_owner *o) {
  rc=joint_channel_put(o);if(rc)return rc;
  o->step_phase=0;return 0;
 }
-/* Restore the original device placement of immutable Image weights. The
+/* Restore device placement of immutable Image Programs and weights. The
  * existing ObjectMemory Move retains the old RAM range until CE and MMU
  * fences complete; every graph operand keeps its original stable VA. */
-static int joint_tensor_poll(struct joint_owner *o) {
- struct mos_data_image *data=o->load_data;const struct mos_data_source *source=data->source;int rc;
+static int joint_immutable_poll(struct joint_owner *o) {
+ struct mos_data_image *data=o->load_data;const struct mos_data_source *source=data->source;
+ const struct mos_program_source *programs=o->programs.source;
+ u32 count=source->count+programs->count;int rc;
  if(!o->tensor_phase) {
   while(o->tensor_bank<source->count&&!source->banks[o->tensor_bank].tier)o->tensor_bank++;
-  if(o->tensor_bank==source->count) {
+  if(o->tensor_bank==count) {
    if(o->tensor_alias_lease){rc=mos_role_gpu_va_release(o->tensor_alias_lease);if(rc)return rc;o->tensor_alias_lease=0;}
    return 1;
   }
   if(!o->tensor_alias_lease) {
    u64 bytes=0;for(u32 n=0;n<source->count;n++)if(source->banks[n].tier)bytes=max_t(u64,bytes,source->banks[n].bytes);
+   for(u32 n=0;n<programs->count;n++)bytes=max_t(u64,bytes,programs->banks[n].bytes);
    rc=mos_role_gpu_va_acquire(ALIGN(bytes,2ULL<<20),2ULL<<20,&o->tensor_alias_lease,&o->tensor_alias);if(rc)return rc;
   }
-  const struct mos_data_bank *bank=source->banks+o->tensor_bank;
-  rc=mos_role_gpu_move_post(data->maps[bank->alias].ticket,bank->tier,o->tensor_alias,&o->tensor_ticket);if(rc)return rc;
-  data->maps[bank->alias].ticket=o->tensor_ticket;o->tensor_phase=1;return 0;
+  u64 *mapping;u32 tier;
+  if(o->tensor_bank<source->count) {
+   const struct mos_data_bank *bank=source->banks+o->tensor_bank;
+   mapping=&data->maps[bank->alias].ticket;tier=bank->tier;
+  } else {
+   const struct mos_program_bank *bank=programs->banks+o->tensor_bank-source->count;
+   mapping=&o->programs.maps[bank->first].ticket;tier=1;
+  }
+  rc=mos_role_gpu_move_post(*mapping,tier,o->tensor_alias,&o->tensor_ticket);if(rc)return rc;
+  *mapping=o->tensor_ticket;o->tensor_phase=1;return 0;
  }
  if(o->tensor_phase==1) {
   rc=mos_role_gpu_poll(o->tensor_ticket);if(rc!=1)return rc;
@@ -665,7 +675,7 @@ static int joint_bind_poll(struct joint_owner *o) {
             DIV_ROUND_UP_ULL(ALIGN(strata_graph_context.valid_bytes,2ULL<<20),joint_zero_chunk_bytes());
  o->init_command_bytes=ALIGN(copies*17*sizeof(u32),4096);
  o->tensor_command_offset=o->qb+o->command_bytes+o->init_command_bytes;
- o->release_offset=o->tensor_command_offset+ALIGN((u64)data->source->count*expert_copy_stride(),4096);
+ o->release_offset=o->tensor_command_offset+ALIGN((u64)(data->source->count+o->programs.source->count)*expert_copy_stride(),4096);
  o->copy_release_offset=16+ARRAY_SIZE(o->submissions)*16;
  o->counter_offset=o->copy_release_offset+16;
  u64 releases=ALIGN(o->counter_offset+ARRAY_SIZE(o->fences)*16,4096);
@@ -680,7 +690,7 @@ static int joint_bind_poll(struct joint_owner *o) {
   /* CPU setup and tokenizer parsing do not own a GPU execution interval. */
   o->load_phase=22;return 0;
  case 22:
-  rc=joint_tensor_poll(o);if(rc!=1){if(rc<0)goto failed;return 0;}
+  rc=joint_immutable_poll(o);if(rc!=1){if(rc<0)goto failed;return 0;}
   JOINT_CHECK(joint_channel_put(o));o->load_phase=5;return 0;
  case 5: {
   const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
@@ -994,7 +1004,7 @@ FLASH_API int mos_strata_model_profile(void *model,mos_u32 op,mos_u64 *out) {
 }
 FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  struct joint_owner *o=model;if(!o||!out||o->load_phase!=10)return -EINVAL;if(o->close_phase)return -EBUSY;
- out[0]=ALIGN(sizeof(*o),4096)+o->arena.bytes+o->frame.bytes+strata_program_source.bytes;
+ out[0]=ALIGN(sizeof(*o),4096)+o->arena.bytes+o->frame.bytes;
  for(u32 n=0;n<strata_control_decode_source.count;n++)out[0]+=strata_control_decode_source.banks[n].bytes;
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
  out[0]+=o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes;
@@ -1002,7 +1012,7 @@ FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  out[0]+=joint_device.headers.bytes+joint_device.samplers.bytes;
  out[0]+=o->expert_stage.bytes;
  for(u32 l=0;l<o->ram_banks;l++)out[0]+=o->expert_ram[l].bytes;
- out[1]=joint_device.local.bytes+joint_device.valid.bytes+o->expert_pool.bytes;out[2]=0;
+ out[1]=joint_device.local.bytes+joint_device.valid.bytes+o->expert_pool.bytes+strata_program_source.bytes;out[2]=0;
 #if defined(MOS_MODEL_DESCRIPTION)
  out[2]+=offload_image_description.context*sizeof(mos_u32);
 #endif
