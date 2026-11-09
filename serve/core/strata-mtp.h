@@ -1,18 +1,25 @@
 /* SPDX-License-Identifier: MIT */
-#ifndef MODELOS_STRATA_MTP_H
-#define MODELOS_STRATA_MTP_H
+#ifndef MODELOS_MTP_INPUTS_H
+#define MODELOS_MTP_INPUTS_H
 #include "strata-cpu.h"
+/* Image-owned mapped input views. Every count comes from its allocation;
+ * the owner retains them through draft/prefill graph completion. */
+struct mos_mtp_inputs {
+ int *tokens,*steps,*positions,*row,*drafts,*force;
+ mos_u64 token_bytes,step_bytes,position_bytes,row_bytes,draft_bytes,force_bytes;
+ mos_u64 context;
+ mos_u32 max_rows,heads;
+};
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* Production MtpDrafter host staging only. Buffers belong to the captured
- * drafter; arithmetic and draft selection remain production GPU graphs.
- * Use an FPU section, as the compiler can vectorize integer buffer writes. */
-int mos_strata_mtp_stage(int *,int *,int *,int *,int *,int *,mos_u32,
-                        mos_u32,const int *,mos_u32,mos_u64,mos_u32,mos_u32);
-int mos_strata_mtp_prefill_stage(int *,int *,int *,mos_u32,
-                                const int *,mos_u32,mos_u64);
-int mos_strata_mtp_accept(const int *,const int *,mos_u32,mos_u32);
+/* Source-native staging from Strata MtpDrafter. Catch up only the accepted
+ * prefix, then draft from its final residual/token pair. No CUDA/RM call,
+ * allocation, inferred device fence or replacement draft arithmetic. */
+int mos_mtp_stage(const struct mos_mtp_inputs *,const int *sampled,
+ mos_u32 verified_rows,mos_u32 kept,mos_u64 position,mos_u32 draft_steps);
+int mos_mtp_prompt_stage(const struct mos_mtp_inputs *,const int *next_tokens,
+ mos_u32 rows,mos_u64 position);
 #ifdef __cplusplus
 }
 #endif
