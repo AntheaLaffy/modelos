@@ -5,6 +5,8 @@ import os
 import ctypes
 import signal
 import subprocess
+import threading
+from pathlib import Path
 import time
 
 
@@ -66,3 +68,72 @@ def run_client(command, *, timeout, **options):
         code = child.wait(timeout=timeout)
         if code:
             raise subprocess.CalledProcessError(code, command)
+
+
+GUEST_FATAL_MARKERS = (
+    "ROLE_RUNTIME_ERROR", "ROLE_EXCEPTION", "M3_BOOT_END status=-",
+    "Kernel panic", "X64 Exception Type", "ROLE_NO_MADT", "ROLE_AP_FAILED",
+    "ROLE_GPU_IMAGE_ERROR", "ROLE_GPU_BOOT_ERROR", "ROLE_GPU_OWNER_ERROR",
+    "M6_NATIVE_FAIL",
+)
+
+
+class GuestFault(RuntimeError):
+    pass
+
+
+class GuestFaultWatch:
+    """Interrupt blocked HTTP/client waits when the guest reports a fatal error.
+
+    The main thread owns the signal handler and all teardown. The observer
+    only tails new log bytes, records the fault, and notifies that owner.
+    """
+    def __init__(self, path):
+        self.path = Path(path)
+        self.stop = threading.Event()
+        self.error = None
+        self.thread = None
+
+    def start(self):
+        self.previous = signal.getsignal(signal.SIGUSR1)
+        signal.signal(signal.SIGUSR1, self.interrupt)
+        self.thread = threading.Thread(target=self.observe, daemon=True)
+        self.thread.start()
+        return self
+
+    def interrupt(self, number, frame):
+        raise GuestFault(self.error["error"])
+
+    def observe(self):
+        from serve.eval.result import save
+        try:
+            with self.path.open("rb") as source:
+                pending = b""
+                while not self.stop.is_set():
+                    chunk = source.read(65536)
+                    if not chunk:
+                        self.stop.wait(0.1)
+                        continue
+                    pending += chunk
+                    text = pending.decode(errors="replace")
+                    marker = next((m for m in GUEST_FATAL_MARKERS if m in text), None)
+                    if marker:
+                        at = text.index(marker)
+                        line = text[text.rfind("\n", 0, at)+1:].split("\n", 1)[0][-3000:]
+                        self.error = dict(error=f"Guest fatal marker {marker}: {line}",
+                                          marker=marker, log=str(self.path), offset=source.tell())
+                        break
+                    pending = pending[-4096:]
+        except Exception as error:
+            self.error = dict(error=f"Guest log monitor failed for {self.path}: {error}", log=str(self.path))
+        if self.error is not None:
+            save(self.path.parent / "guest-fault.json", self.error)
+            if not self.stop.is_set():
+                os.kill(os.getpid(), signal.SIGUSR1)
+
+    def close(self):
+        self.stop.set()
+        if self.thread is not None:
+            self.thread.join()
+            signal.signal(signal.SIGUSR1, self.previous)
+            self.thread = None

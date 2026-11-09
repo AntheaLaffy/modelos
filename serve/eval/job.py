@@ -21,7 +21,7 @@ from serve.eval.gates import Oracle
 from tools.paths import paths
 from serve.eval.cold import evict
 from serve.eval.result import record, save
-from serve.eval.process import run_client
+from serve.eval.process import run_client, GUEST_FATAL_MARKERS
 from serve.eval.artifacts import freeze_perf, freeze_capabilities, cleanup, verify, snapshot_file
 
 REPO = Path(__file__).resolve().parents[2]
@@ -211,22 +211,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                     )
                 if vm.poll() is not None or time.monotonic() > deadline:
                     raise RuntimeError("HTTP readiness failed: " + log[-3000:])
-                if any(
-                    s in log
-                    for s in [
-                        "ROLE_RUNTIME_ERROR",
-                        "ROLE_EXCEPTION",
-                        "M3_BOOT_END status=-",
-                        "Kernel panic",
-                        "X64 Exception Type",
-                        "ROLE_NO_MADT",
-                        "ROLE_AP_FAILED",
-                        "ROLE_GPU_IMAGE_ERROR",
-                        "ROLE_GPU_BOOT_ERROR",
-                        "ROLE_GPU_OWNER_ERROR",
-                        "M6_NATIVE_FAIL",
-                    ]
-                ):
+                if any(marker in log for marker in GUEST_FATAL_MARKERS):
                     raise RuntimeError("Boot fault: " + log[-3000:])
                 time.sleep(0.01)
             if idle:
@@ -365,6 +350,8 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 after = ticks(vm)
                 r["idle_vcpu_ticks"] = {c: after[c] - before[c] for c in before}
                 if cpu:
+                    # Request observation ends before this intentional halt.
+                    vm.stop_fault_watch()
                     vm.qmp("inject-nmi")
                     deadline = time.monotonic() + 3
                     while time.monotonic() < deadline:

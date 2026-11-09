@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 from tools.paths import paths
 from serve.eval.memory import Admission, QEMU_OVERHEAD_MIB, payload_memory_mib
+from serve.eval.process import GuestFaultWatch
 
 HOST_CPUS = set(range(20, 24))
 PROFILES = {"small": 8, "offload": 20, "cpu-only": 8}
@@ -286,6 +287,7 @@ class Guest:
         self.qmp_file = None
         self.stop = threading.Event()
         self.watcher = None
+        self.fault_watch = None
         self.original = {}
         self.cpu_tids = set()
         self.mutex = threading.RLock()
@@ -581,6 +583,7 @@ class Guest:
                 for number in (signal.SIGINT, signal.SIGTERM):
                     self.signal_handlers[number] = signal.getsignal(number)
                     signal.signal(number, interrupted)
+            self.fault_watch = GuestFaultWatch(self.run_dir / "eval-boot.log").start()
             return self
         except BaseException as e:
             self.record["error"] = repr(e)
@@ -624,7 +627,13 @@ class Guest:
         if self.process and self.process.poll() is None:
             self.process.kill()
 
+    def stop_fault_watch(self):
+        if self.fault_watch is not None:
+            self.fault_watch.close()
+            self.fault_watch = None
+
     def close(self):
+        self.stop_fault_watch()
         if self.closed:
             return
         self.closed = True
