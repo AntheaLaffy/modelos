@@ -1628,3 +1628,5 @@ all raw measurements, including earlier failed attempts.
 - Long/prefix functional prefix1024-suffix-1: 1031/128, TTFT7.674466ms, TPOT2.3097608897637794ms, 128outputs complete; shared-host single observation, reference unavailable. Raw /workspaces/modelos/jobs/perfaudit-long-prefix-feature-20261109-r3/observed.jsonl.
 
 - Azure-conv requested replay r1:0of256trace Requests executed, GPU exit1. Missing replay routing sent it to full GPU suite, whose capability worker failed KeyError(open_config); incidental suite traffic is not trace data. Raw /workspaces/modelos/jobs/perfaudit-azure-conv-20261109-r1. Fix job.py GPU entry routing for replay/replays beside scene, retry unchanged trace once.
+
+- Azure-conv replay r2:0of256traceRequests executed, GPU exit1, two focused routing/replay methods PASS. JSON parsing failed because splitlines treated valid prompt U+2028/U+0085 as record boundaries. Raw /workspaces/modelos/jobs/perfaudit-azure-conv-20261109-r2/client-done.json. Reader now iterates physical JSONL lines; frozen inputs unchanged.

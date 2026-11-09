@@ -3148,13 +3148,15 @@ except BlockingIOError:sys.exit(7)
         from serve.eval import replay
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);source=root/"trace.jsonl"
-            cases=[dict(case_id=str(i),model_id="model",text="x",input_tokens=1,output_tokens=1,shape="1/1",arrival_ns=i,references={}) for i in range(2)]
-            source.write_text("".join(json.dumps(row)+"\n" for row in cases))
+            cases=[dict(case_id=str(i),model_id="model",text="x\u2028y\u0085z",input_tokens=1,output_tokens=1,shape="1/1",arrival_ns=i,references={}) for i in range(2)]
+            source.write_text("".join(json.dumps(row,ensure_ascii=False)+"\n" for row in cases))
             calls=[];flushes=[]
             def run(command,**kwargs):
                 config=json.loads(Path(command[1]).read_text());calls.append(config)
-                observed=[json.loads(line) for line in Path(config["replay"]).read_text().splitlines()]
+                with Path(config["replay"]).open() as stream:
+                    observed=[json.loads(line) for line in stream]
                 self.assertEqual([row["arrival_ns"] for row in observed],[0,1])
+                self.assertEqual([row["text"] for row in observed],[row["text"] for row in cases])
                 self.assertTrue(all(row["references"]=={} for row in observed))
                 Path(config["output"]).write_text(json.dumps(dict(requests=2,complete=2,mismatched_complete_streams=0,exact_gate_unavailable=2,dispatch_qualified=False,per_token_sse_qualified=False)))
             tokenizer=SimpleNamespace(Tokenizer=SimpleNamespace(from_file=lambda _:SimpleNamespace(encode=lambda *a,**k:SimpleNamespace(ids=[1]))))

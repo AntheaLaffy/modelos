@@ -54,7 +54,8 @@ def run(job, config, activation, *, harness):
     tokenizer = Tokenizer.from_file(config["tokenizer_file"])
     result = dict(pass_=False, diagnostic=True, replay_smoke=smoke, replays=[])
     for trace_index, source in enumerate(paths(config)):
-        cases = [json.loads(line) for line in Path(source).read_text().splitlines() if line.strip()]
+        with Path(source).open() as stream:
+            cases = [json.loads(line) for line in stream if line.strip()]
         if smoke:
             cases = cases[:smoke]
         if not cases:
