@@ -23,6 +23,9 @@ static int compute(void *opaque,mos_u32 first)
 }
 static int failed(struct mos_strata_window *w,int rc)
 {
+#ifdef pr_err
+ pr_err("ROLE_WINDOW_ERROR state=%d layer=%u status=%d\n",(int)w->state,w->served,rc);
+#endif
  w->result=rc<0?rc:-5;
  w->state=w->result==-117?MOS_WINDOW_QUARANTINED:MOS_WINDOW_FAILED;
  return w->result;

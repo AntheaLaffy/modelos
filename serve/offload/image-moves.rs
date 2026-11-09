@@ -36,9 +36,9 @@ struct RowRead {
     destination: u64,
     bytes: u32,
 }
+static mut ROW_TABLE: [RowRead; ROW_READS] = [RowRead { source: 0, destination: 0, bytes: 0 }; ROW_READS];
 struct RowBatch {
     queue: RoleBlockQueue,
-    reads: [RowRead; ROW_READS],
     count: usize,
     posted: usize,
     done: usize,
@@ -469,7 +469,7 @@ pub unsafe extern "C" fn mos_offload_rows_post(
     }
     let source = &(*addr_of_mut!(SOURCE))[CURRENT];
     let extents = &source.extents[..source.count];
-    let mut reads = [RowRead { source: 0, destination: 0, bytes: 0 }; ROW_READS];
+    let reads = &mut *addr_of_mut!(ROW_TABLE);
     let mut total = 0;
     for n in 0..count as usize {
         let mut at = *offsets.add(n);
@@ -506,7 +506,7 @@ pub unsafe extern "C" fn mos_offload_rows_post(
         Ok(q) => q,
         Err(_) => return -22,
     };
-    *addr_of_mut!(ROW_BATCH) = Some(RowBatch { queue, reads, count: total, posted: 0, done: 0, failed: false });
+    *addr_of_mut!(ROW_BATCH) = Some(RowBatch { queue, count: total, posted: 0, done: 0, failed: false });
     0
 }
 
@@ -532,7 +532,7 @@ pub unsafe extern "C" fn mos_offload_rows_poll() -> i32 {
         }
     }
     while batch.posted < batch.count {
-        let read = batch.reads[batch.posted];
+        let read = (*addr_of_mut!(ROW_TABLE))[batch.posted];
         match batch.queue.post(read.source, read.destination, read.bytes) {
             Ok(Posted::Accepted) => batch.posted += 1,
             Ok(Posted::Busy) => break,

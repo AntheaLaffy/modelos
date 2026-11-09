@@ -5,6 +5,9 @@
 #include "../core/strata-ple.h"
 static int ple_input_fail(struct mos_ple_input *p,int rc)
 {
+#ifdef pr_err
+ pr_err("ROLE_PLE_INPUT_ERROR state=%d status=%d\n",(int)p->state,rc);
+#endif
  p->result=rc;p->state=rc==-117?MOS_PLE_QUARANTINED:MOS_PLE_FAILED;return rc;
 }
 static int ple_input_hash(void *opaque,mos_u32 first)
