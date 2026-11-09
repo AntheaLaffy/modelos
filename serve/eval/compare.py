@@ -118,15 +118,16 @@ def main():
                   boundary='Complete text HTTP/SSE request latency; expected output counts; mismatch report-only; retain each sample and path. Counters overlap, not an additive partition.')
     if configs:
         build = args.build or paths['build']
-        command = [str(ROOT / 'modelos'), 'build', '--out', str(build)]
-        with (args.output / 'build.log').open('w') as log:
-            code = subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT).returncode
-        report['build'] = dict(command=command, returncode=code, directory=str(build))
-        if code:
-            report['error'] = f'Build failed: see {args.output / "build.log"}'
-            (args.output / 'pair.json').write_text(json.dumps(report, indent=2) + '\n')
-            print(report['error'])
-            return code
+        if any(config['engine'] == 'modelos' for config in configs.values()):
+            command = [str(ROOT / 'modelos'), 'build', '--out', str(build)]
+            with (args.output / 'build.log').open('w') as log:
+                code = subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT).returncode
+            report['build'] = dict(command=command, returncode=code, directory=str(build))
+            if code:
+                report['error'] = f'Build failed: see {args.output / "build.log"}'
+                (args.output / 'pair.json').write_text(json.dumps(report, indent=2) + '\n')
+                print(report['error'])
+                return code
         for side, config in configs.items():
             path = args.output / f'{side}-config.json'
             path.write_text(json.dumps(config, indent=2) + '\n')

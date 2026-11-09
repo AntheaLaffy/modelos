@@ -17,6 +17,7 @@ from serve.image.source import source_tree
 from serve.image.native_image import emit_header as emit_native_header, emit_core as emit_native_core, HEADER as NATIVE_HEADER
 from serve.image.captured import prepare as prepare_captured
 from serve.eval.result import source_identity
+from serve.eval.build import state as build_state, reusable, metadata
 from serve.image.text import prepare as prepare_text
 from serve.eval.memory import Admission, BuildPeak, build_need
 from tools.host_client import build as build_client
@@ -33,18 +34,28 @@ p.add_argument("--catalog", type=Path)
 p.add_argument("--inputs", type=Path, default=REPO / "serve/image/inputs.json")
 p.add_argument("--linux-source", type=Path, default=os.environ.get("MODELOS_LINUX_SOURCE"))
 a = p.parse_args()
+OUT = a.out.resolve()
+OUT.mkdir(parents=True, exist_ok=True)
+# A waiter owns no memory reservation. Recheck under the output lock so
+# simultaneous identical invocations publish only one build.
+output_lock = (OUT / ".build.lock").open("a")
+fcntl.flock(output_lock, fcntl.LOCK_EX)
+image_inputs = json.loads(a.inputs.read_text())
+catalog_path=a.catalog or image_inputs.get("catalog") or json.loads((REPO/"serve/image/inputs.json").read_text()).get("catalog")
+source_path = Path(a.linux_source or paths["sources"] / "linux").resolve()
+def current_build_state():
+    return build_state(REPO, a.inputs, catalog_path, source_path)
+initial_state = current_build_state()
+receipt_path = OUT / "build-done.json"
+previous = json.loads(receipt_path.read_text()) if receipt_path.exists() else {}
+if reusable(previous, initial_state):
+    print(json.dumps(dict(build_reused=True, receipt=str(receipt_path), source_identity=previous["source_identity"])), flush=True)
+    raise SystemExit(0)
 memory_admission = Admission(build_need, "build").acquire()
 atexit.register(memory_admission.release)
 memory_peak = BuildPeak()
 atexit.register(memory_peak.finish)
-OUT = a.out.resolve()
-OUT.mkdir(parents=True, exist_ok=True)
-# Serialize the output independently of the selected source cache. Invalidate
-# only after admission: a waiting builder must not erase another build's receipt
-# and later leave that predecessor's success visible during its own failure.
-output_lock = (OUT / ".build.lock").open("a")
-fcntl.flock(output_lock, fcntl.LOCK_EX)
-(OUT / "build-done.json").unlink(missing_ok=True)
+receipt_path.unlink(missing_ok=True)
 
 DATA = OUT / "init/modelos_role"
 GPU = DATA / "gpu"
@@ -66,7 +77,6 @@ pins = dict(
     for line in (REPO / "serve/sources.env").read_text().splitlines()
     if line and not line.startswith("#")
 )
-image_inputs = json.loads(a.inputs.read_text())
 from serve.image.strata_programs import prepare as prepare_strata_programs
 strata_program_payload, strata_program_report = prepare_strata_programs(image_inputs.get("offload_programs"), GPU / "strata-program-data.h")
 from serve.image.strata_data import prepare as prepare_strata_data
@@ -118,7 +128,6 @@ native = image_inputs["native_kernel"]
 model = image_inputs["native_model"]
 model_dir = Path(model["directory"])
 model_manifest = json.loads((model_dir / "image.json").read_text())
-catalog_path=a.catalog or image_inputs.get("catalog") or json.loads((REPO/"serve/image/inputs.json").read_text())["catalog"]
 if catalog_path:
     from serve.image.native_image import apply_catalog
     model_manifest=apply_catalog(model_manifest,catalog_path)
@@ -137,7 +146,6 @@ with (GPU / "native-image-data.h").open("a") as stream:
     stream.write(f"static const u8 native_expected_header[{NATIVE_HEADER.size}]={{" + ",".join(map(str, model_header)) + "};\n")
 # The source cache is shared by system and CI builds. Hold this through the
 # complete build so another builder cannot update HEAD under an active make.
-source_path = Path(a.linux_source or paths["sources"] / "linux").resolve()
 source_path.parent.mkdir(parents=True, exist_ok=True)
 source_lock = (source_path.parent / ("." + source_path.name + "-build.lock")).open("a")
 fcntl.flock(source_lock, fcntl.LOCK_EX)
@@ -420,12 +428,17 @@ oracle_provenance = dict(
 )
 
 identity = source_identity(REPO)
+final_state = current_build_state()
+reuse_state = initial_state if final_state == initial_state else None
 image_cleanup = retire_superseded(OUT, output_locked=True)
 receipt = OUT / "build-done.json.next"
 receipt.write_text(
     json.dumps(
         dict(
             pass_=True,
+            reuse_state=reuse_state,
+            reuse_outputs=[metadata(path) for path in (OUT/"arch/x86/boot/bzImage", image,
+                OUT/"client/loadgen", OUT/"client/libmodelos_gate.so")],
             kernel=str(OUT / "arch/x86/boot/bzImage"),
             disk=str(image),
             required_memory_mib=required_memory_mib,

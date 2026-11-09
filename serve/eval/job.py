@@ -18,6 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from serve.eval.guest import launch, vendor, STOP, client_affinity, require_disk_headroom
 from serve.eval.gates import Oracle
+from serve.eval.build import needs_modelos
 from tools.paths import paths
 from serve.eval.cold import evict
 from serve.eval.result import record, save
@@ -441,13 +442,9 @@ def run(job):
 
                 r["native_producer"] = execute(job, inputs["native_producer"])
             else:
-                for path in [
-                    inputs["build"]["disk"],
-                    job / "oracle.json",
-                    job / "libmodelos_gate.so",
-                    job / "loadgen",
-                    job / "bzImage",
-                ]:
+                required = [job/"oracle.json", job/"libmodelos_gate.so", job/"loadgen"]
+                if inputs["build"]:required += [inputs["build"]["disk"], job/"bzImage"]
+                for path in required:
                     if not Path(path).is_file():
                         raise RuntimeError("Missing job input: " + str(path))
                 if inputs.get("capabilities"):
@@ -613,6 +610,7 @@ def enqueue(job, inputs, wait, commit):
         "serve/eval/" + name
         for name in [
             "job.py",
+            "build.py",
             "guest.py",
             "memory.py",
             "gates.py",
@@ -840,7 +838,8 @@ def supervise(job):
             except Exception as error:
                 r.update(pass_=False, cleanup_error=repr(error))
     from serve.image.disk import retire_superseded
-    if request.get("build_dir"):
+    configuration = json.loads(Path(request["config"]).read_text()) if request.get("config") else None
+    if request.get("build_dir") and needs_modelos(request["suite"], configuration):
         r["image_cleanup"] = retire_superseded(request["build_dir"],finished_job=job)
     save(marker, r)
     return 0 if r["pass_"] else 1
@@ -924,49 +923,45 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
                 perf_config.get("payload") or perf_config.get("disk")
             ):
                 raise ValueError("ModelOS perf boots the canonical build from its NVMe ESP")
-        uefi = suite in ("cpu", "gpu") or bool(perf_config and perf_config["engine"] == "modelos")
-        build_dir = build_dir.resolve()
-        build = json.loads((build_dir / "build-done.json").read_text())
-        from serve.image.disk import retain_images
-        image_guard = retain_images(Path(build["disk"]).parent)
-        # A build may have published between the initial lookup and lease.
-        build = json.loads((build_dir / "build-done.json").read_text())
-        if not build["pass_"]:
-            raise ValueError("Run ./modelos build --out DIR first")
-        shutil.copyfile(build["kernel"], job / "bzImage")
+        workload = perf_config if perf_config is not None else json.loads(config.read_text()) if config else None
+        system_image = needs_modelos(suite, workload)
+        uefi = system_image and (suite in ("cpu", "gpu") or suite == "perf")
+        build = {}
+        if system_image:
+            build_dir = build_dir.resolve()
+            build = json.loads((build_dir / "build-done.json").read_text())
+            from serve.image.disk import retain_images
+            image_guard = retain_images(Path(build["disk"]).parent)
+            build = json.loads((build_dir / "build-done.json").read_text())
+            if not build["pass_"]:
+                raise ValueError("Run ./modelos build --out DIR first")
+            shutil.copyfile(build["kernel"], job / "bzImage")
+            for name, key in [("libmodelos_gate.so", "gate_library"), ("loadgen", "loadgen")]:
+                source = Path(build.get(key, build_dir / "client" / name))
+                shutil.copyfile(source, job / name)
+                (job / name).chmod(0o755)
+        else:
+            from tools.host_client import build as build_client
+            build_client(job)
         oracle = Path(build.get("oracle", str(paths["references"] / "text-reference.json")))
         shutil.copyfile(oracle, job / "oracle.json")
-        for name, key in [("libmodelos_gate.so", "gate_library"), ("loadgen", "loadgen")]:
-            source = Path(build.get(key, build_dir / "client" / name))
-            shutil.copyfile(source, job / name)
-            (job / name).chmod(0o755)
-        disk = Path(build["disk"]).resolve()
-        storage_root = DISK_BASE
-        storage_root.mkdir(parents=True, exist_ok=True)
-        owned_storage = Path(tempfile.mkdtemp(prefix="submission-", dir=storage_root))
+        DISK_BASE.mkdir(parents=True, exist_ok=True)
+        owned_storage = Path(tempfile.mkdtemp(prefix="submission-", dir=DISK_BASE))
         save(owned_storage / "owner.json", {"job": str(job)})
-        frozen = Path(snapshot_file(disk, owned_storage / "image.raw", immutable=True))
-        build = dict(build, disk=str(frozen), source_disk=str(disk), kernel=str(job / "bzImage"))
-        if uefi:
-            from serve.boot.disk import prepare
-
-            boot_disk = prepare(job / "bzImage", owned_storage / "uefi.raw", frozen)
-            build = dict(build, raw_disk=str(frozen), disk=str(boot_disk))
-        save(
-            owned_storage / "owner.json",
-            dict(job=str(job), image=str(frozen), firmware=str(boot_disk) if uefi else None),
-        )
-        inputs = dict(
-            uefi=uefi,
-            nvme=uefi,
-            suite=suite,
-            build=build,
-            boundary=r["boundary"],
-            owned_storage=str(owned_storage),
-            loss=loss,
-            idle=idle,
-            oracle_provenance=build.get("oracle_provenance"),
-        )
+        boot_disk = None
+        if system_image:
+            disk = Path(build["disk"]).resolve()
+            frozen = Path(snapshot_file(disk, owned_storage / "image.raw", immutable=True))
+            build = dict(build, disk=str(frozen), source_disk=str(disk), kernel=str(job / "bzImage"))
+            if uefi:
+                from serve.boot.disk import prepare
+                boot_disk = prepare(job / "bzImage", owned_storage / "uefi.raw", frozen)
+                build = dict(build, raw_disk=str(frozen), disk=str(boot_disk))
+        save(owned_storage / "owner.json", dict(job=str(job),
+            image=str(frozen) if frozen else None, firmware=str(boot_disk) if boot_disk else None))
+        inputs = dict(uefi=uefi, nvme=uefi, suite=suite, build=build,
+            boundary=r["boundary"], owned_storage=str(owned_storage), loss=loss, idle=idle,
+            oracle_provenance=build.get("oracle_provenance"))
         if suite == "perf":
             inputs["perf"] = freeze_perf(perf_config, owned_storage, job)
         if suite == "gpu" and config is not None:

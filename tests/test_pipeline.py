@@ -49,3 +49,52 @@ assert json.loads((root/"guest-fault.json").read_text())["marker"]=="ROLE_RUNTIM
             watch=GuestFaultWatch(path).start();watch.close()
             with path.open("a") as out:out.write("ROLE_EXCEPTION intentional NMI\n")
             self.assertFalse((path.parent/"guest-fault.json").exists())
+
+
+class BuildReuseReview(unittest.TestCase):
+    def test_source_inputs_and_outputs_determine_reuse_without_payload_reads(self):
+        from serve.eval.build import state, reusable, metadata
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);repo=root/'repo';repo.mkdir()
+            subprocess.run(['git','init','-q',str(repo)],check=True)
+            code=repo/'model.c';code.write_text('first')
+            subprocess.run(['git','-C',str(repo),'add','model.c'],check=True)
+            subprocess.run(['git','-C',str(repo),'-c','user.name=fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture'],check=True)
+            bundle=root/'bundle';bundle.mkdir();payload=bundle/'weights.bin';payload.write_bytes(b'payload')
+            external=root/'outside.bin';external.write_bytes(b'external')
+            (bundle/'image.json').write_text(json.dumps(dict(payload=str(external))))
+            inputs=root/'inputs.json';inputs.write_text(json.dumps(dict(model=dict(directory=str(bundle)))))
+            output=root/'kernel';output.write_bytes(b'compiled')
+            original=state(repo,inputs)
+            receipt=dict(pass_=True,reuse_state=original,reuse_outputs=[metadata(output)])
+            self.assertTrue(reusable(receipt,state(repo,inputs)))
+            external.write_bytes(b'changed external')
+            self.assertFalse(reusable(receipt,state(repo,inputs)))
+            receipt['reuse_state']=state(repo,inputs)
+            code.write_text('changed source')
+            self.assertFalse(reusable(receipt,state(repo,inputs)))
+            receipt['reuse_state']=state(repo,inputs)
+            self.assertTrue(reusable(receipt,state(repo,inputs)))
+            output.unlink()
+            self.assertFalse(reusable(receipt,state(repo,inputs)))
+
+    def test_baseline_submission_does_not_read_a_modelos_build(self):
+        from serve.eval import job
+        from serve.eval.build import needs_modelos
+        from unittest.mock import patch
+        self.assertFalse(needs_modelos('perf',dict(engine='sglang-stock')))
+        self.assertFalse(needs_modelos('gpu',dict(strata_baseline={})))
+        self.assertTrue(needs_modelos('perf',dict(engine='modelos')))
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);jobs=root/'jobs';jobs.mkdir();snapshots=root/'snapshots';snapshots.mkdir()
+            references=root/'references';references.mkdir();(references/'text-reference.json').write_text('{}')
+            config=root/'config.json';config.write_text(json.dumps(dict(engine='sglang-stock',corpus='prepared')))
+            captured={}
+            def client(target):
+                for name in ('loadgen','libmodelos_gate.so'):(target/name).write_bytes(b'client')
+            def queued(target,inputs,*args):captured.update(inputs);return 0
+            with patch.object(job,'BASE',jobs),patch.object(job,'DISK_BASE',snapshots),patch.object(job,'require_disk_headroom'),patch.object(job,'STOP',root/'no-stop'),patch.dict(job.paths,references=references),patch('tools.host_client.build',side_effect=client),patch.object(job,'freeze_perf',side_effect=lambda c,*args:c),patch.object(job,'enqueue',side_effect=queued):
+                self.assertEqual(job.prepare_submission(jobs/'baseline','perf',config=config,build_dir=root/'nonexistent-modelos-build'),0)
+            self.assertEqual(captured['build'],{})
+            self.assertFalse((jobs/'baseline'/'bzImage').exists())
+            self.assertFalse(captured['uefi'])
