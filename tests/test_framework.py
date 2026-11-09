@@ -2416,7 +2416,7 @@ except BlockingIOError:sys.exit(7)
             with self.assertRaisesRegex(ValueError,"unique admitted Tensor view"):
                 live_roles(model,[])
 
-            header=(root/"data.h").read_text();self.assertIn("strata_control_decode_source",header);self.assertIn("strata_control_prefill_source",header)
+            header=(root/"data.h").read_text();self.assertIn("strata_control_source",header)
             driver["templates"][0]["constant_buffers"][0]["va"]+=64;control_manifest.write_text(json.dumps(driver))
             with self.assertRaisesRegex(ValueError,"Unbound driver"):
                 prepare(config,root/"invalid.h")

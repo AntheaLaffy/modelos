@@ -45,9 +45,9 @@ static int instance_input_cpu(void *opaque,mos_u32 child)
 static int instance_commit_cpu(void *opaque,mos_u32 child)
 {
  struct mos_strata_instance *m=opaque;if(child)return -22;
- mos_u32 keep=m->rows;
+ mos_u32 keep=m->step.rows;
  if(m->step.verify) {
-  int rc=mos_speculation_accept(m->step.verify,m->tokens,m->binding.io.output,m->rows,&keep);
+  int rc=mos_speculation_accept(m->step.verify,m->tokens,m->binding.io.output,m->step.rows,&keep);
   if(rc)return m->cpu_error=rc;
  }
  int rc=mos_strata_commit_stage(m->binding.io.commit,m->binding.io.max_tokens,keep,m->position);
@@ -177,11 +177,11 @@ INSTANCE_API int mos_strata_instance_start(struct mos_strata_instance *m,const s
  if(!m||!s||!tokens||!rows||rows>m->binding.io.max_tokens||position>2147483646ULL-rows||
     !s->submissions||!s->count||s->count>2||!s->fences||s->fence_count!=s->count)return -22;
  if(m->state!=MOS_STRATA_INSTANCE_READY)return -16;
- if(s->verify&&(s->count!=2||!s->verify->remaining))return -22;
+ if(!s->rows||s->rows>rows||(s->verify&&(s->count!=2||!s->verify->remaining)))return -22;
  for(mos_u32 n=0;n<rows;n++)if(tokens[n]<0)return -22;
  for(mos_u32 n=0;n<s->fence_count;n++)if(!s->fences[n].cpu||(s->fences[n].width!=4&&s->fences[n].width!=8)||
     ((unsigned long)s->fences[n].cpu&(s->fences[n].width-1)))return -22;
- m->step=*s;m->tokens=tokens;m->rows=rows;m->kept=rows;m->position=position;
+ m->step=*s;m->tokens=tokens;m->rows=rows;m->kept=s->rows;m->position=position;
  m->commit_phase=0;m->commit_ticket=0;m->state=MOS_STRATA_INSTANCE_INPUT_POST;return 0;
 }
 INSTANCE_API int mos_strata_instance_poll(struct mos_strata_instance *m)

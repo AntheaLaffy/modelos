@@ -10,6 +10,7 @@
 #include "../platform/native.h"
 #include "../image/policy.h"
 #include "../core/core.h"
+#include "../core/strata-mtp.h"
 #include "../cpu-text/bridge.h"
 void get_random_bytes(void *,size_t);
 struct joint_object {struct mos_object_id id;u64 bytes,va,lease,map,physical;u32 tier;void *cpu;};
@@ -65,8 +66,18 @@ struct joint_owner {
  u64 reset_copies_offset,reset_command_offset,reset_copies;size_t reset_words;
  bool context_bound,context_current;
  u32 step_phase,step_position,completed_layers,steps_done,last_output,workers_active;
- const int *step_tokens;u32 step_rows,step_publications,step_fences;
+ const int *step_tokens;u32 step_rows,step_commit,step_publications,step_fences;
+ const struct strata_graph_template *step_template;
  struct mos_speculation *step_verify;
+ /* The chosen Program's rows: the Step's rows, then the last one repeated at
+  * the following positions. Commit and acceptance read only the Step's rows. */
+ int step_window[MOS_STRATA_LIVE_MAX_T];
+#if MOS_STRATA_DRAFT_HEAD
+ struct mos_data_view draft_views[6];struct mos_mtp_inputs draft_inputs;
+ int draft_tokens[MOS_STRATA_DRAFT_ROWS],draft_out[MOS_STRATA_DRAFT_ROWS];
+ u32 draft_phase,draft_kind,draft_rows,draft_kept,draft_position,draft_steps,draft_posts,draft_cursor;
+ int draft_error;u64 draft_ticket;
+#endif
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
  struct joint_object text_meta,text_linear,text_table;
  struct mos_text_model *text;const void *text_json;
@@ -76,6 +87,13 @@ struct joint_owner {
  struct mos_strata_graph_submission submissions[MOS_STRATA_GRAPH_PUBLICATIONS_MAX];
  struct mos_strata_graph_fence fences[MOS_STRATA_GRAPH_COUNTERS_MAX];
 };
+static bool joint_drafting(const struct joint_owner *o) {
+#if MOS_STRATA_DRAFT_HEAD
+ return o->draft_phase;
+#else
+ return false;
+#endif
+}
 static int joint_wait_map(u64 ticket) {
  int rc;u64 end=role_now_ns()+5000000000ULL;
  do{rc=mos_role_gpu_poll(ticket);if(!rc){if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();}}while(!rc);
@@ -517,12 +535,21 @@ static int joint_context_prefix(struct joint_owner *o,u32 *p,u32 capacity) {
 /* Rebuild only after the prior MODEL, native tail and CPU window fences.
  * The GPU mutates dependency state in QMDs; a Request's next Step receives
  * fresh descriptors while its Tensor, KV, programs and PLE history stay owned. */
-static int joint_frame_prepare(struct joint_owner *o) {
- bool window=o->step_rows>1||o->step_verify;
- const struct mos_strata_frame_source *source=window?&strata_graph_prefill_source:&strata_graph_decode_source;
- const struct mos_strata_counter_binding *input=window?strata_graph_prefill_counters:strata_graph_decode_counters;
- const struct mos_strata_graph_fence *fences=window?strata_graph_prefill_fences:strata_graph_decode_fences;
- u32 count=window?ARRAY_SIZE(strata_graph_prefill_counters):ARRAY_SIZE(strata_graph_decode_counters);
+/* The Image's Program of this kind with the fewest rows that still holds the
+ * Step's rows. Row count selects the template; no shape is assumed. */
+static const struct strata_graph_template *joint_template(u32 kind,u32 rows) {
+ const struct strata_graph_template *best=NULL;
+ for(u32 n=0;n<ARRAY_SIZE(strata_graph_templates);n++) {
+  const struct strata_graph_template *t=strata_graph_templates+n;
+  if(t->kind==kind&&t->rows>=rows&&(!best||t->rows<best->rows))best=t;
+ }
+ return best;
+}
+static int joint_frame_prepare(struct joint_owner *o,const struct strata_graph_template *t) {
+ const struct mos_strata_frame_source *source=t->source;
+ const struct mos_strata_counter_binding *input=t->counter;
+ const struct mos_strata_graph_fence *fences=t->fence;
+ u32 count=t->counters;
  u64 signal=o->frame.va+o->release_offset;u8 *cpu=o->frame.cpu,*release=cpu+o->release_offset;
  struct mos_strata_frame_target target={.qmds=cpu,.commands=cpu+o->qb+4096,.releases=release+16,.qmd_va=o->qmds.va,.command_va=o->frame.va+o->qb+4096,.release_va=signal+16,
   .qmd_bytes=o->qb,.command_bytes=o->command_bytes-4096,.release_bytes=ARRAY_SIZE(o->submissions)*16,.channel=&o->channel,.submissions=o->submissions,.capacity=ARRAY_SIZE(o->submissions)};
@@ -553,18 +580,26 @@ static int joint_channel_put(struct joint_owner *o) {
  }
  return rc;
 }
-static int joint_step_start(struct joint_owner *o,const int *tokens,u32 rows,u32 position,struct mos_speculation *verify) {
- if(o->step_phase||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
- if(!tokens||!rows||rows>o->instance.binding.io.max_tokens)return -EINVAL;
- o->step_tokens=tokens;o->step_rows=rows;o->step_verify=verify;
+/* Owner progress for one Program publication sequence: post, its native
+ * tail, then its own MODEL fence, before the next publication is posted. */
+static int joint_context_prefix(struct joint_owner *o,u32 *p,u32 capacity);
+static int joint_program_bind(struct joint_owner *o,const struct strata_graph_template *t) {
  int rc=joint_channel_get(o);if(rc)return rc;
- rc=joint_frame_prepare(o);if(rc)return rc;
+ rc=joint_frame_prepare(o,t);if(rc)return rc;
  int words=joint_context_prefix(o,(void *)((u8 *)o->frame.cpu+o->qb),4096/sizeof(u32));
  if(words<0)return words;
- rc=mos_program_prepend(o->submissions,o->frame.va+o->qb,(u8 *)o->frame.cpu+o->qb,
-  o->command_bytes,(u8 *)o->frame.cpu+o->qb,words);if(rc)return rc;
+ return mos_program_prepend(o->submissions,o->frame.va+o->qb,(u8 *)o->frame.cpu+o->qb,
+  o->command_bytes,(u8 *)o->frame.cpu+o->qb,words);
+}
+static int joint_step_start(struct joint_owner *o,const int *tokens,u32 rows,u32 position,struct mos_speculation *verify) {
+ if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ const struct strata_graph_template *t=joint_template(STRATA_PROGRAM_WINDOW,rows);
+ if(!tokens||!rows||!t||t->rows>o->instance.binding.io.max_tokens)return -EINVAL;
+ for(u32 n=0;n<t->rows;n++)o->step_window[n]=tokens[n<rows?n:rows-1];
+ o->step_tokens=o->step_window;o->step_rows=t->rows;o->step_commit=rows;o->step_verify=verify;o->step_template=t;
+ int rc=joint_program_bind(o,t);if(rc)return rc;
  o->step_position=position;
- for(u32 n=0;n<rows;n++)o->instance.binding.io.output[n]=-1;
+ for(u32 n=0;n<t->rows;n++)o->instance.binding.io.output[n]=-1;
  o->step_phase=1;return 0;
 }
 static int joint_step_poll(struct joint_owner *o) {
@@ -580,7 +615,7 @@ static int joint_step_poll(struct joint_owner *o) {
   o->qmd_copy_ticket=0;o->step_phase=3;return 0;
  case 3: {
   struct mos_strata_instance_step step={.submissions=o->submissions,.count=o->step_publications,
-   .fences=o->fences,.fence_count=o->step_fences,.verify=o->step_verify};
+   .fences=o->fences,.fence_count=o->step_fences,.verify=o->step_verify,.rows=o->step_commit};
   rc=mos_strata_instance_start(&o->instance,&step,o->step_tokens,o->step_rows,o->step_position);
   if(rc)return rc;o->step_phase=4;return 0;
  }
@@ -602,11 +637,91 @@ static int joint_step_retire(struct joint_owner *o) {
  rc=joint_channel_put(o);if(rc)return rc;
  o->step_phase=0;return 0;
 }
+#if MOS_STRATA_DRAFT_HEAD
+/* Strata's MtpDrafter on the draft-head Programs. The coordinator stages the
+ * ports exactly as MtpDrafter::prefill/draft do. Each publication completes
+ * on its own MODEL fence before the next is posted: a chain step reads the
+ * token and residual the previous step left. No CPU window takes part. */
+static int joint_draft_cpu(void *opaque,mos_u32 child) {
+ struct joint_owner *o=opaque;if(child)return -EINVAL;
+ int rc=o->draft_kind==STRATA_PROGRAM_DRAFT_PROMPT?
+  mos_mtp_prompt_stage(&o->draft_inputs,o->draft_tokens,o->draft_rows,o->draft_position):
+  mos_mtp_stage(&o->draft_inputs,o->draft_tokens,o->draft_rows,o->draft_kept,o->draft_position,o->draft_steps);
+ for(u32 n=0;n<o->step_fences;n++) {
+  const struct mos_strata_graph_fence *f=o->fences+n;
+  if(f->width==4)__atomic_store_n((volatile u32 *)f->cpu,0,__ATOMIC_RELEASE);
+  else __atomic_store_n((volatile u64 *)f->cpu,0,__ATOMIC_RELEASE);
+ }
+ return o->draft_error=rc;
+}
+static int joint_draft_start(struct joint_owner *o,u32 kind,const int *tokens,u32 rows,u32 position) {
+ if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ const struct strata_graph_template *t=joint_template(kind,rows);
+ if(!tokens||!rows||!t||t->rows>ARRAY_SIZE(o->draft_tokens))return -EINVAL;
+ for(u32 n=0;n<t->rows;n++)o->draft_tokens[n]=tokens[n<rows?n:rows-1];
+ o->draft_kind=kind;o->draft_rows=t->rows;o->draft_kept=rows;o->draft_position=position;
+ o->draft_posts=t->source->count;o->draft_steps=0;
+ if(kind==STRATA_PROGRAM_DRAFT) {
+  /* MtpDrafter::draft: min(max_t-1, max_drafts) chain steps, none past the context. */
+  u64 last=(u64)position+rows-1;
+  if(last>=strata_draft_head.context)return -EINVAL;
+  o->draft_steps=min_t(u64,min_t(u32,strata_draft_head.max_rows-1,strata_draft_head.max_drafts),strata_draft_head.context-last);
+  if(!o->draft_steps||o->draft_steps>o->draft_posts)return -EINVAL;
+  o->draft_posts=o->draft_steps;
+ }
+ o->step_template=t;
+ int rc=joint_program_bind(o,t);if(rc)return rc;
+ o->draft_cursor=0;o->draft_error=0;o->draft_phase=1;return 0;
+}
+static int joint_draft_poll(struct joint_owner *o) {
+ int rc;
+ switch(o->draft_phase) {
+ case 1:
+  o->qmd_copy_ticket=0;
+  rc=mos_native_post(&o->channel,o->frame.va+o->qmd_copy_offset,17,(u32 *)((u8 *)o->frame.cpu+o->release_offset+o->copy_release_offset),1,&o->qmd_copy_ticket);
+  if((rc==-EBUSY||rc==-EAGAIN)&&!o->qmd_copy_ticket)return 0;
+  if(rc)return rc;o->draft_phase=2;return 0;
+ case 2:
+  rc=mos_native_poll(&o->channel,o->qmd_copy_ticket);if(rc!=1)return rc;
+  o->qmd_copy_ticket=0;o->draft_phase=3;return 0;
+ case 3:
+  o->draft_ticket=0;rc=mos_offload_coordinator_post(joint_draft_cpu,o,&o->draft_ticket);
+  if((rc==-EBUSY||rc==-EAGAIN)&&!o->draft_ticket)return 0;
+  if(rc)return rc;o->draft_phase=4;return 0;
+ case 4:
+  rc=mos_offload_coordinator_poll(o->draft_ticket);if(!rc)return 0;
+  if(rc!=1)return rc;o->draft_ticket=0;if(o->draft_error)return o->draft_error;
+  o->draft_phase=5;return 0;
+ case 5: {
+  const struct mos_strata_graph_submission *s=o->submissions+o->draft_cursor;
+  o->draft_ticket=0;rc=mos_native_post(s->channel,s->push,s->words,s->release,s->value,&o->draft_ticket);
+  if((rc==-EBUSY||rc==-EAGAIN)&&!o->draft_ticket)return 0;
+  if(rc)return rc;o->draft_phase=6;return 0;
+ }
+ case 6:
+  rc=mos_native_poll(&o->channel,o->draft_ticket);if(rc!=1)return rc;
+  o->draft_ticket=0;o->draft_phase=7;return 0;
+ case 7: {
+  const struct mos_strata_graph_fence *f=o->fences+o->step_template->fence_of[o->draft_cursor];
+  u64 value=f->width==4?__atomic_load_n((const volatile u32 *)f->cpu,__ATOMIC_ACQUIRE):
+   __atomic_load_n((const volatile u64 *)f->cpu,__ATOMIC_ACQUIRE);
+  if(value!=f->value)return 0;
+  if(++o->draft_cursor<o->draft_posts){o->draft_phase=5;return 0;}
+  o->context_current=true;o->draft_phase=8;return 1;
+ }
+ case 8:return 1;
+ default:return -EINVAL;
+ }
+}
+#endif
 /* Host ports are the Image's explicit CPU/GPU exchange views. Their
  * backing stays RAM; moving any other device bank leaves its stable VA. */
 static bool joint_cpu_bank(const struct joint_owner *o,u32 bank) {
  for(u32 n=0;n<ARRAY_SIZE(o->views);n++)if(o->views[n].bank==bank)return true;
  for(u32 n=0;n<ARRAY_SIZE(o->plans);n++)if(o->plans[n].bank==bank)return true;
+#if MOS_STRATA_DRAFT_HEAD
+ for(u32 n=0;n<ARRAY_SIZE(o->draft_views);n++)if(o->draft_views[n].bank==bank)return true;
+#endif
  return o->slots.bank==bank;
 }
 static bool joint_device_bank(const struct joint_owner *o,u32 bank) {
@@ -700,7 +815,7 @@ static int joint_bind_poll(struct joint_owner *o) {
 #define JOINT_CHECK(expr) do{rc=(expr);if(rc)goto failed;}while(0)
  switch(o->load_phase) {
  case 1:
-  JOINT_CHECK(mos_data_image_start(&o->controls,&strata_control_decode_source,o->load_raw,o->load_raw_bytes,
+  JOINT_CHECK(mos_data_image_start(&o->controls,&strata_control_source,o->load_raw,o->load_raw_bytes,
    MOS_OFFLOAD_IMAGE_SCRATCH_SLOT,o->control_banks,ARRAY_SIZE(o->control_banks),o->control_maps,ARRAY_SIZE(o->control_maps)));
   o->load_phase=2;return 0;
  case 2:
@@ -711,23 +826,36 @@ static int joint_bind_poll(struct joint_owner *o) {
  for(unsigned n=0;n<MOS_STRATA_LIVE_ROLES;n++)JOINT_CHECK(mos_data_image_view(data,strata_live_roles[n].va,strata_live_roles[n].bytes,&o->views[n]));
  for(unsigned n=0;n<8;n++)JOINT_CHECK(mos_data_image_view(data,strata_live_plan.arrays[n],strata_live_plan.sizes[n],&o->plans[n]));
  JOINT_CHECK(mos_data_image_view(data,strata_live_residency.va,strata_live_residency.bytes,&o->slots));
+#if MOS_STRATA_DRAFT_HEAD
+ {
+  const struct strata_draft_port *ports[]={&strata_draft_head.tokens,&strata_draft_head.steps,&strata_draft_head.positions,
+   &strata_draft_head.row,&strata_draft_head.drafts,&strata_draft_head.probabilities};
+  for(unsigned n=0;n<ARRAY_SIZE(ports);n++)JOINT_CHECK(mos_data_image_view(data,ports[n]->va,ports[n]->bytes,&o->draft_views[n]));
+  struct mos_data_view *v=o->draft_views;
+  o->draft_inputs=(struct mos_mtp_inputs){.tokens=v[0].cpu,.steps=v[1].cpu,.positions=v[2].cpu,.row=v[3].cpu,.drafts=v[4].cpu,
+   .token_bytes=v[0].bytes,.step_bytes=v[1].bytes,.position_bytes=v[2].bytes,.row_bytes=v[3].bytes,.draft_bytes=v[4].bytes,
+   .context=strata_draft_head.context,.max_rows=strata_draft_head.max_rows,.heads=strata_draft_head.heads};
+ }
+#endif
  const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
  for(unsigned l=0;l<ARRAY_SIZE(o->layers);l++) {
   o->layers[l].format=&image->formats[l];o->layers[l].experts=image->experts;
   for(unsigned k=0;k<3;k++){o->layers[l].tensors[k]=mos_source_object_find(offload_source,mos_offload_expert_source_keys[l][k]);if(!o->layers[l].tensors[k]){rc=-ENODATA;goto failed;}}
  }
  const struct mos_source_object *ple=mos_source_object_find(offload_source,mos_offload_ple_source_key);if(!ple){rc=-ENODATA;goto failed;}
- const struct mos_strata_frame_source *source=&strata_graph_decode_source;
- o->qb=ALIGN((u64)max_t(u32,source->qmd_count,strata_graph_prefill_source.qmd_count)*512,4096);
  /* Each publication receives aligned command storage and its native tail.
   * Work and the binding prefix share this region; CE initialization has a
-  * separate region so fetched copy commands are never overwritten. */
- const struct mos_strata_frame_source *sources[]={source,&strata_graph_prefill_source};
- for(u32 n=0;n<ARRAY_SIZE(sources);n++) {
+  * separate region so fetched copy commands are never overwritten. One
+  * Program is prepared at a time, so the largest template sizes both. */
+ u32 qmds=0;
+ for(u32 n=0;n<ARRAY_SIZE(strata_graph_templates);n++) {
+  const struct mos_strata_frame_source *source=strata_graph_templates[n].source;
   u64 bytes=4096; /* Context prefix occupies its own aligned page. */
-  for(u32 k=0;k<sources[n]->count;k++)bytes+=ALIGN((u64)sources[n]->publications[k].bytes,8);
+  for(u32 k=0;k<source->count;k++)bytes+=ALIGN((u64)source->publications[k].bytes,8);
   o->command_bytes=max_t(u64,o->command_bytes,ALIGN(bytes,4096));
+  qmds=max_t(u32,qmds,source->qmd_count);
  }
+ o->qb=ALIGN((u64)qmds*512,4096);
  /* Native REPORT_SEMAPHORE owns16 bytes including its timestamp. Keep
   * initialization, publication tails, Expert copies and MODEL counters in
   * separate extents sized from this Program family, not fixed offsets. */
@@ -884,7 +1012,7 @@ static int joint_close_poll(struct joint_owner *o) {
  if(o->close_error)return o->close_error;
  switch(o->close_phase) {
  case 0:
-  if(o->step_phase||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+  if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
   o->close_phase=1;return 0;
  case 1:
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
@@ -1012,7 +1140,7 @@ FLASH_API int mos_strata_model_bind_poll(void *model) {return model?joint_bind_p
 FLASH_API int mos_strata_model_reset_post(void *model) {
  struct joint_owner *o=model;
  if(!o||o->load_phase!=10)return -EINVAL;
- if(o->step_phase||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
  o->reset_error=0;o->reset_ticket=0;o->reset_phase=1;return 0;
 }
 FLASH_API int mos_strata_model_reset_poll(void *model) {
@@ -1090,6 +1218,33 @@ FLASH_API int mos_strata_model_poll(void *model,const int **output,mos_u32 *rows
  o->times[MOS_PROFILE_MOVE_BYTES]+=o->instance.experts.source_bytes-o->step_source_bytes;
  o->phase_at=0;o->steps_done++;o->last_output=tokens[kept-1];*output=tokens;*rows=kept;return 1;
 }
+FLASH_API mos_u32 mos_strata_model_drafts(void *model) {
+#if MOS_STRATA_DRAFT_HEAD
+ return model?min_t(u32,strata_draft_head.max_rows-1,strata_draft_head.max_drafts):0;
+#else
+ return 0;
+#endif
+}
+FLASH_API int mos_strata_model_draft_post(void *model,mos_u32 kind,const int *tokens,mos_u32 rows,mos_u32 position) {
+#if MOS_STRATA_DRAFT_HEAD
+ if(!model||kind>1)return -EINVAL;
+ return joint_draft_start(model,kind?STRATA_PROGRAM_DRAFT:STRATA_PROGRAM_DRAFT_PROMPT,tokens,rows,position);
+#else
+ return -EOPNOTSUPP;
+#endif
+}
+FLASH_API int mos_strata_model_draft_poll(void *model,const int **drafts,mos_u32 *count) {
+#if MOS_STRATA_DRAFT_HEAD
+ struct joint_owner *o=model;if(!o||!drafts||!count)return -EINVAL;
+ int rc=joint_draft_poll(o);if(rc!=1)return rc;
+ for(u32 n=0;n<o->draft_steps;n++)if((o->draft_out[n]=READ_ONCE(o->draft_inputs.drafts[n]))<0)return -EIO;
+ rc=joint_channel_put(o);if(rc)return rc;
+ o->draft_phase=0;
+ *drafts=o->draft_out;*count=o->draft_steps;return 1;
+#else
+ return -EOPNOTSUPP;
+#endif
+}
 FLASH_API int mos_strata_model_close_poll(void *model) {return model?joint_close_poll(model):-EINVAL;}
 FLASH_API int mos_strata_model_close(void *model) {return model?joint_close(model):-EINVAL;}
 FLASH_API int mos_strata_model_profile(void *model,mos_u32 op,mos_u64 *out) {
@@ -1109,7 +1264,7 @@ FLASH_API int mos_strata_model_profile(void *model,mos_u32 op,mos_u64 *out) {
 FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  struct joint_owner *o=model;if(!o||!out||o->load_phase!=10)return -EINVAL;if(o->close_phase)return -EBUSY;
  out[0]=ALIGN(sizeof(*o),4096)+o->arena.bytes+o->frame.bytes;
- for(u32 n=0;n<strata_control_decode_source.count;n++)out[0]+=strata_control_decode_source.banks[n].bytes;
+ for(u32 n=0;n<strata_control_source.count;n++)out[0]+=strata_control_source.banks[n].bytes;
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
  out[0]+=o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes;
 #endif

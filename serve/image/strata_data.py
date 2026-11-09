@@ -157,33 +157,33 @@ def controls(directory, model, raw, header, model_aliases, extra_raw_bytes=0):
     lines += ['{%dULL,%dU,%dU,%dU,%dU,%dU},' % b for b in banks]
     lines += ['};', 'static const struct mos_program_alias strata_control_aliases[]={']
     lines += ['{%dU,0,%dULL},' % (b,va) for b,va,size in aliases]
-    lines += ['};', 'struct strata_control_binding {mos_u64 va,offset,bytes;mos_u32 bank,cb;};']
+    lines += ['};']
+    # Every template's parameter blocks live in disjoint regions of the same
+    # objects. The first observed version serves all Programs: later versions
+    # only add the regions of Programs instantiated after it.
     end = 0; names = set(); counts = {}
     for t in m['templates']:
         name = t['name']
-        if name not in ('decode','prefill') or name in names:
-            raise ValueError('Unsupported driver template')
+        if name in names:
+            raise ValueError('Duplicate driver template')
         names.add(name);versions = t['versions']
         if [v['allocation'] for v in versions] != [b['allocation'] for b in m['objects']]:
             raise ValueError('Incomplete driver-control template')
-        lines += [f'static const struct mos_data_span strata_control_{name}_spans[]={{']
+        if not end:
+            lines += ['static const struct mos_data_span strata_control_spans[]={']
+            lines += ['{0,%dULL,%dULL,MOS_DATA_RAW,0},' % (v['bytes'], model['raw_bytes']+v['source_offset']) for v in versions]
+            lines += ['};', 'static const struct mos_data_source strata_control_source={strata_control_banks,strata_control_spans,strata_control_aliases,%dULL,%dULL,%dULL,%dU,%dU,%dU};' %
+                      (model['raw_bytes']+m['payload_bytes']+extra_raw_bytes,model['source_logical_bytes'],sum(b[0] for b in banks),len(banks),len(banks),len(aliases))]
         for v,b in zip(versions,banks):
             if v['bytes'] != b[0] or v['source_offset'] != end:
                 raise ValueError('Invalid driver source coverage')
-            lines += ['{0,%dULL,%dULL,MOS_DATA_RAW,0},' % (v['bytes'], model['raw_bytes']+end)]
             end += v['bytes']
-        lines += ['};', f'static const struct strata_control_binding strata_control_{name}_bindings[]={{']
-        if not t['constant_buffers']:
-            raise ValueError('Driver template has no enabled CB bindings')
         for r in t['constant_buffers']:
             index = known.get(r['allocation']);n = r['bytes'];offset = r['offset']
             if index is None or not 0 <= r['cb'] < 8 or n <= 0 or offset < 0 or offset+n > banks[index][0] or not any(va+offset == r['va'] for bank,va,size in aliases if bank == index):
                 raise ValueError('Unbound driver constant buffer')
-            lines += ['{%dULL,%dULL,%dULL,%dU,%dU},' % (r['va'],offset,n,index,r['cb'])]
-        lines += ['};', 'static const struct mos_data_source strata_control_%s_source={strata_control_banks,strata_control_%s_spans,strata_control_aliases,%dULL,%dULL,%dULL,%dU,%dU,%dU};' %
-                  (name,name,model['raw_bytes']+m['payload_bytes']+extra_raw_bytes,model['source_logical_bytes'],sum(b[0] for b in banks),len(banks),len(banks),len(aliases))]
         counts[name] = len(t['constant_buffers'])
-    if names != {'decode','prefill'} or end != m['payload_bytes']:
+    if not names or end != m['payload_bytes']:
         raise ValueError('Incomplete driver-control payload')
     # Deterministic bounded concatenation; build paths are outside the repo.
     payload = header.parent/'strata-initialization.bin';temporary=payload.with_suffix('.next')
@@ -202,7 +202,7 @@ def controls(directory, model, raw, header, model_aliases, extra_raw_bytes=0):
 
 def live_roles(model, aliases):
     """Bind named production CPU roles to fresh backings, never role contents."""
-    source = Path(model['source_run'])/'capture/image.json'
+    source = Path(model.get('source_state') or Path(model['source_run'])/'capture/image.json')
     image = json.loads(source.read_text())
     names = ('tok', 'step', 'pos', 'commit', 'ple', 'out', 'nf', 'x', 'ids',
              'w', 'seq', 'flag', 'flagA', 'flagB', 'plan_err', 'ymiss', 'plan', 'commitb')

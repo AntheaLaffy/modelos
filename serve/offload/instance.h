@@ -36,6 +36,9 @@ struct mos_strata_instance_step {
   * actual forward outputs before publishing the commit graph. Retained by
   * the Request through the final GPU and CPU fences. */
  struct mos_speculation *verify;
+ /* Leading rows that carry the Step's tokens; the rest pad the Program at
+  * later positions. Only these are verified and committed. */
+ mos_u32 rows;
 };
 enum mos_strata_instance_state {MOS_STRATA_INSTANCE_EMPTY,MOS_STRATA_INSTANCE_INIT_POST,
  MOS_STRATA_INSTANCE_INIT_POLL,MOS_STRATA_INSTANCE_READY,MOS_STRATA_INSTANCE_INPUT_POST,

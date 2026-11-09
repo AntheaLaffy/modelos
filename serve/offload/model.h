@@ -27,12 +27,23 @@ int mos_strata_model_reset_post(void *model);
 int mos_strata_model_reset_poll(void *model);
 struct mos_speculation;
 mos_u32 mos_strata_model_capacity(void *model);
-/* Request pins the immutable input span and optional verification descriptor
- * through poll. Multi-row work uses the prefill/verification graph. Returned
- * output is a model-owned view, valid until its next post/reset/retirement. */
+/* Post copies the input rows and pins the optional verification descriptor
+ * through poll. The window Program with the fewest rows holding them runs;
+ * extra Program rows repeat the last input at the next positions and are
+ * never committed. Returned output is a model-owned view of the committed
+ * rows, valid until the next window post/reset/retirement. */
 int mos_strata_model_post(void *model,mos_u32 phase,const int *tokens,mos_u32 rows,mos_u32 position,
  struct mos_speculation *verify);
 int mos_strata_model_poll(void *model,const int **output,mos_u32 *rows);
+/* Draft head (Strata MtpDrafter). drafts: chain length per round, 0 when the
+ * Image has no draft-head Programs. kind 0 runs the prompt pass over cells
+ * [position, position+rows) with tokens[t] the token at position+t+1; kind 1
+ * runs one round after a window at position, with tokens that window's
+ * committed outputs and rows their count. Poll returns a model-owned view of
+ * the drafts (kind 1), valid until the next draft post/reset/retirement. */
+mos_u32 mos_strata_model_drafts(void *model);
+int mos_strata_model_draft_post(void *model,mos_u32 kind,const int *tokens,mos_u32 rows,mos_u32 position);
+int mos_strata_model_draft_poll(void *model,const int **drafts,mos_u32 *count);
 /* Poll starts retirement at READY with no live Requests/Steps. Caller keeps
  * the handle through0/error;1 frees it. The compatibility close waits here. */
 int mos_strata_model_close_poll(void *model);

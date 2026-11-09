@@ -85,19 +85,20 @@ extern "C" int mos_strata_commit_stage(int *h_commit_,mos_u32 max_t_,mos_u32 n_k
 }
 '''+draft_cell+'''
 extern "C" int mos_mtp_stage(const mos_mtp_inputs *b,const int *tokens,
- mos_u32 verified_rows,mos_u32 kept,mos_u64 p,mos_u32 draft_steps){
- if(!b || !tokens || !kept || kept>verified_rows || verified_rows>b->max_rows ||
+ mos_u32 rows,mos_u32 kept,mos_u64 p,mos_u32 draft_steps){
+ if(!b || !tokens || !kept || kept>rows || rows>b->max_rows ||
     !b->heads || !b->tokens || !b->steps || !b->positions || !b->row || !b->drafts ||
-    draft_steps>=b->max_rows || p>=b->context || kept>b->context-p ||
-    draft_steps>b->context-p-(kept-1) || p>2147483646ULL-kept ||
+    draft_steps>=b->max_rows || p>=b->context || rows>b->context-p ||
+    draft_steps>b->context-p-(kept-1) || p>2147483646ULL-rows ||
     draft_steps>2147483646ULL-p-(kept-1) ||
-    b->token_bytes<(mos_u64)kept*4 || b->step_bytes<(mos_u64)b->max_rows*2*16 ||
+    b->token_bytes<(mos_u64)rows*4 || b->step_bytes<(mos_u64)b->max_rows*2*16 ||
     b->position_bytes<(mos_u64)b->max_rows*2*b->heads*4 || b->row_bytes<8 ||
     b->draft_bytes<(mos_u64)draft_steps*4 || (b->force_bytes&&(!b->force || b->force_bytes%4)))return -22;
  int *h_tok_=b->tokens,*h_step_=b->steps,*h_pos_=b->positions;
  int *h_row_=b->row,*h_out_=b->drafts;
  const int64_t NH=b->heads;
- const int T=kept,a=kept-1,max_t_=b->max_rows,max_steps=draft_steps;
+ // Strata's draft(T, tokens, p, a): catch-up over T window rows, chain from row a.
+ const int T=rows,a=kept-1,max_t_=b->max_rows,max_steps=draft_steps;
 '''+draft_stage+'''
  for(mos_u64 j=0;j<b->force_bytes/sizeof(int);j++)b->force[j]=-1;
  __atomic_thread_fence(__ATOMIC_RELEASE);return 0;

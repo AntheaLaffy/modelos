@@ -24,6 +24,9 @@ extern int mos_strata_model_reset_poll(void *) __attribute__((weak));
 extern u32 mos_strata_model_capacity(void *) __attribute__((weak));
 extern int mos_strata_model_post(void *,u32,const int *,u32,u32,struct mos_speculation *) __attribute__((weak));
 extern int mos_strata_model_poll(void *,const int **,u32 *) __attribute__((weak));
+extern u32 mos_strata_model_drafts(void *) __attribute__((weak));
+extern int mos_strata_model_draft_post(void *,u32,const int *,u32,u32) __attribute__((weak));
+extern int mos_strata_model_draft_poll(void *,const int **,u32 *) __attribute__((weak));
 extern int mos_strata_model_close(void *) __attribute__((weak));
 extern int mos_strata_model_close_poll(void *) __attribute__((weak));
 extern struct mos_text_model *mos_strata_model_text(void *) __attribute__((weak));
@@ -45,6 +48,12 @@ struct engine_instance {
     struct mos_object_id flash_prompt_owner;u32 *flash_prompt;
     struct mos_work flash_work,flash_request;
     bool flash_owned,flash_new;
+    /* Strata's speculative loop (generate.cpp): each window verifies the
+     * last emitted token plus the draft head's proposals; the committed
+     * outputs are handed out one per decode Step before the next window. */
+    int *flash_window;const int *flash_drafts,*flash_emitted;struct mos_speculation flash_verify;
+    u32 flash_budget,flash_produced,flash_draft_count,flash_emit_cursor,flash_emit_count;
+    u32 flash_windows,flash_rounds;u64 flash_draft_ns,flash_draft_begin;
     u32 gpu_path; /* 0=qualified capture/native fallback,1=captured,2=native. */
     u64 captured_epoch;
     u32 captured_rows[MOS_REQUEST_CAPACITY]; /* provider row+1; zero means native-only */
@@ -143,12 +152,16 @@ static bool flash_request_matches(struct engine_instance *c,const struct mos_wor
 static int flash_reserve(struct engine_instance *c,const struct mos_work *w,const u32 *prompt,u32 budget) {
  if(c->load_phase!=4||!w||!prompt||!w->count||!budget||w->count>=c->description.context||budget>c->description.context-w->count)return -EINVAL;
  if(c->flash_owned||c->flash_phase)return -ENOSPC;
- struct mos_object_id owner;int rc=mos_role_ram_alloc(4,(u64)w->count*4,64,&owner);if(rc)return rc;
- u32 *copy=mos_owner_ram_address(owner,(u64)w->count*4);
+ /* The prompt copy, then one window of rows for the speculative loop. */
+ u64 bytes=((u64)w->count+mos_strata_model_capacity(c->flash))*4;
+ struct mos_object_id owner;int rc=mos_role_ram_alloc(4,bytes,64,&owner);if(rc)return rc;
+ u32 *copy=mos_owner_ram_address(owner,bytes);
  if(!copy){int drop=mos_role_object_free(owner);return drop?drop:-EINVAL;}
  memcpy(copy,prompt,(u64)w->count*4);
- c->flash_prompt_owner=owner;c->flash_prompt=copy;c->flash_prompt_count=w->count;
- c->flash_request=*w;c->flash_owned=c->flash_new=true;c->flash_position=0;c->flash_quantum=1;return 0;
+ c->flash_prompt_owner=owner;c->flash_prompt=copy;c->flash_window=(int *)copy+w->count;c->flash_prompt_count=w->count;
+ c->flash_request=*w;c->flash_owned=c->flash_new=true;c->flash_position=0;c->flash_quantum=1;
+ c->flash_budget=budget;c->flash_produced=c->flash_draft_count=c->flash_emit_cursor=c->flash_emit_count=0;
+ c->flash_windows=c->flash_rounds=0;c->flash_draft_ns=0;c->flash_drafts=c->flash_emitted=NULL;return 0;
 }
 static int flash_submit(struct engine_instance *c,u32 phase,u32 count,const struct mos_work *w) {
  if(!w||count!=1||phase>1||!flash_request_matches(c,w)||c->load_phase!=4)return -EINVAL;
@@ -156,29 +169,76 @@ static int flash_submit(struct engine_instance *c,u32 phase,u32 count,const stru
  if(w->position!=c->flash_position||w->position>=c->description.context||
   (!phase&&w->position>=c->flash_prompt_count)||(phase&&w->position<c->flash_prompt_count))return -EINVAL;
  c->flash_work=*w;c->flash_step_kind=phase;
+ /* A window committed this position already: hand out its next output. */
+ if(phase&&c->flash_emit_cursor<c->flash_emit_count){c->flash_phase=6;return 0;}
  c->flash_step_rows=phase?1:min(c->flash_quantum,c->flash_prompt_count-w->position);
  if(c->flash_new) {
   int rc=mos_strata_model_reset_post(c->flash);if(rc)return rc;c->flash_phase=1;
  } else c->flash_phase=2;
  return 0;
 }
+/* Strata generate.cpp: prompt windows each followed by the draft head's
+ * prompt pass; the last prompt token is a one-row window; afterwards every
+ * window holds the last emitted token and the drafts, commits the accepted
+ * prefix plus the target's next token, and one draft round follows. */
+static bool flash_conditioning(const struct engine_instance *c) {
+ return !c->flash_step_kind&&c->flash_work.position+c->flash_step_rows<c->flash_prompt_count;
+}
 static int flash_poll(struct engine_instance *c,u32 *out) {
  int rc;if(!out)return -EINVAL;
- if(c->flash_phase==1) {
+ bool drafting=mos_strata_model_drafts&&mos_strata_model_drafts(c->flash);
+ switch(c->flash_phase) {
+ case 1:
   rc=mos_strata_model_reset_poll(c->flash);if(rc!=1)return rc;
   c->flash_new=false;c->flash_phase=2;return 0;
- }
- if(c->flash_phase==2) {
-  u32 position=c->flash_work.position;
-  const int *tokens=position<c->flash_prompt_count?(const int *)c->flash_prompt+position:(const int *)&c->flash_work.token;
-  rc=mos_strata_model_post(c->flash,c->flash_step_kind,tokens,c->flash_step_rows,position,NULL);
+ case 2: {
+  u32 position=c->flash_work.position,rows=c->flash_step_rows;
+  const int *tokens=(const int *)c->flash_prompt+position;struct mos_speculation *verify=NULL;
+  if(c->flash_step_kind) {
+   rc=mos_speculation_pack(c->flash_window,mos_strata_model_capacity(c->flash),(int)c->flash_work.token,
+    c->flash_drafts,c->flash_draft_count,position,c->description.context,c->flash_budget-c->flash_produced,&rows);
+   if(rc)return rc;
+   tokens=c->flash_window;
+   if(rows>1){c->flash_verify=(struct mos_speculation){.remaining=c->flash_budget-c->flash_produced};verify=&c->flash_verify;}
+  }
+  rc=mos_strata_model_post(c->flash,c->flash_step_kind,tokens,rows,position,verify);
   if(rc==-EBUSY||rc==-EAGAIN)return 0;
-  if(rc)return rc;c->flash_phase=3;return 0;
+  if(rc)return rc;c->flash_step_rows=rows;c->flash_phase=3;return 0;
  }
- if(c->flash_phase!=3)return 0;
- const int *tokens;u32 rows;
- rc=mos_strata_model_poll(c->flash,&tokens,&rows);if(rc!=1)return rc;
- *out=tokens[rows-1];c->flash_position+=c->flash_step_rows;c->flash_phase=0;return 1;
+ case 3: {
+  const int *tokens;u32 rows;
+  rc=mos_strata_model_poll(c->flash,&tokens,&rows);if(rc!=1)return rc;
+  c->flash_emitted=tokens;c->flash_emit_count=rows;c->flash_emit_cursor=0;
+  if(!flash_conditioning(c)){c->flash_produced+=rows;c->flash_windows++;c->flash_draft_count=0;}
+  c->flash_phase=drafting&&c->flash_produced<c->flash_budget?7:5;return 0;
+ }
+ case 7: {
+  /* Draft-head prompt pass over the window's cells, or one draft round
+   * from the window's committed outputs. */
+  bool conditioning=flash_conditioning(c);u32 position=c->flash_work.position;
+  rc=mos_strata_model_draft_post(c->flash,!conditioning,conditioning?(const int *)c->flash_prompt+position+1:c->flash_emitted,
+   c->flash_emit_count,position);
+  if(rc==-EBUSY||rc==-EAGAIN)return 0;
+  if(rc)return rc;c->flash_draft_begin=role_now_ns();c->flash_phase=4;return 0;
+ }
+ case 4: {
+  const int *drafts;u32 count;
+  rc=mos_strata_model_draft_poll(c->flash,&drafts,&count);if(rc!=1)return rc;
+  c->flash_draft_ns+=role_now_ns()-c->flash_draft_begin;
+  if(!flash_conditioning(c)){c->flash_drafts=drafts;c->flash_draft_count=count;c->flash_rounds++;}
+  c->flash_phase=5;return 0;
+ }
+ case 5:
+  if(flash_conditioning(c)) {
+   *out=c->flash_emitted[c->flash_emit_count-1];c->flash_emit_count=0;
+   c->flash_position+=c->flash_step_rows;c->flash_phase=0;return 1;
+  }
+  /* The window's first committed output answers this Step. */
+  fallthrough;
+ case 6:
+  *out=c->flash_emitted[c->flash_emit_cursor++];c->flash_position++;c->flash_phase=0;return 1;
+ default:return 0;
+ }
 }
 void *mos_owner_ram_address(struct mos_object_id id,u64 need) {
     u64 physical,bytes;u32 tier;
@@ -308,8 +368,11 @@ int mos_engine_instance_release(struct engine_instance *c,const struct mos_work 
     if(!c)return -ENODEV;
     if(c->image_key==2) {
         if(c->flash_phase||!w||!flash_request_matches(c,w))return -EBUSY;
+        pr_info("ROLE_FLASH_SPECULATION windows=%u emitted=%u draft_rounds=%u draft_ns=%llu\n",
+            c->flash_windows,c->flash_produced,c->flash_rounds,c->flash_draft_ns);
         int rc=mos_role_object_free(c->flash_prompt_owner);if(rc)return rc;
-        c->flash_prompt=NULL;c->flash_owned=false;return 0;
+        c->flash_prompt=NULL;c->flash_window=NULL;c->flash_drafts=c->flash_emitted=NULL;
+        c->flash_draft_count=c->flash_emit_count=c->flash_emit_cursor=0;c->flash_owned=false;return 0;
     }
     if(role_has_gpu) {
         int rc=source_release(&c->model,w);if(rc)return rc;

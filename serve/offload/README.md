@@ -187,7 +187,22 @@ first publication's observed MODEL release and all CPU windows. Context
 commands are composed into bounded owned storage, without the old256-word
 stack buffer and copy. The per-Step64-QMD diagnostic rewriting is removed.
 
-The current admitted Image still declares8rows. This code does not turn its
-opaque graph into a512-row graph or qualify variable-row arithmetic. A larger
-compiled prefill and the complete MTP compute/residual/KV binding remain
-required for the full architecture; no intermediate Flash GPU run is claimed.
+## Program family and the draft head
+
+`tools/offload/program_family.py` assembles one capture's Programs for the
+Image: windows of 1, 6 and 8 rows, the draft head's prompt pass (1, 6 and 8
+rows) and draft rounds (1, 4 and 6 rows), with the driver controls and program
+banks they read. The data manifest of a sibling capture of the same engine and
+pack is placed at this capture's addresses by pairing the two captures' GPU
+mappings in allocation order; its pack, raw and zero sources stay as they are.
+`serve/image/strata_graphs.py` renders every template with its kind and rows.
+The Model runs the template of a kind with the fewest rows that holds a Step;
+extra rows repeat the last token at the following positions and stay
+uncommitted, like rejected drafts.
+
+`serve/core/engine.c` runs Strata's loop (generate.cpp). Each prompt window is
+followed by the draft head's prompt pass. The last prompt token is a one-row
+window, followed by a draft round. Every later window verifies the last
+emitted token plus the drafts, commits the accepted prefix and the target's
+next token, and one draft round (MtpDrafter::draft from the accepted row)
+proposes the next drafts. Committed outputs go out one per decode Step.
