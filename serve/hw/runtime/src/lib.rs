@@ -267,6 +267,38 @@ impl<const TABLES: usize> PageTables<TABLES> {
         }
         Ok(())
     }
+    /// Visit directory intervals already owned by the inherited Image.
+    /// Stop at PDE0: even an empty leaf table belongs to that Image and may
+    /// not be assigned to a different object owner. Read directory pages in
+    /// batches; do not scan every4KiB/64KiB PTE or mutate inherited entries.
+    pub fn inherited_ranges<H: Hardware>(
+        &self, hw: &mut H, excluded: &[Range], mut visit: impl FnMut(Range) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        fn walk<H: Hardware>(hw: &mut H, table: Location, depth: usize, base: u64,
+            managed: Range, excluded: &[Range], visit: &mut impl FnMut(Range) -> Result<(), Error>) -> Result<(), Error> {
+            let shift=[56,47,38,29,21][depth];
+            let (count,stride)=if depth==0 {(2,1)} else if depth==4 {(256,2)} else {(512,1)};
+            let mut entries=[0u64;512];
+            hw.read_entries(table,&mut entries[..count*stride])?;
+            for i in 0..count {
+                let start=base+((i as u64)<<shift);
+                let end=start+(1u64<<shift);
+                if start>=managed.address+managed.bytes || end<=managed.address { continue; }
+                if excluded.iter().any(|r|r.address<=start && end<=r.address+r.bytes) { continue; }
+                let entry=entries[i*stride];
+                if entry==0 && (depth!=4 || entries[i*stride+1]==0) { continue; }
+                if depth==4 || entry&1!=0 {
+                    let begin=start.max(managed.address);
+                    let limit=end.min(managed.address+managed.bytes);
+                    visit(Range {address:begin,bytes:limit-begin})?;
+                } else {
+                    walk(hw,child(entry,PAGE)?,depth+1,start,managed,excluded,visit)?;
+                }
+            }
+            Ok(())
+        }
+        walk(hw,self.root,0,0,self.managed,excluded,&mut visit)
+    }
     fn allocate_table<const O: usize, const R: usize, H: Hardware>(
         &mut self,
         memory: &mut ObjectMemory<O, R>,

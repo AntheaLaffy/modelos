@@ -92,16 +92,33 @@ fn actual_kernel_move_abi_retains_both_ranges_and_rejects_old_tickets() {
             assert_eq!(gpu::mos_role_gpu_va_acquire_at(high,4096,&mut exact),-19);
             assert_eq!(gpu::mos_role_gpu_image_domain(0x101000,1,4096,(1<<47)-4096,
                 4<<30,512<<20,va-(8<<30),12<<30),-22);
+            // The real failure had a live64KiB leaf immediately after the
+            // protected server directory. Keep its directory owned even if
+            // some PTEs in that same2MiB interval are empty.
+            let inherited=0x120000000u64;
+            {
+                let mut w=WORDS.lock().unwrap();
+                w.insert((1,0x100000),0x101000|0x12);
+                w.insert((1,0x101000),0x102000|0x12);
+                w.insert((1,0x102000),0x103000|0x12);
+                w.insert((1,0x103000+((inherited>>29)&511)*8),0x104000|0x12);
+                w.insert((1,0x104000+((inherited>>21)&255)*16),0x105000|0x12);
+                w.insert((1,0x105000),0x40594009d);
+            }
+            let inherited_before=WORDS.lock().unwrap().clone();
             assert_eq!(gpu::mos_role_gpu_image_domain(0x100000,1,4096,(1<<47)-4096,
                 4<<30,512<<20,va-(8<<30),12<<30),0);
-            assert_eq!(gpu::mos_role_gpu_va_acquire_at(4<<30,4096,&mut exact),-28);
-            assert_eq!(gpu::mos_role_gpu_va_acquire_at(va-(8<<30),4096,&mut exact),-28);
+            assert_eq!(*WORDS.lock().unwrap(),inherited_before);
+            assert_eq!(gpu::mos_role_gpu_va_acquire_at(inherited,4096,&mut exact),-22);
+            assert_eq!(gpu::mos_role_gpu_va_acquire_at(4<<30,4096,&mut exact),-22);
+            assert_eq!(gpu::mos_role_gpu_va_acquire_at(va-(8<<30),4096,&mut exact),-22);
             // The private domain, rather than the old 4GiB arena, admits
             // dynamic VA independently of the physical memory reservation.
             let mut large=0;let mut address=0;
             assert_eq!(gpu::mos_role_gpu_va_acquire(8<<30,2<<20,&mut large,&mut address),0);
             assert_ne!(large & (1<<63),0);
             assert_eq!(address & ((2<<20)-1),0);
+            assert!(address+(8<<30)<=inherited || address>=inherited+(2<<20));
             assert!(address+(8<<30)<=4<<30 || address>=(4<<30)+(512<<20));
             assert!(address+(8<<30)<=va-(8<<30) || address>=va+(4<<30));
             assert_eq!(gpu::mos_role_gpu_va_release(large),0);

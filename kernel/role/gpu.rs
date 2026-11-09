@@ -129,15 +129,19 @@ pub unsafe extern "C" fn mos_role_gpu_image_domain(
     let mut addresses = match AddressReservations::new(Range { address:va, bytes }) {
         Ok(a)=>a, Err(e)=>return code(e)
     };
-    // Internal leases1/2 permanently exclude generic local/shared windows,
-    // the original first-fit arena and the server-owned PDE range.
-    for r in [Range { address:owner_va, bytes:owner_bytes },
-              Range { address:protected_va, bytes:protected_bytes }] {
-        if let Err(e)=addresses.reserve_at(r,4096) { return code(e); }
+    let excluded=[Range {address:owner_va,bytes:owner_bytes},
+                  Range {address:protected_va,bytes:protected_bytes}];
+    for range in excluded {
+        if let Err(e)=addresses.exclude(range) { return code(e); }
     }
     let tables=match PageTables::new_in(o.root,Range { address:va, bytes },Tier::Vram) {
         Ok(t)=>t, Err(e)=>return code(e)
     };
+    // A successful private-root scope does not make inherited mappings free.
+    // Import occupied directory coverage before first-fit can issue a lease.
+    if let Err(e)=tables.inherited_ranges(&mut o.hw,&excluded,|r|addresses.exclude(r)) {
+        return code(e);
+    }
     o.tables=tables;
     o.image_addresses=Some(addresses);
     0
@@ -147,7 +151,7 @@ fn image_or_primary(o:&Owner,range:Range)->bool {
     let Some(end)=range.address.checked_add(range.bytes) else {return false};
     range.bytes!=0 && ((range.address>=o.primary.address && end<=o.primary.address+o.primary.bytes) ||
         o.image_addresses.as_ref().is_some_and(|a|
-            a.covering(range).is_ok_and(|l|l.ticket>2)))
+            a.covering(range).is_ok()))
 }
 /// Exact Image VA metadata lease. Live PTEs still reject transactionally in
 /// mos_role_gpu_map; no inferred free physical memory or pointer rewriting.
@@ -210,8 +214,7 @@ pub unsafe extern "C" fn mos_role_gpu_va_release(ticket: u64) -> i32 {
     let image = ticket & IMAGE_TICKET != 0;
     let raw = ticket & !IMAGE_TICKET;
     let range = match if image {
-        o.image_addresses.as_ref().ok_or(Error::Invalid).and_then(|a|
-            if raw>2 {a.get(raw)} else {Err(Error::Invalid)})
+        o.image_addresses.as_ref().ok_or(Error::Invalid).and_then(|a|a.get(raw))
     } else { o.addresses.get(ticket) } {
         Ok(r) => r,
         Err(e) => return code(e),

@@ -248,6 +248,44 @@ impl<const R: usize> AddressReservations<R> {
             next: 0,
         })
     }
+    /// Remove inherited device-owned intervals before issuing any lease.
+    /// Exclusions consume region geometry, never releasable lease tickets.
+    /// Repeated/overlapping exclusions are idempotent; all cuts are clipped
+    /// to this broker's domain. No physical memory is inferred or reclaimed.
+    pub fn exclude(&mut self, range: Range) -> Result<()> {
+        let end = range.end()?;
+        if self.next != 0 { return Err(Error::Busy); }
+        let count = self.ranges.region_count;
+        let removed = self.ranges.regions[..count].iter().filter(|r|
+            range.address <= r.address && r.address + r.bytes <= end).count();
+        let split = self.ranges.regions[..count].iter().filter(|r|
+            r.address < range.address && end < r.address + r.bytes).count();
+        if count - removed + split > R { return Err(Error::Capacity); }
+        let mut i = 0;
+        while i < self.ranges.region_count {
+            let old = self.ranges.regions[i];
+            let old_end = old.address + old.bytes;
+            if end <= old.address || range.address >= old_end { i += 1; continue; }
+            if range.address <= old.address && end >= old_end {
+                self.ranges.regions.copy_within(i+1..self.ranges.region_count,i);
+                self.ranges.region_count -= 1;
+                continue;
+            }
+            if old.address < range.address && end < old_end {
+                self.ranges.regions.copy_within(i+1..self.ranges.region_count,i+2);
+                self.ranges.regions[i] = Range { address:old.address,bytes:range.address-old.address };
+                self.ranges.regions[i+1] = Range { address:end,bytes:old_end-end };
+                self.ranges.region_count += 1;
+                i += 2;
+            } else {
+                self.ranges.regions[i] = if range.address <= old.address {
+                    Range { address:end,bytes:old_end-end }
+                } else { Range { address:old.address,bytes:range.address-old.address } };
+                i += 1;
+            }
+        }
+        Ok(())
+    }
     pub fn reserve(&mut self, bytes: u64, alignment: u64) -> Result<AddressLease> {
         let index = self
             .leases
@@ -773,6 +811,25 @@ mod tests {
         let b=va.reserve_at(r,4096).unwrap();
         assert_ne!(a.ticket,b.ticket);
         assert_eq!(va.release(a.ticket),Err(Error::Stale));
+    }
+    #[test]
+    fn inherited_address_exclusions_merge_and_never_become_leases() {
+        let mut a=AddressReservations::<8>::new(Range {address:4096,bytes:4096*16}).unwrap();
+        a.exclude(Range {address:0,bytes:8192}).unwrap();
+        a.exclude(Range {address:12288,bytes:8192}).unwrap();
+        a.exclude(Range {address:16384,bytes:8192}).unwrap();
+        a.exclude(Range {address:24576,bytes:4096}).unwrap();
+        assert_eq!(a.reserve_at(Range {address:16384,bytes:4096},4096),Err(Error::Invalid));
+        let x=a.reserve(4096,4096).unwrap();
+        assert_eq!((x.ticket,x.range.address),(1,8192));
+        let y=a.reserve(8192,4096).unwrap();
+        assert_eq!(y.range.address,28672);
+        assert_eq!(a.exclude(Range {address:28672,bytes:4096}),Err(Error::Busy));
+        a.release(x.ticket).unwrap();a.release(y.ticket).unwrap();
+        assert_eq!(a.reserve(8192,4096).unwrap().range.address,28672);
+        let mut tight=AddressReservations::<1>::new(Range {address:0,bytes:16384}).unwrap();
+        assert_eq!(tight.exclude(Range {address:4096,bytes:4096}),Err(Error::Capacity));
+        assert_eq!(tight.reserve(16384,1).unwrap().range.address,0);
     }
     #[test]
     fn address_admission_rejects_overflow_without_consuming_metadata() {
