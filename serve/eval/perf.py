@@ -59,7 +59,9 @@ def execute(job, inputs):
             if not config.get("disk"):
                 raise ValueError("Specify the accepted baseline local raw disk")
             shutil.copyfile(script, job / "guest.sh")
-        prepare(job)
+        mount = job / "lifecycle/model" if config.get("lifecycle",{}).get("disk_mount") else None
+        if mount:mount.mkdir(parents=True,exist_ok=True)
+        prepare(job, disk_mount=mount)
         save(job / "perf-prepared.json", dict(payload=payload(job)))
     command = [
         "flock",
@@ -152,7 +154,7 @@ def guest(job):
                 firmware_disk=disk if modelos else None,
                 nvme=modelos,
             ) as vm:
-                base = f"http://{vm.host}:8000"
+                base = f"http://{vm.host}:{cfg.get("port",8000)}"
                 deadline = time.monotonic() + 600
                 while True:
                     try:
