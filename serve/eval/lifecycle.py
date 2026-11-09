@@ -22,7 +22,7 @@ def request(base,path,body=None,headers=None):
             raw=reply.read()
             return json.loads(raw) if raw else {}
     except urllib.error.HTTPError as error:
-        error.reason=str(error.reason)+'; endpoint='+base+path+'; response='+error.read().decode(errors='replace')
+        error.msg=str(error.reason)+'; endpoint='+base+path+'; response='+error.read().decode(errors='replace')
         raise
 
 
