@@ -76,10 +76,10 @@ Operator: "我们肯定是要有分层并且允许不同的调度 policy" (170);
 - Parity first: its window, commit, draft and prefill graphs as captured Programs, with its plan tables and policies.
 - Concurrency, the largest opening: batched admission and several proposals per slot through rows as data. Arithmetic on one run's logs gives 1.7 to 1.9 times at 4 clients before any kernel work.
 - One stream: split the prefill chunk's fixed cost. A window's fixed GPU time is about 4.8 ms, of which about 2.45 ms is reading dense weights and the rest matches roughly 2000 dispatches, so fuse launches and use semaphores.
-- The OS owns memory and the device: 31.44 GiB granted against 26 GiB free, the Image lays out RAM directly in place of a 118 s pinning copy, HTTP runs in the owner loop in place of stdout to Python.
+- The OS owns memory and the device: a pure native owner gets 31.44 GiB against 26 GiB free under Strata (the serving Image with the captured path holds 19.56 GiB, and the comparison with Strata boots the pure native owner), the Image lays out RAM directly in place of a 118 s pinning copy, HTTP runs in the owner loop in place of stdout to Python.
 - Several models share the tiers under one budget, which Strata does not attempt.
 
-**Order.** (1) Captured window, commit, draft and prefill Programs with the resident bank; compare with Strata. (2) Flash as a Model on the Step engine, old path deleted. (3) Semaphores at rendezvous, and the all-hit case with no host. (4) Rows as data, Commit, batched prefill. (5) Join strategies, shared-resource costs, the VRAM budget, policies. (6) Architecture graph and catalog; Qwen3.6-35B-A3B. The agent backbone is built alongside from step 1, Step replay first.
+**Order.** (0) Restore the 11-05 ring-0 Flash path on the Step engine, which reached 33.7 tok/s and first token 0.846 s before the merge archived it. (1) Captured window, commit, draft and prefill Programs with row count and window length as patch points, and the resident bank; compare with Strata. (2) Flash as a Model on the Step engine, old path deleted. (3) Semaphores at rendezvous, and the all-hit case with no host. (4) Rows as data, Commit, batched prefill. (5) Join strategies, shared-resource costs, the VRAM budget, policies. (6) Architecture graph and catalog; Qwen3.6-35B-A3B. The agent backbone is built alongside from step 1, Step replay first.
 
 ## 0. Performance focus (quote 41, 2026-11-01)
 
