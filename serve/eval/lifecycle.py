@@ -125,7 +125,7 @@ class Backend:
             finally:pynvml.nvmlShutdown()
         except Exception as error:errors.append(repr(error))
         return dict(pids=pids,threads=threads,thread_count=sum(threads.values()),rss_bytes=rss,vram_bytes=vram,cuda_contexts=contexts,errors=errors,
-            boundary='One parked process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity')
+            boundary='Target process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity')
 
 
 

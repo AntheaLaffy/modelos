@@ -192,6 +192,149 @@
         }
       },
       "symbol_sets_disagree": []
+    },
+    {
+      "id": "criu-restored-linux-after-first-request",
+      "system": "Stock Linux SGLang0.5.23 restored by public CRIU/CUDA",
+      "status": "diagnostic",
+      "samples": [
+        {
+          "sample": 0,
+          "pids": [
+            296,
+            303,
+            305,
+            304
+          ],
+          "threads": {
+            "296": 17,
+            "303": 11,
+            "305": 1,
+            "304": 40
+          },
+          "thread_count": 69,
+          "rss_bytes": 4375928832,
+          "vram_bytes": 9741271040,
+          "cuda_contexts": [
+            {
+              "pid": 304,
+              "used_bytes": 9741271040
+            }
+          ],
+          "errors": [],
+          "boundary": "One parked process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+        },
+        {
+          "sample": 1,
+          "pids": [
+            294,
+            303,
+            302,
+            301
+          ],
+          "threads": {
+            "294": 17,
+            "303": 1,
+            "302": 40,
+            "301": 11
+          },
+          "thread_count": 69,
+          "rss_bytes": 4375965696,
+          "vram_bytes": 9741271040,
+          "cuda_contexts": [
+            {
+              "pid": 302,
+              "used_bytes": 9741271040
+            }
+          ],
+          "errors": [],
+          "boundary": "One parked process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+        },
+        {
+          "sample": 2,
+          "pids": [
+            294,
+            303,
+            302,
+            301
+          ],
+          "threads": {
+            "294": 17,
+            "303": 1,
+            "302": 40,
+            "301": 11
+          },
+          "thread_count": 69,
+          "rss_bytes": 4375973888,
+          "vram_bytes": 9741271040,
+          "cuda_contexts": [
+            {
+              "pid": 302,
+              "used_bytes": 9741271040
+            }
+          ],
+          "errors": [],
+          "boundary": "One parked process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+        },
+        {
+          "sample": 3,
+          "pids": [
+            294,
+            303,
+            302,
+            301
+          ],
+          "threads": {
+            "294": 17,
+            "303": 1,
+            "302": 40,
+            "301": 11
+          },
+          "thread_count": 69,
+          "rss_bytes": 4375908352,
+          "vram_bytes": 9741271040,
+          "cuda_contexts": [
+            {
+              "pid": 302,
+              "used_bytes": 9741271040
+            }
+          ],
+          "errors": [],
+          "boundary": "One parked process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+        },
+        {
+          "sample": 4,
+          "pids": [
+            294,
+            303,
+            302,
+            301
+          ],
+          "threads": {
+            "294": 17,
+            "303": 1,
+            "302": 40,
+            "301": 11
+          },
+          "thread_count": 69,
+          "rss_bytes": 4375994368,
+          "vram_bytes": 9741271040,
+          "cuda_contexts": [
+            {
+              "pid": 302,
+              "used_bytes": 9741271040
+            }
+          ],
+          "errors": [],
+          "boundary": "One parked process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+        }
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/uefi-cold-criu-gpu-r1/cold-start.json"
+        }
+      ],
+      "boundary": "Five fresh guests, target process tree after actual completed first request and before untimed reference. Four processes,69threads and one NVML compute context in each sample; conservative shared RSS sum. Excludes guest kernel threads, lifecycle controller, allocators and interrupt accounting; not a full Linux-vs-ModelOS runtime attribution."
     }
   ],
   "pending": [

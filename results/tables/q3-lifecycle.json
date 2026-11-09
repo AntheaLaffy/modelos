@@ -7064,6 +7064,402 @@
         }
       ],
       "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. Flash A completes a production chat request before trigger; A process termination plus target wake/reload/fresh start to B first observed token. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation. All five requests completed and matched. Each restore reads5067345920bytes from vdb; small vda reads are reported separately. B process/context absent while parked, excluding OS/controller/A and retained checkpoint disk. Original Flash pack reused readonly, checkpoint volume logical18GiB/allocated6727700480bytes. Suite exits after measurements because PID1 observes client-done before host client termination; this does not erase completed rows. No maximum-capacity or simultaneous-serving SLO claim."
+    },
+    {
+      "id": "uefi-criu-cold-r1",
+      "system": "CRIU4.2.1 plus public CUDA plugin and SGLang0.5.23",
+      "model": "Qwen3-0.6B",
+      "metric": "cold_qemu_start_to_first_token",
+      "status": "diagnostic",
+      "samples": [
+        {
+          "qemu_to_first_ns": 65325883317,
+          "guest_resume_to_first_ns": 20095668280,
+          "qemu_initialization_ns": 45230215037,
+          "qemu_to_complete_ns": 65332109251,
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": {
+            "pids": [
+              296,
+              303,
+              305,
+              304
+            ],
+            "threads": {
+              "296": 17,
+              "303": 11,
+              "305": 1,
+              "304": 40
+            },
+            "thread_count": 69,
+            "rss_bytes": 4375928832,
+            "vram_bytes": 9741271040,
+            "cuda_contexts": [
+              {
+                "pid": 304,
+                "used_bytes": 9741271040
+              }
+            ],
+            "errors": [],
+            "boundary": "One parked process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+          },
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": [
+            {
+              "path": "/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+              "pages": 26214400,
+              "resident_before": 0,
+              "resident_after": 0,
+              "fully_evicted": true
+            },
+            {
+              "path": "/workspaces/uefi/lifecycle-checkpoint-r1.raw",
+              "pages": 4718592,
+              "resident_before": 0,
+              "resident_after": 0,
+              "fully_evicted": true
+            },
+            {
+              "path": "/workspaces/modelos/toolchain/boot/vmlinuz-6.12.113+deb13-amd64",
+              "pages": 2968,
+              "resident_before": 2968,
+              "resident_after": 0,
+              "fully_evicted": true
+            },
+            {
+              "path": "/workspaces/modelos/jobs/uefi-cold-criu-gpu-r1/cold-0/init.cpio.gz",
+              "pages": 47227,
+              "resident_before": 47227,
+              "resident_after": 0,
+              "fully_evicted": true
+            }
+          ],
+          "phases": [],
+          "sample": 0,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-criu-gpu-r1/cold-0"
+        },
+        {
+          "qemu_to_first_ns": 33563504743,
+          "guest_resume_to_first_ns": 20387270226,
+          "qemu_initialization_ns": 13176234517,
+          "qemu_to_complete_ns": 33569998560,
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": {
+            "pids": [
+              294,
+              303,
+              302,
+              301
+            ],
+            "threads": {
+              "294": 17,
+              "303": 1,
+              "302": 40,
+              "301": 11
+            },
+            "thread_count": 69,
+            "rss_bytes": 4375965696,
+            "vram_bytes": 9741271040,
+            "cuda_contexts": [
+              {
+                "pid": 302,
+                "used_bytes": 9741271040
+              }
+            ],
+            "errors": [],
+            "boundary": "One parked process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+          },
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": [
+            {
+              "path": "/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+              "pages": 26214400,
+              "resident_before": 0,
+              "resident_after": 0,
+              "fully_evicted": true
+            },
+            {
+              "path": "/workspaces/uefi/lifecycle-checkpoint-r1.raw",
+              "pages": 4718592,
+              "resident_before": 0,
+              "resident_after": 0,
+              "fully_evicted": true
+            },
+            {
+              "path": "/workspaces/modelos/toolchain/boot/vmlinuz-6.12.113+deb13-amd64",
+              "pages": 2968,
+              "resident_before": 1511,
+              "resident_after": 0,
+              "fully_evicted": true
+            },
+            {
+              "path": "/workspaces/modelos/jobs/uefi-cold-criu-gpu-r1/cold-1/init.cpio.gz",
+              "pages": 47227,
+              "resident_before": 47227,
+              "resident_after": 0,
+              "fully_evicted": true
+            }
+          ],
+          "phases": [],
+          "sample": 1,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-criu-gpu-r1/cold-1"
+        },
+        {
+          "qemu_to_first_ns": 32557726330,
+          "guest_resume_to_first_ns": 21175392497,
+          "qemu_initialization_ns": 11382333833,
+          "qemu_to_complete_ns": 32564624246,
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": {
+            "pids": [
+              294,
+              303,
+              302,
+              301
+            ],
+            "threads": {
+              "294": 17,
+              "303": 1,
+              "302": 40,
+              "301": 11
+            },
+            "thread_count": 69,
+            "rss_bytes": 4375973888,
+            "vram_bytes": 9741271040,
+            "cuda_contexts": [
+              {
+                "pid": 302,
+                "used_bytes": 9741271040
+              }
+            ],
+            "errors": [],
+            "boundary": "One parked process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+          },
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": [
+            {
+              "path": "/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+              "pages": 26214400,
+              "resident_before": 0,
+              "resident_after": 0,
+              "fully_evicted": true
+            },
+            {
+              "path": "/workspaces/uefi/lifecycle-checkpoint-r1.raw",
+              "pages": 4718592,
+              "resident_before": 0,
+              "resident_after": 0,
+              "fully_evicted": true
+            },
+            {
+              "path": "/workspaces/modelos/toolchain/boot/vmlinuz-6.12.113+deb13-amd64",
+              "pages": 2968,
+              "resident_before": 1206,
+              "resident_after": 0,
+              "fully_evicted": true
+            },
+            {
+              "path": "/workspaces/modelos/jobs/uefi-cold-criu-gpu-r1/cold-2/init.cpio.gz",
+              "pages": 47227,
+              "resident_before": 47227,
+              "resident_after": 192,
+              "fully_evicted": false
+            }
+          ],
+          "phases": [],
+          "sample": 2,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-criu-gpu-r1/cold-2"
+        },
+        {
+          "qemu_to_first_ns": 36140823677,
+          "guest_resume_to_first_ns": 18879438004,
+          "qemu_initialization_ns": 17261385673,
+          "qemu_to_complete_ns": 36149018950,
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": {
+            "pids": [
+              294,
+              303,
+              302,
+              301
+            ],
+            "threads": {
+              "294": 17,
+              "303": 1,
+              "302": 40,
+              "301": 11
+            },
+            "thread_count": 69,
+            "rss_bytes": 4375908352,
+            "vram_bytes": 9741271040,
+            "cuda_contexts": [
+              {
+                "pid": 302,
+                "used_bytes": 9741271040
+              }
+            ],
+            "errors": [],
+            "boundary": "One parked process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+          },
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": [
+            {
+              "path": "/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+              "pages": 26214400,
+              "resident_before": 0,
+              "resident_after": 0,
+              "fully_evicted": true
+            },
+            {
+              "path": "/workspaces/uefi/lifecycle-checkpoint-r1.raw",
+              "pages": 4718592,
+              "resident_before": 0,
+              "resident_after": 0,
+              "fully_evicted": true
+            },
+            {
+              "path": "/workspaces/modelos/toolchain/boot/vmlinuz-6.12.113+deb13-amd64",
+              "pages": 2968,
+              "resident_before": 772,
+              "resident_after": 0,
+              "fully_evicted": true
+            },
+            {
+              "path": "/workspaces/modelos/jobs/uefi-cold-criu-gpu-r1/cold-3/init.cpio.gz",
+              "pages": 47227,
+              "resident_before": 47227,
+              "resident_after": 128,
+              "fully_evicted": false
+            }
+          ],
+          "phases": [],
+          "sample": 3,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-criu-gpu-r1/cold-3"
+        },
+        {
+          "qemu_to_first_ns": 34758857118,
+          "guest_resume_to_first_ns": 18728673635,
+          "qemu_initialization_ns": 16030183483,
+          "qemu_to_complete_ns": 34765451120,
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": {
+            "pids": [
+              294,
+              303,
+              302,
+              301
+            ],
+            "threads": {
+              "294": 17,
+              "303": 1,
+              "302": 40,
+              "301": 11
+            },
+            "thread_count": 69,
+            "rss_bytes": 4375994368,
+            "vram_bytes": 9741271040,
+            "cuda_contexts": [
+              {
+                "pid": 302,
+                "used_bytes": 9741271040
+              }
+            ],
+            "errors": [],
+            "boundary": "One parked process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+          },
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": [
+            {
+              "path": "/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+              "pages": 26214400,
+              "resident_before": 0,
+              "resident_after": 0,
+              "fully_evicted": true
+            },
+            {
+              "path": "/workspaces/uefi/lifecycle-checkpoint-r1.raw",
+              "pages": 4718592,
+              "resident_before": 0,
+              "resident_after": 0,
+              "fully_evicted": true
+            },
+            {
+              "path": "/workspaces/modelos/toolchain/boot/vmlinuz-6.12.113+deb13-amd64",
+              "pages": 2968,
+              "resident_before": 1637,
+              "resident_after": 0,
+              "fully_evicted": true
+            },
+            {
+              "path": "/workspaces/modelos/jobs/uefi-cold-criu-gpu-r1/cold-4/init.cpio.gz",
+              "pages": 47227,
+              "resident_before": 47227,
+              "resident_after": 0,
+              "fully_evicted": true
+            }
+          ],
+          "phases": [],
+          "sample": 4,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-criu-gpu-r1/cold-4"
+        }
+      ],
+      "required_samples": 5,
+      "median_ms": 34758.857118,
+      "guest_resume_subtracted_median_ms": 20095.66828,
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/uefi-cold-criu-gpu-r1/cold-start.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/uefi-cold-criu-gpu-r1/done.json"
+        }
+      ],
+      "boundary": "Five fresh shared-launcher guests; all128/1 requests complete and match. Checkpoint/kernel and disk pages evicted; generated initrd retains192 pages in sample2 and128 in sample3. Attempted-cold diagnostic, not fully evicted final comparison. No sample removed or rerun. Post-request process accounting is outside token timing. Subsequent native suite request times out; stock CUDA health passes."
     }
   ],
   "plan_complete": false,
@@ -7173,6 +7569,12 @@
         "/workspaces/modelos/jobs/uefi-criu-storage-cpu-r1/done.json"
       ],
       "boundary": "Post-push host tests and actual CPU suite; completed CRIU requests are separately retained despite teardown race"
+    },
+    {
+      "commit": "57459753",
+      "unit_pass": true,
+      "raw_data": "/workspaces/uefi/unit-producer-metadata-r1/result.json",
+      "boundary": "Post-push host unit suite; no offline producer GPU capture"
     }
   ],
   "measurement_notes": [
@@ -7214,6 +7616,13 @@
       "activation_samples": [],
       "raw_data": "/workspaces/modelos/jobs/uefi-lifecycle-criu-disk-gpu-r2/lifecycle/target/restore-0/restore.log",
       "boundary": "Actual public CRIU process-tree restore attempted; no model request completed and no latency exists. Historical log/checkpoint left unchanged; next attempt uses public path inherit-fd."
+    },
+    {
+      "job": "/workspaces/modelos/jobs/uefi-cold-current-cpu-r1",
+      "stage": "CPU management B64 generate",
+      "error": "HTTP failure after280 completed loadgen requests; boot log MODEL_REQUEST_ERROR stage=text status=-7",
+      "build_number": 92,
+      "boundary": "Actual CPU functional request failure, not numerical/stream differences. Core encoder wire-capacity fix354ca28d landed after this build. ModelOS cold job was not submitted by the prior shell chain."
     }
   ],
   "retired_inputs": [
