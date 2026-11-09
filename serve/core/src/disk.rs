@@ -29,7 +29,7 @@ mod role {
             bytes: u32,
         ) -> i32;
         fn mos_strata_object_read_poll(disk: *mut c_void, used: *mut Used) -> i32;
-        fn mos_strata_disk_read_limit(disk: *mut c_void) -> u32;
+        fn mos_strata_object_read_limit(disk: *mut c_void, source: u64, destination: u64, bytes: u32) -> u32;
     }
     /// The fixed-memory, IRQ-free virtio-blk backend in strata-storage.c.
     pub struct RoleBlockQueue {
@@ -37,7 +37,6 @@ mod role {
         next: u64,
         first: u64,
         inflight: u32,
-        limit: u32,
     }
     impl RoleBlockQueue {
         /// # Safety
@@ -54,14 +53,12 @@ mod role {
                 next: 1,
                 first: 1,
                 inflight: 0,
-                limit: mos_strata_disk_read_limit(disk),
             })
         }
     }
     impl BlockQueue for RoleBlockQueue {
         fn max_bytes(&self, source: u64, destination: u64, bytes: u32) -> u32 {
-            if (source | destination | bytes as u64) & 511 == 0 { self.limit }
-            else { self.limit.saturating_sub(511).min(65024) }
+            unsafe { mos_strata_object_read_limit(self.disk, source, destination, bytes) }
         }
         fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
             let next = self.next.checked_add(1).ok_or(Error::Capacity)?;

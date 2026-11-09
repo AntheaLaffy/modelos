@@ -67,6 +67,10 @@ pub extern "C" fn mos_strata_disk_read_limit(_: *mut c_void) -> u32 {
     512
 }
 #[no_mangle]
+pub extern "C" fn mos_strata_object_read_limit(_: *mut c_void, _: u64, _: u64, _: u32) -> u32 {
+    512
+}
+#[no_mangle]
 /// # Safety
 /// Only the serialized test owner may access the mock completion state.
 pub unsafe extern "C" fn mos_strata_object_read_post(

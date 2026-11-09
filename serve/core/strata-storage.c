@@ -102,8 +102,20 @@ u32 mos_strata_disk_read_limit(struct mos_strata_disk *d)
 {
  return d==&role_disk&&d->open?d->read_limit:0;
 }
-/* Single queue owner and one accepted model-object transfer. Each used-ring
- * entry fences one disjoint request; all entries fence the logical transfer. */
+/* The transport owns its alignment geometry. NVMe's per-request bounce
+ * accepts byte ranges up to MDTS; virtio shares its negotiated descriptors
+ * and its private byte-read staging capacity. */
+u32 mos_strata_object_read_limit(struct mos_strata_disk *d,u64 source,u64 destination,u32 bytes)
+{
+ if(d!=&role_disk||!d->open)return 0;
+ if(d->nvme||!((source|destination|bytes)&511))return d->read_limit;
+ u32 capacity=d->read_limit;
+ if(capacity>sizeof(role_object_bounce))capacity=sizeof(role_object_bounce);
+ u32 payload=capacity-(source&511);
+ return payload>=512?payload&~511U:payload;
+}
+/* A single owner fills/polls each hardware queue. Virtio fences a batch of
+ * descriptor chains; NVMe retires independent model-object read cookies. */
 int mos_strata_disk_post(struct mos_strata_disk *d,u64 cookie,u64 sector,void *destination,size_t bytes)
 {
  if(d!=&role_disk||!d->open||!cookie||!bytes||bytes>d->read_limit||(bytes&511)||!destination||
@@ -162,7 +174,7 @@ int mos_strata_object_read_post(struct mos_strata_disk *d,u64 cookie,u64 source,
  if(d->busy)return -16;
  u32 shift=source&511;bool copy=shift||(bytes&511)||(destination&511);
  u32 dma_bytes=copy?(shift+bytes+511)&~511U:bytes;
- if(copy&&(bytes>65024||dma_bytes>sizeof(role_object_bounce)))return -22;
+ if(copy&&dma_bytes>sizeof(role_object_bounce))return -22;
  int ret=mos_strata_disk_post(d,cookie,source>>9,copy?role_object_bounce:role_va(destination),dma_bytes);
  if(ret)return ret;
  d->object_copy=copy;d->object_destination=destination;d->object_bytes=bytes;d->object_shift=shift;
