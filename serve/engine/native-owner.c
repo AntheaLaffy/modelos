@@ -159,7 +159,7 @@ struct source_compute_cache {
     unsigned count,prefix_words,prefix_ops,prefix_release;
     unsigned words,frames,ops,release,chain_frame;
     u64 copy_bytes,acquires;
-    bool valid,chainable,chain_system,profiled;
+    bool valid,chainable,chain_system,profiled,local_bound;
 };
 /* All mutable model state is caller-owned. The device channel is still one
  * serialized lease; the emit callback carries this same Instance explicitly. */
@@ -194,7 +194,7 @@ struct source_instance {
     struct source_program program[SOURCE_PROGRAM_ROLES+1];
     struct mos_native_forward forward;
     unsigned frames_used,words,ops,quantum,count,chain_frame;
-    bool chainable,chain_system,round_cpu_write;
+    bool chainable,chain_system,round_cpu_write,local_bound;
     bool frame_constants_ready,frame_upload_pending;
     struct source_compute_cache compiled;
     u32 release;
@@ -431,7 +431,7 @@ static void source_profile_control(struct source_instance *model,u32 op) {
 static int source_reset_stream(struct source_instance *model) {
     if(model->pending)return -EBUSY;
     model->frames_used=model->words=model->ops=model->release=0;
-    model->chainable=model->round_cpu_write=model->frame_upload_pending=false;return 0;
+    model->chainable=model->round_cpu_write=model->frame_upload_pending=model->local_bound=false;return 0;
 }
 /* Entry resources/programs/nonzero constant banks are immutable per loaded
  * Instance. Cache only kernel geometry, not arguments or a Step graph.
@@ -462,8 +462,10 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
     }
     u32 *push=source_commands(model);unsigned cursor=model->words;
     if(model->ops>=source_stream_frames(model) || cursor+30>source_stream_commands(model)/4)return -ENOSPC;
+    bool bind_local=op->kind==0 && op->role<ARRAY_SIZE(source_roles) &&
+        model->program[op->role].entry.local_bytes && !model->local_bound;
     bool chain=op->kind==0 && model->chainable && model->frames_used &&
-        op->role<ARRAY_SIZE(source_roles) && !model->program[op->role].entry.local_bytes;
+        op->role<ARRAY_SIZE(source_roles) && !bind_local;
     if(model->ops && !chain) {
         int rc=mos_native_acquire_pushbuffer(source_signal_va(model),model->release,push+cursor);
         if(rc)return rc;cursor+=6;
@@ -494,14 +496,19 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
         if(l.local_bytes) {
             if(!model->local.allocated || !model->local.mapped)return -EINVAL;
             rc=mos_native_qmd_with_local(&l,&model->local_storage,qmd,bank,2048);if(rc)return rc;
-            /* Bind the same pinned arena after earlier dependencies complete. */
-            push[cursor++]=0x20012000;push[cursor++]=0xcec0;
-            rc=mos_native_local_pushbuffer(&model->local_storage,push+cursor);if(rc)return rc;cursor+=7;
+            /* The one arena stays pinned through this Step's final release.
+             * Rebind only on its first use, after the preceding root wait.
+             * Later dependent QMDs keep that same per-channel binding. */
+            if(bind_local) {
+                push[cursor++]=0x20012000;push[cursor++]=0xcec0;
+                rc=mos_native_local_pushbuffer(&model->local_storage,push+cursor);if(rc)return rc;cursor+=7;
+                model->local_bound=true;
+            }
         } else {rc=source_qmd(program,&l,qmd,bank);if(rc)return rc;}
         if(chain) {
             /* Completion schedules the adjacent consumer directly. The last
              * QMD still publishes the SYS release before any copy/CPU user.
-             * Local-arena rebinds and every copy retain explicit root waits. */
+             * First local-arena binds and copies retain explicit root waits. */
             rc=mos_native_chain_qmd(source_frame_qmd(model,model->chain_frame),
                 qmd_va,qmd,model->chain_system);
             if(rc)return rc;
@@ -514,7 +521,7 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
          * retain their original system ordering. */
         model->chain_system=op->role==MOS_NATIVE_ARGMAX_ROLE ||
             (op->role==MOS_NATIVE_KV_ROLE && model->kv.allocated && !model->kv.tier);
-        model->chain_frame=frame;model->chainable=!l.local_bytes;model->frames_used++;
+        model->chain_frame=frame;model->chainable=true;model->frames_used++;
     } else return -EINVAL;
     model->words=cursor;model->ops++;model->release=release;return 0;
 }
@@ -697,7 +704,7 @@ static bool source_compute_cache_reuse(struct source_instance *model,const struc
        memcmp(&c->forward,f,sizeof(*f)) || memcmp(c->last,model->last,model->count*sizeof(u32)))return false;
     memcpy(source_commands(model)+model->words,c->push,c->words*sizeof(u32));
     model->words+=c->words;model->frames_used=c->frames;model->ops=c->ops;model->release=c->release;
-    model->chain_frame=c->chain_frame;model->chainable=c->chainable;model->chain_system=c->chain_system;
+    model->chain_frame=c->chain_frame;model->chainable=c->chainable;model->chain_system=c->chain_system;model->local_bound=c->local_bound;
     if(model->profile_step) {
         model->times[MOS_PROFILE_KERNELS]+=c->frames;model->times[MOS_PROFILE_DMA_BYTES]+=c->copy_bytes;model->times[MOS_PROFILE_ACQUIRES]+=c->acquires;
     }
@@ -718,7 +725,7 @@ static void source_compute_cache_save(struct source_instance *model,const struct
     c->words=model->words-prefix_words;
     memcpy(c->push,source_commands(model)+prefix_words,c->words*sizeof(u32));
     c->frames=model->frames_used;c->ops=model->ops;c->release=model->release;
-    c->chain_frame=model->chain_frame;c->chainable=model->chainable;c->chain_system=model->chain_system;
+    c->chain_frame=model->chain_frame;c->chainable=model->chainable;c->chain_system=model->chain_system;c->local_bound=model->local_bound;
     c->valid=true;
 }
 /* Image backing is released after upload; retain its coordinate system in

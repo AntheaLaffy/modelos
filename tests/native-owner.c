@@ -509,12 +509,21 @@ static void adjacent_compute_dependencies(void) {
     assert(source_emit(model,&kernel)==0 && model->words==57 && chained==2);
     assert(second[9]&1); /* The kernel before a copy keeps its actual release. */
     model->program[0].entry.local_bytes=32;model->local.allocated=model->local.mapped=true;
-    assert(source_emit(model,&kernel)==0 && model->words==86 && !model->chainable);
+    assert(source_emit(model,&kernel)==0 && model->words==86 && model->chainable && model->local_bound);
     model->program[0].entry.local_bytes=0;
-    assert(source_emit(model,&kernel)==0 && model->words==106 && chained==2);
-    assert(source_emit(model,&kernel)==0 && model->words==106 && chained==3);
-    assert(source_reset_stream(model)==0 && !model->chainable);
-    assert(source_emit(model,&kernel)==0 && model->words==14 && chained==3);
+    assert(source_emit(model,&kernel)==0 && model->words==86 && chained==3);
+    assert(source_emit(model,&kernel)==0 && model->words==86 && chained==4);
+    model->program[0].entry.local_bytes=32;
+    assert(source_emit(model,&kernel)==0 && model->words==86 && chained==5);
+    assert(source_reset_stream(model)==0 && !model->chainable && !model->local_bound);
+    /* Each new Step publishes its own first bind, including after another
+     * Instance could have used the shared channel. The second local launch
+     * adds no rebind/root words and still has a real completion dependency. */
+    assert(source_emit(model,&kernel)==0 && model->words==23 && model->local_bound);
+    assert(source_emit(model,&kernel)==0 && model->words==23 && chained==6);
+    model->program[0].entry.local_bytes=0;
+    assert(source_reset_stream(model)==0 && !model->local_bound);
+    assert(source_emit(model,&kernel)==0 && model->words==14 && chained==6);
     /* GPU split metadata uses a device barrier; RAM-resident private KV
      * still requires a system barrier. Argmax retains system visibility. */
     for(unsigned i=0;i<2;i++) {
@@ -566,6 +575,7 @@ static void prepared_compute_reuse(void) {
     model->count=1;model->last[0]=0;model->forward.rows=model->forward.outputs=1;
     struct mos_native_forward f=model->forward;
     model->program[0].ready=true;model->program[0].entry.constant0_bytes=1024;
+    model->program[0].entry.local_bytes=32;model->local.allocated=model->local.mapped=true;
     struct mos_native_model_op kernel={.kind=0,.role=0};
     struct mos_native_model_op input={.kind=1,.source=model->metadata.va,
         .destination=model->scratch.va,.copy_bytes=8};
@@ -573,14 +583,14 @@ static void prepared_compute_reuse(void) {
     assert(source_reset_stream(model)==0 && source_emit(model,&input)==0);
     unsigned pw=model->words,po=model->ops,pr=model->release;
     assert(source_emit(model,&kernel)==0 && source_emit(model,&kernel)==0);
-    source_compute_cache_save(model,&f,pw,po,pr,0,0);assert(model->compiled.valid);
+    source_compute_cache_save(model,&f,pw,po,pr,0,0);assert(model->compiled.valid && model->compiled.local_bound);
     unsigned end_words=model->words,end_release=model->release;
     u32 cpu_qmd[96];memcpy(cpu_qmd,source_frame_qmd(model,0),sizeof(cpu_qmd));
     memset(role_va(model->frames.physical),0xa5,model->frames.bytes);
-    assert(source_reset_stream(model)==0);input.copy_bytes=16;assert(source_emit(model,&input)==0);
+    assert(source_reset_stream(model)==0 && !model->local_bound);input.copy_bytes=16;assert(source_emit(model,&input)==0);
     source_commands(model)[8]=16; /* Current prefix length, not the retained prefix. */
     *(u32 *)role_va(model->metadata.physical)=77;
-    assert(source_compute_cache_reuse(model,&f));
+    assert(source_compute_cache_reuse(model,&f) && model->local_bound);
     assert(source_commands(model)[8]==16 && *(u32 *)role_va(model->metadata.physical)==77);
     assert(model->words==end_words && model->release==end_release && model->frames_used==2);
     assert(!memcmp(cpu_qmd,source_frame_qmd(model,0),sizeof(cpu_qmd)));
