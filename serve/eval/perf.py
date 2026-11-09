@@ -28,7 +28,8 @@ def served_model(base, cfg):
         if not isinstance(data.get("internal_states"), list):
             raise ValueError("Malformed ModelOS readiness response")
         return model
-    with opener.open(base + "/v1/models", timeout=2) as reply:
+    query=urllib.request.Request(base + "/v1/models", headers=cfg.get("headers", {}))
+    with opener.open(query, timeout=2) as reply:
         model = json.load(reply)["data"][0]["id"]
     if not isinstance(model, str) or not model:
         raise ValueError("Missing baseline model identity")

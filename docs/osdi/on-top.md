@@ -126,3 +126,14 @@ The Strata fresh-prompt case disables its public prompt cache, measures
 distinct requests before their untimed original-worker references, and
 reports observed native reuse rather than treating a repeated cached prompt
 as fresh prefill. Baseline jobs run independently of ModelOS suites.
+
+The fresh-prompt Strata128/128 C1 case is complete: five outputs per second
+observations81.062,169.105,268.090,279.339,287.151; median268.090tok/s.
+First-token times449.309,192.152,191.566,178.504,181.064ms have
+median191.566ms. Public prompt cache is disabled and the native observer
+reports zero reused input tokens in all five requests. Every request finishes
+128 outputs and matches its subsequent original-worker reference; every
+expert-file-read increment is zero. The slower first sample stays in Q4;
+no rerun or sample removal is used. GPU work is this baseline alone, with
+no ModelOS functional suites appended. Source:
+`/workspaces/modelos/jobs/uefi-strata-fresh-prompts-gpu-r1/strata-baseline/http-matrix.json`.
