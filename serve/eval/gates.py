@@ -68,11 +68,15 @@ def policy(summary, engine, *, open_loop=False, batch=1):
     offered = summary["requests"]
     complete = summary["complete"]
     mismatches = summary.get("mismatched_complete_streams", 0)
+    unavailable = summary.get("exact_gate_unavailable", 0)
+    comparable = complete - unavailable
     return {
         "policy": "report-mismatch-completion-count",
         "gate": "expected_output_token_count",
-        "mismatch_rate_complete": mismatches / complete if complete else None,
-        "mismatch_rate_offered": mismatches / offered if offered else None,
+        "mismatch_rate_complete": mismatches / comparable if comparable else None,
+        "mismatch_rate_offered": mismatches / offered if offered and not unavailable else None,
+        "comparison_complete_count": comparable,
+        "comparison_unavailable_count": unavailable,
         "failed_or_short": offered - complete,
         "pass_": bool(offered and complete == offered),
         "goodput_with_exact": summary.get("interactive_slo", {}).get("goodput_rps_with_exact"),

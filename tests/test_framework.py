@@ -3068,9 +3068,40 @@ except BlockingIOError:sys.exit(7)
             gates.require_owner_trace(dict(good,complete=0))
         for key,value in [("exact_streams",0),("dispatch_qualified",False),("per_token_sse_qualified",False)]:
             self.assertTrue(gates.require_owner_trace(dict(good,**{key:value}))["pass_"])
+        unknown = gates.require_owner_trace(dict(good, exact_gate_unavailable=2))
+        self.assertTrue(unknown["pass_"])
+        self.assertIsNone(unknown["mismatch_rate_complete"])
+        self.assertIsNone(unknown["mismatch_rate_offered"])
+        self.assertEqual(unknown["comparison_unavailable_count"],2)
         comparison = object.__new__(gates.Oracle).check([1,2],"a",[1,9],"b")
         self.assertEqual(comparison["token_mismatch_rate"],0.5)
         self.assertTrue(comparison["text_mismatch"])
+
+    def test_replay_runs_once_with_unavailable_references_and_reports_cadence(self):
+        from types import SimpleNamespace
+        from serve.eval import replay
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);source=root/"trace.jsonl"
+            cases=[dict(case_id=str(i),model_id="model",text="x",input_tokens=1,output_tokens=1,shape="1/1",arrival_ns=i,references={}) for i in range(2)]
+            source.write_text("".join(json.dumps(row)+"\n" for row in cases))
+            calls=[];flushes=[]
+            def run(command,**kwargs):
+                config=json.loads(Path(command[1]).read_text());calls.append(config)
+                observed=[json.loads(line) for line in Path(config["replay"]).read_text().splitlines()]
+                self.assertEqual([row["arrival_ns"] for row in observed],[0,1])
+                self.assertTrue(all(row["references"]=={} for row in observed))
+                Path(config["output"]).write_text(json.dumps(dict(requests=2,complete=2,mismatched_complete_streams=0,exact_gate_unavailable=2,dispatch_qualified=False,per_token_sse_qualified=False)))
+            tokenizer=SimpleNamespace(Tokenizer=SimpleNamespace(from_file=lambda _:SimpleNamespace(encode=lambda *a,**k:SimpleNamespace(ids=[1]))))
+            harness=SimpleNamespace(_flush_cache_with_retry=lambda *args:flushes.append(args))
+            config=dict(engine="modelos",replay=str(source),tokenizer_file="unused")
+            activation=dict(base="http://example",served_model="model",launcher="launcher",qemu_pids=[])
+            with patch.dict(sys.modules,{"tokenizers":tokenizer}),patch.object(replay.subprocess,"run",side_effect=run):
+                outcome=replay.run(root,config,activation,harness=harness)
+            self.assertTrue(outcome["pass_"])
+            self.assertEqual(len(calls),1)
+            self.assertEqual(len(flushes),1)
+            self.assertIsNone(outcome["replays"][0]["gate_policy"]["mismatch_rate_complete"])
+            self.assertFalse(outcome["replays"][0]["per_token_sse_qualified"])
 
     def test_untimed_original_worker_requires_final_complete_output(self):
         replies = []
