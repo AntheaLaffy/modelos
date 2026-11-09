@@ -1806,3 +1806,5 @@ all raw measurements, including earlier failed attempts.
 - Output split candidate aggregate: median614.483655->663.643597ms (8.000203357728042%), TPOTP503.8453634251968505->4.166919724409449ms, TTFTP99136.266044->136.241242ms; full ranges overlap,635/81280complete. Mismatch0.6425196850393701report-only. Candidate dropped. Raw /workspaces/perfaudit/output-split-r2-summary.json.
 
 - Native192SLO R1: wrong GPU capability suite, owner.py subprocess1, no SLO requests/result. Corrected dispatch plus C/Rust/Python ABI/fullforward/routing focused host checks all0; single192sample retryR2 pending. Raw /workspaces/modelos/jobs/perfaudit-native-slo192-20261109-r1 and /workspaces/perfaudit/native-slo192-host-r2-end.json.
+
+- Native192SLO R2: build1/GPU-1/host0,0SLORequests. Cache discovery parsed TOML model catalog as JSON before admission. Focused ABI/fullforward/routing pass; fix catalog stat tracking, same single sample remains pending. Raw /workspaces/perfaudit/native-slo192-r2-end.json.

@@ -68,7 +68,9 @@ def state(repo, inputs, catalog=None, linux_source=None):
 
     files[str(inputs)] = metadata(inputs)
     references(json.loads(inputs.read_text()), inputs.parent, True)
-    if catalog:add(Path(catalog).resolve(), manifest=True)
+    # Catalog is TOML registration/demand data, not a JSON payload manifest.
+    # Its own metadata changes the build identity; it names no loaded payloads.
+    if catalog:add(Path(catalog).resolve())
     linux = dict(path=str(Path(linux_source).resolve()), identity=None, changed=[]) if linux_source else None
     if linux_source and (Path(linux_source)/".git").exists():
         root = Path(linux_source)
