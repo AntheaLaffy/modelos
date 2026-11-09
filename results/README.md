@@ -1444,3 +1444,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261109-prefill-span-partial-link-retry`: unit105pass; partial link treatsmos_strata_dispatch_createas filename(missing-u), CPU/GPU not started. [Raw](/workspaces/perfaudit/prefill-span-current-build.log). Core fixfa379b2c retained; same-build retry follows.
 
 - `perfaudit-20261109-prefill-span-build-cpu`: unit105/build82/CPU pass for serving prompt spans and prefill publications. [Raw](/workspaces/perfaudit/prefill-span-linked-end.json). Image max_t8; no512-row/MTP GPU or performance result.
+
+- `perfaudit-20261109-mtp-source-page-recovery`: retained raw index recovers22checkpoints/12MTPboundaries/6windowboundaries,0missing pages; peakRSS299159552B within4294967296B admission. [Raw](/workspaces/perfaudit/mtp-capture-state/index-r2-end.json). Publication recovery running; no GPU arithmetic/512rows/throughput result.
