@@ -56,7 +56,7 @@ struct joint_owner {
  mos_mem_u64 priorities[ARRAY_SIZE(strata_image_initial)];
  struct mos_policy_observation observations[ARRAY_SIZE(strata_image_initial)];
  u32 policy_windows,policy_moves;
- u64 arena_used,qb,channel_lease,window_lease,context_epoch;
+ u64 arena_used,qb,command_bytes,channel_lease,window_lease,context_epoch;
  bool context_bound,context_current;
  u32 step_phase,step_position,completed_layers,steps_done,last_output;
  const int *step_tokens;u32 step_rows,step_publications,step_fences;
@@ -427,14 +427,14 @@ static int joint_device_initialize(struct joint_owner *o) {
  /* Keep the already fetched CE pushbuffer away from the later CPU-written
   * model/context commands. A completed CE release does not invalidate GPU
   * command/L2 fetch state for an overlapping RAM address. No extra object. */
- u32 *commands=(void *)((u8 *)o->frame.cpu+o->qb+49152);u32 words=0,value=0;u64 signal=o->frame.va+o->frame.bytes-4096;
+ u32 *commands=(void *)((u8 *)o->frame.cpu+o->qb+o->command_bytes);u32 words=0,value=0;u64 signal=o->frame.va+o->frame.bytes-4096;
  struct joint_object *objects[]={&joint_device.local,&joint_device.valid};
  for(unsigned k=0;k<2;k++)for(u64 at=0;at<objects[k]->bytes;) {
   u32 n=min_t(u64,zero.bytes,objects[k]->bytes-at);if(words+17>16384/4)return -ENOSPC;
   struct mos_native_dma copy={zero.va,objects[k]->va+at,signal,n,++value};
   rc=mos_native_dma_pushbuffer(&copy,commands+words);if(rc)return rc;words+=17;at+=n;
  }
- u64 ticket;rc=mos_native_post(&o->channel,o->frame.va+o->qb+49152,words,(u32 *)((u8 *)o->frame.cpu+o->frame.bytes-4096),value,&ticket);if(rc)return rc;
+ u64 ticket;rc=mos_native_post(&o->channel,o->frame.va+o->qb+o->command_bytes,words,(u32 *)((u8 *)o->frame.cpu+o->frame.bytes-4096),value,&ticket);if(rc)return rc;
  rc=joint_native_wait(o,ticket,10000000000ULL);if(rc)return rc;
  rc=joint_object_retire(&zero);if(rc)return rc;joint_device.ready=true;
  pr_info("ROLE_STRATA_JOINT_DEVICE local_bytes=%llu valid_bytes=%llu texture_bytes=%llu zero_copy_ops=%u fenced=1 device_owned=1\n",
@@ -508,7 +508,7 @@ static int joint_frame_prepare(struct joint_owner *o) {
  u32 count=window?ARRAY_SIZE(strata_graph_prefill_counters):ARRAY_SIZE(strata_graph_decode_counters);
  u64 signal=o->frame.va+o->frame.bytes-4096;u8 *cpu=o->frame.cpu,*release=cpu+o->frame.bytes-4096;
  struct mos_strata_frame_target target={.qmds=cpu,.commands=cpu+o->qb+4096,.releases=release+64,.qmd_va=o->frame.va,.command_va=o->frame.va+o->qb+4096,.release_va=signal+64,
-  .qmd_bytes=o->qb,.command_bytes=49152-4096,.release_bytes=256,.channel=&o->channel,.submissions=o->submissions,.capacity=ARRAY_SIZE(o->submissions)};
+  .qmd_bytes=o->qb,.command_bytes=o->command_bytes-4096,.release_bytes=256,.channel=&o->channel,.submissions=o->submissions,.capacity=ARRAY_SIZE(o->submissions)};
  struct mos_strata_counter_binding counters[MOS_STRATA_GRAPH_COUNTERS_MAX];
  for(u32 n=0;n<count;n++) {
   counters[n]=input[n];counters[n].target=signal+1024+n*16;
@@ -545,7 +545,7 @@ static int joint_step_start(struct joint_owner *o,const int *tokens,u32 rows,u32
  int words=joint_context_prefix(o,(void *)((u8 *)o->frame.cpu+o->qb),4096/sizeof(u32));
  if(words<0)return words;
  rc=mos_program_prepend(o->submissions,o->frame.va+o->qb,(u8 *)o->frame.cpu+o->qb,
-  49152,(u8 *)o->frame.cpu+o->qb,words);if(rc)return rc;
+  o->command_bytes,(u8 *)o->frame.cpu+o->qb,words);if(rc)return rc;
  o->step_position=position;
  for(u32 n=0;n<rows;n++)o->instance.binding.io.output[n]=-1;
  o->step_phase=3;return 0;
@@ -602,7 +602,17 @@ static int joint_bind_poll(struct joint_owner *o) {
  }
  const struct mos_source_object *ple=mos_source_object_find(offload_source,mos_offload_ple_source_key);if(!ple){rc=-ENODATA;goto failed;}
  const struct mos_strata_frame_source *source=&strata_graph_decode_source;
- o->qb=ALIGN((u64)max_t(u32,source->qmd_count,strata_graph_prefill_source.qmd_count)*512,4096);JOINT_CHECK(joint_object_new(&o->frame,0,o->qb+65536+4096,4096));
+ o->qb=ALIGN((u64)max_t(u32,source->qmd_count,strata_graph_prefill_source.qmd_count)*512,4096);
+ /* Each publication receives aligned command storage and its native tail.
+  * Work and the binding prefix share this region; CE initialization has a
+  * separate region so fetched copy commands are never overwritten. */
+ const struct mos_strata_frame_source *sources[]={source,&strata_graph_prefill_source};
+ for(u32 n=0;n<ARRAY_SIZE(sources);n++) {
+  u64 bytes=4096; /* Context prefix occupies its own aligned page. */
+  for(u32 k=0;k<sources[n]->count;k++)bytes+=ALIGN((u64)sources[n]->publications[k].bytes,8);
+  o->command_bytes=max_t(u64,o->command_bytes,ALIGN(bytes,4096));
+ }
+ JOINT_CHECK(joint_object_new(&o->frame,0,o->qb+o->command_bytes+16384+4096,4096));
   o->load_phase=4;return 0;
  }
  case 4:
