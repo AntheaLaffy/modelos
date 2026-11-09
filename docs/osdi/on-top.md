@@ -615,3 +615,14 @@ The common launcher's existing QEMU initialization record now also samples
 process CPU time, RSS, minor/major faults and block I/O before and after its
 capabilities wait. Counter failures are reported as observations, never guest
 readiness conditions. No host/VFIO or baseline server flags are changed.
+
+Retry r7 stopped before GPU submission because the lane's retained build
+inputs still named the old Graph package after11dca497 introduced the
+canonical Program family. The failed log remains
+`/workspaces/uefi/cold-native-build-r7.log`; no timing was obtained.
+Cold and8B build inputs now take the shared Flash source, Program, data and
+Graph paths from the same canonical `serve/image/inputs.json`, retaining
+their native model/catalog/bootstrap selection. The prepared cold input is
+`/workspaces/uefi/cold-native-inputs-r4.json`; its producer/path receipt is
+`/workspaces/uefi/cold-input-sync-r1.json`. The pending five-guest case still
+measures the Program-clear change and records QEMU startup counters.

@@ -15278,6 +15278,20 @@
       "source": "/workspaces/uefi/cold-native-build-r6.log",
       "error": "Shared tree changed during build: engine.c fallthrough macro collision; offload/model.c references missing strata_graph_templates in generated header.",
       "boundary": "Owner and ELF loader focused tests passed. Build failed before GPU submission; no guest or timing observation. Program-clear performance effect remains unmeasured."
+    },
+    {
+      "id": "uefi-cold-native-nvme-r7-build",
+      "system": "ModelOS",
+      "model": "Qwen3-0.6B",
+      "metric": "cold_qemu_start_to_first_token",
+      "status": "failed-build",
+      "samples": [],
+      "completed_samples": 0,
+      "requested_samples": 5,
+      "source": "/workspaces/uefi/cold-native-build-r7.log",
+      "error": "Unsupported Program template identity: lane inputs still named the old Graph package after11dca497 introduced the canonical Program family.",
+      "boundary": "Preparation stopped before build compilation or GPU submission. No timing observation. Shared source/Program/data/template paths now follow canonical serve/image/inputs.json; native boot and model configuration unchanged.",
+      "next_inputs": "/workspaces/uefi/cold-native-inputs-r4.json"
     }
   ],
   "plan_complete": false,
