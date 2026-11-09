@@ -21,7 +21,7 @@ extern int mos_strata_model_bind_poll(void *) __attribute__((weak));
 extern int mos_strata_model_reset_post(void *) __attribute__((weak));
 extern int mos_strata_model_reset_poll(void *) __attribute__((weak));
 extern u32 mos_strata_model_capacity(void *) __attribute__((weak));
-extern int mos_strata_model_post(void *,const int *,u32,u32,struct mos_speculation *) __attribute__((weak));
+extern int mos_strata_model_post(void *,u32,const int *,u32,u32,struct mos_speculation *) __attribute__((weak));
 extern int mos_strata_model_poll(void *,const int **,u32 *) __attribute__((weak));
 extern int mos_strata_model_close(void *) __attribute__((weak));
 extern int mos_strata_model_close_poll(void *) __attribute__((weak));
@@ -39,7 +39,7 @@ struct engine_instance {
     struct mos_object_id owner;
     struct source_instance model;
     u64 image_key;struct mos_model_description description;void *flash,*flash_image;
-    u32 load_phase,flash_phase,flash_position,flash_prompt_count,flash_quantum,flash_step_rows;int load_error;
+    u32 load_phase,flash_phase,flash_position,flash_prompt_count,flash_quantum,flash_step_rows,flash_step_kind;int load_error;
     u64 flash_placement;u32 flash_placement_mode,flash_placement_phase;
     struct mos_object_id flash_prompt_owner;u32 *flash_prompt;
     struct mos_work flash_work,flash_request;
@@ -128,7 +128,7 @@ static int flash_submit(struct engine_instance *c,u32 phase,u32 count,const stru
  if(c->flash_phase)return -EBUSY;
  if(w->position!=c->flash_position||w->position>=c->description.context||
   (!phase&&w->position>=c->flash_prompt_count)||(phase&&w->position<c->flash_prompt_count))return -EINVAL;
- c->flash_work=*w;
+ c->flash_work=*w;c->flash_step_kind=phase;
  c->flash_step_rows=phase?1:min(c->flash_quantum,c->flash_prompt_count-w->position);
  if(c->flash_new) {
   int rc=mos_strata_model_reset_post(c->flash);if(rc)return rc;c->flash_phase=1;
@@ -144,7 +144,7 @@ static int flash_poll(struct engine_instance *c,u32 *out) {
  if(c->flash_phase==2) {
   u32 position=c->flash_work.position;
   const int *tokens=position<c->flash_prompt_count?(const int *)c->flash_prompt+position:(const int *)&c->flash_work.token;
-  rc=mos_strata_model_post(c->flash,tokens,c->flash_step_rows,position,NULL);
+  rc=mos_strata_model_post(c->flash,c->flash_step_kind,tokens,c->flash_step_rows,position,NULL);
   if(rc==-EBUSY||rc==-EAGAIN)return 0;
   if(rc)return rc;c->flash_phase=3;return 0;
  }

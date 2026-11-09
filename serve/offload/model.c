@@ -56,7 +56,7 @@ struct joint_owner {
  mos_mem_u64 priorities[ARRAY_SIZE(strata_image_initial)];
  struct mos_policy_observation observations[ARRAY_SIZE(strata_image_initial)];
  u32 policy_windows,policy_moves;
- u64 times[MOS_PROFILE_WORDS],step_begin,phase_at,step_source_bytes;u32 phase_kind;
+ u64 times[MOS_PROFILE_WORDS],step_begin,phase_at,step_source_bytes;u32 phase_kind,step_kind;
  u64 arena_used,qb,command_bytes,init_command_bytes,release_offset,copy_release_offset,counter_offset;
  u64 channel_lease,window_lease,context_epoch;
  u64 tensor_command_offset,tensor_alias,tensor_alias_lease,tensor_ticket,tensor_dma_ticket;
@@ -965,10 +965,10 @@ static u32 joint_profile_phase(const struct joint_owner *o) {
  default:return MOS_PROFILE_ROUTER_WAIT_NS;
  }
 }
-FLASH_API int mos_strata_model_post(void *model,const int *tokens,mos_u32 rows,mos_u32 position,struct mos_speculation *verify) {
+FLASH_API int mos_strata_model_post(void *model,mos_u32 phase,const int *tokens,mos_u32 rows,mos_u32 position,struct mos_speculation *verify) {
  if(!model)return -EINVAL;struct joint_owner *o=model;u64 begin=role_now_ns();
  int rc=joint_step_start(o,tokens,rows,position,verify);if(rc)return rc;
- o->phase_at=role_now_ns();o->step_begin=begin;
+ o->phase_at=role_now_ns();o->step_begin=begin;o->step_kind=phase;
  o->times[MOS_PROFILE_COMPOSE_NS]+=o->phase_at-begin;
  o->step_source_bytes=o->instance.experts.source_bytes;o->phase_kind=MOS_PROFILE_METADATA_NS;return 0;
 }
@@ -983,7 +983,10 @@ FLASH_API int mos_strata_model_poll(void *model,const int **output,mos_u32 *rows
  for(u32 n=0;n<kept;n++)if(READ_ONCE(tokens[n])<0)return -EIO;
  o->completed_layers=o->instance.graph.window.served;
  rc=joint_step_retire(o);if(rc)return rc;
- o->times[MOS_PROFILE_STEP_NS]+=role_now_ns()-o->step_begin;
+ u64 elapsed=role_now_ns()-o->step_begin;
+ o->times[MOS_PROFILE_STEP_NS]+=elapsed;
+ o->times[o->step_kind?MOS_PROFILE_DECODE_STEP_NS:MOS_PROFILE_PREFILL_STEP_NS]+=elapsed;
+ o->times[o->step_kind?MOS_PROFILE_DECODE_STEPS:MOS_PROFILE_PREFILL_STEPS]++;
  o->times[MOS_PROFILE_STEPS]++;
  o->times[MOS_PROFILE_MOVE_BYTES]+=o->instance.experts.source_bytes-o->step_source_bytes;
  o->phase_at=0;o->steps_done++;o->last_output=tokens[kept-1];*output=tokens;*rows=kept;return 1;
@@ -998,7 +1001,9 @@ FLASH_API int mos_strata_model_profile(void *model,mos_u32 op,mos_u64 *out) {
   out[MOS_PROFILE_AVAILABLE]=MOS_PROFILE_BIT(STEPS)|MOS_PROFILE_BIT(STEP_NS)|MOS_PROFILE_BIT(COMPOSE_NS)|
    MOS_PROFILE_BIT(POLL_NS)|MOS_PROFILE_BIT(METADATA_NS)|MOS_PROFILE_BIT(MOVE_BYTES)|
    MOS_PROFILE_BIT(ROUTER_WAIT_NS)|MOS_PROFILE_BIT(EXPERT_INPUT_NS)|MOS_PROFILE_BIT(EXPERT_CPU_NS)|
-   MOS_PROFILE_BIT(PLE_NS)|MOS_PROFILE_BIT(COMMIT_NS)|MOS_PROFILE_BIT(POLICY_NS);
+   MOS_PROFILE_BIT(PLE_NS)|MOS_PROFILE_BIT(COMMIT_NS)|MOS_PROFILE_BIT(POLICY_NS)|
+   MOS_PROFILE_BIT(PREFILL_STEPS)|MOS_PROFILE_BIT(DECODE_STEPS)|
+   MOS_PROFILE_BIT(PREFILL_STEP_NS)|MOS_PROFILE_BIT(DECODE_STEP_NS);
  }
  return 0;
 }

@@ -18,7 +18,8 @@ FIELDS = ('steps', 'step_elapsed_ns', 'metadata_ns', 'compose_ns', 'emit_ns',
           'prefill_device_ns', 'decode_device_ns', 'input_copy_ns', 'output_copy_ns',
           'index_copy_bytes', 'reused_input_bytes', 'copy_ranges',
           'prefill_steps', 'decode_steps', 'router_wait_ns', 'expert_input_ns',
-          'expert_cpu_ns', 'ple_ns', 'commit_ns', 'policy_ns')
+          'expert_cpu_ns', 'ple_ns', 'commit_ns', 'policy_ns',
+          'prefill_step_ns', 'decode_step_ns')
 
 
 def decode(stats):

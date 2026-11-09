@@ -30,7 +30,7 @@ mos_u32 mos_strata_model_capacity(void *model);
 /* Request pins the immutable input span and optional verification descriptor
  * through poll. Multi-row work uses the prefill/verification graph. Returned
  * output is a model-owned view, valid until its next post/reset/retirement. */
-int mos_strata_model_post(void *model,const int *tokens,mos_u32 rows,mos_u32 position,
+int mos_strata_model_post(void *model,mos_u32 phase,const int *tokens,mos_u32 rows,mos_u32 position,
  struct mos_speculation *verify);
 int mos_strata_model_poll(void *model,const int **output,mos_u32 *rows);
 /* Poll starts retirement at READY with no live Requests/Steps. Caller keeps
