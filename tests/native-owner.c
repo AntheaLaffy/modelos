@@ -717,19 +717,19 @@ static void kernel_registry_states(void) {
     assert(mos_init(0)==0 && mos_init(0)==-EBUSY);
     u64 a=mos_instance_default(),b=0;assert(a);
     assert(mos_instance_create(99,0,&b)==-EINVAL && !b);
-    assert(mos_instance_create(1,0,&b)==0 && b && b!=a);
-    struct mos_instance_info info;assert(mos_instance_next(0,&info)==1 && info.id==b && info.image==1);
-    assert(mos_instance_next(b,&info)==1 && info.id==a && info.image==1);
+    assert(mos_instance_create(MOS_NATIVE_CATALOG_KEY,0,&b)==0 && b && b!=a);
+    struct mos_instance_info info;assert(mos_instance_next(0,&info)==1 && info.id==b && info.image==MOS_NATIVE_CATALOG_KEY);
+    assert(mos_instance_next(b,&info)==1 && info.id==a && info.image==MOS_NATIVE_CATALOG_KEY);
     assert(mos_instance_next(a,&info)==0);
     u64 rejected=0;role_fixture_outputs=0;
-    assert(mos_instance_create(1,0,&rejected)<0 && !rejected);role_fixture_outputs=2;
+    assert(mos_instance_create(MOS_NATIVE_CATALOG_KEY,0,&rejected)<0 && !rejected);role_fixture_outputs=2;
     assert(mos_instance_next(0,&info)==1 && info.id==b);
     /* A failed engine retirement OR rejected metadata free must retain a
      * discoverable failed owner, which can be retried without losing a lease. */
     for(unsigned failure=1;failure<=2;failure++) {
         role_fixture_outputs=0;reject_registry_free=failure;
-        assert(mos_instance_create(1,0,&rejected)<0 && !rejected);
-        assert(mos_instance_next(0,&info)==1 && info.state==4 && info.image==1);
+        assert(mos_instance_create(MOS_NATIVE_CATALOG_KEY,0,&rejected)<0 && !rejected);
+        assert(mos_instance_next(0,&info)==1 && info.state==4 && info.image==MOS_NATIVE_CATALOG_KEY);
         u64 failed=info.id;struct mos_accounting unavailable;
         assert(mos_stats_for(failed,&unavailable)==-EIO);
         assert(mos_instance_destroy(failed)==-EIO);

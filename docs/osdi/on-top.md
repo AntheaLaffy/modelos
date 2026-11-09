@@ -475,3 +475,9 @@ The default Instance registry now uses the catalog's generated Image key,
 instead of always registering key1. The C catalog name/key ports expose the
 same selection to the shared HTTP owner. Matching Rust GPU geometry/Program
 and HTTP/text model routing remain necessary before an8B serving result.
+
+The catalog-aware Rust/C registry host test passes with the existing key1
+fixture (4.626s; `/workspaces/uefi/8b-registry-host-r1.log`). Its fixture is
+now switched to nondefault key3 to exercise actual catalog selection instead
+of only retaining the old default. This remains host registry behaviour,
+not8B arithmetic or HTTP serving.

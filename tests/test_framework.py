@@ -1456,7 +1456,7 @@ except BlockingIOError:sys.exit(7)
         self._native_owner_contract(False)
 
     def test_kernel_registry_scopes_actual_rust_c_instance_entrypoints(self):
-        self._native_owner_contract(True)
+        self._native_owner_contract(True, image_key=3)
 
     def test_ple_inputs_commit_history_after_all_row_fences(self):
         repo = Path(__file__).resolve().parents[1]
@@ -1569,7 +1569,7 @@ except BlockingIOError:sys.exit(7)
             ], check=True)
             subprocess.run([str(executable)], check=True)
 
-    def _native_owner_contract(self, registry):
+    def _native_owner_contract(self, registry, image_key=1):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "linux").mkdir()
@@ -1579,7 +1579,7 @@ except BlockingIOError:sys.exit(7)
             (root / "platform.h").write_text("/* Host-only platform declarations are supplied by native-owner.c. */\n")
             (root / "training-state-data.h").write_text("#define MOS_TRAINING_PARAMETERS 0U\n")
             (root / "native-image-data.h").write_text(
-                "#define MOS_NATIVE_CATALOG_KEY 1ULL\n"
+                f"#define MOS_NATIVE_CATALOG_KEY {image_key}ULL\n"
                 "#define MOS_NATIVE_MODEL_NAME \"Qwen3-0.6B\"\n"
                 "#define MOS_NATIVE_BATCH 128U\n"
                 "#define MOS_NATIVE_ROWS 8192U\n"
@@ -1606,7 +1606,7 @@ except BlockingIOError:sys.exit(7)
             link = []
             if registry:
                 (root / "image.rs").write_text(
-                    "const IMAGE_KEY:u64=1;\n"
+                    f"const IMAGE_KEY:u64={image_key};\n"
                     "const IMAGE_ID:Identity=Identity{weights:[1;32],code:[2;32],layout:1,platform:1,adapter:0};\n"
                     "const IMAGE_BOUNDS:Envelope=Envelope{host:1000000,device:1000000,weights_host:20,weights_device:20,request_host:1024,request_device:1024,max_prompt:16,max_output:16,max_sequence:32,vocab:1000,max_batch:8,prefill_quantum:16};\n"
                 )
