@@ -350,3 +350,20 @@ client reports `Bad shape`. Receipt:
 `/workspaces/modelos/jobs/uefi-parked-cost-gpu-r1/`. Scene-client errors now
 retain the actual client log message with its path rather than only a generic
 subprocess exception. No parked capacity is inferred from this failed input.
+
+
+Parked-cost job `/workspaces/modelos/jobs/uefi-parked-cost-gpu-r2/` completes
+five park/wake cycles and all five post-wake one-token Requests with matching
+outputs. Each parked snapshot exceeds the final unloaded state by1845514240
+Tensor RAM bytes and3000737344 Program RAM bytes (4846251584 total). VRAM
+deltas are[-8192,0,0,0,0]; retained page-table metadata changes during the first
+cycle, so a negative delta is not negative model storage. Park times are
+[352.406,410.918,413.619,355.860,359.192]ms; wake-to-ready times
+[592.262,394.014,565.755,345.863,380.307]ms, including control polling.
+Exactly one parked Instance is observed; this establishes no maximum capacity.
+
+Official Qwen3-8B BF16 input preparation completes at
+`/workspaces/uefi/qwen3-8b-inputs/preparation.json`: five weight shards totaling
+16381470720 tensor bytes, plus tokenizer/configuration inputs. Its configuration
+has36 layers, hidden4096 and an untied output head. This is input preparation,
+not an8B ModelOS serving result.

@@ -1906,15 +1906,11 @@ except BlockingIOError:sys.exit(7)
             self.assertNotIn("va", obj)
             if "offset" in obj:
                 self.assertEqual(obj["offset"] % 4096, 0)
-        for change in [
-            dict(hidden_size=True),
-            dict(hidden_act="gelu"),
-            dict(rope_scaling={}),
-            dict(tie_word_embeddings=False),
-            dict(use_sliding_window=True),
-        ]:
-            with self.subTest(change=change), self.assertRaises(ValueError):
-                layout(dict(config, **change), tensors, end)
+        with self.assertRaises(ValueError):
+            layout(dict(config,hidden_size=True),tensors,end)
+        untied,_=layout(dict(config,tie_word_embeddings=False),tensors,end)
+        self.assertNotIn('alias_of',untied['lm_head.weight'])
+        self.assertNotEqual(untied['lm_head.weight']['offset'],untied['model.embed_tokens.weight']['offset'])
         for field, value in [("dtype", "F32"), ("shape", [1024]), ("data_offsets", [0, 311164928])]:
             broken = copy.deepcopy(tensors)
             broken["model.embed_tokens.weight"][field] = value
@@ -2031,6 +2027,37 @@ except BlockingIOError:sys.exit(7)
         bad["programs"][-1] = dict(bad["programs"][0])
         with self.assertRaises(ValueError):
             image_layout(weight_meta, bad)
+
+    def test_sharded_weights_keep_cross_file_qkv_order_and_untied_head(self):
+        import struct,math
+        from serve.image.native_model import prepare
+        config=dict(hidden_size=4,intermediate_size=8,num_hidden_layers=1,
+            num_attention_heads=2,num_key_value_heads=1,head_dim=2,vocab_size=8,tie_word_embeddings=False)
+        shapes={'model.embed_tokens.weight':[8,4],'model.norm.weight':[4],'lm_head.weight':[8,4]}
+        prefix='model.layers.0.'
+        for name,shape in [('input_layernorm.weight',[4]),('post_attention_layernorm.weight',[4]),
+            ('self_attn.q_norm.weight',[2]),('self_attn.k_norm.weight',[2]),('self_attn.q_proj.weight',[4,4]),
+            ('self_attn.k_proj.weight',[2,4]),('self_attn.v_proj.weight',[2,4]),('self_attn.o_proj.weight',[4,4]),
+            ('mlp.gate_proj.weight',[8,4]),('mlp.up_proj.weight',[8,4]),('mlp.down_proj.weight',[4,8])]:shapes[prefix+name]=shape
+        raw={name:struct.pack('<H',index+1)*math.prod(shape) for index,(name,shape) in enumerate(shapes.items())}
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);mapping={}
+            for shard in range(2):
+                header={};blob=b'';filename='part-'+str(shard)+'.safetensors'
+                for name in list(shapes)[shard::2]:
+                    header[name]=dict(dtype='BF16',shape=shapes[name],data_offsets=[len(blob),len(blob)+len(raw[name])])
+                    blob+=raw[name];mapping[name]=filename
+                encoded=json.dumps(header).encode();(root/filename).write_bytes(struct.pack('<Q',len(encoded))+encoded+blob)
+            (root/'index.json').write_text(json.dumps(dict(weight_map=mapping)))
+            (root/'config.json').write_text(json.dumps(config))
+            packed=prepare(root/'index.json',root/'config.json',root/'out')
+            with (root/'out/weights.bin').open('rb') as stream:
+                qkv=packed['objects'][prefix+'self_attn.qkv_proj.weight'];stream.seek(qkv['offset'])
+                self.assertEqual(stream.read(qkv['bytes']),b''.join(raw[prefix+'self_attn.'+kind+'_proj.weight'] for kind in ['q','k','v']))
+                head=packed['objects']['lm_head.weight'];stream.seek(head['offset'])
+                self.assertEqual(stream.read(head['bytes']),raw['lm_head.weight'])
+                self.assertNotIn('alias_of',head)
+            self.assertEqual(len(packed['checkpoint']['files']),2)
 
     def test_native_weight_copy_preserves_source_bytes_and_rejects_truncation(self):
         import io

@@ -11005,6 +11005,2577 @@
       "source": "/workspaces/modelos/jobs/uefi-cold-overlap-gpu-r2",
       "build": 102,
       "boundary": "Five fresh guests; complete one-token outputs match and disk pages fully evicted. Early native Image Move and port join enabled. Earlier cold samples remain separate; concurrent shared-tree changes mean phase differences do not isolate this patch."
+    },
+    {
+      "id": "uefi-modelos-parked-cost-r2",
+      "system": "ModelOS",
+      "model": "Qwen3-0.6B",
+      "metric": "parked_object_tier_cost",
+      "status": "diagnostic",
+      "source": "/workspaces/modelos/jobs/uefi-parked-cost-gpu-r2",
+      "samples": [
+        {
+          "sample": 0,
+          "active": {
+            "admitted": 1,
+            "queued": 0,
+            "running": 0,
+            "done": 1,
+            "live": 0,
+            "refused": 0,
+            "cancelled": 0,
+            "tokens_in": 128,
+            "tokens_out": 1,
+            "admission_open": true,
+            "drained": false,
+            "models": [
+              {
+                "id": "Qwen3-0.6B",
+                "state": "ready"
+              },
+              {
+                "id": "Qwen3.8-Flash-Next",
+                "state": "unloaded",
+                "instance": 0,
+                "live": 0,
+                "steps": 0
+              }
+            ],
+            "objects": 730,
+            "object_kinds": [
+              "tensor",
+              "kv",
+              "expert",
+              "gradient",
+              "program"
+            ],
+            "bytes": {
+              "ram": [
+                1224802304,
+                0,
+                0,
+                0,
+                6822348140
+              ],
+              "vram": [
+                620756992,
+                0,
+                0,
+                0,
+                124592128
+              ],
+              "disk": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "free_bytes": {
+              "ram": 26144201364,
+              "vram": 20255531008
+            },
+            "step_time_ns": {
+              "upper_bounds": [
+                100000,
+                500000,
+                1000000,
+                5000000,
+                10000000,
+                50000000,
+                100000000,
+                null
+              ],
+              "counts": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1
+              ]
+            },
+            "cores": [
+              {
+                "id": 0,
+                "role": "owner",
+                "idle": false
+              },
+              {
+                "id": 1,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 2,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 3,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 4,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 5,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 6,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 7,
+                "role": "worker",
+                "idle": true
+              }
+            ]
+          },
+          "parked": {
+            "admitted": 1,
+            "queued": 0,
+            "running": 0,
+            "done": 1,
+            "live": 0,
+            "refused": 0,
+            "cancelled": 0,
+            "tokens_in": 128,
+            "tokens_out": 1,
+            "admission_open": false,
+            "drained": true,
+            "models": [
+              {
+                "id": "Qwen3-0.6B",
+                "state": "retained"
+              },
+              {
+                "id": "Qwen3.8-Flash-Next",
+                "state": "unloaded",
+                "instance": 0,
+                "live": 0,
+                "steps": 0
+              }
+            ],
+            "objects": 733,
+            "object_kinds": [
+              "tensor",
+              "kv",
+              "expert",
+              "gradient",
+              "program"
+            ],
+            "bytes": {
+              "ram": [
+                1845559296,
+                0,
+                0,
+                0,
+                6944204140
+              ],
+              "vram": [
+                0,
+                0,
+                0,
+                0,
+                2748416
+              ],
+              "disk": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "free_bytes": {
+              "ram": 25401588372,
+              "vram": 20998131712
+            },
+            "step_time_ns": {
+              "upper_bounds": [
+                100000,
+                500000,
+                1000000,
+                5000000,
+                10000000,
+                50000000,
+                100000000,
+                null
+              ],
+              "counts": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1
+              ]
+            },
+            "cores": [
+              {
+                "id": 0,
+                "role": "owner",
+                "idle": false
+              },
+              {
+                "id": 1,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 2,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 3,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 4,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 5,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 6,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 7,
+                "role": "worker",
+                "idle": true
+              }
+            ]
+          },
+          "park_to_retained_ns": 352405825,
+          "observed_parked_instances": 1,
+          "restored": {
+            "admitted": 1,
+            "queued": 0,
+            "running": 0,
+            "done": 1,
+            "live": 0,
+            "refused": 0,
+            "cancelled": 0,
+            "tokens_in": 128,
+            "tokens_out": 1,
+            "admission_open": true,
+            "drained": false,
+            "models": [
+              {
+                "id": "Qwen3-0.6B",
+                "state": "ready"
+              },
+              {
+                "id": "Qwen3.8-Flash-Next",
+                "state": "unloaded",
+                "instance": 0,
+                "live": 0,
+                "steps": 0
+              }
+            ],
+            "objects": 735,
+            "object_kinds": [
+              "tensor",
+              "kv",
+              "expert",
+              "gradient",
+              "program"
+            ],
+            "bytes": {
+              "ram": [
+                10551296,
+                0,
+                0,
+                0,
+                6822348140
+              ],
+              "vram": [
+                1835008000,
+                0,
+                0,
+                0,
+                124612608
+              ],
+              "disk": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "free_bytes": {
+              "ram": 27358452372,
+              "vram": 19041259520
+            },
+            "step_time_ns": {
+              "upper_bounds": [
+                100000,
+                500000,
+                1000000,
+                5000000,
+                10000000,
+                50000000,
+                100000000,
+                null
+              ],
+              "counts": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1
+              ]
+            },
+            "cores": [
+              {
+                "id": 0,
+                "role": "owner",
+                "idle": false
+              },
+              {
+                "id": 1,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 2,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 3,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 4,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 5,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 6,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 7,
+                "role": "worker",
+                "idle": true
+              }
+            ]
+          },
+          "wake_to_ready_ns": 592261714,
+          "traffic": {
+            "corpus_unique_prompts": 1,
+            "corpus_reused_requests": 0,
+            "corpus_sampling": "fixed seeded shuffle, cyclic reuse when exhausted; request arrival RNG unchanged",
+            "requests": 1,
+            "complete": 1,
+            "failed_or_short": 0,
+            "exact_streams": 1,
+            "mismatched_complete_streams": 0,
+            "exact_gate_unavailable": 0,
+            "coalesced_token_streams": 0,
+            "per_token_sse_qualified": true,
+            "complete_output_tokens": 1,
+            "arrival_window_s": 1e-09,
+            "exact_gate": "token_ids_and_text",
+            "dispatch_p999_us": 84.65,
+            "dispatch_qualified": true,
+            "mismatch_rate_complete": 0.0,
+            "mismatch_rate_offered": 0.0,
+            "producer_p999_us": 83.868,
+            "owner_queue_p999_us": 0.782,
+            "add_handle_p999_us": 2.391,
+            "ttft_p50_ms": 3.994076,
+            "ttft_p99_ms": 3.994076,
+            "tpot_p50_ms": 0.0,
+            "tpot_p99_ms": 0.0,
+            "complete_latency_p50_ms": 4.000833,
+            "complete_latency_p99_ms": 4.000833,
+            "interactive_slo": {
+              "goodput_rps_without_exact": 999999999.9999999,
+              "goodput_rps_with_exact": 999999999.9999999,
+              "fraction_slo_without_exact": 1.0,
+              "fraction_slo_with_exact": 1.0,
+              "rate_meets_99pct_without_exact": true,
+              "rate_meets_99pct_with_exact": true
+            },
+            "server_slo": {
+              "goodput_rps_without_exact": 999999999.9999999,
+              "goodput_rps_with_exact": 999999999.9999999,
+              "fraction_slo_without_exact": 1.0,
+              "fraction_slo_with_exact": 1.0,
+              "rate_meets_99pct_without_exact": true,
+              "rate_meets_99pct_with_exact": true
+            },
+            "guest_host_cpu_seconds": 0.0,
+            "guest_host_cpu_seconds_per_1000_output_tokens": 0.0,
+            "generator_cpu_seconds": 0.008051999999999948,
+            "cpu_accounting_version": 2,
+            "cpu_boundary": "accounting-v2: cgroup usage_usec or unique Tgid thread-group utime+stime; entire arrival window plus response drain; excludes generator; null without target counters",
+            "config": {
+              "engine": "modelos",
+              "protocol": "sglang",
+              "model": "Qwen3-0.6B",
+              "url": "http://10.0.2.15:8000/generate",
+              "replay": "/workspaces/uefi/parked-cost-input-r2.jsonl",
+              "replay_time_scale": 1,
+              "model_map": {
+                "qwen3-0.6b": {
+                  "url": "http://10.0.2.15:8000/generate",
+                  "model": "qwen3-0.6b"
+                }
+              },
+              "allow_missing_reference": true,
+              "capture_reference": true,
+              "diagnostic": true,
+              "timeout_ms": 120000,
+              "launcher_manifest": "/workspaces/modelos/jobs/uefi-parked-cost-gpu-r2/guest/launcher.json",
+              "qemu_pids": [
+                4100766,
+                4100769
+              ],
+              "output": "/workspaces/modelos/jobs/uefi-parked-cost-gpu-r2/parking-0-wake.json",
+              "raw_output": "/workspaces/modelos/jobs/uefi-parked-cost-gpu-r2/parking-0-wake-observed.jsonl",
+              "end": 1794233493.692098
+            },
+            "arrival_mode": "replay",
+            "replay_time_scale": 1.0,
+            "smoke_only": false,
+            "boundary": "compiled recorded-arrival text HTTP/SSE TCP; arbitrary per-row lengths/model identity; reference preparation and warmup excluded",
+            "dispatch_boundary": "scheduled arrival to curl_multi_add_handle on pinned I/O core, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+            "plan_affinity_qualified": true,
+            "diagnostic": true
+          },
+          "parked_delta_bytes": {
+            "ram": [
+              1845514240,
+              0,
+              0,
+              0,
+              3000737344
+            ],
+            "vram": [
+              0,
+              0,
+              0,
+              0,
+              -8192
+            ],
+            "disk": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "sample": 1,
+          "active": {
+            "admitted": 2,
+            "queued": 0,
+            "running": 0,
+            "done": 2,
+            "live": 0,
+            "refused": 0,
+            "cancelled": 0,
+            "tokens_in": 256,
+            "tokens_out": 2,
+            "admission_open": true,
+            "drained": false,
+            "models": [
+              {
+                "id": "Qwen3-0.6B",
+                "state": "ready"
+              },
+              {
+                "id": "Qwen3.8-Flash-Next",
+                "state": "unloaded",
+                "instance": 0,
+                "live": 0,
+                "steps": 0
+              }
+            ],
+            "objects": 735,
+            "object_kinds": [
+              "tensor",
+              "kv",
+              "expert",
+              "gradient",
+              "program"
+            ],
+            "bytes": {
+              "ram": [
+                10551296,
+                0,
+                0,
+                0,
+                6822348140
+              ],
+              "vram": [
+                1835008000,
+                0,
+                0,
+                0,
+                124612608
+              ],
+              "disk": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "free_bytes": {
+              "ram": 27358452372,
+              "vram": 19041259520
+            },
+            "step_time_ns": {
+              "upper_bounds": [
+                100000,
+                500000,
+                1000000,
+                5000000,
+                10000000,
+                50000000,
+                100000000,
+                null
+              ],
+              "counts": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                2
+              ]
+            },
+            "cores": [
+              {
+                "id": 0,
+                "role": "owner",
+                "idle": false
+              },
+              {
+                "id": 1,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 2,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 3,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 4,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 5,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 6,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 7,
+                "role": "worker",
+                "idle": true
+              }
+            ]
+          },
+          "parked": {
+            "admitted": 2,
+            "queued": 0,
+            "running": 0,
+            "done": 2,
+            "live": 0,
+            "refused": 0,
+            "cancelled": 0,
+            "tokens_in": 256,
+            "tokens_out": 2,
+            "admission_open": false,
+            "drained": true,
+            "models": [
+              {
+                "id": "Qwen3-0.6B",
+                "state": "retained"
+              },
+              {
+                "id": "Qwen3.8-Flash-Next",
+                "state": "unloaded",
+                "instance": 0,
+                "live": 0,
+                "steps": 0
+              }
+            ],
+            "objects": 735,
+            "object_kinds": [
+              "tensor",
+              "kv",
+              "expert",
+              "gradient",
+              "program"
+            ],
+            "bytes": {
+              "ram": [
+                1845559296,
+                0,
+                0,
+                0,
+                6944204140
+              ],
+              "vram": [
+                0,
+                0,
+                0,
+                0,
+                2756608
+              ],
+              "disk": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "free_bytes": {
+              "ram": 25401588372,
+              "vram": 20998123520
+            },
+            "step_time_ns": {
+              "upper_bounds": [
+                100000,
+                500000,
+                1000000,
+                5000000,
+                10000000,
+                50000000,
+                100000000,
+                null
+              ],
+              "counts": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                2
+              ]
+            },
+            "cores": [
+              {
+                "id": 0,
+                "role": "owner",
+                "idle": false
+              },
+              {
+                "id": 1,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 2,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 3,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 4,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 5,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 6,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 7,
+                "role": "worker",
+                "idle": true
+              }
+            ]
+          },
+          "park_to_retained_ns": 410918163,
+          "observed_parked_instances": 1,
+          "restored": {
+            "admitted": 2,
+            "queued": 0,
+            "running": 0,
+            "done": 2,
+            "live": 0,
+            "refused": 0,
+            "cancelled": 0,
+            "tokens_in": 256,
+            "tokens_out": 2,
+            "admission_open": true,
+            "drained": false,
+            "models": [
+              {
+                "id": "Qwen3-0.6B",
+                "state": "ready"
+              },
+              {
+                "id": "Qwen3.8-Flash-Next",
+                "state": "unloaded",
+                "instance": 0,
+                "live": 0,
+                "steps": 0
+              }
+            ],
+            "objects": 735,
+            "object_kinds": [
+              "tensor",
+              "kv",
+              "expert",
+              "gradient",
+              "program"
+            ],
+            "bytes": {
+              "ram": [
+                10551296,
+                0,
+                0,
+                0,
+                6822348140
+              ],
+              "vram": [
+                1835008000,
+                0,
+                0,
+                0,
+                124612608
+              ],
+              "disk": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "free_bytes": {
+              "ram": 27358452372,
+              "vram": 19041259520
+            },
+            "step_time_ns": {
+              "upper_bounds": [
+                100000,
+                500000,
+                1000000,
+                5000000,
+                10000000,
+                50000000,
+                100000000,
+                null
+              ],
+              "counts": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                2
+              ]
+            },
+            "cores": [
+              {
+                "id": 0,
+                "role": "owner",
+                "idle": false
+              },
+              {
+                "id": 1,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 2,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 3,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 4,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 5,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 6,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 7,
+                "role": "worker",
+                "idle": true
+              }
+            ]
+          },
+          "wake_to_ready_ns": 394014489,
+          "traffic": {
+            "corpus_unique_prompts": 1,
+            "corpus_reused_requests": 0,
+            "corpus_sampling": "fixed seeded shuffle, cyclic reuse when exhausted; request arrival RNG unchanged",
+            "requests": 1,
+            "complete": 1,
+            "failed_or_short": 0,
+            "exact_streams": 1,
+            "mismatched_complete_streams": 0,
+            "exact_gate_unavailable": 0,
+            "coalesced_token_streams": 0,
+            "per_token_sse_qualified": true,
+            "complete_output_tokens": 1,
+            "arrival_window_s": 1e-09,
+            "exact_gate": "token_ids_and_text",
+            "dispatch_p999_us": 120.101,
+            "dispatch_qualified": false,
+            "mismatch_rate_complete": 0.0,
+            "mismatch_rate_offered": 0.0,
+            "producer_p999_us": 119.257,
+            "owner_queue_p999_us": 0.844,
+            "add_handle_p999_us": 2.413,
+            "ttft_p50_ms": 3.9836,
+            "ttft_p99_ms": 3.9836,
+            "tpot_p50_ms": 0.0,
+            "tpot_p99_ms": 0.0,
+            "complete_latency_p50_ms": 3.990513,
+            "complete_latency_p99_ms": 3.990513,
+            "interactive_slo": {
+              "goodput_rps_without_exact": 999999999.9999999,
+              "goodput_rps_with_exact": 999999999.9999999,
+              "fraction_slo_without_exact": 1.0,
+              "fraction_slo_with_exact": 1.0,
+              "rate_meets_99pct_without_exact": true,
+              "rate_meets_99pct_with_exact": true
+            },
+            "server_slo": {
+              "goodput_rps_without_exact": 999999999.9999999,
+              "goodput_rps_with_exact": 999999999.9999999,
+              "fraction_slo_without_exact": 1.0,
+              "fraction_slo_with_exact": 1.0,
+              "rate_meets_99pct_without_exact": true,
+              "rate_meets_99pct_with_exact": true
+            },
+            "guest_host_cpu_seconds": 0.0,
+            "guest_host_cpu_seconds_per_1000_output_tokens": 0.0,
+            "generator_cpu_seconds": 0.010054000000000007,
+            "cpu_accounting_version": 2,
+            "cpu_boundary": "accounting-v2: cgroup usage_usec or unique Tgid thread-group utime+stime; entire arrival window plus response drain; excludes generator; null without target counters",
+            "config": {
+              "engine": "modelos",
+              "protocol": "sglang",
+              "model": "Qwen3-0.6B",
+              "url": "http://10.0.2.15:8000/generate",
+              "replay": "/workspaces/uefi/parked-cost-input-r2.jsonl",
+              "replay_time_scale": 1,
+              "model_map": {
+                "qwen3-0.6b": {
+                  "url": "http://10.0.2.15:8000/generate",
+                  "model": "qwen3-0.6b"
+                }
+              },
+              "allow_missing_reference": true,
+              "capture_reference": true,
+              "diagnostic": true,
+              "timeout_ms": 120000,
+              "launcher_manifest": "/workspaces/modelos/jobs/uefi-parked-cost-gpu-r2/guest/launcher.json",
+              "qemu_pids": [
+                4100766,
+                4100769
+              ],
+              "output": "/workspaces/modelos/jobs/uefi-parked-cost-gpu-r2/parking-1-wake.json",
+              "raw_output": "/workspaces/modelos/jobs/uefi-parked-cost-gpu-r2/parking-1-wake-observed.jsonl",
+              "end": 1794233494.7111444
+            },
+            "arrival_mode": "replay",
+            "replay_time_scale": 1.0,
+            "smoke_only": false,
+            "boundary": "compiled recorded-arrival text HTTP/SSE TCP; arbitrary per-row lengths/model identity; reference preparation and warmup excluded",
+            "dispatch_boundary": "scheduled arrival to curl_multi_add_handle on pinned I/O core, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+            "plan_affinity_qualified": true,
+            "diagnostic": true
+          },
+          "parked_delta_bytes": {
+            "ram": [
+              1845514240,
+              0,
+              0,
+              0,
+              3000737344
+            ],
+            "vram": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "disk": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "sample": 2,
+          "active": {
+            "admitted": 3,
+            "queued": 0,
+            "running": 0,
+            "done": 3,
+            "live": 0,
+            "refused": 0,
+            "cancelled": 0,
+            "tokens_in": 384,
+            "tokens_out": 3,
+            "admission_open": true,
+            "drained": false,
+            "models": [
+              {
+                "id": "Qwen3-0.6B",
+                "state": "ready"
+              },
+              {
+                "id": "Qwen3.8-Flash-Next",
+                "state": "unloaded",
+                "instance": 0,
+                "live": 0,
+                "steps": 0
+              }
+            ],
+            "objects": 735,
+            "object_kinds": [
+              "tensor",
+              "kv",
+              "expert",
+              "gradient",
+              "program"
+            ],
+            "bytes": {
+              "ram": [
+                10551296,
+                0,
+                0,
+                0,
+                6822348140
+              ],
+              "vram": [
+                1835008000,
+                0,
+                0,
+                0,
+                124612608
+              ],
+              "disk": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "free_bytes": {
+              "ram": 27358452372,
+              "vram": 19041259520
+            },
+            "step_time_ns": {
+              "upper_bounds": [
+                100000,
+                500000,
+                1000000,
+                5000000,
+                10000000,
+                50000000,
+                100000000,
+                null
+              ],
+              "counts": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                3
+              ]
+            },
+            "cores": [
+              {
+                "id": 0,
+                "role": "owner",
+                "idle": false
+              },
+              {
+                "id": 1,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 2,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 3,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 4,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 5,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 6,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 7,
+                "role": "worker",
+                "idle": true
+              }
+            ]
+          },
+          "parked": {
+            "admitted": 3,
+            "queued": 0,
+            "running": 0,
+            "done": 3,
+            "live": 0,
+            "refused": 0,
+            "cancelled": 0,
+            "tokens_in": 384,
+            "tokens_out": 3,
+            "admission_open": false,
+            "drained": true,
+            "models": [
+              {
+                "id": "Qwen3-0.6B",
+                "state": "retained"
+              },
+              {
+                "id": "Qwen3.8-Flash-Next",
+                "state": "unloaded",
+                "instance": 0,
+                "live": 0,
+                "steps": 0
+              }
+            ],
+            "objects": 735,
+            "object_kinds": [
+              "tensor",
+              "kv",
+              "expert",
+              "gradient",
+              "program"
+            ],
+            "bytes": {
+              "ram": [
+                1845559296,
+                0,
+                0,
+                0,
+                6944204140
+              ],
+              "vram": [
+                0,
+                0,
+                0,
+                0,
+                2756608
+              ],
+              "disk": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "free_bytes": {
+              "ram": 25401588372,
+              "vram": 20998123520
+            },
+            "step_time_ns": {
+              "upper_bounds": [
+                100000,
+                500000,
+                1000000,
+                5000000,
+                10000000,
+                50000000,
+                100000000,
+                null
+              ],
+              "counts": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                3
+              ]
+            },
+            "cores": [
+              {
+                "id": 0,
+                "role": "owner",
+                "idle": false
+              },
+              {
+                "id": 1,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 2,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 3,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 4,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 5,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 6,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 7,
+                "role": "worker",
+                "idle": true
+              }
+            ]
+          },
+          "park_to_retained_ns": 413618807,
+          "observed_parked_instances": 1,
+          "restored": {
+            "admitted": 3,
+            "queued": 0,
+            "running": 0,
+            "done": 3,
+            "live": 0,
+            "refused": 0,
+            "cancelled": 0,
+            "tokens_in": 384,
+            "tokens_out": 3,
+            "admission_open": true,
+            "drained": false,
+            "models": [
+              {
+                "id": "Qwen3-0.6B",
+                "state": "ready"
+              },
+              {
+                "id": "Qwen3.8-Flash-Next",
+                "state": "unloaded",
+                "instance": 0,
+                "live": 0,
+                "steps": 0
+              }
+            ],
+            "objects": 735,
+            "object_kinds": [
+              "tensor",
+              "kv",
+              "expert",
+              "gradient",
+              "program"
+            ],
+            "bytes": {
+              "ram": [
+                10551296,
+                0,
+                0,
+                0,
+                6822348140
+              ],
+              "vram": [
+                1835008000,
+                0,
+                0,
+                0,
+                124612608
+              ],
+              "disk": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "free_bytes": {
+              "ram": 27358452372,
+              "vram": 19041259520
+            },
+            "step_time_ns": {
+              "upper_bounds": [
+                100000,
+                500000,
+                1000000,
+                5000000,
+                10000000,
+                50000000,
+                100000000,
+                null
+              ],
+              "counts": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                3
+              ]
+            },
+            "cores": [
+              {
+                "id": 0,
+                "role": "owner",
+                "idle": false
+              },
+              {
+                "id": 1,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 2,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 3,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 4,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 5,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 6,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 7,
+                "role": "worker",
+                "idle": true
+              }
+            ]
+          },
+          "wake_to_ready_ns": 565754741,
+          "traffic": {
+            "corpus_unique_prompts": 1,
+            "corpus_reused_requests": 0,
+            "corpus_sampling": "fixed seeded shuffle, cyclic reuse when exhausted; request arrival RNG unchanged",
+            "requests": 1,
+            "complete": 1,
+            "failed_or_short": 0,
+            "exact_streams": 1,
+            "mismatched_complete_streams": 0,
+            "exact_gate_unavailable": 0,
+            "coalesced_token_streams": 0,
+            "per_token_sse_qualified": true,
+            "complete_output_tokens": 1,
+            "arrival_window_s": 1e-09,
+            "exact_gate": "token_ids_and_text",
+            "dispatch_p999_us": 96.293,
+            "dispatch_qualified": true,
+            "mismatch_rate_complete": 0.0,
+            "mismatch_rate_offered": 0.0,
+            "producer_p999_us": 95.55,
+            "owner_queue_p999_us": 0.743,
+            "add_handle_p999_us": 2.455,
+            "ttft_p50_ms": 2.869544,
+            "ttft_p99_ms": 2.869544,
+            "tpot_p50_ms": 0.0,
+            "tpot_p99_ms": 0.0,
+            "complete_latency_p50_ms": 2.876241,
+            "complete_latency_p99_ms": 2.876241,
+            "interactive_slo": {
+              "goodput_rps_without_exact": 999999999.9999999,
+              "goodput_rps_with_exact": 999999999.9999999,
+              "fraction_slo_without_exact": 1.0,
+              "fraction_slo_with_exact": 1.0,
+              "rate_meets_99pct_without_exact": true,
+              "rate_meets_99pct_with_exact": true
+            },
+            "server_slo": {
+              "goodput_rps_without_exact": 999999999.9999999,
+              "goodput_rps_with_exact": 999999999.9999999,
+              "fraction_slo_without_exact": 1.0,
+              "fraction_slo_with_exact": 1.0,
+              "rate_meets_99pct_without_exact": true,
+              "rate_meets_99pct_with_exact": true
+            },
+            "guest_host_cpu_seconds": 0.0,
+            "guest_host_cpu_seconds_per_1000_output_tokens": 0.0,
+            "generator_cpu_seconds": 0.006052999999999975,
+            "cpu_accounting_version": 2,
+            "cpu_boundary": "accounting-v2: cgroup usage_usec or unique Tgid thread-group utime+stime; entire arrival window plus response drain; excludes generator; null without target counters",
+            "config": {
+              "engine": "modelos",
+              "protocol": "sglang",
+              "model": "Qwen3-0.6B",
+              "url": "http://10.0.2.15:8000/generate",
+              "replay": "/workspaces/uefi/parked-cost-input-r2.jsonl",
+              "replay_time_scale": 1,
+              "model_map": {
+                "qwen3-0.6b": {
+                  "url": "http://10.0.2.15:8000/generate",
+                  "model": "qwen3-0.6b"
+                }
+              },
+              "allow_missing_reference": true,
+              "capture_reference": true,
+              "diagnostic": true,
+              "timeout_ms": 120000,
+              "launcher_manifest": "/workspaces/modelos/jobs/uefi-parked-cost-gpu-r2/guest/launcher.json",
+              "qemu_pids": [
+                4100766,
+                4100769
+              ],
+              "output": "/workspaces/modelos/jobs/uefi-parked-cost-gpu-r2/parking-2-wake.json",
+              "raw_output": "/workspaces/modelos/jobs/uefi-parked-cost-gpu-r2/parking-2-wake-observed.jsonl",
+              "end": 1794233495.9116251
+            },
+            "arrival_mode": "replay",
+            "replay_time_scale": 1.0,
+            "smoke_only": false,
+            "boundary": "compiled recorded-arrival text HTTP/SSE TCP; arbitrary per-row lengths/model identity; reference preparation and warmup excluded",
+            "dispatch_boundary": "scheduled arrival to curl_multi_add_handle on pinned I/O core, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+            "plan_affinity_qualified": true,
+            "diagnostic": true
+          },
+          "parked_delta_bytes": {
+            "ram": [
+              1845514240,
+              0,
+              0,
+              0,
+              3000737344
+            ],
+            "vram": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "disk": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "sample": 3,
+          "active": {
+            "admitted": 4,
+            "queued": 0,
+            "running": 0,
+            "done": 4,
+            "live": 0,
+            "refused": 0,
+            "cancelled": 0,
+            "tokens_in": 512,
+            "tokens_out": 4,
+            "admission_open": true,
+            "drained": false,
+            "models": [
+              {
+                "id": "Qwen3-0.6B",
+                "state": "ready"
+              },
+              {
+                "id": "Qwen3.8-Flash-Next",
+                "state": "unloaded",
+                "instance": 0,
+                "live": 0,
+                "steps": 0
+              }
+            ],
+            "objects": 735,
+            "object_kinds": [
+              "tensor",
+              "kv",
+              "expert",
+              "gradient",
+              "program"
+            ],
+            "bytes": {
+              "ram": [
+                10551296,
+                0,
+                0,
+                0,
+                6822348140
+              ],
+              "vram": [
+                1835008000,
+                0,
+                0,
+                0,
+                124612608
+              ],
+              "disk": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "free_bytes": {
+              "ram": 27358452372,
+              "vram": 19041259520
+            },
+            "step_time_ns": {
+              "upper_bounds": [
+                100000,
+                500000,
+                1000000,
+                5000000,
+                10000000,
+                50000000,
+                100000000,
+                null
+              ],
+              "counts": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                4
+              ]
+            },
+            "cores": [
+              {
+                "id": 0,
+                "role": "owner",
+                "idle": false
+              },
+              {
+                "id": 1,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 2,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 3,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 4,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 5,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 6,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 7,
+                "role": "worker",
+                "idle": true
+              }
+            ]
+          },
+          "parked": {
+            "admitted": 4,
+            "queued": 0,
+            "running": 0,
+            "done": 4,
+            "live": 0,
+            "refused": 0,
+            "cancelled": 0,
+            "tokens_in": 512,
+            "tokens_out": 4,
+            "admission_open": false,
+            "drained": true,
+            "models": [
+              {
+                "id": "Qwen3-0.6B",
+                "state": "retained"
+              },
+              {
+                "id": "Qwen3.8-Flash-Next",
+                "state": "unloaded",
+                "instance": 0,
+                "live": 0,
+                "steps": 0
+              }
+            ],
+            "objects": 735,
+            "object_kinds": [
+              "tensor",
+              "kv",
+              "expert",
+              "gradient",
+              "program"
+            ],
+            "bytes": {
+              "ram": [
+                1845559296,
+                0,
+                0,
+                0,
+                6944204140
+              ],
+              "vram": [
+                0,
+                0,
+                0,
+                0,
+                2756608
+              ],
+              "disk": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "free_bytes": {
+              "ram": 25401588372,
+              "vram": 20998123520
+            },
+            "step_time_ns": {
+              "upper_bounds": [
+                100000,
+                500000,
+                1000000,
+                5000000,
+                10000000,
+                50000000,
+                100000000,
+                null
+              ],
+              "counts": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                4
+              ]
+            },
+            "cores": [
+              {
+                "id": 0,
+                "role": "owner",
+                "idle": false
+              },
+              {
+                "id": 1,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 2,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 3,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 4,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 5,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 6,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 7,
+                "role": "worker",
+                "idle": true
+              }
+            ]
+          },
+          "park_to_retained_ns": 355859582,
+          "observed_parked_instances": 1,
+          "restored": {
+            "admitted": 4,
+            "queued": 0,
+            "running": 0,
+            "done": 4,
+            "live": 0,
+            "refused": 0,
+            "cancelled": 0,
+            "tokens_in": 512,
+            "tokens_out": 4,
+            "admission_open": true,
+            "drained": false,
+            "models": [
+              {
+                "id": "Qwen3-0.6B",
+                "state": "ready"
+              },
+              {
+                "id": "Qwen3.8-Flash-Next",
+                "state": "unloaded",
+                "instance": 0,
+                "live": 0,
+                "steps": 0
+              }
+            ],
+            "objects": 735,
+            "object_kinds": [
+              "tensor",
+              "kv",
+              "expert",
+              "gradient",
+              "program"
+            ],
+            "bytes": {
+              "ram": [
+                10551296,
+                0,
+                0,
+                0,
+                6822348140
+              ],
+              "vram": [
+                1835008000,
+                0,
+                0,
+                0,
+                124612608
+              ],
+              "disk": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "free_bytes": {
+              "ram": 27358452372,
+              "vram": 19041259520
+            },
+            "step_time_ns": {
+              "upper_bounds": [
+                100000,
+                500000,
+                1000000,
+                5000000,
+                10000000,
+                50000000,
+                100000000,
+                null
+              ],
+              "counts": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                4
+              ]
+            },
+            "cores": [
+              {
+                "id": 0,
+                "role": "owner",
+                "idle": false
+              },
+              {
+                "id": 1,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 2,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 3,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 4,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 5,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 6,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 7,
+                "role": "worker",
+                "idle": true
+              }
+            ]
+          },
+          "wake_to_ready_ns": 345862936,
+          "traffic": {
+            "corpus_unique_prompts": 1,
+            "corpus_reused_requests": 0,
+            "corpus_sampling": "fixed seeded shuffle, cyclic reuse when exhausted; request arrival RNG unchanged",
+            "requests": 1,
+            "complete": 1,
+            "failed_or_short": 0,
+            "exact_streams": 1,
+            "mismatched_complete_streams": 0,
+            "exact_gate_unavailable": 0,
+            "coalesced_token_streams": 0,
+            "per_token_sse_qualified": true,
+            "complete_output_tokens": 1,
+            "arrival_window_s": 1e-09,
+            "exact_gate": "token_ids_and_text",
+            "dispatch_p999_us": 78.706,
+            "dispatch_qualified": true,
+            "mismatch_rate_complete": 0.0,
+            "mismatch_rate_offered": 0.0,
+            "producer_p999_us": 77.936,
+            "owner_queue_p999_us": 0.77,
+            "add_handle_p999_us": 2.208,
+            "ttft_p50_ms": 3.17525,
+            "ttft_p99_ms": 3.17525,
+            "tpot_p50_ms": 0.0,
+            "tpot_p99_ms": 0.0,
+            "complete_latency_p50_ms": 3.181565,
+            "complete_latency_p99_ms": 3.181565,
+            "interactive_slo": {
+              "goodput_rps_without_exact": 999999999.9999999,
+              "goodput_rps_with_exact": 999999999.9999999,
+              "fraction_slo_without_exact": 1.0,
+              "fraction_slo_with_exact": 1.0,
+              "rate_meets_99pct_without_exact": true,
+              "rate_meets_99pct_with_exact": true
+            },
+            "server_slo": {
+              "goodput_rps_without_exact": 999999999.9999999,
+              "goodput_rps_with_exact": 999999999.9999999,
+              "fraction_slo_without_exact": 1.0,
+              "fraction_slo_with_exact": 1.0,
+              "rate_meets_99pct_without_exact": true,
+              "rate_meets_99pct_with_exact": true
+            },
+            "guest_host_cpu_seconds": 0.010000000000001563,
+            "guest_host_cpu_seconds_per_1000_output_tokens": 10.000000000001563,
+            "generator_cpu_seconds": 0.006045000000000078,
+            "cpu_accounting_version": 2,
+            "cpu_boundary": "accounting-v2: cgroup usage_usec or unique Tgid thread-group utime+stime; entire arrival window plus response drain; excludes generator; null without target counters",
+            "config": {
+              "engine": "modelos",
+              "protocol": "sglang",
+              "model": "Qwen3-0.6B",
+              "url": "http://10.0.2.15:8000/generate",
+              "replay": "/workspaces/uefi/parked-cost-input-r2.jsonl",
+              "replay_time_scale": 1,
+              "model_map": {
+                "qwen3-0.6b": {
+                  "url": "http://10.0.2.15:8000/generate",
+                  "model": "qwen3-0.6b"
+                }
+              },
+              "allow_missing_reference": true,
+              "capture_reference": true,
+              "diagnostic": true,
+              "timeout_ms": 120000,
+              "launcher_manifest": "/workspaces/modelos/jobs/uefi-parked-cost-gpu-r2/guest/launcher.json",
+              "qemu_pids": [
+                4100766,
+                4100769
+              ],
+              "output": "/workspaces/modelos/jobs/uefi-parked-cost-gpu-r2/parking-3-wake.json",
+              "raw_output": "/workspaces/modelos/jobs/uefi-parked-cost-gpu-r2/parking-3-wake-observed.jsonl",
+              "end": 1794233496.834009
+            },
+            "arrival_mode": "replay",
+            "replay_time_scale": 1.0,
+            "smoke_only": false,
+            "boundary": "compiled recorded-arrival text HTTP/SSE TCP; arbitrary per-row lengths/model identity; reference preparation and warmup excluded",
+            "dispatch_boundary": "scheduled arrival to curl_multi_add_handle on pinned I/O core, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+            "plan_affinity_qualified": true,
+            "diagnostic": true
+          },
+          "parked_delta_bytes": {
+            "ram": [
+              1845514240,
+              0,
+              0,
+              0,
+              3000737344
+            ],
+            "vram": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "disk": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "sample": 4,
+          "active": {
+            "admitted": 5,
+            "queued": 0,
+            "running": 0,
+            "done": 5,
+            "live": 0,
+            "refused": 0,
+            "cancelled": 0,
+            "tokens_in": 640,
+            "tokens_out": 5,
+            "admission_open": true,
+            "drained": false,
+            "models": [
+              {
+                "id": "Qwen3-0.6B",
+                "state": "ready"
+              },
+              {
+                "id": "Qwen3.8-Flash-Next",
+                "state": "unloaded",
+                "instance": 0,
+                "live": 0,
+                "steps": 0
+              }
+            ],
+            "objects": 735,
+            "object_kinds": [
+              "tensor",
+              "kv",
+              "expert",
+              "gradient",
+              "program"
+            ],
+            "bytes": {
+              "ram": [
+                10551296,
+                0,
+                0,
+                0,
+                6822348140
+              ],
+              "vram": [
+                1835008000,
+                0,
+                0,
+                0,
+                124612608
+              ],
+              "disk": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "free_bytes": {
+              "ram": 27358452372,
+              "vram": 19041259520
+            },
+            "step_time_ns": {
+              "upper_bounds": [
+                100000,
+                500000,
+                1000000,
+                5000000,
+                10000000,
+                50000000,
+                100000000,
+                null
+              ],
+              "counts": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                5
+              ]
+            },
+            "cores": [
+              {
+                "id": 0,
+                "role": "owner",
+                "idle": false
+              },
+              {
+                "id": 1,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 2,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 3,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 4,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 5,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 6,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 7,
+                "role": "worker",
+                "idle": true
+              }
+            ]
+          },
+          "parked": {
+            "admitted": 5,
+            "queued": 0,
+            "running": 0,
+            "done": 5,
+            "live": 0,
+            "refused": 0,
+            "cancelled": 0,
+            "tokens_in": 640,
+            "tokens_out": 5,
+            "admission_open": false,
+            "drained": true,
+            "models": [
+              {
+                "id": "Qwen3-0.6B",
+                "state": "retained"
+              },
+              {
+                "id": "Qwen3.8-Flash-Next",
+                "state": "unloaded",
+                "instance": 0,
+                "live": 0,
+                "steps": 0
+              }
+            ],
+            "objects": 735,
+            "object_kinds": [
+              "tensor",
+              "kv",
+              "expert",
+              "gradient",
+              "program"
+            ],
+            "bytes": {
+              "ram": [
+                1845559296,
+                0,
+                0,
+                0,
+                6944204140
+              ],
+              "vram": [
+                0,
+                0,
+                0,
+                0,
+                2756608
+              ],
+              "disk": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "free_bytes": {
+              "ram": 25401588372,
+              "vram": 20998123520
+            },
+            "step_time_ns": {
+              "upper_bounds": [
+                100000,
+                500000,
+                1000000,
+                5000000,
+                10000000,
+                50000000,
+                100000000,
+                null
+              ],
+              "counts": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                5
+              ]
+            },
+            "cores": [
+              {
+                "id": 0,
+                "role": "owner",
+                "idle": false
+              },
+              {
+                "id": 1,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 2,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 3,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 4,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 5,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 6,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 7,
+                "role": "worker",
+                "idle": true
+              }
+            ]
+          },
+          "park_to_retained_ns": 359192443,
+          "observed_parked_instances": 1,
+          "restored": {
+            "admitted": 5,
+            "queued": 0,
+            "running": 0,
+            "done": 5,
+            "live": 0,
+            "refused": 0,
+            "cancelled": 0,
+            "tokens_in": 640,
+            "tokens_out": 5,
+            "admission_open": true,
+            "drained": false,
+            "models": [
+              {
+                "id": "Qwen3-0.6B",
+                "state": "ready"
+              },
+              {
+                "id": "Qwen3.8-Flash-Next",
+                "state": "unloaded",
+                "instance": 0,
+                "live": 0,
+                "steps": 0
+              }
+            ],
+            "objects": 735,
+            "object_kinds": [
+              "tensor",
+              "kv",
+              "expert",
+              "gradient",
+              "program"
+            ],
+            "bytes": {
+              "ram": [
+                10551296,
+                0,
+                0,
+                0,
+                6822348140
+              ],
+              "vram": [
+                1835008000,
+                0,
+                0,
+                0,
+                124612608
+              ],
+              "disk": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "free_bytes": {
+              "ram": 27358452372,
+              "vram": 19041259520
+            },
+            "step_time_ns": {
+              "upper_bounds": [
+                100000,
+                500000,
+                1000000,
+                5000000,
+                10000000,
+                50000000,
+                100000000,
+                null
+              ],
+              "counts": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                5
+              ]
+            },
+            "cores": [
+              {
+                "id": 0,
+                "role": "owner",
+                "idle": false
+              },
+              {
+                "id": 1,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 2,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 3,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 4,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 5,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 6,
+                "role": "worker",
+                "idle": true
+              },
+              {
+                "id": 7,
+                "role": "worker",
+                "idle": true
+              }
+            ]
+          },
+          "wake_to_ready_ns": 380307002,
+          "traffic": {
+            "corpus_unique_prompts": 1,
+            "corpus_reused_requests": 0,
+            "corpus_sampling": "fixed seeded shuffle, cyclic reuse when exhausted; request arrival RNG unchanged",
+            "requests": 1,
+            "complete": 1,
+            "failed_or_short": 0,
+            "exact_streams": 1,
+            "mismatched_complete_streams": 0,
+            "exact_gate_unavailable": 0,
+            "coalesced_token_streams": 0,
+            "per_token_sse_qualified": true,
+            "complete_output_tokens": 1,
+            "arrival_window_s": 1e-09,
+            "exact_gate": "token_ids_and_text",
+            "dispatch_p999_us": 83.456,
+            "dispatch_qualified": true,
+            "mismatch_rate_complete": 0.0,
+            "mismatch_rate_offered": 0.0,
+            "producer_p999_us": 82.933,
+            "owner_queue_p999_us": 0.523,
+            "add_handle_p999_us": 2.096,
+            "ttft_p50_ms": 3.572504,
+            "ttft_p99_ms": 3.572504,
+            "tpot_p50_ms": 0.0,
+            "tpot_p99_ms": 0.0,
+            "complete_latency_p50_ms": 3.578995,
+            "complete_latency_p99_ms": 3.578995,
+            "interactive_slo": {
+              "goodput_rps_without_exact": 999999999.9999999,
+              "goodput_rps_with_exact": 999999999.9999999,
+              "fraction_slo_without_exact": 1.0,
+              "fraction_slo_with_exact": 1.0,
+              "rate_meets_99pct_without_exact": true,
+              "rate_meets_99pct_with_exact": true
+            },
+            "server_slo": {
+              "goodput_rps_without_exact": 999999999.9999999,
+              "goodput_rps_with_exact": 999999999.9999999,
+              "fraction_slo_without_exact": 1.0,
+              "fraction_slo_with_exact": 1.0,
+              "rate_meets_99pct_without_exact": true,
+              "rate_meets_99pct_with_exact": true
+            },
+            "guest_host_cpu_seconds": 0.0,
+            "guest_host_cpu_seconds_per_1000_output_tokens": 0.0,
+            "generator_cpu_seconds": 0.010052999999999979,
+            "cpu_accounting_version": 2,
+            "cpu_boundary": "accounting-v2: cgroup usage_usec or unique Tgid thread-group utime+stime; entire arrival window plus response drain; excludes generator; null without target counters",
+            "config": {
+              "engine": "modelos",
+              "protocol": "sglang",
+              "model": "Qwen3-0.6B",
+              "url": "http://10.0.2.15:8000/generate",
+              "replay": "/workspaces/uefi/parked-cost-input-r2.jsonl",
+              "replay_time_scale": 1,
+              "model_map": {
+                "qwen3-0.6b": {
+                  "url": "http://10.0.2.15:8000/generate",
+                  "model": "qwen3-0.6b"
+                }
+              },
+              "allow_missing_reference": true,
+              "capture_reference": true,
+              "diagnostic": true,
+              "timeout_ms": 120000,
+              "launcher_manifest": "/workspaces/modelos/jobs/uefi-parked-cost-gpu-r2/guest/launcher.json",
+              "qemu_pids": [
+                4100766,
+                4100769
+              ],
+              "output": "/workspaces/modelos/jobs/uefi-parked-cost-gpu-r2/parking-4-wake.json",
+              "raw_output": "/workspaces/modelos/jobs/uefi-parked-cost-gpu-r2/parking-4-wake-observed.jsonl",
+              "end": 1794233497.7954888
+            },
+            "arrival_mode": "replay",
+            "replay_time_scale": 1.0,
+            "smoke_only": false,
+            "boundary": "compiled recorded-arrival text HTTP/SSE TCP; arbitrary per-row lengths/model identity; reference preparation and warmup excluded",
+            "dispatch_boundary": "scheduled arrival to curl_multi_add_handle on pinned I/O core, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+            "plan_affinity_qualified": true,
+            "diagnostic": true
+          },
+          "parked_delta_bytes": {
+            "ram": [
+              1845514240,
+              0,
+              0,
+              0,
+              3000737344
+            ],
+            "vram": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "disk": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "unloaded": {
+        "admitted": 6,
+        "queued": 0,
+        "running": 0,
+        "done": 6,
+        "live": 0,
+        "refused": 0,
+        "cancelled": 0,
+        "tokens_in": 768,
+        "tokens_out": 6,
+        "admission_open": false,
+        "drained": true,
+        "models": [
+          {
+            "id": "Qwen3-0.6B",
+            "state": "unloaded"
+          },
+          {
+            "id": "Qwen3.8-Flash-Next",
+            "state": "unloaded",
+            "instance": 0,
+            "live": 0,
+            "steps": 0
+          }
+        ],
+        "objects": 690,
+        "object_kinds": [
+          "tensor",
+          "kv",
+          "expert",
+          "gradient",
+          "program"
+        ],
+        "bytes": {
+          "ram": [
+            45056,
+            0,
+            0,
+            0,
+            3943466796
+          ],
+          "vram": [
+            0,
+            0,
+            0,
+            0,
+            2756608
+          ],
+          "disk": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "free_bytes": {
+          "ram": 30247839956,
+          "vram": 20998123520
+        },
+        "step_time_ns": {
+          "upper_bounds": [
+            100000,
+            500000,
+            1000000,
+            5000000,
+            10000000,
+            50000000,
+            100000000,
+            null
+          ],
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            6
+          ]
+        },
+        "cores": [
+          {
+            "id": 0,
+            "role": "owner",
+            "idle": false
+          },
+          {
+            "id": 1,
+            "role": "worker",
+            "idle": true
+          },
+          {
+            "id": 2,
+            "role": "worker",
+            "idle": true
+          },
+          {
+            "id": 3,
+            "role": "worker",
+            "idle": true
+          },
+          {
+            "id": 4,
+            "role": "worker",
+            "idle": true
+          },
+          {
+            "id": 5,
+            "role": "worker",
+            "idle": true
+          },
+          {
+            "id": 6,
+            "role": "worker",
+            "idle": true
+          },
+          {
+            "id": 7,
+            "role": "worker",
+            "idle": true
+          }
+        ]
+      },
+      "boundary": "One target Instance across park/wake cycles. Object-tier deltas use the final unloaded state; global shared reservations are retained. This does not establish a many-instance capacity maximum."
     }
   ],
   "plan_complete": false,
