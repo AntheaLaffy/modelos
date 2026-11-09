@@ -48,15 +48,15 @@ struct mos_native_model_op {
  * return from either emit or builder means discard ALL staged Ops; never
  * publish a partial Step. Copies, kernels and every dependency must retain
  * their mapped objects through the actual final GPU release. */
-int mos_native_model_forward(const struct mos_native_forward *,const u32 *,size_t,
+int mos_native_model_forward_image(const struct mos_native_forward *,const u32 *,size_t,
                             void *,int (*emit)(void *,const struct mos_native_model_op *));
 /* outputs is selected logits, while forward.outputs is causal Request count.
  * Programs include lora_add_q/v from the stock-qualified TorchInductor binaries. */
-int mos_native_model_lora_forward(const struct mos_native_forward *,const struct mos_native_lora *,
+int mos_native_model_lora_forward_image(const struct mos_native_forward *,const struct mos_native_lora *,
                                  const u32 *,size_t,void *,int (*emit)(void *,const struct mos_native_model_op *));
 /* Activation storage is an owner-allocated Tensor; same private staging and
  * fence contract. Existing forward descriptors and entries remain unchanged. */
-int mos_native_model_lora_tape_forward(const struct mos_native_forward *,const struct mos_native_lora *,
+int mos_native_model_lora_tape_forward_image(const struct mos_native_forward *,const struct mos_native_lora *,
     const struct mos_native_lora_tape *,const u32 *,size_t,void *,int (*emit)(void *,const struct mos_native_model_op *));
 struct mos_native_loss_gradient {u64 logits,labels,gradient,workspace;};
 int mos_native_training_loss_gradient(const struct mos_native_loss_gradient *,void *,

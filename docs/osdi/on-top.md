@@ -437,3 +437,11 @@ per-layer tables and scratch from Image geometry; large weight uploads and
 relocations split actual copy-engine lengths without dropping bytes.
 Serving remains unmeasured pending the matching Rust Forward geometry ABI,
 shape-correct Programs and model-name routing in the shared HTTP/text owner.
+
+The retained0.6B Image/layout host test passes after the catalog and geometry
+changes. The C Forward contract now carries a layer-count-sized table pointer
+and explicit dimensions; its exported calls use the Image interface names,
+so an older Rust object cannot silently interpret the new memory layout as
+its former fixed28-layer array. Rust implementation/link integration remains
+pending; no native GPU or HTTP success is inferred from the host descriptor
+test. Demand receipt: `/workspaces/uefi/8b-image-demand-r1.json`.

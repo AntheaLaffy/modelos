@@ -51,8 +51,8 @@ int mos_native_training_down_gradient(const struct mos_native_down_gradient *dow
 int mos_native_training_norm_gradient(const struct mos_native_norm_gradient *norm,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
 int mos_native_training_head_gradient(const struct mos_native_head_gradient *head,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
 int mos_native_training_loss_gradient(const struct mos_native_loss_gradient *loss,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
-int mos_native_model_lora_tape_forward(const struct mos_native_forward *f,const struct mos_native_lora *l,const struct mos_native_lora_tape *t,const u32 *rows,size_t count,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
-int mos_native_model_lora_forward(const struct mos_native_forward *f,const struct mos_native_lora *l,const u32 *rows,size_t count,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
+int mos_native_model_lora_tape_forward_image(const struct mos_native_forward *f,const struct mos_native_lora *l,const struct mos_native_lora_tape *t,const u32 *rows,size_t count,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
+int mos_native_model_lora_forward_image(const struct mos_native_forward *f,const struct mos_native_lora *l,const u32 *rows,size_t count,void *context,int (*emit)(void *,const struct mos_native_model_op *)) {abort();}
 static void bind_object_group(struct source_object *o) {
     o->group_image=(struct mos_group_image){.rows=1,.members=1,.stride=o->bytes,.variants=~0U};
     assert(!mos_group_bind(&o->group,&o->group_image,&o->resident,sizeof(o->resident),0));
@@ -157,7 +157,7 @@ static u8 *copy_address(u64 va,u32 bytes) {
     assert(va>=moving->va && va-moving->va<=moving->bytes && bytes<=moving->bytes-(va-moving->va));
     return (moving_committed?move_to:move_from)+va-moving->va;
 }
-int mos_native_model_forward(const struct mos_native_forward *f,const uint32_t *last,size_t n,
+int mos_native_model_forward_image(const struct mos_native_forward *f,const uint32_t *last,size_t n,
                             void *context,int (*emit)(void *,const struct mos_native_model_op *)) {
     assert(context==channel_model && f!=&channel_model->forward);
     assert(f->ids==channel_model->attention_metadata+SOURCE_INPUT_IDS && f->tokens==channel_model->forward.tokens);
