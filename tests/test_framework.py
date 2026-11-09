@@ -150,10 +150,13 @@ class FrameworkReview(unittest.TestCase):
                 self.assertEqual((copied/'alias').read_bytes(),b'first')
                 self.assertTrue((copied/'worker').stat().st_mode&0o100)
                 # Editing an existing descendant does not change root mtime.
+                stamp=tree.stat().st_mtime_ns
                 file.write_bytes(b'changed descendant')
+                guest.local_timing_copy(tree)
+                self.assertEqual(tree.stat().st_mtime_ns,stamp)
+                self.assertEqual((copied/'nested/weights').read_bytes(),b'changed descendant')
                 executable.unlink()
                 guest.local_timing_copy(tree)
-                self.assertEqual((copied/'nested/weights').read_bytes(),b'changed descendant')
                 self.assertFalse((copied/'worker').exists())
                 disk=workspace/'disk.raw';disk.write_bytes(b'input')
                 legacy=local/'inputs'/'__'.join(disk.parts[1:])

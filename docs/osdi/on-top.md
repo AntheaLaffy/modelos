@@ -495,3 +495,18 @@ although every serving Step keeps weights on GPU. Activation now uploads
 straight to the admitted GPU Tensor. Programs, weight upload and buffer
 binding retain separate activation spans. Its five-guest cold effect is
 unmeasured until the matching geometry-aware Rust implementation links.
+
+Baseline roots and declared model/runtime directories now use the same
+local_timing_copy NVMe mirror as ModelOS timed disks. Guest paths are retained,
+including CRIU's external workspace namespace; a separate writable job share
+carries control and results. The existing9p protocol/cache flags are retained.
+Kernel/initrd and cold-file accounting now name the actual local files after
+copying; cold eviction runs before QEMU starts. The focused host test passes
+for nested-file refresh, stale-file removal, execution mode and hard-link reuse
+of a prior flat disk cache. No new baseline timing is available yet.
+
+Prepared input trees total about38.29GB before Python/CUDA/JIT-cache inputs;
+`/workspaces/uefi/nvme-baseline-size-r1.json` retains each tree's allocated
+size. The three new jobs request five observations each: fresh SGLang cold,
+CRIU cold and vLLM level1 wake, with the prior server flags unchanged.
+Pipeline: `/workspaces/uefi/nvme-baselines-r1.log`.
