@@ -32536,6 +32536,127 @@
         }
       ],
       "explanation": "Candidate passes existing output/down scratch budget to output projection cost rule. Completion and TPOT worsen; restore unsplit output budget1 rather than keep an optional slow path. Generic model-independent rule remains. One native192rps SLO result is still required by latest b-now."
+    },
+    {
+      "id": "perfaudit-20261109-native-slo192-once",
+      "status": "measured-completion-and-slo-failed",
+      "diagnostic": true,
+      "boundary": "Exactly one192req/s offered-rate measurement, native-only,128/128Poisson text HTTP/SSE TCP,30s plus response drain after separate5swarmup; same fixed seed/corpus. Single sample, no min-max/99%SLO qualification. Failed/short requests never goodput; mismatch report-only. Completed-only TTFTP99 is conditional and must not replace null all-offered TTFTP99.",
+      "measurement": {
+        "corpus_unique_prompts": 2336,
+        "corpus_reused_requests": 3534,
+        "corpus_sampling": "fixed seeded shuffle, cyclic reuse when exhausted; request arrival RNG unchanged",
+        "requests": 5870,
+        "complete": 5067,
+        "failed_or_short": 803,
+        "exact_streams": 1770,
+        "mismatched_complete_streams": 3297,
+        "exact_gate_unavailable": 0,
+        "coalesced_token_streams": 0,
+        "per_token_sse_qualified": true,
+        "complete_output_tokens": 648576,
+        "arrival_window_s": 30.0,
+        "exact_gate": "token_ids_and_text",
+        "dispatch_p999_us": 117.624,
+        "dispatch_qualified": false,
+        "mismatch_rate_complete": 0.6506808762581409,
+        "mismatch_rate_offered": 0.5616695059625213,
+        "producer_p999_us": 0.429,
+        "owner_queue_p999_us": 117.578,
+        "add_handle_p999_us": 0.987,
+        "ttft_p50_ms": 7.97464,
+        "ttft_p99_ms": null,
+        "tpot_p50_ms": 5.593242377952755,
+        "tpot_p99_ms": 5.789526,
+        "complete_latency_p50_ms": 715.563063,
+        "complete_latency_p99_ms": 745.281079,
+        "interactive_slo": {
+          "goodput_rps_without_exact": 168.9,
+          "goodput_rps_with_exact": 59.0,
+          "fraction_slo_without_exact": 0.8632027257240205,
+          "fraction_slo_with_exact": 0.30153321976149916,
+          "rate_meets_99pct_without_exact": false,
+          "rate_meets_99pct_with_exact": false
+        },
+        "server_slo": {
+          "goodput_rps_without_exact": 168.9,
+          "goodput_rps_with_exact": 59.0,
+          "fraction_slo_without_exact": 0.8632027257240205,
+          "fraction_slo_with_exact": 0.30153321976149916,
+          "rate_meets_99pct_without_exact": false,
+          "rate_meets_99pct_with_exact": false
+        },
+        "guest_host_cpu_seconds": 32.28,
+        "guest_host_cpu_seconds_per_1000_output_tokens": 0.049770574304322086,
+        "generator_cpu_seconds": 90.674279,
+        "cpu_accounting_version": 2,
+        "cpu_boundary": "accounting-v2: cgroup usage_usec or unique Tgid thread-group utime+stime; entire arrival window plus response drain; excludes generator; null without target counters",
+        "config": {
+          "engine": "modelos",
+          "reference_engine": "modelos",
+          "protocol": "sglang",
+          "model": "perf",
+          "url": "http://10.0.2.15:8000/generate",
+          "corpus": "/workspaces/modelos/jobs/perfaudit-native-slo192-20261109-r3/reference-corpus.jsonl",
+          "shape": "128/128",
+          "rate": 192,
+          "duration_s": 30,
+          "seed": 20261105,
+          "diagnostic": true,
+          "launcher_manifest": "/workspaces/modelos/jobs/perfaudit-native-slo192-20261109-r3/guest/launcher.json",
+          "qemu_pids": [
+            4185732,
+            4185735
+          ],
+          "output": "/workspaces/modelos/jobs/perfaudit-native-slo192-20261109-r3/open-native-128-128-192-0.json",
+          "raw_output": "/workspaces/modelos/jobs/perfaudit-native-slo192-20261109-r3/open-native-128-128-192-0.jsonl"
+        },
+        "arrival_mode": "poisson",
+        "replay_time_scale": 1.0,
+        "smoke_only": false,
+        "boundary": "compiled Poisson text HTTP/SSE TCP; server tokenization/detokenization; warm engine; cold restore excluded; TPOT=(last token-first token)/(output tokens-1); failed/short streams never goodput",
+        "dispatch_boundary": "scheduled arrival to curl_multi_add_handle on pinned I/O core, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+        "plan_affinity_qualified": true,
+        "diagnostic": true,
+        "gpu_path": "native",
+        "gate_policy": {
+          "policy": "report-mismatch-completion-count",
+          "gate": "expected_output_token_count",
+          "mismatch_rate_complete": 0.6506808762581409,
+          "mismatch_rate_offered": 0.5616695059625213,
+          "comparison_complete_count": 5067,
+          "comparison_unavailable_count": 0,
+          "failed_or_short": 803,
+          "pass_": false,
+          "goodput_with_exact": 59.0,
+          "goodput_without_exact": 168.9
+        }
+      },
+      "connection_failures": [
+        {
+          "curl_code": 7,
+          "http_status": 0,
+          "output_tokens": 0,
+          "count": 803
+        }
+      ],
+      "completed_only_ttft_p99_ms": 20.060338,
+      "component_counters": null,
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-native-slo192-20261109-r3/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-native-slo192-20261109-r3/open-native-128-128-192-0.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-native-slo192-20261109-r3/open-native-128-128-192-0.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-native-slo192-20261109-r3/guest/eval-boot.log"
+        }
+      ],
+      "explanation": "5870offered/5067complete,803curl7/HTTP0/0outputs. Completed goodput168.9rps, SLO fraction0.8632, not192capacity. Whole guest logs9159nativeStep posts and0compiled reuse, including warmup/drain outside measured window. Component counters were not enabled, no additive CPU/GPU attribution. Next remove repeated per-layer identical dispatch work and pair affected measurement; graph128baseline still required."
     }
   ],
   "notes": [

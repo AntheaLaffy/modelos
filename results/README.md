@@ -1808,3 +1808,27 @@ all raw measurements, including earlier failed attempts.
 - Native192SLO R1: wrong GPU capability suite, owner.py subprocess1, no SLO requests/result. Corrected dispatch plus C/Rust/Python ABI/fullforward/routing focused host checks all0; single192sample retryR2 pending. Raw /workspaces/modelos/jobs/perfaudit-native-slo192-20261109-r1 and /workspaces/perfaudit/native-slo192-host-r2-end.json.
 
 - Native192SLO R2: build1/GPU-1/host0,0SLORequests. Cache discovery parsed TOML model catalog as JSON before admission. Focused ABI/fullforward/routing pass; fix catalog stat tracking, same single sample remains pending. Raw /workspaces/perfaudit/native-slo192-r2-end.json.
+
+- Native192once offered_requests: 5870; one30s sample/native128/128, failed streams excluded from goodput, conditional TTFT explicitly complete-only. Raw /workspaces/perfaudit/native-slo192-r3-summary.json.
+
+- Native192once complete_requests: 5067; one30s sample/native128/128, failed streams excluded from goodput, conditional TTFT explicitly complete-only. Raw /workspaces/perfaudit/native-slo192-r3-summary.json.
+
+- Native192once connection_failures_curl7: 803; one30s sample/native128/128, failed streams excluded from goodput, conditional TTFT explicitly complete-only. Raw /workspaces/perfaudit/native-slo192-r3-summary.json.
+
+- Native192once completed_output_tokens: 648576; one30s sample/native128/128, failed streams excluded from goodput, conditional TTFT explicitly complete-only. Raw /workspaces/perfaudit/native-slo192-r3-summary.json.
+
+- Native192once completed_goodput_rps: 168.9; one30s sample/native128/128, failed streams excluded from goodput, conditional TTFT explicitly complete-only. Raw /workspaces/perfaudit/native-slo192-r3-summary.json.
+
+- Native192once completion_fraction: 0.8632027257240205; one30s sample/native128/128, failed streams excluded from goodput, conditional TTFT explicitly complete-only. Raw /workspaces/perfaudit/native-slo192-r3-summary.json.
+
+- Native192once ttft_p50_ms: 7.97464; one30s sample/native128/128, failed streams excluded from goodput, conditional TTFT explicitly complete-only. Raw /workspaces/perfaudit/native-slo192-r3-summary.json.
+
+- Native192once tpot_p50_ms: 5.593242377952755; one30s sample/native128/128, failed streams excluded from goodput, conditional TTFT explicitly complete-only. Raw /workspaces/perfaudit/native-slo192-r3-summary.json.
+
+- Native192once tpot_p99_ms: 5.789526; one30s sample/native128/128, failed streams excluded from goodput, conditional TTFT explicitly complete-only. Raw /workspaces/perfaudit/native-slo192-r3-summary.json.
+
+- Native192once completed_only_ttft_p99_ms: 20.060338; one30s sample/native128/128, failed streams excluded from goodput, conditional TTFT explicitly complete-only. Raw /workspaces/perfaudit/native-slo192-r3-summary.json.
+
+- Native192once stream_mismatch_report_only: 0.6506808762581409; one30s sample/native128/128, failed streams excluded from goodput, conditional TTFT explicitly complete-only. Raw /workspaces/perfaudit/native-slo192-r3-summary.json.
+
+- Native192once guest_host_cpu_seconds_per_1000_output_tokens: 0.049770574304322086; one30s sample/native128/128, failed streams excluded from goodput, conditional TTFT explicitly complete-only. Raw /workspaces/perfaudit/native-slo192-r3-summary.json.
