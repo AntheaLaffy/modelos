@@ -1942,3 +1942,5 @@ all raw measurements, including earlier failed attempts.
 - 2026-11-09 adjacent DMA native192 compose_ns: 1454964198 -> 1457950551; overlapping elapsed, no additive partition.
 - 2026-11-09 adjacent DMA native192 emit_ns: 889012362 -> 891026661; overlapping elapsed, no additive partition.
 - 2026-11-09 adjacent DMA native192 effective goodput170.5333333333->170.9req/s (+0.215%);87.34241908%complete/SLO fraction, not192capacity; candidate dropped.
+
+- 2026-11-09 short-component r1: build0,GPU1,0of5requested component samples; wrong capability dispatch then missingopen_config. All unintended capability data retained under `/workspaces/modelos/jobs/perfaudit-short-components-20261109-r1`; no short-latency result.

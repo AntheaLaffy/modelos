@@ -3196,7 +3196,7 @@ except BlockingIOError:sys.exit(7)
     def test_gpu_replay_submission_uses_perf_queue(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);config=root/"config.json"
-            for key,value in [("scene",dict(model="model")),("replay","trace.jsonl"),("replays",["trace.jsonl"]),("closed_shapes",["128/128"]),("open_rates",[192]),("open_config","load.json")]:
+            for key,value in [("scene",dict(model="model")),("replay","trace.jsonl"),("replays",["trace.jsonl"]),("closed_shapes",["128/128"]),("open_rates",[192]),("component_shapes",[["64/1",1]]),("component_profiles",True),("open_config","load.json")]:
                 config.write_text(json.dumps({key:value}))
                 # Stop before any build copy or VM; observe the actual selected suite.
                 with patch.object(job,"BASE",root),patch.object(job,"record",side_effect=RuntimeError("selected suite")) as record:

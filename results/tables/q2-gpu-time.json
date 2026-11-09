@@ -23776,6 +23776,28 @@
         "full_owner": "concurrent Flash prompt span failed before emitter cases"
       },
       "explanation": "Acquires88924->36860 over8941->8959Steps; goodput170.533333->170.9req/s (+0.215%),device28.724786048->28.726117568s. No material serving or device gain; drop adjacent-copy-tail coalescing candidate and extra owner/cache state, keep prior local arena binding optimization.5127/5870complete,743curl7/HTTP0,all-offeredTTFTP99null,99%SLO fails. No additional rate or configuration campaign."
+    },
+    {
+      "id": "perfaudit-20261109-short-components-r1-routing-failure",
+      "status": "wrong-suite-no-requested-component-samples",
+      "diagnostic": true,
+      "boundary": "Requested five native64/1B1 component samples did not run. Build passed; GPU dispatch incorrectly selected capability suite and emitted unrelated capability traffic before missing open_config. Retain every capability result/raw sample, no short-request performance claim.",
+      "build_exit_code": 0,
+      "gpu_exit_code": 1,
+      "requested_component_samples_observed": 0,
+      "error": "capability owner KeyError('open_config') after wrong dispatch",
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-short-components-20261109-r1"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-short-components-20261109-r1/modelos/capabilities/progress.json"
+        },
+        {
+          "location": "/workspaces/perfaudit/short-components-r1-end.json"
+        }
+      ],
+      "fix": "Recognize existing component_shapes/component_profiles requests at GPU-to-perf dispatch, extend the existing routing contract, then retry exactly the original five samples. No new config, gate or workload."
     }
   ],
   "notes": [

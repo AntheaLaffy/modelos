@@ -863,7 +863,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
     # report independently and cannot precede a scene or replay as implicit gates.
     if suite == "gpu" and config is not None:
         workload = json.loads(config.read_text())
-        if any(workload.get(key) for key in ("scene", "replay", "replays", "closed_shapes", "open_rates")):
+        if any(workload.get(key) for key in ("scene", "replay", "replays", "closed_shapes", "open_rates", "component_shapes", "component_profiles")):
             suite = "perf"
     # Offline GPU producers use the same gpu entry point and queue, before a
     # serving image exists. Their pinned manifest identifies input production.
