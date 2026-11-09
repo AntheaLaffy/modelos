@@ -821,7 +821,7 @@ static int post_instance(u64 instance) {
     /* The Image/provider chooses a supported prompt span. A fixed128-token
      * slice repeats whole native model Steps and decode queue turns for a
      * long prompt; its actual row/shape capacity bounds this preference. */
-    if (mos_step_budget_for(instance,~0U, ready.decode ? 4 : OWNER_BATCH,
+    if (mos_step_budget_for(instance,~0U, OWNER_BATCH,
                         OWNER_BATCH))
         return -EINVAL;
     u64 start = component_timers ? ktime_get_ns() : 0;

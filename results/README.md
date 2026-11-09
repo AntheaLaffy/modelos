@@ -1694,3 +1694,25 @@ all raw measurements, including earlier failed attempts.
 - Draining-batch candidate after wave3: completion742.543955ms, TTFTP50112.065368ms, TPOTP504.669884755905512ms,127streams complete; shared-host/initial preparation retained. Raw /workspaces/perfaudit/partial-drain-r1-summary.json.
 
 - Draining-batch candidate after wave4: completion742.557714ms, TTFTP50112.316121ms, TPOTP504.66812725984252ms,127streams complete; shared-host/initial preparation retained. Raw /workspaces/perfaudit/partial-drain-r1-summary.json.
+
+- Large vocabulary tensor pair:635/635Requests,81280outputs each side. Medianwave746.02342→708.392549ms(-5.0441943230146835%), initial preparation retained/full ranges overlap. TTFTP99 478.628908→335.413953ms, decode elapsed3035337632→2747722016ns/795Steps each. Mismatch63.62204724409449%→64.25196850393701% report-only. Build/focusedforward/GPU PASS; raw /workspaces/perfaudit/partial-head-r1-summary.json.
+
+- Vocabulary tensor before wave0: completion1003.858905ms, TTFTP50279.025917ms, TPOTP505.358146811023622ms,127streams complete; shared-host/autoGPUroute/initial preparation retained. Raw /workspaces/perfaudit/partial-head-r1-summary.json.
+
+- Vocabulary tensor before wave1: completion746.132036ms, TTFTP50112.510112ms, TPOTP504.644367755905511ms,127streams complete; shared-host/autoGPUroute/initial preparation retained. Raw /workspaces/perfaudit/partial-head-r1-summary.json.
+
+- Vocabulary tensor before wave2: completion745.288332ms, TTFTP50112.298036ms, TPOTP504.641433228346457ms,127streams complete; shared-host/autoGPUroute/initial preparation retained. Raw /workspaces/perfaudit/partial-head-r1-summary.json.
+
+- Vocabulary tensor before wave3: completion743.956923ms, TTFTP50112.101237ms, TPOTP504.63138046456693ms,127streams complete; shared-host/autoGPUroute/initial preparation retained. Raw /workspaces/perfaudit/partial-head-r1-summary.json.
+
+- Vocabulary tensor before wave4: completion746.02342ms, TTFTP50112.463417ms, TPOTP504.643158921259843ms,127streams complete; shared-host/autoGPUroute/initial preparation retained. Raw /workspaces/perfaudit/partial-head-r1-summary.json.
+
+- Vocabulary tensor after wave0: completion804.40793ms, TTFTP50137.05529ms, TPOTP504.91105320472441ms,127streams complete; shared-host/autoGPUroute/initial preparation retained. Raw /workspaces/perfaudit/partial-head-r1-summary.json.
+
+- Vocabulary tensor after wave1: completion708.193046ms, TTFTP50112.008146ms, TPOTP504.350003062992125ms,127streams complete; shared-host/autoGPUroute/initial preparation retained. Raw /workspaces/perfaudit/partial-head-r1-summary.json.
+
+- Vocabulary tensor after wave2: completion710.177122ms, TTFTP50112.412613ms, TPOTP504.360957818897638ms,127streams complete; shared-host/autoGPUroute/initial preparation retained. Raw /workspaces/perfaudit/partial-head-r1-summary.json.
+
+- Vocabulary tensor after wave3: completion708.28735ms, TTFTP50112.202403ms, TPOTP504.351306881889764ms,127streams complete; shared-host/autoGPUroute/initial preparation retained. Raw /workspaces/perfaudit/partial-head-r1-summary.json.
+
+- Vocabulary tensor after wave4: completion708.392549ms, TTFTP50112.141112ms, TPOTP504.351459149606299ms,127streams complete; shared-host/autoGPUroute/initial preparation retained. Raw /workspaces/perfaudit/partial-head-r1-summary.json.
