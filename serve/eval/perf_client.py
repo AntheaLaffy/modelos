@@ -54,6 +54,11 @@ try:
         strict_gate=False,
         cache_policy="flush" if token_ids else "block-reuse-disabled",
     )
+    if cfg.get("cold_sample"):
+        from serve.eval.cold import run_client
+        result=run_client(job,cfg,activation)
+        save(job/"client-done.json",result)
+        raise SystemExit(0 if result["pass_"] else 1)
     if cfg.get("lifecycle"):
         from serve.eval.lifecycle import run
         result=run(job,cfg,activation)

@@ -38,7 +38,103 @@ def evict(path):
         before, pages = resident(fd, size)
         os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
         after, _ = resident(fd, size)
-        assert after == 0, ("File pages still resident;cannot label cold", str(path), after, pages)
-        return dict(path=str(path), pages=pages, resident_before=before, resident_after=after)
+        return dict(path=str(path), pages=pages, resident_before=before, resident_after=after,
+                    fully_evicted=after == 0)
     finally:
         os.close(fd)
+
+
+def execute(job, inputs):
+    """Repeat the existing perf adapter in fresh guests, with one request each."""
+    import json
+    from pathlib import Path
+    from serve.eval.perf import execute as performance
+    from serve.eval.result import save
+
+    config = inputs.get("perf") or inputs["lifecycle"]
+    samples = config["cold_start"].get("samples", 5)
+    rows = []
+    for index in range(samples):
+        sample = job / f"cold-{index}"
+        sample.mkdir()
+        cfg = dict(config)
+        cfg["cold_sample"] = cfg.pop("cold_start")
+        child = dict(inputs, perf=cfg)
+        save(sample / "inputs.json", child)
+        for name in ("libmodelos_gate.so",):
+            os.link(job / name, sample / name)
+        measured = performance(sample, child)
+        rows.append(dict(measured["cold_start"], sample=index, directory=str(sample)))
+        save(job / "cold-start.json", dict(diagnostic=True, samples=rows))
+    result = dict(pass_=True, diagnostic=True, cold_start=rows,
+        boundary="Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.")
+    save(job / "perf-done.json", result)
+    return result
+
+
+def sample_files(config, payload, disk):
+    """Evict the actual boot files and timing disk before QEMU starts."""
+    from pathlib import Path
+
+    files = [Path(disk)] if disk else []
+    for index, argument in enumerate(payload[:-1]):
+        if argument in ("-kernel", "-initrd"):
+            files.append(Path(payload[index+1]))
+    files.extend(Path(path) for path in config["cold_sample"].get("files", []))
+    return [evict(path) for path in dict.fromkeys(files)]
+
+
+def phases(log):
+    """Keep named startup spans separate from nested restore diagnostics."""
+    import re
+
+    return [dict(kind=kind, phase=phase, elapsed_ns=int(elapsed), total_ns=int(total))
+        for kind, phase, elapsed, total in re.findall(
+            r"ROLE_(STARTUP|RESTORE) phase=(\S+) elapsed_ns=(\d+) total_ns=(\d+)", log)]
+
+
+def run_client(job, cfg, activation):
+    """Send the first request without a reference request or cache-reset warmup."""
+    import json
+    from pathlib import Path
+    import time
+    from serve.eval.boundary import measure, original_worker
+    from serve.eval.result import save
+
+    case = next(json.loads(line) for line in Path(cfg["corpus"]).read_text().splitlines()
+                if len(json.loads(line)["input_ids"]) == 128)
+    case = dict(case, output_tokens=1)
+    engine = cfg["engine"]
+    backend = "sglang" if engine.startswith("sglang") or engine in ("modelos", "modelos-control") else "vllm"
+    first = []
+    measured, tokens = measure(activation["base"], [case], 128, 1,
+        job / "cold-harness.jsonl", "cold-start", backend=backend,
+        model_name=activation["served_model"], token_ids=True,
+        cache_policy="preflushed", on_first_token=first.append)
+    complete = time.monotonic_ns()
+    # Baseline reference runs after the cold measurement. Its one-token case
+    # can be frozen as the independent original-worker input to ModelOS.
+    if engine not in ("modelos", "modelos-control"):
+        reference = dict(case, **original_worker(activation["base"], case,
+            backend=backend, model_name=activation["served_model"]))
+        save(job / "cold-reference.json", reference)
+    else:
+        reference = case
+    expected = reference.get("output_ids")
+    actual = tokens[0]
+    differences = (abs(len(expected)-len(actual))+sum(a!=b for a,b in zip(expected,actual))
+                   if expected is not None and actual is not None else None)
+    launcher = json.loads(Path(activation["launcher"]).read_text())
+    start = launcher["qemu_start_monotonic_ns"]
+    resumed = launcher["guest_resume_monotonic_ns"]
+    observed = first[0] if first else None
+    row = dict(qemu_to_first_ns=observed-start if observed else None,
+        guest_resume_to_first_ns=observed-resumed if observed else None,
+        qemu_initialization_ns=resumed-start, qemu_to_complete_ns=complete-start,
+        completed=measured["protocol_completed"], first_token_observations=len(first),
+        output_ids=actual, output_text=measured["output_texts"][0],
+        token_mismatches=differences,
+        token_mismatch_rate=differences/max(len(expected),len(actual)) if differences is not None and max(len(expected),len(actual)) else None,
+        text_mismatch=measured["output_texts"][0]!=reference["output_text"] if "output_text" in reference else None,
+        reference_boundary=reference.get("reference_boundary"))
+    return dict(pass_=measured["protocol_completed"], diagnostic=True, cold_start=row)

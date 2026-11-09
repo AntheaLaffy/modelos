@@ -39,6 +39,9 @@ def execute(job, inputs):
     """Take the GPU lock outside the disposable benchmark child, as for gates."""
     config = inputs.get("perf") or inputs["lifecycle"]
     verify(config)
+    if config.get("cold_start"):
+        from serve.eval.cold import execute as cold_start
+        return cold_start(job, inputs)
     if config["engine"] != "modelos" and not config.get("payload"):
         import shutil
         from serve.eval.stock import prepare, payload
@@ -96,13 +99,13 @@ def guest(job):
     try:
         verify(cfg)
         keys = ["engine", "python", "oracle_provenance"]
-        if not (cfg.get("replay") or cfg.get("replays") or cfg.get("lifecycle")):
+        if not (cfg.get("replay") or cfg.get("replays") or cfg.get("lifecycle") or cfg.get("cold_sample")):
             keys += ["corpus", "long_corpus", "open_rates", "open_duration"]
         for key in keys:
             if key not in cfg:
                 raise ValueError("Missing perf manifest field: " + key)
         if cfg["engine"] == "modelos" and not (
-            cfg.get("reference_corpus") or cfg.get("replay") or cfg.get("replays")
+            cfg.get("reference_corpus") or cfg.get("replay") or cfg.get("replays") or cfg.get("cold_sample")
         ):
             raise ValueError("ModelOS perf requires own original-worker reference_corpus")
         config = dict(cfg)
@@ -137,6 +140,9 @@ def guest(job):
             payload = ["qemu-system-x86_64"] if modelos else cfg["payload"]
             disk_path = inputs["build"]["disk"] if modelos else cfg.get("disk")
             disk = Path(disk_path) if disk_path else None
+            if cfg.get("cold_sample"):
+                from serve.eval.cold import sample_files
+                result["cold_files"] = sample_files(cfg, payload, disk)
             with launch(
                 payload,
                 job / "guest",
@@ -150,7 +156,7 @@ def guest(job):
                 deadline = time.monotonic() + 600
                 while True:
                     try:
-                        if cfg["engine"].startswith("sglang") and (
+                        if cfg["engine"].startswith("sglang") and not cfg.get("cold_sample") and (
                             "The server is fired up and ready to roll!"
                             not in (vm.run_dir / "eval-boot.log").read_text(errors="replace")
                         ):
@@ -184,6 +190,9 @@ def guest(job):
                 if child.returncode or not measured["pass_"]:
                     raise RuntimeError(measured.get("error", "Benchmark client failed"))
                 result.update(measured)
+                if cfg.get("cold_sample"):
+                    from serve.eval.cold import phases
+                    result["cold_start"]["phases"] = phases((vm.run_dir / "eval-boot.log").read_text(errors="replace"))
     except BaseException as error:
         result["error"] = repr(error)
     finally:
