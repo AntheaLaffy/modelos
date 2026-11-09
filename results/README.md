@@ -1448,3 +1448,5 @@ all raw measurements, including earlier failed attempts.
 - `perfaudit-20261109-mtp-source-page-recovery`: retained raw index recovers22checkpoints/12MTPboundaries/6windowboundaries,0missing pages; peakRSS299159552B within4294967296B admission. [Raw](/workspaces/perfaudit/mtp-capture-state/index-r2-end.json). Publication recovery running; no GPU arithmetic/512rows/throughput result.
 
 - `perfaudit-20261109-program-recovery-cpu-page-attempt`: unit107pass; publication recovery stops on ordinary CPU page without GPU backing. [Raw](/workspaces/perfaudit/mtp-capture-program/end.json). Journal selection corrected; no GPU run.
+
+- `perfaudit-20261109-source-window-draft-frames`: unit107pass;9source transactions/23publications/2793088frame bytes. Window8/1/6QMDs2093/1948/2077; MTPprompt8/1/6QMDs37/23/33; MTPdraft1/4/6QMDs280/288/292. [Raw](/workspaces/perfaudit/mtp-capture-frames/input/image.json). Input recovery only, no GPU replay/speed result.
