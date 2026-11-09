@@ -15,7 +15,8 @@ typedef uint32_t mos_net_u32;
 typedef uint16_t mos_net_u16;
 typedef uint8_t mos_net_u8;
 #endif
-#define MOS_NET_SLOTS 128
+/* Transport storage also retains pending/closing sockets while128 Requests run. */
+#define MOS_NET_SLOTS 256
 #define MOS_NET_RX_BYTES 16384
 #define MOS_NET_TX_BYTES 32768
 #define MOS_NET_FRAME_BYTES 1536

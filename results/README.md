@@ -1490,3 +1490,45 @@ all raw measurements, including earlier failed attempts.
 - native mixed32 before span fix repeat4: 337/337complete; TTFT P9971.365038ms, TPOT P993.274550ms, interactive goodput33.7req/s, stream mismatch43.026706%;10s instrumented HTTP/SSE, raw `/workspaces/modelos/jobs/perfaudit-native-mixed32-profile-20261109-r1/client-done.json`.
 
 - Capacity-open continuation used build88s frozen pre-fix loadgen and again stopped before the30s measured trace; raw `perfaudit-capacity128-open-20261109-r1` preserved. Rebuild the canonical image/client before the next measurement. Concurrent unit reports two stale Flash-post fixture ABI errors, already corrected by core on main. No test blocks measurement.
+
+- mixed32 after span repeat0: TTFT P9922.729082ms (before77.532831); TPOT P992.583721ms (before4.461438);327/327complete, mismatch41.284404%;10s instrumented HTTP/SSE, raw `/workspaces/modelos/jobs/perfaudit-native-mixed32-after-span-20261109-r1/client-done.json`.
+
+- mixed32 after span repeat1: TTFT P9930.527668ms (before80.763351); TPOT P992.907251ms (before3.504538);306/306complete, mismatch40.196078%;10s instrumented HTTP/SSE, raw `/workspaces/modelos/jobs/perfaudit-native-mixed32-after-span-20261109-r1/client-done.json`.
+
+- mixed32 after span repeat2: TTFT P9926.997295ms (before69.274410); TPOT P992.831492ms (before3.467367);336/336complete, mismatch46.428571%;10s instrumented HTTP/SSE, raw `/workspaces/modelos/jobs/perfaudit-native-mixed32-after-span-20261109-r1/client-done.json`.
+
+- mixed32 after span repeat3: TTFT P9927.746838ms (before73.178428); TPOT P992.847913ms (before3.437507);322/322complete, mismatch45.652174%;10s instrumented HTTP/SSE, raw `/workspaces/modelos/jobs/perfaudit-native-mixed32-after-span-20261109-r1/client-done.json`.
+
+- mixed32 after span repeat4: TTFT P9927.513745ms (before71.365038); TPOT P992.641476ms (before3.274550);337/337complete, mismatch45.103858%;10s instrumented HTTP/SSE, raw `/workspaces/modelos/jobs/perfaudit-native-mixed32-after-span-20261109-r1/client-done.json`.
+
+- capacity128 native128/128 open160req/s seed20261105: 3719/4859complete,1140failed, interactive goodput123.966667req/s, TPOT P998.090331ms, stream mismatch64.694810%;30s,2336prompt cyclic pool, no99%SLO; raw `/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json`.
+
+- capacity128 native128/128 open160req/s seed20261106: 3701/4744complete,1043failed, interactive goodput123.366667req/s, TPOT P998.135217ms, stream mismatch64.496082%;30s,2336prompt cyclic pool, no99%SLO; raw `/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json`.
+
+- capacity128 native128/128 open160req/s seed20261107: 3712/4833complete,1121failed, interactive goodput123.733333req/s, TPOT P998.190153ms, stream mismatch65.678879%;30s,2336prompt cyclic pool, no99%SLO; raw `/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json`.
+
+- capacity128 native128/128 open160req/s seed20261108: 3706/4780complete,1074failed, interactive goodput123.533333req/s, TPOT P998.139457ms, stream mismatch66.109012%;30s,2336prompt cyclic pool, no99%SLO; raw `/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json`.
+
+- capacity128 native128/128 open160req/s seed20261109: 3698/4788complete,1090failed, interactive goodput123.266667req/s, TPOT P998.141006ms, stream mismatch65.440779%;30s,2336prompt cyclic pool, no99%SLO; raw `/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json`.
+
+- capacity128 native128/128 open192req/s seed20261105: 3791/5870complete,2079failed, interactive goodput126.366667req/s, TPOT P998.102835ms, stream mismatch65.444474%;30s,2336prompt cyclic pool, no99%SLO; raw `/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json`.
+
+- capacity128 native128/128 open192req/s seed20261106: 3806/5692complete,1886failed, interactive goodput126.866667req/s, TPOT P998.056090ms, stream mismatch64.424593%;30s,2336prompt cyclic pool, no99%SLO; raw `/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json`.
+
+- capacity128 native128/128 open192req/s seed20261107: 3790/5792complete,2002failed, interactive goodput126.333333req/s, TPOT P998.031678ms, stream mismatch64.986807%;30s,2336prompt cyclic pool, no99%SLO; raw `/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json`.
+
+- capacity128 native128/128 open192req/s seed20261108: 3727/5718complete,1991failed, interactive goodput124.233333req/s, TPOT P998.160413ms, stream mismatch65.441374%;30s,2336prompt cyclic pool, no99%SLO; raw `/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json`.
+
+- capacity128 native128/128 open192req/s seed20261109: 3774/5715complete,1941failed, interactive goodput125.800000req/s, TPOT P998.119404ms, stream mismatch64.917859%;30s,2336prompt cyclic pool, no99%SLO; raw `/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json`.
+
+- capacity128 native128/128 open224req/s seed20261105: 3896/6850complete,2954failed, interactive goodput129.866667req/s, TPOT P997.927591ms, stream mismatch65.015400%;30s,2336prompt cyclic pool, no99%SLO; raw `/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json`.
+
+- capacity128 native128/128 open224req/s seed20261106: 3931/6692complete,2761failed, interactive goodput131.033333req/s, TPOT P997.922798ms, stream mismatch65.962859%;30s,2336prompt cyclic pool, no99%SLO; raw `/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json`.
+
+- capacity128 native128/128 open224req/s seed20261107: 3933/6700complete,2767failed, interactive goodput131.100000req/s, TPOT P997.927498ms, stream mismatch65.064836%;30s,2336prompt cyclic pool, no99%SLO; raw `/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json`.
+
+- capacity128 native128/128 open224req/s seed20261108: 3846/6656complete,2810failed, interactive goodput128.200000req/s, TPOT P998.036791ms, stream mismatch64.352574%;30s,2336prompt cyclic pool, no99%SLO; raw `/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json`.
+
+- capacity128 native128/128 open224req/s seed20261109: 3895/6657complete,2762failed, interactive goodput129.833333req/s, TPOT P997.888251ms, stream mismatch66.469833%;30s,2336prompt cyclic pool, no99%SLO; raw `/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json`.
+
+- All15capacity-open traces complete execution;56925streams complete and29421fail connect(curl7,HTTP0). Adapter failure reflects incomplete requests, not absent raw samples. Unit/CPU/GPU after span pass. TCP has128slots shared by admitted Requests, listener and teardown: expand resident transport storage to256so request capacity does not consume the entire listener/backlog pool; one160req/s five-sample before/after pair pending.

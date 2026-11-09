@@ -12,7 +12,8 @@ use smoltcp::{
     time::{Duration, Instant},
     wire::{EthernetAddress, HardwareAddress, IpCidr, Ipv4Address},
 };
-const SLOTS: usize = 128;
+//128 admitted Requests plus transport backlog/teardown storage.
+const SLOTS: usize = 256;
 const RX: usize = 16384;
 const TX: usize = 32768;
 const FRAME: usize = 1536;
@@ -168,8 +169,8 @@ pub unsafe extern "C" fn mos_net_init(c: *const NetConfig, now: u64) -> i32 {
     0
 }
 // Keep only one actual listening TCP state, replenished after each SYN.
-// SocketSet is backed by 128 fixed entries but unused entries stay EMPTY;
-// there is no reason to dispatch/inspect 128 full TCP objects for one stream.
+// SocketSet has fixed storage but unused entries stay EMPTY; only live
+// connections and the one listener take TCP dispatch work.
 unsafe fn ensure_listener(s: &mut Stack) {
     if let Some(i) = s.listener {
         if let Some(h) = s.handles[i] {

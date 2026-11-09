@@ -30191,6 +30191,366 @@
           "location": "/workspaces/modelos/jobs/perfaudit-native-mixed32-profile-20261109-r1/client-done.json"
         }
       ]
+    },
+    {
+      "id": "perfaudit-20261109-native-mixed32-after-prefill-span",
+      "date": "2026-11-09T11:33:38.815770+00:00",
+      "status": "current",
+      "diagnostic": true,
+      "engine": "modelos",
+      "gpu_path": "native",
+      "mode": "open_loop",
+      "shape": "mixed",
+      "rate": 32,
+      "boundary": "five10-second traces with same seeds and reference corpus as before;1628complete requests; instrumented shared host; shape bounds choose full prefill spans instead of fixed128chunks; aggregate profiles overlap, not a request-P99 partition",
+      "values": {
+        "requests": [
+          327,
+          306,
+          336,
+          322,
+          337
+        ],
+        "complete": [
+          327,
+          306,
+          336,
+          322,
+          337
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "ttft_p99_ms": [
+          22.729082,
+          30.527668,
+          26.997295,
+          27.746838,
+          27.513745
+        ],
+        "tpot_p99_ms": [
+          2.5837211338582677,
+          2.9072508897637794,
+          2.8314923622047243,
+          2.847913354330709,
+          2.6414755826771654
+        ],
+        "mismatch_rate_complete": [
+          0.41284403669724773,
+          0.4019607843137255,
+          0.4642857142857143,
+          0.45652173913043476,
+          0.45103857566765576
+        ],
+        "corpus_unique_prompts": [
+          327,
+          306,
+          336,
+          322,
+          337
+        ],
+        "corpus_reused_requests": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "before_ttft_p99_ms": [
+          77.532831,
+          80.763351,
+          69.27441,
+          73.178428,
+          71.365038
+        ],
+        "before_tpot_p99_ms": [
+          4.461437818897638,
+          3.5045378188976377,
+          3.467367456692913,
+          3.4375067874015746,
+          3.2745501732283464
+        ],
+        "ttft_p99_median_improvement_fraction": 0.6240183650843114
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-native-mixed32-after-span-20261109-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-native-mixed32-profile-20261109-r1/client-done.json"
+        }
+      ]
+    },
+    {
+      "id": "perfaudit-20261109-native-capacity128-open-160",
+      "date": "2026-11-09T11:33:38.815770+00:00",
+      "status": "current",
+      "diagnostic": true,
+      "engine": "modelos",
+      "gpu_path": "native",
+      "mode": "open_loop",
+      "shape": "128/128",
+      "rate": 160,
+      "boundary": "five30-second Poisson traces, unchanged2336prompt pool in fixed seeded cycles; all counts and reuse retained; connect failures remain in denominator; null P99 means infinite due to no first token; none meets99%SLO",
+      "values": {
+        "requests": [
+          4859,
+          4744,
+          4833,
+          4780,
+          4788
+        ],
+        "complete": [
+          3719,
+          3701,
+          3712,
+          3706,
+          3698
+        ],
+        "failed_or_short": [
+          1140,
+          1043,
+          1121,
+          1074,
+          1090
+        ],
+        "ttft_p99_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "tpot_p99_ms": [
+          8.090330716535433,
+          8.135216803149607,
+          8.1901527007874,
+          8.139456984251968,
+          8.141006409448819
+        ],
+        "mismatch_rate_complete": [
+          0.6469481043291208,
+          0.6449608213996217,
+          0.6567887931034483,
+          0.6610901241230437,
+          0.65440778799351
+        ],
+        "corpus_unique_prompts": [
+          2336,
+          2336,
+          2336,
+          2336,
+          2336
+        ],
+        "corpus_reused_requests": [
+          2523,
+          2408,
+          2497,
+          2444,
+          2452
+        ],
+        "interactive_goodput_rps": [
+          123.96666666666667,
+          123.36666666666666,
+          123.73333333333333,
+          123.53333333333333,
+          123.26666666666667
+        ],
+        "interactive_meets99": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json"
+        }
+      ]
+    },
+    {
+      "id": "perfaudit-20261109-native-capacity128-open-192",
+      "date": "2026-11-09T11:33:38.815770+00:00",
+      "status": "current",
+      "diagnostic": true,
+      "engine": "modelos",
+      "gpu_path": "native",
+      "mode": "open_loop",
+      "shape": "128/128",
+      "rate": 192,
+      "boundary": "five30-second Poisson traces, unchanged2336prompt pool in fixed seeded cycles; all counts and reuse retained; connect failures remain in denominator; null P99 means infinite due to no first token; none meets99%SLO",
+      "values": {
+        "requests": [
+          5870,
+          5692,
+          5792,
+          5718,
+          5715
+        ],
+        "complete": [
+          3791,
+          3806,
+          3790,
+          3727,
+          3774
+        ],
+        "failed_or_short": [
+          2079,
+          1886,
+          2002,
+          1991,
+          1941
+        ],
+        "ttft_p99_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "tpot_p99_ms": [
+          8.102834858267716,
+          8.056090086614173,
+          8.03167842519685,
+          8.160412645669291,
+          8.119404141732284
+        ],
+        "mismatch_rate_complete": [
+          0.6544447375362701,
+          0.6442459274829218,
+          0.649868073878628,
+          0.6544137375905554,
+          0.649178590355061
+        ],
+        "corpus_unique_prompts": [
+          2336,
+          2336,
+          2336,
+          2336,
+          2336
+        ],
+        "corpus_reused_requests": [
+          3534,
+          3356,
+          3456,
+          3382,
+          3379
+        ],
+        "interactive_goodput_rps": [
+          126.36666666666666,
+          126.86666666666666,
+          126.33333333333333,
+          124.23333333333333,
+          125.8
+        ],
+        "interactive_meets99": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json"
+        }
+      ]
+    },
+    {
+      "id": "perfaudit-20261109-native-capacity128-open-224",
+      "date": "2026-11-09T11:33:38.815770+00:00",
+      "status": "current",
+      "diagnostic": true,
+      "engine": "modelos",
+      "gpu_path": "native",
+      "mode": "open_loop",
+      "shape": "128/128",
+      "rate": 224,
+      "boundary": "five30-second Poisson traces, unchanged2336prompt pool in fixed seeded cycles; all counts and reuse retained; connect failures remain in denominator; null P99 means infinite due to no first token; none meets99%SLO",
+      "values": {
+        "requests": [
+          6850,
+          6692,
+          6700,
+          6656,
+          6657
+        ],
+        "complete": [
+          3896,
+          3931,
+          3933,
+          3846,
+          3895
+        ],
+        "failed_or_short": [
+          2954,
+          2761,
+          2767,
+          2810,
+          2762
+        ],
+        "ttft_p99_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "tpot_p99_ms": [
+          7.927591425196851,
+          7.922798228346457,
+          7.92749842519685,
+          8.036791330708661,
+          7.888251157480315
+        ],
+        "mismatch_rate_complete": [
+          0.6501540041067762,
+          0.6596285932332739,
+          0.6506483600305111,
+          0.6435257410296412,
+          0.6646983311938383
+        ],
+        "corpus_unique_prompts": [
+          2336,
+          2336,
+          2336,
+          2336,
+          2336
+        ],
+        "corpus_reused_requests": [
+          4514,
+          4356,
+          4364,
+          4320,
+          4321
+        ],
+        "interactive_goodput_rps": [
+          129.86666666666667,
+          131.03333333333333,
+          131.1,
+          128.2,
+          129.83333333333334
+        ],
+        "interactive_meets99": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-capacity128-open-20261109-r2/client-done.json"
+        }
+      ]
     }
   ],
   "notes": [
