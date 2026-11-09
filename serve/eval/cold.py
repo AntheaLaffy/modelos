@@ -124,6 +124,12 @@ def run_client(job, cfg, activation):
         model_name=activation["served_model"], token_ids=True,
         cache_policy="preflushed", on_first_token=first.append)
     complete = time.monotonic_ns()
+    resources=None
+    if cfg.get("lifecycle"):
+        from serve.eval.lifecycle import control
+        from urllib.parse import urlsplit
+        host=urlsplit(activation["base"]).hostname
+        resources=control(f"http://{host}:{cfg['lifecycle'].get('control_port',8002)}",'/resources')
     # Baseline reference runs after the cold measurement. Its one-token case
     # can be frozen as the independent original-worker input to ModelOS.
     if engine not in ("modelos", "modelos-control"):
@@ -148,5 +154,7 @@ def run_client(job, cfg, activation):
         token_mismatches=differences,
         token_mismatch_rate=differences/max(len(expected),len(actual)) if differences is not None and max(len(expected),len(actual)) else None,
         text_mismatch=measured["output_texts"][0]!=reference["output_text"] if "output_text" in reference else None,
-        reference_boundary=reference.get("reference_boundary"))
+        reference_boundary=reference.get("reference_boundary"),
+        post_request_resources=resources,
+        resource_boundary="Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.")
     return dict(pass_=measured["protocol_completed"], diagnostic=True, cold_start=row)

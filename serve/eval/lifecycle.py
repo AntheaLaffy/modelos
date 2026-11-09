@@ -250,6 +250,7 @@ def servers(job):
                             except OSError as failure:errors.append(dict(path=str(file),error=repr(failure)))
                     result=dict(files=files,errors=errors)
                 elif self.path=='/counters':result=block_reads()
+                elif self.path=='/resources':result=target.resources()
                 elif self.path=='/activate':
                     active.stop();stopped=time.monotonic_ns()
                     target.activate(level);awake=time.monotonic_ns()
@@ -264,7 +265,9 @@ def servers(job):
     try:
         target.start()
         save(root/'ready.json',dict(reference_ready=True))
-        while not (job/'client-done.json').exists():
+        # The host launcher owns guest termination. A published client result
+        # precedes host process exit and must not make guest PID1 exit first.
+        while True:
             server.handle_request()
             if error:raise RuntimeError(error[-1])
             for backend in (active,target):
