@@ -727,8 +727,9 @@ pub unsafe extern "C" fn mos_offload_image_release(slot: u32) -> i32 {
         return -22;
     }
     let resident = &mut *addr_of_mut!(RESIDENT);
+    // A native model releases its Image right after loading it.
     let Some(id) = resident[slot as usize] else {
-        return -16;
+        return 0;
     };
     if super::memory().free(id).is_err() {
         return -16;
