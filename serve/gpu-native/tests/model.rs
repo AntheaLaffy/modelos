@@ -731,3 +731,33 @@ fn unsplit_qkv_and_gate_up_preserve_live_outputs_and_geometry() {
         assert_eq!((qkv,gate),(28,28));
     }
 }
+
+#[test]
+fn layer_activation_tape_preserves_sources_and_rejects_short_owner_storage() {
+    let f=forward(64,1,8);let lora=adapters();
+    let view=|slot:u64| SavedActivation{offset:slot*16,bytes:16};
+    let saved=LayerTape{layer_bytes:7*16,input_hidden:view(0),input_residual:view(1),
+        post_hidden:view(2),post_residual:view(3),gate_up:view(4),rotated_qkv:view(5),attention:view(6)};
+    let tape=LoraTape{address:0x9000000000,bytes:LoraTape::BYTES+28*(524288+saved.layer_bytes),final_inputs:0,
+        qkv_layer_bytes:524288,saved};
+    let base=tape.address+LoraTape::BYTES+28*tape.qkv_layer_bytes;
+    let mut seen=std::collections::BTreeSet::new();let mut last=None;
+    f.build_with_lora_tape(&[63],Some(&lora),Some(&tape),|op| {
+        match op {
+            Op::Kernel(k)=>last=Some(k.role),
+            Op::Copy{source,destination,bytes} if destination>=base && destination<tape.address+tape.bytes=>{
+                let relative=destination-base;let layer=relative/saved.layer_bytes;let slot=relative%saved.layer_bytes/16;
+                assert!(seen.insert((layer,slot)));assert_eq!(bytes,16);
+                assert_eq!(source,match slot {0|2=>f.hidden,1|3=>f.residual,4=>f.gate_up,5=>f.qkv,6=>f.attention,_=>unreachable!()});
+                if slot==5 {assert_eq!(last,Some(Role::QkvFusion));}
+                if slot==6 {assert_eq!(last,Some(Role::Prefill));}
+            },
+            _=>{}
+        }
+        Ok(())
+    }).unwrap();
+    assert_eq!(seen.len(),28*7-1);assert!(!seen.contains(&(0,0)));
+    let short=LoraTape{bytes:tape.bytes-1,..tape};let mut staged=0;
+    assert_eq!(f.build_with_lora_tape(&[63],Some(&lora),Some(&short),|_|{staged+=1;Ok(())}),Err(Error::Bounds));
+    assert_eq!(staged,0);
+}
