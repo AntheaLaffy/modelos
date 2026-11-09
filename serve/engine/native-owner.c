@@ -804,8 +804,11 @@ static int source_program_load(struct source_instance *model,unsigned index,cons
     if(!model->staging.mapped || p->object.bytes>model->staging.bytes ||
        p->object.bytes>~0U)return -EINVAL;
     const struct mos_native_symbol symbol={(const u8 *)"__assertfail",12,fault};
-    memset(role_va(model->staging.physical),0,model->staging.bytes);
-    rc=mos_native_load(elf,input->bytes,p->object.va,role_va(model->staging.physical),model->staging.bytes,
+    /* The ELF loader clears its complete image extent before relocation.
+     * Clear only allocator padding that the GPU copy also publishes, rather
+     * than the maximum staging allocation once again for every Program. */
+    memset((u8 *)role_va(model->staging.physical)+bytes,0,p->object.bytes-bytes);
+    rc=mos_native_load(elf,input->bytes,p->object.va,role_va(model->staging.physical),p->object.bytes,
         fault?&symbol:NULL,fault?1:0);if(rc)return rc;
     rc=source_copy_sync(model,model->staging.va,p->object.va,p->object.bytes);if(rc)return rc;
     if(input->function_only) {p->ready=true;return 0;}

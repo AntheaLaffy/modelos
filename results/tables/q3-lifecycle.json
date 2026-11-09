@@ -14703,6 +14703,568 @@
         "free_ram_bytes": 30265037788
       },
       "boundary": "Native Image reached HTTP readiness but first Request tried moving the entire16.9GB admitted KV pool to RAM, and the placement returned-28. No completed cold request or first-token timing."
+    },
+    {
+      "id": "uefi-cold-native-nvme-gpu-r5",
+      "system": "ModelOS",
+      "model": "Qwen3-0.6B",
+      "metric": "cold_qemu_start_to_first_token",
+      "status": "diagnostic",
+      "samples": [
+        {
+          "qemu_to_first_ns": 19697978967,
+          "guest_resume_to_first_ns": 7385941646,
+          "qemu_initialization_ns": 12312037321,
+          "qemu_to_complete_ns": 19699368981,
+          "qemu_initialization": {
+            "socket_wait_ns": 20421258,
+            "greeting_wait_ns": 254916,
+            "capabilities_wait_ns": 12290276242,
+            "thread_pinning_ns": 1084905
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/uefi-cold-native-nvme-gpu-r5/cold-0/cold-files.jsonl",
+            "files": 1,
+            "pages": 539732,
+            "resident_before": 539230,
+            "resident_after": 0,
+            "fully_evicted": true
+          },
+          "phases": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 341957597,
+              "total_ns": 341957597
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 1283810960,
+              "total_ns": 1625768557
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 560949317,
+              "total_ns": 2186717874
+            },
+            {
+              "kind": "MODEL_ACTIVATE",
+              "phase": "programs",
+              "elapsed_ns": 1968835806,
+              "total_ns": null
+            },
+            {
+              "kind": "MODEL_ACTIVATE",
+              "phase": "weights",
+              "elapsed_ns": 467774901,
+              "total_ns": null
+            },
+            {
+              "kind": "MODEL_ACTIVATE",
+              "phase": "buffers",
+              "elapsed_ns": 667771540,
+              "total_ns": null
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 3443852998,
+              "total_ns": 5630570872
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 201662300,
+              "bytes": 1296539648,
+              "slot": 4,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 140609589,
+              "bytes": 1296539648,
+              "slot": 4,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 60822502,
+              "bytes": 1296539648,
+              "slot": 4,
+              "total_ns": null
+            },
+            {
+              "kind": "TEXT",
+              "phase": "tokenizer_init",
+              "elapsed_ns": 336627935,
+              "contexts": 2,
+              "total_ns": null
+            }
+          ],
+          "sample": 0,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-native-nvme-gpu-r5/cold-0"
+        },
+        {
+          "qemu_to_first_ns": 20214361286,
+          "guest_resume_to_first_ns": 7397955300,
+          "qemu_initialization_ns": 12816405986,
+          "qemu_to_complete_ns": 20215884150,
+          "qemu_initialization": {
+            "socket_wait_ns": 20613331,
+            "greeting_wait_ns": 201342,
+            "capabilities_wait_ns": 12794198778,
+            "thread_pinning_ns": 1392535
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/uefi-cold-native-nvme-gpu-r5/cold-1/cold-files.jsonl",
+            "files": 1,
+            "pages": 539732,
+            "resident_before": 0,
+            "resident_after": 0,
+            "fully_evicted": true
+          },
+          "phases": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 340856618,
+              "total_ns": 340856618
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 1281388898,
+              "total_ns": 1622245516
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 556653130,
+              "total_ns": 2178898646
+            },
+            {
+              "kind": "MODEL_ACTIVATE",
+              "phase": "programs",
+              "elapsed_ns": 1959113333,
+              "total_ns": null
+            },
+            {
+              "kind": "MODEL_ACTIVATE",
+              "phase": "weights",
+              "elapsed_ns": 468606321,
+              "total_ns": null
+            },
+            {
+              "kind": "MODEL_ACTIVATE",
+              "phase": "buffers",
+              "elapsed_ns": 669458854,
+              "total_ns": null
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 3438328468,
+              "total_ns": 5617227114
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 197122479,
+              "bytes": 1296539648,
+              "slot": 4,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 139577187,
+              "bytes": 1296539648,
+              "slot": 4,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 57330457,
+              "bytes": 1296539648,
+              "slot": 4,
+              "total_ns": null
+            },
+            {
+              "kind": "TEXT",
+              "phase": "tokenizer_init",
+              "elapsed_ns": 338263310,
+              "contexts": 2,
+              "total_ns": null
+            }
+          ],
+          "sample": 1,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-native-nvme-gpu-r5/cold-1"
+        },
+        {
+          "qemu_to_first_ns": 15784069425,
+          "guest_resume_to_first_ns": 7397299003,
+          "qemu_initialization_ns": 8386770422,
+          "qemu_to_complete_ns": 15785860317,
+          "qemu_initialization": {
+            "socket_wait_ns": 20592873,
+            "greeting_wait_ns": 281806,
+            "capabilities_wait_ns": 8364470462,
+            "thread_pinning_ns": 1425281
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/uefi-cold-native-nvme-gpu-r5/cold-2/cold-files.jsonl",
+            "files": 1,
+            "pages": 539732,
+            "resident_before": 0,
+            "resident_after": 0,
+            "fully_evicted": true
+          },
+          "phases": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 340918785,
+              "total_ns": 340918785
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 1279282542,
+              "total_ns": 1620201327
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 552524638,
+              "total_ns": 2172725965
+            },
+            {
+              "kind": "MODEL_ACTIVATE",
+              "phase": "programs",
+              "elapsed_ns": 1962735634,
+              "total_ns": null
+            },
+            {
+              "kind": "MODEL_ACTIVATE",
+              "phase": "weights",
+              "elapsed_ns": 467480042,
+              "total_ns": null
+            },
+            {
+              "kind": "MODEL_ACTIVATE",
+              "phase": "buffers",
+              "elapsed_ns": 668289224,
+              "total_ns": null
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 3436635240,
+              "total_ns": 5609361205
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 192696565,
+              "bytes": 1296539648,
+              "slot": 4,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 140310556,
+              "bytes": 1296539648,
+              "slot": 4,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 52160548,
+              "bytes": 1296539648,
+              "slot": 4,
+              "total_ns": null
+            },
+            {
+              "kind": "TEXT",
+              "phase": "tokenizer_init",
+              "elapsed_ns": 335279368,
+              "contexts": 2,
+              "total_ns": null
+            }
+          ],
+          "sample": 2,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-native-nvme-gpu-r5/cold-2"
+        },
+        {
+          "qemu_to_first_ns": 16422828287,
+          "guest_resume_to_first_ns": 7378547622,
+          "qemu_initialization_ns": 9044280665,
+          "qemu_to_complete_ns": 16423929583,
+          "qemu_initialization": {
+            "socket_wait_ns": 20555813,
+            "greeting_wait_ns": 326997,
+            "capabilities_wait_ns": 9021996191,
+            "thread_pinning_ns": 1401664
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/uefi-cold-native-nvme-gpu-r5/cold-3/cold-files.jsonl",
+            "files": 1,
+            "pages": 539732,
+            "resident_before": 0,
+            "resident_after": 0,
+            "fully_evicted": true
+          },
+          "phases": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 341581946,
+              "total_ns": 341581946
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 1285478597,
+              "total_ns": 1627060543
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 552866885,
+              "total_ns": 2179927428
+            },
+            {
+              "kind": "MODEL_ACTIVATE",
+              "phase": "programs",
+              "elapsed_ns": 1964074042,
+              "total_ns": null
+            },
+            {
+              "kind": "MODEL_ACTIVATE",
+              "phase": "weights",
+              "elapsed_ns": 467568709,
+              "total_ns": null
+            },
+            {
+              "kind": "MODEL_ACTIVATE",
+              "phase": "buffers",
+              "elapsed_ns": 668005344,
+              "total_ns": null
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 3437993783,
+              "total_ns": 5617921211
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 192846355,
+              "bytes": 1296539648,
+              "slot": 4,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 140949569,
+              "bytes": 1296539648,
+              "slot": 4,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 51658906,
+              "bytes": 1296539648,
+              "slot": 4,
+              "total_ns": null
+            },
+            {
+              "kind": "TEXT",
+              "phase": "tokenizer_init",
+              "elapsed_ns": 335516989,
+              "contexts": 2,
+              "total_ns": null
+            }
+          ],
+          "sample": 3,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-native-nvme-gpu-r5/cold-3"
+        },
+        {
+          "qemu_to_first_ns": 17494673287,
+          "guest_resume_to_first_ns": 7402876422,
+          "qemu_initialization_ns": 10091796865,
+          "qemu_to_complete_ns": 17496048444,
+          "qemu_initialization": {
+            "socket_wait_ns": 20739778,
+            "greeting_wait_ns": 199273,
+            "capabilities_wait_ns": 10069439216,
+            "thread_pinning_ns": 1418598
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/uefi-cold-native-nvme-gpu-r5/cold-4/cold-files.jsonl",
+            "files": 1,
+            "pages": 539732,
+            "resident_before": 0,
+            "resident_after": 0,
+            "fully_evicted": true
+          },
+          "phases": [
+            {
+              "kind": "STARTUP",
+              "phase": "image_metadata",
+              "elapsed_ns": 341989577,
+              "total_ns": 341989577
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "gpu_boot_restore",
+              "elapsed_ns": 1281452793,
+              "total_ns": 1623442370
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "native_acceptance",
+              "elapsed_ns": 551474127,
+              "total_ns": 2174916497
+            },
+            {
+              "kind": "MODEL_ACTIVATE",
+              "phase": "programs",
+              "elapsed_ns": 1976732736,
+              "total_ns": null
+            },
+            {
+              "kind": "MODEL_ACTIVATE",
+              "phase": "weights",
+              "elapsed_ns": 468532982,
+              "total_ns": null
+            },
+            {
+              "kind": "MODEL_ACTIVATE",
+              "phase": "buffers",
+              "elapsed_ns": 667873648,
+              "total_ns": null
+            },
+            {
+              "kind": "STARTUP",
+              "phase": "text_owner",
+              "elapsed_ns": 3457240496,
+              "total_ns": 5632156993
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "restore",
+              "elapsed_ns": 191295608,
+              "bytes": 1296539648,
+              "slot": 4,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "read",
+              "elapsed_ns": 139196581,
+              "bytes": 1296539648,
+              "slot": 4,
+              "total_ns": null
+            },
+            {
+              "kind": "NATIVE_IMAGE",
+              "phase": "crc",
+              "elapsed_ns": 51898928,
+              "bytes": 1296539648,
+              "slot": 4,
+              "total_ns": null
+            },
+            {
+              "kind": "TEXT",
+              "phase": "tokenizer_init",
+              "elapsed_ns": 341253891,
+              "contexts": 2,
+              "total_ns": null
+            }
+          ],
+          "sample": 4,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-native-nvme-gpu-r5/cold-4"
+        }
+      ],
+      "requested_samples": 5,
+      "completed_samples": 5,
+      "median_qemu_to_first_ns": 17494673287,
+      "median_resume_to_first_ns": 7397299003,
+      "median_qemu_initialization_ns": 10091796865,
+      "producer_commit": "99d3d2e6a4341d4146d3093b972013163d45d9df",
+      "source": "/workspaces/modelos/jobs/uefi-cold-native-nvme-gpu-r5/done.json",
+      "boundary": "Five fresh OVMF/NVMe pure-native guests,128/1 full HTTP/SSE. Image cold-file pages evicted before each boot. QEMU process start and guest-resume to first token separately. Includes prior boot probe removal, single initial weight upload, local NVMe transport, and active-KV residency fix: not an isolated attribution to any one change or comparison with the historical iSCSI/captured boot."
     }
   ],
   "plan_complete": false,

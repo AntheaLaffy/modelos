@@ -581,3 +581,27 @@ The row-count/batch thresholds no longer demote an active Instance's KV.
 Requests retain the GPU KV already reserved by admission; explicit drained
 park/wake Steps still move it. The next affected five-guest cold case measures
 this change; no speedup is claimed from the failed attempts.
+
+The active-KV fix completed five native NVMe cold guests, all with output `0`
+and zero ID/text mismatches. QEMU-to-first HTTP token times (s):19.697978967,
+20.214361286,15.784069425,16.422828287,17.494673287;
+median17.494673287. Resume-to-first (s):7.385941646,7.397955300,
+7.397299003,7.378547622,7.402876422; median7.397299003.
+QEMU preboot initialization median is10.091796865s; its capabilities wait
+contains most of that time, without an internal QEMU cause established here.
+The guest's containing text_owner span is about3.44s, including Program
+initialization about1.964s, weights0.468s, buffers0.668s and tokenizer0.337s.
+These spans are nested. Source:
+`/workspaces/modelos/jobs/uefi-cold-native-nvme-gpu-r5/cold-start.json`.
+All five timing disks reported zero pages resident after eviction. This case
+also changes boot/transport relative to historical24.737s: no isolated
+speedup attribution is made to the KV fix or weight upload alone.
+
+Program setup cleared the largest staging allocation for every ELF, although
+the ELF loader already clears its complete image extent. Retained loaded
+Program extents total120,537,088B; the repeated maximum-size clears account
+for about1,027,604,480B before the loader's own clears. This is static byte
+accounting, not elapsed time. Program setup now clears only allocator padding
+outside the ELF image, and uses that Program's owned extent as loader capacity.
+The loader continues to initialize all live image bytes; no published padding
+is left uninitialized. The next five-guest case measures the affected phase.
