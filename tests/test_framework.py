@@ -17,6 +17,15 @@ from serve.eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_restored_child_is_owned_and_reaped(self):
+        from serve.eval.lifecycle import RestoredProcess
+        pid=os.fork()
+        if pid==0:os._exit(7)
+        child=RestoredProcess(pid)
+        self.assertEqual(child.wait(timeout=5),7)
+        self.assertEqual(child.poll(),7)
+        with self.assertRaises(ChildProcessError):os.waitpid(pid,os.WNOHANG)
+
     def test_lifecycle_http_failure_keeps_the_controller_reason(self):
         from serve.eval.lifecycle import request
         from urllib.error import HTTPError

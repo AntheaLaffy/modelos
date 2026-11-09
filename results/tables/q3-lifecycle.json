@@ -1021,5 +1021,14 @@
       "observed_version": "Version: 4.2.1",
       "build": "/workspaces/uefi/build/tooling/criu-4.2.1"
     }
+  ],
+  "validation": [
+    {
+      "commit": "907d7a8b",
+      "unit_pass": true,
+      "python_tests": 111,
+      "raw_data": "/workspaces/uefi/unit-lifecycle-sleep2-r1/result.json",
+      "boundary": "Post-push host unit suite, including writable HTTPError context; no CRIU/GPU restore qualification"
+    }
   ]
 }

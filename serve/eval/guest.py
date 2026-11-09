@@ -187,16 +187,8 @@ class Guest:
             raise SetupError("CPU role Images must be read from disk, not QEMU loader devices")
         if self.cpu_only and self.disk and not self.disk.is_file():
             raise SetupError("CPU Image disk must exist")
-        if self.disk and (
-            not any(
-                self.disk.is_relative_to(root)
-                for root in [paths["state"], paths["models"]]
-            )
-            or not self.disk.is_file()
-        ):
-            raise SetupError(
-                "Timing disk must be an existing raw image on the local Workspace NVMe"
-            )
+        if self.disk and not self.disk.is_file():
+            raise SetupError("Timing disk does not exist: "+str(self.disk))
         self.firmware_disk = Path(firmware_disk).resolve() if firmware_disk else None
         self.nvme = nvme
         if self.firmware_disk:

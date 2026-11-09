@@ -134,6 +134,11 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
         mode=dict(config["lifecycle"])
         mode["models"]=[dict(model,path=copy(model["path"],directory=True),corpus=copy(model["corpus"]))
                         for model in mode["models"]]
+        for model in mode["models"]:
+            if model.get("checkpoint",{}).get("stdio"):
+                checkpoint=dict(model["checkpoint"])
+                checkpoint["stdio"]=dict(checkpoint["stdio"],input=copy(checkpoint["stdio"]["input"]))
+                model["checkpoint"]=checkpoint
         config["lifecycle"]=mode
     from serve.eval.replay import paths
 

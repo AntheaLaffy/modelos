@@ -37,12 +37,12 @@ class Backend:
         self.model=model;self.root=root;self.job=job;self.child=None;self.ipc=None
         self.base='http://127.0.0.1:'+str(model['port'])
         self.root.mkdir(parents=True,exist_ok=True)
+        inputs=json.loads((job/'inputs.json').read_text()) if (job/'inputs.json').exists() else {}
+        mount=(inputs.get('perf') or inputs.get('lifecycle',{})).get('lifecycle',{}).get('disk_mount')
+        self.disk_mount=mount if isinstance(mount,str) else str(job/'lifecycle/model')
 
     def expand(self,value):
-        mode=(json.loads((self.job/'inputs.json').read_text()).get('perf') or json.loads((self.job/'inputs.json').read_text()).get('lifecycle',{})).get('lifecycle',{}) if (self.job/'inputs.json').exists() else {}
-        mount=mode.get('disk_mount')
-        disk_mount=mount if isinstance(mount,str) else str(self.job/'lifecycle/model')
-        return value.replace('{job}',str(self.job)).replace('{model_disk}',disk_mount)
+        return value.replace('{job}',str(self.job)).replace('{model_disk}',self.disk_mount)
 
     def start(self):
         from serve.eval.baselines import command
@@ -142,7 +142,7 @@ class CheckpointBackend(Backend):
     """Restore public CRIU images; the checkpoint and cited logs stay immutable."""
     def __init__(self,model,root,job):
         super().__init__(model,root,job)
-        self.checkpoint=model['checkpoint'];self.stage=None;self.stdio_mount=None;self.sequence=0
+        self.checkpoint=model['checkpoint'];self.stage=None;self.stdio_mount=None;self.root_mount=None;self.sequence=0
         from serve.eval.baselines import command
         _,env=command(model['engine'],model['path'],root,ROOT)
         self.environment=dict(os.environ,**env,**self.checkpoint.get('environment',{}))
@@ -160,7 +160,7 @@ class CheckpointBackend(Backend):
         if self.sequence==1:
             for module in cp.get('modules',[]):self.tool([cp['modprobe'],module],'modules')
         rootfs=self.stage/'rootfs';rootfs.mkdir()
-        self.tool(['/run/busybox','mount','--bind','/',rootfs],'rootfs')
+        self.tool(['/run/busybox','mount','--bind','/',rootfs],'rootfs');self.root_mount=rootfs
         if cp.get('stdio'):
             # Bind an owned working file in this guest only. Never truncate the
             # original checkpoint's cited stdout on the workspace filesystem.
@@ -191,8 +191,9 @@ class CheckpointBackend(Backend):
             self.child.wait(timeout=30);self.child=None
         if self.stdio_mount is not None:
             self.tool(['/run/busybox','umount',self.stdio_mount],'unmount-stdio');self.stdio_mount=None
-        if self.stage is not None:
-            self.tool(['/run/busybox','umount',self.stage/'rootfs'],'unmount-rootfs');self.stage=None
+        if self.root_mount is not None:
+            self.tool(['/run/busybox','umount',self.root_mount],'unmount-rootfs');self.root_mount=None
+        self.stage=None
 
 
 def servers(job):
