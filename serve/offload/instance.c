@@ -120,6 +120,7 @@ static int instance_ple_post(void *opaque)
 static int instance_ple_poll(void *opaque)
 {
  struct mos_strata_instance *m=opaque;
+ if(m->ple_cursor==m->rows)return 1;
  int rc=mos_ple_input_poll(&m->ple);if(rc!=1)return rc;
  m->ple_cursor+=m->ple.count;
  if(m->ple_cursor==m->rows)return 1;
