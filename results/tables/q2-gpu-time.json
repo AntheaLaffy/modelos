@@ -20672,6 +20672,255 @@
           "boundary": "elapsed counters; emit nested in compose; poll/owner/device overlap; device includes fences and copies; not additive CPU seconds"
         }
       }
+    },
+    {
+      "id": "perfaudit-20261109-partial-drain-negative",
+      "status": "candidate-dropped",
+      "diagnostic": true,
+      "boundary": "Existing after-r2 five-wave baseline reused, one new five-wave after-side, same127Requests/wave128/128text, same raw Image, auto GPU paths.635/635Requests and81280outputs each side, initial preparation retained. Tiny0.4664%median decrease and overlapping ranges do not establish a benefit; remove17..32/33..64recipe extensions. No old samples deleted or rerun.",
+      "series": {
+        "before": {
+          "waves": [
+            {
+              "arrival_ns": 0,
+              "complete": 127,
+              "completion_ms": 1003.858905,
+              "ttft_p50_ms": 279.025917,
+              "tpot_p50_ms": 5.358146811023622
+            },
+            {
+              "arrival_ns": 3000000000,
+              "complete": 127,
+              "completion_ms": 746.132036,
+              "ttft_p50_ms": 112.510112,
+              "tpot_p50_ms": 4.644367755905511
+            },
+            {
+              "arrival_ns": 6000000000,
+              "complete": 127,
+              "completion_ms": 745.288332,
+              "ttft_p50_ms": 112.298036,
+              "tpot_p50_ms": 4.641433228346457
+            },
+            {
+              "arrival_ns": 9000000000,
+              "complete": 127,
+              "completion_ms": 743.956923,
+              "ttft_p50_ms": 112.101237,
+              "tpot_p50_ms": 4.63138046456693
+            },
+            {
+              "arrival_ns": 12000000000,
+              "complete": 127,
+              "completion_ms": 746.02342,
+              "ttft_p50_ms": 112.463417,
+              "tpot_p50_ms": 4.643158921259843
+            }
+          ],
+          "completion_ms": [
+            1003.858905,
+            746.132036,
+            745.288332,
+            743.956923,
+            746.02342
+          ],
+          "median_ms": 746.02342,
+          "min_ms": 743.956923,
+          "max_ms": 1003.858905,
+          "requests": 635,
+          "complete": 635,
+          "output_tokens": 81280,
+          "mismatch_rate_complete": 0.6362204724409449,
+          "ttft_p99_ms": 478.628908,
+          "tpot_p50_ms": 4.642148007874016
+        },
+        "after": {
+          "waves": [
+            {
+              "arrival_ns": 0,
+              "complete": 127,
+              "completion_ms": 995.247785,
+              "ttft_p50_ms": 277.684684,
+              "tpot_p50_ms": 5.352879322834645
+            },
+            {
+              "arrival_ns": 3000000000,
+              "complete": 127,
+              "completion_ms": 742.509912,
+              "ttft_p50_ms": 112.258024,
+              "tpot_p50_ms": 4.667181031496063
+            },
+            {
+              "arrival_ns": 6000000000,
+              "complete": 127,
+              "completion_ms": 742.429055,
+              "ttft_p50_ms": 112.204024,
+              "tpot_p50_ms": 4.666575
+            },
+            {
+              "arrival_ns": 9000000000,
+              "complete": 127,
+              "completion_ms": 742.543955,
+              "ttft_p50_ms": 112.065368,
+              "tpot_p50_ms": 4.669884755905512
+            },
+            {
+              "arrival_ns": 12000000000,
+              "complete": 127,
+              "completion_ms": 742.557714,
+              "ttft_p50_ms": 112.316121,
+              "tpot_p50_ms": 4.66812725984252
+            }
+          ],
+          "completion_ms": [
+            995.247785,
+            742.509912,
+            742.429055,
+            742.543955,
+            742.557714
+          ],
+          "median_ms": 742.543955,
+          "min_ms": 742.429055,
+          "max_ms": 995.247785,
+          "requests": 635,
+          "complete": 635,
+          "output_tokens": 81280,
+          "mismatch_rate_complete": 0.6488188976377953,
+          "ttft_p99_ms": 476.815576,
+          "tpot_p50_ms": 4.668082716535433
+        }
+      },
+      "completion_median_change_percent": -0.4664015775804997,
+      "raw_data": [
+        {
+          "location": "/workspaces/perfaudit/partial-drain-r1-summary.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-partial-drain-after-20261109-r1"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/perfaudit-partial-large-batch-after-20261109-r2"
+        }
+      ],
+      "next": "Keep beneficial66..128dispatch. Its vocabulary head still selected generic16x16WMMA although exact64alreadyuses128x64tensor kernel. Reuse existing tensor entry for the large head; next gain unmeasured.",
+      "counters": {
+        "before": {
+          "wire_version": 9,
+          "scope": "prefill and decode",
+          "engine": {
+            "steps": 960,
+            "step_elapsed_ns": 3766004250,
+            "metadata_ns": null,
+            "compose_ns": null,
+            "emit_ns": null,
+            "submit_ns": 4198576,
+            "poll_ns": null,
+            "move_ns": null,
+            "move_bytes": null,
+            "kernels": null,
+            "dma_bytes": null,
+            "acquires": null,
+            "device_intervals": 960,
+            "device_ns": 3762221376,
+            "invalid_device_intervals": 0,
+            "prefill_device_ns": 726883744,
+            "decode_device_ns": 3035337632,
+            "input_copy_ns": null,
+            "output_copy_ns": null,
+            "index_copy_bytes": null,
+            "reused_input_bytes": null,
+            "copy_ranges": null,
+            "prefill_steps": 165,
+            "decode_steps": 795,
+            "router_wait_ns": null,
+            "expert_input_ns": null,
+            "expert_cpu_ns": null,
+            "ple_ns": null,
+            "commit_ns": null,
+            "policy_ns": null,
+            "prefill_step_ns": null,
+            "decode_step_ns": null
+          },
+          "owner_ns": {
+            "core_poll": 367582985,
+            "core_post": 329148577,
+            "text_poll": 20982620,
+            "network_poll": 1619914807,
+            "send": 166502504,
+            "event": 317133957,
+            "receive": 891406265,
+            "flush": 29693486,
+            "active_loop": 3929833000,
+            "idle_wait": 9033662922
+          },
+          "text_handoff": {
+            "calls": 635,
+            "dispatch_ns": 1910762,
+            "service_ns": 76352479,
+            "return_ns": 1722861,
+            "role_change_ns": 1864893
+          },
+          "boundary": "elapsed counters; emit nested in compose; poll/owner/device overlap; device includes fences and copies; not additive CPU seconds"
+        },
+        "after": {
+          "wire_version": 9,
+          "scope": "prefill and decode",
+          "engine": {
+            "steps": 960,
+            "step_elapsed_ns": 3750614740,
+            "metadata_ns": null,
+            "compose_ns": null,
+            "emit_ns": null,
+            "submit_ns": 4104006,
+            "poll_ns": null,
+            "move_ns": null,
+            "move_bytes": null,
+            "kernels": null,
+            "dma_bytes": null,
+            "acquires": null,
+            "device_intervals": 960,
+            "device_ns": 3747095040,
+            "invalid_device_intervals": 0,
+            "prefill_device_ns": 728674848,
+            "decode_device_ns": 3018420192,
+            "input_copy_ns": null,
+            "output_copy_ns": null,
+            "index_copy_bytes": null,
+            "reused_input_bytes": null,
+            "copy_ranges": null,
+            "prefill_steps": 165,
+            "decode_steps": 795,
+            "router_wait_ns": null,
+            "expert_input_ns": null,
+            "expert_cpu_ns": null,
+            "ple_ns": null,
+            "commit_ns": null,
+            "policy_ns": null,
+            "prefill_step_ns": null,
+            "decode_step_ns": null
+          },
+          "owner_ns": {
+            "core_poll": 406157000,
+            "core_post": 330721615,
+            "text_poll": 20855564,
+            "network_poll": 1485466013,
+            "send": 166917567,
+            "event": 316280642,
+            "receive": 936566020,
+            "flush": 28852669,
+            "active_loop": 3905901961,
+            "idle_wait": 9043693675
+          },
+          "text_handoff": {
+            "calls": 635,
+            "dispatch_ns": 1908990,
+            "service_ns": 74821659,
+            "return_ns": 1564953,
+            "role_change_ns": 1858933
+          },
+          "boundary": "elapsed counters; emit nested in compose; poll/owner/device overlap; device includes fences and copies; not additive CPU seconds"
+        }
+      }
     }
   ],
   "notes": [

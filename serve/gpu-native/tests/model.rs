@@ -68,7 +68,7 @@ fn wide(p: &[u8], at: usize) -> u64 {
 }
 #[test]
 fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
-    for (rows, outputs, splits) in [(1, 1, 1), (5, 5, 8), (31, 31, 8), (63, 63, 8), (65, 5, 8), (127, 127, 8), (513, 1, 8), (8192, 64, 1)] {
+    for (rows, outputs, splits) in [(1, 1, 1), (5, 5, 8), (65, 5, 8), (127, 127, 8), (513, 1, 8), (8192, 64, 1)] {
         let f = forward(rows, outputs, splits);
         let last: Vec<_> = (0..outputs).map(|i| (i + 1) * rows / outputs - 1).collect();
         let mut seen = [0u32; Role::QkvFusion as usize + 1];
@@ -96,6 +96,9 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                     if linear {
                         linears += 1;
                         let expected_rows = if linears == 113 { outputs } else { rows };
+                        if linears == 113 && outputs == 127 {
+                            assert_eq!(k.role,Role::Tensor128x64K64);
+                        }
                         if k.role == Role::Gemv {
                             assert_eq!(expected_rows, 1);
                             assert_eq!(k.block.iter().product::<u32>(), 64);
@@ -185,7 +188,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
             seen[Role::SplitK as usize],
             match rows {
                 5 => 28,
-                31 | 63 | 65 | 127 => 56,
+                65 | 127 => 56,
                 _ => 0,
             }
         );

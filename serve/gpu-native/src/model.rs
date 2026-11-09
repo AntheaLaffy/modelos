@@ -468,7 +468,7 @@ pub fn linear_recipe(m: u32, n: u32, k: u32, down_hint: u32) -> Result<(Role, u3
         ));
     }
     let choices = match m {
-        17..=32 => [
+        32 => [
             (Wmma32K128, 1),
             (Wmma32K128, 5),
             (Wmma32K128, 1),
@@ -482,7 +482,7 @@ pub fn linear_recipe(m: u32, n: u32, k: u32, down_hint: u32) -> Result<(Role, u3
             (Tensor64x256K32FourStage, 1),
             (Gemm, 1),
         ],
-        33..=64 => [
+        64 => [
             (Wmma32K128, 1),
             (PrefillOutput, 5),
             (Tensor64K32SixStage, 1),
@@ -503,7 +503,7 @@ pub fn linear_recipe(m: u32, n: u32, k: u32, down_hint: u32) -> Result<(Role, u3
             (PrefillDown, 5),
             (Tensor128x64K64, 1),
             (PrefillDown, 5),
-            (Gemm, 1),
+            (Tensor128x64K64, 1),
         ],
         129 => [
             (Wmma32K128, 1),

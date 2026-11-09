@@ -1672,3 +1672,25 @@ all raw measurements, including earlier failed attempts.
 - Partial native127 after wave3: completion743.956923ms, TTFTP50112.101237ms, TPOTP504.63138046456693ms;127streams complete,128outputs each, autoGPUroute/shared-host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-partial-large-batch-after-20261109-r2/requests-observed.jsonl.
 
 - Partial native127 after wave4: completion746.02342ms, TTFTP50112.463417ms, TPOTP504.643158921259843ms;127streams complete,128outputs each, autoGPUroute/shared-host/initial preparation retained. Raw /workspaces/modelos/jobs/perfaudit-partial-large-batch-after-20261109-r2/requests-observed.jsonl.
+
+- Smaller draining-batch recipe candidate rejected:635/635Requests and81280outputs each side, wave median746.02342→742.543955ms(-0.4664015775804997%), overlapping full ranges. Existing baseline samples retained; remove17..32/33..64extensions. Build/onefocusedfullforward/GPU PASS. Raw /workspaces/perfaudit/partial-drain-r1-summary.json.
+
+- Draining-batch candidate before wave0: completion1003.858905ms, TTFTP50279.025917ms, TPOTP505.358146811023622ms,127streams complete; shared-host/initial preparation retained. Raw /workspaces/perfaudit/partial-drain-r1-summary.json.
+
+- Draining-batch candidate before wave1: completion746.132036ms, TTFTP50112.510112ms, TPOTP504.644367755905511ms,127streams complete; shared-host/initial preparation retained. Raw /workspaces/perfaudit/partial-drain-r1-summary.json.
+
+- Draining-batch candidate before wave2: completion745.288332ms, TTFTP50112.298036ms, TPOTP504.641433228346457ms,127streams complete; shared-host/initial preparation retained. Raw /workspaces/perfaudit/partial-drain-r1-summary.json.
+
+- Draining-batch candidate before wave3: completion743.956923ms, TTFTP50112.101237ms, TPOTP504.63138046456693ms,127streams complete; shared-host/initial preparation retained. Raw /workspaces/perfaudit/partial-drain-r1-summary.json.
+
+- Draining-batch candidate before wave4: completion746.02342ms, TTFTP50112.463417ms, TPOTP504.643158921259843ms,127streams complete; shared-host/initial preparation retained. Raw /workspaces/perfaudit/partial-drain-r1-summary.json.
+
+- Draining-batch candidate after wave0: completion995.247785ms, TTFTP50277.684684ms, TPOTP505.352879322834645ms,127streams complete; shared-host/initial preparation retained. Raw /workspaces/perfaudit/partial-drain-r1-summary.json.
+
+- Draining-batch candidate after wave1: completion742.509912ms, TTFTP50112.258024ms, TPOTP504.667181031496063ms,127streams complete; shared-host/initial preparation retained. Raw /workspaces/perfaudit/partial-drain-r1-summary.json.
+
+- Draining-batch candidate after wave2: completion742.429055ms, TTFTP50112.204024ms, TPOTP504.666575ms,127streams complete; shared-host/initial preparation retained. Raw /workspaces/perfaudit/partial-drain-r1-summary.json.
+
+- Draining-batch candidate after wave3: completion742.543955ms, TTFTP50112.065368ms, TPOTP504.669884755905512ms,127streams complete; shared-host/initial preparation retained. Raw /workspaces/perfaudit/partial-drain-r1-summary.json.
+
+- Draining-batch candidate after wave4: completion742.557714ms, TTFTP50112.316121ms, TPOTP504.66812725984252ms,127streams complete; shared-host/initial preparation retained. Raw /workspaces/perfaudit/partial-drain-r1-summary.json.
