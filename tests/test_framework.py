@@ -1328,6 +1328,7 @@ except BlockingIOError:sys.exit(7)
                 )
 
     def test_source_cuda_rotary_input_uses_producer_shape_and_actual_extent(self):
+        import struct
         from serve.image import native_rotary
         from serve.image.native_image import rotary_rows
 
