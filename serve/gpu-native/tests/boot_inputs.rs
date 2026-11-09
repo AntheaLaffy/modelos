@@ -52,8 +52,10 @@ fn prefix(&mut self,_:PrefixOp,_:Work)->Result<()>{Err(Error::Engine)}
 }
 fn main(){assert_eq!(&IMAGE_ID.weights[..b"qwen3-0.6b BF16".len()],b"qwen3-0.6b BF16");
 let mut image=Image::candidate(IMAGE_ID,IMAGE_BOUNDS);image.validate(IMAGE_ID).unwrap();
-let mut instance=Instance::load(image,E,Policy::RoundRobin).unwrap();assert_eq!(instance.admission_capacity(),64);
-for i in 0..64 {instance.admit(Admission{session:1,sharing_scope:0,request:i+1,output:1,first_deadline:0,token_interval:0},&[1]).unwrap();}
+let mut backing=Box::<Instance<E>>::new_uninit();
+let mut instance=unsafe{Instance::load_into(backing.as_mut_ptr(),image,E,Policy::RoundRobin).unwrap();backing.assume_init()};
+assert_eq!(instance.admission_capacity(),SLOTS);
+for i in 0..SLOTS {instance.admit(Admission{session:1,sharing_scope:0,request:i as u64+1,output:1,first_deadline:0,token_interval:0},&[1]).unwrap();}
 assert_eq!(instance.available_admissions(),0);}
 '''
  (root/'check.rs').write_text(code)
