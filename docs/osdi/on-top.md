@@ -367,3 +367,10 @@ Official Qwen3-8B BF16 input preparation completes at
 16381470720 tensor bytes, plus tokenizer/configuration inputs. Its configuration
 has36 layers, hidden4096 and an untied output head. This is input preparation,
 not an8B ModelOS serving result.
+
+
+The CPU checkpoint tests pass for the retained0.6B object layout, exact streamed
+source bytes, and cross-shard Q/K/V concatenation with an independent untied
+head. This verifies input-object construction only, without a GPU or serving
+result. Image layout now retains that independent head and reads rotary extent
+from the model configuration instead of the0.6B vocabulary/width literals.

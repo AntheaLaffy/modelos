@@ -86,12 +86,12 @@ def layout(weights, programs):
         or any(a[1] > b[0] for a, b in zip(ranges, ranges[1:]))
     ):
         raise ValueError("Overlapping or trailing native weight inputs")
-    alias = objects["lm_head.weight"]
-    if alias != dict(
-        alias_of="model.embed_tokens.weight", shape=[151936, 1024], dtype="BF16"
-    ):
-        raise ValueError("Invalid tied head alias")
-    tensors.append(dict(tensors[0], name="lm_head.weight"))
+    if config['tie_word_embeddings']:
+        alias = objects["lm_head.weight"]
+        if alias != dict(alias_of="model.embed_tokens.weight",
+                shape=[config['vocab_size'],config['hidden_size']],dtype="BF16"):
+            raise ValueError("Invalid tied head alias")
+        tensors.append(dict(tensors[0],name="lm_head.weight"))
     names = [r["role"] for r in programs["programs"]]
     expected_programs = {role: entry for role, _, entry in PRODUCTION}
     expected_programs.update(
@@ -120,7 +120,7 @@ def layout(weights, programs):
         expected_programs.update({role: entry for role, entry in FLASHINFER.items()})
     if len(names) != len(expected_programs) or set(names) != set(expected_programs):
         raise ValueError("Missing or duplicate native kernel class")
-    rope_offset, rope_bytes = align(PAGE + weight_bytes), 40960 * 128 * 4
+    rope_offset, rope_bytes = align(PAGE + weight_bytes), config["max_position_embeddings"] * config["head_dim"] * 4
     program_offset = align(rope_offset + rope_bytes)
     kernels, ranges, modules = [], [], set()
     for row in programs["programs"]:

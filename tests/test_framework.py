@@ -1854,6 +1854,7 @@ except BlockingIOError:sys.exit(7)
             head_dim=128,
             vocab_size=151936,
             tie_word_embeddings=True,
+            max_position_embeddings=40960,
             rms_norm_eps=1e-6,
             rope_theta=1000000,
             torch_dtype="bfloat16",
