@@ -410,7 +410,9 @@ int role_offload_source_prepare(void) {
  * Every new load goes through the same disk Move and CRC publication fence. */
 int role_model_image_release(void) {
     if (!role_has_gpu) return 0;
-    if (prefetch_disk || prefetch_slot < 0) return -EBUSY;
+    if (prefetch_disk) return -EBUSY;
+    /* A native boot loads its model through the native slot and holds no prefetch Image. */
+    if (prefetch_slot < 0) return 0;
     return mos_offload_image_release(prefetch_slot);
 }
 int role_model_image_post(void) {
