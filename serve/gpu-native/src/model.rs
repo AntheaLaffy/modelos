@@ -496,7 +496,9 @@ pub fn linear_recipe(m: u32, n: u32, k: u32, down_hint: u32) -> Result<(Role, u3
             (Wmma32K64, 8),
             (Gemm, 1),
         ],
-        128 => [
+        // These kernels mask their final row tile. Keep the actual row count
+        // and partial stride instead of losing the tiled recipe below128.
+        66..=128 => [
             (Tensor64K32SixStage, 1),
             (PrefillDown, 5),
             (Tensor128x64K64, 1),

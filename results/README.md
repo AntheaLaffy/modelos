@@ -1630,3 +1630,21 @@ all raw measurements, including earlier failed attempts.
 - Azure-conv requested replay r1:0of256trace Requests executed, GPU exit1. Missing replay routing sent it to full GPU suite, whose capability worker failed KeyError(open_config); incidental suite traffic is not trace data. Raw /workspaces/modelos/jobs/perfaudit-azure-conv-20261109-r1. Fix job.py GPU entry routing for replay/replays beside scene, retry unchanged trace once.
 
 - Azure-conv replay r2:0of256traceRequests executed, GPU exit1, two focused routing/replay methods PASS. JSON parsing failed because splitlines treated valid prompt U+2028/U+0085 as record boundaries. Raw /workspaces/modelos/jobs/perfaudit-azure-conv-20261109-r2/client-done.json. Reader now iterates physical JSONL lines; frozen inputs unchanged.
+
+- Full azure-conv replay:256/256Requests and62714outputs complete,0failed/short, one63.750000001s frozen arrival window;256independent comparisons unavailable, mismatch null. Raw /workspaces/modelos/jobs/perfaudit-azure-conv-20261109-r3/client-done.json and replay-0-0.jsonl. Conservative fixed-rate use case, not capacity or baseline comparison.
+
+- Azure-conv ttft_p50_ms=11.432028: one complete256Request frozen trace, shared-host diagnostic; raw /workspaces/modelos/jobs/perfaudit-azure-conv-20261109-r3/replay-0-0.json.
+
+- Azure-conv ttft_p99_ms=96.039053: one complete256Request frozen trace, shared-host diagnostic; raw /workspaces/modelos/jobs/perfaudit-azure-conv-20261109-r3/replay-0-0.json.
+
+- Azure-conv tpot_p50_ms=2.858167468235294: one complete256Request frozen trace, shared-host diagnostic; raw /workspaces/modelos/jobs/perfaudit-azure-conv-20261109-r3/replay-0-0.json.
+
+- Azure-conv tpot_p99_ms=5.981127564102564: one complete256Request frozen trace, shared-host diagnostic; raw /workspaces/modelos/jobs/perfaudit-azure-conv-20261109-r3/replay-0-0.json.
+
+- Azure-conv complete_latency_p50_ms=564.896368: one complete256Request frozen trace, shared-host diagnostic; raw /workspaces/modelos/jobs/perfaudit-azure-conv-20261109-r3/replay-0-0.json.
+
+- Azure-conv complete_latency_p99_ms=1646.98948: one complete256Request frozen trace, shared-host diagnostic; raw /workspaces/modelos/jobs/perfaudit-azure-conv-20261109-r3/replay-0-0.json.
+
+- Azure-conv guest_host_cpu_seconds=48.13: one complete256Request frozen trace, shared-host diagnostic; raw /workspaces/modelos/jobs/perfaudit-azure-conv-20261109-r3/replay-0-0.json.
+
+- Azure-conv guest_host_cpu_seconds_per_1000_output_tokens=0.7674522435181937: one complete256Request frozen trace, shared-host diagnostic; raw /workspaces/modelos/jobs/perfaudit-azure-conv-20261109-r3/replay-0-0.json.
