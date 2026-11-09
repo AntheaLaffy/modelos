@@ -94,7 +94,7 @@ int mos_role_gpu_move_post(u64 ticket,u32 tier,u64 alias,u64 *out) {
         if(o->allocated && o->map==ticket){assert(!moving);moving=o;}
     }
     assert(moving && tier!=moving->tier);
-    assert(alias==channel_model->move_va+(2ULL<<30)); /* Mock mappings use4KiB leaves at every size. */
+    assert(alias==channel_model->move_va+source_copy_alias_span(channel_model)); /* Mock mappings use4KiB leaves at every size. */
     move_from=role_va(moving->physical);move_to=malloc(moving->bytes);assert(move_to);
     target_tier=tier;moving_committed=false;moving_ready=false;*out=++next_move;return 0;
 }
