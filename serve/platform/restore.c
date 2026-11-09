@@ -233,10 +233,15 @@ static bool state_setup_register_only(const u8 *source) {
 static bool native_channel_held;
 static u32 native_channel_index;
 static u64 native_channel_lease, next_native_lease;
-static u64 native_context_epoch;
+static u64 native_context_epoch, program_context_epoch;
+u64 m3_gpu_context_epoch(void) {return program_context_epoch;}
+static void program_context_changed(void) {
+    if (program_context_epoch != ~0ULL) program_context_epoch++;
+}
 u64 m3_native_channel_epoch(void) {return native_context_epoch;}
 static void native_channel_returned(void) {
     native_channel_held = false;
+    program_context_changed();
     /* Saturation is safe: captured owners always restore at the sentinel. */
     if (native_context_epoch != ~0ULL) native_context_epoch++;
 }
@@ -332,6 +337,7 @@ static NV_STATUS state_submit_prepared(struct l1_context *c, void *source,
     writel(state_put[channel] % q->entries,
            (char __iomem *)state_memory[q->userd_allocation].cpu + q->userd_offset + 0x8c);
     wmb();
+    program_context_changed();
     writel(token, (char __iomem *)c->doorbell + 0x90);
     if (state_profile.enabled)
         state_profile.launch_ns += ktime_get_ns() - profile_start;

@@ -7,6 +7,7 @@
 #include "../memory/move.h"
 #include "../memory/policy.h"
 #include "../platform/profile.h"
+#include "../platform/native.h"
 #include "../image/policy.h"
 #include "../core/core.h"
 #include "../cpu-text/bridge.h"
@@ -49,7 +50,8 @@ struct joint_owner {
  mos_mem_u64 priorities[ARRAY_SIZE(strata_image_initial)];
  struct mos_policy_observation observations[ARRAY_SIZE(strata_image_initial)];
  u32 policy_windows,policy_moves;
- u64 arena_used,qb,channel_lease,window_lease;
+ u64 arena_used,qb,channel_lease,window_lease,context_epoch;
+ bool context_bound,context_current;
  u32 step_phase,step_position,completed_layers,steps_done,last_output;
  const int *step_tokens;u32 step_rows,step_publications,step_fences;
  struct mos_speculation *step_verify;
@@ -414,6 +416,9 @@ static int joint_context_prefix(struct joint_owner *o,u32 *p,u32 capacity) {
  u32 at=0;
 #define JOINT_SPACE(n) do{if((n)>capacity-at)return -ENOSPC;}while(0)
 #define JOINT_REG(m,v) do{JOINT_SPACE(2);p[at++]=0x20012000U|((m)/4);p[at++]=(u32)(v);}while(0)
+ /* Register state belongs to the GPU context. Retain it across consecutive
+  * Programs from this Model; another producer invalidates the provenance. */
+ if(!o->context_current) {
  JOINT_REG(0,0xcec0);JOINT_REG(0x288,strata_graph_context.qmd_version);JOINT_REG(0x310,strata_graph_context.spa_version);
  JOINT_REG(0x7ac,strata_graph_context.texture_version);
  JOINT_REG(0x2a0,strata_graph_context.shared_window>>32);JOINT_REG(0x2a4,strata_graph_context.shared_window);
@@ -432,6 +437,7 @@ static int joint_context_prefix(struct joint_owner *o,u32 *p,u32 capacity) {
   * Bit2 is reserved, not the report semaphore FLUSH_DISABLE flag. The
   * retained source prefill also emits 0x1000 for this method. */
  JOINT_REG(0x1698,1U<<12);
+ }
  /* These QMD addresses now name freshly prepared model frames and program
   * backing, rather than the previous channel borrower's descriptors. Drop
   * SKED's old QMD cache and use the canonical native-launch WFI cache
@@ -488,12 +494,18 @@ static int joint_channel_get(struct joint_owner *o) {
  if(o->channel_lease)return 0;
  struct mos_native_aliases aliases;int rc=m3_native_channel_acquire(&aliases,&o->channel_lease);if(rc)return rc;
  struct mos_native_channel_aliases native_aliases;memcpy(&native_aliases,&aliases,sizeof(aliases));
+ u64 epoch=m3_gpu_context_epoch();
+ o->context_current=o->context_bound&&epoch!=~0ULL&&o->context_epoch==epoch;
  return mos_native_channel_init(&o->channel,&native_aliases);
 }
 static int joint_channel_put(struct joint_owner *o) {
  if(!o->channel_lease)return 0;
  int rc=m3_native_channel_release(o->channel_lease,mos_native_put(&o->channel));
- if(!rc)o->channel_lease=0;return rc;
+ if(!rc){
+  o->channel_lease=0;o->context_bound=o->context_current;
+  if(o->context_bound)o->context_epoch=m3_gpu_context_epoch();
+ }
+ return rc;
 }
 static int joint_step_start(struct joint_owner *o,const int *tokens,u32 rows,u32 position,struct mos_speculation *verify) {
  if(o->step_phase||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
@@ -520,6 +532,7 @@ static int joint_step_poll(struct joint_owner *o) {
  }
  case 4:
   rc=mos_strata_instance_poll(&o->instance);if(rc!=1)return rc;
+  o->context_current=true;
   rc=joint_policy_observe(o);if(rc<0)return rc;
   o->step_phase=rc?6:5;return rc?0:1;
  case 6:

@@ -27,6 +27,11 @@ int m3_native_channel_release(u64 lease, u32 put);
  * return, across Instances. A captured owner compares this before reuse;
  * a native FIFO tail still does not establish a model completion fence. */
 u64 m3_native_channel_epoch(void);
+/* All Program producers advance this provenance, including captured work.
+ * A native Model may reuse register bindings only across its own fenced
+ * channel return and reacquisition with this epoch unchanged. */
+u64 m3_gpu_context_epoch(void);
+
 
 /* Existing PTIMER clock in device nanoseconds; zero means unavailable. */
 u64 mos_gpu_clock(void);
