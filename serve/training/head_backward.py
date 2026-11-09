@@ -24,7 +24,7 @@ def validate_config(config):
     image = json.loads(image_path.read_text())
     geometry = image["configuration"]
     last_layer = geometry["num_hidden_layers"] - 1
-    if mode.get("operation") in ("attention", "qk_norm_rope", "qkv", "layer"):
+    if mode.get("operation") in ("attention", "qk_norm_rope", "qkv", "layer", "backbone"):
         return dict(mode, configuration=geometry, image_producer_commit=image["producer_commit"],
                     payload=str(image_path.parent / image["payload"]["file"]))
     if mode.get("operation") in ("gate_up", "output"):
@@ -52,7 +52,7 @@ def freeze(config, storage):
     mode = validate_config(config)
     target = storage / "training-head"
     target.mkdir()
-    if mode.get("operation") in ("final_norm", "post_norm", "silu", "gate_up", "output", "attention", "qk_norm_rope", "qkv", "layer"):
+    if mode.get("operation") in ("final_norm", "post_norm", "silu", "gate_up", "output", "attention", "qk_norm_rope", "qkv", "layer", "backbone"):
         os.link(mode["image"], target / "image.json")
         os.link(mode["payload"], target / Path(mode["payload"]).name)
         frozen = dict(operation=mode["operation"], image=str(target / "image.json"))
@@ -103,6 +103,9 @@ def head_gradient(loss_gradient, head_weight):
 
 
 def run(config, output):
+    if config["head_backward"].get("operation")=="backbone":
+        from serve.training.backbone import run as run_backbone
+        return run_backbone(config,output)
     if config["head_backward"].get("operation") in ("qkv","layer"):
         from serve.training.projection_backward import run as run_projection
         return run_projection(config,output)

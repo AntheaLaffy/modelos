@@ -20,6 +20,10 @@
 #else
 #define SOURCE_PROGRAM_ROLES SOURCE_BASE_PROGRAM_ROLES
 #endif
+#ifndef MOS_TRAINING_LAUNCHES
+#define MOS_TRAINING_LAUNCHES 0U
+#endif
+#define SOURCE_TRAINING_GROUPS ((SOURCE_PROGRAM_ROLES>MOS_TRAINING_PROGRAMS)?SOURCE_PROGRAM_ROLES:MOS_TRAINING_PROGRAMS)
 #define SOURCE_FAULT_ROLE SOURCE_PROGRAM_ROLES
 #define SOURCE_FRAMES 512U
 #define SOURCE_TRAINING_FRAMES 1024U
@@ -142,7 +146,7 @@ struct source_instance {
     struct source_object training_objects[112][3];
     struct source_object training_scratch,training_readback;
     struct source_object training_tape,training_labels,training_gradient,training_loss_workspace,training_hidden_gradient,training_norm_inputs,training_norm_gradient,training_down_gradient,training_silu_gradient,training_gate_up_gradient;
-    struct source_object training_derivatives[SOURCE_PROGRAM_ROLES],training_workspaces[SOURCE_PROGRAM_ROLES];
+    struct source_object training_derivatives[SOURCE_TRAINING_GROUPS],training_workspaces[SOURCE_TRAINING_GROUPS];
     struct mos_native_lora_tape tape;
     struct mos_native_lora lora;
     bool training_forward;
@@ -180,7 +184,7 @@ struct source_instance {
     u64 times[MOS_PROFILE_WORDS],posted_ns,gpu_start;
     /* Diagnostic completion deltas include dependency scheduling, cache
      * stalls and any preceding copy. They are not isolated kernel math. */
-    u32 profile_role[SOURCE_TRAINING_FRAMES];
+    u32 profile_role[SOURCE_TRAINING_FRAMES+MOS_TRAINING_LAUNCHES];
     u64 role_ns[SOURCE_PROGRAM_ROLES],role_count[SOURCE_PROGRAM_ROLES];
     u64 role_steps,role_invalid,role_tail_ns;
     bool profiling,profile_step,profile_timestamp,profile_roles;
@@ -359,10 +363,15 @@ static int source_alloc(struct source_instance *model,struct source_object *o,u3
  * paired Image admits a larger PRIVATE stream before any GPU publication;
  * ordinary Images retain the existing512-frame/64KiB capacities. */
 static unsigned source_stream_frames(const struct source_instance *model) {
-    return model->training_programs?SOURCE_TRAINING_FRAMES:SOURCE_FRAMES;
+    unsigned frames=model->training_programs?SOURCE_TRAINING_FRAMES:SOURCE_FRAMES;
+    for(unsigned i=0;i<model->input->training_derivative_count;i++)frames+=model->input->training_derivatives[i].launch_count;
+    return frames;
 }
 static unsigned source_stream_commands(const struct source_instance *model) {
-    return model->training_programs?2U*SOURCE_COMMAND_BYTES:SOURCE_COMMAND_BYTES;
+    unsigned bytes=model->training_programs?2U*SOURCE_COMMAND_BYTES:SOURCE_COMMAND_BYTES;
+    /* source_emit reserves at most30 command words for each additional Op. */
+    for(unsigned i=0;i<model->input->training_derivative_count;i++)bytes+=model->input->training_derivatives[i].launch_count*30U*sizeof(u32);
+    return bytes;
 }
 /* CB0 is immutable across an identical prepared Step. QMDs are hardware
  * owned after submission and must always be restored from CPU input. Keep

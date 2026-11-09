@@ -129,6 +129,8 @@ def program_operands(description, role):
             "norm_weight": ("MOS_TRAINING_WEIGHT", description["norm"]["offset"], None),
             "residual_gradient": ("MOS_TRAINING_OUTPUT", 0, None),
         }, "residual_gradient", "POST_NORM"
+    if "operands" in description:
+        return dict(description["operands"]),description["output_buffer"],description["receipt"]
     if role == "layer_backward":
         operands,output,_=program_operands(description,"qkv_projection_gradient")
         operands["upstream"]=("MOS_TRAINING_NORM_GRADIENT",0,None)
@@ -197,7 +199,7 @@ def _program_template(description, role):
             operands[name] = ("MOS_TRAINING_WORKSPACE", workspace, None)
             workspace += align(buffer["bytes"])
     symbol = "training_" + role
-    roles = compiler_roles(description, role)
+    roles = compiler_roles(description, description.get("kernel_role",role))
     declarations, launches = [], []
     scalar_formats = dict(i32="<i", u32="<I", i64="<q", u64="<Q", f32="<f", f64="<d")
     vector = lambda values: "{" + ",".join(map(str, values)) + "}"
@@ -237,8 +239,9 @@ def emit_programs(programs):
     templates = [_program_template(description, role) for role, description in programs]
     extras = list(dict.fromkeys(kernel for role, description in programs
         if role not in ("post_norm_gradient", "attention_output_gradient")
-        for kernel in compiler_roles(description, role).values()))
+        for kernel in compiler_roles(description, description.get("kernel_role",role)).values()))
     return ("#define MOS_TRAINING_PROGRAMS " + str(len(templates)) + "U\n"
+        + "#define MOS_TRAINING_LAUNCHES " + str(sum(len(d["observed_calls"]) for _,d in programs)) + "U\n"
         + "#define MOS_TRAINING_EXTRA_ROLES " + str(len(extras)) + "U\n"
         + "#define MOS_TRAINING_EXTRA_ROLE_NAMES " + ",".join(map(json.dumps, extras)) + "\n"
         + "".join(declaration for declaration, _ in templates)

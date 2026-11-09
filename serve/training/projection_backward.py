@@ -28,7 +28,7 @@ def derivative(x,zq,zv,weight,aq,bq,av,bv,upstream,**settings):
 def layer_derivative(x,zq,zv,weight,aq,bq,av,bv,upstream,raw,rotated,
     input_hidden,input_residual,post_hidden,post_residual,gate_up,
     down_weight,gate_up_weight,output_weight,post_norm_weight,input_norm_weight,
-    query_weight,key_weight,rope,*,settings,dimensions,epsilon):
+    query_weight,key_weight,rope,*,settings,dimensions,epsilon,include_input_norm=True):
     """Compose one dense layer adjoint from the actual forward tape."""
     import torch
     from serve.training.head_backward import silu_gradient,post_norm_gradient
@@ -39,6 +39,7 @@ def layer_derivative(x,zq,zv,weight,aq,bq,av,bv,upstream,raw,rotated,
     rotated_gradient=attention_derivative(rotated,attention_gradient,**dimensions)
     raw_gradient=qk_norm_rope_derivative(raw,rotated_gradient,query_weight,key_weight,rope,epsilon=epsilon,**dimensions)
     packed=derivative(x,zq,zv,weight,aq,bq,av,bv,raw_gradient,**settings)
+    if not include_input_norm:return packed
     size=x.numel()
     previous=post_norm_gradient(packed[0,:size].reshape(x.shape),residual_gradient,input_hidden,input_residual,input_norm_weight,epsilon)
     return torch.cat((previous.reshape(-1),packed[0,size:])).reshape(1,-1)
