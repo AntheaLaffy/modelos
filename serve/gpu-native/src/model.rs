@@ -535,18 +535,17 @@ pub fn linear_recipe(m:u32,n:u32,k:u32,cores:u32,max_splits:u32) -> Result<(Role
 }
 
 fn gemm(
-    f: &Forward,
+    recipe: (Role,u32),
     rows: u32,
     n: u32,
     k: u32,
-    split_budget: u32,
     input: u64,
     weight: u64,
     output: u64,
     partial: u64,
     sink: &mut impl FnMut(Op<'_>) -> Result<()>,
 ) -> Result<()> {
-    let (role, splits) = linear_recipe(rows, n, k, f.device_cores, split_budget)?;
+    let (role, splits) = recipe;
     if role == Role::Gemv {
         let l = Gemv {
             columns: n,
@@ -657,6 +656,20 @@ impl Forward<'_> {
         {
             return Err(Error::Invalid);
         }
+        // The layer stack repeats these same matrix geometries. Choose each
+        // program once for this Step, then bind its live operands per layer.
+        let hidden=f.hidden_size;
+        let query=f.query_heads.checked_mul(f.head_dim).ok_or(Error::Bounds)?;
+        let kv=f.kv_heads.checked_mul(f.head_dim).ok_or(Error::Bounds)?;
+        let qkv=query.checked_add(kv.checked_mul(2).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?;
+        let gate=f.intermediate_size.checked_mul(2).ok_or(Error::Bounds)?;
+        let linear=[
+            linear_recipe(f.rows,qkv,hidden,f.device_cores,1)?,
+            linear_recipe(f.rows,hidden,query,f.device_cores,1)?,
+            linear_recipe(f.rows,gate,hidden,f.device_cores,1)?,
+            linear_recipe(f.rows,hidden,f.intermediate_size,f.device_cores,f.down_splits)?,
+            linear_recipe(outputs,f.vocab_size,hidden,f.device_cores,1)?,
+        ];
         let e = TensorKernel {
             kind: EMBEDDING,
             rows: f.rows,
@@ -724,11 +737,10 @@ impl Forward<'_> {
                 )?;
             }
             gemm(
-                f,
+                linear[0],
                 f.rows,
-                4096,
-                1024,
-                1,
+                qkv,
+                hidden,
                 f.hidden,
                 l.qkv_weight,
                 f.qkv,
@@ -816,11 +828,10 @@ impl Forward<'_> {
             }
             if let Some(t)=tape {t.save(i,f.layers.len(),t.saved.attention,f.attention,&mut sink)?;}
             gemm(
-                f,
+                linear[1],
                 f.rows,
-                1024,
-                2048,
-                1,
+                hidden,
+                query,
                 f.attention,
                 l.output_weight,
                 f.hidden,
@@ -846,11 +857,10 @@ impl Forward<'_> {
                 &mut sink,
             )?;
             gemm(
-                f,
+                linear[2],
                 f.rows,
-                6144,
-                1024,
-                1,
+                gate,
+                hidden,
                 f.hidden,
                 l.gate_up_weight,
                 f.gate_up,
@@ -867,11 +877,10 @@ impl Forward<'_> {
                 &mut sink,
             )?;
             gemm(
-                f,
+                linear[3],
                 f.rows,
-                1024,
-                3072,
-                f.down_splits,
+                hidden,
+                f.intermediate_size,
                 f.activation,
                 l.down_weight,
                 f.hidden,
@@ -898,8 +907,9 @@ impl Forward<'_> {
         // The final norm has completed before the projection reads it, and the
         // scratch lease covers the whole Step. A distinct selected buffer keeps
         // the ordinary gather; partial overlaps are still rejected below.
-        let selected_begin = f.hidden.checked_add(u64::from(last_rows[0]) * 2048).ok_or(Error::Bounds)?;
-        let selected_bytes = u64::from(outputs) * 2048;
+        let hidden_bytes=u64::from(hidden)*2;
+        let selected_begin = f.hidden.checked_add(u64::from(last_rows[0]) * hidden_bytes).ok_or(Error::Bounds)?;
+        let selected_bytes = u64::from(outputs) * hidden_bytes;
         let selected_alias = f.selected == selected_begin
             && last_rows.windows(2).all(|r| r[1] == r[0] + 1);
         if selected_alias && (selected_begin == 0 || selected_begin > (1 << 57) - selected_bytes) {
@@ -914,11 +924,11 @@ impl Forward<'_> {
             while end < last_rows.len() && last_rows[end] == last_rows[end - 1] + 1 {
                 end += 1;
             }
-            let bytes = ((end - i) * 2048) as u32; // outputs<=64, checked above
-            let source = f.hidden.checked_add(r as u64 * 2048).ok_or(Error::Bounds)?;
+            let bytes = u32::try_from((end-i) as u64*hidden_bytes).map_err(|_| Error::Bounds)?;
+            let source = f.hidden.checked_add(r as u64 * hidden_bytes).ok_or(Error::Bounds)?;
             let destination = f
                 .selected
-                .checked_add(i as u64 * 2048)
+                .checked_add(i as u64 * hidden_bytes)
                 .ok_or(Error::Bounds)?;
             if source == 0
                 || destination == 0
@@ -937,7 +947,7 @@ impl Forward<'_> {
             i = end;
         }
         gemm(
-            f, outputs, 151936, 1024, 1, f.selected, f.head, f.logits, f.partial, &mut sink,
+            linear[4], outputs, f.vocab_size, hidden, f.selected, f.head, f.logits, f.partial, &mut sink,
         )?;
         let cast = TensorKernel {
             kind: CAST_LOGITS,
