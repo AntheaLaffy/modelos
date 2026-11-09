@@ -1576,3 +1576,5 @@ all raw measurements, including earlier failed attempts.
 - Request-index metadata build94 and focused native/shared owner contract PASS; requested9502720bytes, previous537985024bytes. Raw /workspaces/perfaudit/request-index-r1-end.json. Remaining native-owner logits/training/output vocabulary extents use Image descriptor; specialized kernels unchanged.
 
 - Index-layout GPU job: build0/host0/perf1, failed HTTP readiness at ROLE_RUNTIME_ERROR after STRATA_NVME ready, zero requests measured; raw /workspaces/modelos/jobs/perfaudit-request-index-idle5-20261109-r1. Stop idle/open-loop/trace/prefix campaigns per quote183. Prefix block-reference backend implementation awaiting focused verification and coordinator engine activation.
+
+- Prefix block backend: canonical build97 PASS;2focused methods PASS in native/shared host variants.1024tokens alias with128private suffix,0DMAposts for aligned restore; partial-tail layer-byte copies, old-reader refs and retained-cache Release also pass. Raw /workspaces/perfaudit/prefix-block-r3-end.json. Backend proof only; engine.c long registration/prefix callback still unconnected, so no long GPU/HTTP prefix result.
