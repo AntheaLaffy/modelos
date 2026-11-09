@@ -368,13 +368,13 @@ static int source_alloc(struct source_instance *model,struct source_object *o,u3
  * ordinary Images retain the existing512-frame/64KiB capacities. */
 static unsigned source_stream_frames(const struct source_instance *model) {
     unsigned frames=model->training_programs?SOURCE_TRAINING_FRAMES:SOURCE_FRAMES;
-    for(unsigned i=0;i<model->input->training_derivative_count;i++)frames+=model->input->training_derivatives[i].launch_count;
+    if(model->input)for(unsigned i=0;i<model->input->training_derivative_count;i++)frames+=model->input->training_derivatives[i].launch_count;
     return frames;
 }
 static unsigned source_stream_commands(const struct source_instance *model) {
     unsigned bytes=model->training_programs?2U*SOURCE_COMMAND_BYTES:SOURCE_COMMAND_BYTES;
     /* source_emit reserves at most30 command words for each additional Op. */
-    for(unsigned i=0;i<model->input->training_derivative_count;i++)bytes+=model->input->training_derivatives[i].launch_count*30U*sizeof(u32);
+    if(model->input)for(unsigned i=0;i<model->input->training_derivative_count;i++)bytes+=model->input->training_derivatives[i].launch_count*30U*sizeof(u32);
     return bytes;
 }
 /* CB0 is immutable across an identical prepared Step. QMDs are hardware
