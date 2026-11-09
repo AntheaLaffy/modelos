@@ -783,6 +783,54 @@ static void captured_context_handback(void) {
     assert(!engine_restore_captured(a)&&!engine_restore_captured(a)&&resume_calls==before+2);
     free(native);free(a);free(b);context_epoch=0;resume_calls=resume_error=0;
 }
+/* Actual Flash owner adapter with controlled model-span fences. No device
+ * arithmetic is substituted; this tests Request and span lifetimes only. */
+struct flash_span_fixture {const int *tokens;u32 rows,position,posts;bool pending,complete,reset;int output[8];};
+static struct flash_span_fixture flash_span;
+u32 mos_strata_model_capacity(void *p){assert(p==&flash_span);return ARRAY_SIZE(flash_span.output);}
+int mos_strata_model_reset_post(void *p){assert(p==&flash_span&&!flash_span.pending);flash_span.reset=true;return 0;}
+int mos_strata_model_reset_poll(void *p){assert(p==&flash_span&&flash_span.reset);flash_span.reset=false;return 1;}
+int mos_strata_model_post(void *p,const int *tokens,u32 rows,u32 position,struct mos_speculation *verify) {
+ assert(p==&flash_span&&!flash_span.pending&&!verify&&rows&&rows<=ARRAY_SIZE(flash_span.output));
+ flash_span.tokens=tokens;flash_span.rows=rows;flash_span.position=position;
+ flash_span.pending=true;flash_span.complete=false;flash_span.posts++;return 0;
+}
+int mos_strata_model_poll(void *p,const int **out,u32 *rows) {
+ assert(p==&flash_span&&flash_span.pending);
+ if(!flash_span.complete)return 0;
+ for(u32 i=0;i<flash_span.rows;i++)flash_span.output[i]=1000+flash_span.position+i;
+ *out=flash_span.output;*rows=flash_span.rows;flash_span.pending=false;return 1;
+}
+static void flash_prompt_spans(void) {
+ struct engine_instance c={.image_key=2,.load_phase=4,.flash=&flash_span,
+  .description={.context=1024,.vocab=2048}};
+ u32 prompt[10];for(u32 i=0;i<10;i++)prompt[i]=20+i;
+ struct mos_work w={.handle={.slot=0,.generation=1},.request=99,.count=10};
+ assert(!mos_engine_instance_reserve_budget(&c,&w,prompt,3));
+ for(u32 position=0;position<10;) {
+  w.position=position;
+  int quantum=mos_engine_instance_prefill_quantum(&c,512,1,&w);
+  assert(quantum==(position?1:8));
+  assert(!mos_engine_instance_submit(&c,0,1,&w));
+  u32 out=0;
+  while(!flash_span.pending)assert(!mos_engine_instance_poll(&c,&out));
+  assert(flash_span.rows==(u32)quantum&&flash_span.position==position);
+  for(u32 i=0;i<flash_span.rows;i++)assert(flash_span.tokens[i]==(int)prompt[position+i]);
+  assert(!mos_engine_instance_poll(&c,&out)&&c.flash_position==position);
+  assert(mos_engine_instance_release(&c,&w)==-EBUSY);
+  flash_span.complete=true;assert(mos_engine_instance_poll(&c,&out)==1);
+  position+=quantum;assert(c.flash_position==position&&out==999+position);
+ }
+ assert(flash_span.posts==3); /* conditioning8+1, final prompt token1 */
+ w.position=10;w.token=1009;
+ assert(!mos_engine_instance_submit(&c,1,1,&w));
+ u32 out=0;assert(!mos_engine_instance_poll(&c,&out));
+ assert(flash_span.pending&&flash_span.rows==1&&*flash_span.tokens==1009);
+ flash_span.complete=true;assert(mos_engine_instance_poll(&c,&out)==1&&out==1010&&c.flash_position==11);
+ assert(!mos_engine_instance_release(&c,&w));
+ for(unsigned i=0;i<ARRAY_SIZE(context_objects);i++)assert(!context_objects[i].data);
+ puts("FLASH_SPAN_OWNER_HOST_PASS prompt_chunks=8+1 final_token=1 posts=3 borrowed_inputs_and_output_fences=1 next_decode_position=10 no_gpu_math=1");
+}
 int main(void) {
     captured_context_handback();
     /* A retained diagnostic skips forward on reload, but cannot leave the
@@ -838,6 +886,7 @@ int main(void) {
 #endif
 
     engine_instance_states();
+    flash_prompt_spans();
     instance_kv_bindings();
     parking_states();
     instance_mapping_bounds();adjacent_compute_dependencies();prepared_compute_reuse();
