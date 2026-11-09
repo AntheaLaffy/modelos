@@ -325,19 +325,25 @@ finally:os.close(fd)
                 observed_calls=[dict(program=0,parameter_bytes=24,entry="shared",cubin="shared.cubin",grid=[1,1,1],block=[32,1,1],dynamic_shared=0,
                     parameters=[dict(buffer=name,add=0,bytes=8,offset=i*8) for i,name in enumerate(("hidden","upstream","gradient"))])])
             programs.append((f"backbone_layer_{layer}",description))
+        programs.append(("state_update",dict(output_buffer=None,receipt="UPDATE",workspace_bytes=4096,mutates=True,
+            buffers=dict(moment=dict(bytes=8,shape=[1,4])),operands=dict(moment=("MOS_TRAINING_FIRST_MOMENT",0,None)),
+            observed_calls=[dict(program=0,parameter_bytes=8,entry="update",cubin="update.cubin",grid=[1,1,1],block=[32,1,1],dynamic_shared=0,
+                parameters=[dict(buffer="moment",add=0,bytes=8,offset=0)])])))
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);source=root/"check.c"
             source.write_text("#include <stdint.h>\n#include <stddef.h>\n#include <stdbool.h>\n#include <assert.h>\n#include <string.h>\n"
                 "typedef uint8_t u8;typedef uint32_t u32;typedef uint64_t u64;\n"
                 '#include "serve/engine/native-forward.h"\n#include "serve/platform/training.h"\n'
                 +emit_programs(programs)+"int main(void){\n"
-                "assert(MOS_TRAINING_PROGRAMS==2 && MOS_TRAINING_EXTRA_ROLES==1 && MOS_TRAINING_LAUNCHES==2);\n"
+                "assert(MOS_TRAINING_PROGRAMS==3 && MOS_TRAINING_EXTRA_ROLES==2 && MOS_TRAINING_LAUNCHES==3);\n"
                 'assert(!strcmp(training_programs[0].role,"backbone_layer_1"));\n'
                 'assert(!strcmp(training_programs[1].launches[0].role,"layer_backward"));\n'
                 'assert(!strcmp(training_programs[1].launches[0].bindings[1].role,"backbone_layer_1"));\n'
                 "assert(training_programs[0].launches[0].bindings[1].source==MOS_TRAINING_NORM_GRADIENT);\n"
                 "assert(training_programs[1].launches[0].bindings[1].source==MOS_TRAINING_PROGRAM_GRADIENT);\n"
-                "assert(training_programs[0].launches[0].bindings[0].offset==8);return 0;}\n")
+                "assert(training_programs[0].launches[0].bindings[0].offset==8);\n"
+                "assert(training_programs[2].output_bytes==0 && training_programs[2].mutates==1 && training_programs[2].workspace_bytes==4096);\n"
+                "assert(training_programs[2].launches[0].bindings[0].source==MOS_TRAINING_FIRST_MOMENT);return 0;}\n")
             subprocess.run(["cc","-std=gnu11","-I",str(Path(__file__).parents[1]),str(source),"-o",str(root/"check")],check=True)
             subprocess.run([str(root/"check")],check=True)
 

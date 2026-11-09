@@ -203,6 +203,7 @@ def emit(directory, output, forward=None):
     payload = directory / state["payload"]["file"]
     payload_bytes = payload.stat().st_size
     cursor = sum(row["bytes"] for row in records)
+    weight_bytes = cursor
     # The linked bytes cross into native address arithmetic. Bound each extent
     # against its actual file; model geometry and numeric contents are data.
     for row in records:
@@ -350,7 +351,7 @@ def emit(directory, output, forward=None):
         + '.section .note.GNU-stack,"",@progbits\n')
     return dict(directory=str(directory), producer_commit=state["producer_commit"],
         reference_producer_commit=state["reference_producer_commit"], parameters=len(records),
-        padded_weight_bytes=cursor, optimizer_step=state["step"], restored_moment_bytes=2 * cursor if moment_payload else 0, forward=probe, boundary="linked immutable initializer; owner copies weight/moment inputs into persistent Tensor objects and binds Job; no Step/loss qualification")
+        padded_weight_bytes=weight_bytes, optimizer_step=state["step"], restored_moment_bytes=2 * weight_bytes if moment_payload else 0, forward=probe, boundary="linked immutable initializer; owner copies weight/moment inputs into persistent Tensor objects and binds Job; no Step/loss qualification")
 
 
 if __name__ == "__main__":

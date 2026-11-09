@@ -927,8 +927,9 @@ def collect_training_forward(vm, config):
     if len(records) != 1 or "M7_TRAINING_FORWARD_PASS rows=64 causal_requests=1 projections=56" not in log:
         raise AssertionError("Real initial LoRA forward/receipt missing or duplicated")
     step = probe.get("reference_step", 0)
-    expected = f"initial_B_zero={int(step == 0)} compute_fenced=1 backward=0 optimizer=0 reference_step={step}"
-    forward_identity_observed = expected in log
+    effects=re.search(r"initial_B_zero=(\d+) compute_fenced=1 backward=(\d+) optimizer=(\d+) reference_step=(\d+)",log)
+    forward_identity_observed=bool(effects and int(effects[1])==int(step==0) and int(effects[4])==step)
+    observed_effects=dict(backward=bool(int(effects[2])),optimizer=bool(int(effects[3]))) if effects else None
     physical, size = int(records[0][0], 16), int(records[0][1])
     if size != 64 * 151936 * 2 or physical < 0x100000 or physical + size > 24 << 30:
         raise AssertionError("Invalid training logits receipt extent")
@@ -958,7 +959,7 @@ def collect_training_forward(vm, config):
     error = abs(loss - reference)
     result = dict(pass_=True, numerical_match=error <= tolerance["absolute"] + tolerance["relative"] * abs(reference),
         native_loss=loss, reference_loss=reference, reference_step=step, absolute_error=error,
-        forward_identity_observed=forward_identity_observed,
+        forward_identity_observed=forward_identity_observed, observed_training_effects=observed_effects,
         tolerance=tolerance, row_losses=row_losses, logits_file=path.name,
         reference_producer_commit=probe["reference_producer_commit"],
         boundary="Full actual native LoRA forward on retained reference state; loss derived on host from fenced BF16 logits. State restoration is not a native optimizer transition; source loss/head/norm derivatives are reported separately. No full backbone backward, optimizer or eight-step curve qualification.")
