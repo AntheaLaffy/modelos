@@ -22,10 +22,10 @@ def validate(source):
         raise ValueError("Missing uncaptured model inputs")
     for case in cases:
         b, n, out = case["batch"], case["input_length"], case["outputs"]
-        if (type(b) is not int or not 1 <= b <= 64 or type(n) is not int or not 1 <= n <= 1024
-            or type(out) is not int or not 1 <= out <= 128 or len(case["text"]) != b
+        if (type(b) is not int or b < 1 or type(n) is not int or n < 1
+            or type(out) is not int or out < 1 or len(case["text"]) != b
             or len(case["input_ids"]) != b or any(not isinstance(t, str) or not t for t in case["text"])
-            or any(len(row) != n or any(type(t) is not int or not 0 <= t < 151936 for t in row)
+            or any(len(row) != n or any(type(t) is not int or t < 0 for t in row)
                    for row in case["input_ids"])):
             raise ValueError("Invalid native model oracle shape/input")
     return cases
@@ -82,20 +82,23 @@ def parse_batch(case, raw):
     rows = raw if isinstance(raw, list) else [raw]
     if len(rows) != case["batch"]:
         raise ValueError("Original worker returned a partial batch")
-    outputs, texts = [], []
+    outputs, texts, prompt_counts, reasons = [], [], [], []
     for row in rows:
         meta = row["meta_info"]
-        reason = meta["finish_reason"]
+        reason = meta.get("finish_reason")
         reason = reason.get("type") if isinstance(reason, dict) else reason
         ids, text = row.get("output_ids"), row.get("text")
-        if (reason not in ("length", "stop") or meta.get("completion_tokens") != case["outputs"]
-            or meta.get("prompt_tokens") != case["input_length"] or not isinstance(text, str)
+        if (meta.get("completion_tokens") != case["outputs"] or not isinstance(text, str)
             or not isinstance(ids, list) or len(ids) != case["outputs"]
-            or any(type(t) is not int or not 0 <= t < 151936 for t in ids)):
+            or any(type(t) is not int or t < 0 for t in ids)):
             raise ValueError("Original worker returned incomplete token/text output")
         outputs.append(ids)
         texts.append(text)
+        prompt_counts.append(meta.get("prompt_tokens"))
+        reasons.append(reason)
     return dict(case, output_ids=outputs, output_text=texts,
+                observed_prompt_tokens=prompt_counts, finish_reasons=reasons,
+                prompt_count_matches=[count==case["input_length"] for count in prompt_counts],
                 reference_boundary="untimed original SGLang worker; complete actual batch", original_worker_batch=len(rows))
 
 

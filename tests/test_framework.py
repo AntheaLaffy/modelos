@@ -1094,10 +1094,18 @@ except BlockingIOError:sys.exit(7)
             )
         ]
         self.assertEqual(module.parse_batch(case, response)["output_ids"], [[10, 11]])
+        observed=module.parse_batch(case,[dict(response[0],output_ids=[200000,200001],
+            meta_info=dict(response[0]["meta_info"],prompt_tokens=64,finish_reason="other"))])
+        self.assertEqual(observed["observed_prompt_tokens"],[64])
+        self.assertEqual(observed["prompt_count_matches"],[False])
+        self.assertEqual(observed["finish_reasons"],["other"])
+        long_case=dict(batch=65,input_length=2048,outputs=129,
+            text=["hello"]*65,input_ids=[[200000]*2048]*65)
+        self.assertEqual(module.validate(dict(format="modelos-native-uncaptured-inputs-v1",
+            cases=[long_case])),[long_case])
         for bad in [
             [],
             [dict(response[0], output_ids=[10])],
-            [dict(response[0], meta_info=dict(response[0]["meta_info"], prompt_tokens=64))],
         ]:
             with self.assertRaises(ValueError):
                 module.parse_batch(case, bad)
