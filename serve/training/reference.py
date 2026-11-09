@@ -240,6 +240,7 @@ def run(config, output):
     if performance:
         from safetensors.torch import load_file
         restored=load_file(performance['state'],device='cpu')
+        save_file({name:restored[name+'.before'] for name in params},str(output/'initial.safetensors'))
 
     def step(index):
         nonlocal capture
