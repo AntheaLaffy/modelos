@@ -1790,3 +1790,5 @@ all raw measurements, including earlier failed attempts.
 - Generic shape-cost r3 wave4: completion622.862069ms, TTFTP50134.578421ms, TPOTP503.8386514015748032ms,127complete128/128Requests; whole-build/localNVMe/initial retained. Raw /workspaces/perfaudit/generic-cost-r3-summary.json.
 
 - Generic shape-cost r3 aggregate: completion median600.61259->614.483655ms (2.3094862197277743%), ranges573.975281..946.956434->597.242592..624.303926 overlap. TTFTP99478.591153->136.266044ms; TPOTP503.6739235118110236->3.8453634251968505ms; mismatch0.6330708661417322 report-only. Same635/81280complete, no isolated attribution. Raw /workspaces/perfaudit/generic-cost-r3-summary.json.
+
+- Output-split r1: build0/host0/GPU1,0Requests. GPU setup rejected19%rootfree under20%rule; coordinator3464b9c7 now sets15%free/85%used. No timings; retain all receipts, retry same Image/input. Raw /workspaces/perfaudit/output-split-r1-end.json.
