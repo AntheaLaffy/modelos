@@ -48,6 +48,20 @@ Decode-only rates, ID-boundary tables and no-TCP numbers are diagnostics. They d
 
 **ModelOS must have before final tables** (quote 60): HTTP and the tokenizer inside ModelOS and no gateway on the host, chunked prefill, prefix cache. Otherwise a table would compare unequal features or leave work on uncounted host CPUs.
 
+### The five results the story requires
+
+`docs/design.md` section 3.2 asks for one result per abstraction removed. Each row names its measurement, strongest baseline and owner. Changing the results themselves needs the operator's consent (quotes 190, 191).
+
+| Result | Measurement | Strongest baseline | Owner |
+|---|---|---|---|
+| Models together well beyond VRAM, near full hit rate | Flash plus a Qwen model totalling over 32 GiB on one ModelOS, hit rate per tier | LRU and a static profile, written as policies in the same system | `perfaudit`, once Flash and Qwen run together |
+| Model switching and cold start | Switch both ways with stop and wake split by phase; cold start over five fresh guests | vLLM sleep levels 1 and 2, CRIU, fresh process, Strata fresh process | `uefi` |
+| Concurrent throughput | SLO goodput and closed loop on the same hardware | vLLM; SGLang with graph limit 128 | `perfaudit` |
+| Short-request latency, gain broken down | Short shapes, each request split into network, tokenizer, scheduling and GPU | SGLang with `busy_poll` and `idle=poll` | `perfaudit` |
+| Activation, loading and memory available | Activation to ready and bytes available to the model, timed disk on the local NVMe | Strata fresh process, vLLM | Coordinator for Flash, `uefi` for Qwen |
+
+The split by request path is a different question from quote 97, which asked whether Rust and the OS need separate columns.
+
 ## 3. Baselines
 
 | Scene | Baseline | Note |
