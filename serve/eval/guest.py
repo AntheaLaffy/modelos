@@ -115,6 +115,9 @@ def vendor():
 @contextlib.contextmanager
 def client_affinity():
     previous = {}
+    # A thread created during the context has no saved mask; it was created
+    # under this process, so the entry mask of the main thread restores it.
+    entry = os.sched_getaffinity(0)
     for task in Path("/proc/self/task").iterdir():
         try:
             tid = int(task.name)
@@ -125,7 +128,7 @@ def client_affinity():
     try:
         yield
     finally:
-        fallback = previous.get(os.getpid(), set(range(24)))
+        fallback = previous.get(os.getpid(), entry)
         for task in Path("/proc/self/task").iterdir():
             try:
                 os.sched_setaffinity(int(task.name), previous.get(int(task.name), fallback))
@@ -354,7 +357,12 @@ class Guest:
     def host_threads(self):
         """Pin late QEMU workers and kernel vhost workers, not just the main loop."""
         try:
-            for task in Path(f"/proc/{self.pid}/task").iterdir():
+            tasks = list(Path(f"/proc/{self.pid}/task").iterdir())
+        except (FileNotFoundError, ProcessLookupError) as error:
+            self.record["thread_scan_error"] = repr(error)
+            return
+        for task in tasks:
+            try:
                 tid = int(task.name)
                 if tid in self.cpu_tids:
                     continue
@@ -365,8 +373,12 @@ class Guest:
                 # suffix uses the host PID, which differs from this PID namespace.
                 target = "vhost_threads" if name.startswith("vhost-") else "io_threads"
                 self.record[target][str(tid)] = row
-            # Older kernels create separate vhost processes with the local PID name.
-            for task in () if self.record["vhost_threads"] else Path("/proc").iterdir():
+            except (FileNotFoundError, ProcessLookupError):
+                # The task vanished between the scan and its own files.
+                self.record["thread_scan_vanished"] = self.record.get("thread_scan_vanished", 0) + 1
+        # Older kernels create separate vhost processes with the local PID name.
+        if not self.record["vhost_threads"]:
+            for task in Path("/proc").iterdir():
                 if not task.name.isdecimal():
                     continue
                 try:
@@ -380,8 +392,6 @@ class Guest:
                     )
                 except (FileNotFoundError, ProcessLookupError):
                     continue
-        except (FileNotFoundError, ProcessLookupError):
-            pass
 
     def monitor(self):
         while not self.stop.wait(0.1):

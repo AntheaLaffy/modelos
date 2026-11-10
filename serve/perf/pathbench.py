@@ -21,9 +21,10 @@ from bench import MODEL, Meter, cpu_tree, host_cpu_snapshot, host_cpu_result, pr
 def counters(pid):
     result={'clock_monotonic_ns':time.monotonic_ns(),'clock_realtime_ns':time.time_ns(),
             'minor_faults':0,'major_faults':0,'voluntary_context_switches':0,'involuntary_context_switches':0,
-            'vmstat':{},'processes':[],'vm_locked_kib':0,'vm_pinned_kib':0,'tcp_snmp':{},'user_cpu_seconds':0,'system_cpu_seconds':0}
+            'vmstat':{},'processes':[],'unreadable':[],'vm_locked_kib':0,'vm_pinned_kib':0,'tcp_snmp':{},'tcp_snmp_error':None,
+            'user_cpu_seconds':0,'system_cpu_seconds':0}
     try:procs=[psutil.Process(pid)]+psutil.Process(pid).children(recursive=True)
-    except psutil.Error:procs=[]
+    except psutil.Error as error:result['unreadable'].append(dict(pid=pid,error=repr(error)));procs=[]
     for p in procs:
         try:
             text=Path(f'/proc/{p.pid}/stat').read_text();fields=text[text.rfind(')')+2:].split()
@@ -37,7 +38,10 @@ def counters(pid):
             for line in status.splitlines():
                 if line.startswith('VmLck:'):result['vm_locked_kib']+=int(line.split()[1])
                 if line.startswith('VmPin:'):result['vm_pinned_kib']+=int(line.split()[1])
-        except (OSError,psutil.Error):pass
+        except (OSError,psutil.Error) as error:
+            # A process that exited between sampling and reading leaves this
+            # sample short of it; say which one rather than understating totals.
+            result['unreadable'].append(dict(pid=p.pid,error=repr(error)))
     for line in Path('/proc/vmstat').read_text().splitlines():
         k,v=line.split()
         if k in ('pgfault','pgmajfault','pswpin','pswpout','nr_mlock','nr_foll_pin_acquired','nr_foll_pin_released'):result['vmstat'][k]=int(v)
@@ -45,7 +49,7 @@ def counters(pid):
     for a,b in zip(lines,lines[1:]):
         if a.startswith('Tcp:') and b.startswith('Tcp:'):
             try:result['tcp_snmp']=dict(zip(a.split()[1:],map(int,b.split()[1:])))
-            except ValueError:pass
+            except ValueError as error:result['tcp_snmp_error']=repr(error)
     return result
 
 
@@ -138,12 +142,14 @@ async def serving(args):
         server=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
         try:
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=1200),trace_configs=[client_trace_config()]) as session:
+                unreachable=None
                 while True:
-                    if server.poll() is not None:raise RuntimeError(f'Server exited {server.returncode}')
+                    if server.poll() is not None:raise RuntimeError(f'Server exited {server.returncode} before readiness: {unreachable}')
                     try:
                         async with session.get('http://127.0.0.1:8000/health',timeout=aiohttp.ClientTimeout(total=2)) as r:
                             if r.status==200:break
-                    except (aiohttp.ClientError,asyncio.TimeoutError):pass
+                            unreachable=f'health returned HTTP {r.status}'
+                    except (aiohttp.ClientError,asyncio.TimeoutError) as error:unreachable=repr(error)
                     await asyncio.sleep(1)
                 save(args.out/'server-ready.json',{'seconds_from_server_launch_to_health_200':time.monotonic()-startup_begin,
                     'boundary':'Includes model load, lazy compilation/autotuning and readiness polling; outside measured request throughput and TTFT.'})

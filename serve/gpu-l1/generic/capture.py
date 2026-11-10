@@ -97,19 +97,23 @@ async def main():
         async with aiohttp.ClientSession(
             headers={"Authorization": "Bearer " + key}, timeout=aiohttp.ClientTimeout(total=1200)
         ) as client:
+            unreachable = None
             for _ in range(1200):
                 if process.returncode is not None:
-                    raise RuntimeError("Engine exited; inspect server.log")
+                    raise RuntimeError(f"Engine exited ({process.returncode}) before readiness: {unreachable}")
                 try:
                     async with client.get(
                         "http://127.0.0.1:8000/model_info", timeout=aiohttp.ClientTimeout(total=2)
                     ) as r:
                         if r.status == 200:
                             break
-                except (aiohttp.ClientError, asyncio.TimeoutError):
-                    pass
+                        unreachable = f"model_info returned HTTP {r.status}"
+                except (aiohttp.ClientError, asyncio.TimeoutError) as error:
+                    unreachable = repr(error)
 
                 await asyncio.sleep(1)
+            else:
+                raise TimeoutError(f"Engine not ready after 1200 s: {unreachable}")
             extra = fixture.get("family_cases", [])
             cases = [fixture["warmup"], *fixture["capture"], *extra]
 

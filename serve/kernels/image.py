@@ -81,18 +81,21 @@ async def capture(run, config):
         async with aiohttp.ClientSession(headers={'Authorization': 'Bearer ' + key},
                                         timeout=aiohttp.ClientTimeout(total=1800)) as client:
             deadline = time.monotonic() + 1200
+            unreachable = None
             while True:
                 if server.returncode is not None:
-                    raise RuntimeError('Engine exited %d; inspect local server.log' % server.returncode)
+                    raise RuntimeError('Engine exited %d before readiness: %s; inspect local server.log'
+                                       % (server.returncode, unreachable))
                 if time.monotonic() > deadline:
-                    raise TimeoutError('Engine startup')
+                    raise TimeoutError('Engine not ready after 1200 s: %s' % unreachable)
                 try:
                     path = requests.get('readiness_path', '/model_info' if 'sglang.launch_server' in command else '/health')
                     async with client.get('http://127.0.0.1:8000' + path, timeout=aiohttp.ClientTimeout(total=2)) as response:
                         if response.status == 200:
                             break
-                except (aiohttp.ClientError, asyncio.TimeoutError):
-                    pass
+                        unreachable = '%s returned HTTP %d' % (path, response.status)
+                except (aiohttp.ClientError, asyncio.TimeoutError) as error:
+                    unreachable = repr(error)
                 await asyncio.sleep(1)
 
             async def request(case):

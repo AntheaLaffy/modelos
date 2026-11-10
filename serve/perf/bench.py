@@ -90,14 +90,20 @@ class Meter:
                 'error': self.error}
 
 def cpu_tree(pid):
-    total = 0
+    """User+system CPU of a server and the children alive to be read."""
     try: procs = [psutil.Process(pid)] + psutil.Process(pid).children(recursive=True)
-    except psutil.Error: return None
+    except psutil.Error as error:
+        print('PERF_CPU_TREE_UNREADABLE pid=%s error=%r' % (pid, error), flush=True)
+        return None
+    total = 0
     for p in procs:
         try:
             t = p.cpu_times()
             total += t.user + t.system
-        except psutil.Error: pass
+        except psutil.Error as error:
+            # A member that exited during the cell keeps the CPU it had; say
+            # which one is missing instead of dropping it silently.
+            print('PERF_CPU_TREE_UNREADABLE pid=%s error=%r' % (p.pid, error), flush=True)
     return total
 
 def prompts(n, length, shared=False, seed=20261101):
@@ -203,12 +209,16 @@ async def serving(args):
         server = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=300)) as session:
+                unreachable = None
                 while True:
-                    if server.poll() is not None: raise RuntimeError(f'Server exited {server.returncode}; see server.log')
+                    if server.poll() is not None:
+                        raise RuntimeError(f'Server exited {server.returncode} before readiness: {unreachable}; see server.log')
                     try:
                         async with session.get('http://127.0.0.1:8000/health', timeout=aiohttp.ClientTimeout(total=2)) as r:
                             if r.status == 200: break
-                    except (aiohttp.ClientError, asyncio.TimeoutError): pass
+                            unreachable = f'health returned HTTP {r.status}'
+                    except (aiohttp.ClientError, asyncio.TimeoutError) as error:
+                        unreachable = repr(error)
                     await asyncio.sleep(1)
                 for ids in prompts(4, 128):
                     warm = await request(session, ids, 32, args.backend, time.monotonic())

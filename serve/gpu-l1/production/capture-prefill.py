@@ -42,15 +42,19 @@ async def reference(run, case):
         async with aiohttp.ClientSession(headers={'Authorization': 'Bearer ' + key},
                                         timeout=aiohttp.ClientTimeout(total=600)) as session:
             deadline = time.monotonic() + 600
+            unreachable = None
             while True:
-                if server.poll() is not None or time.monotonic() > deadline:
-                    raise RuntimeError('SGLang reference did not start')
+                if server.poll() is not None:
+                    raise RuntimeError(f'SGLang reference exited ({server.returncode}) before readiness: {unreachable}')
+                if time.monotonic() > deadline:
+                    raise TimeoutError(f'SGLang reference not ready after 600 s: {unreachable}')
                 try:
                     async with session.get('http://127.0.0.1:8000/health', timeout=aiohttp.ClientTimeout(total=2)) as response:
                         if response.status == 200:
                             break
-                except (aiohttp.ClientError, asyncio.TimeoutError):
-                    pass
+                        unreachable = f'health returned HTTP {response.status}'
+                except (aiohttp.ClientError, asyncio.TimeoutError) as error:
+                    unreachable = repr(error)
                 await asyncio.sleep(1)
             payload = {'model': 'perf', 'prompt': case['input_ids'], 'max_tokens': 1,
                        'temperature': 0, 'ignore_eos': True, 'return_token_ids': True,

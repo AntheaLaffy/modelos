@@ -788,6 +788,7 @@ def supervise(job):
     suite = request["suite"]
     loader_mib = 0
     guest_mib = 26624 if suite == "cpu" else 32768
+    budget_error = None
     try:
         from serve.eval.memory import payload_memory_mib
 
@@ -802,13 +803,15 @@ def supervise(job):
             manifest = Path(request.get("build_dir", BUILD)) / "build-done.json"
             if manifest.is_file():
                 guest_mib = max(guest_mib, json.loads(manifest.read_text()).get("required_memory_mib", guest_mib))
-    except (OSError, ValueError, TypeError, AttributeError):
-        pass  # The bounded preparation worker records malformed/missing inputs.
+    except (OSError, ValueError, TypeError, AttributeError) as error:
+        # Defaults above bound this job; the worker reports the malformed input itself.
+        budget_error = repr(error)
     code, memory = bounded(
         job,
         [sys.executable, str(Path(__file__).resolve()), "prepare", str(job)],
         budget_mib=guest_mib + 2048 + loader_mib,
     )
+    memory["budget_inputs_error"] = budget_error
     memory["loader_memory_mib"] = loader_mib
     memory["guest_memory_mib"] = guest_mib
     marker = job / "done.json"

@@ -225,14 +225,17 @@ async def run(args):
         try:
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=7200),
                                              connector=aiohttp.TCPConnector(force_close=True)) as session:
+                unreachable = None
                 while True:
-                    assert proc.poll() is None, 'llama-server exited: inspect server.log'
+                    if proc.poll() is not None:
+                        raise RuntimeError(f'llama-server exited ({proc.returncode}) before readiness: {unreachable}; inspect server.log')
                     try:
                         async with session.get(URL + '/health', timeout=aiohttp.ClientTimeout(total=2)) as r:
                             if r.status == 200:
                                 break
-                    except (aiohttp.ClientError, asyncio.TimeoutError):
-                        pass
+                            unreachable = f'health returned HTTP {r.status}'
+                    except (aiohttp.ClientError, asyncio.TimeoutError) as error:
+                        unreachable = repr(error)
                     await asyncio.sleep(1)
                 children = [p.pid for p in psutil.Process(proc.pid).children(recursive=True) if p.name() == 'llama-server'] if nsys_mode else [proc.pid]
                 assert len(children) == 1, children

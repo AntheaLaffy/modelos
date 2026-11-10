@@ -40,15 +40,17 @@ async def main():
         server = subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=1200)) as session:
+                unreachable = None
                 while True:
                     if server.poll() is not None:
-                        raise RuntimeError(f'Server exited {server.returncode}')
+                        raise RuntimeError(f'Server exited {server.returncode} before readiness: {unreachable}')
                     try:
                         async with session.get('http://127.0.0.1:8000/health', timeout=aiohttp.ClientTimeout(total=2)) as response:
                             if response.status == 200:
                                 break
-                    except (aiohttp.ClientError, asyncio.TimeoutError):
-                        pass
+                            unreachable = f'health returned HTTP {response.status}'
+                    except (aiohttp.ClientError, asyncio.TimeoutError) as error:
+                        unreachable = repr(error)
                     await asyncio.sleep(1)
                 async def run(ids, output):
                     value = await request(session, ids, output, 'sglang', time.monotonic())

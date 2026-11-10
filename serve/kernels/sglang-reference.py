@@ -40,17 +40,20 @@ async def main():
         async with aiohttp.ClientSession(headers={'Authorization': 'Bearer ' + key},
                                         timeout=aiohttp.ClientTimeout(total=1200)) as client:
             deadline = time.monotonic() + 1200
+            unreachable = None
             while True:
                 if server.poll() is not None:
-                    raise RuntimeError('SGLang reference exited: %d' % server.returncode)
+                    raise RuntimeError('SGLang reference exited (%d) before readiness: %s'
+                                       % (server.returncode, unreachable))
                 if time.monotonic() > deadline:
-                    raise TimeoutError('SGLang reference startup')
+                    raise TimeoutError('SGLang reference not ready after 1200 s: %s' % unreachable)
                 try:
                     async with client.get('http://127.0.0.1:8000/health', timeout=aiohttp.ClientTimeout(total=2)) as response:
                         if response.status == 200:
                             break
-                except (aiohttp.ClientError, asyncio.TimeoutError):
-                    pass
+                        unreachable = 'health returned HTTP %d' % response.status
+                except (aiohttp.ClientError, asyncio.TimeoutError) as error:
+                    unreachable = repr(error)
                 await asyncio.sleep(1)
             # Deliver the entire fixed batch together. Independent HTTP streams
             # can enter at different steps and shrink the final decode batch.

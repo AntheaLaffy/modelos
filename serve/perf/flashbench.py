@@ -30,14 +30,17 @@ def snapshot(pid):
     for name in ('status','io','smaps_rollup'):
         try:value[name]=(p/name).read_text()
         except OSError:value[name]=None
-    threads=[]
+    threads=[];unreadable=[]
     for task in (p/'task').iterdir():
         try:
             text=(task/'stat').read_text();f=text[text.rfind(')')+2:].split()
             threads.append({'tid':int(task.name),'comm':(task/'comm').read_text().strip(),
                 'user_ticks':int(f[11]),'system_ticks':int(f[12]),'minor_faults':int(f[7]),'major_faults':int(f[9])})
-        except OSError:pass
-    value['threads']=threads
+        except OSError as error:
+            # A thread that exited mid-scan cannot contribute to the delta;
+            # name it so the CPU split is not silently short.
+            unreadable.append(dict(tid=task.name,error=repr(error)))
+    value['threads']=threads;value['threads_unreadable']=unreadable
     return value
 
 def delta(before,after):
@@ -119,12 +122,14 @@ async def run(args):
         server=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
         try:
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=1800)) as session:
+                unreachable=None
                 while True:
-                    if server.poll() is not None:raise RuntimeError(f'Engine exited {server.returncode}; inspect server.log')
+                    if server.poll() is not None:raise RuntimeError(f'Engine exited {server.returncode} before readiness: {unreachable}; inspect server.log')
                     try:
                         async with session.get(URL+'/health',timeout=aiohttp.ClientTimeout(total=2)) as r:
                             if r.status==200:break
-                    except (aiohttp.ClientError,asyncio.TimeoutError):pass
+                            unreachable=f'health returned HTTP {r.status}'
+                    except (aiohttp.ClientError,asyncio.TimeoutError) as error:unreachable=repr(error)
                     await asyncio.sleep(1)
                 pids=[p.pid for p in psutil.Process(server.pid).children(recursive=True) if p.name()=='oominf'] if nsys_mode else [server.pid]
                 assert len(pids)==1,pids
@@ -139,6 +144,7 @@ async def run(args):
                                 os.sync();Path('/proc/sys/vm/drop_caches').write_text('3\n')
                             before_stats=await stats(session);before=snapshot(pid);hb=host_cpu_snapshot(args)
                             peak={'rss_bytes':0,'locked_kib':0,'pinned_kib':0};stop=threading.Event()
+                            sample_errors=[]
                             def sample():
                                 while not stop.is_set():
                                     try:
@@ -146,7 +152,10 @@ async def run(args):
                                         for line in Path(f'/proc/{pid}/status').read_text().splitlines():
                                             for field,label in (('VmLck:','locked_kib'),('VmPin:','pinned_kib')):
                                                 if line.startswith(field):peak[label]=max(peak[label],int(line.split()[1]))
-                                    except (OSError,psutil.Error):pass
+                                    except (OSError,psutil.Error) as error:
+                                        # An unread sample is a missing peak, not
+                                        # evidence that the peak stayed low.
+                                        sample_errors.append(repr(error))
                                     stop.wait(.1)
                             thread=threading.Thread(target=sample,daemon=True);thread.start()
                             try:
@@ -164,7 +173,9 @@ async def run(args):
                                 'prompt_tokens_per_second':prompt_tokens/elapsed,'ttft_p50_seconds':percentile([r['ttft_seconds'] for r in records if r['ttft_seconds'] is not None],.5),
                                 'ttft_p99_seconds':percentile([r['ttft_seconds'] for r in records if r['ttft_seconds'] is not None],.99),
                                 'requests':records,'before':before,'after':after,'counters_delta':delta(before,after),
-                                'engine_stats_before':before_stats,'engine_stats_after':after_stats,'memory_peak':peak,'nvml':meter.summary()}
+                                'engine_stats_before':before_stats,'engine_stats_after':after_stats,'memory_peak':peak,
+                                'memory_peak_unread_samples':len(sample_errors),
+                                'memory_peak_first_error':sample_errors[0] if sample_errors else None,'nvml':meter.summary()}
                             row.update(host_cpu_result(hb,host_cpu_snapshot(args),tokens))
                             rows.append(row);save(args.out/'metrics.json',rows)
                             with (args.raw/'meter.jsonl').open('a') as f:f.write(json.dumps({'row':len(rows)-1,'samples':meter.rows})+'\n')
