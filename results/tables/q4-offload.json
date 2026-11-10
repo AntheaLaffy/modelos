@@ -11617,6 +11617,139 @@
         "expert_pool_bytes": 24282923008,
         "owner_vram_bytes": 33755758592
       }
+    },
+    {
+      "id": "claude-b-20261110-result1-modelos-flash-tsg-128us-strata",
+      "table": "q4-offload",
+      "date": "2026-11-10T13:10:00.075932+00:00",
+      "commit": "66c048885235caacbc00de748eeab5bb00dffb0b",
+      "boundary": "Result 1, placement policy strata, two channels with the first TSG (Flash's) at a 128 us timeslice and the second (Qwen's) at the default 1024 us: producer of 66c04888 (job native-capacity-producer-r3), boot native-capacity-boot-r3, build of /workspaces/core/native-flash-inputs.json with that boot at bcdabb59. Same scene and requests as claude-b-20261110-result1-modelos-two-channels-strata (both TSGs at 1024 us). One run. The slice was reverted in 9a7bbf77 and the r3 producer and boot were deleted; 66c04888 regenerates them.",
+      "command": [
+        "./modelos",
+        "test",
+        "gpu",
+        "--build",
+        "/workspaces/perfaudit/claude-b/build-native",
+        "--config",
+        "/workspaces/perfaudit/claude-b/result1-strata-r2.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-result1-strata-r12",
+        "--wait"
+      ],
+      "configuration": {
+        "system": "ModelOS",
+        "models": [
+          "Qwen3-0.6B BF16",
+          "Qwen3.8-Flash-Next IQ3_S"
+        ],
+        "policy": "strata",
+        "first_tsg_timeslice_us": 128,
+        "second_tsg_timeslice_us": 1024
+      },
+      "raw_data": [
+        "/workspaces/modelos/jobs/claude-b-result1-strata-r12/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/claude-b-result1-strata-r12/profile.json",
+        "/workspaces/modelos/jobs/claude-b-result1-strata-r12/profile-start.json"
+      ],
+      "status": "current",
+      "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
+      "values": {
+        "complete": "10/10",
+        "gpu_hit_rate": 0.9432,
+        "routed_rows": 677760,
+        "cpu_served_rows": 38487,
+        "layer_gpu_hit_rate": [
+          0.9564,
+          0.9398,
+          0.9491,
+          0.9281,
+          0.9429,
+          0.9409,
+          0.9396,
+          0.9344,
+          0.9458,
+          0.9489,
+          0.9402,
+          0.9508,
+          0.9404,
+          0.9387,
+          0.9318,
+          0.9237,
+          0.9447,
+          0.9394,
+          0.9479,
+          0.9329,
+          0.9397,
+          0.9453,
+          0.9439,
+          0.9351,
+          0.953,
+          0.9534,
+          0.9483,
+          0.9457,
+          0.9426,
+          0.945,
+          0.9384,
+          0.9435,
+          0.9447,
+          0.9399,
+          0.9441,
+          0.9376,
+          0.9489,
+          0.9462,
+          0.9571,
+          0.9527,
+          0.9455,
+          0.9489,
+          0.9489,
+          0.947,
+          0.9443,
+          0.9436,
+          0.9369,
+          0.9377
+        ],
+        "tier_moves": {
+          "promotions": 3572,
+          "bytes_to_vram": 7277721600,
+          "bytes_to_ram": 7277721600
+        },
+        "flash_ttft_ms": [
+          1242.7,
+          959.4,
+          760.4,
+          696.9,
+          675.0
+        ],
+        "flash_tpot_ms": [
+          11.06,
+          8.5,
+          8.49,
+          7.96,
+          8.38
+        ],
+        "flash_decode_tok_s_median": 117.75,
+        "flash_request_tok_s": [
+          48.36,
+          62.79,
+          69.6,
+          74.92,
+          73.59
+        ],
+        "qwen_ttft_ms": [
+          22.0,
+          4.0,
+          16.2,
+          10.8,
+          14.0
+        ],
+        "qwen_tpot_ms": [
+          4.0,
+          3.11,
+          4.56,
+          5.19,
+          4.46
+        ]
+      }
     }
   ],
   "pending": [
