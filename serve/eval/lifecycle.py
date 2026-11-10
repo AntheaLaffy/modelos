@@ -66,7 +66,10 @@ class Backend:
         else:
             argv,env=command(self.model['engine'],self.model['path'],self.root,ROOT)
             argv[argv.index('--port')+1]=str(self.model['port'])
-            if self.model['engine']=='vllm':
+            # A model sharing the GPU with another engine gets its own static share.
+            if self.model.get('gpu_memory_utilization') is not None:
+                argv[argv.index('--gpu-memory-utilization')+1]=str(self.model['gpu_memory_utilization'])
+            if self.model['engine']=='vllm' and not self.model.get('together'):
                 argv+=['--enable-sleep-mode']
                 # AF_UNIX addresses cannot inherit long job/cache roots.
                 self.ipc=tempfile.TemporaryDirectory(prefix='vllm-',dir='/run')
@@ -222,6 +225,86 @@ def block_reads():
     return dict(bytes_read=devices,errors=errors,boundary='Guest block-device counters; excludes9p workspace reads; includes all activity on each reported device')
 
 
+def together_servers(job,mode,root):
+    """Every listed model serves at once, each engine its own process and
+    static GPU share, started in list order as an operator would deploy them."""
+    from serve.eval.result import save
+    backends=[Backend(dict(m,together=True),root/('model-'+str(i)),job) for i,m in enumerate(mode['models'])]
+    error=[]
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            discard_request_body(self)
+            try:
+                if self.path=='/resources':result=[b.resources() for b in backends]
+                elif self.path=='/counters':result=block_reads()
+                else:raise ValueError('Unknown together operation: '+self.path)
+                payload=json.dumps(result).encode();self.send_response(200)
+            except Exception as failure:
+                error.append(repr(failure));payload=json.dumps(dict(error=repr(failure))).encode();self.send_response(500)
+            self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload)
+        def log_message(self,*args):pass
+    server=HTTPServer(('0.0.0.0',mode.get('control_port',8002)),Handler);server.timeout=.2
+    try:
+        for backend in backends:backend.start()
+        save(root/'ready.json',dict(reference_ready=True,together=[b.model['name'] for b in backends]))
+        while True:
+            server.handle_request()
+            if error:raise RuntimeError(error[-1])
+            for backend in backends:
+                if backend.child is not None and backend.child.poll() is not None:raise RuntimeError('Together backend exited: '+str(backend.root))
+    finally:
+        server.server_close()
+        for backend in backends:backend.stop()
+
+
+def together(job,cfg,activation):
+    """Replay one corpus across the engines serving together. Rows route by
+    model_id; each request is OpenAI streaming HTTP through SGLang's client
+    (chat for a chat-only engine, else completions of the raw text)."""
+    import asyncio
+    from urllib.parse import urlsplit
+    from serve.eval.result import save
+    from eval.strata.http_client import upstream
+    mode=cfg['lifecycle'];host=urlsplit(activation['base']).hostname
+    route={m['model_id']:m for m in mode['models']}
+    rows=[json.loads(line) for line in Path(mode['corpus']).read_text().splitlines() if line.strip()]
+    sampling={'temperature':0,'seed':42,'presence_penalty':0,'frequency_penalty':0,'repetition_penalty':1,
+              'stream_options':{'include_usage':True}}
+    chat={'reasoning_effort':'none','chat_template_kwargs':{'enable_thinking':False}}
+    async def one(row,begin):
+        m=route[row['model_id']];base=f"http://{host}:{m['port']}"
+        delay=begin+row['arrival_ns']/1e9-time.monotonic()
+        if delay>0:await asyncio.sleep(delay)
+        is_chat=m.get('api','completions')=='chat'
+        request=upstream.RequestFuncInput(prompt=row['text'],
+            api_url=base+('/v1/chat/completions' if is_chat else '/v1/completions'),
+            prompt_len=row['input_tokens'],output_len=row['output_tokens'],model=m['served_model'],
+            lora_name='',image_data=None,extra_request_body=dict(sampling,**(chat if is_chat else {})))
+        due=time.monotonic()
+        result=await (upstream.async_request_openai_chat_completions if is_chat else upstream.async_request_openai_completions)(request)
+        return dict(case_id=row['case_id'],model_id=row['model_id'],engine=m['engine'],arrival_s=row['arrival_ns']/1e9,
+            due_s=due-begin,success=result.success,error=result.error,output_tokens=result.output_len,
+            ttft_ms=result.ttft*1e3 if result.ttft else None,latency_ms=result.latency*1e3,
+            tpot_ms=(result.latency-result.ttft)*1e3/(result.output_len-1) if result.success and result.output_len>1 else None,
+            itl_ms=[x*1e3 for x in result.itl],text=result.generated_text)
+    async def replay():
+        begin=time.monotonic()+.5
+        return await asyncio.gather(*(one(row,begin) for row in rows))
+    controller=f"http://{host}:{mode.get('control_port',8002)}"
+    before=control(controller,'/counters')
+    measured=asyncio.run(replay())
+    after=control(controller,'/counters')
+    resources=control(controller,'/resources')
+    result=dict(pass_=all(r['success'] and r['output_tokens']==row['output_tokens'] for r,row in zip(measured,rows)),
+        diagnostic=True,requests=measured,resources=resources,block_reads_before=before,block_reads_after=after,
+        models=[dict(name=m['name'],engine=m['engine'],model_id=m['model_id'],gpu_memory_utilization=m.get('gpu_memory_utilization')) for m in mode['models']],
+        boundary='Engines serving together in one guest on one GPU, each its own process and static GPU share; OpenAI '
+                 'streaming HTTP/SSE over the tap TCP through SGLang\'s Python client on the host; arrivals replayed '
+                 'from the corpus; each model\'s own server logs keep its counters.')
+    save(job/'lifecycle/together.json',result)
+    return result
+
+
 def servers(job):
     from serve.eval.process import own_descendants
     from serve.eval.result import save
@@ -229,6 +312,7 @@ def servers(job):
     inputs=json.loads((job/'inputs.json').read_text())
     mode=(inputs.get('perf') or inputs['lifecycle'])['lifecycle']
     root=job/'lifecycle';root.mkdir(exist_ok=True)
+    if mode.get('together'):return together_servers(job,mode,root)
     active=Backend(mode['models'][0],root/'active',job)
     target_type=CheckpointBackend if mode['models'][1].get('checkpoint') else Backend
     target=target_type(mode['models'][1],root/'target',job)
@@ -311,6 +395,7 @@ def run(job,cfg,activation):
     from serve.eval.cold import evict
     from serve.eval.result import save
     from urllib.parse import urlsplit
+    if cfg['lifecycle'].get('together'):return together(job,cfg,activation)
     mode=cfg['lifecycle'];active,target=mode['models'];samples=mode.get('samples',5)
     backend='sglang' if target['engine'].startswith('sglang') else 'vllm'
     host=urlsplit(activation['base']).hostname
