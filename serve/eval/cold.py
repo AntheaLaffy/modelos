@@ -120,7 +120,10 @@ BOOT_MARKERS = dict(firmware_boot_manager="BdsDxe: loading", role_entry="ROLE_BO
                     role_mailbox="ROLE_STEP_MAILBOX_PASS", role_high_ram="ROLE_HIGH_RAM_OBJECT_PASS",
                     image_disk="STRATA_NVME GPT", image_metadata="phase=image_metadata",
                     gpu_protocol="M3_BOOT_PROTOCOL_PASS", gpu_boot="phase=gpu_boot_restore",
-                    native_acceptance="phase=native_acceptance", text_owner="phase=text_owner",
+                    native_image="ROLE_NATIVE_IMAGE_RESTORE_PASS", native_acceptance="phase=native_acceptance",
+                    model_loaded="M6_NATIVE_MODEL_LOADED", text_ready="ROLE_TEXT_READY",
+                    text_owner="phase=text_owner", nic_ready="ROLE_NIC_READY",
+                    owner_connections="OWNER_CONNECTIONS",
                     serve_ready="SERVE_READY")
 
 
