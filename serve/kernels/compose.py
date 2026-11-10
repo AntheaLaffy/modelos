@@ -21,6 +21,8 @@ from safetensors.torch import load_file
 REPO = Path(__file__).resolve().parents[2]
 MODEL = Path('/workspaces/models/qwen3-0.6b/hf')
 INV = json.loads((REPO / 'docs/kernels/inventory.json').read_text())
+# The one captured run's serving context; its KV cache holds context+1 slots.
+CONTEXT = 2048
 
 
 def u64(v):
@@ -212,11 +214,18 @@ class Runtime:
 
 
 class Qwen:
+    """One forward of a checkpoint, with every shape read from its config."""
+
     def __init__(self, runtime):
         self.rt = r = runtime
-        self.config = json.loads((MODEL / 'config.json').read_text())
-        assert tuple(self.config[k] for k in ('hidden_size', 'intermediate_size', 'num_attention_heads',
-                    'num_key_value_heads', 'head_dim', 'num_hidden_layers', 'vocab_size')) == (1024, 3072, 16, 8, 128, 28, 151936)
+        self.config = c = json.loads((MODEL / 'config.json').read_text())
+        self.hidden = hidden = c['hidden_size']
+        self.intermediate = intermediate = c['intermediate_size']
+        self.layers = c['num_hidden_layers']
+        self.vocab = c['vocab_size']
+        self.query = c['num_attention_heads'] * c['head_dim']
+        self.kv_width = c['num_key_value_heads'] * c['head_dim']
+        self.sequence = CONTEXT
         weights = {}
         for path in MODEL.glob('*.safetensors'):
             weights.update(load_file(path, device='cpu'))
@@ -225,7 +234,7 @@ class Qwen:
             if any(name.endswith('.' + p + '.weight') for p in ['q_proj', 'k_proj', 'v_proj', 'gate_proj', 'up_proj']):
                 continue
             self.w[name] = r.tensor(name, value.cuda())
-        for layer in range(28):
+        for layer in range(self.layers):
             base = f'model.layers.{layer}.'
             for target, parts in [('self_attn.qkv', ['q_proj', 'k_proj', 'v_proj']),
                                   ('mlp.gate_up', ['gate_proj', 'up_proj'])]:
@@ -236,18 +245,23 @@ class Qwen:
         self.b = {}
         meta = r.tensor('metadata', torch.zeros(4, dtype=torch.int64, device='cuda'))
         self.b.update(ids=meta[:1], position=meta[1:2], slot=meta[2:3], indptr=meta[3:].view(torch.int32))
-        for name, shape, dtype in [('sampling_zero', (1,), torch.int64), ('sampling_counter', (1,), torch.int64),
-                                   ('splits', (1,), torch.int32),
-                                   ('uneven', (1,), torch.int32), ('residual', (1, 1024), torch.bfloat16),
-                                   ('hidden', (1, 1024), torch.bfloat16), ('qkv', (1, 4096), torch.bfloat16),
-                                   ('attn', (1, 2048), torch.bfloat16), ('gate_up', (1, 6144), torch.bfloat16),
-                                   ('act', (1, 3072), torch.bfloat16), ('logits', (1, 151936), torch.bfloat16),
-                                   ('logits_fp32', (1, 151936), torch.float32),
-                                   ('mid', (1, 16, 8, 128), torch.float32), ('lse', (1, 16, 8), torch.float32)]:
+        for name, shape, dtype in [
+                ('sampling_zero', (1,), torch.int64), ('sampling_counter', (1,), torch.int64),
+                ('splits', (1,), torch.int32), ('uneven', (1,), torch.int32),
+                ('residual', (1, hidden), torch.bfloat16), ('hidden', (1, hidden), torch.bfloat16),
+                ('qkv', (1, self.query + 2 * self.kv_width), torch.bfloat16),
+                ('attn', (1, self.query), torch.bfloat16),
+                ('gate_up', (1, 2 * intermediate), torch.bfloat16),
+                ('act', (1, intermediate), torch.bfloat16),
+                ('logits', (1, self.vocab), torch.bfloat16),
+                ('logits_fp32', (1, self.vocab), torch.float32),
+                ('mid', (1, c['num_attention_heads'], c['num_key_value_heads'], c['head_dim']), torch.float32),
+                ('lse', (1, c['num_attention_heads'], c['num_key_value_heads']), torch.float32)]:
             self.b[name] = r.tensor(name, torch.zeros(shape, dtype=dtype, device='cuda'))
-        self.b['indices'] = r.tensor('indices', torch.arange(1, 2049, dtype=torch.int64, device='cuda'))
+        self.b['indices'] = r.tensor('indices', torch.arange(1, self.sequence + 1, dtype=torch.int64, device='cuda'))
         self.b['splits'].fill_(8)
-        self.kv = [r.tensor('kv.' + str(i), torch.zeros((2, 2049, 8, 128), dtype=torch.bfloat16, device='cuda')) for i in range(28)]
+        self.kv = [r.tensor('kv.' + str(i), torch.zeros((2, self.sequence + 1, c['num_key_value_heads'], c['head_dim']),
+                                                        dtype=torch.bfloat16, device='cuda')) for i in range(self.layers)]
         # SGLang constructs this cache under its CUDA default-device context.
         # CPU sin/cos introduces a different BF16 inference trajectory.
         from sglang.srt.layers.rotary_embedding.base import RotaryEmbedding
@@ -282,7 +296,7 @@ class Qwen:
                     if dimensions not in self.linears:
                         self.linears[dimensions] = dict(node, modules=self.rows['gemvx']['modules'])
         head = r.select('gemvx', lambda a: a['phase'] == '128-128-b1' and a['grid'][0] == 18992)
-        self.linears[(1024, 151936, 1024)] = head
+        self.linears[(self.hidden, self.vocab, self.hidden)] = head
         # PyTorch loads its CUDA modules lazily during the first driver launch.
         # Warm the exact sampling shape so its ELF ABI exists before observation.
         r.phase.write_text('warmup_sampling')
@@ -323,7 +337,7 @@ class Qwen:
               r.buffers['metadata'].data_ptr(), C.cast(metadata, C.c_void_p), 32)
         self.rt.packed('embedding', self.rows['indexSelectSmallIndex'],
                        [(0, 0, u64(b['residual'])), (1, 0, u64(self.w['model.embed_tokens.weight'])), (2, 0, u64(b['ids']))])
-        for i in range(28):
+        for i in range(self.layers):
             p = f'model.layers.{i}.'
             label = f'layer{i}/'
             if i == 0:
@@ -340,12 +354,14 @@ class Qwen:
                       (0, 24, u64(b['position'])), (0, 64, struct.pack('<I', 1))], [3, 1, 1])
             # KV-store is bound below from its upstream, captured ABI.
             self.store(label, i)
-            values = {'Q': b['qkv'][:, :2048].view(1, 16, 128), 'K_Buffer': self.kv[i][0], 'V_Buffer': self.kv[i][1],
+            values = {'Q': b['qkv'][:, :self.query].view(1, self.config['num_attention_heads'], self.config['head_dim']),
+                      'K_Buffer': self.kv[i][0], 'V_Buffer': self.kv[i][1],
                       'kv_indptr': b['indptr'], 'kv_indices': b['indices'], 'Att_Out': b['mid'], 'Att_Lse': b['lse'],
                       'num_kv_splits': b['splits'], 'uneven_batch': b['uneven']}
             r.triton(label + 'decode1', '_fwd_grouped_kernel_stage1', values)
             r.triton(label + 'decode2', '_fwd_kernel_stage2', {'Mid_O': b['mid'], 'Mid_O_1': b['lse'],
-                     'O': b['attn'].view(1, 16, 128), 'kv_indptr': b['indptr'], 'num_kv_splits': b['splits']})
+                     'O': b['attn'].view(1, self.config['num_attention_heads'], self.config['head_dim']),
+                     'kv_indptr': b['indptr'], 'num_kv_splits': b['splits']})
             self.linear(label + 'attn_out', b['attn'], self.w[p + 'self_attn.o_proj.weight'], b['hidden'])
             self.norm(label + 'post_norm', b['hidden'], self.w[p + 'post_attention_layernorm.weight'], residual=b['residual'])
             self.linear(label + 'gate_up', b['hidden'], self.w[p + 'mlp.gate_up'], b['gate_up'])
@@ -383,10 +399,10 @@ class Qwen:
     def store(self, label, i):
         b = self.b
         self.rt.packed(label + 'kv_store', self.rows['store_kvcache_kernel'],
-                       [(0, 0, u64(b['qkv'].data_ptr() + 4096)), (0, 8, u64(b['qkv'].data_ptr() + 6144)),
+                       [(0, 0, u64(b['qkv'].data_ptr() + 2 * self.query)), (0, 8, u64(b['qkv'].data_ptr() + 2 * self.query + self.kv_width)),
                         (0, 16, u64(self.kv[i][0])), (0, 24, u64(self.kv[i][1])),
                         (0, 32, u64(b['slot'])), (0, 80, struct.pack('<I', 1)),
-                        (0, 88, struct.pack('<q', 2049))], [1, 1, 1])
+                        (0, 88, struct.pack('<q', self.sequence + 1))], [1, 1, 1])
 
 
 def main():

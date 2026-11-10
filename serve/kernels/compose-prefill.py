@@ -48,8 +48,9 @@ class ProductionQwen(Qwen):
         metadata = r.tensor('prefill.metadata', torch.zeros(512, dtype=torch.int64, device='cuda'))
         self.p.update(ids=metadata[:128], position=metadata[128:256], slot=metadata[256:384],
                       qo=metadata[384:386], kv=metadata[386:387].view(torch.int32))
-        for name, width in [('residual', 1024), ('hidden', 1024), ('qkv', 4096),
-                            ('attn', 2048), ('gate_up', 6144), ('act', 3072)]:
+        for name, width in [('residual', self.hidden), ('hidden', self.hidden),
+                            ('qkv', self.query + 2 * self.kv_width), ('attn', self.query),
+                            ('gate_up', 2 * self.intermediate), ('act', self.intermediate)]:
             self.p[name] = r.tensor('prefill.' + name, torch.empty((128, width), dtype=torch.bfloat16, device='cuda'))
 
     def prefill(self, ids, prefix=0, record=False):
@@ -85,7 +86,7 @@ class ProductionQwen(Qwen):
             call(label, lambda: r.packed(label, row, writes, [n, 1, 1]))
 
         call('embedding', lambda: torch.index_select(self.w['model.embed_tokens.weight'], 0, p['ids'][:n], out=p['residual'][:n]))
-        for i in range(28):
+        for i in range(self.layers):
             w = f'model.layers.{i}.'
             label = f'layer{i}/'
             if i == 0:
@@ -100,13 +101,15 @@ class ProductionQwen(Qwen):
                  [(0, 0, u64(p['qkv'])), (0, 8, u64(p['qkv'])), (0, 16, u64(self.b['rope'])),
                   (0, 24, u64(p['position'])), (0, 64, struct.pack('<I', n))], [3 * n, 1, 1]))
             call(label + 'kv_store', lambda: r.packed(label + 'kv_store', self.rows['store_kvcache_kernel'],
-                 [(0, 0, u64(p['qkv'].data_ptr() + 4096)), (0, 8, u64(p['qkv'].data_ptr() + 6144)),
+                 [(0, 0, u64(p['qkv'].data_ptr() + 2 * self.query)),
+                  (0, 8, u64(p['qkv'].data_ptr() + 2 * self.query + self.kv_width)),
                   (0, 16, u64(self.kv[i][0])), (0, 24, u64(self.kv[i][1])), (0, 32, u64(p['slot'])),
-                  (0, 80, struct.pack('<I', n)), (0, 88, struct.pack('<q', 2049))], [n, 1, 1]))
+                  (0, 80, struct.pack('<I', n)), (0, 88, struct.pack('<q', self.sequence + 1))], [n, 1, 1]))
             call(label + 'attention', lambda: r.triton(label + 'attention', '_fwd_kernel',
-                 {'Q_Extend': p['qkv'][:n, :2048].view(n, 16, 128),
+                 {'Q_Extend': p['qkv'][:n, :self.query].view(n, self.config['num_attention_heads'], self.config['head_dim']),
                   'K_Extend': self.kv[i][0][prefix + 1:prefix + n + 1], 'V_Extend': self.kv[i][1][prefix + 1:prefix + n + 1],
-                  'O_Extend': p['attn'][:n].view(n, 16, 128), 'K_Buffer': self.kv[i][0], 'V_Buffer': self.kv[i][1],
+                  'O_Extend': p['attn'][:n].view(n, self.config['num_attention_heads'], self.config['head_dim']),
+                  'K_Buffer': self.kv[i][0], 'V_Buffer': self.kv[i][1],
                   'qo_indptr': p['qo'], 'kv_indptr': p['kv'], 'kv_indices': self.b['indices']}, [1, 16, (n + 63) // 64]))
             linear(label + 'attn_out', p['attn'][:n], self.w[w + 'self_attn.o_proj.weight'], p['hidden'][:n])
             norm(label + 'post_norm', p['hidden'][:n], self.w[w + 'post_attention_layernorm.weight'], residual=p['residual'][:n])

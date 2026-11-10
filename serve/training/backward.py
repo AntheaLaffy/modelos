@@ -27,6 +27,11 @@ def prepare(base, snapshot, output, reference_commit, native_model):
     wmma = manifest["wmma"]
     model = Path(native_model)
     model_meta = json.loads((model / "image.json").read_text())
+    geometry = model_meta["configuration"]
+    layers = geometry["num_hidden_layers"]
+    hidden = geometry["hidden_size"]
+    widths = dict(q_proj=geometry["num_attention_heads"] * geometry["head_dim"],
+                  v_proj=geometry["num_key_value_heads"] * geometry["head_dim"])
     reduction = next(x for x in model_meta["layout"]["programs"] if x["role"] == "splitk")
     with (model / model_meta["payload"]["file"]).open("rb") as source:
         source.seek(reduction["offset"])
@@ -37,7 +42,7 @@ def prepare(base, snapshot, output, reference_commit, native_model):
     cases = []
     adapters = [
         f"model.layers.{layer}.self_attn.{target}_proj"
-        for layer in range(28)
+        for layer in range(layers)
         for target in ("q", "v")
     ]
     with safe_open(snapshot, framework="pt", device="cpu") as data:
@@ -52,9 +57,9 @@ def prepare(base, snapshot, output, reference_commit, native_model):
             x, z = tensor(".x"), tensor(".z")
             gz, gd = tensor(".z_grad"), tensor(".delta_grad")
             b = tensor(".b.before")
-            if x.shape != (64, 1024) or z.shape != (64, 8) or gz.shape != (64, 8):
+            if x.shape != (64, hidden) or z.shape != (64, 8) or gz.shape != (64, 8):
                 raise ValueError("Changed reference LoRA input geometry")
-            width = 2048 if adapter.endswith("q_proj") else 1024
+            width = widths[adapter.rsplit(".", 1)[-1]]
             if gd.shape != (64, width) or b.shape != (width, 8):
                 raise ValueError("Changed reference LoRA projection geometry")
             padded_gd = torch.cat((gd, torch.zeros((32, width), dtype=gd.dtype)), dim=0)
@@ -74,7 +79,7 @@ def prepare(base, snapshot, output, reference_commit, native_model):
                 ]
             )
             matrices = [
-                (gz.T, x.T, tensor(".a.gradient"), 1024),
+                (gz.T, x.T, tensor(".a.gradient"), hidden),
                 (z.T, gd.T, tensor(".b.gradient").T, width),
                 (b.T, padded_gd, partials, 64),
                 (partials.reshape(64, 96), None, padded_gz, 64),
@@ -128,6 +133,7 @@ def prepare(base, snapshot, output, reference_commit, native_model):
     manifest["training_backward"] = dict(
         format="modelos-lora-backward-fixture-v2",
         reference_snapshot=str(snapshot.resolve()),
+        configuration=geometry,
         reference_producer_commit=reference_commit,
         source_base_bundle=str(base.resolve()),
         native_program_source=str(model.resolve()),
@@ -152,19 +158,23 @@ def validate(root, manifest):
         or training["tolerance"] != TOLERANCE
     ):
         raise ValueError("Changed predeclared backward comparison")
+    geometry = training["configuration"]
+    hidden = geometry["hidden_size"]
+    widths = dict(q_proj=geometry["num_attention_heads"] * geometry["head_dim"],
+                  v_proj=geometry["num_key_value_heads"] * geometry["head_dim"])
     cases = training["cases"]
     expected = {
         (f"model.layers.{layer}.self_attn.{target}_proj", role)
-        for layer in range(28)
+        for layer in range(geometry["num_hidden_layers"])
         for target in ("q", "v")
         for role in ROLES
     }
     if len(cases) != len(expected) or {(c["adapter"], c["role"]) for c in cases} != expected:
         raise ValueError("Incomplete or duplicate real LoRA backward cases")
     for index, case in enumerate(cases):
-        width = 2048 if case["adapter"].endswith("q_proj") else 1024
+        width = widths[case["adapter"].rsplit(".", 1)[-1]]
         shapes = dict(
-            a_gradient=[8, 1024, 64],
+            a_gradient=[8, hidden, 64],
             b_gradient_transposed=[8, width, 64],
             z_gradient_partials=[8, 96, width],
             z_gradient_transposed=[8, 96, width],

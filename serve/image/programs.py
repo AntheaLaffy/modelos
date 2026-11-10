@@ -105,6 +105,14 @@ def generate(root, target, state=None):
         and table["shape"][0] > slots
         and table["stride"][1] == 1
     )
+    # The vocabulary is the logits width the captured program actually writes.
+    logits = slot_find(
+        all_slots,
+        ["next_token_logits_buffer"],
+        ["runner.decode_cuda_graph_runner.buffers."],
+        True,
+    )
+    vocab = logits["shape"][-1]
     free = slot_find(
         all_slots, ["free_pages"], ["runner.token_to_kv_pool_allocator."], True
     )
@@ -124,7 +132,7 @@ def generate(root, target, state=None):
         ), "Programs do not share KV storage"
     lines = [
         "/* Generated typed input layout, never GPU program bytes. */",
-        "#define GENERIC_BATCH %d\n#define GENERIC_SLOTS %d\n#define GENERIC_MAX_PROMPT %d\n#define GENERIC_SEQUENCE %d\n#define GENERIC_MAX_TOKENS %d\n#define GENERIC_TABLE_STRIDE %d\n#define GENERIC_MAX_SPLITS %d\n#define GENERIC_STATIC_SPLITS %d"
+        "#define GENERIC_BATCH %d\n#define GENERIC_SLOTS %d\n#define GENERIC_MAX_PROMPT %d\n#define GENERIC_SEQUENCE %d\n#define GENERIC_MAX_TOKENS %d\n#define GENERIC_TABLE_STRIDE %d\n#define GENERIC_MAX_SPLITS %d\n#define GENERIC_STATIC_SPLITS %d\n#define GENERIC_VOCAB %d"
         % (
             batch,
             slots,
@@ -134,6 +142,7 @@ def generate(root, target, state=None):
             table["stride"][0],
             config["max_splits"],
             config["static_splits"],
+            vocab,
         ),
         "enum {" + ",".join("GENERIC_" + r for r in ROLES) + ",GENERIC_ROLES};",
         "#define GENERIC_DEFAULT_QUANTUM %d" % quantum,
@@ -298,7 +307,7 @@ def generate(root, target, state=None):
     code = weights
     (target / "image.rs").write_text(
         f"const IMAGE_ID:Identity=Identity{{weights:{weights},code:{code},layout:3,platform:120,adapter:2}};\n"
-        + f"const IMAGE_BOUNDS:Envelope=Envelope{{host:24<<30,device:30<<30,weights_host:12<<30,weights_device:12<<30,request_host:1<<20,request_device:1<<27,max_prompt:{maximum},max_output:128,max_sequence:{sequence},vocab:151936,max_batch:{batch},prefill_quantum:{quantum}}};\n"
+        + f"const IMAGE_BOUNDS:Envelope=Envelope{{host:24<<30,device:30<<30,weights_host:12<<30,weights_device:12<<30,request_host:1<<20,request_device:1<<27,max_prompt:{maximum},max_output:128,max_sequence:{sequence},vocab:{vocab},max_batch:{batch},prefill_quantum:{quantum}}};\n"
     )
     return dict(
         batch=batch,
@@ -306,5 +315,5 @@ def generate(root, target, state=None):
         maximum=maximum,
         sequence=sequence,
         quantum=quantum,
-        programs=len(programs),
+        vocab=vocab,
     )

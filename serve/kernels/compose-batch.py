@@ -31,16 +31,21 @@ class Qwen(prefill.ProductionQwen):
         super().__init__(runtime)
         self.batch = batch
         r = runtime
-        capacity = 2048 * batch + 1
-        self.kv = [r.tensor('kv.' + str(i), torch.zeros((2, capacity, 8, 128), dtype=torch.bfloat16, device='cuda')) for i in range(28)]
+        capacity = self.sequence * batch + 1
+        self.kv = [r.tensor('kv.' + str(i), torch.zeros((2, capacity, self.config['num_key_value_heads'],
+                                                          self.config['head_dim']), dtype=torch.bfloat16, device='cuda'))
+                   for i in range(self.layers)]
         self.b = {}
-        for name, width, dtype in [('residual', 1024, torch.bfloat16), ('hidden', 1024, torch.bfloat16),
-                                   ('qkv', 4096, torch.bfloat16), ('attn', 2048, torch.bfloat16),
-                                   ('gate_up', 6144, torch.bfloat16), ('act', 3072, torch.bfloat16),
-                                   ('logits', 151936, torch.bfloat16), ('logits_fp32', 151936, torch.float32)]:
+        for name, width, dtype in [('residual', self.hidden, torch.bfloat16), ('hidden', self.hidden, torch.bfloat16),
+                                   ('qkv', self.query + 2 * self.kv_width, torch.bfloat16), ('attn', self.query, torch.bfloat16),
+                                   ('gate_up', 2 * self.intermediate, torch.bfloat16), ('act', self.intermediate, torch.bfloat16),
+                                   ('logits', self.vocab, torch.bfloat16), ('logits_fp32', self.vocab, torch.float32)]:
             self.b[name] = r.tensor(name, torch.empty((batch, width), dtype=dtype, device='cuda'))
-        for name, shape, dtype in [('mid', (batch, 16, 8, 128), torch.float32),
-                                   ('lse', (batch, 16, 8), torch.float32), ('splits', (batch,), torch.int32),
+        for name, shape, dtype in [('mid', (batch, self.config['num_attention_heads'],
+                                            self.config['num_key_value_heads'], self.config['head_dim']), torch.float32),
+                                   ('lse', (batch, self.config['num_attention_heads'],
+                                            self.config['num_key_value_heads']), torch.float32),
+                                   ('splits', (batch,), torch.int32),
                                    ('uneven', (1,), torch.int32), ('sampling_counter', (batch,), torch.int64),
                                    ('sampling_zero', (batch,), torch.int64)]:
             self.b[name] = r.tensor(name, torch.zeros(shape, dtype=dtype, device='cuda'))
@@ -48,12 +53,12 @@ class Qwen(prefill.ProductionQwen):
         layout = {'ids': 0, 'position': batch * 8, 'slot': batch * 16, 'indptr': batch * 24}
         layout['lengths'] = (layout['indptr'] + (batch + 1) * 4 + 7) // 8 * 8
         layout['indices'] = (layout['lengths'] + batch * 4 + 7) // 8 * 8
-        size = (layout['indices'] + batch * 2048 * 8 + 255) // 256 * 256
+        size = (layout['indices'] + batch * self.sequence * 8 + 255) // 256 * 256
         metadata = r.tensor('metadata', torch.zeros(size // 8, dtype=torch.int64, device='cuda'))
         raw = metadata.view(torch.uint8)
         for name, count, dtype in [('ids', batch, torch.int64), ('position', batch, torch.int64),
                                     ('slot', batch, torch.int64), ('indptr', batch + 1, torch.int32),
-                                    ('lengths', batch, torch.int32), ('indices', batch * 2048, torch.int64)]:
+                                    ('lengths', batch, torch.int32), ('indices', batch * self.sequence, torch.int64)]:
             width = torch.empty((), dtype=dtype).element_size()
             self.b[name] = raw[layout[name]:layout[name] + count * width].view(dtype)
         self.metadata_bytes = size
@@ -64,8 +69,9 @@ class Qwen(prefill.ProductionQwen):
         self.p.update(ids=pmeta[:rows], position=pmeta[rows:rows * 2], slot=pmeta[rows * 2:rows * 3],
                       qo=pmeta[rows * 3:rows * 3 + batch + 1],
                       kv=pmeta[rows * 3 + batch + 1:].view(torch.int32)[:batch + 1])
-        for name, width in [('residual', 1024), ('hidden', 1024), ('qkv', 4096),
-                            ('attn', 2048), ('gate_up', 6144), ('act', 3072)]:
+        for name, width in [('residual', self.hidden), ('hidden', self.hidden),
+                            ('qkv', self.query + 2 * self.kv_width), ('attn', self.query),
+                            ('gate_up', 2 * self.intermediate), ('act', self.intermediate)]:
             self.p[name] = r.tensor('prefill.' + name, torch.empty((rows, width), dtype=torch.bfloat16, device='cuda'))
         self.last_indices = r.tensor('prefill.last_indices', torch.arange(127, rows, 128, dtype=torch.int64, device='cuda'))
         r.layout = {'batch_size': batch, 'metadata_bytes': size, 'metadata_layout': layout,
@@ -136,7 +142,7 @@ class Qwen(prefill.ProductionQwen):
         if not extend:
             call('kv_splits', lambda: self.split_kernel[(1,)](b['splits'], b['lengths'], self.batch, 1, 16, 8,
                  8, self.cores, MAX_NUM_SEQ=triton.next_power_of_2(self.batch), uneven_batch_ptr=b['uneven']))
-        for i in range(28):
+        for i in range(self.layers):
             w, label = f'model.layers.{i}.', f'layer{i}/'
             norm(label + 'input_norm', self.w[w + 'input_layernorm.weight'], first=i == 0)
             linear(label + 'qkv', a['hidden'], self.w[w + 'self_attn.qkv'], a['qkv'])
@@ -147,16 +153,21 @@ class Qwen(prefill.ProductionQwen):
                  [(0, 0, u64(a['qkv'])), (0, 8, u64(a['qkv'])), (0, 16, u64(b['rope'])),
                   (0, 24, u64(a['position'])), (0, 64, struct.pack('<I', n))], [3 * n, 1, 1]))
             call(label + 'kv_store', lambda: r.packed(label, self.rows['store_kvcache_kernel'],
-                 [(0, 0, u64(a['qkv'].data_ptr() + 4096)), (0, 8, u64(a['qkv'].data_ptr() + 6144)),
+                 [(0, 0, u64(a['qkv'].data_ptr() + 2 * self.query)),
+                  (0, 8, u64(a['qkv'].data_ptr() + 2 * self.query + self.kv_width)),
                   (0, 16, u64(self.kv[i][0])), (0, 24, u64(self.kv[i][1])), (0, 32, u64(a['slot'])),
-                  (0, 80, struct.pack('<I', n)), (0, 88, struct.pack('<q', 2048 * self.batch + 1))], [n, 1, 1]))
+                  (0, 80, struct.pack('<I', n)), (0, 88, struct.pack('<q', self.sequence * self.batch + 1))], [n, 1, 1]))
             if extend:
-                call(label + 'attention', lambda: self.extend_attention(a['qkv'][:, :2048].view(n, 16, 128),
-                     self.kv[i][0][1:n + 1], self.kv[i][1][1:n + 1], a['attn'].view(n, 16, 128),
+                call(label + 'attention', lambda: self.extend_attention(
+                     a['qkv'][:, :self.query].view(n, self.config['num_attention_heads'], self.config['head_dim']),
+                     self.kv[i][0][1:n + 1], self.kv[i][1][1:n + 1],
+                     a['attn'].view(n, self.config['num_attention_heads'], self.config['head_dim']),
                      self.kv[i][0], self.kv[i][1], p['qo'], p['kv'], b['indices'], None, True, None, 128, 1.0, 1.0, page_size=1))
             else:
-                call(label + 'attention', lambda: self.decode_attention(a['qkv'][:, :2048].view(n, 16, 128),
-                     self.kv[i][0], self.kv[i][1], a['attn'].view(n, 16, 128), b['indptr'], b['indices'],
+                call(label + 'attention', lambda: self.decode_attention(
+                     a['qkv'][:, :self.query].view(n, self.config['num_attention_heads'], self.config['head_dim']),
+                     self.kv[i][0], self.kv[i][1],
+                     a['attn'].view(n, self.config['num_attention_heads'], self.config['head_dim']), b['indptr'], b['indices'],
                      b['mid'], b['lse'], b['splits'], 8, 128 ** -.5, 1.0, 1.0, page_size=1, uneven_batch=b['uneven']))
             linear(label + 'attn_out', a['attn'], self.w[w + 'self_attn.o_proj.weight'], a['hidden'])
             norm(label + 'post_norm', self.w[w + 'post_attention_layernorm.weight'])

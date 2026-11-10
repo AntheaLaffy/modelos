@@ -472,8 +472,11 @@ static int generic_poll_program(u32 *out) {
     for (unsigned row = 0; row < count; row++) {
         out[row] = output->width == 8 ? readq(generic_pointer(output) + 8 * row)
                                       : readl(generic_pointer(output) + 4 * row);
-        if (out[row] >= 151936)
+        if (out[row] >= GENERIC_VOCAB) {
+            pr_err("GENERIC_OUTPUT_TOKEN row=%u token=%u vocab=%u\n",
+                   row, out[row], GENERIC_VOCAB);
             return -EIO;
+        }
     }
     if (generic_accounting) {
         generic_account[MOS_PROFILE_OUTPUT_COPY_NS] += ktime_get_ns() - output_start;
