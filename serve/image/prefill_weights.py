@@ -108,16 +108,19 @@ class Placement:
         return 0
 
     def contents(self, heads, width=64):
-        """GPU address of each named byte string's unique place in the raw copy."""
+        """GPU address of each named tensor's unique place in the raw copy.
+
+        heads maps a name to (window, offset): bytes of the tensor at a
+        256-byte multiple offset, varied enough to name one place."""
         want = {}
-        for name, head in heads.items():
-            want.setdefault(head[:width], []).append(name)
+        for name, (window, offset) in heads.items():
+            want.setdefault(window[:width], []).append((name, offset))
         found = {}
         for source, n, base in self.raw:
             for at in range((-base) % 256, n - width + 1, 256):
                 names = want.get(self.raw_bytes[source + at:source + at + width])
                 if names is not None and len(names) == 1:
-                    found.setdefault(names[0], set()).add(base + at)
+                    found.setdefault(names[0][0], set()).add(base + at - names[0][1])
         return {name: places.pop() for name, places in found.items() if len(places) == 1}
 
 
@@ -150,9 +153,15 @@ def prepare(pack_disk, catalog, manifest):
             native[name] = place.logical(o['logical'], o['bytes'])
     heads = {}
     for name in [n for n, va in native.items() if not va]:
+        # Leading blocks repeat across tensors (zero or uniform scales);
+        # the first 256-aligned window of varied bytes names the tensor.
         o, _ = tensors(name)
         path, base = files[o['source']]
-        heads[name] = pack.file_range(path, o['logical'] - base, min(o['bytes'], 64))
+        lead = pack.file_range(path, o['logical'] - base, min(o['bytes'], 1 << 16))
+        for offset in range(0, len(lead) - 64 + 1, 256):
+            if len(set(lead[offset:offset + 64])) >= 32:
+                heads[name] = (lead[offset:offset + 64], offset)
+                break
     native.update(place.contents(heads))
     unplaced = sorted(n for n, va in native.items() if not va)
 
