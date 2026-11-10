@@ -32,7 +32,7 @@ extern "C" {
 #endif
 /* Policies keep their own scores, separate from the residency mechanism.
  * Q32 routing counts preserve fractional history without owner-core FP. */
-enum mos_placement_policy { MOS_POLICY_FREQUENCY, MOS_POLICY_LRU, MOS_POLICY_STATIC };
+enum mos_placement_policy { MOS_POLICY_FREQUENCY, MOS_POLICY_LRU, MOS_POLICY_STATIC, MOS_POLICY_STRATA };
 const struct mos_policy_hooks *mos_policy_find(mos_mem_u32);
 struct mos_frequency_config {
  mos_mem_u32 numerator,denominator,interval,move_limit;

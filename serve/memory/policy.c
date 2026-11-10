@@ -65,6 +65,7 @@ const struct mos_policy_hooks *mos_policy_find(mos_mem_u32 kind)
  case MOS_POLICY_FREQUENCY:return &frequency;
  case MOS_POLICY_LRU:return &lru;
  case MOS_POLICY_STATIC:return &fixed;
+ case MOS_POLICY_STRATA:return &fixed; /* The Model runs Strata's adaptive tier itself. */
  default:return 0;
  }
 }

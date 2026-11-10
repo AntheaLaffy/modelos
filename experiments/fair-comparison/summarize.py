@@ -19,7 +19,8 @@ if kind == 'strata':
                          prompt_tokens=n['prompt_tokens'], prompt_ms=n['prompt_ms'], decode_ms=n['decode_ms'],
                          windows=windows, tokens_per_window=round((n['generated'] - 1) / windows, 2),
                          window_ms=round(n['decode_ms'] / windows, 2),
-                         drafts=f"{n['drafts_accepted']}/{n['drafts_offered']}", cpu_offloaded=n.get('offloaded')))
+                         drafts=f"{n['drafts_accepted']}/{n['drafts_offered']}", cpu_entries=n['lookups']-n['hits'],
+                         pcie_entries=n.get('offloaded'), gpu_entries=n['hits']))
 else:
     log = open(J + job + '/guest/eval-boot.log', errors='replace').read()
     spec = re.findall(r'ROLE_FLASH_SPECULATION windows=(\d+) emitted=(\d+) draft_rounds=(\d+)', log)
@@ -32,6 +33,8 @@ else:
                          first_token_ms=round(r['ttft_ms'], 1), output_tokens=r['output_tokens'], windows=w,
                          tokens_per_window=round(e / w, 2) if w else None, window_ms=round(step / w, 2) if w and step else None,
                          draft_rounds=d, cpu_expert_ms=round(int(dec[i]['cpu_expert_ns']) / 1e6, 1) if i < len(dec) else None,
+                         cpu_entries=int(dec[i]['cpu_rows']) if i < len(dec) else None, cpu_experts=int(dec[i]['cpu_experts']) if i < len(dec) else None,
+                         routed_entries=int(dec[i]['routed']) if i < len(dec) else None, policy_ms=round(int(dec[i]['policy_ns']) / 1e6, 1) if i < len(dec) else None,
                          device_ms=round(int(dec[i]['device_ns']) / 1e6, 1) if i < len(dec) else None))
 for r in rows:
     print(json.dumps(r))
