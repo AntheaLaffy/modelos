@@ -19,8 +19,6 @@ FROZEN = (
     "serve/hw",
     "serve/cpu-text",
     "serve/gpu-l1/production",
-    "serve/gpu-l1/throughput",
-    "serve/gpu-l1/launch",
     "serve/perf",
 )
 
@@ -104,8 +102,6 @@ def main():
             if any(directory == p or directory.startswith(p + "/") for p in RETIRED)
             else "active"
         )
-        if directory.startswith("serve/gpu-l1/throughput"):
-            state = "retired"
         if directory == "experiments":
             state = "retired"
         owner = next(
@@ -163,11 +159,10 @@ def main():
         )
     lines += [
         "",
-        "`serve/gpu-l1/throughput` is retired as a product engine but supplies",
-        "core smoke/build controls. `serve/gpu-l1/production` contains both the",
-        "active generic-image runner and retired composed controls. Both remain",
-        "frozen dependencies. Evidence directories inherit their lane's state;",
-        "they are not executable service components.",
+        "`serve/gpu-l1/production` contains both the active generic-image",
+        "runner and retired composed controls; it remains a frozen",
+        "dependency. Evidence directories inherit their lane's state; they are",
+        "not executable service components.",
     ]
     (output.parent / "directories.md").write_text("\n".join(lines) + "\n")
     print(
