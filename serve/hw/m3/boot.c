@@ -298,6 +298,19 @@ static int restore_store(struct pci_dev *gpu, u64 physical, const u8 *data, u32 
     }
     return -EINVAL;
 }
+/* The RM clients and subdevices the recorded subdevice controls name (rpc
+ * header 32 bytes, then hClient, hObject, cmd): a live control after
+ * bring-up uses the first pair RM still accepts. */
+static u32 rm_pairs[8][2], rm_pair_count, rm_pair = ~0U;
+static void rm_subdevice_seen(u32 client, u32 object) {
+    for (u32 i = 0; i < rm_pair_count; i++)
+        if (rm_pairs[i][0] == client && rm_pairs[i][1] == object)
+            return;
+    if (rm_pair_count < ARRAY_SIZE(rm_pairs)) {
+        rm_pairs[rm_pair_count][0] = client;
+        rm_pairs[rm_pair_count++][1] = object;
+    }
+}
 static int submit_frame(const u8 *data, u32 bytes) {
     u32 slots = bytes / 4096, tail, i, n, type;
     u64 deadline = ktime_get_ns() + 3ULL * NSEC_PER_SEC;
@@ -315,6 +328,9 @@ static int submit_frame(const u8 *data, u32 bytes) {
     if (type == 0x25 && n == 272 && get_unaligned_le32(frame + 36) == 0x4c &&
         get_unaligned_le32(frame + 64) == 0x20801803)
         memset(frame + 24 + 72, 0, n - 72);
+    if (type == 0x25 && n >= 72 && get_unaligned_le32(frame + 24 + 12) == 0x4c &&
+        get_unaligned_le32(frame + 24 + 40) >> 16 == 0x2080)
+        rm_subdevice_seen(get_unaligned_le32(frame + 24 + 32), get_unaligned_le32(frame + 24 + 36));
     do {
         tail = readl(bar + 0x110c04);
         if (tx_cursor - tail + slots <= 63)
@@ -670,19 +686,6 @@ static void timer(void) {
     timer_offset = offset;
     writel(offset >> 32, bar + 0x118df8);
     writel((u32)offset | 1, bar + 0x118df4);
-}
-/* The RM clients and subdevices the recorded subdevice controls name (rpc
- * header 32 bytes, then hClient, hObject, cmd): a live control after
- * bring-up uses the first pair RM still accepts. */
-static u32 rm_pairs[8][2], rm_pair_count, rm_pair = ~0U;
-static void rm_subdevice_seen(u32 client, u32 object) {
-    for (u32 i = 0; i < rm_pair_count; i++)
-        if (rm_pairs[i][0] == client && rm_pairs[i][1] == object)
-            return;
-    if (rm_pair_count < ARRAY_SIZE(rm_pairs)) {
-        rm_pairs[rm_pair_count][0] = client;
-        rm_pairs[rm_pair_count++][1] = object;
-    }
 }
 static int send_gmc(u32 type, const u8 *d, u32 n) {
     u32 slots = DIV_ROUND_UP(n + 24, 4096), i, tail;
