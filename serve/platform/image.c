@@ -445,15 +445,17 @@ int role_model_image_post(void) {
     if (!role_has_gpu) return 0;
     if (prefetch_disk || prefetch_slot < 0) return -EBUSY;
     struct mos_strata_disk *disk;
-    int rc = mos_strata_disk_open("vda", &disk);
+    int rc = mos_strata_disk_open(image_timing_adapter?"boot":"vda", &disk);
     if (rc) return rc;
     rc = mos_offload_image_bind(disk);
-    if (rc) { mos_strata_disk_close(disk); return rc; }
+    if (rc) { pr_err("ROLE_MODEL_IMAGE_POST_ERROR stage=bind status=%d slot=%d\n",rc,prefetch_slot); mos_strata_disk_close(disk); return rc; }
     struct segment *s = &image.segment[prefetch_slot];
+    const char *stage="reserve";
     rc = mos_offload_image_reserve(prefetch_slot, s->sector * 512, s->physical,
                                     ALIGN(s->bytes, 512));
-    if (!rc) rc = mos_offload_image_post(prefetch_slot);
+    if (!rc) {stage="post";rc=mos_offload_image_post(prefetch_slot);}
     if (rc) {
+        pr_err("ROLE_MODEL_IMAGE_POST_ERROR stage=%s status=%d slot=%d bytes=%llu free_ram=%llu\n",stage,rc,prefetch_slot,s->bytes,mos_role_memory_free_bytes());
         mos_offload_image_unbind(); mos_strata_disk_close(disk); return rc;
     }
     prefetch_begin = role_now_ns(); prefetch_disk = disk;

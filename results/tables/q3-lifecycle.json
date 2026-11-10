@@ -19376,6 +19376,78 @@
         "/workspaces/modelos/jobs/core-wake-fine-observation-r1/done.json",
         "/workspaces/modelos/jobs/core-wake-fine-observation-r1/guest/eval-boot.log"
       ]
+    },
+    {
+      "id": "core-qwen-activation-nvme-r1",
+      "system": "ModelOS",
+      "model": "Qwen3-0.6B",
+      "metric": "activation_disk",
+      "status": "failed-first-activation",
+      "producer_commit": "de821c04617d3cfe144935a97da1c46d1841148d",
+      "guest_build_commit": "44ed654a",
+      "requested_samples": 5,
+      "completed_activations": 0,
+      "error": "RuntimeError('RuntimeError(\\'POST /modelos/control/load returned503: {\"error\":\"Image Move failed; recovery required\"}\\')')",
+      "initial_qwen_requests": 1,
+      "resident_flash_requests": 1,
+      "deactivate_to_inactive_ns": 10570592,
+      "before_bytes": {
+        "ram": [
+          973983744,
+          0,
+          24410324992,
+          0,
+          8599351476
+        ],
+        "vram": [
+          8661237760,
+          0,
+          11670650880,
+          0,
+          668205056
+        ],
+        "disk": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "inactive_bytes": {
+        "ram": [
+          963497984,
+          0,
+          24410324992,
+          0,
+          5717630124
+        ],
+        "vram": [
+          6826229760,
+          0,
+          11670650880,
+          0,
+          545579008
+        ],
+        "disk": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "inactive_free_bytes": {
+        "ram": 3098530644,
+        "vram": 1958420480
+      },
+      "boundary": "Actual two-model feature measurement on local NVMe. Initial Qwen128/1 completes, Qwen unloads, Flash128/1 completes while Qwen is unloaded, then Qwen load returns503. No successful activation latency exists. Code inspection: Flash strata_image_activation keeps source1 bound until retirement; image-moves rejects binding source0 while DISK is nonnull. This is the first expected failing stage, not an observed detailed status from this older kernel. Also confirmed ROLE_IMAGE_BOOT_ADAPTER but role_model_image_post opened vda; device selection fixed in this commit. Further transient-memory capacity remains unmeasured.",
+      "raw_data": [
+        "/workspaces/modelos/jobs/core-qwen-activation-nvme-r1/done.json",
+        "/workspaces/modelos/jobs/core-qwen-activation-nvme-r1/activation-cost.json",
+        "/workspaces/modelos/jobs/core-qwen-activation-nvme-r1/activation-0-resident-observed.jsonl",
+        "/workspaces/modelos/jobs/core-qwen-activation-nvme-r1/guest/eval-boot.log"
+      ]
     }
   ],
   "plan_complete": false,

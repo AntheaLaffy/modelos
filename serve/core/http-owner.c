@@ -496,8 +496,11 @@ static void control(unsigned index) {
             control_response(index, 409, "{\"error\":\"unload must finish before load\"}"); return;
         }
         int rc = role_model_image_post();
-        if (rc) { control_failed = true; control_response(index, 503,
-            "{\"error\":\"Image Move failed; recovery required\"}"); return; }
+        if (rc) {
+            control_failed=true;char *json=clients[index].body;
+            scnprintf(json,BODY_BYTES,"{\"error\":\"Image Move failed; recovery required\",\"status\":%d}",rc);
+            control_response(index,503,json);return;
+        }
         model_loading = true;
         control_stats(index, 202);
     } else control_response(index, 404, "{\"error\":\"unknown control operation\"}");
