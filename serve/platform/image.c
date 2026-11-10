@@ -230,8 +230,14 @@ int role_image_source_release(u32 slot) {
     int rc=mos_offload_image_release(slot);if(rc)return rc;
     u64 freed=mos_role_memory_free_bytes()-before;
     if(freed!=ALIGN(image.segment[slot].bytes,512))return -EIO;
-    pr_info("ROLE_NATIVE_IMAGE_RELEASE bytes=%llu free_delta=%llu all_users_fenced=1\n",
-            image.segment[slot].bytes,freed);
+    /* A source with its own admitted RAM range parks its next restore there
+     * again, so the range stays this model's (per-model budget, quote 186)
+     * and the next activation reads into it without another placement. */
+    const struct segment *s=&image.segment[slot];
+    bool parked=s->physical&&!mos_offload_image_reserve(slot,s->sector*512,s->physical,ALIGN(s->bytes,512));
+    if(parked)native_planned[slot]=true;
+    pr_info("ROLE_NATIVE_IMAGE_RELEASE bytes=%llu free_delta=%llu all_users_fenced=1 parked=%u\n",
+            image.segment[slot].bytes,freed,parked);
     return 0;
 }
 /* Legacy calls name only the default Image. Other descriptors carry an
@@ -575,14 +581,15 @@ STRATA_IMAGE_API int mos_strata_image_retire(void *activation) {
 #undef STRATA_IMAGE_API
 #endif
 #if defined(MOS_STRATA_LIVE_RESIDENCY) && MOS_STRATA_LIVE_RESIDENCY
-/* RAM the Image's other models need to activate from disk and do not hold
- * now: captured placements and native sources. A model activating beside
- * them leaves it free (per-model budget, quote 186). */
+/* RAM the Image's other models need to activate from disk and neither hold
+ * nor have parked: captured placements and native sources. A model
+ * activating beside them leaves it free (per-model budget, quote 186). */
 static u64 role_image_activation_ram_bytes(void) {
     u64 bytes=0,address,size;
     for(unsigned i=0;i<image.segments;i++) {
         const struct segment *s=&image.segment[i];
-        if((s->kind==3||s->kind==6)&&mos_offload_image_location(i,&address,&size))bytes+=ALIGN(s->bytes,512);
+        if((s->kind==3||s->kind==6)&&mos_offload_image_location(i,&address,&size)&&
+           mos_offload_image_target(i,&address,&size))bytes+=ALIGN(s->bytes,512);
     }
     return bytes;
 }

@@ -94,14 +94,19 @@ unsafe fn uncertain(plan: &Move) -> ! {
     role_runtime_fault()
 }
 
-/// The bound source holding `bytes` at Disk-tier `address`, and the offset.
-unsafe fn locate(address: u64, bytes: u64) -> Result<(usize, u64), i32> {
+/// The source holding `bytes` at Disk-tier `address`, and the offset. A
+/// reservation needs only the source's admitted view (a parked Move posts
+/// once the source is bound); a row batch reads at once and needs it bound.
+unsafe fn locate(address: u64, bytes: u64, bound: bool) -> Result<(usize, u64), i32> {
     let source = (address / DOMAIN) as usize;
     let offset = address % DOMAIN;
-    if source >= SOURCES || (*addr_of_mut!(DISK))[source].is_null() {
+    if source >= SOURCES || (bound && (*addr_of_mut!(DISK))[source].is_null()) {
         return Err(-22);
     }
     let view = &(*addr_of_mut!(SOURCE))[source];
+    if !view.initialized {
+        return Err(-22);
+    }
     if offset > view.logical_bytes || bytes > view.logical_bytes - offset {
         return Err(-22);
     }
@@ -232,7 +237,8 @@ pub unsafe extern "C" fn mos_offload_image_bind_view(
 /// A nonzero destination is an explicit admitted physical interval, initially
 /// free in the same M4 table. Zero asks that table to place a cold object in
 /// RAM. Neither path creates a delegated allocator or imports a second owner.
-/// `source` is a Disk-tier address in a bound source (source*2^48+offset).
+/// `source` is a Disk-tier address (source*2^48+offset) in an admitted
+/// source; it need not be bound until the Move is posted.
 #[no_mangle]
 pub unsafe extern "C" fn mos_offload_image_reserve(
     slot: u32,
@@ -299,7 +305,7 @@ unsafe fn import_source(slot:u32,source:u64,bytes:u64,kind:Kind)->Result<(usize,
     if POISONED || slot as usize >= OBJECTS || bytes == 0 {
         return Err(-22);
     }
-    let (origin, _) = locate(source, bytes)?;
+    let (origin, _) = locate(source, bytes, false)?;
     let i = slot as usize;
     let plans = &*addr_of_mut!(PLANS);
     let resident = &*addr_of_mut!(RESIDENT);
@@ -494,7 +500,7 @@ pub unsafe extern "C" fn mos_offload_rows_post(
     if POISONED || offsets.is_null() || shifts.is_null() || count == 0 || bytes == 0 {
         return -22;
     }
-    let origin = match locate(*offsets, bytes as u64) {
+    let origin = match locate(*offsets, bytes as u64, true) {
         Ok((origin, _)) => origin,
         Err(error) => return error,
     };
@@ -505,7 +511,7 @@ pub unsafe extern "C" fn mos_offload_rows_post(
     for n in 0..count as usize {
         // Extents carry each source in its own DOMAIN, as import_source does.
         let mut at = *offsets.add(n);
-        match locate(at, bytes as u64) {
+        match locate(at, bytes as u64, true) {
             Ok((row, _)) if row == origin => {}
             _ => return -22,
         }

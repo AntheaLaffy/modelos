@@ -264,7 +264,10 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         assert_eq!(mos_offload_image_bind_view(disk, 1, extents.as_ptr(), 2), 0);
         assert_eq!(mos_offload_image_post(5), -16); // Its source is unbound, no DMA.
         let pack = 1u64 << 48; // Disk-tier addresses name their source.
-        assert_eq!(mos_offload_image_reserve(3, 0x1000, 0x2000, 512), -22);
+        // A Move parks in an admitted but unbound source; it posts once bound.
+        assert_eq!(mos_offload_image_reserve(7, 0x1400, 0x5200, 512), 0);
+        assert_eq!(mos_offload_image_post(7), -16);
+        assert_eq!(mos_offload_image_reserve(3, 2 * pack, 0x2000, 512), -22);
         assert_eq!(mos_offload_image_reserve(3, pack + 1536, 0x2000, 1), -22);
         assert_eq!(mos_offload_image_reserve_typed(3, pack, 0x2000, 1536, 99), -22);
         assert_eq!(mos_offload_image_reserve_typed(3, pack, 0x2000, 1536, 0), 0);
@@ -308,6 +311,8 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         assert_eq!(mos_offload_image_unbind(), -16); // Its Move reads source0.
         loop {let rc=mos_offload_image_poll();if rc!=0 {assert_eq!(rc,1);break;}}
         assert_eq!(mos_offload_image_release(5), 0);
+        assert_eq!(mos_offload_image_load(7), 0);
+        assert_eq!(mos_offload_image_release(7), 0);
         let first = READ_COUNT;
         assert_eq!(mos_offload_image_reserve_typed(3, pack + 512, 0x2000, 512, 0), 0);
         assert_eq!(mos_offload_image_post(3), 0);
