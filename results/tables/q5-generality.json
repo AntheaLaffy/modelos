@@ -44,7 +44,7 @@
         "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r7/requests-observed.jsonl",
         "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r7/guest/eval-boot.log"
       ],
-      "status": "current",
+      "status": "superseded",
       "setup": "plan-v2 small-model guest, 44 GiB declared RAM",
       "values": {
         "cases": [
@@ -73,6 +73,139 @@
             "output_text_head": ", [BX+SI], the unfathomable MOV AX, [1\nLo and behold! By the grace of divine intervention, the incomprehensible and enigmatic art of metaphorical language has b"
           }
         ]
+      },
+      "superseded_by": "uefi-qwen3-8b-http-gpu-r9"
+    },
+    {
+      "id": "uefi-qwen3-8b-http-gpu-r9",
+      "table": "q5-generality",
+      "boundary": "Qwen3-8B BF16 on the native path through full HTTP/SSE TCP with the server tokenizer and detokenizer, one guest, catalog batch 1, context 8192, build of 3133a4e3. The Image's decode attention may split each sequence's KV into up to 8 parts (written in place by experiments/qwen3-8b-kv-splits, f212d40e/3133a4e3) and records the GPU's 170 compute units measured by the CUDA rotary producer on the same GPU; before, it recorded 1 unit, so the metadata kernel gave every sequence one split and each layer's decode attention ran on 8 blocks. Output text read and coherent; no reference comparison (allow_missing_reference). One run, not five; a generality row, not a performance claim. Same corpus as r7: one 128/128 request at t=0 and one 2048/128 request at t=1 s. Mixed prefill+decode Steps (4fe86e3f, 3733a6a4) now start the second request while the first decodes; with decode batch 1 the two then take alternate single-row decode Steps until the first finishes, so both TPOTs include the other request's Steps. r10 has the 2048/128 request alone.",
+      "date": "2026-11-10T06:47:07.477928+00:00",
+      "commit": "3133a4e3346654ca0887af1492161e90d10e9557",
+      "command": [
+        "./modelos",
+        "test",
+        "gpu",
+        "--build",
+        "/workspaces/uefi/build",
+        "--config",
+        "/workspaces/uefi/qwen3-8b-http-job-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r9",
+        "--wait"
+      ],
+      "configuration": {
+        "model": "Qwen3-8B",
+        "catalog": "models/catalog/qwen3-8b.toml",
+        "gpu_path": "native",
+        "inputs": "/workspaces/uefi/qwen3-8b-inputs-r1.json",
+        "batch": 1,
+        "context": 8192,
+        "image": "/workspaces/uefi/qwen3-8b-image-r2",
+        "attention_max_kv_splits": 8,
+        "device_cores": 170
+      },
+      "raw_data": [
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r9/done.json",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r9/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r9/profile.json",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r9/guest/eval-boot.log"
+      ],
+      "status": "current",
+      "setup": "plan-v2 small-model guest, 44 GiB declared RAM",
+      "values": {
+        "cases": [
+          {
+            "case": "qwen3-8b-128-128",
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 19.689,
+            "tpot_ms": 16.848,
+            "complete_ms": 2159.423,
+            "output_tok_s": 59.28,
+            "output_text_head": "234H], and the enigmatic LEA AX, [BX+SI+10H]. These are the arcane and esoteric instructions that have been summoned forth from the depths of the programming ab"
+          },
+          {
+            "case": "qwen3-8b-2048-128",
+            "input_tokens": 2048,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 245.511,
+            "tpot_ms": 16.482,
+            "complete_ms": 2338.741,
+            "output_tok_s": 54.73,
+            "output_text_head": ", [BX+SI], the unfathomable MOV AX, [1\nLo and behold! By the grace of divine intervention, the incomprehensible and enigmatic art of metaphorical language has b"
+          }
+        ],
+        "engine": {
+          "steps": 255,
+          "prefill_steps": 3,
+          "decode_steps": 252,
+          "step_elapsed_ms": 3333.6
+        }
+      }
+    },
+    {
+      "id": "uefi-qwen3-8b-http-gpu-r10",
+      "table": "q5-generality",
+      "boundary": "Qwen3-8B BF16 on the native path through full HTTP/SSE TCP with the server tokenizer and detokenizer, one guest, catalog batch 1, context 8192, build of 3133a4e3. The Image's decode attention may split each sequence's KV into up to 8 parts (written in place by experiments/qwen3-8b-kv-splits, f212d40e/3133a4e3) and records the GPU's 170 compute units measured by the CUDA rotary producer on the same GPU; before, it recorded 1 unit, so the metadata kernel gave every sequence one split and each layer's decode attention ran on 8 blocks. Output text read and coherent; no reference comparison (allow_missing_reference). One run, not five; a generality row, not a performance claim. The 2048/128 request of the r7/r9 corpus alone at t=0 (same prompt and output length); r7 measured it at TPOT 22.494 ms behind the 128/128 request, which then had finished.",
+      "date": "2026-11-10T06:52:59.733905+00:00",
+      "commit": "3133a4e3346654ca0887af1492161e90d10e9557",
+      "command": [
+        "./modelos",
+        "test",
+        "gpu",
+        "--build",
+        "/workspaces/uefi/build",
+        "--config",
+        "/workspaces/uefi/qwen3-8b-http-job-2048-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r10",
+        "--wait"
+      ],
+      "configuration": {
+        "model": "Qwen3-8B",
+        "catalog": "models/catalog/qwen3-8b.toml",
+        "gpu_path": "native",
+        "inputs": "/workspaces/uefi/qwen3-8b-inputs-r1.json",
+        "batch": 1,
+        "context": 8192,
+        "image": "/workspaces/uefi/qwen3-8b-image-r2",
+        "attention_max_kv_splits": 8,
+        "device_cores": 170
+      },
+      "raw_data": [
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r10/done.json",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r10/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r10/profile.json",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r10/guest/eval-boot.log"
+      ],
+      "status": "current",
+      "setup": "plan-v2 small-model guest, 44 GiB declared RAM",
+      "values": {
+        "cases": [
+          {
+            "case": "qwen3-8b-2048-128",
+            "input_tokens": 2048,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 220.223,
+            "tpot_ms": 13.111,
+            "complete_ms": 1885.332,
+            "output_tok_s": 67.89,
+            "output_text_head": ", [BX+SI], the unfathomable MOV AX, [1\nLo and behold! By the grace of divine intervention, the incomprehensible and enigmatic art of metaphorical language has b"
+          }
+        ],
+        "engine": {
+          "steps": 128,
+          "prefill_steps": 1,
+          "decode_steps": 127,
+          "step_elapsed_ms": 1880.1
+        }
       }
     }
   ]
