@@ -798,3 +798,10 @@ installed upstream SGLang attention math in the provider's existing argument
 order. Library linears remain shared. Compiler output stays outside source;
 compilation and actual8B HTTP execution follow the push, without a GPU context
 during preparation.
+
+The first8B offline compile stopped before producing a Program pack because
+Triton requires wrapper globals to be constexpr objects. The compiler now
+declares the Image dimensions that way and uses the upstream CUDA batch
+ordering. This preparation failure launched no GPU request and produced no
+serving number. Native launch storage also reserves the greater of an Op's
+resource request and its immutable Program compiler requirement.

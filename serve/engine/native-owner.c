@@ -80,7 +80,7 @@ struct source_kv_block {u32 refs,next;};
 struct source_object {struct mos_object_id id;u64 physical,bytes,va,map;u32 tier;bool allocated,mapped;
  struct mos_group_image group_image;struct mos_group group;struct mos_residency resident;};
 struct source_qmd_template {u32 grid[3],block[3],shared,words[96];bool valid;};
-struct source_program {struct source_object object;struct mos_native_prepared entry;u8 bank[2048];bool ready;
+struct source_program {struct source_object object;struct mos_native_prepared entry;u8 bank[2048];bool ready;u32 dynamic_shared;
     struct source_qmd_template qmd[8];unsigned next_qmd;};
 /* Immutable producer descriptors belong to an Image, not to the device or
  * the current request. Keep this descriptor and its tables through unload. */
@@ -502,7 +502,7 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
         rc=mos_native_rebind(&program->entry,bank_va,bank,2048,op->parameters,op->parameter_bytes,&model->windows,&p);
         if(rc)return rc;
         struct mos_native_launch l={.program=p.program,.code_bytes=p.code_bytes,.registers=p.registers,
-            .shared_bytes=max_t(u32,1024,p.shared_section_bytes)+op->shared,.local_bytes=p.local_bytes,
+            .shared_bytes=max_t(u32,1024,p.shared_section_bytes)+max_t(u32,op->shared,program->dynamic_shared),.local_bytes=p.local_bytes,
             .release_address=source_signal_va(model),.release_value=release};
         memcpy(l.constants,p.constants,sizeof(l.constants));memcpy(l.grid,op->grid,sizeof(l.grid));memcpy(l.block,op->block,sizeof(l.block));
         if(l.local_bytes) {
@@ -1107,6 +1107,7 @@ static int source_load(struct source_instance *model,const struct source_image *
         pr_info("M6_NATIVE_MODEL_PROGRAM role=%s bytes=%llu parameter_bytes=%u tier=%u\n",input->role,model->program[i].object.bytes,model->program[i].entry.parameter_bytes,model->program[i].object.tier);
         if(lora && model->program[i].entry.parameter_bytes!=48)return -EINVAL;
         role_count++;
+        model->program[i].dynamic_shared=input->dynamic_shared;
         if(i==MOS_NATIVE_METADATA_ROLE && (input->max_sequences< SOURCE_ROWS || input->dynamic_shared!=16))return -EINVAL;
     }
     /* No program or frame points at staging after the final copy release.

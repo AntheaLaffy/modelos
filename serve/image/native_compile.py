@@ -60,7 +60,7 @@ def image_decode1(Q,K,V,scale,indptr,indices,mid,lse,splits,sq,sh,sk,skh,sv,svh,
         MIN_BLOCK_KV=32,logit_cap=0.0,xai_temperature_len=-1,Lk=DIM,Lv=DIM,
         HAS_MLA=False,USE_PDL=False,PAGE_SIZE=1,SCORE_MOD=None,Aux0=None,
         aux0_stride_t=at,aux0_stride_h=ah,aux0_len=alen,forced_kv_splits=forced,
-        USE_FORCED=False,uneven_batch=uneven,ROTATE_BATCH=True)
+        USE_FORCED=False,uneven_batch=uneven,ROTATE_BATCH=False)
 
 @triton.jit
 def image_decode2(mid,lse,out,scale,indptr,splits,smb,smh,sms,so,sh,unused0,unused1):
@@ -78,7 +78,7 @@ def image_extend(Q,K,V,O,KB,VB,qo,indptr,indices,scale,kscale,vscale,group,sq,sh
         USE_EXP2=True,USE_FP8_PREFIX=False,USE_FP8_EXTEND=False,FP8_MAX=0.0,PAGE_SIZE=1,
         SCORE_MOD=None,Aux0=None,aux0_stride_t=at,aux0_stride_h=ah,aux0_len=alen)
 """
-    source='GROUP='+str(q//kv)+'\nQUERY='+str(q)+'\nDIM='+str(d)+'\n'+source
+    source='import triton.language as tl\nGROUP=tl.constexpr('+str(q//kv)+')\nQUERY=tl.constexpr('+str(q)+')\nDIM=tl.constexpr('+str(d)+')\n'+source
     path=directory/'attention_abi.py';path.write_text(source)
     spec=importlib.util.spec_from_file_location('modelos_image_attention',path)
     module=importlib.util.module_from_spec(spec);sys.modules[spec.name]=module;spec.loader.exec_module(module)
