@@ -932,8 +932,9 @@ static bool joint_device_bank(const struct joint_owner *o,u32 bank) {
 static bool joint_moved_bank(const struct joint_owner *o,u32 n) {
  u32 data=o->load_data->source->count,programs=o->programs.source->count;
  if(n<data)return joint_device_bank(o,n);
- if(n<data+programs)return true;
- return o->controls.source->banks[n-data-programs].tier;
+ /* Driver controls (the Programs' parameter blocks) are read-only once
+  * bound, and every launch reads its block: all of them live in VRAM. */
+ return true;
 }
 /* One immutable reset Program clears the Image's device ZERO spans in a
  * single CE submission. CPU ports and constants are not destinations. */
@@ -973,7 +974,7 @@ static int joint_device_banks_poll(struct joint_owner *o) {
   if(!o->tensor_alias_lease) {
    u64 bytes=0;for(u32 n=0;n<source->count;n++)if(joint_device_bank(o,n))bytes=max_t(u64,bytes,source->banks[n].bytes);
    for(u32 n=0;n<programs->count;n++)bytes=max_t(u64,bytes,programs->banks[n].bytes);
-   for(u32 n=0;n<controls->count;n++)if(controls->banks[n].tier)bytes=max_t(u64,bytes,controls->banks[n].bytes);
+   for(u32 n=0;n<controls->count;n++)bytes=max_t(u64,bytes,controls->banks[n].bytes);
    o->tensor_alias_span=ALIGN(bytes,2ULL<<20);
    rc=mos_role_gpu_va_acquire(2*o->tensor_alias_span,2ULL<<20,&o->tensor_alias_lease,&o->tensor_alias);if(rc)return rc;
   }
@@ -986,7 +987,7 @@ static int joint_device_banks_poll(struct joint_owner *o) {
    mapping=&o->programs.maps[bank->first].ticket;tier=1;
   } else {
    const struct mos_data_bank *bank=controls->banks+o->tensor_bank-source->count-programs->count;
-   mapping=&o->controls.maps[bank->alias].ticket;tier=bank->tier;
+   mapping=&o->controls.maps[bank->alias].ticket;tier=1;
   }
   /* Reuse the native owner's granule-separated alias layout. An empty
    *4KiB directory remains a directory after unmap; it cannot become a2MiB
@@ -1017,7 +1018,7 @@ static int joint_device_banks_poll(struct joint_owner *o) {
  rc=mos_role_gpu_poll(o->tensor_ticket);if(rc!=1)return rc;
  if(o->tensor_bank<source->count)data->banks[o->tensor_bank].tier=source->banks[o->tensor_bank].tier;
  else if(o->tensor_bank<source->count+programs->count)o->programs.banks[o->tensor_bank-source->count].tier=1;
- else o->controls.banks[o->tensor_bank-source->count-programs->count].tier=controls->banks[o->tensor_bank-source->count-programs->count].tier;
+ else o->controls.banks[o->tensor_bank-source->count-programs->count].tier=1;
  o->tensor_ticket=0;o->tensor_phase=0;o->tensor_bank++;return 0;
 }
 /* Activation is polled by the owner. Bulk control initialization, dispatch
@@ -1502,7 +1503,6 @@ FLASH_API int mos_strata_model_profile(void *model,mos_u32 op,mos_u64 *out) {
 FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  struct joint_owner *o=model;if(!o||!out||o->load_phase!=10)return -EINVAL;if(o->close_phase)return -EBUSY;
  out[0]=ALIGN(sizeof(*o),4096)+o->arena.bytes+o->frame.bytes;
- for(u32 n=0;n<strata_control_source.count;n++)if(!strata_control_source.banks[n].tier)out[0]+=strata_control_source.banks[n].bytes;
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
  out[0]+=o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes;
 #endif
@@ -1510,7 +1510,7 @@ FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  out[0]+=o->expert_stage.bytes;
  for(u32 l=0;l<o->ram_banks;l++)out[0]+=o->expert_ram[l].bytes;
  out[1]=joint_device.local.bytes+joint_device.valid.bytes+o->expert_pool.bytes+strata_program_source.bytes;out[2]=0;
- for(u32 n=0;n<strata_control_source.count;n++)if(strata_control_source.banks[n].tier)out[1]+=strata_control_source.banks[n].bytes;
+ for(u32 n=0;n<strata_control_source.count;n++)out[1]+=strata_control_source.banks[n].bytes;
 #if defined(MOS_MODEL_DESCRIPTION)
  out[2]+=offload_image_description.context*sizeof(mos_u32);
 #endif
