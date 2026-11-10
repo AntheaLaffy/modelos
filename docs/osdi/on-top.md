@@ -747,3 +747,17 @@ name independent of either model, including the existing Flash binding.
 This prepares8B request routing; it is not an8B GPU arithmetic or full-HTTP
 serving result. Matching geometry-aware attention/helper Programs are still
 needed before the two requested8B HTTP measurements.
+
+The catalog-name text change completed its affected build and CPU validation
+in `/workspaces/uefi/native-catalog-routing-r1.log` (exit0). The production
+C/AOT-Wasm component passed catalog-name selection, terminal ownership,
+independent tokenizer retirement and both 128-owner text/input-ID batches.
+Its real vocabularies were Qwen3-0.6B and Flash-Next; 8B was a selector name,
+not an inference result. The receipt is
+`/workspaces/uefi/native-catalog-text-r1.json`.
+The CPU protocol fixture in
+`/workspaces/modelos/jobs/uefi-native-catalog-cpu-r1/done.json` passed:
+eight sequential128/128 requests and280 load-generator requests completed,
+with35,840 output tokens in the load-generator run and zero observed ID/text
+mismatches. Management/TCP checks also completed. This validates the text ABI
+and CPU HTTP/SSE path, not native GPU serving performance or 8B arithmetic.

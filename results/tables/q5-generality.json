@@ -4,12 +4,13 @@
   "plan": "docs/osdi/plan.md",
   "plan_version": 2,
   "status": "not_run",
-  "boundary": "Same plan-v2 serving/quality gates per model and engine; no operator-only gate promoted to serving",
+  "boundary": "Full HTTP serving per model; expected output token count determines completion, with token/text mismatch reported separately. Component checks are not serving rows.",
   "required_metrics": [
     "Qwen3-0.6B",
+    "Qwen3.8-Flash-Next",
     "Qwen3-8B",
-    "SmolLM2-135M",
-    "Flash-Next"
+    "Qwen3.8-27B",
+    "Qwen3.6-35B-A3B"
   ],
   "rows": []
 }
