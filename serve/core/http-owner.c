@@ -983,22 +983,39 @@ static int poll_step(void) {
     }
     return total;
 }
+/* An Instance may post while every other Step in flight runs on a different
+ * device channel. A Step that may take the captured path (-1) shares the one
+ * channel every path reaches, so it waits for all others and they for it. */
+static bool channel_free(u64 instance) {
+    int mine=mos_instance_channel(instance);
+    struct mos_instance_info other;u64 after=0;
+    while (mos_instance_next(after,&other)>0) {
+        after=other.id;
+        if (other.id==instance || mos_in_flight_for(other.id)<=0) continue;
+        int theirs=mos_instance_channel(other.id);
+        if (mine<0 || theirs<0 || mine==theirs) return false;
+    }
+    return true;
+}
 static int post_step(void) {
-    /* A single device Step owns the channel. Rotate Instances at its fence;
-     * neither model can overwrite another's captured or native device state. */
-    if (any_flight()) return 0;
-    struct mos_instance_info info;u64 after=step_cursor,first=0;
+    /* One device Step per channel. Flash and a native Instance on the
+     * producer's two idle channels post independently, so the GPU time-slices
+     * one's Step while the other's waits on its per-layer flag. Rotate
+     * Instances at their fences; no model overwrites another's device state. */
+    struct mos_instance_info info;u64 after=step_cursor,first=0;int posted=0;
     for (;;) {
         int found=mos_instance_next(after,&info);
         if (found<0) return found;
         if (!found) {after=0;found=mos_instance_next(0,&info);if(found<=0)return found;}
-        if (info.id==first) return 0;
+        if (info.id==first) return posted;
         if (!first) first=info.id;
         after=info.id;
         if (info.state!=1&&info.state!=2) continue;
+        if (!channel_free(info.id)) continue;
         int rc=post_instance(info.id);
         if(rc<0)pr_err("MODEL_STEP_ERROR instance=%llu stage=owner_post status=%d\n",info.id,rc);
-        if (rc) {if(rc>0)step_cursor=info.id;return rc;}
+        if (rc<0) return rc;
+        if (rc>0) {step_cursor=info.id;posted+=rc;}
     }
 }
 static void restart_client(unsigned index) {

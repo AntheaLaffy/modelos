@@ -339,6 +339,16 @@ int mos_engine_instance_policy(struct engine_instance *c,u32 kind) {
     if(!c)return -ENODEV;
     return c->image_key==2&&mos_strata_model_policy?mos_strata_model_policy(c->flash,kind):-EOPNOTSUPP;
 }
+/* The device channel this Instance's Steps run on: Flash keeps the producer's
+ * first idle channel and a native Instance its last; -1 when a Step may take
+ * the captured path, which borrows the one channel every path can reach. */
+int mos_engine_instance_channel(struct engine_instance *c) {
+    if(!c || !role_has_gpu)return -1;
+    if(c->image_key==2)return 0;
+    if(source_uses_captured_kv(&c->model) && c->gpu_path!=2)return -1;
+    u32 channels=m3_native_channel_count();
+    return channels?(int)channels-1:-1;
+}
 int mos_engine_instance_layer_routes(struct engine_instance *c,u64 *routed,u64 *cpu,u32 n,u64 *moves) {
     if(!c)return -ENODEV;
     if(c->image_key!=2||!c->flash||!mos_strata_model_layer_routes)return 0;

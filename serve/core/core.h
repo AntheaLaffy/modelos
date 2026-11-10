@@ -56,6 +56,9 @@ int mos_engine_instance_policy(struct engine_instance *context,u32 policy);
 /* Expert-routed Models: routed and CPU-served row-Experts per layer; layers
  * written. moves[3]: Expert tier promotions, bytes RAM->VRAM, bytes VRAM->RAM. */
 int mos_instance_layer_routes(u64 instance,u64 *routed,u64 *cpu,u32 n,u64 *moves);
+/* The device channel an Instance's Steps use; -1 when it may share one. */
+int mos_instance_channel(u64 instance);
+int mos_engine_instance_channel(struct engine_instance *context);
 int mos_engine_instance_layer_routes(struct engine_instance *context,u64 *routed,u64 *cpu,u32 n,u64 *moves);
 struct mos_text_model *mos_instance_text(u64 instance);
 u64 mos_instance_default(void);
