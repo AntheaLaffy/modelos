@@ -222,17 +222,17 @@ def compile_streams(run):
     spec = importlib.util.spec_from_file_location('store_decoder', Path(__file__).resolve().parents[1] / 'gpu-l1/normalize.py')
     decoder = importlib.util.module_from_spec(spec);spec.loader.exec_module(decoder)
 
-    def observed(memory, offset, count):
-        """True when a mapped host page already holds this memory range."""
-        return any(v.get('memory') == memory and v['bytes'] >= offset+count and i in pages
-                   for i, v in views.items())
+    def observed_index(memory, offset, count):
+        """First view whose captured pages hold this range, else None."""
+        for i, v in views.items():
+            if v.get('memory') == memory and v['bytes'] >= offset+count and i in pages:
+                return i
+        return None
 
     def memory_bytes(memory, offset, count):
-        candidates = [i for i, v in views.items() if v.get('memory') == memory
-                      and v['bytes'] >= offset+count and i in pages]
-        assert candidates, ('Unobserved host memory', hex(memory), offset, count)
         # Ordinary driver CPU mappings precede checkpoint-only BAR aliases.
-        identity = candidates[0]
+        identity = observed_index(memory, offset, count)
+        assert identity is not None, ('Unobserved host memory', hex(memory), offset, count)
         out = bytearray()
         while len(out) < count:
             page, within = divmod(offset, 4096)
@@ -368,7 +368,7 @@ def compile_streams(run):
                 # Snapshot DMA uses auxiliary channels, so resync their recorded
                 # queue cursors; a channel not yet observed keeps its old cursor.
                 for handle, channel in channels.items():
-                    if observed(channel['userd_memory'], channel['userd_offset'] + 0x8c, 4):
+                    if observed_index(channel['userd_memory'], channel['userd_offset'] + 0x8c, 4) is not None:
                         last_put[handle] = channel_put(channel)
                 phase = label if label.endswith(('-before','-after')) else 'setup'
                 if label.endswith('-sampled'):break
