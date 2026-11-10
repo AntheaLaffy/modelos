@@ -403,8 +403,11 @@ try:
                      dict(gpu_path=gpu_path, batch=batch, qualified=warm_ok,
                           actual_ids=warm_outputs, expected_ids=[c["output_ids"] for c in expected],
                           boundary="untimed shape qualification/warmup, excluded from latency populations"))
+                # kernel_times also stamps every native kernel's completion
+                # (ROLE_NATIVE_KERNEL lines in the guest log); a diagnostic.
                 request = urllib.request.Request(
-                    base + "/modelos_profile/reset", method="POST", data=b""
+                    base + ("/modelos_profile/kernels" if cfg.get("kernel_times") else "/modelos_profile/reset"),
+                    method="POST", data=b"",
                 )
                 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
                 with opener.open(request, timeout=10) as reply:

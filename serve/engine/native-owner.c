@@ -226,6 +226,14 @@ struct source_instance {
      * [13]valid device clocks [14]device elapsed [15]invalid device clocks. */
     u64 times[MOS_PROFILE_WORDS],posted_ns,gpu_start;
     bool profiling,profile_step,profile_timestamp;
+    /* Kernel-time profiling (profile op 3 only; an ordinary reset leaves
+     * every descriptor alone, so measured scenes never carry it): each kernel
+     * QMD's release1 writes its completion GPU time (four-word semaphore)
+     * after the frame staging's signal page. frame_role names each frame's
+     * program; per-role totals are logged and cleared on each profile read. */
+    bool kernel_times;
+    u32 frame_role[SOURCE_FRAMES];
+    u64 role_ns[SOURCE_PROGRAM_ROLES+1],role_launches[SOURCE_PROGRAM_ROLES+1];
 };
 enum source_placement_phase {SOURCE_PLACEMENT_SUBMIT,SOURCE_PLACEMENT_COPY,
     SOURCE_PLACEMENT_MAP,SOURCE_PLACEMENT_FENCE,SOURCE_PLACEMENT_READY};
@@ -482,10 +490,30 @@ static u32 *source_frame_qmd(struct source_instance *model,unsigned index) {retu
 static u32 *source_commands(struct source_instance *model) {return role_va(model->frame_input.physical+(u64)source_stream_frames(model)*SOURCE_FRAME_BYTES);}
 static u64 source_signal_va(struct source_instance *model) {return model->frame_input.va+(u64)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model);}
 static u32 *source_signal(struct source_instance *model) {return role_va(model->frame_input.physical+(u64)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model));}
+/* Kernel completion stamps, 16 bytes per frame, the page after the signal. */
+static u64 source_stamp_va(struct source_instance *model) {return source_signal_va(model)+4096;}
+static u8 *source_stamps(struct source_instance *model) {return (u8 *)source_signal(model)+4096;}
 /* Profile resets invalidate counted preparation; all elapsed fields use the
  * shared counter path and the Step's existing final completion timestamp. */
 static void source_profile_control(struct source_instance *model,u32 op) {
-    if(op<=1)model->compiled.valid=false;
+    if(op<=1 || op==3)model->compiled.valid=false;
+    else for(unsigned r=0;r<ARRAY_SIZE(model->role_ns);r++) if(model->role_launches[r])
+        pr_info("ROLE_NATIVE_KERNEL role=%s launches=%llu ns=%llu\n",
+            r<ARRAY_SIZE(source_roles)?source_roles[r]:"other",model->role_launches[r],model->role_ns[r]);
+    memset(model->role_ns,0,sizeof(model->role_ns));memset(model->role_launches,0,sizeof(model->role_launches));
+}
+/* Charge each kernel the GPU time from the previous completion (the Step's
+ * post for the first) to its own, so launch gaps go to the later kernel.
+ * The native Step's kernels run one after another in frame order. */
+static void source_kernel_times(struct source_instance *model) {
+    const u8 *stamps=source_stamps(model);u64 last=model->gpu_start;
+    for(unsigned f=0;f<model->frames_used && f<ARRAY_SIZE(model->frame_role);f++) {
+        u64 at=*(const volatile u64 *)(stamps+(u64)f*16+8);unsigned role=model->frame_role[f];
+        if(!at || role>=ARRAY_SIZE(model->role_ns))continue;
+        model->role_launches[role]++;
+        if(last && at>last)model->role_ns[role]+=at-last;
+        if(at>last)last=at;
+    }
 }
 static int source_reset_stream(struct source_instance *model) {
     if(model->pending)return -EBUSY;
@@ -564,6 +592,16 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
                 model->local_bound=true;
             }
         } else {rc=source_qmd(program,&l,qmd,bank);if(rc)return rc;}
+        if(model->profile_step && model->kernel_times && frame<ARRAY_SIZE(model->frame_role)) {
+            /* clcec0qmd.h QMDv5 release1: enable, FOUR_WORDS (payload and GPU
+             * time), no membar; address words 24-25, payload word 26. Every
+             * change of profile mode drops the compute cache, so stamped and
+             * plain Steps never share cached descriptors. */
+            u64 at=source_stamp_va(model)+(u64)frame*16;
+            qmd[9]=(qmd[9]&0xffffU)|(1U<<16);
+            qmd[24]=(u32)at;qmd[25]=(u32)(at>>32)&0x1ffffffU;qmd[26]=frame+1;qmd[27]=0;
+            model->frame_role[frame]=op->role;
+        }
         if(chain) {
             /* Completion schedules the adjacent consumer directly. The last
              * QMD still publishes the SYS release before any copy/CPU user.
@@ -663,6 +701,7 @@ static int source_post(struct source_instance *model) {
     u64 begin=model->profile_step?role_now_ns():0;
     if(begin) {
         source_signal(model)[2]=source_signal(model)[3]=0;
+        if(model->kernel_times)memset(source_stamps(model),0,(u64)model->frames_used*16);
         model->posted_ns=begin;
         model->gpu_start=mos_gpu_clock();
     }
@@ -1148,7 +1187,8 @@ static int source_load(struct source_instance *model,const struct source_image *
     size_t staging_bytes;
     rc=source_reserve_addresses(model,&staging_bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_take_channel(model);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    rc=source_alloc(model,&model->frame_input,0,4,(u64)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    rc=source_alloc(model,&model->frame_input,0,4,(u64)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096+
+        ALIGN((u64)source_stream_frames(model)*16,4096));if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_alloc(model,&model->frames,1,4,(u64)source_stream_frames(model)*SOURCE_FRAME_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_alloc(model,&model->staging,0,4,staging_bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
     const struct mos_native_program_source *fault=NULL;
@@ -1633,6 +1673,7 @@ static int source_poll(struct source_instance *model,u32 *out) {
             model->times[MOS_PROFILE_DEVICE_INTERVALS]++;model->times[MOS_PROFILE_DEVICE_NS]+=timestamp-model->gpu_start;
             model->times[model->forward.phase?MOS_PROFILE_DECODE_DEVICE_NS:MOS_PROFILE_PREFILL_DEVICE_NS]+=timestamp-model->gpu_start;
         } else model->times[MOS_PROFILE_INVALID_DEVICE_INTERVALS]++;
+        if(model->kernel_times)source_kernel_times(model);
         model->profile_step=false;
     }
     model->step_queued=false;

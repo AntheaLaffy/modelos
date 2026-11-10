@@ -581,6 +581,17 @@ static void adjacent_compute_dependencies(void) {
     first=source_frame_qmd(model,0);second=source_frame_qmd(model,1);
     assert(!(first[9]&1) && (second[9]&1));
     assert(!((first[9]|second[9])&(1U<<16)));
+    /* Kernel-time profiling, its own control, stamps each kernel's completion
+     * with release1 (four words, no membar) at its frame's slot. */
+    assert(source_reset_stream(model)==0);model->kernel_times=true;
+    assert(source_emit(model,&kernel)==0 && source_emit(model,&kernel)==0);
+    first=source_frame_qmd(model,0);second=source_frame_qmd(model,1);
+    assert(!(first[9]&1) && (second[9]&1));
+    assert((first[9]&(1U<<16)) && (second[9]&(1U<<16)) && !((first[9]|second[9])&(0xfU<<17)));
+    assert(((u64)(first[25]&0x1ffffffU)<<32|first[24])==source_stamp_va(model) && first[26]==1);
+    assert(((u64)(second[25]&0x1ffffffU)<<32|second[24])==source_stamp_va(model)+16 && second[26]==2);
+    assert(model->frame_role[0]==kernel.role && model->frame_role[1]==kernel.role);
+    model->kernel_times=false;
     model->profile_step=false;
     assert(!source_reset_stream(model));
     const u32 roles[]={MOS_NATIVE_QK_ROLE,MOS_NATIVE_ROPE_ROLE,MOS_NATIVE_KV_ROLE};

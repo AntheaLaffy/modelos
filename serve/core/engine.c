@@ -358,7 +358,7 @@ int mos_engine_instance_profile(struct engine_instance *c,u32 op, u64 *out) {
     if(!c)return -ENODEV;
     if(c->image_key==2) {
         if(!c->flash){if(out)mos_profile_reset(out,0);return 0;}
-        int rc=mos_strata_model_profile(c->flash,op,out);
+        int rc=mos_strata_model_profile(c->flash,op==3?1:op,out);
         if(rc || !out || !mos_strata_model_windows)return rc;
         u64 windows[12];rc=mos_strata_model_windows(c->flash,windows);if(rc)return rc;
         out[MOS_PROFILE_ROUTED_EXPERT_ROWS_TOTAL]=windows[0];
@@ -367,11 +367,13 @@ int mos_engine_instance_profile(struct engine_instance *c,u32 op, u64 *out) {
         return 0;
     }
     if(role_has_gpu) {
-        mos_gpu_profile(op,NULL);
+        /* op 3 is op 1 plus native kernel completion times. */
+        mos_gpu_profile(op==3?1:op,NULL);
         source_profile_control(&c->model,op);
-        if(op<=1) {
-            if(op==1)mos_profile_reset(c->model.times,MOS_PROFILE_NATIVE_FIELDS);
-            c->model.profiling=op==1;
+        if(op<=1 || op==3) {
+            if(op)mos_profile_reset(c->model.times,MOS_PROFILE_NATIVE_FIELDS);
+            c->model.profiling=op!=0;
+            c->model.kernel_times=op==3;
             c->model.profile_step=false;
         }
         if(out) {

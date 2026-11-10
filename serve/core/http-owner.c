@@ -127,12 +127,12 @@ static int engine_profiles(u32 op,u64 *out) {
  }
  return rc;
 }
-static int reset_timers(void) {
+static int reset_timers(u32 op) {
     /* The caller drains Requests first. Do not reset counters under a text Op
      * or turn a live device interval into a falsely complete timing sample. */
     if (mos_in_flight() || mos_owner_text_profile(1, NULL))
         return -EBUSY;
-    if (engine_profiles(1, NULL))
+    if (engine_profiles(op, NULL))
         return -EIO;
     max_busy_poll_ns = max_encode_ns = max_busy_encode_ns = max_event_ns = max_busy_event_ns =
         max_net_poll_ns = max_post_ns = max_poll_gap_ns = max_finish_to_post_ns =
@@ -575,8 +575,11 @@ static int parse_header(unsigned index) {
             else return -EINVAL;
             int rc=mos_engine_path(mode);if(rc)return rc;
             response(index,"{}");
-        } else if (!strncmp(head, "POST /modelos_profile/reset ", 28)) {
-            if (reset_timers())
+        } else if (!strncmp(head, "POST /modelos_profile/reset ", 28) ||
+                   !strncmp(head, "POST /modelos_profile/kernels ", 30)) {
+            /* kernels: the same reset, and native Steps also stamp each
+             * kernel's completion until the next reset (a diagnostic). */
+            if (reset_timers(head[22] == 'k' ? 3 : 1))
                 return -EBUSY;
             response(index, "{}");
         } else if (!strncmp(head, "GET /modelos_stats ", 19)) {
