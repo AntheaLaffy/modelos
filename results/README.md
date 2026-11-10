@@ -2267,3 +2267,10 @@ all raw measurements, including earlier failed attempts.
 - 2026-11-10 Instance1 wake_map_ns=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
 - 2026-11-10 Instance1 wake_fence_ns=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
 - 2026-11-10 Instance1 wake_ready_ns=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+
+- 2026-11-10 catalog-name discovery: affected canonical Image build exit0, kernel119; no8B inference claim; `/workspaces/perfaudit/catalog-name-build-r1-end.json`.
+- 2026-11-10 ELF-layout before sample0: 693663733ns across35actualPrograms/113815552loadedBytes; release host load_with only, no fileIO/parse/allocation or guest timing; `/workspaces/perfaudit/loader-layout-before-r1-samples.json`.
+- 2026-11-10 ELF-layout before sample1: 675736968ns across35actualPrograms/113815552loadedBytes; release host load_with only, no fileIO/parse/allocation or guest timing; `/workspaces/perfaudit/loader-layout-before-r1-samples.json`.
+- 2026-11-10 ELF-layout before sample2: 674383550ns across35actualPrograms/113815552loadedBytes; release host load_with only, no fileIO/parse/allocation or guest timing; `/workspaces/perfaudit/loader-layout-before-r1-samples.json`.
+- 2026-11-10 ELF-layout before sample3: 670396406ns across35actualPrograms/113815552loadedBytes; release host load_with only, no fileIO/parse/allocation or guest timing; `/workspaces/perfaudit/loader-layout-before-r1-samples.json`.
+- 2026-11-10 ELF-layout before sample4: 668566763ns across35actualPrograms/113815552loadedBytes; release host load_with only, no fileIO/parse/allocation or guest timing; `/workspaces/perfaudit/loader-layout-before-r1-samples.json`.

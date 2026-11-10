@@ -48,6 +48,36 @@ pub struct Cubin<'a> {
     count: usize,
     names: usize,
 }
+/// A monotone walk retains the preceding placement; a backwards reference
+/// restarts the same layout. Independent walks serve copying and relocations.
+#[derive(Default)]
+struct SectionLayout {
+    index: usize,
+    at: usize,
+}
+impl SectionLayout {
+    fn offset(&mut self, cubin: Cubin<'_>, index: usize) -> Result<usize> {
+        let (start, mut end) = if index < self.index {
+            (0, 0)
+        } else {
+            (self.index, self.at)
+        };
+        for i in start..cubin.count {
+            let section = cubin.section(i)?;
+            if !section.loaded() {
+                continue;
+            }
+            let at = align(end, section.alignment.max(128))?;
+            if i == index {
+                self.index = i;
+                self.at = at;
+                return Ok(at);
+            }
+            end = at.checked_add(section.size).ok_or(Error::Bounds)?;
+        }
+        Err(Error::Unsupported)
+    }
+}
 #[derive(Clone, Copy)]
 pub struct Section<'a> {
     pub index: usize,
@@ -212,19 +242,7 @@ impl<'a> Cubin<'a> {
         align(end, 4096)?.checked_add(4096).ok_or(Error::Bounds)
     }
     pub fn section_offset(self, index: usize) -> Result<usize> {
-        let mut end = 0;
-        for i in 0..self.count {
-            let s = self.section(i)?;
-            if !s.loaded() {
-                continue;
-            }
-            let at = align(end, s.alignment.max(128))?;
-            if i == index {
-                return Ok(at);
-            }
-            end = at.checked_add(s.size).ok_or(Error::Bounds)?;
-        }
-        Err(Error::Unsupported)
+        SectionLayout::default().offset(self, index)
     }
     fn symbol(self, table: Section<'a>, index: usize) -> Result<(&'a str, usize, u64)> {
         if table.kind != 2 || table.entry_size != 24 {
@@ -428,14 +446,17 @@ impl<'a> Cubin<'a> {
             return Err(Error::Bounds);
         }
         out[..n].fill(0);
+        let mut layout = SectionLayout::default();
         for i in 0..self.count {
             let s = self.section(i)?;
             if !s.loaded() || s.kind == 8 {
                 continue;
             }
-            let at = self.section_offset(i)?;
+            let at = layout.offset(self, i)?;
             out[at..at + s.size].copy_from_slice(s.data()?);
         }
+        let mut targets = SectionLayout::default();
+        let mut symbols = SectionLayout::default();
         for i in 0..self.count {
             let r = self.section(i)?;
             if ![4, 9].contains(&r.kind) || r.size == 0 {
@@ -450,6 +471,7 @@ impl<'a> Cubin<'a> {
                 return Err(Error::Invalid);
             }
             let table = self.section(r.link)?;
+            let target_at = targets.offset(self, target.index)?;
             for rel in r.data()?.chunks_exact(width) {
                 let offset = usizeat(rel, 0)?;
                 let info = u64at(rel, 8)?;
@@ -465,7 +487,7 @@ impl<'a> Cubin<'a> {
                         return Err(Error::Unsupported);
                     }
                     gpu_base
-                        .checked_add(self.section_offset(section)? as u64)
+                        .checked_add(symbols.offset(self, section)? as u64)
                         .and_then(|a| a.checked_add(value))
                         .ok_or(Error::Bounds)?
                 };
@@ -477,7 +499,7 @@ impl<'a> Cubin<'a> {
                 if offset.checked_add(delta + size).ok_or(Error::Bounds)? > target.size {
                     return Err(Error::Bounds);
                 }
-                let at = self.section_offset(target.index)? + offset + delta;
+                let at = target_at + offset + delta;
                 let addend = if r.kind == 4 {
                     u64at(rel, 16)?
                 } else if size == 8 {
