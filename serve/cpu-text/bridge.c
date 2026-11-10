@@ -65,6 +65,28 @@ static int init_context(struct text_context *c, const void *json, size_t bytes,
     c->wire = w2c_mos__text_mos_text_alloc(wasm(c), WIRE_BYTES);
     return 0;
 }
+/* The tokenizer is parsed once. The second context is instantiated (its own
+ * memory and funcref table), then given a copy of the first context's
+ * initialized linear memory and stack pointer: the same tokenizer state and
+ * buffers, independent from then on. */
+static int copy_context(struct text_context *c, struct text_context *from) {
+    c->environment.module = wasm(c);
+    wasm2c_mos__text_instantiate(wasm(c), &c->environment);
+    c->initialized = true;
+    wasm_rt_memory_t *target = &wasm(c)->w2c_memory, *source = &wasm(from)->w2c_memory;
+    /* Each runtime reports a failed grow differently; the size says it all. */
+    if (target->pages < source->pages)
+        wasm_rt_grow_memory(target, source->pages - target->pages);
+    if (target->size != source->size)
+        return -1;
+    memcpy(target->data, source->data, source->size);
+    wasm(c)->w2c_0x5F_stack_pointer = wasm(from)->w2c_0x5F_stack_pointer;
+    c->input = from->input;
+    c->encoded = from->encoded;
+    c->decoded = from->decoded;
+    c->wire = from->wire;
+    return 0;
+}
 MODEL_API int mos_text_model_init(struct mos_text_model *model, size_t storage_bytes, const struct mos_text_model_memory *memory, const void *json, size_t bytes, size_t slots) {
     if (!model || storage_bytes < sizeof(*model) || (uintptr_t)model % 64 || model->started || !__atomic_load_n(&entropy, __ATOMIC_ACQUIRE) || bytes > UINT32_MAX ||
         !slots || slots > UINT32_MAX)
@@ -84,7 +106,7 @@ MODEL_API int mos_text_model_init(struct mos_text_model *model, size_t storage_b
     /* Initialization is serialized; serving never initializes an instance. */
     int result = init_context(&model->contexts[OWNER], json, bytes, slots);
     if (!result)
-        result = init_context(&model->contexts[ENCODER], json, bytes, 1);
+        result = copy_context(&model->contexts[ENCODER], &model->contexts[OWNER]);
     model->ready = result == 0;
     return result;
 }
