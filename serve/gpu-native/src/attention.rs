@@ -3,6 +3,9 @@
 //! heads, head128, MAX_KV_SPLITS=8, no sink/score modifier/forced splits.
 //! Both stages index the batch from CTAID.X, not a captured batch constant.
 use crate::{Error, Result};
+/// Partition capacity the decode and metadata kernels were compiled with
+/// (MAX_KV_SPLITS); an Image's split policy may ask for at most this many.
+pub const MAX_KV_SPLITS: u32 = 8;
 pub(crate) fn scale(dim:u32)->f32 {
     let x=dim as f64;let mut root=x;
     for _ in 0..32 {root=(root+x/root)*0.5;}
@@ -57,7 +60,7 @@ impl DecodeAttention {
     /// row has positive sequence length and 1<=splits[row]<=8, as generated
     /// by the same engine metadata kernel. Stage2 follows stage1's GPU fence.
     pub fn build(&self, stage: u32) -> Result<AttentionLaunch> {
-        self.build_with_maximum(stage, 8)
+        self.build_with_maximum(stage, MAX_KV_SPLITS)
     }
     /// The owner guarantees splits[row]<=maximum from the same metadata
     /// policy. Eight is the compiled storage capacity, not a requirement to
@@ -67,7 +70,7 @@ impl DecodeAttention {
         let kv=self.kv_heads.checked_mul(self.head_dim).ok_or(Error::Bounds)?;
         let packed=q.checked_add(kv.checked_mul(2).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?;
         if self.head_dim==0 || self.kv_heads==0 || self.query_heads%self.kv_heads!=0 {return Err(Error::Invalid);}
-        if maximum == 0 || maximum > 8 { return Err(Error::Invalid); }
+        if maximum == 0 || maximum > MAX_KV_SPLITS { return Err(Error::Invalid); }
         if stage != 1 && stage != 2 {
             return Err(Error::Unsupported);
         }
@@ -151,8 +154,8 @@ impl DecodeAttention {
                 kv,
                 kv,
                 kv,
-                self.query_heads * 8 * self.head_dim,
-                8 * self.head_dim,
+                self.query_heads * MAX_KV_SPLITS * self.head_dim,
+                MAX_KV_SPLITS * self.head_dim,
                 self.head_dim,
             ]
             .into_iter()
@@ -188,7 +191,7 @@ impl DecodeAttention {
                 l.wide(at, p);
             }
             l.word(24, 1.0f32.to_bits()); // v_scale
-            for (i, v) in [self.query_heads * 8 * self.head_dim, 8 * self.head_dim, self.head_dim, q, self.head_dim]
+            for (i, v) in [self.query_heads * MAX_KV_SPLITS * self.head_dim, MAX_KV_SPLITS * self.head_dim, self.head_dim, q, self.head_dim]
                 .into_iter()
                 .enumerate()
             {
@@ -228,12 +231,12 @@ pub const METADATA_RANGES: [[u32; 2]; 10] = [
 ];
 impl Metadata {
     pub fn parameters(&self) -> Result<[u8; 64]> {
-        self.parameters_with_maximum(8)
+        self.parameters_with_maximum(MAX_KV_SPLITS)
     }
     /// The maximum is model numerical configuration, bounded by this
     /// admitted kernel's eight-partition capacity. It is not a captured shape.
     pub fn parameters_with_maximum(&self, maximum: u32) -> Result<[u8; 64]> {
-        if maximum == 0 || maximum > 8 {
+        if maximum == 0 || maximum > MAX_KV_SPLITS {
             return Err(Error::Invalid);
         }
         if self.rows == 0

@@ -22,9 +22,11 @@ def from_command(command):
         if index + 1 == len(argv):
             raise ValueError("Incomplete original attention configuration")
         values.append(argv[index + 1])
-    if values != ["triton", "2"]:
-        raise ValueError("Different frozen control attention configuration")
-    return dict(backend="triton", max_kv_splits=2, original_command=command)
+    # The split count is the Image's numerical policy, read from its original
+    # worker; the decode kernel's compiled capacity bounds it at composition.
+    if values[0] != "triton" or not values[1].isdigit() or int(values[1]) < 1:
+        raise ValueError("Unsupported original attention configuration")
+    return dict(backend="triton", max_kv_splits=int(values[1]), original_command=command)
 
 
 def validate(numerical):
@@ -38,8 +40,8 @@ def validate(numerical):
 
 def oracle_arguments(numerical):
     """Only the pinned numerical settings; never a baseline command change."""
-    validate(numerical)
-    return ["--attention-backend", "triton", "--triton-attention-num-kv-splits", "2"]
+    splits = validate(numerical)["max_kv_splits"]
+    return ["--attention-backend", "triton", "--triton-attention-num-kv-splits", str(splits)]
 
 
 def read(path):

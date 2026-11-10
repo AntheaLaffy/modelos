@@ -3,7 +3,7 @@
 //! placement and causal metadata, never captured launches or an Image DAG.
 //! The owner stages the emitted Ops and publishes only after build succeeds.
 use crate::{
-    attention::{DecodeAttention, Metadata},
+    attention::{DecodeAttention, Metadata, MAX_KV_SPLITS},
     extend::ExtendAttention,
     gemm::{WmmaGemm, WmmaVariant},
     gemv::Gemv,
@@ -652,7 +652,7 @@ impl Forward<'_> {
             || f.phase > 1
             || f.phase == 1 && (f.rows != f.outputs || f.decode_rows != 0)
             || f.phase == 0 && (decode_rows >= f.outputs || decode_rows >= f.rows)
-            || f.attention_maximum != 2
+            || f.attention_maximum == 0 || f.attention_maximum > MAX_KV_SPLITS
             || f.rows == 0
             || f.rows > f.max_sequences
             || f.outputs == 0

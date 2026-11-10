@@ -256,7 +256,13 @@ fn changed_placement_is_used_and_failed_round_stops_emission() {
 
 #[test]
 fn numerical_configuration_is_checked_before_any_round_is_staged() {
-    for maximum in [0, 1, 8] {
+    // An Image's split policy may be any count the compiled kernels hold.
+    for maximum in [1, 2, 8] {
+        let mut f = forward(1, 1, 1);
+        f.attention_maximum = maximum;
+        assert!(f.build(&[0], |_| Ok(())).is_ok());
+    }
+    for maximum in [0, 9] {
         let mut f = forward(1, 1, 1);
         f.attention_maximum = maximum;
         let mut emitted = false;
