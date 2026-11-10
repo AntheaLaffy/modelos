@@ -268,9 +268,11 @@ def together(job,cfg,activation):
     mode=cfg['lifecycle'];host=urlsplit(activation['base']).hostname
     route={m['model_id']:m for m in mode['models']}
     rows=[json.loads(line) for line in Path(mode['corpus']).read_text().splitlines() if line.strip()]
-    sampling={'temperature':0,'seed':42,'presence_penalty':0,'frequency_penalty':0,'repetition_penalty':1,
-              'stream_options':{'include_usage':True}}
-    chat={'reasoning_effort':'none','chat_template_kwargs':{'enable_thinking':False}}
+    sampling={'temperature':0,'seed':42,'presence_penalty':0,'frequency_penalty':0,'repetition_penalty':1}
+    # The upstream completions reader indexes choices[0] of every chunk, so the
+    # usage-only final chunk is requested from chat engines only.
+    chat={'reasoning_effort':'none','chat_template_kwargs':{'enable_thinking':False},
+          'stream_options':{'include_usage':True}}
     async def one(row,begin):
         m=route[row['model_id']];base=f"http://{host}:{m['port']}"
         delay=begin+row['arrival_ns']/1e9-time.monotonic()
