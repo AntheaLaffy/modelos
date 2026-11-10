@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 from serve.image.prefill_modules import prepare as prefill_modules
 from serve.image.prefill_weights import prepare as prefill_weights
+from serve.image.prefill_state import prepare as prefill_state
 
 
 def prepare(config, header):
@@ -84,6 +85,8 @@ def prepare(config, header):
         weight_lines, prefill_report['weights'] = prefill_weights(
             m['source_pack'], Path(m['source_catalog']).with_name('catalog.json'), m)
         prefill_lines += weight_lines
+        state_lines, prefill_report['state'] = prefill_state(config['prefill_state'])
+        prefill_lines += state_lines
     prefill_bytes = prefill_source.stat().st_size if prefill_source is not None else 0
     payload, control_lines, control_report = controls(config.get('control_directory'), m, raw, header, aliases, text_bytes+prefill_bytes)
     text_offset = payload.stat().st_size

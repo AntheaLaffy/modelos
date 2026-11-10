@@ -1,0 +1,116 @@
+"""Name the session state Strata's prompt path writes, from the captured decode window.
+
+The prompt path must leave each layer's state where the decode Programs read
+it: the GDN recurrent state and convolution history, every QSA layer's INT8
+K/V pools and page table, and the PLE history. The window Program's own
+launches name these buffers: each launch's kernel is found by its code in the
+executable's modules, and its parameters are read from its constant bank in
+the captured driver controls. Writes a small JSON input for the Image.
+"""
+import argparse
+import json
+import struct
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from serve.image.prefill_modules import modules, sections
+
+
+def kernels(executable):
+    """Code head -> (name, code, parameter layout) of every kernel in the executable's modules."""
+    out = {}
+    for blob in modules(executable):
+        rows = sections(blob)
+        info = {n[9:]: blob[r[4]:r[4] + r[5]] for n, r in rows if n.startswith('.nv.info.')}
+        for n, r in rows:
+            if not n.startswith('.text.'):
+                continue
+            name, code, params, at = n[6:], blob[r[4]:r[4] + r[5]], [], 0
+            data = info.get(name, b'')
+            while at + 1 < len(data):
+                fmt, attr = data[at], data[at + 1]
+                if fmt == 4:
+                    size, = struct.unpack_from('<H', data, at + 2)
+                    if attr == 0x17:
+                        _, ordinal, offset, flags = struct.unpack_from('<IHHI', data, at + 4)
+                        params.append((ordinal, offset, (flags >> 18) & 0x3fff))
+                    at += 4 + size
+                else:
+                    at += {3: 4, 2: 3}.get(fmt, 2)
+            out.setdefault(code[:256], []).append((name, code, sorted(params)))
+    return out
+
+
+def regions(directory, payload_key='payload'):
+    m = json.loads((directory / 'image.json').read_text())
+    blob = (directory / m[payload_key]).read_bytes()
+    return m, blob
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--executable', type=Path, required=True)
+    p.add_argument('--qmds', type=Path, required=True, help='captured Program publications (image.json, programs.bin)')
+    p.add_argument('--banks', type=Path, required=True, help='the family\'s program banks')
+    p.add_argument('--controls', type=Path, required=True, help='the family\'s driver controls')
+    p.add_argument('--program', default='window-8')
+    p.add_argument('--output', type=Path, required=True)
+    a = p.parse_args()
+    found = kernels(a.executable)
+    banks, code = regions(a.banks)
+    chunks = [(al['va'], o['bytes'], o['source_offset']) for o in banks['objects'] for al in o['aliases']]
+    controls, params = regions(a.controls)
+    first = {}
+    for t in controls['templates']:
+        for v in t['versions']:
+            first.setdefault(v['allocation'], v['source_offset'])
+    windows = [(al['va'], o['bytes'], first[o['allocation']]) for o in controls['objects'] for al in o['aliases']]
+
+    def read(table, blob, va, n):
+        for base, size, off in table:
+            if base <= va and va + n <= base + size:
+                return blob[off + va - base:off + va - base + n]
+        return None
+
+    programs = json.loads((a.qmds / 'image.json').read_text())
+    qmds = (a.qmds / 'programs.bin').read_bytes()
+    program = [x for x in programs['programs'] if x['name'].rsplit('-', 1)[0] == a.program]
+    if len(program) != 1:
+        raise SystemExit(f'{a.program}: {len(program)} captured Programs')
+    launches = []
+    for i in range(program[0]['qmds']):
+        q = int.from_bytes(qmds[program[0]['qmd_offset'] + i * 392 + 8:program[0]['qmd_offset'] + i * 392 + 392], 'little')
+        bits = lambda hi, lo: (q >> lo) & ((1 << (hi - lo + 1)) - 1)
+        va = bits(1055, 1024) << 4 | bits(1076, 1056) << 36
+        bank = bits(1375, 1344) << 6 | bits(1394, 1376) << 38
+        head = read(chunks, code, va, 256)
+        # Code past the head may differ where the loader relocated it; the
+        # head names one kernel or the launch stays unnamed.
+        names = {k[0]: k for k in found.get(head, [])}
+        names = list(names.values())
+        if len(names) != 1:
+            continue
+        name, _, layout = names[0]
+        values = [int.from_bytes(read(windows, params, bank + 0x380 + off, size) or b'', 'little') for _, off, size in layout]
+        launches.append((name, values))
+
+    def named(ident):
+        return [v for n, v in launches if f'{len(ident)}{ident}' in n]
+    step, conv, append, history = (named(k) for k in ('gdn_step_commit_layers_kernel', 'gdn_conv_commit_layers_kernel',
+                                                    'kv_append_q8_kernel', 'history_advance_kernel'))
+    if len(step) != 1 or len(conv) != 1 or not append or not history:
+        raise SystemExit('The window Program does not name every prompt-path state buffer')
+    state = dict(
+        gdn_state=step[0][0], gdn_layer_floats=step[0][1], gdn_conv=conv[0][0],
+        qsa=[dict(k=v[0], v=v[1], k_scale=v[2], v_scale=v[3], page_table=v[4]) for v in append],
+        ple_history=history[0][0],
+        source=dict(executable=str(a.executable), qmds=str(a.qmds), banks=str(a.banks), controls=str(a.controls),
+                    program=a.program),
+        boundary='Buffer addresses read from the captured decode window launches; no values of the buffers')
+    a.output.write_text(json.dumps(state, indent=1) + '\n')
+    print(json.dumps({k: v for k, v in state.items() if k not in ('qsa', 'source')}), len(state['qsa']), 'QSA layers')
+
+
+if __name__ == '__main__':
+    main()
