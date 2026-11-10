@@ -789,3 +789,12 @@ This removes the packed-QKV offsets and query/KV strides from the forward
 composer. Existing 0.6B fixtures retain their explicit fixture geometry.
 The affected portable ABI tests and compilation follow this push; actual
 8B helper/attention compiler images and two full HTTP requests remain pending.
+
+The affected portable GPU-native tests now pass in
+`/workspaces/uefi/8b-geometry-host-r2.log`, including source-record argument
+comparisons, C/Rust layout checks and full forward composition.
+The next offline compiler builds model-shaped norm/QKV Programs and wraps the
+installed upstream SGLang attention math in the provider's existing argument
+order. Library linears remain shared. Compiler output stays outside source;
+compilation and actual8B HTTP execution follow the push, without a GPU context
+during preparation.

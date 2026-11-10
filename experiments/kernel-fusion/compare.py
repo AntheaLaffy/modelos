@@ -16,7 +16,7 @@ class Helper(c.Structure):
                 ("epsilon_bits",c.c_uint32),("reserved",c.c_uint32)] + [(n,c.c_uint32) for n in ("hidden_size","intermediate_size","query_heads","kv_heads","head_dim")]
 
 
-def compile_kernel(output, fmad, fast_math=False, stage="full", rope_fma="compiler"):
+def compile_kernel(output, fmad, fast_math=False, stage="full", rope_fma="compiler", configuration=None):
     import torch
     base = Path(torch.__file__).resolve().parent.parent / "nvidia/cu13"
     rtc = c.CDLL(str(base / "lib/libnvrtc.so.13"))
@@ -36,6 +36,9 @@ def compile_kernel(output, fmad, fast_math=False, stage="full", rope_fma="compil
             "second": b"float rotated=lane<8?__fmaf_rn(-other,sine,__fmul_rn(normalized[i],cosine)):\n                            __fmaf_rn(normalized[i],cosine,__fmul_rn(other,sine));",
         }
         source = source.replace(original,expressions[rope_fma])
+    if configuration is None:
+        raise ValueError("Kernel compilation requires the model configuration")
+    defines=dict(MODEL_HIDDEN=configuration["hidden_size"],MODEL_QUERY_HEADS=configuration["num_attention_heads"],MODEL_KV_HEADS=configuration["num_key_value_heads"],MODEL_HEAD_DIM=configuration["head_dim"],MODEL_POSITIONS=configuration["max_position_embeddings"])
     program = c.c_void_p()
     rtc.nvrtcCreateProgram.argtypes = [c.POINTER(c.c_void_p),c.c_char_p,c.c_char_p,c.c_int,c.c_void_p,c.c_void_p]
     rc = rtc.nvrtcCreateProgram(c.byref(program),source,b"qkv_fusion.cu",0,None,None)
@@ -44,6 +47,7 @@ def compile_kernel(output, fmad, fast_math=False, stage="full", rope_fma="compil
         options = [b"--std=c++17",b"--gpu-architecture=sm_120",
                    ("--fmad="+str(fmad).lower()).encode(),
                    ("--include-path="+str(base / "include")).encode()]
+        options += [("-D"+key+"="+str(value)).encode() for key,value in defines.items()]
         if fast_math: options.append(b"--use_fast_math")
         argv = (c.c_char_p*len(options))(*options)
         rtc.nvrtcCompileProgram.argtypes = [c.c_void_p,c.c_int,c.POINTER(c.c_char_p)]
@@ -76,7 +80,8 @@ def run(directory, library, api, functions, output):
     modules, keep = [], []
     compiled = []
     for fmad,fast_math,stage,rope_fma in ((True,False,"full","compiler"),):
-        path = compile_kernel(root,fmad,fast_math,stage,rope_fma)
+        model=json.loads((Path(directory)/"model.json").read_text())
+        path = compile_kernel(root,fmad,fast_math,stage,rope_fma,model["configuration"])
         binary = c.create_string_buffer(path.read_bytes())
         module, function = c.c_void_p(), c.c_void_p()
         api("cuModuleLoadData",[c.POINTER(c.c_void_p),c.c_void_p],c.byref(module),binary)
