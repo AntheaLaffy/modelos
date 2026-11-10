@@ -82,8 +82,7 @@ pub unsafe extern "C" fn mos_role_gpu_init(root: u64, tier: u32, va: u64, bytes:
             address: root,
         },
         Range { address: va, bytes },
-        // The GPU root stays inherited; CPU-updated descendants use coherent RAM.
-        Tier::Ram,
+        Tier::Vram,
     ) {
         Ok(t) => t,
         Err(e) => return code(e),
@@ -137,7 +136,7 @@ pub unsafe extern "C" fn mos_role_gpu_image_domain(
     for range in excluded {
         if let Err(e)=addresses.exclude(range) { return code(e); }
     }
-    let tables=match PageTables::new_in(o.root,Range { address:va, bytes },Tier::Ram) {
+    let tables=match PageTables::new_in(o.root,Range { address:va, bytes },Tier::Vram) {
         Ok(t)=>t, Err(e)=>return code(e)
     };
     // A successful private-root scope does not make inherited mappings free.

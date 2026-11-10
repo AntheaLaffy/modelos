@@ -180,13 +180,14 @@ fn aperture(tier: Tier) -> Result<u64, Error> {
         Tier::Disk => Err(Error::Invalid),
     }
 }
-// A directory walk is reused for every consecutive entry in this 2MiB
-// leaf. Both hardware granules stay private to this driver.
+// One walk covers the remainder of a hardware table page: 512 small leaves
+// or 256 PD0 large leaves, each followed by its unused small-directory half.
 fn leaf_count(va: u64, bytes: u64, granule: u64) -> usize {
-    if granule == LARGE {
-        return 1;
-    }
-    core::cmp::min((bytes / PAGE) as usize, 512 - ((va / PAGE) & 511) as usize)
+    let capacity = 512 / leaf_stride(granule);
+    core::cmp::min((bytes / granule) as usize, capacity - ((va / granule) as usize & (capacity - 1)))
+}
+fn leaf_stride(granule: u64) -> usize {
+    if granule == LARGE { 2 } else { 1 }
 }
 fn at(tier: Tier, address: u64) -> Location {
     Location { tier, address }
@@ -418,13 +419,32 @@ impl<const TABLES: usize> PageTables<TABLES> {
         va: u64,
         bytes: u64,
     ) -> bool {
-        for offset in (0..bytes).step_by(LARGE as usize) {
-            if matches!(self.slot(memory, hw, va + offset, false, LARGE), Err(Error::Busy)) {
-                return false;
-            }
-        }
-        true
+        self.large_slots_available(memory, hw, va, bytes).unwrap_or(false)
     }
+    fn large_slots_available<const O: usize, const R: usize, H: Hardware>(
+        &mut self, memory: &mut ObjectMemory<O, R>, hw: &mut H, va: u64, bytes: u64,
+    ) -> Result<bool, Error> {
+        let mut offset = 0;
+        let mut entries = [0; 512];
+        while offset < bytes {
+            let count = leaf_count(va + offset, bytes - offset, LARGE);
+            match self.slot(memory, hw, va + offset, false, LARGE) {
+                Err(Error::Busy) => return Ok(false),
+                Err(error) => return Err(error),
+                Ok(Some(slot)) => {
+                    hw.read_entries(slot, &mut entries[..count * 2])?;
+                    for entry in entries[..count * 2].chunks_exact(2) {
+                        if entry[1] != 0 { return Ok(false); }
+                        if entry[0] != 0 && entry[0] & 1 == 0 { return Err(Error::Invalid); }
+                    }
+                }
+                Ok(None) => {}
+            }
+            offset += count as u64 * LARGE;
+        }
+        Ok(true)
+    }
+
     /// Metadata admission failures roll back before any hardware publication.
     /// MMU backpressure returns a retained operation which retries on finish.
     /// Partial hardware failures retain leases and quarantine the table until
@@ -452,16 +472,8 @@ impl<const TABLES: usize> PageTables<TABLES> {
         }
         let mut granule = PAGE;
         if (va | object.location.address | object.bytes) & (LARGE - 1) == 0 {
-            granule = LARGE;
-            for offset in (0..object.bytes).step_by(LARGE as usize) {
-                match self.slot(memory, hw, va + offset, false, LARGE) {
-                    Ok(_) => {}
-                    Err(Error::Busy) => {
-                        granule = PAGE;
-                        break;
-                    }
-                    Err(error) => return Err(error),
-                }
+            if self.large_slots_available(memory, hw, va, object.bytes)? {
+                granule = LARGE;
             }
         }
         let lease = memory.pin(id)?;
@@ -525,8 +537,8 @@ impl<const TABLES: usize> PageTables<TABLES> {
                     .slot(memory, &mut prepared, va + off, true, granule)?
                     .ok_or(Error::Invalid)?;
                 let count = leaf_count(va + off, bytes - off, granule);
-                prepared.read_entries(slot, &mut entries[..count])?;
-                if entries[..count].iter().any(|v| *v != 0) {
+                prepared.read_entries(slot, &mut entries[..count * leaf_stride(granule)])?;
+                if entries[..count * leaf_stride(granule)].iter().any(|v| *v != 0) {
                     return Err(Error::Busy);
                 }
                 off += count as u64 * granule;
@@ -554,13 +566,14 @@ impl<const TABLES: usize> PageTables<TABLES> {
                     .slot(memory, hw, va + off, false, granule)?
                     .ok_or(Error::Invalid)?;
                 let count = leaf_count(va + off, bytes - off, granule);
-                for (i, entry) in entries[..count].iter_mut().enumerate() {
-                    *entry = pte(at(
+                let stride = leaf_stride(granule);
+                for i in 0..count {
+                    entries[i * stride] = pte(at(
                         location.tier,
                         location.address + off + i as u64 * granule,
                     ));
                 }
-                hw.write_entries(slot, &entries[..count])?;
+                hw.write_entries(slot, &entries[..count * stride])?;
                 off += count as u64 * granule;
             }
             hw.flush()?;
@@ -596,7 +609,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
                     .slot(memory, hw, mapping.va + off, false, mapping.granule)?
                     .ok_or(Error::Invalid)?;
                 let count = leaf_count(mapping.va + off, mapping.bytes - off, mapping.granule);
-                hw.write_entries(slot, &zeros[..count])?;
+                hw.write_entries(slot, &zeros[..count * leaf_stride(mapping.granule)])?;
                 off += count as u64 * mapping.granule;
             }
             hw.flush()?;
@@ -860,7 +873,7 @@ mod tests {
         let mapping = pending.finish(&mut pt, &mut hw).ok().unwrap();
         assert_eq!(mapping.granule, 2 << 20);
         assert!(pt.tables.iter().flatten().count() < 32);
-        for offset in [0, 512 << 20, (12 << 30) - (2 << 20)] {
+        for offset in (0..12u64 << 30).step_by(2 << 20) {
             assert_eq!(
                 large_word(&hw, 0x80000, va + offset),
                 ((original.location.address + offset) | 1, 0)
@@ -907,7 +920,7 @@ mod tests {
         let mapping = pending.finish(&mut m, &mut pt, &mut hw).ok().unwrap();
         assert_eq!(m.get(id).unwrap().location, destination);
         assert_eq!(mapping.granule, 2 << 20);
-        for offset in [0, 512 << 20, (12 << 30) - (2 << 20)] {
+        for offset in (0..12u64 << 30).step_by(2 << 20) {
             assert_eq!(
                 large_word(&hw, 0x80000, va + offset),
                 ((destination.address + offset) | 13, 0)
