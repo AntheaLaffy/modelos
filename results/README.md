@@ -2283,3 +2283,74 @@ all raw measurements, including earlier failed attempts.
 - 2026-11-10 ELF-layout validation:5ELF+6FFItests pass, existing test loads15capturedmodules;35actualProgram outputs113815552bytes exactly equal before/after by direct comparison, no digest.
 
 - 2026-11-10 ELF cursor integration: canonical Image kernel120 build exit0; `/workspaces/perfaudit/loader-layout-build-r1-end.json`; host-only pair stays separate from cold-start timing.
+
+- 2026-11-10 prompt-inclusive route exposure: focused-counter/build/GPU all0,10/10complete,Qwen5exact,Flash5references unavailable,mismatchnull; raw `/workspaces/modelos/jobs/perfaudit-route-profile-20261110-r1`; no policy/performance gain claim.
+- 2026-11-10 route-profile coexist-qwen-0: TTFTP=39.080886ms,HTTP200,tokens=1,complete=True; all initial/queued samples retained.
+- 2026-11-10 route-profile coexist-flash-0: TTFTP=4580.675075ms,HTTP200,tokens=1,complete=True; all initial/queued samples retained.
+- 2026-11-10 route-profile coexist-qwen-1: TTFTP=201.071587ms,HTTP200,tokens=1,complete=True; all initial/queued samples retained.
+- 2026-11-10 route-profile coexist-flash-1: TTFTP=2240.590293ms,HTTP200,tokens=1,complete=True; all initial/queued samples retained.
+- 2026-11-10 route-profile coexist-qwen-2: TTFTP=113.863239ms,HTTP200,tokens=1,complete=True; all initial/queued samples retained.
+- 2026-11-10 route-profile coexist-flash-2: TTFTP=1351.037431ms,HTTP200,tokens=1,complete=True; all initial/queued samples retained.
+- 2026-11-10 route-profile coexist-qwen-3: TTFTP=2.449555ms,HTTP200,tokens=1,complete=True; all initial/queued samples retained.
+- 2026-11-10 route-profile coexist-flash-3: TTFTP=1253.081774ms,HTTP200,tokens=1,complete=True; all initial/queued samples retained.
+- 2026-11-10 route-profile coexist-qwen-4: TTFTP=2.413615ms,HTTP200,tokens=1,complete=True; all initial/queued samples retained.
+- 2026-11-10 route-profile coexist-flash-4: TTFTP=1124.86432ms,HTTP200,tokens=1,complete=True; all initial/queued samples retained.
+- 2026-11-10 Instance2 route delta routed_rows=309600; actual target Expert Program rows including prompt chunks; no unique-Expert/disk/footprint claim.
+- 2026-11-10 Instance2 route delta cpu_rows=92168; actual target Expert Program rows including prompt chunks; no unique-Expert/disk/footprint claim.
+- 2026-11-10 Instance2 route delta resident_gpu_rows=217432; actual target Expert Program rows including prompt chunks; no unique-Expert/disk/footprint claim.
+- 2026-11-10 Instance2 route delta resident_gpu_fraction=0.7022997416020672; actual target Expert Program rows including prompt chunks; no unique-Expert/disk/footprint claim.
+- 2026-11-10 Instance2 route delta cpu_fraction=0.2977002583979328; actual target Expert Program rows including prompt chunks; no unique-Expert/disk/footprint claim.
+- 2026-11-10 Instance2 steps=85; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance2 step_elapsed_ns=9245326670; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance2 metadata_ns=3249940; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance2 compose_ns=25021268; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance2 poll_ns=931072177; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance2 move_bytes=6084300800; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance2 prefill_steps=85; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance2 decode_steps=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance2 router_wait_ns=3859437686; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance2 expert_input_ns=2276617461; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance2 expert_cpu_ns=1690991417; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance2 ple_ns=67398644; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance2 commit_ns=118271781; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance2 policy_ns=271175062; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance2 prefill_step_ns=9245326670; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance2 decode_step_ns=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance2 routed_expert_rows_total=309600; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance2 cpu_expert_rows_total=92168; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 route delta routed_rows=None; actual target Expert Program rows including prompt chunks; no unique-Expert/disk/footprint claim.
+- 2026-11-10 Instance1 route delta cpu_rows=None; actual target Expert Program rows including prompt chunks; no unique-Expert/disk/footprint claim.
+- 2026-11-10 Instance1 route delta resident_gpu_rows=None; actual target Expert Program rows including prompt chunks; no unique-Expert/disk/footprint claim.
+- 2026-11-10 Instance1 route delta resident_gpu_fraction=None; actual target Expert Program rows including prompt chunks; no unique-Expert/disk/footprint claim.
+- 2026-11-10 Instance1 route delta cpu_fraction=None; actual target Expert Program rows including prompt chunks; no unique-Expert/disk/footprint claim.
+- 2026-11-10 Instance1 steps=5; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 step_elapsed_ns=42681840; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 submit_ns=135627; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 device_intervals=5; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 device_ns=42660224; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 invalid_device_intervals=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 prefill_device_ns=42660224; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 decode_device_ns=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 input_copy_ns=3951; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 output_copy_ns=58; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 index_copy_bytes=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 reused_input_bytes=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 copy_ranges=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 prefill_steps=5; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 decode_steps=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 parks=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 wakes=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 park_ns=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 wake_ns=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 park_bytes=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 wake_bytes=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 park_submit_ns=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 park_copy_ns=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 park_map_ns=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 park_fence_ns=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 park_ready_ns=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 wake_submit_ns=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 wake_copy_ns=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 wake_map_ns=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 wake_fence_ns=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+- 2026-11-10 Instance1 wake_ready_ns=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
