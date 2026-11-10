@@ -55,6 +55,15 @@ extern int mos_gpu_kv(u32,u64 *,u64 *);
 #define SOURCE_KV_BLOCK_TOKENS 16U
 #define SOURCE_KV_BLOCKS ((SOURCE_STORAGE_SLOTS-1)/SOURCE_KV_BLOCK_TOKENS)
 struct source_kv_block {u32 refs,next;};
+/* Native KV is backed elastically (quote 186, one VRAM budget): its VA spans
+ * every slot, and physical VRAM is mapped per chunk of slots, one piece per
+ * layer and K/V half, as admitted Requests need blocks; it is unmapped again
+ * when the model idles or parks. Other models keep what Qwen does not use. */
+#define SOURCE_KV_CHUNK_BYTES (2ULL<<20)
+#define SOURCE_KV_CHUNK_TOKENS ((u32)(SOURCE_KV_CHUNK_BYTES/MOS_NATIVE_KV_CELL_BYTES))
+#define SOURCE_KV_CHUNKS ((SOURCE_STORAGE_SLOTS+SOURCE_KV_CHUNK_TOKENS-1)/SOURCE_KV_CHUNK_TOKENS+1)
+#define SOURCE_KV_IDLE_CHUNKS 1U
+struct source_kv_piece {struct mos_object_id id;u64 map;};
 /* A Step's causal index lists cover Requests, not every prefill row.
  * A prefill row contributes a new query; its prior prefix appears once per
  * Request. Decode contributes one list per Request as well. */
@@ -205,6 +214,7 @@ struct source_instance {
     struct mos_work work[SOURCE_REQUESTS];u32 ends[SOURCE_REQUESTS];
     struct source_kv_block kv_blocks[SOURCE_KV_BLOCKS+1];
     u32 free_block,free_blocks;
+    struct source_object kv_table;u32 kv_chunks,kv_chunk_used[SOURCE_KV_CHUNKS];
     u32 prefix_owner,prefix_tokens;
     /* Optional decode-only v6 counters (warm preparation retained). CPU emit is nested in compose;
      * device time includes kernel, semaphore and memory stalls, not pure math.
@@ -1105,6 +1115,8 @@ static int source_activation_error(const char *phase,unsigned line,int rc) {
     return rc;
 }
 static void source_kv_pool_init(struct source_instance *);
+static int source_kv_reserve(struct source_instance *,u64 bytes);
+static int source_kv_resize(struct source_instance *,u32 chunks);
 static int source_load(struct source_instance *model,const struct source_image *input) {
     int training=source_lora_programs(input);if(training<0)return training;
     int loss=source_loss_programs(input);if(loss<0)return loss;
@@ -1186,7 +1198,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     pr_info("ROLE_MODEL_ACTIVATE phase=weights elapsed_ns=%llu\n",activation_end-activation_phase);
     activation_phase=activation_end;
     if(!source_uses_captured_kv(model)) {
-        rc=source_alloc(model,&model->kv,1,1,(u64)model->input->layer_count*2*source_kv_slots(model)*MOS_NATIVE_KV_CELL_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
+        rc=source_kv_reserve(model,(u64)model->input->layer_count*2*source_kv_slots(model)*MOS_NATIVE_KV_CELL_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
     }
     rc=source_alloc(model,&model->scratch,1,0,SOURCE_SCRATCH_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
     /* Complete architecture-capacity arena, sized from the maximum local
@@ -1254,11 +1266,80 @@ static int source_load(struct source_instance *model,const struct source_image *
 static u32 source_kv_charge(u32 tokens) {
     return ((tokens+SOURCE_KV_BLOCK_TOKENS-1)/SOURCE_KV_BLOCK_TOKENS)*SOURCE_KV_BLOCK_TOKENS;
 }
+static u32 source_kv_chunk_limit(const struct source_instance *model) {
+    return (source_kv_slots(model)+SOURCE_KV_CHUNK_TOKENS-1)/SOURCE_KV_CHUNK_TOKENS;
+}
+/* Blocks whose cells all lie in the first `chunks` chunks (cell zero is the
+ * sentinel, so block b ends at cell 16b). */
+static u32 source_kv_block_limit(const struct source_instance *model,u32 chunks) {
+    u64 cells=min_t(u64,(u64)chunks*SOURCE_KV_CHUNK_TOKENS,source_kv_slots(model));
+    return cells?(u32)((cells-1)/SOURCE_KV_BLOCK_TOKENS):0;
+}
+static u32 source_kv_block_chunk(u32 block) {
+    return block*SOURCE_KV_BLOCK_TOKENS/SOURCE_KV_CHUNK_TOKENS;
+}
+static void source_kv_free_list(struct source_instance *model) {
+    model->free_block=model->free_blocks=0;
+    for(u32 b=source_kv_block_limit(model,model->kv_chunks);b;b--)if(!model->kv_blocks[b].refs) {
+        model->kv_blocks[b].next=model->free_block;model->free_block=b;model->free_blocks++;
+    }
+}
+static struct source_kv_piece *source_kv_pieces(struct source_instance *model,u32 chunk) {
+    return (struct source_kv_piece *)role_va(model->kv_table.physical)+(u64)chunk*2*model->input->layer_count;
+}
+static int source_kv_piece_drop(struct source_kv_piece *p) {
+    int rc=mos_role_gpu_unmap(p->map);if(!rc)rc=source_wait_map(p->map);
+    return rc?rc:mos_role_object_free(p->id);
+}
+/* Map or unmap whole chunks at the top. A chunk with an allocated block
+ * stays; growth stops at the first piece VRAM cannot hold (-ENOSPC). */
+static int source_kv_resize(struct source_instance *model,u32 chunks) {
+    if(source_uses_captured_kv(model) || !model->kv_table.allocated)return 0;
+    u32 halves=2*model->input->layer_count;u64 region=(u64)SOURCE_KV_SLOTS*MOS_NATIVE_KV_CELL_BYTES;
+    int rc=0;
+    while(!rc && model->kv_chunks<chunks && model->kv_chunks<source_kv_chunk_limit(model)) {
+        u32 c=model->kv_chunks;struct source_kv_piece *pieces=source_kv_pieces(model,c);
+        u64 offset=(u64)c*SOURCE_KV_CHUNK_BYTES,bytes=min_t(u64,SOURCE_KV_CHUNK_BYTES,region-offset);
+        u32 h=0;
+        for(;h<halves;h++) {
+            struct source_object piece={0};
+            rc=mos_role_vram_alloc(1,bytes,bytes==SOURCE_KV_CHUNK_BYTES?SOURCE_KV_CHUNK_BYTES:4096,&piece.id);if(rc)break;
+            rc=mos_role_object_location(piece.id,&piece.physical,&piece.bytes,&piece.tier);
+            if(!rc)rc=source_map_post(model,&piece,model->kv.va+(u64)(h/2)*2*region+(u64)(h%2)*region+offset);
+            if(!rc)rc=source_wait_map(piece.map);
+            if(rc){if(mos_role_object_free(piece.id))return -EIO;break;}
+            pieces[h]=(struct source_kv_piece){piece.id,piece.map};
+        }
+        if(rc){while(h--)if(source_kv_piece_drop(&pieces[h]))return -EIO;break;}
+        model->kv_chunk_used[c]=0;model->kv_chunks++;
+    }
+    while(model->kv_chunks>chunks && !model->kv_chunk_used[model->kv_chunks-1]) {
+        struct source_kv_piece *pieces=source_kv_pieces(model,model->kv_chunks-1);
+        for(u32 h=0;h<halves;h++){int drop=source_kv_piece_drop(&pieces[h]);if(drop)return drop;}
+        model->kv_chunks--;
+    }
+    source_kv_free_list(model);
+    return rc;
+}
+static int source_kv_reserve(struct source_instance *model,u64 bytes) {
+    struct source_object *o=&model->kv;
+    if(o->allocated || model->kv_table.allocated)return -EINVAL;
+    u64 entries=(u64)source_kv_chunk_limit(model)*2*model->input->layer_count;
+    int rc=source_backing(model,&model->kv_table,0,4,entries*sizeof(struct source_kv_piece));if(rc)return rc;
+    model->next_va=ALIGN(model->next_va,SOURCE_KV_CHUNK_BYTES);
+    o->va=model->next_va;o->bytes=ALIGN(bytes,SOURCE_KV_CHUNK_BYTES);o->tier=1;o->physical=0;
+    model->next_va+=o->bytes;
+    model->kv_chunks=0;memset(model->kv_chunk_used,0,sizeof(model->kv_chunk_used));
+    rc=source_kv_resize(model,SOURCE_KV_IDLE_CHUNKS);if(rc)return rc;
+    o->allocated=o->mapped=true;
+    return source_map_publish(model,o);
+}
 static void source_kv_pool_init(struct source_instance *model) {
     u32 count=(source_kv_slots(model)-1)/SOURCE_KV_BLOCK_TOKENS;
-    for(u32 b=1;b<=count;b++)
-        model->kv_blocks[b]=(struct source_kv_block){.next=b<count?b+1:0};
-    model->free_block=count?1:0;model->free_blocks=count;
+    for(u32 b=1;b<=count;b++)model->kv_blocks[b]=(struct source_kv_block){0};
+    memset(model->kv_chunk_used,0,sizeof(model->kv_chunk_used));
+    if(!model->kv_table.allocated)model->kv_chunks=source_kv_chunk_limit(model);
+    source_kv_free_list(model);
 }
 static int source_admit_check(struct source_instance *model,u32 count,const struct mos_submission *items) {
     if(!model->live || model->retained || model->placement_queued || !count || count>SOURCE_REQUESTS || !items)return -EINVAL;
@@ -1269,7 +1350,9 @@ static int source_admit_check(struct source_instance *model,u32 count,const stru
         need+=source_kv_charge(items[i].count+items[i].budget-1);
     }
     if(need>(u64)((source_kv_slots(model)-1)/SOURCE_KV_BLOCK_TOKENS)*SOURCE_KV_BLOCK_TOKENS)return -EMSGSIZE;
-    return need>(u64)model->free_blocks*SOURCE_KV_BLOCK_TOKENS?-ENOSPC:0;
+    u64 room=(u64)model->free_blocks+source_kv_block_limit(model,source_kv_chunk_limit(model))-
+             source_kv_block_limit(model,model->kv_chunks);
+    return need>room*SOURCE_KV_BLOCK_TOKENS?-ENOSPC:0;
 }
 /* CPU metadata follows a Request's admitted demand, not Request x context.
  * GPU inputs are copied into the existing fenced Step metadata object. */
@@ -1299,6 +1382,11 @@ static int source_reserve_budget(struct source_instance *model,const struct mos_
     for(unsigned i=0;i<w->count;i++)if(prompt[i]>=MOS_NATIVE_VOCAB)return -EINVAL;
     u32 need=w->count+budget-1;
     u32 charge=source_kv_charge(need);
+    /* Grow by whole chunks from the shared VRAM budget as Requests arrive. */
+    while(charge/SOURCE_KV_BLOCK_TOKENS>model->free_blocks && model->kv_table.allocated &&
+          model->kv_chunks<source_kv_chunk_limit(model)) {
+        int grown=source_kv_resize(model,model->kv_chunks+1);if(grown)return grown==-ENOMEM?-ENOSPC:grown;
+    }
     if(charge/SOURCE_KV_BLOCK_TOKENS>model->free_blocks)return -ENOSPC;
     int rc=source_request_allocate(model,owner,w->count,need);if(rc)return rc;
     /* Pop whole physical blocks, then expand only the Request's actual
@@ -1307,7 +1395,7 @@ static int source_reserve_budget(struct source_instance *model,const struct mos_
     for(u32 p=0;p<need;p+=SOURCE_KV_BLOCK_TOKENS) {
         u32 block=model->free_block;
         model->free_block=model->kv_blocks[block].next;model->free_blocks--;
-        model->kv_blocks[block]=(struct source_kv_block){.refs=1};
+        model->kv_blocks[block]=(struct source_kv_block){.refs=1};model->kv_chunk_used[source_kv_block_chunk(block)]++;
         u32 base=1+(block-1)*SOURCE_KV_BLOCK_TOKENS;
         for(u32 j=0;j<min_t(u32,SOURCE_KV_BLOCK_TOKENS,need-p);j++)model->slot[owner][p+j]=base+j;
     }
@@ -1331,6 +1419,7 @@ static void source_kv_put(struct source_instance *model,const u32 *slots,u32 nee
             u32 block=1+(slots[(blocks-1)*SOURCE_KV_BLOCK_TOKENS]-1)/SOURCE_KV_BLOCK_TOKENS;
             if(!--model->kv_blocks[block].refs) {
                 model->kv_blocks[block].next=model->free_block;model->free_block=block;model->free_blocks++;
+                model->kv_chunk_used[source_kv_block_chunk(block)]--;
                 model->reserved_slots-=SOURCE_KV_BLOCK_TOKENS;
             }
         }
@@ -1349,7 +1438,10 @@ static int source_release(struct source_instance *model,const struct mos_work *w
     /* If RAM retirement fails, keep its object and owner so retry cannot
      * double-release the already fenced physical KV cells. */
     int rc=source_request_drop(model,owner);if(rc)return rc;
-    model->owners[owner]=model->positions[owner]=0;return 0;
+    model->owners[owner]=model->positions[owner]=0;
+    for(unsigned i=0;i<SOURCE_REQUESTS;i++)if(model->owners[i])return 0;
+    /* Idle: give chunks back down to the idle reserve (prefix blocks stay). */
+    return source_kv_resize(model,SOURCE_KV_IDLE_CHUNKS);
 }
 /* The framework owns prefix keys and sharing scopes. This provider owns
  * immutable physical block references behind its Reserve/Publish/Restore/
@@ -1579,6 +1671,10 @@ static struct source_object *source_working_object(struct source_instance *model
 static int source_working_poll(struct source_instance *model) {
     struct source_object *o=source_working_object(model,model->placement_cursor);
     if(!o)return 1;
+    if(o==&model->kv && model->kv_table.allocated) {
+        int rc=source_kv_resize(model,model->placement_target?SOURCE_KV_IDLE_CHUNKS:0);if(rc)return rc;
+        model->placement_cursor++;return 0;
+    }
     if(!o->bytes){model->placement_cursor++;return 0;}
     source_placement_phase(model,SOURCE_PLACEMENT_MAP);
     int rc;
@@ -1639,6 +1735,11 @@ static int source_unload(struct source_instance *model) {
     }
     rc=source_training_release(model);if(rc)return rc;
     struct source_object *objects[]={&model->image,&model->staging,&model->layer_storage,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weights,&model->training_scratch,&model->training_readback,&model->training_tape,&model->training_gradient,&model->training_loss_workspace,&model->training_labels,&model->training_hidden_gradient,&model->training_norm_inputs,&model->training_norm_gradient,&model->training_down_gradient,&model->training_silu_gradient,&model->training_gate_up_gradient};
+    if(model->kv_table.allocated) {
+        rc=source_kv_resize(model,0);if(rc)return rc;
+        model->kv.allocated=model->kv.mapped=false;
+        rc=source_retire_object(&model->kv_table);if(rc)return rc;
+    }
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_hold_object(objects[i]);if(rc)return rc;}
     for(unsigned i=0;i<model->input->training_derivative_count;i++) {
         rc=source_hold_object(&model->training_derivatives[i]);if(rc)return rc;
