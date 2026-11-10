@@ -639,12 +639,13 @@ static int joint_device_initialize(struct joint_owner *o) {
   joint_device.local.bytes,joint_device.valid.bytes,joint_device.headers.bytes+joint_device.samplers.bytes,value);
  return 0;
 }
-static int joint_context_prefix(struct joint_owner *o,u32 *p,u32 capacity) {
- u32 at=0;
 #define JOINT_SPACE(n) do{if((n)>capacity-at)return -ENOSPC;}while(0)
 #define JOINT_REG(m,v) do{JOINT_SPACE(2);p[at++]=0x20012000U|((m)/4);p[at++]=(u32)(v);}while(0)
- /* Register state belongs to the GPU context. Retain it across consecutive
-  * Programs from this Model; another producer invalidates the provenance. */
+/* Register state belongs to the GPU context. Retain it across consecutive
+ * Programs and prompt launches from this Model; another producer
+ * invalidates the provenance. Returns the words written. */
+static int joint_context_registers(struct joint_owner *o,u32 *p,u32 capacity) {
+ u32 at=0;
  if(!o->context_current) {
  JOINT_REG(0,0xcec0);JOINT_REG(0x288,strata_graph_context.qmd_version);JOINT_REG(0x310,strata_graph_context.spa_version);
  JOINT_REG(0x7ac,strata_graph_context.texture_version);
@@ -665,6 +666,11 @@ static int joint_context_prefix(struct joint_owner *o,u32 *p,u32 capacity) {
   * retained source prefill also emits 0x1000 for this method. */
  JOINT_REG(0x1698,1U<<12);
  }
+ return at;
+}
+static int joint_context_prefix(struct joint_owner *o,u32 *p,u32 capacity) {
+ int head=joint_context_registers(o,p,capacity);if(head<0)return head;
+ u32 at=head;
  /* These QMD addresses now name freshly prepared model frames and program
   * backing, rather than the previous channel borrower's descriptors. Drop
   * SKED's old QMD cache and use the canonical native-launch WFI cache

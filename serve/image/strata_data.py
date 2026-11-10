@@ -87,6 +87,9 @@ def prepare(config, header):
         prefill_lines += weight_lines
         state_lines, prefill_report['state'] = prefill_state(config['prefill_state'])
         prefill_lines += state_lines
+        # The prompt chunk the source engine ran with (its --prefill).
+        arguments = json.loads((Path(m['source_run'])/'config.json').read_text())['args']
+        prefill_lines.append(f"#define MOS_PREFILL_CHUNK {int(arguments[arguments.index('--prefill')+1])}U")
     prefill_bytes = prefill_source.stat().st_size if prefill_source is not None else 0
     payload, control_lines, control_report = controls(config.get('control_directory'), m, raw, header, aliases, text_bytes+prefill_bytes)
     text_offset = payload.stat().st_size

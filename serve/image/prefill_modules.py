@@ -35,6 +35,9 @@ KERNELS = [
     ('gdn_conv_hist', '6strata7prefill', 'gdn_conv_hist_kernel', ''),
     ('gdn_l2', '6strata7prefill', 'gdn_l2_kernel', ''),
     ('gdn_rec_kh3', '6strata7prefill', 'gdn_rec_kh3_kernel', ''),
+    ('gdn_chunk_prep', '6strata7prefill', 'gdn_chunk_prep_kernel', ''),
+    ('gdn_chunk_scan', '6strata7prefill', 'gdn_chunk_scan_kernel', ''),
+    ('upmix', '6strata7prefill', 'gr_upmix_cuda_kernel', ''),
     ('gdn_rec_kh', '6strata7prefill', 'gdn_rec_kh_kernel', ''),
     ('gdn_out_norm', '6strata7prefill', 'gdn_out_norm_kernel', ''),
     ('to_f16', '6strata7prefill', 'to_f16_kernel', ''),
@@ -46,11 +49,9 @@ KERNELS = [
     ('gemm_f16', '', 'prefill_gemm_f16', ''),
     ('gemm_bf16', '', 'prefill_gemm_bf16', ''),
     ('dequant_q4_k', '6strata7kernels', 'dequant_kernel', 'ILi12ENS1_3H16ELb0EE'),
-    ('dequant_q4_k_vec', '6strata7kernels', 'dequant_kernel', 'ILi12ENS1_3H16ELb1EE'),
     ('dequant_q6_k', '6strata7kernels', 'dequant_kernel', 'ILi14ENS1_3H16ELb0EE'),
-    ('dequant_q6_k_vec', '6strata7kernels', 'dequant_kernel', 'ILi14ENS1_3H16ELb1EE'),
     ('dequant_iq4_xs', '6strata7kernels', 'dequant_kernel', 'ILi23ENS1_3H16ELb0EE'),
-    ('dequant_iq4_xs_vec', '6strata7kernels', 'dequant_kernel', 'ILi23ENS1_3H16ELb1EE'),
+    ('dequant_iq4_nl', '6strata7kernels', 'dequant_kernel', 'ILi20ENS1_3H16ELb0EE'),
 ]
 
 

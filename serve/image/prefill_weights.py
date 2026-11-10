@@ -13,6 +13,7 @@ import json
 import mmap
 import os
 import re
+import struct
 from pathlib import Path
 
 from serve.image.ext4 import Ext4
@@ -32,6 +33,49 @@ ROLES = [
 # Whole-model tensors the prompt path reads.
 GLOBALS = ['token_embd.weight', 'output_hc_norm.weight', 'output_hc_down.weight', 'output_hc_up.weight']
 POOL_FILE = 0   # index.txt file id of dense.bin, the pool's source
+# The model facts the prompt path computes with, by their GGUF metadata key
+# after the architecture prefix.
+GEOMETRY = [
+    ('layers', 'block_count'), ('n', 'embedding_length'), ('hc', 'hyper_connection.count'),
+    ('lr', 'hyper_connection.low_rank'), ('s', 'ssm.state_size'), ('hk', 'ssm.group_count'),
+    ('hv', 'ssm.time_step_rank'), ('zv', 'ssm.inner_size'), ('conv', 'ssm.conv_kernel'),
+    ('experts', 'expert_count'), ('top_k', 'expert_used_count'), ('ff', 'expert_feed_forward_length'),
+    ('heads', 'attention.head_count'), ('kv_heads', 'attention.head_count_kv'), ('head_dim', 'attention.key_length'),
+    ('idx_heads', 'attention.indexer.head_count'), ('idx_dim', 'attention.indexer.key_length'),
+    ('idx_top_k', 'attention.indexer.top_k'), ('attention_interval', 'full_attention_interval'),
+    ('rope_dims', 'rope.dimension_count'),
+]
+FLOATS = [('eps', 'attention.layer_norm_rms_epsilon'), ('rope_base', 'rope.freq_base')]
+
+
+def metadata(pack, path):
+    """The scalar key/value pairs of a GGUF file's header, read in pieces."""
+    at, buf, base = 0, b'', 0
+
+    def take(n):
+        nonlocal at, buf, base
+        while at + n > base + len(buf):
+            buf, base = buf[at - base:] + pack.file_range(path, base + len(buf), 1 << 22), at
+        v = buf[at - base:at - base + n]
+        at += n
+        return v
+    sizes = {0: 'B', 1: 'b', 2: 'H', 3: 'h', 4: 'I', 5: 'i', 6: 'f', 7: '?', 10: 'Q', 11: 'q', 12: 'd'}
+
+    def value(kind):
+        if kind == 8:
+            return take(struct.unpack('<Q', take(8))[0]).decode(errors='replace')
+        if kind == 9:
+            inner, n = struct.unpack('<IQ', take(12))
+            return [value(inner) for _ in range(n)] if inner in (8, 9) else take(struct.calcsize(sizes[inner]) * n) and None
+        return struct.unpack('<' + sizes[kind], take(struct.calcsize(sizes[kind])))[0]
+    magic, _, _, count = struct.unpack('<4sIQQ', take(24))
+    if magic != b'GGUF':
+        raise ValueError(f'{path} is not a GGUF file')
+    out = {}
+    for _ in range(count):
+        key = take(struct.unpack('<Q', take(8))[0]).decode()
+        out[key] = value(struct.unpack('<I', take(4))[0])
+    return out
 
 
 class Placement:
@@ -148,5 +192,14 @@ def prepare(pack_disk, catalog, manifest):
     lines += ['{%dU,%dU,{%s}},' % (*where[n], ','.join(map(str, objects['tensor/' + n]['key'].to_bytes(16, 'big'))))
               for n in unplaced]
     lines += ['{0}};']
+    # Geometry from the GGUF header of the file holding the layer tensors.
+    path = files[objects['tensor/blk.0.hc_attn_norm.weight']['source']][0]
+    meta = metadata(pack, path)
+    arch = meta['general.architecture']
+    lines += ['struct mos_prefill_geometry {' + ''.join(f'mos_u32 {f};' for f, _ in GEOMETRY) +
+              ''.join(f'float {f};' for f, _ in FLOATS) + '};',
+              'static const struct mos_prefill_geometry mos_prefill_geometry={' +
+              ','.join(f"{int(meta[arch + '.' + k])}U" for _, k in GEOMETRY) + ',' +
+              ','.join(f"{float(meta[arch + '.' + k])!r}f" for _, k in FLOATS) + '};']
     present = sum(w is not None for row in table for w in row)
     return lines, dict(layers=layers, roles=len(ROLES), tensors=present + len(globals_), from_disk=unplaced)
