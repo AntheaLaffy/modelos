@@ -6,7 +6,10 @@
     "directory": "/workspaces/perfaudit/native-2026-11-07/cosine-image-r1"
   },
   "native_boot": {
-    "directory": "/workspaces/modelos/assets/native-bootstrap-r1"
+    "directory": "/workspaces/modelos/assets/native-capacity-boot-r2/input",
+    "program": {
+      "directory": "/workspaces/modelos/assets/native-capacity-boot-r2/bringup"
+    }
   },
   "captured": {
     "directory": "/workspaces/perfaudit/flash-vram/shared-input",
