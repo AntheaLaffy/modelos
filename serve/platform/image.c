@@ -461,7 +461,10 @@ int role_model_image_release(void) {
 }
 int role_model_image_post(void) {
     if (!role_has_gpu) return 0;
-    if (prefetch_disk || prefetch_slot < 0) return -EBUSY;
+    if (prefetch_disk) return -EBUSY;
+    /* A native boot has no prefetch Image: mos_reload restores its source
+     * from the native slot, as role_model_image_release leaves it. */
+    if (prefetch_slot < 0) return 0;
     struct mos_strata_disk *disk;
     int rc = image_disk_open(&disk);
     if (rc) return rc;
