@@ -17,6 +17,7 @@ import struct
 from pathlib import Path
 
 from serve.image.ext4 import Ext4
+from serve.offload.catalog import GEOMETRY as BLOCKS
 
 # Per-layer tensors Prefill::run_impl reads, by their name after "blk.N.".
 ROLES = [
@@ -210,5 +211,9 @@ def prepare(pack_disk, catalog, manifest):
               'static const struct mos_prefill_geometry mos_prefill_geometry={' +
               ','.join(f"{int(meta[arch + '.' + k])}U" for _, k in GEOMETRY) + ',' +
               ','.join(f"{float(meta[arch + '.' + k])!r}f" for _, k in FLOATS) + '};']
+    # GGUF block geometry (elements, bytes) of each format.
+    lines += ['static const struct {mos_u32 type,elements,bytes;} mos_prefill_blocks[]={']
+    lines += ['{%dU,%dU,%dU},' % (t, e, n) for t, (e, n) in sorted(BLOCKS.items())]
+    lines += ['};']
     present = sum(w is not None for row in table for w in row)
     return lines, dict(layers=layers, roles=len(ROLES), tensors=present + len(globals_), from_disk=unplaced)

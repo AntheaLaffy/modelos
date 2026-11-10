@@ -19,6 +19,25 @@ from pathlib import Path
 from tools.paths import paths
 
 SOURCES = [Path(__file__).resolve().parents[1] / 'offload/prefill-gemm.cu']
+# The expert products are ggml's MMQ kernels as Strata's build instantiated
+# them; tools/offload/mmq_table.cu prints ggml's launch table for them, built
+# against the same overlay headers Strata's MMQ target used.
+MMQ_TABLE = Path(__file__).resolve().parents[2] / 'tools/offload/mmq_table.cu'
+
+
+def mmq_table(directory, device, types):
+    """Rows (type, fallback, J, I, threads, occupancy, stream_k, shared, layout) from ggml's own config."""
+    overlay = paths['offload_legacy_state'] / 'annotated-build/ggml-tq-overlay'
+    ggml = paths['llama_source'] / 'ggml'
+    tool = Path(directory) / 'mmq_table'
+    includes = [overlay, overlay / 'include', ggml / 'include', ggml / 'src', ggml / 'src/ggml-cuda',
+                paths['offload_legacy_state'] / 'annotated-source/include']
+    subprocess.run([str(paths['cuda'] / 'bin/nvcc'), '-O1', '-std=c++20',
+                    f'--generate-code=arch=compute_{device},code=[compute_{device},sm_{device}]',
+                    '-DSTRATA_MMQ_TQ=1', '-DSTRATA_Q6K_EXPERTS=1', *[f'-I{i}' for i in includes],
+                    '-o', str(tool), str(MMQ_TABLE)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    out = subprocess.run([str(tool), str(device * 10), *map(str, types)], check=True, capture_output=True, text=True)
+    return [tuple(map(int, line.split())) for line in out.stdout.splitlines()]
 
 # (name, namespace, identifier, template arguments as mangled). The prompt
 # path's operation for each is in serve/offload/prefill.c.
@@ -46,6 +65,9 @@ KERNELS = [
     ('swiglu_pair', '6strata7prefill', 'swiglu_pair_kernel', ''),
     ('moe_combine', '6strata7prefill', 'moe_combine_kernel', ''),
     ('moe_combine_write_norm_rs', '6strata7prefill', 'moe_combine_write_norm_rs_kernel', ''),
+    ('moe_combine4', '6strata7prefill', 'moe_combine4_kernel', ''),
+    ('group_gather', '6strata7prefill3mmq', 'copy16_group_kernel', ''),
+    ('mmq_swiglu', '6strata7prefill3mmq', 'swiglu_kernel', ''),
     ('gemm_f16', '', 'prefill_gemm_f16', ''),
     ('gemm_bf16', '', 'prefill_gemm_bf16', ''),
     ('dequant_q4_k', '6strata7kernels', 'dequant_kernel', 'ILi12ENS1_3H16ELb0EE'),
@@ -94,11 +116,21 @@ def modules(executable):
     return out
 
 
-def prepare(executable, directory):
+def prepare(executable, directory, expert_types):
     """Write the modules the prompt path launches; return them and C lines."""
     found = modules(executable)
     # The device: Strata's modules carry its SM version in the ELF flags.
     device = (struct.unpack_from('<I', found[0], 0x30)[0] >> 8) & 0xff
+    table = mmq_table(directory, device, sorted(expert_types))
+    kernels = list(KERNELS)
+    for row in table:
+        t, fallback, j = row[:3]
+        kernels.append((f'mmq_{t}_{j}_{fallback}', '', f'_Z9mul_mat_qIL9ggml_type{t}ELi{j}ELb{fallback}EE', ''))
+        kernels.append((f'fixup_{t}_{j}_{fallback}', '', f'_Z24mul_mat_q_stream_k_fixupIL9ggml_type{t}ELi{j}ELb{fallback}EE', ''))
+    for layout in sorted({row[8] for row in table}):
+        for scatter in (0, 1):
+            kernels.append((f'quantize_{layout}_{scatter}', '',
+                            f'_Z17quantize_mmq_q8_1IL18mmq_q8_1_ds_layout{layout}ELb{scatter}EE', ''))
     for source in SOURCES:
         cubin = Path(directory) / (source.stem + '.cubin')
         subprocess.run([str(paths['cuda'] / 'bin/nvcc'), '-cubin', f'-arch=sm_{device}', '-O3', '-o', str(cubin),
@@ -106,10 +138,16 @@ def prepare(executable, directory):
         found.append(cubin.read_bytes())
     names = [functions(m) for m in found]
     chosen, entries = [], []
-    for kernel, space, ident, targs in KERNELS:
+    for kernel, space, ident, targs in kernels:
+        # A namespaced kernel by its identifier; a global template by its
+        # mangled prefix; an unmangled one exactly.
         pattern = re.compile(('^_ZN' + re.escape(space) + '.*?' + re.escape(f'{len(ident)}{ident}{targs}') + 'E')
-                             if space else '^' + re.escape(ident) + '$')
+                             if space else '^' + re.escape(ident) + ('' if ident.startswith('_Z') else '$'))
         hits = sorted({(m, f) for m, fs in enumerate(names) for f in fs if pattern.search(f)})
+        # A global template instantiated in several modules is one kernel:
+        # take it from a module already loaded, else the first.
+        if len({f for _, f in hits}) == 1 and len(hits) > 1:
+            hits = [next((h for h in hits if h[0] in chosen), hits[0])]
         if len(hits) != 1:
             raise ValueError(f'Prompt kernel {kernel} matches {len(hits)} functions')
         m, f = hits[0]
@@ -136,4 +174,18 @@ def prepare(executable, directory):
               'static const struct mos_prefill_entry mos_prefill_entries[MOS_PREFILL_KERNELS]={']
     lines += ['{%dU,"%s"},' % (m, f) for _, m, f in entries]
     lines += ['};']
-    return payload, lines, dict(executable=str(executable), modules=len(rows), kernels=len(entries), bytes=cursor)
+    # ggml's MMQ launch table for the expert formats: each row's kernel and
+    # its stream-k fixup, by their rows in the kernel table.
+    index = {kernel: n for n, (kernel, _, _) in enumerate(entries)}
+    lines += ['struct mos_prefill_mmq {mos_u32 type,fallback,j,i,threads,stream_k,shared,layout,kernel,fixup;};',
+              f'#define MOS_PREFILL_MMQ_ROWS {len(table)}U',
+              'static const struct mos_prefill_mmq mos_prefill_mmq[MOS_PREFILL_MMQ_ROWS]={']
+    lines += ['{%dU,%dU,%dU,%dU,%dU,%dU,%dU,%dU,%dU,%dU},' % (t, fb, j, i, threads, sk, shared, layout,
+              index[f'mmq_{t}_{j}_{fb}'], index[f'fixup_{t}_{j}_{fb}'])
+              for t, fb, j, i, threads, occupancy, sk, shared, layout in table]
+    lines += ['};', 'static const mos_u32 mos_prefill_quantize[][2]={']
+    lines += ['{%dU,%dU},' % (index.get(f'quantize_{layout}_0', len(entries)), index.get(f'quantize_{layout}_1', len(entries)))
+              for layout in range(max(row[8] for row in table) + 1)]
+    lines += ['};']
+    return payload, lines, dict(executable=str(executable), modules=len(rows), kernels=len(entries), bytes=cursor,
+                                mmq_rows=len(table))

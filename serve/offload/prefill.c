@@ -14,34 +14,45 @@ enum {
  PF_UPMIX_ROWS=128,PF_UPMIX_COLS=32,PF_UPMIX_MIN=33, /* gr_upmix_cuda tile; hc_upmix_min_t */
  PF_GEMM_ROWS=64,PF_GEMM_COLS=128, /* serve/offload/prefill-gemm.cu tile */
 };
-/* The stage's head: the run and copy pushbuffers and their release words;
- * descriptors follow at the same offsets in the stage and the VRAM list. */
-enum {PF_RUN_PUSH=0,PF_COPY_PUSH=2048,PF_RELEASE=3072,PF_COPY_RELEASE=3088,PF_DESCRIPTORS=4096};
+/* Semaphores and the run pushbuffer, in the push object (RAM): D counts
+ * finished chain segments, C finished Expert copies, the list copy has its
+ * own word; pushbuffer words follow. */
+enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_LIST_PUSH=64,PF_PUSH=4096};
 #define PF_WEIGHT(l,role) (&mos_prefill_weights[l][MOS_PREFILL_W_##role])
 
-/* GGUF block geometry of the dense formats, and Strata's dequant kernel for each. */
+/* GGUF block geometry of a format (elements and bytes per block). */
+static int prefill_blocks(u32 type,u32 *elements,u32 *bytes) {
+ for(u32 n=0;n<ARRAY_SIZE(mos_prefill_blocks);n++)
+  if(mos_prefill_blocks[n].type==type){*elements=mos_prefill_blocks[n].elements;*bytes=mos_prefill_blocks[n].bytes;return 0;}
+ return -EOPNOTSUPP;
+}
+/* Strata's dequant kernel of a dense format. */
 static int prefill_dequant(u32 type,u32 *kernel,u32 *elements,u32 *bytes) {
  switch(type) {
- case 12:*kernel=MOS_PREFILL_DEQUANT_Q4_K;*elements=256;*bytes=144;return 0;
- case 14:*kernel=MOS_PREFILL_DEQUANT_Q6_K;*elements=256;*bytes=210;return 0;
- case 20:*kernel=MOS_PREFILL_DEQUANT_IQ4_NL;*elements=32;*bytes=18;return 0;
- case 23:*kernel=MOS_PREFILL_DEQUANT_IQ4_XS;*elements=256;*bytes=136;return 0;
+ case 12:*kernel=MOS_PREFILL_DEQUANT_Q4_K;break;
+ case 14:*kernel=MOS_PREFILL_DEQUANT_Q6_K;break;
+ case 20:*kernel=MOS_PREFILL_DEQUANT_IQ4_NL;break;
+ case 23:*kernel=MOS_PREFILL_DEQUANT_IQ4_XS;break;
  default:return -EOPNOTSUPP;
  }
+ return prefill_blocks(type,elements,bytes);
 }
 
 /* A launch's arguments in ordinal order, each at its C width. */
-struct prefill_args {struct mos_native_argument a[16];u64 v[16];u32 n;};
+struct prefill_args {struct mos_native_argument a[32];u8 data[1024];u32 n,used;};
 static void prefill_arg(struct prefill_args *p,const void *v,size_t bytes) {
- memcpy(&p->v[p->n],v,bytes);p->a[p->n]=(struct mos_native_argument){(const u8 *)&p->v[p->n],bytes};p->n++;
+ u32 at=ALIGN(p->used,8);
+ if(p->n>=ARRAY_SIZE(p->a)||at+bytes>sizeof(p->data)){p->n=ARRAY_SIZE(p->a)+1;return;}
+ memcpy(p->data+at,v,bytes);p->a[p->n++]=(struct mos_native_argument){p->data+at,bytes};p->used=at+bytes;
 }
 #define PA64(p,x) do{u64 _x=(u64)(x);prefill_arg(p,&_x,8);}while(0)
 #define PA32(p,x) do{u32 _x=(u32)(x);prefill_arg(p,&_x,4);}while(0)
+#define PA8(p,x) do{u8 _x=(u8)(x);prefill_arg(p,&_x,1);}while(0)
 #define PAF(p,x) do{float _x=(x);prefill_arg(p,&_x,4);}while(0)
 
-/* Append one launch to the list: bank 0 and QMD written into the stage at
- * the offsets they keep in the VRAM list, chained after the previous QMD.
- * Only the chain's tail keeps its release. */
+/* Append one launch to the current chain: bank 0 and QMD written into the
+ * stage at the offsets they keep in the VRAM list, chained after the
+ * previous QMD. Only a chain's tail keeps its release (the next D value). */
 static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 bx,u32 by,u32 bz,u32 dynamic,
  const struct prefill_args *args) {
  struct prefill_path *p=&o->prefill;struct prefill_list *l=&p->run;
@@ -51,6 +62,7 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
  struct mos_native_windows windows={strata_graph_context.shared_window,strata_graph_context.local_window};
  struct mos_native_prepared d;
  u64 bank=ALIGN(l->used,256),qmd;
+ if(args->n>ARRAY_SIZE(args->a))return -E2BIG;
  if(bank>=p->stage.bytes)return -ENOSPC;
  int rc=mos_native_bind(cubin,m->bytes,(const u8 *)e->name,strlen(e->name),p->module_va[e->module],p->list.va+bank,
   (u8 *)p->stage.cpu+bank,p->stage.bytes-bank,args->a,args->n,&windows,&d);
@@ -59,7 +71,7 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
  if(qmd+96*sizeof(u32)>p->stage.bytes)return -ENOSPC;
  struct mos_native_launch launch={.program=d.program,.code_bytes=d.code_bytes,.registers=d.registers,
   .shared_bytes=d.shared_section_bytes+dynamic,.local_bytes=d.local_bytes,.grid={gx,gy,gz},.block={bx,by,bz},
-  .release_address=p->stage.va+PF_RELEASE,.release_value=p->value};
+  .release_address=p->push.va+PF_SEM_D,.release_value=p->d_value+1};
  memcpy(launch.constants,d.constants,sizeof(launch.constants));
  u32 *words=(u32 *)((u8 *)p->stage.cpu+qmd);
  rc=mos_native_qmd(&launch,words,(u8 *)p->stage.cpu+bank,d.constant0_bytes);if(rc)return rc;
@@ -68,26 +80,58 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
  l->last=words;l->used=qmd+96*sizeof(u32);l->count++;
  return 0;
 }
-static void prefill_list_start(struct prefill_path *p) {
- p->run=(struct prefill_list){.used=PF_DESCRIPTORS};p->value++;if(!p->value)p->value=1;
-}
-/* Post the written descriptors' CE copy into the VRAM list. */
-static int prefill_list_copy(struct joint_owner *o) {
+/* A run: chains of launches (segments) and the pushbuffer that orders them
+ * with the Expert copies they read. The registers come first when another
+ * producer last held the channel. */
+static int prefill_run_start(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
- struct mos_native_dma copy={p->stage.va+PF_DESCRIPTORS,p->list.va+PF_DESCRIPTORS,p->stage.va+PF_COPY_RELEASE,
-  p->run.used-PF_DESCRIPTORS,1};
- int rc=mos_native_dma_pushbuffer(&copy,(u32 *)((u8 *)p->stage.cpu+PF_COPY_PUSH));if(rc)return rc;
- p->ticket=0;
- return mos_native_post(&o->channel,p->stage.va+PF_COPY_PUSH,17,(u32 *)((u8 *)p->stage.cpu+PF_COPY_RELEASE),1,&p->ticket);
+ p->run=(struct prefill_list){0};p->d_value=p->c_value=0;p->copies=0;
+ WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D),0);WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
+ int words=joint_context_registers(o,(u32 *)((u8 *)p->push.cpu+PF_PUSH),(p->push.bytes-PF_PUSH)/sizeof(u32));
+ if(words<0)return words;
+ p->push_words=words;return 0;
 }
-/* Post the chain from its root; the context registers come first when
- * another producer last held the channel. */
-static int prefill_list_run(struct joint_owner *o) {
- struct prefill_path *p=&o->prefill;u32 *push=(u32 *)((u8 *)p->stage.cpu+PF_RUN_PUSH);
- int words=joint_context_registers(o,push,(PF_COPY_PUSH-PF_RUN_PUSH)/sizeof(u32)-8);if(words<0)return words;
- int rc=mos_native_pushbuffer(p->run.root,push+words);if(rc)return rc;
+static int prefill_push(struct prefill_path *p,const u32 *w,u32 n) {
+ if((u64)(p->push_words+n)*sizeof(u32)>p->push.bytes-PF_PUSH)return -ENOSPC;
+ memcpy((u32 *)((u8 *)p->push.cpu+PF_PUSH)+p->push_words,w,n*sizeof(u32));p->push_words+=n;return 0;
+}
+/* Queue an Expert copy that the next segment reads. */
+static int prefill_copy(struct prefill_path *p,u64 source,u64 destination,u32 bytes) {
+ if(p->copies>=ARRAY_SIZE(p->copy))return -ENOSPC;
+ p->copy[p->copies++]=(struct mos_native_dma){source,destination,p->push.va+PF_SEM_C,bytes,0};return 0;
+}
+/* Close the current chain as a segment: its queued copies (running while
+ * the previous segment computes), then the wait for that segment and for
+ * the copies, then the chain, whose tail releases the next D value. */
+static int prefill_segment(struct joint_owner *o) {
+ struct prefill_path *p=&o->prefill;struct prefill_list *l=&p->run;u32 w[32];int rc;size_t n;
+ if(!l->count)return p->copies?-EINVAL:0;
+ if(p->copies) {
+  p->c_value++;for(u32 i=0;i<p->copies;i++)p->copy[i].value=p->c_value;
+  u32 *at=(u32 *)((u8 *)p->push.cpu+PF_PUSH)+p->push_words;
+  rc=mos_native_dma_batch_pushbuffer(p->copy,p->copies,at,(p->push.bytes-PF_PUSH)/sizeof(u32)-p->push_words,&n);if(rc)return rc;
+  p->push_words+=n;p->copies=0;
+ }
+ if(p->d_value){rc=mos_native_acquire_pushbuffer(p->push.va+PF_SEM_D,p->d_value,w);if(rc||(rc=prefill_push(p,w,6)))return rc;}
+ if(p->c_value){rc=mos_native_acquire_pushbuffer(p->push.va+PF_SEM_C,p->c_value,w);if(rc||(rc=prefill_push(p,w,6)))return rc;}
+ rc=mos_native_pushbuffer(l->root,w);if(rc||(rc=prefill_push(p,w,8)))return rc;
+ p->d_value++;l->count=0;l->root=0;l->last=NULL;
+ return 0;
+}
+/* Copy the written descriptors into the VRAM list. */
+static int prefill_run_copy(struct joint_owner *o) {
+ struct prefill_path *p=&o->prefill;
+ struct mos_native_dma copy={p->stage.va,p->list.va,p->push.va+PF_SEM_LIST,p->run.used,1};
+ int rc=mos_native_dma_pushbuffer(&copy,(u32 *)((u8 *)p->push.cpu+PF_LIST_PUSH));if(rc)return rc;
  p->ticket=0;
- return mos_native_post(&o->channel,p->stage.va+PF_RUN_PUSH,words+8,(u32 *)((u8 *)p->stage.cpu+PF_RELEASE),p->value,&p->ticket);
+ return mos_native_post(&o->channel,p->push.va+PF_LIST_PUSH,17,(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),1,&p->ticket);
+}
+/* Post the run; it completes when the last segment's tail releases. */
+static int prefill_run_post(struct joint_owner *o) {
+ struct prefill_path *p=&o->prefill;
+ int rc=prefill_segment(o);if(rc)return rc;
+ p->ticket=0;
+ return mos_native_post(&o->channel,p->push.va+PF_PUSH,p->push_words,(u32 *)((u8 *)p->push.cpu+PF_SEM_D),p->d_value,&p->ticket);
 }
 
 /* Y = X . W^T on the prompt GEMM module (FP16 or BF16 operands, FP32 sums);
@@ -220,26 +264,199 @@ static int prefill_gdn(struct joint_owner *o,u32 l,u32 gdn,u32 rows) {
  return prefill_native(o,PF_WEIGHT(l,SSM_OUT),b->y_h,g->zv,b->emb,g->n,rows);
 }
 
+/* ggml's MMQ for one Expert group (mmq::Context::run -> mul_mat_q_case ->
+ * mul_mat_q_switch_J -> launch_mul_mat_q): the J with the fewest column
+ * tiles whose shared memory fits, stream-k blocks, and the fixup when the
+ * tiles do not divide among them. The rows come from ggml's own table. */
+enum {PF_MMQ_GROUP=16,PF_MMQ_TAIL=4096,PF_STAGE_GROUP=32,PF_QUANT_BLOCK=128,PF_Q8_BLOCK=144,PF_Q8_VALUES=128,
+ PF_SHARED_LIMIT=100*1024};
+struct prefill_fastdiv {u32 mp,l,d;};
+static struct prefill_fastdiv prefill_fastdiv(u32 d) {
+ u32 l=0;while(l<32&&(1ULL<<l)<d)l++;
+ return (struct prefill_fastdiv){(u32)(((1ULL<<32)*((1ULL<<l)-d))/d+1),l,d};
+}
+#define PAFD(p,x) do{struct prefill_fastdiv _f=prefill_fastdiv(x);prefill_arg(p,&_f,12);}while(0)
+static u64 prefill_q8_bytes(u64 rows,u64 cols) {return rows*ALIGN(cols,512)/PF_Q8_VALUES*PF_Q8_BLOCK+PF_Q8_VALUES*PF_Q8_BLOCK;}
+struct prefill_product {u32 type,w_rows,w_cols,n,total_rows,max_rows,ld_dst;u64 w,expert_bytes,xq,bounds,ids,dst;};
+static int prefill_mmq(struct joint_owner *o,const struct prefill_product *q) {
+ struct prefill_path *p=&o->prefill;const struct mos_prefill_mmq *best=NULL;struct prefill_args a;
+ u32 fallback=q->w_rows%128!=0,elements,bytes,best_tiles=~0U;int rc;
+ rc=prefill_blocks(q->type,&elements,&bytes);if(rc)return rc;
+ for(u32 r=0;r<MOS_PREFILL_MMQ_ROWS&&best_tiles>1;r++) {
+  const struct mos_prefill_mmq *m=mos_prefill_mmq+r;
+  if(m->type!=q->type||m->fallback!=fallback||m->shared>PF_SHARED_LIMIT)continue;
+  u32 tiles=DIV_ROUND_UP(q->max_rows,m->j);
+  if(tiles<best_tiles){best=m;best_tiles=tiles;}
+ }
+ if(!best)return -EOPNOTSUPP;
+ u32 nty=DIV_ROUND_UP(q->w_rows,best->i),ntx=DIV_ROUND_UP(q->max_rows,best->j),ntiles=ntx*nty*q->n;
+ u32 grid=nty,gy=ntx,gz=q->n,fixup=0;
+ if(best->stream_k) {
+  u32 waves=DIV_ROUND_UP(ntiles,p->units),efficiency=100*ntiles/(p->units*waves);
+  grid=efficiency>=90?ntiles:p->units;gy=gz=1;fixup=ntiles%grid!=0;
+  if(fixup&&(u64)grid*best->i*best->j*sizeof(float)>p->fixup_bytes)return -ENOSPC;
+ }
+ a=(struct prefill_args){0};
+ PA64(&a,q->w);PA64(&a,q->xq);PA64(&a,q->ids);PA64(&a,q->bounds);PA64(&a,q->dst);PA64(&a,fixup?p->buf.fixup:0);PA64(&a,0);
+ PAFD(&a,q->w_cols/elements);PA32(&a,q->w_rows);PA32(&a,q->total_rows);PA32(&a,q->w_cols/elements);PA32(&a,q->total_rows);
+ PA32(&a,q->ld_dst);PAFD(&a,1);PAFD(&a,q->n);PA32(&a,q->expert_bytes/bytes);PA32(&a,0);PA32(&a,0);
+ PAFD(&a,1);PAFD(&a,1);PA32(&a,0);PA32(&a,0);PA32(&a,0);PAFD(&a,ntx);
+ rc=prefill_launch(o,best->kernel,grid,gy,gz,32,best->threads/32,1,best->shared,&a);if(rc||!fixup)return rc;
+ a=(struct prefill_args){0};
+ PA64(&a,q->ids);PA64(&a,q->bounds);PA64(&a,q->dst);PA64(&a,p->buf.fixup);PAFD(&a,q->w_cols/elements);
+ PA32(&a,q->w_rows);PA32(&a,q->total_rows);PA32(&a,q->ld_dst);PAFD(&a,q->n);PA32(&a,0);PAFD(&a,1);PA32(&a,0);PAFD(&a,ntx);
+ return prefill_launch(o,best->fixup,grid,best->i/32,1,32,best->threads/64,1,0,&a);
+}
+/* quantize_mmq_q8_1 for the weight type's layout: a scatter writes each
+ * token once to all its grouped rows (slot), else rows in order. */
+static int prefill_quantize(struct joint_owner *o,u32 type,u64 x,u64 slot,u64 xq,u32 cols,u32 rows,u32 out_rows,u32 per_token) {
+ const struct mos_prefill_mmq *m=NULL;struct prefill_args a={0};u64 width=ALIGN(cols,512);
+ for(u32 r=0;r<MOS_PREFILL_MMQ_ROWS&&!m;r++)if(mos_prefill_mmq[r].type==type)m=mos_prefill_mmq+r;
+ if(!m||m->layout>=ARRAY_SIZE(mos_prefill_quantize))return -EOPNOTSUPP;
+ u32 kernel=mos_prefill_quantize[m->layout][slot!=0];
+ if(kernel>=MOS_PREFILL_KERNELS)return -EOPNOTSUPP;
+ PA64(&a,x);PA64(&a,slot);PA64(&a,xq);PA64(&a,cols);
+ if(slot){PA64(&a,0);PA64(&a,cols);PA64(&a,0);}
+ else{PA64(&a,cols);PA64(&a,(u64)rows*cols);PA64(&a,(u64)rows*cols);}
+ PA64(&a,width);PA32(&a,out_rows);PA32(&a,1);PA32(&a,per_token);
+ return prefill_launch(o,kernel,rows,DIV_ROUND_UP(width,4*PF_QUANT_BLOCK),1,PF_QUANT_BLOCK,1,1,0,&a);
+}
+
+/* The MoE half up to its readback (run_impl): the hyper-connection read,
+ * the router on the BF16 input and its low half, and the top-k route. */
+static int prefill_moe_route(struct joint_owner *o,u32 l,u32 rows,bool normed) {
+ const struct mos_prefill_geometry *g=&mos_prefill_geometry;struct prefill_path *p=&o->prefill;
+ const struct prefill_buffers *b=&p->buf;struct prefill_args a={0};
+ int rc=prefill_hc_read(o,l,1,rows,normed);if(rc)return rc;
+ rc=prefill_bf16(o,PF_WEIGHT(l,FFN_GATE_INP),b->mixed_bf,b->mixed_bf_lo,g->n,b->logits,g->experts,rows);if(rc)return rc;
+ /* route_kernel<16> holds 16 x 32 experts a lane group, as Strata picks it. */
+ if(g->experts!=16*32||g->top_k!=10)return -EOPNOTSUPP;
+ PA64(&a,b->logits);PA64(&a,p->host.va+p->ids);PA64(&a,b->w);PA64(&a,rows);
+ return prefill_launch(o,MOS_PREFILL_ROUTE16,DIV_ROUND_UP(rows,8),1,1,PF_BLOCK,1,1,0,&a);
+}
+/* After the readback: Strata's host grouping and its staged walk (chunks
+ * below stream_all_min, CPU share off). Experts in VRAM are read in place;
+ * the others come up through the ring of PF_STAGE_GROUP slots, half a
+ * ring a group, copied while the previous group computes. Each group of
+ * PF_MMQ_GROUP Experts is gathered, then gate/up MMQ, SwiGLU, H to q8_1 and
+ * down MMQ. The shared Expert follows the readback (stream_ahead), and the
+ * combine writes R, fused with the next layer's norm when one follows. */
+static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mos_prefill_weight *next) {
+ const struct mos_prefill_geometry *g=&mos_prefill_geometry;struct prefill_path *p=&o->prefill;
+ const struct prefill_buffers *b=&p->buf;struct prefill_args a;
+ u8 *host=p->host.cpu;s32 *ids=(s32 *)(host+p->ids),*slot=(s32 *)(host+p->slot),*src=(s32 *)(host+p->src);
+ s32 *bounds=(s32 *)(host+p->bounds);u32 *cnt=(u32 *)(host+p->cnt),*off=(u32 *)(host+p->off),*order=(u32 *)(host+p->order);
+ u32 e_count=g->experts,k=g->top_k,entries=rows*k,n=0,ff=g->ff,two=2*g->ff;int rc;
+ const struct mos_strata_expert_format *f=&o->instance.binding.image->formats[l];
+ u32 gu_elements,gu_bytes,d_elements,d_bytes;
+ if(f->tail_offset)return -EOPNOTSUPP;   /* scaled (NVFP4) formats take swiglu_scaled; not this pack */
+ if((rc=prefill_blocks(f->gu_type,&gu_elements,&gu_bytes))||(rc=prefill_blocks(f->down_type,&d_elements,&d_bytes)))return rc;
+ u64 gub=(u64)two*(g->n/gu_elements)*gu_bytes,db=(u64)g->n*(ff/d_elements)*d_bytes;
+ memset(cnt,0,e_count*sizeof(*cnt));
+ for(u32 i=0;i<entries;i++){s32 e=READ_ONCE(ids[i]);if(e<0||(u32)e>=e_count)return -ERANGE;cnt[e]++;}
+ for(u32 e=0,r=0;e<=e_count;e++){off[e]=r;if(e<e_count){r+=cnt[e];if(cnt[e])order[n++]=e;}}
+ for(u32 i=0;i<entries;i++){u32 e=ids[i],q=off[e]++;slot[i]=q;src[q]=i/k;}
+ for(u32 e=e_count;e>0;e--)off[e]=off[e-1];off[0]=0;
+ u32 groups=DIV_ROUND_UP(n,PF_MMQ_GROUP);
+ for(u32 j=0;j<n;j++)bounds[j]=off[order[j]];bounds[n]=entries;
+ for(u32 q=0;q<groups;q++)for(u32 i=0;i<=PF_MMQ_GROUP;i++)
+  bounds[n+1+q*(PF_MMQ_GROUP+1)+i]=bounds[min_t(u32,n,q*PF_MMQ_GROUP+i)]-bounds[q*PF_MMQ_GROUP];
+ /* The shared Expert, on the half's input. */
+ rc=prefill_native(o,PF_WEIGHT(l,FFN_GATE_SHEXP),b->mixed_h,g->n,b->sgate,ff,rows);if(rc)return rc;
+ rc=prefill_native(o,PF_WEIGHT(l,FFN_UP_SHEXP),b->mixed_h,g->n,b->sup,ff,rows);if(rc)return rc;
+ a=(struct prefill_args){0};PA64(&a,b->sgate);PA64(&a,b->sup);PA64(&a,b->sh_h);PA64(&a,rows);
+ rc=prefill_launch(o,MOS_PREFILL_SWIGLU_PAIR,DIV_ROUND_UP((u64)rows*ff,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
+ rc=prefill_native(o,PF_WEIGHT(l,FFN_DOWN_SHEXP),b->sh_h,ff,b->shared,g->n,rows);if(rc)return rc;
+ rc=prefill_bf16(o,PF_WEIGHT(l,FFN_GATE_INP_SHEXP),b->mixed_bf,b->mixed_bf_lo,g->n,b->sg,1,rows);if(rc)return rc;
+ /* Each token's activations once to all its grouped rows. */
+ rc=prefill_quantize(o,f->gu_type,b->mixed,p->host.va+p->slot,b->xq,g->n,rows,entries,k);if(rc)return rc;
+ for(u32 q=0;q<groups;q++) {
+  u32 j0=q*PF_MMQ_GROUP,count=min_t(u32,PF_MMQ_GROUP,n-j0),most=0;
+  struct {u64 blob[PF_MMQ_GROUP];s64 up,down,gu_stride,d_stride,tail;} ga={0};
+  /* The previous group's chain ends; this group's copies precede its own. */
+  rc=prefill_segment(o);if(rc)return rc;
+  for(u32 i=0;i<count;i++) {
+   struct mos_strata_expert_view v;
+   rc=mos_strata_tier_expert(&o->instance.tier,l,order[j0+i],&v);if(rc)return rc;
+   most=max_t(u32,most,cnt[order[j0+i]]);
+   if(v.flags&MOS_STRATA_GPU){ga.blob[i]=v.gpu_va;continue;}
+   if(!(v.flags&MOS_STRATA_RAM)||!v.ram_gpu_va)return -ENODATA;
+   u64 ring=b->ring+(u64)((q%2)*(PF_STAGE_GROUP/2)+i)*p->ring_stride;
+   rc=prefill_copy(p,v.ram_gpu_va,ring,f->blob_bytes);if(rc)return rc;
+   ga.blob[i]=ring;
+  }
+  ga.up=f->up_offset/16;ga.down=f->down_offset/16;ga.gu_stride=gub/16;ga.d_stride=db/16;
+  u64 half=gub/2/16,down=db/16,zero=PF_MMQ_TAIL/16;
+  a=(struct prefill_args){0};prefill_arg(&a,&ga,sizeof(ga));PA32(&a,0);PA32(&a,count);PA64(&a,half);PA64(&a,down);PA64(&a,zero);
+  PA64(&a,b->grp_gu);PA64(&a,b->grp_d);PA64(&a,0);
+  rc=prefill_launch(o,MOS_PREFILL_GROUP_GATHER,DIV_ROUND_UP(2*half+down+2*zero,PF_BLOCK),count,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
+  u32 r0=bounds[j0],rn=bounds[j0+count]-r0;
+  struct prefill_product gu={.type=f->gu_type,.w_rows=two,.w_cols=g->n,.n=count,.total_rows=entries,.max_rows=most,.ld_dst=two,
+   .w=b->grp_gu,.expert_bytes=gub,.xq=b->xq,.bounds=p->host.va+p->bounds+(u64)j0*4,.ids=p->host.va+p->identity,.dst=b->gu};
+  rc=prefill_mmq(o,&gu);if(rc)return rc;
+  a=(struct prefill_args){0};PA64(&a,b->gu+(u64)r0*two*4);PA64(&a,b->h+(u64)r0*ff*4);PA64(&a,rn);PA64(&a,ff);PA8(&a,0);
+  rc=prefill_launch(o,MOS_PREFILL_MMQ_SWIGLU,DIV_ROUND_UP((u64)rn*ff,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
+  rc=prefill_quantize(o,f->down_type,b->h+(u64)r0*ff*4,0,b->hq,ff,rn,rn,0);if(rc)return rc;
+  struct prefill_product dn={.type=f->down_type,.w_rows=g->n,.w_cols=ff,.n=count,.total_rows=rn,.max_rows=most,.ld_dst=g->n,
+   .w=b->grp_d,.expert_bytes=db,.xq=b->hq,.bounds=p->host.va+p->bounds+(u64)(n+1+q*(PF_MMQ_GROUP+1))*4,
+   .ids=p->host.va+p->identity,.dst=b->dm+(u64)r0*g->n*4};
+  rc=prefill_mmq(o,&dn);if(rc)return rc;
+ }
+ rc=prefill_segment(o);if(rc)return rc;
+ a=(struct prefill_args){0};
+ if(next) {
+  u32 d=g->n*g->hc;
+  PA64(&a,b->dm);PA64(&a,p->host.va+p->slot);PA64(&a,b->w);PA64(&a,b->shared);PA64(&a,b->sg);PA64(&a,0);PA64(&a,b->R);
+  PA64(&a,b->inj);PA64(&a,g->hc);PA64(&a,next->data);PAF(&a,g->eps);PA64(&a,b->grs);PA64(&a,b->xn16);PA64(&a,0);
+  PA64(&a,d);PA32(&a,0);
+  return prefill_launch(o,MOS_PREFILL_MOE_COMBINE_WRITE_NORM_RS,rows,1,1,PF_BLOCK,1,1,0,&a);
+ }
+ PA64(&a,b->dm);PA64(&a,p->host.va+p->slot);PA64(&a,b->w);PA64(&a,b->shared);PA64(&a,b->sg);PA64(&a,b->emb);PA64(&a,rows);PA64(&a,0);
+ rc=prefill_launch(o,MOS_PREFILL_MOE_COMBINE4,DIV_ROUND_UP((u64)rows*(g->n/4),PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
+ return prefill_hc_write(o,NULL,rows);
+}
+
 /* One chunk's buffers (Prefill::carve, attention and GDN sets), sized from
  * the source engine's chunk and the model geometry, in one VRAM object. */
 static int prefill_workspace(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;struct prefill_buffers *b=&p->buf;
  const struct mos_prefill_geometry *g=&mos_prefill_geometry;
- u64 t=MOS_PREFILL_CHUNK,d=(u64)g->n*g->hc,c=g->zv+2ULL*g->hk*g->s,end=0;
- u64 nb=DIV_ROUND_UP(min_t(u64,PF_GSB,t),PF_GCH);
+ const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
+ u64 t=MOS_PREFILL_CHUNK,d=(u64)g->n*g->hc,c=g->zv+2ULL*g->hk*g->s,tk=t*g->top_k,end=0,gub=0,db=0,blob=0;
+ u64 nb=DIV_ROUND_UP(min_t(u64,PF_GSB,t),PF_GCH),max_j=0,max_i=0;int rc;
  for(u32 l=0;l<MOS_PREFILL_LAYERS;l++)for(u32 r=0;r<MOS_PREFILL_ROLES;r++)
   if(mos_prefill_weights[l][r].native)p->scratch_elements=max_t(u64,p->scratch_elements,(u64)mos_prefill_weights[l][r].ne0*mos_prefill_weights[l][r].ne1);
+ for(u32 l=0;l<image->layers;l++) {
+  const struct mos_strata_expert_format *f=&image->formats[l];u32 ge,gb,de,dbb;
+  if((rc=prefill_blocks(f->gu_type,&ge,&gb))||(rc=prefill_blocks(f->down_type,&de,&dbb)))return rc;
+  gub=max_t(u64,gub,2ULL*f->n_ff*(f->n_embd/ge)*gb);db=max_t(u64,db,(u64)f->n_embd*(f->n_ff/de)*dbb);blob=max_t(u64,blob,f->blob_bytes);
+ }
+ for(u32 r=0;r<MOS_PREFILL_MMQ_ROWS;r++){max_j=max_t(u64,max_j,mos_prefill_mmq[r].j);max_i=max_t(u64,max_i,mos_prefill_mmq[r].i);}
+ rc=m3_gpu_compute_units(&p->units);if(rc)return rc;
+ p->ring_stride=ALIGN(blob,256);p->fixup_bytes=(u64)p->units*max_i*max_j*sizeof(float);
  struct {u64 *at,bytes;} carve[]={
   {&b->emb,t*g->n*4},{&b->R,t*d*4},{&b->grs,t*g->hc*4},{&b->xn16,t*d*2},{&b->lo,t*g->lr*4},{&b->lo16,t*g->lr*2},
   {&b->gated,t*d*4},{&b->inj,t*g->hc*4},{&b->mixed,t*g->n*4},{&b->mixed_bf,t*g->n*2},{&b->mixed_bf_lo,t*g->n*2},
   {&b->mixed_h,t*g->n*2},{&b->qkv,t*c*4},{&b->z,t*g->zv*4},{&b->ab,t*2*g->hv*4},{&b->gate,t*g->hv*4},
   {&b->beta,t*g->hv*4},{&b->hbuf,t*c*4},{&b->y,t*g->zv*4},{&b->y_h,t*g->zv*2},
-  {&b->chunk,nb*g->hv*(2ULL*PF_GCH*PF_GCH+PF_GCH)*4},{&b->scratch,p->scratch_elements*2}};
+  {&b->chunk,nb*g->hv*(2ULL*PF_GCH*PF_GCH+PF_GCH)*4},{&b->scratch,p->scratch_elements*2},
+  {&b->logits,t*g->experts*4},{&b->w,tk*4},{&b->xq,prefill_q8_bytes(tk,g->n)},{&b->gu,tk*2*g->ff*4},{&b->h,tk*g->ff*4},
+  {&b->hq,prefill_q8_bytes(tk,g->ff)},{&b->dm,tk*g->n*4},{&b->sgate,t*g->ff*4},{&b->sup,t*g->ff*4},{&b->sh_h,t*g->ff*2},
+  {&b->shared,t*g->n*4},{&b->sg,t*4},{&b->grp_gu,PF_MMQ_GROUP*gub+PF_MMQ_TAIL},{&b->grp_d,PF_MMQ_GROUP*db+PF_MMQ_TAIL},
+  {&b->fixup,p->fixup_bytes},{&b->ring,PF_STAGE_GROUP*p->ring_stride}};
  for(u32 i=0;i<ARRAY_SIZE(carve);i++){*carve[i].at=end;end=ALIGN(end+carve[i].bytes,256);}
- int rc=joint_object_new(&p->work,1,ALIGN(end,2ULL<<20),2ULL<<20);if(rc)return rc;
+ rc=joint_object_new(&p->work,1,ALIGN(end,2ULL<<20),2ULL<<20);if(rc)return rc;
  for(u32 i=0;i<ARRAY_SIZE(carve);i++)*carve[i].at+=p->work.va;
- rc=joint_object_new(&p->stage,0,4ULL<<20,4096);if(rc)return rc;
- return joint_object_new(&p->list,1,4ULL<<20,4096);
+ /* Routing and grouping tables the CPU reads or writes, in RAM. */
+ u64 e=g->experts,groups=DIV_ROUND_UP(e,PF_MMQ_GROUP);
+ struct {u64 *at,bytes;} host[]={{&p->ids,tk*4},{&p->slot,tk*4},{&p->src,tk*4},{&p->identity,tk*4},
+  {&p->bounds,(e+1+groups*(PF_MMQ_GROUP+1))*4},{&p->cnt,e*4},{&p->off,(e+1)*4},{&p->order,e*4}};
+ end=0;for(u32 i=0;i<ARRAY_SIZE(host);i++){*host[i].at=end;end=ALIGN(end+host[i].bytes,256);}
+ rc=joint_object_new(&p->host,0,ALIGN(end,4096),4096);if(rc)return rc;
+ for(u64 i=0;i<tk;i++)((s32 *)((u8 *)p->host.cpu+p->identity))[i]=i;
+ rc=joint_object_new(&p->push,0,512ULL<<10,4096);if(rc)return rc;
+ rc=joint_object_new(&p->stage,0,8ULL<<20,4096);if(rc)return rc;
+ return joint_object_new(&p->list,1,8ULL<<20,4096);
 }
 
 /* Load every prompt module once, at bind, with the Model's channel held and
@@ -308,7 +525,7 @@ out:
 static int prefill_retire(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;int rc;
  p->ready=false;
- struct joint_object *objects[]={&p->list,&p->stage,&p->work,&p->code};
+ struct joint_object *objects[]={&p->list,&p->stage,&p->push,&p->host,&p->work,&p->code};
  for(u32 i=0;i<ARRAY_SIZE(objects);i++)if(objects[i]->bytes&&(rc=joint_object_retire(objects[i])))return rc;
  return 0;
 }

@@ -81,7 +81,10 @@ def prepare(config, header):
     # the Programs, follow the vocabulary in the same source.
     prefill_source, prefill_lines, prefill_report = None, ['#define MOS_PREFILL_MODULES 0U'], None
     if config.get('prefill_executable') is not None:
-        prefill_source, prefill_lines, prefill_report = prefill_modules(config['prefill_executable'], header.parent)
+        catalog = json.loads(Path(m['source_catalog']).with_name('catalog.json').read_text())['objects']
+        expert_types = {o['dtype'] for name, o in catalog.items() if name.endswith('_exps.weight')}
+        prefill_source, prefill_lines, prefill_report = prefill_modules(config['prefill_executable'], header.parent,
+                                                                        expert_types)
         weight_lines, prefill_report['weights'] = prefill_weights(
             m['source_pack'], Path(m['source_catalog']).with_name('catalog.json'), m)
         prefill_lines += weight_lines
