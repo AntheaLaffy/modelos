@@ -392,8 +392,8 @@ static int source_backing(struct source_instance *model,struct source_object *o,
     int rc=tier?mos_role_vram_alloc(kind,bytes,alignment,&o->id):mos_role_ram_alloc(kind,bytes,alignment,&o->id);
     if(rc) {
         u64 stats[15],objects=mos_role_object_stats(stats);
-        pr_err("M5_NATIVE_OBJECT_ALLOC_FAIL bytes=%llu alignment=%llu tier=%u kind=%u status=%d objects=%llu vram_program_bytes=%llu\n",
-            bytes,alignment,tier,kind,rc,objects,stats[9]);return rc;
+        pr_err("M5_NATIVE_OBJECT_ALLOC_FAIL bytes=%llu alignment=%llu tier=%u kind=%u status=%d objects=%llu vram_program_bytes=%llu free_vram=%llu largest_vram=%llu\n",
+            bytes,alignment,tier,kind,rc,objects,stats[9],mos_role_memory_free_vram_bytes(),mos_role_memory_largest_vram_bytes(alignment));return rc;
     }o->allocated=true;
     rc=mos_role_object_location(o->id,&o->physical,&o->bytes,&o->tier);if(rc)return rc;
     if(o->tier!=tier || o->bytes<bytes)return -EINVAL;
