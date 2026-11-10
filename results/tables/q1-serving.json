@@ -41482,6 +41482,23 @@
         "Disk hits unavailable",
         "Current managed tier byte counts do not establish unique logical footprint beyond VRAM"
       ]
+    },
+    {
+      "id": "perfaudit-20261110-native192-syn-r1-bootstrap-failure",
+      "diagnostic": true,
+      "status": "failed-before-http-and-measurement",
+      "producer_commit": "18555bac966e4aad43cc66388480b54a9f4058a7",
+      "actual_measured_requests": 0,
+      "build_exit_code": 0,
+      "focused_tcp_exit_code": 0,
+      "gpu_exit_code": 1,
+      "stage": "GPU bootstrap native case1 timeout-110, beforeSERVE_READY",
+      "vendor_after": "0x10de",
+      "boundary": "No192SLO traffic executed; this is not a connection-completion/throughput regression result. TCP adapter was not initialized. GPU bootstrap cause undetermined; vendor10de permits one canonical retry. All failure evidence retained.",
+      "raw_data": [
+        "/workspaces/modelos/jobs/perfaudit-native192-syn-backpressure-20261110-r1",
+        "/workspaces/perfaudit/native192-syn-backpressure-r1-end.json"
+      ]
     }
   ],
   "notes": [

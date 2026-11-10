@@ -2361,3 +2361,5 @@ all raw measurements, including earlier failed attempts.
 - 2026-11-10 native192 TCP before: 641failures with128successful requests in flight by client due/done intervals; parsing/dispatch overlap at boundaries, not an exact server socket census.
 - 2026-11-10 native192 TCP before: 4failures with129successful requests in flight by client due/done intervals; parsing/dispatch overlap at boundaries, not an exact server socket census.
 - 2026-11-10 TCP actual adapter full-capacity test exit0:128owned connections, extraSYN waits, active payload continues, freed slot admits retransmission; `/workspaces/perfaudit/tcp-capacity-host-r1-end.json`; no GPU throughput claim.
+
+- 2026-11-10 native192 SYNafter-r1:build0/TCPtest0/GPU1,0measuredRequests; preHTTP nativeGPUbootstrap case1 timeout-110,vendor10de; not a throughput/connection regression datapoint; raw `/workspaces/modelos/jobs/perfaudit-native192-syn-backpressure-20261110-r1`.
