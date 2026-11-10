@@ -13,7 +13,7 @@
   "stock_kernel": "6.12.113+deb13-amd64",
   "linux": {
     "url": "https://github.com/yunwei37/linux.git",
-    "commit": "32fdd65253a4f7206f88dfc1616a8a103d9f1a7d"
+    "commit": "4961867df00b5fd1567f28e61cec5dde5487f62d"
   },
   "nvidia": {
     "url": "https://github.com/yunwei37/open-gpu-kernel-modules.git",
