@@ -75,8 +75,12 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
     assert_eq!(unsafe {mos_net_accept()},AGAIN);
     sockets.get_mut::<tcp::Socket>(handles[0]).send_slice(b"hello").unwrap();
     for _ in 0..5 {pump(&mut iface,&mut nic,&mut sockets,&mut now);}
+    assert_eq!(unsafe {mos_net_reclaim_idle(accepted[0])},0,"unread Request bytes must never be evicted");
+    assert_eq!(unsafe {mos_net_write(accepted[1],b"later".as_ptr(),5)},5);
+    assert_eq!(unsafe {mos_net_reclaim_idle(accepted[1])},0,"unacknowledged response bytes must never be evicted");
     let mut bytes=[0;16];assert_eq!(unsafe {mos_net_read(accepted[0],bytes.as_mut_ptr(),bytes.len())},5);assert_eq!(&bytes[..5],b"hello");
-    assert_eq!(unsafe {mos_net_abort(accepted[0])},0);
+    assert_eq!(unsafe {mos_net_reclaim_idle(accepted[0])},1);
+    assert_eq!(unsafe {mos_net_reclaim_idle(accepted[2])},0,"only one pending idle eviction is needed for the listener");
     for _ in 0..5 {pump(&mut iface,&mut nic,&mut sockets,&mut now);}
     now+=2_000_000_000;
     for _ in 0..100 {pump(&mut iface,&mut nic,&mut sockets,&mut now);if sockets.get::<tcp::Socket>(handles[SLOTS]).state()==tcp::State::Established {break;}}

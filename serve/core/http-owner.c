@@ -1115,8 +1115,13 @@ static int receive_one(void) {
                                         : (void *)(c->body + c->body_have);
         unsigned bytes = c->phase == HEAD ? HEAD_BYTES - c->have : c->length - c->body_have;
         int got = mos_net_read(index, target, min(bytes, 4096U));
-        if (got == -EAGAIN)
+        if (got == -EAGAIN) {
+            if(c->phase==HEAD&&!c->have&&mos_net_reclaim_idle(index)>0) {
+                clear_client(c);
+                return 1;
+            }
             continue;
+        }
         if (got == 0 && c->phase == HEAD && !c->have) {
             mos_net_close(index);
             clear_client(c);

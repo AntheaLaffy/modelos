@@ -41532,6 +41532,55 @@
         }
       },
       "policy_gpu_comparison": "not yet run"
+    },
+    {
+      "id": "perfaudit-20261110-native192-syn-only-no-pay",
+      "diagnostic": true,
+      "status": "measured-failed-slo-and-completion",
+      "producer_commit": "2d9320d6f48630b0a17edf4e7c2232a9c0e7509b",
+      "measurement": {
+        "requests": 5870,
+        "complete": 5055,
+        "failed_or_short": 815,
+        "complete_output_tokens": 647040,
+        "ttft_p50_ms": 7.653813,
+        "ttft_p99_ms": null,
+        "tpot_p50_ms": 5.615365866141732,
+        "tpot_p99_ms": 5.831051566929133,
+        "mismatch_rate_complete": 0.6514342235410485,
+        "guest_host_cpu_seconds": 32.6,
+        "guest_host_cpu_seconds_per_1000_output_tokens": 0.05038328387734916,
+        "interactive_slo": {
+          "goodput_rps_without_exact": 168.5,
+          "goodput_rps_with_exact": 58.733333333333334,
+          "fraction_slo_without_exact": 0.8611584327086882,
+          "fraction_slo_with_exact": 0.3001703577512777,
+          "rate_meets_99pct_without_exact": false,
+          "rate_meets_99pct_with_exact": false
+        }
+      },
+      "response_codes": [
+        {
+          "curl": 0,
+          "http": 200,
+          "count": 5055
+        },
+        {
+          "curl": 28,
+          "http": 0,
+          "count": 815
+        }
+      ],
+      "boundary": "Same retained192req/s30s input/seed, one actual after-side. SYN deferral alone changes refusal to30s connect timeout, does not improve completed throughput. No192SLO/capacity claim; other main changes present. All5870raw requests retained.",
+      "raw_data": [
+        "/workspaces/modelos/jobs/perfaudit-native192-syn-backpressure-20261110-r3"
+      ],
+      "before": {
+        "complete": 5093,
+        "curl7": 777,
+        "goodput_rps": 169.76666666666668
+      },
+      "next_cause": "Empty persistent HTTP connections retain owned TCP slots and never yield a listener to waiting opens"
     }
   ],
   "notes": [

@@ -371,6 +371,20 @@ unsafe fn release(index: u32, abort: bool) -> i32 {
     stack().phase[index as usize] = 2;
     0
 }
+/// Only the HTTP owner knows which connection is between Requests. Yield
+/// one empty, fully acknowledged keep-alive when no listener storage remains.
+#[no_mangle]
+pub unsafe extern "C" fn mos_net_reclaim_idle(index: u32) -> i32 {
+    if !*addr_of!(READY) {return -19;}
+    let s = stack();
+    if s.listener.is_some() || s.handles.iter().enumerate().any(|(i,h)| {
+        s.phase[i] == 2 && h.is_some_and(|h| s.sockets.get::<tcp::Socket>(h).state() == tcp::State::Closed)
+    }) {return 0;}
+    let Some(socket) = owned(index) else {return INVALID;};
+    if socket.recv_queue() != 0 || socket.send_queue() != 0 {return 0;}
+    let rc = release(index, true);
+    if rc == 0 {1} else {rc}
+}
 #[no_mangle]
 pub unsafe extern "C" fn mos_net_close(index: u32) -> i32 {
     release(index, false)

@@ -2366,3 +2366,16 @@ all raw measurements, including earlier failed attempts.
 
 - 2026-11-10 native192 SYNafter-r2:GPU1,0measuredRequests,sameoldImage stage2bootstrap-110,vendor10de; not a connection/throughput datapoint; raw `/workspaces/modelos/jobs/perfaudit-native192-syn-backpressure-20261110-r2`.
 - 2026-11-10 placement policy adapter:ASAN/UBSAN compile0/run0,canonical kernel123 build0; GPU policy comparison notyetmeasured; `/workspaces/perfaudit/policy-adapter-ready-r1-end.json`.
+- 2026-11-10 native192 SYN-only after-r3 requests=5870; one30s actual sample, no SLO/throughput gain, all5870rows kept; raw `/workspaces/modelos/jobs/perfaudit-native192-syn-backpressure-20261110-r3`.
+- 2026-11-10 native192 SYN-only after-r3 complete=5055; one30s actual sample, no SLO/throughput gain, all5870rows kept; raw `/workspaces/modelos/jobs/perfaudit-native192-syn-backpressure-20261110-r3`.
+- 2026-11-10 native192 SYN-only after-r3 failed_or_short=815; one30s actual sample, no SLO/throughput gain, all5870rows kept; raw `/workspaces/modelos/jobs/perfaudit-native192-syn-backpressure-20261110-r3`.
+- 2026-11-10 native192 SYN-only after-r3 complete_output_tokens=647040; one30s actual sample, no SLO/throughput gain, all5870rows kept; raw `/workspaces/modelos/jobs/perfaudit-native192-syn-backpressure-20261110-r3`.
+- 2026-11-10 native192 SYN-only after-r3 ttft_p50_ms=7.653813; one30s actual sample, no SLO/throughput gain, all5870rows kept; raw `/workspaces/modelos/jobs/perfaudit-native192-syn-backpressure-20261110-r3`.
+- 2026-11-10 native192 SYN-only after-r3 ttft_p99_ms=None; one30s actual sample, no SLO/throughput gain, all5870rows kept; raw `/workspaces/modelos/jobs/perfaudit-native192-syn-backpressure-20261110-r3`.
+- 2026-11-10 native192 SYN-only after-r3 tpot_p50_ms=5.615365866141732; one30s actual sample, no SLO/throughput gain, all5870rows kept; raw `/workspaces/modelos/jobs/perfaudit-native192-syn-backpressure-20261110-r3`.
+- 2026-11-10 native192 SYN-only after-r3 tpot_p99_ms=5.831051566929133; one30s actual sample, no SLO/throughput gain, all5870rows kept; raw `/workspaces/modelos/jobs/perfaudit-native192-syn-backpressure-20261110-r3`.
+- 2026-11-10 native192 SYN-only after-r3 mismatch_rate_complete=0.6514342235410485; one30s actual sample, no SLO/throughput gain, all5870rows kept; raw `/workspaces/modelos/jobs/perfaudit-native192-syn-backpressure-20261110-r3`.
+- 2026-11-10 native192 SYN-only after-r3 guest_host_cpu_seconds=32.6; one30s actual sample, no SLO/throughput gain, all5870rows kept; raw `/workspaces/modelos/jobs/perfaudit-native192-syn-backpressure-20261110-r3`.
+- 2026-11-10 native192 SYN-only after-r3 guest_host_cpu_seconds_per_1000_output_tokens=0.05038328387734916; one30s actual sample, no SLO/throughput gain, all5870rows kept; raw `/workspaces/modelos/jobs/perfaudit-native192-syn-backpressure-20261110-r3`.
+- 2026-11-10 native192 SYN-only codes:5055HTTP200/curl0,815HTTP0/curl28,0curl7;30s connect timeouts replace refusal, not successful service; goodput168.5rps.
+- 2026-11-10 policy-frequency-r1: no policy result/measurement before OSError99(EADDRNOTAVAIL); LRU/static notrun; raw `/workspaces/modelos/jobs/perfaudit-policy-frequency-20261110-r1`.
