@@ -727,6 +727,14 @@ static bool joint_cpu_bank(const struct joint_owner *o,u32 bank) {
 static bool joint_device_bank(const struct joint_owner *o,u32 bank) {
  return o->load_data->source->banks[bank].tier&&!joint_cpu_bank(o,bank);
 }
+/* Banks restored to VRAM: device data, every Program bank, then the driver
+ * controls the producer placed in video memory. */
+static bool joint_moved_bank(const struct joint_owner *o,u32 n) {
+ u32 data=o->load_data->source->count,programs=o->programs.source->count;
+ if(n<data)return joint_device_bank(o,n);
+ if(n<data+programs)return true;
+ return o->controls.source->banks[n-data-programs].tier;
+}
 /* One immutable reset Program clears the Image's device ZERO spans in a
  * single CE submission. CPU ports and constants are not destinations. */
 static int joint_reset_prepare(struct joint_owner *o) {
@@ -754,10 +762,10 @@ static int joint_reset_prepare(struct joint_owner *o) {
  * ObjectMemory Move retains RAM until both CE and MMU fences complete. */
 static int joint_device_banks_poll(struct joint_owner *o) {
  struct mos_data_image *data=o->load_data;const struct mos_data_source *source=data->source;
- const struct mos_program_source *programs=o->programs.source;
- u32 count=source->count+programs->count;int rc;
+ const struct mos_program_source *programs=o->programs.source;const struct mos_data_source *controls=o->controls.source;
+ u32 count=source->count+programs->count+controls->count;int rc;
  if(!o->tensor_phase) {
-  while(o->tensor_bank<source->count&&!joint_device_bank(o,o->tensor_bank))o->tensor_bank++;
+  while(o->tensor_bank<count&&!joint_moved_bank(o,o->tensor_bank))o->tensor_bank++;
   if(o->tensor_bank==count) {
    if(o->tensor_alias_lease){rc=mos_role_gpu_va_release(o->tensor_alias_lease);if(rc)return rc;o->tensor_alias_lease=0;}
    return 1;
@@ -765,6 +773,7 @@ static int joint_device_banks_poll(struct joint_owner *o) {
   if(!o->tensor_alias_lease) {
    u64 bytes=0;for(u32 n=0;n<source->count;n++)if(joint_device_bank(o,n))bytes=max_t(u64,bytes,source->banks[n].bytes);
    for(u32 n=0;n<programs->count;n++)bytes=max_t(u64,bytes,programs->banks[n].bytes);
+   for(u32 n=0;n<controls->count;n++)if(controls->banks[n].tier)bytes=max_t(u64,bytes,controls->banks[n].bytes);
    o->tensor_alias_span=ALIGN(bytes,2ULL<<20);
    rc=mos_role_gpu_va_acquire(2*o->tensor_alias_span,2ULL<<20,&o->tensor_alias_lease,&o->tensor_alias);if(rc)return rc;
   }
@@ -772,9 +781,12 @@ static int joint_device_banks_poll(struct joint_owner *o) {
   if(o->tensor_bank<source->count) {
    const struct mos_data_bank *bank=source->banks+o->tensor_bank;
    mapping=&data->maps[bank->alias].ticket;tier=bank->tier;
-  } else {
+  } else if(o->tensor_bank<source->count+programs->count) {
    const struct mos_program_bank *bank=programs->banks+o->tensor_bank-source->count;
    mapping=&o->programs.maps[bank->first].ticket;tier=1;
+  } else {
+   const struct mos_data_bank *bank=controls->banks+o->tensor_bank-source->count-programs->count;
+   mapping=&o->controls.maps[bank->alias].ticket;tier=bank->tier;
   }
   /* Reuse the native owner's granule-separated alias layout. An empty
    *4KiB directory remains a directory after unmap; it cannot become a2MiB
@@ -804,7 +816,8 @@ static int joint_device_banks_poll(struct joint_owner *o) {
  }
  rc=mos_role_gpu_poll(o->tensor_ticket);if(rc!=1)return rc;
  if(o->tensor_bank<source->count)data->banks[o->tensor_bank].tier=source->banks[o->tensor_bank].tier;
- else o->programs.banks[o->tensor_bank-source->count].tier=1;
+ else if(o->tensor_bank<source->count+programs->count)o->programs.banks[o->tensor_bank-source->count].tier=1;
+ else o->controls.banks[o->tensor_bank-source->count-programs->count].tier=controls->banks[o->tensor_bank-source->count-programs->count].tier;
  o->tensor_ticket=0;o->tensor_phase=0;o->tensor_bank++;return 0;
 }
 /* Activation is polled by the owner. Bulk control initialization, dispatch
@@ -863,7 +876,7 @@ static int joint_bind_poll(struct joint_owner *o) {
             DIV_ROUND_UP_ULL(ALIGN(strata_graph_context.valid_bytes,2ULL<<20),joint_zero_chunk_bytes());
  o->init_command_bytes=ALIGN(copies*17*sizeof(u32),4096);
  o->tensor_command_offset=o->qb+o->command_bytes+o->init_command_bytes;
- o->qmd_copy_offset=o->tensor_command_offset+(u64)(data->source->count+o->programs.source->count)*expert_copy_stride();
+ o->qmd_copy_offset=o->tensor_command_offset+(u64)(data->source->count+o->programs.source->count+o->controls.source->count)*expert_copy_stride();
  o->reset_copies_offset=ALIGN(o->qmd_copy_offset+expert_copy_stride(),4096);
  for(u32 n=0;n<data->source->count;n++)if(joint_device_bank(o,n)) {
   const struct mos_data_bank *bank=data->source->banks+n;
@@ -1271,7 +1284,7 @@ FLASH_API int mos_strata_model_profile(void *model,mos_u32 op,mos_u64 *out) {
 FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  struct joint_owner *o=model;if(!o||!out||o->load_phase!=10)return -EINVAL;if(o->close_phase)return -EBUSY;
  out[0]=ALIGN(sizeof(*o),4096)+o->arena.bytes+o->frame.bytes;
- for(u32 n=0;n<strata_control_source.count;n++)out[0]+=strata_control_source.banks[n].bytes;
+ for(u32 n=0;n<strata_control_source.count;n++)if(!strata_control_source.banks[n].tier)out[0]+=strata_control_source.banks[n].bytes;
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
  out[0]+=o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes;
 #endif
@@ -1279,6 +1292,7 @@ FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  out[0]+=o->expert_stage.bytes;
  for(u32 l=0;l<o->ram_banks;l++)out[0]+=o->expert_ram[l].bytes;
  out[1]=joint_device.local.bytes+joint_device.valid.bytes+o->expert_pool.bytes+strata_program_source.bytes;out[2]=0;
+ for(u32 n=0;n<strata_control_source.count;n++)if(strata_control_source.banks[n].tier)out[1]+=strata_control_source.banks[n].bytes;
 #if defined(MOS_MODEL_DESCRIPTION)
  out[2]+=offload_image_description.context*sizeof(mos_u32);
 #endif

@@ -147,7 +147,10 @@ def controls(directory, model, raw, header, model_aliases, extra_raw_bytes=0):
             aliases.append((len(banks), a['va'], size))
         if len(aliases) == first:
             raise ValueError('Unmapped driver control backing')
-        banks.append((size, len(banks), 1, first, len(aliases)-first, 0))
+        # The producer's placement: video-memory controls move to VRAM after loading.
+        if b['tier'] not in (0, 1):
+            raise ValueError('Invalid driver-control tier')
+        banks.append((size, len(banks), 1, first, len(aliases)-first, b['tier']))
     ordered = sorted(aliases+model_aliases, key=lambda a: a[1])
     if not banks or any(a[1]+a[2] > b[1] for a,b in zip(ordered, ordered[1:])):
         raise ValueError('Overlapping model/control aliases')

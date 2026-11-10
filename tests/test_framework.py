@@ -2411,7 +2411,7 @@ except BlockingIOError:sys.exit(7)
             (controls/"controls.bin").write_bytes(b"D"*4096+b"P"*4096)
             driver=dict(format="modelos-strata-driver-control-objects-v1",model=model["model"],producer_commit="b"*40,
                 source_run=model["source_run"],source_pack=model["source_pack"],payload="controls.bin",payload_bytes=8192,boundary="fixture",
-                objects=[dict(allocation=2,kind="driver-control",bytes=4096,aliases=[dict(va=0x710000000000,offset=0,bytes=4096)])],
+                objects=[dict(allocation=2,kind="driver-control",tier=0,bytes=4096,aliases=[dict(va=0x710000000000,offset=0,bytes=4096)])],
                 templates=[dict(name=name,versions=[dict(allocation=2,source_offset=i*4096,bytes=4096)],
                 constant_buffers=[dict(cb=0,allocation=2,offset=16,bytes=64,va=0x710000000010)]) for i,name in enumerate(("decode","prefill"))])
             control_manifest=controls/"image.json";control_manifest.write_text(json.dumps(driver))
