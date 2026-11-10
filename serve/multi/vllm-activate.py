@@ -7,7 +7,7 @@ Diagnostic only until the shared hw launcher and final sample count are used.
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.paths import paths
 import importlib.util
 import inspect

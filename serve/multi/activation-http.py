@@ -7,7 +7,7 @@ Final plan-v2 launcher, host generator placement and 20-sample run are pending.
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.paths import paths
 import json
 import os
