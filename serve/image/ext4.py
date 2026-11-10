@@ -40,7 +40,9 @@ class Ext4:
             e = node[12 + 12 * i:24 + 12 * i]
             if depth == 0:
                 logical, length, hi, lo = struct.unpack('<IHHI', e)
-                yield logical, (hi << 32) | lo, length & 0x7fff
+                # ee_len up to 32768 is an initialized extent; above it, an
+                # uninitialized one of ee_len - 32768 blocks.
+                yield logical, (hi << 32) | lo, length if length <= 32768 else length - 32768
             else:
                 _, lo, hi = struct.unpack_from('<IIH', e)
                 yield from self.extents(self.read(((hi << 32) | lo) * self.block, self.block))
