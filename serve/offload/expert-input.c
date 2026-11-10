@@ -25,7 +25,7 @@ int mos_expert_input_poll(struct mos_expert_input *i)
  int rc;
  switch(i->state){
  case MOS_EXPERT_RESERVE:
-  rc=mos_offload_image_reserve_into(i->slot,i->parts[i->part].logical,
+  rc=mos_offload_image_reserve_into(i->slot,MOS_OFFLOAD_SOURCE(MOS_OFFLOAD_SOURCE_PACK)+i->parts[i->part].logical,
    role_pa((unsigned char *)i->destination+i->parts[i->part].destination),i->parts[i->part].bytes);
   if(rc==-16)return 0;
   if(rc)return expert_input_fail(i,rc);

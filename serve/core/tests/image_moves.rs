@@ -164,7 +164,7 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         assert_eq!(mos_offload_image_poll(), 0);
         assert!((*addr_of_mut!(FLIGHT)).is_some());
         assert_eq!(mos_offload_image_poll(), 0);
-        assert_eq!(mos_offload_image_release(0), -16);
+        assert_eq!(mos_offload_image_release(0), 0); // Nothing resident to release yet.
         assert_eq!(mos_offload_image_location(0, &mut address, &mut bytes), -16);
         READY = true;
         assert_eq!(mos_offload_image_poll(), 0);
@@ -262,10 +262,12 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         let mut timing_device = 0u8;
         let disk = core::ptr::addr_of_mut!(timing_device).cast();
         assert_eq!(mos_offload_image_bind_view(disk, 1, extents.as_ptr(), 2), 0);
-        assert_eq!(mos_offload_image_post(5), -16); // Wrong source, no DMA.
-        assert_eq!(mos_offload_image_reserve(3, 1536, 0x2000, 1), -22);
-        assert_eq!(mos_offload_image_reserve_typed(3, 0, 0x2000, 1536, 99), -22);
-        assert_eq!(mos_offload_image_reserve_typed(3, 0, 0x2000, 1536, 0), 0);
+        assert_eq!(mos_offload_image_post(5), -16); // Its source is unbound, no DMA.
+        let pack = 1u64 << 48; // Disk-tier addresses name their source.
+        assert_eq!(mos_offload_image_reserve(3, 0x1000, 0x2000, 512), -22);
+        assert_eq!(mos_offload_image_reserve(3, pack + 1536, 0x2000, 1), -22);
+        assert_eq!(mos_offload_image_reserve_typed(3, pack, 0x2000, 1536, 99), -22);
+        assert_eq!(mos_offload_image_reserve_typed(3, pack, 0x2000, 1536, 0), 0);
         let first = READ_COUNT;
         assert_eq!(mos_offload_image_load(3), 0);
         assert_eq!(mos_offload_image_acquire(3, &mut object), 0);
@@ -282,7 +284,9 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
             &[(8192, 512), (2048, 512), (2560, 512)]
         );
         assert_eq!(mos_offload_image_release(3), 0);
-        assert_eq!(mos_offload_image_unbind(), 0);
+        assert_eq!(mos_offload_image_unbind(), -16); // Source0 is not bound.
+        assert_eq!(mos_offload_image_unbind_view(2), -22);
+        assert_eq!(mos_offload_image_unbind_view(1), 0);
         let other = [
             extents[0],
             modelos_core::disk::Extent {
@@ -296,11 +300,23 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
             -22
         );
         assert_eq!(mos_offload_image_bind_view(disk, 1, extents.as_ptr(), 2), 0);
-        assert_eq!(mos_offload_image_unbind(), 0);
+        // A resident model keeps the pack bound while another model's Image
+        // binds the bootstrap source; both read through the same queue.
+        assert_eq!(mos_offload_image_bind_view(disk, 1, extents.as_ptr(), 2), -16);
         assert_eq!(mos_offload_image_bind(core::ptr::dangling_mut()), 0);
-        assert_eq!(mos_offload_image_load(5), 0);
+        assert_eq!(mos_offload_image_post(5), 0);
+        assert_eq!(mos_offload_image_unbind(), -16); // Its Move reads source0.
+        loop {let rc=mos_offload_image_poll();if rc!=0 {assert_eq!(rc,1);break;}}
         assert_eq!(mos_offload_image_release(5), 0);
-        assert_eq!(mos_offload_image_unbind(), 0);
+        let first = READ_COUNT;
+        assert_eq!(mos_offload_image_reserve_typed(3, pack + 512, 0x2000, 512, 0), 0);
+        assert_eq!(mos_offload_image_post(3), 0);
+        assert_eq!(mos_offload_image_unbind_view(1), -16); // Its Move reads the pack.
+        assert_eq!(mos_offload_image_unbind(), 0); // Source0 is free to go.
+        loop {let rc=mos_offload_image_poll();if rc!=0 {assert_eq!(rc,1);break;}}
+        assert_eq!((*addr_of_mut!(READS))[first], (2048, 512));
+        assert_eq!(mos_offload_image_release(3), 0);
+        assert_eq!(mos_offload_image_unbind_view(1), 0);
         assert_eq!(memory().stats(Tier::Ram).free_bytes, 0x4000);
         assert_eq!(memory().stats(Tier::Disk).free_bytes, 16384 + 1536);
         // All eight canonical source descriptors may remain parked. PLE,
@@ -319,7 +335,7 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         for slot in 0..8 {
             assert_eq!(mos_offload_image_target(slot,&mut address,&mut bytes),0);
             assert_eq!((address,bytes),(0x2000+u64::from(slot)*512,512));
-            assert_eq!(mos_offload_image_release(slot),-16); // Parked Move still owns both ranges.
+            assert_eq!(mos_offload_image_release(slot),0); // Nothing resident; the parked Move keeps both ranges.
             assert_eq!(mos_offload_image_load(slot),0);
             assert_eq!(mos_offload_image_release(slot),0);
         }
@@ -365,7 +381,9 @@ fn real_image_bridge_keeps_pending_ownership_and_commits_only_fenced_moves() {
         let held=ticket;
         assert_eq!(mos_offload_coordinator_poll(held+1),-116);
         assert_eq!(mos_offload_image_poll(),-16); // Wrong port cannot consume it.
-        assert_eq!(mos_offload_image_bind(core::ptr::dangling_mut()),-16);
+        // A coordinator Op reads no source: binding one beside it is allowed.
+        assert_eq!(mos_offload_image_bind(core::ptr::dangling_mut()),0);
+        assert_eq!(mos_offload_image_unbind(),0);
         assert_eq!(mos_offload_coordinator_post(Some(coordinator_count),context,&mut ticket),-16);
         assert_eq!(ticket,0);
         assert_eq!(mos_offload_coordinator_poll(held),0);

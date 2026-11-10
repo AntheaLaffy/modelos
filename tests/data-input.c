@@ -10,6 +10,7 @@ static int (*callback)(void *,mos_u32);static void *context;
 static unsigned held,pending,allow,unknown,posts;
 static uint64_t offset,bytes,target;
 int mos_offload_image_reserve_into(mos_u32 slot,mos_u64 source,mos_u64 destination,mos_u64 size){
+ assert(source>>48==MOS_OFFLOAD_SOURCE_PACK);source-=MOS_OFFLOAD_SOURCE(MOS_OFFLOAD_SOURCE_PACK);
  assert(slot==7&&!held&&!pending&&source+size<=sizeof(pack));
  assert(destination>=(uintptr_t)output&&destination+size<=(uintptr_t)(output+sizeof(output)));
  held=1;offset=source;bytes=size;target=destination;return 0;

@@ -516,7 +516,7 @@ STRATA_IMAGE_API int mos_strata_image_poll(void *activation) {
   if(!a->disk){rc=mos_strata_disk_open("vda",&a->disk);if(rc)break;}
   if(mos_strata_disk_bytes(a->disk)!=offload_source->capacity){rc=-EINVAL;break;}
   const struct mos_disk_extent *extents=(const void *)((const u8 *)offload_source+offload_source->extents_offset);
-  rc=mos_offload_image_bind_view(a->disk,1,extents,offload_source->extents);
+  rc=mos_offload_image_bind_view(a->disk,MOS_OFFLOAD_SOURCE_PACK,extents,offload_source->extents);
   if(rc==-EBUSY||rc==-EAGAIN)return 0;
   if(rc)break;a->bound=true;a->phase=4;return 0;
  }
@@ -556,7 +556,7 @@ STRATA_IMAGE_API int mos_strata_image_retire(void *activation) {
   int rc=mos_data_image_retire(&a->data);if(rc!=1)return rc;
   a->phase=7;
  }
- if(a->bound){int rc=mos_offload_image_unbind();if(rc==-EBUSY)return 0;if(rc)return rc;a->bound=false;}
+ if(a->bound){int rc=mos_offload_image_unbind_view(MOS_OFFLOAD_SOURCE_PACK);if(rc==-EBUSY)return 0;if(rc)return rc;a->bound=false;}
  if(a->disk){mos_strata_disk_close(a->disk);a->disk=NULL;}
  if(a->borrowed){int rc=role_image_source_put(a->slot);if(rc)return rc;a->borrowed=false;}
  if(a->phase==7){int rc=role_image_source_release(a->slot);if(rc)return rc;a->phase=8;}

@@ -17,6 +17,7 @@ int mos_offload_image_reserve_into(mos_u32 slot,mos_u64 source,mos_u64 target,mo
 {
  assert(slot==7&&!reserved);
  if(reserve_busy){reserve_busy=0;return -16;}if(reserve_error)return reserve_error;
+ assert(source>>48==MOS_OFFLOAD_SOURCE_PACK);source-=MOS_OFFLOAD_SOURCE(MOS_OFFLOAD_SOURCE_PACK);
  assert(bytes==16&&source<=sizeof(disk)-bytes);reserved=true;offset=source;length=bytes;destination=target;return 0;
 }
 int mos_offload_image_post(mos_u32 slot)

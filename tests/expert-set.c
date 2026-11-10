@@ -19,6 +19,7 @@ static unsigned reads;
 int mos_offload_image_reserve_into(mos_u32 slot,mos_u64 logical,mos_u64 destination,mos_u64 bytes)
 {
  assert(slot==7&&bytes==16);if(reserved)return -16;
+ assert(logical>>48==MOS_OFFLOAD_SOURCE_PACK);logical-=MOS_OFFLOAD_SOURCE(MOS_OFFLOAD_SOURCE_PACK);
  assert(logical<=sizeof(disk)-bytes);source=logical;target=destination;reserved=true;return 0;
 }
 int mos_offload_image_post(mos_u32 slot)

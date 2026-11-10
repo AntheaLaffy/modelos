@@ -39,15 +39,20 @@ struct RowRead {
 static mut ROW_TABLE: [RowRead; ROW_READS] = [RowRead { source: 0, destination: 0, bytes: 0 }; ROW_READS];
 struct RowBatch {
     queue: RoleBlockQueue,
+    source: usize,
     count: usize,
     posted: usize,
     done: usize,
     failed: bool,
 }
 static mut ROW_BATCH: Option<RowBatch> = None;
-static mut DISK: *mut c_void = core::ptr::null_mut();
 const SOURCES: usize = 2; // The metadata adapter and the sole timing medium.
+// Each source keeps its own binding: a resident model holds the timing pack
+// for its life while another model's Image reads use the bootstrap source.
+static mut DISK: [*mut c_void; SOURCES] = [core::ptr::null_mut(); SOURCES];
 const EXTENTS: usize = 8192;
+// A Disk-tier address names its source: source n byte b is n*DOMAIN+b.
+// Reservations and row batches carry it, as the M4 table's Disk ranges do.
 const DOMAIN: u64 = 1 << 48;
 struct Source {
     initialized: bool,
@@ -70,7 +75,6 @@ impl Source {
     };
 }
 static mut SOURCE: [Source; SOURCES] = [const { Source::EMPTY }; SOURCES];
-static mut CURRENT: usize = 0;
 static mut ORIGIN: [usize; OBJECTS] = [0; OBJECTS];
 static mut LAST: u64 = 0;
 static mut POISONED: bool = false;
@@ -90,12 +94,26 @@ unsafe fn uncertain(plan: &Move) -> ! {
     role_runtime_fault()
 }
 
+/// The bound source holding `bytes` at Disk-tier `address`, and the offset.
+unsafe fn locate(address: u64, bytes: u64) -> Result<(usize, u64), i32> {
+    let source = (address / DOMAIN) as usize;
+    let offset = address % DOMAIN;
+    if source >= SOURCES || (*addr_of_mut!(DISK))[source].is_null() {
+        return Err(-22);
+    }
+    let view = &(*addr_of_mut!(SOURCE))[source];
+    if offset > view.logical_bytes || bytes > view.logical_bytes - offset {
+        return Err(-22);
+    }
+    Ok((source, offset))
+}
+
 /// Call after the header's boot-only read has fenced, before reserving payload
 /// objects. The disk may close only after no Move Step is active. No parallel
 /// blocking reader or queue owner may borrow this handle.
 #[no_mangle]
 pub unsafe extern "C" fn mos_offload_image_bind(disk: *mut c_void) -> i32 {
-    if disk.is_null() || !DISK.is_null() || POISONED {
+    if disk.is_null() || !(*addr_of_mut!(DISK))[0].is_null() || POISONED {
         return -16;
     }
     let bytes = mos_strata_disk_bytes(disk);
@@ -111,7 +129,9 @@ pub unsafe extern "C" fn mos_offload_image_bind(disk: *mut c_void) -> i32 {
 /// cover its complete source interval without gaps; physical extents may be
 /// noncontiguous. A source's table/capacity cannot change after first
 /// admission. Source0 is the existing bootstrap namespace; source1 is the
-/// timing pack. Pending Moves keep their original namespace across unbind.
+/// timing pack. Each source has its own binding, so a model can keep the
+/// pack bound while another binds source0. Pending Moves keep their original
+/// namespace across unbind.
 /// # Safety
 /// The owner holds the fixed-path immutable device exclusively. Input arrays
 /// remain stable through this call; they are copied into owner metadata.
@@ -122,7 +142,7 @@ pub unsafe extern "C" fn mos_offload_image_bind_view(
     extents: *const Extent,
     count: u32,
 ) -> i32 {
-    if disk.is_null() || !DISK.is_null() || POISONED || (*addr_of_mut!(ACTIVE)).is_some() {
+    if disk.is_null() || POISONED {
         return -16;
     }
     if source as usize >= SOURCES
@@ -132,6 +152,9 @@ pub unsafe extern "C" fn mos_offload_image_bind_view(
         || count as usize > EXTENTS
     {
         return -22;
+    }
+    if !(*addr_of_mut!(DISK))[source as usize].is_null() {
+        return -16;
     }
     let input = core::slice::from_raw_parts(extents, count as usize);
     let bytes = mos_strata_disk_bytes(disk);
@@ -173,6 +196,10 @@ pub unsafe extern "C" fn mos_offload_image_bind_view(
             }
         }
     } else {
+        // Adding the Disk range changes the M4 table, as an import does.
+        if (*addr_of_mut!(ACTIVE)).is_some() {
+            return -16;
+        }
         // One contiguous logical namespace, backed entirely by the validated
         // extent table. No physical pack space is guessed or made writable.
         if super::memory()
@@ -198,14 +225,14 @@ pub unsafe extern "C" fn mos_offload_image_bind_view(
         view.logical_bytes = end;
         view.initialized = true;
     }
-    DISK = disk;
-    CURRENT = source as usize;
+    (*addr_of_mut!(DISK))[source as usize] = disk;
     0
 }
 
 /// A nonzero destination is an explicit admitted physical interval, initially
 /// free in the same M4 table. Zero asks that table to place a cold object in
 /// RAM. Neither path creates a delegated allocator or imports a second owner.
+/// `source` is a Disk-tier address in a bound source (source*2^48+offset).
 #[no_mangle]
 pub unsafe extern "C" fn mos_offload_image_reserve(
     slot: u32,
@@ -234,7 +261,7 @@ pub unsafe extern "C" fn mos_offload_image_reserve_typed(
         4 => Kind::Program,
         _ => return -22,
     };
-    let (i,id)=match import_source(slot,source,bytes,kind) {
+    let (i,id,origin)=match import_source(slot,source,bytes,kind) {
         Ok(value)=>value,Err(error)=>return error,
     };
     let memory=super::memory();
@@ -253,7 +280,7 @@ pub unsafe extern "C" fn mos_offload_image_reserve_typed(
     match plan {
         Ok(plan) => {
             plans[i] = Some(plan);
-            (*addr_of_mut!(ORIGIN))[i] = CURRENT;
+            (*addr_of_mut!(ORIGIN))[i] = origin;
             0
         }
         Err(_) => {
@@ -265,18 +292,14 @@ pub unsafe extern "C" fn mos_offload_image_reserve_typed(
     }
 }
 
-unsafe fn import_source(slot:u32,source:u64,bytes:u64,kind:Kind)->Result<(usize,ObjectId),i32> {
+unsafe fn import_source(slot:u32,source:u64,bytes:u64,kind:Kind)->Result<(usize,ObjectId,usize),i32> {
     if (*addr_of_mut!(ACTIVE)).is_some() {
         return Err(-16);
     }
-    if DISK.is_null() || POISONED || slot as usize >= OBJECTS || bytes == 0 {
+    if POISONED || slot as usize >= OBJECTS || bytes == 0 {
         return Err(-22);
     }
-    let view = &(*addr_of_mut!(SOURCE))[CURRENT];
-    if source > view.logical_bytes || bytes > view.logical_bytes - source {
-        return Err(-22);
-    }
-    let source = source + CURRENT as u64 * DOMAIN;
+    let (origin, _) = locate(source, bytes)?;
     let i = slot as usize;
     let plans = &*addr_of_mut!(PLANS);
     let resident = &*addr_of_mut!(RESIDENT);
@@ -295,7 +318,7 @@ unsafe fn import_source(slot:u32,source:u64,bytes:u64,kind:Kind)->Result<(usize,
         Ok(id) => id,
         Err(_) => return Err(-22),
     };
-    Ok((i,id))
+    Ok((i,id,origin))
 }
 
 /// Initialize a caller-owned Model Object directly from the selected Image.
@@ -315,7 +338,7 @@ pub unsafe extern "C" fn mos_offload_image_reserve_into(
             o.location.address<=destination && end<=o.location.address+o.bytes)
     };
     let Some(target)=target else {return -22;};
-    let (i,id)=match import_source(slot,source,bytes,target.kind) {
+    let (i,id,origin)=match import_source(slot,source,bytes,target.kind) {
         Ok(value)=>value,Err(error)=>return error,
     };
     let memory=super::memory();
@@ -336,7 +359,7 @@ pub unsafe extern "C" fn mos_offload_image_reserve_into(
     };
     (*addr_of_mut!(PLANS))[i]=Some(plan);
     (*addr_of_mut!(FILLS))[i]=Some((source,target_lease));
-    (*addr_of_mut!(ORIGIN))[i]=CURRENT;
+    (*addr_of_mut!(ORIGIN))[i]=origin;
     0
 }
 
@@ -367,11 +390,14 @@ unsafe fn start(slot: u32, cpu: Option<(Task, *mut c_void)>, copy_fence_ns: *mut
     if (*addr_of_mut!(ACTIVE)).is_some() || (*addr_of_mut!(ROW_BATCH)).is_some() {
         return -16;
     }
-    if DISK.is_null() || POISONED || slot as usize >= OBJECTS {
+    if POISONED || slot as usize >= OBJECTS {
         return -22;
     }
     let i = slot as usize;
-    if (*addr_of_mut!(ORIGIN))[i] != CURRENT {
+    // The Move reads the source it was reserved in, which must be bound now.
+    let origin = (*addr_of_mut!(ORIGIN))[i];
+    let disk = (*addr_of_mut!(DISK))[origin];
+    if disk.is_null() {
         return -16;
     }
     let plans = &*addr_of_mut!(PLANS);
@@ -384,8 +410,8 @@ unsafe fn start(slot: u32, cpu: Option<(Task, *mut c_void)>, copy_fence_ns: *mut
     LAST = id;
     // One Move owns the object. Its extent adapter fills the physical queue
     // with disjoint slices and publishes only after every DMA fence.
-    let source = &(*addr_of_mut!(SOURCE))[CURRENT];
-    let queue = match RoleBlockQueue::from_raw(DISK) {
+    let source = &(*addr_of_mut!(SOURCE))[origin];
+    let queue = match RoleBlockQueue::from_raw(disk) {
         Ok(q) => q,
         Err(_) => return -22,
     };
@@ -446,7 +472,8 @@ unsafe fn start(slot: u32, cpu: Option<(Task, *mut c_void)>, copy_fence_ns: *mut
     0
 }
 
-/// Read `count` rows of `bytes` from the bound source, all in flight together.
+/// Read `count` rows of `bytes` from one bound source, all in flight together.
+/// offsets[n] are Disk-tier addresses (source*2^48+offset) in that source.
 /// Row n lands sector-aligned at destination+n*stride; shifts[n] is the row's
 /// byte offset inside that landing area. -16 while the queue has another user.
 /// # Safety
@@ -464,20 +491,24 @@ pub unsafe extern "C" fn mos_offload_rows_post(
     if (*addr_of_mut!(ACTIVE)).is_some() || (*addr_of_mut!(ROW_BATCH)).is_some() {
         return -16;
     }
-    if DISK.is_null() || POISONED || offsets.is_null() || shifts.is_null() || count == 0 || bytes == 0 {
+    if POISONED || offsets.is_null() || shifts.is_null() || count == 0 || bytes == 0 {
         return -22;
     }
-    let source = &(*addr_of_mut!(SOURCE))[CURRENT];
+    let origin = match locate(*offsets, bytes as u64) {
+        Ok((origin, _)) => origin,
+        Err(error) => return error,
+    };
+    let source = &(*addr_of_mut!(SOURCE))[origin];
     let extents = &source.extents[..source.count];
     let reads = &mut *addr_of_mut!(ROW_TABLE);
     let mut total = 0;
     for n in 0..count as usize {
         // Extents carry each source in its own DOMAIN, as import_source does.
-        let offset = *offsets.add(n);
-        if offset > source.logical_bytes || bytes as u64 > source.logical_bytes - offset {
-            return -22;
+        let mut at = *offsets.add(n);
+        match locate(at, bytes as u64) {
+            Ok((row, _)) if row == origin => {}
+            _ => return -22,
         }
-        let mut at = offset + CURRENT as u64 * DOMAIN;
         let mut left = bytes as u64;
         let start = destination + n as u64 * stride;
         let mut place = start;
@@ -507,11 +538,11 @@ pub unsafe extern "C" fn mos_offload_rows_post(
             left -= run;
         }
     }
-    let queue = match RoleBlockQueue::from_raw(DISK) {
+    let queue = match RoleBlockQueue::from_raw((*addr_of_mut!(DISK))[origin]) {
         Ok(q) => q,
         Err(_) => return -22,
     };
-    *addr_of_mut!(ROW_BATCH) = Some(RowBatch { queue, count: total, posted: 0, done: 0, failed: false });
+    *addr_of_mut!(ROW_BATCH) = Some(RowBatch { queue, source: origin, count: total, posted: 0, done: 0, failed: false });
     0
 }
 
@@ -866,14 +897,38 @@ pub unsafe extern "C" fn mos_offload_image_release(slot: u32) -> i32 {
     0
 }
 
+/// Unbind the bootstrap source.
 #[no_mangle]
 pub unsafe extern "C" fn mos_offload_image_unbind() -> i32 {
-    if POISONED || DISK.is_null() || (*addr_of_mut!(ACTIVE)).is_some() {
+    unbind(0)
+}
+
+/// Unbind one source. A Move or row batch reading it keeps it bound; Moves,
+/// row batches and coordinator Ops on other sources do not.
+#[no_mangle]
+pub unsafe extern "C" fn mos_offload_image_unbind_view(source: u32) -> i32 {
+    if source as usize >= SOURCES {
+        return -22;
+    }
+    unbind(source as usize)
+}
+
+unsafe fn unbind(source: usize) -> i32 {
+    let disk = &mut (*addr_of_mut!(DISK))[source];
+    if POISONED || disk.is_null() {
+        return -16;
+    }
+    if let Some(Active { slot: Some(i), .. }) = (*addr_of_mut!(ACTIVE)).as_ref() {
+        if (*addr_of_mut!(ORIGIN))[*i] == source {
+            return -16;
+        }
+    }
+    if matches!((*addr_of_mut!(ROW_BATCH)).as_ref(), Some(batch) if batch.source == source) {
         return -16;
     }
     // CPU absent-device boots deliberately leave GPU objects parked on disk
     // with their RAM destinations reserved. No DMA is posted for those plans.
-    DISK = core::ptr::null_mut();
+    *disk = core::ptr::null_mut();
     0
 }
 

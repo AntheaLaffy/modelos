@@ -59,7 +59,7 @@ int mos_ple_input_poll(struct mos_ple_input *p)
   p->state=MOS_PLE_ROWS_POST;return 0;
  case MOS_PLE_ROWS_POST: {
   mos_u64 offsets[MOS_PLE_ROWS];
-  for(mos_u32 n=0;n<p->count*16;n++)offsets[n]=p->logical+(mos_u64)p->rows[n]*90;
+  for(mos_u32 n=0;n<p->count*16;n++)offsets[n]=MOS_OFFLOAD_SOURCE(MOS_OFFLOAD_SOURCE_PACK)+p->logical+(mos_u64)p->rows[n]*90;
   rc=mos_offload_rows_post(offsets,p->count*16,90,p->buffer_physical,MOS_PLE_ROW_STRIDE,p->shifts);
   if(rc==-16)return 0;
   if(rc)return ple_input_fail(p,rc);

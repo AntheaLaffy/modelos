@@ -46,7 +46,7 @@ int mos_data_input_poll(struct mos_data_input *i) {
   return 0;
  }
  case MOS_DATA_RESERVE:
-  rc=mos_offload_image_reserve_into(i->slot,i->spans[i->span].source+i->position,
+  rc=mos_offload_image_reserve_into(i->slot,MOS_OFFLOAD_SOURCE(MOS_OFFLOAD_SOURCE_PACK)+i->spans[i->span].source+i->position,
    role_pa(i->copy_destination),i->copy_bytes);
   if(rc==-16)return 0;if(rc)return data_input_fail(i,rc);
   i->scratch=1;i->phase=MOS_DATA_MOVE_POST;return 0;
