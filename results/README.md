@@ -2354,3 +2354,10 @@ all raw measurements, including earlier failed attempts.
 - 2026-11-10 Instance1 wake_map_ns=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
 - 2026-11-10 Instance1 wake_fence_ns=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
 - 2026-11-10 Instance1 wake_ready_ns=0; scoped existing wire11; route totals lifetime, elapsed timers overlap and are not additive CPU seconds.
+
+- 2026-11-10 native192 TCP before:5870offered,5093complete,777curl7/HTTP0; connection-table128 matches saturation, no application HTTP rejection; old full raw retained.
+- 2026-11-10 native192 TCP before: 9failures with126successful requests in flight by client due/done intervals; parsing/dispatch overlap at boundaries, not an exact server socket census.
+- 2026-11-10 native192 TCP before: 123failures with127successful requests in flight by client due/done intervals; parsing/dispatch overlap at boundaries, not an exact server socket census.
+- 2026-11-10 native192 TCP before: 641failures with128successful requests in flight by client due/done intervals; parsing/dispatch overlap at boundaries, not an exact server socket census.
+- 2026-11-10 native192 TCP before: 4failures with129successful requests in flight by client due/done intervals; parsing/dispatch overlap at boundaries, not an exact server socket census.
+- 2026-11-10 TCP actual adapter full-capacity test exit0:128owned connections, extraSYN waits, active payload continues, freed slot admits retransmission; `/workspaces/perfaudit/tcp-capacity-host-r1-end.json`; no GPU throughput claim.
