@@ -425,6 +425,7 @@ def supervise(job, command, *, budget_mib, host_mib=8192, env=None, cwd=None):
     finally:
         # The subreaper owns only this job. Include clients that started their
         # own session and children reparented after an OOM-killed worker.
+        gone = 0
         for number, grace in ((signal.SIGTERM, 2), (signal.SIGKILL, 2)):
             deadline = time.monotonic() + grace
             while rows := process_rows(os.getpid()):
@@ -432,7 +433,8 @@ def supervise(job, command, *, budget_mib, host_mib=8192, env=None, cwd=None):
                     try:
                         os.kill(row["pid"], number)
                     except ProcessLookupError:
-                        pass
+                        # The row exited between the scan and the signal.
+                        gone += 1
                 if child is not None:
                     child.poll()
                 while True:
@@ -445,6 +447,7 @@ def supervise(job, command, *, budget_mib, host_mib=8192, env=None, cwd=None):
                 if time.monotonic() >= deadline:
                     break
                 time.sleep(0.02)
+        report["signals_to_vanished_processes"] = gone
         if remaining := process_rows(os.getpid()):
             report["error"] = "Job descendants survived teardown"
             report["remaining_processes"] = remaining

@@ -82,7 +82,9 @@ def execute_sample(vm, job, target, scene, qwen_case):
                 stream.write(json.dumps(progress,separators=(",",":"))+"\n")
             save(target/"progress.json",result)
             try:child.wait(timeout=5)
-            except subprocess.TimeoutExpired:pass
+            except subprocess.TimeoutExpired:
+                # Still running: the next poll iteration records progress again.
+                pass
         code = child.wait()
         if code:
             raise RuntimeError(f"Compiled client exited {code}: {output}")

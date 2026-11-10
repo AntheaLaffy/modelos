@@ -97,6 +97,7 @@ def install():
                 value=value[key] if isinstance(value,dict) else getattr(value,key)
             return value
         frame=inspect.currentframe().f_back; runner=None; ids_tensor=None; selected=[]
+        visited=[]
         for _ in range(7):
             if frame is None:break
             if selection:
@@ -104,7 +105,9 @@ def install():
                     candidate_ids=resolve(frame.f_locals,selection['input_ids'])
                     candidate_slots=[(path,resolve(frame.f_locals,path)) for path in selection['metadata']]
                     ids_tensor=candidate_ids;selected=candidate_slots;break
-                except (KeyError,AttributeError):pass
+                except (KeyError,AttributeError):
+                    # This frame is not the named owner; keep the ones tried.
+                    visited.append(frame.f_code.co_name)
             else:
                 owner=frame.f_locals.get('self')
                 candidate=getattr(owner,'_cuda_graph_runner',None)
@@ -112,7 +115,8 @@ def install():
                     runner=candidate;ids_tensor=runner.buffers.input_ids;break
             frame=frame.f_back
         del frame
-        assert ids_tensor is not None, 'No production input-buffer owner was named'
+        assert ids_tensor is not None, ('No production input-buffer owner was named',
+                                         selection, visited)
         label=phase+'-g%x'%id(graph)
         if label not in input_records:
             path=root/('input-slots-%d-%s'%(os.getpid(),label))

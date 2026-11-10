@@ -79,6 +79,7 @@ async def main():
                 await writer.drain()
                 await asyncio.sleep(0)
         except (asyncio.IncompleteReadError, ConnectionError):
+            # The client deliberately closes mid-stream to test abort handling.
             pass
         finally:
             writer.close()

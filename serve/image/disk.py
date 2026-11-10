@@ -215,7 +215,10 @@ def retire_superseded(output, *, directory=paths["images"],
                     disk.unlink()
                     result["removed"].append(name)
                     result["bytes_removed"] += size
-                except FileNotFoundError:pass
+                except FileNotFoundError:
+                    # Superseded metadata can name a file an earlier sweep
+                    # already removed; the name is done, not pending.
+                    result.setdefault("already_absent",[]).append(name)
                 except OSError as error:
                     pending.append(name)
                     result.setdefault("errors",[]).append(dict(path=name,error=repr(error)))
