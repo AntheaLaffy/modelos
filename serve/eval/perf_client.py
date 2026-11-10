@@ -91,6 +91,18 @@ try:
     if any(path not in (None, "auto", "captured", "native") for path in paths):
         raise ValueError("Unknown GPU path")
 
+    def server_metrics():
+        """Cumulative histogram sums and counts from the server's /metrics."""
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(base + "/metrics", timeout=10) as reply:
+            text = reply.read().decode()
+        values = {}
+        for line in text.splitlines():
+            name, _, value = line.rpartition(" ")
+            if name and not line.startswith("#") and name.split("{")[0].endswith(("_sum", "_count")):
+                values[name] = float(value)
+        return values
+
     def select_path(path):
         global current_path
         if path == current_path:
@@ -150,6 +162,7 @@ try:
             time.sleep(idle_s)
             observed_idle_s = (time.monotonic_ns() - idle_begin) / 1e9
             measured_options = dict(options, cache_policy="preflushed")
+        before = server_metrics() if cfg.get("server_metrics") else None
         measured, output = measure(
             base,
             expected,
@@ -159,6 +172,7 @@ try:
             f"production-{gpu_path or engine}-{shape}-B{batch}",
             **measured_options,
         )
+        after = server_metrics() if before is not None else None
         # Keep the failed gate reviewable outside Git, without selecting responses.
         with (job / "closed-gates.jsonl").open("a") as gates:
             for c, tokens, text in zip(expected, output, measured["output_texts"]):
@@ -207,6 +221,11 @@ try:
             token_mismatch_rate=1 - matching_tokens / (batch * output_len) if token_ids else None,
             exact_gate=measured["exact_gate"],
         )
+        if after is not None:
+            row["server_metrics"] = dict(
+                deltas={k: v - before.get(k, 0.0) for k, v in after.items() if v != before.get(k, 0.0)},
+                boundary="server's own histogram sums and counts read before and after this one request "
+                "(the measurement's cache flush precedes it); the server's stage boundaries")
         if idle_s:
             row.update(requested_idle_s=idle_s, observed_idle_s=observed_idle_s,
                        idle_boundary="Cache flush completes before host sleep; no reset or metrics traffic between sleep and timed text HTTP/SSE request; retained engine, initial provider preparation included")

@@ -79,6 +79,8 @@ static u64 max_poll_gap_ns, max_finish_to_post_ns, last_poll_ns, finished_ns;
 static u64 max_completion_to_post_bound_ns, last_pending_ns;
 static int text_connection = -1;
 static u64 text_started;
+/* Profiled: the first admitted request's text start and its first token event. */
+static u64 profile_request_ns, profile_first_token_ns;
 static bool text_started_busy;
 static u64 encode_overlap_events, encode_overlap_releases, idle_released;
 extern int mos_engine_profile(u32, u64 *);
@@ -135,6 +137,7 @@ static int reset_timers(void) {
     memset(profile_ns, 0, sizeof(profile_ns));
     profile_loops = profile_tokens = 0;
     profile_output_batches = profile_events = profile_flushes = 0;
+    profile_request_ns = profile_first_token_ns = 0;
     encode_overlap_events = encode_overlap_releases = 0;
     component_timers = true;
     return 0;
@@ -582,7 +585,7 @@ static int parse_header(unsigned index) {
                 "u,\"profile_output_batches\":%llu,\"profile_events\":%llu,"
                 "\"profile_flushes\":%llu,"
                 "\"encode_overlap_events\":%llu,\"encode_overlap_releases\":%llu,"
-                "\"connections\":%u,\"idle_released\":%llu,"
+                "\"connections\":%u,\"idle_released\":%llu,\"request_to_first_token_ns\":%llu,"
                 "\"owner_ns\":[",
                 a.live, a.admitted, a.released, a.steps, p.hits, p.publishes,
                 p.skipped_tokens, cancellations, max_poll_gap_ns, max_finish_to_post_ns,
@@ -590,7 +593,8 @@ static int parse_header(unsigned index) {
                 max_busy_encode_ns, max_busy_encode_bytes, max_event_ns, max_busy_event_ns,
                 max_net_poll_ns, max_post_ns, profile_loops, profile_tokens, text_available,
                 profile_output_batches, profile_events, profile_flushes,
-                encode_overlap_events, encode_overlap_releases, connections, idle_released);
+                encode_overlap_events, encode_overlap_releases, connections, idle_released,
+                profile_first_token_ns ? profile_first_token_ns - profile_request_ns : 0);
             for (unsigned i = 0; i < PROFILE_STAGES; i++)
                 length += scnprintf(json + length, sizeof(json) - length, "%s%llu",
                                     i ? "," : "", profile_ns[i]);
@@ -766,6 +770,8 @@ static int parse_body(unsigned index) {
         return status;
     text_connection = index;
     text_started = component_timers ? ktime_get_ns() : 0;
+    if (!profile_request_ns)
+        profile_request_ns = text_started;
     text_started_busy = any_flight();
     c->phase = TOKENIZE;
     return 0;
@@ -1022,6 +1028,8 @@ static int event_one(void) {
             max_event_ns = max(max_event_ns, elapsed);
         if (start && busy)
             max_busy_event_ns = max(max_busy_event_ns, elapsed);
+        if (start && e->op == 16 && profile_request_ns && !profile_first_token_ns)
+            profile_first_token_ns = ktime_get_ns();
         int prefix = scnprintf(c->tx, 16, "%x\r\n", n);
         memmove(c->tx + prefix, c->tx + 16, n);
         memcpy(c->tx + prefix + n, "\r\n", 2);
