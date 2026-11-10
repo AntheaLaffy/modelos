@@ -1218,6 +1218,10 @@ FLASH_API int mos_strata_model_poll(void *model,const int **output,mos_u32 *rows
  o->times[MOS_PROFILE_MOVE_BYTES]+=o->instance.experts.source_bytes-o->step_source_bytes;
  o->phase_at=0;o->steps_done++;o->last_output=tokens[kept-1];*output=tokens;*rows=kept;return 1;
 }
+FLASH_API int mos_strata_model_routes(void *model,mos_u64 out[3]) {
+ struct joint_owner *o=model;if(!o||!out)return -EINVAL;
+ out[0]=o->instance.routed_rows;out[1]=o->instance.cpu_rows;out[2]=o->instance.cpu_experts;return 0;
+}
 FLASH_API mos_u32 mos_strata_model_drafts(void *model) {
 #if MOS_STRATA_DRAFT_HEAD
  return model?min_t(u32,strata_draft_head.max_rows-1,strata_draft_head.max_drafts):0;

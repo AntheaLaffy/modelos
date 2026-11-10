@@ -98,6 +98,14 @@ static int instance_inputs_poll(void *opaque,mos_u32 layer)
   if(rc)return rc;
   m->leased++;
  }
+ const int *ids=m->binding.io.ids;mos_u32 routed=m->rows*m->binding.io.top_k;
+ for(mos_u32 n=0;n<routed;n++) {
+  if(m->tier.residency[(mos_u64)layer*m->binding.image->experts+ids[n]].flags&MOS_STRATA_GPU)continue;
+  m->cpu_rows++;
+  mos_u32 k=0;while(k<n&&(ids[k]!=ids[n]||(m->tier.residency[(mos_u64)layer*m->binding.image->experts+ids[k]].flags&MOS_STRATA_GPU)))k++;
+  if(k==n)m->cpu_experts++;
+ }
+ m->routed_rows+=routed;
  return 1;
 }
 static int instance_inputs_put(void *opaque,mos_u32 layer)

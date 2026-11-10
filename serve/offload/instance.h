@@ -54,6 +54,9 @@ struct mos_strata_instance {
  struct mos_expert_set experts;
  struct mos_ple_input ple;
  mos_u64 ticket,commit_ticket,position,route_clock;
+ /* Routed row-Experts, those served from CPU memory, and the distinct CPU
+  * Experts per layer, summed over Steps. */
+ mos_u64 routed_rows,cpu_rows,cpu_experts;
  const int *tokens; /* Request-held immutable span through retirement. */
  int history[2],ple_history[2],cpu_error,result;
  mos_u32 rows,kept,ple_cursor,commit_phase,leased;

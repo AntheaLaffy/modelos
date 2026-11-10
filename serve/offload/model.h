@@ -42,6 +42,9 @@ int mos_strata_model_poll(void *model,const int **output,mos_u32 *rows);
  * committed outputs and rows their count. Poll returns a model-owned view of
  * the drafts (kind 1), valid until the next draft post/reset/retirement. */
 mos_u32 mos_strata_model_drafts(void *model);
+/* Since bind: routed row-Experts, those served from CPU memory, and distinct
+ * CPU Experts per layer, summed over windows. */
+int mos_strata_model_routes(void *model,mos_u64 out[3]);
 int mos_strata_model_draft_post(void *model,mos_u32 kind,const int *tokens,mos_u32 rows,mos_u32 position);
 int mos_strata_model_draft_poll(void *model,const int **drafts,mos_u32 *count);
 /* Poll starts retirement at READY with no live Requests/Steps. Caller keeps
