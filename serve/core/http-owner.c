@@ -411,7 +411,11 @@ static void control(unsigned index) {
         char *start=head+sizeof(policy_path)-1,*slash=strchr(start,'/');
         u64 instance;int rc=-EINVAL;u32 kind=0;const char *name=NULL;
         if(slash) {
-            *slash=0;rc=kstrtoull(start,10,&instance);*slash='/';
+            instance=0;rc=start==slash?-EINVAL:0;
+            for(char *digit=start;digit<slash&&!rc;digit++) {
+                if(*digit<'0'||*digit>'9'||instance>(~0ULL-(*digit-'0'))/10)rc=-EINVAL;
+                else instance=instance*10+(*digit-'0');
+            }
             if(!strncmp(slash+1,"frequency ",10)){kind=MOS_POLICY_FREQUENCY;name="frequency";}
             else if(!strncmp(slash+1,"lru ",4)){kind=MOS_POLICY_LRU;name="lru";}
             else if(!strncmp(slash+1,"static ",7)){kind=MOS_POLICY_STATIC;name="static";}
