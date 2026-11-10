@@ -44060,7 +44060,7 @@
           "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-mixed-224-0.json"
         }
       ],
-      "status": "current",
+      "status": "superseded",
       "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
       "values": {
         "requests": [
@@ -44198,7 +44198,8 @@
         "repeats": 3,
         "duration_s": 20,
         "all_requests_complete": true
-      }
+      },
+      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-mixed-224-r2"
     },
     {
       "id": "claude-b-20261110-modelos-native-mixed-slo-128-128",
@@ -44287,14 +44288,15 @@
           "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
         }
       ],
-      "status": "current",
+      "status": "superseded",
       "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
       "values": {
         "interactive_slo_highest_all_three_tested_rps": 192,
         "interactive_upper_tested_rate_passes": false,
         "server_slo_highest_all_three_tested_rps": 192,
         "server_upper_tested_rate_passes": false
-      }
+      },
+      "superseded_by": "claude-b-20261110-modelos-native-mixed-slo-mixed-r2"
     },
     {
       "id": "claude-b-20261110-short-request-breakdown",
@@ -44917,6 +44919,286 @@
             "gpu": 0.248
           }
         }
+      }
+    },
+    {
+      "date": "2026-11-10T09:30:20.006682+00:00",
+      "commit": "5f445cc729effbaa2b068c6edd600b7a450cc172",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/open-mixed224-r2.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-open-mixed224-r3",
+        "--wait"
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-mixed224-r3/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-mixed224-diag-r5/open-native-mixed-224-1-profile.json"
+        }
+      ],
+      "status": "current",
+      "id": "claude-b-20261110-modelos-native-mixed-open-mixed-224-r2",
+      "table": "q1-serving",
+      "boundary": "Mixed workload at 224 req/s by the q1 protocol (three 20 s traces, same seeds, pool, warmup and flush as the 11-10 grid), native path, build of 5f445cc7: encoded Requests waiting for a decoder entry adopt in arrival order (5edebf94), and drained keep-alives yield while fewer than 4 empty TCP slots remain beside the listener (5f445cc7). Before (cf4a1864 row): a freed decoder entry went to the lowest connection index, starving a few waiters 2-15 s, and a keep-alive yielded only after a SYN had been dropped, costing the client 1-15 s of SYN retransmissions. Diagnosis from the same scene with owner counters (claude-b-mixed224-diag-r5): deferred SYNs per trace [0, 324, 28]. Shared-host diagnostic; mismatch report-only.",
+      "values": {
+        "requests": [
+          4501,
+          4463,
+          4476
+        ],
+        "complete": [
+          4501,
+          4463,
+          4476
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          2589,
+          2570,
+          2540
+        ],
+        "mismatch_rate_complete": [
+          0.42479449011330817,
+          0.42415415639704235,
+          0.4325290437890974
+        ],
+        "complete_output_tokens": [
+          373817,
+          367810,
+          372649
+        ],
+        "ttft_p50_ms": [
+          202.193843,
+          413.850195,
+          346.64475
+        ],
+        "ttft_p99_ms": [
+          358.649929,
+          1629.872648,
+          565.495816
+        ],
+        "tpot_p50_ms": [
+          6.523434590551181,
+          6.56347294488189,
+          6.5424461496063
+        ],
+        "tpot_p99_ms": [
+          7.547096716535433,
+          7.927773448818898,
+          7.593304637795276
+        ],
+        "complete_latency_p50_ms": [
+          961.143517,
+          989.647077,
+          1020.885271
+        ],
+        "complete_latency_p99_ms": [
+          1226.346576,
+          2503.450253,
+          1405.813315
+        ],
+        "dispatch_p999_us": [
+          1126.661,
+          1183.352,
+          1257.373
+        ],
+        "guest_host_cpu_seconds": [
+          22.96,
+          23.489999999999995,
+          23.150000000000006
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.06142042764240257,
+          0.06386449525570266,
+          0.06212280188595705
+        ],
+        "generator_cpu_seconds": [
+          60.636095999999995,
+          61.746505,
+          60.962354999999995
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 225.05,
+            "goodput_rps_with_exact": 129.45,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5752055098866918,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 127.8,
+            "goodput_rps_with_exact": 73.6,
+            "fraction_slo_without_exact": 0.5727089401747704,
+            "fraction_slo_with_exact": 0.329822989020838,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 195.05,
+            "goodput_rps_with_exact": 110.45,
+            "fraction_slo_without_exact": 0.8715370866845398,
+            "fraction_slo_with_exact": 0.493521000893655,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 225.05,
+            "goodput_rps_with_exact": 129.45,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5752055098866918,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 221.75,
+            "goodput_rps_with_exact": 127.65,
+            "fraction_slo_without_exact": 0.9937261931436253,
+            "fraction_slo_with_exact": 0.572036746583016,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 223.8,
+            "goodput_rps_with_exact": 127.0,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5674709562109026,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "all_requests_complete": true,
+        "diagnosis": [
+          {
+            "deferred_syns": 0,
+            "http_phases_at_last_deferral": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "deferred_syns": 324,
+            "http_phases_at_last_deferral": [
+              199,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              49,
+              0,
+              0
+            ]
+          },
+          {
+            "deferred_syns": 28,
+            "http_phases_at_last_deferral": [
+              178,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              72,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "modelos",
+        "gpu_path": "native",
+        "reference_engine": "sglang-stock",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "mixed",
+        "offered_rate_rps": 224,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "5f445cc729effbaa2b068c6edd600b7a450cc172"
+      }
+    },
+    {
+      "date": "2026-11-10T09:30:20.006682+00:00",
+      "commit": "5f445cc729effbaa2b068c6edd600b7a450cc172",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/open-mixed224-r2.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-open-mixed224-r3",
+        "--wait"
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-mixed224-r3/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-mixed224-diag-r5/open-native-mixed-224-1-profile.json"
+        }
+      ],
+      "status": "current",
+      "id": "claude-b-20261110-modelos-native-mixed-slo-mixed-r2",
+      "table": "q1-serving",
+      "boundary": "Highest tested offered rate with >= 99% of offered requests meeting each SLO in all three 20 s traces, as the vLLM/stock SLO rows. Rates 32-192 from the 11-10 grid (cf4a1864; no misses there), 224 from the rerun on 5f445cc7. Mixed workload at 224 req/s by the q1 protocol (three 20 s traces, same seeds, pool, warmup and flush as the 11-10 grid), native path, build of 5f445cc7: encoded Requests waiting for a decoder entry adopt in arrival order (5edebf94), and drained keep-alives yield while fewer than 4 empty TCP slots remain beside the listener (5f445cc7). Before (cf4a1864 row): a freed decoder entry went to the lowest connection index, starving a few waiters 2-15 s, and a keep-alive yielded only after a SYN had been dropped, costing the client 1-15 s of SYN retransmissions. Diagnosis from the same scene with owner counters (claude-b-mixed224-diag-r5): deferred SYNs per trace [0, 324, 28]. Shared-host diagnostic; mismatch report-only.",
+      "configuration": {
+        "engine": "modelos",
+        "gpu_path": "native",
+        "shape": "mixed",
+        "diagnostic": true,
+        "quiet_host": false,
+        "tested_rates": [
+          32,
+          64,
+          96,
+          128,
+          160,
+          192,
+          224
+        ]
+      },
+      "values": {
+        "interactive_slo_highest_all_three_tested_rps": 192,
+        "interactive_upper_tested_rate_passes": false,
+        "server_slo_highest_all_three_tested_rps": 224,
+        "server_upper_tested_rate_passes": true
       }
     }
   ],
