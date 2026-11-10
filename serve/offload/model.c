@@ -465,17 +465,16 @@ static int joint_device_initialize(struct joint_owner *o) {
  if(joint_device.ready)return 0;int rc;
  rc=joint_object_new(&joint_device.local,1,strata_graph_context.local_bytes,2ULL<<20);if(rc)return rc;
  rc=joint_object_new(&joint_device.valid,1,ALIGN(strata_graph_context.valid_bytes,2ULL<<20),2ULL<<20);if(rc)return rc;
- /* Texture header and sampler pools live in video memory, as the source context's do. */
- rc=joint_object_new(&joint_device.headers,1,strata_graph_context.pool_bytes,2ULL<<20);if(rc)return rc;
- rc=joint_object_new(&joint_device.samplers,1,strata_graph_context.pool_bytes,2ULL<<20);if(rc)return rc;
+ rc=joint_object_new(&joint_device.headers,0,strata_graph_context.pool_bytes,2ULL<<20);if(rc)return rc;
+ rc=joint_object_new(&joint_device.samplers,0,strata_graph_context.pool_bytes,2ULL<<20);if(rc)return rc;
  struct joint_object *zero=&joint_device.zero;
  rc=joint_object_new(zero,0,joint_zero_chunk_bytes(),2ULL<<20);if(rc)return rc;
  /* Keep the already fetched CE pushbuffer away from the later CPU-written
   * model/context commands. A completed CE release does not invalidate GPU
   * command/L2 fetch state for an overlapping RAM address. No extra object. */
  u32 *commands=(void *)((u8 *)o->frame.cpu+o->qb+o->command_bytes);u32 words=0,value=0;u64 signal=o->frame.va+o->release_offset;
- struct joint_object *objects[]={&joint_device.local,&joint_device.valid,&joint_device.headers,&joint_device.samplers};
- for(unsigned k=0;k<ARRAY_SIZE(objects);k++)for(u64 at=0;at<objects[k]->bytes;) {
+ struct joint_object *objects[]={&joint_device.local,&joint_device.valid};
+ for(unsigned k=0;k<2;k++)for(u64 at=0;at<objects[k]->bytes;) {
   u32 n=min_t(u64,zero->bytes,objects[k]->bytes-at);if(words+17>o->init_command_bytes/sizeof(*commands))return -ENOSPC;
   struct mos_native_dma copy={zero->va,objects[k]->va+at,signal,n,++value};
   rc=mos_native_dma_pushbuffer(&copy,commands+words);if(rc)return rc;words+=17;at+=n;
@@ -884,8 +883,7 @@ static int joint_bind_poll(struct joint_owner *o) {
   * initialization, publication tails, Expert copies and MODEL counters in
   * separate extents sized from this Program family, not fixed offsets. */
  u64 copies=DIV_ROUND_UP_ULL(strata_graph_context.local_bytes,joint_zero_chunk_bytes())+
-            DIV_ROUND_UP_ULL(ALIGN(strata_graph_context.valid_bytes,2ULL<<20),joint_zero_chunk_bytes())+
-            2*DIV_ROUND_UP_ULL(ALIGN(strata_graph_context.pool_bytes,2ULL<<20),joint_zero_chunk_bytes());
+            DIV_ROUND_UP_ULL(ALIGN(strata_graph_context.valid_bytes,2ULL<<20),joint_zero_chunk_bytes());
  o->init_command_bytes=ALIGN(copies*17*sizeof(u32),4096);
  o->tensor_command_offset=o->qb+o->command_bytes+o->init_command_bytes;
  o->qmd_copy_offset=o->tensor_command_offset+(u64)(data->source->count+o->programs.source->count+o->controls.source->count)*expert_copy_stride();
@@ -1299,10 +1297,10 @@ FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
  out[0]+=o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes;
 #endif
- out[0]+=joint_device.zero.bytes;
+ out[0]+=joint_device.headers.bytes+joint_device.samplers.bytes+joint_device.zero.bytes;
  out[0]+=o->expert_stage.bytes;
  for(u32 l=0;l<o->ram_banks;l++)out[0]+=o->expert_ram[l].bytes;
- out[1]=joint_device.local.bytes+joint_device.valid.bytes+joint_device.headers.bytes+joint_device.samplers.bytes+o->expert_pool.bytes+strata_program_source.bytes;out[2]=0;
+ out[1]=joint_device.local.bytes+joint_device.valid.bytes+o->expert_pool.bytes+strata_program_source.bytes;out[2]=0;
  for(u32 n=0;n<strata_control_source.count;n++)if(strata_control_source.banks[n].tier)out[1]+=strata_control_source.banks[n].bytes;
 #if defined(MOS_MODEL_DESCRIPTION)
  out[2]+=offload_image_description.context*sizeof(mos_u32);
