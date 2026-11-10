@@ -17,7 +17,7 @@ stage() {
   [ $rc = 0 ] || { echo "STAGE $name failed $rc"; exit $rc; }
 }
 stage recorder python3 "$HERE/recorder.py" --out "$O/recorder"
-stage guest python3 "$HERE/guest.py" --eval-launcher "$REPO/serve/eval/guest.py" \
+stage guest env PYTHONPATH="$REPO" python3 "$HERE/guest.py" --eval-launcher "$REPO/serve/eval/guest.py" \
   --disk /workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw \
   --model-config /workspaces/models/strata-resident/iq3_s/model-config.json \
   --memory-mib 32768 --resident-required --headroom-gib 0.5 --prefill 512 --slots 4 --slot-context 8192 --context 8192 \
