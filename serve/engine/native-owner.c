@@ -388,6 +388,7 @@ static int source_map(struct source_instance *model,struct source_object *o,u64 
  * another model cannot take them, and its next load takes them back in
  * place, so the activation fits exactly where it ran before. */
 static struct {struct mos_object_id id;u64 bytes;bool held;} source_held[96];
+static struct {u64 ticket,base,bytes;} source_held_va;
 static int source_hold_object(struct source_object *o) {
     if(o->mapped) {int rc=mos_role_gpu_unmap(o->map);if(rc)return rc;
         rc=source_wait_map(o->map);if(rc)return rc;o->mapped=false;}
@@ -971,7 +972,14 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
     if(total>~0ULL-((2ULL<<20)-1))return -EOVERFLOW;
     total=ALIGN(total,2ULL<<20);
     u64 ticket,base;
-    rc=mos_role_gpu_va_acquire(total,2ULL<<20,&ticket,&base);if(rc)return rc;
+    /* The VA an unloaded model kept comes back with its VRAM Objects, so the
+     * page tables it built map the same addresses again. */
+    if(source_held_va.ticket && source_held_va.bytes!=total) {
+        rc=mos_role_gpu_va_release(source_held_va.ticket);if(rc)return rc;
+        source_held_va.ticket=0;
+    }
+    if(source_held_va.ticket){ticket=source_held_va.ticket;base=source_held_va.base;source_held_va.ticket=0;}
+    else {rc=mos_role_gpu_va_acquire(total,2ULL<<20,&ticket,&base);if(rc)return rc;}
     /* The address broker admits this lease in the active Image domain and
      * excludes the owner windows and immutable Image mappings. */
     model->va_lease=ticket;model->va_base=base;model->va_bytes=total;
@@ -1627,7 +1635,11 @@ static int source_unload(struct source_instance *model) {
     rc=source_hold_object(&model->frames);if(rc)return rc;
     rc=source_hold_object(&model->frame_input);if(rc)return rc;
     rc=source_image_drop(model);if(rc)return rc;
-    if(model->va_lease){rc=mos_role_gpu_va_release(model->va_lease);if(rc)return rc;}
+    /* Keep the VA with the held VRAM Objects: a reload at new addresses would
+     * build new page tables in VRAM every time (r8: the fifth reload ran out). */
+    if(model->va_lease && !source_held_va.ticket)
+        source_held_va=(typeof(source_held_va)){model->va_lease,model->va_base,model->va_bytes};
+    else if(model->va_lease){rc=mos_role_gpu_va_release(model->va_lease);if(rc)return rc;}
     /* Release shared banks only after every private mapping/VA fence too. */
     if(source_captured_owner==model)source_captured_owner=NULL;
     memset(model,0,sizeof(*model));return 0;
