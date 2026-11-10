@@ -15,6 +15,7 @@
 #define min_t(t,a,b) min((t)(a),(t)(b))
 #define max_t(t,a,b) ((t)(a)>(t)(b)?(t)(a):(t)(b))
 #define static_assert _Static_assert
+#define fallthrough __attribute__((__fallthrough__))
 #define wmb() ((void)0)
 #define pr_info(...) ((void)0)
 #define pr_err(...) ((void)0)
@@ -79,7 +80,21 @@ int m3_native_channel_release(u64 lease,u32 put) {
 int mos_native_channel_init(struct mos_native_channel *channel,const struct mos_native_channel_aliases *aliases) {return 0;}
 u32 mos_native_put(const struct mos_native_channel *channel) {return 0;}
 static int forward_error,posts,completion;
-static bool moving_ready,moving_committed,corrupt_copy;
+static bool moving_ready,moving_committed;
+static int moving_error;
+#define PARKING_NAMESPACE 0x7061726bULL
+static struct {void *data;u64 bytes;u32 generation;} parking_objects[4];
+static bool parking_mock,parking_ready;
+static u64 parking_ticket(unsigned index){return 0x100000+index;}
+int mos_role_vram_alloc(u32 kind,u64 bytes,u64 alignment,struct mos_object_id *id) {
+    if(!parking_mock)return -EIO;
+    for(unsigned i=0;i<ARRAY_SIZE(parking_objects);i++)if(!parking_objects[i].data) {
+        parking_objects[i].data=calloc(1,bytes);assert(parking_objects[i].data);
+        parking_objects[i].bytes=bytes;
+        *id=(struct mos_object_id){PARKING_NAMESPACE,i,++parking_objects[i].generation};return 0;
+    }
+    return -ENOSPC;
+}
 static struct source_object *moving;
 static u8 *move_from,*move_to;
 static u32 target_tier;
@@ -89,7 +104,7 @@ static unsigned copy_count;
 int mos_role_gpu_move_post(u64 ticket,u32 tier,u64 alias,u64 *out) {
     assert(!channel_model->pending);
     moving=NULL;
-    for(unsigned i=0;i<SOURCE_PLACEMENT_OBJECTS;i++) {
+    for(unsigned i=0;source_moving_object(channel_model,i);i++) {
         struct source_object *o=source_moving_object(channel_model,i);
         if(o->allocated && o->map==ticket){assert(!moving);moving=o;}
     }
@@ -100,10 +115,16 @@ int mos_role_gpu_move_post(u64 ticket,u32 tier,u64 alias,u64 *out) {
 }
 int mos_role_gpu_mapping_granule(u64 ticket) {return 4096;}
 /* The address-bound test deliberately stops before a real MMU operation. */
-int mos_role_gpu_map(struct mos_object_id id,u64 va,u64 *ticket) {return -EIO;}
+int mos_role_gpu_map(struct mos_object_id id,u64 va,u64 *ticket) {
+    if(id.namespace!=PARKING_NAMESPACE)return -EIO;
+    assert(parking_mock && parking_objects[id.slot].data);
+    *ticket=parking_ticket(id.slot);return 0;
+}
 
 int mos_role_gpu_poll(u64 ticket) {
+    if(parking_mock && ticket>=parking_ticket(0) && ticket<parking_ticket(ARRAY_SIZE(parking_objects)))return parking_ready;
     assert(ticket==next_move);
+    if(moving_error)return moving_error;
     if(!moving_ready)return 0;
     return 1;
 }
@@ -134,6 +155,10 @@ int mos_role_ram_alloc(u32 kind,u64 bytes,u64 alignment,struct mos_object_id *id
     return -ENOSPC;
 }
 int mos_role_object_location(struct mos_object_id id,u64 *address,u64 *bytes,u32 *tier) {
+    if(id.namespace==PARKING_NAMESPACE) {
+        assert(id.slot<ARRAY_SIZE(parking_objects) && id.generation==parking_objects[id.slot].generation && parking_objects[id.slot].data);
+        *address=(uintptr_t)parking_objects[id.slot].data;*bytes=parking_objects[id.slot].bytes;*tier=1;return 0;
+    }
     if(id.namespace==CONTEXT_NAMESPACE) {
         if(id.slot>=ARRAY_SIZE(context_objects) || id.generation!=context_objects[id.slot].generation || !context_objects[id.slot].data)return -ESTALE;
         *address=(uintptr_t)context_objects[id.slot].data;*bytes=context_objects[id.slot].bytes;*tier=0;return 0;
@@ -151,8 +176,6 @@ static u8 *copy_address(u64 va,u32 bytes) {
         if(va>=o->va && va-o->va<=o->bytes && bytes<=o->bytes-(va-o->va))
             return (u8 *)role_va(o->physical)+va-o->va;
     }
-    struct source_object *guard=&channel_model->move_guard;
-    if(va>=guard->va && va-guard->va<=guard->bytes && bytes<=guard->bytes-(va-guard->va))return (u8 *)role_va(guard->physical)+va-guard->va;
     if(va>=channel_model->move_alias && va-channel_model->move_alias<=moving->bytes && bytes<=moving->bytes-(va-channel_model->move_alias))return move_to+va-channel_model->move_alias;
     assert(va>=moving->va && va-moving->va<=moving->bytes && bytes<=moving->bytes-(va-moving->va));
     return (moving_committed?move_to:move_from)+va-moving->va;
@@ -211,7 +234,6 @@ int mos_native_poll(struct mos_native_channel *c,uint64_t ticket){
             if(copies[i].bytes!=8 || input)
                 memcpy(copy_address(copies[i].destination,copies[i].bytes),copy_address(copies[i].source,copies[i].bytes),copies[i].bytes);
         }
-        if(corrupt_copy && moving_committed)((u8 *)role_va(channel_model->move_guard.physical))[8192]^=1;
         copy_count=0;
     }
     return completion;
@@ -269,9 +291,15 @@ int mos_gpu_kv(u32 layer,u64 *k,u64 *v) {
 }
 /* An unexpected real object retirement in this metadata-only test is an
  * explicit fence error, never a manufactured successful GPU unmap/free. */
-int mos_role_gpu_unmap(u64 ticket){return -EIO;}
+int mos_role_gpu_unmap(u64 ticket){
+    return parking_mock && ticket>=parking_ticket(0) && ticket<parking_ticket(ARRAY_SIZE(parking_objects))?0:-EIO;
+}
 static unsigned reject_registry_free;
 int mos_role_object_free(struct mos_object_id id){
+    if(id.namespace==PARKING_NAMESPACE) {
+        assert(parking_ready && parking_objects[id.slot].data);
+        free(parking_objects[id.slot].data);parking_objects[id.slot].data=NULL;return 0;
+    }
     if(id.namespace!=CONTEXT_NAMESPACE)return -EIO;
     if(id.slot>=ARRAY_SIZE(context_objects) || id.generation!=context_objects[id.slot].generation || !context_objects[id.slot].data)return -ESTALE;
     bool engine=context_objects[id.slot].bytes==sizeof(struct engine_instance);
@@ -653,23 +681,26 @@ static void instance_mapping_bounds(void) {
 static void parking_states(void) {
     struct source_instance *model=calloc(1,sizeof(*model));assert(model);
     initialize_test_instance(model,0x6500000000);
+    model->va_lease=1;model->va_base=0x6500000000;model->va_bytes=0x500000000;
     model->move_va=0x6a00000000;
-    /* Include a one-page executable and every private GPU object. Boundary
-     * samples overlap for4KiB programs; still compare the complete mock data. */
-    for(unsigned i=1;i<SOURCE_PLACEMENT_OBJECTS;i++) {
-        struct source_object *o=source_moving_object(model,i);
+    parking_mock=true;parking_ready=true;
+    for(unsigned i=0;i<ARRAY_SIZE(parking_objects);i++) {
+        struct source_object *o=source_working_object(model,i);
         if(o->allocated)free(role_va(o->physical));
-        /* A2MiB frame object with4KiB mapping leaves must still select the
-         * small-leaf alias; object size is not a page-table contract. */
-        u64 bytes=i==3?2ULL<<20:(i>=5?4096:8192);
-        *o=(struct source_object){.id={.namespace=1,.slot=i,.generation=1},
-            .physical=(uintptr_t)malloc(bytes),.bytes=bytes,.va=0x6900000000+(u64)i*0x10000,
-            .map=77+i,.tier=1,.allocated=true,.mapped=true};
-        assert(o->physical);bind_object_group(o);
-        for(unsigned j=0;j<bytes;j++)((u8 *)role_va(o->physical))[j]=j*13+i;
+        u64 bytes=i==2?2ULL<<20:8192;
+        *o=(struct source_object){.physical=(uintptr_t)calloc(1,bytes),.bytes=bytes,
+            .va=model->va_base+(u64)i*(4ULL<<20),.map=parking_ticket(i),.tier=1,.allocated=true,.mapped=true,
+            .id={PARKING_NAMESPACE,i,++parking_objects[i].generation}};
+        parking_objects[i].data=role_va(o->physical);parking_objects[i].bytes=bytes;
+        assert(o->physical);memset(role_va(o->physical),0xa5,bytes);bind_object_group(o);
     }
-    model->move_guard=(struct source_object){.physical=(uintptr_t)malloc(5*4096),.bytes=5*4096,.va=0x6800000000,.allocated=true,.mapped=true};
-    assert(model->move_guard.physical);
+    model->weights=(struct source_object){.id={.namespace=1,.slot=20,.generation=1},
+        .physical=(uintptr_t)malloc(8192),.bytes=8192,.va=0x6900000000,.map=97,.tier=1,.allocated=true,.mapped=true};
+    bind_object_group(&model->weights);
+    for(unsigned j=0;j<model->weights.bytes;j++)((u8 *)role_va(model->weights.physical))[j]=j*13+1;
+    struct source_object *program=&model->program[0].object;
+    *program=(struct source_object){.physical=(uintptr_t)malloc(4096),.bytes=4096,.tier=1,.allocated=true,.mapped=true};
+    memset(role_va(program->physical),0x5a,program->bytes);u64 program_physical=program->physical;
     model->owners[0]=7;assert(source_placement_post(model,0,1)==-EBUSY);model->owners[0]=0;
     assert(source_placement_post(model,0,0)==-EINVAL);
     for(unsigned resident=0;resident<2;resident++) {
@@ -680,32 +711,39 @@ static void parking_states(void) {
         unsigned cycles=0;int rc;
         do {
             unsigned stage=model->move_stage;
-            if(stage==1 || stage==3) {
+            if(model->placement_storage_phase) {
+                parking_ready=false;assert(source_placement_poll(model,step)==0 && model->placement_storage_phase);
+                parking_ready=true;
+            } else if(stage==1 || stage==3) {
                 moving_ready=false;assert(source_placement_poll(model,step)==0 && model->move_stage==stage);
                 moving_ready=true;
-            } else if(stage==2 || stage==4) {
+            } else if(stage==2) {
                 completion=0;assert(source_placement_poll(model,step)==0 && model->move_stage==stage);
                 completion=1;
             }
             rc=source_placement_poll(model,step);assert(rc==0 || rc==1);
             if(stage==3){free(move_from);move_from=NULL;}
-            assert(++cycles<8*SOURCE_PLACEMENT_OBJECTS);
+            assert(++cycles<64);
         } while(!rc);
         assert(model->weights.tier==resident && model->retained==!resident);
         assert(!channel_held && !model->placement_queued && !model->pending && !model->move_stage);
-        for(unsigned i=1;i<SOURCE_PLACEMENT_OBJECTS;i++) {
-            struct source_object *o=source_moving_object(model,i);
-            assert(o->tier==resident);
-            for(unsigned j=0;j<o->bytes;j++)assert(((u8 *)role_va(o->physical))[j]==(u8)(j*13+i));
+        for(unsigned i=0;i<ARRAY_SIZE(parking_objects);i++) {
+            struct source_object *o=source_working_object(model,i);
+            assert(o->allocated==resident && o->mapped==resident && o->va==model->va_base+(u64)i*(4ULL<<20));
+            if(resident)for(unsigned j=0;j<o->bytes;j++)assert(((u8 *)role_va(o->physical))[j]==0);
+            else assert(!o->physical && !o->resident.flags);
         }
-        assert(model->frame_input.tier==0 && model->metadata.tier==0);
+        for(unsigned j=0;j<model->weights.bytes;j++)assert(((u8 *)role_va(model->weights.physical))[j]==(u8)(j*13+1));
+        assert(program->physical==program_physical && program->tier==1);
+        for(unsigned j=0;j<program->bytes;j++)assert(((u8 *)role_va(program->physical))[j]==0x5a);
+        assert(!model->compiled.valid && !model->frame_constants_ready);
         assert(source_placement_poll(model,step)==-ESTALE);
         assert(source_placement_post(model,resident,step)==-ESTALE);
     }
-    for(unsigned i=1;i<SOURCE_PLACEMENT_OBJECTS;i++)free(role_va(source_moving_object(model,i)->physical));
-    free(role_va(model->move_guard.physical));free(role_va(model->metadata.physical));
+    for(unsigned i=0;i<ARRAY_SIZE(parking_objects);i++){free(parking_objects[i].data);parking_objects[i].data=NULL;}
+    free(role_va(program->physical));free(role_va(model->weights.physical));free(role_va(model->metadata.physical));
     free(role_va(model->frame_input.physical));free(model->forward.layers);free(model);
-    channel_model=NULL;moving=NULL;move_to=NULL;completion=posts=copy_count=0;
+    parking_mock=false;channel_model=NULL;moving=NULL;move_to=NULL;completion=posts=copy_count=0;
 }
 #ifdef KERNEL_REGISTRY_TEST
 void mos_panic(void){abort();}
@@ -1285,7 +1323,6 @@ int main(void) {
      * semaphore while retaining hot weights, regardless of its row count. */
     assert(source_release(&source_model,&w)==0);source_kv_pool_init(&source_model);
     source_model.move_va=0x4700000000;
-    source_model.move_guard=(struct source_object){.allocated=true,.mapped=true,.tier=0,.bytes=5*4096,.va=0x4800000000,.physical=(uintptr_t)malloc(5*4096)};
     struct source_object *objects[]={&source_model.kv,&source_model.weights};
     for(unsigned j=0;j<2;j++) {
         *objects[j]=(struct source_object){.allocated=true,.mapped=true,.tier=j?1:0,.bytes=8192,.va=0x4900000000+(u64)j*8192,.map=10+j,.id={.slot=100+j},.physical=(uintptr_t)malloc(8192)};
@@ -1312,18 +1349,18 @@ int main(void) {
         assert(objects[j]->tier==1);
         for(unsigned i=0;i<8192;i++)assert(((u8 *)role_va(objects[j]->physical))[i]==(u8)(i*13+j*71));
     }
-    /* Restore RAM-resident KV again. A real copy-byte mismatch must retain
-     * the accepted Request rather than publish its forward or release it. */
+    /* A failed MMU publication after the data semaphore retains the accepted
+     * Request and both backings; it must not publish a forward or release. */
     source_model.kv.tier=0;bind_object_group(&source_model.kv);
     w=(struct mos_work){.handle={.slot=0},.request=6,.count=3};
     completion=0;assert(source_reserve_budget(&source_model,&w,prompt,128)==0);assert(source_prefill_quantum(&source_model,64,1,&w)==64);
     assert(source_submit(&source_model,0,1,&w)==0);moving_ready=true;assert(source_poll(&source_model,out)==0);
-    completion=1;assert(source_poll(&source_model,out)==0);moving_ready=true;assert(source_poll(&source_model,out)==0);
-    free(move_from);move_from=NULL;corrupt_copy=true;
-    assert(source_poll(&source_model,out)==-EIO && source_model.step_queued && source_model.move_stage==4);
-    assert(source_release(&source_model,&w)==-EBUSY);
-    for(unsigned j=0;j<2;j++)free(role_va(objects[j]->physical));
-    free(role_va(source_model.move_guard.physical));
+    completion=1;assert(source_poll(&source_model,out)==0);
+    moving_error=-EIO;
+    assert(source_poll(&source_model,out)==-EIO && source_model.step_queued && source_model.move_stage==3);
+    assert(source_release(&source_model,&w)==-EBUSY);moving_error=0;
+    free(move_to);free(move_from);move_to=move_from=NULL;
+    free(role_va(source_model.weights.physical));
     free(role_va(source_model.scratch.physical));
     free(source_model.forward.layers);source_model.forward.layers=NULL;
     free(role_va(source_model.frames.physical));free(role_va(source_model.frame_input.physical));free(role_va(source_model.metadata.physical));
