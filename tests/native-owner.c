@@ -1309,15 +1309,17 @@ int main(void) {
     assert(qo[1]==1 && f->max_extend==1 && indptr[1]==2);
     for(unsigned i=0;i<2;i++)assert(indices[i]==source_model.slot[0][i]);
     completion=1;assert(source_poll(&source_model,out)==1 && source_model.positions[0]==3);
-    /* A mixed extend Step: the decode row is one new token attending its whole
-     * cached prefix, while another Request's prompt prefills in the same Step. */
+    /* A mixed extend Step: the decode row leads and takes decode attention over
+     * its whole cached prefix; another Request's prompt follows as extend rows. */
     struct mos_work fresh={.handle={.slot=1},.request=20,.count=3};uint32_t pair[2];
     assert(source_reserve_budget(&source_model,&fresh,prompt,128)==0);
     w.position=3;w.token=7;struct mos_work both[2]={w,fresh};
     assert(source_prefill_quantum(&source_model,64,2,both)==64);completion=0;
     assert(source_submit(&source_model,0,2,both)==0 && posts==5);
-    assert(f->rows==4 && f->outputs==2 && f->max_extend==3 && qo[1]==1 && qo[2]==4);
-    assert(indptr[1]==3 && indptr[2]==3 && source_model.last[0]==0 && source_model.last[1]==3);
+    assert(f->rows==4 && f->outputs==2 && f->max_extend==3 && f->decode_rows==1 && qo[0]==0 && qo[1]==3);
+    /* Decode row 0 reads its 4 cached slots; the prompt (rows 1-3) has no prefix. */
+    assert(indptr[0]==0 && indptr[1]==4 && indptr[2]==4 && indptr[3]==4 && source_model.indptr_used==4);
+    assert(source_model.last[0]==0 && source_model.last[1]==3);
     uint64_t *mixed_ids=source_meta_cpu(&source_model,f->ids);
     assert(mixed_ids[0]==7 && mixed_ids[1]==10 && mixed_ids[3]==30);
     completion=1;assert(source_poll(&source_model,pair)==1 && source_model.positions[0]==4 && source_model.positions[1]==3);

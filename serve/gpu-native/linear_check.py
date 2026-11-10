@@ -306,7 +306,7 @@ class Forward(c.Structure):
         ]
         + [(name,c.c_uint32) for name in ("layer_count","hidden_size",
             "intermediate_size","query_heads","kv_heads","head_dim",
-            "vocab_size","reserved_geometry")]
+            "vocab_size","decode_rows")]
         + [("layers",c.POINTER(Layer))]
     )
 

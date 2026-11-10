@@ -356,7 +356,10 @@ pub struct ForwardConfig {
     pub kv_heads: u32,
     pub head_dim: u32,
     pub vocab_size: u32,
-    pub reserved_geometry: u32,
+    /// Phase 0 only: the leading rows are decode rows, one per Request, that
+    /// take decode attention; the rest are extend rows. Indptr then holds the
+    /// decode rows' entries followed by the extend Requests' entries.
+    pub decode_rows: u32,
 }
 /// The C owner holds the layer table through synchronous composition.
 #[repr(C)]
@@ -642,9 +645,13 @@ impl Forward<'_> {
             tape.validate(adapters.ok_or(Error::Invalid)?)?;
         }
         let outputs = last_rows.len() as u32;
-        if f.layer_count as usize != f.layers.len() || f.reserved_geometry != 0
+        // Decode-attention rows: all rows of a decode Step, the leading
+        // decode_rows of an extend Step (which keeps at least one extend row).
+        let decode_rows = if f.phase == 1 { f.rows } else { f.decode_rows };
+        if f.layer_count as usize != f.layers.len()
             || f.phase > 1
-            || f.phase == 1 && f.rows != f.outputs
+            || f.phase == 1 && (f.rows != f.outputs || f.decode_rows != 0)
+            || f.phase == 0 && (decode_rows >= f.outputs || decode_rows >= f.rows)
             || f.attention_maximum != 2
             || f.rows == 0
             || f.rows > f.max_sequences
@@ -686,9 +693,9 @@ impl Forward<'_> {
             e.dynamic_shared,
             &mut sink,
         )?;
-        if f.phase == 1 {
+        if decode_rows != 0 {
             let meta = Metadata {
-                rows: f.rows,
+                rows: decode_rows,
                 max_sequences: f.max_sequences,
                 device_cores: f.device_cores,
                 reserved: 0,
@@ -768,20 +775,27 @@ impl Forward<'_> {
                 [128, 1, 1], 0, &mut sink)?;
             if let Some(t)=tape {t.save(i,f.layers.len(),t.saved.rotated_qkv,f.qkv,&mut sink)?;}
             if f.phase == 0 {
+                // Extend rows follow the decode rows: offset their Q, new K/V
+                // and output views, and read their own indptr entries.
+                let skip = u64::from(decode_rows);
+                let qkv_row = u64::from(qkv) * 2;
+                let base = f.qkv.checked_add(skip * qkv_row).ok_or(Error::Bounds)?;
                 let a = ExtendAttention {
-                    rows: f.rows,
-                    requests: f.outputs,
+                    rows: f.rows - decode_rows,
+                    requests: f.outputs - decode_rows,
                     max_extend: f.max_extend,
                     new_kv_stride: qkv,
                     query_heads:f.query_heads,kv_heads:f.kv_heads,head_dim:f.head_dim,
-                    q: f.qkv,
-                    new_k: f.qkv.checked_add(query as u64*2).ok_or(Error::Bounds)?,
-                    new_v: f.qkv.checked_add((query+kv) as u64*2).ok_or(Error::Bounds)?,
-                    output: f.attention,
+                    q: base,
+                    new_k: base.checked_add(query as u64*2).ok_or(Error::Bounds)?,
+                    new_v: base.checked_add((query+kv) as u64*2).ok_or(Error::Bounds)?,
+                    output: f.attention.checked_add(skip * u64::from(query) * 2).ok_or(Error::Bounds)?,
                     k: l.k,
                     v: l.v,
                     qo: f.qo,
-                    indptr: f.indptr,
+                    indptr: if skip == 0 { f.indptr } else {
+                        f.indptr.checked_add((skip + 1) * 4).ok_or(Error::Bounds)?
+                    },
                     indices: f.indices,
                 }
                 .build()?;
@@ -793,9 +807,10 @@ impl Forward<'_> {
                     65536,
                     &mut sink,
                 )?;
-            } else {
+            }
+            if decode_rows != 0 {
                 let a = DecodeAttention {
-                    rows: f.rows,
+                    rows: decode_rows,
                     reserved: 0,
                     query_heads:f.query_heads,kv_heads:f.kv_heads,head_dim:f.head_dim,
                     qkv: f.qkv,

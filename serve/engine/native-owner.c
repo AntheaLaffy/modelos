@@ -184,7 +184,7 @@ struct source_instance {
     struct mos_native_channel channel;
     u64 lease,next_va,ticket;
     u64 attention_metadata;
-    u32 indices_used;
+    u32 indices_used,indptr_used;
     u64 va_lease,va_base,va_bytes;
     struct source_object weights,kv,scratch,frames,frame_input,metadata,image,local,staging,layer_storage;
     u64 move_va,move_alias,move_ticket,move_bytes,move_started;
@@ -681,7 +681,7 @@ static int source_attention_forward(struct source_instance *model,struct mos_nat
     f->splits=model->attention_metadata+SOURCE_ATTN_SPLITS;
     f->uneven=model->attention_metadata+SOURCE_ATTN_UNEVEN;
     struct mos_native_model_op copy={.kind=1,.source=model->forward.indptr,
-        .destination=f->indptr,.copy_bytes=(model->count+1)*4};
+        .destination=f->indptr,.copy_bytes=model->indptr_used*4};
     int rc=source_emit(model,&copy);if(rc)return rc;
     if(model->indices_used) {
         copy.source=model->forward.indices;copy.destination=f->indices;copy.copy_bytes=model->indices_used*8;
@@ -1386,11 +1386,16 @@ static int source_submit(struct source_instance *model,u32 phase,u32 count,const
     if(!model->live || model->retained || model->placement_queued || model->step_queued)return -EBUSY;
     model->profile_step=false;
     if(!w || !count || count>SOURCE_REQUESTS || phase>1 || (!phase && !model->quantum))return -EINVAL;
-    struct mos_native_forward *f=&model->forward;unsigned rows=0;bool seen[SOURCE_REQUESTS]={0};
+    struct mos_native_forward *f=&model->forward;unsigned rows=0,decode_rows=0;bool seen[SOURCE_REQUESTS]={0};
+    /* An extend Step (phase 0) also carries decode rows: one new token, the
+     * last emitted one, each. They lead the Step and take decode attention;
+     * the prompts' rows follow and take extend attention. last[] stays in
+     * Work order. */
+    for(unsigned i=0;i<count;i++)decode_rows+=w[i].position>=w[i].count;
+    if(!phase && decode_rows==count)return -EINVAL;
+    unsigned first[SOURCE_REQUESTS],decode_row=0,extend_row=phase?0:decode_rows;
     for(unsigned i=0;i<count;i++) {
         unsigned owner=w[i].handle.slot;
-        /* An extend Step (phase 0) also carries decode rows: one new token,
-         * the last emitted one, attending to the whole cached prefix. */
         bool decode=w[i].position>=w[i].count;
         if(owner>=SOURCE_REQUESTS || seen[owner] || model->owners[owner]!=w[i].request ||
            w[i].position!=model->positions[owner] || w[i].position>=SOURCE_SEQUENCE ||
@@ -1398,44 +1403,51 @@ static int source_submit(struct source_instance *model,u32 phase,u32 count,const
         seen[owner]=true;
         unsigned length=decode?1:min(w[i].count-w[i].position,model->quantum);
         if(length>SOURCE_ROWS-rows || length>SOURCE_SEQUENCE-w[i].position)return -ENOSPC;
-        rows+=length;model->last[i]=rows-1;model->ends[i]=w[i].position+length;
+        unsigned *next=decode?&decode_row:&extend_row;
+        first[i]=*next;*next+=length;rows+=length;
+        model->last[i]=first[i]+length-1;model->ends[i]=w[i].position+length;
         if(model->ends[i]>model->credits[owner])return -ENOSPC;
     }
     u64 *ids=source_meta_cpu(model,f->ids),*positions=source_meta_cpu(model,f->positions),*slots=source_meta_cpu(model,f->slots);
     u64 *indices=source_meta_cpu(model,f->indices);u32 *lengths=source_meta_cpu(model,f->lengths),*indptr=source_meta_cpu(model,f->indptr);
     u64 *qo=source_meta_cpu(model,f->qo);qo[0]=0;
-    unsigned row=0,index=0;indptr[0]=0;
-    f->max_extend=0;
+    /* indptr: one entry per decode row, then one per extend Request. */
+    unsigned index=0,extend=0,extend_base=decode_rows&&!phase?decode_rows+1:0;indptr[0]=0;
+    f->max_extend=phase?1:0;
+    for(unsigned i=0;i<count;i++) {
+        unsigned owner=w[i].handle.slot,p=w[i].position,row=first[i];
+        if(p<w[i].count)continue;
+        if(!model->slot[owner][p])return -EINVAL;
+        ids[row]=w[i].token;positions[row]=p;slots[row]=model->slot[owner][p];lengths[row]=p+1;
+        for(unsigned t=0;t<=p;t++) {
+            u32 slot=model->slot[owner][t];if(!slot)return -EINVAL;
+            if(index>=SOURCE_INDEX_CAPACITY)return -ENOSPC;
+            indices[index++]=slot;
+        }
+        indptr[row+1]=index;
+    }
     for(unsigned i=0;i<count;i++) {
         unsigned owner=w[i].handle.slot;
+        if(w[i].position>=w[i].count)continue;
         f->max_extend=max_t(u32,f->max_extend,model->ends[i]-w[i].position);
-        if(!phase) {
-            for(unsigned t=0;t<w[i].position;t++) {
-                u32 slot=model->slot[owner][t];if(!slot)return -EINVAL;
-                if(index>=SOURCE_INDEX_CAPACITY)return -ENOSPC;
-                indices[index++]=slot;
-            }
-            indptr[i+1]=index;
+        indptr[extend_base+extend]=index;
+        for(unsigned t=0;t<w[i].position;t++) {
+            u32 slot=model->slot[owner][t];if(!slot)return -EINVAL;
+            if(index>=SOURCE_INDEX_CAPACITY)return -ENOSPC;
+            indices[index++]=slot;
         }
-        for(unsigned p=w[i].position;p<model->ends[i];p++) {
+        indptr[extend_base+extend+1]=index;
+        for(unsigned p=w[i].position,row=first[i];p<model->ends[i];p++,row++) {
             if(!model->slot[owner][p])return -EINVAL;
-            ids[row]=w[i].position>=w[i].count?w[i].token:model->prompt[owner][p];positions[row]=p;
+            ids[row]=model->prompt[owner][p];positions[row]=p;
             slots[row]=model->slot[owner][p];lengths[row]=p+1;
-            if(phase) {
-                for(unsigned t=0;t<=p;t++) {
-                    u32 slot=model->slot[owner][t];if(!slot)return -EINVAL;
-                    if(index>=SOURCE_INDEX_CAPACITY)return -ENOSPC;
-                    indices[index++]=slot;
-                }
-                indptr[row+1]=index;
-            }
-            row++;
         }
-        qo[i+1]=row;
+        qo[extend+1]=qo[extend]+model->ends[i]-w[i].position;extend++;
     }
     int rc=source_take_channel(model);if(rc)return rc;
     rc=source_reset_stream(model);if(rc)return rc;
-    f->rows=rows;f->outputs=count;f->phase=phase;model->indices_used=index;
+    f->rows=rows;f->outputs=count;f->phase=phase;f->decode_rows=phase?0:decode_rows;
+    model->indices_used=index;model->indptr_used=phase?count+1:extend_base+extend+1;
     /* Reused upstream multi-CTA argmax counters are inputs, not completion
      * fences. Never clear them while a preceding Step can still write them. */
     memset(source_meta_cpu(model,f->counter_zero),0,4096);

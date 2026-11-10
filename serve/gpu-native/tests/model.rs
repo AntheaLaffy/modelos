@@ -47,7 +47,7 @@ fn forward(rows: u32, outputs: u32, splits: u32) -> Forward<'static> {
         counter_zero: next(),
         qo: next(),
         layer_count:28,hidden_size:1024,intermediate_size:3072,
-        query_heads:16,kv_heads:8,head_dim:128,vocab_size:151936,reserved_geometry:0,
+        query_heads:16,kv_heads:8,head_dim:128,vocab_size:151936,decode_rows:0,
         },
         layers: Box::leak((0..28).map(|_| Layer {
             input_norm: next(),
@@ -189,6 +189,37 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
         assert_eq!(seen[Role::SplitK as usize],reductions);
         assert_eq!(resets,u32::from(outputs==1));
     }
+}
+#[test]
+fn mixed_step_runs_decode_attention_on_leading_rows_and_extend_on_the_rest() {
+    // 120 decode rows, then two 128-token prompts: 122 Requests, 376 rows.
+    let mut f = forward(376, 122, 1);
+    f.phase = 0;
+    f.max_extend = 128;
+    f.decode_rows = 120;
+    let last: Vec<_> = (0..120).chain([247, 375]).collect();
+    let mut seen = [0u32; Role::QkvFusion as usize + 1];
+    f.build(&last, |op| {
+        if let Op::Kernel(k) = op {
+            seen[k.role as usize] += 1;
+            match k.role {
+                Role::Attention1 => assert_eq!(k.grid, [120, 8, f.attention_maximum]),
+                // Extend grid: its own Requests and heads, prompt tiles of 64.
+                Role::Prefill => assert_eq!(k.grid, [2, 16, 2]),
+                Role::QkvFusion => assert_eq!(word(k.parameters, 64), 376),
+                _ => {}
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(seen[Role::Metadata as usize], 1);
+    for role in [Role::Prefill, Role::Attention1, Role::Attention2] {
+        assert_eq!(seen[role as usize], 28);
+    }
+    // A mixed Step keeps at least one extend Request.
+    f.decode_rows = 122;
+    assert!(f.build(&last, |_| Ok(())).is_err());
 }
 #[test]
 fn changed_placement_is_used_and_failed_round_stops_emission() {
