@@ -15,13 +15,20 @@ from huggingface_hub import model_info, snapshot_download
 from safetensors import safe_open
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-ROOT = Path("/workspaces/models/qwen3-0.6b")
-REPORT = Path("/workspaces/repository/docs/minimal-serve")
+REPO = Path(__file__).resolve().parents[1]
+import sys
+sys.path.insert(0, str(REPO))
+from tools.paths import paths
+
+ROOT = paths["models"] / "qwen3-0.6b"
+REPORT = REPO / "docs/minimal-serve"
 NAMES = ["input_layernorm.weight", "post_attention_layernorm.weight",
          "self_attn.q_norm.weight", "self_attn.k_norm.weight",
          "self_attn.q_proj.weight", "self_attn.k_proj.weight",
          "self_attn.v_proj.weight", "self_attn.o_proj.weight",
          "mlp.gate_proj.weight", "mlp.up_proj.weight", "mlp.down_proj.weight"]
+# Retained rotary rows in the flat checkpoint; its consumers read this field.
+ROTARY_ROWS = 256
 PROMPTS = [
     "Explain how rain forms in at least 200 words.",
     "Write a detailed travel guide to a fictional mountain village.",
@@ -54,7 +61,7 @@ def export(checkpoint, config):
             layers.append([put(f"model.layers.{layer}.{name}") for name in NAMES])
         freq = 1.0 / (config["rope_theta"] **
                       (torch.arange(0, config["head_dim"], 2, dtype=torch.float32) / config["head_dim"]))
-        angles = torch.arange(256, dtype=torch.float32)[:, None] * freq[None, :]
+        angles = torch.arange(ROTARY_ROWS, dtype=torch.float32)[:, None] * freq[None, :]
         f.write(bytes((-f.tell()) % 64))
         cos = f.tell()
         f.write(angles.cos().numpy().tobytes())
@@ -64,7 +71,7 @@ def export(checkpoint, config):
         header = struct.pack("<8s10I5Q", b"MOSQ3B1\0", 1, config["hidden_size"],
                              config["intermediate_size"], config["num_hidden_layers"],
                              config["num_attention_heads"], config["num_key_value_heads"],
-                             config["head_dim"], config["vocab_size"], 256, 0,
+                             config["head_dim"], config["vocab_size"], ROTARY_ROWS, 0,
                              total, embedding, norm, cos, sin)
         header += b"".join(struct.pack("<11Q", *layer) for layer in layers)
         assert len(header) <= 4096
@@ -83,9 +90,6 @@ def main():
     snapshot_download("Qwen/Qwen3-0.6B", revision=revision, local_dir=snapshot,
                       allow_patterns=["*.json", "*.safetensors", "*.txt", "*.jinja", "LICENSE"])
     config = json.loads((snapshot / "config.json").read_text())
-    assert (config["hidden_size"], config["intermediate_size"], config["num_hidden_layers"],
-            config["num_attention_heads"], config["num_key_value_heads"], config["head_dim"],
-            config["vocab_size"], config["tie_word_embeddings"]) == (1024, 3072, 28, 16, 8, 128, 151936, True)
     flat = export(snapshot / "model.safetensors", config)
     print("EXPORTED", flat, flat.stat().st_size, flush=True)
     torch.set_num_threads(4)

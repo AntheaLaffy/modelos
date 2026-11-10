@@ -1,4 +1,4 @@
-"""Produce Flash's HF tokenizer input from its actual immutable GGUF metadata.
+"""Produce a model's HF tokenizer input from its actual immutable GGUF metadata.
 
 Only metadata is read, through the existing admitted source extent reader.
 HF tokenizers implements BPE/byte decoding; the qwen35 split expression is
@@ -86,11 +86,10 @@ def metadata(run, pack):
 def tokenizer(metadata):
     from tokenizers import AddedToken, Regex, Tokenizer, decoders, models, pre_tokenizers
     m = metadata
-    if (m['general.architecture'] != 'qwen4exp' or
-            not m['general.name'].startswith('Qwen3.8-Flash-Next') or
+    if (not m['general.name'] or
             m['tokenizer.ggml.model'] != 'gpt2' or m['tokenizer.ggml.pre'] != 'qwen35' or
             m['tokenizer.ggml.add_bos_token']):
-        raise ValueError('Require the actual Flash qwen35 GPT2 tokenizer')
+        raise ValueError('Require a GPT2-preprocessor Qwen tokenizer without BOS')
     words, kinds, merges = (m['tokenizer.ggml.' + k] for k in ('tokens', 'token_type', 'merges'))
     if len(words) != len(kinds) or len(set(words)) != len(words):
         raise ValueError('Ambiguous source vocabulary')
@@ -130,12 +129,12 @@ def main():
     value.save(str(args.out / 'tokenizer.next'))
     (args.out / 'tokenizer.next').replace(args.out / 'tokenizer.json')
     (args.out / 'source.json').write_text(json.dumps(source, ensure_ascii=False) + '\n')
-    report = dict(format='modelos-flash-tokenizer-v1', model='Qwen3.8-Flash-Next',
+    report = dict(format='modelos-tokenizer-v1', model=source['general.name'],
         producer_commit=subprocess.check_output(['git', '-C', str(Path(__file__).resolve().parents[2]), 'rev-parse', 'HEAD'], text=True).strip(),
         tokenizer='tokenizer.json', metadata='source.json', vocab=len(source['tokenizer.ggml.tokens']),
         merges=len(source['tokenizer.ggml.merges']), bos=source['tokenizer.ggml.bos_token_id'],
         eos=source['tokenizer.ggml.eos_token_id'], **provenance,
-        boundary='Actual Flash GGUF vocabulary/merges and qwen35 split into HF tokenizers input; no weights, runtime registration, HTTP or full model exactness claim')
+        boundary='Actual GGUF vocabulary/merges and qwen35 split into HF tokenizers input; no weights, runtime registration, HTTP or full model exactness claim')
     (args.out / 'image.json').write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps(report), flush=True)
 
