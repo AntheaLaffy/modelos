@@ -95,7 +95,8 @@ struct joint_owner {
  u32 text_phase;int text_result;
 #endif
  struct mos_native_channel channel;
- /* Measurement: GPU completion timestamps of decode window kernels. */
+ /* Standing measurement: GPU completion timestamps of decode window kernels;
+ * totals go to the unified counters, the per-program split to the log. */
  struct joint_object kprof;u32 kprof_qmds,kstat_count;u64 kprof_windows,kprof_kernels,kprof_span;
  struct {u64 program,launches,ns;} kstat[256];
  struct mos_strata_graph_submission submissions[MOS_STRATA_GRAPH_PUBLICATIONS_MAX];
@@ -771,8 +772,12 @@ static void joint_kprof_collect(struct joint_owner *o) {
   if(s==o->kstat_count){if(s==ARRAY_SIZE(o->kstat))continue;o->kstat[o->kstat_count++]=(typeof(o->kstat[0])){program,0,0};}
   o->kstat[s].launches++;o->kstat[s].ns+=delta;
  }
- o->kprof_windows++;o->kprof_kernels+=m;
- o->kprof_span+=*(const u64 *)(slots+(u64)order[m-1]*16+8)-*(const u64 *)(slots+(u64)order[0]*16+8);
+ u64 span=*(const u64 *)(slots+(u64)order[m-1]*16+8)-*(const u64 *)(slots+(u64)order[0]*16+8);
+ o->kprof_windows++;o->kprof_kernels+=m;o->kprof_span+=span;
+ /* Unified counters: timed kernels, decode windows, and the GPU span from a
+  * window's first to its last kernel completion (CPU waits included). */
+ o->times[MOS_PROFILE_KERNELS]+=m;o->times[MOS_PROFILE_DEVICE_INTERVALS]++;
+ o->times[MOS_PROFILE_DEVICE_NS]+=span;o->times[MOS_PROFILE_DECODE_DEVICE_NS]+=span;
 }
 static int joint_program_bind(struct joint_owner *o,const struct strata_graph_template *t) {
  int rc=joint_channel_get(o);if(rc)return rc;
@@ -1496,7 +1501,8 @@ FLASH_API int mos_strata_model_profile(void *model,mos_u32 op,mos_u64 *out) {
    MOS_PROFILE_BIT(ROUTER_WAIT_NS)|MOS_PROFILE_BIT(EXPERT_INPUT_NS)|MOS_PROFILE_BIT(EXPERT_CPU_NS)|
    MOS_PROFILE_BIT(PLE_NS)|MOS_PROFILE_BIT(COMMIT_NS)|MOS_PROFILE_BIT(POLICY_NS)|
    MOS_PROFILE_BIT(PREFILL_STEPS)|MOS_PROFILE_BIT(DECODE_STEPS)|
-   MOS_PROFILE_BIT(PREFILL_STEP_NS)|MOS_PROFILE_BIT(DECODE_STEP_NS);
+   MOS_PROFILE_BIT(PREFILL_STEP_NS)|MOS_PROFILE_BIT(DECODE_STEP_NS)|
+   MOS_PROFILE_BIT(KERNELS)|MOS_PROFILE_BIT(DEVICE_INTERVALS)|MOS_PROFILE_BIT(DEVICE_NS)|MOS_PROFILE_BIT(DECODE_DEVICE_NS);
  }
  return 0;
 }
