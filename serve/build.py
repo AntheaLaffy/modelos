@@ -133,6 +133,15 @@ if catalog_path:
     from serve.image.native_image import apply_catalog
     model_manifest=apply_catalog(model_manifest,catalog_path)
 emit_native_header(model_manifest, GPU / "native-image-data.h")
+# The captured engine reads GENERIC_VOCAB (5ce05ab6). programs.py writes it
+# from the logits width of a newly compiled capture; a captured input compiled
+# before that carries none, so its copied header takes the Image's own
+# vocabulary, the width native-image-data.h publishes as MOS_NATIVE_VOCAB.
+from serve.image.native_image import serving_capacity
+family_header = GPU / "family-data.h"
+if family_header.is_file() and "#define GENERIC_VOCAB " not in family_header.read_text():
+    with family_header.open("a") as stream:
+        stream.write("#define GENERIC_VOCAB %d\n" % serving_capacity(model_manifest)["vocab"])
 training_state = emit_training_state(image_inputs.get("training_state", {}).get("directory"), GPU,
     image_inputs.get("training_state", {}).get("forward"))
 if training_state is not None:
