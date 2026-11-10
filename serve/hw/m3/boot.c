@@ -671,6 +671,19 @@ static void timer(void) {
     writel(offset >> 32, bar + 0x118df8);
     writel((u32)offset | 1, bar + 0x118df4);
 }
+/* The RM clients and subdevices the recorded subdevice controls name (rpc
+ * header 32 bytes, then hClient, hObject, cmd): a live control after
+ * bring-up uses the first pair RM still accepts. */
+static u32 rm_pairs[8][2], rm_pair_count, rm_pair = ~0U;
+static void rm_subdevice_seen(u32 client, u32 object) {
+    for (u32 i = 0; i < rm_pair_count; i++)
+        if (rm_pairs[i][0] == client && rm_pairs[i][1] == object)
+            return;
+    if (rm_pair_count < ARRAY_SIZE(rm_pairs)) {
+        rm_pairs[rm_pair_count][0] = client;
+        rm_pairs[rm_pair_count++][1] = object;
+    }
+}
 static int send_gmc(u32 type, const u8 *d, u32 n) {
     u32 slots = DIV_ROUND_UP(n + 24, 4096), i, tail;
     u32 words[6] = {0x4d435450, n + 24, 0xc0000001, (type << 24) | 0x10de7e, n, 0};
@@ -690,6 +703,9 @@ static int send_gmc(u32 type, const u8 *d, u32 n) {
     if (type == 0x25 && n == 272 && get_unaligned_le32(d + 12) == 0x4c &&
         get_unaligned_le32(d + 40) == 0x20801803)
         memset(frame + 24 + 72, 0, n - 72);
+    if (type == 0x25 && n >= 72 && get_unaligned_le32(d + 12) == 0x4c &&
+        get_unaligned_le32(d + 40) >> 16 == 0x2080)
+        rm_subdevice_seen(get_unaligned_le32(d + 32), get_unaligned_le32(d + 36));
     do {
         tail = readl(bar + 0x110c04);
         if (tx_cursor - tail + slots <= 63)
@@ -715,9 +731,6 @@ static int send_gmc(u32 type, const u8 *d, u32 n) {
  * TPCs (SHADER_PIPE_SUB_COUNT, which nv_gpu_ops.c reads as tpcCount) times
  * LITTER_NUM_SM_PER_TPC. ctrl0080gr.h gives both indices. */
 static u32 compute_units;
-/* That reply's RM client and subdevice: live controls after bring-up name
- * the same objects (rpc header 32 bytes, then hClient, hObject, cmd). */
-static u32 rm_client, rm_subdevice;
 static void static_gr_reply(const u8 *p, u32 n) {
     const u8 *info = p + 72;
     if (n < 72 + 8 * 0x21 || get_unaligned_le32(p + 12) != 0x4c ||
@@ -725,8 +738,6 @@ static void static_gr_reply(const u8 *p, u32 n) {
         return;
     u32 tpcs = get_unaligned_le32(info + 8 * 0x09 + 4), per_tpc = get_unaligned_le32(info + 8 * 0x20 + 4);
     compute_units = tpcs * per_tpc;
-    rm_client = get_unaligned_le32(p + 32);
-    rm_subdevice = get_unaligned_le32(p + 36);
     pr_info("M3_GPU_COMPUTE_UNITS units=%u tpcs=%u sm_per_tpc=%u\n", compute_units, tpcs, per_tpc);
 }
 int m3_gpu_compute_units(u32 *units) {
@@ -741,32 +752,32 @@ int m3_gpu_compute_units(u32 *units) {
  * frames read meanwhile are counted in out[11]. out[0] samples, out[1..3]
  * programmed GPC kHz min/mean/max, out[4..6] active GPC, out[7..9] DRAM,
  * out[10] the samples' span in microseconds. */
-int m3_gpu_clock_samples(u32 out[12]) {
-    enum { HEAD = 72, SUPER = 24, SAMPLE = 24, COUNT = 250, PARAMS = SUPER + SAMPLE * COUNT };
-    static u8 request[HEAD + PARAMS], reply[HEAD + PARAMS + 4096], super[SUPER];
-    u32 sequence, type, bytes, n, others = 0;
-    u64 deadline, sum[3] = {0}, first = 0, last = 0;
+enum { CLK_HEAD = 72, CLK_SUPER = 24, CLK_SAMPLE = 24, CLK_COUNT = 250,
+       CLK_PARAMS = CLK_SUPER + CLK_SAMPLE * CLK_COUNT };
+static u8 clk_request[CLK_HEAD + CLK_PARAMS], clk_reply[CLK_HEAD + CLK_PARAMS + 4096], clk_super[CLK_SUPER];
+/* RM's status for the control on one pair, or a negative transport error. */
+static int clock_query(const u32 pair[2], u32 *bytes, u32 *others) {
+    u32 sequence, type;
+    u64 deadline;
     int rc;
-    if (!gpu_ready || !rm_client)
-        return -ENODEV;
-    memset(request, 0, sizeof(request));
-    put_unaligned_le32(0x03000000, request);
-    put_unaligned_le32(0x43505256, request + 4);
-    put_unaligned_le32(sizeof(request), request + 8);
-    put_unaligned_le32(0x4c, request + 12);
-    put_unaligned_le32(~0U, request + 16);
-    put_unaligned_le32(~0U, request + 20);
-    put_unaligned_le32(rm_client, request + 32);
-    put_unaligned_le32(rm_subdevice, request + 36);
-    put_unaligned_le32(0x20801037, request + 40);
-    put_unaligned_le32(PARAMS, request + 48);
-    memcpy(request + HEAD, super, SUPER); /* the queue cursor RM handed back */
-    rc = m3_gsp_post(0x25, request, sizeof(request), &sequence);
+    memset(clk_request, 0, sizeof(clk_request));
+    put_unaligned_le32(0x03000000, clk_request);
+    put_unaligned_le32(0x43505256, clk_request + 4);
+    put_unaligned_le32(sizeof(clk_request), clk_request + 8);
+    put_unaligned_le32(0x4c, clk_request + 12);
+    put_unaligned_le32(~0U, clk_request + 16);
+    put_unaligned_le32(~0U, clk_request + 20);
+    put_unaligned_le32(pair[0], clk_request + 32);
+    put_unaligned_le32(pair[1], clk_request + 36);
+    put_unaligned_le32(0x20801037, clk_request + 40);
+    put_unaligned_le32(CLK_PARAMS, clk_request + 48);
+    memcpy(clk_request + CLK_HEAD, clk_super, CLK_SUPER); /* the queue cursor RM handed back */
+    rc = m3_gsp_post(0x25, clk_request, sizeof(clk_request), &sequence);
     if (rc)
         return rc;
     deadline = ktime_get_ns() + NSEC_PER_SEC;
     for (;;) {
-        rc = m3_gsp_poll(&type, reply, sizeof(reply), &bytes);
+        rc = m3_gsp_poll(&type, clk_reply, sizeof(clk_reply), bytes);
         if (rc == -EAGAIN) {
             if (ktime_get_ns() >= deadline)
                 return -ETIMEDOUT;
@@ -775,22 +786,42 @@ int m3_gpu_clock_samples(u32 out[12]) {
         }
         if (rc)
             return rc;
-        if (type == 0x25 && bytes >= HEAD + SUPER && get_unaligned_le32(reply + 24) == sequence)
+        if (type == 0x25 && *bytes >= CLK_HEAD + CLK_SUPER && get_unaligned_le32(clk_reply + 24) == sequence)
             break;
-        others++;
+        (*others)++;
     }
-    if (get_unaligned_le32(reply + 16) || get_unaligned_le32(reply + 44)) {
-        pr_err("M3_GPU_CLOCKS_ERROR rpc=%x status=%x\n", get_unaligned_le32(reply + 16),
-               get_unaligned_le32(reply + 44));
+    if (get_unaligned_le32(clk_reply + 16))
         return -EIO;
+    return get_unaligned_le32(clk_reply + 44);
+}
+int m3_gpu_clock_samples(u32 out[12]) {
+    u32 bytes = 0, n, others = 0;
+    u64 sum[3] = {0}, first = 0, last = 0;
+    int rc = -ENODEV;
+    if (!gpu_ready)
+        return -ENODEV;
+    if (rm_pair < rm_pair_count) {
+        rc = clock_query(rm_pairs[rm_pair], &bytes, &others);
+    } else {
+        for (u32 i = 0; i < rm_pair_count; i++) {
+            rc = clock_query(rm_pairs[i], &bytes, &others);
+            pr_info("M3_GPU_CLOCKS_HANDLES client=%x object=%x status=%d\n", rm_pairs[i][0], rm_pairs[i][1], rc);
+            if (!rc) {
+                rm_pair = i;
+                break;
+            }
+        }
     }
-    memcpy(super, reply + HEAD, SUPER);
-    n = min_t(u32, get_unaligned_le32(reply + HEAD + 12), min_t(u32, COUNT, (bytes - HEAD - SUPER) / SAMPLE));
+    if (rc)
+        return rc < 0 ? rc : -EIO;
+    memcpy(clk_super, clk_reply + CLK_HEAD, CLK_SUPER);
+    n = min_t(u32, get_unaligned_le32(clk_reply + CLK_HEAD + 12),
+              min_t(u32, CLK_COUNT, (bytes - CLK_HEAD - CLK_SUPER) / CLK_SAMPLE));
     memset(out, 0, 12 * sizeof(*out));
     out[0] = n;
     out[1] = out[4] = out[7] = ~0U;
     for (u32 i = 0; i < n; i++) {
-        const u8 *s = reply + HEAD + SUPER + i * SAMPLE;
+        const u8 *s = clk_reply + CLK_HEAD + CLK_SUPER + i * CLK_SAMPLE;
         u32 v[3] = {get_unaligned_le32(s + 8), get_unaligned_le32(s + 20), get_unaligned_le32(s + 12)};
         if (!i)
             first = get_unaligned_le64(s);
