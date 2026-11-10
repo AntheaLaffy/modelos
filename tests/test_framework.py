@@ -288,7 +288,7 @@ finally:os.close(fd)
             self.assertEqual(imported.returncode, 0, imported.stderr)
 
     def test_profile_layouts_keep_overlaps_and_unmeasured_fields(self):
-        from serve.eval.counters import decode
+        from serve.eval.counters import decode, decode_instances
 
         common = decode(dict(engine_profile=[8, (1 << 2) | (1 << 15)] + list(range(2, 26))))
         self.assertEqual(common['engine']['steps'], 2)
@@ -306,6 +306,15 @@ finally:os.close(fd)
         self.assertEqual(captured['engine']['prefill_device_ns'], 14)
         self.assertEqual(captured['engine']['decode_device_ns'], 15)
         self.assertIsNone(captured['engine']['compose_ns'])
+
+        routes = lambda total, cpu: dict(instance=2, engine_profile=[11, (1 << 50) | (1 << 51)] + [0]*48 + [total, cpu])
+        scoped = decode_instances([routes(480, 120)], [routes(61920, 15480)])[0]
+        self.assertEqual(scoped['expert_routes']['routed_rows'], 61440)
+        self.assertEqual(scoped['expert_routes']['cpu_rows'], 15360)
+        self.assertEqual(scoped['expert_routes']['resident_gpu_fraction'], .75)
+        self.assertIsNone(scoped['counters']['text_handoff'])
+        self.assertIsNone(common['engine']['routed_expert_rows_total'])
+        self.assertIsNone(decode_instances([], [routes(10, 2)])[0]['expert_routes']['routed_rows'])
 
     def test_perf_pair_retains_paths_and_uses_disjoint_regression_rule(self):
         from serve.eval.compare import pair

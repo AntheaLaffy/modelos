@@ -336,7 +336,13 @@ int mos_engine_instance_profile(struct engine_instance *c,u32 op, u64 *out) {
     if(!c)return -ENODEV;
     if(c->image_key==2) {
         if(!c->flash){if(out)mos_profile_reset(out,0);return 0;}
-        return mos_strata_model_profile(c->flash,op,out);
+        int rc=mos_strata_model_profile(c->flash,op,out);
+        if(rc || !out || !mos_strata_model_windows)return rc;
+        u64 windows[12];rc=mos_strata_model_windows(c->flash,windows);if(rc)return rc;
+        out[MOS_PROFILE_ROUTED_EXPERT_ROWS_TOTAL]=windows[0];
+        out[MOS_PROFILE_CPU_EXPERT_ROWS_TOTAL]=windows[1];
+        out[MOS_PROFILE_AVAILABLE]|=MOS_PROFILE_BIT(ROUTED_EXPERT_ROWS_TOTAL)|MOS_PROFILE_BIT(CPU_EXPERT_ROWS_TOTAL);
+        return 0;
     }
     if(role_has_gpu) {
         mos_gpu_profile(op,NULL);

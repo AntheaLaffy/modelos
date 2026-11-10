@@ -2281,3 +2281,5 @@ all raw measurements, including earlier failed attempts.
 - 2026-11-10 ELF-layout after sample4: 13997558ns across35actualPrograms/113815552loadedBytes; release host load_with only, first sample bytes equal to before; `/workspaces/perfaudit/loader-layout-after-r1-samples.json`.
 - 2026-11-10 ELF-layout pair: median674383550->14349739ns, change-97.87216947981605percent, ranges[668566763, 693663733]->[13997558, 24949339]; no guest timing/throughput claim; all10samples retained.
 - 2026-11-10 ELF-layout validation:5ELF+6FFItests pass, existing test loads15capturedmodules;35actualProgram outputs113815552bytes exactly equal before/after by direct comparison, no digest.
+
+- 2026-11-10 ELF cursor integration: canonical Image kernel120 build exit0; `/workspaces/perfaudit/loader-layout-build-r1-end.json`; host-only pair stays separate from cold-start timing.

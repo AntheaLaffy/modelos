@@ -20,7 +20,8 @@ FIELDS = ('steps', 'step_elapsed_ns', 'metadata_ns', 'compose_ns', 'emit_ns',
           'prefill_steps', 'decode_steps', 'router_wait_ns', 'expert_input_ns',
           'expert_cpu_ns', 'ple_ns', 'commit_ns', 'policy_ns',
           'prefill_step_ns', 'decode_step_ns',
-          'parks', 'wakes', 'park_ns', 'wake_ns', 'park_bytes', 'wake_bytes', 'park_submit_ns', 'park_copy_ns', 'park_map_ns', 'park_fence_ns', 'park_ready_ns', 'wake_submit_ns', 'wake_copy_ns', 'wake_map_ns', 'wake_fence_ns', 'wake_ready_ns')
+          'parks', 'wakes', 'park_ns', 'wake_ns', 'park_bytes', 'wake_bytes', 'park_submit_ns', 'park_copy_ns', 'park_map_ns', 'park_fence_ns', 'park_ready_ns', 'wake_submit_ns', 'wake_copy_ns', 'wake_map_ns', 'wake_fence_ns', 'wake_ready_ns',
+          'routed_expert_rows_total', 'cpu_expert_rows_total')
 
 
 def decode(stats):
@@ -32,7 +33,7 @@ def decode(stats):
                   prefill_device_ns=None, decode_device_ns=None)
     value = lambda i: raw[i] if i < len(raw) else None
     scope = None
-    if version in (8, 9, 10):
+    if version in (8, 9, 10, 11):
         engine = {name: value(i) if raw[1] & (1 << i) else None
                   for i, name in enumerate(FIELDS, 2)}
         scope = 'prefill and decode'
@@ -58,3 +59,25 @@ def decode(stats):
                                        'return_ns', 'role_change_ns'),
                                       stats.get('text_profile', [])[:5])) if stats.get('text_profile_available', True) else None,
                 boundary='elapsed counters; emit nested in compose; poll/owner/device overlap; device includes fences and copies; not additive CPU seconds')
+
+
+def decode_instances(before, after):
+    """Keep scoped wires and difference existing lifetime routes over traffic."""
+    starts = {row['instance']: decode(row)['engine'] for row in before}
+    result = []
+    for row in after:
+        counters = decode(dict(row, text_profile_available=False))
+        start = starts.get(row['instance'], {})
+        totals = counters['engine']
+        deltas = [totals.get(key) - start[key]
+                  if totals.get(key) is not None and start.get(key) is not None else None
+                  for key in ('routed_expert_rows_total', 'cpu_expert_rows_total')]
+        routed, cpu = deltas
+        resident = routed - cpu if routed is not None and cpu is not None else None
+        routes = dict(routed_rows=routed, cpu_rows=cpu, resident_gpu_rows=resident,
+                      resident_gpu_fraction=resident / routed if routed and resident is not None else None,
+                      cpu_fraction=cpu / routed if routed and cpu is not None else None,
+                      boundary='Scene snapshot difference of existing target-model Expert row routes, including prompt chunks; resident-GPU versus CPU dispatch, not unique Experts, bytes, disk hits or draft-head compute')
+        result.append(dict(row, counters=counters, expert_routes=routes,
+                           boundary='Existing Instance engine counters; owner and text counters remain global, not assigned to a Model'))
+    return result

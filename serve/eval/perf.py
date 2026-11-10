@@ -152,7 +152,7 @@ def scene(job, inputs, cfg):
     suite runs ahead of measurement; all actual outputs/counters are retained.
     """
     import http.client
-    from serve.eval.counters import decode
+    from serve.eval.counters import decode, decode_instances
 
     disk = Path(inputs['build']['disk'])
     target = cfg['scene']['model']
@@ -203,6 +203,8 @@ def scene(job, inputs, cfg):
                 raise RuntimeError('Scene model activation failed: ' + state)
             time.sleep(.1)
         control('POST', '/modelos_profile/reset')
+        profile_start = control('GET', '/modelos/control/stats')
+        save(job/'profile-start.json', profile_start)
         cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().splitlines() if line.strip()]
         base = 'http://%s:%d' % (vm.host, cfg.get('port', 8000))
         config = dict(engine='modelos', protocol='sglang', model=target,
@@ -229,9 +231,8 @@ def scene(job, inputs, cfg):
             parking=parked_cost(control,requests,target,cfg['scene']['park_samples'],job,cfg.get('ready_timeout_s',600))
         stats = control('GET', '/modelos_stats')
         management = control('GET', '/modelos/control/stats')
-        scoped = [dict(row, counters=decode(dict(row, text_profile_available=False)),
-                       boundary='Existing Instance engine counters; owner and text counters remain global, not assigned to a Model')
-                  for row in management.get('instance_profiles', [])]
+        scoped = decode_instances(profile_start.get('instance_profiles', []),
+                                  management.get('instance_profiles', []))
         save(job/'profile.json', dict(stats=stats, counters=decode(stats),
                                     instance_profiles=scoped, management=management))
         return dict(pass_=measured['complete']==len(cases) and (parking is None or all(row['traffic']['complete']==len(cases) for row in parking['samples'])), diagnostic=True,
