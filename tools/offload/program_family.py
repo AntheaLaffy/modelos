@@ -138,13 +138,19 @@ def prepare(args):
                 controls[m['va']] = m
                 buffers[(cb['slot'], cb['va'])] = dict(cb=cb['slot'], allocation=m['memory'],
                                                        offset=cb['va'] - m['va'], bytes=cb['bytes'], va=cb['va'])
+    allocations = {a['memory']: a for a in state['allocations']}
+
+    def vidmem(memory):
+        # NVOS32 attr bits 26:25: 0 is video memory. Imported host memory has no allocation record.
+        a = allocations.get(memory)
+        return int(a is not None and len(a['params']) >= 64 and not (int.from_bytes(bytes.fromhex(a['params'])[24:28], 'little') >> 25) & 3)
     final = state['checkpoints'][-1]['label']
     objects, versions, cursor = [], [], 0
     with Checkpoint(state, final) as cp, (out / 'controls' / 'controls.bin').open('wb') as payload:
         for va in sorted(controls):
             m = controls[va]
             payload.write(cp.gpu(va, m['bytes']))
-            objects.append(dict(allocation=m['memory'], bytes=m['bytes'], kind='driver-control',
+            objects.append(dict(allocation=m['memory'], bytes=m['bytes'], kind='driver-control', tier=vidmem(m['memory']),
                                 aliases=[dict(va=va, offset=0, bytes=m['bytes'])]))
             versions.append(dict(allocation=m['memory'], source_offset=cursor, bytes=m['bytes']))
             cursor += m['bytes']
