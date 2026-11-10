@@ -53,9 +53,10 @@ int mos_instance_adopt(u64 image,struct engine_instance *context,u32 round_robin
 int mos_instance_profile(u64 instance,u32 op,u64 *out);
 int mos_instance_policy(u64 instance,u32 policy);
 int mos_engine_instance_policy(struct engine_instance *context,u32 policy);
-/* Expert-routed Models: routed and CPU-served row-Experts per layer; layers written. */
-int mos_instance_layer_routes(u64 instance,u64 *routed,u64 *cpu,u32 n);
-int mos_engine_instance_layer_routes(struct engine_instance *context,u64 *routed,u64 *cpu,u32 n);
+/* Expert-routed Models: routed and CPU-served row-Experts per layer; layers
+ * written. moves[3]: Expert tier promotions, bytes RAM->VRAM, bytes VRAM->RAM. */
+int mos_instance_layer_routes(u64 instance,u64 *routed,u64 *cpu,u32 n,u64 *moves);
+int mos_engine_instance_layer_routes(struct engine_instance *context,u64 *routed,u64 *cpu,u32 n,u64 *moves);
 struct mos_text_model *mos_instance_text(u64 instance);
 u64 mos_instance_default(void);
 int mos_instance_next(u64 after,struct mos_instance_info *out);

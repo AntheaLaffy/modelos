@@ -59,8 +59,9 @@ int mos_strata_model_close(void *model);
 int mos_strata_model_profile(void *model,mos_u32 op,mos_u64 *output);
 /* memory/policy.h choice; only between fenced model/Move windows. */
 int mos_strata_model_policy(void *model,mos_u32 kind);
-/* Routed and CPU-served row-Experts per layer since open; returns layers written. */
-int mos_strata_model_layer_routes(void *model,mos_u64 *routed,mos_u64 *cpu,mos_u32 n);
+/* Routed and CPU-served row-Experts per layer since open; returns layers written.
+ * moves: Expert tier promotions, bytes RAM->VRAM, displaced bytes VRAM->RAM. */
+int mos_strata_model_layer_routes(void *model,mos_u64 *routed,mos_u64 *cpu,mos_u32 n,mos_u64 *moves);
 int mos_strata_model_memory(void *model,mos_u64 output[3]);
 struct mos_text_model *mos_strata_model_text(void *model);
 #endif

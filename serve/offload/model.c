@@ -61,6 +61,9 @@ struct joint_owner {
  mos_mem_u64 priorities[ARRAY_SIZE(strata_image_initial)];
  struct mos_policy_observation observations[ARRAY_SIZE(strata_image_initial)];
  u32 policy_windows,policy_moves;
+ /* Expert tier moves committed since open: promotions, bytes copied RAM to
+  * VRAM, and bytes of displaced Experts copied back VRAM to RAM. */
+ u64 tier_moves,tier_bytes_in,tier_bytes_out;
  /* Strata's adaptive tier: this round's swaps and the scratch to rank them. */
  struct {mos_mem_u64 gain;u32 entry,slot;} adapt[ARRAY_SIZE(strata_image_initial)];
  u32 adapt_count,adapt_cursor,adapt_items[ARRAY_SIZE(strata_image_initial)],adapt_victims[ARRAY_SIZE(strata_image_initial)];
@@ -498,6 +501,7 @@ static int expert_placement_poll(struct joint_owner *o) {
     (old-1)%o->instance.binding.image->experts,o->expert_spare+entry->layer);if(rc)return rc;
   } else {entry->state=MOS_EXPERT_ENTRY_EMPTY;entry->age=0;entry->selected=0;}
   rc=mos_move_finish(&o->placement_move,0);if(rc)return rc;
+  o->tier_moves++;o->tier_bytes_in+=entry->bytes;if(old)o->tier_bytes_out+=entry->bytes;
   o->expert_keys[slot]=o->placement_key+1;o->policy_moves++;o->placement_phase=EXPERT_PLACE_SELECT;return 0;
  }
  default:return -EINVAL;
@@ -1395,8 +1399,9 @@ FLASH_API int mos_strata_model_windows(void *model,mos_u64 out[12]) {
  out[5]=m->expert_ns;out[6]=m->hop_out_ns;out[7]=m->device_ns;out[8]=m->resident_layers;out[9]=m->resident_ns;
  out[10]=m->waits;out[11]=m->gap_max;return 0;
 }
-FLASH_API int mos_strata_model_layer_routes(void *model,mos_u64 *routed,mos_u64 *cpu,mos_u32 n) {
- struct joint_owner *o=model;if(!o||!routed||!cpu)return -EINVAL;
+FLASH_API int mos_strata_model_layer_routes(void *model,mos_u64 *routed,mos_u64 *cpu,mos_u32 n,mos_u64 *moves) {
+ struct joint_owner *o=model;if(!o||!routed||!cpu||!moves)return -EINVAL;
+ moves[0]=o->tier_moves;moves[1]=o->tier_bytes_in;moves[2]=o->tier_bytes_out;
  const struct mos_strata_instance *m=&o->instance;
  mos_u32 layers=min_t(u32,min_t(u32,m->binding.image->layers,MOS_STRATA_ROUTE_LAYERS),n);
  for(mos_u32 i=0;i<layers;i++){routed[i]=m->layer_routed[i];cpu[i]=m->layer_cpu[i];}

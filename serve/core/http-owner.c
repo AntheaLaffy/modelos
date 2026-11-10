@@ -372,8 +372,10 @@ static void control_stats(unsigned index, unsigned status) {
         for(unsigned word=0;word<ARRAY_SIZE(values);word++)
             n += scnprintf(json+n, BODY_BYTES-n, "%s%llu",word?",":"",values[word]);
         n += scnprintf(json+n, BODY_BYTES-n, "]");
-        static u64 routed[64], cpu[64];
-        int layers=mos_instance_layer_routes(info.id,routed,cpu,ARRAY_SIZE(routed));
+        static u64 routed[64], cpu[64], moves[3];
+        int layers=mos_instance_layer_routes(info.id,routed,cpu,ARRAY_SIZE(routed),moves);
+        if(layers>0)
+            n += scnprintf(json+n, BODY_BYTES-n, ",\"tier_moves\":[%llu,%llu,%llu]",moves[0],moves[1],moves[2]);
         for(int list=0;layers>0&&list<2;list++) {
             n += scnprintf(json+n, BODY_BYTES-n, list?"],\"layer_cpu\":[":",\"layer_routed\":[");
             for(int i=0;i<layers;i++)
