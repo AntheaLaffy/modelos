@@ -8,6 +8,7 @@ void get_random_bytes(void *, size_t);
 #include "net.h"
 #include "../platform/objects.h"
 #include "../platform/profile.h"
+#include "../memory/policy.h"
 #define OWNER_CONNECTIONS MOS_NET_SLOTS
 #define OWNER_REQUESTS 128
 #define OWNER_BATCH MOS_REQUEST_CAPACITY
@@ -404,6 +405,23 @@ static void control(unsigned index) {
     u64 m[3]; mos_management(m);
     if (!strncmp(head, "GET /modelos/control/stats ", 27)) {
         control_stats(index, 200); return;
+    }
+    static const char policy_path[]="POST /modelos/control/policy/";
+    if (!strncmp(head,policy_path,sizeof(policy_path)-1)) {
+        char *start=head+sizeof(policy_path)-1,*slash=strchr(start,'/');
+        u64 instance;int rc=-EINVAL;u32 kind=0;const char *name=NULL;
+        if(slash) {
+            *slash=0;rc=kstrtoull(start,10,&instance);*slash='/';
+            if(!strncmp(slash+1,"frequency ",10)){kind=MOS_POLICY_FREQUENCY;name="frequency";}
+            else if(!strncmp(slash+1,"lru ",4)){kind=MOS_POLICY_LRU;name="lru";}
+            else if(!strncmp(slash+1,"static ",7)){kind=MOS_POLICY_STATIC;name="static";}
+        }
+        if(rc||!name){control_response(index,400,"{\"error\":\"expected Instance ID and frequency, lru or static\"}");return;}
+        rc=mos_instance_policy(instance,kind);
+        char *json=clients[index].body;
+        if(rc)scnprintf(json,BODY_BYTES,"{\"error\":\"placement policy change failed\",\"status\":%d}",rc);
+        else scnprintf(json,BODY_BYTES,"{\"instance\":%llu,\"policy\":\"%s\"}",instance,name);
+        control_response(index,rc?409:200,json);return;
     }
     if (!strncmp(head,"POST /modelos/control/load/Qwen3.8-Flash-Next ",sizeof("POST /modelos/control/load/Qwen3.8-Flash-Next ")-1)) {
         if (flash_failed) {control_response(index,503,"{\"error\":\"Flash activation retained after failure\"}");return;}

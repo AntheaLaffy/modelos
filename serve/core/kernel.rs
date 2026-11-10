@@ -162,6 +162,11 @@ pub unsafe extern "C" fn mos_instance_profile(id:u64,op:u32,out:*mut u64)->i32 {
     match registry::get(id) {Ok(s)=>mos_engine_instance_profile(s.engine.context,op,out),Err(e)=>errno::<()>(Err(e))}
 }
 #[no_mangle]
+pub unsafe extern "C" fn mos_instance_policy(id:u64,kind:u32)->i32 {
+    extern "C" {fn mos_engine_instance_policy(context:*mut core::ffi::c_void,kind:u32)->i32;}
+    match registry::get(id) {Ok(s)=>mos_engine_instance_policy(s.engine.context,kind),Err(e)=>errno::<()>(Err(e))}
+}
+#[no_mangle]
 pub unsafe extern "C" fn mos_instance_default()->u64 {*core::ptr::addr_of!(DEFAULT_INSTANCE)}
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_next(after:u64,out:*mut registry::Info)->i32 {

@@ -202,6 +202,10 @@ def scene(job, inputs, cfg):
             if state == 'failed' or vm.poll() is not None or time.monotonic() >= deadline:
                 raise RuntimeError('Scene model activation failed: ' + state)
             time.sleep(.1)
+        if cfg['scene'].get('policy'):
+            instance = next(row['instance'] for row in active['models'] if row['id'] == target)
+            selection = control('POST', '/modelos/control/policy/%d/%s' % (instance, cfg['scene']['policy']))
+            save(job/'policy.json', selection)
         control('POST', '/modelos_profile/reset')
         profile_start = control('GET', '/modelos/control/stats')
         save(job/'profile-start.json', profile_start)

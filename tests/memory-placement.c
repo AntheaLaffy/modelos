@@ -71,5 +71,11 @@ int main(void)
  mos_mem_u64 other_scores[2]={0};struct mos_frequency_state other={&config,other_scores,2};
  assert(!mos_policy_frequency_observe(&other,&incoming,1)&&other_scores[0]==0&&other_scores[1]==50ULL<<32);
  assert(scores[0]!=0); // another Instance does not decay or modify this state
+ const struct mos_policy_hooks *fp=mos_policy_find(MOS_POLICY_FREQUENCY),*lp=mos_policy_find(MOS_POLICY_LRU),*sp=mos_policy_find(MOS_POLICY_STATIC);
+ assert(fp&&fp->observe==mos_policy_frequency_observe&&fp->plan==mos_policy_score_plan);
+ assert(lp&&!lp->observe&&lp->plan==mos_policy_score_plan);
+ assert(sp&&!sp->observe&&!sp->plan&&!mos_policy_find(99));
+ view.score=mos_policy_recency_score;view.score_context=&ga;view.min_gain=0;
+ assert(lp->plan(0,&view,8192,rows,2,&move)==1&&move.key==1);
  return 0;
 }

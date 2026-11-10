@@ -55,3 +55,16 @@ int mos_policy_frequency_observe(void *context,const struct mos_policy_observati
  }
  return 0;
 }
+
+const struct mos_policy_hooks *mos_policy_find(mos_mem_u32 kind)
+{
+ static const struct mos_policy_hooks frequency={.observe=mos_policy_frequency_observe,.plan=mos_policy_score_plan};
+ static const struct mos_policy_hooks lru={.plan=mos_policy_score_plan};
+ static const struct mos_policy_hooks fixed={0};
+ switch(kind) {
+ case MOS_POLICY_FREQUENCY:return &frequency;
+ case MOS_POLICY_LRU:return &lru;
+ case MOS_POLICY_STATIC:return &fixed;
+ default:return 0;
+ }
+}

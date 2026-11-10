@@ -51,6 +51,8 @@ struct mos_instance_info {u64 id,image,state,live;};
 int mos_instance_create(u64 image,u32 round_robin,u64 *id);
 int mos_instance_adopt(u64 image,struct engine_instance *context,u32 round_robin,u64 *id);
 int mos_instance_profile(u64 instance,u32 op,u64 *out);
+int mos_instance_policy(u64 instance,u32 policy);
+int mos_engine_instance_policy(struct engine_instance *context,u32 policy);
 struct mos_text_model *mos_instance_text(u64 instance);
 u64 mos_instance_default(void);
 int mos_instance_next(u64 after,struct mos_instance_info *out);

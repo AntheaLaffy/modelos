@@ -32,6 +32,7 @@ extern int mos_strata_model_close(void *) __attribute__((weak));
 extern int mos_strata_model_close_poll(void *) __attribute__((weak));
 extern struct mos_text_model *mos_strata_model_text(void *) __attribute__((weak));
 extern int mos_strata_model_profile(void *,u32,u64 *) __attribute__((weak));
+extern int mos_strata_model_policy(void *,u32) __attribute__((weak));
 extern int mos_strata_model_memory(void *,u64 *) __attribute__((weak));
 extern int mos_strata_image_memory(void *,u64 *) __attribute__((weak));
 extern int mos_strata_image_post(void **) __attribute__((weak));
@@ -331,6 +332,10 @@ int mos_engine_prefix_start(void) {
     /* The existing framework owns the exact scoped key and one cache slot;
      * the provider charges only that slot's actual index metadata. */
     return mos_prefix_layout(1,1024,MOS_NATIVE_MAX_SEQUENCE-1,1024*sizeof(u32),0);
+}
+int mos_engine_instance_policy(struct engine_instance *c,u32 kind) {
+    if(!c)return -ENODEV;
+    return c->image_key==2&&mos_strata_model_policy?mos_strata_model_policy(c->flash,kind):-EOPNOTSUPP;
 }
 int mos_engine_instance_profile(struct engine_instance *c,u32 op, u64 *out) {
     if(!c)return -ENODEV;
