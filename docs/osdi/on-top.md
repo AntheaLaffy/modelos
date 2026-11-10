@@ -830,3 +830,11 @@ Program requirement through one C/Rust sizing function. The architecture's
 512-slot upper bound stays; no local-memory capacity is borrowed or guessed.
 The second failed preparation remains in
 `/workspaces/uefi/8b-image-build-r2.log`, before any GPU submission.
+
+The first full8B build failed at kernel link, before any GPU job:
+`mos_native_local_requirements` was absent from the runtime's exported-root
+list. The C/Rust implementation and actual-Program ABI checks were already
+present; the runtime export list now retains the same function. Failed build:
+`/workspaces/uefi/8b-build-r3.log`; wrapper
+`/workspaces/uefi/8b-http-r1.exit` is1 and no HTTP request ran.
+The next build reuses the prepared8B disk rather than copying the Image again.
