@@ -31956,6 +31956,117 @@
           }
         }
       }
+    },
+    {
+      "id": "claude-b-20261110-512-1-captured-native",
+      "table": "q2-gpu-time",
+      "date": "2026-11-10T12:30:47.033872+00:00",
+      "commit": "a44d259b5e2582901b8e12c75a7e5feb5946f929",
+      "boundary": "512/1 B1 Qwen3-0.6B on one Image (/workspaces/perfaudit/native-2026-11-07/build), five profiled samples per path after an untimed warmup, claude-b-short-modelos-r1's protocol. GPU = the owner's device interval of the prefill Step (post to completion on the GPU clock). Captured = the qualified SGLang graph replay at its original VAs (the path of the plan's 4.15 ms, docs/gpu-serve/status.md 512/1 column); native = the OS-built Step from pinned production kernels (285 launches).",
+      "command": [
+        "./modelos",
+        "test",
+        "gpu",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/paths512-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-paths512-r1",
+        "--wait"
+      ],
+      "configuration": {
+        "system": "ModelOS",
+        "shape": "512/1",
+        "batch": 1,
+        "gpu_paths": [
+          "captured",
+          "native"
+        ],
+        "samples": 5
+      },
+      "raw_data": [
+        "/workspaces/modelos/jobs/claude-b-paths512-r1/component-harness.jsonl",
+        "/workspaces/modelos/jobs/claude-b-paths512-r1/done.json"
+      ],
+      "status": "current",
+      "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
+      "values": {
+        "captured": {
+          "gpu_ms": [
+            4.173,
+            4.17,
+            4.172,
+            4.173,
+            4.164
+          ],
+          "server_ms": [
+            4.59,
+            4.637,
+            4.661,
+            4.637,
+            4.658
+          ],
+          "client_ttft_ms": [
+            5.039,
+            5.085,
+            5.312,
+            5.177,
+            5.134
+          ],
+          "kernels": [
+            null,
+            null,
+            null,
+            null,
+            null
+          ],
+          "exact": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "native": {
+          "gpu_ms": [
+            4.758,
+            4.759,
+            4.758,
+            4.757,
+            4.763
+          ],
+          "server_ms": [
+            5.491,
+            5.442,
+            5.465,
+            5.463,
+            5.411
+          ],
+          "client_ttft_ms": [
+            6.059,
+            5.977,
+            6.257,
+            6.091,
+            5.95
+          ],
+          "kernels": [
+            285,
+            285,
+            285,
+            285,
+            285
+          ],
+          "exact": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ]
+        }
+      }
     }
   ],
   "notes": [
