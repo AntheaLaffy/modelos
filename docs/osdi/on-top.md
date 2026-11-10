@@ -691,3 +691,20 @@ prefault failure remains a separate retained result; this is a different
 backing with measured small-page faults. No thread-count/configuration sweep
 or host memory-policy change is run. One five-guest native cold case reuses
 the same Image before any further baseline timing is scheduled.
+
+Parallel memfd population completed five native NVMe cold guests, all outputs
+`0`, zero ID/text mismatches and zero pages resident after file eviction.
+QEMU-to-first HTTP token (s):11.693505292,12.063281280,12.249214233,
+12.023973512,12.209256453; median12.063281280. Resume-to-first (s):
+8.396307827,8.067295239,8.251573033,8.058859575,8.152967433;
+median8.152967433. QEMU initialization median3.995986041s, versus7.575285655s
+with lazy memfd; total median improved3.652267100s. This uses the same
+build107 Image as r9 and changes only host-side guest RAM preparation.
+Source: `/workspaces/modelos/jobs/uefi-cold-native-memfd-gpu-r10/cold-start.json`.
+The minor faults have moved before the QMP greeting onto the existing host
+workers; registration's capabilities wait is about1.14-1.29s. Summed system
+CPU remains about9s, so this is elapsed-time overlap, not eliminated memory
+work. No host policy or CPU affinity budget changed. Guest-resume cost remains
+worse than anonymous RAM, and no steady-state SLO/throughput gain is inferred.
+SGLang and CRIU will each get one matched five-guest cold case with this same
+common backend before the final end-to-end table is compared.
