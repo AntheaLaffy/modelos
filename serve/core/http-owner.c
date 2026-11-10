@@ -1210,9 +1210,11 @@ int modelos_serve_worker(unsigned int cpu) {
     /* Connections follow the default Image's batch capacity: one batch of
      * Requests runs while one more batch waits in HTTP, admitted in arrival
      * order. One more keeps the port open for controls when the Image admits
-     * nothing. Past that, TCP defers new SYNs until a connection closes. */
+     * nothing. A small batch keeps at least 32, so a load client and its
+     * control clients fit. Past that, TCP defers new SYNs until a
+     * connection closes. */
     u32 batch = mos_admission_capacity();
-    connections = 2 * batch + 1;
+    connections = max(2 * batch + 1, 32U);
     clients = owner_storage("HTTP", (u64)connections * sizeof(*clients));
     for (unsigned i = 0; i < connections; i++)
         clear_client(&clients[i]);

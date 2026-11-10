@@ -1371,10 +1371,15 @@ static int source_prefix(struct source_instance *model,u32 op,const struct mos_w
     memcpy(model->slot[owner],model->slot[cache],full*sizeof(u32));
     model->positions[owner]=tokens;return 0;
 }
+/* Decode rows riding in an extend Step take one row each; the prompts share
+ * the remaining rows of the Image's row capacity. */
 static int source_prefill_quantum(struct source_instance *model,u32 requested,u32 count,const struct mos_work *w) {
     if(!requested || !count || count>SOURCE_REQUESTS || model->step_queued)return -EINVAL;
-    for(unsigned i=0;i<count;i++)if(w[i].position>=w[i].count)return -EINVAL;
-    model->quantum=min_t(u32,requested,SOURCE_ROWS/count);return model->quantum;
+    u32 prompts=0;
+    for(unsigned i=0;i<count;i++)prompts+=w[i].position<w[i].count;
+    if(!prompts)return -EINVAL;
+    model->quantum=min_t(u32,requested,(SOURCE_ROWS-(count-prompts))/prompts);
+    return model->quantum?model->quantum:-ENOSPC;
 }
 static int source_submit(struct source_instance *model,u32 phase,u32 count,const struct mos_work *w) {
     u64 begin=model->profiling?role_now_ns():0;
@@ -1384,11 +1389,14 @@ static int source_submit(struct source_instance *model,u32 phase,u32 count,const
     struct mos_native_forward *f=&model->forward;unsigned rows=0;bool seen[SOURCE_REQUESTS]={0};
     for(unsigned i=0;i<count;i++) {
         unsigned owner=w[i].handle.slot;
+        /* An extend Step (phase 0) also carries decode rows: one new token,
+         * the last emitted one, attending to the whole cached prefix. */
+        bool decode=w[i].position>=w[i].count;
         if(owner>=SOURCE_REQUESTS || seen[owner] || model->owners[owner]!=w[i].request ||
            w[i].position!=model->positions[owner] || w[i].position>=SOURCE_SEQUENCE ||
-           (!phase && w[i].position>=w[i].count) || (phase && (w[i].position<w[i].count || w[i].token>=MOS_NATIVE_VOCAB)))return -EINVAL;
+           (phase && !decode) || (decode && w[i].token>=MOS_NATIVE_VOCAB))return -EINVAL;
         seen[owner]=true;
-        unsigned length=phase?1:min(w[i].count-w[i].position,model->quantum);
+        unsigned length=decode?1:min(w[i].count-w[i].position,model->quantum);
         if(length>SOURCE_ROWS-rows || length>SOURCE_SEQUENCE-w[i].position)return -ENOSPC;
         rows+=length;model->last[i]=rows-1;model->ends[i]=w[i].position+length;
         if(model->ends[i]>model->credits[owner])return -ENOSPC;
@@ -1411,7 +1419,7 @@ static int source_submit(struct source_instance *model,u32 phase,u32 count,const
         }
         for(unsigned p=w[i].position;p<model->ends[i];p++) {
             if(!model->slot[owner][p])return -EINVAL;
-            ids[row]=phase?w[i].token:model->prompt[owner][p];positions[row]=p;
+            ids[row]=w[i].position>=w[i].count?w[i].token:model->prompt[owner][p];positions[row]=p;
             slots[row]=model->slot[owner][p];lengths[row]=p+1;
             if(phase) {
                 for(unsigned t=0;t<=p;t++) {

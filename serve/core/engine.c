@@ -441,6 +441,15 @@ int mos_engine_instance_prefix(struct engine_instance *c,u32 op, const struct mo
     if(role_has_gpu)return engine_prefix(c,op,w);
     return op == 1 ? 1 : 0;
 }
+/* The native owner runs ready prompts and decode rows in one extend Step.
+ * Flash keeps its own joint owner's Steps; the CPU fixture has no GPU rows. */
+int mos_engine_instance_mixed(struct engine_instance *c) {
+    return c && c->image_key!=2 && role_has_gpu;
+}
+static bool engine_mixed_batch(u32 count,const struct mos_work *w) {
+    for(u32 i=0;i<count;i++)if(w[i].position>=w[i].count)return true;
+    return false;
+}
 int mos_engine_instance_prefill_quantum(struct engine_instance *c,u32 requested, u32 count, const struct mos_work *w) {
     if(!c)return -ENODEV;
     if(c->image_key==2) {
@@ -455,7 +464,8 @@ int mos_engine_instance_prefill_quantum(struct engine_instance *c,u32 requested,
     }
     if(role_has_gpu) {
         int q=source_prefill_quantum(&c->model,requested,count,w);if(q<0)return q;
-        if(c->gpu_path==2)return q;
+        /* Captured graphs hold whole-prompt prefill frames only. */
+        if(c->gpu_path==2 || engine_mixed_batch(count,w))return q;
         struct mos_work captured_work[MOS_REQUEST_CAPACITY];
         if(!engine_captured_work(c,count,w,captured_work))return c->gpu_path==1?-EOPNOTSUPP:q;
         int captured=mos_gpu_prefill_quantum(q,count,captured_work);
@@ -478,6 +488,7 @@ static int engine_submit(struct engine_instance *c,u32 phase,u32 count,const str
         if(c->captured_pending || c->model.step_queued)return -EBUSY;
         struct mos_work captured_work[MOS_REQUEST_CAPACITY];
         bool captured=source_uses_captured_kv(&c->model) && c->gpu_path!=2 &&
+            !(phase==0 && engine_mixed_batch(count,w)) &&
             engine_captured_work(c,count,w,captured_work) && mos_gpu_supports(phase,count,captured_work);
         if(!captured) {
             if(c->gpu_path==1)return -EOPNOTSUPP;

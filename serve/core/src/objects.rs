@@ -226,6 +226,12 @@ pub trait Engine {
         self.run_batch(phase, work, output)?;
         Ok(true)
     }
+    /// A Prefill Step may also carry decode-ready Requests, one row each,
+    /// whose Work has position >= count and the last emitted token. Engines
+    /// without this keep separate, alternating prefill and decode Steps.
+    fn mixed_steps(&self) -> bool {
+        false
+    }
     fn poll_batch(&mut self, _output: &mut [u32]) -> Result<bool> {
         Err(Error::State)
     }
@@ -1023,10 +1029,22 @@ impl<E: Engine> Instance<E> {
                 }
             }
         }
+        // A mixed engine runs every ready prompt with every ready decode row
+        // in one Prefill Step, so decode never waits a separate prefill Step.
+        let mixed = self.engine.mixed_steps();
+        if mixed {
+            for offset in 0..SLOTS {
+                let i = (self.cursor + offset) % SLOTS;
+                if self.requests[i].filter(eligible).is_some_and(|r| r.position < r.prompt) {
+                    first = Some(i);
+                    break;
+                }
+            }
+        }
         // A token deadline alone can starve new prefill until the old Request
         // ends. At a fenced boundary alternate ready phases for batched engines;
         // deadline/round-robin still orders Requests within the chosen phase.
-        if self.image.bounds.max_batch > 1 {
+        if !mixed && self.image.bounds.max_batch > 1 {
             if let Some(previous) = self.last_phase {
                 let mut alternate: Option<usize> = None;
                 for offset in 0..SLOTS {
@@ -1068,6 +1086,7 @@ impl<E: Engine> Instance<E> {
             self.budget.decode_batch
         };
         let mut n = 0;
+        let mut decode_rows = 0;
         for offset in 0..SLOTS {
             let i = (first + offset) % SLOTS;
             if let Some(r) = self.requests[i].filter(eligible) {
@@ -1076,7 +1095,11 @@ impl<E: Engine> Instance<E> {
                 } else {
                     Phase::Decode
                 };
-                if p == phase && n < limit {
+                let rides = mixed && phase == Phase::Prefill && p == Phase::Decode
+                    && decode_rows < self.budget.decode_batch;
+                let joins = p == phase && n - decode_rows < limit;
+                if rides || joins {
+                    decode_rows += usize::from(rides);
                     self.batch[n] = r.work();
                     n += 1;
                     self.requests[i].as_mut().unwrap().state = if p == Phase::Prefill {
@@ -1091,7 +1114,7 @@ impl<E: Engine> Instance<E> {
             if let Some(cache) = self.prefix.as_mut() {
                 if cache.host == 0
                     && cache.device == 0
-                    && self.batch[..n].iter().any(|w| w.position < cache.tokens)
+                    && self.batch[..n].iter().any(|w| w.position < w.count && w.position < cache.tokens)
                 {
                     cache.key = None; // even uncacheable prompts overwrite this pool
                 }
@@ -1186,14 +1209,16 @@ impl<E: Engine> Instance<E> {
                 emitted += 1;
                 continue;
             }
-            r.position = if phase == Phase::Prefill {
+            // A decode row riding in a mixed Prefill Step advances one token.
+            let prefill = phase == Phase::Prefill && w.position < w.count;
+            r.position = if prefill {
                 r.position
                     .saturating_add(flight.prefill_quantum)
                     .min(r.prompt)
             } else {
                 r.position + 1
             };
-            if phase == Phase::Prefill
+            if prefill
                 && self
                     .prefix
                     .as_ref()

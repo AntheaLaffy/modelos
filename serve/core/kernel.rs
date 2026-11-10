@@ -70,6 +70,10 @@ impl Engine for Gpu {
         self.post_gpu(phase,work)
     }
     fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {self.poll_gpu(output)}
+    fn mixed_steps(&self) -> bool {
+        extern "C" {fn mos_engine_instance_mixed(context:*mut core::ffi::c_void)->i32;}
+        !self.context.is_null() && unsafe {mos_engine_instance_mixed(self.context)} == 1
+    }
     fn release(&mut self, w: Work) -> Result<()> {
         checked(unsafe { mos_engine_instance_release(self.context, &w) })
     }
