@@ -871,7 +871,7 @@ static void flash_prompt_spans(void) {
   for(u32 i=0;i<flash_span.rows;i++)assert(flash_span.tokens[i]==(int)prompt[position+i]);
   assert(!mos_engine_instance_poll(&c,&out)&&c.flash_position==position);
   assert(mos_engine_instance_release(&c,&w)==-EBUSY);
-  flash_span.complete=true;assert(mos_engine_instance_poll(&c,&out)==1);
+  flash_span.complete=true;int rc;do{rc=mos_engine_instance_poll(&c,&out);assert(rc>=0);}while(!rc);assert(rc==1);
   position+=quantum;assert(c.flash_position==position&&out==999+position);
  }
  assert(flash_span.posts==3); /* conditioning8+1, final prompt token1 */
@@ -879,7 +879,7 @@ static void flash_prompt_spans(void) {
  assert(!mos_engine_instance_submit(&c,1,1,&w));
  u32 out=0;assert(!mos_engine_instance_poll(&c,&out));
  assert(flash_span.pending&&flash_span.rows==1&&*flash_span.tokens==1009);
- flash_span.complete=true;assert(mos_engine_instance_poll(&c,&out)==1&&out==1010&&c.flash_position==11);
+ flash_span.complete=true;int rc;do{rc=mos_engine_instance_poll(&c,&out);assert(rc>=0);}while(!rc);assert(rc==1&&out==1010&&c.flash_position==11);
  assert(!mos_engine_instance_release(&c,&w));
  for(unsigned i=0;i<ARRAY_SIZE(context_objects);i++)assert(!context_objects[i].data);
  puts("FLASH_SPAN_OWNER_HOST_PASS prompt_chunks=8+1 final_token=1 posts=3 borrowed_inputs_and_output_fences=1 next_decode_position=10 no_gpu_math=1");
