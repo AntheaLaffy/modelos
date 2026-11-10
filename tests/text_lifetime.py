@@ -26,8 +26,22 @@ def open_request():return lib.mos_text_http_open(body,len(body),wire,len(wire))
 assert open_request()>0;owner=struct.unpack_from('<I',wire.raw,16)[0]
 assert lib.mos_text_http_event(owner,16,264,event,len(event))>0
 assert lib.mos_text_http_event(owner,17,0,event,len(event))>0
-assert open_request()<0,'Terminal publication released the old owner before HTTP cleanup'
+assert open_request()==-11,'Full decoder table must report transient credit exhaustion'
+lib.mos_text_http_prepare.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_void_p,ctypes.c_size_t]
+lib.mos_text_http_adopt.argtypes=[ctypes.c_void_p,ctypes.c_size_t]
+lib.mos_text_http_available.restype=ctypes.c_size_t
+queued=ctypes.create_string_buffer(len(wire))
+n=lib.mos_text_http_prepare(body,len(body),queued,len(queued));assert n>0
+prepared=queued.raw[:n]
+assert lib.mos_text_http_available()==0
+assert lib.mos_text_http_adopt(queued,n)==-11 and queued.raw[:n]==prepared
 lib.mos_text_http_drop(owner)
+assert lib.mos_text_http_available()==1
+assert lib.mos_text_http_adopt(queued,n)==n
+queued_owner=struct.unpack_from('<I',queued.raw,16)[0]
+assert lib.mos_text_http_available()==0
+lib.mos_text_http_drop(queued_owner)
+assert lib.mos_text_http_available()==1
 assert open_request()>0
 assert lib.mos_text_http_event(owner,16,264,event,len(event))>0
 payload=json.loads(event.raw.split(b'data: ',1)[1].split(b'\n\n',1)[0])

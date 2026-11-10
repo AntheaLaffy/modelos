@@ -2179,3 +2179,15 @@ all raw measurements, including earlier failed attempts.
 - 2026-11-09 native192 no-Step-log owner_ns.network_poll: 9480511623 -> 13540445302; overlapping elapsed fields.
 - 2026-11-09 native192 no-Step-log owner_ns.active_loop: 30064020951 -> 30071456042; overlapping elapsed fields.
 - 2026-11-09 native192 no-Step-log goodput170.533333->169.766667req/s;5093/5870complete (86.7632%),777curl7/HTTP0, failed99%SLO, no throughput gain.
+
+- 2026-11-09 coexist r1 coexist-qwen-0: complete=True,HTTP200,tokens=1,TTFTP=39.160507ms; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r1/requests-observed.jsonl`, initial sample retained.
+- 2026-11-09 coexist r1 coexist-flash-0: complete=True,HTTP200,tokens=1,TTFTP=10338.178144ms; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r1/requests-observed.jsonl`, initial sample retained.
+- 2026-11-09 coexist r1 coexist-qwen-1: complete=True,HTTP200,tokens=1,TTFTP=440.246833ms; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r1/requests-observed.jsonl`, initial sample retained.
+- 2026-11-09 coexist r1 coexist-flash-1: complete=False,HTTP400,tokens=0,TTFTP=Nonems; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r1/requests-observed.jsonl`, initial sample retained.
+- 2026-11-09 coexist r1 coexist-qwen-2: complete=True,HTTP200,tokens=1,TTFTP=127.735779ms; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r1/requests-observed.jsonl`, initial sample retained.
+- 2026-11-09 coexist r1 coexist-flash-2: complete=False,HTTP400,tokens=0,TTFTP=Nonems; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r1/requests-observed.jsonl`, initial sample retained.
+- 2026-11-09 coexist r1 coexist-qwen-3: complete=True,HTTP200,tokens=1,TTFTP=262.106417ms; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r1/requests-observed.jsonl`, initial sample retained.
+- 2026-11-09 coexist r1 coexist-flash-3: complete=True,HTTP200,tokens=1,TTFTP=1658.047794ms; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r1/requests-observed.jsonl`, initial sample retained.
+- 2026-11-09 coexist r1 coexist-qwen-4: complete=True,HTTP200,tokens=1,TTFTP=2.295266ms; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r1/requests-observed.jsonl`, initial sample retained.
+- 2026-11-09 coexist r1 coexist-flash-4: complete=True,HTTP200,tokens=1,TTFTP=1361.064987ms; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r1/requests-observed.jsonl`, initial sample retained.
+- 2026-11-09 coexist r1:8/10complete,Qwen5/5,Flash3/5; twoFlash HTTP400 due temporary decoder credit exhaustion, both models simultaneouslyready; no policy/hit-rate claim.

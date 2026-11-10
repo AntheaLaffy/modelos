@@ -97,9 +97,6 @@ bool mos_owner_text_poll_open(int *result) {
     if (rc != 1) role_panic("MODEL_TEXT_ERROR stage=cpu_poll status=%d ticket=%llu\n",rc,ticket);
     u64 begin = profiling ? role_now_ns() : 0;
     *result = call.result;
-    if (*result >= 0)
-        *result = call.model ? mos_text_model_http_adopt(call.model, call.out, *result)
-                             : mos_text_http_adopt(call.out, *result);
     pending = false;ticket = 0;
     if (profiling) {
         accounting[0]++;

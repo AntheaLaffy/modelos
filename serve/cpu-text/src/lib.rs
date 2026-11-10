@@ -341,6 +341,13 @@ pub unsafe extern "C" fn mos_text_http_prepare(
     wire.len() as i32
 }
 
+/// Decoder credits belong to this text Model. Reading them does not adopt IDs
+/// or retain an encoder mailbox while another Model may need that CPU port.
+#[no_mangle]
+pub extern "C" fn mos_text_http_available() -> usize {
+    REQUESTS.lock().unwrap().iter().filter(|entry| entry.is_none()).count()
+}
+
 /// # Safety
 /// `wire` must be writable for `bytes` bytes during this serialized owner call.
 /// It contains the fenced result of `mos_text_http_prepare`, not live IDs.
@@ -396,7 +403,7 @@ pub unsafe extern "C" fn mos_text_http_adopt(wire: *mut u8, bytes: usize) -> i32
         }
     }
     if slots.len() != count {
-        return -7;
+        return -11; // EAGAIN: no owner table or prepared wire changed.
     }
     // Preflight every row and all ID credit before changing either the wire
     // or the owner table. A second adoption rejects the now-nonzero row IDs.

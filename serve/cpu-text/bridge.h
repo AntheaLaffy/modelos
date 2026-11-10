@@ -22,6 +22,7 @@ int mos_text_model_close(struct mos_text_model *model);
 int mos_text_model_init(struct mos_text_model *model, size_t storage_bytes, const struct mos_text_model_memory *memory, const void *json, size_t bytes, size_t slots);
 int mos_text_model_encode(struct mos_text_model *model, const void *text, size_t bytes, unsigned int *output, size_t capacity);
 int mos_text_model_http_prepare(struct mos_text_model *model, const void *body, size_t bytes, void *wire, size_t capacity);
+size_t mos_text_model_http_available(struct mos_text_model *model);
 int mos_text_model_http_adopt(struct mos_text_model *model, void *wire, size_t bytes);
 int mos_text_model_http_open(struct mos_text_model *model, const void *body, size_t bytes, void *wire, size_t capacity);
 int mos_text_model_http_event(struct mos_text_model *model, unsigned int id, unsigned int op, unsigned int value, void *output, size_t capacity);
@@ -38,6 +39,8 @@ int mos_owner_text_post_open_for(struct mos_text_model *, const void *, size_t, 
 int mos_owner_text_event_for(struct mos_text_model *, unsigned int, unsigned int, unsigned int, void *, size_t);
 void mos_owner_text_drop_for(struct mos_text_model *, unsigned int);
 int mos_owner_text_post_open(const void *, size_t, void *, size_t);
+/* Returns the fenced prepared wire; the HTTP owner adopts decoder IDs when
+ * this Model has credits, retaining the wire on its connection meanwhile. */
 bool mos_owner_text_poll_open(int *);
 int mos_owner_text_event(unsigned int, unsigned int, unsigned int, void *, size_t);
 void mos_owner_text_drop(unsigned int);
@@ -49,6 +52,7 @@ int mos_text_http_open(const void *body, size_t bytes, void *wire, size_t capaci
 /* One serialized encoder may run alongside serialized owner adopt/event/drop.
  * Prepared rows have no live IDs until the owner adopts their fenced wire. */
 int mos_text_http_prepare(const void *body, size_t bytes, void *wire, size_t capacity);
+size_t mos_text_http_available(void);
 int mos_text_http_adopt(void *wire, size_t bytes);
 int mos_text_http_event(unsigned int id, unsigned int op, unsigned int value, void *output,
                         size_t capacity);

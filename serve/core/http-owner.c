@@ -32,10 +32,11 @@ struct owner_request {
     struct raw_event events[RAW_EVENTS];
 };
 static struct owner_request requests[OWNER_REQUESTS];
-enum connection_phase { HEAD, BODY, PARSE, TOKENIZE, ADMIT, STREAM, RESPONSE, LOST };
+enum connection_phase { HEAD, BODY, PARSE, TOKENIZE, ADOPT, ADMIT, STREAM, RESPONSE, LOST };
 struct owner_connection {
     bool used, admitted;
     enum connection_phase phase;
+    int wire_bytes;
     u64 session, deadline, instance;
     struct mos_text_model *text;
     unsigned have, length, body_have, count, live, ended, tx_have, tx_sent, tx_terminal,
@@ -619,6 +620,12 @@ static int finish_body(unsigned index, int bytes) {
     if (wire[0] != 0x31534f4d || wire[1] != 9 || wire[2] != (unsigned)bytes - 16 ||
         !wire[3] || wire[3] > OWNER_BATCH)
         return -EINVAL;
+    size_t available=c->text?mos_text_model_http_available(c->text):mos_text_http_available();
+    if (available < wire[3])
+        return -EAGAIN;
+    int adopted=c->text?mos_text_model_http_adopt(c->text,wire,bytes):mos_text_http_adopt(wire,bytes);
+    if (adopted<0)
+        return adopted;
     c->count = wire[3];
     unsigned at = 4;
     for (unsigned j = 0; j < c->count; j++) {
@@ -653,7 +660,21 @@ static void poll_text(void) {
             max_busy_encode_ns = elapsed;
             max_busy_encode_bytes = c->length;
         }
-        int status=finish_body(index,bytes);
+        c->wire_bytes=bytes;
+        c->phase=ADOPT;
+    }
+    /* A full Model decoder table is backpressure. Keep its encoded wire on
+     * this connection, leaving the encoder port free for every other Model.
+     * Retirement controls run after this poll and may not invalidate a waiter. */
+    for(unsigned index=0;index<OWNER_CONNECTIONS;index++) {
+        struct owner_connection *c=&clients[index];
+        if(!c->used || c->phase!=ADOPT)continue;
+        if((c->instance==mos_instance_default()&&drain_requested)||
+           (c->instance==flash_instance&&(flash_unload||flash_park_requested||flash_placing))) {
+            refuse(index);continue;
+        }
+        int status=finish_body(index,c->wire_bytes);
+        if(status==-EAGAIN)continue;
         if (status) {
             pr_err("MODEL_REQUEST_ERROR stage=text instance=%llu status=%d\n",c->instance,status);
             /* The encoder/adoption Op is fenced and no engine reservation
@@ -996,7 +1017,7 @@ static int receive_one(void) {
             continue;
         /* The helper owns these buffers. Even peer-close/timeout cannot recycle
          * them before its completion word is acquired. TCP still polls above. */
-        if (c->phase == TOKENIZE)
+        if (c->phase == TOKENIZE || c->phase == ADOPT)
             continue;
         if ((c->phase==HEAD||c->phase==BODY) && ktime_get_ns() > c->deadline) {
             lose_connection(index);

@@ -111,6 +111,11 @@ MODEL_API int mos_text_model_http_prepare(struct mos_text_model *model, const vo
         memcpy(wire, wasm(c)->w2c_memory.data + c->wire, result);
     return result;
 }
+MODEL_API size_t mos_text_model_http_available(struct mos_text_model *model) {
+    if (!model || !model->ready)
+        return 0;
+    return w2c_mos__text_mos_text_http_available(wasm(&model->contexts[OWNER]));
+}
 MODEL_API int mos_text_model_http_adopt(struct mos_text_model *model, void *wire, size_t bytes) {
     if (!model || !model->ready || bytes < 16 || bytes > WIRE_BYTES)
         return -1;
@@ -188,6 +193,7 @@ MODEL_API int mos_text_model_close(struct mos_text_model *model) {
 int mos_text_init(const void *json, size_t bytes, size_t slots) {return mos_text_model_init(&default_model, sizeof(default_model), NULL, json, bytes, slots);}
 int mos_text_encode(const void *text, size_t bytes, unsigned int *output, size_t capacity) {return mos_text_model_encode(&default_model, text, bytes, output, capacity);}
 int mos_text_http_prepare(const void *body, size_t bytes, void *wire, size_t capacity) {return mos_text_model_http_prepare(&default_model, body, bytes, wire, capacity);}
+size_t mos_text_http_available(void) {return mos_text_model_http_available(&default_model);}
 int mos_text_http_adopt(void *wire, size_t bytes) {return mos_text_model_http_adopt(&default_model, wire, bytes);}
 int mos_text_http_open(const void *body, size_t bytes, void *wire, size_t capacity) {return mos_text_model_http_open(&default_model, body, bytes, wire, capacity);}
 int mos_text_http_event(unsigned int id, unsigned int op, unsigned int value, void *output, size_t capacity) {return mos_text_model_http_event(&default_model, id, op, value, output, capacity);}
