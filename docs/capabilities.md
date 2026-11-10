@@ -140,7 +140,7 @@ Early-Flash ladder for context: 2.445 tok/s (serial T1), 15.5, 15.98, 23.7, then
 
 | Capability | Configuration | Best ever | Boundary | Current | Ratio | Status |
 |---|---|---|---|---|---|---|
-| Qwen disk activation | Running system, Smol serving | 502.512 ms, one sample, 11-05, `experiments/pre-one-system/serve/multi/README.md:118` | Captured-prefix BAR path, internal only (no HTTP, no prefill); RM live | not re-measured on the Step engine; only Flash activation is timed | n/a | not re-measured (old image archived) |
+| Qwen disk activation | Running system, Smol serving | 502.512 ms, one sample, 11-05, `experiments/pre-one-system/serve/multi/README.md:118` | Captured-prefix BAR path, internal only (no HTTP, no prefill); RM live | 282.6 ms to ready (five samples, 280.9-284.8 ms), first token 493-501 ms over HTTP, Flash resident beside it, 11-10, native-only owner build of `3200687c`, timed disk on the local NVMe, `results/index.jsonl` (`443cd9ff`); Qwen alone 284.0 ms | 0.56 | best ever (setup differs: Step engine, HTTP first token, Flash resident) |
 | Qwen RAM rematerialization | Retained allocation | 205.215 ms, 11-05, same file line 138 | First token after captured restore, no HTTP | not re-measured | n/a | not re-measured |
 | Parked Images count | 32 GiB guest | 40 copies, 40/40 exact, 30.76 GB payload, 11-05, same file line 13,250-258 | Two GPU slots, captured-prefix decode, no HTTP | 2 models (Qwen, Flash) park and restore on one system, 11-08, `index:1006`; count unmeasured | n/a | not re-measured |
 | Parked cost | 40 copies | 32 B record; +0.024 cores, 11-05, same file 14,257 | Native captured-prefix | Parked process path, unmeasured on Step engine | n/a | not re-measured |
