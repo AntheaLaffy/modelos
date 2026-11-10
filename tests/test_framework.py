@@ -2973,8 +2973,10 @@ except BlockingIOError:sys.exit(7)
                     0,
                 )
             inputs = json.loads((output / "inputs.json").read_text())
-            boot_media.assert_called_once()
-            self.assertTrue(inputs["uefi"] and inputs["nvme"])
+            # A gpu config holding only offload_oracle runs the Strata
+            # reference without a ModelOS Image (231a645c): no boot media.
+            boot_media.assert_not_called()
+            self.assertFalse(inputs["build"] or inputs["uefi"] or inputs["nvme"])
             self.assertNotIn("capabilities", inputs)
             self.assertIn("serve/offload/oracle.py", inputs["source_files"])
             self.assertEqual(Path(inputs["offload_oracle"]["disk"]).read_bytes(), b"original-pack")
@@ -3381,10 +3383,14 @@ except BlockingIOError:sys.exit(7)
                 output = root / "job"
                 output.mkdir()
                 if adapter == "stock":
+                    # The stock guest mirrors its roots under the workspace into
+                    # the local timing tree; keep both inside this test's root.
                     with (
                         patch.object(stock, "INIT", original),
                         patch.object(stock, "MODULES", modules),
                         patch.object(stock.subprocess, "run"),
+                        patch.dict(stock.paths, {"workspace": root, "local_timing": root / "timing",
+                                                 "stock_root": original}),
                     ):
                         stock.prepare(output)
                 else:

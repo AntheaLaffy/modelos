@@ -27,6 +27,7 @@ static int (*continuation)(void *,mos_u32);
 static void *continuation_context;
 static void *role_va(u64 p){return (void *)(uintptr_t)p;}
 static void role_pause(void){}
+static u64 role_now_ns(void){return 0;}
 int role_gpu_image_wait(void){return 0;}
 u64 mos_role_memory_free_bytes(void);
 static u32 crc32(const void *,u64);
@@ -131,7 +132,9 @@ int main(void) {
     post_error=-ENOSPC;assert(role_image_source_restore_post(5)==-ENOSPC);
     assert(reserves==1 && native_planned[5] && !native_disk && !bound);
     post_error=0;assert(role_image_source_restore_post(5)==0 && reserves==1);
-    crc_broken=true;assert(role_image_source_restore_poll(5)==-EIO && !slots[5].resident);
+    /* A native restore takes no checksum since the CRC check was removed
+     * (quotes 157, 158); the fenced Move publishes the bytes. */
+    crc_broken=true;assert(role_image_source_restore_poll(5)==1 && slots[5].resident);
     assert(!native_disk && !slots[1].allocated && slots[5].allocated);
     assert(role_image_source_release(5)==0 && !slots[5].allocated);
     assert(opens==closes);
