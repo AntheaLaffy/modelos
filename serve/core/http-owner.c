@@ -81,6 +81,10 @@ static int text_connection = -1;
 static u64 text_started;
 /* Profiled: the first admitted request's text start and its first token event. */
 static u64 profile_request_ns, profile_first_token_ns;
+/* Profiled: owner connections by phase when TCP last deferred a SYN; the
+ * first entry counts served keep-alives waiting empty in HEAD. */
+static u64 full_seen;
+static u32 full_http[LOST + 2];
 static bool text_started_busy;
 static u64 encode_overlap_events, encode_overlap_releases, idle_released;
 extern int mos_engine_profile(u32, u64 *);
@@ -138,6 +142,9 @@ static int reset_timers(void) {
     profile_loops = profile_tokens = 0;
     profile_output_batches = profile_events = profile_flushes = 0;
     profile_request_ns = profile_first_token_ns = 0;
+    mos_net_diagnostics(NULL, 0, 1);
+    full_seen = 0;
+    memset(full_http, 0, sizeof(full_http));
     encode_overlap_events = encode_overlap_releases = 0;
     component_timers = true;
     return 0;
@@ -598,6 +605,14 @@ static int parse_header(unsigned index) {
             for (unsigned i = 0; i < PROFILE_STAGES; i++)
                 length += scnprintf(json + length, sizeof(json) - length, "%s%llu",
                                     i ? "," : "", profile_ns[i]);
+            u64 net[35];
+            int net_values = mos_net_diagnostics(net, ARRAY_SIZE(net), 0);
+            length += scnprintf(json + length, sizeof(json) - length, "],\"tcp_full\":[");
+            for (int i = 0; i < net_values; i++)
+                length += scnprintf(json + length, sizeof(json) - length, "%s%llu", i ? "," : "", net[i]);
+            length += scnprintf(json + length, sizeof(json) - length, "],\"http_full\":[");
+            for (unsigned i = 0; i < ARRAY_SIZE(full_http); i++)
+                length += scnprintf(json + length, sizeof(json) - length, "%s%u", i ? "," : "", full_http[i]);
             length +=
                 scnprintf(json + length, sizeof(json) - length, "],\"engine_profile\":[");
             for (unsigned i = 0; i < ARRAY_SIZE(engine); i++)
@@ -1251,6 +1266,15 @@ int modelos_serve_worker(unsigned int cpu) {
 
         if (network_start)
             max_net_poll_ns = max(max_net_poll_ns, ktime_get_ns() - network_start);
+        if (component_timers && mos_net_full_snapshots() != full_seen) {
+            full_seen = mos_net_full_snapshots();
+            memset(full_http, 0, sizeof(full_http));
+            for (unsigned i = 0; i < connections; i++) {
+                struct owner_connection *c = &clients[i];
+                if (c->used)
+                    full_http[c->phase == HEAD && !c->have && c->served ? 0 : c->phase + 1]++;
+            }
+        }
         profile_since(NET_POLL, network_start);
         for (unsigned j = 0; j < 4; j++) {
             int index = mos_net_accept();

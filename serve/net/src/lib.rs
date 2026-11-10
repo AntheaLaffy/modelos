@@ -39,6 +39,9 @@ struct Nic {
     blocked_port: Option<u16>,
     // A passive open was deferred since the listener was last armed.
     deferred: bool,
+    // Counters: SYNs deferred, and a deferral not yet described by a snapshot.
+    deferred_syns: u64,
+    snapshot_due: bool,
 }
 fn deferred_open(frame: &[u8], port: u16) -> bool {
     let Ok(ethernet) = EthernetFrame::new_checked(frame) else {return false;};
@@ -86,6 +89,8 @@ impl Device for Nic {
             // A full accept queue normally drops SYNs for TCP retransmission.
             // Existing data, ACKs and FINs still progress and release storage.
             self.deferred = true;
+            self.deferred_syns += 1;
+            self.snapshot_due = true;
             None
         } else {
             Some((Receive(&mut self.frame[..n as usize]), Transmit))
@@ -152,6 +157,26 @@ struct Stack {
     tx: *mut u8,
     port: u16,
     now: u64,
+    // Slots by phase (0, 1, 2) and TCP state (smoltcp order) at the latest
+    // deferred SYN, and how many deferrals were described this way.
+    full_states: [u32; 3 * STATES],
+    full_snapshots: u64,
+}
+const STATES: usize = 11;
+fn state_index(state: tcp::State) -> usize {
+    match state {
+        tcp::State::Closed => 0,
+        tcp::State::Listen => 1,
+        tcp::State::SynSent => 2,
+        tcp::State::SynReceived => 3,
+        tcp::State::Established => 4,
+        tcp::State::FinWait1 => 5,
+        tcp::State::FinWait2 => 6,
+        tcp::State::CloseWait => 7,
+        tcp::State::Closing => 8,
+        tcp::State::LastAck => 9,
+        tcp::State::TimeWait => 10,
+    }
 }
 static mut STACK: MaybeUninit<Stack> = MaybeUninit::uninit();
 static mut READY: bool = false;
@@ -194,7 +219,7 @@ pub unsafe extern "C" fn mos_net_init(c: *const NetConfig, storage: *mut u8, byt
     }
     let phase = storage.add(l.phase);
     phase.write_bytes(0, slots);
-    let mut nic = Nic { frame: [0; FRAME], blocked_port: None, deferred: false };
+    let mut nic = Nic { frame: [0; FRAME], blocked_port: None, deferred: false, deferred_syns: 0, snapshot_due: false };
     let mut config = Config::new(HardwareAddress::Ethernet(EthernetAddress(c.mac)));
     config.random_seed = c.random_seed;
     let mut iface = Interface::new(config, &mut nic, instant(now));
@@ -223,6 +248,8 @@ pub unsafe extern "C" fn mos_net_init(c: *const NetConfig, storage: *mut u8, byt
         tx: storage.add(l.tx),
         port: c.port,
         now,
+        full_states: [0; 3 * STATES],
+        full_snapshots: 0,
     }));
     ensure_listener(stack());
     addr_of_mut!(READY).write(true);
@@ -283,6 +310,17 @@ pub unsafe extern "C" fn mos_net_poll(now: u64) -> i32 {
             break;
         }
         ensure_listener(s);
+    }
+    if s.nic.snapshot_due {
+        s.nic.snapshot_due = false;
+        s.full_snapshots += 1;
+        s.full_states = [0; 3 * STATES];
+        for i in 0..s.handles.len() {
+            if let Some(h) = s.handles[i] {
+                let state = state_index(s.sockets.get::<tcp::Socket>(h).state());
+                s.full_states[s.phase[i].min(2) as usize * STATES + state] += 1;
+            }
+        }
     }
     // Upstream emits at most one segment per socket per pass. Drain a bounded
     // Step batch before publishing the NIC ring, including multi-MSS SSE.
@@ -434,6 +472,32 @@ pub unsafe extern "C" fn mos_net_reclaim_idle(index: u32) -> i32 {
     if socket.recv_queue() != 0 || socket.send_queue() != 0 {return 0;}
     let rc = release(index, true);
     if rc == 0 {1} else {rc}
+}
+/// Deferrals described so far, so the owner can describe its own side of one.
+#[no_mangle]
+pub unsafe extern "C" fn mos_net_full_snapshots() -> u64 {
+    if !*addr_of!(READY) {return 0;}
+    stack().full_snapshots
+}
+/// Counters for the owner's profile: deferred SYNs, described deferrals,
+/// then slots by phase (0..3) x TCP state (smoltcp order) at the latest one.
+/// Writes at most `n` values and returns how many it wrote; `reset` clears.
+#[no_mangle]
+pub unsafe extern "C" fn mos_net_diagnostics(out: *mut u64, n: u32, reset: i32) -> i32 {
+    if !*addr_of!(READY) {return -19;}
+    let s = stack();
+    let mut values = [0u64; 2 + 3 * STATES];
+    values[0] = s.nic.deferred_syns;
+    values[1] = s.full_snapshots;
+    for (v, c) in values[2..].iter_mut().zip(s.full_states.iter()) {*v = *c as u64;}
+    let count = values.len().min(n as usize);
+    if !out.is_null() {core::ptr::copy_nonoverlapping(values.as_ptr(), out, count);}
+    if reset != 0 {
+        s.nic.deferred_syns = 0;
+        s.full_snapshots = 0;
+        s.full_states = [0; 3 * STATES];
+    }
+    count as i32
 }
 #[no_mangle]
 pub unsafe extern "C" fn mos_net_close(index: u32) -> i32 {

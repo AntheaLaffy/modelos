@@ -65,6 +65,11 @@ int mos_net_accept(void);
  * 1 yielded, 0 no need/bytes pending, negative errno. Never call for a fresh
  * connection or an admitted/partially received Request. */
 int mos_net_reclaim_idle(mos_net_u32 connection);
+/* Profile counters: SYNs deferred while storage was full, deferrals described,
+ * then slots by phase (listen/owned/closing) x TCP state (smoltcp order, 11)
+ * at the latest one. Returns values written; reset clears them. */
+int mos_net_diagnostics(mos_net_u64 *out, mos_net_u32 n, int reset);
+mos_net_u64 mos_net_full_snapshots(void);
 int mos_net_read(mos_net_u32 connection, void *, size_t);
 int mos_net_write(mos_net_u32 connection, const void *, size_t);
 int mos_net_close(mos_net_u32 connection);
