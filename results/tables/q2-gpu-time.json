@@ -21055,7 +21055,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-partial-large-batch-after-20261109-r2"
         }
       ],
-      "explanation": "Large vocabulary projection66..128uses existingTensor128x64K64 kernel previously selected at64, replacing16x16WMMA. Decode elapsed3035337632→2747722016ns across795Steps each, includes fences/copies; no additive CPU or isolated kernel claim. Next candidate removes owner fixed4prefillRequests cap when decode is ready; existing framework phase alternation and Image/provider capacities remain, next gain unmeasured.",
+      "explanation": "Large vocabulary projection66..128uses existingTensor128x64K64 kernel previously selected at64, replacing16x16WMMA. Decode elapsed3035337632\u21922747722016ns across795Steps each, includes fences/copies; no additive CPU or isolated kernel claim. Next candidate removes owner fixed4prefillRequests cap when decode is ready; existing framework phase alternation and Image/provider capacities remain, next gain unmeasured.",
       "counters": {
         "before": {
           "wire_version": 9,
@@ -21308,7 +21308,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-prefill-batch-after-20261109-r2"
         }
       ],
-      "explanation": "PrefillSteps165→20, but observed rows8100/5724/8170/2838/8184/3080/8118/4554 hit genericWMMA instead of exact2048/4096/8192recipes; prefill elapsed666708576→1294520128ns. Extend existing masked1025..4096and4097..8192library recipes, retain actual row/stride and serial down semaphores; next combined result pending, no additional policy parameter sweep.",
+      "explanation": "PrefillSteps165\u219220, but observed rows8100/5724/8170/2838/8184/3080/8118/4554 hit genericWMMA instead of exact2048/4096/8192recipes; prefill elapsed666708576\u21921294520128ns. Extend existing masked1025..4096and4097..8192library recipes, retain actual row/stride and serial down semaphores; next combined result pending, no additional policy parameter sweep.",
       "counters": {
         "before": {
           "wire_version": 9,
@@ -21618,7 +21618,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-prefill-tiles-after-20261109-r1"
         }
       ],
-      "explanation": "Existing masked library entries now cover actual non-exact large rows. Prefill elapsed policy1294520128→580940800ns,20→19Steps. Combined completion median head708.392549→600.61259ms. Next cleanup deletes per-kernel RELEASE1 profiling/logging from runtime, retaining shared Step counters/final timestamp. Its effect is not yet measured, prior observations unchanged.",
+      "explanation": "Existing masked library entries now cover actual non-exact large rows. Prefill elapsed policy1294520128\u2192580940800ns,20\u219219Steps. Combined completion median head708.392549\u2192600.61259ms. Next cleanup deletes per-kernel RELEASE1 profiling/logging from runtime, retaining shared Step counters/final timestamp. Its effect is not yet measured, prior observations unchanged.",
       "counters": {
         "head": {
           "wire_version": 9,
@@ -31333,6 +31333,629 @@
         "goodput_rps": 169.76666666666668
       },
       "next_cause": "Empty persistent HTTP connections retain owned TCP slots and never yield a listener to waiting opens"
+    },
+    {
+      "id": "claude-b-20261110-short-request-breakdown",
+      "table": "q2-gpu-time",
+      "boundary": "Plan result 4. Five warm B1 requests per shape and side, complete text HTTP/SSE TCP, each split into network, tokenizer, scheduling and GPU; medians of per-request parts, which sum to the client TTFT by construction. Plan result 4: each short request split into network, tokenizer, scheduling and GPU time.  ModelOS (owner counters after a profile reset, one request per sample):   server  = request_to_first_token_ns (request text at the tokenizer -> first token SSE event)   network = client TTFT - server   tokenizer = text handoff dispatch + service + return   gpu     = device interval (GPU clock, post -> completion observed; kernels, copies, fences)   scheduling = server - tokenizer - gpu (Step selection, compose/emit, submit, poll, detokenize, event) SGLang (its own request-stage histograms around each request):   server  = time_to_first_token (TokenizerManager receipt -> first token back at it)   network = client TTFT - server   tokenizer = the same HF fast tokenizer call on the same prompt, timed on this host (not in the guest)   gpu     = prefill_forward stage (forward entry -> prefill finished: kernel launches and GPU work)   scheduling = server - tokenizer - gpu (dispatch IPC, request_process, queue, output IPC, detokenize) Both sides instrumented: ModelOS with profile counters (64/1 median 2.669 ms here against 2.524 ms in perfaudit's profiled 11-09 samples), SGLang with --enable-metrics (64/1 median 7.369 ms here against 6.278 ms without metrics, perfaudit-sglang-poll-short-five). SGLang is the busy_poll/idle=poll baseline (accepted low-concurrency preset, guest net.core.busy_poll 50 us, idle=poll) on the first eval-corpus ShareGPT prompt of each shape; ModelOS uses perfaudit's closed-worker corpus prompt of each shape. SGLang's GPU part is its forward window and includes its CPU kernel launches; ModelOS's is the device interval alone, with compose/emit/submit in scheduling. Separate guests on a shared host; mismatch 0 on both sides.",
+      "date": "2026-11-10T08:34:25.218375+00:00",
+      "commit": "fd530f4f874e93f10a79879c8cfdc40d8a417b51",
+      "command": [
+        [
+          "./modelos",
+          "test",
+          "gpu",
+          "--build",
+          "/workspaces/perfaudit/native-2026-11-07/build",
+          "--config",
+          "/workspaces/perfaudit/claude-b/short-modelos-r1.json",
+          "--output",
+          "/workspaces/modelos/jobs/claude-b-short-modelos-r1",
+          "--wait"
+        ],
+        [
+          "./modelos",
+          "test",
+          "gpu",
+          "--build",
+          "/workspaces/modelos/build",
+          "--config",
+          "/workspaces/perfaudit/claude-b/short-sglang-r1.json",
+          "--output",
+          "/workspaces/modelos/jobs/claude-b-short-sglang-poll-r1",
+          "--wait"
+        ],
+        [
+          "/workspaces/venvs/perf-sglang/bin/python",
+          "-I",
+          "/workspaces/perfaudit/claude-b/short-sum.py"
+        ]
+      ],
+      "configuration": {
+        "model": "Qwen3-0.6B BF16",
+        "shapes": [
+          "64/1",
+          "512/1"
+        ],
+        "batch": 1,
+        "samples": 5,
+        "modelos": {
+          "gpu_path": "native",
+          "counters": "profile reset per sample"
+        },
+        "sglang": {
+          "engine": "sglang-best",
+          "busy_poll_us": 50,
+          "kernel_args": [
+            "idle=poll"
+          ],
+          "metrics": "--enable-metrics"
+        }
+      },
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-short-modelos-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-short-modelos-r1/component-native-64-1-B1.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-short-sglang-poll-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/perfaudit/claude-b/short-r1-summary.json"
+        }
+      ],
+      "status": "current",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "values": {
+        "64/1": {
+          "modelos": {
+            "ttft": {
+              "median": 2.619,
+              "minimum": 2.556,
+              "maximum": 2.727,
+              "samples": [
+                2.637,
+                2.556,
+                2.727,
+                2.573,
+                2.619
+              ]
+            },
+            "latency": {
+              "median": 2.669,
+              "minimum": 2.596,
+              "maximum": 2.767,
+              "samples": [
+                2.679,
+                2.596,
+                2.767,
+                2.612,
+                2.669
+              ]
+            },
+            "network": {
+              "median": 0.343,
+              "minimum": 0.321,
+              "maximum": 0.358,
+              "samples": [
+                0.343,
+                0.358,
+                0.34,
+                0.321,
+                0.352
+              ]
+            },
+            "tokenizer": {
+              "median": 0.095,
+              "minimum": 0.063,
+              "maximum": 0.303,
+              "samples": [
+                0.072,
+                0.104,
+                0.303,
+                0.063,
+                0.095
+              ]
+            },
+            "gpu": {
+              "median": 1.861,
+              "minimum": 1.859,
+              "maximum": 1.866,
+              "samples": [
+                1.859,
+                1.866,
+                1.86,
+                1.864,
+                1.861
+              ]
+            },
+            "scheduling": {
+              "median": 0.312,
+              "minimum": 0.223,
+              "maximum": 0.362,
+              "samples": [
+                0.362,
+                0.227,
+                0.223,
+                0.326,
+                0.312
+              ]
+            },
+            "server": {
+              "median": 2.267,
+              "minimum": 2.198,
+              "maximum": 2.387,
+              "samples": [
+                2.293,
+                2.198,
+                2.387,
+                2.252,
+                2.267
+              ]
+            },
+            "compose": {
+              "median": 0.291,
+              "minimum": 0.214,
+              "maximum": 0.335,
+              "samples": [
+                0.335,
+                0.215,
+                0.214,
+                0.304,
+                0.291
+              ]
+            },
+            "submit": {
+              "median": 0.003,
+              "minimum": 0.003,
+              "maximum": 0.004,
+              "samples": [
+                0.003,
+                0.003,
+                0.003,
+                0.003,
+                0.004
+              ]
+            },
+            "poll": {
+              "median": 0.139,
+              "minimum": 0.132,
+              "maximum": 0.151,
+              "samples": [
+                0.151,
+                0.147,
+                0.132,
+                0.139,
+                0.136
+              ]
+            },
+            "exact": {
+              "median": 1,
+              "minimum": 1,
+              "maximum": 1,
+              "samples": [
+                1,
+                1,
+                1,
+                1,
+                1
+              ]
+            }
+          },
+          "sglang": {
+            "ttft": {
+              "median": 7.325,
+              "minimum": 6.676,
+              "maximum": 7.614,
+              "samples": [
+                7.325,
+                7.307,
+                7.614,
+                6.676,
+                7.357
+              ]
+            },
+            "latency": {
+              "median": 7.369,
+              "minimum": 6.722,
+              "maximum": 7.652,
+              "samples": [
+                7.369,
+                7.344,
+                7.652,
+                6.722,
+                7.405
+              ]
+            },
+            "network": {
+              "median": 1.198,
+              "minimum": 1.053,
+              "maximum": 1.412,
+              "samples": [
+                1.412,
+                1.198,
+                1.339,
+                1.053,
+                1.183
+              ]
+            },
+            "tokenizer": {
+              "median": 0.066,
+              "minimum": 0.066,
+              "maximum": 0.066,
+              "samples": [
+                0.066,
+                0.066,
+                0.066,
+                0.066,
+                0.066
+              ]
+            },
+            "gpu": {
+              "median": 4.17,
+              "minimum": 3.784,
+              "maximum": 4.263,
+              "samples": [
+                4.003,
+                4.181,
+                4.263,
+                3.784,
+                4.17
+              ]
+            },
+            "scheduling": {
+              "median": 1.862,
+              "minimum": 1.772,
+              "maximum": 1.946,
+              "samples": [
+                1.844,
+                1.862,
+                1.946,
+                1.772,
+                1.937
+              ]
+            },
+            "server": {
+              "median": 6.109,
+              "minimum": 5.622,
+              "maximum": 6.275,
+              "samples": [
+                5.913,
+                6.109,
+                6.275,
+                5.622,
+                6.174
+              ]
+            },
+            "request_process": {
+              "median": 0.02,
+              "minimum": 0.016,
+              "maximum": 0.021,
+              "samples": [
+                0.017,
+                0.021,
+                0.021,
+                0.016,
+                0.02
+              ]
+            },
+            "queue": {
+              "median": 0.148,
+              "minimum": 0.122,
+              "maximum": 0.152,
+              "samples": [
+                0.136,
+                0.148,
+                0.152,
+                0.122,
+                0.151
+              ]
+            },
+            "exact": {
+              "median": 1,
+              "minimum": 1,
+              "maximum": 1,
+              "samples": [
+                1,
+                1,
+                1,
+                1,
+                1
+              ]
+            },
+            "tokenizer_host_samples": 200
+          },
+          "speedup": 2.76,
+          "gap_ms": 4.7,
+          "gain_by_part_ms": {
+            "network": 0.855,
+            "tokenizer": -0.029,
+            "scheduling": 1.55,
+            "gpu": 2.309
+          },
+          "gain_share": {
+            "network": 0.182,
+            "tokenizer": -0.006,
+            "scheduling": 0.33,
+            "gpu": 0.491
+          }
+        },
+        "512/1": {
+          "modelos": {
+            "ttft": {
+              "median": 6.175,
+              "minimum": 5.978,
+              "maximum": 6.368,
+              "samples": [
+                6.368,
+                6.175,
+                6.221,
+                6.162,
+                5.978
+              ]
+            },
+            "latency": {
+              "median": 6.218,
+              "minimum": 6.024,
+              "maximum": 6.414,
+              "samples": [
+                6.414,
+                6.218,
+                6.266,
+                6.206,
+                6.024
+              ]
+            },
+            "network": {
+              "median": 0.452,
+              "minimum": 0.412,
+              "maximum": 0.666,
+              "samples": [
+                0.412,
+                0.43,
+                0.489,
+                0.666,
+                0.452
+              ]
+            },
+            "tokenizer": {
+              "median": 0.586,
+              "minimum": 0.396,
+              "maximum": 0.977,
+              "samples": [
+                0.977,
+                0.582,
+                0.612,
+                0.586,
+                0.396
+              ]
+            },
+            "gpu": {
+              "median": 4.741,
+              "minimum": 4.738,
+              "maximum": 4.763,
+              "samples": [
+                4.74,
+                4.741,
+                4.763,
+                4.76,
+                4.738
+              ]
+            },
+            "scheduling": {
+              "median": 0.357,
+              "minimum": 0.15,
+              "maximum": 0.422,
+              "samples": [
+                0.238,
+                0.422,
+                0.357,
+                0.15,
+                0.392
+              ]
+            },
+            "server": {
+              "median": 5.732,
+              "minimum": 5.496,
+              "maximum": 5.956,
+              "samples": [
+                5.956,
+                5.746,
+                5.732,
+                5.496,
+                5.526
+              ]
+            },
+            "compose": {
+              "median": 0.33,
+              "minimum": 0.214,
+              "maximum": 0.41,
+              "samples": [
+                0.214,
+                0.41,
+                0.33,
+                0.223,
+                0.366
+              ]
+            },
+            "submit": {
+              "median": 0.003,
+              "minimum": 0.003,
+              "maximum": 0.003,
+              "samples": [
+                0.003,
+                0.003,
+                0.003,
+                0.003,
+                0.003
+              ]
+            },
+            "poll": {
+              "median": 0.362,
+              "minimum": 0.34,
+              "maximum": 0.39,
+              "samples": [
+                0.362,
+                0.34,
+                0.364,
+                0.39,
+                0.349
+              ]
+            },
+            "exact": {
+              "median": 1,
+              "minimum": 1,
+              "maximum": 1,
+              "samples": [
+                1,
+                1,
+                1,
+                1,
+                1
+              ]
+            }
+          },
+          "sglang": {
+            "ttft": {
+              "median": 8.77,
+              "minimum": 8.563,
+              "maximum": 9.31,
+              "samples": [
+                8.563,
+                8.565,
+                9.128,
+                9.31,
+                8.77
+              ]
+            },
+            "latency": {
+              "median": 8.807,
+              "minimum": 8.612,
+              "maximum": 9.371,
+              "samples": [
+                8.614,
+                8.612,
+                9.171,
+                9.371,
+                8.807
+              ]
+            },
+            "network": {
+              "median": 1.132,
+              "minimum": 1.035,
+              "maximum": 1.204,
+              "samples": [
+                1.083,
+                1.035,
+                1.132,
+                1.204,
+                1.166
+              ]
+            },
+            "tokenizer": {
+              "median": 0.466,
+              "minimum": 0.466,
+              "maximum": 0.466,
+              "samples": [
+                0.466,
+                0.466,
+                0.466,
+                0.466,
+                0.466
+              ]
+            },
+            "gpu": {
+              "median": 5.384,
+              "minimum": 5.295,
+              "maximum": 5.681,
+              "samples": [
+                5.295,
+                5.344,
+                5.625,
+                5.681,
+                5.384
+              ]
+            },
+            "scheduling": {
+              "median": 1.754,
+              "minimum": 1.719,
+              "maximum": 1.96,
+              "samples": [
+                1.719,
+                1.721,
+                1.906,
+                1.96,
+                1.754
+              ]
+            },
+            "server": {
+              "median": 7.604,
+              "minimum": 7.48,
+              "maximum": 8.106,
+              "samples": [
+                7.48,
+                7.53,
+                7.997,
+                8.106,
+                7.604
+              ]
+            },
+            "request_process": {
+              "median": 0.016,
+              "minimum": 0.016,
+              "maximum": 0.021,
+              "samples": [
+                0.016,
+                0.016,
+                0.019,
+                0.021,
+                0.016
+              ]
+            },
+            "queue": {
+              "median": 0.127,
+              "minimum": 0.12,
+              "maximum": 0.155,
+              "samples": [
+                0.12,
+                0.125,
+                0.152,
+                0.155,
+                0.127
+              ]
+            },
+            "exact": {
+              "median": 1,
+              "minimum": 1,
+              "maximum": 1,
+              "samples": [
+                1,
+                1,
+                1,
+                1,
+                1
+              ]
+            },
+            "tokenizer_host_samples": 200
+          },
+          "speedup": 1.42,
+          "gap_ms": 2.589,
+          "gain_by_part_ms": {
+            "network": 0.68,
+            "tokenizer": -0.12,
+            "scheduling": 1.397,
+            "gpu": 0.643
+          },
+          "gain_share": {
+            "network": 0.263,
+            "tokenizer": -0.046,
+            "scheduling": 0.54,
+            "gpu": 0.248
+          }
+        }
+      }
     }
   ],
   "notes": [
