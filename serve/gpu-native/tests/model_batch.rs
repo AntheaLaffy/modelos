@@ -67,7 +67,9 @@ for key,value in [('max_kv_splits', 8), ('backend', 'flashinfer')]:
  try:validate(bad)
  except ValueError:pass
  else:raise AssertionError('changed numerical identity accepted')
-for argv in [valid[:-1],valid+['--attention-backend','triton'],['python'],{},{'argv':valid},['python','--attention-backend','flashinfer','--triton-attention-num-kv-splits','2'],valid[:-1]+['8']]:
+# An Image carries its own worker's split count (1d331761); zero is no policy.
+assert m.control_maximum(json.dumps(valid[:-1]+['8']))==8
+for argv in [valid[:-1],valid+['--attention-backend','triton'],['python'],{},{'argv':valid},['python','--attention-backend','flashinfer','--triton-attention-num-kv-splits','2'],valid[:-1]+['0']]:
  try:m.control_maximum(json.dumps(argv))
  except ValueError:pass
  else:raise AssertionError('different/ambiguous original numerical policy accepted')

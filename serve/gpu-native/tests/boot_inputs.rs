@@ -32,7 +32,11 @@ with tempfile.TemporaryDirectory() as t:
   except (ValueError,FileNotFoundError):pass
   else:raise AssertionError('missing capture accepted')
  numerical=from_command(json.dumps(['worker','--attention-backend','triton','--triton-attention-num-kv-splits','2']))
- model=dict(numerical=numerical,layout=dict(weights_bytes=1192429568,rope_bytes=40960*128*4))
+ configuration=dict(model_type='qwen3',num_hidden_layers=28,num_key_value_heads=8,head_dim=128,
+  vocab_size=151936,max_position_embeddings=40960)
+ # A catalog entry names the Image; its demand sizes KV inside the owned pool.
+ model=dict(numerical=numerical,configuration=configuration,catalog=dict(name='Qwen3-0.6B',key=1),
+  serving=dict(kv_tokens=8192),layout=dict(weights_bytes=1192429568,rope_bytes=40960*128*4))
  header=HEADER.pack(b'MOSNAT01',2,4096,*([4096]*7),bytes(32),bytes(32),bytes(32),228,29,1,2,bytes(32))
  emit_core(model,header,4<<30,root/'image.rs')
  for pool in [64<<20,1<<30,True,4.0*(1<<30)]:
@@ -50,7 +54,7 @@ fn release(&mut self,_:Work)->Result<()>{Ok(())}
 fn unload(&mut self)->Result<()>{Ok(())}
 fn prefix(&mut self,_:PrefixOp,_:Work)->Result<()>{Err(Error::Engine)}
 }
-fn main(){assert_eq!(&IMAGE_ID.weights[..b"qwen3-0.6b BF16".len()],b"qwen3-0.6b BF16");
+fn main(){assert_eq!(&IMAGE_ID.weights[..b"Qwen3-0.6B".len()],b"Qwen3-0.6B");
 let mut image=Image::candidate(IMAGE_ID,IMAGE_BOUNDS);image.validate(IMAGE_ID).unwrap();
 let mut backing=Box::<Instance<E>>::new_uninit();
 let mut instance=unsafe{Instance::load_into(backing.as_mut_ptr(),image,E,Policy::RoundRobin).unwrap();backing.assume_init()};
