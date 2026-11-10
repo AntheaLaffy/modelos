@@ -28,6 +28,7 @@ extern u32 mos_strata_model_drafts(void *) __attribute__((weak));
 extern int mos_strata_model_draft_post(void *,u32,const int *,u32,u32) __attribute__((weak));
 extern int mos_strata_model_draft_poll(void *,const int **,u32 *) __attribute__((weak));
 extern int mos_strata_model_windows(void *,u64 *) __attribute__((weak));
+extern int mos_strata_model_kernel_report(void *) __attribute__((weak));
 extern int mos_strata_model_close(void *) __attribute__((weak));
 extern int mos_strata_model_close_poll(void *) __attribute__((weak));
 extern struct mos_text_model *mos_strata_model_text(void *) __attribute__((weak));
@@ -404,6 +405,7 @@ int mos_engine_instance_release(struct engine_instance *c,const struct mos_work 
             if(clocks)pr_info("ROLE_FLASH_CLOCKS status=%d\n",clocks);
             else pr_info("ROLE_FLASH_CLOCKS samples=%u span_us=%u gpc_khz=%u/%u/%u active_gpc_khz=%u/%u/%u dram_khz=%u/%u/%u other_frames=%u\n",
                 k[0],k[10],k[1],k[2],k[3],k[4],k[5],k[6],k[7],k[8],k[9],k[11]);
+            if(mos_strata_model_kernel_report)mos_strata_model_kernel_report(c->flash);
         }
         if(c->flash_decoding) {
             u64 p[MOS_PROFILE_WORDS],r[12];const u64 *q=c->flash_decode_profile,*s=c->flash_decode_routes;
