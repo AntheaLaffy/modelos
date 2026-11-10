@@ -2208,3 +2208,62 @@ all raw measurements, including earlier failed attempts.
 - 2026-11-09 coexist final-row3:routed=480,cpu_rows=147,resident_share=0.69375; last-row windows only, prompt-chunk routes excluded, no policy comparison.
 - 2026-11-09 coexist final-row4:routed=480,cpu_rows=119,resident_share=0.7520833333333333; last-row windows only, prompt-chunk routes excluded, no policy comparison.
 - 2026-11-09 coexist credit-fix:8/10->10/10complete, Qwen5/5exact, Flash5refs unavailable (overall mismatchnull); build/text-lifetime/GPU all0.
+
+- 2026-11-10 scoped Instance profiles: build0/GPU0,10/10complete,Qwen5exact,Flash5references unavailable,mismatchnull; raw `/workspaces/modelos/jobs/perfaudit-scoped-profile-20261109-r1`, feature-only, no policy/performance gain claim.
+- 2026-11-10 scoped-profile coexist-qwen-0: TTFTP=38.923816ms,HTTP200,tokens=1,complete=True; initial/queued samples retained.
+- 2026-11-10 scoped-profile coexist-flash-0: TTFTP=10032.901196ms,HTTP200,tokens=1,complete=True; initial/queued samples retained.
+- 2026-11-10 scoped-profile coexist-qwen-1: TTFTP=706.104138ms,HTTP200,tokens=1,complete=True; initial/queued samples retained.
+- 2026-11-10 scoped-profile coexist-flash-1: TTFTP=7711.769959ms,HTTP200,tokens=1,complete=True; initial/queued samples retained.
+- 2026-11-10 scoped-profile coexist-qwen-2: TTFTP=250.179566ms,HTTP200,tokens=1,complete=True; initial/queued samples retained.
+- 2026-11-10 scoped-profile coexist-flash-2: TTFTP=5148.083466ms,HTTP200,tokens=1,complete=True; initial/queued samples retained.
+- 2026-11-10 scoped-profile coexist-qwen-3: TTFTP=32.89958ms,HTTP200,tokens=1,complete=True; initial/queued samples retained.
+- 2026-11-10 scoped-profile coexist-flash-3: TTFTP=2502.139975ms,HTTP200,tokens=1,complete=True; initial/queued samples retained.
+- 2026-11-10 scoped-profile coexist-qwen-4: TTFTP=45.465568ms,HTTP200,tokens=1,complete=True; initial/queued samples retained.
+- 2026-11-10 scoped-profile coexist-flash-4: TTFTP=1119.454624ms,HTTP200,tokens=1,complete=True; initial/queued samples retained.
+- 2026-11-10 Instance2 steps=85; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance2 step_elapsed_ns=14886710640; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance2 metadata_ns=3309541; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance2 compose_ns=28864894; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance2 poll_ns=1238739013; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance2 move_bytes=6084300800; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance2 prefill_steps=85; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance2 decode_steps=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance2 router_wait_ns=3910083063; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance2 expert_input_ns=7611872297; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance2 expert_cpu_ns=1613946837; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance2 ple_ns=86419884; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance2 commit_ns=116938590; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance2 policy_ns=274301373; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance2 prefill_step_ns=14886710640; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance2 decode_step_ns=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 steps=5; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 step_elapsed_ns=42635621; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 submit_ns=167364; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 device_intervals=5; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 device_ns=42613664; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 invalid_device_intervals=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 prefill_device_ns=42613664; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 decode_device_ns=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 input_copy_ns=4948; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 output_copy_ns=59; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 index_copy_bytes=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 reused_input_bytes=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 copy_ranges=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 prefill_steps=5; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 decode_steps=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 parks=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 wakes=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 park_ns=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 wake_ns=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 park_bytes=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 wake_bytes=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 park_submit_ns=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 park_copy_ns=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 park_map_ns=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 park_fence_ns=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 park_ready_ns=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 wake_submit_ns=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 wake_copy_ns=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 wake_map_ns=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 wake_fence_ns=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
+- 2026-11-10 Instance1 wake_ready_ns=0; existing scoped engine elapsed counters overlap; owner/text global; no additive CPU or policy comparison.
