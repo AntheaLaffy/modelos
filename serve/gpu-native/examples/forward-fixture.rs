@@ -71,10 +71,11 @@ pub unsafe extern "C" fn modelos_fixture_triton_attention(
                 rows: f.rows,
                 requests: f.outputs,
                 max_extend: f.max_extend,
-                new_kv_stride: 4096,
+                new_kv_stride: (f.query_heads+2*f.kv_heads)*f.head_dim,
+                query_heads:f.query_heads,kv_heads:f.kv_heads,head_dim:f.head_dim,
                 q: f.qkv,
-                new_k: f.qkv.checked_add(4096).ok_or(Error::Bounds)?,
-                new_v: f.qkv.checked_add(6144).ok_or(Error::Bounds)?,
+                new_k: f.qkv.checked_add(f.query_heads as u64*f.head_dim as u64*2).ok_or(Error::Bounds)?,
+                new_v: f.qkv.checked_add((f.query_heads+f.kv_heads) as u64*f.head_dim as u64*2).ok_or(Error::Bounds)?,
                 output: f.attention,
                 k: l.k,
                 v: l.v,
@@ -93,6 +94,7 @@ pub unsafe extern "C" fn modelos_fixture_triton_attention(
                 splits: f.splits,
                 lengths: f.lengths,
                 uneven: f.uneven,
+                query_heads:f.query_heads,kv_heads:f.kv_heads,
             }
             .parameters_with_maximum(maximum)?;
             emit(
@@ -105,6 +107,7 @@ pub unsafe extern "C" fn modelos_fixture_triton_attention(
             let a = DecodeAttention {
                 rows: f.rows,
                 reserved: 0,
+                query_heads:f.query_heads,kv_heads:f.kv_heads,head_dim:f.head_dim,
                 qkv: f.qkv,
                 k: l.k,
                 v: l.v,

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Source-defined BF16 Qwen helper ABIs. No captured parameter images.
-//! Hidden=1024, Q/KV heads=16/8, head=128, MLP=3072 are kernel
-//! specializations; row counts and object bindings are live owner inputs.
+//! Model dimensions and object bindings are live Image inputs.
 use crate::{Error, Result};
 
 pub const RMS_NORM: u32 = 0;
@@ -25,6 +24,11 @@ pub struct Helper {
     pub kv_slots: u64,
     pub epsilon_bits: u32,
     pub reserved: u32,
+    pub hidden_size: u32,
+    pub intermediate_size: u32,
+    pub query_heads: u32,
+    pub kv_heads: u32,
+    pub head_dim: u32,
 }
 /// Each range identifies one argument to the SAME cubin loader. Padding starts
 /// zero; ranges preserve .nv.info's by-value argument boundaries.
@@ -63,9 +67,12 @@ fn pointer(address: u64, alignment: u64) -> Result<()> {
 impl Helper {
     pub fn build(&self) -> Result<HelperLaunch> {
         let r = self.rows;
+        let query=self.query_heads.checked_mul(self.head_dim).ok_or(Error::Bounds)?;
+        let kv=self.kv_heads.checked_mul(self.head_dim).ok_or(Error::Bounds)?;
+        let qkv=query.checked_add(kv.checked_mul(2).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?;
         // QK/RoPE source uses u32 num_heads*num_tokens, activation uses
         // u32 row*192 vector indexing; constrain arithmetic, not batch buckets.
-        if r == 0 || r > u32::MAX / 192 || self.reserved != 0 {
+        if r == 0 || self.head_dim==0 || self.kv_heads==0 || self.hidden_size==0 || self.intermediate_size==0 || r as u64*qkv as u64*2>i32::MAX as u64 || self.reserved != 0 {
             return Err(Error::Invalid);
         }
         if self.kind > SILU_MUL {
@@ -117,25 +124,25 @@ impl Helper {
                 if self.kind == RMS_NORM {
                     l.wide(24, c);
                     l.wide(32, r as u64);
-                    l.dynamic_shared = 8208;
+                    l.dynamic_shared = self.hidden_size*8+16;
                 } else {
                     l.wide(24, r as u64);
                     l.wide(32, c);
-                    l.dynamic_shared = 16400;
+                    l.dynamic_shared = self.hidden_size*16+16;
                 }
                 l.wide(40, r as u64);
                 l.word(48, self.epsilon_bits);
             }
             QK_NORM => {
                 l.ranges[0] = [0, 72];
-                l.grid[0] = 3 * r;
+                l.grid[0] = (self.query_heads+self.kv_heads)*r*self.head_dim/1024;
                 // k is pre-offset by -Q_heads*head_dim in engine source.
                 l.wide(0, a);
                 l.wide(8, a);
-                l.wide(16, 4096);
-                l.wide(24, 4096);
-                l.word(32, 16);
-                l.word(36, 8);
+                l.wide(16, qkv as u64);
+                l.wide(24, qkv as u64);
+                l.word(32, self.query_heads);
+                l.word(36, self.kv_heads);
                 l.word(40, self.epsilon_bits);
                 l.wide(48, b);
                 l.wide(56, c);
@@ -143,16 +150,16 @@ impl Helper {
             }
             ROPE => {
                 l.ranges[0] = [0, 72];
-                l.grid[0] = 3 * r;
+                l.grid[0] = (self.query_heads+self.kv_heads)*r*self.head_dim/1024;
                 l.wide(0, a);
                 l.wide(8, a);
                 l.wide(16, b);
                 l.wide(24, c);
-                l.wide(32, 8192);
-                l.wide(40, 8192);
-                l.wide(48, 256);
-                l.word(56, 16);
-                l.word(60, 8);
+                l.wide(32, qkv as u64*2);
+                l.wide(40, qkv as u64*2);
+                l.wide(48, self.head_dim as u64*2);
+                l.word(56, self.query_heads);
+                l.word(60, self.kv_heads);
                 l.word(64, r);
             }
             KV_STORE => {
@@ -160,21 +167,21 @@ impl Helper {
                     return Err(Error::Invalid);
                 }
                 // Adding packed Q/K offsets must retain a valid global VA.
-                let v = a.checked_add(6144).ok_or(Error::Bounds)?;
+                let v = a.checked_add((query+kv) as u64*2).ok_or(Error::Bounds)?;
                 if v >= 1 << 57 {
                     return Err(Error::Bounds);
                 }
                 l.ranges[0] = [0, 104];
                 l.block = [32, 4, 1];
-                l.wide(0, a + 4096);
+                l.wide(0, a + query as u64*2);
                 l.wide(8, v);
                 l.wide(16, b);
                 l.wide(24, c);
                 l.wide(32, d);
-                l.wide(40, 8192);
-                l.wide(48, 8192);
-                l.wide(56, 2048);
-                l.wide(64, 2048);
+                l.wide(40, qkv as u64*2);
+                l.wide(48, qkv as u64*2);
+                l.wide(56, kv as u64*2);
+                l.wide(64, kv as u64*2);
                 l.wide(72, 1);
                 l.word(80, r);
                 l.wide(88, self.kv_slots);
@@ -184,10 +191,10 @@ impl Helper {
                 l.ranges[0] = [0, 64];
                 l.block = [256, 1, 1];
                 // 3072 BF16 values, 32-byte vectors: 192 workers/token.
-                l.grid[0] = ((r as u64 * 192 + 255) / 256) as u32;
+                l.grid[0] = ((r as u64 * self.intermediate_size as u64/16 + 255) / 256) as u32;
                 l.wide(0, a);
                 l.wide(8, b);
-                l.word(16, 3072);
+                l.word(16, self.intermediate_size);
                 l.word(20, r);
                 l.word(32, 1); // expert_step, disabled expert/sorted filtering
             }

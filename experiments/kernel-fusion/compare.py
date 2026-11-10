@@ -13,7 +13,7 @@ import statistics
 class Helper(c.Structure):
     _fields_ = [("kind",c.c_uint32),("rows",c.c_uint32),
                 ("bindings",c.c_uint64*5),("kv_slots",c.c_uint64),
-                ("epsilon_bits",c.c_uint32),("reserved",c.c_uint32)]
+                ("epsilon_bits",c.c_uint32),("reserved",c.c_uint32)] + [(n,c.c_uint32) for n in ("hidden_size","intermediate_size","query_heads","kv_heads","head_dim")]
 
 
 def compile_kernel(output, fmad, fast_math=False, stage="full", rope_fma="compiler"):
@@ -97,7 +97,7 @@ def run(directory, library, api, functions, output):
         def emit(_context,pointer):
             result.append(linear.Op.from_buffer_copy(pointer.contents));return 0
         for kind,bindings in ((2,[qkv,qw,kw,0,0]),(3,[qkv,rope,positions,0,0]),(4,[qkv,k,v,slots,0])):
-            h = Helper(kind,m,(c.c_uint64*5)(*bindings),limit,0x358637bd,0)
+            h = Helper(kind,m,(c.c_uint64*5)(*bindings),limit,0x358637bd,0,1024,3072,16,8,128)
             if build(c.byref(h),None,emit):raise ValueError("Original helper factory rejected live component bindings")
         if [x.role for x in result] != [3,4,5]:raise ValueError("Incomplete original three-helper sequence")
         return result

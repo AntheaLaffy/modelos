@@ -549,7 +549,9 @@ static int __attribute__((__noinline__)) source_emit_legacy_qkv(struct source_in
     const u32 roles[]={MOS_NATIVE_QK_ROLE,MOS_NATIVE_ROPE_ROLE,MOS_NATIVE_KV_ROLE};
     const u64 bindings[3][5]={{b[0],b[1],b[2],0,0},{b[0],b[3],b[4],0,0},{b[0],b[6],b[7],b[5],0}};
     for(unsigned i=0;i<3;i++) {
-        struct mos_native_helper helper={.kind=kinds[i],.rows=rows,.kv_slots=slots,.epsilon_bits=epsilon};
+        struct mos_native_helper helper={.kind=kinds[i],.rows=rows,.kv_slots=slots,.epsilon_bits=epsilon,
+            .hidden_size=model->input->hidden_size,.intermediate_size=model->input->intermediate_size,
+            .query_heads=model->input->query_heads,.kv_heads=model->input->kv_heads,.head_dim=model->input->head_dim};
         memcpy(helper.bindings,bindings[i],sizeof(helper.bindings));
         struct mos_native_helper_launch launch;
         int rc=mos_native_helper_parameters(&helper,&launch);if(rc)return rc;

@@ -3,10 +3,18 @@
 //! heads, head128, MAX_KV_SPLITS=8, no sink/score modifier/forced splits.
 //! Both stages index the batch from CTAID.X, not a captured batch constant.
 use crate::{Error, Result};
+pub(crate) fn scale(dim:u32)->f32 {
+    let x=dim as f64;let mut root=x;
+    for _ in 0..32 {root=(root+x/root)*0.5;}
+    (1.0/root) as f32
+}
 #[repr(C)]
 pub struct DecodeAttention {
     pub rows: u32,
     pub reserved: u32,
+    pub query_heads: u32,
+    pub kv_heads: u32,
+    pub head_dim: u32,
     pub qkv: u64,
     pub k: u64,
     pub v: u64,
@@ -55,6 +63,10 @@ impl DecodeAttention {
     /// policy. Eight is the compiled storage capacity, not a requirement to
     /// launch empty CTAs. Keep all partial/reduction strides unchanged.
     pub fn build_with_maximum(&self, stage: u32, maximum: u32) -> Result<AttentionLaunch> {
+        let q=self.query_heads.checked_mul(self.head_dim).ok_or(Error::Bounds)?;
+        let kv=self.kv_heads.checked_mul(self.head_dim).ok_or(Error::Bounds)?;
+        let packed=q.checked_add(kv.checked_mul(2).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?;
+        if self.head_dim==0 || self.kv_heads==0 || self.query_heads%self.kv_heads!=0 {return Err(Error::Invalid);}
         if maximum == 0 || maximum > 8 { return Err(Error::Invalid); }
         if stage != 1 && stage != 2 {
             return Err(Error::Unsupported);
@@ -91,7 +103,7 @@ impl DecodeAttention {
             count: 0,
             grid: [
                 self.rows,
-                if stage == 1 { 8 } else { 16 },
+                if stage == 1 { self.kv_heads } else { self.query_heads },
                 if stage == 1 { maximum } else { 1 },
             ],
             block: [128, 1, 1],
@@ -125,23 +137,23 @@ impl DecodeAttention {
             ] {
                 l.wide(at, p);
             }
-            l.word(24, 0x3db5_04f3); // float32(1/sqrt(128)), model attention scale
+            l.word(24, scale(self.head_dim).to_bits()); // float32(1/sqrt(128)), model attention scale
                                      // Strides in elements, not bytes. Page strides are unused at
                                      // PAGE_SIZE1 but initialized as in the source's contiguous views.
             for (i, v) in [
-                4096,
-                128,
-                1024,
-                128,
-                1024,
-                128,
-                1024,
-                1024,
-                1024,
-                1024,
-                16 * 8 * 128,
-                8 * 128,
-                128,
+                packed,
+                self.head_dim,
+                kv,
+                self.head_dim,
+                kv,
+                self.head_dim,
+                kv,
+                kv,
+                kv,
+                kv,
+                self.query_heads * 8 * self.head_dim,
+                8 * self.head_dim,
+                self.head_dim,
             ]
             .into_iter()
             .enumerate()
@@ -176,7 +188,7 @@ impl DecodeAttention {
                 l.wide(at, p);
             }
             l.word(24, 1.0f32.to_bits()); // v_scale
-            for (i, v) in [16 * 8 * 128, 8 * 128, 128, 16 * 128, 128]
+            for (i, v) in [self.query_heads * 8 * self.head_dim, 8 * self.head_dim, self.head_dim, q, self.head_dim]
                 .into_iter()
                 .enumerate()
             {
@@ -199,6 +211,8 @@ pub struct Metadata {
     pub splits: u64,
     pub lengths: u64,
     pub uneven: u64,
+    pub query_heads: u32,
+    pub kv_heads: u32,
 }
 pub const METADATA_RANGES: [[u32; 2]; 10] = [
     [0, 8],
@@ -243,8 +257,8 @@ impl Metadata {
         }
         for (at, v) in [
             (16, self.rows),
-            (20, 16u32),
-            (24, 8),
+            (20, self.query_heads),
+            (24, self.kv_heads),
             (28, maximum),
             (32, self.device_cores),
         ] {

@@ -449,6 +449,8 @@ fn helper(
         kv_slots: f.kv_slots,
         epsilon_bits: f.epsilon_bits,
         reserved: 0,
+        hidden_size:f.hidden_size, intermediate_size:f.intermediate_size,
+        query_heads:f.query_heads,kv_heads:f.kv_heads,head_dim:f.head_dim,
     }
     .build()?;
     let bytes = p.ranges[..p.count as usize]
@@ -673,6 +675,7 @@ impl Forward<'_> {
             weight: f.embedding,
             workspace: 0,
             semaphores: 0,
+            hidden_size:f.hidden_size,vocab_size:f.vocab_size,
         }
         .build()?;
         emit(
@@ -692,6 +695,7 @@ impl Forward<'_> {
                 splits: f.splits,
                 lengths: f.lengths,
                 uneven: f.uneven,
+                query_heads:f.query_heads,kv_heads:f.kv_heads,
             }
             .parameters_with_maximum(f.attention_maximum)?;
             emit(
@@ -760,7 +764,7 @@ impl Forward<'_> {
             fused[64..68].copy_from_slice(&f.rows.to_le_bytes());
             fused[72..80].copy_from_slice(&f.kv_slots.to_le_bytes());
             fused[80..84].copy_from_slice(&f.epsilon_bits.to_le_bytes());
-            emit(Role::QkvFusion, &fused, [3 * f.rows, 1, 1],
+            emit(Role::QkvFusion, &fused, [((f.query_heads+f.kv_heads)*f.rows).div_ceil(8), 1, 1],
                 [128, 1, 1], 0, &mut sink)?;
             if let Some(t)=tape {t.save(i,f.layers.len(),t.saved.rotated_qkv,f.qkv,&mut sink)?;}
             if f.phase == 0 {
@@ -768,10 +772,11 @@ impl Forward<'_> {
                     rows: f.rows,
                     requests: f.outputs,
                     max_extend: f.max_extend,
-                    new_kv_stride: 4096,
+                    new_kv_stride: qkv,
+                    query_heads:f.query_heads,kv_heads:f.kv_heads,head_dim:f.head_dim,
                     q: f.qkv,
-                    new_k: f.qkv.checked_add(4096).ok_or(Error::Bounds)?,
-                    new_v: f.qkv.checked_add(6144).ok_or(Error::Bounds)?,
+                    new_k: f.qkv.checked_add(query as u64*2).ok_or(Error::Bounds)?,
+                    new_v: f.qkv.checked_add((query+kv) as u64*2).ok_or(Error::Bounds)?,
                     output: f.attention,
                     k: l.k,
                     v: l.v,
@@ -792,6 +797,7 @@ impl Forward<'_> {
                 let a = DecodeAttention {
                     rows: f.rows,
                     reserved: 0,
+                    query_heads:f.query_heads,kv_heads:f.kv_heads,head_dim:f.head_dim,
                     qkv: f.qkv,
                     k: l.k,
                     v: l.v,
@@ -956,6 +962,7 @@ impl Forward<'_> {
             weight: 0,
             workspace: 0,
             semaphores: 0,
+            hidden_size:f.hidden_size,vocab_size:f.vocab_size,
         }
         .build()?;
         let bytes = cast.ranges[..cast.count as usize]
@@ -985,6 +992,7 @@ impl Forward<'_> {
             weight: 0,
             workspace: f.partial,
             semaphores: f.counters,
+            hidden_size:f.hidden_size,vocab_size:f.vocab_size,
         }
         .build()?;
         if reduce.semaphore_bytes != 0 {

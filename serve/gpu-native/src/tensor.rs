@@ -6,7 +6,6 @@ use crate::{Error, Result};
 pub const EMBEDDING: u32 = 0;
 pub const CAST_LOGITS: u32 = 1;
 pub const ARGMAX: u32 = 2;
-pub const VOCAB: u32 = 151936;
 /// ModelOS's source-defined BF16 row reduction. It needs no partial workspace,
 /// reset counters, local stack or imported device function.
 #[repr(C)]
@@ -61,6 +60,8 @@ pub struct TensorKernel {
     pub weight: u64,
     pub workspace: u64,
     pub semaphores: u64,
+    pub hidden_size: u32,
+    pub vocab_size: u32,
 }
 #[repr(C)]
 pub struct TensorLaunch {
@@ -96,13 +97,13 @@ impl TensorLaunch {
         self.word(at + 4, magic as u32);
         self.word(at + 8, shift);
     }
-    fn tensor_info(&mut self, at: usize, address: u64, rows: u32, matrix: bool) {
+    fn tensor_info(&mut self, at: usize, address: u64, rows: u32, matrix: bool, hidden: u32) {
         self.wide(at, address);
         self.word(at + 8, if matrix { 1 } else { rows });
         if matrix {
-            self.word(at + 12, 1024);
+            self.word(at + 12, hidden);
         }
-        self.word(at + 108, if matrix { 1024 } else { 1 });
+        self.word(at + 108, if matrix { hidden } else { 1 });
         if matrix {
             self.word(at + 112, 1);
         }
@@ -120,19 +121,19 @@ impl TensorKernel {
         if self.kind > ARGMAX {
             return Err(Error::Unsupported);
         }
-        if self.rows == 0 {
+        if self.rows == 0 || self.hidden_size == 0 || self.vocab_size == 0 {
             return Err(Error::Invalid);
         }
         // Embedding rows include all flattened prefill tokens; they do not
         // allocate a vocab-sized logits row. Bound the selected kernel's
         // actual tensor byte extent, rather than imposing logits geometry.
         let n = if self.kind == EMBEDDING {
-            if self.rows as u64 * 1024 * 2 > i32::MAX as u64 {
+            if self.rows as u64 * self.hidden_size as u64 * 2 > i32::MAX as u64 {
                 return Err(Error::Bounds);
             }
             0
         } else {
-            let n = self.rows.checked_mul(VOCAB).ok_or(Error::Bounds)?;
+            let n = self.rows.checked_mul(self.vocab_size).ok_or(Error::Bounds)?;
             // TensorIterator's uint32 variant also bounds byte offsets.
             if n as u64 * 4 > i32::MAX as u64 {
                 return Err(Error::Bounds);
@@ -165,12 +166,12 @@ impl TensorKernel {
                     [656, 4],
                     [664, 8],
                 ];
-                l.tensor_info(0, self.output, self.rows, true);
-                l.tensor_info(216, self.weight, VOCAB, true);
-                l.tensor_info(432, self.input, self.rows, false);
+                l.tensor_info(0, self.output, self.rows, true, self.hidden_size);
+                l.tensor_info(216, self.weight, self.vocab_size, true, self.hidden_size);
+                l.tensor_info(432, self.input, self.rows, false, self.hidden_size);
                 // Selected dimension0 already reduced to size1 in matrices.
-                l.word(656, 1024);
-                l.wide(664, VOCAB as u64);
+                l.word(656, self.hidden_size);
+                l.wide(664, self.vocab_size as u64);
                 // Source bounds assertion needs the real error symbol resolver.
             }
             CAST_LOGITS => {
@@ -200,7 +201,7 @@ impl TensorKernel {
                 let width = 512 / height;
                 // Same setReduceConfig policy: input-contiguous vector4,
                 // 512 threads, across-warps and optional across-CTA reduction.
-                let values = (VOCAB + 511) / 512;
+                let values = (self.vocab_size + 511) / 512;
                 let splits = if self.rows <= target {
                     ((target as u64 + self.rows as u64 - 1) / self.rows as u64)
                         .clamp(((values + 255) / 256) as u64, ((values + 15) / 16) as u64)
@@ -222,7 +223,7 @@ impl TensorKernel {
                 l.word(8, f32::NEG_INFINITY.to_bits()); // ident=(negative infinity,index0)
                 for (i, v) in [
                     16,
-                    VOCAB,
+                    self.vocab_size,
                     self.rows,
                     512 * splits,
                     1,
@@ -244,12 +245,12 @@ impl TensorKernel {
                     l.word(24 + 4 * i, v);
                 }
                 l.word(88, 1);
-                l.divider(92, VOCAB);
+                l.divider(92, self.vocab_size);
                 l.word(392, 4);
                 l.word(492, 1);
                 l.divider(496, self.rows);
                 l.word(796, 8);
-                l.word(800, VOCAB * 4);
+                l.word(800, self.vocab_size * 4);
                 l.wide(1000, self.input);
                 l.wide(1008, self.output);
                 if splits > 1 {

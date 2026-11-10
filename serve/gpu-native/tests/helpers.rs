@@ -2,6 +2,7 @@
 use modelos_gpu_native::{ffi::mos_native_helper_parameters, helpers::*, Error};
 fn config(kind: u32, rows: u32) -> Helper {
     Helper {
+        hidden_size:1024,intermediate_size:3072,query_heads:16,kv_heads:8,head_dim:128,
         kind,
         rows,
         bindings: [0x4000000, 0x5000000, 0x6000000, 0x7000000, 0],
@@ -118,6 +119,7 @@ for n in json.load(open(sys.argv[1]))['nodes']:
         let f: Vec<_> = line.split_whitespace().collect();
         let v: Vec<u64> = f[..10].iter().map(|s| s.parse().unwrap()).collect();
         let c = Helper {
+        hidden_size:1024,intermediate_size:3072,query_heads:16,kv_heads:8,head_dim:128,
             kind: v[0] as u32,
             rows: v[1] as u32,
             bindings: v[2..7].try_into().unwrap(),

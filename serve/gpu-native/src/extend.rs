@@ -9,6 +9,9 @@ pub struct ExtendAttention {
     pub requests: u32,
     pub max_extend: u32,
     pub new_kv_stride: u32,
+    pub query_heads: u32,
+    pub kv_heads: u32,
+    pub head_dim: u32,
     pub q: u64,
     pub new_k: u64,
     pub new_v: u64,
@@ -29,15 +32,18 @@ impl ExtendAttention {
     /// rows remain separate views of this Step's packed QKV. The owner checks
     /// all metadata contents and complete extents before publishing the Step.
     pub fn build(&self) -> Result<ExtendLaunch> {
-        if self.rows == 0
-            || self.rows > i32::MAX as u32 / 4096
+        let q=self.query_heads.checked_mul(self.head_dim).ok_or(Error::Bounds)?;
+        let kv=self.kv_heads.checked_mul(self.head_dim).ok_or(Error::Bounds)?;
+        let packed=q.checked_add(kv.checked_mul(2).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?;
+        if self.head_dim==0 || self.kv_heads==0 || self.query_heads%self.kv_heads!=0 || self.rows == 0
+            || self.rows as u64*packed as u64>i32::MAX as u64
             || self.requests == 0
             || self.requests > self.rows
             || self.max_extend == 0
             || self.max_extend > self.rows
             || self.max_extend > 65535 * 64
-            || self.new_kv_stride < 1024
-            || self.new_kv_stride % 128 != 0
+            || self.new_kv_stride < kv
+            || self.new_kv_stride % self.head_dim != 0
             || self.new_kv_stride > i32::MAX as u32 / self.rows
         {
             return Err(Error::Invalid);
@@ -63,28 +69,28 @@ impl ExtendAttention {
             p[i * 8..i * 8 + 8].copy_from_slice(&value.to_le_bytes());
         }
         for (i, value) in [
-            0x3db504f3,
+            crate::attention::scale(self.head_dim).to_bits(),
             1f32.to_bits(),
             1f32.to_bits(),
-            2,
-            4096,
-            128,
+            self.query_heads/self.kv_heads,
+            packed,
+            self.head_dim,
             self.new_kv_stride,
-            128,
+            self.head_dim,
             self.new_kv_stride,
-            128,
-            2048,
-            128,
+            self.head_dim,
+            q,
+            self.head_dim,
             0,
             0,
-            1024,
-            128,
-            1024,
-            128,
-            1024,
-            1024,
-            1024,
-            1024,
+            kv,
+            self.head_dim,
+            kv,
+            self.head_dim,
+            kv,
+            kv,
+            kv,
+            kv,
             self.requests,
             0,
             0,
@@ -98,7 +104,7 @@ impl ExtendAttention {
         // Trailing compiler profile/global scratch parameters stay NULL.
         Ok(ExtendLaunch {
             parameters: p,
-            grid: [self.requests, 16, self.max_extend.div_ceil(64)],
+            grid: [self.requests, self.query_heads, self.max_extend.div_ceil(64)],
         })
     }
 }

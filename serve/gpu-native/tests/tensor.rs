@@ -63,6 +63,7 @@ fn compiled_source_argmax_needs_no_stack_runtime_or_parameter_blob() {
 }
 fn config(kind: u32, rows: u32) -> TensorKernel {
     TensorKernel {
+        hidden_size:1024,vocab_size:151936,
         kind,
         rows,
         device_cores: 170,

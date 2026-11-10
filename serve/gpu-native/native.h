@@ -153,6 +153,7 @@ struct mos_native_helper {
     u32 kind, rows;
     u64 bindings[5], kv_slots;
     u32 epsilon_bits, reserved;
+    u32 hidden_size, intermediate_size, query_heads, kv_heads, head_dim;
 };
 struct mos_native_helper_launch {
     u8 data[104];
@@ -170,6 +171,7 @@ int mos_native_helper_parameters(const struct mos_native_helper *,
  * build-side source specialization and must cover all rows. */
 struct mos_native_attention {
     u32 rows, reserved;
+    u32 query_heads,kv_heads,head_dim;
     u64 qkv, k, v, indptr, indices, mid, lse, splits, uneven, output;
 };
 struct mos_native_attention_launch {
@@ -185,6 +187,7 @@ int mos_native_attention_parameters(const struct mos_native_attention *, u32 sta
 struct mos_native_metadata {
     u32 rows, max_sequences, device_cores, reserved;
     u64 splits, lengths, uneven;
+    u32 query_heads,kv_heads;
 };
 int mos_native_metadata_parameters(const struct mos_native_metadata *, u8 params[64]);
 /* Source-defined Torch helper specializations: BF16 embedding(V151936,D1024),
@@ -196,6 +199,7 @@ enum mos_native_tensor_kind { MOS_NATIVE_EMBEDDING=0, MOS_NATIVE_CAST=1, MOS_NAT
 struct mos_native_tensor {
     u32 kind, rows, device_cores, max_threads_per_sm;
     u64 input, output, weight, workspace, semaphores;
+    u32 hidden_size,vocab_size;
 };
 struct mos_native_tensor_launch {
     u8 data[1064];

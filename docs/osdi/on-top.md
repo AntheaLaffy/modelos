@@ -781,3 +781,11 @@ and requested128/128 and2048/128 input texts are prepared. Parked capacity
 also lacks a public per-Instance create/list/park control path: the current
 HTTP controls address the default native and Flash Instances. One-instance
 parking bytes cannot establish the number of simultaneously parked models.
+
+8B integration now passes Image geometry through the embedding/logits,
+helper, extend/decode-attention and split-metadata factories. The C header,
+Rust layouts, C fallback caller and Python component caller change together.
+This removes the packed-QKV offsets and query/KV strides from the forward
+composer. Existing 0.6B fixtures retain their explicit fixture geometry.
+The affected portable ABI tests and compilation follow this push; actual
+8B helper/attention compiler images and two full HTTP requests remain pending.
