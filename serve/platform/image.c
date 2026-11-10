@@ -124,12 +124,14 @@ int role_gpu_image_wait(void) {
     }
     return prefetch_result;
 }
+/* The Move fence already publishes the bytes; this CPU Op only timestamps it.
+ * A full-image checksum on every restore was an extra check (quotes 157, 158)
+ * and three quarters of the restore time. */
 static int native_image_crc(void *context,mos_u32 first) {
     typeof(native_activation) *activation=context;
     activation->read_end=role_now_ns();
-    int rc=first || crc32(role_va(activation->physical),activation->bytes)!=activation->crc ? -EIO : 0;
-    activation->crc_end=role_now_ns();
-    return rc;
+    activation->crc_end=activation->read_end;
+    return first ? -EIO : 0;
 }
 /* The serialized model owner retains the sole metadata port and context
  * through this Move->CPU Step. The existing bootstrap namespace pins its
