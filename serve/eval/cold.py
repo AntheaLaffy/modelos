@@ -115,6 +115,39 @@ def sample_files(config, payload, disk, job):
     return result
 
 
+BOOT_MARKERS = dict(firmware_boot_manager="BdsDxe: loading", role_entry="ROLE_BOOT",
+                    serve_ready="SERVE_READY")
+
+
+def watch_markers(log, markers=BOOT_MARKERS, limit_s=600):
+    """Host monotonic time at which each boot marker first reaches the serial
+    log, polled every 2 ms. Splits the guest part into firmware, kernel and
+    role time on the host clock; an observation only."""
+    import threading
+    import time
+
+    seen = {}
+    def run():
+        offset, tail, end = 0, "", time.monotonic() + limit_s
+        while len(seen) < len(markers) and time.monotonic() < end:
+            try:
+                with open(log, "rb") as stream:
+                    stream.seek(offset)
+                    chunk = stream.read()
+            except OSError:
+                chunk = b""
+            now = time.monotonic_ns()
+            if chunk:
+                offset += len(chunk)
+                tail = tail[-64:] + chunk.decode(errors="replace")
+                for name, marker in markers.items():
+                    if name not in seen and marker in tail:
+                        seen[name] = now
+            time.sleep(0.002)
+    threading.Thread(target=run, daemon=True).start()
+    return seen
+
+
 def phases(log):
     """Retain nested spans as observations; elapsed values must not be summed."""
     import re

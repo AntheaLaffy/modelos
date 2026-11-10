@@ -376,6 +376,10 @@ def guest(job):
                 data_disks=[disk["path"] for disk in cfg.get("data_disks",[])],
             ) as vm:
                 base = f"http://{vm.host}:{cfg.get("port",8000)}"
+                markers = None
+                if cfg.get("cold_sample"):
+                    from serve.eval.cold import watch_markers
+                    markers = watch_markers(vm.run_dir / "eval-boot.log")
                 deadline = time.monotonic() + 600
                 while True:
                     try:
@@ -397,6 +401,7 @@ def guest(job):
                                 "Perf HTTP readiness failed; see guest/eval-boot.log"
                             )
                         time.sleep(0.2)
+                ready_ns = time.monotonic_ns()
                 vm.verify()
                 save(
                     job / "client-start.json",
@@ -420,6 +425,10 @@ def guest(job):
                     from serve.eval.cold import phases
                     result["cold_start"]["cold_files"] = result["cold_files"]
                     result["cold_start"]["phases"] = phases((vm.run_dir / "eval-boot.log").read_text(errors="replace"))
+                    resumed = vm.record["guest_resume_monotonic_ns"]
+                    result["cold_start"]["host_markers_after_resume_ns"] = dict(
+                        {name: at - resumed for name, at in markers.items()},
+                        harness_ready=ready_ns - resumed)
     except BaseException as error:
         result["error"] = repr(error)
     finally:
