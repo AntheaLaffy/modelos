@@ -19008,6 +19008,374 @@
         "/workspaces/modelos/jobs/core-wake-pte-batches-r1/done.json",
         "/workspaces/modelos/jobs/core-wake-pte-batches-r1/guest/eval-boot.log"
       ]
+    },
+    {
+      "id": "core-wake-fine-observation-r1",
+      "system": "ModelOS",
+      "model": "Qwen3-0.6B",
+      "metric": "park_wake",
+      "mode": "persistent-weights-batched-pd0-fine-control-observation",
+      "status": "diagnostic",
+      "producer_commit": "52237dfed388dca20c6a8438cdf243a33fcc3d92",
+      "guest_build_commit": "44ed654a",
+      "samples": 5,
+      "measurements": [
+        {
+          "sample": 0,
+          "park_to_retained_ns": 65390913,
+          "wake_to_ready_ns": 36737633,
+          "park_profile": {
+            "parks": 1,
+            "park_ns": 64551462,
+            "park_bytes": 1214251008,
+            "park_submit_ns": 1062928,
+            "park_copy_ns": 56605235,
+            "park_map_ns": 6128528,
+            "park_fence_ns": 754472,
+            "park_ready_ns": 299
+          },
+          "wake_profile": {
+            "wakes": 1,
+            "wake_ns": 35887656,
+            "wake_bytes": 1214251008,
+            "wake_submit_ns": 1072401,
+            "wake_copy_ns": 24030796,
+            "wake_map_ns": 10040092,
+            "wake_fence_ns": 744253,
+            "wake_ready_ns": 114
+          },
+          "park_completion_observation": {
+            "last_incomplete_query_start_ns": 481872492403975,
+            "complete_response_ns": 481872499224781,
+            "interval_ns": 6820806
+          },
+          "wake_completion_observation": {
+            "last_incomplete_query_start_ns": 481872530219488,
+            "complete_response_ns": 481872536884042,
+            "interval_ns": 6664554
+          },
+          "parked_delta_bytes": {
+            "ram": [
+              1224736768,
+              0,
+              0,
+              0,
+              2881721352
+            ],
+            "vram": [
+              0,
+              0,
+              0,
+              0,
+              120545280
+            ],
+            "disk": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "traffic": {
+            "requests": 1,
+            "complete": 1,
+            "complete_output_tokens": 1,
+            "mismatch_rate_complete": 0.0,
+            "ttft_p50_ms": 3.269975
+          }
+        },
+        {
+          "sample": 1,
+          "park_to_retained_ns": 63403911,
+          "wake_to_ready_ns": 36430243,
+          "park_profile": {
+            "parks": 1,
+            "park_ns": 62628298,
+            "park_bytes": 1214251008,
+            "park_submit_ns": 1063563,
+            "park_copy_ns": 53795529,
+            "park_map_ns": 7019249,
+            "park_fence_ns": 749641,
+            "park_ready_ns": 316
+          },
+          "wake_profile": {
+            "wakes": 1,
+            "wake_ns": 35641787,
+            "wake_bytes": 1214251008,
+            "wake_submit_ns": 1038721,
+            "wake_copy_ns": 23917316,
+            "wake_map_ns": 9942430,
+            "wake_fence_ns": 743140,
+            "wake_ready_ns": 180
+          },
+          "park_completion_observation": {
+            "last_incomplete_query_start_ns": 481872808070515,
+            "complete_response_ns": 481872814282455,
+            "interval_ns": 6211940
+          },
+          "wake_completion_observation": {
+            "last_incomplete_query_start_ns": 481872844848576,
+            "complete_response_ns": 481872851362237,
+            "interval_ns": 6513661
+          },
+          "parked_delta_bytes": {
+            "ram": [
+              1224736768,
+              0,
+              0,
+              0,
+              2881721352
+            ],
+            "vram": [
+              0,
+              0,
+              0,
+              0,
+              120545280
+            ],
+            "disk": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "traffic": {
+            "requests": 1,
+            "complete": 1,
+            "complete_output_tokens": 1,
+            "mismatch_rate_complete": 0.0,
+            "ttft_p50_ms": 3.011586
+          }
+        },
+        {
+          "sample": 2,
+          "park_to_retained_ns": 60637044,
+          "wake_to_ready_ns": 36758669,
+          "park_profile": {
+            "parks": 1,
+            "park_ns": 59869143,
+            "park_bytes": 1214251008,
+            "park_submit_ns": 1067508,
+            "park_copy_ns": 51031258,
+            "park_map_ns": 7024077,
+            "park_fence_ns": 746102,
+            "park_ready_ns": 198
+          },
+          "wake_profile": {
+            "wakes": 1,
+            "wake_ns": 35783956,
+            "wake_bytes": 1214251008,
+            "wake_submit_ns": 1075553,
+            "wake_copy_ns": 24013513,
+            "wake_map_ns": 9951383,
+            "wake_fence_ns": 743406,
+            "wake_ready_ns": 101
+          },
+          "park_completion_observation": {
+            "last_incomplete_query_start_ns": 481873118979047,
+            "complete_response_ns": 481873125309007,
+            "interval_ns": 6329960
+          },
+          "wake_completion_observation": {
+            "last_incomplete_query_start_ns": 481873156140812,
+            "complete_response_ns": 481873162860423,
+            "interval_ns": 6719611
+          },
+          "parked_delta_bytes": {
+            "ram": [
+              1224736768,
+              0,
+              0,
+              0,
+              2881721352
+            ],
+            "vram": [
+              0,
+              0,
+              0,
+              0,
+              120545280
+            ],
+            "disk": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "traffic": {
+            "requests": 1,
+            "complete": 1,
+            "complete_output_tokens": 1,
+            "mismatch_rate_complete": 0.0,
+            "ttft_p50_ms": 3.514729
+          }
+        },
+        {
+          "sample": 3,
+          "park_to_retained_ns": 61914854,
+          "wake_to_ready_ns": 36902217,
+          "park_profile": {
+            "parks": 1,
+            "park_ns": 61042409,
+            "park_bytes": 1214251008,
+            "park_submit_ns": 1073320,
+            "park_copy_ns": 52189147,
+            "park_map_ns": 7020331,
+            "park_fence_ns": 759309,
+            "park_ready_ns": 302
+          },
+          "wake_profile": {
+            "wakes": 1,
+            "wake_ns": 35784368,
+            "wake_bytes": 1214251008,
+            "wake_submit_ns": 1074619,
+            "wake_copy_ns": 24004425,
+            "wake_map_ns": 9956494,
+            "wake_fence_ns": 748730,
+            "wake_ready_ns": 100
+          },
+          "park_completion_observation": {
+            "last_incomplete_query_start_ns": 481873431592548,
+            "complete_response_ns": 481873438286407,
+            "interval_ns": 6693859
+          },
+          "wake_completion_observation": {
+            "last_incomplete_query_start_ns": 481873470243926,
+            "complete_response_ns": 481873476848391,
+            "interval_ns": 6604465
+          },
+          "parked_delta_bytes": {
+            "ram": [
+              1224736768,
+              0,
+              0,
+              0,
+              2881721352
+            ],
+            "vram": [
+              0,
+              0,
+              0,
+              0,
+              120545280
+            ],
+            "disk": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "traffic": {
+            "requests": 1,
+            "complete": 1,
+            "complete_output_tokens": 1,
+            "mismatch_rate_complete": 0.0,
+            "ttft_p50_ms": 3.322254
+          }
+        },
+        {
+          "sample": 4,
+          "park_to_retained_ns": 62131975,
+          "wake_to_ready_ns": 36809591,
+          "park_profile": {
+            "parks": 1,
+            "park_ns": 61345972,
+            "park_bytes": 1214251008,
+            "park_submit_ns": 1068035,
+            "park_copy_ns": 52490944,
+            "park_map_ns": 7019200,
+            "park_fence_ns": 767497,
+            "park_ready_ns": 296
+          },
+          "wake_profile": {
+            "wakes": 1,
+            "wake_ns": 35643494,
+            "wake_bytes": 1214251008,
+            "wake_submit_ns": 1068813,
+            "wake_copy_ns": 23879015,
+            "wake_map_ns": 9953343,
+            "wake_fence_ns": 742189,
+            "wake_ready_ns": 134
+          },
+          "park_completion_observation": {
+            "last_incomplete_query_start_ns": 481873745422072,
+            "complete_response_ns": 481873751339691,
+            "interval_ns": 5917619
+          },
+          "wake_completion_observation": {
+            "last_incomplete_query_start_ns": 481873782876450,
+            "complete_response_ns": 481873789530943,
+            "interval_ns": 6654493
+          },
+          "parked_delta_bytes": {
+            "ram": [
+              1224736768,
+              0,
+              0,
+              0,
+              2881721352
+            ],
+            "vram": [
+              0,
+              0,
+              0,
+              0,
+              120545280
+            ],
+            "disk": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "traffic": {
+            "requests": 1,
+            "complete": 1,
+            "complete_output_tokens": 1,
+            "mismatch_rate_complete": 0.0,
+            "ttft_p50_ms": 3.244809
+          }
+        }
+      ],
+      "guest_medians_ns": {
+        "park_profile": {
+          "parks": 1,
+          "park_ns": 61345972,
+          "park_bytes": 1214251008,
+          "park_submit_ns": 1067508,
+          "park_copy_ns": 52490944,
+          "park_map_ns": 7019249,
+          "park_fence_ns": 754472,
+          "park_ready_ns": 299
+        },
+        "wake_profile": {
+          "wakes": 1,
+          "wake_ns": 35783956,
+          "wake_bytes": 1214251008,
+          "wake_submit_ns": 1072401,
+          "wake_copy_ns": 24004425,
+          "wake_map_ns": 9953343,
+          "wake_fence_ns": 743406,
+          "wake_ready_ns": 114
+        }
+      },
+      "host_park_median_ns": 62131975,
+      "host_wake_median_ns": 36758669,
+      "boundary": "Same kernel/Image and five128/1requests as core-wake-pte-batches-r1; host observer sleeps1ms instead of50ms. Actual completion-observation brackets include HTTP RTT and scheduling, approximately6.5-6.7ms for wake, not1ms precision. Host control POST to observed ready median36.759ms, guest lifecycle35.784ms, below supplied vLLM44.5ms reference but not a same-session paired ratio. Default two-path build and shared captured reservations retained; completed HTTP requests do not establish native-only fresh-workspace GPU arithmetic. Not activation alongside another serving model or a parked-capacity maximum.",
+      "raw_data": [
+        "/workspaces/modelos/jobs/core-wake-fine-observation-r1/parking.json",
+        "/workspaces/modelos/jobs/core-wake-fine-observation-r1/done.json",
+        "/workspaces/modelos/jobs/core-wake-fine-observation-r1/guest/eval-boot.log"
+      ]
     }
   ],
   "plan_complete": false,

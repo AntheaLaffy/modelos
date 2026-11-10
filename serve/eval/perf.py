@@ -98,6 +98,25 @@ def execute(job, inputs):
 
 
 
+def model_state(control,target,state,timeout,poll_seconds=.001):
+    """Return the owner snapshot and the final host completion bracket."""
+    deadline=time.monotonic()+timeout
+    previous_incomplete=None
+    while True:
+        query_begin=time.monotonic_ns()
+        stats=control('GET','/modelos/control/stats')
+        row=next(row for row in stats['models'] if row['id']==target)
+        if row['state']==state:
+            seen=time.monotonic_ns()
+            return stats,dict(last_incomplete_query_start_ns=previous_incomplete,
+                complete_response_ns=seen,
+                interval_ns=seen-previous_incomplete if previous_incomplete is not None else None)
+        if row['state']=='failed' or time.monotonic()>=deadline:
+            raise RuntimeError('Model transition did not complete: '+target+' '+row['state'])
+        previous_incomplete=query_begin
+        time.sleep(poll_seconds)
+
+
 def parked_cost(control, requests, target, samples, job, timeout):
     """Observe real parked object tiers and verify wake by completed Requests."""
     from urllib.parse import quote
@@ -111,23 +130,9 @@ def parked_cost(control, requests, target, samples, job, timeout):
     result=dict(diagnostic=True,samples=[],control_poll_interval_ns=int(poll_seconds*1e9),
         boundary='One target Instance across park/wake cycles. Object-tier deltas use the final unloaded state; global shared reservations are retained. This does not establish a many-instance capacity maximum.')
     def wait(state):
-        deadline=time.monotonic()+timeout
-        previous_incomplete=None
-        while True:
-            query_begin=time.monotonic_ns()
-            stats=control('GET','/modelos/control/stats')
-            row=next(row for row in stats['models'] if row['id']==target)
-            if row['state']==state:
-                seen=time.monotonic_ns()
-                observation.clear()
-                observation.update(last_incomplete_query_start_ns=previous_incomplete,
-                    complete_response_ns=seen,
-                    interval_ns=seen-previous_incomplete if previous_incomplete is not None else None)
-                return stats
-            if row['state']=='failed' or time.monotonic()>=deadline:
-                raise RuntimeError('Model transition did not complete: '+target+' '+row['state'])
-            previous_incomplete=query_begin
-            time.sleep(poll_seconds)
+        stats,event=model_state(control,target,state,timeout,poll_seconds)
+        observation.clear();observation.update(event)
+        return stats
     try:
         for index in range(samples):
             active=wait('ready');model=next(row for row in active['models'] if row['id']==target)
@@ -156,6 +161,40 @@ def parked_cost(control, requests, target, samples, job, timeout):
         return result
     finally:
         save(job/'parking.json',result)
+
+
+def activation_cost(control,requests,target,resident_corpus,samples,storage,job,timeout):
+    """Activate one Instance after another Model has served over HTTP."""
+    from urllib.parse import quote
+    verb,state={'ram':('park','retained'),'disk':('unload','unloaded')}[storage]
+    result=dict(diagnostic=True,storage=storage,samples=[],
+        boundary='Control POST to ready and to first observed HTTP token; includes client launch and fresh prefill. Another configured Model serves after deactivation and before each activation. Object bytes are global owner snapshots, not a capacity maximum.')
+    try:
+        for index in range(samples):
+            active,_=model_state(control,target,'ready',timeout)
+            model=next(row for row in active['models'] if row['id']==target)
+            suffix='/'+quote(target) if model.get('instance') else ''
+            row=dict(sample=index,before=active);result['samples'].append(row)
+            begin=time.monotonic_ns();control('POST','/modelos/control/'+verb+suffix)
+            row['inactive'],row['deactivation_completion_observation']=model_state(control,target,state,timeout)
+            row['deactivate_to_inactive_ns']=time.monotonic_ns()-begin
+            save(job/'activation-cost.json',result)
+            row['resident_traffic']=requests('activation-'+str(index)+'-resident',resident_corpus)
+            begin=time.monotonic_ns();row['activation_begin_ns']=begin
+            save(job/'activation-cost.json',result)
+            control('POST','/modelos/control/load'+suffix)
+            row['ready'],row['activation_completion_observation']=model_state(control,target,'ready',timeout)
+            row['activate_to_ready_ns']=time.monotonic_ns()-begin
+            name='activation-'+str(index)+'-loaded'
+            row['traffic']=requests(name)
+            observed=[json.loads(line) for line in (job/(name+'-observed.jsonl')).read_text().splitlines() if line.strip()]
+            tokens=[item['first_token_monotonic_ns'] for item in observed if item.get('first_token_monotonic_ns')]
+            row['activate_to_first_token_ns']=min(tokens)-begin if tokens else None
+            row['observed']=observed
+            save(job/'activation-cost.json',result)
+        return result
+    finally:
+        save(job/'activation-cost.json',result)
 
 
 def scene(job, inputs, cfg):
@@ -203,18 +242,14 @@ def scene(job, inputs, cfg):
                 if state=='failed' or vm.poll() is not None or time.monotonic()>=deadline:
                     raise RuntimeError('Scene model unload failed: '+identity+' '+state)
                 time.sleep(.1)
-        model = next(row for row in before['models'] if row['id'] == target)
-        if model['state'] != 'ready':
-            from urllib.parse import quote
-            control('POST', '/modelos/control/load/' + quote(target))
-        while True:
-            active = control('GET', '/modelos/control/stats')
-            state = next(row['state'] for row in active['models'] if row['id'] == target)
-            save(job/'activation.json', dict(before=before, after=active, target=target))
-            if state == 'ready':break
-            if state == 'failed' or vm.poll() is not None or time.monotonic() >= deadline:
-                raise RuntimeError('Scene model activation failed: ' + state)
-            time.sleep(.1)
+        active=before
+        for identity in [*cfg['scene'].get('load_models',[]),target]:
+            model=next(row for row in active['models'] if row['id']==identity)
+            if model['state']!='ready':
+                suffix='' if model is active['models'][0] else '/'+quote(identity)
+                control('POST','/modelos/control/load'+suffix)
+            active,_=model_state(control,identity,'ready',cfg.get('ready_timeout_s',600))
+            save(job/'activation.json',dict(before=before,after=active,target=target))
         if cfg['scene'].get('policy'):
             instance = next(row['instance'] for row in active['models'] if row['id'] == target)
             selection = control('POST', '/modelos/control/policy/%d/%s' % (instance, cfg['scene']['policy']))
@@ -232,8 +267,12 @@ def scene(job, inputs, cfg):
             launcher_manifest=str(vm.run_dir/'launcher.json'),
             qemu_pids=[vm.pid, *map(int, vm.record['vhost_threads'])],
             output=str(job/'requests.json'), raw_output=str(job/'observed.jsonl'))
-        def requests(name):
+        def requests(name,corpus=None):
             current=dict(config,output=str(job/(name+'.json')),raw_output=str(job/(name+'-observed.jsonl')))
+            if corpus is not None:
+                current['replay']=corpus
+                rows=[json.loads(line) for line in Path(corpus).read_text().splitlines() if line.strip()]
+                current['model_map']={row['model_id']:dict(url=base+'/generate',model=row['model_id']) for row in rows}
             path=job/(name+'-config.json');save(path,current)
             log_path=job/(name+'.log')
             with log_path.open('w') as log, client_affinity():
@@ -246,14 +285,18 @@ def scene(job, inputs, cfg):
         parking=None
         if cfg['scene'].get('park_samples'):
             parking=parked_cost(control,requests,target,cfg['scene']['park_samples'],job,cfg.get('ready_timeout_s',600))
+        activation=None
+        if cfg['scene'].get('activation_samples'):
+            activation=activation_cost(control,requests,target,cfg['scene']['resident_corpus'],
+                cfg['scene']['activation_samples'],cfg['scene']['activation_storage'],job,cfg.get('ready_timeout_s',600))
         stats = control('GET', '/modelos_stats')
         management = control('GET', '/modelos/control/stats')
         scoped = decode_instances(profile_start.get('instance_profiles', []),
                                   management.get('instance_profiles', []))
         save(job/'profile.json', dict(stats=stats, counters=decode(stats),
                                     instance_profiles=scoped, management=management))
-        return dict(pass_=measured['complete']==len(cases) and (parking is None or all(row['traffic']['complete']==len(cases) for row in parking['samples'])), diagnostic=True,
-            measurements=measured, counters=decode(stats),instance_profiles=scoped,parking=parking,
+        return dict(pass_=measured['complete']==len(cases) and (parking is None or all(row['traffic']['complete']==len(cases) for row in parking['samples'])) and (activation is None or all(row['traffic']['complete']==len(cases) and row['resident_traffic']['complete']==row['resident_traffic']['requests'] for row in activation['samples'])), diagnostic=True,
+            measurements=measured, counters=decode(stats),instance_profiles=scoped,parking=parking,activation=activation,
             boundary='Configured model traffic only, shared canonical owner and compiled HTTP client; activation excluded, other resident models listed in activation.json; request counts accepted and mismatches observed')
 
 
