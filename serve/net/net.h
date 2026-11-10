@@ -15,20 +15,24 @@ typedef uint32_t mos_net_u32;
 typedef uint16_t mos_net_u16;
 typedef uint8_t mos_net_u8;
 #endif
-#define MOS_NET_SLOTS 128
 #define MOS_NET_RX_BYTES 16384
 #define MOS_NET_TX_BYTES 32768
 #define MOS_NET_FRAME_BYTES 1536
 struct mos_net_config {
  mos_net_u8 mac[6], ipv4[4], gateway[4], prefix_len, reserved;
  mos_net_u16 port; /* host byte order */
+ mos_net_u32 slots; /* connections, chosen by the owner */
  mos_net_u64 random_seed;
 };
+/* Bytes of storage init needs for `slots` connections; 0 on overflow. */
+mos_net_u64 mos_net_storage_bytes(mos_net_u32 slots);
 /* One owner, no locks, callbacks, IRQs, tasks or request-time allocation.
  * Initialize once after mos_nic_init. All times are monotonic nanoseconds.
  * poll services bounded NIC/TCP work, retransmits and close timers. Call on
  * every owner iteration, including while output is backpressured/idle.
- * accept returns a slot [0, MOS_NET_SLOTS), or -EAGAIN. A slot is owned until
+ * init takes 64-byte-aligned owner storage of mos_net_storage_bytes(slots),
+ * kept for the owner's lifetime; nothing is sized at compile time.
+ * accept returns a slot [0, slots), or -EAGAIN. A slot is owned until
  * close/abort; do not retain its index across release or share it with workers.
  * read/write return byte counts (partial progress is normal), -EAGAIN when
  * blocked, or another negative Linux errno. read==0 is orderly peer EOF;
@@ -41,7 +45,8 @@ struct mos_net_config {
  * TCP retransmission instead of rejecting them as a closed port; established
  * traffic and teardown continue. The owner must cancel its Request on peer loss.
  */
-int mos_net_init(const struct mos_net_config *, mos_net_u64 now_ns);
+int mos_net_init(const struct mos_net_config *, void *storage, mos_net_u64 bytes,
+                 mos_net_u64 now_ns);
 int mos_net_poll(mos_net_u64 now_ns);
 /* Absolute TCP/ARP deadline, UINT64_MAX if only ingress can make progress. */
 mos_net_u64 mos_net_next_poll_ns(mos_net_u64 now_ns);

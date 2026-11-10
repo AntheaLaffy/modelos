@@ -2,7 +2,7 @@
 //! Allocation-free, single-owner adapter over upstream smoltcp 0.12.
 #![cfg_attr(not(test), no_std)]
 use core::{
-    mem::MaybeUninit,
+    mem::{align_of, size_of, MaybeUninit},
     ptr::{addr_of, addr_of_mut},
 };
 use smoltcp::{
@@ -12,7 +12,6 @@ use smoltcp::{
     time::{Duration, Instant},
     wire::{EthernetAddress, EthernetFrame, EthernetProtocol, HardwareAddress, IpCidr, IpProtocol, Ipv4Address, Ipv4Packet, TcpPacket},
 };
-const SLOTS: usize = 128;
 const RX: usize = 16384;
 const TX: usize = 32768;
 const FRAME: usize = 1536;
@@ -112,20 +111,42 @@ pub struct NetConfig {
     prefix_len: u8,
     reserved: u8,
     port: u16,
+    // Connection count chosen by the owner; storage comes from the owner too.
+    slots: u32,
     random_seed: u64,
 }
-// All large buffers reside in BSS. No init-time temporary on the kernel stack.
-static mut RX_BUFS: [[u8; RX]; SLOTS] = [[0; RX]; SLOTS];
-static mut TX_BUFS: [[u8; TX]; SLOTS] = [[0; TX]; SLOTS];
-static mut STORAGE: [SocketStorage<'static>; SLOTS] = [SocketStorage::EMPTY; SLOTS];
+// Owner-provided storage, in this order: socket entries, handles, phases,
+// receive buffers, transmit buffers. Nothing is sized at compile time.
+const ALIGN: usize = 64;
+fn align(at: usize, to: usize) -> usize {
+    (at + to - 1) & !(to - 1)
+}
+struct Layout {
+    handles: usize,
+    phase: usize,
+    rx: usize,
+    tx: usize,
+    bytes: usize,
+}
+fn layout(slots: usize) -> Option<Layout> {
+    let sockets = slots.checked_mul(size_of::<SocketStorage<'static>>())?;
+    let handles = align(sockets, align_of::<Option<SocketHandle>>());
+    let phase = handles.checked_add(slots.checked_mul(size_of::<Option<SocketHandle>>())?)?;
+    let rx = align(phase.checked_add(slots)?, ALIGN);
+    let tx = rx.checked_add(slots.checked_mul(RX)?)?;
+    let bytes = tx.checked_add(slots.checked_mul(TX)?)?;
+    Some(Layout { handles, phase, rx, tx, bytes })
+}
 struct Stack {
     nic: Nic,
     iface: Interface,
     sockets: SocketSet<'static>,
-    handles: [Option<SocketHandle>; SLOTS],
+    handles: &'static mut [Option<SocketHandle>],
     listener: Option<usize>,
     // 0=listening, 1=owned, 2=closing. Only closed, released slots are rearmed.
-    phase: [u8; SLOTS],
+    phase: &'static mut [u8],
+    rx: *mut u8,
+    tx: *mut u8,
     port: u16,
     now: u64,
 }
@@ -137,8 +158,13 @@ unsafe fn stack() -> &'static mut Stack {
 fn instant(ns: u64) -> Instant {
     Instant::from_micros((ns / 1000).min(i64::MAX as u64) as i64)
 }
+/// Storage bytes for `slots` connections; 0 if the count overflows.
 #[no_mangle]
-pub unsafe extern "C" fn mos_net_init(c: *const NetConfig, now: u64) -> i32 {
+pub extern "C" fn mos_net_storage_bytes(slots: u32) -> u64 {
+    layout(slots as usize).map_or(0, |l| l.bytes as u64)
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_net_init(c: *const NetConfig, storage: *mut u8, bytes: u64, now: u64) -> i32 {
     if *addr_of!(READY) {
         return -16;
     }
@@ -149,6 +175,22 @@ pub unsafe extern "C" fn mos_net_init(c: *const NetConfig, now: u64) -> i32 {
     if c.prefix_len > 32 || c.port == 0 || c.mac[0] & 1 != 0 {
         return INVALID;
     }
+    // One slot at least, for the listener; storage must hold the whole layout.
+    let slots = c.slots as usize;
+    let Some(l) = layout(slots) else { return INVALID; };
+    if slots == 0 || storage.is_null() || storage as usize % ALIGN != 0 || (bytes as usize) < l.bytes {
+        return INVALID;
+    }
+    let entries = storage.cast::<SocketStorage<'static>>();
+    for i in 0..slots {
+        entries.add(i).write(SocketStorage::EMPTY);
+    }
+    let handles = storage.add(l.handles).cast::<Option<SocketHandle>>();
+    for i in 0..slots {
+        handles.add(i).write(None);
+    }
+    let phase = storage.add(l.phase);
+    phase.write_bytes(0, slots);
     let mut nic = Nic { frame: [0; FRAME], blocked_port: None };
     let mut config = Config::new(HardwareAddress::Ethernet(EthernetAddress(c.mac)));
     config.random_seed = c.random_seed;
@@ -166,16 +208,16 @@ pub unsafe extern "C" fn mos_net_init(c: *const NetConfig, now: u64) -> i32 {
             return INVALID;
         }
     }
-    let storage = &mut *addr_of_mut!(STORAGE);
-    let sockets = SocketSet::new(&mut storage[..]);
-    let handles = [None; SLOTS];
+    let sockets = SocketSet::new(core::slice::from_raw_parts_mut(entries, slots));
     addr_of_mut!(STACK).write(MaybeUninit::new(Stack {
         nic,
         iface,
         sockets,
-        handles,
+        handles: core::slice::from_raw_parts_mut(handles, slots),
         listener: None,
-        phase: [0; SLOTS],
+        phase: core::slice::from_raw_parts_mut(phase, slots),
+        rx: storage.add(l.rx),
+        tx: storage.add(l.tx),
         port: c.port,
         now,
     }));
@@ -202,8 +244,8 @@ unsafe fn ensure_listener(s: &mut Stack) {
     };
     s.nic.blocked_port = None;
     // Unique fixed buffers: a previous socket is removed before reusing i.
-    let rx = core::slice::from_raw_parts_mut(addr_of_mut!(RX_BUFS).cast::<u8>().add(i * RX), RX);
-    let tx = core::slice::from_raw_parts_mut(addr_of_mut!(TX_BUFS).cast::<u8>().add(i * TX), TX);
+    let rx = core::slice::from_raw_parts_mut(s.rx.add(i * RX), RX);
+    let tx = core::slice::from_raw_parts_mut(s.tx.add(i * TX), TX);
     let mut socket = tcp::Socket::new(tcp::SocketBuffer::new(rx), tcp::SocketBuffer::new(tx));
     socket.set_congestion_control(tcp::CongestionControl::Reno);
     socket.set_nagle_enabled(false);
@@ -249,7 +291,7 @@ pub unsafe extern "C" fn mos_net_poll(now: u64) -> i32 {
         }
     }
     mos_nic_flush();
-    for i in 0..SLOTS {
+    for i in 0..s.handles.len() {
         let Some(h) = s.handles[i] else {
             continue;
         };
@@ -281,7 +323,7 @@ pub unsafe extern "C" fn mos_net_accept() -> i32 {
         return -19;
     }
     let s = stack();
-    for i in 0..SLOTS {
+    for i in 0..s.handles.len() {
         let Some(h) = s.handles[i] else {
             continue;
         };
@@ -299,11 +341,14 @@ pub unsafe extern "C" fn mos_net_accept() -> i32 {
     AGAIN
 }
 unsafe fn owned(index: u32) -> Option<&'static mut tcp::Socket<'static>> {
-    if !*addr_of!(READY) || index as usize >= SLOTS {
+    if !*addr_of!(READY) {
         return None;
     }
     let s = stack();
     let i = index as usize;
+    if i >= s.handles.len() {
+        return None;
+    }
     if s.phase[i] != 1 {
         return None;
     }

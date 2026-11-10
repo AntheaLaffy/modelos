@@ -9,7 +9,6 @@ void get_random_bytes(void *, size_t);
 #include "../platform/objects.h"
 #include "../platform/profile.h"
 #include "../memory/policy.h"
-#define OWNER_CONNECTIONS MOS_NET_SLOTS
 #define OWNER_REQUESTS 128
 #define OWNER_BATCH MOS_REQUEST_CAPACITY
 #define HEAD_BYTES (16U << 10)
@@ -38,7 +37,8 @@ struct owner_connection {
     bool used, admitted;
     enum connection_phase phase;
     int wire_bytes;
-    u64 session, deadline, instance;
+    /* arrival orders admission; held marks an Instance without room this pass */
+    u64 session, deadline, instance, arrival, held;
     struct mos_text_model *text;
     unsigned have, length, body_have, count, live, ended, tx_have, tx_sent, tx_terminal,
         pipeline_have;
@@ -52,11 +52,13 @@ struct owner_connection {
 static void clear_client(struct owner_connection *c) {
     memset(c, 0, offsetof(struct owner_connection, header));
 }
-static struct owner_connection clients[OWNER_CONNECTIONS];
+/* Sized at serve start from the default Image's batch; see modelos_serve_worker. */
+static struct owner_connection *clients;
+static unsigned connections;
+static u64 arrivals, admission_passes;
 static struct mos_event completed[OWNER_BATCH];
 static struct mos_submission submissions[OWNER_BATCH];
 static unsigned receive_cursor, event_cursor, write_cursor;
-static unsigned admission_cursor;
 static u64 step_cursor;
 static u64 flash_instance;
 static struct engine_instance *flash_loading;
@@ -78,7 +80,7 @@ static u64 max_completion_to_post_bound_ns, last_pending_ns;
 static int text_connection = -1;
 static u64 text_started;
 static bool text_started_busy;
-static u64 encode_overlap_events, encode_overlap_releases;
+static u64 encode_overlap_events, encode_overlap_releases, idle_released;
 extern int mos_engine_profile(u32, u64 *);
 enum profile_stage {
     CORE_POLL,
@@ -580,6 +582,7 @@ static int parse_header(unsigned index) {
                 "u,\"profile_output_batches\":%llu,\"profile_events\":%llu,"
                 "\"profile_flushes\":%llu,"
                 "\"encode_overlap_events\":%llu,\"encode_overlap_releases\":%llu,"
+                "\"connections\":%u,\"idle_released\":%llu,"
                 "\"owner_ns\":[",
                 a.live, a.admitted, a.released, a.steps, p.hits, p.publishes,
                 p.skipped_tokens, cancellations, max_poll_gap_ns, max_finish_to_post_ns,
@@ -587,7 +590,7 @@ static int parse_header(unsigned index) {
                 max_busy_encode_ns, max_busy_encode_bytes, max_event_ns, max_busy_event_ns,
                 max_net_poll_ns, max_post_ns, profile_loops, profile_tokens, text_available,
                 profile_output_batches, profile_events, profile_flushes,
-                encode_overlap_events, encode_overlap_releases);
+                encode_overlap_events, encode_overlap_releases, connections, idle_released);
             for (unsigned i = 0; i < PROFILE_STAGES; i++)
                 length += scnprintf(json + length, sizeof(json) - length, "%s%llu",
                                     i ? "," : "", profile_ns[i]);
@@ -654,6 +657,7 @@ static int parse_header(unsigned index) {
     c->pipeline_have = c->have - header - c->body_have;
     if (c->pipeline_have)
         memmove(c->header, head + header + c->body_have, c->pipeline_have);
+    c->arrival = ++arrivals;
     c->phase = c->body_have == c->length ? PARSE : BODY;
     return 1;
 }
@@ -729,7 +733,7 @@ static void poll_text(void) {
     /* A full Model decoder table is backpressure. Keep its encoded wire on
      * this connection, leaving the encoder port free for every other Model.
      * Retirement controls run after this poll and may not invalidate a waiter. */
-    for(unsigned index=0;index<OWNER_CONNECTIONS;index++) {
+    for(unsigned index=0;index<connections;index++) {
         struct owner_connection *c=&clients[index];
         if(!c->used || c->phase!=ADOPT)continue;
         if((c->instance==mos_instance_default()&&drain_requested)||
@@ -969,8 +973,8 @@ static void restart_client(unsigned index) {
     }
 }
 static int send_one(void) {
-    for (unsigned k = 0; k < OWNER_CONNECTIONS; k++) {
-        unsigned index = write_cursor++ % OWNER_CONNECTIONS;
+    for (unsigned k = 0; k < connections; k++) {
+        unsigned index = write_cursor++ % connections;
         struct owner_connection *c = &clients[index];
         if (!c->used || c->phase == LOST || c->tx_sent == c->tx_have)
             continue;
@@ -1056,8 +1060,8 @@ static bool drain_output(void) {
 }
 static int receive_one(void) {
     int progress = 0;
-    for (unsigned k = 0; k < OWNER_CONNECTIONS; k++) {
-        unsigned index = receive_cursor++ % OWNER_CONNECTIONS;
+    for (unsigned k = 0; k < connections; k++) {
+        unsigned index = receive_cursor++ % connections;
         struct owner_connection *c = &clients[index];
         if (!c->used || c->phase == LOST)
             continue;
@@ -1104,19 +1108,16 @@ static int receive_one(void) {
                 return 1;
             continue;
         }
-        if (c->phase == ADMIT) {
-            if (admit(index) < 0)
-                lose_connection(index);
-            if (c->phase != ADMIT)
-                return 1;
+        /* admit_boundary admits waiting Requests in arrival order. */
+        if (c->phase == ADMIT)
             continue;
-        }
         void *target = c->phase == HEAD ? (void *)(c->header + c->have)
                                         : (void *)(c->body + c->body_have);
         unsigned bytes = c->phase == HEAD ? HEAD_BYTES - c->have : c->length - c->body_have;
         int got = mos_net_read(index, target, min(bytes, 4096U));
         if (got == -EAGAIN) {
             if(c->phase==HEAD&&!c->have&&mos_net_reclaim_idle(index)>0) {
+                idle_released++;
                 clear_client(c);
                 return 1;
             }
@@ -1145,15 +1146,32 @@ static int receive_one(void) {
     }
     return progress;
 }
+/* Requests beyond a full batch wait here. Each Instance admits its oldest
+ * waiting Request first; when that one has no room, the Instance's later
+ * Requests keep their place behind it, and other Instances still admit. */
 static void admit_boundary(void) {
-    unsigned budget = 4;
-    for (unsigned k = 0; k < OWNER_CONNECTIONS && budget; k++) {
-        unsigned index = admission_cursor++ % OWNER_CONNECTIONS;
-        if (clients[index].used && clients[index].phase == ADMIT) {
-            budget--;
-            if (admit(index) < 0)
-                lose_connection(index);
+    u64 pass = ++admission_passes;
+    for (unsigned budget = 4; budget;) {
+        int oldest = -1;
+        for (unsigned i = 0; i < connections; i++) {
+            struct owner_connection *c = &clients[i];
+            if (c->used && c->phase == ADMIT && c->held != pass &&
+                (oldest < 0 || c->arrival < clients[oldest].arrival))
+                oldest = i;
         }
+        if (oldest < 0)
+            return;
+        int status = admit(oldest);
+        if (status) {
+            if (status < 0)
+                lose_connection(oldest);
+            budget--;
+            continue;
+        }
+        for (unsigned i = 0; i < connections; i++)
+            if (clients[i].used && clients[i].phase == ADMIT &&
+                clients[i].instance == clients[oldest].instance)
+                clients[i].held = pass;
     }
 }
 int modelos_serve_prepare(void) {
@@ -1169,6 +1187,15 @@ int modelos_serve_prepare(void) {
     }
     return status;
 }
+static void *owner_storage(const char *what, u64 bytes) {
+    struct mos_object_id id;
+    int status = mos_role_ram_alloc(4, bytes, 4096, &id);
+    void *cpu = status ? NULL : mos_owner_ram_address(id, bytes);
+    if (!cpu)
+        panic("owner %s storage connections=%u bytes=%llu status=%d", what, connections,
+              bytes, status);
+    return cpu;
+}
 int modelos_serve_worker(unsigned int cpu) {
 
     if (cpu)
@@ -1179,9 +1206,22 @@ int modelos_serve_worker(unsigned int cpu) {
     if (status)
         panic("owner NIC init %d", status);
     get_random_bytes(&cfg.random_seed, sizeof(cfg.random_seed));
-    status = mos_net_init(&cfg, ktime_get_ns());
+    /* Connections follow the default Image's batch capacity: one batch of
+     * Requests runs while one more batch waits in HTTP, admitted in arrival
+     * order. One more keeps the port open for controls when the Image admits
+     * nothing. Past that, TCP defers new SYNs until a connection closes. */
+    u32 batch = mos_admission_capacity();
+    connections = 2 * batch + 1;
+    clients = owner_storage("HTTP", (u64)connections * sizeof(*clients));
+    for (unsigned i = 0; i < connections; i++)
+        clear_client(&clients[i]);
+    cfg.slots = connections;
+    u64 net_bytes = mos_net_storage_bytes(connections);
+    status = mos_net_init(&cfg, owner_storage("TCP", net_bytes), net_bytes, ktime_get_ns());
     if (status)
-        panic("owner TCP init %d", status);
+        panic("owner TCP init %d connections=%u", status, connections);
+    pr_info("OWNER_CONNECTIONS connections=%u batch=%u http_bytes=%llu tcp_bytes=%llu\n",
+            connections, batch, (u64)connections * sizeof(*clients), net_bytes);
     pr_info("SERVE_READY port=8000 owner_http=1 polled_tcp=1 core_lock=0 loopback=0 cpl=0 "
             "mm=none "
             "text_helper=1\n");
@@ -1219,7 +1259,7 @@ int modelos_serve_worker(unsigned int cpu) {
         }
         stage_start = component_timers ? ktime_get_ns() : 0;
         bool received = false;
-        for (unsigned n = 0; n < OWNER_CONNECTIONS && receive_one(); n++)
+        for (unsigned n = 0; n < connections && receive_one(); n++)
             received = true;
         admit_boundary();
         profile_since(RECEIVE, stage_start);
@@ -1242,7 +1282,7 @@ int modelos_serve_worker(unsigned int cpu) {
             struct mos_instance_info info;u64 after=0;
             while (mos_instance_next(after,&info)>0) {after=info.id;if(info.live){quiet=false;break;}}
         }
-        for (unsigned i = 0; quiet && i < OWNER_CONNECTIONS; i++)
+        for (unsigned i = 0; quiet && i < connections; i++)
             if (clients[i].used && (clients[i].phase != HEAD || clients[i].have))
                 quiet = false;
         if (loop_start) {

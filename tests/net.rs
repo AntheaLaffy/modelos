@@ -49,11 +49,15 @@ fn pump(iface: &mut Interface, nic: &mut ClientNic, sockets: &mut SocketSet<'_>,
     iface.poll(instant(*now), nic, sockets);
     assert_eq!(unsafe {mos_net_poll(*now)}, 0);
 }
+// The owner chooses the count at run time; any count behaves the same.
+const SLOTS: usize = 5;
 #[test]
 fn full_listener_defers_syn_without_resetting_existing_connections() {
     let mut now=0;
-    let config=NetConfig{mac:[2,0,0,0,0,15],ipv4:[10,0,2,15],gateway:[0;4],prefix_len:24,reserved:0,port:8000,random_seed:1};
-    assert_eq!(unsafe {mos_net_init(&config,now)},0);
+    let config=NetConfig{mac:[2,0,0,0,0,15],ipv4:[10,0,2,15],gateway:[0;4],prefix_len:24,reserved:0,port:8000,slots:SLOTS as u32,random_seed:1};
+    let bytes=mos_net_storage_bytes(SLOTS as u32);assert!(bytes>0);
+    let storage=unsafe {std::alloc::alloc(std::alloc::Layout::from_size_align(bytes as usize,ALIGN).unwrap())};
+    assert_eq!(unsafe {mos_net_init(&config,storage,bytes,now)},0);
     let mut nic=ClientNic;
     let mut iface=Interface::new(Config::new(EthernetAddress([2,0,0,0,0,2]).into()),&mut nic,instant(now));
     iface.update_ip_addrs(|ips|ips.push(IpCidr::new(Ipv4Address::new(10,0,2,2).into(),24)).unwrap());
