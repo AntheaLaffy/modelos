@@ -10404,6 +10404,667 @@
         }
       ],
       "boundary": "Five distinct production chat prompts,128/128 C1, four8K slots, original readonly Flash pack; public prompt cache disabled. Timed cohort precedes own untimed reference. Observed reused tokens zero in every request; all128 outputs complete and own-reference differences zero. No expert-file-read increment in all five; this is not zero PCIe transfer. First sample and all variation retained; no ModelOS speedup ratio."
+    },
+    {
+      "id": "claude-b-20261110-result1-modelos-strata",
+      "table": "q4-offload",
+      "date": "2026-11-10T10:02:51.906956+00:00",
+      "commit": "a4f91d34390d90149218cedfbc097495bebeee35",
+      "boundary": "Result 1, placement policy strata. One ModelOS Image (build of a4f91d34, main as it was; the Flash lane was changing padding-row work and swap timing), Qwen3-0.6B and Qwen3.8-Flash-Next resident together with one memory budget (elastic Qwen KV); five Flash 128/128 x86-prompt requests 10 s apart and five Qwen 128/128 0.5 s after each, replayed by the compiled client over /generate; placement policy selected through /modelos/control/policy before traffic. GPU hit rate = 1 - CPU-served row-Experts / routed row-Experts over prefill and decode of all five Flash requests, per layer from the Flash Instance's layer counters (54d391d5); tier moves = committed Expert promotions and bytes RAM->VRAM and back (a4f91d34); CPU cache loads = Expert source bytes read into the CPU Expert set. One run per policy, not a sweep.",
+      "command": [
+        "./modelos",
+        "test",
+        "gpu",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/result1-strata-r2.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-result1-strata-r4",
+        "--wait"
+      ],
+      "configuration": {
+        "system": "ModelOS",
+        "models": [
+          "Qwen3-0.6B BF16",
+          "Qwen3.8-Flash-Next IQ3_S"
+        ],
+        "policy": "strata",
+        "corpus": "/workspaces/perfaudit/claude-b/result1-corpus-r2.jsonl",
+        "memory": "one budget across both models"
+      },
+      "raw_data": [
+        "/workspaces/modelos/jobs/claude-b-result1-strata-r4/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/claude-b-result1-strata-r4/profile.json",
+        "/workspaces/modelos/jobs/claude-b-result1-strata-r4/profile-start.json"
+      ],
+      "status": "current",
+      "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
+      "values": {
+        "complete": "10/10",
+        "gpu_hit_rate": 0.7589,
+        "routed_rows": 672960,
+        "cpu_served_rows": 162239,
+        "layer_gpu_hit_rate": [
+          0.5248,
+          0.6163,
+          0.6016,
+          0.8136,
+          0.7481,
+          0.7238,
+          0.724,
+          0.6883,
+          0.8121,
+          0.8564,
+          0.7429,
+          0.8072,
+          0.7141,
+          0.8049,
+          0.769,
+          0.8474,
+          0.8696,
+          0.7954,
+          0.6591,
+          0.7531,
+          0.7489,
+          0.7242,
+          0.6715,
+          0.8269,
+          0.7917,
+          0.838,
+          0.7534,
+          0.7707,
+          0.6503,
+          0.7249,
+          0.7019,
+          0.8663,
+          0.846,
+          0.7446,
+          0.623,
+          0.7292,
+          0.7778,
+          0.7767,
+          0.6966,
+          0.8798,
+          0.8453,
+          0.761,
+          0.7659,
+          0.8665,
+          0.8039,
+          0.7835,
+          0.7725,
+          0.8158
+        ],
+        "tier_moves": {
+          "promotions": 9802,
+          "bytes_to_vram": 19915289600,
+          "bytes_to_ram": 19915289600
+        },
+        "cpu_cache_load_bytes": 18645248000,
+        "flash_ttft_ms": [
+          10414.4,
+          10498.9,
+          7605.2,
+          4130.4,
+          1567.2
+        ],
+        "flash_tpot_ms": [
+          62.38,
+          37.26,
+          33.54,
+          29.91,
+          26.66
+        ],
+        "flash_decode_tok_s_median": 29.81,
+        "flash_request_tok_s": [
+          6.98,
+          8.4,
+          10.79,
+          16.14,
+          25.84
+        ],
+        "qwen_ttft_ms": [
+          2310.7,
+          59.8,
+          37.6,
+          14.0,
+          78.8
+        ],
+        "qwen_tpot_ms": [
+          114.81,
+          64.47,
+          39.54,
+          47.16,
+          32.16
+        ]
+      }
+    },
+    {
+      "id": "claude-b-20261110-result1-modelos-frequency",
+      "table": "q4-offload",
+      "date": "2026-11-10T10:04:49.468356+00:00",
+      "commit": "a4f91d34390d90149218cedfbc097495bebeee35",
+      "boundary": "Result 1, placement policy frequency. One ModelOS Image (build of a4f91d34, main as it was; the Flash lane was changing padding-row work and swap timing), Qwen3-0.6B and Qwen3.8-Flash-Next resident together with one memory budget (elastic Qwen KV); five Flash 128/128 x86-prompt requests 10 s apart and five Qwen 128/128 0.5 s after each, replayed by the compiled client over /generate; placement policy selected through /modelos/control/policy before traffic. GPU hit rate = 1 - CPU-served row-Experts / routed row-Experts over prefill and decode of all five Flash requests, per layer from the Flash Instance's layer counters (54d391d5); tier moves = committed Expert promotions and bytes RAM->VRAM and back (a4f91d34); CPU cache loads = Expert source bytes read into the CPU Expert set. One run per policy, not a sweep.",
+      "command": [
+        "./modelos",
+        "test",
+        "gpu",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/result1-frequency-r2.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-result1-frequency-r4",
+        "--wait"
+      ],
+      "configuration": {
+        "system": "ModelOS",
+        "models": [
+          "Qwen3-0.6B BF16",
+          "Qwen3.8-Flash-Next IQ3_S"
+        ],
+        "policy": "frequency",
+        "corpus": "/workspaces/perfaudit/claude-b/result1-corpus-r2.jsonl",
+        "memory": "one budget across both models"
+      },
+      "raw_data": [
+        "/workspaces/modelos/jobs/claude-b-result1-frequency-r4/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/claude-b-result1-frequency-r4/profile.json",
+        "/workspaces/modelos/jobs/claude-b-result1-frequency-r4/profile-start.json"
+      ],
+      "status": "current",
+      "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
+      "values": {
+        "complete": "10/10",
+        "gpu_hit_rate": 0.7519,
+        "routed_rows": 676320,
+        "cpu_served_rows": 167824,
+        "layer_gpu_hit_rate": [
+          0.5231,
+          0.6037,
+          0.6032,
+          0.8096,
+          0.7465,
+          0.7158,
+          0.7194,
+          0.6815,
+          0.8074,
+          0.8491,
+          0.7317,
+          0.795,
+          0.7068,
+          0.8041,
+          0.7628,
+          0.8458,
+          0.8688,
+          0.7952,
+          0.6522,
+          0.7458,
+          0.7445,
+          0.7128,
+          0.6587,
+          0.825,
+          0.7759,
+          0.8371,
+          0.7434,
+          0.76,
+          0.6427,
+          0.7104,
+          0.6965,
+          0.8658,
+          0.8396,
+          0.7394,
+          0.6128,
+          0.7156,
+          0.7669,
+          0.7637,
+          0.6855,
+          0.8762,
+          0.8422,
+          0.7488,
+          0.7529,
+          0.86,
+          0.7962,
+          0.7777,
+          0.759,
+          0.8121
+        ],
+        "tier_moves": {
+          "promotions": 9960,
+          "bytes_to_vram": 20237235200,
+          "bytes_to_ram": 20237235200
+        },
+        "cpu_cache_load_bytes": 20075801600,
+        "flash_ttft_ms": [
+          8976.4,
+          9993.3,
+          7150.2,
+          3885.8,
+          1635.0
+        ],
+        "flash_tpot_ms": [
+          69.24,
+          38.46,
+          34.03,
+          37.41,
+          30.18
+        ],
+        "flash_decode_tok_s_median": 26.73,
+        "flash_request_tok_s": [
+          7.2,
+          8.6,
+          11.16,
+          14.82,
+          23.41
+        ],
+        "qwen_ttft_ms": [
+          1612.5,
+          80.2,
+          32.4,
+          105.7,
+          23.8
+        ],
+        "qwen_tpot_ms": [
+          115.13,
+          75.67,
+          44.62,
+          53.33,
+          35.36
+        ]
+      }
+    },
+    {
+      "id": "claude-b-20261110-result1-modelos-lru",
+      "table": "q4-offload",
+      "date": "2026-11-10T10:06:12.461286+00:00",
+      "commit": "a4f91d34390d90149218cedfbc097495bebeee35",
+      "boundary": "Result 1, placement policy lru. One ModelOS Image (build of a4f91d34, main as it was; the Flash lane was changing padding-row work and swap timing), Qwen3-0.6B and Qwen3.8-Flash-Next resident together with one memory budget (elastic Qwen KV); five Flash 128/128 x86-prompt requests 10 s apart and five Qwen 128/128 0.5 s after each, replayed by the compiled client over /generate; placement policy selected through /modelos/control/policy before traffic. GPU hit rate = 1 - CPU-served row-Experts / routed row-Experts over prefill and decode of all five Flash requests, per layer from the Flash Instance's layer counters (54d391d5); tier moves = committed Expert promotions and bytes RAM->VRAM and back (a4f91d34); CPU cache loads = Expert source bytes read into the CPU Expert set. One run per policy, not a sweep.",
+      "command": [
+        "./modelos",
+        "test",
+        "gpu",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/result1-lru-r2.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-result1-lru-r4",
+        "--wait"
+      ],
+      "configuration": {
+        "system": "ModelOS",
+        "models": [
+          "Qwen3-0.6B BF16",
+          "Qwen3.8-Flash-Next IQ3_S"
+        ],
+        "policy": "lru",
+        "corpus": "/workspaces/perfaudit/claude-b/result1-corpus-r2.jsonl",
+        "memory": "one budget across both models"
+      },
+      "raw_data": [
+        "/workspaces/modelos/jobs/claude-b-result1-lru-r4/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/claude-b-result1-lru-r4/profile.json",
+        "/workspaces/modelos/jobs/claude-b-result1-lru-r4/profile-start.json"
+      ],
+      "status": "current",
+      "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
+      "values": {
+        "complete": "10/10",
+        "gpu_hit_rate": 0.7129,
+        "routed_rows": 663840,
+        "cpu_served_rows": 190559,
+        "layer_gpu_hit_rate": [
+          0.4589,
+          0.5547,
+          0.5536,
+          0.7469,
+          0.7145,
+          0.6594,
+          0.6599,
+          0.6288,
+          0.7723,
+          0.8189,
+          0.6815,
+          0.7516,
+          0.6751,
+          0.73,
+          0.7127,
+          0.832,
+          0.8619,
+          0.7455,
+          0.5933,
+          0.7055,
+          0.698,
+          0.6444,
+          0.5881,
+          0.7921,
+          0.7427,
+          0.7912,
+          0.7076,
+          0.7238,
+          0.5821,
+          0.6802,
+          0.6531,
+          0.8467,
+          0.8247,
+          0.7153,
+          0.5875,
+          0.6799,
+          0.7168,
+          0.7334,
+          0.6559,
+          0.8653,
+          0.8184,
+          0.7362,
+          0.7183,
+          0.8419,
+          0.775,
+          0.748,
+          0.7161,
+          0.7818
+        ],
+        "tier_moves": {
+          "promotions": 37536,
+          "bytes_to_vram": 76483456000,
+          "bytes_to_ram": 76483456000
+        },
+        "cpu_cache_load_bytes": 39825817600,
+        "flash_ttft_ms": [
+          10942.2,
+          11027.0,
+          9599.6,
+          7842.5,
+          6831.5
+        ],
+        "flash_tpot_ms": [
+          54.31,
+          43.18,
+          44.0,
+          45.66,
+          40.85
+        ],
+        "flash_decode_tok_s_median": 22.73,
+        "flash_request_tok_s": [
+          7.17,
+          7.75,
+          8.43,
+          9.38,
+          10.65
+        ],
+        "qwen_ttft_ms": [
+          2026.2,
+          336.6,
+          69.2,
+          11.3,
+          35.7
+        ],
+        "qwen_tpot_ms": [
+          114.63,
+          55.11,
+          46.41,
+          58.76,
+          65.08
+        ]
+      }
+    },
+    {
+      "id": "claude-b-20261110-result1-modelos-static",
+      "table": "q4-offload",
+      "date": "2026-11-10T10:07:42.044218+00:00",
+      "commit": "a4f91d34390d90149218cedfbc097495bebeee35",
+      "boundary": "Result 1, placement policy static. One ModelOS Image (build of a4f91d34, main as it was; the Flash lane was changing padding-row work and swap timing), Qwen3-0.6B and Qwen3.8-Flash-Next resident together with one memory budget (elastic Qwen KV); five Flash 128/128 x86-prompt requests 10 s apart and five Qwen 128/128 0.5 s after each, replayed by the compiled client over /generate; placement policy selected through /modelos/control/policy before traffic. GPU hit rate = 1 - CPU-served row-Experts / routed row-Experts over prefill and decode of all five Flash requests, per layer from the Flash Instance's layer counters (54d391d5); tier moves = committed Expert promotions and bytes RAM->VRAM and back (a4f91d34); CPU cache loads = Expert source bytes read into the CPU Expert set. One run per policy, not a sweep.",
+      "command": [
+        "./modelos",
+        "test",
+        "gpu",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/result1-static-r2.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-result1-static-r4",
+        "--wait"
+      ],
+      "configuration": {
+        "system": "ModelOS",
+        "models": [
+          "Qwen3-0.6B BF16",
+          "Qwen3.8-Flash-Next IQ3_S"
+        ],
+        "policy": "static",
+        "corpus": "/workspaces/perfaudit/claude-b/result1-corpus-r2.jsonl",
+        "memory": "one budget across both models"
+      },
+      "raw_data": [
+        "/workspaces/modelos/jobs/claude-b-result1-static-r4/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/claude-b-result1-static-r4/profile.json",
+        "/workspaces/modelos/jobs/claude-b-result1-static-r4/profile-start.json"
+      ],
+      "status": "current",
+      "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
+      "values": {
+        "complete": "10/10",
+        "gpu_hit_rate": 0.4497,
+        "routed_rows": 674400,
+        "cpu_served_rows": 371155,
+        "layer_gpu_hit_rate": [
+          0.3979,
+          0.4377,
+          0.4096,
+          0.4772,
+          0.4128,
+          0.5171,
+          0.4651,
+          0.4851,
+          0.4811,
+          0.5929,
+          0.3623,
+          0.4053,
+          0.3989,
+          0.3851,
+          0.4786,
+          0.5705,
+          0.5815,
+          0.4125,
+          0.3619,
+          0.4961,
+          0.4064,
+          0.3996,
+          0.458,
+          0.5018,
+          0.4772,
+          0.4865,
+          0.3918,
+          0.3587,
+          0.3441,
+          0.3388,
+          0.3473,
+          0.5139,
+          0.4673,
+          0.3594,
+          0.3929,
+          0.379,
+          0.3459,
+          0.4655,
+          0.4968,
+          0.5865,
+          0.4114,
+          0.5082,
+          0.5068,
+          0.4715,
+          0.4893,
+          0.4811,
+          0.5064,
+          0.5619
+        ],
+        "tier_moves": {
+          "promotions": 0,
+          "bytes_to_vram": 0,
+          "bytes_to_ram": 0
+        },
+        "cpu_cache_load_bytes": 10500224000,
+        "flash_ttft_ms": [
+          4767.0,
+          1891.6,
+          1676.0,
+          1838.4,
+          1846.4
+        ],
+        "flash_tpot_ms": [
+          42.5,
+          27.01,
+          26.08,
+          25.76,
+          25.93
+        ],
+        "flash_decode_tok_s_median": 38.34,
+        "flash_request_tok_s": [
+          12.59,
+          24.05,
+          25.66,
+          25.05,
+          24.9
+        ],
+        "qwen_ttft_ms": [
+          531.4,
+          58.7,
+          72.8,
+          53.3,
+          54.0
+        ],
+        "qwen_tpot_ms": [
+          67.2,
+          36.29,
+          33.6,
+          34.7,
+          34.94
+        ]
+      }
+    },
+    {
+      "id": "claude-b-20261110-result1-linux-strata-vllm",
+      "table": "q4-offload",
+      "date": "2026-11-10T10:18:46.711611+00:00",
+      "commit": "f2f0e03ffb20ac58a9475aeeff3a45b1bee795d5",
+      "boundary": "Result 1, the Linux deployment of the same two models on the same GPU and 32 GiB guest: vLLM 0.32.0 serves Qwen3-0.6B with a static 0.12 GPU share, started first (16,384 KV tokens); Strata 0.1.45.3 serves Flash with its production flags (resident RAM mode, MTP spec 6, batch 4, auto expert cache from the VRAM left, 3 GiB headroom), both serving at once; the 0.12 share was chosen to hold Qwen's weights, graphs and two full 8192-token contexts (vLLM sized 16,384 KV tokens) and leave Strata the rest; no other split was tried. Same corpus and arrivals as the ModelOS policy rows, through SGLang's Python OpenAI streaming client (chat for Strata, which wraps the text in its chat template; completions of the raw text for vLLM). Strata's hit rate is its own per-request decode log line (decode only, lookups exclude entries read over PCIe); ModelOS's covers prefill and decode. Harness f2f0e03f. One run.",
+      "command": [
+        "./modelos",
+        "test",
+        "gpu",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/result1-linux-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-result1-linux-r3",
+        "--wait"
+      ],
+      "configuration": {
+        "system": "Linux: Strata for Flash + vLLM for Qwen",
+        "models": [
+          "Qwen3-0.6B BF16",
+          "Qwen3.8-Flash-Next IQ3_S"
+        ],
+        "memory": "static shares: vLLM 0.12, Strata auto from the rest",
+        "corpus": "/workspaces/perfaudit/claude-b/result1-corpus-r2.jsonl"
+      },
+      "raw_data": [
+        "/workspaces/modelos/jobs/claude-b-result1-linux-r3/lifecycle/together.json",
+        "/workspaces/modelos/jobs/claude-b-result1-linux-r3/lifecycle/model-1/engine.log",
+        "/workspaces/modelos/jobs/claude-b-result1-linux-r3/lifecycle/model-0/server.log"
+      ],
+      "status": "current",
+      "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
+      "values": {
+        "complete": "10/10",
+        "flash_ttft_ms": [
+          1087.0,
+          1118.5,
+          1209.5,
+          1169.3,
+          1149.1
+        ],
+        "flash_tpot_ms": [
+          18.64,
+          14.92,
+          14.82,
+          13.29,
+          13.56
+        ],
+        "flash_decode_tok_s_median": 67.5,
+        "flash_request_tok_s": [
+          37.05,
+          42.48,
+          41.41,
+          44.8,
+          44.59
+        ],
+        "qwen_ttft_ms": [
+          62.5,
+          52.6,
+          50.4,
+          52.7,
+          43.3
+        ],
+        "qwen_tpot_ms": [
+          1.99,
+          1.98,
+          1.91,
+          1.96,
+          1.96
+        ],
+        "strata_decode_hit_rate": [
+          {
+            "rate": 0.917,
+            "hits": 68484,
+            "lookups": 74655,
+            "pcie_reads": 3105,
+            "routed": 77760
+          },
+          {
+            "rate": 0.948,
+            "hits": 68529,
+            "lookups": 72295,
+            "pcie_reads": 1625,
+            "routed": 73920
+          },
+          {
+            "rate": 0.961,
+            "hits": 69985,
+            "lookups": 72795,
+            "pcie_reads": 1125,
+            "routed": 73920
+          },
+          {
+            "rate": 0.977,
+            "hits": 75874,
+            "lookups": 77698,
+            "pcie_reads": 542,
+            "routed": 78240
+          }
+        ],
+        "strata_decode_hit_rate_overall": 0.951,
+        "strata_vram_exchanges_cumulative": [
+          1122,
+          1785,
+          2357,
+          2543
+        ],
+        "strata_expert_cache": {
+          "slots": 10236,
+          "gib": 19.42
+        },
+        "vllm_gpu_memory_utilization": 0.12,
+        "vllm_kv_tokens": 16384,
+        "process_vram_bytes": [
+          4244635648,
+          28854714368
+        ],
+        "process_rss_bytes": [
+          4298362880,
+          27695013888
+        ]
+      }
     }
   ],
   "pending": [
