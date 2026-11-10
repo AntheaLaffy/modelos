@@ -271,23 +271,25 @@ impl Relocation {
             .into_iter()
             .flatten()
             {
-                let mut offset = 0;
                 let mut entries = [0; 512];
-                while offset < object.bytes {
-                    let slot = tables
-                        .slot(memory, hw, va + offset, false, self.granule)?
-                        .ok_or(Error::Invalid)?;
-                    let count = leaf_count(va + offset, object.bytes - offset, self.granule);
-                    let stride = leaf_stride(self.granule);
-                    hw.read_entries(slot, &mut entries[..count * stride])?;
-                    for (index, entry) in entries[..count * stride].chunks_exact(stride).enumerate() {
-                        if entry[0] != pte(at(location.tier,
-                            location.address + offset + index as u64 * self.granule))
-                            || entry[1..].iter().any(|v| *v != 0) {
-                            return Err(Error::Stale);
+                for (start, length, leaf) in runs(object.bytes, self.granule) {
+                    let mut offset = start;
+                    while offset < start + length {
+                        let slot = tables
+                            .slot(memory, hw, va + offset, false, leaf)?
+                            .ok_or(Error::Invalid)?;
+                        let count = leaf_count(va + offset, start + length - offset, leaf);
+                        let stride = leaf_stride(leaf);
+                        hw.read_entries(slot, &mut entries[..count * stride])?;
+                        for (index, entry) in entries[..count * stride].chunks_exact(stride).enumerate() {
+                            if entry[0] != pte(at(location.tier,
+                                location.address + offset + index as u64 * leaf))
+                                || entry[1..].iter().any(|v| *v != 0) {
+                                return Err(Error::Stale);
+                            }
                         }
+                        offset += count as u64 * leaf;
                     }
-                    offset += count as u64 * self.granule;
                 }
             }
             Ok(())
@@ -303,24 +305,26 @@ impl Relocation {
             .into_iter()
             .flatten()
             {
-                let mut offset = 0;
                 let mut entries = [0; 512];
-                while offset < object.bytes {
-                    let slot = tables
-                        .slot(memory, hw, va + offset, false, self.granule)?
-                        .ok_or(Error::Invalid)?;
-                    let count = leaf_count(va + offset, object.bytes - offset, self.granule);
-                    let stride = leaf_stride(self.granule);
-                    for index in 0..count {
-                        entries[index * stride] = location.map_or(0, |location| {
-                            pte(at(
-                                location.tier,
-                                location.address + offset + index as u64 * self.granule,
-                            ))
-                        });
+                for (start, length, leaf) in runs(object.bytes, self.granule) {
+                    let mut offset = start;
+                    while offset < start + length {
+                        let slot = tables
+                            .slot(memory, hw, va + offset, false, leaf)?
+                            .ok_or(Error::Invalid)?;
+                        let count = leaf_count(va + offset, start + length - offset, leaf);
+                        let stride = leaf_stride(leaf);
+                        for index in 0..count {
+                            entries[index * stride] = location.map_or(0, |location| {
+                                pte(at(
+                                    location.tier,
+                                    location.address + offset + index as u64 * leaf,
+                                ))
+                            });
+                        }
+                        hw.write_entries(slot, &entries[..count * stride])?;
+                        offset += count as u64 * leaf;
                     }
-                    hw.write_entries(slot, &entries[..count * stride])?;
-                    offset += count as u64 * self.granule;
                 }
             }
             hw.flush()?;

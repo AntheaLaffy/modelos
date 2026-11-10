@@ -41,7 +41,9 @@ fn owner_capacity_maps_a_full_weight_pack_and_preserves_fenced_retirement() {
     std::thread::Builder::new().stack_size(16 << 20).spawn(|| {
         type Memory = ObjectMemory<{capacity::OBJECTS}, {capacity::RANGES}>;
         let mut memory = Memory::new(1);
-        memory.add_range(Tier::Ram, Range { address: 18 << 30, bytes: 2 << 30 }).unwrap();
+        // Backing off the 2 MiB grid keeps every leaf at 4 KiB; the table pool
+        // must still hold a checkpoint-sized object mapped that way.
+        memory.add_range(Tier::Ram, Range { address: (18 << 30) + 4096, bytes: 2 << 30 }).unwrap();
         memory.add_range(Tier::Vram, Range { address: 4 << 30, bytes: 4 << 30 }).unwrap();
         let root = Location { tier: Tier::Vram, address: 0x100000 };
         // Exclude the actual reservation's first 8 GiB for generic windows.

@@ -189,6 +189,13 @@ fn leaf_count(va: u64, bytes: u64, granule: u64) -> usize {
 fn leaf_stride(granule: u64) -> usize {
     if granule == LARGE { 2 } else { 1 }
 }
+// A mapping's leaf runs as (offset, bytes, leaf). With 2 MiB leaves the
+// object's 2 MiB-aligned body uses them and only a tail below 2 MiB takes
+// 4 KiB leaves, so a large object never needs one small table per 2 MiB.
+fn runs(bytes: u64, granule: u64) -> [(u64, u64, u64); 2] {
+    let body = if granule == LARGE { bytes & !(LARGE - 1) } else { bytes };
+    [(0, body, granule), (body, bytes - body, PAGE)]
+}
 fn at(tier: Tier, address: u64) -> Location {
     Location { tier, address }
 }
@@ -471,8 +478,9 @@ impl<const TABLES: usize> PageTables<TABLES> {
             return Err(Error::Invalid);
         }
         let mut granule = PAGE;
-        if (va | object.location.address | object.bytes) & (LARGE - 1) == 0 {
-            if self.large_slots_available(memory, hw, va, object.bytes)? {
+        let body = object.bytes & !(LARGE - 1);
+        if body != 0 && (va | object.location.address) & (LARGE - 1) == 0 {
+            if self.large_slots_available(memory, hw, va, body)? {
                 granule = LARGE;
             }
         }
@@ -510,7 +518,9 @@ impl<const TABLES: usize> PageTables<TABLES> {
         granule: u64,
     ) -> Result<Option<H::Fence>, Error> {
         self.check(va, bytes)?;
-        if !matches!(granule, PAGE | LARGE) || (va | location.address | bytes) & (granule - 1) != 0
+        if !matches!(granule, PAGE | LARGE)
+            || (va | location.address) & (granule - 1) != 0
+            || bytes & (PAGE - 1) != 0
         {
             return Err(Error::Invalid);
         }
@@ -530,18 +540,20 @@ impl<const TABLES: usize> PageTables<TABLES> {
             links: [None; TABLES],
         };
         let check = (|| {
-            let mut off = 0;
             let mut entries = [0; 512];
-            while off < bytes {
-                let slot = self
-                    .slot(memory, &mut prepared, va + off, true, granule)?
-                    .ok_or(Error::Invalid)?;
-                let count = leaf_count(va + off, bytes - off, granule);
-                prepared.read_entries(slot, &mut entries[..count * leaf_stride(granule)])?;
-                if entries[..count * leaf_stride(granule)].iter().any(|v| *v != 0) {
-                    return Err(Error::Busy);
+            for (start, length, leaf) in runs(bytes, granule) {
+                let mut off = start;
+                while off < start + length {
+                    let slot = self
+                        .slot(memory, &mut prepared, va + off, true, leaf)?
+                        .ok_or(Error::Invalid)?;
+                    let count = leaf_count(va + off, start + length - off, leaf);
+                    prepared.read_entries(slot, &mut entries[..count * leaf_stride(leaf)])?;
+                    if entries[..count * leaf_stride(leaf)].iter().any(|v| *v != 0) {
+                        return Err(Error::Busy);
+                    }
+                    off += count as u64 * leaf;
                 }
-                off += count as u64 * granule;
             }
             Ok(())
         })();
@@ -559,22 +571,24 @@ impl<const TABLES: usize> PageTables<TABLES> {
         }
         let published = prepared.publish();
         let result = published.and_then(|()| {
-            let mut off = 0;
             let mut entries = [0; 512];
-            while off < bytes {
-                let slot = self
-                    .slot(memory, hw, va + off, false, granule)?
-                    .ok_or(Error::Invalid)?;
-                let count = leaf_count(va + off, bytes - off, granule);
-                let stride = leaf_stride(granule);
-                for i in 0..count {
-                    entries[i * stride] = pte(at(
-                        location.tier,
-                        location.address + off + i as u64 * granule,
-                    ));
+            for (start, length, leaf) in runs(bytes, granule) {
+                let mut off = start;
+                while off < start + length {
+                    let slot = self
+                        .slot(memory, hw, va + off, false, leaf)?
+                        .ok_or(Error::Invalid)?;
+                    let count = leaf_count(va + off, start + length - off, leaf);
+                    let stride = leaf_stride(leaf);
+                    for i in 0..count {
+                        entries[i * stride] = pte(at(
+                            location.tier,
+                            location.address + off + i as u64 * leaf,
+                        ));
+                    }
+                    hw.write_entries(slot, &entries[..count * stride])?;
+                    off += count as u64 * leaf;
                 }
-                hw.write_entries(slot, &entries[..count * stride])?;
-                off += count as u64 * granule;
             }
             hw.flush()?;
             match hw.invalidate(self.root) {
@@ -602,15 +616,17 @@ impl<const TABLES: usize> PageTables<TABLES> {
             return Err((e, mapping));
         }
         let result = (|| {
-            let mut off = 0;
             let zeros = [0; 512];
-            while off < mapping.bytes {
-                let slot = self
-                    .slot(memory, hw, mapping.va + off, false, mapping.granule)?
-                    .ok_or(Error::Invalid)?;
-                let count = leaf_count(mapping.va + off, mapping.bytes - off, mapping.granule);
-                hw.write_entries(slot, &zeros[..count * leaf_stride(mapping.granule)])?;
-                off += count as u64 * mapping.granule;
+            for (start, length, leaf) in runs(mapping.bytes, mapping.granule) {
+                let mut off = start;
+                while off < start + length {
+                    let slot = self
+                        .slot(memory, hw, mapping.va + off, false, leaf)?
+                        .ok_or(Error::Invalid)?;
+                    let count = leaf_count(mapping.va + off, start + length - off, leaf);
+                    hw.write_entries(slot, &zeros[..count * leaf_stride(leaf)])?;
+                    off += count as u64 * leaf;
+                }
             }
             hw.flush()?;
             match hw.invalidate(self.root) {
@@ -645,7 +661,8 @@ impl Mapping {
     pub fn virtual_address(&self) -> u64 {
         self.va
     }
-    /// Hardware granule admitted for this whole mapping, including relocation.
+    /// Largest hardware leaf of this mapping, kept through relocation. With
+    /// 2 MiB leaves, a tail below 2 MiB still uses 4 KiB leaves.
     pub fn granule_bytes(&self) -> u64 {
         self.granule
     }
@@ -929,6 +946,60 @@ mod tests {
         }
         let pending = pt.unmap(&mut m, &mut hw, mapping, &q).ok().unwrap();
         pending.finish(&mut m, &mut pt, &mut hw).ok().unwrap();
+        m.free(id).unwrap();
+        assert!(!pt.uncertain());
+    }
+    fn small_word(hw: &Device, root: u64, va: u64) -> u64 {
+        let mut table = root;
+        for (depth, shift) in [56, 47, 38, 29].into_iter().enumerate() {
+            let index = (va >> shift) & if depth == 0 { 1 } else { 511 };
+            table = hw.words[&(Tier::Vram as u32, table + index * 8)] & 0x000f_ffff_ffff_f000;
+        }
+        let directory = hw.words[&(Tier::Vram as u32, table + ((va >> 21) & 255) * 16 + 8)];
+        let leaf = (directory & 0x000f_ffff_ffff_f000) + ((va >> 12) & 511) * 8;
+        *hw.words.get(&(Tier::Vram as u32, leaf)).unwrap_or(&0)
+    }
+    // An Image-sized object is not a multiple of 2 MiB. Its aligned body still
+    // takes 2 MiB leaves and only the tail takes 4 KiB leaves, before and after
+    // a relocation, so table use does not grow with the object.
+    #[test]
+    fn unaligned_tail_keeps_large_leaves_for_the_body() {
+        let mut m = ObjectMemory::<32, 64>::new(93);
+        m.add_range(Tier::Vram, Range { address: 0x200000, bytes: 64 << 20 }).unwrap();
+        m.add_range(Tier::Ram, Range { address: 0x100000000, bytes: 64 << 20 }).unwrap();
+        let va = 0x4000000000;
+        let alias = va + (32 << 20);
+        let mut pt = PageTables::<16>::new(at(Tier::Vram, 0x80000), Range { address: va, bytes: 64 << 20 }).unwrap();
+        let mut hw = Device::new();
+        hw.ready = true;
+        let q = unsafe { Quiescent::after_work_fence() };
+        let bytes = (6 << 20) + 3 * PAGE;
+        let id = pt.allocate(&mut m, Kind::Program, bytes, LARGE).unwrap();
+        let original = m.get(id).unwrap().location.address;
+        let mapping = pt.map(&mut m, &mut hw, id, va, &q).ok().unwrap().finish(&mut pt, &mut hw).ok().unwrap();
+        assert_eq!(mapping.granule, LARGE);
+        assert!(pt.tables.iter().flatten().count() <= 6);
+        for offset in (0..6u64 << 20).step_by(2 << 20) {
+            assert_eq!(large_word(&hw, 0x80000, va + offset), ((original + offset) | 1, 0));
+        }
+        for page in 0..3 {
+            let offset = (6 << 20) + page * PAGE;
+            assert_eq!(small_word(&hw, 0x80000, va + offset), (original + offset) | 1);
+        }
+        let movement = pt.begin_relocation(&mut m, mapping, Tier::Ram, &q).ok().unwrap();
+        let destination = movement.destination().address;
+        let movement = movement
+            .map_copy_destination(&mut m, &mut pt, &mut hw, alias, &q).ok().unwrap()
+            .finish(&mut m, &mut pt, &mut hw).ok().unwrap();
+        let copied = unsafe { movement.after_copy_fence() };
+        let mapping = copied.publish(&mut m, &mut pt, &mut hw, &q).ok().unwrap()
+            .finish(&mut m, &mut pt, &mut hw).ok().unwrap();
+        assert_eq!(large_word(&hw, 0x80000, va + (4 << 20)), ((destination + (4 << 20)) | 13, 0));
+        assert_eq!(small_word(&hw, 0x80000, va + (6 << 20) + 2 * PAGE), (destination + (6 << 20) + 2 * PAGE) | 13);
+        assert_eq!(small_word(&hw, 0x80000, alias + (6 << 20)), 0);
+        pt.unmap(&mut m, &mut hw, mapping, &q).ok().unwrap().finish(&mut m, &mut pt, &mut hw).ok().unwrap();
+        assert_eq!(large_word(&hw, 0x80000, va), (0, 0));
+        assert_eq!(small_word(&hw, 0x80000, va + (6 << 20)), 0);
         m.free(id).unwrap();
         assert!(!pt.uncertain());
     }
