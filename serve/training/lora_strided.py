@@ -24,12 +24,22 @@ def run(config, output, packed_source):
     mode = validate_config(dict(config, optimizer=config["lora_scale_add"]))
     output, packed_source = Path(output), Path(packed_source)
     output.mkdir()
-    compiled = {
-        "q": torch.compile(lambda x, d: mutate(x, d, 0, 2048, scale), fullgraph=True, dynamic=False),
-        "v": torch.compile(lambda x, d: mutate(x, d, 3072, 1024, scale), fullgraph=True, dynamic=False),
-    }
     kernels, cases = {}, []
     model = Path(config["manifest"]).parent / "model" / "model.safetensors"
+    # One packed q|k|v row of the model's own geometry: q then k then v.
+    with safe_open(model, framework="pt", device="cpu") as geometry:
+        shapes = {kind: geometry.get_slice(f"model.layers.0.self_attn.{kind}_proj.weight").get_shape()
+                  for kind in ("q", "k", "v")}
+    starts = {"q": 0, "k": shapes["q"][0], "v": shapes["q"][0] + shapes["k"][0]}
+    widths = {kind: shapes[kind][0] for kind in shapes}
+    packed_width = sum(widths.values())
+    compiled = {
+        target: torch.compile(
+            lambda x, d, start=starts[target], width=widths[target]:
+            mutate(x, d, start, width, scale),
+            fullgraph=True, dynamic=False)
+        for target in ("q", "v")
+    }
     with (
         compiler_config.patch(
             emulate_precision_casts=True,
@@ -41,11 +51,13 @@ def run(config, output, packed_source):
         safe_open(model, framework="pt", device="cpu") as weights,
         torch.no_grad(),
     ):
-        for layer in range(28):
+        layers = len({name.split(".")[2] for name in snapshot.keys()
+                      if name.startswith("model.layers.")})
+        for layer in range(layers):
             packed = []
-            for i, width in ((layer * 2, 2048), (layer * 2 + 1, 1024)):
+            for i, width in ((layer * 2, widths["q"]), (layer * 2 + 1, widths["v"])):
                 raw = bytearray((packed_source / f"lora-pointwise-{i}-input.bin").read_bytes())
-                tensor = torch.frombuffer(raw, dtype=torch.bfloat16).reshape(4, 131072)
+                tensor = torch.frombuffer(raw, dtype=torch.bfloat16).reshape(4, -1)
                 packed.append(
                     (
                         tensor[0, : 64 * width].reshape(64, width).clone().cuda(),
@@ -53,13 +65,13 @@ def run(config, output, packed_source):
                     )
                 )
             adapter = f"model.layers.{layer}.self_attn"
-            x = snapshot.get_tensor(adapter + ".q_proj.x").reshape(64, 1024).cuda()
+            x = snapshot.get_tensor(adapter + ".q_proj.x").reshape(64, -1).cuda()
             k = torch.nn.functional.linear(x, weights.get_tensor(adapter + ".k_proj.weight").cuda())
             actual = torch.cat((packed[0][0], k, packed[1][0]), dim=1)
             expected = actual.clone()
             for target, (_, delta), start, width in (
-                ("q", packed[0], 0, 2048),
-                ("v", packed[1], 3072, 1024),
+                ("q", packed[0], starts["q"], widths["q"]),
+                ("v", packed[1], starts["v"], widths["v"]),
             ):
                 before = actual.clone()
                 mutate(expected, delta, start, width, scale)
@@ -89,7 +101,7 @@ def run(config, output, packed_source):
                 untouched = torch.cat(
                     (
                         torch.arange(0, start, device="cuda"),
-                        torch.arange(start + width, 4096, device="cuda"),
+                        torch.arange(start + width, packed_width, device="cuda"),
                     )
                 )
                 preserved = bool(torch.equal(actual[:, untouched], before[:, untouched]))

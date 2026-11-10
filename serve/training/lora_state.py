@@ -13,9 +13,33 @@ import struct
 from serve.eval.result import source_identity
 
 
-LAYERS = 28
 RANK = 8
 PADDED_RANK = 128
+
+
+def geometry(header):
+    """Layers, hidden width and q/v widths, read from the adapter names."""
+    adapters = {}
+    for name, row in header.items():
+        if name == "__metadata__":
+            continue
+        parts = name.split(".")
+        if len(parts) < 6 or parts[0] != "model" or parts[1] != "layers" or parts[3] != "self_attn":
+            continue
+        target = parts[4].removesuffix("_proj")
+        if not parts[4].endswith("_proj") or target not in ("q", "v"):
+            continue
+        adapters.setdefault(int(parts[2]), {})[target] = row["shape"]
+    if not adapters:
+        raise ValueError("No q/v LoRA adapters in the retained state")
+    layers = sorted(adapters)
+    if layers != list(range(len(layers))):
+        raise ValueError("Non-contiguous LoRA layer names")
+    for rows in adapters.values():
+        if set(rows) != {"q", "v"}:
+            raise ValueError("A layer lacks its q or v adapter")
+    widths = {target: max(rows[target][0] for rows in adapters.values()) for target in ("q", "v")}
+    return len(layers), widths["q"], widths["v"]
 
 
 def prepare(snapshot, reference_commit, output):
@@ -28,11 +52,13 @@ def prepare(snapshot, reference_commit, output):
         if not 0 < header_bytes <= snapshot.stat().st_size - 8:
             raise ValueError("Initial parameter header exceeds its file")
         header = json.loads(stream.read(header_bytes))
+    layers, q_width, v_width = geometry(header)
+    hidden = header[f"model.layers.0.self_attn.q_proj.a"]["shape"][1]
     expected = {}
-    for layer in range(LAYERS):
-        for target, width in (("q", 2048), ("v", 1024)):
+    for layer in range(layers):
+        for target, width in (("q", q_width), ("v", v_width)):
             adapter = f"model.layers.{layer}.self_attn.{target}_proj"
-            expected[adapter + ".a"] = (layer, target, "a", [RANK, 1024], [PADDED_RANK, 1024])
+            expected[adapter + ".a"] = (layer, target, "a", [RANK, hidden], [PADDED_RANK, hidden])
             expected[adapter + ".b"] = (layer, target, "b", [width, RANK], [width, PADDED_RANK])
     source_bytes = snapshot.stat().st_size - 8 - header_bytes
     intervals = []
@@ -76,7 +102,7 @@ def prepare(snapshot, reference_commit, output):
                                  second="separate same-shaped BF16 zero tensor")))
         result = dict(format="modelos-lora-initial-state-v1", producer_commit=source_identity()["commit"],
             reference_snapshot=str(snapshot), reference_producer_commit=reference_commit,
-            step=0, rank=RANK, alpha=16, layers=LAYERS, parameters=records,
+            step=0, rank=RANK, alpha=16, layers=layers, parameters=records,
             logical_parameters=sum(r["shape"][0] * r["shape"][1] for r in records),
             payload=dict(file="weights.bin", bytes=total), padding="exact BF16 zero",
             boundary="CPU input layout for112 initial weight tensors and separate zero moment initializers; no live Job/GPU execution, gradient objects or loss qualification")
@@ -104,6 +130,8 @@ def prepare_step(snapshot, reference_commit, output):
             raise ValueError("Retained state header exceeds its file")
         header = json.loads(stream.read(header_bytes))
     base = 8 + header_bytes
+    layers, widths = geometry(header)
+    hidden = header["model.layers.0.self_attn.q_proj.a"]["shape"][1]
     source_bytes = snapshot.stat().st_size - base
     intervals = []
     for name, row in header.items():
@@ -124,19 +152,22 @@ def prepare_step(snapshot, reference_commit, output):
     if (not intervals or intervals[0][0] != 0 or intervals[-1][1] != source_bytes
             or any(a[1] != b[0] for a, b in zip(intervals, intervals[1:]))):
         raise ValueError("Overlapping, missing or trailing retained state bytes")
-    total = 36700160
+    total = sum(
+        (PADDED_RANK * hidden if matrix == "a" else width * PADDED_RANK) * 2
+        for _ in range(layers) for width in widths.values() for matrix in ("a", "b")
+    )
     if shutil.disk_usage(output.parent).free < 15_000_000_000 + 3 * total + (1 << 20):
         raise ValueError("Retained state preparation would cross the15GB disk floor")
     output.mkdir(parents=True, exist_ok=False)
     records, nonzero_b, optimizer_steps = [], 0, {}
     try:
         with snapshot.open("rb") as source, (output / "weights.bin").open("xb") as weights, (output / "moments.bin").open("xb") as moments:
-            for layer in range(28):
-                for target, width in (("q", 2048), ("v", 1024)):
+            for layer in range(layers):
+                for target, width in (("q", widths["q"]), ("v", widths["v"])):
                     for matrix in ("a", "b"):
                         name = f"model.layers.{layer}.self_attn.{target}_proj.{matrix}"
-                        shape = [8, 1024] if matrix == "a" else [width, 8]
-                        padded = [128, 1024] if matrix == "a" else [width, 128]
+                        shape = [RANK, hidden] if matrix == "a" else [width, RANK]
+                        padded = [PADDED_RANK, hidden] if matrix == "a" else [width, PADDED_RANK]
                         step = header[name + ".optimizer_before.step"]
                         if step["dtype"] != "F32" or step["shape"] != []:
                             raise ValueError("Invalid Adam step scalar")
@@ -173,8 +204,9 @@ def prepare_step(snapshot, reference_commit, output):
                         records.append(row)
         result = dict(format="modelos-lora-state-v1", producer_commit=source_identity()["commit"],
             reference_snapshot=str(snapshot), reference_producer_commit=reference_commit,
-            step=1, rank=8, alpha=16, layers=28, parameters=records,
-            logical_parameters=1146880, nonzero_b_elements=nonzero_b, optimizer_step_observations=optimizer_steps,
+            step=1, rank=RANK, alpha=16, layers=layers, parameters=records,
+            logical_parameters=sum(r["shape"][0] * r["shape"][1] for r in records),
+            nonzero_b_elements=nonzero_b, optimizer_step_observations=optimizer_steps,
             payload=dict(file="weights.bin", bytes=total),
             optimizer_payload=dict(file="moments.bin", bytes=2 * total), padding="exact BF16 zero",
             boundary="Retained PyTorch state before Step1:112 nonzero-adapter weight inputs and224 real Adam moment inputs; restoration only, zero native optimizer transitions")
