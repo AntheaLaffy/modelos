@@ -7,6 +7,7 @@ import tarfile
 import tempfile
 
 from bootstrap.environment import CACHE, ROOT, fetch, install_packages, run
+from tools.paths import paths
 
 
 def prepare():
@@ -15,7 +16,7 @@ def prepare():
         "public_build_sources"
     ]["qemu"]
     provenance = dict(packages=str(packages), source=spec, recipe=__file__)
-    state = Path("/workspaces/modelos/bootstrap")
+    state = paths["bootstrap"]
     state.mkdir(parents=True, exist_ok=True)
     binary = Path("/usr/local/bin/qemu-system-x86_64")
     receipt = state / "qemu.json"
