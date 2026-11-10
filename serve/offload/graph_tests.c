@@ -49,6 +49,7 @@ static int bind(void *p,mos_u32 layer,struct mos_strata_dispatch_plan *plan)
 static int inputs(void *p,mos_u32 layer){assert(p&&layer==puts);return 0;}
 static int ready(void *p,mos_u32 layer){assert(p&&layer==puts);borrowed=1;return 1;}
 static int put(void *p,mos_u32 layer){assert(p&&layer==puts&&borrowed&&!cpu_ticket);borrowed=0;puts++;return 0;}
+static mos_u64 clock_now(void *p){static mos_u64 t;assert(p);return ++t;}
 static void reset(void)
 {memset((void *)words,0,sizeof(words));pending=cpu_ticket=0;posts=polls=computes=puts=0;busy=post_error=poll_error=cpu_error=borrowed=tail_delay=early_tail=0;model_tail=model_tail64=0;}
 static struct mos_strata_graph_binding binding(void)
@@ -61,7 +62,7 @@ static struct mos_strata_graph_binding binding(void)
  return (struct mos_strata_graph_binding){submissions,2,fences,2,{
   .dispatch=(void *)1,.seq=words,.flag=words+1,.a=words+2,.b=words+3,
   .input=&data,.ids=&ids,.output=&data,.layers=48,.rows=1,.top_k=10,.owner=&data,
-  .bind=bind,.inputs_post=inputs,.inputs_poll=ready,.inputs_put=put}};
+  .bind=bind,.inputs_post=inputs,.inputs_poll=ready,.inputs_put=put,.now=clock_now}};
 }
 static unsigned prepare_calls[3],commit_calls;
 static int phase_error;

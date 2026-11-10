@@ -57,7 +57,7 @@ int mos_expert_set_get(const struct mos_expert_set *e,mos_u32 l,mos_u32 id,const
 {static char blob[16];assert(e->borrowed&&l==e->layer&&!id);*p=blob;*n=16;return 0;}
 int mos_expert_set_put(struct mos_expert_set *e){assert(e->borrowed&&!cpu_ticket);e->borrowed=0;return 0;}
 int mos_expert_set_clear(struct mos_expert_set *e){assert(!e->borrowed&&!cpu_ticket);clears++;e->state=MOS_EXPERT_SET_IDLE;return 1;}
-int mos_ple_input_start(struct mos_ple_input *p,const struct mos_source_object *s,const int *tok,mos_u32 n,int h[2],mos_u32 slot,float *out,mos_u64 bytes)
+int mos_ple_input_start(struct mos_ple_input *p,const struct mos_source_object *s,const int *tok,mos_u32 n,int h[2],const unsigned char *buffer,mos_u64 buffer_physical,float *out,mos_u64 bytes)
 {assert(s&&n&&n<=8&&out&&bytes>=10240*n&&!p->state);p->history=h;memcpy(p->tokens,tok,n*sizeof(*tok));p->count=n;p->state=MOS_PLE_HASH_POST;return 0;}
 int mos_ple_input_poll(struct mos_ple_input *p){for(unsigned i=0;i<p->count;i++){p->history[0]=p->history[1];p->history[1]=p->tokens[i];}p->state=MOS_PLE_READY;return 1;}
 int mos_ple_input_retire(struct mos_ple_input *p){assert(p->state==MOS_PLE_READY);memset(p,0,sizeof(*p));return 0;}
