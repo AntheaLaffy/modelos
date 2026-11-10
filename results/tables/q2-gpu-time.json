@@ -30432,6 +30432,116 @@
         "gpu_exit_code": 0,
         "collector_compile_exit_code": 0
       }
+    },
+    {
+      "id": "perfaudit-20261110-elf-layout-cursors",
+      "status": "host-pair-and-existing-elf-ffi-tests-pass",
+      "diagnostic": true,
+      "producer_commit": "8acf01e9",
+      "boundary": "Five release host load_with measurements of35 actual serving Programs, file IO/ELF parse/output allocation excluded. Each Program streamed from fixed pack; same GPU VA and explicit mock assert binding. Actual loaded bytes compared directly to before, no digests. Initial sample retained. Not guest cold-start or GPU execution; no throughput claim.",
+      "input": "/workspaces/perfaudit/native-2026-11-07/cosine-programs-r1/programs.json",
+      "before": [
+        {
+          "sample": 0,
+          "load_ns": 693663733,
+          "programs": 35,
+          "loaded_bytes": 113815552,
+          "byte_comparison": "reference-written"
+        },
+        {
+          "sample": 1,
+          "load_ns": 675736968,
+          "programs": 35,
+          "loaded_bytes": 113815552,
+          "byte_comparison": "reference-written"
+        },
+        {
+          "sample": 2,
+          "load_ns": 674383550,
+          "programs": 35,
+          "loaded_bytes": 113815552,
+          "byte_comparison": "reference-written"
+        },
+        {
+          "sample": 3,
+          "load_ns": 670396406,
+          "programs": 35,
+          "loaded_bytes": 113815552,
+          "byte_comparison": "reference-written"
+        },
+        {
+          "sample": 4,
+          "load_ns": 668566763,
+          "programs": 35,
+          "loaded_bytes": 113815552,
+          "byte_comparison": "reference-written"
+        }
+      ],
+      "after": [
+        {
+          "sample": 0,
+          "load_ns": 24949339,
+          "programs": 35,
+          "loaded_bytes": 113815552,
+          "byte_comparison": "equal-to-before"
+        },
+        {
+          "sample": 1,
+          "load_ns": 16737784,
+          "programs": 35,
+          "loaded_bytes": 113815552,
+          "byte_comparison": "equal-to-before"
+        },
+        {
+          "sample": 2,
+          "load_ns": 14349739,
+          "programs": 35,
+          "loaded_bytes": 113815552,
+          "byte_comparison": "equal-to-before"
+        },
+        {
+          "sample": 3,
+          "load_ns": 14003670,
+          "programs": 35,
+          "loaded_bytes": 113815552,
+          "byte_comparison": "equal-to-before"
+        },
+        {
+          "sample": 4,
+          "load_ns": 13997558,
+          "programs": 35,
+          "loaded_bytes": 113815552,
+          "byte_comparison": "equal-to-before"
+        }
+      ],
+      "before_median_ns": 674383550,
+      "before_min_max_ns": [
+        668566763,
+        693663733
+      ],
+      "after_median_ns": 14349739,
+      "after_min_max_ns": [
+        13997558,
+        24949339
+      ],
+      "median_change_pct": -97.87216947981605,
+      "loaded_bytes_equal": 113815552,
+      "existing_cubin_tests_passed": 5,
+      "existing_ffi_tests_passed": 6,
+      "captured_modules_loaded_by_existing_test": 15,
+      "validation": {
+        "compile_exit_code": 0,
+        "probe_exit_code": 0,
+        "tests_exit_code": 0,
+        "boundary": "Five release host load_with calls across35 actual Program ELFs; first sample byte-equal to all baseline relocated outputs; existing ELF/FFI tests; not guest cold-start or GPU timing"
+      },
+      "raw_data": [
+        "/workspaces/perfaudit/loader-layout-before-r1.log",
+        "/workspaces/perfaudit/loader-layout-after-r1.log",
+        "/workspaces/perfaudit/loader-layout-before-r1-samples.json",
+        "/workspaces/perfaudit/loader-layout-after-r1-samples.json",
+        "/workspaces/perfaudit/unit-loader-layout-r1/reference"
+      ]
     }
   ],
   "notes": [
