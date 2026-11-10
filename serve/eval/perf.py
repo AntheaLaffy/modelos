@@ -132,7 +132,7 @@ def parked_cost(control, requests, target, samples, job, timeout):
             begin=time.monotonic_ns();control('POST','/modelos/control/load'+suffix)
             row['restored']=wait('ready');row['wake_to_ready_ns']=time.monotonic_ns()-begin
             row['wake_profile']=difference(parked_profile,counters(),'wake')
-            row['phase_boundary']='Guest-clock lifecycle Op wall intervals; submit includes CPU work, map includes MMU fence waits, copy ends at observed data semaphore, fence includes post-copy verification, ready is bookkeeping. Host timing retains the original 50ms polling bound.'
+            row['phase_boundary']='Guest-clock lifecycle Op wall intervals; submit includes CPU work, map includes MMU fence waits, copy ends at observed data semaphore, fence waits for completion of the final mapping, ready is bookkeeping. Host timing retains the original 50ms polling bound.'
             row['traffic']=requests('parking-'+str(index)+'-wake')
             save(job/'parking.json',result)
         control('POST','/modelos/control/unload'+suffix)

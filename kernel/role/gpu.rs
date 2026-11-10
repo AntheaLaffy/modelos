@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Single-owner C binding to the canonical VRAM allocator and PTE writer.
+//! Single-owner C binding to the canonical object allocator and PTE writer.
 //! All object storage is the same ObjectMemory used by CPU and move Ops.
 use super::{capacity, memory};
 use core::{mem::MaybeUninit, ptr::addr_of_mut};
@@ -82,7 +82,8 @@ pub unsafe extern "C" fn mos_role_gpu_init(root: u64, tier: u32, va: u64, bytes:
             address: root,
         },
         Range { address: va, bytes },
-        Tier::Vram,
+        // The GPU root stays inherited; CPU-updated descendants use coherent RAM.
+        Tier::Ram,
     ) {
         Ok(t) => t,
         Err(e) => return code(e),
@@ -136,7 +137,7 @@ pub unsafe extern "C" fn mos_role_gpu_image_domain(
     for range in excluded {
         if let Err(e)=addresses.exclude(range) { return code(e); }
     }
-    let tables=match PageTables::new_in(o.root,Range { address:va, bytes },Tier::Vram) {
+    let tables=match PageTables::new_in(o.root,Range { address:va, bytes },Tier::Ram) {
         Ok(t)=>t, Err(e)=>return code(e)
     };
     // A successful private-root scope does not make inherited mappings free.
