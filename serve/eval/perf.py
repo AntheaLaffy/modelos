@@ -217,8 +217,15 @@ def scene(job, inputs, cfg):
                 http.client.HTTPConnection(vm.host, cfg.get('port', 8000), timeout=30)) as connection:
         def control(method, path):
             try:
-                connection.request(method, path, body=b'')
-                response = connection.getresponse(); data = response.read()
+                try:
+                    connection.request(method, path, body=b'')
+                    response = connection.getresponse(); data = response.read()
+                except (ConnectionResetError, BrokenPipeError, http.client.RemoteDisconnected):
+                    # The owner closes a keep-alive idle for 30 s, as a long
+                    # measured scene leaves this one; open a new connection.
+                    connection.close()
+                    connection.request(method, path, body=b'')
+                    response = connection.getresponse(); data = response.read()
                 if response.status not in (200, 202):
                     raise RuntimeError('%s %s returned%d: %s' % (method, path, response.status, data.decode(errors='replace')))
                 return json.loads(data)
