@@ -54,7 +54,7 @@ from sglang.kernels.ops.attention.decode_attention import _fwd_grouped_kernel_st
 from sglang.kernels.ops.attention.extend_attention import _fwd_kernel as extend
 
 @triton.jit
-def image_decode1(Q,K,V,scale,indptr,indices,mid,lse,splits,sq,sh,sk,skh,sv,svh,skp,skt,svp,svt,smb,smh,sms,at,ah,alen,forced,uneven,unused0,unused1):
+def image_decode1(Q,K,V,scale,indptr,indices,mid,lse,splits,sq,sh,sk,skh,sv,svh,skp,skt,svp,svt,smb,smh,sms,at,ah,alen,forced,uneven):
     decode1(Q,K,V,scale,indptr,indices,mid,lse,splits,sq,sh,sk,skh,sv,svh,skp,skt,svp,svt,smb,smh,sms,
         kv_group_num=GROUP,q_head_num=QUERY,BLOCK_DMODEL=DIM,BLOCK_DPE=0,BLOCK_DV=DIM,BLOCK_N=32,BLOCK_H=16,
         MIN_BLOCK_KV=32,logit_cap=0.0,xai_temperature_len=-1,Lk=DIM,Lv=DIM,
@@ -63,12 +63,12 @@ def image_decode1(Q,K,V,scale,indptr,indices,mid,lse,splits,sq,sh,sk,skh,sv,svh,
         USE_FORCED=False,uneven_batch=uneven,ROTATE_BATCH=False)
 
 @triton.jit
-def image_decode2(mid,lse,out,scale,indptr,splits,smb,smh,sms,so,sh,unused0,unused1):
+def image_decode2(mid,lse,out,scale,indptr,splits,smb,smh,sms,so,sh):
     decode2(mid,lse,out,scale,indptr,splits,None,smb,smh,sms,so,sh,
         MAX_KV_SPLITS=8,MIN_BLOCK_KV=32,BLOCK_DV=DIM,Lv=DIM,HAS_SINK=False,USE_PDL=False)
 
 @triton.jit
-def image_extend(Q,K,V,O,KB,VB,qo,indptr,indices,scale,kscale,vscale,group,sq,sh,sk,skh,sv,svh,so,soh,sl,slh,skb,skbh,svb,svbh,skp,skt,svp,svt,batch,at,ah,alen,unused0,unused1):
+def image_extend(Q,K,V,O,KB,VB,qo,indptr,indices,scale,kscale,vscale,group,sq,sh,sk,skh,sv,svh,so,soh,sl,slh,skb,skbh,svb,svbh,skp,skt,svp,svt,batch,at,ah,alen):
     extend(Q,K,V,O,None,KB,VB,qo,indptr,indices,None,None,None,None,
         scale,kscale,vscale,group,sq,sh,sk,skh,sv,svh,so,soh,sl,slh,skb,skbh,svb,svbh,skp,skt,svp,svt,batch,
         SLIDING_WINDOW_SIZE=-1,logit_cap=0.0,xai_temperature_len=-1,Lq=DIM,Lv=DIM,
@@ -84,11 +84,11 @@ def image_extend(Q,K,V,O,KB,VB,qo,indptr,indices,scale,kscale,vscale,group,sq,sh
     module=importlib.util.module_from_spec(spec);sys.modules[spec.name]=module;spec.loader.exec_module(module)
     specs=[
       ('attention1',module.image_decode1,
-       ['*bf16']*3+['fp32']+['*i32','*i64','*fp32','*fp32','*i32']+['i32']*17+['*i32','*i8','*i8'],4,1),
+       ['*bf16']*3+['fp32']+['*i32','*i64','*fp32','*fp32','*i32']+['i32']*17+['*i32'],4,1),
       ('attention2',module.image_decode2,
-       ['*fp32','*fp32','*bf16','fp32','*i32','*i32']+['i32']*5+['*i8']*2,4,2),
+       ['*fp32','*fp32','*bf16','fp32','*i32','*i32']+['i32']*5,4,2),
       ('prefill_attention',module.image_extend,
-       ['*bf16']*6+['*i64','*i32','*i64']+['fp32']*3+['i32']*23+['*i8']*2,8,1)]
+       ['*bf16']*6+['*i64','*i32','*i64']+['fp32']*3+['i32']*23,8,1)]
     entries=[]
     for role,fn,types,warps,stages in specs:
         signature=dict(zip(fn.arg_names,types,strict=True))

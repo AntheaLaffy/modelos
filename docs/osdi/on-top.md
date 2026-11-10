@@ -815,3 +815,10 @@ The build RAM estimate had continued charging a second full RAM weight copy
 after direct initial VRAM upload removed that copy. It now covers the highest
 fixed input/arena address plus the existing working allowance. Parking must
 still allocate from the real RAM pool; this grants it no extra capacity.
+
+The real-Program ABI test caught an offline adapter error before a GPU
+submission: the extend wrapper had208 parameter bytes while the native ABI
+requires192. Triton appends its two compiler pointers automatically; explicit
+wrapper copies duplicated them. Removing those arguments restores the same
+192/168/88-byte extend/decode ABI. Failed preparation log:
+`/workspaces/uefi/8b-image-build-r1.log`; no8B serving result was produced.
