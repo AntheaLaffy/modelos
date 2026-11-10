@@ -52,8 +52,7 @@ static void capture_compute_preemption(struct modelos_nv *c,NvHandle channel)
         .cilpPreemptMode=NV2080_CTRL_SET_CTXSW_PREEMPTION_MODE_COMPUTE_CILP};
     NV_STATUS status=modelos_rm_control(c->stack,c->client,c->subdevice,
         NV2080_CTRL_CMD_GR_SET_CTXSW_PREEMPTION_MODE,&mode,sizeof(mode));
-    pr_info("MODELOS_COMPUTE_PREEMPTION channel=%x mode=cilp status=%x
-",channel,status);
+    pr_info("MODELOS_COMPUTE_PREEMPTION channel=%x mode=cilp status=%x\n",channel,status);
 }
 static struct {
     NvHandle group,ctxshare,channel,compute,copy;NvU32 token;
