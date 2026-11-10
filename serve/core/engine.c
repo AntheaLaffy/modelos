@@ -399,6 +399,12 @@ int mos_engine_instance_release(struct engine_instance *c,const struct mos_work 
         if(c->flash_phase||!w||!flash_request_matches(c,w))return -EBUSY;
         pr_info("ROLE_FLASH_SPECULATION windows=%u emitted=%u draft_rounds=%u draft_ns=%llu\n",
             c->flash_windows,c->flash_produced,c->flash_rounds,c->flash_draft_ns);
+        {   /* The GPU's clocks over this request, as RM's PMU sampled them. */
+            u32 k[12];int clocks=m3_gpu_clock_samples(k);
+            if(clocks)pr_info("ROLE_FLASH_CLOCKS status=%d\n",clocks);
+            else pr_info("ROLE_FLASH_CLOCKS samples=%u span_us=%u gpc_khz=%u/%u/%u active_gpc_khz=%u/%u/%u dram_khz=%u/%u/%u other_frames=%u\n",
+                k[0],k[10],k[1],k[2],k[3],k[4],k[5],k[6],k[7],k[8],k[9],k[11]);
+        }
         if(c->flash_decoding) {
             u64 p[MOS_PROFILE_WORDS],r[12];const u64 *q=c->flash_decode_profile,*s=c->flash_decode_routes;
             if(!mos_strata_model_profile(c->flash,0,p)&&!mos_strata_model_windows(c->flash,r))

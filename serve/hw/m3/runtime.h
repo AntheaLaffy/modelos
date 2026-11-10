@@ -7,6 +7,9 @@
 int m3_gpu_native_context(struct m3_native_context *context);
 /* The GPU's compute units (SMs) as its GSP reported them during bring-up. */
 int m3_gpu_compute_units(u32 *units);
+/* RM's PMU clock samples since the previous call: count, GPC, active GPC and
+ * DRAM kHz (min, mean, max each), span in us, other GSP frames read. */
+int m3_gpu_clock_samples(u32 out[12]);
 /* Single owner, after bring-up. Tier0=reserved SYS RAM,Tier1=physical VRAM.
  * Fence the device's work before altering mappings; these calls do not stop it.
  * No allocator, RM symbol, task, sleep or lock is used by the runtime calls. */

@@ -715,6 +715,9 @@ static int send_gmc(u32 type, const u8 *d, u32 n) {
  * TPCs (SHADER_PIPE_SUB_COUNT, which nv_gpu_ops.c reads as tpcCount) times
  * LITTER_NUM_SM_PER_TPC. ctrl0080gr.h gives both indices. */
 static u32 compute_units;
+/* That reply's RM client and subdevice: live controls after bring-up name
+ * the same objects (rpc header 32 bytes, then hClient, hObject, cmd). */
+static u32 rm_client, rm_subdevice;
 static void static_gr_reply(const u8 *p, u32 n) {
     const u8 *info = p + 72;
     if (n < 72 + 8 * 0x21 || get_unaligned_le32(p + 12) != 0x4c ||
@@ -722,12 +725,86 @@ static void static_gr_reply(const u8 *p, u32 n) {
         return;
     u32 tpcs = get_unaligned_le32(info + 8 * 0x09 + 4), per_tpc = get_unaligned_le32(info + 8 * 0x20 + 4);
     compute_units = tpcs * per_tpc;
+    rm_client = get_unaligned_le32(p + 32);
+    rm_subdevice = get_unaligned_le32(p + 36);
     pr_info("M3_GPU_COMPUTE_UNITS units=%u tpcs=%u sm_per_tpc=%u\n", compute_units, tpcs, per_tpc);
 }
 int m3_gpu_compute_units(u32 *units) {
     if (!gpu_ready || !compute_units)
         return -ENODEV;
     *units = compute_units;
+    return 0;
+}
+/* The clocks RM's PMU sampled (every 20 ms) since the previous call, as
+ * nvidia-smi reads them: NV2080_CTRL_CMD_CLK_PMUMON_CLK_DOMAINS_GET_SAMPLES
+ * (ctrl2080clk.h, ctrl2080pmumon.h). One synchronous RM round trip; other
+ * frames read meanwhile are counted in out[11]. out[0] samples, out[1..3]
+ * programmed GPC kHz min/mean/max, out[4..6] active GPC, out[7..9] DRAM,
+ * out[10] the samples' span in microseconds. */
+int m3_gpu_clock_samples(u32 out[12]) {
+    enum { HEAD = 72, SUPER = 24, SAMPLE = 24, COUNT = 250, PARAMS = SUPER + SAMPLE * COUNT };
+    static u8 request[HEAD + PARAMS], reply[HEAD + PARAMS + 4096], super[SUPER];
+    u32 sequence, type, bytes, n, others = 0;
+    u64 deadline, sum[3] = {0}, first = 0, last = 0;
+    int rc;
+    if (!gpu_ready || !rm_client)
+        return -ENODEV;
+    memset(request, 0, sizeof(request));
+    put_unaligned_le32(0x03000000, request);
+    put_unaligned_le32(0x43505256, request + 4);
+    put_unaligned_le32(sizeof(request), request + 8);
+    put_unaligned_le32(0x4c, request + 12);
+    put_unaligned_le32(~0U, request + 16);
+    put_unaligned_le32(~0U, request + 20);
+    put_unaligned_le32(rm_client, request + 32);
+    put_unaligned_le32(rm_subdevice, request + 36);
+    put_unaligned_le32(0x20801037, request + 40);
+    put_unaligned_le32(PARAMS, request + 48);
+    memcpy(request + HEAD, super, SUPER); /* the queue cursor RM handed back */
+    rc = m3_gsp_post(0x25, request, sizeof(request), &sequence);
+    if (rc)
+        return rc;
+    deadline = ktime_get_ns() + NSEC_PER_SEC;
+    for (;;) {
+        rc = m3_gsp_poll(&type, reply, sizeof(reply), &bytes);
+        if (rc == -EAGAIN) {
+            if (ktime_get_ns() >= deadline)
+                return -ETIMEDOUT;
+            cpu_relax();
+            continue;
+        }
+        if (rc)
+            return rc;
+        if (type == 0x25 && bytes >= HEAD + SUPER && get_unaligned_le32(reply + 24) == sequence)
+            break;
+        others++;
+    }
+    if (get_unaligned_le32(reply + 16) || get_unaligned_le32(reply + 44)) {
+        pr_err("M3_GPU_CLOCKS_ERROR rpc=%x status=%x\n", get_unaligned_le32(reply + 16),
+               get_unaligned_le32(reply + 44));
+        return -EIO;
+    }
+    memcpy(super, reply + HEAD, SUPER);
+    n = min_t(u32, get_unaligned_le32(reply + HEAD + 12), min_t(u32, COUNT, (bytes - HEAD - SUPER) / SAMPLE));
+    memset(out, 0, 12 * sizeof(*out));
+    out[0] = n;
+    out[1] = out[4] = out[7] = ~0U;
+    for (u32 i = 0; i < n; i++) {
+        const u8 *s = reply + HEAD + SUPER + i * SAMPLE;
+        u32 v[3] = {get_unaligned_le32(s + 8), get_unaligned_le32(s + 20), get_unaligned_le32(s + 12)};
+        if (!i)
+            first = get_unaligned_le64(s);
+        last = get_unaligned_le64(s);
+        for (u32 k = 0; k < 3; k++) {
+            out[1 + 3 * k] = min(out[1 + 3 * k], v[k]);
+            out[3 + 3 * k] = max(out[3 + 3 * k], v[k]);
+            sum[k] += v[k];
+        }
+    }
+    for (u32 k = 0; k < 3 && n; k++)
+        out[2 + 3 * k] = sum[k] / n;
+    out[10] = (last - first) / 1000;
+    out[11] = others;
     return 0;
 }
 static int receive(const u8 *expected, u32 n) {

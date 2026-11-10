@@ -35,6 +35,10 @@ def freeze(config, storage, job):
     if config.get("prompt_text"):
         # One user message timed in every repeat (prompt cache off).
         result["prompt_text"] = snapshot_file(config["prompt_text"], storage / "prompt.txt")
+    # Strata's own diagnostic switches (STRATA_VERIFY_PROFILE, STRATA_DECODE_TIMING)
+    # and nvidia-smi clock samples, for a profile next to ModelOS on the same prompt.
+    result["environment"] = config.get("environment", {})
+    result["gpu_clocks"] = config.get("gpu_clocks", False)
     if config.get("quality"):
         quality = config["quality"]
         references = {}
@@ -77,10 +81,13 @@ def execute(job, config):
         if config.get("prompt_text"):
             shutil.copy2(config["prompt_text"], root / "prompt.txt")
             command += ["--prompt-text", "/out/prompt.txt"]
+    exports = "".join("export %s=%s\n" % (k, shlex.quote(str(v))) for k, v in config["environment"].items())
+    clocks = ("nvidia-smi --query-gpu=timestamp,clocks.gr,clocks.sm,clocks.mem,pstate,power.draw,utilization.gpu "
+              "--format=csv -lms 100 > /out/gpu-clocks.csv 2>&1 &\n") if config["gpu_clocks"] else ""
     (root / "guest.sh").write_text(
         "set -euo pipefail\nulimit -c 0\nulimit -l unlimited\n"
-        "export HOME=/tmp/baseline-home TMPDIR=/tmp PYTHONDONTWRITEBYTECODE=1\n"
-        'mkdir -p "$HOME"\nexec ' + shlex.join(command) + "\n"
+        "export HOME=/tmp/baseline-home TMPDIR=/tmp PYTHONDONTWRITEBYTECODE=1\n" + exports +
+        'mkdir -p "$HOME"\n' + clocks + "exec " + shlex.join(command) + "\n"
     )
     payload = [
         "qemu-system-x86_64", "-kernel", str(bundle / "kernel"),
