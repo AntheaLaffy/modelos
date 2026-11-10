@@ -228,9 +228,14 @@ def scene(job, inputs, cfg):
         if cfg['scene'].get('park_samples'):
             parking=parked_cost(control,requests,target,cfg['scene']['park_samples'],job,cfg.get('ready_timeout_s',600))
         stats = control('GET', '/modelos_stats')
-        save(job/'profile.json', dict(stats=stats, counters=decode(stats)))
+        management = control('GET', '/modelos/control/stats')
+        scoped = [dict(row, counters=decode(dict(row, text_profile_available=False)),
+                       boundary='Existing Instance engine counters; owner and text counters remain global, not assigned to a Model')
+                  for row in management.get('instance_profiles', [])]
+        save(job/'profile.json', dict(stats=stats, counters=decode(stats),
+                                    instance_profiles=scoped, management=management))
         return dict(pass_=measured['complete']==len(cases) and (parking is None or all(row['traffic']['complete']==len(cases) for row in parking['samples'])), diagnostic=True,
-            measurements=measured, counters=decode(stats),parking=parking,
+            measurements=measured, counters=decode(stats),instance_profiles=scoped,parking=parking,
             boundary='Configured model traffic only, shared canonical owner and compiled HTTP client; activation excluded, other resident models listed in activation.json; request counts accepted and mismatches observed')
 
 

@@ -343,6 +343,19 @@ static void control_stats(unsigned index, unsigned status) {
         n += scnprintf(json+n, BODY_BYTES-n, "%s{\"id\":%u,\"role\":\"%s\",\"idle\":%s}",
             cpu ? "," : "", cpu, cpu == 0 ? "owner" : (int)cpu == helper ? "text" : "worker",
             cpu && role_cpu_done(cpu) ? "true" : "false");
+    n += scnprintf(json+n, BODY_BYTES-n, "],\"instance_profiles\":[");
+    struct mos_instance_info info;u64 after=0;bool comma=false;
+    while(mos_instance_next(after,&info)>0) {
+        u64 values[MOS_PROFILE_WORDS]={};
+        int rc=mos_instance_profile(info.id,2,values);
+        n += scnprintf(json+n, BODY_BYTES-n,
+            "%s{\"instance\":%llu,\"image\":%llu,\"state\":%llu,\"profile_status\":%d,\"engine_profile\":[",
+            comma?",":"",info.id,info.image,info.state,rc);
+        for(unsigned word=0;word<ARRAY_SIZE(values);word++)
+            n += scnprintf(json+n, BODY_BYTES-n, "%s%llu",word?",":"",values[word]);
+        n += scnprintf(json+n, BODY_BYTES-n, "]}");
+        after=info.id;comma=true;
+    }
     scnprintf(json+n, BODY_BYTES-n, "]}");
     control_response(index, status, json);
 }
