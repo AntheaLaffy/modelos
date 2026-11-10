@@ -34,6 +34,12 @@ static int capture_channel_replay(struct modelos_nv *c)
  * flag; a channel spinning on a host acquire cannot hold the other's methods.
  * Recorded as a second native context. */
 #define SECOND_ARENA_VA (ARENA_VA+2*ARENA_SIZE)
+/* The first TSG's timeslice. Flash keeps the first channel, and its window
+ * waits on a per-layer flag with a host acquire that does not switch TSGs, so
+ * its TSG holds the GPU for a whole slice while it waits. The hardware
+ * default is 1024 us; a 128 us slice bounds how long another Instance's Step
+ * waits behind such a spin. The second TSG keeps the default. */
+#define FIRST_TSG_TIMESLICE_US 128
 static struct {
     NvHandle group,ctxshare,channel,compute,copy;NvU32 token;
     struct modelos_mem arena,error;
@@ -48,7 +54,10 @@ static int capture_second_objects(struct modelos_nv *c)
     NV_CHANNEL_GROUP_ALLOCATION_PARAMETERS group={0};
     NV_CTXSHARE_ALLOCATION_PARAMETERS share={0};
     NV_CHANNELGPFIFO_ALLOCATION_PARAMETERS fifo={0};
+    NVA06C_CTRL_TIMESLICE_PARAMS slice={.timesliceUs=FIRST_TSG_TIMESLICE_US};
     int ret;
+    RM_TRY("first-timeslice",modelos_rm_control(c->stack,c->client,c->group,
+        NVA06C_CTRL_CMD_SET_TIMESLICE,&slice,sizeof(slice)));
     group.hVASpace=c->vaspace;group.engineType=NV2080_ENGINE_TYPE_GRAPHICS;
     RM_TRY("second-channel-group",alloc(c,c->device,&second.group,KEPLER_CHANNEL_GROUP_A,&group,sizeof(group)));
     share.hVASpace=c->vaspace;share.flags=NV_CTXSHARE_ALLOCATION_FLAGS_SUBCONTEXT_ASYNC;
