@@ -302,6 +302,10 @@ static void refuse(unsigned index) {
     c->read_eof = true;
     control_response(index, 503, "{\"error\":\"model admission closed\"}");
 }
+extern const char *mos_engine_native_model_name(void);
+static const char *default_model_name(void) {
+    return role_has_gpu ? mos_engine_native_model_name() : "checked-CPU-fixture";
+}
 static const char *control_state(u64 state) {
     static const char *const names[] = {"unloaded", "ready", "quiescing", "drained",
                                         "failed", "retained", "restoring", "parking"};
@@ -324,7 +328,7 @@ static void control_stats(unsigned index, unsigned status) {
         "\"bytes\":{", admitted_total, m[1], m[2], done_total, a.live, refused_total,
         cancellations, tokens_in, tokens_out, drain_requested ? "false" : "true",
         drain_requested && !control_failed && !a.live && text_connection < 0 && !model_loading && !model_placing && !park_requested ? "true" : "false",
-        role_has_gpu ? "Qwen3-0.6B" : "checked-CPU-fixture", control_state(m[0]), flash_state_name(),flash_instance,flash.live,flash.steps,objects);
+        default_model_name(), control_state(m[0]), flash_state_name(),flash_instance,flash.live,flash.steps,objects);
     static const char *const tiers[] = {"ram", "vram", "disk"};
     for (unsigned tier = 0; tier < 3; tier++) {
         n += scnprintf(json+n, BODY_BYTES-n, "%s\"%s\":[", tier ? "," : "", tiers[tier]);
@@ -574,12 +578,15 @@ static int parse_header(unsigned index) {
             scnprintf(json + length, sizeof(json) - length, "]}");
             response(index, json);
         } else if (!strncmp(head, "GET /v1/models ", 15)) {
-            response(index,
-                     role_has_gpu
-                         ? (flash_instance && flash_state()==1 && !flash_unload && !flash_park_requested ? "{\"object\":\"list\",\"data\":[{\"id\":\"Qwen3-0.6B\",\"object\":\"model\",\"owned_by\":\"modelos\"},{\"id\":\"Qwen3.8-Flash-Next\",\"object\":\"model\",\"owned_by\":\"modelos\"}]}" : "{\"object\":\"list\",\"data\":[{\"id\":\"Qwen3-0.6B\",\"object\":"
-                           "\"model\",\"owned_by\":\"modelos\"}]}")
-                         : "{\"object\":\"list\",\"data\":[{\"id\":\"checked-CPU-fixture\","
-                           "\"object\":\"model\",\"owned_by\":\"modelos\"}]}");
+            char *json = c->body;
+            int n = scnprintf(json, BODY_BYTES,
+                "{\"object\":\"list\",\"data\":[{\"id\":\"%s\",\"object\":\"model\",\"owned_by\":\"modelos\"}",
+                default_model_name());
+            if (role_has_gpu && flash_instance && flash_state()==1 && !flash_unload && !flash_park_requested)
+                n += scnprintf(json+n, BODY_BYTES-n,
+                    ",{\"id\":\"Qwen3.8-Flash-Next\",\"object\":\"model\",\"owned_by\":\"modelos\"}");
+            scnprintf(json+n, BODY_BYTES-n, "]}");
+            response(index, json);
         } else if (!strncmp(head, "POST /flush_cache ", 18)) {
             if (mos_prefix_flush())
                 return -EBUSY;
