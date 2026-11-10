@@ -19,6 +19,11 @@ struct mos_native_aliases {
  * It changes no producer cursor. It returns a generation-bearing
  * handoff lease; this is distinct from the native Op's completion ticket. */
 int m3_native_channel_acquire(struct mos_native_aliases *aliases, u64 *lease);
+/* The same lease on one of the producer's idle channels (0 is the first; the
+ * captured path lends one). An Instance keeps one channel, so another
+ * Instance's work on its own channel is time-sliced with it. */
+int m3_native_channel_acquire_on(u32 channel, struct mos_native_aliases *aliases, u64 *lease);
+u32 m3_native_channel_count(void);
 /* Return only after every native Op/release is complete. Adopt the native
  * producer's ring index before allowing captured work to resume. Busy/error
  * retains exclusive ownership; neither a timeout nor a stale lease frees it. */
@@ -31,6 +36,9 @@ u64 m3_native_channel_epoch(void);
  * A native Model may reuse register bindings only across its own fenced
  * channel return and reacquisition with this epoch unchanged. */
 u64 m3_gpu_context_epoch(void);
+/* The same provenance for one channel's register bindings: it advances when
+ * that channel's lease returns or any captured Program runs. */
+u64 m3_gpu_context_epoch_on(u32 channel);
 
 
 /* Existing PTIMER clock in device nanoseconds; zero means unavailable. */

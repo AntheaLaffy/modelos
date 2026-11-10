@@ -726,7 +726,9 @@ static int joint_channel_get(struct joint_owner *o) {
  if(o->channel_lease)return 0;
  struct mos_native_aliases aliases;int rc=m3_native_channel_acquire(&aliases,&o->channel_lease);if(rc)return rc;
  struct mos_native_channel_aliases native_aliases;memcpy(&native_aliases,&aliases,sizeof(aliases));
- u64 epoch=m3_gpu_context_epoch();
+ /* Flash keeps the first channel; another Instance's work on its own
+  * channel leaves this channel's bindings in place. */
+ u64 epoch=m3_gpu_context_epoch_on(0);
  o->context_current=o->context_bound&&epoch!=~0ULL&&o->context_epoch==epoch;
  return mos_native_channel_init(&o->channel,&native_aliases);
 }
@@ -735,7 +737,7 @@ static int joint_channel_put(struct joint_owner *o) {
  int rc=m3_native_channel_release(o->channel_lease,mos_native_put(&o->channel));
  if(!rc){
   o->channel_lease=0;o->context_bound=o->context_current;
-  if(o->context_bound)o->context_epoch=m3_gpu_context_epoch();
+  if(o->context_bound)o->context_epoch=m3_gpu_context_epoch_on(0);
  }
  return rc;
 }

@@ -230,26 +230,43 @@ static bool state_setup_register_only(const u8 *source) {
     }
     return true;
 }
-static bool native_channel_held;
+/* The producer records up to two idle compute channels in one TSG. Each has
+ * its own exclusive lease, completion ledger and register-binding epoch; the
+ * captured path's single borrowed channel uses slot 0. */
+#define NATIVE_CHANNELS 2U
+static bool native_channel_held[NATIVE_CHANNELS];
 static u32 native_channel_index;
-static u64 native_channel_lease, next_native_lease;
-static u64 native_context_epoch, program_context_epoch;
+static u64 native_channel_lease[NATIVE_CHANNELS], next_native_lease;
+static u64 native_context_epoch, program_context_epoch, channel_context_epoch[NATIVE_CHANNELS];
 u64 m3_gpu_context_epoch(void) {return program_context_epoch;}
+u64 m3_gpu_context_epoch_on(u32 channel) {
+    return channel < NATIVE_CHANNELS ? channel_context_epoch[channel] : ~0ULL;
+}
 static void program_context_changed(void) {
     if (program_context_epoch != ~0ULL) program_context_epoch++;
+    for (unsigned i = 0; i < NATIVE_CHANNELS; i++)
+        if (channel_context_epoch[i] != ~0ULL) channel_context_epoch[i]++;
 }
 u64 m3_native_channel_epoch(void) {return native_context_epoch;}
-static void native_channel_returned(void) {
-    native_channel_held = false;
-    program_context_changed();
+static void native_channel_returned(u32 channel) {
+    native_channel_held[channel] = false;
+    if (program_context_epoch != ~0ULL) program_context_epoch++;
+    if (channel_context_epoch[channel] != ~0ULL) channel_context_epoch[channel]++;
     /* Saturation is safe: captured owners always restore at the sentinel. */
     if (native_context_epoch != ~0ULL) native_context_epoch++;
 }
 
 static bool native_context_ready;
-static struct mos_native_aliases native_context_aliases;
-static u32 native_context_fenced_put;
-bool m3_native_channel_in_use(void) { return native_channel_held; }
+static u32 native_context_count;
+static struct mos_native_aliases native_context_aliases[NATIVE_CHANNELS];
+static u32 native_context_fenced_put[NATIVE_CHANNELS];
+bool m3_native_channel_in_use(void) {
+    for (unsigned i = 0; i < NATIVE_CHANNELS; i++)
+        if (native_channel_held[i])
+            return true;
+    return false;
+}
+u32 m3_native_channel_count(void) { return native_context_ready ? native_context_count : 1; }
 static void state_prepare_counters(void *source) {
     for (unsigned i = 0; i < ARRAY_SIZE(state_counter_resets); i++) {
         const struct state_chunk *p = &state_counter_resets[i];
@@ -288,7 +305,7 @@ struct state_pending {
 static NV_STATUS state_submit_prepared(struct l1_context *c, void *source,
                                        const struct state_submission *s, bool copy_payload,
                                        struct state_pending *pending) {
-    if (native_channel_held)
+    if (m3_native_channel_in_use())
         return -EBUSY;
     u64 profile_start = state_profile.enabled ? ktime_get_ns() : 0, gpu_start = 0;
     unsigned channel;
@@ -428,24 +445,28 @@ static bool m3_bar_range(struct pci_dev *gpu, u64 pa, u64 bytes) {
     return false;
 }
 int m3_native_channel_acquire(struct mos_native_aliases *aliases, u64 *lease) {
+    return m3_native_channel_acquire_on(0, aliases, lease);
+}
+int m3_native_channel_acquire_on(u32 index, struct mos_native_aliases *aliases, u64 *lease) {
     static bool reported;
     struct m3_owner_placement placement;
-    if (!aliases || !lease)
+    if (!aliases || !lease || index >= m3_native_channel_count())
         return -EINVAL;
     if (native_context_ready) {
-        if (native_channel_held || next_native_lease == ~0ULL ||
-            READ_ONCE(native_context_aliases.userd[0x8c / 4]) != native_context_fenced_put)
+        if (native_channel_held[index] || next_native_lease == ~0ULL ||
+            READ_ONCE(native_context_aliases[index].userd[0x8c / 4]) !=
+                native_context_fenced_put[index])
             return -EBUSY;
-        *aliases = native_context_aliases;
-        native_channel_lease = ++next_native_lease;
-        native_channel_held = true;
-        *lease = native_channel_lease;
+        *aliases = native_context_aliases[index];
+        native_channel_lease[index] = ++next_native_lease;
+        native_channel_held[index] = true;
+        *lease = native_channel_lease[index];
         return 0;
     }
-    if (!generic_ready || native_channel_held || generic_task_active) {
+    if (!generic_ready || native_channel_held[0] || generic_task_active) {
         if (!reported) {
             pr_warn("M3_NATIVE_BUSY ready=%u held=%u task=%u\n", generic_ready,
-                    native_channel_held, generic_task_active);
+                    native_channel_held[0], generic_task_active);
             reported = true;
         }
         return -EBUSY;
@@ -497,21 +518,25 @@ int m3_native_channel_acquire(struct mos_native_aliases *aliases, u64 *lease) {
         .doorbell_bytes = 65536,
         .token = token};
     native_channel_index = channel;
-    native_channel_lease = ++next_native_lease;
-    native_channel_held = true;
-    *lease = native_channel_lease;
+    native_channel_lease[0] = ++next_native_lease;
+    native_channel_held[0] = true;
+    *lease = native_channel_lease[0];
     return 0;
 }
 int m3_native_channel_release(u64 lease, u32 put) {
-    if (!native_channel_held || lease != native_channel_lease)
+    u32 index = 0;
+    while (index < NATIVE_CHANNELS &&
+           !(native_channel_held[index] && lease == native_channel_lease[index]))
+        index++;
+    if (index == NATIVE_CHANNELS)
         return -ESTALE;
     if (native_context_ready) {
-        if (put >= native_context_aliases.entries ||
-            READ_ONCE(native_context_aliases.userd[0x8c / 4]) != put)
+        if (put >= native_context_aliases[index].entries ||
+            READ_ONCE(native_context_aliases[index].userd[0x8c / 4]) != put)
             return -EBUSY;
-        native_context_fenced_put = put;
+        native_context_fenced_put[index] = put;
         wmb();
-        native_channel_returned();
+        native_channel_returned(index);
         return 0;
     }
     const struct state_channel *q = &state_channels[native_channel_index];
@@ -523,7 +548,7 @@ int m3_native_channel_release(u64 lease, u32 put) {
     state_put[native_channel_index] = put;
     state_fenced[native_channel_index] = put;
     wmb();
-    native_channel_returned();
+    native_channel_returned(0);
     return 0;
 }
 static int start_object_owner(void) {
@@ -578,9 +603,9 @@ static int start_object_owner(void) {
 /* Import only the paired producer's idle channel; no historical model Image
  * table, captured setup launch or guessed VA pool participates in this path.
  * The same object allocator/PTE writer and native post/poll are used below. */
-static int native_context_start(struct pci_dev *gpu, const struct m3_native_context *n) {
-    if (native_context_ready || native_channel_held ||
-        n->version != M3_NATIVE_CONTEXT_VERSION || n->compute_class != 0xcec0 ||
+static int native_channel_aliases(struct pci_dev *gpu, const struct m3_native_context *n,
+                                  struct mos_native_aliases *out) {
+    if (n->version != M3_NATIVE_CONTEXT_VERSION || n->compute_class != 0xcec0 ||
         n->copy_class != 0xcab5 || !n->copy_handle || n->copy_handle == n->channel ||
         !n->token || n->token > 0xffffffffULL || n->arena_bytes != 65536 ||
         n->fifo_offset || n->fifo_entries != 1024 || n->userd_offset != 8192 ||
@@ -613,19 +638,50 @@ static int native_context_start(struct pci_dev *gpu, const struct m3_native_cont
         return -ENOMEM;
     if (READ_ONCE(aliases.userd[0x8c / 4]) != 0)
         return -EBUSY;
+    *out = aliases;
+    return 0;
+}
+/* The first channel owns the producer placement; a second one shares its
+ * client, VAS and doorbell aperture with its own queue, error page and token. */
+static int native_context_start(struct pci_dev *gpu, const struct m3_native_context *n,
+                                u32 count) {
+    if (native_context_ready || m3_native_channel_in_use() || !count || count > NATIVE_CHANNELS)
+        return -EINVAL;
+    struct mos_native_aliases aliases[NATIVE_CHANNELS];
+    for (u32 i = 0; i < count; i++) {
+        if (i && (n[i].client != n[0].client || n[i].vas != n[0].vas ||
+                  n[i].channel == n[0].channel || n[i].token == n[0].token ||
+                  n[i].doorbell_physical != n[0].doorbell_physical))
+            return -EINVAL;
+        for (u32 j = 0; j < i; j++)
+            for (unsigned p = 0; p < ARRAY_SIZE(n[i].arena_pages); p++)
+                for (unsigned q = 0; q < ARRAY_SIZE(n[j].arena_pages); q++)
+                    if (n[i].arena_pages[p] == n[j].arena_pages[q] ||
+                        n[i].arena_pages[p] == n[j].error_physical)
+                        return -EINVAL;
+        int rc = native_channel_aliases(gpu, n + i, aliases + i);
+        if (rc)
+            return rc;
+    }
     struct m3_owner_placement placement;
     int rc = m3_gpu_placement(&placement);
-    if (rc || placement.channel != n->channel)
+    if (rc || placement.channel != n[0].channel)
         return rc ? rc : -EINVAL;
-    native_context_aliases = aliases;
+    for (u32 i = 0; i < count; i++) {
+        native_context_aliases[i] = aliases[i];
+        native_context_fenced_put[i] = 0;
+    }
+    native_context_count = count;
     native_context_ready = true;
     rc = start_object_owner();
     if (rc) {
         native_context_ready = false;
         return rc;
     }
-    pr_info("M3_NATIVE_CONTEXT_INHERIT channel=%llx compute=%llx copy=%llx put=0 "
-            "captured_model_work=0\n", n->channel, n->compute_class, n->copy_class);
+    for (u32 i = 0; i < count; i++)
+        pr_info("M3_NATIVE_CONTEXT_INHERIT channel=%llx compute=%llx copy=%llx put=0 "
+                "captured_model_work=0 index=%u of=%u\n", n[i].channel, n[i].compute_class,
+                n[i].copy_class, i, count);
     return 0;
 }
 int m3_generic_start(struct pci_dev *gpu) {
@@ -635,12 +691,12 @@ int m3_generic_start(struct pci_dev *gpu) {
     int rc = role_gpu_image_wait();
     if (rc)
         return rc;
-    struct m3_native_context native;
-    rc = m3_gpu_native_context(&native);
-    if (!rc)
-        return native_context_start(gpu, &native);
+    struct m3_native_context native[NATIVE_CHANNELS];
+    rc = m3_gpu_native_contexts(native, NATIVE_CHANNELS);
+    if (rc > 0)
+        return native_context_start(gpu, native, rc);
     if (rc != -ENODEV)
-        return rc;
+        return rc ? rc : -EINVAL;
     end = role_now_ns();
     pr_info("ROLE_RESTORE phase=image_wait elapsed_ns=%llu\n", end-stage);
     stage = end;

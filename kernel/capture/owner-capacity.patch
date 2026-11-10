@@ -8,7 +8,37 @@
  #include <linux/elf.h>
  #include <linux/unaligned.h>
  #include <linux/io.h>
-@@ -562,6 +563,23 @@
+@@ -83,6 +84,11 @@
+     size_t text_size, constant_size;
+     NvU32 registers, param_base;
+ };
++#ifdef MODELOS_CAPTURE_PRODUCER
++/* A second idle channel in the same TSG; defined with the producer input. */
++static int capture_second_objects(struct modelos_nv *c);
++static int capture_second_token(struct modelos_nv *c);
++#endif
+ static DEFINE_MUTEX(test_lock);
+ static struct modelos_nv *quarantined;
+ static bool boot_test;
+@@ -255,11 +261,17 @@
+         c->compute_class ?: MODELOS_BLACKWELL_COMPUTE_B, NULL, 0));
+     if (c->copy_class)
+         RM_TRY("copy", alloc(c, c->channel, &c->copy, c->copy_class, NULL, 0));
++#ifdef MODELOS_CAPTURE_PRODUCER
++    ret = capture_second_objects(c); if (ret) goto fail;
++#endif
+     RM_TRY("schedule", modelos_rm_control(c->stack, c->client, c->group,
+         NVA06C_CTRL_CMD_GPFIFO_SCHEDULE, &schedule, sizeof(schedule)));
+     RM_TRY("work-token", modelos_rm_control(c->stack, c->client, c->channel,
+         NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN, &token, sizeof(token)));
+     c->token = token.workSubmitToken;
++#ifdef MODELOS_CAPTURE_PRODUCER
++    ret = capture_second_token(c); if (ret) goto fail;
++#endif
+     return 0;
+ fail:
+     return ret;
+@@ -562,6 +574,23 @@
  #include "producer-arena.h"
  #include "native-context.h"
  static struct modelos_nv *capture_context;
@@ -32,7 +62,7 @@
  static NV_STATUS capture_allocate(void *context, NvHandle parent, NvHandle *handle,
                                    unsigned cls, void *params, unsigned bytes)
  {
-@@ -601,12 +619,17 @@
+@@ -601,12 +630,17 @@
      c->copy_class = BLACKWELL_DMA_COPY_B;
      ret = open_gpu(c, ids[gpu_index]); if (ret) goto cleanup;
      ret = require_blackwell(c, &sass); if (ret) goto cleanup;
@@ -51,7 +81,7 @@
          };
          ret = rm_status("owner-arenas", m3_reserve_owner_arena(&allocator));
          if (ret) goto cleanup;
-@@ -614,6 +637,7 @@
+@@ -614,6 +648,7 @@
      if (READ_ONCE(*(u32 *)(c->arena.cpu+USERD_OFF+offsetof(AmpereAControlGPFifo,GPPut)))) {
          ret = -EBUSY; goto cleanup;
      }
@@ -59,6 +89,14 @@
      context.version = M3_NATIVE_CONTEXT_VERSION;
      context.client = c->client; context.device = c->device;
      context.subdevice = c->subdevice; context.vas = c->vaspace;
+@@ -633,6 +668,7 @@
+      * usermode aperture does not traverse the system-memory mapping hook. */
+     l2_map(c->doorbell, context.doorbell_bytes, context.doorbell_physical);
+     l2_record(42, 0, &context, sizeof(context));
++    ret = capture_second_record(&context); if (ret) goto cleanup;
+     modelos_m3_snapshot_inputs();
+     l2_record(11, 0, "ready-to-submit", 15);
+     pr_info("MODELOS_NATIVE_CONTEXT_READY channel=%x class=%x token=%x put=0 launches=0\n",
 --- a/kernel-open/nvidia/build-modelos-test.py
 +++ b/kernel-open/nvidia/build-modelos-test.py
 @@ -1,7 +1,6 @@

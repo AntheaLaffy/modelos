@@ -5,6 +5,8 @@
 #include "placement.h"
 #include "native-context.h"
 int m3_gpu_native_context(struct m3_native_context *context);
+/* Every recorded idle native channel (the first owns the placement); count or -ENODEV. */
+int m3_gpu_native_contexts(struct m3_native_context *contexts, u32 capacity);
 /* The GPU's compute units (SMs) as its GSP reported them during bring-up. */
 int m3_gpu_compute_units(u32 *units);
 /* RM's PMU clock samples since the previous call: count, GPC, active GPC and

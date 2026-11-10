@@ -28,8 +28,10 @@ static bool have_image_domain;
 static struct m3_domain_trace domain_trace;
 static struct m3_owner_placement owner_placement;
 static bool have_owner_placement;
-static struct m3_native_context native_context;
-static bool have_native_context;
+static struct m3_native_context native_contexts[2];
+static u32 native_context_count;
+#define native_context native_contexts[0]
+#define have_native_context (native_context_count != 0)
 static u32 next_rpc_sequence;
 static u64 next_mmu_fence, completed_mmu_fence;
 static u8 frame[65536];
@@ -75,6 +77,15 @@ int m3_gpu_native_context(struct m3_native_context *context) {
         return -EINVAL;
     *context = native_context;
     return 0;
+}
+int m3_gpu_native_contexts(struct m3_native_context *contexts, u32 capacity) {
+    if (!gpu_ready || !have_native_context)
+        return -ENODEV;
+    if (!contexts || capacity < native_context_count)
+        return -EINVAL;
+    for (u32 i = 0; i < native_context_count; i++)
+        contexts[i] = native_contexts[i];
+    return native_context_count;
 }
 static int table_read(u64 physical, u32 aperture, u64 *value) {
     /* Aperture values are VER3 PDE encodings: VID1,SYS_COH2,SYS_NCOH3.
@@ -1171,21 +1182,26 @@ int m3_role_boot(void) {
             }
             have_owner_placement = true;
         } else if (op.kind == 30) {
-            if (have_native_context || !have_owner_placement || !have_model_root ||
-                op.bytes != sizeof(native_context) || op.address || op.value) {
+            /* The first context owns the placement's channel; a second is the
+             * same client's other idle channel in the same TSG. */
+            if (native_context_count == ARRAY_SIZE(native_contexts) || !have_owner_placement ||
+                !have_model_root || op.bytes != sizeof(native_context) || op.address || op.value) {
                 rc = -EINVAL;
                 break;
             }
-            memcpy(&native_context, p, sizeof(native_context));
-            if (native_context.version != M3_NATIVE_CONTEXT_VERSION ||
-                native_context.channel != owner_placement.channel ||
-                native_context.compute_class != 0xcec0 ||
-                native_context.copy_class != 0xcab5 || !native_context.copy_handle ||
-                native_context.copy_handle == native_context.channel) {
+            struct m3_native_context *n = &native_contexts[native_context_count];
+            memcpy(n, p, sizeof(*n));
+            if (n->version != M3_NATIVE_CONTEXT_VERSION ||
+                (native_context_count ? n->channel == native_context.channel ||
+                                        n->client != native_context.client
+                                      : n->channel != owner_placement.channel) ||
+                n->compute_class != 0xcec0 ||
+                n->copy_class != 0xcab5 || !n->copy_handle ||
+                n->copy_handle == n->channel) {
                 rc = -EINVAL;
                 break;
             }
-            have_native_context = true;
+            native_context_count++;
         } else if (op.kind == 31) {
             if (have_image_domain || !have_model_root || op.address || op.value ||
                 op.bytes != sizeof(image_domain)) { rc = -EINVAL; break; }

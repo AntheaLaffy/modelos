@@ -25,3 +25,66 @@ static int capture_channel_replay(struct modelos_nv *c)
     return rm_status("owner-replayable-faults",modelos_rm_control(c->stack,c->client,c->subdevice,
         NV2080_CTRL_CMD_MC_CHANGE_REPLAYABLE_FAULT_OWNERSHIP,&faults,sizeof(faults)));
 }
+
+/* A second idle compute channel in the first one's TSG: its own async
+ * subcontext, 64 KiB arena (GPFIFO, USERD), error page, compute and copy
+ * objects and work-submit token, on the same VAS and doorbell. The GPU
+ * time-slices the two channels, so one Instance's Steps run while the
+ * other's channel waits on a flag. Recorded as a second native context. */
+#define SECOND_ARENA_VA (ARENA_VA+2*ARENA_SIZE)
+static struct {
+    NvHandle ctxshare,channel,compute,copy;NvU32 token;
+    struct modelos_mem arena,error;
+} second;
+/* As capture_physical, which the producer adapter defines after this header. */
+static u64 second_physical(void *cpu)
+{
+    return is_vmalloc_addr(cpu)?((u64)vmalloc_to_pfn(cpu)<<PAGE_SHIFT)|offset_in_page(cpu):virt_to_phys(cpu);
+}
+static int capture_second_objects(struct modelos_nv *c)
+{
+    NV_CTXSHARE_ALLOCATION_PARAMETERS share={0};
+    NV_CHANNELGPFIFO_ALLOCATION_PARAMETERS fifo={0};
+    int ret;
+    share.hVASpace=c->vaspace;share.flags=NV_CTXSHARE_ALLOCATION_FLAGS_SUBCONTEXT_ASYNC;
+    RM_TRY("second-context-share",alloc(c,c->group,&second.ctxshare,FERMI_CONTEXT_SHARE_A,&share,sizeof(share)));
+    ret=memory_create(c,&second.arena,SECOND_ARENA_VA,ARENA_SIZE);if(ret)goto fail;
+    ret=memory_create(c,&second.error,SECOND_ARENA_VA+ARENA_SIZE,4096);if(ret)goto fail;
+    fifo.hObjectError=second.error.handle;fifo.hObjectBuffer=second.arena.handle;
+    fifo.gpFifoOffset=second.arena.va;fifo.gpFifoEntries=FIFO_ENTRIES;fifo.hContextShare=second.ctxshare;
+    fifo.hUserdMemory[c->subindex]=second.arena.handle;fifo.userdOffset[c->subindex]=USERD_OFF;
+    fifo.engineType=NV2080_ENGINE_TYPE_GRAPHICS;
+    RM_TRY("second-gpfifo",alloc(c,c->group,&second.channel,MODELOS_BLACKWELL_GPFIFO,&fifo,sizeof(fifo)));
+    RM_TRY("second-compute",alloc(c,second.channel,&second.compute,c->compute_class,NULL,0));
+    RM_TRY("second-copy",alloc(c,second.channel,&second.copy,c->copy_class,NULL,0));
+    return 0;
+fail:
+    return ret;
+}
+static int capture_second_token(struct modelos_nv *c)
+{
+    NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN_PARAMS token={.workSubmitToken=U32_MAX};
+    int ret;
+    RM_TRY("second-work-token",modelos_rm_control(c->stack,c->client,second.channel,
+        NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN,&token,sizeof(token)));
+    second.token=token.workSubmitToken;
+    return 0;
+fail:
+    return ret;
+}
+static int capture_second_record(const struct m3_native_context *first)
+{
+    struct m3_native_context context=*first;
+    if(!second.channel||!second.token||second.token==U32_MAX)return -ENODEV;
+    if(READ_ONCE(*(u32 *)(second.arena.cpu+USERD_OFF+offsetof(AmpereAControlGPFifo,GPPut))))return -EBUSY;
+    context.channel=second.channel;context.token=second.token;
+    context.arena_va=second.arena.va;context.arena_bytes=second.arena.size;
+    for(unsigned i=0;i<ARRAY_SIZE(context.arena_pages);i++)
+        context.arena_pages[i]=second_physical((u8 *)second.arena.cpu+i*PAGE_SIZE);
+    context.error_va=second.error.va;context.error_bytes=second.error.size;
+    context.error_physical=second_physical(second.error.cpu);
+    context.copy_handle=second.copy;
+    l2_record(42,0,&context,sizeof(context));
+    pr_info("MODELOS_NATIVE_SECOND_CONTEXT channel=%x token=%x\n",second.channel,second.token);
+    return 0;
+}

@@ -910,7 +910,10 @@ static int source_metadata_bind(struct source_instance *model) {
 }
 static int source_take_channel(struct source_instance *model) {
     if(model->lease)return 0;
-    struct mos_native_aliases inherited;int rc=m3_native_channel_acquire(&inherited,&model->lease);if(rc)return rc;
+    /* A native Instance runs on the producer's last idle channel, so it is
+     * time-sliced with an expert-routed Model's waits on the first. */
+    u32 channels=m3_native_channel_count();
+    struct mos_native_aliases inherited;int rc=m3_native_channel_acquire_on(channels?channels-1:0,&inherited,&model->lease);if(rc)return rc;
     struct mos_native_channel_aliases aliases;static_assert(sizeof(inherited)==sizeof(aliases));memcpy(&aliases,&inherited,sizeof(aliases));
     return mos_native_channel_init(&model->channel,&aliases);
 }

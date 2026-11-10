@@ -6,7 +6,7 @@ fn native_consumer_checks_owned_pages_geometry_and_empty_fifo() {
     use std::{fs, process::Command};
     let source = include_str!("../../../platform/restore.c");
     let function = source
-        .split("static int native_context_start(")
+        .split("static int native_channel_aliases(")
         .nth(1)
         .unwrap()
         .split("int m3_generic_start(")
@@ -30,9 +30,12 @@ typedef uint64_t u64; typedef uint32_t u32;
 #define READ_ONCE(x) (x)
 #define pr_info(...) ((void)0)
 struct pci_dev { int ignored; };
+#define NATIVE_CHANNELS 2U
 static bool native_context_ready, native_channel_held;
-static struct mos_native_aliases native_context_aliases;
-static unsigned char ram[17*4096] __attribute__((aligned(4096)));
+static struct mos_native_aliases native_context_aliases[NATIVE_CHANNELS];
+static u32 native_context_fenced_put[NATIVE_CHANNELS], native_context_count;
+static bool m3_native_channel_in_use(void) { return native_channel_held; }
+static unsigned char ram[34*4096] __attribute__((aligned(4096)));
 static u32 doorbell[16384];
 static int owner_rc, owner_calls;
 static int mos_role_memory_contains(u64 p, u64 n) {
@@ -71,23 +74,35 @@ int main(void) {
    case 14:((u32*)(ram+8192))[0x8c/4]=1;break;
    case 15:native_channel_held=true;break;case 16:n.error_physical=0x500000000ULL;break;
   }
-  assert(native_context_start(&gpu,&n)<0);
+  assert(native_context_start(&gpu,&n,1)<0);
   assert(!native_context_ready && owner_calls==0);
   memset(ram,0,sizeof(ram));native_channel_held=false;
  }
+ /* A second channel: same client, VAS and doorbell; its own pages and token. */
+ struct m3_native_context pair[3]={valid(),valid(),valid()};
+ pair[1].channel=0x124;pair[1].copy_handle=0x457;pair[1].token=0x40000003;
+ pair[1].arena_va=0x40020000;pair[1].error_va=0x40030000;pair[1].error_physical=0x400021000ULL;
+ for(unsigned i=0;i<16;i++) pair[1].arena_pages[i]=0x400011000ULL+4096*i;
+ assert(native_context_start(&gpu,pair,3)<0 && owner_calls==0);
+ struct m3_native_context bad[2]={pair[0],pair[1]};bad[1].arena_pages[3]=bad[0].arena_pages[3];
+ assert(native_context_start(&gpu,bad,2)<0 && owner_calls==0);
+ bad[1]=pair[1];bad[1].token=bad[0].token;assert(native_context_start(&gpu,bad,2)<0);
+ bad[1]=pair[1];bad[1].client=7;assert(native_context_start(&gpu,bad,2)<0 && owner_calls==0);
  struct m3_native_context n=valid();owner_rc=-ENOMEM;
- assert(native_context_start(&gpu,&n)==-ENOMEM && !native_context_ready && owner_calls==1);
- owner_rc=0;assert(native_context_start(&gpu,&n)==0 && native_context_ready && owner_calls==2);
- assert(native_context_aliases.fifo==(void*)ram && native_context_aliases.userd==(void*)(ram+8192));
- assert(native_context_aliases.doorbell==doorbell && native_context_aliases.entries==1024);
- assert(native_context_aliases.token==0x40000002 && native_context_aliases.userd_bytes==4096);
- assert(native_context_start(&gpu,&n)<0 && owner_calls==2);
+ assert(native_context_start(&gpu,&n,1)==-ENOMEM && !native_context_ready && owner_calls==1);
+ owner_rc=0;assert(native_context_start(&gpu,pair,2)==0 && native_context_ready && owner_calls==2);
+ assert(native_context_count==2);
+ assert(native_context_aliases[0].fifo==(void*)ram && native_context_aliases[0].userd==(void*)(ram+8192));
+ assert(native_context_aliases[0].doorbell==doorbell && native_context_aliases[0].entries==1024);
+ assert(native_context_aliases[0].token==0x40000002 && native_context_aliases[0].userd_bytes==4096);
+ assert(native_context_aliases[1].fifo==(void*)(ram+0x11000) && native_context_aliases[1].token==0x40000003);
+ assert(native_context_start(&gpu,&n,1)<0 && owner_calls==2);
  return 0;
 }
 "#;
     fs::write(
         dir.join("test.c"),
-        format!("{test}\nstatic int native_context_start({function}\n{main}"),
+        format!("{test}\nstatic int native_channel_aliases({function}\n{main}"),
     )
     .unwrap();
     let status = Command::new("cc")
