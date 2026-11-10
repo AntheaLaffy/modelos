@@ -1,6 +1,7 @@
 """Plan-shaped benchmark adapter; all guests use guest.py and the job runner."""
 
 import json
+from contextlib import closing
 import os
 from pathlib import Path
 import subprocess
@@ -212,17 +213,17 @@ def scene(job, inputs, cfg):
             profile=cfg.get('profile', 'small'), timing_disk=disk,
             firmware_disk=disk, nvme=True, lock_held=True,
             role_memory_mib=inputs['build'].get('required_memory_mib',32768),
-            data_disks=[entry['path'] for entry in cfg.get('data_disks', [])]) as vm:
+            data_disks=[entry['path'] for entry in cfg.get('data_disks', [])]) as vm, closing(
+                http.client.HTTPConnection(vm.host, cfg.get('port', 8000), timeout=30)) as connection:
         def control(method, path):
-            connection = http.client.HTTPConnection(vm.host, cfg.get('port', 8000), timeout=30)
             try:
                 connection.request(method, path, body=b'')
                 response = connection.getresponse(); data = response.read()
                 if response.status not in (200, 202):
                     raise RuntimeError('%s %s returned%d: %s' % (method, path, response.status, data.decode(errors='replace')))
                 return json.loads(data)
-            finally:
-                connection.close()
+            except OSError as error:
+                raise RuntimeError('Scene control %s %s failed: %r' % (method, path, error)) from error
 
         deadline = time.monotonic() + cfg.get('ready_timeout_s', 600)
         while 'SERVE_READY port=8000' not in (vm.run_dir/'eval-boot.log').read_text(errors='replace'):
