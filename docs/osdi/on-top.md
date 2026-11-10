@@ -838,3 +838,14 @@ present; the runtime export list now retains the same function. Failed build:
 `/workspaces/uefi/8b-build-r3.log`; wrapper
 `/workspaces/uefi/8b-http-r1.exit` is1 and no HTTP request ran.
 The next build reuses the prepared8B disk rather than copying the Image again.
+
+Build110 completed with the actual8B catalog/Image and45,056MiB guest RAM.
+The next job was stopped during QEMU RAM population, before firmware output:
+its outer RSS supervisor still budgeted only32,768+2,048MiB, even though the
+canonical guest admission used the declared larger RAM. Peak tree RSS was
+37,544,701,952bytes against36,507,222,016bytes. This was a budget mismatch,
+not a container OOM or an8B inference failure. No requests ran.
+Receipt: `/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r2/done.json`.
+The supervisor now uses the ModelOS build's declared guest memory plus the
+same QEMU/loader allowance; the actual guest reservation remains enforced.
+The retry reuses build110 and runs only the two requested HTTP cases.

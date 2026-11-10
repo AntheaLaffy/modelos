@@ -752,15 +752,16 @@ finally:os.close(fd)
             ]
             self.assertEqual(memory.payload_memory_mib(command), 3073)
             self.assertEqual(memory.payload_memory_mib(["qemu-system-x86_64"]), 0)
-            result.save(root / "config.json", dict(payload=command))
+            result.save(root / "config.json", dict(engine="modelos", payload=command))
+            result.save(root / "build-done.json", dict(required_memory_mib=45056))
             result.save(
-                root / "submission.json", dict(suite="perf", config=str(root / "config.json"))
+                root / "submission.json", dict(suite="perf", config=str(root / "config.json"), build_dir=str(root))
             )
             with patch.object(
                 memory, "supervise", return_value=(1, dict(worker_returncode=1))
             ) as bounded:
                 self.assertEqual(job.supervise(root), 1)
-            self.assertEqual(bounded.call_args.kwargs["budget_mib"], 32768 + 2048 + 3073)
+            self.assertEqual(bounded.call_args.kwargs["budget_mib"], 45056 + 2048 + 3073)
             self.assertEqual(
                 json.loads((root / "done.json").read_text())["memory"]["loader_memory_mib"], 3073
             )

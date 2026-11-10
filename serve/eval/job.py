@@ -787,24 +787,30 @@ def supervise(job):
     request = json.loads((job / "submission.json").read_text())
     suite = request["suite"]
     loader_mib = 0
-    if request.get("config"):
+    guest_mib = 26624 if suite == "cpu" else 32768
+    try:
         from serve.eval.memory import payload_memory_mib
 
-        try:
-            config = json.loads(Path(request["config"]).read_text())
-            if config.get("format") in ("modelos-native-producer-v1", "modelos-captured-producer-v1"):
-                from serve.eval.producer import guest_command
-                loader_mib = payload_memory_mib(guest_command(config))
-            elif suite == "perf":
-                loader_mib = payload_memory_mib(config.get("payload", []))
-        except (OSError, ValueError, TypeError, AttributeError):
-            pass  # The bounded preparation worker records malformed/missing inputs.
+        config = json.loads(Path(request["config"]).read_text()) if request.get("config") else {}
+        producer = config.get("format") in ("modelos-native-producer-v1", "modelos-captured-producer-v1")
+        if producer:
+            from serve.eval.producer import guest_command
+            loader_mib = payload_memory_mib(guest_command(config))
+        elif suite == "perf":
+            loader_mib = payload_memory_mib(config.get("payload", []))
+        if suite != "cpu" and not producer and needs_modelos(suite, config):
+            manifest = Path(request.get("build_dir", BUILD)) / "build-done.json"
+            if manifest.is_file():
+                guest_mib = max(guest_mib, json.loads(manifest.read_text()).get("required_memory_mib", guest_mib))
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass  # The bounded preparation worker records malformed/missing inputs.
     code, memory = bounded(
         job,
         [sys.executable, str(Path(__file__).resolve()), "prepare", str(job)],
-        budget_mib=(26624 if suite == "cpu" else 32768) + 2048 + loader_mib,
+        budget_mib=guest_mib + 2048 + loader_mib,
     )
     memory["loader_memory_mib"] = loader_mib
+    memory["guest_memory_mib"] = guest_mib
     marker = job / "done.json"
     worker_marker = job / "worker-done.json"
     r = (
