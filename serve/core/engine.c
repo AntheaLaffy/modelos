@@ -27,7 +27,7 @@ extern int mos_strata_model_poll(void *,const int **,u32 *) __attribute__((weak)
 extern u32 mos_strata_model_drafts(void *) __attribute__((weak));
 extern int mos_strata_model_draft_post(void *,u32,const int *,u32,u32) __attribute__((weak));
 extern int mos_strata_model_draft_poll(void *,const int **,u32 *) __attribute__((weak));
-extern int mos_strata_model_routes(void *,u64 *) __attribute__((weak));
+extern int mos_strata_model_windows(void *,u64 *) __attribute__((weak));
 extern int mos_strata_model_close(void *) __attribute__((weak));
 extern int mos_strata_model_close_poll(void *) __attribute__((weak));
 extern struct mos_text_model *mos_strata_model_text(void *) __attribute__((weak));
@@ -57,7 +57,7 @@ struct engine_instance {
     u32 flash_windows,flash_rounds;u64 flash_draft_ns,flash_draft_begin;
     /* Decode-phase split: Model profile and routing counters when the first
      * emitting window is posted, and the rows those windows carried. */
-    u64 flash_decode_profile[MOS_PROFILE_WORDS],flash_decode_routes[3],flash_decode_rows;bool flash_decoding;
+    u64 flash_decode_profile[MOS_PROFILE_WORDS],flash_decode_routes[8],flash_decode_rows;bool flash_decoding;
     u32 gpu_path; /* 0=qualified capture/native fallback,1=captured,2=native. */
     u64 captured_epoch;
     u32 captured_rows[MOS_REQUEST_CAPACITY]; /* provider row+1; zero means native-only */
@@ -206,9 +206,9 @@ static int flash_poll(struct engine_instance *c,u32 *out) {
    if(rows>1){c->flash_verify=(struct mos_speculation){.remaining=c->flash_budget-c->flash_produced};verify=&c->flash_verify;}
   }
   bool emitting=c->flash_step_kind||position+rows>=c->flash_prompt_count;
-  if(emitting&&!c->flash_decoding&&mos_strata_model_routes) {
+  if(emitting&&!c->flash_decoding&&mos_strata_model_windows) {
    rc=mos_strata_model_profile(c->flash,0,c->flash_decode_profile);if(rc)return rc;
-   rc=mos_strata_model_routes(c->flash,c->flash_decode_routes);if(rc)return rc;
+   rc=mos_strata_model_windows(c->flash,c->flash_decode_routes);if(rc)return rc;
    c->flash_decoding=true;c->flash_decode_rows=0;
   }
   rc=mos_strata_model_post(c->flash,c->flash_step_kind,tokens,rows,position,verify);
@@ -383,16 +383,16 @@ int mos_engine_instance_release(struct engine_instance *c,const struct mos_work 
         pr_info("ROLE_FLASH_SPECULATION windows=%u emitted=%u draft_rounds=%u draft_ns=%llu\n",
             c->flash_windows,c->flash_produced,c->flash_rounds,c->flash_draft_ns);
         if(c->flash_decoding) {
-            u64 p[MOS_PROFILE_WORDS],r[3];const u64 *q=c->flash_decode_profile,*s=c->flash_decode_routes;
-            if(!mos_strata_model_profile(c->flash,0,p)&&!mos_strata_model_routes(c->flash,r))
+            u64 p[MOS_PROFILE_WORDS],r[8];const u64 *q=c->flash_decode_profile,*s=c->flash_decode_routes;
+            if(!mos_strata_model_profile(c->flash,0,p)&&!mos_strata_model_windows(c->flash,r))
                 pr_info("ROLE_FLASH_DECODE windows=%u rows=%llu routed=%llu cpu_rows=%llu cpu_experts=%llu step_ns=%llu "
                     "router_wait_ns=%llu expert_input_ns=%llu expert_cpu_ns=%llu ple_ns=%llu commit_ns=%llu policy_ns=%llu "
-                    "metadata_ns=%llu poll_ns=%llu draft_ns=%llu\n",c->flash_windows,c->flash_decode_rows,r[0]-s[0],r[1]-s[1],r[2]-s[2],
+                    "metadata_ns=%llu poll_ns=%llu draft_ns=%llu hop_in_ns=%llu plan_ns=%llu cpu_expert_ns=%llu hop_out_ns=%llu device_ns=%llu\n",c->flash_windows,c->flash_decode_rows,r[0]-s[0],r[1]-s[1],r[2]-s[2],
                     p[MOS_PROFILE_STEP_NS]-q[MOS_PROFILE_STEP_NS],p[MOS_PROFILE_ROUTER_WAIT_NS]-q[MOS_PROFILE_ROUTER_WAIT_NS],
                     p[MOS_PROFILE_EXPERT_INPUT_NS]-q[MOS_PROFILE_EXPERT_INPUT_NS],p[MOS_PROFILE_EXPERT_CPU_NS]-q[MOS_PROFILE_EXPERT_CPU_NS],
                     p[MOS_PROFILE_PLE_NS]-q[MOS_PROFILE_PLE_NS],p[MOS_PROFILE_COMMIT_NS]-q[MOS_PROFILE_COMMIT_NS],
                     p[MOS_PROFILE_POLICY_NS]-q[MOS_PROFILE_POLICY_NS],p[MOS_PROFILE_METADATA_NS]-q[MOS_PROFILE_METADATA_NS],
-                    p[MOS_PROFILE_POLL_NS]-q[MOS_PROFILE_POLL_NS],c->flash_draft_ns);
+                    p[MOS_PROFILE_POLL_NS]-q[MOS_PROFILE_POLL_NS],c->flash_draft_ns,r[3]-s[3],r[4]-s[4],r[5]-s[5],r[6]-s[6],r[7]-s[7]);
             c->flash_decoding=false;
         }
         int rc=mos_role_object_free(c->flash_prompt_owner);if(rc)return rc;

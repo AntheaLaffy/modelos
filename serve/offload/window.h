@@ -27,6 +27,8 @@ struct mos_strata_window_binding {
  int (*inputs_put)(void *,mos_u32);
  int (*ple_post)(void *);
  int (*ple_poll)(void *);
+ /* Monotonic nanoseconds, callable from the owner and the coordinator. */
+ mos_u64 (*now)(void *);
 };
 enum mos_strata_window_state {
  MOS_WINDOW_IDLE,MOS_WINDOW_READY,MOS_WINDOW_INPUT_POST,MOS_WINDOW_INPUT_POLL,
@@ -40,6 +42,12 @@ struct mos_strata_window {
  mos_u32 served;
  enum mos_strata_window_state state;
  int result,cpu_result;
+ /* Per-layer handoff, summed over layers: GPU routing seen to CPU start
+  * (owner and mailbox), CPU start to the GPU plan publication, plan to CPU
+  * done, CPU done to the finished flag (owner), flag to the next routing
+  * seen (device, including the owner noticing it). */
+ mos_u64 seen_at,start_at,plan_at,done_at,flag_at;
+ mos_u64 hop_in_ns,plan_ns,expert_ns,hop_out_ns,device_ns;
 };
 /* Zero-initialize storage once; reset device words only after graph fences.
  * start never manufactures GPU progress or resets live completion words. */

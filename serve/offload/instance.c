@@ -116,6 +116,8 @@ static int instance_inputs_put(void *opaque,mos_u32 layer)
   * GPU operands. Only the publication/graph GPU fence releases those leases. */
  return 0;
 }
+static mos_u64 instance_now(void *opaque)
+{struct mos_strata_instance *m=opaque;return m->binding.ops.now_ns(m->binding.ops.owner);}
 static int instance_ple_chunk(struct mos_strata_instance *m)
 {
  mos_u32 left=m->rows-m->ple_cursor;
@@ -217,7 +219,7 @@ INSTANCE_API int mos_strata_instance_poll(struct mos_strata_instance *m)
     .fences=m->step.fences,.fence_count=m->step.fence_count,
     .cpu={.dispatch=m->dispatch,.seq=io->seq,.flag=io->flag,.a=io->a,.b=io->b,.input=io->input,.ids=io->ids,.output=io->cpu_output,
      .layers=m->binding.image->layers,.rows=m->rows,.top_k=io->top_k,.owner=m,.bind=instance_plan,.inputs_post=instance_inputs_post,.inputs_poll=instance_inputs_poll,.inputs_put=instance_inputs_put,
-     .ple_post=instance_ple_post,.ple_poll=instance_ple_poll},
+     .ple_post=instance_ple_post,.ple_poll=instance_ple_poll,.now=instance_now},
     .publication_prepare=instance_publication_prepare,.publication_owner=m};
    rc=mos_strata_graph_start(&m->graph,&b);if(rc)return instance_fail(m,rc,0);
    m->state=MOS_STRATA_INSTANCE_GRAPH;return 0;
@@ -226,6 +228,8 @@ INSTANCE_API int mos_strata_instance_poll(struct mos_strata_instance *m)
   rc=mos_strata_graph_poll(&m->graph);if(rc<0)return instance_fail(m,rc,m->graph.state==MOS_GRAPH_QUARANTINED);
   if(rc==1){
    int released=instance_release_readers(m);if(released)return instance_fail(m,released,1);
+   const struct mos_strata_window *w=&m->graph.window;
+   m->hop_in_ns+=w->hop_in_ns;m->plan_ns+=w->plan_ns;m->expert_ns+=w->expert_ns;m->hop_out_ns+=w->hop_out_ns;m->device_ns+=w->device_ns;
    for(mos_u32 n=0;n<m->kept;n++){m->history[0]=m->history[1];m->history[1]=m->tokens[n];}
    m->state=MOS_STRATA_INSTANCE_DONE;return 1;
   }return 0;

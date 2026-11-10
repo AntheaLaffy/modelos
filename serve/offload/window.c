@@ -8,6 +8,7 @@ static void publish(void *opaque)
 {
  struct mos_strata_window *w=opaque;
  __atomic_store_n(w->binding.a,w->served+1,__ATOMIC_RELEASE);
+ w->plan_at=w->binding.now(w->binding.owner);
 }
 static void fetched(void *opaque)
 {
@@ -17,8 +18,10 @@ static void fetched(void *opaque)
 static int compute(void *opaque,mos_u32 first)
 {
  struct mos_strata_window *w=opaque;struct mos_strata_window_binding *b=&w->binding;
+ w->start_at=b->now(b->owner);
  int rc=first?-22:mos_strata_dispatch_run(b->dispatch,w->served,b->input,b->ids,
      b->rows,b->top_k,b->output,&w->plan);
+ w->done_at=b->now(b->owner);
  w->cpu_result=rc;return rc;
 }
 static int failed(struct mos_strata_window *w,int rc)
@@ -37,14 +40,14 @@ int mos_strata_window_start(struct mos_strata_window *w,const struct mos_strata_
  if(!b->dispatch||!b->seq||!b->flag||!b->a||!b->b||!b->input||!b->ids||!b->output||
     !b->layers||b->layers==~0U||!b->rows||!b->top_k||!b->bind||
     (!!b->inputs_post!=!!b->inputs_poll)|| (!!b->inputs_post!=!!b->inputs_put)||
-    (!!b->ple_post!=!!b->ple_poll))return -22;
+    (!!b->ple_post!=!!b->ple_poll)||!b->now)return -22;
  volatile mos_u32 *words[]={b->seq,b->flag,b->a,b->b};
  for(unsigned i=0;i<4;i++){
   if((unsigned long)words[i]&3)return -22;
   for(unsigned j=0;j<i;j++)if(words[i]==words[j])return -22;
   if(load(words[i]))return -84;
  }
- w->binding=*b;w->served=0;w->ticket=0;w->result=0;w->cpu_result=0;
+ *w=(struct mos_strata_window){.binding=*b};
  w->state=MOS_WINDOW_READY;return 0;
 }
 int mos_strata_window_poll(struct mos_strata_window *w)
@@ -54,6 +57,7 @@ int mos_strata_window_poll(struct mos_strata_window *w)
  switch(w->state){
  case MOS_WINDOW_READY:
   if(load(b->seq)<w->served+1)return 0;
+  {mos_u64 t=b->now(b->owner);if(w->served)w->device_ns+=t-w->flag_at;w->seen_at=t;w->plan_at=0;}
   w->plan=(struct mos_strata_dispatch_plan){0};
   rc=b->bind(b->owner,w->served,&w->plan);if(rc)return failed(w,rc);
   w->plan.owner=w;w->plan.publish=publish;w->plan.fetch_complete=fetched;
@@ -80,6 +84,9 @@ int mos_strata_window_poll(struct mos_strata_window *w)
   if(rc!=1&&rc!=-5)return failed(w,-117);
   if(w->cpu_result==-117)return failed(w,-117);
   w->ticket=0;
+  w->hop_in_ns+=w->start_at-w->seen_at;
+  if(w->plan_at){w->plan_ns+=w->plan_at-w->start_at;w->expert_ns+=w->done_at-w->plan_at;}
+  else w->expert_ns+=w->done_at-w->start_at;
   w->result=rc==-5||w->cpu_result?(w->cpu_result?w->cpu_result:-5):
       load(b->a)!=w->served+1||load(b->b)!=w->served+1?-84:0;
   /* Inputs belong to this CPU borrow until the matching parent fence even
@@ -102,6 +109,7 @@ int mos_strata_window_poll(struct mos_strata_window *w)
   w->state=MOS_WINDOW_PUBLISH;return 0;
  case MOS_WINDOW_PUBLISH:
   __atomic_store_n(b->flag,w->served+1,__ATOMIC_RELEASE);
+  w->flag_at=b->now(b->owner);w->hop_out_ns+=w->flag_at-w->done_at;
   w->served++;
   w->state=w->served==b->layers?MOS_WINDOW_COMPLETE:MOS_WINDOW_READY;
   return w->state==MOS_WINDOW_COMPLETE?1:0;

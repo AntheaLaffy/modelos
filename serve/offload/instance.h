@@ -57,6 +57,8 @@ struct mos_strata_instance {
  /* Routed row-Experts, those served from CPU memory, and the distinct CPU
   * Experts per layer, summed over Steps. */
  mos_u64 routed_rows,cpu_rows,cpu_experts;
+ /* Per-layer CPU window handoff sums (window.h), over all Steps. */
+ mos_u64 hop_in_ns,plan_ns,expert_ns,hop_out_ns,device_ns;
  const int *tokens; /* Request-held immutable span through retirement. */
  int history[2],ple_history[2],cpu_error,result;
  mos_u32 rows,kept,ple_cursor,commit_phase,leased;
