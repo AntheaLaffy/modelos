@@ -183,7 +183,7 @@
         "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r10/profile.json",
         "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r10/guest/eval-boot.log"
       ],
-      "status": "current",
+      "status": "superseded",
       "setup": "plan-v2 small-model guest, 44 GiB declared RAM",
       "values": {
         "cases": [
@@ -205,6 +205,67 @@
           "prefill_steps": 1,
           "decode_steps": 127,
           "step_elapsed_ms": 1880.1
+        }
+      },
+      "superseded_by": "uefi-qwen3-8b-http-gpu-r11"
+    },
+    {
+      "id": "uefi-qwen3-8b-http-gpu-r11",
+      "table": "q5-generality",
+      "boundary": "Qwen3-8B BF16 native path through full HTTP/SSE TCP, catalog batch 1, context 8192, build of 909f9a05; the 2048/128 request of the r7/r9 corpus alone at t=0, same Image and request as r10. The forward's compute-unit count comes from the GPU at bring-up (909f9a05): the live GSP reply to NV2080_CTRL_CMD_INTERNAL_STATIC_KGR_GET_INFO gives 85 enabled TPCs x 2 SMs per TPC = 170 (guest log M3_GPU_COMPUTE_UNITS); the Image and its build carry no count. The Image's checkpoint inputs were removed in a disk cleanup; they are the public BF16 checkpoint Qwen/Qwen3-8B on Hugging Face (models/catalog/qwen3-8b.toml source; five safetensors shards, 16.38 GB of weights) and serve/prepare_model.py prepares them again. Output text read and coherent; no reference comparison. One run.",
+      "date": "2026-11-10T07:16:21.896022+00:00",
+      "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+      "command": [
+        "./modelos",
+        "test",
+        "gpu",
+        "--build",
+        "/workspaces/uefi/build",
+        "--config",
+        "/workspaces/uefi/qwen3-8b-http-job-2048-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r11",
+        "--wait"
+      ],
+      "configuration": {
+        "model": "Qwen3-8B",
+        "catalog": "models/catalog/qwen3-8b.toml",
+        "gpu_path": "native",
+        "inputs": "/workspaces/uefi/qwen3-8b-inputs-r1.json",
+        "batch": 1,
+        "context": 8192,
+        "image": "/workspaces/uefi/qwen3-8b-image-r2",
+        "attention_max_kv_splits": 8,
+        "device_cores_source": "GSP static GR record at bring-up"
+      },
+      "raw_data": [
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r11/done.json",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r11/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r11/profile.json",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r11/guest/eval-boot.log"
+      ],
+      "status": "current",
+      "setup": "plan-v2 small-model guest, 44 GiB declared RAM",
+      "values": {
+        "cases": [
+          {
+            "case": "qwen3-8b-2048-128",
+            "input_tokens": 2048,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 220.333,
+            "tpot_ms": 13.113,
+            "complete_ms": 1885.718,
+            "output_tok_s": 67.88,
+            "output_text_head": ", [BX+SI], the unfathomable MOV AX, [1\nLo and behold! By the grace of divine intervention, the incomprehensible and enigmatic art of metaphorical language has b"
+          }
+        ],
+        "engine": {
+          "steps": 128,
+          "prefill_steps": 1,
+          "decode_steps": 127,
+          "step_elapsed_ms": 1880.4
         }
       }
     }
