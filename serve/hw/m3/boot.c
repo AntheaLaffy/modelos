@@ -761,6 +761,11 @@ int m3_role_boot(void) {
     const u8 *p = m3_boot_begin;
     u64 index = 0;
     int rc = -ENODEV;
+    /* Boot time per replayed operation kind, including the image progress
+     * polled between operations, so a cold start can be split inside here. */
+    static u64 kind_ns[32], kind_ops[32];
+    u64 op_start = 0;
+    u32 op_kind = 0;
     for_each_pci_dev(gpu) if (gpu->vendor == 0x10de && gpu->device == M3_GPU_DEVICE_ID) break;
     if (!gpu)
         goto out;
@@ -784,6 +789,12 @@ int m3_role_boot(void) {
     pr_info("M3_BOOT_PROGRAM gpu=%x vram=%llu firmware=%s\n",
             M3_GPU_DEVICE_ID, M3_VRAM_BYTES, M3_FIRMWARE_VERSION);
     while (p < m3_boot_end) {
+        u64 now = ktime_get_ns();
+        if (op_start) {
+            kind_ns[op_kind & 31] += now - op_start;
+            kind_ops[op_kind & 31]++;
+        }
+        op_start = now;
         if (!(index & 255)) {
             rc = role_gpu_image_progress();
             if (rc)
@@ -795,6 +806,7 @@ int m3_role_boot(void) {
             break;
         }
         memcpy(&op, p, sizeof(op));
+        op_kind = op.kind;
         p += sizeof(op);
         index++;
         if (op.bytes > m3_boot_end - p) {
@@ -1103,6 +1115,14 @@ out:
                readl(bar + 0xb8308c), readl(bar + 0xb83090));
         fault_walk();
     }
+    if (op_start) {
+        kind_ns[op_kind & 31] += ktime_get_ns() - op_start;
+        kind_ops[op_kind & 31]++;
+    }
+    for (unsigned kind = 0; kind < 32; kind++)
+        if (kind_ns[kind] >= NSEC_PER_MSEC)
+            pr_info("M3_BOOT_TIME kind=%u operations=%llu elapsed_ns=%llu\n", kind,
+                    kind_ops[kind], kind_ns[kind]);
     pr_info("M3_BOOT_END status=%d operations=%llu sends=%u replies=%u irq_events=%d rm_linked=0 "
             "rm_free_service=1\n",
             rc, index, sends, replies, irq_events);

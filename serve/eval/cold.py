@@ -116,6 +116,11 @@ def sample_files(config, payload, disk, job):
 
 
 BOOT_MARKERS = dict(firmware_boot_manager="BdsDxe: loading", role_entry="ROLE_BOOT",
+                    role_ram="ROLE_RAM", role_acpi="ROLE_ACPI", role_cores="ROLE_READY fixed",
+                    role_mailbox="ROLE_STEP_MAILBOX_PASS", role_high_ram="ROLE_HIGH_RAM_OBJECT_PASS",
+                    image_disk="STRATA_NVME GPT", image_metadata="phase=image_metadata",
+                    gpu_protocol="M3_BOOT_PROTOCOL_PASS", gpu_boot="phase=gpu_boot_restore",
+                    native_acceptance="phase=native_acceptance", text_owner="phase=text_owner",
                     serve_ready="SERVE_READY")
 
 
