@@ -32067,6 +32067,207 @@
           ]
         }
       }
+    },
+    {
+      "id": "claude-b-20261110-512-1-native-kernels",
+      "table": "q2-gpu-time",
+      "date": "2026-11-10T13:56:47.647224+00:00",
+      "commit": "9e328333934d8d69cd4b9db9e67a2ff6221a737c",
+      "boundary": "512/1 B1 Qwen3-0.6B, native path of the default Image built at 9e328333, five profiled samples after an untimed warmup (claude-b-short-modelos-r1's protocol) with POST /modelos_profile/kernels: each kernel QMD's release1 stamps its completion GPU time; each kernel is charged the time since the previous completion (the Step's post for the first, so the first, embedding, also carries submission, frame upload and launch). The stamped totals equal the device interval. gate_up and down projections both run the prefill_gate_up_gemm program. The captured path (4.164-4.173 ms on one Image) has no per-kernel stamps, so the 0.59 ms difference is not split per kernel here.",
+      "command": [
+        "./modelos",
+        "test",
+        "gpu",
+        "--build",
+        "/workspaces/perfaudit/claude-b/build-default",
+        "--config",
+        "/workspaces/perfaudit/claude-b/kstat512-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-kstat512-r1",
+        "--wait"
+      ],
+      "configuration": {
+        "system": "ModelOS",
+        "shape": "512/1",
+        "batch": 1,
+        "gpu_path": "native",
+        "kernel_times": true,
+        "samples": 5
+      },
+      "raw_data": [
+        "/workspaces/modelos/jobs/claude-b-kstat512-r1/guest/eval-boot.log",
+        "/workspaces/modelos/jobs/claude-b-kstat512-r1/component-harness.jsonl"
+      ],
+      "status": "current",
+      "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
+      "values": {
+        "device_ms": [
+          4.742,
+          4.744,
+          4.759,
+          4.761,
+          4.748
+        ],
+        "stamped_total_ms": [
+          4.745,
+          4.739,
+          4.741,
+          4.755,
+          4.757
+        ],
+        "kernels": [
+          285,
+          285,
+          285,
+          285,
+          285
+        ],
+        "roles": {
+          "prefill_gate_up_gemm": {
+            "launches": 56,
+            "ms": [
+              2.039,
+              2.038,
+              2.04,
+              2.048,
+              2.049
+            ],
+            "median_ms": 2.04
+          },
+          "prefill_qkv_gemm": {
+            "launches": 28,
+            "ms": [
+              0.747,
+              0.747,
+              0.747,
+              0.75,
+              0.751
+            ],
+            "median_ms": 0.747
+          },
+          "prefill_attention": {
+            "launches": 28,
+            "ms": [
+              0.685,
+              0.683,
+              0.684,
+              0.688,
+              0.686
+            ],
+            "median_ms": 0.685
+          },
+          "prefill_output_gemm": {
+            "launches": 28,
+            "ms": [
+              0.412,
+              0.412,
+              0.412,
+              0.414,
+              0.414
+            ],
+            "median_ms": 0.412
+          },
+          "embedding": {
+            "launches": 1,
+            "ms": [
+              0.256,
+              0.253,
+              0.25,
+              0.248,
+              0.251
+            ],
+            "median_ms": 0.251
+          },
+          "gemv": {
+            "launches": 1,
+            "ms": [
+              0.195,
+              0.195,
+              0.194,
+              0.194,
+              0.195
+            ],
+            "median_ms": 0.195
+          },
+          "add_rms_norm": {
+            "launches": 56,
+            "ms": [
+              0.122,
+              0.122,
+              0.122,
+              0.122,
+              0.122
+            ],
+            "median_ms": 0.122
+          },
+          "qkv_norm_rope_store": {
+            "launches": 28,
+            "ms": [
+              0.1,
+              0.099,
+              0.099,
+              0.099,
+              0.099
+            ],
+            "median_ms": 0.099
+          },
+          "splitk": {
+            "launches": 28,
+            "ms": [
+              0.094,
+              0.094,
+              0.094,
+              0.095,
+              0.095
+            ],
+            "median_ms": 0.094
+          },
+          "silu": {
+            "launches": 28,
+            "ms": [
+              0.07,
+              0.07,
+              0.07,
+              0.071,
+              0.071
+            ],
+            "median_ms": 0.07
+          },
+          "argmax": {
+            "launches": 1,
+            "ms": [
+              0.02,
+              0.022,
+              0.023,
+              0.02,
+              0.02
+            ],
+            "median_ms": 0.02
+          },
+          "cast": {
+            "launches": 1,
+            "ms": [
+              0.003,
+              0.003,
+              0.003,
+              0.003,
+              0.003
+            ],
+            "median_ms": 0.003
+          },
+          "rms_norm": {
+            "launches": 1,
+            "ms": [
+              0.002,
+              0.002,
+              0.002,
+              0.002,
+              0.002
+            ],
+            "median_ms": 0.002
+          }
+        }
+      }
     }
   ],
   "notes": [
