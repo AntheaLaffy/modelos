@@ -32,6 +32,9 @@ def freeze(config, storage, job):
                   model_source=model["repo"], precision=model["precision"],
                   shapes=config.get("shapes", SHAPES), repeats=config.get("repeats", 3),
                   fresh_prompts=config.get("fresh_prompts", False))
+    if config.get("prompt_text"):
+        # One user message timed in every repeat (prompt cache off).
+        result["prompt_text"] = snapshot_file(config["prompt_text"], storage / "prompt.txt")
     if config.get("quality"):
         quality = config["quality"]
         references = {}
@@ -71,6 +74,9 @@ def execute(job, config):
             command += ["--shape", ":".join(map(str, shape))]
         if config["fresh_prompts"]:
             command += ["--fresh-prompts", "--samples", str(config["repeats"]) ]
+        if config.get("prompt_text"):
+            shutil.copy2(config["prompt_text"], root / "prompt.txt")
+            command += ["--prompt-text", "/out/prompt.txt"]
     (root / "guest.sh").write_text(
         "set -euo pipefail\nulimit -c 0\nulimit -l unlimited\n"
         "export HOME=/tmp/baseline-home TMPDIR=/tmp PYTHONDONTWRITEBYTECODE=1\n"

@@ -18,14 +18,19 @@ def save(path, value):
     tmp.replace(path)
 
 
+def chat_ids(text, preparer):
+    """Input IDs of one user message after production chat rendering."""
+    from serve.server import openai_to_messages
+    request = {'messages': [{'role': 'user', 'content': text}], 'temperature': 0,
+               'reasoning_effort': 'none', 'chat_template_kwargs': {'enable_thinking': False}}
+    messages, tools, kwargs = openai_to_messages(request)
+    return preparer.encode_prompt(messages, tools, kwargs, store=False)
+
+
 def text_prompts(tok, length, clients, cell, preparer):
     """Exact total length after production chat rendering/tokenization."""
-    from serve.server import openai_to_messages
     def encoded(text):
-        request = {'messages': [{'role': 'user', 'content': text}], 'temperature': 0,
-                   'reasoning_effort': 'none', 'chat_template_kwargs': {'enable_thinking': False}}
-        messages, tools, kwargs = openai_to_messages(request)
-        return preparer.encode_prompt(messages, tools, kwargs, store=False)
+        return chat_ids(text, preparer)
     sequence = tok.encode('Memory placement determines which weights move. '*(length+8))
     # The production HTTP frontend stops at its EOG IDs even when the native
     # engine's stop gate is disabled. Ask for enough real text to reach the
@@ -172,6 +177,7 @@ def main():
     p.add_argument('--fresh-prompts', action='store_true')
     p.add_argument('--samples', type=int, default=1)
     p.add_argument('--prompt-ids', type=Path, help='reference mode: measure these input IDs (JSON list)')
+    p.add_argument('--prompt-text', type=Path, help='http mode: time this user message in every repeat, prompt cache off')
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     sys.path[:0] = [str(a.source), str(a.source / 'tools')]
@@ -187,7 +193,7 @@ def main():
             '--max-context', str(a.context), '--kv', 'int8']
     if 'ple' in files:
         args += ['--ple-gguf', str(files['ple'])]
-    if a.mode == 'http-quality' or a.fresh_prompts:
+    if a.mode == 'http-quality' or a.fresh_prompts or a.prompt_text:
         # Public option: evaluate each full prompt, with the reference's EOG exclusions.
         args += ['--prompt-cache', '0']
     if a.mode != 'http-quality':
@@ -221,6 +227,10 @@ def main():
         cells = []
         if a.mode == 'http':
             for cell, (length, output, clients) in enumerate(shapes, 1):
+                if a.prompt_text:
+                    text = a.prompt_text.read_text()
+                    cells.append([{'text': text, 'input_ids': chat_ids(text, preparer), 'output_tokens': output}])
+                    continue
                 for sample in range(a.samples if a.fresh_prompts else 1):
                     items = text_prompts(tok, length, clients, cell*a.samples+sample, preparer)
                     for item in items:
