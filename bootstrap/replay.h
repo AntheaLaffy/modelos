@@ -26,14 +26,16 @@ static int capture_channel_replay(struct modelos_nv *c)
         NV2080_CTRL_CMD_MC_CHANGE_REPLAYABLE_FAULT_OWNERSHIP,&faults,sizeof(faults)));
 }
 
-/* A second idle compute channel in the first one's TSG: its own async
- * subcontext, 64 KiB arena (GPFIFO, USERD), error page, compute and copy
- * objects and work-submit token, on the same VAS and doorbell. The GPU
- * time-slices the two channels, so one Instance's Steps run while the
- * other's channel waits on a flag. Recorded as a second native context. */
+/* A second idle compute channel in its own TSG on the first one's VAS: its
+ * own channel group and GR context, async subcontext, 64 KiB arena (GPFIFO,
+ * USERD), error page, compute and copy objects and work-submit token, with the
+ * same doorbell. The runlist time-slices the two TSGs as it does two CUDA
+ * processes, so one Instance's Steps run while the other's channel waits on a
+ * flag; a channel spinning on a host acquire cannot hold the other's methods.
+ * Recorded as a second native context. */
 #define SECOND_ARENA_VA (ARENA_VA+2*ARENA_SIZE)
 static struct {
-    NvHandle ctxshare,channel,compute,copy;NvU32 token;
+    NvHandle group,ctxshare,channel,compute,copy;NvU32 token;
     struct modelos_mem arena,error;
 } second;
 /* As capture_physical, which the producer adapter defines after this header. */
@@ -43,18 +45,21 @@ static u64 second_physical(void *cpu)
 }
 static int capture_second_objects(struct modelos_nv *c)
 {
+    NV_CHANNEL_GROUP_ALLOCATION_PARAMETERS group={0};
     NV_CTXSHARE_ALLOCATION_PARAMETERS share={0};
     NV_CHANNELGPFIFO_ALLOCATION_PARAMETERS fifo={0};
     int ret;
+    group.hVASpace=c->vaspace;group.engineType=NV2080_ENGINE_TYPE_GRAPHICS;
+    RM_TRY("second-channel-group",alloc(c,c->device,&second.group,KEPLER_CHANNEL_GROUP_A,&group,sizeof(group)));
     share.hVASpace=c->vaspace;share.flags=NV_CTXSHARE_ALLOCATION_FLAGS_SUBCONTEXT_ASYNC;
-    RM_TRY("second-context-share",alloc(c,c->group,&second.ctxshare,FERMI_CONTEXT_SHARE_A,&share,sizeof(share)));
+    RM_TRY("second-context-share",alloc(c,second.group,&second.ctxshare,FERMI_CONTEXT_SHARE_A,&share,sizeof(share)));
     ret=memory_create(c,&second.arena,SECOND_ARENA_VA,ARENA_SIZE);if(ret)goto fail;
     ret=memory_create(c,&second.error,SECOND_ARENA_VA+ARENA_SIZE,4096);if(ret)goto fail;
     fifo.hObjectError=second.error.handle;fifo.hObjectBuffer=second.arena.handle;
     fifo.gpFifoOffset=second.arena.va;fifo.gpFifoEntries=FIFO_ENTRIES;fifo.hContextShare=second.ctxshare;
     fifo.hUserdMemory[c->subindex]=second.arena.handle;fifo.userdOffset[c->subindex]=USERD_OFF;
     fifo.engineType=NV2080_ENGINE_TYPE_GRAPHICS;
-    RM_TRY("second-gpfifo",alloc(c,c->group,&second.channel,MODELOS_BLACKWELL_GPFIFO,&fifo,sizeof(fifo)));
+    RM_TRY("second-gpfifo",alloc(c,second.group,&second.channel,MODELOS_BLACKWELL_GPFIFO,&fifo,sizeof(fifo)));
     RM_TRY("second-compute",alloc(c,second.channel,&second.compute,c->compute_class,NULL,0));
     RM_TRY("second-copy",alloc(c,second.channel,&second.copy,c->copy_class,NULL,0));
     return 0;
@@ -63,8 +68,11 @@ fail:
 }
 static int capture_second_token(struct modelos_nv *c)
 {
+    NVA06C_CTRL_GPFIFO_SCHEDULE_PARAMS schedule={.bEnable=NV_TRUE};
     NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN_PARAMS token={.workSubmitToken=U32_MAX};
     int ret;
+    RM_TRY("second-schedule",modelos_rm_control(c->stack,c->client,second.group,
+        NVA06C_CTRL_CMD_GPFIFO_SCHEDULE,&schedule,sizeof(schedule)));
     RM_TRY("second-work-token",modelos_rm_control(c->stack,c->client,second.channel,
         NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN,&token,sizeof(token)));
     second.token=token.workSubmitToken;

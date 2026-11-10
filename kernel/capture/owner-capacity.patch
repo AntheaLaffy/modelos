@@ -13,7 +13,7 @@
      NvU32 registers, param_base;
  };
 +#ifdef MODELOS_CAPTURE_PRODUCER
-+/* A second idle channel in the same TSG; defined with the producer input. */
++/* A second idle channel and TSG on the same VAS; defined with the producer input. */
 +static int capture_second_objects(struct modelos_nv *c);
 +static int capture_second_token(struct modelos_nv *c);
 +#endif
