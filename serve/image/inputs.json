@@ -2,9 +2,6 @@
   "offload_source": {
     "directory": "/workspaces/modelos/assets/qwen38-iq3s-source-catalog-r2"
   },
-  "native_kernel": {
-    "bundle": "/workspaces/modelos/assets/native-kernels-r1"
-  },
   "native_model": {
     "directory": "/workspaces/perfaudit/native-2026-11-07/cosine-image-r1"
   },

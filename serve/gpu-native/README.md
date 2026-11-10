@@ -113,14 +113,12 @@ retires mappings behind MMU fences, then returns the final producer index.
 An error retains objects/channel for device-reset recovery; the owner must
 stop that guest rather than continue serving.
 
-The canonical build supplies the platform/object/placement headers and creates
-its input header with `tests/gpu_native/fixtures.py header BUNDLE --affine tests/open.cubin
---output BUILD/native-fixture-data.h`. This contains cubins and fresh tensors,
-not captured commands or QMDs. The engine calls `mos_native_fixture_run` only
-after the producer-owned placement has been activated. Paired producer ownership,
-canonical compilation, full CPU acceptance, native affine and attention equality
-have passed. These two kernel gates do not qualify an arbitrary-shape native
-Qwen inference provider; host unit success alone is not a GPU result.
+The retained fixture source and header generator describe the earlier
+component experiments. The canonical serving build no longer includes or
+executes them during boot. Production Programs still use the same loader,
+object table and inherited channel lease. A model's serving result comes from
+its actual HTTP requests; host argument/layout checks alone do not establish
+GPU execution.
 
 
 `gemm::WmmaGemm` constructs the witnessed cuBLAS CUTLASS WMMA 16x16x128

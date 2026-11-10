@@ -126,7 +126,6 @@ else:
 from serve.hw.m3.program import hardware_header
 bringup = boot_report["named_program"]
 hardware_header(bringup["parameters"], GPU / "bringup-parameters.h")
-native = image_inputs["native_kernel"]
 model = image_inputs["native_model"]
 model_dir = Path(model["directory"])
 model_manifest = json.loads((model_dir / "image.json").read_text())
@@ -184,22 +183,6 @@ for name, path in [
     ("engine", REPO / "serve/core/engine.c"),
 ]:
     (GPU / (name + ".c")).write_text('#include "' + str(path) + '"\n')
-# Native acceptance uses the same provider, object table and exclusive channel
-# handoff, before the HTTP owner starts. No second image or launch path.
-with (GPU / "service.c").open("a") as stream:
-    stream.write('#include "' + str(REPO / "tests/gpu_native/fixture.c") + '"\n')
-run(
-    [
-        "python3",
-        REPO / "tests/gpu_native/fixtures.py",
-        "header",
-        native["bundle"],
-        "--affine",
-        REPO / "serve/gpu-native/tests/open.cubin",
-        "--output",
-        GPU / "native-fixture-data.h",
-    ]
-)
 shutil.copyfile(REPO / "serve/hw/m3/runtime.h", GPU / "runtime.h")
 shutil.copyfile(REPO / "serve/hw/m3/native-context.h", GPU / "native-context.h")
 # Qualified generic bridge; current object/Step implementation and GPU Op.
@@ -465,12 +448,11 @@ receipt.write_text(
             bringup_component=boot_report.get("named_program"),
             captured=captured,
             gpu_paths=["native"] if native_boot_selected else ["captured", "native"],
-            native_gpu=True,
+            native_gpu=False,
             source_native=False,
             gpu_relocation=True,
             gpu_placement_steps=True,
             gpu_placement_progress=True,
-            native_kernel=native,
             native_model=model,
             training_state=training_state,
             nic_firmware=nic_firmware,

@@ -849,3 +849,18 @@ Receipt: `/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r2/done.json`.
 The supervisor now uses the ModelOS build's declared guest memory plus the
 same QEMU/loader allowance; the actual guest reservation remains enforced.
 The retry reuses build110 and runs only the two requested HTTP cases.
+
+The44GiB8B guest now boots through OVMF/NVMe within its matching memory
+budget. It stopped before loading the8B model: the unconditional old native
+component probe passed affine and timed out on its standalone RAM-backed
+attention-stage2 kernel (status-110). No8B HTTP request ran. The failed probe
+is retained in
+`/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r3/guest/eval-boot.log`;
+vendor-after remained0x10de. This does not establish an8B arithmetic failure.
+
+The serving boot no longer executes or compiles that independent test fixture.
+This follows the engineering rule against test behavior in the runtime;
+the two model GPU providers and production Program loading remain. The build
+receipt marks those boot fixtures absent. Actual8B HTTP execution is still
+required, and the old component timeout remains an unresolved diagnostic
+observation rather than being relabeled as passed.

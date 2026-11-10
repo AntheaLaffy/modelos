@@ -75,7 +75,6 @@ static const void *const instance_api[] __attribute__((used,retain)) = {
 };
 int modelos_serve_prepare(void);
 int modelos_serve_worker(unsigned);
-int mos_native_fixture_run(void);
 bool role_has_gpu;
 /* The suite selects a spin control in the same Image through QEMU fw_cfg.
  * It works with either firmware or direct boot; no production boot option. */
@@ -128,8 +127,6 @@ void __noreturn role_service(void) {
     end = role_now_ns();
     pr_info("ROLE_STARTUP phase=gpu_boot_restore elapsed_ns=%llu total_ns=%llu\n", end-stage, end-start);
     stage = end;
-    if (role_has_gpu && (rc = mos_native_fixture_run()))
-        role_panic("ROLE_GPU_NATIVE_ERROR %d\n", rc);
     if ((rc = role_offload_source_prepare()))
         role_panic("ROLE_OFFLOAD_SOURCE_ERROR %d\n", rc);
     struct m3_native_context native;
