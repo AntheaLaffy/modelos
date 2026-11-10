@@ -449,13 +449,14 @@ class Guest:
             shutil.copyfile(FIRMWARE / "OVMF_VARS_4M.fd", self.run_dir / "eval-vars.fd")
             qmp = self.run_dir / "eval-qmp.sock"
             qmp.unlink(missing_ok=True)
-            # One fresh, sealed RAM object for every engine. Shared memfd
-            # backing avoids anonymous-memory merge/huge-page population in
-            # the VFIO registration path without changing host memory policy.
+            # One fresh, sealed RAM object for every engine. Populate its
+            # pages on the admitted host workers before VFIO pins them, so
+            # the registration path does not fault the whole guest serially.
+            # Shared backing leaves the host's anonymous THP policy alone.
             self.command = [
                 "qemu-system-x86_64",
                 "-object",
-                f"memory-backend-memfd,id=eval-ram,size={self.memory_mib}M",
+                f"memory-backend-memfd,id=eval-ram,size={self.memory_mib}M,prealloc=on,prealloc-threads={len(HOST_CPUS)}",
                 "-machine",
                 "q35,accel=kvm,memory-backend=eval-ram",
                 "-cpu",

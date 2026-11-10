@@ -667,3 +667,27 @@ initial population but does not independently prove the source of the guest
 regression. Both old and new cases remain complete. SGLang/CRIU cold totals
 will be measured once with the same retained common backend before a matched
 end-to-end comparison; vLLM's wake boundary excludes guest boot.
+
+Matched lazy-memfd NVMe cold baselines completed five requests each, all
+outputs `0`, zero ID/text mismatches and zero pages resident after eviction.
+SGLang QEMU-to-first (s):65.843639593,64.743284989,65.787312354,
+65.209737152,65.609531765; median65.609531765. Resume-to-first (s):
+57.857777906,57.065075447,58.190822110,57.619191499,58.010207433;
+median57.857777906. CRIU QEMU-to-first (s):26.633192176,26.664912014,
+27.199628927,26.872258888,26.745810940; median26.745810940.
+Resume-to-first (s):19.049500839,19.069046885,19.237003743,19.041595172,
+18.968379685; median19.049500839. Full rows and local-path manifests remain
+in `/workspaces/modelos/jobs/uefi-cold-{sglang,criu}-memfd-gpu-r1/`.
+CRIU's total regressed from the prior anonymous-RAM25.007483124s; SGLang's
+total is close to65.693868106s, while both resume intervals grew. The earlier
+complete cases remain visible rather than being replaced by the common
+backend's less favorable baseline numbers.
+
+The next common-launcher change populates the shared memfd on the existing
+four host worker CPUs before VFIO registration, under the full guest memory
+reservation. Lazy memfd's approximately8.39million startup minor faults and
+about7s kernel CPU motivate this change. The older anonymous-THP parallel
+prefault failure remains a separate retained result; this is a different
+backing with measured small-page faults. No thread-count/configuration sweep
+or host memory-policy change is run. One five-guest native cold case reuses
+the same Image before any further baseline timing is scheduled.
