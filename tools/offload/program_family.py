@@ -177,13 +177,9 @@ def prepare(args):
             # Each port's extent is the engine's own host allocation for it.
             head['bytes'] = {port: next(r['bytes'] for r in state['host_roles'] if r['cpu'] == head[port])
                              for port in ('tokens', 'steps', 'positions', 'row', 'drafts', 'probabilities')}
-            if draft is not None and {k: v for k, v in draft.items() if k != 'min_probability_bits'} != head:
+            if draft is not None and draft != head:
                 raise ValueError('Draft Programs disagree on their draft head')
-            draft = dict(head, min_probability_bits=(draft or {}).get('min_probability_bits', 0))
-            if kind == 'draft':
-                # MtpDrafter::draft's min_p: the chain stops after a draft below it,
-                # and the next window holds the leading drafts at or above it.
-                draft['min_probability_bits'] = info[25]
+            draft = head
     link(Path(args.programs) / programs['payload'], out / 'graphs' / 'programs.bin')
     streams = json.loads(Path(args.streams).read_text())
     graphs = dict(format='modelos-strata-program-templates-v1', source_run=run, source_pack=pack,
