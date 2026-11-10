@@ -34,7 +34,7 @@ struct owner_request {
 static struct owner_request requests[OWNER_REQUESTS];
 enum connection_phase { HEAD, BODY, PARSE, TOKENIZE, ADOPT, ADMIT, STREAM, RESPONSE, LOST };
 struct owner_connection {
-    bool used, admitted;
+    bool used, admitted, served; /* served: finished a Request, kept alive */
     enum connection_phase phase;
     int wire_bytes;
     /* arrival orders admission; held marks an Instance without room this pass */
@@ -961,6 +961,7 @@ static void restart_client(unsigned index) {
     clear_client(c);
     c->used = true;
     c->read_eof = eof;
+    c->served = true;
     c->have = pending;
     if (++next_session == 0)
         panic("owner session exhausted");
@@ -1116,7 +1117,7 @@ static int receive_one(void) {
         unsigned bytes = c->phase == HEAD ? HEAD_BYTES - c->have : c->length - c->body_have;
         int got = mos_net_read(index, target, min(bytes, 4096U));
         if (got == -EAGAIN) {
-            if(c->phase==HEAD&&!c->have&&mos_net_reclaim_idle(index)>0) {
+            if(c->phase==HEAD&&!c->have&&c->served&&mos_net_reclaim_idle(index)>0) {
                 idle_released++;
                 clear_client(c);
                 return 1;

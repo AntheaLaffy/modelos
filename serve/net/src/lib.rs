@@ -37,6 +37,8 @@ struct Nic {
     // The service still listens when its fixed connection storage is full.
     // Defer passive opens instead of letting an absent Socket send a RST.
     blocked_port: Option<u16>,
+    // A passive open was deferred since the listener was last armed.
+    deferred: bool,
 }
 fn deferred_open(frame: &[u8], port: u16) -> bool {
     let Ok(ethernet) = EthernetFrame::new_checked(frame) else {return false;};
@@ -83,6 +85,7 @@ impl Device for Nic {
         } else if self.blocked_port.is_some_and(|port| deferred_open(&self.frame[..n as usize], port)) {
             // A full accept queue normally drops SYNs for TCP retransmission.
             // Existing data, ACKs and FINs still progress and release storage.
+            self.deferred = true;
             None
         } else {
             Some((Receive(&mut self.frame[..n as usize]), Transmit))
@@ -191,7 +194,7 @@ pub unsafe extern "C" fn mos_net_init(c: *const NetConfig, storage: *mut u8, byt
     }
     let phase = storage.add(l.phase);
     phase.write_bytes(0, slots);
-    let mut nic = Nic { frame: [0; FRAME], blocked_port: None };
+    let mut nic = Nic { frame: [0; FRAME], blocked_port: None, deferred: false };
     let mut config = Config::new(HardwareAddress::Ethernet(EthernetAddress(c.mac)));
     config.random_seed = c.random_seed;
     let mut iface = Interface::new(config, &mut nic, instant(now));
@@ -243,6 +246,7 @@ unsafe fn ensure_listener(s: &mut Stack) {
         return;
     };
     s.nic.blocked_port = None;
+    s.nic.deferred = false;
     // Unique fixed buffers: a previous socket is removed before reusing i.
     let rx = core::slice::from_raw_parts_mut(s.rx.add(i * RX), RX);
     let tx = core::slice::from_raw_parts_mut(s.tx.add(i * TX), TX);
@@ -417,12 +421,13 @@ unsafe fn release(index: u32, abort: bool) -> i32 {
     0
 }
 /// Only the HTTP owner knows which connection is between Requests. Yield
-/// one empty, fully acknowledged keep-alive when no listener storage remains.
+/// one empty, fully acknowledged keep-alive when no listener storage remains
+/// and a passive open is actually waiting for it.
 #[no_mangle]
 pub unsafe extern "C" fn mos_net_reclaim_idle(index: u32) -> i32 {
     if !*addr_of!(READY) {return -19;}
     let s = stack();
-    if s.listener.is_some() || s.handles.iter().enumerate().any(|(i,h)| {
+    if s.listener.is_some() || !s.nic.deferred || s.handles.iter().enumerate().any(|(i,h)| {
         s.phase[i] == 2 && h.is_some_and(|h| s.sockets.get::<tcp::Socket>(h).state() == tcp::State::Closed)
     }) {return 0;}
     let Some(socket) = owned(index) else {return INVALID;};

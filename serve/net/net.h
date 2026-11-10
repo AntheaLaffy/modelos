@@ -59,10 +59,11 @@ mos_net_u64 mos_net_next_poll_ns(mos_net_u64 now_ns);
  */
 int mos_net_flush(mos_net_u64 now_ns);
 int mos_net_accept(void);
-/* HTTP owner only, between Requests with an empty header. At full capacity,
- * abort one idle keep-alive after both byte queues drain, allowing a listener
- * to return.1 yielded,0 no need/bytes pending,negative errno. Never call for
- * an admitted/partially received Request; ordinary keep-alive stays supported. */
+/* HTTP owner only, on a connection that finished a Request and waits empty.
+ * At full capacity, and only while a passive open waits for storage, abort
+ * one such keep-alive after both byte queues drain so a listener returns.
+ * 1 yielded, 0 no need/bytes pending, negative errno. Never call for a fresh
+ * connection or an admitted/partially received Request. */
 int mos_net_reclaim_idle(mos_net_u32 connection);
 int mos_net_read(mos_net_u32 connection, void *, size_t);
 int mos_net_write(mos_net_u32 connection, const void *, size_t);

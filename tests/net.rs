@@ -74,6 +74,7 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
         for _ in 0..3 {pump(&mut iface,&mut nic,&mut sockets,&mut now);}
         let id=unsafe {mos_net_accept()};assert!(id>=0);accepted.push(id as u32);
     }
+    assert_eq!(unsafe {mos_net_reclaim_idle(accepted[3])},0,"no open waits, every keep-alive stays");
     for _ in 0..20 {pump(&mut iface,&mut nic,&mut sockets,&mut now);}
     assert_eq!(sockets.get::<tcp::Socket>(handles[SLOTS]).state(),tcp::State::SynSent,"full service must not send closed-port RST");
     assert_eq!(unsafe {mos_net_accept()},AGAIN);
