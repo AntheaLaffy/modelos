@@ -2158,3 +2158,24 @@ all raw measurements, including earlier failed attempts.
 - 2026-11-09 native64/1B1 no-Step-log sample3 text_handoff_role_change_ns_ms: 0.012159; raw `/workspaces/modelos/jobs/perfaudit-short-no-step-log-20261109-r1/client-done.json`; overlapping elapsed fields.
 - 2026-11-09 native64/1B1 no-Step-log sample4 text_handoff_role_change_ns_ms: 0.01132; raw `/workspaces/modelos/jobs/perfaudit-short-no-step-log-20261109-r1/client-done.json`; overlapping elapsed fields.
 - 2026-11-09 Step-log pair core_post median0.854286->0.240814ms, nonoverlap ranges[0.849424,0.867713]->[0.238339,0.243871]; client2.524016->2.520255ms, GPU1.854720->1.861568ms, no latency gain.
+
+- 2026-11-09 native192 no-Step-log complete: 5116 -> 5093; raw `/workspaces/modelos/jobs/perfaudit-native192-no-step-log-20261109-r1`,single30s pair.
+- 2026-11-09 native192 no-Step-log failed_or_short: 754 -> 777; raw `/workspaces/modelos/jobs/perfaudit-native192-no-step-log-20261109-r1`,single30s pair.
+- 2026-11-09 native192 no-Step-log complete_output_tokens: 654848 -> 651904; raw `/workspaces/modelos/jobs/perfaudit-native192-no-step-log-20261109-r1`,single30s pair.
+- 2026-11-09 native192 no-Step-log ttft_p50_ms: 7.740658 -> 7.24147; raw `/workspaces/modelos/jobs/perfaudit-native192-no-step-log-20261109-r1`,single30s pair.
+- 2026-11-09 native192 no-Step-log ttft_p99_ms: None -> None; raw `/workspaces/modelos/jobs/perfaudit-native192-no-step-log-20261109-r1`,single30s pair.
+- 2026-11-09 native192 no-Step-log tpot_p50_ms: 5.523396346456693 -> 5.572202039370079; raw `/workspaces/modelos/jobs/perfaudit-native192-no-step-log-20261109-r1`,single30s pair.
+- 2026-11-09 native192 no-Step-log tpot_p99_ms: 5.774494251968504 -> 5.779207086614173; raw `/workspaces/modelos/jobs/perfaudit-native192-no-step-log-20261109-r1`,single30s pair.
+- 2026-11-09 native192 no-Step-log guest_host_cpu_seconds: 32.34 -> 32.25; raw `/workspaces/modelos/jobs/perfaudit-native192-no-step-log-20261109-r1`,single30s pair.
+- 2026-11-09 native192 no-Step-log guest_host_cpu_seconds_per_1000_output_tokens: 0.049385506254886635 -> 0.0494704741802474; raw `/workspaces/modelos/jobs/perfaudit-native192-no-step-log-20261109-r1`,single30s pair.
+- 2026-11-09 native192 no-Step-log mismatch_rate_complete: 0.6528537920250196 -> 0.6493225996465737; raw `/workspaces/modelos/jobs/perfaudit-native192-no-step-log-20261109-r1`,single30s pair.
+- 2026-11-09 native192 no-Step-log engine.steps: 8941 -> 8861; overlapping elapsed fields.
+- 2026-11-09 native192 no-Step-log engine.device_ns: 28724786048 -> 28544261664; overlapping elapsed fields.
+- 2026-11-09 native192 no-Step-log engine.compose_ns: 1454964198 -> 1619301456; overlapping elapsed fields.
+- 2026-11-09 native192 no-Step-log engine.emit_ns: 889012362 -> 997372573; overlapping elapsed fields.
+- 2026-11-09 native192 no-Step-log engine.prefill_device_ns: 8168685600 -> 8123697728; overlapping elapsed fields.
+- 2026-11-09 native192 no-Step-log engine.decode_device_ns: 20556100448 -> 20420563936; overlapping elapsed fields.
+- 2026-11-09 native192 no-Step-log owner_ns.core_post: 6685324290 -> 1884189687; overlapping elapsed fields.
+- 2026-11-09 native192 no-Step-log owner_ns.network_poll: 9480511623 -> 13540445302; overlapping elapsed fields.
+- 2026-11-09 native192 no-Step-log owner_ns.active_loop: 30064020951 -> 30071456042; overlapping elapsed fields.
+- 2026-11-09 native192 no-Step-log goodput170.533333->169.766667req/s;5093/5870complete (86.7632%),777curl7/HTTP0, failed99%SLO, no throughput gain.
