@@ -69,8 +69,8 @@ class Backend:
             # A model sharing the GPU with another engine gets its own static share.
             if self.model.get('gpu_memory_utilization') is not None:
                 argv[argv.index('--gpu-memory-utilization')+1]=str(self.model['gpu_memory_utilization'])
-            if self.model['engine']=='vllm' and not self.model.get('together'):
-                argv+=['--enable-sleep-mode']
+            if self.model['engine']=='vllm':
+                if not self.model.get('together'):argv+=['--enable-sleep-mode']
                 # AF_UNIX addresses cannot inherit long job/cache roots.
                 self.ipc=tempfile.TemporaryDirectory(prefix='vllm-',dir='/run')
                 env['VLLM_RPC_BASE_PATH']=self.ipc.name
