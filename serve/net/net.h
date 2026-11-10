@@ -37,7 +37,9 @@ struct mos_net_config {
  * close drains queued bytes then FIN; abort drops bytes and sends RST.
  * Both release the owner's index immediately. The slot is internally retained
  * until TCP teardown completes, then becomes a listener again. No new accept
- * reuses it during teardown. The owner must cancel its Request on peer loss.
+ * reuses it during teardown. At capacity the open port defers new SYNs for
+ * TCP retransmission instead of rejecting them as a closed port; established
+ * traffic and teardown continue. The owner must cancel its Request on peer loss.
  */
 int mos_net_init(const struct mos_net_config *, mos_net_u64 now_ns);
 int mos_net_poll(mos_net_u64 now_ns);

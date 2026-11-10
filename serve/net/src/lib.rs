@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Allocation-free, single-owner adapter over upstream smoltcp 0.12.
-#![no_std]
+#![cfg_attr(not(test), no_std)]
 use core::{
     mem::MaybeUninit,
     ptr::{addr_of, addr_of_mut},
@@ -10,7 +10,7 @@ use smoltcp::{
     phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken},
     socket::tcp,
     time::{Duration, Instant},
-    wire::{EthernetAddress, HardwareAddress, IpCidr, Ipv4Address},
+    wire::{EthernetAddress, EthernetFrame, EthernetProtocol, HardwareAddress, IpCidr, IpProtocol, Ipv4Address, Ipv4Packet, TcpPacket},
 };
 const SLOTS: usize = 128;
 const RX: usize = 16384;
@@ -28,12 +28,24 @@ extern "C" {
     fn mos_nic_flush();
     fn mos_net_panic() -> !;
 }
+#[cfg(not(test))]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     unsafe { mos_net_panic() }
 }
 struct Nic {
     frame: [u8; FRAME],
+    // The service still listens when its fixed connection storage is full.
+    // Defer passive opens instead of letting an absent Socket send a RST.
+    blocked_port: Option<u16>,
+}
+fn deferred_open(frame: &[u8], port: u16) -> bool {
+    let Ok(ethernet) = EthernetFrame::new_checked(frame) else {return false;};
+    if ethernet.ethertype() != EthernetProtocol::Ipv4 {return false;}
+    let Ok(ip) = Ipv4Packet::new_checked(ethernet.payload()) else {return false;};
+    if ip.next_header() != IpProtocol::Tcp {return false;}
+    let Ok(tcp) = TcpPacket::new_checked(ip.payload()) else {return false;};
+    tcp.dst_port() == port && tcp.syn() && !tcp.ack()
 }
 struct Receive<'a>(&'a mut [u8]);
 struct Transmit;
@@ -68,6 +80,10 @@ impl Device for Nic {
         }
         let n = unsafe { mos_nic_receive(self.frame.as_mut_ptr(), FRAME) };
         if n <= 0 || n as usize > FRAME {
+            None
+        } else if self.blocked_port.is_some_and(|port| deferred_open(&self.frame[..n as usize], port)) {
+            // A full accept queue normally drops SYNs for TCP retransmission.
+            // Existing data, ACKs and FINs still progress and release storage.
             None
         } else {
             Some((Receive(&mut self.frame[..n as usize]), Transmit))
@@ -133,7 +149,7 @@ pub unsafe extern "C" fn mos_net_init(c: *const NetConfig, now: u64) -> i32 {
     if c.prefix_len > 32 || c.port == 0 || c.mac[0] & 1 != 0 {
         return INVALID;
     }
-    let mut nic = Nic { frame: [0; FRAME] };
+    let mut nic = Nic { frame: [0; FRAME], blocked_port: None };
     let mut config = Config::new(HardwareAddress::Ethernet(EthernetAddress(c.mac)));
     config.random_seed = c.random_seed;
     let mut iface = Interface::new(config, &mut nic, instant(now));
@@ -174,14 +190,17 @@ unsafe fn ensure_listener(s: &mut Stack) {
     if let Some(i) = s.listener {
         if let Some(h) = s.handles[i] {
             if s.sockets.get::<tcp::Socket>(h).state() == tcp::State::Listen {
+                s.nic.blocked_port = None;
                 return;
             }
         }
     }
     s.listener = None;
     let Some(i) = s.handles.iter().position(Option::is_none) else {
+        s.nic.blocked_port = Some(s.port);
         return;
     };
+    s.nic.blocked_port = None;
     // Unique fixed buffers: a previous socket is removed before reusing i.
     let rx = core::slice::from_raw_parts_mut(addr_of_mut!(RX_BUFS).cast::<u8>().add(i * RX), RX);
     let tx = core::slice::from_raw_parts_mut(addr_of_mut!(TX_BUFS).cast::<u8>().add(i * TX), TX);
@@ -367,3 +386,7 @@ pub unsafe extern "C" fn mos_net_abort(index: u32) -> i32 {
 pub unsafe extern "C" fn mos_net_flush(now: u64) -> i32 {
     mos_net_poll(now)
 }
+
+#[cfg(test)]
+#[path = "../../../tests/net.rs"]
+mod tests;
