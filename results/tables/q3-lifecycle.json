@@ -21542,6 +21542,457 @@
         "/workspaces/modelos/jobs/claude-b-activation-qwen-beside-flash-r1/activation-cost.json",
         "/workspaces/modelos/jobs/claude-b-activation-flash-alone-r2/activation-cost.json"
       ],
+      "status": "superseded",
+      "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
+      "values": {
+        "activation_to_ready_ms": [
+          {
+            "system": "ModelOS",
+            "model": "Qwen3-0.6B",
+            "setting": "from local NVMe, alone",
+            "source": "claude-b-20261110-result5-modelos-qwen-alone",
+            "ready": [
+              296.8,
+              284.0,
+              282.2,
+              284.1,
+              282.7
+            ],
+            "first_token": [
+              512.0,
+              498.6,
+              496.4,
+              498.8,
+              497.6
+            ]
+          },
+          {
+            "system": "ModelOS",
+            "model": "Qwen3-0.6B",
+            "setting": "from local NVMe, beside Flash",
+            "source": "claude-b-20261110-result5-modelos-qwen-beside-flash",
+            "ready": [
+              282.3,
+              280.9,
+              283.8,
+              284.8,
+              282.6
+            ],
+            "first_token": [
+              497.0,
+              495.5,
+              492.7,
+              493.8,
+              501.0
+            ]
+          },
+          {
+            "system": "ModelOS",
+            "model": "Qwen3-0.6B",
+            "setting": "from local NVMe beside Flash, captured-boot Image (owner 21.0 GB, captured prefetch Image 2.88 GB read first), 09f5c934",
+            "source": "results/index.jsonl qwen-disk-activation-beside-flash core-qwen-activation-nvme-r10",
+            "ready": [
+              737.6,
+              750.0,
+              730.8,
+              731.8,
+              735.0
+            ],
+            "first_token": [
+              950.6,
+              959.0,
+              940.5,
+              942.9,
+              949.1
+            ]
+          },
+          {
+            "system": "ModelOS",
+            "model": "Qwen3.8-Flash-Next IQ3_S",
+            "setting": "from local NVMe, alone",
+            "source": "claude-b-20261110-result5-modelos-flash-alone",
+            "ready": [
+              26827.9,
+              26855.8,
+              26860.4,
+              26919.0,
+              26823.1
+            ],
+            "first_token": [
+              28065.0,
+              28097.3,
+              28050.2,
+              28074.4,
+              28057.4
+            ]
+          },
+          {
+            "system": "Strata 0.1.45.3",
+            "model": "Qwen3.8-Flash-Next IQ3_S",
+            "setting": "fresh process, readonly virtio pack, guest pages evicted; target start only (Qwen stop excluded)",
+            "source": "q3 uefi-qwen-to-strata-five-inputs-r2",
+            "ready": [
+              117625.3,
+              110682.4,
+              107288.8,
+              108637.5,
+              103524.5
+            ],
+            "first_token": [
+              118404.9,
+              115846.9,
+              108116.8,
+              109479.1,
+              104371.9
+            ],
+            "first_token_includes_qwen_stop_ms": [
+              322.8,
+              342.6,
+              342.7,
+              343.1,
+              342.9
+            ]
+          },
+          {
+            "system": "vLLM 0.32.0",
+            "model": "Qwen3-0.6B",
+            "setting": "sleep level 2 wake and weight reload, weights on 9p (not the NVMe); target only (Strata stop excluded)",
+            "source": "q3 uefi-vllm-sleep2-flash-companion-r1",
+            "ready": [
+              1732.2,
+              1789.7,
+              1844.7,
+              1617.6,
+              1535.6
+            ],
+            "first_token_with_strata_stop": [
+              2851.6,
+              2549.1,
+              3074.3,
+              2597.3,
+              2620.7
+            ]
+          },
+          {
+            "system": "vLLM 0.32.0",
+            "model": "Qwen3-0.6B",
+            "setting": "sleep level 1 wake (weights in RAM), local NVMe guest; target only",
+            "source": "q3 uefi-vllm-level1-nvme-gpu-r1",
+            "ready": [
+              63.4,
+              43.6,
+              44.5,
+              43.1,
+              48.4
+            ],
+            "first_token_with_strata_stop": [
+              1729.7,
+              1795.5,
+              1477.8,
+              1516.4,
+              1744.8
+            ]
+          },
+          {
+            "system": "SGLang 0.5.23",
+            "model": "Qwen3-0.6B",
+            "setting": "fresh process from virtio disk; target only",
+            "source": "q3 uefi-sglang-fresh-disk-r2",
+            "ready": [
+              56198.6,
+              52948.5,
+              48408.3,
+              29228.6,
+              48098.3
+            ],
+            "first_token_with_strata_stop": [
+              59623.0,
+              54198.5,
+              49593.8,
+              30410.6,
+              49283.9
+            ]
+          }
+        ],
+        "memory_available": [
+          {
+            "system": "ModelOS",
+            "model": "Qwen3.8-Flash-Next IQ3_S alone",
+            "source": "claude-b-20261110-result5-modelos-flash-alone",
+            "vram_owned_bytes": [
+              33755758592,
+              33755758592,
+              33755758592,
+              33755758592,
+              33755758592
+            ],
+            "vram_experts_bytes": [
+              26352812032,
+              26352812032,
+              26352812032,
+              26352812032,
+              26352812032
+            ],
+            "vram_tensor_bytes": [
+              6840909824,
+              6840909824,
+              6840909824,
+              6840909824,
+              6840909824
+            ],
+            "vram_program_bytes": [
+              541822976,
+              541831168,
+              541880320,
+              541884416,
+              541896704
+            ],
+            "ram_owned_bytes": [
+              33000411136,
+              33000411136,
+              33000411136,
+              33000411136,
+              33000411136
+            ],
+            "ram_experts_bytes": [
+              24082636800,
+              24082636800,
+              24082636800,
+              24082636800,
+              24082636800
+            ],
+            "note": "Owned = all Object bytes plus free bytes in the owner's tier; no CUDA context, driver or framework reserve."
+          },
+          {
+            "system": "ModelOS",
+            "model": "Qwen3-0.6B alone",
+            "source": "claude-b-20261110-result5-modelos-qwen-alone",
+            "vram_owned_bytes": [
+              33755758592,
+              33755758592,
+              33755758592,
+              33755758592,
+              33755758592
+            ],
+            "ram_owned_bytes": [
+              33000411136,
+              33000411136,
+              33000411136,
+              33000411136,
+              33000411136
+            ],
+            "note": "KV is sized from the catalog (kv_tokens), not from a memory fraction; the rest stays free for other Models."
+          },
+          {
+            "system": "vLLM 0.32.0",
+            "model": "Qwen3-0.6B",
+            "source": "/workspaces/modelos/jobs/perfaudit-vllm-open-20261108-r1/guest/eval-boot.log",
+            "gpu_memory_utilization": 0.85,
+            "device_total_gib": 31.45,
+            "free_at_process_start_gib": 30.95,
+            "weights_gib": 1.12,
+            "kv_cache_gib": 24.78,
+            "non_torch_gib": 0.39,
+            "peak_activation_gib": 0.45,
+            "cuda_graph_gib": 0.08,
+            "model_data_gib": 25.9,
+            "note": "One startup (vLLM logs these once). Model data = weights + KV at the q1 configuration (0.85)."
+          },
+          {
+            "system": "SGLang 0.5.23",
+            "model": "Qwen3-0.6B",
+            "source": "/workspaces/modelos/jobs/uefi-lifecycle-sglang-disk-gpu-r2/lifecycle/target/*.log",
+            "mem_fraction_static": 0.85,
+            "free_before_weights_gib": [
+              30.76,
+              30.76,
+              30.76,
+              30.76,
+              30.76
+            ],
+            "weights_gib": [
+              1.18,
+              1.18,
+              1.18,
+              1.18,
+              1.18
+            ],
+            "kv_cache_gib": [
+              24.96,
+              24.96,
+              24.96,
+              24.96,
+              24.96
+            ],
+            "kv_tokens": [
+              233604,
+              233604,
+              233604,
+              233604,
+              233604
+            ],
+            "model_data_gib": [
+              26.14,
+              26.14,
+              26.14,
+              26.14,
+              26.14
+            ],
+            "note": "Five fresh processes of the fresh-disk activation row."
+          },
+          {
+            "system": "Strata 0.1.45.3",
+            "model": "Qwen3.8-Flash-Next IQ3_S",
+            "source": "/workspaces/modelos/jobs/uefi-lifecycle-reverse-strata-gpu-r2/lifecycle/target/engine.log",
+            "vram_free_at_expert_cache_gib": [
+              24.72,
+              24.72,
+              24.72,
+              24.72,
+              24.72,
+              24.72
+            ],
+            "vram_expert_cache_gib": [
+              23.38,
+              23.38,
+              23.38,
+              23.38,
+              23.38,
+              23.38
+            ],
+            "expert_cache_slots": [
+              12317,
+              12317,
+              12317,
+              12317,
+              12317,
+              12317
+            ],
+            "ram_mem_total_gib": 31.3,
+            "ram_mem_available_at_start_gib": [
+              29.8,
+              29.7,
+              29.8,
+              29.7,
+              29.6,
+              29.5
+            ],
+            "ram_pinned_expert_complement_gib": [
+              23.89,
+              23.89,
+              23.89,
+              23.89,
+              23.89,
+              23.89
+            ],
+            "note": "Reference start plus the five fresh-process activations."
+          }
+        ]
+      },
+      "superseded_by": "claude-b-20261110-result5-table-r2"
+    },
+    {
+      "id": "claude-b-20261110-result5-vllm-level2-nvme",
+      "table": "q3-lifecycle",
+      "date": "2026-11-10T12:59:38.846686+00:00",
+      "commit": "bcdabb59e3a1f8dbe9658d2e462a23e578ff1e26",
+      "boundary": "Result 5 baseline. vLLM 0.32.0 Qwen3-0.6B sleep level 2 (weights discarded, reloaded on wake) beside Strata 0.1.45.3 Flash; uefi-vllm-level1-nvme-gpu-r1's configuration (/workspaces/uefi/lifecycle-vllm-level1-nvme-r1.json) with level 2 and nothing else changed: stock root, runtimes and both model sources on the host's local NVMe mirror, same server and 9p cache flags. Each activation stops Strata first (stop_active) and then wakes vLLM (target_wake_reload); first token adds the 128/1 request. Guest and host page-cache state of the Qwen weights between samples is not controlled: the first sample is 851 ms and the rest 640-691 ms. Five samples, all requests complete, zero token mismatches.",
+      "command": [
+        "./modelos",
+        "test",
+        "gpu",
+        "--build",
+        "/workspaces/uefi/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/lifecycle-vllm-level2-nvme-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-vllm-level2-nvme-r1",
+        "--wait"
+      ],
+      "configuration": {
+        "system": "vLLM 0.32.0",
+        "model": "Qwen3-0.6B",
+        "mode": "sleep level 2, local NVMe mirror",
+        "samples": 5
+      },
+      "raw_data": [
+        "/workspaces/modelos/jobs/claude-b-vllm-level2-nvme-r1/lifecycle/activation.json",
+        "/workspaces/modelos/jobs/claude-b-vllm-level2-nvme-r1/done.json"
+      ],
+      "status": "current",
+      "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
+      "values": {
+        "requested_samples": 5,
+        "completed_samples": 5,
+        "active_model": "Qwen3.8-Flash-Next",
+        "target_model": "Qwen3-0.6B",
+        "target_wake_reload_ms": [
+          851.4,
+          691.4,
+          640.3,
+          640.9,
+          661.4
+        ],
+        "control_to_ready_ms": [
+          2000.4,
+          1818.6,
+          1584.1,
+          1706.8,
+          1667.4
+        ],
+        "activation_to_first_token_ms": [
+          2084.2,
+          1841.1,
+          1614.4,
+          1733.9,
+          1699.1
+        ],
+        "stop_active_ms": [
+          1148.1,
+          1126.4,
+          942.8,
+          1065.2,
+          1004.9
+        ],
+        "token_mismatches": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "flash_disk_block_read_bytes": [
+          32768,
+          36864,
+          28672,
+          32768,
+          32768
+        ]
+      }
+    },
+    {
+      "id": "claude-b-20261110-result5-table-r2",
+      "table": "q3-lifecycle",
+      "date": "2026-11-10T12:59:38.846686+00:00",
+      "commit": "3200687c12a1c9f87acb21572ce18a449a563a04",
+      "boundary": "Plan result 5, activation, loading and memory available: one table assembled from the three ModelOS rows measured here on one native-only Image (3200687c) and existing rows (core r10 captured boot; uefi Strata fresh process, vLLM sleep levels 1/2, SGLang fresh process; vLLM and SGLang startup logs). Linux activation intervals are the target's own start/wake (activate_target_ns), excluding the stop of the other model their harness performs first; ModelOS keeps the other Model serving. vLLM level 2 now has a row with the weights on the local NVMe mirror (claude-b-20261110-result5-vllm-level2-nvme); the older level-2 row read them over 9p from the Workspace volume. Memory: GiB as the engines print them (2^30 B).",
+      "command": [
+        "python3",
+        "/workspaces/perfaudit/claude-b/record-result5.py"
+      ],
+      "configuration": {
+        "sources": [
+          "claude-b-activation-qwen-alone-r2",
+          "claude-b-activation-qwen-beside-flash-r1",
+          "claude-b-activation-flash-alone-r2"
+        ]
+      },
+      "raw_data": [
+        "/workspaces/modelos/jobs/claude-b-activation-qwen-alone-r2/activation-cost.json",
+        "/workspaces/modelos/jobs/claude-b-activation-qwen-beside-flash-r1/activation-cost.json",
+        "/workspaces/modelos/jobs/claude-b-activation-flash-alone-r2/activation-cost.json",
+        "/workspaces/modelos/jobs/claude-b-vllm-level2-nvme-r1/lifecycle/activation.json"
+      ],
       "status": "current",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
       "values": {
@@ -21651,6 +22102,26 @@
               342.7,
               343.1,
               342.9
+            ]
+          },
+          {
+            "system": "vLLM 0.32.0",
+            "model": "Qwen3-0.6B",
+            "setting": "sleep level 2 wake and weight reload, weights on the local NVMe mirror; target only (Strata stop excluded)",
+            "source": "claude-b-20261110-result5-vllm-level2-nvme",
+            "ready": [
+              851.4,
+              691.4,
+              640.3,
+              640.9,
+              661.4
+            ],
+            "first_token_with_strata_stop": [
+              2084.2,
+              1841.1,
+              1614.4,
+              1733.9,
+              1699.1
             ]
           },
           {
