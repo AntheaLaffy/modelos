@@ -13,6 +13,7 @@ struct prefill_path {
   * addresses; bank 0 is the launch's own. */
  struct mos_native_prepared kernels[MOS_PREFILL_KERNELS];
  u32 local_bytes,shared_bytes;   /* the largest per-thread local and static shared need */
+ u32 weights;                    /* per-layer tensors the Image places */
  bool ready;
 };
 #endif

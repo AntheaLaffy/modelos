@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import shutil
 from serve.image.prefill_modules import prepare as prefill_modules
+from serve.image.prefill_weights import prepare as prefill_weights
 
 
 def prepare(config, header):
@@ -80,6 +81,9 @@ def prepare(config, header):
     prefill_source, prefill_lines, prefill_report = None, ['#define MOS_PREFILL_MODULES 0U'], None
     if config.get('prefill_executable') is not None:
         prefill_source, prefill_lines, prefill_report = prefill_modules(config['prefill_executable'], header.parent)
+        weight_lines, prefill_report['weights'] = prefill_weights(
+            m['source_pack'], Path(m['source_catalog']).with_name('catalog.json'), m)
+        prefill_lines += weight_lines
     prefill_bytes = prefill_source.stat().st_size if prefill_source is not None else 0
     payload, control_lines, control_report = controls(config.get('control_directory'), m, raw, header, aliases, text_bytes+prefill_bytes)
     text_offset = payload.stat().st_size
