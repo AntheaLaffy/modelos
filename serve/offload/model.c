@@ -137,7 +137,12 @@ static int expert_pool_start(struct joint_owner *o) {
  ranked=ARRAY_SIZE(o->residency);
  for(u32 key=0;key<ranked;key++)o->expert_profile[key]=key+1;
  int order=mos_role_sort_u32(o->expert_profile,ranked,expert_rank_compare,image);if(order)return order;
- u64 budget=min_t(u64,bank,(mos_role_memory_largest_vram_bytes(2ULL<<20)&~((2ULL<<20)-1)));
+ /* Resident Instances' request headroom stays free in VRAM too, as in RAM
+  * (expert_ram_start); the pool takes the rest of the largest region. */
+ u64 headroom[2];int rc=mos_request_memory_headroom(headroom);if(rc)return rc;
+ u64 largest=mos_role_memory_largest_vram_bytes(2ULL<<20)&~((2ULL<<20)-1);
+ u64 budget=min_t(u64,bank,largest>headroom[1]?(largest-headroom[1])&~((2ULL<<20)-1):0);
+ pr_info("ROLE_FLASH_VRAM_BUDGET largest=%llu request_headroom=%llu bank=%llu\n",largest,headroom[1],bank);
  struct joint_object *pool=&o->expert_pool;
  for(u32 n=0;n<ranked;n++) {
   if(!o->expert_profile[n])continue;
@@ -150,7 +155,7 @@ static int expert_pool_start(struct joint_owner *o) {
  }
  if(!pool->bytes)return 0;
  pool->bytes=ALIGN(pool->bytes,2ULL<<20);
- int rc=mos_role_vram_alloc(2,pool->bytes,2ULL<<20,&pool->id);
+ rc=mos_role_vram_alloc(2,pool->bytes,2ULL<<20,&pool->id);
  if(rc){pr_err("MODEL_POOL_ERROR operation=allocate bytes=%llu status=%d\n",pool->bytes,rc);return rc;}pool->tier=1;
  rc=mos_role_gpu_va_acquire(pool->bytes,2ULL<<20,&pool->lease,&pool->va);
  if(rc){pr_err("MODEL_POOL_ERROR operation=reserve_va bytes=%llu status=%d\n",pool->bytes,rc);return rc;}
