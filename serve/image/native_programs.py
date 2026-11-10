@@ -144,7 +144,7 @@ PRODUCTION = [
 ]
 
 
-# Original FlashInfer0.7.2 SM120 BF16 Qwen kernel/compiler identities.
+# Original FlashInfer0.7.2 SM120 BF16 kernel/compiler identities.
 FLASHINFER = {
     "fi_ragged16": "_ZN10flashinfer35BatchPrefillWithRaggedKVCacheKernelINS_12KernelTraitsILNS_8MaskModeE1ELj16ELj1ELj1ELj8ELj8ELj1ELj4ELNS_15PosEncodingModeE0E13__nv_bfloat16S4_S4_fiNS_16DefaultAttentionILb0ELb0ELb0ELb0EEELb1EEE12RaggedParamsEEvT0_",
     "fi_ragged64": "_ZN10flashinfer35BatchPrefillWithRaggedKVCacheKernelINS_12KernelTraitsILNS_8MaskModeE1ELj64ELj1ELj4ELj8ELj8ELj4ELj1ELNS_15PosEncodingModeE0E13__nv_bfloat16S4_S4_fiNS_16DefaultAttentionILb0ELb0ELb0ELb0EEELb1EEE12RaggedParamsEEvT0_",

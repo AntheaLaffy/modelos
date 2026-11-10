@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pin Qwen3-0.6B, export lossless checkpoint BF16, and run HF FP32 greedy."""
+"""Pin one checkpoint, export lossless BF16, and run HF FP32 greedy."""
 
 import json
 import os

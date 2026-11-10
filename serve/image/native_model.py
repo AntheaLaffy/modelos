@@ -1,4 +1,4 @@
-"""Pack named Qwen BF16 objects from a checkpoint, without a CUDA graph.
+"""Pack an architecture's named BF16 objects from a checkpoint, without a CUDA graph.
 
 Offsets describe immutable input bytes only. The serving owner chooses every
 RAM/VRAM/VA placement and KV extent at runtime. No GPU address is in this pack.

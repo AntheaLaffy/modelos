@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a complete copied Qwen launch set without CUDA userspace; use flock externally."""
+"""Run a complete copied launch set without CUDA userspace; use flock externally."""
 import importlib.util
 import json
 from pathlib import Path
@@ -65,7 +65,7 @@ def main():
         manifest['after'] = devices()
         manifest['wall_seconds'] = time.monotonic() - begin
         if manifest['after'][DEVICES[0]]['vendor'] == '0xffff':
-            STOP.write_text('GPU vendor 0xffff after composed Qwen; stop GPU work.\n')
+            STOP.write_text('GPU vendor 0xffff after composed work; stop GPU work.\n')
         rows = [tuple(map(int, m)) for m in re.findall(r'L1_COMPOSE_TOKEN request=(\d+) index=(\d+) id=(\d+) stock=(\d+) fp32=(\d+)', text)]
         manifest.update(generated=len(rows), stock_matched=sum(x[2] == x[3] for x in rows),
                         fp32_matched=sum(x[2] == x[4] for x in rows))

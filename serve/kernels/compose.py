@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builder control for a Qwen forward made from witnessed production cubins.
+"""Builder control for a forward made from witnessed production cubins.
 
 No GPU arithmetic is implemented here. The host binds captured parameter ABIs;
 PyTorch owns storage and runs its production cast/argmax at the output boundary.
