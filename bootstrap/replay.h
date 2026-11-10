@@ -2,7 +2,6 @@
 /* Offline native-channel handoff only; no change to the captured provider. */
 #include "ctrl/ctrl2080/ctrl2080fifo.h"
 #include "ctrl/ctrl2080/ctrl2080mc.h"
-#include "ctrl/ctrl0080/ctrl0080fifo.h"
 #include "channel.h"
 static int capture_channel_replay(struct modelos_nv *c)
 {
@@ -35,55 +34,6 @@ static int capture_channel_replay(struct modelos_nv *c)
  * flag; a channel spinning on a host acquire cannot hold the other's methods.
  * Recorded as a second native context. */
 #define SECOND_ARENA_VA (ARENA_VA+2*ARENA_SIZE)
-/* Instruction-level compute preemption (CILP), set up as CUDA sets up a
- * compute context on Linux and as RM's vGPU path binds preemption buffers:
- * for each bind buffer MAIN..RTV, RM's context-buffer size for the matching
- * engine id (GRAPHICS_PREEMPT + i), vidmem in this client mapped into the
- * channel's VAS, then NV2080_CTRL_CMD_GR_CTXSW_PREEMPTION_BIND with compute
- * CILP. Flash's window waits are spin kernels (Strata's wait_flag_ge on mapped
- * host memory); a TSG switch can take such a resident CTA off the GPU only
- * with CILP. Done for each channel before its first work. */
-static int capture_compute_preemption(struct modelos_nv *c,NvHandle channel)
-{
-    NV2080_CTRL_GR_CTXSW_PREEMPTION_BIND_PARAMS bind={0};
-    int ret;
-    for(unsigned i=0;i<NV2080_CTRL_CMD_GR_CTXSW_PREEMPTION_BIND_BUFFERS_CONTEXT_POOL;i++) {
-        NV2080_CTRL_GR_GET_ENGINE_CONTEXT_PROPERTIES_PARAMS info={0};
-        NV_MEMORY_ALLOCATION_PARAMS physical={0},virtual={0};
-        NVOS46_PARAMETERS map={0};
-        NvHandle memory=0,dma=0;
-        info.engineId=NV0080_CTRL_FIFO_GET_ENGINE_CONTEXT_PROPERTIES_ENGINE_ID_GRAPHICS_PREEMPT+i;
-        RM_TRY("preempt-size",modelos_rm_control(c->stack,c->client,c->subdevice,
-            NV2080_CTRL_CMD_GR_GET_ENGINE_CONTEXT_PROPERTIES,&info,sizeof(info)));
-        pr_info("MODELOS_PREEMPT_BUFFER channel=%x buffer=%u size=%u alignment=%u\n",
-            channel,i,info.size,info.alignment);
-        if(!info.size)continue;
-        physical.owner=c->client;physical.type=NVOS32_TYPE_IMAGE;
-        physical.size=info.size;physical.alignment=info.alignment?info.alignment:4096;
-        physical.flags=NVOS32_ALLOC_FLAGS_ALIGNMENT_FORCE;
-        physical.attr=DRF_DEF(OS32,_ATTR,_LOCATION,_VIDMEM);physical.numaNode=-1;
-        /* 0x40 is NV01_MEMORY_LOCAL_USER, as the owner arena allocates it. */
-        RM_TRY("preempt-memory",alloc(c,c->device,&memory,0x40,&physical,sizeof(physical)));
-        virtual.owner=c->client;virtual.type=NVOS32_TYPE_IMAGE;
-        virtual.size=info.size;virtual.alignment=physical.alignment;
-        virtual.flags=NVOS32_ALLOC_FLAGS_VIRTUAL|NVOS32_ALLOC_FLAGS_ALIGNMENT_FORCE;
-        virtual.attr=DRF_DEF(OS32,_ATTR,_LOCATION,_ANY);virtual.hVASpace=c->vaspace;virtual.numaNode=-1;
-        RM_TRY("preempt-virtual",alloc(c,c->device,&dma,NV50_MEMORY_VIRTUAL,&virtual,sizeof(virtual)));
-        map.hClient=c->client;map.hDevice=c->device;map.hDma=dma;map.hMemory=memory;map.length=info.size;
-        RM_TRY("preempt-map",modelos_rm_map_dma(c->stack,&map));
-        bind.vMemPtrs[i]=map.dmaOffset;
-        pr_info("MODELOS_PREEMPT_BUFFER channel=%x buffer=%u va=%llx\n",channel,i,map.dmaOffset);
-    }
-    bind.flags=NV2080_CTRL_GR_SET_CTXSW_PREEMPTION_MODE_FLAGS_CILP_SET;
-    bind.hClient=c->client;bind.hChannel=channel;
-    bind.cilpPreemptMode=NV2080_CTRL_SET_CTXSW_PREEMPTION_MODE_COMPUTE_CILP;
-    RM_TRY("preempt-bind",modelos_rm_control(c->stack,c->client,c->subdevice,
-        NV2080_CTRL_CMD_GR_CTXSW_PREEMPTION_BIND,&bind,sizeof(bind)));
-    pr_info("MODELOS_COMPUTE_PREEMPTION channel=%x mode=cilp bound=1\n",channel);
-    return 0;
-fail:
-    return ret;
-}
 static struct {
     NvHandle group,ctxshare,channel,compute,copy;NvU32 token;
     struct modelos_mem arena,error;
@@ -99,7 +49,6 @@ static int capture_second_objects(struct modelos_nv *c)
     NV_CTXSHARE_ALLOCATION_PARAMETERS share={0};
     NV_CHANNELGPFIFO_ALLOCATION_PARAMETERS fifo={0};
     int ret;
-    ret=capture_compute_preemption(c,c->channel);if(ret)goto fail;
     group.hVASpace=c->vaspace;group.engineType=NV2080_ENGINE_TYPE_GRAPHICS;
     RM_TRY("second-channel-group",alloc(c,c->device,&second.group,KEPLER_CHANNEL_GROUP_A,&group,sizeof(group)));
     share.hVASpace=c->vaspace;share.flags=NV_CTXSHARE_ALLOCATION_FLAGS_SUBCONTEXT_ASYNC;
@@ -113,7 +62,6 @@ static int capture_second_objects(struct modelos_nv *c)
     RM_TRY("second-gpfifo",alloc(c,second.group,&second.channel,MODELOS_BLACKWELL_GPFIFO,&fifo,sizeof(fifo)));
     RM_TRY("second-compute",alloc(c,second.channel,&second.compute,c->compute_class,NULL,0));
     RM_TRY("second-copy",alloc(c,second.channel,&second.copy,c->copy_class,NULL,0));
-    ret=capture_compute_preemption(c,second.channel);if(ret)goto fail;
     return 0;
 fail:
     return ret;
