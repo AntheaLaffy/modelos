@@ -13,7 +13,10 @@ import sys
 import time
 import urllib.request
 
-ROOT=Path('/workspaces/multi')
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.paths import paths
+
+ROOT=paths['multi']
 RUN=ROOT/'linux-disk'
 HOST='127.0.0.1'
 

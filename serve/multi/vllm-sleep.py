@@ -11,7 +11,10 @@ import sys
 import time
 import urllib.request
 
-ROOT = Path('/workspaces/multi')
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.paths import paths
+
+ROOT = paths['multi']
 REPO = Path(__file__).resolve().parents[2]
 RUN = ROOT / 'vllm-sleep'
 
@@ -61,7 +64,7 @@ def control():
     processes, logs, rows, bodies = [], [], [], []
     try:
         for index, name in enumerate(('qwen', 'smollm')):
-            model = Path('/workspaces/models/qwen3-0.6b/hf') if name == 'qwen' else ROOT / 'models/smollm2-135m'
+            model = paths['models'] / 'qwen3-0.6b/hf' if name == 'qwen' else ROOT / 'models/smollm2-135m'
             command = [sys.executable, '-m', 'vllm.entrypoints.openai.api_server', '--model', str(model), '--served-model-name', 'perf', '--host', '127.0.0.1', '--port', str(8200 + index), '--dtype', 'bfloat16', '--max-model-len', '256', '--gpu-memory-utilization', '.20', '--max-num-seqs', '1', '--enable-sleep-mode', '--no-enable-prefix-caching', '--compilation-config', json.dumps(dict(cudagraph_capture_sizes=[1], cudagraph_mode='FULL_DECODE_ONLY'))]
             environment = dict(os.environ, PYTHONPATH=str(hooks), MODELOS_MULTI_MODEL=str(index), VLLM_SERVER_DEV_MODE='1', VLLM_CACHE_ROOT=str(ROOT / 'vllm-cache'), XDG_CACHE_HOME=str(ROOT / 'cache'))
             log = (RUN / f'{name}.log').open('wb'); logs.append(log)
@@ -120,7 +123,7 @@ def control():
 def main():
     spec = importlib.util.spec_from_file_location('linux_pair', REPO / 'serve/multi/linux-pair.py')
     module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
-    source = inspect.getsource(module.guest).replace('/workspaces/venvs/perf-sglang', '/workspaces/venvs/perf-vllm').replace('Linux pair failed', 'vLLM sleep baseline failed')
+    source = inspect.getsource(module.guest).replace(str(paths['venvs'] / 'perf-sglang'), str(paths['venvs'] / 'perf-vllm')).replace('Linux pair failed', 'vLLM sleep baseline failed')
     exec(source, globals())
     guest()
 

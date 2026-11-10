@@ -12,7 +12,10 @@ import sys
 import time
 import urllib.request
 
-ROOT = Path('/workspaces/multi')
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.paths import paths
+
+ROOT = paths['multi']
 REPO = Path(__file__).resolve().parents[2]
 RUN = Path(os.environ.get('MODELOS_MULTI_RUN', str(ROOT / 'linux-pair')))
 
@@ -248,22 +251,23 @@ def guest():
     if healthy != '0x10de':
         raise RuntimeError('STOP GPU vendor ' + healthy)
     RUN.mkdir(exist_ok=True)
-    venv = Path('/workspaces/venvs/perf-sglang')
+    cuda = paths['cuda']
+    venv = paths['venvs'] / 'perf-sglang'
     libraries = ':'.join(str(p) for p in venv.glob('lib/python*/site-packages/nvidia/*/lib'))
     libraries += ':' + str(next(venv.glob('lib/python*/site-packages/torch/lib'))) + ':/usr/lib'
     job = f'''set -eu
 ulimit -c 0
-export PATH=/workspaces/build/perf/cuda/nvidia/cu13/bin:{venv}/bin:/usr/bin:/bin
-export CUDA_HOME=/workspaces/build/perf/cuda/nvidia/cu13
+export PATH={cuda}/bin:{venv}/bin:/usr/bin:/bin
+export CUDA_HOME={cuda}
 export LD_LIBRARY_PATH={libraries}
 export HOME={ROOT}/home TMPDIR={ROOT}/tmp TORCHINDUCTOR_CACHE_DIR={ROOT}/inductor TRITON_CACHE_DIR={ROOT}/triton
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 OMP_NUM_THREADS=4 TOKENIZERS_PARALLELISM=false PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 MAX_JOBS=4
 exec {venv}/bin/python {Path(__file__).resolve()} --guest
 '''
     (ROOT / 'job.sh').write_text(job)
-    firmware = Path('/workspaces/modelos/toolchain/usr/share/OVMF')
+    firmware = paths['firmware']
     shutil.copyfile(firmware / 'OVMF_VARS_4M.fd', RUN / 'vars.fd')
-    command = ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host,host-phys-bits=on', '-global', 'q35-pcihost.pci-hole64-size=128G', '-smp', '4', '-m', '24576', '-nodefaults', '-display', 'none', '-serial', 'stdio', '-no-reboot', '-monitor', 'none', '-net', 'none', '-kernel', '/workspaces/modelos/toolchain/boot/vmlinuz-6.12.113+deb13-amd64', '-initrd', str(ROOT / 'init.cpio.gz'), '-append', 'console=ttyS0 panic=-1 efi=noruntime', '-virtfs', 'local,path=/workspaces/modelos/baselines/stock-root,mount_tag=perfroot,security_model=none,readonly=on', '-virtfs', 'local,path=/workspaces,mount_tag=workspace,security_model=none', '-virtfs', f'local,path={ROOT},mount_tag=perflocal,security_model=none', '-drive', f'if=pflash,format=raw,unit=0,file={firmware}/OVMF_CODE_4M.fd,readonly=on', '-drive', f'if=pflash,format=raw,unit=1,file={RUN}/vars.fd']
+    command = ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host,host-phys-bits=on', '-global', 'q35-pcihost.pci-hole64-size=128G', '-smp', '4', '-m', '24576', '-nodefaults', '-display', 'none', '-serial', 'stdio', '-no-reboot', '-monitor', 'none', '-net', 'none', '-kernel', str(paths['stock_kernel']), '-initrd', str(ROOT / 'init.cpio.gz'), '-append', 'console=ttyS0 panic=-1 efi=noruntime', '-virtfs', f'local,path={paths["stock_root"]},mount_tag=perfroot,security_model=none,readonly=on', '-virtfs', f'local,path={paths["workspace"]},mount_tag=workspace,security_model=none', '-virtfs', f'local,path={ROOT},mount_tag=perflocal,security_model=none', '-drive', f'if=pflash,format=raw,unit=0,file={firmware}/OVMF_CODE_4M.fd,readonly=on', '-drive', f'if=pflash,format=raw,unit=1,file={RUN}/vars.fd']
     for device in ('0000:02:00.0', '0000:02:00.1'):
         command += ['-device', 'vfio-pci,host=' + device]
     with (RUN / 'boot.log').open('wb') as log:

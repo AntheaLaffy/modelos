@@ -11,7 +11,10 @@ import shutil
 import subprocess
 import sys
 
-ROOT=Path('/workspaces/multi')
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.paths import paths
+
+ROOT=paths['multi']
 REPO=Path(__file__).resolve().parents[2]
 RUN=ROOT/'linux-disk'
 DISK=Path('/var/tmp/modelos-disk-tier/multi-linux-qwen.raw')
@@ -32,7 +35,7 @@ def prepare(reserve_bytes=512<<20, writable=False, checkpoint=None):
     assert mke2fs.is_file() and debugfs.is_file(), 'Installed ext4 tools unavailable'
     if (tools/'etc/mke2fs.conf').is_file():os.environ['MKE2FS_CONFIG']=str(tools/'etc/mke2fs.conf')
     (ROOT/'linux-disk-model').mkdir(exist_ok=True)
-    model=Path('/workspaces/models/qwen3-0.6b/hf')
+    model=paths['models']/'qwen3-0.6b/hf'
     files=[p for p in model.iterdir()if p.is_file()and p.suffix in ('.json','.txt','.safetensors','.model')]
     extra=[] if checkpoint is None else sorted(checkpoint.iterdir())
     assert all(p.is_file() and not p.is_symlink() for p in extra), 'Checkpoint directory must contain only regular files'
@@ -51,7 +54,7 @@ def prepare(reserve_bytes=512<<20, writable=False, checkpoint=None):
     init=RUN/'init-root'
     if not init.exists():shutil.copytree(ROOT/'init-root',init,symlinks=True,copy_function=os.link)
     modules=[]
-    base=Path('/workspaces/modelos/baselines/stock-root/usr/lib/modules')
+    base=paths['stock_root']/'usr/lib/modules'
     for name in ('virtio_blk','mbcache','jbd2','crc16','crc32c_generic','crc32c_intel','ext4'):
         matches=list(base.rglob(name+'.ko.xz'))
         if matches:
@@ -77,7 +80,7 @@ def main():
         source=inspect.getsource(pair.guest)
         source=source.replace("'-smp', '4', '-m', '24576'", "'-smp', '8', '-m', '32768'")
         source=source.replace("str(ROOT / 'init.cpio.gz')", "str(RUN / 'init.cpio.gz')")
-        source=source.replace('export HF_HUB_OFFLINE=1', 'export MODELOS_MULTI_RUN=/workspaces/multi/linux-disk MODELOS_MULTI_DISK_BASELINE=1 MODELOS_MULTI_RAM_RELOAD=0\nexport HF_HUB_OFFLINE=1')
+        source=source.replace('export HF_HUB_OFFLINE=1', 'export MODELOS_MULTI_RUN='+str(ROOT/'linux-disk')+' MODELOS_MULTI_DISK_BASELINE=1 MODELOS_MULTI_RAM_RELOAD=0\nexport HF_HUB_OFFLINE=1')
         anchor="    for device in ('0000:02:00.0'"
         assert source.count(anchor)==1
         source=source.replace(anchor,"    command += ['-drive', f'if=none,id=model,format=raw,cache=none,aio=threads,readonly=on,file={DISK}', '-device', 'virtio-blk-pci,drive=model']\n"+anchor)

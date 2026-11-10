@@ -14,7 +14,10 @@ import subprocess
 import sys
 import time
 
-ROOT = Path('/workspaces/multi')
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.paths import paths
+
+ROOT = paths['multi']
 REPO = Path(__file__).resolve().parents[2]
 RUN = ROOT / 'vllm-activate'
 DISK = Path('/var/tmp/modelos-disk-tier/multi-linux-qwen.raw')
@@ -190,7 +193,7 @@ def main():
         disk.prepare()
         pair = disk.load()
         source = inspect.getsource(pair.guest)
-        source = source.replace('/workspaces/venvs/perf-sglang', '/workspaces/venvs/perf-vllm')
+        source = source.replace(str(paths['venvs'] / 'perf-sglang'), str(paths['venvs'] / 'perf-vllm'))
         source = source.replace("'-smp', '4', '-m', '24576'", "'-smp', '8', '-m', '32768'")
         source = source.replace("str(ROOT / 'init.cpio.gz')", "str(RUN / 'init.cpio.gz')")
         anchor = "    for device in ('0000:02:00.0'"

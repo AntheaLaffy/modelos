@@ -7,7 +7,10 @@ import json
 from pathlib import Path
 import sys
 
-ROOT = Path("/workspaces/multi")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.paths import paths
+
+ROOT = paths["multi"]
 REPO = Path(__file__).resolve().parents[2]
 RUN = ROOT / "disk-health"
 
