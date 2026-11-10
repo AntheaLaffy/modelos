@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Preparation uses CPU/network only; never loads a host GPU driver.
 set -euo pipefail
-repo=$(cd "$(dirname "$0")/../.." && pwd)
-base=/workspaces/build/perf
-mkdir -p "$base" /workspaces/venvs
-if [ ! -x /workspaces/venvs/perf-tools/bin/uv ]; then
- python3 -m venv /workspaces/venvs/perf-tools
- /workspaces/venvs/perf-tools/bin/pip install uv
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+source "$repo/tools/paths.sh"
+base=$(mos_path build)/perf
+venvs=$(mos_path venvs)
+downloads=$(mos_path downloads)
+mkdir -p "$base" "$venvs"
+if [ ! -x "$venvs/perf-tools/bin/uv" ]; then
+ python3 -m venv "$venvs/perf-tools"
+ "$venvs/perf-tools/bin/pip" install uv
 fi
 export UV_PYTHON_INSTALL_DIR="$base/python" UV_CACHE_DIR="$base/uv-cache" UV_LOCK_TIMEOUT=1800
-uv=/workspaces/venvs/perf-tools/bin/uv
+uv="$venvs/perf-tools/bin/uv"
 "$uv" python install 3.12.16
 backend=${1:?Usage: prepare.sh vllm|sglang|trtllm|guest|cuda|mpi|megakernel|ncu}
 if [ "$backend" = nsys ]; then
@@ -25,13 +28,13 @@ if [ "$backend" = ncu ]; then
  exit
 fi
 if [ "$backend" = cuda ]; then
- "$uv" pip install --python /workspaces/venvs/perf-vllm/bin/python --target "$base/cuda" nvidia-cuda-nvcc==13.0.88 nvidia-cuda-crt==13.0.88 nvidia-cuda-runtime==13.0.96 nvidia-cuda-cccl==13.0.85 nvidia-nvvm==13.0.88 nvidia-curand==10.4.0.35 nvidia-cublas==13.0.0.19
+ "$uv" pip install --python "$venvs/perf-vllm/bin/python" --target "$base/cuda" nvidia-cuda-nvcc==13.0.88 nvidia-cuda-crt==13.0.88 nvidia-cuda-runtime==13.0.96 nvidia-cuda-cccl==13.0.85 nvidia-nvvm==13.0.88 nvidia-curand==10.4.0.35 nvidia-cublas==13.0.0.19
  for name in cudart cublas cublasLt; do ln -sf lib$name.so.13 "$base/cuda/nvidia/cu13/lib/lib$name.so"; done
  ln -sfn lib "$base/cuda/nvidia/cu13/lib64"
  exit
 fi
 if [ "$backend" = megakernel ]; then
- source=/workspaces/modelos/baselines/qwen-megakernel
+ source=$(mos_path baselines)/qwen-megakernel
  if [ ! -d "$source" ]; then
   git clone --no-checkout https://github.com/AlpinDale/qwen_megakernel "$source"
   git -C "$source" checkout --detach 5030e154d39ecd054df03eb4dd9c8aa8185414d1
@@ -47,7 +50,7 @@ if [ "$backend" = mpi ]; then
  exit
 fi
 if [ "$backend" != guest ]; then
- venv=/workspaces/venvs/perf-$backend
+ venv="$venvs/perf-$backend"
  [ -x "$venv/bin/python" ] || "$uv" venv --python 3.12.16 "$venv"
  case "$backend" in
  vllm) "$uv" pip install --python "$venv/bin/python" vllm==0.32.0 aiohttp psutil accelerate;;
@@ -61,7 +64,7 @@ if [ "$backend" != guest ]; then
  exit
 fi
 # Reuse the qualified stock kernel/modules/firmware, without modifying them.
-ref=/workspaces/build/gpu-serve/reference/root
+ref=$(mos_path build)/gpu-serve/reference/root
 test -f "$ref/nvidia.ko"
 root="$base/root"
 mkdir -p "$root"
@@ -73,12 +76,12 @@ if [ ! -f "$root/.prepared" ]; then
   cp -L /etc/"$name" "$root/etc/" 2>/dev/null || true
  done
  cp -a /etc/ssl/certs "$root/etc/ssl/"
- cp /workspaces/downloads/nvidia-615.78.08/libnvidia-ml.so.615.78.08 "$root/usr/lib/"
+ cp $downloads/nvidia-615.78.08/libnvidia-ml.so.615.78.08 "$root/usr/lib/"
  ln -sf libnvidia-ml.so.615.78.08 "$root/usr/lib/libnvidia-ml.so.1"
- cp /workspaces/downloads/nvidia-615.78.08/libcuda.so.615.78.08 /workspaces/downloads/nvidia-615.78.08/libnvidia-gpucomp.so.615.78.08 "$root/usr/lib/"
+ cp $downloads/nvidia-615.78.08/libcuda.so.615.78.08 $downloads/nvidia-615.78.08/libnvidia-gpucomp.so.615.78.08 "$root/usr/lib/"
  ln -sf libcuda.so.615.78.08 "$root/usr/lib/libcuda.so.1"
  ln -sf libnvidia-gpucomp.so.615.78.08 "$root/usr/lib/libnvidia-gpucomp.so.1"
- cp /workspaces/downloads/nvidia-615.78.08/nvidia-smi "$root/usr/bin/"
+ cp $downloads/nvidia-615.78.08/nvidia-smi "$root/usr/bin/"
  touch "$root/.prepared"
 fi
 mkdir -p "$root/etc/alternatives"
@@ -92,19 +95,19 @@ ln -sf libcuda.so.615.78.08 "$root/usr/lib/libcuda.so"
 mkdir -p "$root/usr/lib/firmware/nvidia/615.78.08"
 cp "$ref"/lib/firmware/nvidia/615.78.08/*.bin "$root/usr/lib/firmware/nvidia/615.78.08/"
 for name in ptxjitcompiler nvvm; do
- for lib in /workspaces/downloads/nvidia-615.78.08/libnvidia-$name.so.*; do
+ for lib in $downloads/nvidia-615.78.08/libnvidia-$name.so.*; do
   [ -f "$lib" ] || continue
   cp "$lib" "$root/usr/lib/"
   soname=$(readelf -d "$lib" | sed -n 's/.*SONAME.*\[\(.*\)\]/\1/p')
   ln -sf "$(basename "$lib")" "$root/usr/lib/$soname"
  done
 done
-if [ -d /workspaces/venvs/perf-trtllm ]; then
+if [ -d "$venvs/perf-trtllm" ]; then
  # MPI-spawned interpreters need native libraries in the image's loader search
  # path. Keep this engine's library links out of the other baseline root.
  trtroot="$base/root-trtllm"
  [ -d "$trtroot" ] || cp -al "$root" "$trtroot"
- site=/workspaces/venvs/perf-trtllm/lib/python3.12/site-packages
+ site="$venvs/perf-trtllm/lib/python3.12/site-packages"
  for dir in "$site"/nvidia/cu13/lib "$site"/nvidia/nccl/lib "$site"/nvidia/nvshmem/lib "$site"/torch/lib "$site"/tensorrt_libs "$site"/tensorrt_llm/libs; do
   for lib in "$dir"/*.so*; do
    [ -f "$lib" ] || continue

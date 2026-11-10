@@ -1,7 +1,9 @@
 #!/bin/bash
 # Extract guest tools into lane-owned storage; do not alter host packages.
 set -euo pipefail
-base=/workspaces/hw/tools
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+source "$repo/tools/paths.sh"
+base=$(mos_path hw)/tools
 mkdir -p "$base/debs" "$base/root"
 cd "$base/debs"
 apt-cache depends --recurse --important --no-recommends --no-suggests fio > "$base/dependencies.txt"

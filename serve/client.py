@@ -10,12 +10,16 @@ import json
 from pathlib import Path
 import socket
 import struct
+import sys
 import time
 
-ROOT = Path('/workspaces/repository')
-BUILD = Path(os.environ.get('SERVE_BUILD','/workspaces/build/serve'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.paths import paths
+
+ROOT = paths['repository']
+BUILD = Path(os.environ.get('SERVE_BUILD', paths['build'] / 'serve'))
 KERNEL = Path(os.environ.get('SERVE_KERNEL',str(BUILD/'kernel')))
-BOOT_LOG = Path(os.environ.get('SERVE_BOOT_LOG','/workspaces/logs/serve/boot.log'))
+BOOT_LOG = Path(os.environ.get('SERVE_BOOT_LOG', paths['logs'] / 'serve/boot.log'))
 RESULTS = Path(os.environ.get('SERVE_RESULTS',str(ROOT/'docs/minimal-serve/results.json')))
 MAGIC = 0x31534f4d
 HEADER = struct.Struct('<4I')
@@ -131,7 +135,7 @@ def gpu_drain():
 def run_tests():
     from transformers import AutoTokenizer
     reference=json.loads((ROOT/'docs/minimal-serve/reference.json').read_text())
-    tokenizer=AutoTokenizer.from_pretrained('/workspaces/models/qwen3-0.6b/hf')
+    tokenizer=AutoTokenizer.from_pretrained(paths['models'] / 'qwen3-0.6b/hf')
     for case in reference['cases']:
         ids=tokenizer.apply_chat_template([{'role':'user','content':case['prompt']}],tokenize=True,
                                          add_generation_prompt=True,enable_thinking=False)
