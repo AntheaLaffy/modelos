@@ -26941,7 +26941,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-128-128-32-2.json"
         }
       ],
-      "status": "current",
+      "status": "superseded",
       "values": {
         "requests": [
           672,
@@ -27097,7 +27097,8 @@
             "max": 0.2611388662316477
           }
         }
-      }
+      },
+      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-128-128-32"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-128-128-64",
@@ -27146,7 +27147,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-128-128-64-2.json"
         }
       ],
-      "status": "current",
+      "status": "superseded",
       "values": {
         "requests": [
           1302,
@@ -27302,7 +27303,8 @@
             "max": 0.13067148342764787
           }
         }
-      }
+      },
+      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-128-128-64"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-128-128-96",
@@ -27351,7 +27353,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-128-128-96-2.json"
         }
       ],
-      "status": "current",
+      "status": "superseded",
       "values": {
         "requests": [
           1941,
@@ -27507,7 +27509,8 @@
             "max": 0.08576280551222007
           }
         }
-      }
+      },
+      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-128-128-96"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-128-128-128",
@@ -27556,7 +27559,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-128-128-128-2.json"
         }
       ],
-      "status": "current",
+      "status": "superseded",
       "values": {
         "requests": [
           2595,
@@ -27712,7 +27715,8 @@
             "max": 0.07067677976686101
           }
         }
-      }
+      },
+      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-128-128-128"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-128-128-160",
@@ -27761,7 +27765,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-128-128-160-2.json"
         }
       ],
-      "status": "current",
+      "status": "superseded",
       "values": {
         "requests": [
           3252,
@@ -27917,7 +27921,8 @@
             "max": 0.06985594605639521
           }
         }
-      }
+      },
+      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-128-128-160"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-128-128-192",
@@ -27966,7 +27971,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-128-128-192-2.json"
         }
       ],
-      "status": "current",
+      "status": "superseded",
       "values": {
         "requests": [
           3937,
@@ -28122,7 +28127,8 @@
             "max": 0.06862585272873226
           }
         }
-      }
+      },
+      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-128-128-192"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-128-128-224",
@@ -28171,7 +28177,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-128-128-224-2.json"
         }
       ],
-      "status": "current",
+      "status": "superseded",
       "values": {
         "requests": [
           4584,
@@ -28327,7 +28333,8 @@
             "max": 0.06817954363490779
           }
         }
-      }
+      },
+      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-128-128-224"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-32",
@@ -28376,7 +28383,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-mixed-32-2.json"
         }
       ],
-      "status": "current",
+      "status": "superseded",
       "values": {
         "requests": [
           660,
@@ -28532,7 +28539,8 @@
             "max": 0.4058034909120058
           }
         }
-      }
+      },
+      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-mixed-32"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-64",
@@ -28581,7 +28589,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-mixed-64-2.json"
         }
       ],
-      "status": "current",
+      "status": "superseded",
       "values": {
         "requests": [
           1296,
@@ -28737,7 +28745,8 @@
             "max": 0.19476183410001485
           }
         }
-      }
+      },
+      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-mixed-64"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-96",
@@ -28786,7 +28795,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-mixed-96-2.json"
         }
       ],
-      "status": "current",
+      "status": "superseded",
       "values": {
         "requests": [
           1966,
@@ -28942,7 +28951,8 @@
             "max": 0.1374440957722814
           }
         }
-      }
+      },
+      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-mixed-96"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-128",
@@ -28991,7 +29001,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-mixed-128-2.json"
         }
       ],
-      "status": "current",
+      "status": "superseded",
       "values": {
         "requests": [
           2602,
@@ -29147,7 +29157,8 @@
             "max": 0.13416017912295364
           }
         }
-      }
+      },
+      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-mixed-128"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-160",
@@ -29196,7 +29207,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-mixed-160-2.json"
         }
       ],
-      "status": "current",
+      "status": "superseded",
       "values": {
         "requests": [
           3217,
@@ -29352,7 +29363,8 @@
             "max": 0.13349019231230946
           }
         }
-      }
+      },
+      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-mixed-160"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-192",
@@ -29401,7 +29413,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-mixed-192-2.json"
         }
       ],
-      "status": "current",
+      "status": "superseded",
       "values": {
         "requests": [
           3871,
@@ -29557,7 +29569,8 @@
             "max": 0.13336920133907187
           }
         }
-      }
+      },
+      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-mixed-192"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-224",
@@ -29606,7 +29619,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-modelos-open-20261108-r2/open-native-mixed-224-2.json"
         }
       ],
-      "status": "current",
+      "status": "superseded",
       "values": {
         "requests": [
           4501,
@@ -29762,7 +29775,8 @@
             "max": 0.12782852159544666
           }
         }
-      }
+      },
+      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-mixed-224"
     },
     {
       "id": "perfaudit-20261108-modelos-captured-slo-128-128",
@@ -30562,7 +30576,7 @@
       "mode": "open_loop",
       "shape": "128/128",
       "rate": 160,
-      "boundary": "five30s traces, identical seeds/2336prompt cyclic corpus; build90;128Request capacity; TCP128→256candidate shows overlapping goodput ranges and continued curl7failures, so restore128actual transport storage; no capacity sweep",
+      "boundary": "five30s traces, identical seeds/2336prompt cyclic corpus; build90;128Request capacity; TCP128\u2192256candidate shows overlapping goodput ranges and continued curl7failures, so restore128actual transport storage; no capacity sweep",
       "values": {
         "before_goodput_rps": [
           123.96666666666667,
@@ -31941,7 +31955,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-partial-large-batch-after-20261109-r2"
         }
       ],
-      "explanation": "Large vocabulary projection66..128uses existingTensor128x64K64 kernel previously selected at64, replacing16x16WMMA. Decode elapsed3035337632→2747722016ns across795Steps each, includes fences/copies; no additive CPU or isolated kernel claim. Next candidate removes owner fixed4prefillRequests cap when decode is ready; existing framework phase alternation and Image/provider capacities remain, next gain unmeasured."
+      "explanation": "Large vocabulary projection66..128uses existingTensor128x64K64 kernel previously selected at64, replacing16x16WMMA. Decode elapsed3035337632\u21922747722016ns across795Steps each, includes fences/copies; no additive CPU or isolated kernel claim. Next candidate removes owner fixed4prefillRequests cap when decode is ready; existing framework phase alternation and Image/provider capacities remain, next gain unmeasured."
     },
     {
       "id": "perfaudit-20261109-prefill-batch-alone-negative",
@@ -32076,7 +32090,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-prefill-batch-after-20261109-r2"
         }
       ],
-      "explanation": "PrefillSteps165→20, but observed rows8100/5724/8170/2838/8184/3080/8118/4554 hit genericWMMA instead of exact2048/4096/8192recipes; prefill elapsed666708576→1294520128ns. Extend existing masked1025..4096and4097..8192library recipes, retain actual row/stride and serial down semaphores; next combined result pending, no additional policy parameter sweep."
+      "explanation": "PrefillSteps165\u219220, but observed rows8100/5724/8170/2838/8184/3080/8118/4554 hit genericWMMA instead of exact2048/4096/8192recipes; prefill elapsed666708576\u21921294520128ns. Extend existing masked1025..4096and4097..8192library recipes, retain actual row/stride and serial down semaphores; next combined result pending, no additional policy parameter sweep."
     },
     {
       "id": "perfaudit-20261109-masked-prefill-combined",
@@ -32268,7 +32282,7 @@
           "location": "/workspaces/modelos/jobs/perfaudit-prefill-tiles-after-20261109-r1"
         }
       ],
-      "explanation": "Existing masked library entries now cover actual non-exact large rows. Prefill elapsed policy1294520128→580940800ns,20→19Steps. Combined completion median head708.392549→600.61259ms. Next cleanup deletes per-kernel RELEASE1 profiling/logging from runtime, retaining shared Step counters/final timestamp. Its effect is not yet measured, prior observations unchanged."
+      "explanation": "Existing masked library entries now cover actual non-exact large rows. Prefill elapsed policy1294520128\u2192580940800ns,20\u219219Steps. Combined completion median head708.392549\u2192600.61259ms. Next cleanup deletes per-kernel RELEASE1 profiling/logging from runtime, retaining shared Step counters/final timestamp. Its effect is not yet measured, prior observations unchanged."
     },
     {
       "id": "perfaudit-20261109-generic-cost-r3",
@@ -41581,6 +41595,2706 @@
         "goodput_rps": 169.76666666666668
       },
       "next_cause": "Empty persistent HTTP connections retain owned TCP slots and never yield a listener to waiting opens"
+    },
+    {
+      "id": "claude-b-20261110-modelos-native-mixed-open-128-128-32",
+      "table": "q1-serving",
+      "date": "2026-11-10T07:17:26.990509+00:00",
+      "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+      "boundary": "q1-serving protocol of the stock/vLLM/TRT rows: one ModelOS Image (Qwen3-0.6B BF16, default batch 128), native path only, mixed prefill+decode Steps (3733a6a4), compute units from the GSP (909f9a05), connections max(2 x batch + 1, 32), new connections deferred at capacity; compiled Poisson full text HTTP/SSE, 20 s arrival + drain, three seeds, 5 s warmup and cache flush, same ShareGPT pool and stock reference; mismatch report-only. Requests still unfinished when a trace ends count as incomplete and never as goodput. Per-trace values, not pooled quantiles; shared-host diagnostic.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "modelos",
+        "gpu_path": "native",
+        "reference_engine": "sglang-stock",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "128/128",
+        "offered_rate_rps": 32,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+        "step_policy": "mixed prefill+decode Steps"
+      },
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "--wait"
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-128-128-32-0.json"
+        }
+      ],
+      "status": "current",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "values": {
+        "requests": [
+          672,
+          613,
+          619
+        ],
+        "complete": [
+          672,
+          613,
+          619
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          225,
+          225,
+          223
+        ],
+        "mismatch_rate_complete": [
+          0.6651785714285714,
+          0.632952691680261,
+          0.6397415185783522
+        ],
+        "complete_output_tokens": [
+          86016,
+          78464,
+          79232
+        ],
+        "ttft_p50_ms": [
+          4.409976,
+          4.395168,
+          4.427095
+        ],
+        "ttft_p99_ms": [
+          6.06719,
+          6.067402,
+          6.07227
+        ],
+        "tpot_p50_ms": [
+          1.929712496062992,
+          1.9172457716535434,
+          1.92018968503937
+        ],
+        "tpot_p99_ms": [
+          2.021120937007874,
+          2.015251346456693,
+          1.996194212598425
+        ],
+        "complete_latency_p50_ms": [
+          249.486999,
+          247.931906,
+          248.220434
+        ],
+        "complete_latency_p99_ms": [
+          260.64252,
+          260.460078,
+          258.021593
+        ],
+        "dispatch_p999_us": [
+          10.636,
+          5.858,
+          6.908
+        ],
+        "guest_host_cpu_seconds": [
+          20.509999999999998,
+          20.47,
+          20.300000000000004
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.23844401041666663,
+          0.2608839722675367,
+          0.2562096122778676
+        ],
+        "generator_cpu_seconds": [
+          60.42876999999999,
+          60.324684000000005,
+          60.419978
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 33.6,
+            "goodput_rps_with_exact": 11.25,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.33482142857142855,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 30.65,
+            "goodput_rps_with_exact": 11.25,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.367047308319739,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 30.95,
+            "goodput_rps_with_exact": 11.15,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3602584814216478,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 33.6,
+            "goodput_rps_with_exact": 11.25,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.33482142857142855,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 30.65,
+            "goodput_rps_with_exact": 11.25,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.367047308319739,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 30.95,
+            "goodput_rps_with_exact": 11.15,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3602584814216478,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "all_requests_complete": true
+      }
+    },
+    {
+      "id": "claude-b-20261110-modelos-native-mixed-open-128-128-64",
+      "table": "q1-serving",
+      "date": "2026-11-10T07:17:26.990509+00:00",
+      "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+      "boundary": "q1-serving protocol of the stock/vLLM/TRT rows: one ModelOS Image (Qwen3-0.6B BF16, default batch 128), native path only, mixed prefill+decode Steps (3733a6a4), compute units from the GSP (909f9a05), connections max(2 x batch + 1, 32), new connections deferred at capacity; compiled Poisson full text HTTP/SSE, 20 s arrival + drain, three seeds, 5 s warmup and cache flush, same ShareGPT pool and stock reference; mismatch report-only. Requests still unfinished when a trace ends count as incomplete and never as goodput. Per-trace values, not pooled quantiles; shared-host diagnostic.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "modelos",
+        "gpu_path": "native",
+        "reference_engine": "sglang-stock",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "128/128",
+        "offered_rate_rps": 64,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+        "step_policy": "mixed prefill+decode Steps"
+      },
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "--wait"
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-128-128-64-0.json"
+        }
+      ],
+      "status": "current",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "values": {
+        "requests": [
+          1302,
+          1254,
+          1237
+        ],
+        "complete": [
+          1302,
+          1254,
+          1237
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          462,
+          458,
+          425
+        ],
+        "mismatch_rate_complete": [
+          0.6451612903225806,
+          0.6347687400318979,
+          0.65642683912692
+        ],
+        "complete_output_tokens": [
+          166656,
+          160512,
+          158336
+        ],
+        "ttft_p50_ms": [
+          4.694071,
+          4.741828,
+          4.763009
+        ],
+        "ttft_p99_ms": [
+          7.255948,
+          6.616949,
+          6.796779
+        ],
+        "tpot_p50_ms": [
+          2.1528737874015746,
+          2.1333517559055117,
+          2.1306416692913386
+        ],
+        "tpot_p99_ms": [
+          2.296205220472441,
+          2.3202788582677165,
+          2.2937565275590552
+        ],
+        "complete_latency_p50_ms": [
+          278.318595,
+          275.748321,
+          275.44515
+        ],
+        "complete_latency_p99_ms": [
+          296.63067,
+          299.680065,
+          296.242266
+        ],
+        "dispatch_p999_us": [
+          11.102,
+          9.972,
+          10.09
+        ],
+        "guest_host_cpu_seconds": [
+          20.72,
+          20.719999999999985,
+          20.700000000000017
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.12432795698924731,
+          0.12908692185007967,
+          0.1307346402586905
+        ],
+        "generator_cpu_seconds": [
+          60.386064000000005,
+          60.338378,
+          60.399234
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 65.1,
+            "goodput_rps_with_exact": 23.1,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3548387096774194,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 62.7,
+            "goodput_rps_with_exact": 22.9,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3652312599681021,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 61.85,
+            "goodput_rps_with_exact": 21.25,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.34357316087308004,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 65.1,
+            "goodput_rps_with_exact": 23.1,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3548387096774194,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 62.7,
+            "goodput_rps_with_exact": 22.9,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3652312599681021,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 61.85,
+            "goodput_rps_with_exact": 21.25,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.34357316087308004,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "all_requests_complete": true
+      }
+    },
+    {
+      "id": "claude-b-20261110-modelos-native-mixed-open-128-128-96",
+      "table": "q1-serving",
+      "date": "2026-11-10T07:17:26.990509+00:00",
+      "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+      "boundary": "q1-serving protocol of the stock/vLLM/TRT rows: one ModelOS Image (Qwen3-0.6B BF16, default batch 128), native path only, mixed prefill+decode Steps (3733a6a4), compute units from the GSP (909f9a05), connections max(2 x batch + 1, 32), new connections deferred at capacity; compiled Poisson full text HTTP/SSE, 20 s arrival + drain, three seeds, 5 s warmup and cache flush, same ShareGPT pool and stock reference; mismatch report-only. Requests still unfinished when a trace ends count as incomplete and never as goodput. Per-trace values, not pooled quantiles; shared-host diagnostic.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "modelos",
+        "gpu_path": "native",
+        "reference_engine": "sglang-stock",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "128/128",
+        "offered_rate_rps": 96,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+        "step_policy": "mixed prefill+decode Steps"
+      },
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "--wait"
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-128-128-96-0.json"
+        }
+      ],
+      "status": "current",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "values": {
+        "requests": [
+          1941,
+          1923,
+          1929
+        ],
+        "complete": [
+          1941,
+          1923,
+          1929
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          684,
+          666,
+          651
+        ],
+        "mismatch_rate_complete": [
+          0.6476043276661515,
+          0.6536661466458659,
+          0.6625194401244168
+        ],
+        "complete_output_tokens": [
+          248448,
+          246144,
+          246912
+        ],
+        "ttft_p50_ms": [
+          5.177409,
+          5.21158,
+          5.205809
+        ],
+        "ttft_p99_ms": [
+          8.140319,
+          8.409684,
+          7.804806
+        ],
+        "tpot_p50_ms": [
+          2.4639418031496065,
+          2.447924283464567,
+          2.458004874015748
+        ],
+        "tpot_p99_ms": [
+          2.7912358897637795,
+          3.261494299212598,
+          2.8105888582677165
+        ],
+        "complete_latency_p50_ms": [
+          318.488502,
+          316.076451,
+          317.103324
+        ],
+        "complete_latency_p99_ms": [
+          360.140328,
+          419.88643,
+          363.061885
+        ],
+        "dispatch_p999_us": [
+          12.539,
+          11.959,
+          10.639
+        ],
+        "guest_host_cpu_seconds": [
+          20.97,
+          20.98999999999998,
+          21.0
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.0844039799072643,
+          0.08527528601144038,
+          0.08505054432348368
+        ],
+        "generator_cpu_seconds": [
+          60.45736,
+          60.48959,
+          60.489588
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 97.05,
+            "goodput_rps_with_exact": 34.2,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.35239567233384855,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 96.15,
+            "goodput_rps_with_exact": 33.3,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3463338533541342,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 96.45,
+            "goodput_rps_with_exact": 32.55,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.33748055987558323,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 97.05,
+            "goodput_rps_with_exact": 34.2,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.35239567233384855,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 96.15,
+            "goodput_rps_with_exact": 33.3,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3463338533541342,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 96.45,
+            "goodput_rps_with_exact": 32.55,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.33748055987558323,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "all_requests_complete": true
+      }
+    },
+    {
+      "id": "claude-b-20261110-modelos-native-mixed-open-128-128-128",
+      "table": "q1-serving",
+      "date": "2026-11-10T07:17:26.990509+00:00",
+      "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+      "boundary": "q1-serving protocol of the stock/vLLM/TRT rows: one ModelOS Image (Qwen3-0.6B BF16, default batch 128), native path only, mixed prefill+decode Steps (3733a6a4), compute units from the GSP (909f9a05), connections max(2 x batch + 1, 32), new connections deferred at capacity; compiled Poisson full text HTTP/SSE, 20 s arrival + drain, three seeds, 5 s warmup and cache flush, same ShareGPT pool and stock reference; mismatch report-only. Requests still unfinished when a trace ends count as incomplete and never as goodput. Per-trace values, not pooled quantiles; shared-host diagnostic.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "modelos",
+        "gpu_path": "native",
+        "reference_engine": "sglang-stock",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "128/128",
+        "offered_rate_rps": 128,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+        "step_policy": "mixed prefill+decode Steps"
+      },
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "--wait"
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-128-128-128-0.json"
+        }
+      ],
+      "status": "current",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "values": {
+        "requests": [
+          2595,
+          2574,
+          2594
+        ],
+        "complete": [
+          2595,
+          2574,
+          2594
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          940,
+          883,
+          892
+        ],
+        "mismatch_rate_complete": [
+          0.6377649325626205,
+          0.6569541569541569,
+          0.6561295296838859
+        ],
+        "complete_output_tokens": [
+          332160,
+          329472,
+          332032
+        ],
+        "ttft_p50_ms": [
+          5.96382,
+          6.052429,
+          5.906719
+        ],
+        "ttft_p99_ms": [
+          9.82986,
+          10.246526,
+          9.590045
+        ],
+        "tpot_p50_ms": [
+          2.9440689685039367,
+          2.9206979448818897,
+          2.908653338582677
+        ],
+        "tpot_p99_ms": [
+          3.5116947244094487,
+          3.8293909999999998,
+          3.7750934566929133
+        ],
+        "complete_latency_p50_ms": [
+          380.372215,
+          377.3716,
+          375.597102
+        ],
+        "complete_latency_p99_ms": [
+          452.787645,
+          494.4489,
+          486.435986
+        ],
+        "dispatch_p999_us": [
+          20.855,
+          23.009,
+          28.223
+        ],
+        "guest_host_cpu_seconds": [
+          21.230000000000018,
+          21.21999999999997,
+          21.230000000000018
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.06391498073217732,
+          0.06440608003107995,
+          0.06393962027756367
+        ],
+        "generator_cpu_seconds": [
+          60.519491,
+          60.490361,
+          60.532519
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 129.75,
+            "goodput_rps_with_exact": 47.0,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3622350674373796,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 128.7,
+            "goodput_rps_with_exact": 44.15,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.34304584304584307,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 129.7,
+            "goodput_rps_with_exact": 44.6,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3438704703161141,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 129.75,
+            "goodput_rps_with_exact": 47.0,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3622350674373796,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 128.7,
+            "goodput_rps_with_exact": 44.15,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.34304584304584307,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 129.7,
+            "goodput_rps_with_exact": 44.6,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3438704703161141,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "all_requests_complete": true
+      }
+    },
+    {
+      "id": "claude-b-20261110-modelos-native-mixed-open-128-128-160",
+      "table": "q1-serving",
+      "date": "2026-11-10T07:17:26.990509+00:00",
+      "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+      "boundary": "q1-serving protocol of the stock/vLLM/TRT rows: one ModelOS Image (Qwen3-0.6B BF16, default batch 128), native path only, mixed prefill+decode Steps (3733a6a4), compute units from the GSP (909f9a05), connections max(2 x batch + 1, 32), new connections deferred at capacity; compiled Poisson full text HTTP/SSE, 20 s arrival + drain, three seeds, 5 s warmup and cache flush, same ShareGPT pool and stock reference; mismatch report-only. Requests still unfinished when a trace ends count as incomplete and never as goodput. Per-trace values, not pooled quantiles; shared-host diagnostic.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "modelos",
+        "gpu_path": "native",
+        "reference_engine": "sglang-stock",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "128/128",
+        "offered_rate_rps": 160,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+        "step_policy": "mixed prefill+decode Steps"
+      },
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "--wait"
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-128-128-160-0.json"
+        }
+      ],
+      "status": "current",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "values": {
+        "requests": [
+          3252,
+          3187,
+          3252
+        ],
+        "complete": [
+          3252,
+          3187,
+          3252
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          1147,
+          1134,
+          1120
+        ],
+        "mismatch_rate_complete": [
+          0.6472939729397293,
+          0.6441794791339818,
+          0.6555965559655597
+        ],
+        "complete_output_tokens": [
+          416256,
+          407936,
+          416256
+        ],
+        "ttft_p50_ms": [
+          7.516932,
+          7.327084,
+          7.504757
+        ],
+        "ttft_p99_ms": [
+          11.796487,
+          13.670627,
+          16.024834
+        ],
+        "tpot_p50_ms": [
+          3.8942549842519685,
+          3.7682160078740154,
+          3.921247433070866
+        ],
+        "tpot_p99_ms": [
+          4.407305732283465,
+          4.741507070866142,
+          4.664033692913385
+        ],
+        "complete_latency_p50_ms": [
+          502.448721,
+          486.533656,
+          505.802184
+        ],
+        "complete_latency_p99_ms": [
+          569.556574,
+          610.740946,
+          615.019129
+        ],
+        "dispatch_p999_us": [
+          1679.148,
+          35.94,
+          38.676
+        ],
+        "guest_host_cpu_seconds": [
+          21.5,
+          21.430000000000007,
+          21.44999999999999
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.05165090713407134,
+          0.05253275023533105,
+          0.051530788745387426
+        ],
+        "generator_cpu_seconds": [
+          60.57227700000001,
+          60.555013,
+          60.671558000000005
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 162.6,
+            "goodput_rps_with_exact": 57.35,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3527060270602706,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 159.35,
+            "goodput_rps_with_exact": 56.7,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3558205208660182,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 162.6,
+            "goodput_rps_with_exact": 56.0,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.34440344403444034,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 162.6,
+            "goodput_rps_with_exact": 57.35,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3527060270602706,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 159.35,
+            "goodput_rps_with_exact": 56.7,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3558205208660182,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 162.6,
+            "goodput_rps_with_exact": 56.0,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.34440344403444034,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "all_requests_complete": true
+      }
+    },
+    {
+      "id": "claude-b-20261110-modelos-native-mixed-open-128-128-192",
+      "table": "q1-serving",
+      "date": "2026-11-10T07:17:26.990509+00:00",
+      "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+      "boundary": "q1-serving protocol of the stock/vLLM/TRT rows: one ModelOS Image (Qwen3-0.6B BF16, default batch 128), native path only, mixed prefill+decode Steps (3733a6a4), compute units from the GSP (909f9a05), connections max(2 x batch + 1, 32), new connections deferred at capacity; compiled Poisson full text HTTP/SSE, 20 s arrival + drain, three seeds, 5 s warmup and cache flush, same ShareGPT pool and stock reference; mismatch report-only. Requests still unfinished when a trace ends count as incomplete and never as goodput. Per-trace values, not pooled quantiles; shared-host diagnostic.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "modelos",
+        "gpu_path": "native",
+        "reference_engine": "sglang-stock",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "128/128",
+        "offered_rate_rps": 192,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+        "step_policy": "mixed prefill+decode Steps"
+      },
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "--wait"
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-128-128-192-0.json"
+        }
+      ],
+      "status": "current",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "values": {
+        "requests": [
+          3937,
+          3817,
+          3873
+        ],
+        "complete": [
+          3937,
+          3817,
+          3873
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          1389,
+          1348,
+          1320
+        ],
+        "mismatch_rate_complete": [
+          0.6471932943865888,
+          0.6468430704741944,
+          0.6591789310611929
+        ],
+        "complete_output_tokens": [
+          503936,
+          488576,
+          495744
+        ],
+        "ttft_p50_ms": [
+          17.137934,
+          10.261711,
+          20.121946
+        ],
+        "ttft_p99_ms": [
+          545.299681,
+          327.589003,
+          849.275874
+        ],
+        "tpot_p50_ms": [
+          4.91111762992126,
+          4.777036062992126,
+          4.915276204724409
+        ],
+        "tpot_p99_ms": [
+          5.175836645669291,
+          4.974418086614173,
+          5.054556488188976
+        ],
+        "complete_latency_p50_ms": [
+          641.378063,
+          618.887038,
+          646.1872
+        ],
+        "complete_latency_p99_ms": [
+          1089.305537,
+          950.883508,
+          1478.407057
+        ],
+        "dispatch_p999_us": [
+          60.139,
+          69.796,
+          49.795
+        ],
+        "guest_host_cpu_seconds": [
+          22.04000000000002,
+          21.74000000000001,
+          21.680000000000007
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.043735712471424985,
+          0.044496659680377276,
+          0.04373224890265945
+        ],
+        "generator_cpu_seconds": [
+          61.255372,
+          60.692705000000004,
+          60.704083
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 194.0,
+            "goodput_rps_with_exact": 68.75,
+            "fraction_slo_without_exact": 0.9855219710439421,
+            "fraction_slo_with_exact": 0.349250698501397,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 189.8,
+            "goodput_rps_with_exact": 67.05,
+            "fraction_slo_without_exact": 0.994498297091957,
+            "fraction_slo_with_exact": 0.351323028556458,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 189.15,
+            "goodput_rps_with_exact": 64.75,
+            "fraction_slo_without_exact": 0.9767621998450813,
+            "fraction_slo_with_exact": 0.33436612445132974,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 196.85,
+            "goodput_rps_with_exact": 69.45,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3528067056134112,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 190.85,
+            "goodput_rps_with_exact": 67.4,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.35315692952580563,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 192.05,
+            "goodput_rps_with_exact": 65.45,
+            "fraction_slo_without_exact": 0.991737671056029,
+            "fraction_slo_with_exact": 0.3379808933643171,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "all_requests_complete": true
+      }
+    },
+    {
+      "id": "claude-b-20261110-modelos-native-mixed-open-128-128-224",
+      "table": "q1-serving",
+      "date": "2026-11-10T07:17:26.990509+00:00",
+      "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+      "boundary": "q1-serving protocol of the stock/vLLM/TRT rows: one ModelOS Image (Qwen3-0.6B BF16, default batch 128), native path only, mixed prefill+decode Steps (3733a6a4), compute units from the GSP (909f9a05), connections max(2 x batch + 1, 32), new connections deferred at capacity; compiled Poisson full text HTTP/SSE, 20 s arrival + drain, three seeds, 5 s warmup and cache flush, same ShareGPT pool and stock reference; mismatch report-only. Requests still unfinished when a trace ends count as incomplete and never as goodput. Per-trace values, not pooled quantiles; shared-host diagnostic.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "modelos",
+        "gpu_path": "native",
+        "reference_engine": "sglang-stock",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "128/128",
+        "offered_rate_rps": 224,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+        "step_policy": "mixed prefill+decode Steps"
+      },
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "--wait"
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-128-128-224-0.json"
+        }
+      ],
+      "status": "current",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "values": {
+        "requests": [
+          4584,
+          4473,
+          4523
+        ],
+        "complete": [
+          4483,
+          4406,
+          4480
+        ],
+        "failed_or_short": [
+          101,
+          67,
+          43
+        ],
+        "exact_streams": [
+          1566,
+          1503,
+          1509
+        ],
+        "mismatch_rate_complete": [
+          0.6506803479812625,
+          0.6588742623694961,
+          0.6631696428571429
+        ],
+        "complete_output_tokens": [
+          573824,
+          563968,
+          573440
+        ],
+        "ttft_p50_ms": [
+          37.252289,
+          34.11282,
+          115.824994
+        ],
+        "ttft_p99_ms": [
+          null,
+          null,
+          19714.769543
+        ],
+        "tpot_p50_ms": [
+          4.924460858267716,
+          4.924177472440945,
+          4.787668055118111
+        ],
+        "tpot_p99_ms": [
+          4.943610275590552,
+          4.943142228346456,
+          4.820356905511812
+        ],
+        "complete_latency_p50_ms": [
+          664.313868,
+          660.512897,
+          710.232603
+        ],
+        "complete_latency_p99_ms": [
+          29999.837946,
+          29999.821152,
+          19902.857983
+        ],
+        "dispatch_p999_us": [
+          150.035,
+          2512.549,
+          2303.909
+        ],
+        "guest_host_cpu_seconds": [
+          34.650000000000034,
+          33.96999999999997,
+          33.789999999999964
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.06038436872629942,
+          0.060233913980935035,
+          0.05892508370535708
+        ],
+        "generator_cpu_seconds": [
+          117.31178600000001,
+          117.4144,
+          119.67085
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 176.9,
+            "goodput_rps_with_exact": 63.8,
+            "fraction_slo_without_exact": 0.7718150087260035,
+            "fraction_slo_with_exact": 0.27835951134380454,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 179.4,
+            "goodput_rps_with_exact": 62.35,
+            "fraction_slo_without_exact": 0.8021462105969148,
+            "fraction_slo_with_exact": 0.2787838139950816,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 167.3,
+            "goodput_rps_with_exact": 55.8,
+            "fraction_slo_without_exact": 0.7397744859606455,
+            "fraction_slo_with_exact": 0.24673889011717887,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 188.55,
+            "goodput_rps_with_exact": 67.8,
+            "fraction_slo_without_exact": 0.8226439790575916,
+            "fraction_slo_with_exact": 0.29581151832460734,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 189.5,
+            "goodput_rps_with_exact": 64.85,
+            "fraction_slo_without_exact": 0.8473060585736643,
+            "fraction_slo_with_exact": 0.2899619941873463,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 192.25,
+            "goodput_rps_with_exact": 64.65,
+            "fraction_slo_without_exact": 0.8500994914879505,
+            "fraction_slo_with_exact": 0.2858722087110325,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "all_requests_complete": false
+      }
+    },
+    {
+      "id": "claude-b-20261110-modelos-native-mixed-open-mixed-32",
+      "table": "q1-serving",
+      "date": "2026-11-10T07:17:26.990509+00:00",
+      "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+      "boundary": "q1-serving protocol of the stock/vLLM/TRT rows: one ModelOS Image (Qwen3-0.6B BF16, default batch 128), native path only, mixed prefill+decode Steps (3733a6a4), compute units from the GSP (909f9a05), connections max(2 x batch + 1, 32), new connections deferred at capacity; compiled Poisson full text HTTP/SSE, 20 s arrival + drain, three seeds, 5 s warmup and cache flush, same ShareGPT pool and stock reference; mismatch report-only. Requests still unfinished when a trace ends count as incomplete and never as goodput. Per-trace values, not pooled quantiles; shared-host diagnostic.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "modelos",
+        "gpu_path": "native",
+        "reference_engine": "sglang-stock",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "mixed",
+        "offered_rate_rps": 32,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+        "step_policy": "mixed prefill+decode Steps"
+      },
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "--wait"
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-mixed-32-0.json"
+        }
+      ],
+      "status": "current",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "values": {
+        "requests": [
+          660,
+          601,
+          625
+        ],
+        "complete": [
+          660,
+          601,
+          625
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          389,
+          347,
+          372
+        ],
+        "mismatch_rate_complete": [
+          0.4106060606060606,
+          0.4226289517470882,
+          0.4048
+        ],
+        "complete_output_tokens": [
+          54254,
+          51147,
+          49901
+        ],
+        "ttft_p50_ms": [
+          4.616781,
+          4.583808,
+          4.719254
+        ],
+        "ttft_p99_ms": [
+          13.935263,
+          13.158058,
+          16.450579
+        ],
+        "tpot_p50_ms": [
+          1.898318811023622,
+          1.886063118110236,
+          1.881927503937008
+        ],
+        "tpot_p99_ms": [
+          2.1867994251968503,
+          2.116773007874016,
+          2.218554968503937
+        ],
+        "complete_latency_p50_ms": [
+          245.997444,
+          244.03965,
+          243.935498
+        ],
+        "complete_latency_p99_ms": [
+          282.847099,
+          273.067137,
+          286.298295
+        ],
+        "dispatch_p999_us": [
+          2.833,
+          7.148,
+          6.803
+        ],
+        "guest_host_cpu_seconds": [
+          20.539999999999964,
+          20.460000000000036,
+          20.16999999999996
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.3785895970803989,
+          0.40002346178661574,
+          0.4042003166269205
+        ],
+        "generator_cpu_seconds": [
+          60.414587,
+          60.34366,
+          60.290499999999994
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 33.0,
+            "goodput_rps_with_exact": 19.45,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5893939393939394,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 30.05,
+            "goodput_rps_with_exact": 17.35,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5773710482529119,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 31.25,
+            "goodput_rps_with_exact": 18.6,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5952,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 33.0,
+            "goodput_rps_with_exact": 19.45,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5893939393939394,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 30.05,
+            "goodput_rps_with_exact": 17.35,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5773710482529119,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 31.25,
+            "goodput_rps_with_exact": 18.6,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5952,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "all_requests_complete": true
+      }
+    },
+    {
+      "id": "claude-b-20261110-modelos-native-mixed-open-mixed-64",
+      "table": "q1-serving",
+      "date": "2026-11-10T07:17:26.990509+00:00",
+      "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+      "boundary": "q1-serving protocol of the stock/vLLM/TRT rows: one ModelOS Image (Qwen3-0.6B BF16, default batch 128), native path only, mixed prefill+decode Steps (3733a6a4), compute units from the GSP (909f9a05), connections max(2 x batch + 1, 32), new connections deferred at capacity; compiled Poisson full text HTTP/SSE, 20 s arrival + drain, three seeds, 5 s warmup and cache flush, same ShareGPT pool and stock reference; mismatch report-only. Requests still unfinished when a trace ends count as incomplete and never as goodput. Per-trace values, not pooled quantiles; shared-host diagnostic.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "modelos",
+        "gpu_path": "native",
+        "reference_engine": "sglang-stock",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "mixed",
+        "offered_rate_rps": 64,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+        "step_policy": "mixed prefill+decode Steps"
+      },
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "--wait"
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-mixed-64-0.json"
+        }
+      ],
+      "status": "current",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "values": {
+        "requests": [
+          1296,
+          1271,
+          1327
+        ],
+        "complete": [
+          1296,
+          1271,
+          1327
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          739,
+          738,
+          767
+        ],
+        "mismatch_rate_complete": [
+          0.42978395061728397,
+          0.41935483870967744,
+          0.42200452147701584
+        ],
+        "complete_output_tokens": [
+          107595,
+          107824,
+          108007
+        ],
+        "ttft_p50_ms": [
+          5.054817,
+          4.990013,
+          5.095853
+        ],
+        "ttft_p99_ms": [
+          16.277932,
+          19.293813,
+          17.601006
+        ],
+        "tpot_p50_ms": [
+          2.1323922992125985,
+          2.0995021181102365,
+          2.1291683307086613
+        ],
+        "tpot_p99_ms": [
+          2.545389834645669,
+          2.581777149606299,
+          2.553417204724409
+        ],
+        "complete_latency_p50_ms": [
+          276.174373,
+          271.446915,
+          275.616142
+        ],
+        "complete_latency_p99_ms": [
+          328.83172,
+          333.375199,
+          330.104493
+        ],
+        "dispatch_p999_us": [
+          2789.214,
+          2004.474,
+          2095.798
+        ],
+        "guest_host_cpu_seconds": [
+          20.870000000000005,
+          20.850000000000023,
+          20.879999999999995
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.19396812119522286,
+          0.1933706781421578,
+          0.19332080328126877
+        ],
+        "generator_cpu_seconds": [
+          60.334382000000005,
+          60.354018999999994,
+          60.364633
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 64.8,
+            "goodput_rps_with_exact": 36.95,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5702160493827161,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 63.55,
+            "goodput_rps_with_exact": 36.9,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5806451612903226,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 66.35,
+            "goodput_rps_with_exact": 38.35,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5779954785229842,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 64.8,
+            "goodput_rps_with_exact": 36.95,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5702160493827161,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 63.55,
+            "goodput_rps_with_exact": 36.9,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5806451612903226,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 66.35,
+            "goodput_rps_with_exact": 38.35,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5779954785229842,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "all_requests_complete": true
+      }
+    },
+    {
+      "id": "claude-b-20261110-modelos-native-mixed-open-mixed-96",
+      "table": "q1-serving",
+      "date": "2026-11-10T07:17:26.990509+00:00",
+      "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+      "boundary": "q1-serving protocol of the stock/vLLM/TRT rows: one ModelOS Image (Qwen3-0.6B BF16, default batch 128), native path only, mixed prefill+decode Steps (3733a6a4), compute units from the GSP (909f9a05), connections max(2 x batch + 1, 32), new connections deferred at capacity; compiled Poisson full text HTTP/SSE, 20 s arrival + drain, three seeds, 5 s warmup and cache flush, same ShareGPT pool and stock reference; mismatch report-only. Requests still unfinished when a trace ends count as incomplete and never as goodput. Per-trace values, not pooled quantiles; shared-host diagnostic.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "modelos",
+        "gpu_path": "native",
+        "reference_engine": "sglang-stock",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "mixed",
+        "offered_rate_rps": 96,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+        "step_policy": "mixed prefill+decode Steps"
+      },
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "--wait"
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-mixed-96-0.json"
+        }
+      ],
+      "status": "current",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "values": {
+        "requests": [
+          1966,
+          1903,
+          1997
+        ],
+        "complete": [
+          1966,
+          1903,
+          1997
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          1127,
+          1105,
+          1152
+        ],
+        "mismatch_rate_complete": [
+          0.42675483214649035,
+          0.41933788754598006,
+          0.4231347020530796
+        ],
+        "complete_output_tokens": [
+          163637,
+          159383,
+          162525
+        ],
+        "ttft_p50_ms": [
+          5.549292,
+          5.464107,
+          5.565598
+        ],
+        "ttft_p99_ms": [
+          18.036054,
+          20.634977,
+          20.576526
+        ],
+        "tpot_p50_ms": [
+          2.430692377952756,
+          2.4061686141732284,
+          2.4675673700787404
+        ],
+        "tpot_p99_ms": [
+          3.013018503937008,
+          3.211200464566929,
+          3.083190803149606
+        ],
+        "complete_latency_p50_ms": [
+          314.450738,
+          311.358325,
+          319.368497
+        ],
+        "complete_latency_p99_ms": [
+          389.37462,
+          413.438001,
+          398.227974
+        ],
+        "dispatch_p999_us": [
+          13.29,
+          10.027,
+          10.656
+        ],
+        "guest_host_cpu_seconds": [
+          21.190000000000055,
+          21.16999999999996,
+          21.230000000000018
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.129493940856897,
+          0.132824705269696,
+          0.13062605752961093
+        ],
+        "generator_cpu_seconds": [
+          60.506288,
+          60.437302,
+          60.505635999999996
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 98.3,
+            "goodput_rps_with_exact": 56.35,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5732451678535097,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 95.15,
+            "goodput_rps_with_exact": 55.25,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.58066211245402,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 99.85,
+            "goodput_rps_with_exact": 57.6,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5768652979469204,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 98.3,
+            "goodput_rps_with_exact": 56.35,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5732451678535097,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 95.15,
+            "goodput_rps_with_exact": 55.25,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.58066211245402,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 99.85,
+            "goodput_rps_with_exact": 57.6,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5768652979469204,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "all_requests_complete": true
+      }
+    },
+    {
+      "id": "claude-b-20261110-modelos-native-mixed-open-mixed-128",
+      "table": "q1-serving",
+      "date": "2026-11-10T07:17:26.990509+00:00",
+      "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+      "boundary": "q1-serving protocol of the stock/vLLM/TRT rows: one ModelOS Image (Qwen3-0.6B BF16, default batch 128), native path only, mixed prefill+decode Steps (3733a6a4), compute units from the GSP (909f9a05), connections max(2 x batch + 1, 32), new connections deferred at capacity; compiled Poisson full text HTTP/SSE, 20 s arrival + drain, three seeds, 5 s warmup and cache flush, same ShareGPT pool and stock reference; mismatch report-only. Requests still unfinished when a trace ends count as incomplete and never as goodput. Per-trace values, not pooled quantiles; shared-host diagnostic.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "modelos",
+        "gpu_path": "native",
+        "reference_engine": "sglang-stock",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "mixed",
+        "offered_rate_rps": 128,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+        "step_policy": "mixed prefill+decode Steps"
+      },
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "--wait"
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-mixed-128-0.json"
+        }
+      ],
+      "status": "current",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "values": {
+        "requests": [
+          2602,
+          2568,
+          2581
+        ],
+        "complete": [
+          2602,
+          2568,
+          2581
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          1513,
+          1469,
+          1470
+        ],
+        "mismatch_rate_complete": [
+          0.41852421214450425,
+          0.4279595015576324,
+          0.4304533126695079
+        ],
+        "complete_output_tokens": [
+          216724,
+          214658,
+          212385
+        ],
+        "ttft_p50_ms": [
+          6.485353,
+          6.475071,
+          6.408601
+        ],
+        "ttft_p99_ms": [
+          22.315799,
+          26.40827,
+          23.792508
+        ],
+        "tpot_p50_ms": [
+          2.8915007086614173,
+          2.8640407007874016,
+          2.842629677165354
+        ],
+        "tpot_p99_ms": [
+          3.700432464566929,
+          3.9487319763779527,
+          3.8292027952755907
+        ],
+        "complete_latency_p50_ms": [
+          373.981286,
+          370.147874,
+          367.553966
+        ],
+        "complete_latency_p99_ms": [
+          477.137608,
+          510.835224,
+          495.425147
+        ],
+        "dispatch_p999_us": [
+          12.922,
+          15.929,
+          21.099
+        ],
+        "guest_host_cpu_seconds": [
+          21.370000000000005,
+          21.49000000000001,
+          21.459999999999923
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.09860467691626218,
+          0.10011273747076749,
+          0.10104291734350318
+        ],
+        "generator_cpu_seconds": [
+          60.453721,
+          60.543022,
+          60.440275
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 130.1,
+            "goodput_rps_with_exact": 75.65,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5814757878554958,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 128.4,
+            "goodput_rps_with_exact": 73.45,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5720404984423676,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 129.05,
+            "goodput_rps_with_exact": 73.5,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5695466873304921,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 130.1,
+            "goodput_rps_with_exact": 75.65,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5814757878554958,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 128.4,
+            "goodput_rps_with_exact": 73.45,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5720404984423676,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 129.05,
+            "goodput_rps_with_exact": 73.5,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5695466873304921,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "all_requests_complete": true
+      }
+    },
+    {
+      "id": "claude-b-20261110-modelos-native-mixed-open-mixed-160",
+      "table": "q1-serving",
+      "date": "2026-11-10T07:17:26.990509+00:00",
+      "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+      "boundary": "q1-serving protocol of the stock/vLLM/TRT rows: one ModelOS Image (Qwen3-0.6B BF16, default batch 128), native path only, mixed prefill+decode Steps (3733a6a4), compute units from the GSP (909f9a05), connections max(2 x batch + 1, 32), new connections deferred at capacity; compiled Poisson full text HTTP/SSE, 20 s arrival + drain, three seeds, 5 s warmup and cache flush, same ShareGPT pool and stock reference; mismatch report-only. Requests still unfinished when a trace ends count as incomplete and never as goodput. Per-trace values, not pooled quantiles; shared-host diagnostic.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "modelos",
+        "gpu_path": "native",
+        "reference_engine": "sglang-stock",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "mixed",
+        "offered_rate_rps": 160,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+        "step_policy": "mixed prefill+decode Steps"
+      },
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "--wait"
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-mixed-160-0.json"
+        }
+      ],
+      "status": "current",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "values": {
+        "requests": [
+          3217,
+          3224,
+          3167
+        ],
+        "complete": [
+          3217,
+          3224,
+          3167
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          1867,
+          1869,
+          1818
+        ],
+        "mismatch_rate_complete": [
+          0.41964563257693505,
+          0.42028535980148884,
+          0.42595516261446165
+        ],
+        "complete_output_tokens": [
+          266234,
+          267511,
+          260850
+        ],
+        "ttft_p50_ms": [
+          7.692442,
+          8.489524,
+          7.937525
+        ],
+        "ttft_p99_ms": [
+          25.424251,
+          29.611654,
+          27.508607
+        ],
+        "tpot_p50_ms": [
+          3.439050086614173,
+          3.5893016771653543,
+          3.4202692519685036
+        ],
+        "tpot_p99_ms": [
+          4.77530062992126,
+          5.130486346456693,
+          5.2075191023622045
+        ],
+        "complete_latency_p50_ms": [
+          444.05706,
+          465.01672,
+          441.902095
+        ],
+        "complete_latency_p99_ms": [
+          615.72494,
+          660.167581,
+          672.363349
+        ],
+        "dispatch_p999_us": [
+          20.218,
+          1483.171,
+          21.58
+        ],
+        "guest_host_cpu_seconds": [
+          21.690000000000055,
+          21.779999999999973,
+          21.74000000000001
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.081469684563204,
+          0.0814172127501298,
+          0.0833429173854706
+        ],
+        "generator_cpu_seconds": [
+          60.489475,
+          60.477214000000004,
+          60.557217
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 160.85,
+            "goodput_rps_with_exact": 93.35,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.580354367423065,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 161.2,
+            "goodput_rps_with_exact": 93.45,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5797146401985112,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 158.35,
+            "goodput_rps_with_exact": 90.9,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5740448373855384,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 160.85,
+            "goodput_rps_with_exact": 93.35,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.580354367423065,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 161.2,
+            "goodput_rps_with_exact": 93.45,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5797146401985112,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 158.35,
+            "goodput_rps_with_exact": 90.9,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5740448373855384,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "all_requests_complete": true
+      }
+    },
+    {
+      "id": "claude-b-20261110-modelos-native-mixed-open-mixed-192",
+      "table": "q1-serving",
+      "date": "2026-11-10T07:17:26.990509+00:00",
+      "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+      "boundary": "q1-serving protocol of the stock/vLLM/TRT rows: one ModelOS Image (Qwen3-0.6B BF16, default batch 128), native path only, mixed prefill+decode Steps (3733a6a4), compute units from the GSP (909f9a05), connections max(2 x batch + 1, 32), new connections deferred at capacity; compiled Poisson full text HTTP/SSE, 20 s arrival + drain, three seeds, 5 s warmup and cache flush, same ShareGPT pool and stock reference; mismatch report-only. Requests still unfinished when a trace ends count as incomplete and never as goodput. Per-trace values, not pooled quantiles; shared-host diagnostic.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "modelos",
+        "gpu_path": "native",
+        "reference_engine": "sglang-stock",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "mixed",
+        "offered_rate_rps": 192,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+        "step_policy": "mixed prefill+decode Steps"
+      },
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "--wait"
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-mixed-192-0.json"
+        }
+      ],
+      "status": "current",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "values": {
+        "requests": [
+          3871,
+          3835,
+          3832
+        ],
+        "complete": [
+          3871,
+          3835,
+          3832
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          2221,
+          2215,
+          2180
+        ],
+        "mismatch_rate_complete": [
+          0.4262464479462671,
+          0.42242503259452413,
+          0.4311064718162839
+        ],
+        "complete_output_tokens": [
+          321117,
+          316382,
+          315744
+        ],
+        "ttft_p50_ms": [
+          10.437017,
+          11.015054,
+          10.823361
+        ],
+        "ttft_p99_ms": [
+          33.73227,
+          39.15122,
+          39.806861
+        ],
+        "tpot_p50_ms": [
+          4.773876196850394,
+          4.881622023622048,
+          4.692225141732283
+        ],
+        "tpot_p99_ms": [
+          6.347994291338583,
+          6.647856992125984,
+          7.291011157480315
+        ],
+        "complete_latency_p50_ms": [
+          617.506389,
+          629.679043,
+          606.283262
+        ],
+        "complete_latency_p99_ms": [
+          817.6604,
+          858.702782,
+          941.504912
+        ],
+        "dispatch_p999_us": [
+          41.091,
+          41.622,
+          54.538
+        ],
+        "guest_host_cpu_seconds": [
+          22.08000000000004,
+          22.100000000000023,
+          22.039999999999964
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.0687599846784818,
+          0.06985226719598467,
+          0.06980338502077621
+        ],
+        "generator_cpu_seconds": [
+          60.705497,
+          60.679894999999995,
+          60.579929
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 193.55,
+            "goodput_rps_with_exact": 111.05,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5737535520537329,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 191.75,
+            "goodput_rps_with_exact": 110.75,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5775749674054759,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 191.6,
+            "goodput_rps_with_exact": 109.0,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5688935281837161,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 193.55,
+            "goodput_rps_with_exact": 111.05,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5737535520537329,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 191.75,
+            "goodput_rps_with_exact": 110.75,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5775749674054759,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 191.6,
+            "goodput_rps_with_exact": 109.0,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.5688935281837161,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "all_requests_complete": true
+      }
+    },
+    {
+      "id": "claude-b-20261110-modelos-native-mixed-open-mixed-224",
+      "table": "q1-serving",
+      "date": "2026-11-10T07:17:26.990509+00:00",
+      "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+      "boundary": "q1-serving protocol of the stock/vLLM/TRT rows: one ModelOS Image (Qwen3-0.6B BF16, default batch 128), native path only, mixed prefill+decode Steps (3733a6a4), compute units from the GSP (909f9a05), connections max(2 x batch + 1, 32), new connections deferred at capacity; compiled Poisson full text HTTP/SSE, 20 s arrival + drain, three seeds, 5 s warmup and cache flush, same ShareGPT pool and stock reference; mismatch report-only. Requests still unfinished when a trace ends count as incomplete and never as goodput. Per-trace values, not pooled quantiles; shared-host diagnostic.",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "modelos",
+        "gpu_path": "native",
+        "reference_engine": "sglang-stock",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "mixed",
+        "offered_rate_rps": 224,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+        "step_policy": "mixed prefill+decode Steps"
+      },
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "--wait"
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-mixed-224-0.json"
+        }
+      ],
+      "status": "current",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "values": {
+        "requests": [
+          4501,
+          4463,
+          4476
+        ],
+        "complete": [
+          4501,
+          4463,
+          4476
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          2595,
+          2550,
+          2531
+        ],
+        "mismatch_rate_complete": [
+          0.42346145301044213,
+          0.4286354470087385,
+          0.4345397676496872
+        ],
+        "complete_output_tokens": [
+          373817,
+          367810,
+          372649
+        ],
+        "ttft_p50_ms": [
+          32.837577,
+          33.841124,
+          32.684437
+        ],
+        "ttft_p99_ms": [
+          6068.418455,
+          11394.722151,
+          7129.926846
+        ],
+        "tpot_p50_ms": [
+          6.5243450078740155,
+          6.544684118110236,
+          6.525687472440945
+        ],
+        "tpot_p99_ms": [
+          7.60631657480315,
+          7.89427257480315,
+          7.546113566929133
+        ],
+        "complete_latency_p50_ms": [
+          869.303102,
+          880.733797,
+          872.315005
+        ],
+        "complete_latency_p99_ms": [
+          6090.197657,
+          11778.3015,
+          7986.572525
+        ],
+        "dispatch_p999_us": [
+          2952.482,
+          81.207,
+          83.633
+        ],
+        "guest_host_cpu_seconds": [
+          22.769999999999982,
+          23.940000000000055,
+          22.959999999999923
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.06091215755302724,
+          0.06508795301922203,
+          0.061612938717130396
+        ],
+        "generator_cpu_seconds": [
+          61.5471,
+          68.346363,
+          62.791121
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 213.4,
+            "goodput_rps_with_exact": 122.5,
+            "fraction_slo_without_exact": 0.9482337258387025,
+            "fraction_slo_with_exact": 0.5443234836702955,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 204.9,
+            "goodput_rps_with_exact": 116.7,
+            "fraction_slo_without_exact": 0.918216446336545,
+            "fraction_slo_with_exact": 0.5229666143849429,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 209.2,
+            "goodput_rps_with_exact": 118.85,
+            "fraction_slo_without_exact": 0.934763181411975,
+            "fraction_slo_with_exact": 0.5310545129579982,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 219.4,
+            "goodput_rps_with_exact": 126.05,
+            "fraction_slo_without_exact": 0.9748944678960231,
+            "fraction_slo_with_exact": 0.5600977560542102,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 215.6,
+            "goodput_rps_with_exact": 122.75,
+            "fraction_slo_without_exact": 0.9661662558816939,
+            "fraction_slo_with_exact": 0.5500784225857047,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 216.7,
+            "goodput_rps_with_exact": 122.9,
+            "fraction_slo_without_exact": 0.9682752457551386,
+            "fraction_slo_with_exact": 0.5491510277033065,
+            "rate_meets_99pct_without_exact": false,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "all_requests_complete": true
+      }
+    },
+    {
+      "id": "claude-b-20261110-modelos-native-mixed-slo-128-128",
+      "table": "q1-serving",
+      "date": "2026-11-10T07:17:26.990509+00:00",
+      "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+      "boundary": "Highest tested offered rate with >= 99% of offered requests meeting each SLO in all three 20 s traces, without an exact-match or dispatch veto, as the vLLM/stock SLO rows. Not interpolated capacity; shared-host diagnostic. q1-serving protocol of the stock/vLLM/TRT rows: one ModelOS Image (Qwen3-0.6B BF16, default batch 128), native path only, mixed prefill+decode Steps (3733a6a4), compute units from the GSP (909f9a05), connections max(2 x batch + 1, 32), new connections deferred at capacity; compiled Poisson full text HTTP/SSE, 20 s arrival + drain, three seeds, 5 s warmup and cache flush, same ShareGPT pool and stock reference; mismatch report-only. Requests still unfinished when a trace ends count as incomplete and never as goodput. Per-trace values, not pooled quantiles; shared-host diagnostic.",
+      "configuration": {
+        "engine": "modelos",
+        "gpu_path": "native",
+        "shape": "128/128",
+        "diagnostic": true,
+        "quiet_host": false,
+        "tested_rates": [
+          32,
+          64,
+          96,
+          128,
+          160,
+          192,
+          224
+        ]
+      },
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "--wait"
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "values": {
+        "interactive_slo_highest_all_three_tested_rps": 160,
+        "interactive_upper_tested_rate_passes": false,
+        "server_slo_highest_all_three_tested_rps": 192,
+        "server_upper_tested_rate_passes": false
+      }
+    },
+    {
+      "id": "claude-b-20261110-modelos-native-mixed-slo-mixed",
+      "table": "q1-serving",
+      "date": "2026-11-10T07:17:26.990509+00:00",
+      "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
+      "boundary": "Highest tested offered rate with >= 99% of offered requests meeting each SLO in all three 20 s traces, without an exact-match or dispatch veto, as the vLLM/stock SLO rows. Not interpolated capacity; shared-host diagnostic. q1-serving protocol of the stock/vLLM/TRT rows: one ModelOS Image (Qwen3-0.6B BF16, default batch 128), native path only, mixed prefill+decode Steps (3733a6a4), compute units from the GSP (909f9a05), connections max(2 x batch + 1, 32), new connections deferred at capacity; compiled Poisson full text HTTP/SSE, 20 s arrival + drain, three seeds, 5 s warmup and cache flush, same ShareGPT pool and stock reference; mismatch report-only. Requests still unfinished when a trace ends count as incomplete and never as goodput. Per-trace values, not pooled quantiles; shared-host diagnostic.",
+      "configuration": {
+        "engine": "modelos",
+        "gpu_path": "native",
+        "shape": "mixed",
+        "diagnostic": true,
+        "quiet_host": false,
+        "tested_rates": [
+          32,
+          64,
+          96,
+          128,
+          160,
+          192,
+          224
+        ]
+      },
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/native-2026-11-07/build",
+        "--config",
+        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "--wait"
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+        }
+      ],
+      "status": "current",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "values": {
+        "interactive_slo_highest_all_three_tested_rps": 192,
+        "interactive_upper_tested_rate_passes": false,
+        "server_slo_highest_all_three_tested_rps": 192,
+        "server_upper_tested_rate_passes": false
+      }
     }
   ],
   "notes": [
