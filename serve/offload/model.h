@@ -45,8 +45,10 @@ mos_u32 mos_strata_model_drafts(void *model);
 /* Since bind, summed over windows: routed row-Experts, those served from CPU
  * memory, distinct CPU Experts per layer; then the per-layer handoff in ns:
  * routing seen to CPU start, CPU start to GPU plan, plan to CPU done, CPU
- * done to finished flag, flag to the next routing seen. */
-int mos_strata_model_windows(void *model,mos_u64 out[8]);
+ * done to finished flag, flag to the next routing seen; layers with every
+ * routed Expert GPU-resident and their CPU window ns; empty routing polls
+ * and the longest gap between two polls (a maximum, not a sum). */
+int mos_strata_model_windows(void *model,mos_u64 out[12]);
 int mos_strata_model_draft_post(void *model,mos_u32 kind,const int *tokens,mos_u32 rows,mos_u32 position);
 int mos_strata_model_draft_poll(void *model,const int **drafts,mos_u32 *count);
 /* Poll starts retirement at READY with no live Requests/Steps. Caller keeps

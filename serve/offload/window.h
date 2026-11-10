@@ -48,6 +48,9 @@ struct mos_strata_window {
   * seen (device, including the owner noticing it). */
  mos_u64 seen_at,start_at,plan_at,done_at,flag_at;
  mos_u64 hop_in_ns,plan_ns,expert_ns,hop_out_ns,device_ns;
+ /* Owner polls that found no new routing, and the longest gap between two
+  * consecutive polls: how late the owner can notice the GPU. */
+ mos_u64 poll_at,waits,gap_max;
 };
 /* Zero-initialize storage once; reset device words only after graph fences.
  * start never manufactures GPU progress or resets live completion words. */

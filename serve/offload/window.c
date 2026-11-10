@@ -56,8 +56,12 @@ int mos_strata_window_poll(struct mos_strata_window *w)
  struct mos_strata_window_binding *b=&w->binding;int rc;
  switch(w->state){
  case MOS_WINDOW_READY:
-  if(load(b->seq)<w->served+1)return 0;
-  {mos_u64 t=b->now(b->owner);if(w->served)w->device_ns+=t-w->flag_at;w->seen_at=t;w->plan_at=0;}
+  if(load(b->seq)<w->served+1){
+   mos_u64 t=b->now(b->owner);
+   if(w->poll_at&&t-w->poll_at>w->gap_max)w->gap_max=t-w->poll_at;
+   w->poll_at=t;w->waits++;return 0;
+  }
+  {mos_u64 t=b->now(b->owner);if(w->served)w->device_ns+=t-w->flag_at;w->seen_at=t;w->plan_at=0;w->poll_at=0;}
   w->plan=(struct mos_strata_dispatch_plan){0};
   rc=b->bind(b->owner,w->served,&w->plan);if(rc)return failed(w,rc);
   w->plan.owner=w;w->plan.publish=publish;w->plan.fetch_complete=fetched;

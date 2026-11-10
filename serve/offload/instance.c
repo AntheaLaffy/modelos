@@ -98,10 +98,10 @@ static int instance_inputs_poll(void *opaque,mos_u32 layer)
   if(rc)return rc;
   m->leased++;
  }
- const int *ids=m->binding.io.ids;mos_u32 routed=m->rows*m->binding.io.top_k;
+ const int *ids=m->binding.io.ids;mos_u32 routed=m->rows*m->binding.io.top_k;m->layer_cpu_rows=0;
  for(mos_u32 n=0;n<routed;n++) {
   if(m->tier.residency[(mos_u64)layer*m->binding.image->experts+ids[n]].flags&MOS_STRATA_GPU)continue;
-  m->cpu_rows++;
+  m->cpu_rows++;m->layer_cpu_rows++;
   mos_u32 k=0;while(k<n&&(ids[k]!=ids[n]||(m->tier.residency[(mos_u64)layer*m->binding.image->experts+ids[k]].flags&MOS_STRATA_GPU)))k++;
   if(k==n)m->cpu_experts++;
  }
@@ -111,6 +111,8 @@ static int instance_inputs_poll(void *opaque,mos_u32 layer)
 static int instance_inputs_put(void *opaque,mos_u32 layer)
 {
  struct mos_strata_instance *m=opaque;if(m->experts.layer!=layer)return -22;
+ if(!m->layer_cpu_rows){const struct mos_strata_window *w=&m->graph.window;
+  m->resident_layers++;m->resident_ns+=w->done_at-(w->plan_at?w->plan_at:w->start_at);m->layer_cpu_rows=~0U;}
  if(m->experts.borrowed){int rc=mos_expert_set_put(&m->experts);if(rc)return rc;}
  /* CPU completion returns the cache borrow, while group leases still retain
   * GPU operands. Only the publication/graph GPU fence releases those leases. */
@@ -230,6 +232,7 @@ INSTANCE_API int mos_strata_instance_poll(struct mos_strata_instance *m)
    int released=instance_release_readers(m);if(released)return instance_fail(m,released,1);
    const struct mos_strata_window *w=&m->graph.window;
    m->hop_in_ns+=w->hop_in_ns;m->plan_ns+=w->plan_ns;m->expert_ns+=w->expert_ns;m->hop_out_ns+=w->hop_out_ns;m->device_ns+=w->device_ns;
+   m->waits+=w->waits;if(w->gap_max>m->gap_max)m->gap_max=w->gap_max;
    for(mos_u32 n=0;n<m->kept;n++){m->history[0]=m->history[1];m->history[1]=m->tokens[n];}
    m->state=MOS_STRATA_INSTANCE_DONE;return 1;
   }return 0;
