@@ -159,11 +159,11 @@ static int source_compute_post(struct source_instance *model) {
 static int source_move_next(struct source_instance *model) {
     if(model->move_stage || model->pending)return -EBUSY;
     source_placement_phase(model,SOURCE_PLACEMENT_SUBMIT);
-    /* CPU command/signal, metadata and copy-guard RAM stay pinned. GPU
-     * programs, frames and local storage can move only while fully drained;
-     * their stable VAs keep every prepared launch binding valid. */
-    unsigned count=model->placement_queued?SOURCE_PLACEMENT_OBJECTS:2;
+    /* Only persistent weights move for parking. Private sequence storage
+     * is retired/recreated separately; immutable Programs stay resident. */
+    unsigned count=2;
     for(unsigned i=0;i<count;i++) {
+        if(model->placement_queued && !i)continue;
         struct source_object *o=source_moving_object(model,i);
         /* Every decode Step reads the immutable weights, even at B1. Their
          * GPU capacity is already reserved at activation; demoting them for a
@@ -171,8 +171,7 @@ static int source_move_next(struct source_instance *model) {
          * KV alone retains the initial work-dependent residency policy. */
         u32 tier=model->placement_queued?model->placement_target:(i?1U:model->wanted_tier);
         if(!o->allocated || o->tier==tier)continue;
-        if(!o->mapped || !model->move_guard.mapped ||
-           !model->move_va || !o->bytes || o->bytes>source_copy_alias_span(model))return -EINVAL;
+        if(!o->mapped || !model->move_va || !o->bytes || o->bytes>source_copy_alias_span(model))return -EINVAL;
         /* Mapping granule, not object size, selects the alias. Even a large
          * object can retain4KiB producer directories; mixing that alias with
          * previous2MiB leaves makes the next Move fail before publication. */
@@ -194,7 +193,6 @@ static int source_move_next(struct source_instance *model) {
         model->move_alias=alias;model->move_ticket=ticket;model->move_stage=1;
         model->move_index=i;model->move_tier=tier;
         model->move_bytes=o->bytes;model->move_started=role_now_ns();
-        memset(role_va(model->move_guard.physical),0xa5,model->move_guard.bytes);
         return 1;
     }
     return 0;
@@ -205,7 +203,6 @@ static int source_move_emit(struct source_instance *model,u64 source,u64 destina
 }
 static int source_move_poll(struct source_instance *model) {
     struct source_object *o=source_moving_object(model,model->move_index);
-    struct source_object *guard=&model->move_guard;
     int rc;
     switch(model->move_stage) {
     case 1: {
@@ -213,14 +210,12 @@ static int source_move_poll(struct source_instance *model) {
         source_placement_phase(model,SOURCE_PLACEMENT_SUBMIT);
         u64 source,destination,bytes;
         rc=mos_role_gpu_move_copy(model->move_ticket,&source,&destination,&bytes);if(rc)return rc;
-        if(source!=o->va || destination!=model->move_alias || bytes!=o->bytes || bytes<4096)return -EINVAL;
+        if(source!=o->va || destination!=model->move_alias || bytes!=o->bytes)return -EINVAL;
         rc=source_reset_stream(model);if(rc)return rc;
-        /* Copy independent boundary samples from the still-live old mapping,
-         * then all bytes into the reserved destination on the same CAB5. */
-        rc=source_move_emit(model,source,guard->va,4096);if(rc)return rc;
-        rc=source_move_emit(model,source+bytes-4096,guard->va+4096,4096);if(rc)return rc;
+        /* The existing data semaphore and MMU publication fence own the
+         * complete range; no sampled comparison or second GPU round trip. */
         for(u64 offset=0;offset<bytes;) {
-            u32 count=min_t(u64,bytes-offset,1ULL<<30);
+            u32 count=min_t(u64,bytes-offset,~0U);
             rc=source_move_emit(model,source+offset,destination+offset,count);if(rc)return rc;
             offset+=count;
         }
@@ -235,27 +230,14 @@ static int source_move_poll(struct source_instance *model) {
         source_placement_phase(model,SOURCE_PLACEMENT_MAP);
         rc=mos_role_gpu_move_commit(model->move_ticket);if(rc)return rc;
         model->move_stage=3;return 0;
-    case 3:
+    case 3: {
         rc=mos_role_gpu_poll(model->move_ticket);if(rc!=1)return rc;
         source_placement_phase(model,SOURCE_PLACEMENT_FENCE);
         rc=mos_role_object_location(o->id,&o->physical,&o->bytes,&o->tier);if(rc)return rc;
         if(o->tier!=model->move_tier || o->bytes!=model->move_bytes)return -EINVAL;
         model->move_item.target.cpu=o->tier?0:(u64)(unsigned long)role_va(o->physical);
-        rc=source_reset_stream(model);if(rc)return rc;
-        rc=source_move_emit(model,o->va,guard->va+8192,4096);if(rc)return rc;
-        rc=source_move_emit(model,o->va+o->bytes-4096,guard->va+12288,4096);if(rc)return rc;
-        rc=source_post(model);if(rc)return rc;
-        model->move_stage=4;return 0;
-    case 4: {
-        rc=source_poll_stream(model);if(rc!=1)return rc;
-        const u8 *data=role_va(guard->physical);
-        if(memcmp(data,data+8192,8192))return -EIO;
-        for(unsigned i=16384;i<guard->bytes;i++)if(data[i]!=0xa5)return -EIO;
-        pr_info("%s object=%s tier=%u bytes=%llu ticket=%llu "
-                "sampled_bytes=%llu guard_bytes=%llu copy_fenced=1 mmu_fenced=1 stable_va=%llx elapsed_ns=%llu\n",
-            model->move_index<2?"M2_NATIVE_RELOCATE_PASS":"M5_NATIVE_RELOCATE_PASS",
-            source_moving_name(model->move_index),o->tier,o->bytes,o->map,
-            min_t(u64,o->bytes,8192),guard->bytes-16384,o->va,role_now_ns()-model->move_started);
+        pr_info("MODEL_MOVE object=%s tier=%u bytes=%llu ticket=%llu copy_fenced=1 mmu_fenced=1 stable_va=%llx elapsed_ns=%llu\n",
+            source_moving_name(model->move_index),o->tier,o->bytes,o->map,o->va,role_now_ns()-model->move_started);
         if(model->profiling) {
             model->times[MOS_PROFILE_MOVE_NS]+=role_now_ns()-model->move_started;
             model->times[MOS_PROFILE_MOVE_BYTES]+=model->move_bytes;

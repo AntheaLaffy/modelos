@@ -178,7 +178,7 @@ struct source_instance {
     bool training_forward;
     bool retained,placement_queued;
     u32 placement_target;
-    u64 placement_id,placement_begin,placement_at;u32 placement_phase;
+    u64 placement_id,placement_begin,placement_at;u32 placement_phase,placement_cursor,placement_storage_phase;
     struct m3_owner_placement placement;
     struct mos_native_windows windows;
     struct mos_native_channel channel;
@@ -186,7 +186,7 @@ struct source_instance {
     u64 attention_metadata;
     u32 indices_used;
     u64 va_lease,va_base,va_bytes;
-    struct source_object weights,kv,scratch,frames,frame_input,metadata,image,local,move_guard,staging,layer_storage;
+    struct source_object weights,kv,scratch,frames,frame_input,metadata,image,local,staging,layer_storage;
     u64 move_va,move_alias,move_ticket,move_bytes,move_started;
     u32 move_stage,move_index,move_tier,wanted_tier;
     struct mos_move_op move_op;struct mos_move_item move_item;
@@ -351,7 +351,7 @@ static void source_residency_publish(struct source_object *o) {
   .slot=-1,.gpu_va=o->tier?o->va:0,.ram_gpu_va=o->tier?0:o->va,.bytes=o->bytes,
   .cpu=o->tier?0:(u64)(unsigned long)role_va(o->physical),.epoch=o->resident.epoch+1};
 }
-static int source_map(struct source_instance *model,struct source_object *o,u64 va) {
+static int source_map_post(struct source_instance *model,struct source_object *o,u64 va) {
     if(!model->va_lease || o->mapped || o->bytes&4095 || o->physical&4095 ||
        va<model->va_base || va-model->va_base>model->va_bytes ||
        o->bytes>model->va_bytes-(va-model->va_base) ||
@@ -365,10 +365,13 @@ static int source_map(struct source_instance *model,struct source_object *o,u64 
         pr_err("M5_NATIVE_OBJECT_MAP_FAIL bytes=%llu tier=%u physical=%llx va=%llx status=%d objects=%llu vram_program_bytes=%llu translation_status=%d existing_physical=%llx existing_tier=%u\n",
             o->bytes,o->tier,o->physical,va,rc,objects,stats[9],translated,existing,existing_tier);return rc;
     }
-    o->mapped=true;o->va=va;rc=source_wait_map(o->map);if(rc)return rc;
+    o->mapped=true;o->va=va;return 0;
+}
+static int source_map_publish(struct source_instance *model,struct source_object *o) {
+
  o->group_image=(struct mos_group_image){.rows=1,.members=1,.stride=o->bytes,
   .variants=MOS_VARIANT(MOS_SELECT_GPU)|MOS_VARIANT(MOS_SELECT_PCIE)};
- rc=mos_group_bind(&o->group,&o->group_image,&o->resident,sizeof(o->resident),0);if(rc)return rc;
+ int rc=mos_group_bind(&o->group,&o->group_image,&o->resident,sizeof(o->resident),0);if(rc)return rc;
  source_residency_publish(o);
     if(o==&model->weights || o==&model->frames) {
         int granule=mos_role_gpu_mapping_granule(o->map);if(granule<0)return granule;
@@ -377,7 +380,11 @@ static int source_map(struct source_instance *model,struct source_object *o,u64 
     }
     return 0;
 }
-static int source_alloc(struct source_instance *model,struct source_object *o,u32 tier,u32 kind,u64 bytes) {
+static int source_map(struct source_instance *model,struct source_object *o,u64 va) {
+    int rc=source_map_post(model,o,va);if(rc)return rc;
+    rc=source_wait_map(o->map);return rc?rc:source_map_publish(model,o);
+}
+static int source_backing(struct source_instance *model,struct source_object *o,u32 tier,u32 kind,u64 bytes) {
     if(o->allocated || !bytes || bytes>~0ULL-4095)return -EINVAL;
     u64 alignment=bytes>=2ULL<<20?2ULL<<20:4096;
     if(bytes>~0ULL-(alignment-1))return -EINVAL;
@@ -393,6 +400,11 @@ static int source_alloc(struct source_instance *model,struct source_object *o,u3
     if(tier && (o->physical<model->placement.vram ||
        o->physical-model->placement.vram>model->placement.vram_bytes ||
        o->bytes>model->placement.vram_bytes-(o->physical-model->placement.vram)))return -EINVAL;
+    return 0;
+}
+static int source_alloc(struct source_instance *model,struct source_object *o,u32 tier,u32 kind,u64 bytes) {
+    u64 alignment=bytes>=2ULL<<20?2ULL<<20:4096;
+    int rc=source_backing(model,o,tier,kind,bytes);if(rc)return rc;
     model->next_va=ALIGN(model->next_va,alignment);
     rc=source_map(model,o,model->next_va);if(rc)return rc;
     model->next_va+=o->bytes;
@@ -885,7 +897,7 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
     const u64 objects[]={
         (u64)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096,
         (u64)source_stream_frames(model)*SOURCE_FRAME_BYTES,*staging_bytes,weights,
-        SOURCE_METADATA_BYTES,5*4096,
+        SOURCE_METADATA_BYTES,
         model->image.bytes,SOURCE_SCRATCH_BYTES,64ULL<<20,
     };
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_va_add(&total,objects[i]);if(rc)return rc;}
@@ -1108,7 +1120,6 @@ static int source_load(struct source_instance *model,const struct source_image *
      * a redundant first-request promotion. Parking still uses fenced Moves. */
     rc=source_alloc(model,&model->weights,1,0,weight_bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_alloc(model,&model->metadata,0,0,SOURCE_METADATA_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    rc=source_alloc(model,&model->move_guard,0,0,5*4096);if(rc)return source_activation_error("source_load",__LINE__,rc);
     /* The PTE writer retains this mapping's small-page tables after unmap. Keep
      * it above every live object: a live object sharing those 2 MiB slots would
      * fall back to 4 KiB pages for its whole extent. */
@@ -1468,10 +1479,18 @@ static int source_placement_post(struct source_instance *model,u32 resident,u64 
         if(model->owners[i] && i+1!=model->prefix_owner)return -EBUSY;
     u32 cached=model->prefix_owner?source_kv_charge(model->credits[model->prefix_owner-1]):0;
     if(model->reserved_slots!=cached)return -EBUSY;
+    if(!resident && model->prefix_owner) {
+        u32 cache=model->prefix_owner-1;
+        int rc=source_kv_validate(model,model->slot[cache],model->credits[cache]);if(rc)return rc;
+        source_kv_put(model,model->slot[cache],model->credits[cache]);
+        model->credits[cache]=model->positions[cache]=0;
+    }
     u64 begin=role_now_ns();
     int rc=source_take_channel(model);if(rc)return rc;
     model->placement_begin=model->placement_at=begin;model->placement_phase=SOURCE_PLACEMENT_SUBMIT;
     model->placement_id=step;model->placement_target=resident;model->placement_queued=true;
+    model->placement_cursor=model->placement_storage_phase=0;
+    model->compiled.valid=model->frame_constants_ready=false;
     pr_info("M5_NATIVE_PLACEMENT_POST step=%llu resident=%u empty_batch=1 owners=0 weights_tier=%u\n",step,resident,model->weights.tier);
     for(unsigned i=0;i<SOURCE_PLACEMENT_OBJECTS;i++) {
         const struct source_object *o=source_moving_object(model,i);
@@ -1480,8 +1499,43 @@ static int source_placement_post(struct source_instance *model,u32 resident,u64 
     }
     return 0;
 }
+/* Sequence working state is discarded when drained. Keep its VA and
+ * dimensions, not its contents; immutable Programs remain in their tier.
+ * Fresh frames are uploaded from the existing CPU staging on the next Step. */
+static struct source_object *source_working_object(struct source_instance *model,u32 index) {
+    struct source_object *objects[]={&model->kv,&model->scratch,&model->frames,&model->local};
+    return index<ARRAY_SIZE(objects)?objects[index]:NULL;
+}
+static int source_working_poll(struct source_instance *model) {
+    struct source_object *o=source_working_object(model,model->placement_cursor);
+    if(!o)return 1;
+    if(!o->bytes){model->placement_cursor++;return 0;}
+    source_placement_phase(model,SOURCE_PLACEMENT_MAP);
+    int rc;
+    if(model->placement_storage_phase) {
+        rc=mos_role_gpu_poll(o->map);if(rc!=1)return rc;
+        if(model->placement_target) {
+            rc=source_map_publish(model,o);if(rc)return rc;
+        } else {
+            o->mapped=false;
+            rc=mos_role_object_free(o->id);if(rc)return rc;
+            o->allocated=false;o->physical=0;
+            o->resident.flags=0;o->resident.gpu_va=o->resident.ram_gpu_va=o->resident.cpu=0;o->resident.epoch++;
+        }
+        model->placement_storage_phase=0;model->placement_cursor++;return 0;
+    }
+    if(model->placement_target) {
+        rc=source_backing(model,o,1,o==&model->frames?4:o==&model->kv?1:0,o->bytes);if(rc)return rc;
+        rc=source_map_post(model,o,o->va);if(rc)return rc;
+    } else {
+        if(!o->allocated){model->placement_cursor++;return 0;}
+        rc=mos_role_gpu_unmap(o->map);if(rc)return rc;
+    }
+    model->placement_storage_phase=1;return 0;
+}
 static int source_placement_poll(struct source_instance *model,u64 step) {
     if(!model->placement_queued || step!=model->placement_id)return -ESTALE;
+    int storage=source_working_poll(model);if(storage!=1)return storage;
     if(model->move_stage) {int rc=source_move_poll(model);if(rc!=1)return rc;}
     int rc=source_move_next(model);if(rc<0)return rc;if(rc>0)return 0;
     source_placement_phase(model,SOURCE_PLACEMENT_READY);
@@ -1514,7 +1568,7 @@ static int source_unload(struct source_instance *model) {
         rc=source_request_drop(model,i);if(rc)return rc;
     }
     rc=source_training_release(model);if(rc)return rc;
-    struct source_object *objects[]={&model->image,&model->staging,&model->layer_storage,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weights,&model->move_guard,&model->training_scratch,&model->training_readback,&model->training_tape,&model->training_gradient,&model->training_loss_workspace,&model->training_labels,&model->training_hidden_gradient,&model->training_norm_inputs,&model->training_norm_gradient,&model->training_down_gradient,&model->training_silu_gradient,&model->training_gate_up_gradient};
+    struct source_object *objects[]={&model->image,&model->staging,&model->layer_storage,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weights,&model->training_scratch,&model->training_readback,&model->training_tape,&model->training_gradient,&model->training_loss_workspace,&model->training_labels,&model->training_hidden_gradient,&model->training_norm_inputs,&model->training_norm_gradient,&model->training_down_gradient,&model->training_silu_gradient,&model->training_gate_up_gradient};
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_retire_object(objects[i]);if(rc)return rc;}
     for(unsigned i=0;i<model->input->training_derivative_count;i++) {
         rc=source_retire_object(&model->training_derivatives[i]);if(rc)return rc;
