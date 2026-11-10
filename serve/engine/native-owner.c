@@ -63,6 +63,9 @@ struct source_kv_block {u32 refs,next;};
 #define SOURCE_KV_CHUNK_TOKENS ((u32)(SOURCE_KV_CHUNK_BYTES/MOS_NATIVE_KV_CELL_BYTES))
 #define SOURCE_KV_CHUNKS ((SOURCE_STORAGE_SLOTS+SOURCE_KV_CHUNK_TOKENS-1)/SOURCE_KV_CHUNK_TOKENS+1)
 #define SOURCE_KV_IDLE_CHUNKS 1U
+/* Each layer's K and V half starts on a chunk boundary, so a chunk maps
+ * whole 2 MiB pages; the halves' stride is host-side layout only. */
+#define SOURCE_KV_REGION ((((u64)SOURCE_KV_SLOTS*MOS_NATIVE_KV_CELL_BYTES)+SOURCE_KV_CHUNK_BYTES-1)&~(SOURCE_KV_CHUNK_BYTES-1))
 struct source_kv_piece {struct mos_object_id id;u64 map;};
 /* A Step's causal index lists cover Requests, not every prefill row.
  * A prefill row contributes a new query; its prior prefix appears once per
@@ -258,12 +261,12 @@ static int source_kv_layer(struct source_instance *model,u32 layer,u64 *k,u64 *v
         return -EOPNOTSUPP;
 #endif
     }
-    u64 bytes=(u64)model->input->layer_count*2*source_kv_slots(model)*MOS_NATIVE_KV_CELL_BYTES;
+    u64 bytes=(u64)model->input->layer_count*2*SOURCE_KV_REGION;
     if(!model->kv.allocated || !model->kv.mapped || model->kv.bytes<bytes ||
        model->kv.va>~0ULL-bytes)return -EINVAL;
     struct mos_selection selected;int rc=mos_group_select(&model->kv.group,0,~0U,&selected);if(rc)return rc;
     if(selected.variant==MOS_SELECT_WAIT)return -EAGAIN;
-    *k=selected.gpu+(u64)layer*2*SOURCE_KV_SLOTS*MOS_NATIVE_KV_CELL_BYTES;*v=*k+(u64)SOURCE_KV_SLOTS*MOS_NATIVE_KV_CELL_BYTES;
+    *k=selected.gpu+(u64)layer*2*SOURCE_KV_REGION;*v=*k+SOURCE_KV_REGION;
     return 0;
 }
 static int source_bind_image(struct source_instance *model,const struct source_image *input) {
@@ -798,7 +801,7 @@ static u64 source_weight_address(struct source_instance *model,u64 offset,u64 by
 }
 static u64 source_copy_alias_span(const struct source_instance *model) {
     u64 bytes=max_t(u64,model->input->bytes,SOURCE_SCRATCH_BYTES);
-    u64 kv=(u64)model->input->layer_count*2*source_kv_slots(model)*MOS_NATIVE_KV_CELL_BYTES;
+    u64 kv=(u64)model->input->layer_count*2*SOURCE_KV_REGION;
     bytes=max_t(u64,bytes,kv);
     return ALIGN(max_t(u64,bytes,2ULL<<30),2ULL<<20);
 }
@@ -957,7 +960,7 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_va_add(&total,objects[i]);if(rc)return rc;}
     rc=source_va_add(&total,model->image.bytes);if(rc)return rc;
     if(!source_uses_captured_kv(model)) {
-        rc=source_va_add(&total,(u64)model->input->layer_count*2*source_kv_slots(model)*MOS_NATIVE_KV_CELL_BYTES);if(rc)return rc;
+        rc=source_va_add(&total,(u64)model->input->layer_count*2*SOURCE_KV_REGION);if(rc)return rc;
     }
     if(model->input->training_forward_ids) {
         if(model->input->training_parameter_count>ARRAY_SIZE(model->training_objects))return -ENOSPC;
@@ -1198,7 +1201,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     pr_info("ROLE_MODEL_ACTIVATE phase=weights elapsed_ns=%llu\n",activation_end-activation_phase);
     activation_phase=activation_end;
     if(!source_uses_captured_kv(model)) {
-        rc=source_kv_reserve(model,(u64)model->input->layer_count*2*source_kv_slots(model)*MOS_NATIVE_KV_CELL_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
+        rc=source_kv_reserve(model,(u64)model->input->layer_count*2*SOURCE_KV_REGION);if(rc)return source_activation_error("source_load",__LINE__,rc);
     }
     rc=source_alloc(model,&model->scratch,1,0,SOURCE_SCRATCH_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
     /* Complete architecture-capacity arena, sized from the maximum local
@@ -1295,7 +1298,7 @@ static int source_kv_piece_drop(struct source_kv_piece *p) {
  * stays; growth stops at the first piece VRAM cannot hold (-ENOSPC). */
 static int source_kv_resize(struct source_instance *model,u32 chunks) {
     if(source_uses_captured_kv(model) || !model->kv_table.allocated)return 0;
-    u32 halves=2*model->input->layer_count;u64 region=(u64)SOURCE_KV_SLOTS*MOS_NATIVE_KV_CELL_BYTES;
+    u32 halves=2*model->input->layer_count;u64 region=SOURCE_KV_REGION;
     int rc=0;
     while(!rc && model->kv_chunks<chunks && model->kv_chunks<source_kv_chunk_limit(model)) {
         u32 c=model->kv_chunks;struct source_kv_piece *pieces=source_kv_pieces(model,c);
