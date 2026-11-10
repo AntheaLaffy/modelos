@@ -761,3 +761,23 @@ eight sequential128/128 requests and280 load-generator requests completed,
 with35,840 output tokens in the load-generator run and zero observed ID/text
 mismatches. Management/TCP checks also completed. This validates the text ABI
 and CPU HTTP/SSE path, not native GPU serving performance or 8B arithmetic.
+
+The same existing production component then completed once with the actual
+Qwen3-8B tokenizer at
+`/workspaces/uefi/qwen3-8b-inputs/tokenizer.json` and the real Flash vocabulary.
+All five multilingual/reference text cases matched the original tokenizer;
+both128-owner text/input-ID batches and independent model/decoder lifetimes
+passed. Peak host RSS was1,294,897,152bytes. Receipt:
+`/workspaces/uefi/native-8b-text-r1.json`; log:
+`/workspaces/uefi/native-8b-text-r1.log` (exit0).
+This is host component validation using the previously built production
+C/AOT-Wasm library; the generality table remains without an8B serving row.
+No GPU forward, network8B request, or8B latency was measured.
+
+The remaining8B integration dependency is the native GPU provider's fixed
+new-KV stride/offsets and helper Programs, plus the HTTP model listing/stat
+name. The Image catalog, owner geometry, real weights, tokenizer selection
+and requested128/128 and2048/128 input texts are prepared. Parked capacity
+also lacks a public per-Instance create/list/park control path: the current
+HTTP controls address the default native and Flash Instances. One-instance
+parking bytes cannot establish the number of simultaneously parked models.
