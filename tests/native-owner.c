@@ -89,7 +89,8 @@ static u64 parking_ticket(unsigned index){return 0x100000+index;}
 int mos_role_vram_alloc(u32 kind,u64 bytes,u64 alignment,struct mos_object_id *id) {
     if(!parking_mock)return -EIO;
     for(unsigned i=0;i<ARRAY_SIZE(parking_objects);i++)if(!parking_objects[i].data) {
-        parking_objects[i].data=calloc(1,bytes);assert(parking_objects[i].data);
+        parking_objects[i].data=aligned_alloc(alignment,bytes);assert(parking_objects[i].data);
+        memset(parking_objects[i].data,0xcc,bytes);
         parking_objects[i].bytes=bytes;
         *id=(struct mos_object_id){PARKING_NAMESPACE,i,++parking_objects[i].generation};return 0;
     }
@@ -682,7 +683,7 @@ static void parking_states(void) {
     struct source_instance *model=calloc(1,sizeof(*model));assert(model);
     initialize_test_instance(model,0x6500000000);
     model->va_lease=1;model->va_base=0x6500000000;model->va_bytes=0x500000000;
-    model->move_va=0x6a00000000;
+    model->move_va=0x6a00000000;model->placement.vram_bytes=~0ULL;
     parking_mock=true;parking_ready=true;
     for(unsigned i=0;i<ARRAY_SIZE(parking_objects);i++) {
         struct source_object *o=source_working_object(model,i);
@@ -730,7 +731,7 @@ static void parking_states(void) {
         for(unsigned i=0;i<ARRAY_SIZE(parking_objects);i++) {
             struct source_object *o=source_working_object(model,i);
             assert(o->allocated==resident && o->mapped==resident && o->va==model->va_base+(u64)i*(4ULL<<20));
-            if(resident)for(unsigned j=0;j<o->bytes;j++)assert(((u8 *)role_va(o->physical))[j]==0);
+            if(resident)for(unsigned j=0;j<o->bytes;j++)assert(((u8 *)role_va(o->physical))[j]==0xcc);
             else assert(!o->physical && !o->resident.flags);
         }
         for(unsigned j=0;j<model->weights.bytes;j++)assert(((u8 *)role_va(model->weights.physical))[j]==(u8)(j*13+1));
