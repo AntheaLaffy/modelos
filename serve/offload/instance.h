@@ -37,7 +37,8 @@ struct mos_strata_instance_step {
   * the Request through the final GPU and CPU fences. */
  struct mos_speculation *verify;
  /* Leading rows that carry the Step's tokens; the rest pad the Program at
-  * later positions. Only these are verified and committed. */
+  * later positions. Only these are routed to Experts, verified and
+  * committed; the plan gives padding rows no Expert on either side. */
  mos_u32 rows;
 };
 enum mos_strata_instance_state {MOS_STRATA_INSTANCE_EMPTY,MOS_STRATA_INSTANCE_INIT_POST,

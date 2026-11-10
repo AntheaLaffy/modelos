@@ -61,10 +61,12 @@ static int instance_close_cpu(void *opaque,mos_u32 child)
 }
 static int instance_plan(void *opaque,mos_u32 layer,struct mos_strata_dispatch_plan *plan)
 {struct mos_strata_instance *m=opaque;if(layer>=m->binding.image->layers)return -22;*plan=m->binding.plan;return 0;}
+/* Only the Step's own rows are routed to Experts, as in Strata's row-exact
+ * windows: padding rows get no CPU work and no GPU plan entry. */
 static int instance_inputs_post(void *opaque,mos_u32 layer)
 {
  struct mos_strata_instance *m=opaque;int *selected=m->binding.selected;mos_u32 count=0;
- for(mos_u32 n=0;n<(mos_u64)m->rows*m->binding.io.top_k;n++){
+ for(mos_u32 n=0;n<(mos_u64)m->step.rows*m->binding.io.top_k;n++){
   int id=m->binding.io.ids[n];if(id<0||(mos_u32)id>=m->binding.image->experts)return -22;
   struct mos_strata_residency *r=m->tier.residency+(mos_u64)layer*m->binding.image->experts+id;
   r->last_used=++m->route_clock;
@@ -90,7 +92,7 @@ static int instance_inputs_poll(void *opaque,mos_u32 layer)
  struct mos_strata_instance *m=opaque;if(m->experts.layer!=layer)return -22;
  int rc=mos_expert_set_poll(&m->experts);if(rc!=1)return rc;
  rc=mos_expert_set_acquire(&m->experts);if(rc)return rc;
- for(mos_u32 n=0;n<(mos_u64)m->rows*m->binding.io.top_k;n++) {
+ for(mos_u32 n=0;n<(mos_u64)m->step.rows*m->binding.io.top_k;n++) {
   mos_u64 key=(mos_u64)layer*m->binding.image->experts+m->binding.io.ids[n];
   struct mos_selection selected;rc=mos_group_acquire(&m->tier.group,key,&selected);
   /* A failed layer has not fenced the submitted GPU graph. Keep earlier
@@ -98,7 +100,7 @@ static int instance_inputs_poll(void *opaque,mos_u32 layer)
   if(rc)return rc;
   m->leased++;
  }
- const int *ids=m->binding.io.ids;mos_u32 routed=m->rows*m->binding.io.top_k;m->layer_cpu_rows=0;
+ const int *ids=m->binding.io.ids;mos_u32 routed=m->step.rows*m->binding.io.top_k;m->layer_cpu_rows=0;
  for(mos_u32 n=0;n<routed;n++) {
   if(m->tier.residency[(mos_u64)layer*m->binding.image->experts+ids[n]].flags&MOS_STRATA_GPU)continue;
   m->cpu_rows++;m->layer_cpu_rows++;
@@ -220,7 +222,7 @@ INSTANCE_API int mos_strata_instance_poll(struct mos_strata_instance *m)
    struct mos_strata_graph_binding b={.submissions=m->step.submissions,.count=m->step.count,
     .fences=m->step.fences,.fence_count=m->step.fence_count,
     .cpu={.dispatch=m->dispatch,.seq=io->seq,.flag=io->flag,.a=io->a,.b=io->b,.input=io->input,.ids=io->ids,.output=io->cpu_output,
-     .layers=m->binding.image->layers,.rows=m->rows,.top_k=io->top_k,.owner=m,.bind=instance_plan,.inputs_post=instance_inputs_post,.inputs_poll=instance_inputs_poll,.inputs_put=instance_inputs_put,
+     .layers=m->binding.image->layers,.rows=m->step.rows,.top_k=io->top_k,.owner=m,.bind=instance_plan,.inputs_post=instance_inputs_post,.inputs_poll=instance_inputs_poll,.inputs_put=instance_inputs_put,
      .ple_post=instance_ple_post,.ple_poll=instance_ple_poll,.now=instance_now},
     .publication_prepare=instance_publication_prepare,.publication_owner=m};
    rc=mos_strata_graph_start(&m->graph,&b);if(rc)return instance_fail(m,rc,0);
