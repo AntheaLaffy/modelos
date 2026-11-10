@@ -40,6 +40,21 @@ static int capture_channel_replay(struct modelos_nv *c)
  * default is 1024 us; a 128 us slice bounds how long another Instance's Step
  * waits behind such a spin. The second TSG keeps the default. */
 #define FIRST_TSG_TIMESLICE_US 128
+/* Flash's window waits are spin kernels (Strata's wait_flag_ge on mapped host
+ * memory). A TSG switch can take such a resident CTA off the GPU only with
+ * instruction-level compute preemption, which CUDA contexts use on Linux.
+ * Request it for each channel's context before its first work; the status is
+ * logged and a refusal keeps the RM default. */
+static void capture_compute_preemption(struct modelos_nv *c,NvHandle channel)
+{
+    NV2080_CTRL_GR_SET_CTXSW_PREEMPTION_MODE_PARAMS mode={
+        .flags=NV2080_CTRL_GR_SET_CTXSW_PREEMPTION_MODE_FLAGS_CILP_SET,.hChannel=channel,
+        .cilpPreemptMode=NV2080_CTRL_SET_CTXSW_PREEMPTION_MODE_COMPUTE_CILP};
+    NV_STATUS status=modelos_rm_control(c->stack,c->client,c->subdevice,
+        NV2080_CTRL_CMD_GR_SET_CTXSW_PREEMPTION_MODE,&mode,sizeof(mode));
+    pr_info("MODELOS_COMPUTE_PREEMPTION channel=%x mode=cilp status=%x
+",channel,status);
+}
 static struct {
     NvHandle group,ctxshare,channel,compute,copy;NvU32 token;
     struct modelos_mem arena,error;
@@ -58,6 +73,7 @@ static int capture_second_objects(struct modelos_nv *c)
     int ret;
     RM_TRY("first-timeslice",modelos_rm_control(c->stack,c->client,c->group,
         NVA06C_CTRL_CMD_SET_TIMESLICE,&slice,sizeof(slice)));
+    capture_compute_preemption(c,c->channel);
     group.hVASpace=c->vaspace;group.engineType=NV2080_ENGINE_TYPE_GRAPHICS;
     RM_TRY("second-channel-group",alloc(c,c->device,&second.group,KEPLER_CHANNEL_GROUP_A,&group,sizeof(group)));
     share.hVASpace=c->vaspace;share.flags=NV_CTXSHARE_ALLOCATION_FLAGS_SUBCONTEXT_ASYNC;
@@ -71,6 +87,7 @@ static int capture_second_objects(struct modelos_nv *c)
     RM_TRY("second-gpfifo",alloc(c,second.group,&second.channel,MODELOS_BLACKWELL_GPFIFO,&fifo,sizeof(fifo)));
     RM_TRY("second-compute",alloc(c,second.channel,&second.compute,c->compute_class,NULL,0));
     RM_TRY("second-copy",alloc(c,second.channel,&second.copy,c->copy_class,NULL,0));
+    capture_compute_preemption(c,second.channel);
     return 0;
 fail:
     return ret;
