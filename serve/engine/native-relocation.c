@@ -1,21 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /* Included by the one native provider. Every stage is polled by that owner;
  * neither the copy semaphore nor the MMU fence is replaced by a CPU delay. */
-#define SOURCE_PLACEMENT_OBJECTS (5U+SOURCE_PROGRAM_ROLES+1U)
 static struct source_object *source_moving_object(struct source_instance *model,unsigned index) {
-    switch(index) {
-    case 0:return &model->kv;
-    case 1:return &model->weights;
-    case 2:return &model->scratch;
-    case 3:return &model->frames;
-    case 4:return &model->local;
-    default:return index<SOURCE_PLACEMENT_OBJECTS?&model->program[index-5].object:NULL;
-    }
+    return index==0?&model->kv:index==1?&model->weights:NULL;
 }
-static const char *source_moving_name(unsigned index) {
-    static const char *const data[]={"kv","weights","scratch","frames","local"};
-    return index<5?data[index]:(index-5<SOURCE_PROGRAM_ROLES?source_roles[index-5]:"assertfail");
-}
+static const char *source_moving_name(unsigned index) {return index?"weights":"kv";}
 /* Bind compiler-authored parameters to this round's leased model objects. */
 static int source_training_launch_post(struct source_instance *model,const struct mos_training_launch *program,struct source_object *output,struct source_object *workspace) {
     struct mos_native_model_op op=*program->op;

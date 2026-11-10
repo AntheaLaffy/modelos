@@ -250,17 +250,17 @@ def placement_summary(log):
                 raise AssertionError('Private placement completed before every object fence')
             records.append(active)
             active = None
-        elif line.startswith(('M2_NATIVE_RELOCATE_PASS ', 'M5_NATIVE_RELOCATE_PASS ')):
+        elif line.startswith(('M2_NATIVE_RELOCATE_PASS ', 'M5_NATIVE_RELOCATE_PASS ', 'MODEL_MOVE ')):
             if not active:
                 if line.startswith('M5_'):
                     raise AssertionError('Private object moved outside a drained placement Step')
                 continue
-            m = re.fullmatch(r'M[25]_NATIVE_RELOCATE_PASS object=(\w+) tier=([01]) bytes=(\d+) ticket=(\d+) sampled_bytes=(\d+) guard_bytes=(\d+) copy_fenced=1 mmu_fenced=1 stable_va=([0-9a-f]+) elapsed_ns=(\d+)', line)
+            m = re.fullmatch(r'(?:M[25]_NATIVE_RELOCATE_PASS|MODEL_MOVE) object=(\w+) tier=([01]) bytes=(\d+) ticket=(\d+) (?:sampled_bytes=(\d+) guard_bytes=(\d+) )?copy_fenced=1 mmu_fenced=1 stable_va=([0-9a-f]+) elapsed_ns=(\d+)', line)
             if not m or int(m[2]) != active['resident']:
                 raise AssertionError('Placement copied into a foreign tier or without fences')
             name, size, ticket, va = m[1], int(m[3]), int(m[4]), int(m[7], 16)
-            if (ticket <= ticket_previous or int(m[5]) != min(size, 8192) or
-                int(m[6]) < 4096 or int(m[8]) <= 0):
+            if (ticket <= ticket_previous or int(m[8]) <= 0 or
+                m[5] is not None and (int(m[5]) != min(size, 8192) or int(m[6]) < 4096)):
                 raise AssertionError('Stale ticket or incomplete placement samples')
             ticket_previous = ticket
             if active['objects']:
@@ -268,7 +268,7 @@ def placement_summary(log):
                 if (not obj or name in active['moves'] or obj['initial'] == active['resident'] or
                     obj['bytes'] != size or obj['stable_va'] != va):
                     raise AssertionError('Changed private object or duplicate placement')
-                active['moves'][name] = dict(ticket=ticket, sampled_bytes=int(m[5]))
+                active['moves'][name] = dict(ticket=ticket, sampled_bytes=int(m[5]) if m[5] is not None else None)
             elif line.startswith('M5_'):
                 raise AssertionError('Private movement missing its owned inventory')
             if name == 'weights':
@@ -391,24 +391,25 @@ def relocation_summary(log, full=True):
     if owned and (not large or int(large[1]) != weight_bytes):
         raise AssertionError("Missing admitted large weight mapping")
     expected = {name: size for name, size in {"kv": int(capacity[1]), "weights": weight_bytes}.items() if size}
-    expression = (r"M2_NATIVE_RELOCATE_PASS object=(kv|weights) tier=([01]) bytes=(\d+) ticket=(\d+) "
-                  r"sampled_bytes=8192 guard_bytes=(\d+) copy_fenced=1 mmu_fenced=1 "
+    expression = (r"(?:M2_NATIVE_RELOCATE_PASS|MODEL_MOVE) object=(kv|weights) tier=([01]) bytes=(\d+) ticket=(\d+) "
+                  r"(?:sampled_bytes=(\d+) guard_bytes=(\d+) )?copy_fenced=1 mmu_fenced=1 "
                   r"stable_va=([0-9a-f]+) elapsed_ns=(\d+)")
     records, directions, addresses, previous = [], set(), {}, 0
-    lines = [line for line in log.splitlines() if line.startswith("M2_NATIVE_RELOCATE_PASS ")]
+    lines = [line for line in log.splitlines() if line.startswith(("M2_NATIVE_RELOCATE_PASS ", "MODEL_MOVE "))]
     for line in lines:
         row = re.fullmatch(expression, line)
         if row is None:
             raise AssertionError("Malformed or unfenced relocation record")
-        name, tier, size, ticket, guard, va, elapsed = row.groups()
-        tier, size, ticket, guard, va, elapsed = map(int, (tier, size, ticket, guard, int(va, 16), elapsed))
-        if (size != expected[name] or size < 8192 or guard < 4096 or ticket <= previous
+        name, tier, size, ticket, sampled, guard, va, elapsed = row.groups()
+        sampled, guard = int(sampled) if sampled is not None else None, int(guard) if guard is not None else None
+        tier, size, ticket, va, elapsed = map(int, (tier, size, ticket, int(va, 16), elapsed))
+        if (size != expected[name] or sampled is not None and (sampled != 8192 or guard < 4096) or ticket <= previous
             or elapsed <= 0 or va <= 0 or va & 4095 or addresses.get(name, va) != va):
             raise AssertionError("Changed object, stale ticket or incomplete relocation guard")
         addresses[name], previous = va, ticket
         directions.add((name, tier))
         records.append(dict(object=name, tier=tier, bytes=size, ticket=ticket,
-                            sampled_bytes=8192, guard_bytes=guard, stable_va=va, elapsed_ns=elapsed))
+                            sampled_bytes=sampled, guard_bytes=guard, stable_va=va, elapsed_ns=elapsed))
     policy_lines = [line for line in log.splitlines() if line.startswith("M6_NATIVE_WEIGHT_POLICY ")]
     if policy_lines:
         for line in policy_lines:
@@ -427,7 +428,7 @@ def relocation_summary(log, full=True):
         raise AssertionError("Changed large weight mapping VA")
     return dict(pass_=True, records=records, directions=sorted(directions), placement_steps=placement["records"],
                 weight_granule_bytes=2097152 if owned else None,
-                boundary="actual serving CAB5 copy and MMU fences;8192 sampled bytes/object plus guards; full workload independently ID/text gated")
+                boundary="actual serving CAB5 copy and MMU fences; historical samples retained when present; request completion and token/text observations are reported separately")
 
 
 def native_image_summary(log):

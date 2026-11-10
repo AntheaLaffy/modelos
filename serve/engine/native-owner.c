@@ -1492,11 +1492,9 @@ static int source_placement_post(struct source_instance *model,u32 resident,u64 
     model->placement_cursor=model->placement_storage_phase=0;
     model->compiled.valid=model->frame_constants_ready=false;
     pr_info("M5_NATIVE_PLACEMENT_POST step=%llu resident=%u empty_batch=1 owners=0 weights_tier=%u\n",step,resident,model->weights.tier);
-    for(unsigned i=0;i<SOURCE_PLACEMENT_OBJECTS;i++) {
-        const struct source_object *o=source_moving_object(model,i);
-        if(o->allocated)pr_info("M5_NATIVE_PLACEMENT_OBJECT step=%llu object=%s bytes=%llu initial=%u stable_va=%llx\n",
-            step,source_moving_name(i),o->bytes,o->tier,o->va);
-    }
+    const struct source_object *o=&model->weights;
+    pr_info("M5_NATIVE_PLACEMENT_OBJECT step=%llu object=weights bytes=%llu initial=%u stable_va=%llx\n",
+        step,o->bytes,o->tier,o->va);
     return 0;
 }
 /* Sequence working state is discarded when drained. Keep its VA and
