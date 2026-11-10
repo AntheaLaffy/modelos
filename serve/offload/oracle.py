@@ -112,12 +112,16 @@ def _prepare(output, disk, *, immutable_disk, runtime):
 
 def freeze(config, storage):
     source, disk = Path(config["bundle"]).resolve(), Path(config["disk"]).resolve()
-    return dict(
+    result = dict(
         bundle=str(source),
         disk=str(disk),
         source_bundle=str(source),
         source_disk=str(disk),
     )
+    if config.get("prompt_ids"):
+        # The Request's own input IDs, so the reference answers the same prompt.
+        result["prompt_ids"] = str(shutil.copy2(config["prompt_ids"], Path(storage) / "prompt-ids.json"))
+    return result
 
 
 def validate_reference(row):
@@ -139,6 +143,10 @@ def execute(job, config):
     root = job / "offload-source"
     root.mkdir()
     shutil.copy2(Path(__file__).parents[2] / "eval/strata/bench.py", root / "bench.py")
+    prompt = []
+    if config.get("prompt_ids"):
+        shutil.copy2(config["prompt_ids"], root / "prompt-ids.json")
+        prompt = ["--prompt-ids", "/out/prompt-ids.json"]
     command = [
         str(paths["workspace"] / PYTHON),
         "/out/bench.py",
@@ -165,7 +173,7 @@ def execute(job, config):
         "8192",
         "--context",
         "8192",
-    ]
+    ] + prompt
     (root / "guest.sh").write_text(
         "set -euo pipefail\nulimit -c 0\nulimit -l unlimited\n"
         "export HOME=/tmp/oracle-home TMPDIR=/tmp PYTHONDONTWRITEBYTECODE=1\n"

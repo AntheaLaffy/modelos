@@ -171,6 +171,7 @@ def main():
     p.add_argument('--reference-dir', type=Path)
     p.add_argument('--fresh-prompts', action='store_true')
     p.add_argument('--samples', type=int, default=1)
+    p.add_argument('--prompt-ids', type=Path, help='reference mode: measure these input IDs (JSON list)')
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     sys.path[:0] = [str(a.source), str(a.source / 'tools')]
@@ -268,12 +269,17 @@ def main():
         warm_ids = text_prompts(tok, 64, 1, 0, preparer)[0]['input_ids']
         save(a.out / 'warmup.json', request(engine, warm_ids, 16))
         for length, output, clients in shapes:
-            items = text_prompts(tok, length, clients, 8, preparer)
+            if a.prompt_ids:
+                ids = json.loads(a.prompt_ids.read_text())
+                items = [dict(text=tok.decode(ids), input_ids=ids)]
+            else:
+                items = text_prompts(tok, length, clients, 8, preparer)
             rows = []
             for item in items:
                 record = request(engine, item['input_ids'], output)
                 rows.append(dict(text=item['text'], input_ids=item['input_ids'],
-                    output_ids=record['output_ids'], output_text=tok.decode(record['output_ids'])))
+                    output_ids=record['output_ids'], output_text=tok.decode(record['output_ids']),
+                    ttft_s=record['ttft_s'], elapsed_s=record['elapsed_s'], native=record['native']))
             save(a.out / 'oracle.json', {'records': rows, 'shape': [length, output, clients],
                 'boundary': 'Original packaged worker; native token-ID pipe, untimed source reference only'})
     finally:
