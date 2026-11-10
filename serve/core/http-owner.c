@@ -37,8 +37,9 @@ struct owner_connection {
     bool used, admitted, served; /* served: finished a Request, kept alive */
     enum connection_phase phase;
     int wire_bytes;
-    /* arrival orders admission; held marks an Instance without room this pass */
-    u64 session, deadline, instance, arrival, held;
+    /* arrival orders adoption and admission; held/adopt_held mark a Model
+     * without room this pass */
+    u64 session, deadline, instance, arrival, held, adopt_held;
     struct mos_text_model *text;
     unsigned have, length, body_have, count, live, ended, tx_have, tx_sent, tx_terminal,
         pipeline_have;
@@ -55,7 +56,7 @@ static void clear_client(struct owner_connection *c) {
 /* Sized at serve start from the default Image's batch; see modelos_serve_worker. */
 static struct owner_connection *clients;
 static unsigned connections;
-static u64 arrivals, admission_passes;
+static u64 arrivals, admission_passes, adoption_passes;
 static struct mos_event completed[OWNER_BATCH];
 static struct mos_submission submissions[OWNER_BATCH];
 static unsigned receive_cursor, event_cursor, write_cursor;
@@ -751,16 +752,34 @@ static void poll_text(void) {
     }
     /* A full Model decoder table is backpressure. Keep its encoded wire on
      * this connection, leaving the encoder port free for every other Model.
+     * Waiters adopt in arrival order: a Model's oldest waiter that does not
+     * fit holds that Model's younger waiters for this pass, so a freed entry
+     * goes to the longest wait instead of the lowest connection index.
      * Retirement controls run after this poll and may not invalidate a waiter. */
-    for(unsigned index=0;index<connections;index++) {
+    u64 pass=++adoption_passes;
+    for(;;) {
+        int oldest=-1;
+        for(unsigned i=0;i<connections;i++) {
+            struct owner_connection *w=&clients[i];
+            if(w->used&&w->phase==ADOPT&&w->adopt_held!=pass&&
+               (oldest<0||w->arrival<clients[oldest].arrival))
+                oldest=i;
+        }
+        if(oldest<0)break;
+        unsigned index=oldest;
         struct owner_connection *c=&clients[index];
-        if(!c->used || c->phase!=ADOPT)continue;
+        c->adopt_held=pass;
         if((c->instance==mos_instance_default()&&drain_requested)||
            (c->instance==flash_instance&&(flash_unload||flash_park_requested||flash_placing))) {
             refuse(index);continue;
         }
         int status=finish_body(index,c->wire_bytes);
-        if(status==-EAGAIN)continue;
+        if(status==-EAGAIN) {
+            for(unsigned i=0;i<connections;i++)
+                if(clients[i].used&&clients[i].phase==ADOPT&&clients[i].text==c->text)
+                    clients[i].adopt_held=pass;
+            continue;
+        }
         if(status==-EMSGSIZE){reject_admission(c);continue;}
         if (status) {
             pr_err("MODEL_REQUEST_ERROR stage=text instance=%llu status=%d\n",c->instance,status);

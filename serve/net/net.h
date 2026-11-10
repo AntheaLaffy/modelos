@@ -60,8 +60,9 @@ mos_net_u64 mos_net_next_poll_ns(mos_net_u64 now_ns);
 int mos_net_flush(mos_net_u64 now_ns);
 int mos_net_accept(void);
 /* HTTP owner only, on a connection that finished a Request and waits empty.
- * At full capacity, and only while a passive open waits for storage, abort
- * one such keep-alive after both byte queues drain so a listener returns.
+ * While no empty slot remains beside the listener's, abort one such
+ * keep-alive after both byte queues drain, so a passive open finds a listener
+ * and storage to rearm into at once rather than after SYN retransmissions.
  * 1 yielded, 0 no need/bytes pending, negative errno. Never call for a fresh
  * connection or an admitted/partially received Request. */
 int mos_net_reclaim_idle(mos_net_u32 connection);

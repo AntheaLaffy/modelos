@@ -37,8 +37,6 @@ struct Nic {
     // The service still listens when its fixed connection storage is full.
     // Defer passive opens instead of letting an absent Socket send a RST.
     blocked_port: Option<u16>,
-    // A passive open was deferred since the listener was last armed.
-    deferred: bool,
     // Counters: SYNs deferred, and a deferral not yet described by a snapshot.
     deferred_syns: u64,
     snapshot_due: bool,
@@ -88,7 +86,6 @@ impl Device for Nic {
         } else if self.blocked_port.is_some_and(|port| deferred_open(&self.frame[..n as usize], port)) {
             // A full accept queue normally drops SYNs for TCP retransmission.
             // Existing data, ACKs and FINs still progress and release storage.
-            self.deferred = true;
             self.deferred_syns += 1;
             self.snapshot_due = true;
             None
@@ -161,6 +158,8 @@ struct Stack {
     // deferred SYN, and how many deferrals were described this way.
     full_states: [u32; 3 * STATES],
     full_snapshots: u64,
+    // Slots holding no socket at all; the listener's slot is not among them.
+    empty: usize,
 }
 const STATES: usize = 11;
 fn state_index(state: tcp::State) -> usize {
@@ -219,7 +218,7 @@ pub unsafe extern "C" fn mos_net_init(c: *const NetConfig, storage: *mut u8, byt
     }
     let phase = storage.add(l.phase);
     phase.write_bytes(0, slots);
-    let mut nic = Nic { frame: [0; FRAME], blocked_port: None, deferred: false, deferred_syns: 0, snapshot_due: false };
+    let mut nic = Nic { frame: [0; FRAME], blocked_port: None, deferred_syns: 0, snapshot_due: false };
     let mut config = Config::new(HardwareAddress::Ethernet(EthernetAddress(c.mac)));
     config.random_seed = c.random_seed;
     let mut iface = Interface::new(config, &mut nic, instant(now));
@@ -250,6 +249,7 @@ pub unsafe extern "C" fn mos_net_init(c: *const NetConfig, storage: *mut u8, byt
         now,
         full_states: [0; 3 * STATES],
         full_snapshots: 0,
+        empty: slots,
     }));
     ensure_listener(stack());
     addr_of_mut!(READY).write(true);
@@ -273,7 +273,6 @@ unsafe fn ensure_listener(s: &mut Stack) {
         return;
     };
     s.nic.blocked_port = None;
-    s.nic.deferred = false;
     // Unique fixed buffers: a previous socket is removed before reusing i.
     let rx = core::slice::from_raw_parts_mut(s.rx.add(i * RX), RX);
     let tx = core::slice::from_raw_parts_mut(s.tx.add(i * TX), TX);
@@ -286,6 +285,7 @@ unsafe fn ensure_listener(s: &mut Stack) {
     socket.set_timeout(None);
     socket.listen(s.port).unwrap();
     s.handles[i] = Some(s.sockets.add(socket));
+    s.empty -= 1;
     s.phase[i] = 0;
     s.listener = Some(i);
 }
@@ -340,6 +340,7 @@ pub unsafe extern "C" fn mos_net_poll(now: u64) -> i32 {
         if s.phase[i] != 1 && s.sockets.get::<tcp::Socket>(h).state() == tcp::State::Closed {
             s.sockets.remove(h);
             s.handles[i] = None;
+            s.empty += 1;
             s.phase[i] = 0;
         }
     }
@@ -459,13 +460,14 @@ unsafe fn release(index: u32, abort: bool) -> i32 {
     0
 }
 /// Only the HTTP owner knows which connection is between Requests. Yield
-/// one empty, fully acknowledged keep-alive when no listener storage remains
-/// and a passive open is actually waiting for it.
+/// one empty, fully acknowledged keep-alive whenever no empty slot remains
+/// beside the listener's, so a passive open finds a listener at once and the
+/// next one finds storage to rearm into, instead of waiting for SYN retries.
 #[no_mangle]
 pub unsafe extern "C" fn mos_net_reclaim_idle(index: u32) -> i32 {
     if !*addr_of!(READY) {return -19;}
     let s = stack();
-    if s.listener.is_some() || !s.nic.deferred || s.handles.iter().enumerate().any(|(i,h)| {
+    if s.empty != 0 || s.handles.iter().enumerate().any(|(i,h)| {
         s.phase[i] == 2 && h.is_some_and(|h| s.sockets.get::<tcp::Socket>(h).state() == tcp::State::Closed)
     }) {return 0;}
     let Some(socket) = owned(index) else {return INVALID;};

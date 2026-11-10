@@ -61,36 +61,58 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
     let mut nic=ClientNic;
     let mut iface=Interface::new(Config::new(EthernetAddress([2,0,0,0,0,2]).into()),&mut nic,instant(now));
     iface.update_ip_addrs(|ips|ips.push(IpCidr::new(Ipv4Address::new(10,0,2,2).into(),24)).unwrap());
-    let storage=Box::leak((0..SLOTS+1).map(|_|SocketStorage::EMPTY).collect::<Vec<_>>().into_boxed_slice());
+    let storage=Box::leak((0..SLOTS+2).map(|_|SocketStorage::EMPTY).collect::<Vec<_>>().into_boxed_slice());
     let mut sockets=SocketSet::new(&mut storage[..]);let mut handles=Vec::new();let mut accepted=Vec::new();
-    for i in 0..SLOTS+1 {
+    let connect=|sockets:&mut SocketSet<'_>,iface:&mut Interface,i:usize| {
         let rx=Box::leak(vec![0;RX].into_boxed_slice());let tx=Box::leak(vec![0;TX].into_boxed_slice());
         let mut socket=tcp::Socket::new(tcp::SocketBuffer::new(&mut rx[..]),tcp::SocketBuffer::new(&mut tx[..]));
         socket.connect(iface.context(),(Ipv4Address::new(10,0,2,15),8000),10000+i as u16).unwrap();
-        let h=sockets.add(socket);handles.push(h);
-        if i==SLOTS {break;}
+        sockets.add(socket)
+    };
+    for i in 0..SLOTS {
+        let h=connect(&mut sockets,&mut iface,i);handles.push(h);
         for _ in 0..100 {pump(&mut iface,&mut nic,&mut sockets,&mut now);if sockets.get::<tcp::Socket>(h).state()==tcp::State::Established {break;}}
         assert_eq!(sockets.get::<tcp::Socket>(h).state(),tcp::State::Established);
         for _ in 0..3 {pump(&mut iface,&mut nic,&mut sockets,&mut now);}
         let id=unsafe {mos_net_accept()};assert!(id>=0);accepted.push(id as u32);
     }
-    assert_eq!(unsafe {mos_net_reclaim_idle(accepted[3])},0,"no open waits, every keep-alive stays");
-    for _ in 0..20 {pump(&mut iface,&mut nic,&mut sockets,&mut now);}
-    assert_eq!(sockets.get::<tcp::Socket>(handles[SLOTS]).state(),tcp::State::SynSent,"full service must not send closed-port RST");
-    assert_eq!(unsafe {mos_net_accept()},AGAIN);
-    sockets.get_mut::<tcp::Socket>(handles[0]).send_slice(b"hello").unwrap();
+    let mut bytes=[0;16];
+    let mut read=|index:u32| {assert_eq!(unsafe {mos_net_read(index,bytes.as_mut_ptr(),bytes.len())},5);assert_eq!(&bytes[..5],b"hello");};
+    for &h in &handles {sockets.get_mut::<tcp::Socket>(h).send_slice(b"hello").unwrap();}
     for _ in 0..5 {pump(&mut iface,&mut nic,&mut sockets,&mut now);}
-    assert_eq!(unsafe {mos_net_reclaim_idle(accepted[0])},0,"unread Request bytes must never be evicted");
-    assert_eq!(unsafe {mos_net_write(accepted[1],b"later".as_ptr(),5)},5);
-    assert_eq!(unsafe {mos_net_reclaim_idle(accepted[1])},0,"unacknowledged response bytes must never be evicted");
-    let mut bytes=[0;16];assert_eq!(unsafe {mos_net_read(accepted[0],bytes.as_mut_ptr(),bytes.len())},5);assert_eq!(&bytes[..5],b"hello");
-    assert_eq!(unsafe {mos_net_reclaim_idle(accepted[0])},1);
-    assert_eq!(unsafe {mos_net_reclaim_idle(accepted[2])},0,"only one pending idle eviction is needed for the listener");
+    for &a in &accepted {assert_eq!(unsafe {mos_net_reclaim_idle(a)},0,"unread Request bytes must never be evicted");}
+    let late=connect(&mut sockets,&mut iface,SLOTS);handles.push(late);
+    for _ in 0..20 {pump(&mut iface,&mut nic,&mut sockets,&mut now);}
+    assert_eq!(sockets.get::<tcp::Socket>(late).state(),tcp::State::SynSent,"full service defers the SYN, never a closed-port RST");
+    assert_eq!(unsafe {mos_net_accept()},AGAIN);
+    read(accepted[0]);
+    assert_eq!(unsafe {mos_net_write(accepted[0],b"later".as_ptr(),5)},5);
+    assert_eq!(unsafe {mos_net_reclaim_idle(accepted[0])},0,"unacknowledged response bytes must never be evicted");
+    // The client acknowledges after its delayed-ACK interval.
+    for _ in 0..30 {pump(&mut iface,&mut nic,&mut sockets,&mut now);}
+    assert_eq!(unsafe {mos_net_reclaim_idle(accepted[0])},1,"a drained keep-alive yields while no slot is empty");
+    read(accepted[1]);
+    assert_eq!(unsafe {mos_net_reclaim_idle(accepted[1])},0,"one eviction pending at a time");
     for _ in 0..5 {pump(&mut iface,&mut nic,&mut sockets,&mut now);}
     now+=2_000_000_000;
-    for _ in 0..100 {pump(&mut iface,&mut nic,&mut sockets,&mut now);if sockets.get::<tcp::Socket>(handles[SLOTS]).state()==tcp::State::Established {break;}}
-    assert_eq!(sockets.get::<tcp::Socket>(handles[SLOTS]).state(),tcp::State::Established,"retransmitted SYN must use released storage");
+    for _ in 0..100 {pump(&mut iface,&mut nic,&mut sockets,&mut now);if sockets.get::<tcp::Socket>(late).state()==tcp::State::Established {break;}}
+    assert_eq!(sockets.get::<tcp::Socket>(late).state(),tcp::State::Established,"retransmitted SYN must use released storage");
     for _ in 0..3 {pump(&mut iface,&mut nic,&mut sockets,&mut now);}
     assert_eq!(unsafe {mos_net_accept()},accepted[0] as i32);
-    assert_eq!(sockets.get::<tcp::Socket>(handles[1]).state(),tcp::State::Established);
+    // Full again: drained keep-alives yield until the listener and one empty
+    // slot are ready, then every other keep-alive stays.
+    assert_eq!(unsafe {mos_net_reclaim_idle(accepted[1])},1);
+    for _ in 0..5 {pump(&mut iface,&mut nic,&mut sockets,&mut now);}
+    read(accepted[2]);
+    assert_eq!(unsafe {mos_net_reclaim_idle(accepted[2])},1);
+    for _ in 0..5 {pump(&mut iface,&mut nic,&mut sockets,&mut now);}
+    read(accepted[3]);
+    assert_eq!(unsafe {mos_net_reclaim_idle(accepted[3])},0,"a listener and an empty slot are ready");
+    let next=connect(&mut sockets,&mut iface,SLOTS+1);handles.push(next);
+    for _ in 0..10 {pump(&mut iface,&mut nic,&mut sockets,&mut now);if sockets.get::<tcp::Socket>(next).state()==tcp::State::Established {break;}}
+    assert_eq!(sockets.get::<tcp::Socket>(next).state(),tcp::State::Established,"the next passive open is accepted at once");
+    for _ in 0..3 {pump(&mut iface,&mut nic,&mut sockets,&mut now);}
+    assert!(unsafe {mos_net_accept()}>=0);
+    assert_eq!(sockets.get::<tcp::Socket>(handles[4]).state(),tcp::State::Established);
+    assert_eq!(sockets.get::<tcp::Socket>(handles[3]).state(),tcp::State::Established);
 }
