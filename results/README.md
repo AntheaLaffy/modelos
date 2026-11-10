@@ -2191,3 +2191,20 @@ all raw measurements, including earlier failed attempts.
 - 2026-11-09 coexist r1 coexist-qwen-4: complete=True,HTTP200,tokens=1,TTFTP=2.295266ms; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r1/requests-observed.jsonl`, initial sample retained.
 - 2026-11-09 coexist r1 coexist-flash-4: complete=True,HTTP200,tokens=1,TTFTP=1361.064987ms; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r1/requests-observed.jsonl`, initial sample retained.
 - 2026-11-09 coexist r1:8/10complete,Qwen5/5,Flash3/5; twoFlash HTTP400 due temporary decoder credit exhaustion, both models simultaneouslyready; no policy/hit-rate claim.
+
+- 2026-11-09 coexist credit-fix coexist-qwen-0: TTFTP=38.811811ms,HTTP200,tokens=1,complete=True; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r2/requests-observed.jsonl`, initial/queue samples retained.
+- 2026-11-09 coexist credit-fix coexist-flash-0: TTFTP=11726.270134ms,HTTP200,tokens=1,complete=True; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r2/requests-observed.jsonl`, initial/queue samples retained.
+- 2026-11-09 coexist credit-fix coexist-qwen-1: TTFTP=643.061878ms,HTTP200,tokens=1,complete=True; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r2/requests-observed.jsonl`, initial/queue samples retained.
+- 2026-11-09 coexist credit-fix coexist-flash-1: TTFTP=9412.801876ms,HTTP200,tokens=1,complete=True; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r2/requests-observed.jsonl`, initial/queue samples retained.
+- 2026-11-09 coexist credit-fix coexist-qwen-2: TTFTP=372.131944ms,HTTP200,tokens=1,complete=True; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r2/requests-observed.jsonl`, initial/queue samples retained.
+- 2026-11-09 coexist credit-fix coexist-flash-2: TTFTP=8127.434246ms,HTTP200,tokens=1,complete=True; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r2/requests-observed.jsonl`, initial/queue samples retained.
+- 2026-11-09 coexist credit-fix coexist-qwen-3: TTFTP=11.600326ms,HTTP200,tokens=1,complete=True; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r2/requests-observed.jsonl`, initial/queue samples retained.
+- 2026-11-09 coexist credit-fix coexist-flash-3: TTFTP=2854.427663ms,HTTP200,tokens=1,complete=True; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r2/requests-observed.jsonl`, initial/queue samples retained.
+- 2026-11-09 coexist credit-fix coexist-qwen-4: TTFTP=10.754625ms,HTTP200,tokens=1,complete=True; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r2/requests-observed.jsonl`, initial/queue samples retained.
+- 2026-11-09 coexist credit-fix coexist-flash-4: TTFTP=1317.198266ms,HTTP200,tokens=1,complete=True; raw `/workspaces/modelos/jobs/perfaudit-coexist-20261109-r2/requests-observed.jsonl`, initial/queue samples retained.
+- 2026-11-09 coexist final-row0:routed=480,cpu_rows=205,resident_share=0.5729166666666666; last-row windows only, prompt-chunk routes excluded, no policy comparison.
+- 2026-11-09 coexist final-row1:routed=480,cpu_rows=188,resident_share=0.6083333333333333; last-row windows only, prompt-chunk routes excluded, no policy comparison.
+- 2026-11-09 coexist final-row2:routed=480,cpu_rows=162,resident_share=0.6625; last-row windows only, prompt-chunk routes excluded, no policy comparison.
+- 2026-11-09 coexist final-row3:routed=480,cpu_rows=147,resident_share=0.69375; last-row windows only, prompt-chunk routes excluded, no policy comparison.
+- 2026-11-09 coexist final-row4:routed=480,cpu_rows=119,resident_share=0.7520833333333333; last-row windows only, prompt-chunk routes excluded, no policy comparison.
+- 2026-11-09 coexist credit-fix:8/10->10/10complete, Qwen5/5exact, Flash5refs unavailable (overall mismatchnull); build/text-lifetime/GPU all0.
