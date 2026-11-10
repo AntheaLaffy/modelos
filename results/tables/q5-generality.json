@@ -111,7 +111,7 @@
         "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r9/profile.json",
         "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r9/guest/eval-boot.log"
       ],
-      "status": "current",
+      "status": "superseded",
       "setup": "plan-v2 small-model guest, 44 GiB declared RAM",
       "values": {
         "cases": [
@@ -146,7 +146,8 @@
           "decode_steps": 252,
           "step_elapsed_ms": 3333.6
         }
-      }
+      },
+      "superseded_by": "uefi-qwen3-8b-http-gpu-r12"
     },
     {
       "id": "uefi-qwen3-8b-http-gpu-r10",
@@ -266,6 +267,316 @@
           "prefill_steps": 1,
           "decode_steps": 127,
           "step_elapsed_ms": 1880.4
+        }
+      }
+    },
+    {
+      "id": "uefi-qwen3-8b-http-gpu-r12",
+      "table": "q5-generality",
+      "boundary": "Qwen3-8B BF16 native path through full HTTP/SSE TCP with the server tokenizer and detokenizer, one guest, catalog batch 16 with 32768 KV tokens (6e8d73fb), context 8192, compute units from the GSP, up to 8 KV splits. Output text read and coherent; no reference comparison (allow_missing_reference). One run. Same corpus as r7/r9: one 128/128 request at t=0 and one 2048/128 request at t=1 s. The 2k prompt prefills in mixed Steps beside the first request's decode row, then both decode in the same Steps (r9, batch 1: alternate single-row Steps, TPOT 16.85 and 16.48 ms).",
+      "date": "2026-11-10T08:44:37.697801+00:00",
+      "commit": "6e8d73fb9e9be64fb2c5cab43b5481f6f6f20659",
+      "command": [
+        "./modelos",
+        "test",
+        "gpu",
+        "--build",
+        "/workspaces/uefi/build",
+        "--config",
+        "/workspaces/uefi/qwen3-8b-http-job-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r12",
+        "--wait"
+      ],
+      "configuration": {
+        "model": "Qwen3-8B",
+        "catalog": "models/catalog/qwen3-8b.toml",
+        "gpu_path": "native",
+        "inputs": "/workspaces/uefi/qwen3-8b-inputs-r1.json",
+        "batch": 16,
+        "kv_tokens": 32768,
+        "context": 8192,
+        "image": "/workspaces/uefi/qwen3-8b-image-r2"
+      },
+      "raw_data": [
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r12/done.json",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r12/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r12/profile.json",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r12/guest/eval-boot.log"
+      ],
+      "status": "current",
+      "setup": "plan-v2 small-model guest, 44 GiB declared RAM",
+      "values": {
+        "cases": [
+          {
+            "case": "qwen3-8b-128-128",
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 19.55,
+            "tpot_ms": 13.75,
+            "complete_ms": 1765.784,
+            "output_tok_s": 72.49,
+            "output_text_head": "234H], and the enigmatic LEA AX, [BX+SI+10H]. These are the arcane and esoteric instructions that have been summoned forth from the depths of the programming ab"
+          },
+          {
+            "case": "qwen3-8b-2048-128",
+            "input_tokens": 2048,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 265.776,
+            "tpot_ms": 13.216,
+            "complete_ms": 1944.167,
+            "output_tok_s": 65.84,
+            "output_text_head": ", [BX+SI], the unfathomable MOV AX, [1\nLo and behold! By the grace of divine intervention, the incomprehensible and enigmatic art of metaphorical language has b"
+          }
+        ],
+        "engine": {
+          "steps": 218,
+          "prefill_steps": 3,
+          "decode_steps": 215,
+          "step_elapsed_ms": 2939.1
+        }
+      }
+    },
+    {
+      "id": "uefi-qwen3-8b-b16-gpu-r1",
+      "table": "q5-generality",
+      "boundary": "Qwen3-8B BF16 native path through full HTTP/SSE TCP with the server tokenizer and detokenizer, one guest, catalog batch 16 with 32768 KV tokens (6e8d73fb), context 8192, compute units from the GSP, up to 8 KV splits. Output text read and coherent; no reference comparison (allow_missing_reference). One run. Sixteen 128/128 requests at t=0, the first sixteen 128/128 ShareGPT prompts of serve/eval-corpus-r1 (the first is the r7/r9 128-token prompt and returns the same text). The first request prefills alone; the other fifteen join the next Step, then all sixteen decode together.",
+      "date": "2026-11-10T08:45:18.595851+00:00",
+      "commit": "6e8d73fb9e9be64fb2c5cab43b5481f6f6f20659",
+      "command": [
+        "./modelos",
+        "test",
+        "gpu",
+        "--build",
+        "/workspaces/uefi/build",
+        "--config",
+        "/workspaces/uefi/qwen3-8b-http-job-b16-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-b16-gpu-r1",
+        "--wait"
+      ],
+      "configuration": {
+        "model": "Qwen3-8B",
+        "catalog": "models/catalog/qwen3-8b.toml",
+        "gpu_path": "native",
+        "inputs": "/workspaces/uefi/qwen3-8b-inputs-r1.json",
+        "batch": 16,
+        "kv_tokens": 32768,
+        "context": 8192,
+        "image": "/workspaces/uefi/qwen3-8b-image-r2"
+      },
+      "raw_data": [
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-b16-gpu-r1/done.json",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-b16-gpu-r1/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-b16-gpu-r1/profile.json",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-b16-gpu-r1/guest/eval-boot.log"
+      ],
+      "status": "current",
+      "setup": "plan-v2 small-model guest, 44 GiB declared RAM",
+      "values": {
+        "cases": [
+          {
+            "case": "qwen3-8b-b16-sharegpt-4-128-fcbcdcbf395c",
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 23.742,
+            "tpot_ms": 13.824,
+            "complete_ms": 1779.48,
+            "output_tok_s": 71.93,
+            "output_text_head": "234H], and the enigmatic LEA AX, [BX+SI+10H]. These are the arcane and esoteric instructions that have been summoned forth from the depths of the programming ab"
+          },
+          {
+            "case": "qwen3-8b-b16-sharegpt-5-128-89e199092990",
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 122.735,
+            "tpot_ms": 13.148,
+            "complete_ms": 1792.662,
+            "output_tok_s": 71.4,
+            "output_text_head": " Then there is the enigmatic CALL ABCD, which summons a function and deposits the return address on the stack, a process that is as arcane as it is essential. T"
+          },
+          {
+            "case": "qwen3-8b-b16-sharegpt-6-128-74b567a74a20",
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 122.733,
+            "tpot_ms": 13.148,
+            "complete_ms": 1792.641,
+            "output_tok_s": 71.4,
+            "output_text_head": " << \"Class: \";\n getline(cin, player\\_class);\n pc = get\\_player\\_class\\_from\\_string(player\\_class);\n }\n\n cout << \"Sex: \";\n getline(cin, player\\_sex);\n\n cout << "
+          },
+          {
+            "case": "qwen3-8b-b16-sharegpt-12-128-cc86ee13b433",
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 122.738,
+            "tpot_ms": 13.148,
+            "complete_ms": 1792.662,
+            "output_tok_s": 71.4,
+            "output_text_head": " myObjects.add(new MyClass(\"Alice\", 25));\n        myObjects.add(new MyClass(\"Bob\", 30));\n\n        for (MyClass obj : myObjects) {\n            System.out.println"
+          },
+          {
+            "case": "qwen3-8b-b16-sharegpt-13-128-c6d4ad5aaa90",
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 122.736,
+            "tpot_ms": 13.148,
+            "complete_ms": 1792.641,
+            "output_tok_s": 71.4,
+            "output_text_head": "@WebService` annotation marks the class as a web service, and the `@WebMethod` annotation marks the `init` method as a web service method that can be called rem"
+          },
+          {
+            "case": "qwen3-8b-b16-sharegpt-14-128-153b04215e95",
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 122.741,
+            "tpot_ms": 13.148,
+            "complete_ms": 1792.662,
+            "output_tok_s": 71.4,
+            "output_text_head": " that you want to iterate over.\n\nFor example, here is a simple `foreach` loop that prints all the elements of an array:\n```java\nint[] numbers = {1, 2, 3, 4, 5};"
+          },
+          {
+            "case": "qwen3-8b-b16-sharegpt-15-128-0ec9f0e9afec",
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 122.737,
+            "tpot_ms": 13.148,
+            "complete_ms": 1792.641,
+            "output_tok_s": 71.4,
+            "output_text_head": "` is zero, it throws an `ArithmeticException` with a message indicating that division by zero is not allowed. Otherwise, it performs the division and prints the"
+          },
+          {
+            "case": "qwen3-8b-b16-sharegpt-21-128-f02e4cb53561",
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 122.748,
+            "tpot_ms": 13.148,
+            "complete_ms": 1792.662,
+            "output_tok_s": 71.4,
+            "output_text_head": " relevant factors. The algorithm should continuously learn and improve its matching accuracy over time.\n3. Automated screening: Use AI to automate the initial s"
+          },
+          {
+            "case": "qwen3-8b-b16-sharegpt-23-128-2c41c7a9077c",
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 122.744,
+            "tpot_ms": 13.148,
+            "complete_ms": 1792.641,
+            "output_tok_s": 71.4,
+            "output_text_head": " ph = PersistentHomology(st)\n ph.compute()\n\n # Return the persistent homology of the game board\n return ph\n\n# Define a function to compute the persistent homolo"
+          },
+          {
+            "case": "qwen3-8b-b16-sharegpt-25-128-232584b11976",
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 211.025,
+            "tpot_ms": 12.548,
+            "complete_ms": 1804.715,
+            "output_tok_s": 70.93,
+            "output_text_head": "2-153-1160)\n1111 SOUTHEAST LLC Holding company for 1111 SOUTHEAST 1ST STREET, MIAMI BEACH, FL 33139 (folio: 02-4202-153-1160)\n1111 SOUTHEAST LLC Holding company"
+          },
+          {
+            "case": "qwen3-8b-b16-sharegpt-26-128-96e553cd5bf9",
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 211.029,
+            "tpot_ms": 12.548,
+            "complete_ms": 1804.699,
+            "output_tok_s": 70.93,
+            "output_text_head": " in 2017 and has a property in Miami, Florida, which was sold in 2022. Similarly, 14 STAR ISLAND LLC, was incorporated in 2017 and has a property in Miami, Flor"
+          },
+          {
+            "case": "qwen3-8b-b16-sharegpt-27-128-f6f818a78cb1",
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 211.027,
+            "tpot_ms": 12.548,
+            "complete_ms": 1804.715,
+            "output_tok_s": 70.93,
+            "output_text_head": " ISLAND, MIAMI, FL (folio: 02-3234-153-1160)| \n3|1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+          },
+          {
+            "case": "qwen3-8b-b16-sharegpt-28-128-f0d14f4dc6d4",
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 211.03,
+            "tpot_ms": 12.548,
+            "complete_ms": 1804.698,
+            "output_tok_s": 70.93,
+            "output_text_head": ". The investigator also mentions that the 151 WORTH LLC and 151 WORTH HOLDINGS LLC are associated with the 151 WORTH LLC and 151 WORTH HOLDINGS LLC, which are l"
+          },
+          {
+            "case": "qwen3-8b-b16-sharegpt-30-128-850f651a0f07",
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 211.036,
+            "tpot_ms": 12.548,
+            "complete_ms": 1804.715,
+            "output_tok_s": 70.93,
+            "output_text_head": " The program will be a simple chatbot that can respond to a few basic questions.\"\nURL: https://www.geeksforgeeks.org/python-chatbot/\n\n[3] \"A chatbot is a comput"
+          },
+          {
+            "case": "qwen3-8b-b16-sharegpt-31-128-9d835f416677",
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 211.031,
+            "tpot_ms": 12.548,
+            "complete_ms": 1804.698,
+            "output_tok_s": 70.93,
+            "output_text_head": "|CITADEL INVESTMENT GROUP LLC|Investment management firm; https://www.citadel.com| \n53|CITADEL (SHANGHAI) TRADING COMPANY LTD|Trading company; https://www.citad"
+          },
+          {
+            "case": "qwen3-8b-b16-sharegpt-32-128-65d68a967d3d",
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 211.038,
+            "tpot_ms": 12.548,
+            "complete_ms": 1804.715,
+            "output_tok_s": 70.93,
+            "output_text_head": " CCLC Holdings LLC is a company that is associated with Citadel Investment Group LLC. It's possible that they are a subsidiary or a related entity. However, wit"
+          }
+        ],
+        "engine": {
+          "steps": 130,
+          "prefill_steps": 3,
+          "decode_steps": 127,
+          "step_elapsed_ms": 1799.4
         }
       }
     }
