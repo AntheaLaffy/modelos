@@ -1653,7 +1653,6 @@ except BlockingIOError:sys.exit(7)
                 "#define MOS_NATIVE_KV_CELL_BYTES 2048U\n"
                 "#define MOS_NATIVE_VOCAB 151936U\n"
                 "#define MOS_NATIVE_IMAGE_BYTES 4096ULL\n"
-                "#define MOS_NATIVE_DEVICE_CORES 170U\n"
                 "#define MOS_NATIVE_ATTENTION_MAXIMUM 2U\n"
                 "static const struct mos_native_tensor_source native_tensor_sources[1];\n"
                 "static const struct mos_native_program_source native_program_sources[1];\n"
@@ -2047,14 +2046,13 @@ except BlockingIOError:sys.exit(7)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             emit_header(
-                dict(layout=image, configuration=weight_meta["configuration"], numerical=numerical, rotary_producer=dict(device_cores=170)),
+                dict(layout=image, configuration=weight_meta["configuration"], numerical=numerical),
                 root / "data.h",
             )
             (root / "check.c").write_text(
                 "#include <stdint.h>\ntypedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64;\n"
                 '#include "serve/engine/native-image.h"\n#include "data.h"\n'
                 '_Static_assert(sizeof(struct mos_native_model_header)==216,"header");\n'
-                '_Static_assert(MOS_NATIVE_DEVICE_CORES==170,"producer resources");\n'
                 "int main(void){return native_tensor_sources[0].offset!=4096 || "
                 "sizeof(native_tensor_sources)/sizeof(native_tensor_sources[0])!=228 || "
                 "sizeof(native_program_sources)/sizeof(native_program_sources[0])!=30;}\n"
@@ -2075,16 +2073,6 @@ except BlockingIOError:sys.exit(7)
                 check=True,
             )
             subprocess.run([str(root / "check")], check=True)
-            for cores in [0, -1, 65536, True, "170"]:
-                with self.assertRaises(ValueError):
-                    emit_header(
-                        dict(
-                            layout=image,
-                            numerical=numerical,
-                            rotary_producer=dict(device_cores=cores),
-                        ),
-                        root / "data.h",
-                    )
         for row in image["tensors"] + image["programs"]:
             self.assertNotIn("va", row)
             self.assertLessEqual(row["offset"] + row["bytes"], image["bytes"])

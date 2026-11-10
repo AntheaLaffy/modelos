@@ -709,6 +709,27 @@ static int send_gmc(u32 type, const u8 *d, u32 n) {
     sends++;
     return 0;
 }
+/* The device's own compute units, from RM's static GR record in the live GSP
+ * reply (rpc GSP_RM_CONTROL, control NV2080_CTRL_CMD_INTERNAL_STATIC_KGR_GET_INFO;
+ * engine 0's infoList of index/data pairs at the control parameters): enabled
+ * TPCs (SHADER_PIPE_SUB_COUNT, which nv_gpu_ops.c reads as tpcCount) times
+ * LITTER_NUM_SM_PER_TPC. ctrl0080gr.h gives both indices. */
+static u32 compute_units;
+static void static_gr_reply(const u8 *p, u32 n) {
+    const u8 *info = p + 72;
+    if (n < 72 + 8 * 0x21 || get_unaligned_le32(p + 12) != 0x4c ||
+        get_unaligned_le32(p + 40) != 0x20800a2a)
+        return;
+    u32 tpcs = get_unaligned_le32(info + 8 * 0x09 + 4), per_tpc = get_unaligned_le32(info + 8 * 0x20 + 4);
+    compute_units = tpcs * per_tpc;
+    pr_info("M3_GPU_COMPUTE_UNITS units=%u tpcs=%u sm_per_tpc=%u\n", compute_units, tpcs, per_tpc);
+}
+int m3_gpu_compute_units(u32 *units) {
+    if (!gpu_ready || !compute_units)
+        return -ENODEV;
+    *units = compute_units;
+    return 0;
+}
 static int receive(const u8 *expected, u32 n) {
     u32 magic, total, wire_n, head, slots = DIV_ROUND_UP(n + 24, 4096), i;
     u64 deadline = ktime_get_ns() + 3ULL * NSEC_PER_SEC;
@@ -751,6 +772,7 @@ static int receive(const u8 *expected, u32 n) {
     wmb();
     writel(rx_cursor, bar + 0x110c84);
     m3_domain_reply(&domain_trace, frame + 24, n);
+    static_gr_reply(frame + 24, n);
     replies++;
     if (replies == 1)
         pr_info("M3_BOOT_FIRST_EVENT_PASS bytes=%u rm_linked=0 cubin_checked=0\n", n);

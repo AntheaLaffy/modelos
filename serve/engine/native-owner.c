@@ -88,7 +88,7 @@ struct source_image {
     u64 bytes;
     const struct mos_native_tensor_source *tensors;
     const struct mos_native_program_source *programs;
-    u32 tensor_count,program_count,device_cores,attention_maximum;
+    u32 tensor_count,program_count,attention_maximum;
     u32 layer_count,hidden_size,intermediate_size,query_heads,kv_heads,head_dim,vocab_size,epsilon_bits,kv_slots;
     bool captured_kv;
     const u8 *training_initial;
@@ -121,7 +121,7 @@ static int source_default_release(void *reader) {return role_gpu_image_release()
 static const struct source_image source_default_image={
     .bytes=MOS_NATIVE_IMAGE_BYTES,.tensors=native_tensor_sources,.programs=native_program_sources,
     .tensor_count=ARRAY_SIZE(native_tensor_sources),.program_count=ARRAY_SIZE(native_program_sources),
-    .device_cores=MOS_NATIVE_DEVICE_CORES,.attention_maximum=MOS_NATIVE_ATTENTION_MAXIMUM,
+    .attention_maximum=MOS_NATIVE_ATTENTION_MAXIMUM,
     .layer_count=MOS_NATIVE_LAYERS,.hidden_size=MOS_NATIVE_HIDDEN,.intermediate_size=MOS_NATIVE_INTERMEDIATE,
     .query_heads=MOS_NATIVE_QUERY_HEADS,.kv_heads=MOS_NATIVE_KV_HEADS,.head_dim=MOS_NATIVE_HEAD_DIM,
     .vocab_size=MOS_NATIVE_VOCAB,.epsilon_bits=MOS_NATIVE_EPSILON_BITS,.kv_slots=MOS_NATIVE_KV_SLOTS,
@@ -258,7 +258,7 @@ static int source_kv_layer(struct source_instance *model,u32 layer,u64 *k,u64 *v
 }
 static int source_bind_image(struct source_instance *model,const struct source_image *input) {
     if(!input || input->bytes<4096 || !input->tensors || !input->tensor_count ||
-       !input->programs || !input->program_count || !input->device_cores || input->device_cores>65535 ||
+       !input->programs || !input->program_count ||
        !input->attention_maximum || !input->acquire || !input->put || !input->release)return -EINVAL;
     if(input->training_derivative_count>ARRAY_SIZE(model->training_derivatives) ||
        (input->training_derivative_count && !input->training_derivatives))return -ENOSPC;
@@ -1196,9 +1196,10 @@ static int source_load(struct source_instance *model,const struct source_image *
     model->local_storage.address=model->local.va;
     struct mos_native_forward *f=&model->forward;
     f->kv_slots=source_kv_slots(model);f->max_sequences=8192;f->metadata_shared=16;
-    /* Keep SGLang's live split policy on the producer's checked device
-     * resources. A one-unit substitute changes the numerical reduction. */
-    f->device_cores=model->input->device_cores;f->down_splits=8;f->epsilon_bits=input->epsilon_bits;f->attention_maximum=model->input->attention_maximum;
+    /* SGLang's live split policy and the linear recipes take the device's
+     * own compute units, as its GSP reported them at bring-up. */
+    u32 units;rc=m3_gpu_compute_units(&units);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    f->device_cores=units;f->down_splits=8;f->epsilon_bits=input->epsilon_bits;f->attention_maximum=model->input->attention_maximum;
     f->embedding=source_tensor(model,"model.embed_tokens.weight");f->head=source_tensor(model,"lm_head.weight");
     f->rope=source_tensor(model,"rotary.cos_sin");f->final_norm=source_tensor(model,"model.norm.weight");
     if(!f->embedding || !f->head || !f->rope || !f->final_norm)return -EINVAL;
@@ -1246,7 +1247,7 @@ static int source_load(struct source_instance *model,const struct source_image *
     source_kv_pool_init(model);model->live=true;
     pr_info("ROLE_MODEL_ACTIVATE phase=buffers elapsed_ns=%llu\n",role_now_ns()-activation_phase);
     pr_info("M5_NATIVE_IMAGE_BOUND bytes=%llu tensors=%u programs=%u device_cores=%u attention_maximum=%u\n",
-        input->bytes,input->tensor_count,input->program_count,input->device_cores,input->attention_maximum);
+        input->bytes,input->tensor_count,input->program_count,f->device_cores,input->attention_maximum);
     pr_info("M6_NATIVE_MODEL_LOADED source_weights=%llu kernel_roles=%u layers=%u rm_linked=0 captured_graph=0\n",weight_bytes,role_count,f->layer_count);
     return 0;
 }

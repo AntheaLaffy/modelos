@@ -5,6 +5,8 @@
 #include "placement.h"
 #include "native-context.h"
 int m3_gpu_native_context(struct m3_native_context *context);
+/* The GPU's compute units (SMs) as its GSP reported them during bring-up. */
+int m3_gpu_compute_units(u32 *units);
 /* Single owner, after bring-up. Tier0=reserved SYS RAM,Tier1=physical VRAM.
  * Fence the device's work before altering mappings; these calls do not stop it.
  * No allocator, RM symbol, task, sleep or lock is used by the runtime calls. */

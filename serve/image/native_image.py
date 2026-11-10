@@ -350,14 +350,6 @@ def apply_catalog(manifest, path):
 def emit_header(manifest, output):
     """Emit checked input descriptors, without ELF offsets or device layout."""
     image = manifest["layout"]
-    # The device resource count is measured on the device: the CUDA rotary
-    # producer records it, or the manifest's own device record does for an
-    # Image prepared without that producer. A made-up one-unit budget makes
-    # SGLang's metadata kernel pick one KV split, which serializes decode
-    # attention, and steers every linear recipe as if one SM existed.
-    cores = manifest.get("device_cores", manifest.get("rotary_producer", {}).get("device_cores"))
-    if type(cores) is not int or not 1 <= cores <= 65535:
-        raise ValueError("Native Image records no measured device resource count")
     numerical = validate_numerics(manifest.get("numerical"))
     capacity = serving_capacity(manifest)
     geometry=manifest["configuration"]
@@ -381,7 +373,6 @@ def emit_header(manifest, output):
         "#define MOS_NATIVE_ATTENTION_MAXIMUM " + str(numerical["max_kv_splits"]) + "U",
         "/* Native ModelImage input descriptors; owner chooses all GPU storage. */",
         "#define MOS_NATIVE_IMAGE_BYTES " + str(image["bytes"]) + "ULL",
-        "#define MOS_NATIVE_DEVICE_CORES " + str(cores) + "U",
         "static const struct mos_native_tensor_source native_tensor_sources[]={",
     ]
     for row in image["tensors"]:
