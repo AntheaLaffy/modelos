@@ -4,6 +4,7 @@
 #include "kernel-memory.h"
 #include "platform.h"
 #include "../offload/mailbox.h"
+extern const char *mos_engine_native_model_name(void);
 void *mos_text_reserved_memory(unsigned table) {
     return role_va(table ? role_table_phys : role_linear_phys);
 }
@@ -62,7 +63,7 @@ static int encode(void *p,mos_u32 child) {
     if (profiling)
         c->entered = role_now_ns();
     if (c->routed) {
-        c->image=mos_text_http_image(c->in,c->bytes);
+        c->image=mos_text_http_image(c->in,c->bytes,mos_engine_native_model_name());
         if (c->image<0 || (c->image==2&&!c->model)) {
             c->result=c->image<0?-EINVAL:-ENODEV;
             goto done;

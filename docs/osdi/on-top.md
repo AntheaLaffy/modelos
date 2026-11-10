@@ -736,3 +736,14 @@ lazy-memfd cases stay complete. Smaller-page backing's guest-resume regression
 remains disclosed; the improvement is in initialization overlap. This result
 establishes neither a serving tail SLO nor throughput, and vLLM sleep-level1
 wake remains the separate44.495685ms median boundary.
+
+After the matched cold table, the native HTTP text selector now consumes the
+Image catalog's native name through one C/Wasm interface. Its return value
+selects the default tokenizer binding rather than assuming catalog key1;
+the HTTP owner already maps that binding to the actual default Instance.
+C declaration, bridge, Wasm export and platform caller change together.
+The production text lifetime component test now exercises0.6B,8B and a catalog
+name independent of either model, including the existing Flash binding.
+This prepares8B request routing; it is not an8B GPU arithmetic or full-HTTP
+serving result. Matching geometry-aware attention/helper Programs are still
+needed before the two requested8B HTTP measurements.

@@ -32,7 +32,7 @@ int mos_text_model_reset(struct mos_text_model *model, size_t slot);
 int mos_text_model_step(struct mos_text_model *model, size_t slot, unsigned int token, unsigned int final_token, void *output, size_t capacity);
 int mos_text_init(const void *json, size_t bytes, size_t slots);
 int mos_owner_text_init(void);
-int mos_text_http_image(const void *,size_t);
+int mos_text_http_image(const void *,size_t,const char *);
 int mos_owner_text_image(void);
 int mos_owner_text_post_open_routed(struct mos_text_model *,const void *,size_t,void *,size_t);
 int mos_owner_text_post_open_for(struct mos_text_model *, const void *, size_t, void *, size_t);

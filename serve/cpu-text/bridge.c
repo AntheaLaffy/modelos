@@ -202,9 +202,12 @@ void mos_text_profile(unsigned int op, unsigned long long output[4]) {mos_text_m
 int mos_text_reset(size_t slot) {return mos_text_model_reset(&default_model, slot);}
 int mos_text_step(size_t slot, unsigned int token, unsigned int final_token, void *output, size_t capacity) {return mos_text_model_step(&default_model, slot, token, final_token, output, capacity);}
 
-int mos_text_http_image(const void *body,size_t bytes) {
+int mos_text_http_image(const void *body,size_t bytes,const char *native_name) {
     struct text_context *c=&default_model.contexts[ENCODER];
-    if (!default_model.ready||bytes>INPUT_BYTES) return -1;
+    size_t name_bytes=strlen(native_name);
+    if (!default_model.ready||bytes>INPUT_BYTES||name_bytes>WIRE_BYTES) return -1;
     memcpy(wasm(c)->w2c_memory.data+c->input,body,bytes);
-    return (int32_t)w2c_mos__text_mos_text_http_image(wasm(c),c->input,bytes);
+    /* The encoder's wire output is idle until preparation follows selection. */
+    memcpy(wasm(c)->w2c_memory.data+c->wire,native_name,name_bytes);
+    return (int32_t)w2c_mos__text_mos_text_http_image(wasm(c),c->input,bytes,c->wire,name_bytes);
 }

@@ -533,20 +533,23 @@ pub extern "C" fn mos_text_http_drop(id: u32) {
     }
 }
 
-/// Select the compiled Model using the same JSON parser as generation.
-/// No selector preserves the default service. Names match the shared trace.
+/// Select the tokenizer binding using the Image catalog's native name.
+/// Return values identify default/Flash text bindings, not Image catalog keys.
 /// # Safety
-/// Body is readable for bytes; this serialized call runs on the encoder role.
+/// Body/name are readable for their lengths; the serialized encoder owns them.
 #[no_mangle]
-pub unsafe extern "C" fn mos_text_http_image(body:*const u8,bytes:usize)->i32 {
+pub unsafe extern "C" fn mos_text_http_image(body:*const u8,bytes:usize,native_name:*const u8,native_name_bytes:usize)->i32 {
     let body:serde_json::Value=match serde_json::from_slice(std::slice::from_raw_parts(body,bytes)) {
+        Ok(value)=>value,Err(_)=>return -1,
+    };
+    let native=match std::str::from_utf8(std::slice::from_raw_parts(native_name,native_name_bytes)) {
         Ok(value)=>value,Err(_)=>return -1,
     };
     let name=body.get("model").or_else(||body.get("model_id"));
     match name {
         None|Some(serde_json::Value::Null)=>1,
+        Some(serde_json::Value::String(s)) if s.eq_ignore_ascii_case(native) || s=="checked-CPU-fixture"=>1,
         Some(serde_json::Value::String(s))=>match s.as_str() {
-            "Qwen3-0.6B"|"qwen3-0.6b"|"checked-CPU-fixture"=>1,
             "Qwen3.8-Flash-Next"|"qwen3.8-flash-next-iq3_s"=>2,
             _=>-1,
         },
