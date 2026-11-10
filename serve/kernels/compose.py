@@ -21,6 +21,16 @@ from safetensors.torch import load_file
 REPO = Path(__file__).resolve().parents[2]
 MODEL = Path('/workspaces/models/qwen3-0.6b/hf')
 INV = json.loads((REPO / 'docs/kernels/inventory.json').read_text())
+# The checkpoint's own geometry; adapters that outlive one forward read these.
+CONFIG = json.loads((MODEL / 'config.json').read_text())
+HIDDEN = CONFIG['hidden_size']
+INTERMEDIATE = CONFIG['intermediate_size']
+LAYERS = CONFIG['num_hidden_layers']
+VOCAB = CONFIG['vocab_size']
+QUERY = CONFIG['num_attention_heads'] * CONFIG['head_dim']
+KV_WIDTH = CONFIG['num_key_value_heads'] * CONFIG['head_dim']
+KV_HEADS = CONFIG['num_key_value_heads']
+HEAD_DIM = CONFIG['head_dim']
 # The one captured run's serving context; its KV cache holds context+1 slots.
 CONTEXT = 2048
 
@@ -218,13 +228,13 @@ class Qwen:
 
     def __init__(self, runtime):
         self.rt = r = runtime
-        self.config = c = json.loads((MODEL / 'config.json').read_text())
-        self.hidden = hidden = c['hidden_size']
-        self.intermediate = intermediate = c['intermediate_size']
-        self.layers = c['num_hidden_layers']
-        self.vocab = c['vocab_size']
-        self.query = c['num_attention_heads'] * c['head_dim']
-        self.kv_width = c['num_key_value_heads'] * c['head_dim']
+        self.config = c = CONFIG
+        self.hidden = hidden = HIDDEN
+        self.intermediate = intermediate = INTERMEDIATE
+        self.layers = LAYERS
+        self.vocab = VOCAB
+        self.query = QUERY
+        self.kv_width = KV_WIDTH
         self.sequence = CONTEXT
         weights = {}
         for path in MODEL.glob('*.safetensors'):

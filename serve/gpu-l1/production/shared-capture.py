@@ -19,20 +19,25 @@ META_BYTES=262912;PREFILL_BYTES=65536
 transitions=[]
 
 # Configure the existing strided production attention API and KV extent.
+# This extends the production forward, so its text is rewritten here: the KV
+# extent becomes this adapter's shared arena and the prefill KV slices move to
+# the shared model's own widths, which also serve as the extent mutation point.
 source=textwrap.dedent(inspect.getsource(batch.Qwen.forward))
-assert '2048 * self.batch + 1' in source
-source=source.replace('2048 * self.batch + 1','self.kv[0].shape[1]')
+source=source.replace('self.sequence * self.batch + 1','self.kv[0].shape[1]')
+assert 'self.kv[0].shape[1]' in source
 source=source.replace('self.kv[i][0][1:n + 1], self.kv[i][1][1:n + 1]',
-    "a['qkv'][:, 2048:3072].view(n, 8, 128), a['qkv'][:, 3072:4096].view(n, 8, 128)")
-start=source.index('    if not extend:\n');end=source.index('    for i in range(28):',start)
+    "a['qkv'][:, self.query:self.query + self.kv_width].view(n, KV_HEADS, HEAD_DIM),"
+    " a['qkv'][:, self.query + self.kv_width:self.query + 2 * self.kv_width].view(n, KV_HEADS, HEAD_DIM)")
+start=source.index('    if not extend:\n');end=source.index('    for i in range(self.layers):',start)
 source=source[:start]+source[end:] # partition metadata comes from each Request
 # Reuse the accepted M2048 CUTLASS arithmetic for small arrivals. Only its
 # launch grid is cropped; inputs/outputs keep the full scratch allocation.
 source=source.replace("        return call(label, lambda: torch.mm(x, weight.t(), out=out))", """        if extend and self.batch < MAX and label != 'lm_head':
             row=r.prefill_gemms[label]
             fields=struct.unpack('<7i',bytes.fromhex(row['parameters'][0]['hex'])[:28])
-            assert fields[0]==2048 and fields[5]==1 and row['grid'][2]==1
-            tile_m=2048//fields[3]
+            # fields[0] is the captured M tile; the launch grid crops it.
+            assert fields[5]==1 and row['grid'][2]==1
+            tile_m=fields[0]//fields[3]
             grid=[((n+tile_m-1)//tile_m)*(1<<fields[6]),row['grid'][1],1]
             return call(label, lambda: r.packed(label,row,[],grid))
         return call(label, lambda: torch.mm(x, weight.t(), out=out))""")
@@ -52,7 +57,9 @@ class Runtime(batch.Runtime):
         self.meta=super().tensor('metadata',torch.zeros(META_BYTES//8,device='cuda',dtype=torch.int64))
         self.pmeta=super().tensor('prefill.metadata',torch.zeros(PREFILL_BYTES//8,device='cuda',dtype=torch.int64))
         self.splits=super().tensor('shared.splits',torch.zeros(MAX,device='cuda',dtype=torch.int32))
-        self.kv=[super(Runtime,self).tensor('shared.kv.%d'%i,torch.zeros((2,CAPACITY,8,128),device='cuda',dtype=torch.bfloat16))for i in range(28)]
+        self.kv=[super(Runtime,self).tensor('shared.kv.%d'%i,torch.zeros(
+            (2,CAPACITY,batch.KV_HEADS,batch.HEAD_DIM),
+            device='cuda',dtype=torch.bfloat16))for i in range(batch.LAYERS)]
     def tensor(self,name,tensor):
         if name=='metadata':return self.meta
         if name=='prefill.metadata':return self.pmeta
