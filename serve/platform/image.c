@@ -39,6 +39,13 @@ static bool native_planned[ARRAY_SIZE(image.segment)];
 static int native_active_slot = -1, native_result;
 static struct mos_strata_disk *native_disk;
 static struct {u64 physical,bytes,begin,read_end,crc_end;u32 crc;} native_activation;
+/* The bootstrap read leaves the Image device open when a native restore is
+ * planned, so one NVMe bring-up (about 0.31 s) serves both reads. */
+static struct mos_strata_disk *image_parked;
+static int image_disk_open(struct mos_strata_disk **disk) {
+    if(image_parked){*disk=image_parked;image_parked=NULL;return 0;}
+    return mos_strata_disk_open(image_timing_adapter?"boot":"vda",disk);
+}
 static u32 crc32(const void *p, u64 bytes) {
     const u8 *s = p;
     u32 c;
@@ -109,9 +116,11 @@ int role_gpu_image_progress(void) {
     prefetch_result = rc;
     if (mos_offload_image_unbind())
         role_panic("ROLE_IMAGE_PREFETCH_UNCERTAIN\n");
-    mos_strata_disk_close(prefetch_disk);
+    bool restore = !rc && native_slot>=0 && native_planned[native_slot];
+    if (restore) image_parked = prefetch_disk;
+    else mos_strata_disk_close(prefetch_disk);
     prefetch_disk = NULL;
-    if(!rc && native_slot>=0 && native_planned[native_slot])
+    if(restore)
         return role_image_source_restore_post(native_slot);
     return rc;
 }
@@ -151,7 +160,7 @@ int role_image_source_restore_post(u32 slot) {
     u64 address,bytes;
     if(!mos_offload_image_location(slot,&address,&bytes))return -EBUSY;
     int rc=role_gpu_image_wait();if(rc)return rc;
-    rc=mos_strata_disk_open(image_timing_adapter?"boot":"vda",&native_disk);if(rc)return rc;
+    rc=image_disk_open(&native_disk);if(rc)return rc;
     native_active_slot=slot;native_result=0;
     rc=mos_offload_image_bind(native_disk);if(rc)goto close;
     const struct segment *s=&image.segment[slot];
@@ -419,7 +428,8 @@ int role_gpu_image_load(void) {
     }
 out:
     mos_offload_image_unbind();
-    mos_strata_disk_close(disk);
+    if (!rc && role_has_gpu && native_slot >= 0 && native_planned[native_slot]) image_parked = disk;
+    else mos_strata_disk_close(disk);
     return rc;
 }
 int role_offload_source_prepare(void) {
@@ -447,7 +457,7 @@ int role_model_image_post(void) {
     if (!role_has_gpu) return 0;
     if (prefetch_disk || prefetch_slot < 0) return -EBUSY;
     struct mos_strata_disk *disk;
-    int rc = mos_strata_disk_open(image_timing_adapter?"boot":"vda", &disk);
+    int rc = image_disk_open(&disk);
     if (rc) return rc;
     rc = mos_offload_image_bind(disk);
     if (rc) { pr_err("ROLE_MODEL_IMAGE_POST_ERROR stage=bind status=%d slot=%d\n",rc,prefetch_slot); mos_strata_disk_close(disk); return rc; }
