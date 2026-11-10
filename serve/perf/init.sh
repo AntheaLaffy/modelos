@@ -26,6 +26,6 @@ mknod /dev/nvidia0 c 195 0
 major=$(awk '$2=="nvidia-uvm" {print $1}' /proc/devices)
 mknod /dev/nvidia-uvm c "$major" 0
 echo PERF_DRIVER_READY
-chroot /sysroot /bin/bash /workspaces/build/perf/job.sh
+chroot /sysroot /bin/bash "$(mos_path build)"/perf/job.sh
 echo PERF_JOB_EXIT=$?
 poweroff -f

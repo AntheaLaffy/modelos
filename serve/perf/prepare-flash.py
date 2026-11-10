@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
 """CPU-only disk/init/tool preparation. Never modifies another lane's build."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.paths import paths
+
 import json
 import lzma
 from pathlib import Path
 import shutil
 import subprocess
 
-repo=Path('/workspaces/repository');base=Path('/tmp/modelos-perf')
+repo=paths['repository'];base=Path('/tmp/modelos-perf')
 inputs=repo/'docs/perf/results/flash-inputs';inputs.mkdir(exist_ok=True)
 source=base/'engines/oom-homelab/projects/oom-inference';binary=base/'oom-target/release/oominf'
 assert binary.is_file() and (base/'flash-disk.json').exists() and (base/'disks/flashnext.raw').is_file()
 root=base/'disk-init-root'
-if not root.exists():shutil.copytree('/workspaces/build/perf/init-root',root,symlinks=True)
+if not root.exists():shutil.copytree(paths['build']/'perf/init-root',root,symlinks=True)
 modules=[]
 for name in ('virtio_blk','ext4'):
     result=subprocess.check_output(['modprobe','--show-depends','-S','6.12.113+deb13-amd64',name],text=True)
@@ -28,8 +35,8 @@ init=init.replace('ip link set lo up',insert+'\nip link set lo up')
 (root/'init').write_text(init);(root/'init').chmod(0o755)
 subprocess.run(['bash','-c','cd "$1"; find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -n -1 > "$2"','bash',str(root),str(base/'disk-init.cpio.gz')],check=True)
 metadata={'engine_git':subprocess.check_output(['git','-C',str(source),'rev-parse','HEAD'],text=True).strip(),
-    'engine_binary':str(binary),'cuda_arch':'compute_120','build':'cargo build --release --locked -p oominf -j4; NVCC=/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc',
-    'nvcc':subprocess.check_output(['/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc','--version'],text=True),
+    'engine_binary':str(binary),'cuda_arch':'compute_120','build':'cargo build --release --locked -p oominf -j4; NVCC='+str(paths['cuda']/'bin/nvcc'),
+    'nvcc':subprocess.check_output([str(paths['cuda']/'bin/nvcc'),'--version'],text=True),
     'initrd':str(base/'disk-init.cpio.gz'),'guest_ram_mib':30000,'guest_vcpus':24,
     'disk':json.loads((base/'flash-disk.json').read_text()),'model':json.loads((base/'flashnext-model-provenance.json').read_text())}
 (inputs/'engine.json').write_text(json.dumps(metadata,indent=2)+'\n')

@@ -2,7 +2,8 @@
 # CPU/network only. Large files stay on container-local storage, outside PVC.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-python=/workspaces/venvs/perf-vllm/bin/python
+source "$repo/tools/paths.sh"
+python=$(mos_path venvs)/perf-vllm/bin/python
 "$python" "$repo/serve/perf/prepare-offload.py"
 base=/tmp/modelos-perf
 mkdir -p "$base/llama"

@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
 """Construct exact-length text prompts for the shared HTTP serving boundary."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from tools.paths import paths
+
 import argparse,json,random
 from pathlib import Path
 
@@ -57,5 +64,5 @@ def shared_prefix_cases(model,dataset):
     raise ValueError('Need two text-round-trippable shared-prefix inputs')
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--model',type=Path,default=Path('/workspaces/models/qwen3-0.6b/hf'));p.add_argument('--dataset',type=Path,default=Path('/workspaces/engine/data/ShareGPT.json'));p.add_argument('--output',type=Path,required=True);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--model',type=Path,default=paths['models']/'qwen3-0.6b/hf');p.add_argument('--dataset',type=Path,default=paths['engine']/'data/ShareGPT.json');p.add_argument('--output',type=Path,required=True);a=p.parse_args()
     a.output.write_text(json.dumps(corpus(a.model,a.dataset))+'\n')

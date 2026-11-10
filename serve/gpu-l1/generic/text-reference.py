@@ -4,6 +4,13 @@
 The small repeated corpus is for the input-selected M1 diagnostic, not the
 final unique ShareGPT sweep. Only the pinned production tokenizer is called.
 """
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from tools.paths import paths
+
 import argparse,json
 from pathlib import Path
 
@@ -32,5 +39,5 @@ def prepare(image,tokenizer_file,references=None,require_corpus=True,destination
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('image',type=Path)
-    p.add_argument('--tokenizer',type=Path,default=Path('/workspaces/models/qwen3-0.6b/hf/tokenizer.json'));args=p.parse_args()
+    p.add_argument('--tokenizer',type=Path,default=paths['models']/'qwen3-0.6b/hf/tokenizer.json');args=p.parse_args()
     prepare(args.image.resolve(),args.tokenizer.resolve())

@@ -11,9 +11,9 @@ if [ ! -d "$source" ]; then
  git -C "$source" checkout 8f20d68d48fd6ca7a1155f1fe6a619216c995973
 fi
 test "$(git -C "$source" rev-parse HEAD)" = 8f20d68d48fd6ca7a1155f1fe6a619216c995973
-export NVCC=/workspaces/build/perf/cuda/nvidia/cu13/bin/nvcc OOMINF_CUDA_ARCH=compute_120 CARGO_TARGET_DIR="$base/oom-target"
+export NVCC="$(mos_path cuda)/bin/nvcc" OOMINF_CUDA_ARCH=compute_120 CARGO_TARGET_DIR="$base/oom-target"
 (cd "$source/projects/oom-inference"; cargo build --release --locked -p oominf -j4) > "$base/oom-build.log" 2>&1
-/workspaces/venvs/perf-vllm/bin/python - <<'PY'
+"$(mos_path venvs)"/perf-vllm/bin/python - <<'PY'
 from huggingface_hub import snapshot_download,HfApi
 import json
 from pathlib import Path

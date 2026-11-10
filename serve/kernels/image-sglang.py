@@ -1,4 +1,11 @@
 """SGLang input/KV layout adapter. GPU programs and submissions stay opaque."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.paths import paths
+
 import importlib.util
 import json
 from pathlib import Path
@@ -147,7 +154,7 @@ def contract(run, image, state, mappings, payload=None):
         else:
             # Execute the installed production metadata kernel in Triton's CPU
             # interpreter; no replacement arithmetic or GPU kernel is authored.
-            python=json.loads((run/'engine.json').read_text())['python'] if (run/'engine.json').exists() else '/workspaces/venvs/perf-sglang/bin/python'
+            python=json.loads((run/'engine.json').read_text())['python'] if (run/'engine.json').exists() else str(paths['venvs']/'perf-sglang/bin/python')
             arguments=dict(batch=batch,seq=seq,steps=outputs-1,heads=scalar('num_head'),kv_heads=scalar('num_kv_head'),
                            splits=scalar('max_kv_splits'),cores=scalar('device_core_count'))
             script="""import importlib.util,importlib.metadata,json,sys,torch
