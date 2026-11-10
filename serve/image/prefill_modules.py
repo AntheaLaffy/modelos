@@ -6,10 +6,19 @@ fatbin carries them for this device: nothing is recompiled or generated. A
 kernel is named by its namespace and by the identifier and template arguments
 in its mangled name; the anonymous-namespace part that differs per build is
 not part of the key. The runtime refers to a kernel by its row in KERNELS.
+
+The dense products Strata hands to cuBLAS have no kernel in the executable;
+serve/offload/prefill-gemm.cu provides them, compiled here for the same device
+as Strata's modules (an empty namespace names such an unmangled kernel).
 """
 import re
 import struct
+import subprocess
 from pathlib import Path
+
+from tools.paths import paths
+
+SOURCES = [Path(__file__).resolve().parents[1] / 'offload/prefill-gemm.cu']
 
 # (name, namespace, identifier, template arguments as mangled). The prompt
 # path's operation for each is in serve/offload/prefill.c.
@@ -34,6 +43,8 @@ KERNELS = [
     ('swiglu_pair', '6strata7prefill', 'swiglu_pair_kernel', ''),
     ('moe_combine', '6strata7prefill', 'moe_combine_kernel', ''),
     ('moe_combine_write_norm_rs', '6strata7prefill', 'moe_combine_write_norm_rs_kernel', ''),
+    ('gemm_f16', '', 'prefill_gemm_f16', ''),
+    ('gemm_bf16', '', 'prefill_gemm_bf16', ''),
     ('dequant_q4_k', '6strata7kernels', 'dequant_kernel', 'ILi12ENS1_3H16ELb0EE'),
     ('dequant_q4_k_vec', '6strata7kernels', 'dequant_kernel', 'ILi12ENS1_3H16ELb1EE'),
     ('dequant_q6_k', '6strata7kernels', 'dequant_kernel', 'ILi14ENS1_3H16ELb0EE'),
@@ -85,10 +96,18 @@ def modules(executable):
 def prepare(executable, directory):
     """Write the modules the prompt path launches; return them and C lines."""
     found = modules(executable)
+    # The device: Strata's modules carry its SM version in the ELF flags.
+    device = (struct.unpack_from('<I', found[0], 0x30)[0] >> 8) & 0xff
+    for source in SOURCES:
+        cubin = Path(directory) / (source.stem + '.cubin')
+        subprocess.run([str(paths['cuda'] / 'bin/nvcc'), '-cubin', f'-arch=sm_{device}', '-O3', '-o', str(cubin),
+                        str(source)], check=True)
+        found.append(cubin.read_bytes())
     names = [functions(m) for m in found]
     chosen, entries = [], []
     for kernel, space, ident, targs in KERNELS:
-        pattern = re.compile('^_ZN' + re.escape(space) + '.*?' + re.escape(f'{len(ident)}{ident}{targs}') + 'E')
+        pattern = re.compile(('^_ZN' + re.escape(space) + '.*?' + re.escape(f'{len(ident)}{ident}{targs}') + 'E')
+                             if space else '^' + re.escape(ident) + '$')
         hits = sorted({(m, f) for m, fs in enumerate(names) for f in fs if pattern.search(f)})
         if len(hits) != 1:
             raise ValueError(f'Prompt kernel {kernel} matches {len(hits)} functions')
