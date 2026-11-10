@@ -12,6 +12,7 @@
 #include "../core/core.h"
 #include "../core/strata-mtp.h"
 #include "../cpu-text/bridge.h"
+#define FLASH_API __attribute__((used,retain,visibility("default")))
 void get_random_bytes(void *,size_t);
 struct joint_object {struct mos_object_id id;u64 bytes,va,lease,map,physical;u32 tier;void *cpu;};
 static struct {struct joint_object local,valid,headers,samplers,zero;bool ready;} joint_device;
@@ -1138,7 +1139,6 @@ static int joint_reset_cpu(void *opaque,mos_u32 child) {
  o->instance.history[0]=o->instance.history[1]=-1;
  __atomic_thread_fence(__ATOMIC_RELEASE);return o->reset_error=rc;
 }
-#define FLASH_API __attribute__((used,retain,visibility("default")))
 FLASH_API int mos_strata_model_create(void **out) {
  if(!out||*out)return -EINVAL;
  struct joint_owner *o=NULL;int rc=joint_program_start(&o);*out=o;return rc;
