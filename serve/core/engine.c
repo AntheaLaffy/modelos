@@ -444,7 +444,7 @@ int mos_engine_instance_prefix(struct engine_instance *c,u32 op, const struct mo
 /* The native owner runs ready prompts and decode rows in one extend Step.
  * Flash keeps its own joint owner's Steps; the CPU fixture has no GPU rows. */
 int mos_engine_instance_mixed(struct engine_instance *c) {
-    return c && c->image_key!=2 && role_has_gpu;
+    (void)c;return 0; /* Off: see results for claude-b-slo-mixed-r1. */
 }
 static bool engine_mixed_batch(u32 count,const struct mos_work *w) {
     for(u32 i=0;i<count;i++)if(w[i].position>=w[i].count)return true;
