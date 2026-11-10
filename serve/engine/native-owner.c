@@ -896,7 +896,7 @@ static int source_reserve_addresses(struct source_instance *model,size_t *stagin
             struct mos_native_prepared requirements;
             rc=mos_native_requirements(role_va(model->image.physical+input->offset),input->bytes,
                 (const u8 *)input->entry,strlen(input->entry),&requirements);if(rc)return rc;
-            local_per_thread=max(local_per_thread,ALIGN(requirements.local_bytes,16));
+            local_per_thread=max_t(u32,local_per_thread,ALIGN(requirements.local_bytes,16));
         }
         rc=source_va_add(&total,bytes);if(rc)return rc;
     }
