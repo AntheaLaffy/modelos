@@ -113,10 +113,12 @@ def prepare(config, header):
                 ports = ('tokens', 'steps', 'positions', 'row', 'drafts', 'probabilities')
                 out.write('#define MOS_STRATA_DRAFT_HEAD 1U\n#define MOS_STRATA_DRAFT_ROWS %dU\n' % head['max_rows'])
                 out.write('struct strata_draft_port {mos_u64 va,bytes;};\n')
-                out.write('struct strata_draft_head_binding {struct strata_draft_port tokens,steps,positions,row,drafts,probabilities;mos_u64 context;mos_u32 heads,max_rows,max_drafts;};\n')
+                # min_p as float32 bits: probabilities are >= 0, so their bits order as the floats do.
+                out.write('struct strata_draft_head_binding {struct strata_draft_port tokens,steps,positions,row,drafts,probabilities;mos_u64 context;mos_u32 heads,max_rows,max_drafts,min_p_bits;};\n')
                 out.write('static const struct strata_draft_head_binding strata_draft_head={' +
                           ','.join('{%dULL,%dULL}' % (head[p], head['bytes'][p]) for p in ports) +
-                          ',%dULL,%dU,%dU,%dU};\n' % (head['context'], head['heads'], head['max_rows'], head['max_drafts']))
+                          ',%dULL,%dU,%dU,%dU,%dU};\n' % (head['context'], head['heads'], head['max_rows'], head['max_drafts'],
+                                                         struct.unpack('<I', struct.pack('<f', head['min_p']))[0]))
             else:
                 out.write('#define MOS_STRATA_DRAFT_HEAD 0U\n')
             if live is not None:

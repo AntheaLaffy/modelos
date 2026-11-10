@@ -94,6 +94,10 @@ def prepare(args):
     place = Placement(sibling, state)
     mappings = final_mappings(state)
     run = str(Path(args.run).resolve())
+    # The capture's --spec-min-p (Strata's Options default is 0, a full chain):
+    # a draft chain continues, and a window takes a draft, at this probability.
+    run_args = json.loads((Path(args.run) / 'config.json').read_text())['args']
+    min_p = float(run_args[run_args.index('--spec-min-p') + 1]) if '--spec-min-p' in run_args else 0.0
     producer = subprocess.check_output(['git', '-C', str(Path(__file__).resolve().parents[2]), 'rev-parse', 'HEAD'],
                                        text=True).strip()
 
@@ -179,7 +183,7 @@ def prepare(args):
             info = p['protocol']
             head = dict(max_rows=info[3], heads=info[7], tokens=info[8], steps=info[9], positions=info[10],
                         row=info[11], drafts=info[12], probabilities=info[13], window=info[15],
-                        hc=info[19], embedding=info[20], max_drafts=info[21], context=info[22])
+                        hc=info[19], embedding=info[20], max_drafts=info[21], context=info[22], min_p=min_p)
             # Each port's extent is the engine's own host allocation for it.
             head['bytes'] = {port: next(r['bytes'] for r in state['host_roles'] if r['cpu'] == head[port])
                              for port in ('tokens', 'steps', 'positions', 'row', 'drafts', 'probabilities')}

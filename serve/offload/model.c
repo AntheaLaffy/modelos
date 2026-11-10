@@ -82,7 +82,8 @@ struct joint_owner {
 #if MOS_STRATA_DRAFT_HEAD
  struct mos_data_view draft_views[6];struct mos_mtp_inputs draft_inputs;
  int draft_tokens[MOS_STRATA_DRAFT_ROWS],draft_out[MOS_STRATA_DRAFT_ROWS];
- u32 draft_phase,draft_kind,draft_rows,draft_kept,draft_position,draft_steps,draft_posts,draft_cursor;
+ /* draft_sure: the leading drafts at or above min_p, the ones a window takes. */
+ u32 draft_phase,draft_kind,draft_rows,draft_kept,draft_position,draft_steps,draft_posts,draft_cursor,draft_sure;
  int draft_error;u64 draft_ticket;
 #endif
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
@@ -821,7 +822,7 @@ static int joint_draft_start(struct joint_owner *o,u32 kind,const int *tokens,u3
  }
  o->step_template=t;
  int rc=joint_program_bind(o,t);if(rc)return rc;
- o->draft_cursor=0;o->draft_error=0;o->draft_phase=1;return 0;
+ o->draft_cursor=o->draft_sure=0;o->draft_error=0;o->draft_phase=1;return 0;
 }
 static int joint_draft_poll(struct joint_owner *o) {
  int rc;
@@ -856,6 +857,13 @@ static int joint_draft_poll(struct joint_owner *o) {
   u64 value=f->width==4?__atomic_load_n((const volatile u32 *)f->cpu,__ATOMIC_ACQUIRE):
    __atomic_load_n((const volatile u64 *)f->cpu,__ATOMIC_ACQUIRE);
   if(value!=f->value)return 0;
+  /* MtpDrafter::draft with min_p: the chain goes on while the newest draft's
+   * probability reaches min_p, and the next window takes those drafts only. */
+  if(o->draft_kind==STRATA_PROGRAM_DRAFT) {
+   u32 p=READ_ONCE(((const u32 *)o->draft_views[5].cpu)[o->draft_cursor]);
+   if(p<strata_draft_head.min_p_bits)o->draft_posts=o->draft_cursor+1;
+   else o->draft_sure=o->draft_cursor+1;
+  }
   if(++o->draft_cursor<o->draft_posts){o->draft_phase=5;return 0;}
   o->context_current=true;o->draft_phase=8;return 1;
  }
@@ -1406,10 +1414,10 @@ FLASH_API int mos_strata_model_draft_poll(void *model,const int **drafts,mos_u32
 #if MOS_STRATA_DRAFT_HEAD
  struct joint_owner *o=model;if(!o||!drafts||!count)return -EINVAL;
  int rc=joint_draft_poll(o);if(rc!=1)return rc;
- for(u32 n=0;n<o->draft_steps;n++)if((o->draft_out[n]=READ_ONCE(o->draft_inputs.drafts[n]))<0)return -EIO;
+ for(u32 n=0;n<o->draft_sure;n++)if((o->draft_out[n]=READ_ONCE(o->draft_inputs.drafts[n]))<0)return -EIO;
  rc=joint_channel_put(o);if(rc)return rc;
  o->draft_phase=0;
- *drafts=o->draft_out;*count=o->draft_steps;return 1;
+ *drafts=o->draft_out;*count=o->draft_sure;return 1;
 #else
  return -EOPNOTSUPP;
 #endif
