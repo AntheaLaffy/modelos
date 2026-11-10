@@ -40,9 +40,9 @@ int mos_strata_model_poll(void *model,const int **output,mos_u32 *rows);
  * [position, position+rows) with tokens[t] the token at position+t+1; kind 1
  * runs one round after a window at position, with tokens that window's
  * committed outputs and rows their count. Poll returns a model-owned view of
- * the drafts (kind 1), valid until the next draft post/reset/retirement: the
- * leading drafts whose probability reaches the Image's min_p, as in
- * MtpDrafter::draft, so the next window holds only those. */
+ * the drafts (kind 1), valid until the next draft post/reset/retirement. The
+ * leading drafts whose probability reaches the Image's min_p (MtpDrafter::draft)
+ * pick the window Program; the drafts returned fill all of its rows. */
 mos_u32 mos_strata_model_drafts(void *model);
 /* Since bind: routed row-Experts, those served from CPU memory, and distinct
  * CPU Experts per layer, summed over windows. */

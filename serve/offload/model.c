@@ -76,7 +76,7 @@ struct joint_owner {
  struct mos_data_view draft_views[6];struct mos_mtp_inputs draft_inputs;
  int draft_tokens[MOS_STRATA_DRAFT_ROWS],draft_out[MOS_STRATA_DRAFT_ROWS];
  u32 draft_phase,draft_kind,draft_rows,draft_kept,draft_position,draft_steps,draft_posts,draft_cursor,draft_count;
- int draft_error;u64 draft_ticket;
+ int draft_error;u64 draft_ticket;bool draft_confident;
 #endif
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
  struct joint_object text_meta,text_linear,text_table;
@@ -671,7 +671,7 @@ static int joint_draft_start(struct joint_owner *o,u32 kind,const int *tokens,u3
  }
  o->step_template=t;
  int rc=joint_program_bind(o,t);if(rc)return rc;
- o->draft_cursor=o->draft_count=0;o->draft_error=0;o->draft_phase=1;return 0;
+ o->draft_cursor=o->draft_count=0;o->draft_confident=true;o->draft_error=0;o->draft_phase=1;return 0;
 }
 static int joint_draft_poll(struct joint_owner *o) {
  int rc;
@@ -707,11 +707,17 @@ static int joint_draft_poll(struct joint_owner *o) {
    __atomic_load_n((const volatile u64 *)f->cpu,__ATOMIC_ACQUIRE);
   if(value!=f->value)return 0;
   if(o->draft_kind==STRATA_PROGRAM_DRAFT) {
-   /* MtpDrafter::draft with min_p: a draft below it ends the chain, and the
-    * next window holds only the drafts before it. */
+   /* MtpDrafter::draft with min_p picks the window: the leading drafts at or
+    * above it. The window Program holding them computes all of its rows, so
+    * its spare rows take the following drafts instead of repeated tokens. */
    u32 bits=READ_ONCE(((const volatile u32 *)o->draft_views[5].cpu)[o->draft_cursor]);
-   if(bits<strata_draft_head.min_probability_bits)o->draft_posts=o->draft_cursor+1;
-   else o->draft_count=o->draft_cursor+1;
+   if(o->draft_confident&&bits>=strata_draft_head.min_probability_bits)o->draft_count=o->draft_cursor+1;
+   else o->draft_confident=false;
+   if(!o->draft_confident) {
+    const struct strata_graph_template *w=joint_template(STRATA_PROGRAM_WINDOW,o->draft_count+1);
+    u32 fill=w?min_t(u32,w->rows-1,o->draft_posts):o->draft_count;
+    if(o->draft_cursor+1>=fill){o->draft_posts=o->draft_cursor+1;o->draft_count=fill;}
+   }
   }
   if(++o->draft_cursor<o->draft_posts){o->draft_phase=5;return 0;}
   o->context_current=true;o->draft_phase=8;return 1;
