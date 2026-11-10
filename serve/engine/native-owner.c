@@ -400,6 +400,18 @@ static int source_hold_object(struct source_object *o) {
     if(o->allocated) {int rc=mos_role_object_free(o->id);if(rc)return rc;o->allocated=false;}
     return 0;
 }
+/* A model that activates may take back what an unloaded model holds: the
+ * hold keeps a resident model's growth out, not another model's admission. */
+__attribute__((used,retain,visibility("default")))
+int mos_native_release_held(void) {
+    for(unsigned i=0;i<ARRAY_SIZE(source_held);i++)if(source_held[i].held) {
+        int rc=mos_role_object_free(source_held[i].id);if(rc)return rc;source_held[i].held=false;
+    }
+    if(source_held_va.ticket) {
+        int rc=mos_role_gpu_va_release(source_held_va.ticket);if(rc)return rc;source_held_va.ticket=0;
+    }
+    return 0;
+}
 static bool source_take_held(struct mos_object_id *id,u64 bytes) {
     for(unsigned i=0;i<ARRAY_SIZE(source_held);i++)
         if(source_held[i].held && source_held[i].bytes==bytes){*id=source_held[i].id;source_held[i].held=false;return true;}

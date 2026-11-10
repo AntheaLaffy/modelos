@@ -145,6 +145,10 @@ static int expert_pool_start(struct joint_owner *o) {
   * regions as it needs: another model's held Objects (per-model budget,
   * quote 186) split VRAM, and one region would shrink the pool to the
   * largest of them. Each piece leaves a granule for its page tables. */
+ /* This activation is an admission: VRAM an unloaded model holds comes back
+  * to the pool first (a resident model's growth never takes it). */
+ extern int mos_native_release_held(void) __attribute__((weak));
+ if(mos_native_release_held){int held=mos_native_release_held();if(held)return held;}
  u64 headroom[2];int rc=mos_request_memory_headroom(headroom);if(rc)return rc;
  const u64 granule=2ULL<<20,pieces=ARRAY_SIZE(o->pool_pieces)+1;
  u64 free=mos_role_memory_free_vram_bytes()&~(granule-1),reserve=headroom[1]+pieces*granule;
