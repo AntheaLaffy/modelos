@@ -18696,6 +18696,318 @@
       "storage_source": "/workspaces/modelos/jobs/uefi-cold-criu-memfd-prealloc-gpu-r1/cold-0/local-read-inputs.json",
       "memory_backend": "shared-memfd-preallocated-host-workers",
       "boundary": "Five fresh stock guests;128/1 full HTTP/SSE, local NVMe roots/model/checkpoint/auxiliary files. Same common preallocated memfd backend and four HOST_CPUS as ModelOS r10, same upstream server/9p flags. All file-page observations retained per sample; original-worker reference follows timing."
+    },
+    {
+      "id": "core-wake-pte-batches-r1",
+      "system": "ModelOS",
+      "model": "Qwen3-0.6B",
+      "metric": "park_wake",
+      "mode": "persistent-weights-batched-pd0",
+      "status": "diagnostic",
+      "producer_commit": "44ed654a2b2cc41a3acd35c4edfaf1348c540331",
+      "samples": 5,
+      "measurements": [
+        {
+          "sample": 0,
+          "park_to_retained_ns": 103162913,
+          "wake_to_ready_ns": 54772745,
+          "park_profile": {
+            "parks": 1,
+            "park_ns": 60361323,
+            "park_bytes": 1214251008,
+            "park_submit_ns": 1061566,
+            "park_copy_ns": 52414564,
+            "park_map_ns": 6124701,
+            "park_fence_ns": 760086,
+            "park_ready_ns": 406
+          },
+          "wake_profile": {
+            "wakes": 1,
+            "wake_ns": 35814351,
+            "wake_bytes": 1214251008,
+            "wake_submit_ns": 1063671,
+            "wake_copy_ns": 23964229,
+            "wake_map_ns": 10045789,
+            "wake_fence_ns": 738252,
+            "wake_ready_ns": 2410
+          },
+          "parked_delta_bytes": {
+            "ram": [
+              1224736768,
+              0,
+              0,
+              0,
+              2881721352
+            ],
+            "vram": [
+              0,
+              0,
+              0,
+              0,
+              120545280
+            ],
+            "disk": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "traffic": {
+            "requests": 1,
+            "complete": 1,
+            "complete_output_tokens": 1,
+            "mismatch_rate_complete": 0.0
+          }
+        },
+        {
+          "sample": 1,
+          "park_to_retained_ns": 102771356,
+          "wake_to_ready_ns": 55029217,
+          "park_profile": {
+            "parks": 1,
+            "park_ns": 60688654,
+            "park_bytes": 1214251008,
+            "park_submit_ns": 1069576,
+            "park_copy_ns": 51763887,
+            "park_map_ns": 7090855,
+            "park_fence_ns": 764007,
+            "park_ready_ns": 329
+          },
+          "wake_profile": {
+            "wakes": 1,
+            "wake_ns": 36212329,
+            "wake_bytes": 1214251008,
+            "wake_submit_ns": 1095197,
+            "wake_copy_ns": 24286204,
+            "wake_map_ns": 10091045,
+            "wake_fence_ns": 739574,
+            "wake_ready_ns": 309
+          },
+          "parked_delta_bytes": {
+            "ram": [
+              1224736768,
+              0,
+              0,
+              0,
+              2881721352
+            ],
+            "vram": [
+              0,
+              0,
+              0,
+              0,
+              120545280
+            ],
+            "disk": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "traffic": {
+            "requests": 1,
+            "complete": 1,
+            "complete_output_tokens": 1,
+            "mismatch_rate_complete": 0.0
+          }
+        },
+        {
+          "sample": 2,
+          "park_to_retained_ns": 102842326,
+          "wake_to_ready_ns": 54788916,
+          "park_profile": {
+            "parks": 1,
+            "park_ns": 62133939,
+            "park_bytes": 1214251008,
+            "park_submit_ns": 1081385,
+            "park_copy_ns": 53173772,
+            "park_map_ns": 7093773,
+            "park_fence_ns": 781843,
+            "park_ready_ns": 3166
+          },
+          "wake_profile": {
+            "wakes": 1,
+            "wake_ns": 36606426,
+            "wake_bytes": 1214251008,
+            "wake_submit_ns": 1250533,
+            "wake_copy_ns": 24538148,
+            "wake_map_ns": 10065958,
+            "wake_fence_ns": 749256,
+            "wake_ready_ns": 2531
+          },
+          "parked_delta_bytes": {
+            "ram": [
+              1224736768,
+              0,
+              0,
+              0,
+              2881721352
+            ],
+            "vram": [
+              0,
+              0,
+              0,
+              0,
+              120545280
+            ],
+            "disk": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "traffic": {
+            "requests": 1,
+            "complete": 1,
+            "complete_output_tokens": 1,
+            "mismatch_rate_complete": 0.0
+          }
+        },
+        {
+          "sample": 3,
+          "park_to_retained_ns": 103213803,
+          "wake_to_ready_ns": 57227551,
+          "park_profile": {
+            "parks": 1,
+            "park_ns": 62587556,
+            "park_bytes": 1214251008,
+            "park_submit_ns": 1088631,
+            "park_copy_ns": 53645440,
+            "park_map_ns": 7090285,
+            "park_fence_ns": 760655,
+            "park_ready_ns": 2545
+          },
+          "wake_profile": {
+            "wakes": 1,
+            "wake_ns": 35876117,
+            "wake_bytes": 1214251008,
+            "wake_submit_ns": 1099679,
+            "wake_copy_ns": 23971020,
+            "wake_map_ns": 10059689,
+            "wake_fence_ns": 745436,
+            "wake_ready_ns": 293
+          },
+          "parked_delta_bytes": {
+            "ram": [
+              1224736768,
+              0,
+              0,
+              0,
+              2881721352
+            ],
+            "vram": [
+              0,
+              0,
+              0,
+              0,
+              120545280
+            ],
+            "disk": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "traffic": {
+            "requests": 1,
+            "complete": 1,
+            "complete_output_tokens": 1,
+            "mismatch_rate_complete": 0.0
+          }
+        },
+        {
+          "sample": 4,
+          "park_to_retained_ns": 103151440,
+          "wake_to_ready_ns": 54815902,
+          "park_profile": {
+            "parks": 1,
+            "park_ns": 62188938,
+            "park_bytes": 1214251008,
+            "park_submit_ns": 1086005,
+            "park_copy_ns": 53260773,
+            "park_map_ns": 7083791,
+            "park_fence_ns": 757787,
+            "park_ready_ns": 582
+          },
+          "wake_profile": {
+            "wakes": 1,
+            "wake_ns": 36144962,
+            "wake_bytes": 1214251008,
+            "wake_submit_ns": 1094969,
+            "wake_copy_ns": 24211174,
+            "wake_map_ns": 10087369,
+            "wake_fence_ns": 751180,
+            "wake_ready_ns": 270
+          },
+          "parked_delta_bytes": {
+            "ram": [
+              1224736768,
+              0,
+              0,
+              0,
+              2881721352
+            ],
+            "vram": [
+              0,
+              0,
+              0,
+              0,
+              120545280
+            ],
+            "disk": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "traffic": {
+            "requests": 1,
+            "complete": 1,
+            "complete_output_tokens": 1,
+            "mismatch_rate_complete": 0.0
+          }
+        }
+      ],
+      "guest_medians_ns": {
+        "park_profile": {
+          "parks": 1,
+          "park_ns": 62133939,
+          "park_bytes": 1214251008,
+          "park_submit_ns": 1081385,
+          "park_copy_ns": 53173772,
+          "park_map_ns": 7090285,
+          "park_fence_ns": 760655,
+          "park_ready_ns": 582
+        },
+        "wake_profile": {
+          "wakes": 1,
+          "wake_ns": 36144962,
+          "wake_bytes": 1214251008,
+          "wake_submit_ns": 1095197,
+          "wake_copy_ns": 24211174,
+          "wake_map_ns": 10065958,
+          "wake_fence_ns": 745436,
+          "wake_ready_ns": 309
+        }
+      },
+      "host_park_median_ns": 103151440,
+      "host_wake_median_ns": 54815902,
+      "boundary": "Same Qwen3-0.6B local NVMe five-sample configuration; guest lifecycle wall intervals versus host control POST-to-observed-ready. Host still polls every50ms, so guest36ms wake cannot be treated as matched host/vLLM44.5ms. Actual copies/MMU fences retained, only1,214,251,008B persistent weights move; working state recreated and Programs retained. All five post-wake128/1 requests complete, mismatch rate0. Not activation beside another serving model or capacity maximum.",
+      "raw_data": [
+        "/workspaces/modelos/jobs/core-wake-pte-batches-r1/parking.json",
+        "/workspaces/modelos/jobs/core-wake-pte-batches-r1/done.json",
+        "/workspaces/modelos/jobs/core-wake-pte-batches-r1/guest/eval-boot.log"
+      ]
     }
   ],
   "plan_complete": false,

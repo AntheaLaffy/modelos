@@ -106,17 +106,28 @@ def parked_cost(control, requests, target, samples, job, timeout):
     def difference(before,after,prefix):
         return {key:after[key]-before[key] if after[key] is not None and before[key] is not None else None
                 for key in after if key.startswith(prefix)}
-    result=dict(diagnostic=True,samples=[],
+    poll_seconds=.001
+    observation={}
+    result=dict(diagnostic=True,samples=[],control_poll_interval_ns=int(poll_seconds*1e9),
         boundary='One target Instance across park/wake cycles. Object-tier deltas use the final unloaded state; global shared reservations are retained. This does not establish a many-instance capacity maximum.')
     def wait(state):
         deadline=time.monotonic()+timeout
+        previous_incomplete=None
         while True:
+            query_begin=time.monotonic_ns()
             stats=control('GET','/modelos/control/stats')
             row=next(row for row in stats['models'] if row['id']==target)
-            if row['state']==state:return stats
+            if row['state']==state:
+                seen=time.monotonic_ns()
+                observation.clear()
+                observation.update(last_incomplete_query_start_ns=previous_incomplete,
+                    complete_response_ns=seen,
+                    interval_ns=seen-previous_incomplete if previous_incomplete is not None else None)
+                return stats
             if row['state']=='failed' or time.monotonic()>=deadline:
                 raise RuntimeError('Model transition did not complete: '+target+' '+row['state'])
-            time.sleep(.05)
+            previous_incomplete=query_begin
+            time.sleep(poll_seconds)
     try:
         for index in range(samples):
             active=wait('ready');model=next(row for row in active['models'] if row['id']==target)
@@ -126,13 +137,15 @@ def parked_cost(control, requests, target, samples, job, timeout):
             parked=wait('retained')
             row=dict(sample=index,active=active,parked=parked,
                 park_to_retained_ns=time.monotonic_ns()-begin,
+                park_completion_observation=dict(observation),
                 observed_parked_instances=sum(model['state']=='retained' for model in parked['models']))
             parked_profile=counters();row['park_profile']=difference(initial_profile,parked_profile,'park')
             result['samples'].append(row);save(job/'parking.json',result)
             begin=time.monotonic_ns();control('POST','/modelos/control/load'+suffix)
             row['restored']=wait('ready');row['wake_to_ready_ns']=time.monotonic_ns()-begin
+            row['wake_completion_observation']=dict(observation)
             row['wake_profile']=difference(parked_profile,counters(),'wake')
-            row['phase_boundary']='Guest-clock lifecycle Op wall intervals; submit includes CPU work, map includes MMU fence waits, copy ends at observed data semaphore, fence waits for completion of the final mapping, ready is bookkeeping. Host timing retains the original 50ms polling bound.'
+            row['phase_boundary']='Guest-clock lifecycle Op wall intervals; submit includes CPU work, map includes MMU fence waits, copy ends at observed data semaphore, fence waits for completion of the final mapping, ready is bookkeeping. Host timing includes control HTTP and1ms poll sleeps; completion_observation.interval_ns bounds the final incomplete-query to ready-response interval, including HTTP/scheduling.'
             row['traffic']=requests('parking-'+str(index)+'-wake')
             save(job/'parking.json',result)
         control('POST','/modelos/control/unload'+suffix)
