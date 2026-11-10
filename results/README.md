@@ -2363,3 +2363,6 @@ all raw measurements, including earlier failed attempts.
 - 2026-11-10 TCP actual adapter full-capacity test exit0:128owned connections, extraSYN waits, active payload continues, freed slot admits retransmission; `/workspaces/perfaudit/tcp-capacity-host-r1-end.json`; no GPU throughput claim.
 
 - 2026-11-10 native192 SYNafter-r1:build0/TCPtest0/GPU1,0measuredRequests; preHTTP nativeGPUbootstrap case1 timeout-110,vendor10de; not a throughput/connection regression datapoint; raw `/workspaces/modelos/jobs/perfaudit-native192-syn-backpressure-20261110-r1`.
+
+- 2026-11-10 native192 SYNafter-r2:GPU1,0measuredRequests,sameoldImage stage2bootstrap-110,vendor10de; not a connection/throughput datapoint; raw `/workspaces/modelos/jobs/perfaudit-native192-syn-backpressure-20261110-r2`.
+- 2026-11-10 placement policy adapter:ASAN/UBSAN compile0/run0,canonical kernel123 build0; GPU policy comparison notyetmeasured; `/workspaces/perfaudit/policy-adapter-ready-r1-end.json`.

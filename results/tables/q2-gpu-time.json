@@ -31251,6 +31251,39 @@
         "/workspaces/modelos/jobs/perfaudit-native192-syn-backpressure-20261110-r1",
         "/workspaces/perfaudit/native192-syn-backpressure-r1-end.json"
       ]
+    },
+    {
+      "id": "perfaudit-20261110-native192-syn-r2-bootstrap-failure",
+      "diagnostic": true,
+      "status": "failed-before-http-and-measurement",
+      "producer_commit": "05483bc8111713f5509f7c03a48da4a4a753941a",
+      "actual_measured_requests": 0,
+      "build_exit_code": 0,
+      "focused_tcp_exit_code": 0,
+      "gpu_exit_code": 1,
+      "stage": "same old Image native bootstrap case1 timeout-110, beforeSERVE_READY",
+      "vendor_after": "0x10de",
+      "boundary": "Second zero-traffic bootstrap failure, not a serving performance result. Recent core-wake-fine-observation-r1 passed the same native stage2 fixture and real serving on vendor10de, so device-wide failure is not established. Next uses newly built current Image, not another retry of old kernel.",
+      "raw_data": [
+        "/workspaces/modelos/jobs/perfaudit-native192-syn-backpressure-20261110-r2",
+        "/workspaces/perfaudit/native192-syn-backpressure-r2-end.json"
+      ],
+      "policy_adapter_validation": {
+        "host": {
+          "compile_exit_code": 0,
+          "run_exit_code": 0,
+          "boundary": "Actual generic placement/select/Move/frequency/LRU/static hooks, ASAN/UBSAN; no GPU hit-rate comparison yet"
+        },
+        "build": {
+          "focused_policy_exit_code": 0,
+          "build_exit_code": 0,
+          "case": "placement policy adapter exported through one C Rust HTTP Image",
+          "native_retry_marker": "/workspaces/perfaudit/native192-syn-backpressure-r2-end.json",
+          "gpu_policy_jobs_started": 0,
+          "boundary": "host policy and canonical build only; inspect native retry outcome before further guests"
+        }
+      },
+      "policy_gpu_comparison": "not yet run"
     }
   ],
   "notes": [
