@@ -284,6 +284,7 @@ static u64 initialize_test_instance(struct source_instance *model,u64 base) {
 /* Exercise two independent caller-owned states through the production native
  * methods. One device lease is shared; no GPU arithmetic is supplied here. */
 static unsigned captured_kv_reads;
+int m3_gpu_clock_samples(u32 out[12]) {return -ENODEV;}
 int m3_gpu_image_domain(struct m3_image_domain *domain) {return -ENODEV;}
 int m3_gpu_translate(u64 root,u32 tier,u64 va,u64 *physical,u32 *target_tier) {return -ENODEV;}
 int mos_gpu_kv(u32 layer,u64 *k,u64 *v) {
@@ -338,7 +339,7 @@ static void instance_kv_bindings(void) {
     struct source_instance *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b));assert(a && b);
     struct source_image input=source_default_image;input.captured_kv=false;
     assert(source_bind_image(a,&input)==0 && source_bind_image(b,&input)==0);
-    u64 bytes=(u64)28*2*SOURCE_KV_SLOTS*2048;
+    u64 bytes=(u64)28*2*SOURCE_KV_REGION; /* each KV half starts on a chunk boundary */
     a->kv=(struct source_object){.allocated=true,.mapped=true,.va=0x6900000000,.bytes=bytes};
     b->kv=(struct source_object){.allocated=true,.mapped=true,.va=a->kv.va+(2ULL<<30),.bytes=bytes};
     struct source_object *banks[]={&a->kv,&b->kv};
