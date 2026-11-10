@@ -612,6 +612,22 @@ static int parse_header(unsigned index) {
     c->phase = c->body_have == c->length ? PARSE : BODY;
     return 1;
 }
+static int reject_admission(struct owner_connection *c) {
+    for (unsigned j = 0; j < c->count; j++) {
+        mos_owner_text_drop_for(c->text,c->ids[j]);
+    }
+    static const char body[] = "{\"error\":\"batch exceeds model admission capacity\"}";
+    c->tx_have =
+        scnprintf(c->tx, sizeof(c->tx),
+                  "HTTP/1.1 413 Content Too Large\r\nContent-Type: application/json\r\n"
+                  "Content-Length: %zu\r\nConnection: close\r\n\r\n%s",
+                  sizeof(body) - 1, body);
+    c->tx_sent = 0;
+    c->phase = RESPONSE;
+    c->tx_final = c->read_eof = true;
+    c->count = c->pipeline_have = 0;
+    return 1;
+}
 static int finish_body(unsigned index, int bytes) {
     struct owner_connection *c = &clients[index];
     if (bytes < 16)
@@ -620,6 +636,8 @@ static int finish_body(unsigned index, int bytes) {
     if (wire[0] != 0x31534f4d || wire[1] != 9 || wire[2] != (unsigned)bytes - 16 ||
         !wire[3] || wire[3] > OWNER_BATCH)
         return -EINVAL;
+    if (wire[3] > mos_admission_capacity_for(c->instance))
+        return -EMSGSIZE;
     size_t available=c->text?mos_text_model_http_available(c->text):mos_text_http_available();
     if (available < wire[3])
         return -EAGAIN;
@@ -675,6 +693,7 @@ static void poll_text(void) {
         }
         int status=finish_body(index,c->wire_bytes);
         if(status==-EAGAIN)continue;
+        if(status==-EMSGSIZE){reject_admission(c);continue;}
         if (status) {
             pr_err("MODEL_REQUEST_ERROR stage=text instance=%llu status=%d\n",c->instance,status);
             /* The encoder/adoption Op is fenced and no engine reservation
@@ -702,27 +721,9 @@ static int parse_body(unsigned index) {
     c->phase = TOKENIZE;
     return 0;
 }
-static int reject_admission(struct owner_connection *c) {
-    for (unsigned j = 0; j < c->count; j++) {
-        mos_owner_text_drop_for(c->text,c->ids[j]);
-    }
-    static const char body[] = "{\"error\":\"batch exceeds model admission capacity\"}";
-    c->tx_have =
-        scnprintf(c->tx, sizeof(c->tx),
-                  "HTTP/1.1 413 Content Too Large\r\nContent-Type: application/json\r\n"
-                  "Content-Length: %zu\r\nConnection: close\r\n\r\n%s",
-                  sizeof(body) - 1, body);
-    c->tx_sent = 0;
-    c->phase = RESPONSE;
-    c->tx_final = c->read_eof = true;
-    c->count = c->pipeline_have = 0;
-    return 1;
-}
 static int admit(unsigned index) {
     struct owner_connection *c = &clients[index];
     if ((c->instance==mos_instance_default()&&drain_requested)||(c->instance==flash_instance&&(flash_unload||flash_park_requested||flash_placing))) {refuse(index);return 1;}
-    if (c->count > mos_admission_capacity_for(c->instance))
-        return reject_admission(c);
     unsigned free_count=0;
     for (unsigned i=0;i<OWNER_REQUESTS && free_count<c->count;i++)
         if (!requests[i].active) c->slots[free_count++]=i+1;
