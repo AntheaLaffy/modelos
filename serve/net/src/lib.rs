@@ -460,14 +460,17 @@ unsafe fn release(index: u32, abort: bool) -> i32 {
     0
 }
 /// Only the HTTP owner knows which connection is between Requests. Yield
-/// one empty, fully acknowledged keep-alive whenever no empty slot remains
-/// beside the listener's, so a passive open finds a listener at once and the
-/// next one finds storage to rearm into, instead of waiting for SYN retries.
+/// one empty, fully acknowledged keep-alive while fewer empty slots remain
+/// beside the listener's than passive opens the owner accepts in one pass
+/// (4; at most 1/32 of storage, at least 1), so a burst of SYNs finds a
+/// listener and storage to rearm into at once instead of waiting for SYN
+/// retransmissions.
 #[no_mangle]
 pub unsafe extern "C" fn mos_net_reclaim_idle(index: u32) -> i32 {
     if !*addr_of!(READY) {return -19;}
     let s = stack();
-    if s.empty != 0 || s.handles.iter().enumerate().any(|(i,h)| {
+    let spare = (s.handles.len() / 32).clamp(1, 4);
+    if s.empty >= spare || s.handles.iter().enumerate().any(|(i,h)| {
         s.phase[i] == 2 && h.is_some_and(|h| s.sockets.get::<tcp::Socket>(h).state() == tcp::State::Closed)
     }) {return 0;}
     let Some(socket) = owned(index) else {return INVALID;};
