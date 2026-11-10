@@ -20,7 +20,11 @@ struct mos_strata_disk {
  bool open,nvme;
  u32 read_limit,active,peak;
 };
-static struct mos_strata_disk role_disk;
+/* The virtio timing device and the NVMe boot adapter are separate devices
+ * with separate state: a resident model can keep one open while another
+ * model's Image reads the other. */
+static struct mos_strata_disk role_vda,role_boot;
+static bool role_disk_open(const struct mos_strata_disk *d){return (d==&role_vda||d==&role_boot)&&d->open;}
 static u8 role_disk_ring[36864] __attribute__((aligned(4096)));
 static struct {u32 type,priority;u64 sector;} role_disk_request[ROLE_VQ_MAX/3] __attribute__((aligned(16)));
 static volatile u8 role_disk_status[ROLE_VQ_MAX/3];
@@ -48,10 +52,11 @@ static int blk_reset(struct mos_strata_disk *disk)
 }
 static int blk_open_boot(struct mos_strata_disk **result)
 {
- memset(&role_disk,0,sizeof(role_disk));
- int rc=role_nvme_open(&role_disk);
- if(rc){if(role_nvme_reset())role_halt();memset(&role_disk,0,sizeof(role_disk));return rc;}
- *result=&role_disk;return 0;
+ if(role_boot.open)return -16;
+ memset(&role_boot,0,sizeof(role_boot));
+ int rc=role_nvme_open(&role_boot);
+ if(rc){if(role_nvme_reset())role_halt();memset(&role_boot,0,sizeof(role_boot));return rc;}
+ *result=&role_boot;return 0;
 }
 int mos_strata_disk_open(const char *name,struct mos_strata_disk **result)
 {
@@ -59,10 +64,10 @@ int mos_strata_disk_open(const char *name,struct mos_strata_disk **result)
  if(!name||!result)return -22;
  bool boot=!strcmp(name,"boot");
  if(!boot&&strncmp(name,"vda",4))return -22;
- if(role_disk.open)return -16;
  /* A separate boot-device adapter never substitutes for the timing device.
-  * Both use this same serialized port, after the preceding read fences. */
+  * Each device opens once; the two can be open together. */
  if(boot)return blk_open_boot(result);
+ if(role_vda.open)return -16;
  for(bdf=0;bdf<65536;bdf++){
   if(blk_pci_read(bdf,0)==0x10011af4){
    bar=blk_pci_read(bdf,16);
@@ -71,7 +76,7 @@ int mos_strata_disk_open(const char *name,struct mos_strata_disk **result)
   }
  }
  if(!bar)return blk_open_boot(result);
- struct mos_strata_disk *d=&role_disk;memset(d,0,sizeof(*d));d->io=bar&~3U;
+ struct mos_strata_disk *d=&role_vda;memset(d,0,sizeof(*d));d->io=bar&~3U;
  if(blk_reset(d))return -5;
  role_out(d->io+18,1);role_out(d->io+18,3);
  /* No indirect descriptors, event-index suppression, MSI-X or IRQs. */
@@ -100,18 +105,18 @@ int mos_strata_disk_open(const char *name,struct mos_strata_disk **result)
 }
 u64 mos_strata_disk_bytes(struct mos_strata_disk *d)
 {
- return d==&role_disk&&d->open&&d->capacity<=~0UL/512?d->capacity*512:0;
+ return role_disk_open(d)&&d->capacity<=~0UL/512?d->capacity*512:0;
 }
 u32 mos_strata_disk_read_limit(struct mos_strata_disk *d)
 {
- return d==&role_disk&&d->open?d->read_limit:0;
+ return role_disk_open(d)?d->read_limit:0;
 }
 /* The transport owns its alignment geometry. NVMe's per-request bounce
  * accepts byte ranges up to MDTS; virtio shares its negotiated descriptors
  * and its private byte-read staging capacity. */
 u32 mos_strata_object_read_limit(struct mos_strata_disk *d,u64 source,u64 destination,u32 bytes)
 {
- if(d!=&role_disk||!d->open)return 0;
+ if(!role_disk_open(d))return 0;
  if(d->nvme||!((source|destination|bytes)&511))return d->read_limit;
  u32 capacity=d->read_limit;
  if(capacity>ROLE_OBJECT_STAGING)capacity=ROLE_OBJECT_STAGING;
@@ -122,7 +127,7 @@ u32 mos_strata_object_read_limit(struct mos_strata_disk *d,u64 source,u64 destin
  * independent model-object cookies, including out-of-order completions. */
 int mos_strata_disk_post(struct mos_strata_disk *d,u64 cookie,u64 sector,void *destination,size_t bytes)
 {
- if(d!=&role_disk||!d->open||!cookie||!bytes||bytes>d->read_limit||(bytes&511)||!destination||
+ if(!role_disk_open(d)||!cookie||!bytes||bytes>d->read_limit||(bytes&511)||!destination||
     (role_pa(destination)&511)||sector>d->capacity||(bytes>>9)>d->capacity-sector)return -22;
  if(d->nvme)return role_nvme_post(cookie,sector*512,destination,bytes);
  int slot=role_block_find(role_reads,d->size/3);if(slot<0)return slot;
@@ -142,7 +147,7 @@ int mos_strata_disk_post(struct mos_strata_disk *d,u64 cookie,u64 sector,void *d
 }
 int mos_strata_disk_poll(struct mos_strata_disk *d,struct mos_strata_disk_completion *out)
 {
- if(d!=&role_disk||!d->open||!out)return -22;
+ if(!role_disk_open(d)||!out)return -22;
  if(d->nvme)return role_nvme_poll(d,out);
  if(!d->active)return 0;
  volatile u16 *used=(void *)(((u64)(role_disk_ring+d->size*16+6+2*d->size)+4095)&~4095UL);
@@ -166,7 +171,7 @@ int mos_strata_disk_poll(struct mos_strata_disk *d,struct mos_strata_disk_comple
  * sector padding is ever written outside the admitted Object range. */
 int mos_strata_object_read_post(struct mos_strata_disk *d,u64 cookie,u64 source,u64 destination,u32 bytes)
 {
- if(d!=&role_disk||!d->open)return -22;
+ if(!role_disk_open(d))return -22;
  if(!cookie||!bytes||d->capacity>~0UL/512||!role_ram_contains(destination,bytes)||source>d->capacity*512||
     bytes>d->capacity*512-source)return -22;
  if(d->nvme)return role_nvme_post(cookie,source,role_va(destination),bytes);
@@ -186,7 +191,7 @@ int mos_strata_object_read_poll(struct mos_strata_disk *d,struct mos_strata_disk
 }
 int mos_strata_disk_read(struct mos_strata_disk *d,u64 sector,void *destination,size_t bytes)
 {
- if(d!=&role_disk||!d->open||!bytes||(bytes&511)||!destination||
+ if(!role_disk_open(d)||!bytes||(bytes&511)||!destination||
     sector>d->capacity||(bytes>>9)>d->capacity-sector)return -22;
  size_t done=0;
  while(done<bytes){
@@ -208,14 +213,14 @@ int mos_strata_disk_read(struct mos_strata_disk *d,u64 sector,void *destination,
 }
 void mos_strata_disk_close(struct mos_strata_disk *d)
 {
- if(d==&role_disk&&d->open&&blk_reset(d)){
+ if(role_disk_open(d)&&blk_reset(d)){
   role_puts("STRATA_BLOCK close reset unacknowledged; retaining DMA ownership\n");role_halt();
  }
 }
 
 void mos_strata_disk_stats(struct mos_strata_disk *d,struct mos_strata_io_stats *s)
 {
- memset(s,0,sizeof(*s));if(d!=&role_disk)return;s->read_bytes=d->read_bytes;s->read_requests=d->read_requests;s->inflight=d->nvme?nvme.active:d->active;s->peak_inflight=d->nvme?nvme.peak:d->peak;
+ memset(s,0,sizeof(*s));if(d!=&role_vda&&d!=&role_boot)return;s->read_bytes=d->read_bytes;s->read_requests=d->read_requests;s->inflight=d->nvme?nvme.active:d->active;s->peak_inflight=d->nvme?nvme.peak:d->peak;
 }
 
 #else
