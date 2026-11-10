@@ -192,6 +192,12 @@ int mos_native_qmd_reuse(const uint32_t *prototype,uint64_t bank0,uint32_t relea
     memcpy(q,prototype,96*4);q[17]=release;reused_qmd++;return 0;
 }
 int mos_native_qmd_with_local(const struct mos_native_launch *l,const struct mos_native_local *m,uint32_t *q,uint8_t *b,size_t n){return mos_native_qmd(l,q,b,n);}
+int mos_native_requirements(const u8 *data,size_t bytes,const u8 *name,size_t names,struct mos_native_prepared *out) {
+    memset(out,0,sizeof(*out));out->local_bytes=32;return 0;
+}
+int mos_native_local_requirements(u32 per_thread,u32 slots,u64 *bytes) {
+    *bytes=(((u64)per_thread*32+511)&~511ULL)*64*2*slots;return 0;
+}
 int mos_native_local_pushbuffer(const struct mos_native_local *l,uint32_t *p){if(!compute_mock)return -EINVAL;memset(p,0,7*4);return 0;}
 int mos_native_pushbuffer_with_windows(uint64_t a,const struct mos_native_windows *w,uint32_t *p){if(!compute_mock)return -EINVAL;memset(p,0,14*4);return 0;}
 int mos_native_chain_qmd(uint32_t *q,uint64_t next,uint32_t *child,uint32_t system){assert(compute_mock && q[9]&1 && !(q[10]&(1U<<16)));q[9]&=~1U;q[10]|=(7U<<16)|(1U<<20);q[12]=next>>8;child[14]&=~((1U<<28)|(1U<<29));if(!system)child[19]|=2U<<16;chained++;return 0;}

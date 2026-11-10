@@ -1259,3 +1259,16 @@ pub unsafe extern "C" fn mos_native_training_gate_up_gradient(
     }));
     if rejected != 0 {rejected} else {rc}
 }
+
+/// Compiler local-memory requirements for a complete owned channel arena.
+/// # Safety
+/// out points to one writable u64, disjoint from all active device inputs.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_local_requirements(per_thread:u32,tpc_slots:u32,out:*mut u64)->i32 {
+    status((|| {
+        if out.is_null(){return Err(Error::Invalid);}
+        let (_,bytes)=launch::LocalStorage::requirements(per_thread,tpc_slots)?;
+        unsafe {ptr::write(out,bytes)};
+        Ok(())
+    })())
+}

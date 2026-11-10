@@ -311,6 +311,15 @@ pub struct LocalStorage {
     pub tpc_slots: u32,
 }
 impl LocalStorage {
+    pub fn requirements(bytes_per_thread:u32,tpc_slots:u32)->Result<(u32,u64)> {
+        if bytes_per_thread==0 || bytes_per_thread>0xffff0 || bytes_per_thread&15!=0 || tpc_slots!=512 {
+            return Err(Error::Invalid);
+        }
+        let warp=(u64::from(bytes_per_thread)*32+511)&!511;
+        let tpc=(warp*64*2+0x7fff)&!0x7fff;
+        let bytes=(tpc*u64::from(tpc_slots)+0x1ffff)&!0x1ffff;
+        Ok((u32::try_from(tpc).map_err(|_| Error::Bounds)?,bytes))
+    }
     pub fn layout(&self) -> Result<(u32, u64)> {
         if self.address == 0
             || self.address & 0x1ffff != 0
@@ -322,13 +331,9 @@ impl LocalStorage {
         {
             return Err(Error::Invalid);
         }
-        let warp = (u64::from(self.bytes_per_thread) * 32 + 511) & !511;
-        let tpc = (warp * 64 * 2 + 0x7fff) & !0x7fff;
-        let bytes = (tpc * u64::from(self.tpc_slots) + 0x1ffff) & !0x1ffff;
-        if tpc > u32::MAX as u64 || self.bytes < bytes || self.bytes > (1 << 49) - self.address {
-            return Err(Error::Bounds);
-        }
-        Ok((tpc as u32, bytes))
+        let (tpc,bytes)=Self::requirements(self.bytes_per_thread,self.tpc_slots)?;
+        if self.bytes<bytes || self.bytes>(1<<49)-self.address {return Err(Error::Bounds);}
+        Ok((tpc, bytes))
     }
 }
 /// Bind backing before dispatch on an exclusively owned, idle/fenced CEC0

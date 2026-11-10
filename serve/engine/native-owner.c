@@ -886,21 +886,29 @@ static int source_va_add(u64 *total,u64 bytes) {
 static int source_reserve_addresses(struct source_instance *model,size_t *staging_bytes) {
     if(model->va_lease)return -EBUSY;
     u64 total=SOURCE_COPY_ALIAS_BYTES;int rc;
-    *staging_bytes=0;
+    *staging_bytes=0;u32 local_per_thread=16;
     for(unsigned i=0;i<model->input->program_count;i++) {
         const struct mos_native_program_source *input=&model->input->programs[i];size_t bytes;
         if(input->offset>model->input->bytes || input->bytes>model->input->bytes-input->offset)return -EINVAL;
         rc=mos_native_module_bytes(role_va(model->image.physical+input->offset),input->bytes,&bytes);if(rc)return rc;
         if(bytes>*staging_bytes)*staging_bytes=bytes;
+        if(!input->function_only) {
+            struct mos_native_prepared requirements;
+            rc=mos_native_requirements(role_va(model->image.physical+input->offset),input->bytes,
+                (const u8 *)input->entry,strlen(input->entry),&requirements);if(rc)return rc;
+            local_per_thread=max(local_per_thread,ALIGN(requirements.local_bytes,16));
+        }
         rc=source_va_add(&total,bytes);if(rc)return rc;
     }
+    model->local_storage.bytes_per_thread=local_per_thread;model->local_storage.tpc_slots=512;
+    rc=mos_native_local_requirements(local_per_thread,512,&model->local_storage.bytes);if(rc)return rc;
     const struct mos_native_model_header *header=role_va(model->image.physical);
     u64 weights=header->programs_offset-header->weights_offset;
     const u64 objects[]={
         (u64)source_stream_frames(model)*SOURCE_FRAME_BYTES+source_stream_commands(model)+4096,
         (u64)source_stream_frames(model)*SOURCE_FRAME_BYTES,*staging_bytes,weights,
         SOURCE_METADATA_BYTES,
-        model->image.bytes,SOURCE_SCRATCH_BYTES,64ULL<<20,
+        model->image.bytes,SOURCE_SCRATCH_BYTES,model->local_storage.bytes,
     };
     for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_va_add(&total,objects[i]);if(rc)return rc;}
     rc=source_va_add(&total,model->image.bytes);if(rc)return rc;
@@ -1140,12 +1148,11 @@ static int source_load(struct source_instance *model,const struct source_image *
         rc=source_alloc(model,&model->kv,1,1,(u64)model->input->layer_count*2*source_kv_slots(model)*MOS_NATIVE_KV_CELL_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
     }
     rc=source_alloc(model,&model->scratch,1,0,SOURCE_SCRATCH_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    /* Upstream extend attention spills32B/lane. Reserve a complete arena for
-     * 512 TPC slots * 2 SM * 64 warps * 32 lanes, before accepting any launch.
-     * This is a safe capacity ceiling, not a physical SM/topology claim. */
+    /* Complete architecture-capacity arena, sized from the maximum local
+     * requirement of the admitted Programs before any launch is accepted. */
     model->next_va=ALIGN(model->next_va,1ULL<<17);
-    rc=source_alloc(model,&model->local,1,0,64ULL<<20);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    model->local_storage=(struct mos_native_local){model->local.va,model->local.bytes,32,512};
+    rc=source_alloc(model,&model->local,1,0,model->local_storage.bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    model->local_storage.address=model->local.va;
     struct mos_native_forward *f=&model->forward;
     f->kv_slots=source_kv_slots(model);f->max_sequences=8192;f->metadata_shared=16;
     /* Keep SGLang's live split policy on the producer's checked device

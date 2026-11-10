@@ -822,3 +822,11 @@ requires192. Triton appends its two compiler pointers automatically; explicit
 wrapper copies duplicated them. Removing those arguments restores the same
 192/168/88-byte extend/decode ABI. Failed preparation log:
 `/workspaces/uefi/8b-image-build-r1.log`; no8B serving result was produced.
+
+The new upstream extend Program reports1,664 local bytes per thread rather
+than the old32. A retained fixed-local-size assertion stopped preparation;
+the owner also still allocated only64MiB. Both now use the actual admitted
+Program requirement through one C/Rust sizing function. The architecture's
+512-slot upper bound stays; no local-memory capacity is borrowed or guessed.
+The second failed preparation remains in
+`/workspaces/uefi/8b-image-build-r2.log`, before any GPU submission.

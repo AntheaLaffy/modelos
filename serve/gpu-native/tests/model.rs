@@ -274,10 +274,6 @@ fn every_forward_parameter_extent_matches_the_real_admitted_entry() {
                     "{}",
                     k.role.name()
                 );
-                assert_eq!(
-                    entry.local_bytes,
-                    if k.role == Role::Prefill { 32 } else { 0 }
-                );
                 // Reuse the real admitted entry and its immutable template, then
                 // construct a complete QMD for this source forward's geometry.
                 let cb = entry.constant(0).unwrap();
@@ -336,13 +332,15 @@ fn every_forward_parameter_extent_matches_the_real_admitted_entry() {
                         release_value: 73,
                     };
                     let mut qmd = [0; 96];
+                    let per_thread=(p.local_bytes.max(16)+15)&!15;
+                    let (_,local_bytes)=modelos_gpu_native::launch::LocalStorage::requirements(per_thread,512).unwrap();
                     assert_eq!(
                         mos_native_qmd_with_local(
                             &l,
                             &modelos_gpu_native::launch::LocalStorage {
                                 address: 0x4700000000,
-                                bytes: 64 << 20,
-                                bytes_per_thread: 32,
+                                bytes: local_bytes,
+                                bytes_per_thread: per_thread,
                                 tpc_slots: 512
                             },
                             qmd.as_mut_ptr(),

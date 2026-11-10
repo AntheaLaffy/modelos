@@ -117,6 +117,7 @@ int mos_native_chain_qmd(u32 producer_qmd[96],u64 consumer_qmd_va,
 struct mos_native_local {u64 address,bytes;u32 bytes_per_thread,tpc_slots;};
 int mos_native_qmd_with_local(const struct mos_native_launch *,const struct mos_native_local *,
                               u32 qmd[96],u8 *constant0,size_t constant0_bytes);
+int mos_native_local_requirements(u32 bytes_per_thread,u32 tpc_slots,u64 *bytes);
 int mos_native_local_pushbuffer(const struct mos_native_local *,u32 push[7]);
 int mos_native_pushbuffer(u64 qmd_address, u32 push[8]);
 int mos_native_pushbuffer_with_windows(u64 qmd_address,
