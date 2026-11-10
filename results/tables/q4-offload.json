@@ -11102,7 +11102,7 @@
         "/workspaces/modelos/jobs/claude-b-result1-strata-r6/profile-start.json",
         "/workspaces/modelos/jobs/claude-b-result1-strata-r6/guest/eval-boot.log"
       ],
-      "status": "current",
+      "status": "superseded",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
       "values": {
         "complete": "10/10",
@@ -11203,7 +11203,8 @@
         ],
         "expert_pool_bytes": 24282923008,
         "owner_vram_bytes": 33759952896
-      }
+      },
+      "superseded_by": "claude-b-20261110-result1-modelos-two-channels-strata"
     },
     {
       "id": "claude-b-20261110-result1-modelos-native-only-static",
@@ -11239,7 +11240,7 @@
         "/workspaces/modelos/jobs/claude-b-result1-static-r6/profile-start.json",
         "/workspaces/modelos/jobs/claude-b-result1-static-r6/guest/eval-boot.log"
       ],
-      "status": "current",
+      "status": "superseded",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
       "values": {
         "complete": "10/10",
@@ -11340,6 +11341,281 @@
         ],
         "expert_pool_bytes": 24282923008,
         "owner_vram_bytes": 33759952896
+      },
+      "superseded_by": "claude-b-20261110-result1-modelos-two-channels-static"
+    },
+    {
+      "id": "claude-b-20261110-result1-modelos-two-channels-strata",
+      "table": "q4-offload",
+      "date": "2026-11-10T11:52:25.579118+00:00",
+      "commit": "5d527a6437724b62a4054638f36a79fe63320757",
+      "boundary": "Result 1, placement policy strata, two channels. One ModelOS Image on the native-only owner with two recorded compute channels (build of 5d527a64 from /workspaces/perfaudit/claude-b/native-2ch-inputs.json: core's Flash inputs with a boot from producer claude-b-producer2-r2, whose idle context has a second channel in its own TSG on the same VAS; 33.76 GB owned, Flash's Expert pool 24.28 GB). Flash keeps channel 0, Qwen's native Instance channel 1, and the owner posts one Step per channel (c1f1bf37), so the runlist time-slices Qwen's Steps with Flash's windows. Same requests as the 8c84af0b native-only rows (one shared channel): five Flash 128/128 x86-prompt requests 10 s apart and five Qwen 128/128 0.5 s after each, compiled client over /generate; policy through /modelos/control/policy. GPU hit rate over prefill and decode from the Flash Instance's layer counters; tier moves = Expert promotions and bytes. One run per policy.",
+      "command": [
+        "./modelos",
+        "test",
+        "gpu",
+        "--build",
+        "/workspaces/perfaudit/claude-b/build-native",
+        "--config",
+        "/workspaces/perfaudit/claude-b/result1-strata-r2.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-result1-strata-r11",
+        "--wait"
+      ],
+      "configuration": {
+        "system": "ModelOS",
+        "models": [
+          "Qwen3-0.6B BF16",
+          "Qwen3.8-Flash-Next IQ3_S"
+        ],
+        "policy": "strata",
+        "inputs": "/workspaces/perfaudit/claude-b/native-2ch-inputs.json",
+        "memory": "one budget across both models"
+      },
+      "raw_data": [
+        "/workspaces/modelos/jobs/claude-b-result1-strata-r11/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/claude-b-result1-strata-r11/profile.json",
+        "/workspaces/modelos/jobs/claude-b-result1-strata-r11/profile-start.json",
+        "/workspaces/modelos/jobs/claude-b-result1-strata-r11/guest/eval-boot.log"
+      ],
+      "status": "current",
+      "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
+      "values": {
+        "complete": "10/10",
+        "gpu_hit_rate": 0.9432,
+        "routed_rows": 677760,
+        "cpu_served_rows": 38487,
+        "layer_gpu_hit_rate": [
+          0.9564,
+          0.9398,
+          0.9491,
+          0.9281,
+          0.9429,
+          0.9409,
+          0.9396,
+          0.9344,
+          0.9458,
+          0.9489,
+          0.9402,
+          0.9508,
+          0.9404,
+          0.9387,
+          0.9318,
+          0.9237,
+          0.9447,
+          0.9394,
+          0.9479,
+          0.9329,
+          0.9397,
+          0.9453,
+          0.9439,
+          0.9351,
+          0.953,
+          0.9534,
+          0.9483,
+          0.9457,
+          0.9426,
+          0.945,
+          0.9384,
+          0.9435,
+          0.9447,
+          0.9399,
+          0.9441,
+          0.9376,
+          0.9489,
+          0.9462,
+          0.9571,
+          0.9527,
+          0.9455,
+          0.9489,
+          0.9489,
+          0.947,
+          0.9443,
+          0.9436,
+          0.9369,
+          0.9377
+        ],
+        "tier_moves": {
+          "promotions": 3572,
+          "bytes_to_vram": 7277721600,
+          "bytes_to_ram": 7277721600
+        },
+        "cpu_cache_load_bytes": 116249600,
+        "flash_ttft_ms": [
+          1234.8,
+          907.5,
+          687.3,
+          635.7,
+          619.1
+        ],
+        "flash_tpot_ms": [
+          10.67,
+          8.35,
+          8.7,
+          8.15,
+          8.45
+        ],
+        "flash_decode_tok_s_median": 118.36,
+        "flash_request_tok_s": [
+          49.41,
+          65.03,
+          71.42,
+          76.6,
+          75.64
+        ],
+        "qwen_ttft_ms": [
+          4.9,
+          7.2,
+          19.8,
+          17.2,
+          3.8
+        ],
+        "qwen_tpot_ms": [
+          4.8,
+          3.28,
+          4.57,
+          5.24,
+          4.3
+        ],
+        "expert_pool_bytes": 24282923008,
+        "owner_vram_bytes": 33755758592
+      }
+    },
+    {
+      "id": "claude-b-20261110-result1-modelos-two-channels-static",
+      "table": "q4-offload",
+      "date": "2026-11-10T11:54:12.046004+00:00",
+      "commit": "5d527a6437724b62a4054638f36a79fe63320757",
+      "boundary": "Result 1, placement policy static, two channels. One ModelOS Image on the native-only owner with two recorded compute channels (build of 5d527a64 from /workspaces/perfaudit/claude-b/native-2ch-inputs.json: core's Flash inputs with a boot from producer claude-b-producer2-r2, whose idle context has a second channel in its own TSG on the same VAS; 33.76 GB owned, Flash's Expert pool 24.28 GB). Flash keeps channel 0, Qwen's native Instance channel 1, and the owner posts one Step per channel (c1f1bf37), so the runlist time-slices Qwen's Steps with Flash's windows. Same requests as the 8c84af0b native-only rows (one shared channel): five Flash 128/128 x86-prompt requests 10 s apart and five Qwen 128/128 0.5 s after each, compiled client over /generate; policy through /modelos/control/policy. GPU hit rate over prefill and decode from the Flash Instance's layer counters; tier moves = Expert promotions and bytes. One run per policy.",
+      "command": [
+        "./modelos",
+        "test",
+        "gpu",
+        "--build",
+        "/workspaces/perfaudit/claude-b/build-native",
+        "--config",
+        "/workspaces/perfaudit/claude-b/result1-static-r2.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-result1-static-r11",
+        "--wait"
+      ],
+      "configuration": {
+        "system": "ModelOS",
+        "models": [
+          "Qwen3-0.6B BF16",
+          "Qwen3.8-Flash-Next IQ3_S"
+        ],
+        "policy": "static",
+        "inputs": "/workspaces/perfaudit/claude-b/native-2ch-inputs.json",
+        "memory": "one budget across both models"
+      },
+      "raw_data": [
+        "/workspaces/modelos/jobs/claude-b-result1-static-r11/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/claude-b-result1-static-r11/profile.json",
+        "/workspaces/modelos/jobs/claude-b-result1-static-r11/profile-start.json",
+        "/workspaces/modelos/jobs/claude-b-result1-static-r11/guest/eval-boot.log"
+      ],
+      "status": "current",
+      "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
+      "values": {
+        "complete": "10/10",
+        "gpu_hit_rate": 0.7635,
+        "routed_rows": 686400,
+        "cpu_served_rows": 162315,
+        "layer_gpu_hit_rate": [
+          0.9091,
+          0.8287,
+          0.8605,
+          0.7017,
+          0.7741,
+          0.7682,
+          0.7678,
+          0.7885,
+          0.7346,
+          0.7892,
+          0.6976,
+          0.722,
+          0.7199,
+          0.7283,
+          0.7238,
+          0.7087,
+          0.7839,
+          0.7626,
+          0.7892,
+          0.7724,
+          0.7385,
+          0.778,
+          0.8273,
+          0.7633,
+          0.7857,
+          0.7955,
+          0.7255,
+          0.715,
+          0.7252,
+          0.7556,
+          0.7122,
+          0.7276,
+          0.7444,
+          0.7315,
+          0.7748,
+          0.7668,
+          0.7084,
+          0.7353,
+          0.8713,
+          0.7997,
+          0.7049,
+          0.8273,
+          0.7909,
+          0.7472,
+          0.7528,
+          0.765,
+          0.7643,
+          0.7846
+        ],
+        "tier_moves": {
+          "promotions": 0,
+          "bytes_to_vram": 0,
+          "bytes_to_ram": 0
+        },
+        "cpu_cache_load_bytes": 74777600,
+        "flash_ttft_ms": [
+          1273.5,
+          1143.6,
+          1125.6,
+          1125.4,
+          1109.0
+        ],
+        "flash_tpot_ms": [
+          12.36,
+          11.67,
+          11.63,
+          11.7,
+          11.58
+        ],
+        "flash_decode_tok_s_median": 85.72,
+        "flash_request_tok_s": [
+          45.02,
+          48.76,
+          49.19,
+          49.01,
+          49.61
+        ],
+        "qwen_ttft_ms": [
+          7.3,
+          42.8,
+          26.1,
+          31.1,
+          31.6
+        ],
+        "qwen_tpot_ms": [
+          12.23,
+          10.66,
+          10.64,
+          10.57,
+          10.41
+        ],
+        "expert_pool_bytes": 24282923008,
+        "owner_vram_bytes": 33755758592
       }
     }
   ],
