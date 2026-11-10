@@ -3,7 +3,7 @@
   "question": "Q5 generality",
   "plan": "docs/osdi/plan.md",
   "plan_version": 2,
-  "status": "not_run",
+  "status": "partial",
   "boundary": "Full HTTP serving per model; expected output token count determines completion, with token/text mismatch reported separately. Component checks are not serving rows.",
   "required_metrics": [
     "Qwen3-0.6B",
@@ -12,5 +12,68 @@
     "Qwen3.8-27B",
     "Qwen3.6-35B-A3B"
   ],
-  "rows": []
+  "rows": [
+    {
+      "id": "uefi-qwen3-8b-http-gpu-r7",
+      "table": "q5-generality",
+      "boundary": "Qwen3-8B BF16 on the native path through full HTTP/SSE TCP with the server tokenizer and detokenizer, one guest, catalog batch 1, context 8192. One 128/128 request at t=0 and one 2048/128 request at t=1 s from the replay corpus; the second waits about 0.55 s behind the first (batch 1), which its TTFT and complete time include. Output text read and coherent; no reference comparison (allow_missing_reference). One run, not five; a generality row, not a performance claim.",
+      "date": "2026-11-10T04:45:21.186472+00:00",
+      "commit": "e81899b87d1aadaad509082f7862660c15ec881b",
+      "command": [
+        "./modelos",
+        "test",
+        "gpu",
+        "--build",
+        "/workspaces/uefi/build",
+        "--config",
+        "/workspaces/uefi/qwen3-8b-http-job-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r7",
+        "--wait"
+      ],
+      "configuration": {
+        "model": "Qwen3-8B",
+        "catalog": "models/catalog/qwen3-8b.toml",
+        "gpu_path": "native",
+        "inputs": "/workspaces/uefi/qwen3-8b-inputs-r1.json",
+        "batch": 1,
+        "context": 8192
+      },
+      "raw_data": [
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r7/done.json",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r7/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/uefi-qwen3-8b-http-gpu-r7/guest/eval-boot.log"
+      ],
+      "status": "current",
+      "setup": "plan-v2 small-model guest, 44 GiB declared RAM",
+      "values": {
+        "cases": [
+          {
+            "case": "qwen3-8b-128-128",
+            "input_tokens": 128,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 46.903,
+            "tpot_ms": 11.8,
+            "complete_ms": 1545.57,
+            "output_tok_s": 82.82,
+            "output_text_head": "234H], and the enigmatic LEA AX, [BX+SI+10H]. These are the arcane and esoteric instructions that have been summoned forth from the depths of the programming ab"
+          },
+          {
+            "case": "qwen3-8b-2048-128",
+            "input_tokens": 2048,
+            "output_tokens": 128,
+            "complete": true,
+            "http_status": 200,
+            "ttft_ms": 764.751,
+            "tpot_ms": 22.494,
+            "complete_ms": 3621.556,
+            "output_tok_s": 35.34,
+            "output_text_head": ", [BX+SI], the unfathomable MOV AX, [1\nLo and behold! By the grace of divine intervention, the incomprehensible and enigmatic art of metaphorical language has b"
+          }
+        ]
+      }
+    }
+  ]
 }
