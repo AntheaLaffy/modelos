@@ -6,13 +6,20 @@ sources.json; fixed source paths and versions name the inputs. References stay
 empty until the shared runner queries each engine's original worker.
 """
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.paths import paths
+
+
+
 import argparse
 import collections
 import csv
 import datetime as dt
 
 import json
-from pathlib import Path
 
 from tokenizers import Tokenizer, models, pre_tokenizers, decoders, Regex
 
@@ -234,17 +241,17 @@ def freeze(name, original, content, count, rate):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--data", type=Path, default=Path("/workspaces/datasets/traces"))
+    p.add_argument("--data", type=Path, default=Path(paths["datasets"]/"traces"))
     p.add_argument("--out", type=Path, default=HERE)
     p.add_argument(
         "--tokenizer",
         type=Path,
-        default=Path("/workspaces/models/qwen3-0.6b/hf/tokenizer.json"),
+        default=Path(paths["models"]/"qwen3-0.6b/hf/tokenizer.json"),
     )
     p.add_argument(
         "--moe-tokenizer",
         type=Path,
-        default=Path("/workspaces/build/core-strata/gateway-tokenizer"),
+        default=Path(paths["offload_legacy_state"]/"gateway-tokenizer"),
     )
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)

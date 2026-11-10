@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Workspace tokenizer/gateway and acceptance tests; nothing here runs in guest."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.paths import paths
 import argparse
 import os
 
@@ -7,14 +13,10 @@ import re
 import subprocess
 import concurrent.futures
 import json
-from pathlib import Path
 import socket
 import struct
-import sys
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.paths import paths
 
 ROOT = paths['repository']
 BUILD = Path(os.environ.get('SERVE_BUILD', paths['build'] / 'serve'))

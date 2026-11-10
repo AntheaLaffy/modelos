@@ -1,7 +1,14 @@
 """Compile an opaque GPU-memory snapshot for the existing native RM bootstrap."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.paths import paths
+
+
 from array import array
 import json
-from pathlib import Path
 import struct
 import subprocess
 import time
@@ -10,7 +17,7 @@ import shutil
 import re
 
 REPO = Path(__file__).resolve().parents[2]
-ROOT = Path('/workspaces/kernels/state-image')
+ROOT = Path(paths['kernels']/'state-image')
 MISSING = (1 << 64) - 1
 
 
@@ -252,7 +259,7 @@ def restore(run):
     with (ROOT / 'build.log').open('wb') as log:
         subprocess.run(['bash', str(REPO / 'serve/kernels/build-state-image.sh'),str(ROOT)], cwd=REPO,
                        stdout=log, stderr=subprocess.STDOUT, check=True)
-    subprocess.run(['flock', '/workspaces/gpu.lock', 'python3', str(REPO / 'serve/kernels/image.py'),
+    subprocess.run(['flock', str(paths['gpu_lock']), 'python3', str(REPO / 'serve/kernels/image.py'),
                     'native', str(ROOT)], check=True)
 
 

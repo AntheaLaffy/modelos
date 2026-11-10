@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
 """Invoke only through record.sh, which holds the shared GPU flock."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.paths import paths
+
+
 import argparse
 
 import json
-from pathlib import Path
 import subprocess
 import time
 
-BUILD=Path('/workspaces/build/gpu-serve/l1')
-LOG=Path('/workspaces/logs/gpu-serve')
-REPORT=Path('/workspaces/repository/docs/gpu-serve')
+BUILD=paths['build']/'gpu-serve/l1'
+LOG=paths['logs']/'gpu-serve'
+REPORT=paths['repository']/'docs/gpu-serve'
 DEVICES=('0000:02:00.0','0000:02:00.1')
-RAW=Path('/workspaces/traces/l1')/time.strftime('%Y%m%d-%H%M%S',time.gmtime())
+RAW=paths['traces']/'l1'/time.strftime('%Y%m%d-%H%M%S',time.gmtime())
 RAW.mkdir(parents=True,exist_ok=False)
 parser=argparse.ArgumentParser()
 parser.add_argument('--omit-control',type=lambda x:int(x,0),action='append',default=[])

@@ -3,18 +3,20 @@
 
 Final plan-v2 launcher, host generator placement and 20-sample run are pending.
 """
-import json
-import os
-from pathlib import Path
-import re
-import signal
-import subprocess
+
 import sys
-import time
-import urllib.request
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.paths import paths
+import json
+import os
+import re
+import signal
+import subprocess
+import time
+import urllib.request
+
 
 ROOT=paths['multi']
 RUN=ROOT/'linux-disk'

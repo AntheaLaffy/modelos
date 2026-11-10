@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
 """Independently compare every logged GPU token with the existing CPU golden."""
-import argparse, json, re, subprocess
+
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.paths import paths
+
+
+import argparse, json, re, subprocess
 
 
 
 def main():
- p=argparse.ArgumentParser();p.add_argument('--repo',type=Path,default=Path('/workspaces/repository'));p.add_argument('--result',type=Path);p.add_argument('--log',type=Path);p.add_argument('--output',type=Path);a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('--repo',type=Path,default=paths['repository']);p.add_argument('--result',type=Path);p.add_argument('--log',type=Path);p.add_argument('--output',type=Path);a=p.parse_args()
  report=a.repo/'docs/gpu-serve';result=a.result or report/'l1-qwen-result.json';log=a.log or report/'l1-qwen.log';out=a.output or report/'l1-qwen-checked.json'
  manifest=json.loads(result.read_text());text=log.read_text();golden=a.repo/'docs/minimal-serve/reference.json';reference=json.loads(golden.read_text());cases=[]
  pattern=r'\[\s*([0-9.]+)\]\s+L1_QWEN_TOKEN case=(\d+) index=(\d+) got=(\d+) expected=(\d+)'
@@ -26,13 +33,13 @@ def main():
  assert 'L1_RM_FREE status=0x00000000' in text and 'L1_RM_CONTEXT cpl=0 mm=none' in text
  assert '-initrd' not in manifest['command']
  assert 'MODELOS_PRIVILEGE cpl=0' in text and 'pid1_mm=none' in text
- config=Path('/workspaces/logs/gpu-serve/qwen-kernel.config')
+ config=Path(paths['logs']/'gpu-serve/qwen-kernel.config')
  cfg=config.read_text()
  for option in ('MODELOS_KERNEL_ONLY','MODELOS_L1','MODELOS_L1_QWEN'):
   assert f'CONFIG_{option}=y' in cfg
  for option in ('BLK_DEV_INITRD','BINFMT_ELF','MULTIUSER'):
   assert f'# CONFIG_{option} is not set' in cfg
- gpu_image=Path('/workspaces/logs/gpu-serve/qwen-compiled-image.json')
+ gpu_image=Path(paths['logs']/'gpu-serve/qwen-compiled-image.json')
  d={'pass': True, 'classification': f"functional equivalence, {manifest.get('streams', 1)} persistent CTA streams; not a performance claim", 'gpu_image': json.loads(gpu_image.read_text()) if gpu_image.exists() else None, 'gpu_steps': int(finish[1]), 'inference_seconds_including_prefill': int(finish[2]) / 1000000000.0, 'cases': cases, 'persistent_launches': 1, 'release_semaphore': 1, 'rm_client_free_status': 0, 'kernel_only': True, 'guest_mib': manifest.get('guest_mib', 8192), 'vcpus': manifest.get('vcpus', 4), 'source_note': 'Pinned public source commits are documented in l1.md; raw run archive is in the runner manifest.'}
  if manifest.get('streams',1)>1:
   intervals=[dict(slot=int(n),sm=int(sm),start=int(st),end=int(en)) for n,sm,st,en in re.findall(r'L1_QWEN_GPU_INTERVAL slot=(\d+) sm=(\d+) start=(\d+) end=(\d+)',text)]

@@ -1,18 +1,25 @@
 #!/usr/bin/env python3
 """One owned extraction/measurement guest under the shared GPU lock."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.paths import paths
+
+
 import argparse
 
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import time
 
-BASE=Path('/workspaces/kernels')
+BASE=paths['kernels']
 REPO=Path(__file__).resolve().parents[2]
 DEVICES=('0000:02:00.0','0000:02:00.1')
-STOP=Path('/workspaces/logs/gpu-serve/GPU_NEEDS_HOST_REBOOT')
+STOP=paths['gpu_recovery_marker']
 
 def devices():
     result={}
@@ -24,7 +31,7 @@ def devices():
     return result
 
 def mark_guest(run,activity):
-    path=Path('/workspaces/serve/last-guest.json')
+    path=paths['workspace']/'serve/last-guest.json'
     path.write_text(json.dumps(dict(run=str(run),activity=activity,utc=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())))+'\n')
 
 def stop_gpu(run,activity):
@@ -47,16 +54,16 @@ def main():
     run.mkdir(parents=True,exist_ok=False)
     for name in (() if a.mode in ('compose','compose-prefill','compose-batch','reference','measure-graph','image') else ('bench.py','metrics.py')):
         shutil.copyfile(REPO/'serve/perf'/name,run/name)
-    venv=Path('/workspaces/venvs/perf-sglang')
+    venv=paths['venvs']/'perf-sglang'
     cuda=venv/'lib/python3.12/site-packages/nvidia/cu13'
-    toolkit=Path('/workspaces/build/perf/cuda/nvidia/cu13')
+    toolkit=paths['cuda']
     assert toolkit.is_dir(),toolkit
     job=f'''set -euo pipefail
 ulimit -c 0
 export PATH={toolkit}/bin:{venv}/bin:/usr/bin:/bin
 export LD_LIBRARY_PATH={cuda}/lib:{venv}/lib/python3.12/site-packages/torch/lib:/usr/lib
 export CUDA_HOME={toolkit}
-export HOME=/workspaces/build/perf/home-sglang
+export HOME=$HOME_SGLANG
 export OMP_NUM_THREADS=4 TOKENIZERS_PARALLELISM=false PYTHONUNBUFFERED=1
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 MAX_JOBS=4
 export MODELOS_BENCH_SOURCE={run}
@@ -89,8 +96,8 @@ exec {venv}/bin/python serve/kernels/experiment.py {a.mode} {run}
          '-nodefaults','-display','none','-serial','stdio','-no-reboot','-monitor','none','-net','none',
          '-kernel','/boot/vmlinuz-6.12.113+deb13-amd64','-initrd',str(BASE/'init.cpio.gz'),
          '-append','console=ttyS0 panic=-1 efi=noruntime',
-         '-virtfs','local,path=/workspaces/modelos/baselines/stock-root,mount_tag=perfroot,security_model=none,readonly=on',
-         '-virtfs','local,path=/workspaces,mount_tag=workspace,security_model=none',
+         '-virtfs','local,path='+str(paths['stock_root'])+',mount_tag=perfroot,security_model=none,readonly=on',
+         '-virtfs','local,path='+str(paths['workspace'])+',mount_tag=workspace,security_model=none',
          '-virtfs',f'local,path={BASE},mount_tag=perflocal,security_model=none',
          '-drive','if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on',
          '-drive',f'if=pflash,format=raw,unit=1,file={run}/vars.fd']

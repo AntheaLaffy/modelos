@@ -3,19 +3,21 @@
 
 Diagnostic only until the shared hw launcher and final sample count are used.
 """
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.paths import paths
 import importlib.util
 import inspect
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
-import sys
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.paths import paths
 
 ROOT = paths['multi']
 REPO = Path(__file__).resolve().parents[2]

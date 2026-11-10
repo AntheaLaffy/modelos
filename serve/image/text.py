@@ -1,8 +1,15 @@
 """Compile/cache canonical text sources by checkout commit and fixed tool paths."""
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.paths import paths
+
+
+
 import json
 import os
-from pathlib import Path
 import subprocess
 
 
@@ -11,7 +18,7 @@ def prepare(repo, output):
     source = repo / "serve/cpu-text"
     output.mkdir(parents=True, exist_ok=True)
     toolchain = Path(
-        os.environ.get("MODELOS_TEXT_TOOLCHAIN", "/workspaces/modelos/toolchain")
+        os.environ.get("MODELOS_TEXT_TOOLCHAIN", str(paths["toolchain"]))
     )
     provenance = dict(
         source=str(source.resolve()),

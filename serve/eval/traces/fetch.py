@@ -6,12 +6,19 @@ RAR5-capable decoder. No credentials, tokens or Hugging Face client are used.
 Rebuilding the ShareGPT subset needs ijson (same dependency as corpus.py).
 """
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.paths import paths
+
+
+
 import argparse
 import collections
 import csv
 
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import urllib.request
@@ -119,7 +126,7 @@ def sharegpt(root, pin, parent):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--data", type=Path, default=Path("/workspaces/datasets/traces"))
+    p.add_argument("--data", type=Path, default=Path(paths["datasets"]/"traces"))
     p.add_argument("--unrar", default=shutil.which("unrar"))
     a = p.parse_args()
     a.data.mkdir(parents=True, exist_ok=True)

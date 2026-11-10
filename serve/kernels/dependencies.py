@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """Retain the distinct licenses and source identities of non-SGLang kernels."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.paths import paths
+
+
 import csv
 import difflib
 import base64
 
 import importlib.metadata as md
 import json
-from pathlib import Path
 import urllib.request
 
-SITE=Path('/workspaces/venvs/perf-sglang/lib/python3.12/site-packages')
+SITE=Path(paths['venvs']/'perf-sglang/lib/python3.12/site-packages')
 REPO=Path(__file__).resolve().parents[2]
 TORCH='5c4886908584029761b579af026dcfb627c84070'
 

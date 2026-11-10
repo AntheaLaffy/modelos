@@ -1,14 +1,21 @@
 #!/usr/bin/env python3
 """Keep byte-identical installed sources and verify their wheel/upstream identity."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.paths import paths
+
+
 import base64
 import csv
 
 import json
-from pathlib import Path
 import shutil
 import urllib.request
 
-SITE=Path('/workspaces/venvs/perf-sglang/lib/python3.12/site-packages')
+SITE=Path(paths['venvs']/'perf-sglang/lib/python3.12/site-packages')
 REPO=Path(__file__).resolve().parents[2]
 COMMIT='297e54fd105e974cdf401e5b4d20253a22c16f90'
 FILES=[

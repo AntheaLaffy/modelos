@@ -1,18 +1,25 @@
 """Builder-only instrumentation of Triton's actual launcher, without source edits."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.paths import paths
+
+
 import os
 
 if os.getenv('MODELOS_KERNEL_CAPTURE'):
     
     import ctypes
     import json
-    from pathlib import Path
     from triton.compiler.compiler import CompiledKernel
 
     root = Path(os.environ['MODELOS_KERNEL_CAPTURE'])
     original = CompiledKernel._init_handles
     seen = set()
     compiled_functions = {}
-    observer = ctypes.CDLL('/workspaces/kernels/capture.so')
+    observer = ctypes.CDLL(str(paths['kernels']/'capture.so'))
     observer.modelos_bind_function.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_char_p]
     observer.modelos_bind_function.restype = None
     observer.modelos_begin_module_load.restype = None

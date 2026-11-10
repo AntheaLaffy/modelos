@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """A remains active while fresh Linux B starts from one local disk image; pinned RAM follows."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.paths import paths
 import importlib.util
 import inspect
 import json
 import lzma
 import os
-from pathlib import Path
 import shlex
 import shutil
 import subprocess
-import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.paths import paths
 
 ROOT=paths['multi']
 REPO=Path(__file__).resolve().parents[2]
