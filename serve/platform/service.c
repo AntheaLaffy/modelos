@@ -2,6 +2,7 @@
 #include "platform.h"
 #include "../hw/m3/runtime.h"
 #include "objects.h"
+#include "training.h"
 #include "../offload/program-image.h"
 #include "../offload/data-image.h"
 #include "../offload/mailbox.h"
@@ -11,6 +12,56 @@
 #include "../offload/expert-set.h"
 #include "../offload/ple-input.h"
 #include "../core/strata-ple.h"
+/* Immutable CPU export of an explicitly requested training step. The
+ * production owner retains it through guest exit for the job collector. */
+static struct mos_object_id training_forward_receipt;
+static bool training_forward_receipt_live;
+int mos_native_training_receipt(const u8 *data,size_t bytes,const struct mos_training_program *programs,u32 count,const struct mos_training_view *views,u32 view_count) {
+    if(!data && !bytes)return training_forward_receipt_live?1:0;
+    if(!data || bytes<MOS_TRAINING_RECEIPT_BYTES || training_forward_receipt_live)return -EINVAL;
+    int rc=mos_role_ram_alloc(0,bytes,4096,&training_forward_receipt);if(rc)return rc;
+    u64 physical,capacity;u32 tier;
+    rc=mos_role_object_location(training_forward_receipt,&physical,&capacity,&tier);if(rc)return rc;
+    if(tier || capacity<bytes)return -EINVAL;
+    memcpy(role_va(physical),data,bytes);wmb();training_forward_receipt_live=true;
+    pr_info("M7_TRAINING_LOGITS physical=%llx bytes=%u rows=64 vocabulary=151936 dtype=BF16 retained_ram=1 compute_fenced=1\n",physical,MOS_TRAINING_LOGITS_BYTES);
+    pr_info("M7_TRAINING_ACTIVATIONS physical=%llx bytes=%u layers=28 rows=64 width=1024 rank=8 padded_rank=128 retained_ram=1 compute_fenced=1\n",physical+MOS_TRAINING_LOGITS_BYTES,MOS_TRAINING_TAPE_BYTES);
+    if(bytes>=MOS_TRAINING_LOSS_RECEIPT_BYTES)
+        pr_info("M7_TRAINING_LOSS_GRADIENT physical=%llx bytes=%u rows=64 vocabulary=151936 dtype=BF16 retained_ram=1 compute_fenced=1\n",physical+MOS_TRAINING_RECEIPT_BYTES,MOS_TRAINING_LOGITS_BYTES);
+    if(bytes>=MOS_TRAINING_HEAD_RECEIPT_BYTES)
+        pr_info("M7_TRAINING_HEAD_GRADIENT physical=%llx bytes=%u rows=64 width=1024 dtype=BF16 retained_ram=1 compute_fenced=1\n",physical+MOS_TRAINING_LOSS_RECEIPT_BYTES,MOS_TRAINING_HEAD_BYTES);
+    if(bytes>=MOS_TRAINING_NORM_RECEIPT_BYTES)
+        pr_info("M7_TRAINING_FINAL_NORM_INPUTS physical=%llx bytes=%u rows=64 width=1024 dtype=BF16 retained_ram=1 compute_fenced=1\n",physical+MOS_TRAINING_HEAD_RECEIPT_BYTES,MOS_TRAINING_NORM_INPUTS_BYTES);
+    if(bytes>=MOS_TRAINING_FINAL_NORM_RECEIPT_BYTES)
+        pr_info("M7_TRAINING_FINAL_NORM_GRADIENT physical=%llx bytes=%u rows=64 width=1024 dtype=BF16 retained_ram=1 compute_fenced=1\n",physical+MOS_TRAINING_NORM_RECEIPT_BYTES,MOS_TRAINING_HEAD_BYTES);
+    if(bytes>=MOS_TRAINING_DOWN_RECEIPT_BYTES) {
+        pr_info("M7_TRAINING_DOWN_GRADIENT physical=%llx bytes=%u rows=64 width=3072 dtype=BF16 retained_ram=1 compute_fenced=1\n",physical+MOS_TRAINING_FINAL_NORM_RECEIPT_BYTES,MOS_TRAINING_DOWN_GRADIENT_BYTES);
+        pr_info("M7_TRAINING_GATE_UP physical=%llx bytes=%u rows=64 width=6144 dtype=BF16 retained_ram=1 compute_fenced=1\n",physical+MOS_TRAINING_FINAL_NORM_RECEIPT_BYTES+MOS_TRAINING_DOWN_GRADIENT_BYTES,MOS_TRAINING_GATE_UP_BYTES);
+    }
+    if(bytes>=MOS_TRAINING_SILU_RECEIPT_BYTES)
+        pr_info("M7_TRAINING_SILU_GRADIENT physical=%llx bytes=%u rows=64 width=6144 dtype=BF16 retained_ram=1 compute_fenced=1\n",physical+MOS_TRAINING_DOWN_RECEIPT_BYTES,MOS_TRAINING_GATE_UP_BYTES);
+    if(bytes>=MOS_TRAINING_GATE_UP_RECEIPT_BYTES) {
+        pr_info("M7_TRAINING_GATE_UP_GRADIENT physical=%llx bytes=%u rows=64 width=1024 dtype=BF16 retained_ram=1 compute_fenced=1\n",physical+MOS_TRAINING_SILU_RECEIPT_BYTES,MOS_TRAINING_HEAD_BYTES);
+        pr_info("M7_TRAINING_POST_NORM_INPUTS physical=%llx bytes=%u rows=64 width=1024 dtype=BF16 retained_ram=1 compute_fenced=1\n",physical+MOS_TRAINING_SILU_RECEIPT_BYTES+MOS_TRAINING_HEAD_BYTES,MOS_TRAINING_NORM_INPUTS_BYTES);
+    }
+    u64 offset=MOS_TRAINING_GATE_UP_RECEIPT_BYTES;
+    for(unsigned i=0;i<count;i++) {
+        const struct mos_training_program *program=&programs[i];
+        if(!program->output_bytes)continue;
+        if(offset>bytes || program->output_bytes>bytes-offset)return -EINVAL;
+        pr_info("M7_TRAINING_%s_GRADIENT physical=%llx bytes=%llu rows=%u width=%u dtype=BF16 retained_ram=1 compute_fenced=1\n",
+            program->receipt,physical+offset,program->output_bytes,program->rows,program->width);
+        offset+=program->output_bytes;
+    }
+    for(unsigned i=0;i<view_count;i++) {
+        const struct mos_training_view *view=&views[i];
+        if(offset>bytes || view->bytes>bytes-offset)return -EINVAL;
+        pr_info("M7_TRAINING_INPUT name=%s physical=%llx bytes=%llu rows=%u width=%u dtype=BF16 retained_ram=1 compute_fenced=1\n",
+            view->name,physical+offset,view->bytes,view->rows,view->width);
+        offset+=view->bytes;
+    }
+    return 1;
+}
 /* Ring-zero programs use these public core entrypoints. Preserve their
  * references in the final Image as well as in the partial Rust archive. */
 static const void *const instance_api[] __attribute__((used,retain)) = {

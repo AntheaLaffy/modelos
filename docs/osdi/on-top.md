@@ -864,3 +864,16 @@ the two model GPU providers and production Program loading remain. The build
 receipt marks those boot fixtures absent. Actual8B HTTP execution is still
 required, and the old component timeout remains an unresolved diagnostic
 observation rather than being relabeled as passed.
+
+The serving-only build exposed a production dependency left inside the test
+fixture: `mos_native_training_receipt`. It now has its sole implementation in
+the platform service, preserving the training export ABI without compiling or
+running the unrelated GPU boot probes. The failed build is
+`/workspaces/uefi/8b-build-r5.log`; no GPU job or8B HTTP request ran.
+
+Under the coordinator's disk instruction, the unused original8B checkpoint
+shards and intermediate packed weight payload were retired after checking
+that no process held them open. The current prepared Model Image, boot disk,
+tokenizer and small provenance/configuration files remain. Retirement receipt:
+`/workspaces/uefi/8b-duplicate-retirement-r1.json`. Future Program updates must
+reuse the current model payload rather than retaining further weight copies.
