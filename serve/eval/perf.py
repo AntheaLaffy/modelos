@@ -165,11 +165,14 @@ def parked_cost(control, requests, target, samples, job, timeout):
 
 
 def activation_cost(control,requests,target,resident_corpus,samples,storage,job,timeout):
-    """Activate one Instance after another Model has served over HTTP."""
+    """Activate one Instance, after another Model has served over HTTP when
+    resident_corpus names that Model's requests; without one the Model is alone."""
     from urllib.parse import quote
     verb,state={'ram':('park','retained'),'disk':('unload','unloaded')}[storage]
     result=dict(diagnostic=True,storage=storage,samples=[],
-        boundary='Control POST to ready and to first observed HTTP token; includes client launch and fresh prefill. Another configured Model serves after deactivation and before each activation. Object bytes are global owner snapshots, not a capacity maximum.')
+        boundary='Control POST to ready and to first observed HTTP token; includes client launch and fresh prefill. '+
+            ('Another configured Model serves after deactivation and before each activation. ' if resident_corpus else 'No other Model serves between activations. ')+
+            'Object bytes are global owner snapshots, not a capacity maximum.')
     try:
         for index in range(samples):
             active,_=model_state(control,target,'ready',timeout)
@@ -180,7 +183,7 @@ def activation_cost(control,requests,target,resident_corpus,samples,storage,job,
             row['inactive'],row['deactivation_completion_observation']=model_state(control,target,state,timeout)
             row['deactivate_to_inactive_ns']=time.monotonic_ns()-begin
             save(job/'activation-cost.json',result)
-            row['resident_traffic']=requests('activation-'+str(index)+'-resident',resident_corpus)
+            row['resident_traffic']=requests('activation-'+str(index)+'-resident',resident_corpus) if resident_corpus else None
             begin=time.monotonic_ns();row['activation_begin_ns']=begin
             save(job/'activation-cost.json',result)
             control('POST','/modelos/control/load'+suffix)
@@ -295,7 +298,7 @@ def scene(job, inputs, cfg):
             parking=parked_cost(control,requests,target,cfg['scene']['park_samples'],job,cfg.get('ready_timeout_s',600))
         activation=None
         if cfg['scene'].get('activation_samples'):
-            activation=activation_cost(control,requests,target,cfg['scene']['resident_corpus'],
+            activation=activation_cost(control,requests,target,cfg['scene'].get('resident_corpus'),
                 cfg['scene']['activation_samples'],cfg['scene']['activation_storage'],job,cfg.get('ready_timeout_s',600))
         stats = control('GET', '/modelos_stats')
         management = control('GET', '/modelos/control/stats')
@@ -303,7 +306,7 @@ def scene(job, inputs, cfg):
                                   management.get('instance_profiles', []))
         save(job/'profile.json', dict(stats=stats, counters=decode(stats),
                                     instance_profiles=scoped, management=management))
-        return dict(pass_=measured['complete']==len(cases) and (parking is None or all(row['traffic']['complete']==len(cases) for row in parking['samples'])) and (activation is None or all(row['traffic']['complete']==len(cases) and row['resident_traffic']['complete']==row['resident_traffic']['requests'] for row in activation['samples'])), diagnostic=True,
+        return dict(pass_=measured['complete']==len(cases) and (parking is None or all(row['traffic']['complete']==len(cases) for row in parking['samples'])) and (activation is None or all(row['traffic']['complete']==len(cases) and (row['resident_traffic'] is None or row['resident_traffic']['complete']==row['resident_traffic']['requests']) for row in activation['samples'])), diagnostic=True,
             measurements=measured, counters=decode(stats),instance_profiles=scoped,parking=parking,activation=activation,
             boundary='Configured model traffic only, shared canonical owner and compiled HTTP client; activation excluded, other resident models listed in activation.json; request counts accepted and mismatches observed')
 
