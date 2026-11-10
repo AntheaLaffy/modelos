@@ -12,7 +12,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from tools.paths import paths
 
 import argparse,json
-from pathlib import Path
 
 def prepare(image,tokenizer_file,references=None,require_corpus=True,destination=None):
     from tokenizers import Tokenizer

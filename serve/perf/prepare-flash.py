@@ -9,7 +9,6 @@ from tools.paths import paths
 
 import json
 import lzma
-from pathlib import Path
 import shutil
 import subprocess
 

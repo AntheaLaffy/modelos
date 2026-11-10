@@ -8,7 +8,6 @@ from tools.paths import paths
 
 import importlib.util
 import json
-from pathlib import Path
 import struct
 import re
 import os
