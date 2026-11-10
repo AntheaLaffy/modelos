@@ -33,10 +33,26 @@ static void msleep(unsigned ms) {
     while (ms--)
         udelay(1000);
 }
+/* CLFLUSHOPT flushes lines without serializing on each one; it stays ordered
+ * with earlier stores to the same line, and the closing MFENCE completes all
+ * of them, so a range is published the same way as with CLFLUSH. */
+static bool role_flush_unordered(void) {
+    static int known; /* 0 not read yet, 1 CLFLUSH only, 2 CLFLUSHOPT */
+    if (!known) {
+        u32 a = 7, b, c = 0, d;
+        asm volatile("cpuid" : "+a"(a), "=b"(b), "+c"(c), "=d"(d));
+        known = b & (1U << 23) ? 2 : 1;
+    }
+    return known == 2;
+}
 static void clflush_cache_range(void *p, unsigned n) {
     u64 a = (u64)p & ~63UL, end = (u64)p + n;
-    for (; a < end; a += 64)
-        asm volatile("clflush (%0)" ::"r"(a) : "memory");
+    if (role_flush_unordered())
+        for (; a < end; a += 64)
+            asm volatile("clflushopt (%0)" ::"r"(a) : "memory");
+    else
+        for (; a < end; a += 64)
+            asm volatile("clflush (%0)" ::"r"(a) : "memory");
     asm volatile("mfence" ::: "memory");
 }
 static void *role_mapping(u64 a, u64 n) {
