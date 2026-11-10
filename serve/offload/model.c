@@ -1395,6 +1395,13 @@ FLASH_API int mos_strata_model_windows(void *model,mos_u64 out[12]) {
  out[5]=m->expert_ns;out[6]=m->hop_out_ns;out[7]=m->device_ns;out[8]=m->resident_layers;out[9]=m->resident_ns;
  out[10]=m->waits;out[11]=m->gap_max;return 0;
 }
+FLASH_API int mos_strata_model_layer_routes(void *model,mos_u64 *routed,mos_u64 *cpu,mos_u32 n) {
+ struct joint_owner *o=model;if(!o||!routed||!cpu)return -EINVAL;
+ const struct mos_strata_instance *m=&o->instance;
+ mos_u32 layers=min_t(u32,min_t(u32,m->binding.image->layers,MOS_STRATA_ROUTE_LAYERS),n);
+ for(mos_u32 i=0;i<layers;i++){routed[i]=m->layer_routed[i];cpu[i]=m->layer_cpu[i];}
+ return (int)layers;
+}
 FLASH_API mos_u32 mos_strata_model_drafts(void *model) {
 #if MOS_STRATA_DRAFT_HEAD
  return model?min_t(u32,strata_draft_head.max_rows-1,strata_draft_head.max_drafts):0;

@@ -33,6 +33,7 @@ extern int mos_strata_model_close_poll(void *) __attribute__((weak));
 extern struct mos_text_model *mos_strata_model_text(void *) __attribute__((weak));
 extern int mos_strata_model_profile(void *,u32,u64 *) __attribute__((weak));
 extern int mos_strata_model_policy(void *,u32) __attribute__((weak));
+extern int mos_strata_model_layer_routes(void *,u64 *,u64 *,u32) __attribute__((weak));
 extern int mos_strata_model_memory(void *,u64 *) __attribute__((weak));
 extern int mos_strata_image_memory(void *,u64 *) __attribute__((weak));
 extern int mos_strata_image_post(void **) __attribute__((weak));
@@ -336,6 +337,11 @@ int mos_engine_prefix_start(void) {
 int mos_engine_instance_policy(struct engine_instance *c,u32 kind) {
     if(!c)return -ENODEV;
     return c->image_key==2&&mos_strata_model_policy?mos_strata_model_policy(c->flash,kind):-EOPNOTSUPP;
+}
+int mos_engine_instance_layer_routes(struct engine_instance *c,u64 *routed,u64 *cpu,u32 n) {
+    if(!c)return -ENODEV;
+    if(c->image_key!=2||!c->flash||!mos_strata_model_layer_routes)return 0;
+    return mos_strata_model_layer_routes(c->flash,routed,cpu,n);
 }
 int mos_engine_instance_profile(struct engine_instance *c,u32 op, u64 *out) {
     if(!c)return -ENODEV;

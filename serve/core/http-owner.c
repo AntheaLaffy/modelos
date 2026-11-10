@@ -371,7 +371,16 @@ static void control_stats(unsigned index, unsigned status) {
             comma?",":"",info.id,info.image,info.state,rc);
         for(unsigned word=0;word<ARRAY_SIZE(values);word++)
             n += scnprintf(json+n, BODY_BYTES-n, "%s%llu",word?",":"",values[word]);
-        n += scnprintf(json+n, BODY_BYTES-n, "]}");
+        n += scnprintf(json+n, BODY_BYTES-n, "]");
+        static u64 routed[64], cpu[64];
+        int layers=mos_instance_layer_routes(info.id,routed,cpu,ARRAY_SIZE(routed));
+        for(int list=0;layers>0&&list<2;list++) {
+            n += scnprintf(json+n, BODY_BYTES-n, list?"],\"layer_cpu\":[":",\"layer_routed\":[");
+            for(int i=0;i<layers;i++)
+                n += scnprintf(json+n, BODY_BYTES-n, "%s%llu",i?",":"",list?cpu[i]:routed[i]);
+            if(list)n += scnprintf(json+n, BODY_BYTES-n, "]");
+        }
+        n += scnprintf(json+n, BODY_BYTES-n, "}");
         after=info.id;comma=true;
     }
     scnprintf(json+n, BODY_BYTES-n, "]}");
@@ -432,8 +441,9 @@ static void control(unsigned index) {
             if(!strncmp(slash+1,"frequency ",10)){kind=MOS_POLICY_FREQUENCY;name="frequency";}
             else if(!strncmp(slash+1,"lru ",4)){kind=MOS_POLICY_LRU;name="lru";}
             else if(!strncmp(slash+1,"static ",7)){kind=MOS_POLICY_STATIC;name="static";}
+            else if(!strncmp(slash+1,"strata ",7)){kind=MOS_POLICY_STRATA;name="strata";}
         }
-        if(rc||!name){control_response(index,400,"{\"error\":\"expected Instance ID and frequency, lru or static\"}");return;}
+        if(rc||!name){control_response(index,400,"{\"error\":\"expected Instance ID and frequency, lru, static or strata\"}");return;}
         rc=mos_instance_policy(instance,kind);
         char *json=clients[index].body;
         if(rc)scnprintf(json,BODY_BYTES,"{\"error\":\"placement policy change failed\",\"status\":%d}",rc);

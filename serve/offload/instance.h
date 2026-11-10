@@ -14,6 +14,7 @@ struct mos_strata_live_io {
  volatile mos_u32 *seq,*flag,*a,*b;
  mos_u64 shape[9],slot_bytes,ple_bytes;mos_u32 max_tokens,top_k;
 };
+#define MOS_STRATA_ROUTE_LAYERS 64U
 struct mos_strata_instance_binding {
  struct mos_strata_live_io io;
  struct mos_strata_dispatch_plan plan;
@@ -58,6 +59,8 @@ struct mos_strata_instance {
  /* Routed row-Experts, those served from CPU memory, and the distinct CPU
   * Experts per layer, summed over Steps. */
  mos_u64 routed_rows,cpu_rows,cpu_experts;
+ /* The same routed and CPU-served row-Experts per layer (first 64 layers). */
+ mos_u64 layer_routed[MOS_STRATA_ROUTE_LAYERS],layer_cpu[MOS_STRATA_ROUTE_LAYERS];
  /* Per-layer CPU window handoff sums (window.h), over all Steps. */
  mos_u64 hop_in_ns,plan_ns,expert_ns,hop_out_ns,device_ns;
  /* Layers whose routed Experts were all GPU-resident and their CPU window

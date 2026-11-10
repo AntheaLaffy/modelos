@@ -108,6 +108,7 @@ static int instance_inputs_poll(void *opaque,mos_u32 layer)
   if(k==n)m->cpu_experts++;
  }
  m->routed_rows+=routed;
+ if(layer<MOS_STRATA_ROUTE_LAYERS){m->layer_routed[layer]+=routed;m->layer_cpu[layer]+=m->layer_cpu_rows;}
  return 1;
 }
 static int instance_inputs_put(void *opaque,mos_u32 layer)
