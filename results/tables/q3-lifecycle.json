@@ -17988,6 +17988,714 @@
       "source": "/workspaces/modelos/jobs/uefi-cold-native-memfd-gpu-r10/done.json",
       "memory_backend": "shared-memfd-preallocated-host-workers",
       "boundary": "Five fresh OVMF/NVMe guests,128/1 full HTTP/SSE. Same passing build107 Image as r8/r9, common memfd preallocation on existing four HOST_CPUS under whole-guest reservation. All input pages evicted before each guest; CPU/fault/RSS/I/O spans retained. Guest-resume regression versus anonymous RAM remains; end-to-end initialization gain does not establish steady-state serving performance."
+    },
+    {
+      "id": "uefi-cold-sglang-memfd-prealloc-gpu-r1",
+      "system": "SGLang",
+      "model": "Qwen3-0.6B",
+      "metric": "cold_qemu_start_to_first_token",
+      "status": "diagnostic",
+      "samples": [
+        {
+          "qemu_to_first_ns": 61100250337,
+          "guest_resume_to_first_ns": 57159290062,
+          "qemu_initialization_ns": 3940960275,
+          "qemu_to_complete_ns": 61107380209,
+          "qemu_initialization": {
+            "socket_wait_ns": 20610916,
+            "greeting_wait_ns": 2778683550,
+            "capabilities_wait_ns": 1139951953,
+            "before_capabilities": {
+              "monotonic_ns": 474409001849031,
+              "user_cpu_ns": 10000000,
+              "system_cpu_ns": 8430000000,
+              "minor_faults": 8392268,
+              "major_faults": 0,
+              "rss_bytes": 34394251264,
+              "read_bytes": 4608,
+              "write_bytes": 0
+            },
+            "after_capabilities": {
+              "monotonic_ns": 474410141830807,
+              "user_cpu_ns": 20000000,
+              "system_cpu_ns": 9000000000,
+              "minor_faults": 8401914,
+              "major_faults": 0,
+              "rss_bytes": 34437464064,
+              "read_bytes": 12162048,
+              "write_bytes": 0
+            },
+            "thread_pinning_ns": 1713856
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/uefi-cold-sglang-memfd-prealloc-gpu-r1/cold-0/cold-files.jsonl",
+            "files": 360414,
+            "pages": 37505136,
+            "resident_before": 89830,
+            "resident_after": 0,
+            "fully_evicted": true
+          },
+          "phases": [],
+          "sample": 0,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-sglang-memfd-prealloc-gpu-r1/cold-0"
+        },
+        {
+          "qemu_to_first_ns": 60972058968,
+          "guest_resume_to_first_ns": 57536076831,
+          "qemu_initialization_ns": 3435982137,
+          "qemu_to_complete_ns": 60979130450,
+          "qemu_initialization": {
+            "socket_wait_ns": 20946743,
+            "greeting_wait_ns": 2196528902,
+            "capabilities_wait_ns": 1216903714,
+            "before_capabilities": {
+              "monotonic_ns": 474514774820600,
+              "user_cpu_ns": 10000000,
+              "system_cpu_ns": 8700000000,
+              "minor_faults": 8392260,
+              "major_faults": 0,
+              "rss_bytes": 34394259456,
+              "read_bytes": 4608,
+              "write_bytes": 0
+            },
+            "after_capabilities": {
+              "monotonic_ns": 474515991711046,
+              "user_cpu_ns": 20000000,
+              "system_cpu_ns": 9340000000,
+              "minor_faults": 8401904,
+              "major_faults": 0,
+              "rss_bytes": 34437287936,
+              "read_bytes": 12162048,
+              "write_bytes": 0
+            },
+            "thread_pinning_ns": 1602778
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/uefi-cold-sglang-memfd-prealloc-gpu-r1/cold-1/cold-files.jsonl",
+            "files": 360414,
+            "pages": 37505136,
+            "resident_before": 1055769,
+            "resident_after": 0,
+            "fully_evicted": true
+          },
+          "phases": [],
+          "sample": 1,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-sglang-memfd-prealloc-gpu-r1/cold-1"
+        },
+        {
+          "qemu_to_first_ns": 60393101702,
+          "guest_resume_to_first_ns": 56984559736,
+          "qemu_initialization_ns": 3408541966,
+          "qemu_to_complete_ns": 60399781260,
+          "qemu_initialization": {
+            "socket_wait_ns": 20695100,
+            "greeting_wait_ns": 2169128970,
+            "capabilities_wait_ns": 1217605034,
+            "before_capabilities": {
+              "monotonic_ns": 474620029176398,
+              "user_cpu_ns": 0,
+              "system_cpu_ns": 8590000000,
+              "minor_faults": 8392264,
+              "major_faults": 0,
+              "rss_bytes": 34394324992,
+              "read_bytes": 4608,
+              "write_bytes": 0
+            },
+            "after_capabilities": {
+              "monotonic_ns": 474621246761740,
+              "user_cpu_ns": 10000000,
+              "system_cpu_ns": 9240000000,
+              "minor_faults": 8401907,
+              "major_faults": 0,
+              "rss_bytes": 34437496832,
+              "read_bytes": 12162048,
+              "write_bytes": 0
+            },
+            "thread_pinning_ns": 1112862
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/uefi-cold-sglang-memfd-prealloc-gpu-r1/cold-2/cold-files.jsonl",
+            "files": 360414,
+            "pages": 37505136,
+            "resident_before": 1055800,
+            "resident_after": 0,
+            "fully_evicted": true
+          },
+          "phases": [],
+          "sample": 2,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-sglang-memfd-prealloc-gpu-r1/cold-2"
+        },
+        {
+          "qemu_to_first_ns": 61012660005,
+          "guest_resume_to_first_ns": 57588490759,
+          "qemu_initialization_ns": 3424169246,
+          "qemu_to_complete_ns": 61020422636,
+          "qemu_initialization": {
+            "socket_wait_ns": 20896353,
+            "greeting_wait_ns": 2168085408,
+            "capabilities_wait_ns": 1233716969,
+            "before_capabilities": {
+              "monotonic_ns": 474724942655190,
+              "user_cpu_ns": 0,
+              "system_cpu_ns": 8560000000,
+              "minor_faults": 8392269,
+              "major_faults": 0,
+              "rss_bytes": 34394628096,
+              "read_bytes": 4608,
+              "write_bytes": 0
+            },
+            "after_capabilities": {
+              "monotonic_ns": 474726176356455,
+              "user_cpu_ns": 20000000,
+              "system_cpu_ns": 9230000000,
+              "minor_faults": 8401912,
+              "major_faults": 0,
+              "rss_bytes": 34437701632,
+              "read_bytes": 12162048,
+              "write_bytes": 0
+            },
+            "thread_pinning_ns": 1470516
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/uefi-cold-sglang-memfd-prealloc-gpu-r1/cold-3/cold-files.jsonl",
+            "files": 360414,
+            "pages": 37505136,
+            "resident_before": 1055792,
+            "resident_after": 0,
+            "fully_evicted": true
+          },
+          "phases": [],
+          "sample": 3,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-sglang-memfd-prealloc-gpu-r1/cold-3"
+        },
+        {
+          "qemu_to_first_ns": 62351842185,
+          "guest_resume_to_first_ns": 58385555508,
+          "qemu_initialization_ns": 3966286677,
+          "qemu_to_complete_ns": 62358525271,
+          "qemu_initialization": {
+            "socket_wait_ns": 20469913,
+            "greeting_wait_ns": 2776964258,
+            "capabilities_wait_ns": 1167310063,
+            "before_capabilities": {
+              "monotonic_ns": 474831427130851,
+              "user_cpu_ns": 0,
+              "system_cpu_ns": 8430000000,
+              "minor_faults": 8392268,
+              "major_faults": 0,
+              "rss_bytes": 34394329088,
+              "read_bytes": 4608,
+              "write_bytes": 0
+            },
+            "after_capabilities": {
+              "monotonic_ns": 474832594463012,
+              "user_cpu_ns": 10000000,
+              "system_cpu_ns": 9040000000,
+              "minor_faults": 8401916,
+              "major_faults": 0,
+              "rss_bytes": 34437636096,
+              "read_bytes": 12162048,
+              "write_bytes": 0
+            },
+            "thread_pinning_ns": 1542443
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": null,
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/uefi-cold-sglang-memfd-prealloc-gpu-r1/cold-4/cold-files.jsonl",
+            "files": 360414,
+            "pages": 37505136,
+            "resident_before": 1055716,
+            "resident_after": 0,
+            "fully_evicted": true
+          },
+          "phases": [],
+          "sample": 4,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-sglang-memfd-prealloc-gpu-r1/cold-4"
+        }
+      ],
+      "requested_samples": 5,
+      "completed_samples": 5,
+      "median_qemu_to_first_ns": 61012660005,
+      "median_resume_to_first_ns": 57536076831,
+      "median_qemu_initialization_ns": 3435982137,
+      "producer_commit": "886fccb3eec472943f7040a9fe8643bba56d4976",
+      "source": "/workspaces/modelos/jobs/uefi-cold-sglang-memfd-prealloc-gpu-r1/done.json",
+      "storage_source": "/workspaces/modelos/jobs/uefi-cold-sglang-memfd-prealloc-gpu-r1/cold-0/local-read-inputs.json",
+      "memory_backend": "shared-memfd-preallocated-host-workers",
+      "boundary": "Five fresh stock guests;128/1 full HTTP/SSE, local NVMe roots/model/checkpoint/auxiliary files. Same common preallocated memfd backend and four HOST_CPUS as ModelOS r10, same upstream server/9p flags. All file-page observations retained per sample; original-worker reference follows timing."
+    },
+    {
+      "id": "uefi-cold-criu-memfd-prealloc-gpu-r1",
+      "system": "CRIU",
+      "model": "Qwen3-0.6B",
+      "metric": "cold_qemu_start_to_first_token",
+      "status": "diagnostic",
+      "samples": [
+        {
+          "qemu_to_first_ns": 22362867511,
+          "guest_resume_to_first_ns": 19033988305,
+          "qemu_initialization_ns": 3328879206,
+          "qemu_to_complete_ns": 22369234736,
+          "qemu_initialization": {
+            "socket_wait_ns": 20526601,
+            "greeting_wait_ns": 2155936145,
+            "capabilities_wait_ns": 1150906436,
+            "before_capabilities": {
+              "monotonic_ns": 475003641497997,
+              "user_cpu_ns": 0,
+              "system_cpu_ns": 8540000000,
+              "minor_faults": 8392297,
+              "major_faults": 0,
+              "rss_bytes": 34394312704,
+              "read_bytes": 9216,
+              "write_bytes": 0
+            },
+            "after_capabilities": {
+              "monotonic_ns": 475004792431866,
+              "user_cpu_ns": 10000000,
+              "system_cpu_ns": 9100000000,
+              "minor_faults": 8402358,
+              "major_faults": 0,
+              "rss_bytes": 34439061504,
+              "read_bytes": 12167168,
+              "write_bytes": 0
+            },
+            "thread_pinning_ns": 1510024
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": {
+            "pids": [
+              301,
+              310,
+              309,
+              308
+            ],
+            "threads": {
+              "301": 17,
+              "310": 1,
+              "309": 40,
+              "308": 11
+            },
+            "thread_count": 69,
+            "rss_bytes": 4375994368,
+            "vram_bytes": 9741271040,
+            "cuda_contexts": [
+              {
+                "pid": 309,
+                "used_bytes": 9741271040
+              }
+            ],
+            "errors": [],
+            "boundary": "Target process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+          },
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/uefi-cold-criu-memfd-prealloc-gpu-r1/cold-0/cold-files.jsonl",
+            "files": 360416,
+            "pages": 41853444,
+            "resident_before": 1056388,
+            "resident_after": 0,
+            "fully_evicted": true
+          },
+          "phases": [],
+          "sample": 0,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-criu-memfd-prealloc-gpu-r1/cold-0"
+        },
+        {
+          "qemu_to_first_ns": 22361432815,
+          "guest_resume_to_first_ns": 19044005327,
+          "qemu_initialization_ns": 3317427488,
+          "qemu_to_complete_ns": 22367970634,
+          "qemu_initialization": {
+            "socket_wait_ns": 20858775,
+            "greeting_wait_ns": 2159179268,
+            "capabilities_wait_ns": 1135765800,
+            "before_capabilities": {
+              "monotonic_ns": 475066736437314,
+              "user_cpu_ns": 0,
+              "system_cpu_ns": 8530000000,
+              "minor_faults": 8392294,
+              "major_faults": 0,
+              "rss_bytes": 34394243072,
+              "read_bytes": 9216,
+              "write_bytes": 0
+            },
+            "after_capabilities": {
+              "monotonic_ns": 475067872208695,
+              "user_cpu_ns": 10000000,
+              "system_cpu_ns": 9110000000,
+              "minor_faults": 8402358,
+              "major_faults": 0,
+              "rss_bytes": 34439372800,
+              "read_bytes": 12167168,
+              "write_bytes": 0
+            },
+            "thread_pinning_ns": 1623645
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": {
+            "pids": [
+              299,
+              308,
+              307,
+              306
+            ],
+            "threads": {
+              "299": 17,
+              "308": 1,
+              "307": 40,
+              "306": 11
+            },
+            "thread_count": 69,
+            "rss_bytes": 4375928832,
+            "vram_bytes": 9741271040,
+            "cuda_contexts": [
+              {
+                "pid": 307,
+                "used_bytes": 9741271040
+              }
+            ],
+            "errors": [],
+            "boundary": "Target process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+          },
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/uefi-cold-criu-memfd-prealloc-gpu-r1/cold-1/cold-files.jsonl",
+            "files": 360416,
+            "pages": 41853444,
+            "resident_before": 143262,
+            "resident_after": 0,
+            "fully_evicted": true
+          },
+          "phases": [],
+          "sample": 1,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-criu-memfd-prealloc-gpu-r1/cold-1"
+        },
+        {
+          "qemu_to_first_ns": 22388912138,
+          "guest_resume_to_first_ns": 19039319195,
+          "qemu_initialization_ns": 3349592943,
+          "qemu_to_complete_ns": 22395679237,
+          "qemu_initialization": {
+            "socket_wait_ns": 30675822,
+            "greeting_wait_ns": 2184871109,
+            "capabilities_wait_ns": 1132403560,
+            "before_capabilities": {
+              "monotonic_ns": 475129807441142,
+              "user_cpu_ns": 10000000,
+              "system_cpu_ns": 8570000000,
+              "minor_faults": 8392296,
+              "major_faults": 0,
+              "rss_bytes": 34394198016,
+              "read_bytes": 9216,
+              "write_bytes": 0
+            },
+            "after_capabilities": {
+              "monotonic_ns": 475130939870631,
+              "user_cpu_ns": 20000000,
+              "system_cpu_ns": 9140000000,
+              "minor_faults": 8402360,
+              "major_faults": 0,
+              "rss_bytes": 34439430144,
+              "read_bytes": 12167168,
+              "write_bytes": 0
+            },
+            "thread_pinning_ns": 1642452
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": {
+            "pids": [
+              300,
+              309,
+              308,
+              307
+            ],
+            "threads": {
+              "300": 17,
+              "309": 1,
+              "308": 40,
+              "307": 11
+            },
+            "thread_count": 69,
+            "rss_bytes": 4375928832,
+            "vram_bytes": 9741271040,
+            "cuda_contexts": [
+              {
+                "pid": 308,
+                "used_bytes": 9741271040
+              }
+            ],
+            "errors": [],
+            "boundary": "Target process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+          },
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/uefi-cold-criu-memfd-prealloc-gpu-r1/cold-2/cold-files.jsonl",
+            "files": 360416,
+            "pages": 41853444,
+            "resident_before": 143253,
+            "resident_after": 0,
+            "fully_evicted": true
+          },
+          "phases": [],
+          "sample": 2,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-criu-memfd-prealloc-gpu-r1/cold-2"
+        },
+        {
+          "qemu_to_first_ns": 22350527834,
+          "guest_resume_to_first_ns": 19028176053,
+          "qemu_initialization_ns": 3322351781,
+          "qemu_to_complete_ns": 22356924326,
+          "qemu_initialization": {
+            "socket_wait_ns": 20424954,
+            "greeting_wait_ns": 2162439264,
+            "capabilities_wait_ns": 1137758225,
+            "before_capabilities": {
+              "monotonic_ns": 475192762248562,
+              "user_cpu_ns": 0,
+              "system_cpu_ns": 8540000000,
+              "minor_faults": 8392298,
+              "major_faults": 0,
+              "rss_bytes": 34394398720,
+              "read_bytes": 9216,
+              "write_bytes": 0
+            },
+            "after_capabilities": {
+              "monotonic_ns": 475193900052321,
+              "user_cpu_ns": 10000000,
+              "system_cpu_ns": 9110000000,
+              "minor_faults": 8402361,
+              "major_faults": 0,
+              "rss_bytes": 34439532544,
+              "read_bytes": 12167168,
+              "write_bytes": 0
+            },
+            "thread_pinning_ns": 1729338
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": {
+            "pids": [
+              293,
+              302,
+              301,
+              300
+            ],
+            "threads": {
+              "293": 17,
+              "302": 1,
+              "301": 40,
+              "300": 11
+            },
+            "thread_count": 69,
+            "rss_bytes": 4375994368,
+            "vram_bytes": 9741271040,
+            "cuda_contexts": [
+              {
+                "pid": 301,
+                "used_bytes": 9741271040
+              }
+            ],
+            "errors": [],
+            "boundary": "Target process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+          },
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/uefi-cold-criu-memfd-prealloc-gpu-r1/cold-3/cold-files.jsonl",
+            "files": 360416,
+            "pages": 41853444,
+            "resident_before": 143262,
+            "resident_after": 0,
+            "fully_evicted": true
+          },
+          "phases": [],
+          "sample": 3,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-criu-memfd-prealloc-gpu-r1/cold-3"
+        },
+        {
+          "qemu_to_first_ns": 23263636646,
+          "guest_resume_to_first_ns": 19184730899,
+          "qemu_initialization_ns": 4078905747,
+          "qemu_to_complete_ns": 23270786184,
+          "qemu_initialization": {
+            "socket_wait_ns": 20648162,
+            "greeting_wait_ns": 2758159713,
+            "capabilities_wait_ns": 1298557781,
+            "before_capabilities": {
+              "monotonic_ns": 475257137886777,
+              "user_cpu_ns": 0,
+              "system_cpu_ns": 8550000000,
+              "minor_faults": 8392297,
+              "major_faults": 0,
+              "rss_bytes": 34393862144,
+              "read_bytes": 9216,
+              "write_bytes": 0
+            },
+            "after_capabilities": {
+              "monotonic_ns": 475258436438223,
+              "user_cpu_ns": 20000000,
+              "system_cpu_ns": 9230000000,
+              "minor_faults": 8402361,
+              "major_faults": 0,
+              "rss_bytes": 34438713344,
+              "read_bytes": 12167168,
+              "write_bytes": 0
+            },
+            "thread_pinning_ns": 1540091
+          },
+          "completed": true,
+          "first_token_observations": 1,
+          "output_ids": [
+            15
+          ],
+          "output_text": "0",
+          "token_mismatches": 0,
+          "token_mismatch_rate": 0.0,
+          "text_mismatch": false,
+          "reference_boundary": "untimed non-streaming original worker; full output budget",
+          "post_request_resources": {
+            "pids": [
+              301,
+              310,
+              309,
+              308
+            ],
+            "threads": {
+              "301": 17,
+              "310": 1,
+              "309": 40,
+              "308": 11
+            },
+            "thread_count": 69,
+            "rss_bytes": 4375994368,
+            "vram_bytes": 9741271040,
+            "cuda_contexts": [
+              {
+                "pid": 309,
+                "used_bytes": 9741271040
+              }
+            ],
+            "errors": [],
+            "boundary": "Target process tree; RSS sums shared mappings conservatively; NVML process accounting, not inferred model allocation or observed multi-model capacity"
+          },
+          "resource_boundary": "Target process tree immediately after completed cold request, before untimed reference; observer is outside cold token timing. Shared RSS mappings counted conservatively.",
+          "cold_files": {
+            "receipt": "/workspaces/modelos/jobs/uefi-cold-criu-memfd-prealloc-gpu-r1/cold-4/cold-files.jsonl",
+            "files": 360416,
+            "pages": 41853444,
+            "resident_before": 143183,
+            "resident_after": 0,
+            "fully_evicted": true
+          },
+          "phases": [],
+          "sample": 4,
+          "directory": "/workspaces/modelos/jobs/uefi-cold-criu-memfd-prealloc-gpu-r1/cold-4"
+        }
+      ],
+      "requested_samples": 5,
+      "completed_samples": 5,
+      "median_qemu_to_first_ns": 22362867511,
+      "median_resume_to_first_ns": 19039319195,
+      "median_qemu_initialization_ns": 3328879206,
+      "producer_commit": "1a8524867b670fb9eef3366961ac32d5417893a8",
+      "source": "/workspaces/modelos/jobs/uefi-cold-criu-memfd-prealloc-gpu-r1/done.json",
+      "storage_source": "/workspaces/modelos/jobs/uefi-cold-criu-memfd-prealloc-gpu-r1/cold-0/local-read-inputs.json",
+      "memory_backend": "shared-memfd-preallocated-host-workers",
+      "boundary": "Five fresh stock guests;128/1 full HTTP/SSE, local NVMe roots/model/checkpoint/auxiliary files. Same common preallocated memfd backend and four HOST_CPUS as ModelOS r10, same upstream server/9p flags. All file-page observations retained per sample; original-worker reference follows timing."
     }
   ],
   "plan_complete": false,

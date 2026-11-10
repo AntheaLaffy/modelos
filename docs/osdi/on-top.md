@@ -708,3 +708,31 @@ work. No host policy or CPU affinity budget changed. Guest-resume cost remains
 worse than anonymous RAM, and no steady-state SLO/throughput gain is inferred.
 SGLang and CRIU will each get one matched five-guest cold case with this same
 common backend before the final end-to-end table is compared.
+
+The final common preallocated-memfd NVMe cold baselines completed five guests
+each, all outputs `0`, zero ID/text mismatches and zero pages resident after
+eviction. SGLang QEMU-to-first (s):61.100250337,60.972058968,60.393101702,
+61.012660005,62.351842185; median61.012660005. Resume-to-first (s):
+57.159290062,57.536076831,56.984559736,57.588490759,58.385555508;
+median57.536076831. CRIU QEMU-to-first (s):22.362867511,22.361432815,
+22.388912138,22.350527834,23.263636646; median22.362867511.
+Resume-to-first (s):19.033988305,19.044005327,19.039319195,19.028176053,
+19.184730899; median19.039319195. Full rows and actual NVMe input manifests:
+`/workspaces/modelos/jobs/uefi-cold-sglang-memfd-prealloc-gpu-r1/` and
+`/workspaces/modelos/jobs/uefi-cold-criu-memfd-prealloc-gpu-r1/`.
+
+The measured common configuration is local NVMe timed reads, preallocated
+shared-memfd RAM on the same four host worker CPUs, and the existing direct
+128/1 HTTP/SSE client. Each row below retains all five raw observations in Q3.
+
+| System | QEMU start to first token median (s) | Resume to first token median (s) | QEMU initialization median (s) |
+|---|---:|---:|---:|
+| ModelOS native, build107 |12.063281280|8.152967433|3.995986041|
+| SGLang fresh process |61.012660005|57.536076831|3.435982137|
+| CRIU public CUDA restore |22.362867511|19.039319195|3.328879206|
+
+The table closes this matched cold-start measurement. Prior anonymous and
+lazy-memfd cases stay complete. Smaller-page backing's guest-resume regression
+remains disclosed; the improvement is in initialization overlap. This result
+establishes neither a serving tail SLO nor throughput, and vLLM sleep-level1
+wake remains the separate44.495685ms median boundary.
