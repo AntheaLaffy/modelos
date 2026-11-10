@@ -296,9 +296,11 @@ start=native_segment[1]
 if any(start<end and begin<start+native_bytes for begin,end in occupied):
     start=(max(end for _,end in occupied)+(2<<20)-1)&~((2<<20)-1)
     segments=[(kind,start if kind==6 else address,path) for kind,address,path in segments]
-# Peak includes the immutable input and its mutable weight backing. Round
-# configured RAM up to GiB; the shared launcher admits this entire amount.
-required_memory_mib=max(32768,((start+native_bytes+model_manifest["layout"]["weights_bytes"]+(4<<30)+(1<<30)-1)//(1<<30))*1024)
+# Initial weights upload directly from the immutable Image into VRAM.
+# Cover every fixed physical input/arena plus the working RAM allowance;
+# parked Instances subsequently admit backing from the actual free RAM pool.
+physical_end=max(start+native_bytes,*(end for _,end in occupied))
+required_memory_mib=max(32768,((physical_end+(4<<30)+(1<<30)-1)//(1<<30))*1024)
 image = prepare_disk(
     OUT, paths["images"], segments, arenas, a.code_only
 )

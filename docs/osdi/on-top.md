@@ -805,3 +805,13 @@ declares the Image dimensions that way and uses the upstream CUDA batch
 ordering. This preparation failure launched no GPU request and produced no
 serving number. Native launch storage also reserves the greater of an Op's
 resource request and its immutable Program compiler requirement.
+
+The8B Program pack compiled successfully without CUDA execution:
+`/workspaces/uefi/qwen3-8b-programs-r1/compiler.json`.
+Decode-stage1 requires13,312 shared bytes and extend requires65,536;
+the Image retains those compiler requirements. Library program payload is
+83,467,520bytes. Actual8B serving is still pending.
+The build RAM estimate had continued charging a second full RAM weight copy
+after direct initial VRAM upload removed that copy. It now covers the highest
+fixed input/arena address plus the existing working allowance. Parking must
+still allocate from the real RAM pool; this grants it no extra capacity.
