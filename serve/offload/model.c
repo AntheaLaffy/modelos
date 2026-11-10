@@ -15,6 +15,7 @@
 #define FLASH_API __attribute__((used,retain,visibility("default")))
 void get_random_bytes(void *,size_t);
 struct joint_object {struct mos_object_id id;u64 bytes,va,lease,map,physical;u32 tier;void *cpu;};
+#include "prefill.h"
 static struct {struct joint_object local,valid,headers,samplers,zero;bool ready;} joint_device;
 enum expert_placement_state {EXPERT_PLACE_SELECT,EXPERT_PLACE_POST,EXPERT_PLACE_POLL,
  EXPERT_PLACE_COMMIT,EXPERT_PLACE_REFRESH,EXPERT_PLACE_REFRESH_POLL};
@@ -36,6 +37,9 @@ struct joint_owner {
  struct mos_expert_entry entries[ARRAY_SIZE(strata_image_initial)];struct mos_expert_layer layers[ARRAY_SIZE(strata_image_formats)];
  struct mos_data_view views[MOS_STRATA_LIVE_ROLES],plans[8],slots;
  struct joint_object arena,frame;
+#if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
+ struct prefill_path prefill;
+#endif
  /* One mapping contains the Model's typed Expert slots. Independent copies
   * outlive RAM-cache eviction; all mutations happen after the MODEL fence. */
  struct joint_object expert_pool,expert_stage,expert_ram[ARRAY_SIZE(strata_image_initial)];
@@ -1030,6 +1034,7 @@ static int joint_device_banks_poll(struct joint_owner *o) {
 }
 /* Activation is polled by the owner. Bulk control initialization, dispatch
  * construction and text parsing never wait inside a provider bind call. */
+#include "prefill.c"
 static int joint_bind_poll(struct joint_owner *o) {
  int rc=0;struct mos_data_image *data=o->load_data;
  if(o->load_error)return o->load_error;
@@ -1119,6 +1124,9 @@ static int joint_bind_poll(struct joint_owner *o) {
  case 22:
   rc=joint_device_banks_poll(o);if(rc!=1){if(rc<0)goto failed;return 0;}
   JOINT_CHECK(joint_reset_prepare(o));
+#if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
+  JOINT_CHECK(prefill_load(o));
+#endif
   JOINT_CHECK(joint_channel_put(o));o->load_phase=5;return 0;
  case 5: {
   const struct mos_strata_tier_image *image=mos_strata_initial_tier_image();
@@ -1294,6 +1302,9 @@ static int joint_close_poll(struct joint_owner *o) {
   rc=joint_object_retire(&o->ple_rows);if(rc)break;
   rc=joint_object_retire(&o->frame);if(rc)break;
   rc=joint_object_retire(&o->kprof);if(rc)break;
+#if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
+  rc=prefill_retire(o);if(rc)break;
+#endif
   o->close_phase=11;return 0;
  case 11:
   rc=mos_data_image_retire(&o->controls);if(!rc)return 0;
@@ -1518,6 +1529,9 @@ FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
  out[0]+=o->expert_stage.bytes;
  for(u32 l=0;l<o->ram_banks;l++)out[0]+=o->expert_ram[l].bytes;
  out[1]=joint_device.local.bytes+joint_device.valid.bytes+o->expert_pool.bytes+strata_program_source.bytes;out[2]=0;
+#if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
+ out[1]+=o->prefill.code.bytes;
+#endif
  for(u32 n=0;n<strata_control_source.count;n++)out[1]+=strata_control_source.banks[n].bytes;
 #if defined(MOS_MODEL_DESCRIPTION)
  out[2]+=offload_image_description.context*sizeof(mos_u32);

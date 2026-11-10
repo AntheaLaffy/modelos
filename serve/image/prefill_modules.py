@@ -1,0 +1,119 @@
+"""Strata's prompt-path kernel modules for the Flash Image.
+
+Prefill::run_impl (src/prefill/prefill.cpp) launches these kernels. They come
+from the same Strata executable whose Programs the Image already holds, as its
+fatbin carries them for this device: nothing is recompiled or generated. A
+kernel is named by its namespace and by the identifier and template arguments
+in its mangled name; the anonymous-namespace part that differs per build is
+not part of the key. The runtime refers to a kernel by its row in KERNELS.
+"""
+import re
+import struct
+from pathlib import Path
+
+# (name, namespace, identifier, template arguments as mangled). The prompt
+# path's operation for each is in serve/offload/prefill.c.
+KERNELS = [
+    ('broadcast', '6strata7prefill', 'gr_broadcast_kernel', ''),
+    ('norm_rs', '6strata7prefill', 'gr_norm_rs_kernel', ''),
+    ('silu', '6strata7prefill', 'gr_silu_kernel', ''),
+    ('mix_r', '6strata7prefill', 'gr_mix_r_kernel', ''),
+    ('write', '6strata7prefill', 'gr_write_kernel', ''),
+    ('write_norm_rs', '6strata7prefill', 'gr_write_norm_rs_kernel', ''),
+    ('gdn_gates', '6strata7prefill', 'gdn_gates_kernel', ''),
+    ('gdn_conv', '6strata7prefill', 'gdn_conv_kernel', ''),
+    ('gdn_conv_tiled', '6strata7prefill', 'gdn_conv_tiled_kernel', ''),
+    ('gdn_conv_hist', '6strata7prefill', 'gdn_conv_hist_kernel', ''),
+    ('gdn_l2', '6strata7prefill', 'gdn_l2_kernel', ''),
+    ('gdn_rec_kh3', '6strata7prefill', 'gdn_rec_kh3_kernel', ''),
+    ('gdn_rec_kh', '6strata7prefill', 'gdn_rec_kh_kernel', ''),
+    ('gdn_out_norm', '6strata7prefill', 'gdn_out_norm_kernel', ''),
+    ('to_f16', '6strata7prefill', 'to_f16_kernel', ''),
+    ('to_bf16', '6strata7prefill', 'to_bf16_kernel', ''),
+    ('route16', '6strata7prefill', 'route_kernel', 'ILi16EE'),
+    ('swiglu_pair', '6strata7prefill', 'swiglu_pair_kernel', ''),
+    ('moe_combine', '6strata7prefill', 'moe_combine_kernel', ''),
+    ('moe_combine_write_norm_rs', '6strata7prefill', 'moe_combine_write_norm_rs_kernel', ''),
+    ('dequant_q4_k', '6strata7kernels', 'dequant_kernel', 'ILi12ENS1_3H16ELb0EE'),
+    ('dequant_q4_k_vec', '6strata7kernels', 'dequant_kernel', 'ILi12ENS1_3H16ELb1EE'),
+    ('dequant_q6_k', '6strata7kernels', 'dequant_kernel', 'ILi14ENS1_3H16ELb0EE'),
+    ('dequant_q6_k_vec', '6strata7kernels', 'dequant_kernel', 'ILi14ENS1_3H16ELb1EE'),
+    ('dequant_iq4_xs', '6strata7kernels', 'dequant_kernel', 'ILi23ENS1_3H16ELb0EE'),
+    ('dequant_iq4_xs_vec', '6strata7kernels', 'dequant_kernel', 'ILi23ENS1_3H16ELb1EE'),
+]
+
+
+def sections(blob):
+    if blob[:4] != b'\x7fELF' or blob[4] != 2:
+        raise ValueError('Fatbin entry is not a 64-bit ELF module')
+    shoff, = struct.unpack_from('<Q', blob, 0x28)
+    shentsize, shnum, shstrndx = struct.unpack_from('<HHH', blob, 0x3a)
+    rows = [struct.unpack_from('<IIQQQQIIQQ', blob, shoff + i * shentsize) for i in range(shnum)]
+    names = rows[shstrndx][4]
+    return [(blob[names + r[0]:blob.index(b'\0', names + r[0])].decode(), r) for r in rows]
+
+
+def functions(blob):
+    return [name[6:] for name, _ in sections(blob) if name.startswith('.text.')]
+
+
+def modules(executable):
+    """Every device ELF module in the executable's fatbin, in file order."""
+    data = Path(executable).read_bytes()
+    found = [r for name, r in sections(data) if name == '.nv_fatbin']
+    if len(found) != 1:
+        raise ValueError('Executable has no single .nv_fatbin section')
+    at, end = found[0][4], found[0][4] + found[0][5]
+    out = []
+    while at < end:
+        magic, _, header, size = struct.unpack_from('<IHHQ', data, at)
+        if magic != 0xba55ed50:
+            raise ValueError('Fatbin container header differs')
+        entry, last = at + header, at + header + size
+        while entry < last:
+            kind, _, entry_header, payload = struct.unpack_from('<HHIQ', data, entry)
+            body = data[entry + entry_header:entry + entry_header + payload]
+            # zstd-compressed modules (the large decode GEMV families) hold no
+            # prompt-path kernel; a kernel missing from the rest is reported below.
+            if kind == 2 and body[:4] == b'\x7fELF':
+                out.append(body)
+            entry += entry_header + payload
+        at = last
+    return out
+
+
+def prepare(executable, directory):
+    """Write the modules the prompt path launches; return them and C lines."""
+    found = modules(executable)
+    names = [functions(m) for m in found]
+    chosen, entries = [], []
+    for kernel, space, ident, targs in KERNELS:
+        pattern = re.compile('^_ZN' + re.escape(space) + '.*?' + re.escape(f'{len(ident)}{ident}{targs}') + 'E')
+        hits = sorted({(m, f) for m, fs in enumerate(names) for f in fs if pattern.search(f)})
+        if len(hits) != 1:
+            raise ValueError(f'Prompt kernel {kernel} matches {len(hits)} functions')
+        m, f = hits[0]
+        if m not in chosen:
+            chosen.append(m)
+        entries.append((kernel, chosen.index(m), f))
+    payload = Path(directory) / 'flash-prompt-modules.bin'
+    rows, cursor, parts = [], 0, []
+    for m in chosen:
+        blob = found[m] + bytes(-len(found[m]) % 8)
+        rows.append((cursor, len(found[m])))
+        parts.append(blob)
+        cursor += len(blob)
+    data = b''.join(parts)
+    if not (payload.is_file() and payload.stat().st_size == len(data) and payload.read_bytes() == data):
+        payload.write_bytes(data)
+    lines = [f'#define MOS_PREFILL_MODULES {len(rows)}U', f'#define MOS_PREFILL_BYTES {cursor}ULL',
+             'struct mos_prefill_module {mos_u64 offset,bytes;};',
+             'static const struct mos_prefill_module mos_prefill_modules[MOS_PREFILL_MODULES]={']
+    lines += ['{%dULL,%dULL},' % r for r in rows]
+    lines += ['};', 'enum mos_prefill_kernel {']
+    lines += [f'MOS_PREFILL_{kernel.upper()},' for kernel, _, _ in entries]
+    lines += ['MOS_PREFILL_KERNELS};', 'struct mos_prefill_entry {mos_u32 module;const char *name;};',
+              'static const struct mos_prefill_entry mos_prefill_entries[MOS_PREFILL_KERNELS]={']
+    lines += ['{%dU,"%s"},' % (m, f) for _, m, f in entries]
+    lines += ['};']
+    return payload, lines, dict(executable=str(executable), modules=len(rows), kernels=len(entries), bytes=cursor)

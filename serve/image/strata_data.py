@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import shutil
+from serve.image.prefill_modules import prepare as prefill_modules
 
 
 def prepare(config, header):
@@ -74,16 +75,24 @@ def prepare(config, header):
         text_meta = json.loads((text_directory/'image.json').read_text())
         text_source = text_directory/text_meta['tokenizer']
         text_bytes = text_source.stat().st_size
-    payload, control_lines, control_report = controls(config.get('control_directory'), m, raw, header, aliases, text_bytes)
+    # Strata's prompt-path kernel modules, from the executable that recorded
+    # the Programs, follow the vocabulary in the same source.
+    prefill_source, prefill_lines, prefill_report = None, ['#define MOS_PREFILL_MODULES 0U'], None
+    if config.get('prefill_executable') is not None:
+        prefill_source, prefill_lines, prefill_report = prefill_modules(config['prefill_executable'], header.parent)
+    prefill_bytes = prefill_source.stat().st_size if prefill_source is not None else 0
+    payload, control_lines, control_report = controls(config.get('control_directory'), m, raw, header, aliases, text_bytes+prefill_bytes)
     text_offset = payload.stat().st_size
-    if text_source is not None:
-        # Keep the model's vocabulary in its existing kind8 Image source.
-        # Never mutate a producer input or create another boot segment.
+    prefill_lines.append(f'#define MOS_PREFILL_OFFSET {text_offset+text_bytes}ULL')
+    parts = [part for part in (text_source, prefill_source) if part is not None]
+    if parts:
+        # Keep the model's vocabulary and prompt modules in the existing kind8
+        # Image source. Never mutate a producer input or create another boot segment.
         combined = header.parent/'strata-initialization-text.bin'
         temporary = combined.with_suffix('.next')
         try:
             with temporary.open('wb') as output:
-                for part in (payload, text_source):
+                for part in (payload, *parts):
                     with part.open('rb') as source:
                         shutil.copyfileobj(source, output, 4 << 20)
             temporary.replace(combined)
@@ -100,6 +109,7 @@ def prepare(config, header):
     lines += ['};', 'static const struct mos_data_source strata_data_source={strata_data_banks,strata_data_spans,strata_data_aliases,%dULL,%dULL,%dULL,%dU,%dU,%dU};' %
               (payload.stat().st_size, m['source_logical_bytes'], initialized, len(banks), len(spans), len(aliases))]
     lines += control_lines
+    lines += prefill_lines
     lines += [f'#define MOS_STRATA_TEXT_BYTES {text_bytes}ULL',
               f'#define MOS_STRATA_TEXT_OFFSET {text_offset}ULL']
     if text_meta is not None:
@@ -114,7 +124,7 @@ def prepare(config, header):
     return payload, dict(manifest=str(manifest), controls=control_report,
                      tokenizer=dict(directory=str(text_directory), bytes=text_bytes, offset=text_offset,
                                     producer_commit=text_meta.get('producer_commit')) if text_meta else None,
-                     model_raw_bytes=m['raw_bytes'], producer_commit=m['producer_commit'],
+                     prefill=prefill_report, model_raw_bytes=m['raw_bytes'], producer_commit=m['producer_commit'],
                      objects=len(banks), aliases=len(aliases), spans=len(spans), initialized_bytes=initialized,
                      backing_bytes=sum(b[0] for b in banks), raw_bytes=payload.stat().st_size, source_catalog=m['source_catalog'],
                      boundary='Fresh initial sources and exact GPU views admitted; no GPU execution or full model forward')
