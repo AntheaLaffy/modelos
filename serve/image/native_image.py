@@ -350,12 +350,14 @@ def apply_catalog(manifest, path):
 def emit_header(manifest, output):
     """Emit checked input descriptors, without ELF offsets or device layout."""
     image = manifest["layout"]
-    # The CUDA producer records the actual device resource count. Passing a
-    # made-up one-unit budget to SGLang's metadata kernel changes KV splitting
-    # and therefore the floating-point reduction, not just launch occupancy.
-    cores = manifest.get("rotary_producer", {}).get("device_cores", 1)
+    # The device resource count is measured on the device: the CUDA rotary
+    # producer records it, or the manifest's own device record does for an
+    # Image prepared without that producer. A made-up one-unit budget makes
+    # SGLang's metadata kernel pick one KV split, which serializes decode
+    # attention, and steers every linear recipe as if one SM existed.
+    cores = manifest.get("device_cores", manifest.get("rotary_producer", {}).get("device_cores"))
     if type(cores) is not int or not 1 <= cores <= 65535:
-        raise ValueError("Invalid native producer device resource count")
+        raise ValueError("Native Image records no measured device resource count")
     numerical = validate_numerics(manifest.get("numerical"))
     capacity = serving_capacity(manifest)
     geometry=manifest["configuration"]
