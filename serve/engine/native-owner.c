@@ -384,12 +384,33 @@ static int source_map(struct source_instance *model,struct source_object *o,u64 
     int rc=source_map_post(model,o,va);if(rc)return rc;
     rc=source_wait_map(o->map);return rc?rc:source_map_publish(model,o);
 }
+/* An unloaded native model keeps its VRAM Objects as its budget (quote 186):
+ * another model cannot take them, and its next load takes them back in
+ * place, so the activation fits exactly where it ran before. */
+static struct {struct mos_object_id id;u64 bytes;bool held;} source_held[96];
+static int source_hold_object(struct source_object *o) {
+    if(o->mapped) {int rc=mos_role_gpu_unmap(o->map);if(rc)return rc;
+        rc=source_wait_map(o->map);if(rc)return rc;o->mapped=false;}
+    if(o->allocated && o->tier)
+        for(unsigned i=0;i<ARRAY_SIZE(source_held);i++)if(!source_held[i].held) {
+            source_held[i].id=o->id;source_held[i].bytes=o->bytes;source_held[i].held=true;
+            o->allocated=false;return 0;
+        }
+    if(o->allocated) {int rc=mos_role_object_free(o->id);if(rc)return rc;o->allocated=false;}
+    return 0;
+}
+static bool source_take_held(struct mos_object_id *id,u64 bytes) {
+    for(unsigned i=0;i<ARRAY_SIZE(source_held);i++)
+        if(source_held[i].held && source_held[i].bytes==bytes){*id=source_held[i].id;source_held[i].held=false;return true;}
+    return false;
+}
 static int source_backing(struct source_instance *model,struct source_object *o,u32 tier,u32 kind,u64 bytes) {
     if(o->allocated || !bytes || bytes>~0ULL-4095)return -EINVAL;
     u64 alignment=bytes>=2ULL<<20?2ULL<<20:4096;
     if(bytes>~0ULL-(alignment-1))return -EINVAL;
     bytes=ALIGN(bytes,alignment);
-    int rc=tier?mos_role_vram_alloc(kind,bytes,alignment,&o->id):mos_role_ram_alloc(kind,bytes,alignment,&o->id);
+    int rc=tier&&source_take_held(&o->id,bytes)?0:
+        tier?mos_role_vram_alloc(kind,bytes,alignment,&o->id):mos_role_ram_alloc(kind,bytes,alignment,&o->id);
     if(rc) {
         u64 stats[15],objects=mos_role_object_stats(stats);
         pr_err("M5_NATIVE_OBJECT_ALLOC_FAIL bytes=%llu alignment=%llu tier=%u kind=%u status=%d objects=%llu vram_program_bytes=%llu free_vram=%llu largest_vram=%llu\n",
@@ -1597,14 +1618,14 @@ static int source_unload(struct source_instance *model) {
     }
     rc=source_training_release(model);if(rc)return rc;
     struct source_object *objects[]={&model->image,&model->staging,&model->layer_storage,&model->local,&model->scratch,&model->kv,&model->metadata,&model->weights,&model->training_scratch,&model->training_readback,&model->training_tape,&model->training_gradient,&model->training_loss_workspace,&model->training_labels,&model->training_hidden_gradient,&model->training_norm_inputs,&model->training_norm_gradient,&model->training_down_gradient,&model->training_silu_gradient,&model->training_gate_up_gradient};
-    for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_retire_object(objects[i]);if(rc)return rc;}
+    for(unsigned i=0;i<ARRAY_SIZE(objects);i++){rc=source_hold_object(objects[i]);if(rc)return rc;}
     for(unsigned i=0;i<model->input->training_derivative_count;i++) {
-        rc=source_retire_object(&model->training_derivatives[i]);if(rc)return rc;
-        rc=source_retire_object(&model->training_workspaces[i]);if(rc)return rc;
+        rc=source_hold_object(&model->training_derivatives[i]);if(rc)return rc;
+        rc=source_hold_object(&model->training_workspaces[i]);if(rc)return rc;
     }
-    for(unsigned i=SOURCE_PROGRAM_ROLES+1;i;i--){rc=source_retire_object(&model->program[i-1].object);if(rc)return rc;}
-    rc=source_retire_object(&model->frames);if(rc)return rc;
-    rc=source_retire_object(&model->frame_input);if(rc)return rc;
+    for(unsigned i=SOURCE_PROGRAM_ROLES+1;i;i--){rc=source_hold_object(&model->program[i-1].object);if(rc)return rc;}
+    rc=source_hold_object(&model->frames);if(rc)return rc;
+    rc=source_hold_object(&model->frame_input);if(rc)return rc;
     rc=source_image_drop(model);if(rc)return rc;
     if(model->va_lease){rc=mos_role_gpu_va_release(model->va_lease);if(rc)return rc;}
     /* Release shared banks only after every private mapping/VA fence too. */
