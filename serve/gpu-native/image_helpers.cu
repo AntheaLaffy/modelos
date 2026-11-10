@@ -9,7 +9,8 @@ __device__ float row_sum(float value) {
         value+=__shfl_xor_sync(0xffffffff,value,delta);
     if((threadIdx.x&31)==0)warps[threadIdx.x/32]=value;
     __syncthreads();
-    value=threadIdx.x<4?warps[threadIdx.x]:0.0f;
+    unsigned lane=threadIdx.x&31;
+    value=lane<4?warps[lane]:0.0f;
     for(unsigned delta=16;delta;delta>>=1)
         value+=__shfl_xor_sync(0xffffffff,value,delta);
     return value;
