@@ -39,6 +39,9 @@ struct joint_owner {
  /* One mapping contains the Model's typed Expert slots. Independent copies
   * outlive RAM-cache eviction; all mutations happen after the MODEL fence. */
  struct joint_object expert_pool,expert_stage,expert_ram[ARRAY_SIZE(strata_image_initial)];
+ /* Physical VRAM pieces mapped into the pool's one VA range before its own
+  * last piece; another model's held Objects can split the free VRAM. */
+ struct joint_object pool_pieces[8];u32 pool_piece_count;
  struct mos_expert_backing expert_backing[ARRAY_SIZE(strata_image_initial)];
  struct mos_expert_backing expert_spare[ARRAY_SIZE(strata_image_formats)];
  u32 ram_cursor,ram_banks;struct mos_expert_cursor ram_layout;
@@ -138,12 +141,43 @@ static int expert_pool_start(struct joint_owner *o) {
  for(u32 key=0;key<ranked;key++)o->expert_profile[key]=key+1;
  int order=mos_role_sort_u32(o->expert_profile,ranked,expert_rank_compare,image);if(order)return order;
  /* Resident Instances' request headroom stays free in VRAM too, as in RAM
-  * (expert_ram_start); the pool takes the rest of the largest region. */
+  * (expert_ram_start). The pool is one VA range over as many free VRAM
+  * regions as it needs: another model's held Objects (per-model budget,
+  * quote 186) split VRAM, and one region would shrink the pool to the
+  * largest of them. Each piece leaves a granule for its page tables. */
  u64 headroom[2];int rc=mos_request_memory_headroom(headroom);if(rc)return rc;
- u64 largest=mos_role_memory_largest_vram_bytes(2ULL<<20)&~((2ULL<<20)-1);
- u64 budget=min_t(u64,bank,largest>headroom[1]?(largest-headroom[1])&~((2ULL<<20)-1):0);
- pr_info("ROLE_FLASH_VRAM_BUDGET largest=%llu request_headroom=%llu bank=%llu\n",largest,headroom[1],bank);
+ const u64 granule=2ULL<<20,pieces=ARRAY_SIZE(o->pool_pieces)+1;
+ u64 free=mos_role_memory_free_vram_bytes()&~(granule-1),reserve=headroom[1]+pieces*granule;
+ u64 target=min_t(u64,ALIGN(bank,granule),free>reserve?(free-reserve)&~(granule-1):0);
+ pr_info("ROLE_FLASH_VRAM_BUDGET free=%llu largest=%llu request_headroom=%llu bank=%llu\n",
+  free,mos_role_memory_largest_vram_bytes(granule),headroom[1],bank);
  struct joint_object *pool=&o->expert_pool;
+ if(!target)return 0;
+ rc=mos_role_gpu_va_acquire(target,granule,&pool->lease,&pool->va);
+ if(rc){pr_err("MODEL_POOL_ERROR operation=reserve_va bytes=%llu status=%d\n",target,rc);return rc;}
+ /* Earlier pieces map synchronously; the last is the pool's own Object,
+  * whose map the activation polls. */
+ u64 placed=0;
+ while(placed<target&&o->pool_piece_count<pieces-1) {
+  u64 piece=min_t(u64,target-placed,mos_role_memory_largest_vram_bytes(granule)&~(granule-1));
+  if(!piece)break;
+  struct mos_object_id id;u64 map;
+  rc=mos_role_vram_alloc(2,piece,granule,&id);
+  if(rc){pr_err("MODEL_POOL_ERROR operation=allocate bytes=%llu status=%d\n",piece,rc);return rc;}
+  rc=mos_role_gpu_map(id,pool->va+placed,&map);
+  if(rc){pr_err("MODEL_POOL_ERROR operation=map bytes=%llu va=%llx status=%d\n",piece,pool->va+placed,rc);
+   if(mos_role_object_free(id))role_runtime_fault();return rc;}
+  struct joint_object *p=&o->pool_pieces[o->pool_piece_count++];
+  *p=(struct joint_object){.id=id,.bytes=piece,.va=pool->va+placed,.map=map,.tier=1};
+  placed+=piece;
+ }
+ /* The last piece becomes the pool's own Object. */
+ if(o->pool_piece_count) {
+  struct joint_object *last=&o->pool_pieces[--o->pool_piece_count];
+  pool->id=last->id;pool->map=last->map;pool->tier=1;
+  for(u32 n=0;n<o->pool_piece_count;n++){rc=joint_wait_map(o->pool_pieces[n].map);if(rc)return rc;}
+ }
+ u64 budget=placed;
  for(u32 n=0;n<ranked;n++) {
   if(!o->expert_profile[n])continue;
   u32 key=o->expert_profile[n]-1,layer=key/image->experts;
@@ -153,16 +187,12 @@ static int expert_pool_start(struct joint_owner *o) {
   o->expert_targets[slot]=key;o->expert_layers[slot]=layer;o->expert_offsets[slot]=pool->bytes;
   pool->bytes+=bytes;o->gpu_layer_slots[layer]++;
  }
- if(!pool->bytes)return 0;
- pool->bytes=ALIGN(pool->bytes,2ULL<<20);
- rc=mos_role_vram_alloc(2,pool->bytes,2ULL<<20,&pool->id);
- if(rc){pr_err("MODEL_POOL_ERROR operation=allocate bytes=%llu status=%d\n",pool->bytes,rc);return rc;}pool->tier=1;
- rc=mos_role_gpu_va_acquire(pool->bytes,2ULL<<20,&pool->lease,&pool->va);
- if(rc){pr_err("MODEL_POOL_ERROR operation=reserve_va bytes=%llu status=%d\n",pool->bytes,rc);return rc;}
+ pr_info("ROLE_FLASH_VRAM_POOL bytes=%llu slots_bytes=%llu pieces=%u\n",placed,pool->bytes,o->pool_piece_count+(placed?1:0));
+ /* bytes is the mapped span: every piece is freed through the pool. */
+ pool->bytes=placed;
+ if(!placed){int rc2=mos_role_gpu_va_release(pool->lease);pool->lease=0;pool->va=0;return rc2;}
  o->instance.binding.plan.cache_base=pool->va;
- rc=mos_role_gpu_map(pool->id,pool->va,&pool->map);
- if(rc)pr_err("MODEL_POOL_ERROR operation=map bytes=%llu va=%llx status=%d\n",pool->bytes,pool->va,rc);
- return rc;
+ return 0;
 }
 /* Immutable upload/download descriptors never rewrite fetched commands. */
 static u64 expert_copy_stride(void) {return ALIGN(17*sizeof(u32),sizeof(u64));}
@@ -379,6 +409,11 @@ static int expert_placement_poll(struct joint_owner *o) {
 }
 /* Unmap/MMU retirement is polled before releasing either object's backing. */
 static int expert_pool_retire(struct joint_owner *o) {
+ /* Extra pool pieces first, inside the pool's still-held VA lease. */
+ while(o->pool_piece_count) {
+  int rc=joint_object_retire(&o->pool_pieces[o->pool_piece_count-1]);if(rc)return rc;
+  o->pool_piece_count--;
+ }
  for(u32 n=0;n<2+o->ram_banks;n++) {
   struct joint_object *object=n==0?&o->expert_pool:n==1?&o->expert_stage:o->expert_ram+n-2;if(!object->bytes)continue;
   if(object->map) {
