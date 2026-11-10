@@ -575,5 +575,16 @@ STRATA_IMAGE_API int mos_strata_image_retire(void *activation) {
 #undef STRATA_IMAGE_API
 #endif
 #if defined(MOS_STRATA_LIVE_RESIDENCY) && MOS_STRATA_LIVE_RESIDENCY
+/* RAM the Image's other models need to activate from disk and do not hold
+ * now: captured placements and native sources. A model activating beside
+ * them leaves it free (per-model budget, quote 186). */
+static u64 role_image_activation_ram_bytes(void) {
+    u64 bytes=0,address,size;
+    for(unsigned i=0;i<image.segments;i++) {
+        const struct segment *s=&image.segment[i];
+        if((s->kind==3||s->kind==6)&&mos_offload_image_location(i,&address,&size))bytes+=ALIGN(s->bytes,512);
+    }
+    return bytes;
+}
 #include "../offload/model.c"
 #endif

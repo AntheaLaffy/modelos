@@ -193,8 +193,11 @@ static int expert_ram_start(struct joint_owner *o) {
 #if defined(MOS_MODEL_DESCRIPTION)
  headroom[0]+=offload_image_description.context*sizeof(u32);
 #endif
+ /* Per-model budget (quote 186): leave the RAM the Image's other models need
+  * to activate from disk, so Flash cannot take it while they are unloaded. */
+ u64 others=role_image_activation_ram_bytes();
  u64 alignment=2ULL<<20,free=mos_role_memory_aligned_ram_bytes(alignment);
- u64 budget=free>headroom[0]?free-headroom[0]:0;
+ u64 budget=free>headroom[0]+others?free-headroom[0]-others:0;
  o->instance.experts.group=&o->instance.tier.group;
  const struct mos_strata_tier_image *image=o->instance.binding.image;
  bool progress;
@@ -209,6 +212,8 @@ static int expert_ram_start(struct joint_owner *o) {
   }
  }while(progress);
  for(u32 l=0;l<image->layers;l++)o->ram_remaining+=(u64)o->layers[l].ram_slots*o->layers[l].format->blob_bytes;
+ pr_info("ROLE_FLASH_RAM_BUDGET free=%llu request_headroom=%llu other_models=%llu experts=%llu\n",
+  free,headroom[0],others,o->ram_remaining);
  return 0;
 }
 /* Bind typed views over actual physical extents. Large free regions contribute
