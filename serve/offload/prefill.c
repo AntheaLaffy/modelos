@@ -905,6 +905,21 @@ static int prefill_copy_bench_experts(struct joint_owner *o) {
  for(u32 i=0;i<n;i++)f[i]=(struct mos_native_dma){fresh.va+(u64)i*ALIGN(c[i].bytes,4096),c[i].destination,p->push.va+PF_SEM_C,c[i].bytes,1};
  cold=prefill_time_copies(o,f,n);warm=prefill_time_copies(o,f,n);
  pr_info("ROLE_FLASH_FRESH_COPY_BENCH pieces=%u bytes=%llu cold_ns=%llu cold_mb_s=%llu warm_ns=%llu warm_mb_s=%llu\n",n,sum,cold,cold?(sum>>20)*1000000000ULL/cold:0,warm,warm?(sum>>20)*1000000000ULL/warm:0);
+
+ /* Which variable makes it slow: the piece size/alignment, the footprint or the mapping? */
+ {
+  struct mos_native_dma v[32];u64 ns;u32 sizes[3]={2U<<20,1572864,1510400};
+  for(u32 k=0;k<3;k++) {
+   u32 sz=sizes[k],cnt=min_t(u32,32,(u32)((64ULL<<20)/ALIGN(sz,2ULL<<20)));u64 total=0;
+   for(u32 i=0;i<cnt;i++){v[i]=(struct mos_native_dma){fresh.va+(u64)i*ALIGN(sz,2ULL<<20),p->work.va+(u64)i*ALIGN(sz,2ULL<<20),p->push.va+PF_SEM_C,sz,1};total+=sz;}
+   ns=prefill_time_copies(o,v,cnt);ns=prefill_time_copies(o,v,cnt);
+   pr_info("ROLE_FLASH_SIZE_COPY_BENCH fresh piece=%u count=%u stride_2mib bytes=%llu ns=%llu mb_s=%llu\n",sz,cnt,total,ns,ns?(total>>20)*1000000000ULL/ns:0);
+   for(u32 i=0;i<cnt;i++){v[i].source=p->stage.va+(u64)(i%4)*(2ULL<<20)*0;v[i].destination=p->work.va+(u64)i*ALIGN(sz,2ULL<<20);}
+   cnt=min_t(u32,cnt,4);
+   ns=prefill_time_copies(o,v,cnt);ns=prefill_time_copies(o,v,cnt);
+   pr_info("ROLE_FLASH_SIZE_COPY_BENCH stage piece=%u count=%u same_source ns=%llu mb_s=%llu\n",sz,cnt,ns,ns?((u64)sz*cnt>>20)*1000000000ULL/ns:0);
+  }
+ }
  joint_object_retire(&fresh);
  return 0;
 }
