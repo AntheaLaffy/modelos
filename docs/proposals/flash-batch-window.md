@@ -97,3 +97,24 @@ that counts rows. Window buffers are in A540 (the window activations); session w
 - (to do, same method: `attn_chunk_pre75`, `attn_merge_v2`, `block_scores_multi`, `block_topk_cluster`, indexer `append`,
   `norm_rope`, `gdn_conv_l2_multi` (grid.y rows, buffers `+first*C` floats), `gdn_step_norm_multi` (GdnGroups),
   `k_gate_mul`/`k_add`, `conv_residual`, `history_advance`, the commit kernels, `copy_indexed`.)
+
+## Recipes, continued (word = 8-byte parameter index counted from constant bank 0 + 0x380; grids as captured, 8 rows)
+
+Generic, run once for all rows (no session pointer, rows independent): `block_topk_cluster` (grid.y = rows), `attn_merge_v2` (grid.y = rows),
+`gdn_ab_multi`, `fwht256`, the matmuls/experts/norms. For a slot group `[first, first+n)` of the session-state kernels:
+
+| kernel | session words | row words (+first*stride) | grid | notes |
+|---|---|---|---|---|
+| kv_append_q8 | 0-4 | 5 steps (16 B), 6 kcur, 7 vcur (2048 B) | z = 2n | strides: step 4 ints, cur 512 floats |
+| block_scores_multi | 0 pooled, 1 dead | 2 q_idx (IDX_HEADS*IDX_DIM floats), 3 steps (16 B), 6 scores (max_blocks=2050 floats) | 256 fixed | word 4 = n rows |
+| attn_chunk_pre75 | 3..8 (pools: k_q v_q k_scale v_scale k_q4 v_q4) and 9 page table | 0 q (NH*HD floats), 10 ids (cap=2051 ints), 11 steps, 14/15/16 part_acc/m/l (+first*stride, stride 0x204400 floats, word 18) | z = n | grid (33,2,8) |
+| indexer append | 6 tail, 7 dead, 8 pooled, 9 block_pos | 0 raw, 1 steps | (1,1,1) | word 2 low = rows? (4 = group count of 4-row blocks?) read native_qsa_indexer.cu |
+| gdn_conv_l2_multi | 0 hist | 1 qkv, 3 h (C=10240 floats per row) | y = n | t_begin word, commit word |
+| gdn_step_norm_multi | 0 state | via GdnGroups (state[i], first[i], ntok[i]) one launch, grid.y = n groups | y | trailing struct after word 11 |
+| conv/step commit_layers (1 QMD each, 36 layers in grid.y) | 0 hist/state | n_keep word (A540+0x600: one int per slot group) | | per-slot clone with keep pointer +4*s |
+| PLE conv_residual / history_advance | 0 history (A290+0xe9dab00) | | | the history is session state advanced once per window (not per row): per slot clone, needs the same-window serialisation |
+| copy_indexed | 0 | | | |
+
+Engine side (per window): the ports the CPU writes (tokens, steps, positions, keep scalars, rows) get one entry per row/slot; the
+live roles are in `strata_live_roles` (model.c views); `mos_mtp_stage` stages the draft ports.
+Not yet read: native_qsa_indexer.cu `append`, the commit kernels' exact word meanings, who writes A540+0x600 (keep).
