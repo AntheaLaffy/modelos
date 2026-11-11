@@ -906,15 +906,25 @@ static int prefill_copy_bench_experts(struct joint_owner *o) {
  cold=prefill_time_copies(o,f,n);warm=prefill_time_copies(o,f,n);
  pr_info("ROLE_FLASH_FRESH_COPY_BENCH pieces=%u bytes=%llu cold_ns=%llu cold_mb_s=%llu warm_ns=%llu warm_mb_s=%llu\n",n,sum,cold,cold?(sum>>20)*1000000000ULL/cold:0,warm,warm?(sum>>20)*1000000000ULL/warm:0);
 
- /* Is the rate a link or clock state that ramps with sustained traffic? The same 32 x 2 MiB copy, 24 times in a row. */
+ /* The rate is a state: it ramps after ~100 ms of sustained traffic. How fast does it decay when idle, and
+  * does a light heartbeat of copies hold it? The same 32 x 2 MiB copy after a gap, plain and with a heartbeat. */
  {
-  struct mos_native_dma v[32];u64 total=0,ns[24];
+  struct mos_native_dma v[32],h[1];u64 total=0,ns;static const u32 gaps[]={10,30,100,300};
   for(u32 i=0;i<32;i++){v[i]=(struct mos_native_dma){fresh.va+(u64)i*(2ULL<<20),p->work.va+(u64)i*(2ULL<<20),p->push.va+PF_SEM_C,2U<<20,1};total+=2U<<20;}
-  for(u32 r=0;r<24;r++)ns[r]=prefill_time_copies(o,v,32);
-  for(u32 r=0;r<24;r+=8)
-   pr_info("ROLE_FLASH_RAMP_COPY_BENCH from=%u mb_s %llu %llu %llu %llu %llu %llu %llu %llu\n",r,
-    ns[r]?(total>>20)*1000000000ULL/ns[r]:0,ns[r+1]?(total>>20)*1000000000ULL/ns[r+1]:0,ns[r+2]?(total>>20)*1000000000ULL/ns[r+2]:0,ns[r+3]?(total>>20)*1000000000ULL/ns[r+3]:0,
-    ns[r+4]?(total>>20)*1000000000ULL/ns[r+4]:0,ns[r+5]?(total>>20)*1000000000ULL/ns[r+5]:0,ns[r+6]?(total>>20)*1000000000ULL/ns[r+6]:0,ns[r+7]?(total>>20)*1000000000ULL/ns[r+7]:0);
+  h[0]=(struct mos_native_dma){fresh.va,p->work.va,p->push.va+PF_SEM_C,1U<<20,1};
+  for(u32 r=0;r<24;r++)prefill_time_copies(o,v,32);   /* warm */
+  for(u32 g=0;g<ARRAY_SIZE(gaps);g++) {
+   u64 end=role_now_ns()+(u64)gaps[g]*1000000ULL;
+   while(role_now_ns()<end)role_pause();
+   ns=prefill_time_copies(o,v,32);
+   pr_info("ROLE_FLASH_IDLE_COPY_BENCH gap_ms=%u heartbeat=0 mb_s=%llu\n",gaps[g],ns?(total>>20)*1000000000ULL/ns:0);
+   for(u32 r=0;r<24;r++)prefill_time_copies(o,v,32);   /* warm again */
+   end=role_now_ns()+(u64)gaps[g]*1000000ULL;
+   while(role_now_ns()<end)prefill_time_copies(o,h,1);  /* a 1 MiB copy back to back (about 20 us each) */
+   ns=prefill_time_copies(o,v,32);
+   pr_info("ROLE_FLASH_IDLE_COPY_BENCH gap_ms=%u heartbeat=1 mb_s=%llu\n",gaps[g],ns?(total>>20)*1000000000ULL/ns:0);
+   for(u32 r=0;r<24;r++)prefill_time_copies(o,v,32);
+  }
  }
  joint_object_retire(&fresh);
  return 0;
