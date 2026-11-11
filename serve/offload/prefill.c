@@ -278,7 +278,7 @@ static int prefill_hc_write(struct joint_owner *o,const struct mos_prefill_weigh
 static int prefill_gdn(struct joint_owner *o,u32 l,u32 gdn,u32 rows) {
  const struct mos_prefill_geometry *g=&mos_prefill_geometry;const struct prefill_buffers *b=&o->prefill.buf;
  u32 c=g->zv+2*g->hk*g->s,heads=g->hv/g->hk;
- u64 state=MOS_PREFILL_GDN_STATE+(u64)gdn*MOS_PREFILL_GDN_LAYER_FLOATS*sizeof(float),conv=state+MOS_PREFILL_GDN_CONV_OFFSET;
+ u64 state=MOS_PREFILL_GDN_STATE+(u64)o->prefill.delta+(u64)gdn*MOS_PREFILL_GDN_LAYER_FLOATS*sizeof(float),conv=state+MOS_PREFILL_GDN_CONV_OFFSET;
  struct prefill_args a;int rc;
  rc=prefill_native(o,PF_WEIGHT(l,ATTN_QKV),b->mixed_h,g->n,b->qkv,c,rows);if(rc)return rc;
  rc=prefill_native(o,PF_WEIGHT(l,ATTN_GATE),b->mixed_h,g->n,b->z,g->zv,rows);if(rc)return rc;
@@ -532,7 +532,9 @@ static int prefill_fwht(struct joint_owner *o,u64 x,u32 rows) {
  * chunk's first position. */
 static int prefill_qsa(struct joint_owner *o,u32 l,u32 qsa,u64 p0,u32 rows) {
  const struct mos_prefill_geometry *g=&mos_prefill_geometry;struct prefill_path *p=&o->prefill;const struct prefill_buffers *b=&p->buf;
- const struct mos_prefill_kv *kv=mos_prefill_kv+qsa;
+ struct mos_prefill_kv kvd=mos_prefill_kv[qsa];const struct mos_prefill_kv *kv=&kvd;   /* the sequence's bank */
+ kvd.k+=p->delta;kvd.v+=p->delta;kvd.k_scale+=p->delta;kvd.v_scale+=p->delta;kvd.page_table+=p->delta;
+ kvd.idx_tail+=p->delta;kvd.idx_dead+=p->delta;kvd.idx_pooled+=p->delta;kvd.idx_block_pos+=p->delta;
  u32 qz=g->heads*g->head_dim,kvw=g->kv_heads*g->head_dim,iq=g->idx_heads*g->idx_dim;
  u32 cap=g->idx_top_k+PF_IDX_BLOCK-1,max_blocks=kv->max_cells/PF_IDX_BLOCK+2;
  s32 *steps=(s32 *)((u8 *)p->host.cpu+p->steps);
@@ -691,10 +693,10 @@ static int prefill_ple(struct joint_owner *o,u32 rows) {
   PA64(&a,b->ple_gated);PA64(&a,PF_WEIGHT(1,PLE_NORM_CONV)->data);PA64(&a,b->ple_query);
   rc=prefill_launch(o,MOS_PREFILL_PLE_RMS,nb*g->hc,1,1,PF_RMS_REP,1,1,0,&a);if(rc)return rc;
   a=(struct prefill_args){0};
-  PA64(&a,MOS_PREFILL_PLE_HISTORY);PA64(&a,b->ple_query);PA64(&a,MOS_PREFILL_PLE_CONV);PA64(&a,hidden);PA64(&a,b->ple_gated);PA32(&a,nb);
+  PA64(&a,MOS_PREFILL_PLE_HISTORY+(u64)p->delta);PA64(&a,b->ple_query);PA64(&a,MOS_PREFILL_PLE_CONV);PA64(&a,hidden);PA64(&a,b->ple_gated);PA32(&a,nb);
   rc=prefill_launch(o,MOS_PREFILL_PLE_CONV_RESIDUAL,DIV_ROUND_UP((u64)nb*d,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
   a=(struct prefill_args){0};
-  PA64(&a,MOS_PREFILL_PLE_HISTORY);PA64(&a,b->ple_query);PA32(&a,nb);
+  PA64(&a,MOS_PREFILL_PLE_HISTORY+(u64)p->delta);PA64(&a,b->ple_query);PA32(&a,nb);
   rc=prefill_launch(o,MOS_PREFILL_PLE_HISTORY_ROWS,DIV_ROUND_UP(d,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
  }
  return 0;
@@ -1071,6 +1073,78 @@ static int prefill_chunk(struct joint_owner *o,const int *tokens,u32 rows,u64 p0
  }
  rc=prefill_submit(o);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
  return 0;
+}
+/* Several prompts in one read: the chunk holds whole sequences one after another (rows [row0, row0+rows) of every per-row
+ * buffer); the sequence-specific launches (PLE history, GDN conv and scan, the QSA layers) run once per sequence on its slice of
+ * the buffers and on its own session bank (addresses shifted by -bank*0x10000000), the generic ones (norms, projections, the
+ * Expert walk) once over all rows, so every Expert is read once for all prompts. */
+struct prefill_seq {u32 row0,rows,bank;int history[2];};
+struct prefill_saved {struct prefill_buffers b;u64 steps,ple;s64 delta;};
+static void prefill_enter(struct prefill_path *p,struct prefill_saved *v,u32 row0,u32 bank) {
+ const struct mos_prefill_geometry *g=&mos_prefill_geometry;struct prefill_buffers *b=&p->buf;
+ u64 c=g->zv+2ULL*g->hk*g->s,d=(u64)g->n*g->hc,qz=(u64)g->heads*g->head_dim,kvw=(u64)g->kv_heads*g->head_dim,iq=(u64)g->idx_heads*g->idx_dim;
+ u64 cap=g->idx_top_k+PF_IDX_BLOCK-1,r=row0;
+ v->b=*b;v->steps=p->steps;v->ple=p->ple;v->delta=p->delta;
+ b->emb+=r*g->n*4;b->R+=r*d*4;b->mixed_bf+=r*g->n*2;b->mixed_bf_lo+=r*g->n*2;b->mixed_h+=r*g->n*2;
+ b->qkv+=r*c*4;b->z+=r*g->zv*4;b->ab+=r*2*g->hv*4;b->gate+=r*g->hv*4;b->beta+=r*g->hv*4;b->hbuf+=r*c*4;b->y+=r*g->zv*4;b->y_h+=r*g->zv*2;
+ b->qf+=r*qz*2*4;b->kc+=r*kvw*4;b->vc+=r*kvw*4;b->q+=r*qz*4;b->idx_raw+=r*g->idx_dim*4;b->q_idx+=r*iq*4;b->sel_ids+=r*cap*4;
+ b->attn+=r*qz*4;b->attn_h+=r*qz*2;
+ p->steps+=r*16;p->ple+=r*g->n*4;p->delta=-(s64)bank*0x10000000LL;
+}
+static void prefill_leave(struct prefill_path *p,const struct prefill_saved *v) {p->buf=v->b;p->steps=v->steps;p->ple=v->ple;p->delta=v->delta;}
+#define PF_FAIL(rc) do{pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u seqs=%u\n",(rc),__LINE__,total,n);return (rc);}while(0)
+static int prefill_chunk_multi(struct joint_owner *o,const int *tokens,struct prefill_seq *seq,u32 n,u32 total) {
+ const struct mos_prefill_geometry *g=&mos_prefill_geometry;struct prefill_path *p=&o->prefill;struct prefill_saved v;
+ u32 qsa=0,gdn=0;bool normed=false;int rc;
+ u64 t0=role_now_ns();
+ for(u32 i=0;i<n;i++) {
+  prefill_enter(p,&v,seq[i].row0,seq[i].bank);
+  rc=prefill_ple_rows(o,tokens+seq[i].row0,seq[i].rows,seq[i].history);
+  prefill_leave(p,&v);if(rc)PF_FAIL(rc);
+ }
+ p->ple_ns+=role_now_ns()-t0;
+ rc=prefill_run_start(o);if(rc)PF_FAIL(rc);
+ rc=prefill_embed(o,tokens,total);if(rc)PF_FAIL(rc);
+ for(u32 l=0;l<g->layers;l++) {
+  const struct mos_prefill_weight *next_attn=l+1<g->layers&&l+1!=1?PF_WEIGHT(l+1,HC_ATTN_NORM):NULL;
+  if(l==1)for(u32 i=0;i<n;i++) {
+   prefill_enter(p,&v,seq[i].row0,seq[i].bank);rc=prefill_ple(o,seq[i].rows);prefill_leave(p,&v);if(rc)PF_FAIL(rc);
+  }
+  rc=prefill_hc_read(o,l,0,total,normed);if(rc)PF_FAIL(rc);
+  for(u32 i=0;i<n;i++) {
+   prefill_enter(p,&v,seq[i].row0,seq[i].bank);
+   if(l%g->attention_interval==g->attention_interval-1)rc=prefill_qsa(o,l,qsa,0,seq[i].rows);
+   else rc=prefill_gdn(o,l,gdn,seq[i].rows);
+   prefill_leave(p,&v);if(rc)PF_FAIL(rc);
+  }
+  if(l%g->attention_interval==g->attention_interval-1)qsa++;else gdn++;
+  rc=prefill_hc_write(o,PF_WEIGHT(l,HC_FFN_NORM),total);if(rc)PF_FAIL(rc);
+  rc=prefill_moe_route(o,l,total,true);if(rc)PF_FAIL(rc);
+  rc=prefill_submit(o);if(rc)PF_FAIL(rc);
+  rc=prefill_run_start(o);if(rc)PF_FAIL(rc);
+  rc=prefill_moe_walk(o,l,total,next_attn);if(rc)PF_FAIL(rc);
+  normed=next_attn!=NULL;
+ }
+ rc=prefill_submit(o);if(rc)PF_FAIL(rc);
+ return 0;
+}
+/* Prompts [tokens: the counts' tokens one after another] of fresh sequences (position 0) into banks[i]; history_out[i] is the PLE
+ * history after sequence i's last token. The caller already reset bank 0 and copied it to the other banks. */
+static int prefill_prompt_multi(struct joint_owner *o,const int *tokens,const u32 *counts,const u32 *banks,u32 n,int (*history_out)[2]) {
+ struct prefill_path *p=&o->prefill;struct prefill_seq seq[MOS_STRATA_SLOTS];u32 total=0;int rc;
+ if(!p->ready)return -ENODEV;
+ if(!n||n>MOS_STRATA_SLOTS)return -EINVAL;
+ for(u32 i=0;i<n;i++){if(!counts[i]||banks[i]>=MOS_STRATA_SLOTS)return -EINVAL;seq[i]=(struct prefill_seq){.row0=total,.rows=counts[i],.bank=banks[i]};
+  memcpy(seq[i].history,o->instance.history,sizeof(seq[i].history));total+=counts[i];}
+ if(total>MOS_PREFILL_CHUNK)return -EINVAL;
+ u64 begin=role_now_ns();p->serial=false;p->skip_copies=false;p->prompts++;
+ p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->last_bytes=0;
+ rc=prefill_chunk_multi(o,tokens,seq,n,total);
+ if(!rc)for(u32 i=0;i<n;i++)memcpy(history_out[i],seq[i].history,sizeof(seq[i].history));
+ p->delta=0;
+ pr_info("ROLE_FLASH_PREFILL_MULTI status=%d seqs=%u tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu launches=%llu copies=%llu copy_bytes=%llu resident_experts=%llu\n",
+  rc,n,total,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs,p->launches,p->copy_count,p->copy_bytes,p->resident);
+ return rc;
 }
 /* The draft head's K/V for the prompt cells (MtpDrafter prefill over the prompt): the chunk's final
  * residual rows, eight at a time, go to the draft Programs' window buffer (their prompt source) and

@@ -42,6 +42,7 @@ extern int mos_strata_model_post_slots(void *,const int *,u32,const u64 *) __att
 extern int mos_strata_model_slot_clone(void *) __attribute__((weak));
 extern int mos_strata_model_slot_park(void *,u32) __attribute__((weak));
 extern int mos_strata_model_slot_move(void *,u32) __attribute__((weak));
+extern int mos_strata_model_prompt_multi(void *,const int *,const u32 *,const u32 *,u32) __attribute__((weak));
 extern int mos_strata_model_slot_diff(void *,u32,u32) __attribute__((weak));
 extern int mos_strata_image_post(void **) __attribute__((weak));
 extern int mos_strata_image_poll(void *) __attribute__((weak));
@@ -51,7 +52,7 @@ extern int mos_strata_image_retire(void *) __attribute__((weak));
  * pointer identifies the current public service; it owns no model storage. */
 enum {FLASH_REQS=4,FLASH_QUEUE=160};
 /* TEST switches: no draft rounds for any request / a lone request decodes in the slot windows too (compare their streams) */
-enum {FLASH_NO_DRAFT=0,FLASH_FORCE_SLOT=0};
+enum {FLASH_NO_DRAFT=0,FLASH_FORCE_SLOT=0,FLASH_MULTI=1,FLASH_MULTI_ROWS=512};
 struct flash_req {
     bool used,live,slot_mode,frozen;u32 bank,prompt_count,budget,position,produced,next_pos,qhead,qtail;int next_token;
     struct mos_work request;struct mos_object_id prompt_owner;u32 *prompt;int *window;int queue[FLASH_QUEUE];
@@ -66,7 +67,7 @@ struct engine_instance {
     struct mos_work flash_work,flash_request;
     bool flash_owned,flash_new,flash_batched,flash_nodraft;
     struct flash_req reqs[FLASH_REQS];int cur;
-    struct mos_work fb_work[FLASH_REQS];u32 fb_kind,fb_n,fb_i;u64 fs_t,fs_ns,fs_windows,fs_rows;bool fs_base;u64 fs_prof0[MOS_PROFILE_WORDS],fs_routes0[12];
+    struct mos_work fb_work[FLASH_REQS];u32 fb_kind,fb_n,fb_i;u64 fs_t,fs_ns,fs_windows,fs_rows;bool fs_base,fb_multi;u32 mb_bank[FLASH_REQS],mb_i;u64 fs_prof0[MOS_PROFILE_WORDS],fs_routes0[12];
     /* Strata's speculative loop (generate.cpp): each window verifies the
      * last emitted token plus the draft head's proposals; the committed
      * outputs are handed out one per decode Step before the next window. */
@@ -297,7 +298,18 @@ static int flash_submit(struct engine_instance *c,u32 phase,u32 count,const stru
   if(!phase&&(r->live||r->position||w[i].position))return -EINVAL;
  }
  memcpy(c->fb_work,w,count*sizeof(*w));c->fb_n=count;c->fb_i=0;
- if(!phase){c->fb_kind=1;c->flash_phase=10;return 0;}
+ if(!phase) {
+  c->fb_kind=1;c->fb_multi=false;c->flash_phase=10;
+  /* several prompts in one read: needs a bank for each and every prompt above the short read, all rows in one chunk */
+  if(FLASH_MULTI&&count>=2&&mos_strata_model_prompt_multi&&mos_strata_model_slot_park&&mos_strata_model_slot_move) {
+   u32 live=0,rows=0;bool ok=true;
+   for(u32 i=0;i<FLASH_REQS;i++)if(c->reqs[i].used&&c->reqs[i].live)live++;
+   for(u32 i=0;i<count;i++){const struct flash_req *r=&c->reqs[flash_find(c,w+i)];
+    if(r->prompt_count<=FLASH_SHORT_READ){ok=false;break;}rows+=r->prompt_count-1;}
+   if(ok&&rows<=FLASH_MULTI_ROWS&&live+count<=FLASH_REQS){c->fb_multi=true;c->flash_phase=15;}
+  }
+  return 0;
+ }
  c->fb_kind=2;c->flash_phase=8;
  for(u32 i=0;i<count;i++){const struct flash_req *r=&c->reqs[flash_find(c,w+i)];if(r->qhead==r->qtail)c->flash_phase=9;}
  return 0;
@@ -387,6 +399,52 @@ static int flash_poll_core(struct engine_instance *c,u32 *out) {
 static int flash_poll(struct engine_instance *c,u32 *out) {
  int rc;if(!out)return -EINVAL;
  if(!c->fb_kind)return flash_poll_core(c,out);
+ if(c->fb_kind==1&&c->fb_multi) {   /* several prompts in one read, then one slot window for their last tokens */
+  if(c->flash_phase==15) {   /* room: park a live lone request, move a bank-0 occupant, assign banks, reset */
+   if(c->cur>=0) {
+    if(c->reqs[c->cur].live) {
+     int bank=flash_free_bank(c);if(bank<0)return -ENOSPC;
+     rc=mos_strata_model_slot_park(c->flash,(u32)bank);if(rc==-EBUSY||rc==-EAGAIN)return 0;if(rc)return rc;
+     flash_slotify(c,(u32)bank);
+    } else {c->cur=-1;c->flash_owned=false;}
+   }
+   for(u32 i=0;i<FLASH_REQS;i++) {
+    struct flash_req *o=&c->reqs[i];
+    if(o->used&&o->live&&o->slot_mode&&o->bank==0) {
+     int bank=flash_free_bank(c);if(bank<0)return -ENOSPC;
+     rc=mos_strata_model_slot_move(c->flash,(u32)bank);if(rc==-EBUSY||rc==-EAGAIN)return 0;if(rc)return rc;
+     o->bank=(u32)bank;
+    }
+   }
+   /* seq 0 takes bank 0, the others the lowest banks no live request holds */
+   u32 taken=0;for(u32 i=0;i<FLASH_REQS;i++)if(c->reqs[i].used&&c->reqs[i].live&&c->reqs[i].slot_mode)taken|=1u<<c->reqs[i].bank;
+   for(u32 i=0,b=0;i<c->fb_n;i++){while(taken&(1u<<b))b++;c->mb_bank[i]=b;taken|=1u<<b;}
+   c->flash_t_submit=role_now_ns();
+   rc=mos_strata_model_reset_post(c->flash);if(rc==-EBUSY||rc==-EAGAIN)return 0;if(rc)return rc;
+   c->flash_phase=16;return 0;
+  }
+  if(c->flash_phase==16) {rc=mos_strata_model_reset_poll(c->flash);if(rc!=1)return rc;c->flash_t_reset=role_now_ns();c->mb_i=1;c->flash_phase=17;return 0;}
+  if(c->flash_phase==17) {   /* the reset session copied to the other sequences' banks */
+   while(c->mb_i<c->fb_n) {
+    rc=mos_strata_model_slot_park(c->flash,c->mb_bank[c->mb_i]);if(rc==-EBUSY||rc==-EAGAIN)return 0;if(rc)return rc;c->mb_i++;
+   }
+   c->flash_phase=18;return 0;
+  }
+  if(c->flash_phase==18) {   /* every prompt but its last token in one read; the last tokens go through one slot window */
+   int tok[FLASH_MULTI_ROWS];u32 counts[FLASH_REQS],at=0;
+   for(u32 i=0;i<c->fb_n;i++){const struct flash_req *r=&c->reqs[flash_find(c,c->fb_work+i)];
+    memcpy(tok+at,r->prompt,(u64)(r->prompt_count-1)*4);counts[i]=r->prompt_count-1;at+=counts[i];}
+   rc=mos_strata_model_prompt_multi(c->flash,tok,counts,c->mb_bank,c->fb_n);
+   if(rc==-EBUSY||rc==-EAGAIN)return 0;if(rc)return rc;
+   c->flash_t_prompt=role_now_ns();
+   for(u32 i=0;i<c->fb_n;i++){struct flash_req *r=&c->reqs[flash_find(c,c->fb_work+i)];
+    r->live=r->slot_mode=true;r->frozen=false;r->bank=c->mb_bank[i];r->next_token=(int)r->prompt[r->prompt_count-1];
+    r->next_pos=r->prompt_count-1;r->position=r->prompt_count-1;r->produced=0;r->qhead=r->qtail=0;}
+   pr_info("ROLE_FLASH_MULTI_PROMPT seqs=%u reset_ns=%llu prompt_ns=%llu\n",c->fb_n,c->flash_t_reset-c->flash_t_submit,c->flash_t_prompt-c->flash_t_reset);
+   c->fb_kind=2;c->fb_multi=false;c->flash_phase=9;return 0;   /* the window delivers the first tokens like a decode Step */
+  }
+  return 0;
+ }
  if(c->fb_kind==1) {   /* prompts, one after another: each runs to its first token inside this one Step */
   if(c->flash_phase==10) {rc=flash_begin_item(c);if(rc==-EBUSY||rc==-EAGAIN)return 0;return rc;}
   u32 tok=0;rc=flash_poll_core(c,&tok);if(rc!=1)return rc;

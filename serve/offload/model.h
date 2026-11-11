@@ -46,6 +46,7 @@ int mos_strata_model_post_slots(void *model,const int *tokens,mos_u32 rows,const
 int mos_strata_model_slot_clone(void *model);
 int mos_strata_model_slot_park(void *model,mos_u32 slot);
 int mos_strata_model_slot_move(void *model,mos_u32 to);
+int mos_strata_model_prompt_multi(void *model,const int *tokens,const mos_u32 *counts,const mos_u32 *banks,mos_u32 n);
 /* Test: log where slot `slot`'s session bank differs from slot 0's (tag labels the call). */
 int mos_strata_model_slot_diff(void *model,mos_u32 slot,mos_u32 tag);
 /* Strata's batched prompt path: `count` prompt tokens at positions from

@@ -44,6 +44,7 @@ struct prefill_path {
  u64 wait_ns,ple_ns,runs,bind_ns,launches,copy_bytes,copy_count,resident;       /* the last prompt's time in PLE rows and in run waits; runs posted */
  struct joint_object stamp;    /* measurement (PF_MEASURE 2): a completion timestamp slot per launch, RAM */
  u32 stamp_n,stamp_armed;u16 stamp_k[16384];u32 *stamp_q[16384];
+ s64 delta;   /* session addresses of the sequence being launched (bank s: -s*0x10000000); 0 = the session bank */
  bool ready;
 };
 #endif

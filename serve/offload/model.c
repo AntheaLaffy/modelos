@@ -1603,6 +1603,24 @@ FLASH_API int mos_strata_model_prompt(void *model,const int *tokens,mos_u32 coun
  return -ENOSYS;
 #endif
 }
+/* Several fresh prompts in one read (prefill.c): sequence i = counts[i] tokens (one after another in `tokens`) into slot bank
+ * banks[i]. The session bank was reset and copied to the banks (mos_strata_model_slot_park) first. The sequences' PLE token
+ * histories become slot_hist[bank]. */
+FLASH_API int mos_strata_model_prompt_multi(void *model,const int *tokens,const mos_u32 *counts,const mos_u32 *banks,mos_u32 n) {
+#if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES && defined(MOS_STRATA_SLOT_PORTS) && MOS_STRATA_SLOT_PORTS
+ if(!model||!tokens||!counts||!banks||!n||n>MOS_STRATA_SLOTS)return -EINVAL;struct joint_owner *o=model;int hist[MOS_STRATA_SLOTS][2];
+ if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ u64 begin=role_now_ns();
+ int rc=joint_channel_get(o);if(rc)return rc;
+ rc=prefill_prompt_multi(o,tokens,counts,banks,n,hist);
+ if(!rc){o->context_current=true;for(u32 i=0;i<n;i++)memcpy(o->slot_hist+2*banks[i],hist[i],sizeof(hist[i]));}
+ int put=joint_channel_put(o);
+ o->times[MOS_PROFILE_PREFILL_STEP_NS]+=role_now_ns()-begin;o->times[MOS_PROFILE_PREFILL_STEPS]++;
+ return rc?rc:put;
+#else
+ return -ENOSYS;
+#endif
+}
 FLASH_API int mos_strata_model_poll(void *model,const int **output,mos_u32 *rows) {
  if(!model||!output||!rows)return -EINVAL;struct joint_owner *o=model;
  u64 begin=role_now_ns();
