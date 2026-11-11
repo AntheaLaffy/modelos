@@ -875,26 +875,36 @@ static int prefill_submit(struct joint_owner *o) {
  {u64 w=role_now_ns()-begin;p->wait_ns+=w;if(p->runs<64){p->run_us[p->runs]=w/1000;p->run_mb[p->runs]=(p->copy_bytes-p->last_bytes)>>20;}p->last_bytes=p->copy_bytes;p->runs++;}
  return rc;
 }
-/* Measurement: the same copy for 32 real Experts that live in RAM (their own mappings and sizes),
- * one pushbuffer, against the 2 MiB copies of the bind-time benchmark. */
+/* Measurement: one pushbuffer of copies timed (ns). */
+static u64 prefill_time_copies(struct joint_owner *o,struct mos_native_dma *c,u32 n) {
+ struct prefill_path *p=&o->prefill;u64 ticket=0,begin;size_t words;
+ WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
+ if(mos_native_dma_batch_pushbuffer(c,n,(u32 *)((u8 *)p->push.cpu+PF_PUSH),(p->push.bytes-PF_PUSH)/sizeof(u32),&words))return 0;
+ begin=role_now_ns();
+ if(mos_native_post(&o->channel,p->push.va+PF_PUSH,words,(u32 *)((u8 *)p->push.cpu+PF_SEM_C),1,&ticket))return 0;
+ if(joint_native_wait(o,ticket,PF_WAIT_NS))return 0;
+ return role_now_ns()-begin;
+}
+/* Measurement: 32 real RAM-resident Experts (their own mappings and sizes), then 32 pieces of the
+ * same size of a fresh 64 MiB RAM object mapped like the Expert pool, each set twice (cold, warm). */
 static int prefill_copy_bench_experts(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;const struct mos_strata_tier_image *image=o->instance.tier.image;
- struct mos_native_dma c[32];u32 n=0;u64 bytes=0,begin,ns,ticket=0;size_t words;int rc;
+ struct mos_native_dma c[32],f[32];u32 n=0;u64 bytes=0,sum=0,cold,warm;struct joint_object fresh={0};
  for(u32 l=10;l<image->layers&&n<ARRAY_SIZE(c);l++)for(u32 e=0;e<image->experts&&n<ARRAY_SIZE(c);e++) {
   const struct mos_strata_residency *r=o->instance.tier.residency+(u64)l*image->experts+e;
   if((r->flags&MOS_STRATA_GPU)||!(r->flags&MOS_STRATA_RAM)||!r->ram_gpu_va)continue;
   u32 b=image->formats[l].blob_bytes;if((u64)(n+1)*ALIGN(b,4096)>p->work.bytes)break;
-  c[n]=(struct mos_native_dma){r->ram_gpu_va,p->work.va+bytes,p->push.va+PF_SEM_C,b,1};bytes+=ALIGN(b,4096);n++;
+  c[n]=(struct mos_native_dma){r->ram_gpu_va,p->work.va+bytes,p->push.va+PF_SEM_C,b,1};bytes+=ALIGN(b,4096);sum+=b;n++;
  }
  if(!n)return 0;
- WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
- rc=mos_native_dma_batch_pushbuffer(c,n,(u32 *)((u8 *)p->push.cpu+PF_PUSH),(p->push.bytes-PF_PUSH)/sizeof(u32),&words);if(rc)return rc;
- begin=role_now_ns();
- rc=mos_native_post(&o->channel,p->push.va+PF_PUSH,words,(u32 *)((u8 *)p->push.cpu+PF_SEM_C),1,&ticket);if(rc)return rc;
- rc=joint_native_wait(o,ticket,PF_WAIT_NS);if(rc)return rc;
- ns=role_now_ns()-begin;
- {u64 sum=0;for(u32 i=0;i<n;i++)sum+=c[i].bytes;
-  pr_info("ROLE_FLASH_EXPERT_COPY_BENCH experts=%u bytes=%llu ns=%llu mb_s=%llu first_va=%llx last_va=%llx\n",n,sum,ns,(sum>>20)*1000000000ULL/ns,c[0].source,c[n-1].source);}
+ cold=prefill_time_copies(o,c,n);warm=prefill_time_copies(o,c,n);
+ pr_info("ROLE_FLASH_EXPERT_COPY_BENCH experts=%u bytes=%llu cold_ns=%llu cold_mb_s=%llu warm_ns=%llu warm_mb_s=%llu first_va=%llx last_va=%llx\n",n,sum,cold,
+  cold?(sum>>20)*1000000000ULL/cold:0,warm,warm?(sum>>20)*1000000000ULL/warm:0,c[0].source,c[n-1].source);
+ if(joint_object_new(&fresh,0,64ULL<<20,2ULL<<20))return 0;
+ for(u32 i=0;i<n;i++)f[i]=(struct mos_native_dma){fresh.va+(u64)i*ALIGN(c[i].bytes,4096),c[i].destination,p->push.va+PF_SEM_C,c[i].bytes,1};
+ cold=prefill_time_copies(o,f,n);warm=prefill_time_copies(o,f,n);
+ pr_info("ROLE_FLASH_FRESH_COPY_BENCH pieces=%u bytes=%llu cold_ns=%llu cold_mb_s=%llu warm_ns=%llu warm_mb_s=%llu\n",n,sum,cold,cold?(sum>>20)*1000000000ULL/cold:0,warm,warm?(sum>>20)*1000000000ULL/warm:0);
+ joint_object_retire(&fresh);
  return 0;
 }
 /* One chunk of the prompt (Prefill::run_impl for one chunk, the CPU share
