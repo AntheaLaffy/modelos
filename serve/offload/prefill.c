@@ -39,7 +39,9 @@ static int prefill_blocks(u32 type,u32 *elements,u32 *bytes) {
 /* Strata's dequant kernel of a dense format. */
 static int prefill_dequant(u32 type,u32 *kernel,u32 *elements,u32 *bytes) {
  switch(type) {
+ case 8:*kernel=MOS_PREFILL_DEQUANT_Q8_0;break;
  case 12:*kernel=MOS_PREFILL_DEQUANT_Q4_K;break;
+ case 13:*kernel=MOS_PREFILL_DEQUANT_Q5_K;break;
  case 14:*kernel=MOS_PREFILL_DEQUANT_Q6_K;break;
  case 20:*kernel=MOS_PREFILL_DEQUANT_IQ4_NL;break;
  case 23:*kernel=MOS_PREFILL_DEQUANT_IQ4_XS;break;
@@ -753,24 +755,24 @@ static int prefill_chunk(struct joint_owner *o,const int *tokens,u32 rows,u64 p0
  const struct mos_prefill_geometry *g=&mos_prefill_geometry;
  u32 qsa=0,gdn=0;bool normed=false;int rc;
  /* The PLE rows come from the disk before the first launch; layer 1 reads them. */
- rc=prefill_ple_rows(o,tokens,rows,history);if(rc)return rc;
- rc=prefill_run_start(o);if(rc)return rc;
- rc=prefill_embed(o,tokens,rows);if(rc)return rc;
+ rc=prefill_ple_rows(o,tokens,rows,history);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
+ rc=prefill_run_start(o);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
+ rc=prefill_embed(o,tokens,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
  for(u32 l=0;l<g->layers;l++) {
   const struct mos_prefill_weight *next_attn=l+1<g->layers&&l+1!=1?PF_WEIGHT(l+1,HC_ATTN_NORM):NULL;
-  if(l==1){rc=prefill_ple(o,rows);if(rc)return rc;}
-  rc=prefill_hc_read(o,l,0,rows,normed);if(rc)return rc;
+  if(l==1){rc=prefill_ple(o,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}}
+  rc=prefill_hc_read(o,l,0,rows,normed);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
   if(l%g->attention_interval==g->attention_interval-1){rc=prefill_qsa(o,l,qsa++,p0,rows);}
   else rc=prefill_gdn(o,l,gdn++,rows);
-  if(rc)return rc;
-  rc=prefill_hc_write(o,PF_WEIGHT(l,HC_FFN_NORM),rows);if(rc)return rc;
-  rc=prefill_moe_route(o,l,rows,true);if(rc)return rc;
-  rc=prefill_submit(o);if(rc)return rc;
-  rc=prefill_run_start(o);if(rc)return rc;
-  rc=prefill_moe_walk(o,l,rows,next_attn);if(rc)return rc;
+  if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
+  rc=prefill_hc_write(o,PF_WEIGHT(l,HC_FFN_NORM),rows);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
+  rc=prefill_moe_route(o,l,rows,true);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
+  rc=prefill_submit(o);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
+  rc=prefill_run_start(o);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
+  rc=prefill_moe_walk(o,l,rows,next_attn);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
   normed=next_attn!=NULL;
  }
- rc=prefill_submit(o);if(rc)return rc;
+ rc=prefill_submit(o);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
  return 0;
 }
 /* The prompt tokens [0,n), at positions from `position`, in chunks of the workspace's size. */

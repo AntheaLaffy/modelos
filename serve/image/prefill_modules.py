@@ -92,6 +92,8 @@ KERNELS = [
     ('gemm_f16', '', 'prefill_gemm_f16', ''),
     ('gemm_bf16', '', 'prefill_gemm_bf16', ''),
     ('dequant_q4_k', '6strata7kernels', 'dequant_kernel', 'ILi12ENS1_3H16ELb0EE'),
+    ('dequant_q5_k', '6strata7kernels', 'dequant_kernel', 'ILi13ENS1_3H16ELb0EE'),
+    ('dequant_q8_0', '6strata7kernels', 'dequant_kernel', 'ILi8ENS1_3H16ELb0EE'),
     ('dequant_q6_k', '6strata7kernels', 'dequant_kernel', 'ILi14ENS1_3H16ELb0EE'),
     ('dequant_iq4_xs', '6strata7kernels', 'dequant_kernel', 'ILi23ENS1_3H16ELb0EE'),
     ('dequant_iq4_nl', '6strata7kernels', 'dequant_kernel', 'ILi20ENS1_3H16ELb0EE'),
