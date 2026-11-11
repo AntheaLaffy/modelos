@@ -119,7 +119,19 @@ native_boot_selected=image_inputs.get("gpu_path", "auto")=="native"
 if native_boot_selected:
     from serve.image.captured import prepare_headers
     from serve.image.native_boot import prepare_program
+    from serve.image import native_headers
+    # state-data.h and family-data.h feed the compiled generic engine's own
+    # tables, so they come from the captured input. bringup-aliases.h is read
+    # only when no native context exists, so a native build generates it at
+    # the sizes restore.c asserts against those two.
     prepare_headers(captured, GPU)
+    import re as _re
+    _state = (GPU / "state-data.h").read_text()
+    _count = lambda name: _re.search(
+        r"static const struct \w+ " + name + r"\[\]=\{(.*?)\n\};", _state, _re.S
+    ).group(1).count("{")
+    (GPU / "bringup-aliases.h").write_text(
+        native_headers.bringup_aliases(_count("state_allocations"), _count("state_resources")))
     boot_plan, captured_payload, boot_report=prepare_program(image_inputs["native_boot"], GPU)
 else:
     boot_plan, captured_payload, boot_report = prepare_captured(captured, GPU)
