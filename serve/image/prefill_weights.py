@@ -212,6 +212,12 @@ def prepare(pack_disk, catalog, manifest):
               'static const struct mos_prefill_geometry mos_prefill_geometry={' +
               ','.join(f"{int(meta[arch + '.' + k])}U" for _, k in GEOMETRY) + ',' +
               ','.join(f"{float(meta[arch + '.' + k])!r}f" for _, k in FLOATS) + '};']
+    # The PLE gate's scale, 1/sqrt(n) rounded as Strata's float expression
+    # (native_ple_postops: 1.0f / std::sqrt(float(N))), as its bits.
+    f32 = lambda x: struct.unpack('<f', struct.pack('<f', x))[0]
+    n = int(meta[arch + '.embedding_length'])
+    scale = struct.unpack('<I', struct.pack('<f', f32(1.0 / f32(n ** 0.5))))[0]
+    lines += [f'#define MOS_PREFILL_PLE_SCALE_BITS {scale}U']
     # GGUF block geometry (elements, bytes) of each format.
     lines += ['static const struct {mos_u32 type,elements,bytes;} mos_prefill_blocks[]={']
     lines += ['{%dU,%dU,%dU},' % (t, e, n) for t, (e, n) in sorted(BLOCKS.items())]
