@@ -95,6 +95,11 @@ def upstream(directory, config):
 
 
 def attention(directory, config):
+    """The base Image's Triton attention Programs, recompiled from upstream.
+
+    Kept for images that carry no attention Programs of their own; prepare()
+    uses the base Image's binaries so a build only replaces what it changes.
+    """
     import triton
     from triton.backends.compiler import GPUTarget
     from triton.compiler import ASTSource
@@ -157,7 +162,10 @@ def prepare(model, base_image, output):
     config=json.loads(model.read_text())['configuration']
     image=json.loads((base_image/'image.json').read_text())
     work=output.with_name(output.name+'-compiler');work.mkdir(parents=True,exist_ok=True)
-    new=attention(work,config)+upstream(work,config)
+    # Only the elementwise kernels are rebuilt. The base Image's upstream
+    # Triton attention Programs are the ones its own throughput was measured
+    # with; recompiling them would change a kernel this build does not replace.
+    new=upstream(work,config)
     replace={r['role']:r for r in new};entries=[];modules={}
     # A base Image that fused QK norm, rope and KV store has one program where
     # this build has three; the three upstream launches supersede it. The base
