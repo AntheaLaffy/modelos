@@ -186,7 +186,7 @@ static int prefill_cutlass(struct joint_owner *o,bool bf16,u64 x,u32 ldx,u64 w,u
 /* Y = X . W^T (FP16 or BF16 operands, FP32 sums); accumulate adds into Y (beta 1). */
 static int prefill_gemm(struct joint_owner *o,u32 kernel,u64 x,u32 ldx,u64 w,u64 y,u32 ldy,u32 rows,u32 cols,u32 depth,u32 accumulate) {
  struct prefill_args a={0};
- if(cols%64==0&&depth%8==0&&ldx%8==0&&ldy%4==0&&!(x&15)&&!(w&15)&&!(y&15))
+ if(cols%8==0&&cols>=8&&depth%8==0&&ldx%8==0&&ldy%4==0&&!(x&15)&&!(w&15)&&!(y&15))
   return prefill_cutlass(o,kernel==MOS_PREFILL_GEMM_BF16,x,ldx,w,y,ldy,rows,cols,depth,accumulate);
  /* Small column counts (the hyper-connection inject, the shared gate, alpha/beta) await their cuBLAS kernels. */
  PA64(&a,x);PA32(&a,ldx);PA64(&a,w);PA64(&a,y);PA32(&a,ldy);PA32(&a,rows);PA32(&a,cols);PA32(&a,depth);PA32(&a,accumulate);
