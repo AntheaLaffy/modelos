@@ -19,6 +19,8 @@ from pathlib import Path
 from tools.paths import paths
 
 SOURCES = [Path(__file__).resolve().parents[1] / 'offload/prefill-gemm.cu']
+# The device function Strata's modules call for vprintf: a trap, loaded with them.
+TRAP = Path(__file__).resolve().parents[1] / 'offload/prefill-trap.ptx'
 # The expert products are ggml's MMQ kernels as Strata's build instantiated
 # them; tools/offload/mmq_table.cu prints ggml's launch table for them, built
 # against the same overlay headers Strata's MMQ target used.
@@ -155,6 +157,9 @@ def prepare(executable, directory, expert_types):
         subprocess.run([str(paths['cuda'] / 'bin/nvcc'), '-cubin', f'-arch=sm_{device}', '-O3', '-o', str(cubin),
                         str(source)], check=True)
         found.append(cubin.read_bytes())
+    trap = Path(directory) / (TRAP.stem + '.cubin')
+    subprocess.run([str(paths['cuda'] / 'bin/ptxas'), f'-arch=sm_{device}', '-o', str(trap), str(TRAP)], check=True)
+    found.append(trap.read_bytes())
     names = [functions(m) for m in found]
     chosen, entries = [], []
     for kernel, space, ident, targs, *source in kernels:
@@ -175,6 +180,7 @@ def prepare(executable, directory, expert_types):
         if m not in chosen:
             chosen.append(m)
         entries.append((kernel, chosen.index(m), f))
+    chosen.append(len(found) - 1)   # the trap module
     payload = Path(directory) / 'flash-prompt-modules.bin'
     rows, cursor, parts = [], 0, []
     for m in chosen:
@@ -185,7 +191,7 @@ def prepare(executable, directory, expert_types):
     data = b''.join(parts)
     if not (payload.is_file() and payload.stat().st_size == len(data) and payload.read_bytes() == data):
         payload.write_bytes(data)
-    lines = [f'#define MOS_PREFILL_MODULES {len(rows)}U', f'#define MOS_PREFILL_BYTES {cursor}ULL',
+    lines = [f'#define MOS_PREFILL_MODULES {len(rows)}U', f'#define MOS_PREFILL_TRAP_MODULE {len(rows) - 1}U', f'#define MOS_PREFILL_BYTES {cursor}ULL',
              'struct mos_prefill_module {mos_u64 offset,bytes;};',
              'static const struct mos_prefill_module mos_prefill_modules[MOS_PREFILL_MODULES]={']
     lines += ['{%dULL,%dULL},' % r for r in rows]
