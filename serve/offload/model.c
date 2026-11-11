@@ -600,7 +600,7 @@ static int joint_text_cpu(void *opaque,mos_u32 child) {
   struct mos_text_model_memory memory={.linear=o->text_linear.cpu,.table=o->text_table.cpu,
    .linear_bytes=o->text_linear.bytes,.table_bytes=o->text_table.bytes};
   mos_text_set_entropy(joint_text_entropy);mos_text_set_clock(joint_text_clock);
-  rc=mos_text_model_init(o->text,o->text_meta.bytes,&memory,o->text_json,MOS_STRATA_TEXT_BYTES,1);
+  rc=mos_text_model_init(o->text,o->text_meta.bytes,&memory,o->text_json,MOS_STRATA_TEXT_BYTES,4);
  } else if(o->text_phase==3)rc=mos_text_model_close(o->text);
  else rc=-EINVAL;
  o->text_result=rc;return rc;
@@ -1535,11 +1535,36 @@ FLASH_API int mos_strata_model_post(void *model,mos_u32 phase,const int *tokens,
  o->times[MOS_PROFILE_COMPOSE_NS]+=o->phase_at-begin;
  o->step_source_bytes=o->instance.experts.source_bytes;o->phase_kind=MOS_PROFILE_METADATA_NS;return 0;
 }
+/* Park the session sequence in slot bank `slot` (1..3): copy the session bank there and give the slot the PLE token history;
+ * slot 0 only takes the history (the session bank IS bank 0). Between Steps. */
+FLASH_API int mos_strata_model_slot_park(void *model,mos_u32 slot) {
+ struct joint_owner *o=model;if(!o||o->load_phase!=10||slot>=MOS_STRATA_SLOTS)return -EINVAL;
+ if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase)return -EBUSY;
+ int rc=0;
+ if(slot) {
+  rc=joint_channel_get(o);if(rc)return rc;
+  rc=prefill_slot_clone(o,slot);
+  int put=joint_channel_put(o);if(!rc)rc=put;
+ }
+ if(!rc)memcpy(o->slot_hist+2*slot,o->instance.history,2*sizeof(int));
+ return rc;
+}
+/* A slot-mode request sits in bank 0 and a prompt is about to overwrite it: copy bank 0 to slot bank `to` (1..3); its PLE token
+ * history is slot 0's slot_hist (the slot windows keep it), not the session's. */
+FLASH_API int mos_strata_model_slot_move(void *model,mos_u32 to) {
+ struct joint_owner *o=model;if(!o||o->load_phase!=10||to==0||to>=MOS_STRATA_SLOTS)return -EINVAL;
+ if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase)return -EBUSY;
+ int rc=joint_channel_get(o);if(rc)return rc;
+ rc=prefill_slot_clone(o,to);
+ int put=joint_channel_put(o);if(!rc)rc=put;
+ if(!rc)memcpy(o->slot_hist+2*to,o->slot_hist,2*sizeof(int));
+ return rc;
+}
 FLASH_API int mos_strata_model_slot_clone(void *model) {
  struct joint_owner *o=model;if(!o||o->load_phase!=10)return -EINVAL;
  if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase)return -EBUSY;
  int rc=joint_channel_get(o);if(rc)return rc;
- rc=prefill_slot_clone(o);
+ rc=prefill_slot_clone(o,0);
  for(u32 k=0;k<MOS_STRATA_LIVE_MAX_T;k++)memcpy(o->slot_hist+2*k,o->instance.history,2*sizeof(int));   /* every slot's PLE token history = the sequence's */
  int put=joint_channel_put(o);return rc?rc:put;
 }

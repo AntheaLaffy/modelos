@@ -907,13 +907,14 @@ static u64 prefill_time_copies(struct joint_owner *o,struct mos_native_dma *c,u3
 }
 /* Slot test: copy slot 0's session state (every per-session bank family) over slots 1..SLOTS-1, so those rows
  * carry the same sequence and must produce the same tokens as slot 0 if the slot clones are right. */
-static int prefill_slot_clone(struct joint_owner *o) {
+static int prefill_slot_clone(struct joint_owner *o,u32 slot) {   /* slot 0: every slot bank; k>=1: slot k only */
 #if defined(MOS_STRATA_SLOT_PORTS)&&MOS_STRATA_SLOT_PORTS
  struct prefill_path *p=&o->prefill;struct mos_native_dma c[MOS_STRATA_SLOT_RANGES*(MOS_STRATA_SLOTS-1)];u32 n=0;
+ if(slot>=MOS_STRATA_SLOTS)return -EINVAL;
  for(u32 r=0;r<MOS_STRATA_SLOT_RANGES;r++)for(u32 k=0;k<MOS_STRATA_SLOTS-1;k++)
-  c[n++]=(struct mos_native_dma){strata_slot_ranges[r].source,strata_slot_ranges[r].destination[k],p->push.va+PF_SEM_C,(u32)strata_slot_ranges[r].bytes,1};
+  if(!slot||slot==k+1)c[n++]=(struct mos_native_dma){strata_slot_ranges[r].source,strata_slot_ranges[r].destination[k],p->push.va+PF_SEM_C,(u32)strata_slot_ranges[r].bytes,1};
  u64 ns=prefill_time_copies(o,c,n);
- pr_info("ROLE_FLASH_SLOT_CLONE copies=%u ns=%llu\n",n,ns);
+ pr_info("ROLE_FLASH_SLOT_CLONE slot=%u copies=%u ns=%llu\n",slot,n,ns);
  return ns?0:-EIO;
 #else
  return -ENOSYS;

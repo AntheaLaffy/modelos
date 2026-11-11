@@ -44,6 +44,8 @@ int mos_strata_model_poll(void *model,const int **output,mos_u32 *rows);
 int mos_strata_model_post_slots(void *model,const int *tokens,mos_u32 rows,const mos_u64 *positions);
 /* Test: slots 1..3 become copies of slot 0's session (state banks, PLE token history). Between Steps. */
 int mos_strata_model_slot_clone(void *model);
+int mos_strata_model_slot_park(void *model,mos_u32 slot);
+int mos_strata_model_slot_move(void *model,mos_u32 to);
 /* Test: log where slot `slot`'s session bank differs from slot 0's (tag labels the call). */
 int mos_strata_model_slot_diff(void *model,mos_u32 slot,mos_u32 tag);
 /* Strata's batched prompt path: `count` prompt tokens at positions from
