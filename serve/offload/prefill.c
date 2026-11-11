@@ -901,6 +901,7 @@ static int prefill_copy_bench_experts(struct joint_owner *o) {
  pr_info("ROLE_FLASH_EXPERT_COPY_BENCH experts=%u bytes=%llu cold_ns=%llu cold_mb_s=%llu warm_ns=%llu warm_mb_s=%llu first_va=%llx last_va=%llx\n",n,sum,cold,
   cold?(sum>>20)*1000000000ULL/cold:0,warm,warm?(sum>>20)*1000000000ULL/warm:0,c[0].source,c[n-1].source);
  if(joint_object_new(&fresh,0,64ULL<<20,2ULL<<20))return 0;
+ pr_info("ROLE_FLASH_MAPPING_GRANULE stage=%d fresh=%d expert_pool0=%d expert_pool_bytes=%llu\n",mos_role_gpu_mapping_granule(p->stage.map),mos_role_gpu_mapping_granule(fresh.map),mos_role_gpu_mapping_granule(o->expert_ram[0].map),o->expert_ram[0].bytes);
  for(u32 i=0;i<n;i++)f[i]=(struct mos_native_dma){fresh.va+(u64)i*ALIGN(c[i].bytes,4096),c[i].destination,p->push.va+PF_SEM_C,c[i].bytes,1};
  cold=prefill_time_copies(o,f,n);warm=prefill_time_copies(o,f,n);
  pr_info("ROLE_FLASH_FRESH_COPY_BENCH pieces=%u bytes=%llu cold_ns=%llu cold_mb_s=%llu warm_ns=%llu warm_mb_s=%llu\n",n,sum,cold,cold?(sum>>20)*1000000000ULL/cold:0,warm,warm?(sum>>20)*1000000000ULL/warm:0);
