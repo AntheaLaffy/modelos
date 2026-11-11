@@ -35,6 +35,7 @@ struct prefill_path {
  struct mos_native_dma copy[32];  /* Expert copies the next segment reads */
  u64 scratch_elements,ticket,ring_stride,fixup_bytes;
  u32 units,copies,push_words,d_value,c_value;
+ struct mos_native_local local;  /* the context's local memory, for the QMDs' frames */
  bool ready;
 };
 #endif

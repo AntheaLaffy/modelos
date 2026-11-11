@@ -86,7 +86,8 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
   .release_address=p->push.va+PF_SEM_D,.release_value=p->d_value+1};
  memcpy(launch.constants,d.constants,sizeof(launch.constants));
  u32 *words=(u32 *)((u8 *)p->stage.cpu+qmd);
- rc=mos_native_qmd(&launch,words,(u8 *)p->stage.cpu+bank,d.constant0_bytes);
+ /* Local memory is the context's own (joint_device.local, set by the context registers). */
+ rc=mos_native_qmd_with_local(&launch,&p->local,words,(u8 *)p->stage.cpu+bank,d.constant0_bytes);
  if(rc){pr_err("ROLE_FLASH_PREFILL_LAUNCH_ERROR qmd status=%d kernel=%s grid=%u,%u,%u block=%u,%u,%u shared=%u local=%u regs=%u\n",rc,e->name,gx,gy,gz,bx,by,bz,launch.shared_bytes,launch.local_bytes,launch.registers);return rc;}
  if(l->count){rc=mos_native_chain_qmd(l->last,p->list.va+qmd,words,0);if(rc)return rc;}
  else l->root=p->list.va+qmd;
@@ -729,6 +730,12 @@ static int prefill_load(struct joint_owner *o) {
   * model disk (mos_prefill_sources) once a layer that needs them is ported. */
  for(u32 l=0;l<MOS_PREFILL_LAYERS;l++)for(u32 r=0;r<MOS_PREFILL_ROLES;r++)
   p->weights+=mos_prefill_weights[l][r].data||mos_prefill_weights[l][r].native;
+ {
+  /* The largest per-thread frame the context's local backing holds. */
+  u32 per=0;u64 need;
+  for(u32 t=16;t<=0xffff0;t+=16){if(mos_native_local_requirements(t,512,&need)||need>joint_device.local.bytes)break;per=t;}
+  p->local=(struct mos_native_local){joint_device.local.va,joint_device.local.bytes,per,512};
+ }
  rc=prefill_workspace(o);if(rc){line=__LINE__;goto out;}
  p->ready=true;
  pr_info("ROLE_FLASH_PREFILL_MODULES modules=%u kernels=%u code_bytes=%llu copies=%u local_bytes_max=%u shared_bytes_max=%u layers=%u weights=%u from_disk=%u gdn_state=%llx qsa_layers=%u chunk=%u work_bytes=%llu\n",
