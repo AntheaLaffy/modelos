@@ -375,47 +375,47 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
  for(u32 q=0;q<groups;q++)for(u32 i=0;i<=PF_MMQ_GROUP;i++)
   bounds[n+1+q*(PF_MMQ_GROUP+1)+i]=bounds[min_t(u32,n,q*PF_MMQ_GROUP+i)]-bounds[q*PF_MMQ_GROUP];
  /* The shared Expert, on the half's input. */
- rc=prefill_native(o,PF_WEIGHT(l,FFN_GATE_SHEXP),b->mixed_h,g->n,b->sgate,ff,rows);if(rc)return rc;
- rc=prefill_native(o,PF_WEIGHT(l,FFN_UP_SHEXP),b->mixed_h,g->n,b->sup,ff,rows);if(rc)return rc;
+ rc=prefill_native(o,PF_WEIGHT(l,FFN_GATE_SHEXP),b->mixed_h,g->n,b->sgate,ff,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
+ rc=prefill_native(o,PF_WEIGHT(l,FFN_UP_SHEXP),b->mixed_h,g->n,b->sup,ff,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
  a=(struct prefill_args){0};PA64(&a,b->sgate);PA64(&a,b->sup);PA64(&a,b->sh_h);PA64(&a,rows);
- rc=prefill_launch(o,MOS_PREFILL_SWIGLU_PAIR,DIV_ROUND_UP((u64)rows*ff,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
- rc=prefill_native(o,PF_WEIGHT(l,FFN_DOWN_SHEXP),b->sh_h,ff,b->shared,g->n,rows);if(rc)return rc;
- rc=prefill_bf16(o,PF_WEIGHT(l,FFN_GATE_INP_SHEXP),b->mixed_bf,b->mixed_bf_lo,g->n,b->sg,1,rows);if(rc)return rc;
+ rc=prefill_launch(o,MOS_PREFILL_SWIGLU_PAIR,DIV_ROUND_UP((u64)rows*ff,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
+ rc=prefill_native(o,PF_WEIGHT(l,FFN_DOWN_SHEXP),b->sh_h,ff,b->shared,g->n,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
+ rc=prefill_bf16(o,PF_WEIGHT(l,FFN_GATE_INP_SHEXP),b->mixed_bf,b->mixed_bf_lo,g->n,b->sg,1,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
  /* Each token's activations once to all its grouped rows. */
- rc=prefill_quantize(o,f->gu_type,b->mixed,p->host.va+p->slot,b->xq,g->n,rows,entries,k);if(rc)return rc;
+ rc=prefill_quantize(o,f->gu_type,b->mixed,p->host.va+p->slot,b->xq,g->n,rows,entries,k);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
  for(u32 q=0;q<groups;q++) {
   u32 j0=q*PF_MMQ_GROUP,count=min_t(u32,PF_MMQ_GROUP,n-j0),most=0;
   struct {u64 blob[PF_MMQ_GROUP];s64 up,down,gu_stride,d_stride,tail;} ga={0};
   /* The previous group's chain ends; this group's copies precede its own. */
-  rc=prefill_segment(o);if(rc)return rc;
+  rc=prefill_segment(o);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
   for(u32 i=0;i<count;i++) {
    struct mos_strata_expert_view v;
-   rc=mos_strata_tier_expert(&o->instance.tier,l,order[j0+i],&v);if(rc)return rc;
+   rc=mos_strata_tier_expert(&o->instance.tier,l,order[j0+i],&v);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
    most=max_t(u32,most,cnt[order[j0+i]]);
    if(v.flags&MOS_STRATA_GPU){ga.blob[i]=v.gpu_va;continue;}
    if(!(v.flags&MOS_STRATA_RAM)||!v.ram_gpu_va)return -ENODATA;
    u64 ring=b->ring+(u64)((q%2)*(PF_STAGE_GROUP/2)+i)*p->ring_stride;
-   rc=prefill_copy(p,v.ram_gpu_va,ring,f->blob_bytes);if(rc)return rc;
+   rc=prefill_copy(p,v.ram_gpu_va,ring,f->blob_bytes);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
    ga.blob[i]=ring;
   }
   ga.up=f->up_offset/16;ga.down=f->down_offset/16;ga.gu_stride=gub/16;ga.d_stride=db/16;
   u64 half=gub/2/16,down=db/16,zero=PF_MMQ_TAIL/16;
   a=(struct prefill_args){0};prefill_arg(&a,&ga,sizeof(ga));PA32(&a,0);PA32(&a,count);PA64(&a,half);PA64(&a,down);PA64(&a,zero);
   PA64(&a,b->grp_gu);PA64(&a,b->grp_d);PA64(&a,0);
-  rc=prefill_launch(o,MOS_PREFILL_GROUP_GATHER,DIV_ROUND_UP(2*half+down+2*zero,PF_BLOCK),count,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
+  rc=prefill_launch(o,MOS_PREFILL_GROUP_GATHER,DIV_ROUND_UP(2*half+down+2*zero,PF_BLOCK),count,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
   u32 r0=bounds[j0],rn=bounds[j0+count]-r0;
   struct prefill_product gu={.type=f->gu_type,.w_rows=two,.w_cols=g->n,.n=count,.total_rows=entries,.max_rows=most,.ld_dst=two,
    .w=b->grp_gu,.expert_bytes=gub,.xq=b->xq,.bounds=p->host.va+p->bounds+(u64)j0*4,.ids=p->host.va+p->identity,.dst=b->gu};
-  rc=prefill_mmq(o,&gu);if(rc)return rc;
+  rc=prefill_mmq(o,&gu);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
   a=(struct prefill_args){0};PA64(&a,b->gu+(u64)r0*two*4);PA64(&a,b->h+(u64)r0*ff*4);PA64(&a,rn);PA64(&a,ff);PA8(&a,0);
-  rc=prefill_launch(o,MOS_PREFILL_MMQ_SWIGLU,DIV_ROUND_UP((u64)rn*ff,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
-  rc=prefill_quantize(o,f->down_type,b->h+(u64)r0*ff*4,0,b->hq,ff,rn,rn,0);if(rc)return rc;
+  rc=prefill_launch(o,MOS_PREFILL_MMQ_SWIGLU,DIV_ROUND_UP((u64)rn*ff,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
+  rc=prefill_quantize(o,f->down_type,b->h+(u64)r0*ff*4,0,b->hq,ff,rn,rn,0);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
   struct prefill_product dn={.type=f->down_type,.w_rows=g->n,.w_cols=ff,.n=count,.total_rows=rn,.max_rows=most,.ld_dst=g->n,
    .w=b->grp_d,.expert_bytes=db,.xq=b->hq,.bounds=p->host.va+p->bounds+(u64)(n+1+q*(PF_MMQ_GROUP+1))*4,
    .ids=p->host.va+p->identity,.dst=b->dm+(u64)r0*g->n*4};
-  rc=prefill_mmq(o,&dn);if(rc)return rc;
+  rc=prefill_mmq(o,&dn);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
  }
- rc=prefill_segment(o);if(rc)return rc;
+ rc=prefill_segment(o);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
  a=(struct prefill_args){0};
  if(next) {
   u32 d=g->n*g->hc;
@@ -425,7 +425,7 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
   return prefill_launch(o,MOS_PREFILL_MOE_COMBINE_WRITE_NORM_RS,rows,1,1,PF_BLOCK,1,1,0,&a);
  }
  PA64(&a,b->dm);PA64(&a,p->host.va+p->slot);PA64(&a,b->w);PA64(&a,b->shared);PA64(&a,b->sg);PA64(&a,b->emb);PA64(&a,rows);PA64(&a,0);
- rc=prefill_launch(o,MOS_PREFILL_MOE_COMBINE4,DIV_ROUND_UP((u64)rows*(g->n/4),PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
+ rc=prefill_launch(o,MOS_PREFILL_MOE_COMBINE4,DIV_ROUND_UP((u64)rows*(g->n/4),PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
  return prefill_hc_write(o,NULL,rows);
 }
 
