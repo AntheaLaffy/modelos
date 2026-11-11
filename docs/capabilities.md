@@ -102,12 +102,12 @@ Device interval per decode Step, profiled separately from timed requests.
 
 | Capability | Configuration | Best ever | Boundary | Current | Ratio | Status |
 |---|---|---|---|---|---|---|
-| Output throughput | 128/128 C1 | 33.715 tok/s; see top | as top table | 1.043 | 0.031 | regressed |
+| Output throughput | 128/128 C1 | 33.715 tok/s; see top | as top table | 57.7 tok/s, top row 1 | 1.71 | best ever |
 | Output throughput | 128/128 C4 | 33.562 tok/s, 11-05, `strata.md:471` | Same chunk8 diagnostic, serialized requests, single run | not re-measured since 11-05 | n/a | not re-measured |
 | Input rate | 2048/16 C4 | 109.916 tok/s, 11-05, `strata.md:472` (output 0.859) | Same | not re-measured since 11-05 | n/a | not re-measured |
 | First token | 128/128 C4, P50 | 6.685 s, 11-05, `strata.md:471` | Same | not re-measured since 11-05 | n/a | not re-measured |
-| Time per decode step | 128/128 C1 | 23.2 ms; see top | | 563.7 ms | 24.3x | regressed |
-| Expert reads per request | 128/128 C1 | zero Expert reads; see top | | 8.67 GB source bytes | | regressed |
+| Time per decode step | 128/128 C1 | 23.2 ms; see top | | 16.64 ms, top row 3 | 0.72x | best ever |
+| Expert reads per request | 128/128 C1 | zero Expert reads; see top | | 0 Move bytes during the request, top row 4 | met | restored |
 | Disk per request | 2048/16 C4 | 18.893 MB (PLE only), 11-05, `strata.md:472,474` | Guest virtio reads | not re-measured since 11-05 | n/a | not re-measured |
 | Flash text quality | 128/128 | Coherent 128-token text, 11-09 00:25, `index:1041` | Reference is earlier ModelOS path, no independent oracle | Coherent text, 11-09 10:07, `index:1111` | n/a | same |
 | Flash activation to ready | Qwen serving alongside | 35.479 s, 11-08, `index:943` (RAM Expert LRU, 480 objects) | One sample, shared host | 63.066 s, 11-09, `index:1106` | 1.78 | setup differs (11-09 loads much larger Expert residency, 17.49 GB RAM + 18.56 GB VRAM, against the 11-08 480-object RAM LRU) |
@@ -130,8 +130,8 @@ Early-Flash ladder for context: 2.445 tok/s (serial T1), 15.5, 15.98, 23.7, then
 
 | Capability | Configuration | Best ever | Boundary | Current | Ratio | Status |
 |---|---|---|---|---|---|---|
-| Cold start, QEMU to first exact token | 128/1, frozen setup | 12.685 s; see top | | 26.174 s | 2.06x | regressed |
-| Cold start, resume to first token | 128/1 | 5.755 s; see top | | 15.584 s | 2.71x | regressed |
+| Cold start, QEMU to first exact token | 128/1, frozen setup | 12.685 s; see top | | 6.826 s, top row 6 | 0.54 | best ever |
+| Cold start, resume to first token | 128/1 | 5.755 s; see top | | 3.379 s, top row 7 | 0.59 | best ever |
 | Cold start, older path | 128/1, RM path | 9.875 s median of 3, 11-04, `a99cd674d`, `docs/gpu-serve/COLD.md:78` | 4 vCPU, RM, QEMU loader image, native image restore | 26.174 s (11-09) | 2.65x | setup differs (RM path, 4 vCPU, direct kernel; see the frozen-setup rows above) |
 | RM or GSP startup | Bring-up time | 2.486 s RM interval, 11-04, `COLD.md:78` | RM kernel path | gpu_boot_restore 5 s per guest (RM-free), 11-09 cold job | n/a | setup differs (RM-free GSP replay) |
 | CPU-fixture boot | QEMU to ready | 2.2 s, `index:128` and neighbours | CPU protocol fixture, no GPU | 2.5-3.1 s, 11-08 `index:854` | about 1.3 | same (suite guest noise; 11-08 values cluster 2.5-3.1 s) |
