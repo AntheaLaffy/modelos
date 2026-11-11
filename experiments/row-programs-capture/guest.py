@@ -111,7 +111,7 @@ def main():
     p.add_argument('--resident-required', action='store_true')
     p.add_argument('--headroom-gib', type=float)
     p.add_argument('--shape', action='append')
-    p.add_argument('--length', type=int, choices=(64, 2048), action='append')
+    p.add_argument('--length', type=int, choices=(64, 128, 2048), action='append')
     p.add_argument('--clients', type=int, choices=(1, 4), action='append')
     p.add_argument('--cache-mode', choices=('warm', 'both'), default='warm')
     p.add_argument('--reference-dir', type=Path)

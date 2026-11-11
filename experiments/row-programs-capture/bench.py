@@ -166,7 +166,7 @@ def main():
     p.add_argument('--resident-required', action='store_true', help='reject runtime expert-file reads')
     p.add_argument('--headroom-gib', type=float)
     p.add_argument('--shape', action='append', help='HTTP input:output:concurrency; shapes in one resident-control guest')
-    p.add_argument('--length', type=int, choices=(64, 2048), action='append')
+    p.add_argument('--length', type=int, choices=(64, 128, 2048), action='append')
     p.add_argument('--clients', type=int, choices=(1, 4), action='append')
     p.add_argument('--cache-mode', choices=('warm', 'both'), default='warm')
     p.add_argument('--reference-dir', type=Path)
@@ -373,6 +373,7 @@ def main():
                         if cache == 'guest-cache-drop':
                             os.sync()
                             Path('/proc/sys/vm/drop_caches').write_text('3\n')
+                        if a.kernel_capture:(a.out/'kernels'/'phase').write_text(f'clients{clients}')
                         before = counters()
                         barrier = threading.Barrier(clients)
                         with Meter(engine.proc.pid) as meter:
