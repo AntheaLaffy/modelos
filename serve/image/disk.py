@@ -200,6 +200,14 @@ def retire_superseded(output, *, directory=paths["images"],
                 inputs = job / "inputs.json"
                 if inputs.exists():
                     references.update(strings(json.loads(inputs.read_text())))
+            # Another build directory's own output names the disk it booted
+            # from; that is a live reference too, so never retire it here.
+            for other in output.parent.iterdir() if output.parent.exists() else ():
+                if other == output or not other.is_dir():continue
+                published = other / "image.json"
+                if published.exists():
+                    try:references.update(strings(json.loads(published.read_text())))
+                    except ValueError:pass
             current = Path(data["disk"]).resolve()
             pending = []
             for name in candidates:
