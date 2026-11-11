@@ -58,6 +58,7 @@ int mos_engine_instance_policy(struct engine_instance *context,u32 policy);
 int mos_instance_layer_routes(u64 instance,u64 *routed,u64 *cpu,u32 n,u64 *moves);
 /* The device channel an Instance's Steps use; -1 when it may share one. */
 int mos_instance_channel(u64 instance);
+u64 mos_instance_gather_ns(u64 instance);
 int mos_engine_instance_channel(struct engine_instance *context);
 int mos_engine_instance_layer_routes(struct engine_instance *context,u64 *routed,u64 *cpu,u32 n,u64 *moves);
 struct mos_text_model *mos_instance_text(u64 instance);
@@ -93,6 +94,7 @@ int mos_engine_instance_profile(struct engine_instance *context,u32 op,u64 *out)
 int mos_engine_instance_reserve_budget(struct engine_instance *context,const struct mos_work *work,const u32 *prompt,u32 budget);
 int mos_engine_instance_admit_check(struct engine_instance *context,u32 count,const struct mos_submission *items);
 int mos_engine_instance_release(struct engine_instance *context,const struct mos_work *work);
+u64 mos_engine_instance_gather_ns(struct engine_instance *context);
 int mos_engine_instance_prefix(struct engine_instance *context,u32 op,const struct mos_work *work);
 int mos_engine_instance_prefill_quantum(struct engine_instance *context,u32 requested,u32 count,const struct mos_work *work);
 int mos_engine_instance_submit(struct engine_instance *context,u32 phase,u32 count,const struct mos_work *work);

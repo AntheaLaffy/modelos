@@ -165,6 +165,12 @@ pub unsafe extern "C" fn mos_instance_profile(id:u64,op:u32,out:*mut u64)->i32 {
     extern "C" {fn mos_engine_instance_profile(context:*mut core::ffi::c_void,op:u32,out:*mut u64)->i32;}
     match registry::get(id) {Ok(s)=>mos_engine_instance_profile(s.engine.context,op,out),Err(e)=>errno::<()>(Err(e))}
 }
+/// How long the owner may hold a lone ready prompt so prompts that arrive together are read together (0: post at once).
+#[no_mangle]
+pub unsafe extern "C" fn mos_instance_gather_ns(id:u64)->u64 {
+    extern "C" {fn mos_engine_instance_gather_ns(context:*mut core::ffi::c_void)->u64;}
+    match registry::get(id) {Ok(s)=>mos_engine_instance_gather_ns(s.engine.context),Err(_)=>0}
+}
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_channel(id:u64)->i32 {
     extern "C" {fn mos_engine_instance_channel(context:*mut core::ffi::c_void)->i32;}
