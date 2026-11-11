@@ -188,9 +188,9 @@ def assemble(m, recs, exp):
                 c.words[6] = 0
             if c is not chain[-1]:
                 nxt = chain[j+1]
-                flags = bits_get(orig, 351, 336)
-                flags = (flags & ~0x1f00) if orig[12] else 0x4033
-                bits_set(c.words, 351, 336, flags)
+                # the plain chain link: bit 3 (0x8) of this field marks a producer of a JOIN target (counted parents),
+                # which a clone's successor (the next clone, single parent) is not
+                bits_set(c.words, 351, 336, 0x4033)
                 c.words[12] = nxt.new_va >> 8
                 c.words[13] = 0
                 if not orig[12]:                        # a chain end's clone before the last: no release, chained
