@@ -921,7 +921,7 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
    u32 best=0;u64 top=0;
    for(u32 k=0;k<MOS_PREFILL_KERNELS;k++)if(p->kernel_ns[k]>top){top=p->kernel_ns[k];best=k;}
    if(!top)break;
-   pr_info("ROLE_FLASH_PREFILL_KERNEL rank=%u us=%llu launches=%llu kernel=%.90s\n",r,top/1000,p->kernel_count[best],mos_prefill_entries[best].name);
+   pr_info("ROLE_FLASH_PREFILL_KERNEL rank=%u us=%llu launches=%llu kernel=%s\n",r,top/1000,p->kernel_count[best],mos_prefill_entries[best].name);
    p->kernel_ns[best]=0;
   }
   p->serial=false;
