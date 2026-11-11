@@ -377,6 +377,8 @@ run(
         "-u",
         "mos_strata_dispatch_phase_rows",
         "-u",
+        "mos_strata_dispatch_marks",
+        "-u",
         "mos_strata_ple_rows",
         "-u",
         "mos_strata_ple_decode_iq4",

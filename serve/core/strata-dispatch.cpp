@@ -123,11 +123,20 @@ extern "C" mos_u64 mos_strata_dispatch_phase_rows(void *context)
     return context?((cpu::MosNativePool *)context)->mrows_:0;
 }
 
+/* Measurement: where a CPU Expert run spends its time. pre: run entry to the first row phase;
+ * phases: inside row phases; mid: between the first phase's start and the last phase's end, minus
+ * the phases; post: last phase end to run exit; none: runs without any row phase. */
+static mos_u64 mos_marks[8],mos_run_first,mos_run_last,mos_run_phase_sum,mos_run_phases;
+extern "C" void mos_strata_dispatch_marks(mos_u64 out[8]){for(int i=0;i<8;i++)out[i]=mos_marks[i];}
 void cpu::MosNativePool::run_phase(int mode,int tasks)
 {
+ mos_u64 t0=mos_active&&mos_active->ops.now_ns?mos_active->ops.now_ns(mos_active->ops.owner):0;
  if(!mos_active || !mos_active->ops.cpu_tasks || tasks<0 || tasks>96)mos_dispatch_fatal("invalid native row phase");
  mode_=mode;
  if(mos_active->ops.cpu_tasks(mos_active->ops.owner,this,tasks,task_entry))mos_dispatch_fatal("native row phase failed");
+ mos_u64 t1=mos_active->ops.now_ns?mos_active->ops.now_ns(mos_active->ops.owner):0;
+ if(!mos_run_phases)mos_run_first=t0;
+ mos_run_phases++;mos_run_last=t1;mos_run_phase_sum+=t1-t0;
 }
 static cpu::NativeFmt mos_native_format(const mos_strata_expert_format &f)
 {
@@ -296,7 +305,17 @@ extern "C" int mos_strata_dispatch_run(mos_strata_dispatch *runtime,mos_u32 laye
         d.cache_base=(const uint8_t *)plan->cache_base;d.cache_blob=plan->cache_blob;
         d.cache_slot_off=runtime->slot_offsets.data();d.pcie_num=plan->pcie_num;d.plan=&p;
     }
+    mos_u64 run_begin=runtime->ops.now_ns?runtime->ops.now_ns(runtime->ops.owner):0;
+    mos_run_first=mos_run_last=mos_run_phase_sum=mos_run_phases=0;
     core::expert_pool_dispatch_multi(d,activation,ids,tokens,top,output);
+    {
+        mos_u64 run_end=runtime->ops.now_ns?runtime->ops.now_ns(runtime->ops.owner):0;
+        mos_marks[0]++;
+        if(mos_run_phases){
+            mos_marks[1]+=mos_run_first-run_begin;mos_marks[2]+=mos_run_phase_sum;
+            mos_marks[3]+=mos_run_last-mos_run_first-mos_run_phase_sum;mos_marks[4]+=run_end-mos_run_last;mos_marks[6]+=mos_run_phases;
+        } else mos_marks[5]+=run_end-run_begin;
+    }
     int result=d.failed?-61:0;
     d.plan=nullptr;runtime->plan=nullptr;
     mos_active=nullptr;mos_active_ops=nullptr;return result;

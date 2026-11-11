@@ -90,6 +90,7 @@ struct joint_owner {
  struct mos_data_view draft_views[6];struct mos_mtp_inputs draft_inputs;
  int draft_tokens[MOS_STRATA_DRAFT_ROWS],draft_out[MOS_STRATA_DRAFT_ROWS];
  /* draft_sure: the leading drafts at or above min_p, the ones a window takes. */
+ u64 task_calls,task_ns,task_rows,task_max_ns,task_hist[6];  /* measurement: CPU row phases (joint_tasks) */
  u32 draft_phase,draft_kind,draft_rows,draft_kept,draft_position,draft_steps,draft_posts,draft_cursor,draft_sure;
  int draft_error;u64 draft_ticket;
 #endif
@@ -572,7 +573,12 @@ static int joint_tasks(void *owner,void *context,mos_u32 count,int (*fn)(void *,
   if(mos_offload_workers(workers,role_next_boundary()))return -117;
   o->workers_active=workers;
  }
- return mos_offload_tasks(owner,context,count,fn);
+ u64 t0=role_now_ns();
+ int rc=mos_offload_tasks(owner,context,count,fn);
+ u64 dt=role_now_ns()-t0;
+ o->task_calls++;o->task_ns+=dt;o->task_rows+=count;if(dt>o->task_max_ns)o->task_max_ns=dt;
+ o->task_hist[dt<10000?0:dt<20000?1:dt<50000?2:dt<100000?3:dt<200000?4:5]++;
+ return rc;
 }
 static int joint_workers_park(struct joint_owner *o) {
  if(!o->workers_active)return 0;
@@ -845,7 +851,9 @@ static int joint_step_poll(struct joint_owner *o) {
 static int joint_step_retire(struct joint_owner *o) {
  if(o->step_phase!=5)return -EBUSY;
  int rc=mos_strata_instance_retire_step(&o->instance);if(rc)return rc;
- rc=joint_workers_park(o);if(rc)return rc;
+ /* The row workers stay up between Steps (parked at close): starting 18 workers
+  * every window cost ~80 us per row phase, ~1.9 ms a window (g56: phases 178 ms against 52 ms
+  * inside the mailbox call). */
  rc=joint_channel_put(o);if(rc)return rc;
  o->step_phase=0;return 0;
 }
@@ -1499,7 +1507,11 @@ FLASH_API int mos_strata_model_windows(void *model,mos_u64 out[12]) {
  const struct mos_strata_instance *m=&o->instance;
  out[0]=m->routed_rows;out[1]=m->cpu_rows;out[2]=m->cpu_experts;out[3]=m->hop_in_ns;out[4]=m->plan_ns;
  out[5]=m->expert_ns;out[6]=m->hop_out_ns;out[7]=m->device_ns;out[8]=m->resident_layers;out[9]=m->resident_ns;
- out[10]=m->waits;out[11]=m->gap_max;return 0;
+ out[10]=m->waits;out[11]=m->gap_max;
+ {extern void mos_strata_dispatch_marks(mos_u64 *);mos_u64 k[8];mos_strata_dispatch_marks(k);
+  pr_info("ROLE_FLASH_CPU_RUNS runs=%llu pre_ns=%llu phases_ns=%llu mid_ns=%llu post_ns=%llu nophase_ns=%llu phases=%llu\n",k[0],k[1],k[2],k[3],k[4],k[5],k[6]);}
+ pr_info("ROLE_FLASH_CPU_PHASES calls=%llu ns=%llu tasks=%llu max_ns=%llu lt10us=%llu lt20us=%llu lt50us=%llu lt100us=%llu lt200us=%llu ge200us=%llu\n",o->task_calls,o->task_ns,o->task_rows,o->task_max_ns,o->task_hist[0],o->task_hist[1],o->task_hist[2],o->task_hist[3],o->task_hist[4],o->task_hist[5]);
+ return 0;
 }
 FLASH_API int mos_strata_model_layer_routes(void *model,mos_u64 *routed,mos_u64 *cpu,mos_u32 n,mos_u64 *moves) {
  struct joint_owner *o=model;if(!o||!routed||!cpu||!moves)return -EINVAL;
