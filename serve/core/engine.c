@@ -58,7 +58,7 @@ struct engine_instance {
      * outputs are handed out one per decode Step before the next window. */
     int *flash_window;const int *flash_drafts,*flash_emitted;struct mos_speculation flash_verify;
     u32 flash_budget,flash_produced,flash_draft_count,flash_emit_cursor,flash_emit_count;
-    u32 flash_windows,flash_rounds;u64 flash_draft_ns,flash_draft_begin;
+    u32 flash_windows,flash_rounds;u64 flash_draft_ns,flash_draft_begin,flash_t_submit,flash_t_reset,flash_t_prompt,flash_t_post;
     /* Decode-phase split: Model profile and routing counters when the first
      * emitting window is posted, and the rows those windows carried. */
     u64 flash_decode_profile[MOS_PROFILE_WORDS],flash_decode_routes[12],flash_decode_rows;bool flash_decoding;
@@ -184,6 +184,7 @@ static int flash_submit(struct engine_instance *c,u32 phase,u32 count,const stru
  if(phase&&c->flash_emit_cursor<c->flash_emit_count){c->flash_phase=6;return 0;}
  c->flash_step_rows=phase?1:min(c->flash_quantum,c->flash_prompt_count-w->position);
  if(c->flash_new) {
+  c->flash_t_submit=role_now_ns();c->flash_t_reset=c->flash_t_prompt=0;
   int rc=mos_strata_model_reset_post(c->flash);if(rc)return rc;c->flash_phase=1;
  } else c->flash_phase=2;
  return 0;
@@ -201,7 +202,7 @@ static int flash_poll(struct engine_instance *c,u32 *out) {
  switch(c->flash_phase) {
  case 1:
   rc=mos_strata_model_reset_poll(c->flash);if(rc!=1)return rc;
-  c->flash_new=false;c->flash_phase=2;return 0;
+  c->flash_new=false;c->flash_t_reset=role_now_ns();c->flash_phase=2;return 0;
  case 2: {
   u32 position=c->flash_work.position,rows=c->flash_step_rows;
   const int *tokens=(const int *)c->flash_prompt+position;struct mos_speculation *verify=NULL;
@@ -209,6 +210,7 @@ static int flash_poll(struct engine_instance *c,u32 *out) {
    rc=mos_strata_model_prompt(c->flash,tokens,rows,position);
    if(rc==-EBUSY||rc==-EAGAIN)return 0;
    if(rc)return rc;
+   c->flash_t_prompt=role_now_ns();
    *out=0;c->flash_position+=rows;c->flash_phase=0;return 1;
   }
   if(c->flash_step_kind) {
@@ -224,6 +226,7 @@ static int flash_poll(struct engine_instance *c,u32 *out) {
    rc=mos_strata_model_windows(c->flash,c->flash_decode_routes);if(rc)return rc;
    c->flash_decoding=true;c->flash_decode_rows=0;
   }
+  c->flash_t_post=role_now_ns();
   rc=mos_strata_model_post(c->flash,c->flash_step_kind,tokens,rows,position,verify);
   if(rc==-EBUSY||rc==-EAGAIN)return 0;
   if(rc)return rc;c->flash_step_rows=rows;c->flash_phase=3;
@@ -234,6 +237,9 @@ static int flash_poll(struct engine_instance *c,u32 *out) {
   const int *tokens;u32 rows;
   rc=mos_strata_model_poll(c->flash,&tokens,&rows);if(rc!=1)return rc;
   c->flash_emitted=tokens;c->flash_emit_count=rows;c->flash_emit_cursor=0;
+  if(c->flash_t_submit&&!c->flash_step_kind&&c->flash_work.position+rows>=c->flash_prompt_count){
+   u64 now=role_now_ns();
+   pr_info("ROLE_FLASH_FIRST_TOKEN_PHASES reset_ns=%llu prompt_path_ns=%llu final_window_ns=%llu\n",c->flash_t_reset-c->flash_t_submit,c->flash_t_prompt?c->flash_t_prompt-c->flash_t_reset:0,now-c->flash_t_post);c->flash_t_submit=0;}
   if(!flash_conditioning(c)){c->flash_produced+=rows;c->flash_windows++;c->flash_draft_count=0;}
   c->flash_phase=drafting&&c->flash_produced<c->flash_budget?7:5;return 0;
  }
