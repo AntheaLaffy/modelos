@@ -36,6 +36,17 @@ RECIPES = {
     'conv_residual_kernel': dict(mode='perrow', words=[('s', 0)]),
     'history_advance_kernel': dict(mode='perrow', words=[('s', 0)]),
     'k_gate_mul/ple_snap': dict(mode='perrow', words=[('s', 1)]),
+    # the indexer tail snapshot (k_add alias, n=96): x = the layer's snapshot buffer (room for 4 slots, 384 B each: 't' = x + slot*384),
+    # y = the slot's tail
+    'k_gate_mul/idx_snap': dict(mode='clone', words=[('s', 1), ('t', 0, 384)]),
+    # commit kernels (one launch each for all layers; the keep/index/position scalars come from a per-slot commit port: 'k')
+    'gdn_conv_commit_layers': dict(mode='clone', words=[('s', 0), ('r', 2, 40960), ('k', 5)], grid=None),
+    'gdn_step_commit_layers': dict(mode='clone', words=[('s', 0), ('r', 2, 40960), ('r', 5, 192), ('r', 6, 192), ('k', 9)], grid=None),
+    'copy_indexed': dict(mode='clone', words=[('s', 0), ('r', 1, 92160), ('k', 3)], grid=None),
+    # indexer append_layers: tail/dead/pooled/block_pos of 12 layers (words 37-48, 53-64, 69-80, 85-96), tail_src (21-32, snapshot, +slot*384),
+    # raw0 (word 0) += first*512, positions (word 2) and n_steps (word 3 high) from the commit port
+    'append_layers': dict(mode='clone', words=[('s', k) for k in list(range(37, 49))+list(range(53, 65))+list(range(69, 81))+list(range(85, 97))]
+                          + [('t', k, 384) for k in range(21, 33)] + [('r', 0, 512), ('k', 2)], grid=None),
 }
 GENERIC = ('block_topk_cluster', 'attn_merge_v2')
 
@@ -56,15 +67,15 @@ def main():
     todo, done, generic, clones = {}, {}, 0, 0
     for q in m.qmds():
         name = short(q['name'])
-        params = m.params(q, 256) or b''
+        params = m.params(q, 2048) or b""
         hits = session_words(params, session)
         if not hits:
             generic += 1
             continue
-        key = next((k for k in RECIPES if k in name), None)
+        key = next((k for k in sorted(RECIPES, key=len, reverse=True) if k in name), None)
         if key is None and 'q36_engine' in q['name'] and len(params) >= 24:
             n = struct.unpack_from('<q', params, 16)[0]
-            key = 'k_gate_mul/ple_snap' if n == 23040 else None   # n == 96: the indexer tail snapshot (to do)
+            key = 'k_gate_mul/ple_snap' if n == 23040 else ('k_gate_mul/idx_snap' if n == 96 else None)
         if key is None:
             todo.setdefault(name[:50], [0, 0])[0] += 1
             todo[name[:50]][1] += len(hits)
