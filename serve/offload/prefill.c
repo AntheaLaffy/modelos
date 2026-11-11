@@ -692,7 +692,7 @@ static int prefill_load(struct joint_owner *o) {
   * device banks fenced; one release word carries the last copy's value. */
  u32 *commands=(void *)((u8 *)o->frame.cpu+o->qb+o->command_bytes),words=0,value=0;
  u64 offset[MOS_PREFILL_MODULES],end=0,ticket,signal=o->frame.va+o->release_offset;
- int rc,retired,line=0;struct mos_native_symbol trap;
+ int rc,retired,line=0;struct mos_native_symbol nv[3];
  if(MOS_PREFILL_OFFSET>o->load_raw_bytes||MOS_PREFILL_BYTES>o->load_raw_bytes-MOS_PREFILL_OFFSET)return -EINVAL;
  for(u32 m=0;m<MOS_PREFILL_MODULES;m++) {
   size_t bytes;
@@ -702,15 +702,20 @@ static int prefill_load(struct joint_owner *o) {
  rc=joint_object_new(&p->code,1,ALIGN(end,4096),2ULL<<20);if(rc){line=__LINE__;goto out;}
  for(u32 m=0;m<MOS_PREFILL_MODULES;m++)p->module_va[m]=p->code.va+offset[m];
  {
-  /* vprintf is the trap module's function; every module binds it by name. */
-  const struct mos_prefill_module *t=mos_prefill_modules+MOS_PREFILL_TRAP_MODULE;size_t at;
-  rc=mos_native_function_offset(modules+t->offset,t->bytes,(const u8 *)"vprintf",7,&at);if(rc){line=__LINE__;goto out;}
-  trap=(struct mos_native_symbol){(const u8 *)"vprintf",7,p->module_va[MOS_PREFILL_TRAP_MODULE]+at};
+  /* NVIDIA's vprintf and __assertfail (libcuda's own module) and the syscall table that module calls:
+   * every module binds them by name. */
+  static const char *const names[ARRAY_SIZE(nv)]={"vprintf","__assertfail","__cuda_syscall_asmFuncs"};
+  static const u32 owner[ARRAY_SIZE(nv)]={MOS_PREFILL_NV_MODULE,MOS_PREFILL_NV_MODULE,MOS_PREFILL_NV_ASM_MODULE};
+  for(u32 n=0;n<ARRAY_SIZE(nv);n++) {
+   const struct mos_prefill_module *t=mos_prefill_modules+owner[n];size_t at;
+   rc=mos_native_function_offset(modules+t->offset,t->bytes,(const u8 *)names[n],strlen(names[n]),&at);if(rc){line=__LINE__;goto out;}
+   nv[n]=(struct mos_native_symbol){(const u8 *)names[n],strlen(names[n]),p->module_va[owner[n]]+at};
+  }
  }
  rc=joint_object_new(&stage,0,ALIGN(end,4096),4096);if(rc){line=__LINE__;goto out;}
  for(u32 m=0;m<MOS_PREFILL_MODULES;m++) {
   rc=mos_native_load(modules+mos_prefill_modules[m].offset,mos_prefill_modules[m].bytes,p->module_va[m],
-   (u8 *)stage.cpu+offset[m],stage.bytes-offset[m],&trap,1);
+   (u8 *)stage.cpu+offset[m],stage.bytes-offset[m],nv,ARRAY_SIZE(nv));
   if(rc){line=__LINE__;goto out;}
  }
  for(u64 at=0;at<end;) {

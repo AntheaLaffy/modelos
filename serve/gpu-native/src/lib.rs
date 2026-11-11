@@ -67,7 +67,7 @@ impl SectionLayout {
             if !section.loaded() {
                 continue;
             }
-            let at = align(end, section.alignment.max(128))?;
+            let at = align(end, section.alignment.max(if section.flags & 4 != 0 { 256 } else { 128 }))?;
             if i == index {
                 self.index = i;
                 self.at = at;
@@ -234,7 +234,7 @@ impl<'a> Cubin<'a> {
         for i in 0..self.count {
             let s = self.section(i)?;
             if s.loaded() {
-                end = align(end, s.alignment.max(128))?
+                end = align(end, s.alignment.max(if s.flags & 4 != 0 { 256 } else { 128 }))?
                     .checked_add(s.size)
                     .ok_or(Error::Bounds)?;
             }
@@ -491,6 +491,22 @@ impl<'a> Cubin<'a> {
                         .and_then(|a| a.checked_add(value))
                         .ok_or(Error::Bounds)?
                 };
+                if kind == 0x4b {
+                    // A call to a function: its absolute address in the 128-bit
+                    // instruction at bits 24.., with bits 22 and 23 set, as the
+                    // driver's own loaded copy shows (functions are 256-aligned,
+                    // so the address's low byte is zero).
+                    let addend = if r.kind == 4 { u64at(rel, 16)? } else { 0 };
+                    let a = symbol.wrapping_add(addend);
+                    if a & 0xff != 0 || a >= 1 << 48 || offset + 16 > target.size {
+                        return Err(Error::Unsupported);
+                    }
+                    let at = target_at + offset;
+                    let mut w = u128::from_le_bytes(out[at..at + 16].try_into().map_err(|_| Error::Bounds)?);
+                    w |= (a as u128) << 24 | 0xc0u128 << 16;
+                    out[at..at + 16].copy_from_slice(&w.to_le_bytes());
+                    continue;
+                }
                 let (delta, size) = match kind {
                     2 => (0, 8),
                     0x38 | 0x39 => (4, 4),
