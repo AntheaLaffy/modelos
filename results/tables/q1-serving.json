@@ -45200,6 +45200,257 @@
         "server_slo_highest_all_three_tested_rps": 224,
         "server_upper_tested_rate_passes": true
       }
+    },
+    {
+      "id": "claude-b-20261111-modelos-native-128-128-192",
+      "table": "q1-serving",
+      "date": "2026-11-10T15:17:44.989330+00:00",
+      "commit": "93141f502271211f3844c332a4ee88dc27b94080",
+      "boundary": "q1-serving open-loop protocol of the stock/vLLM rows: one ModelOS Image (Qwen3-0.6B BF16, default batch 128, conf 8192), native path only, mixed prefill+decode Steps, compute units from the GSP; compiled Poisson full text HTTP/SSE on tap/vhost-net, 20 s arrival window + response drain, three seeds 20261105/06/07, 5 s warmup and prefix-cache flush before each trace, same unique ShareGPT pool and stock original-worker reference; ID/text mismatch report-only. Requests unfinished when a trace ends count as incomplete and never as goodput. Per-trace values, not pooled quantiles; shared-host diagnostic (the Flash lane was building and running its own guests).",
+      "configuration": {
+        "diagnostic": true,
+        "quiet_host": false,
+        "engine": "modelos",
+        "gpu_path": "native",
+        "reference_engine": "sglang-stock",
+        "model": "Qwen3-0.6B BF16",
+        "shape": "128/128",
+        "offered_rate_rps": 192,
+        "seeds": [
+          20261105,
+          20261106,
+          20261107
+        ],
+        "image_commit": "93141f502271211f3844c332a4ee88dc27b94080",
+        "step_policy": "mixed prefill+decode Steps",
+        "build": "/workspaces/perfaudit/claude-b/build-q1",
+        "kernel_times": true
+      },
+      "command": [
+        "./modelos",
+        "test",
+        "perf",
+        "--build",
+        "/workspaces/perfaudit/claude-b/build-q1",
+        "--config",
+        "/workspaces/perfaudit/claude-b/q1-192-r1.json",
+        "--output",
+        "/workspaces/modelos/jobs/claude-b-q1-192-r1",
+        "--wait"
+      ],
+      "raw_data": [
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/client-done.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/open-native-128-128-192-0.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/open-native-128-128-192-1.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/open-native-128-128-192-2.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/open-native-128-128-192-0-profile.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/open-native-128-128-192-1-profile.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/open-native-128-128-192-2-profile.json"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/open-native-128-128-192-0.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/open-native-128-128-192-1.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/open-native-128-128-192-2.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/reference-corpus.jsonl"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/guest/eval-boot.log"
+        },
+        {
+          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/guest/launcher.json"
+        }
+      ],
+      "status": "current",
+      "setup": "small:8 P-core vCPUs,32768MiB,tap/vhost-net",
+      "values": {
+        "requests": [
+          3937,
+          3817,
+          3873
+        ],
+        "complete": [
+          3937,
+          3817,
+          3873
+        ],
+        "failed_or_short": [
+          0,
+          0,
+          0
+        ],
+        "exact_streams": [
+          1335,
+          1339,
+          1291
+        ],
+        "mismatch_rate_complete": [
+          0.6609093218186436,
+          0.64920094314907,
+          0.6666666666666666
+        ],
+        "complete_output_tokens": [
+          503936,
+          488576,
+          495744
+        ],
+        "ttft_p50_ms": [
+          13.45242,
+          9.714364,
+          38.921168
+        ],
+        "ttft_p99_ms": [
+          214.744328,
+          155.947907,
+          252.542322
+        ],
+        "tpot_p50_ms": [
+          4.892581133858267,
+          4.689751732283464,
+          4.906166456692913
+        ],
+        "tpot_p99_ms": [
+          5.1103436299212595,
+          4.940585976377953,
+          4.939500984251969
+        ],
+        "complete_latency_p50_ms": [
+          638.268536,
+          605.985904,
+          656.912387
+        ],
+        "complete_latency_p99_ms": [
+          785.249067,
+          781.306652,
+          877.909177
+        ],
+        "dispatch_p999_us": [
+          64.679,
+          45.278,
+          55.362
+        ],
+        "guest_host_cpu_seconds": [
+          21.95,
+          21.690000000000005,
+          21.730000000000004
+        ],
+        "guest_host_cpu_seconds_per_1000_output_tokens": [
+          0.04355711836423673,
+          0.04439432145664135,
+          0.04383310741027628
+        ],
+        "generator_cpu_seconds": [
+          61.238631,
+          60.727533,
+          60.702635
+        ],
+        "interactive_slo": [
+          {
+            "goodput_rps_without_exact": 196.85,
+            "goodput_rps_with_exact": 66.75,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.33909067818135635,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 190.85,
+            "goodput_rps_with_exact": 66.95,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.35079905685093005,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 193.65,
+            "goodput_rps_with_exact": 64.55,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3333333333333333,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "server_slo": [
+          {
+            "goodput_rps_without_exact": 196.85,
+            "goodput_rps_with_exact": 66.75,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.33909067818135635,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 190.85,
+            "goodput_rps_with_exact": 66.95,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.35079905685093005,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          },
+          {
+            "goodput_rps_without_exact": 193.65,
+            "goodput_rps_with_exact": 64.55,
+            "fraction_slo_without_exact": 1.0,
+            "fraction_slo_with_exact": 0.3333333333333333,
+            "rate_meets_99pct_without_exact": true,
+            "rate_meets_99pct_with_exact": false
+          }
+        ],
+        "repeats": 3,
+        "duration_s": 20,
+        "all_requests_complete": true,
+        "prefill_device_ns": [
+          12913202752,
+          12430594016,
+          12730964352
+        ],
+        "decode_device_ns": [
+          6534866400,
+          6891895360,
+          6607865568
+        ],
+        "device_ns": [
+          19448069152,
+          19322489376,
+          19338829920
+        ],
+        "steps": [
+          4411,
+          4518,
+          4427
+        ],
+        "prefill_steps": [
+          2575,
+          2536,
+          2552
+        ],
+        "decode_steps": [
+          1836,
+          1982,
+          1875
+        ]
+      }
     }
   ],
   "notes": [
