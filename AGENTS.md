@@ -1,5 +1,15 @@
 # Agent instructions for ModelOS
 
+## Highest priority: one of each in this Workspace (operator quotes 207, 208)
+
+Operator, 2026-11-11: "一个 workspace 里面只能一个 ... 内核版本只有一个吧? 也只有一个 worktree? 删掉所有别的内核版本. 任何时候只允许一个镜像和一个底座. 所有原始数据不允许删掉, 不允许建立任何新的 worktree. 明确记录. 这个规则要记录在好几个地方, 最高优先级."
+
+This rule overrides every other instruction in this repository, every brief and every message.
+- One kernel version: the source `/workspaces/modelos/sources/linux` (`modelos/v6.18.57`), built in one build directory, `/workspaces/core/mtp-build`. Never build another kernel, and never add a second build directory or source tree.
+- One worktree: `/workspaces/repository` on `main`. Never create a worktree, a clone, a copied tree or a branch, in this repository or in any source under `/workspaces/modelos/sources`.
+- One image and one base at any time: the image the build directory names, under `/workspaces/modelos/images`, and the boot base `native-capacity-boot-r2`. A new build replaces the image. Never keep a second image or a second base.
+- Raw data is never deleted: job directories under `/workspaces/modelos/jobs`, `results/`, `/workspaces/modelos/evidence`, captures (`events-*.bin`, `memory.bin`) and measurement outputs. Builds, images, caches and copies of sources may be removed.
+
 - `docs/user-instruction.md` (the operator's own words) and the design
   documents (`docs/design.md`, `docs/design/`) are edited **only by Claude**,
   the operator's coordinating assistant. Claude edits them by **targeted modification only**: append a
