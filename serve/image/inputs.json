@@ -9,9 +9,9 @@
     "directory": "/workspaces/modelos/assets/qwen3-0.6b-native-image-upstream-r2"
   },
   "native_boot": {
-    "directory": "/workspaces/modelos/assets/native-capacity-boot-r2/input",
+    "directory": "/workspaces/modelos/assets/native-capacity-boot-r3/input",
     "program": {
-      "directory": "/workspaces/modelos/assets/native-capacity-boot-r2/bringup"
+      "directory": "/workspaces/modelos/assets/native-capacity-boot-r3/bringup"
     }
   },
   "captured": {
