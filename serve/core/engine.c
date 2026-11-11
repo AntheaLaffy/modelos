@@ -673,7 +673,7 @@ int mos_engine_instance_release(struct engine_instance *c,const struct mos_work 
                         p[MOS_PROFILE_PLE_NS]-b[MOS_PROFILE_PLE_NS],p[MOS_PROFILE_COMMIT_NS]-b[MOS_PROFILE_COMMIT_NS],
                         p[MOS_PROFILE_POLICY_NS]-b[MOS_PROFILE_POLICY_NS],p[MOS_PROFILE_METADATA_NS]-b[MOS_PROFILE_METADATA_NS],
                         p[MOS_PROFILE_POLL_NS]-b[MOS_PROFILE_POLL_NS],q[3]-g[3],q[4]-g[4],q[5]-g[5],q[6]-g[6],q[7]-g[7],q[8]-g[8],q[9]-g[9],q[10]-g[10],q[11]);
-                {u64 rr[48],cc[48],mv[3]={0,0,0};if(mos_strata_model_layer_routes&&!mos_strata_model_layer_routes(c->flash,rr,cc,48,mv))
+                {u64 rr[48],cc[48],mv[3]={0,0,0};if(mos_strata_model_layer_routes&&mos_strata_model_layer_routes(c->flash,rr,cc,48,mv)>=0)
                     pr_info("ROLE_FLASH_SLOT_TIER swaps=%llu bytes_in=%llu bytes_out=%llu windows=%llu\n",mv[0]-c->fs_mv0[0],mv[1]-c->fs_mv0[1],mv[2]-c->fs_mv0[2],c->fs_windows);}
                 c->fs_base=false;c->fs_windows=c->fs_ns=c->fs_rows=0;
             }
