@@ -389,13 +389,14 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
   /* The previous group's chain ends; this group's copies precede its own. */
   rc=prefill_segment(o);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
   for(u32 i=0;i<count;i++) {
-   struct mos_strata_expert_view v;
-   rc=mos_strata_tier_expert(&o->instance.tier,l,order[j0+i],&v);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
+   /* The residency table names an Expert's place; the set's CPU view is for
+    * the windows' CPU work and is not borrowed here. */
+   const struct mos_strata_residency *r=o->instance.tier.residency+(u64)l*g->experts+order[j0+i];
    most=max_t(u32,most,cnt[order[j0+i]]);
-   if(v.flags&MOS_STRATA_GPU){ga.blob[i]=v.gpu_va;continue;}
-   if(!(v.flags&MOS_STRATA_RAM)||!v.ram_gpu_va)return -ENODATA;
+   if((r->flags&MOS_STRATA_GPU)&&r->gpu_va&&r->slot>=0){ga.blob[i]=r->gpu_va;continue;}
+   if(!(r->flags&MOS_STRATA_RAM)||!r->ram_gpu_va){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u expert=%u flags=%x\n",-ENODATA,__LINE__,l,order[j0+i],r->flags);return -ENODATA;}
    u64 ring=b->ring+(u64)((q%2)*(PF_STAGE_GROUP/2)+i)*p->ring_stride;
-   rc=prefill_copy(p,v.ram_gpu_va,ring,f->blob_bytes);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
+   rc=prefill_copy(p,r->ram_gpu_va,ring,f->blob_bytes);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
    ga.blob[i]=ring;
   }
   ga.up=f->up_offset/16;ga.down=f->down_offset/16;ga.gu_stride=gub/16;ga.d_stride=db/16;
