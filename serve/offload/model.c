@@ -957,7 +957,7 @@ static bool joint_moved_bank(const struct joint_owner *o,u32 n) {
 }
 /* One immutable reset Program clears the Image's device ZERO spans in a
  * single CE submission. CPU ports and constants are not destinations. */
-enum {JOINT_WARM_COPIES=96};   /* 96 x 4 MiB: ~100 ms at the cold 3.2 GB/s, ~8 ms when warm */
+enum {JOINT_WARM_COPIES=0};   /* a 96 x 4 MiB warm-up burst cost 118 ms of reset and saved ~35 ms of prompt (g48): off */
 static int joint_reset_prepare(struct joint_owner *o) {
  const struct mos_data_source *source=o->load_data->source;
  struct mos_native_dma *copies=(void *)((u8 *)o->frame.cpu+o->reset_copies_offset);
