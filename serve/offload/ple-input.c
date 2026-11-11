@@ -14,7 +14,14 @@ static int ple_input_hash(void *opaque,mos_u32 first)
 {
  struct mos_ple_input *p=opaque;
  if(first)return -22;
- int rc=mos_strata_ple_rows(p->tokens,p->next,p->count,p->rows);if(rc)return rc;
+ int rc;
+ if(p->per_row) {
+  for(mos_u32 r=0;r<p->count;r++) {
+   int h[2]={p->history[2*r],p->history[2*r+1]};
+   rc=mos_strata_ple_rows(p->tokens+r,h,1,p->rows+16*r);if(rc)return rc;
+   p->row_next[r][0]=h[0];p->row_next[r][1]=h[1];
+  }
+ } else {rc=mos_strata_ple_rows(p->tokens,p->next,p->count,p->rows);if(rc)return rc;}
  for(unsigned i=0;i<p->count*16;i++)if(p->rows[i]>=p->table_rows)return -22;
  return 0;
 }
@@ -39,6 +46,14 @@ int mos_ple_input_start(struct mos_ple_input *p,const struct mos_source_object *
  *p=(struct mos_ple_input){.history=history,.count=count,.buffer=buffer,.buffer_physical=buffer_physical,.logical=table->logical,
   .table_rows=table->shape[1],.output=output,.state=MOS_PLE_HASH_POST};
  memcpy(p->tokens,tokens,count*sizeof(int));memcpy(p->next,history,2*sizeof(int));return 0;
+}
+__attribute__((used,retain,visibility("default")))
+int mos_ple_input_start_rows(struct mos_ple_input *p,const struct mos_source_object *table,
+ const int *tokens,mos_u32 count,int *row_history,const unsigned char *buffer,mos_u64 buffer_physical,float *output,mos_u64 bytes)
+{
+ int rc=mos_ple_input_start(p,table,tokens,count,row_history,buffer,buffer_physical,output,bytes);
+ if(!rc)p->per_row=true;
+ return rc;
 }
 __attribute__((used,retain,visibility("default")))
 int mos_ple_input_poll(struct mos_ple_input *p)
@@ -80,7 +95,7 @@ int mos_ple_input_poll(struct mos_ple_input *p)
   rc=mos_offload_coordinator_poll(p->ticket);if(!rc)return 0;
   if(rc!=1&&rc!=-5)return ple_input_fail(p,-117);
   p->ticket=0;if(rc==-5)return ple_input_fail(p,-5);
-  memcpy(p->history,p->next,2*sizeof(int));
+  if(p->per_row)memcpy(p->history,p->row_next,(mos_u64)p->count*2*sizeof(int));else memcpy(p->history,p->next,2*sizeof(int));
   __atomic_thread_fence(__ATOMIC_RELEASE);p->state=MOS_PLE_READY;return 1;
  case MOS_PLE_READY:return 1;
  case MOS_PLE_FAILED:case MOS_PLE_QUARANTINED:return p->result;

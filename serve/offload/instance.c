@@ -135,8 +135,11 @@ static int instance_ple_chunk(struct mos_strata_instance *m)
 {
  mos_u32 left=m->rows-m->ple_cursor;
  mos_u32 cap=sizeof(m->ple.tokens)/sizeof(*m->ple.tokens),rows=left<cap?left:cap;
- if(m->slot_history){rows=1;memcpy(m->ple_history,m->slot_history+2*m->ple_cursor,sizeof(m->ple_history));}   /* a slot row: its own token history */
  mos_u64 stride=m->binding.io.ple_bytes/m->binding.io.max_tokens;
+ if(m->slot_history) {   /* a slot window: the rows are independent sequences, each with its own token history; one chunk for all */
+  return mos_ple_input_start_rows(&m->ple,m->binding.ple_source,m->tokens,left,m->slot_history,m->binding.ple_buffer,m->binding.ple_buffer_physical,
+   m->binding.io.ple,stride*left);
+ }
  return mos_ple_input_start(&m->ple,m->binding.ple_source,m->tokens+m->ple_cursor,rows,
   m->ple_history,m->binding.ple_buffer,m->binding.ple_buffer_physical,
   m->binding.io.ple+(mos_u64)m->ple_cursor*(stride/sizeof(float)),stride*rows);
@@ -151,7 +154,6 @@ static int instance_ple_poll(void *opaque)
  struct mos_strata_instance *m=opaque;
  if(m->ple_cursor==m->rows)return 1;
  int rc=mos_ple_input_poll(&m->ple);if(rc!=1)return rc;
- if(m->slot_history)memcpy(m->slot_history+2*m->ple_cursor,m->ple_history,sizeof(m->ple_history));   /* the decoded row advanced its slot's history */
  m->ple_cursor+=m->ple.count;
  if(m->ple_cursor==m->rows)return 1;
  rc=mos_ple_input_retire(&m->ple);if(rc)return rc;
