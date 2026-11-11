@@ -66,7 +66,7 @@ struct engine_instance {
     struct mos_work flash_work,flash_request;
     bool flash_owned,flash_new,flash_batched,flash_nodraft;
     struct flash_req reqs[FLASH_REQS];int cur;
-    struct mos_work fb_work[FLASH_REQS];u32 fb_kind,fb_n,fb_i;u64 fs_t,fs_ns,fs_windows,fs_rows;
+    struct mos_work fb_work[FLASH_REQS];u32 fb_kind,fb_n,fb_i;u64 fs_t,fs_ns,fs_windows,fs_rows;bool fs_base;u64 fs_prof0[MOS_PROFILE_WORDS],fs_routes0[12];
     /* Strata's speculative loop (generate.cpp): each window verifies the
      * last emitted token plus the draft head's proposals; the committed
      * outputs are handed out one per decode Step before the next window. */
@@ -216,7 +216,6 @@ static int flash_reserve(struct engine_instance *c,const struct mos_work *w,cons
  struct flash_req *r=&c->reqs[i];memset(r,0,sizeof(*r));
  r->used=true;r->request=*w;r->prompt_owner=owner;r->prompt=copy;r->window=(int *)copy+w->count;r->prompt_count=w->count;r->budget=budget;
  if(c->cur<0)flash_load(c,(u32)i);
- pr_info("ROLE_FLASH_RESERVE index=%d request=%llu count=%u cur=%d\n",i,(u64)w->request,w->count,c->cur);
  return 0;
 }
 /* The lone decoding request in cur becomes a slot-mode request in `bank` (its undelivered outputs go to its queue). */
@@ -286,7 +285,7 @@ static int flash_submit_core(struct engine_instance *c,u32 phase,u32 count,const
 static int flash_submit(struct engine_instance *c,u32 phase,u32 count,const struct mos_work *w) {
  if(!w||!count||count>FLASH_REQS||phase>1||c->load_phase!=4)return -EINVAL;
  if(c->flash_phase||c->fb_kind)return -EBUSY;
- if(c->fs_windows<4||phase==0)pr_info("ROLE_FLASH_SUBMIT phase=%u count=%u first_request=%llu position=%u\n",phase,count,(u64)w->request,w->position);
+
  if(phase&&count==1) {
   int idx=flash_find(c,w);if(idx<0)return -EINVAL;
   if(idx==c->cur&&!c->reqs[idx].slot_mode)return flash_submit_core(c,phase,count,w);
@@ -404,6 +403,7 @@ static int flash_poll(struct engine_instance *c,u32 *out) {
  if(c->flash_phase==9) {   /* one slot window: every live request advances one token */
   int tokens[4]={0,0,0,0};u64 pos[4]={0,0,0,0};u32 rows=0;
   for(u32 i=0;i<FLASH_REQS;i++){struct flash_req *r=&c->reqs[i];if(r->used&&r->live&&r->slot_mode&&!r->frozen){tokens[r->bank]=r->next_token;pos[r->bank]=r->next_pos;rows++;}}
+  if(!c->fs_base&&mos_strata_model_profile&&mos_strata_model_windows&&!mos_strata_model_profile(c->flash,0,c->fs_prof0)&&!mos_strata_model_windows(c->flash,c->fs_routes0))c->fs_base=true;
   c->fs_t=role_now_ns();c->fs_rows+=rows;
   rc=mos_strata_model_post_slots(c->flash,tokens,4,pos);if(rc==-EBUSY||rc==-EAGAIN)return 0;
   if(rc)return rc;
@@ -413,7 +413,7 @@ static int flash_poll(struct engine_instance *c,u32 *out) {
   const int *t;u32 rows;rc=mos_strata_model_poll(c->flash,&t,&rows);if(rc!=1)return rc;
   if(rows<4)return -EIO;
   c->fs_windows++;c->fs_ns+=role_now_ns()-c->fs_t;
-  if(c->fs_windows<40)pr_info("ROLE_FLASH_SLOT_WINDOW n=%llu ns=%llu tokens=%d %d %d %d\n",c->fs_windows,role_now_ns()-c->fs_t,t[0],t[1],t[2],t[3]);
+  if(c->fs_windows<6)pr_info("ROLE_FLASH_SLOT_WINDOW n=%llu ns=%llu tokens=%d %d %d %d\n",c->fs_windows,role_now_ns()-c->fs_t,t[0],t[1],t[2],t[3]);
   for(u32 i=0;i<FLASH_REQS;i++){struct flash_req *r=&c->reqs[i];
    if(!(r->used&&r->live&&r->slot_mode&&!r->frozen))continue;
    if(r->qtail>=FLASH_QUEUE)return -ENOSPC;
@@ -595,7 +595,20 @@ int mos_engine_instance_release(struct engine_instance *c,const struct mos_work 
             if(r->slot_mode)pr_info("ROLE_FLASH_SLOT_REQUEST bank=%u produced=%u position=%u engine_windows=%llu window_ns=%llu avg_rows_x100=%llu\n",
                 r->bank,r->produced,r->position,c->fs_windows,c->fs_ns,c->fs_windows?c->fs_rows*100/c->fs_windows:0);
             int rc=mos_role_object_free(r->prompt_owner);if(rc)return rc;
-            memset(r,0,sizeof(*r));return 0;
+            memset(r,0,sizeof(*r));
+            if(!flash_any(c)&&c->fs_base) {   /* the last slot-mode request left: what the slot windows cost */
+                u64 p[MOS_PROFILE_WORDS],q[12];const u64 *b=c->fs_prof0,*g=c->fs_routes0;
+                if(!mos_strata_model_profile(c->flash,0,p)&&!mos_strata_model_windows(c->flash,q))
+                    pr_info("ROLE_FLASH_SLOT_DECODE windows=%llu rows=%llu routed=%llu cpu_rows=%llu cpu_experts=%llu step_ns=%llu router_wait_ns=%llu expert_input_ns=%llu expert_cpu_ns=%llu ple_ns=%llu commit_ns=%llu policy_ns=%llu metadata_ns=%llu poll_ns=%llu plan_ns=%llu cpu_expert_ns=%llu hop_out_ns=%llu device_ns=%llu resident_layers=%llu resident_ns=%llu waits=%llu gap_max_ns=%llu\n",
+                        c->fs_windows,c->fs_rows,q[0]-g[0],q[1]-g[1],q[2]-g[2],
+                        p[MOS_PROFILE_STEP_NS]-b[MOS_PROFILE_STEP_NS],p[MOS_PROFILE_ROUTER_WAIT_NS]-b[MOS_PROFILE_ROUTER_WAIT_NS],
+                        p[MOS_PROFILE_EXPERT_INPUT_NS]-b[MOS_PROFILE_EXPERT_INPUT_NS],p[MOS_PROFILE_EXPERT_CPU_NS]-b[MOS_PROFILE_EXPERT_CPU_NS],
+                        p[MOS_PROFILE_PLE_NS]-b[MOS_PROFILE_PLE_NS],p[MOS_PROFILE_COMMIT_NS]-b[MOS_PROFILE_COMMIT_NS],
+                        p[MOS_PROFILE_POLICY_NS]-b[MOS_PROFILE_POLICY_NS],p[MOS_PROFILE_METADATA_NS]-b[MOS_PROFILE_METADATA_NS],
+                        p[MOS_PROFILE_POLL_NS]-b[MOS_PROFILE_POLL_NS],q[3]-g[3],q[4]-g[4],q[5]-g[5],q[6]-g[6],q[7]-g[7],q[8]-g[8],q[9]-g[9],q[10]-g[10],q[11]);
+                c->fs_base=false;c->fs_windows=c->fs_ns=c->fs_rows=0;
+            }
+            return 0;
         }
         pr_info("ROLE_FLASH_SPECULATION windows=%u emitted=%u draft_rounds=%u draft_ns=%llu\n",
             c->flash_windows,c->flash_produced,c->flash_rounds,c->flash_draft_ns);
