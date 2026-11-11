@@ -56,7 +56,7 @@ Decode-only rates, ID-boundary tables and no-TCP numbers are diagnostics. They d
 |---|---|---|---|
 | Models together well beyond VRAM, near full hit rate | Flash plus a Qwen model totalling over 32 GiB on one ModelOS, hit rate per tier | LRU and a static profile, written as policies in the same system | `perfaudit`, once Flash and Qwen run together |
 | Model switching and cold start | Switch both ways with stop and wake split by phase; cold start over five fresh guests | vLLM sleep levels 1 and 2, CRIU, fresh process, Strata fresh process | `uefi` |
-| Concurrent throughput | SLO goodput and closed loop on the same hardware | vLLM; SGLang with graph limit 128 | `perfaudit` |
+| Concurrent throughput | SLO goodput and closed loop on the same hardware; written as equal goodput at every SLO rate vLLM sustains, ahead above saturation, about half the first-token latency, less host CPU (quote 203) | vLLM; SGLang with graph limit 128 (measured, below vLLM) | Measured; Qwen small-model work paused (quote 203) |
 | Short-request latency, gain broken down | Short shapes, each request split into network, tokenizer, scheduling and GPU | SGLang with `busy_poll` and `idle=poll` | `perfaudit` |
 | Activation, loading and memory available | Activation to ready and bytes available to the model, timed disk on the local NVMe | Strata fresh process, vLLM | Coordinator for Flash, `uefi` for Qwen |
 
