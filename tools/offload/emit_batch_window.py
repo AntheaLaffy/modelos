@@ -17,6 +17,9 @@ import batch_window as bw
 
 SLOTS = 4
 DELTA = {0: 0, 1: -0x10000000, 2: -0x20000000, 3: -0x30000000, 'pad': -0x40000000}
+SNAP0 = 0x7ef6ddfb7a00   # layer 0's indexer tail snapshot (1536 B = the whole tail, 3 rows of 512 B; layers 1536 B apart)
+SNAP_OFF = 0x1000
+SNAP_LAYERS = 16
 PORT_STRIDE = 64          # per slot: keep (+0), index (+4), positions (+8..+40)
 CHAIN_FLAGS = 19          # bits 336..340 of a chained QMD whose dependency is the previous kernel's completion
 
@@ -81,7 +84,11 @@ def patch(rec, key, recipe, slot, m, ports_va, row=None):
         elif kind == 'r':
             put_q(p, off, get_q(p, off) + slot*item[2])      # one row per slot: first = slot
         elif kind == 't':
-            put_q(p, off, get_q(p, off) + slot*item[2])
+            # slot 0 keeps the window's snapshot; slot s>=1 gets its own 1536 B per layer in the control object
+            if slot != 0:
+                o = get_q(p, off)
+                assert (o - SNAP0) % 1536 == 0 and 0 <= (o - SNAP0)//1536 < SNAP_LAYERS, hex(o)
+                put_q(p, off, ports_va + SNAP_OFF + ((slot-1)*SNAP_LAYERS + (o - SNAP0)//1536)*1536)
         elif kind == 'k':
             put_q(p, off, ports_va + slot*PORT_STRIDE + item[2])
     for item in recipe.get('counts', []):
@@ -256,7 +263,7 @@ def write_family(m, a, recs, exp, order, first):
     cf = json.loads((out/'controls/image.json').read_text())
     gj = json.loads((out/'graphs/image.json').read_text())
     # 1. the new driver-control object: ports (4 KiB) then every patched parameter block
-    cursor = 4096
+    cursor = 0x20000      # [0, 4096) slot ports, [SNAP_OFF, +3*16*1536) tail snapshots of slots 1..3
     for c in order:
         if c.params is not None:
             cursor = align(cursor, 256)
