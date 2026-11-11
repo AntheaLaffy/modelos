@@ -938,7 +938,35 @@ static int prefill_chunk(struct joint_owner *o,const int *tokens,u32 rows,u64 p0
  rc=prefill_submit(o);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
  return 0;
 }
-/* The prompt tokens [0,n), at positions from `position`, in chunks of the workspace's size. */
+/* The draft head's K/V for the prompt cells (MtpDrafter prefill over the prompt): the chunk's final
+ * residual rows, eight at a time, go to the draft Programs' window buffer (their prompt source) and
+ * the draft-prompt Program runs on them; row t of the chunk is cell position0+t and takes the token
+ * at the next position. `next` holds one token past the chunk's last row. */
+#if MOS_STRATA_DRAFT_HEAD
+static int prefill_draft_cells(struct joint_owner *o,const int *tokens,const int *next,u32 rows,u64 position) {
+ const struct mos_prefill_geometry *g=&mos_prefill_geometry;struct prefill_path *p=&o->prefill;
+ u64 row_bytes=(u64)g->n*g->hc*4;int rc;
+ if(!strata_draft_head.window||row_bytes!=(u64)strata_draft_head.hc*strata_draft_head.embedding*4)return -EINVAL;
+ for(u32 s=0;s<rows;s+=strata_draft_head.max_rows) {
+  u32 m=min_t(u32,strata_draft_head.max_rows,rows-s);int nx[8];
+  for(u32 t=0;t<m;t++)nx[t]=s+t+1<rows?tokens[s+t+1]:next[0];
+  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),0);
+  struct mos_native_dma copy={p->buf.R+s*row_bytes,strata_draft_head.window,p->push.va+PF_SEM_LIST,m*row_bytes,1};
+  rc=mos_native_dma_pushbuffer(&copy,(u32 *)((u8 *)p->push.cpu+PF_LIST_PUSH));if(rc)return rc;
+  p->ticket=0;
+  rc=mos_native_post(&o->channel,p->push.va+PF_LIST_PUSH,17,(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),1,&p->ticket);if(rc)return rc;
+  rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);if(rc)return rc;
+  rc=joint_draft_start(o,STRATA_PROGRAM_DRAFT_PROMPT,nx,m,position+s);if(rc)return rc;
+  u64 end=role_now_ns()+PF_WAIT_NS;
+  while(!(rc=joint_draft_poll(o))){if(role_now_ns()>=end)return -ETIMEDOUT;role_pause();}
+  if(rc!=1)return rc;
+  o->draft_phase=0;
+ }
+ return 0;
+}
+#endif
+/* The prompt tokens [0,n), at positions from `position`, in chunks of the workspace's size.
+ * tokens[n] (the token after the last row) must be readable: the draft head's cell n-1 takes it. */
 static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 position) {
  struct prefill_path *p=&o->prefill;int history[2],rc=0;
  if(!p->ready)return -ENODEV;
@@ -948,6 +976,9 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
  for(u32 c0=0;c0<n&&!rc;c0+=MOS_PREFILL_CHUNK) {
   u32 rows=min_t(u32,MOS_PREFILL_CHUNK,n-c0);
   rc=prefill_chunk(o,tokens+c0,rows,(u64)position+c0,history);
+#if MOS_STRATA_DRAFT_HEAD
+  if(!rc&&mos_strata_model_drafts(o))rc=prefill_draft_cells(o,tokens+c0,tokens+c0+rows,rows,(u64)position+c0);
+#endif
  }
  if(!rc)memcpy(o->instance.history,history,sizeof(history));
 

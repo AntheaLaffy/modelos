@@ -37,6 +37,7 @@ int mos_strata_model_post(void *model,mos_u32 phase,const int *tokens,mos_u32 ro
 int mos_strata_model_poll(void *model,const int **output,mos_u32 *rows);
 /* Strata's batched prompt path: `count` prompt tokens at positions from
  * `position`, read in chunks (serve/offload/prefill.c), blocking until done.
+ * tokens[count] must be readable too (the draft head's last prompt cell takes it).
  * -ENOSYS in an Image without the prompt modules. The next Step runs at
  * position+count. */
 int mos_strata_model_prompt(void *model,const int *tokens,mos_u32 count,mos_u32 position);
