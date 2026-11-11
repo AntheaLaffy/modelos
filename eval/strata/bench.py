@@ -178,6 +178,8 @@ def main():
     p.add_argument('--samples', type=int, default=1)
     p.add_argument('--prompt-ids', type=Path, help='reference mode: measure these input IDs (JSON list)')
     p.add_argument('--prompt-text', type=Path, help='http mode: time this user message in every repeat, prompt cache off')
+    p.add_argument('--prompt-corpus', type=Path, help='http mode: a JSONL of DIFFERENT chat-rendered prompts: one client = one cell per prompt (--samples of them), several clients = one cell of the first prompts; prompt cache off')
+    p.add_argument('--warmup-text', type=Path, help='http mode: JSON {text}: the warmup request (a prompt outside the corpus)')
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     sys.path[:0] = [str(a.source), str(a.source / 'tools')]
@@ -193,7 +195,7 @@ def main():
             '--max-context', str(a.context), '--kv', 'int8']
     if 'ple' in files:
         args += ['--ple-gguf', str(files['ple'])]
-    if a.mode == 'http-quality' or a.fresh_prompts or a.prompt_text:
+    if a.mode == 'http-quality' or a.fresh_prompts or a.prompt_text or a.prompt_corpus:
         # Public option: evaluate each full prompt, with the reference's EOG exclusions.
         args += ['--prompt-cache', '0']
     if a.mode != 'http-quality':
@@ -227,6 +229,16 @@ def main():
         cells = []
         if a.mode == 'http':
             for cell, (length, output, clients) in enumerate(shapes, 1):
+                if a.prompt_corpus:
+                    def raw(t, pre='<|im_start|>user\n', post='<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n'):
+                        return t[len(pre):-len(post)] if t.startswith(pre) and t.endswith(post) else t
+                    texts = [raw(json.loads(l)['text']) for l in a.prompt_corpus.read_text().splitlines() if l.strip()]
+                    if clients == 1:
+                        for text in texts[:a.samples]:
+                            cells.append([{'text': text, 'input_ids': chat_ids(text, preparer), 'output_tokens': output}])
+                    else:
+                        cells.append([{'text': t, 'input_ids': chat_ids(t, preparer), 'output_tokens': output} for t in texts[:clients]])
+                    continue
                 if a.prompt_text:
                     text = a.prompt_text.read_text()
                     ids = chat_ids(text, preparer)
@@ -238,7 +250,12 @@ def main():
                     for item in items:
                         item['output_tokens'] = output
                     cells.append(items)
-            manifest = {'kind': 'matrix', 'warmup': text_prompts(tok, 64, 1, 0, preparer),
+            warm = text_prompts(tok, 64, 1, 0, preparer)
+            if a.warmup_text:
+                wt = json.loads(a.warmup_text.read_text())['text']
+                wt = wt[len('<|im_start|>user\n'):-len('<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n')] if wt.startswith('<|im_start|>user\n') else wt
+                warm = [{'text': wt, 'input_ids': chat_ids(wt, preparer)}]
+            manifest = {'kind': 'matrix', 'warmup': warm,
                         'cells': cells, 'fresh_prompts': a.fresh_prompts}
         else:
             for name in ('quality.json', 'generation-quality.json'):

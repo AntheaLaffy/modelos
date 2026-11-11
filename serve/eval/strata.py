@@ -35,6 +35,11 @@ def freeze(config, storage, job):
     if config.get("prompt_text"):
         # One user message timed in every repeat (prompt cache off).
         result["prompt_text"] = snapshot_file(config["prompt_text"], storage / "prompt.txt")
+    if config.get("prompt_corpus"):
+        # Different prompts per request (distinct-prompt scenes), the warmup from outside the set.
+        result["prompt_corpus"] = snapshot_file(config["prompt_corpus"], storage / "corpus.jsonl")
+        if config.get("warmup_text"):
+            result["warmup_text"] = snapshot_file(config["warmup_text"], storage / "warmup.json")
     # Strata's own diagnostic switches (STRATA_VERIFY_PROFILE, STRATA_DECODE_TIMING)
     # and nvidia-smi clock samples, for a profile next to ModelOS on the same prompt.
     result["environment"] = config.get("environment", {})
@@ -81,6 +86,12 @@ def execute(job, config):
         if config.get("prompt_text"):
             shutil.copy2(config["prompt_text"], root / "prompt.txt")
             command += ["--prompt-text", "/out/prompt.txt"]
+        if config.get("prompt_corpus"):
+            shutil.copy2(config["prompt_corpus"], root / "corpus.jsonl")
+            command += ["--prompt-corpus", "/out/corpus.jsonl", "--samples", str(config["repeats"])]
+            if config.get("warmup_text"):
+                shutil.copy2(config["warmup_text"], root / "warmup.json")
+                command += ["--warmup-text", "/out/warmup.json"]
     exports = "".join("export %s=%s\n" % (k, shlex.quote(str(v))) for k, v in config["environment"].items())
     clocks = ("nvidia-smi --query-gpu=timestamp,clocks.gr,clocks.sm,clocks.mem,pstate,power.draw,utilization.gpu "
               "--format=csv -lms 100 > /out/gpu-clocks.csv 2>&1 &\n") if config["gpu_clocks"] else ""
@@ -127,7 +138,7 @@ def execute(job, config):
                 with (root / "client.log").open("w") as log, client_affinity():
                     client = [config["client"]["python"], str(root / "http_client.py"),
                               "--out", str(root), "--url", f"http://{vm.host}:8095",
-                              "--repeats", "1" if quality or config["fresh_prompts"] else str(config["repeats"]), "--reference-comparison"]
+                              "--repeats", "1" if quality or config["fresh_prompts"] or config.get("prompt_corpus") else str(config["repeats"]), "--reference-comparison"]
                     with client_group(client, stdout=log, stderr=subprocess.STDOUT) as child:
                         deadline = time.monotonic() + 1800
                         while child.poll() is None:
