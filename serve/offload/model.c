@@ -344,7 +344,7 @@ FLASH_API int mos_strata_model_policy(void *model,mos_u32 kind) {
 #define STRATA_ADAPT_EVERY 4U
 #define STRATA_ADAPT_EVERY_SLOTS 2U   /* slot windows (several requests): the Expert set moves faster, every 4 rows route more Experts */
 #define STRATA_ADAPT_FLOOR_SLOTS (1ULL<<32)
-#define STRATA_ADAPT_SWAPS 48U
+#define STRATA_ADAPT_SWAPS 96U
 #define STRATA_ADAPT_FLOOR (2ULL<<32)
 #define STRATA_ADAPT_MIN_GAIN (3ULL<<31)
 static u64 adapt_entry_key(const struct joint_owner *o,u32 n) {
