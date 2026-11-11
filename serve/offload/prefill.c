@@ -26,6 +26,10 @@ enum {
  * finished chain segments, C finished Expert copies, the list copy has its
  * own word; pushbuffer words follow. */
 enum {PF_INJ_LD=8};   /* the hyper-connection inject's row stride: its 4 columns in a 16-byte-aligned row of 8 */
+/* Measurement modes (the first prompt launches every kernel alone, the Expert copy benchmarks, the third
+ * prompt without its Expert copies: its output is void). Off: they cost the first request ~150 ms and
+ * voided every third prompt of a session. */
+enum {PF_MEASURE=0};
 enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_LIST_PUSH=64,PF_PUSH=4096};
 #define PF_WAIT_NS 20000000000ULL   /* a run's wait */
 #define PF_WEIGHT(l,role) (&mos_prefill_weights[l][MOS_PREFILL_W_##role])
@@ -970,8 +974,8 @@ static int prefill_draft_cells(struct joint_owner *o,const int *tokens,const int
 static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 position) {
  struct prefill_path *p=&o->prefill;int history[2],rc=0;
  if(!p->ready)return -ENODEV;
- u64 begin=role_now_ns();p->serial=!p->profiled;p->profiled=true;p->skip_copies=++p->prompts==3;
- if(p->prompts==1){int br=prefill_copy_bench_experts(o);if(br)pr_err("ROLE_FLASH_EXPERT_COPY_BENCH_ERROR status=%d\n",br);}p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->last_bytes=0;
+ u64 begin=role_now_ns();p->serial=PF_MEASURE&&!p->profiled;p->profiled=true;p->skip_copies=PF_MEASURE&&++p->prompts==3;if(!PF_MEASURE)p->prompts++;
+ if(PF_MEASURE&&p->prompts==1){int br=prefill_copy_bench_experts(o);if(br)pr_err("ROLE_FLASH_EXPERT_COPY_BENCH_ERROR status=%d\n",br);}p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->last_bytes=0;
  memcpy(history,o->instance.history,sizeof(history));
  for(u32 c0=0;c0<n&&!rc;c0+=MOS_PREFILL_CHUNK) {
   u32 rows=min_t(u32,MOS_PREFILL_CHUNK,n-c0);
