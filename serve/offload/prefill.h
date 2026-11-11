@@ -12,6 +12,7 @@ struct prefill_buffers {
  u64 qkv,z,ab,gate,beta,hbuf,y,y_h,chunk,scratch;
  u64 logits,w,xq,gu,h,hq,dm,sgate,sup,sh_h,shared,sg,grp_gu,grp_d,fixup,ring;
  u64 ple_key,ple_query,ple_gated,ple_value,ple_gate,ple_bf,ple_bf_lo;   /* one sub-batch of the PLE block */
+ u64 qf,kc,vc,q,idx_raw,q_idx,sel_scores,sel_ids,attn,attn_h;   /* QSA: projections, rotated queries, selection, attention */
 };
 /* The chain being written: launches written by the CPU into a RAM stage,
  * each bank 0 and QMD at the offset it keeps in the VRAM list. */
@@ -28,7 +29,7 @@ struct prefill_path {
  struct joint_object stage,list; /* launch descriptors: RAM as written, VRAM as run */
  struct joint_object push;       /* the run pushbuffer and its semaphores, RAM */
  struct joint_object host;       /* routing and grouping tables, RAM */
- u64 ids,slot,src,identity,bounds,cnt,off,order,ple;   /* offsets in host */
+ u64 ids,slot,src,identity,bounds,cnt,off,order,ple,steps;   /* offsets in host */
  struct prefill_buffers buf;
  struct prefill_list run;
  struct mos_native_dma copy[32];  /* Expert copies the next segment reads */

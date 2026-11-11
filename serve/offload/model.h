@@ -35,6 +35,11 @@ mos_u32 mos_strata_model_capacity(void *model);
 int mos_strata_model_post(void *model,mos_u32 phase,const int *tokens,mos_u32 rows,mos_u32 position,
  struct mos_speculation *verify);
 int mos_strata_model_poll(void *model,const int **output,mos_u32 *rows);
+/* Strata's batched prompt path: `count` prompt tokens at positions from
+ * `position`, read in chunks (serve/offload/prefill.c), blocking until done.
+ * -ENOSYS in an Image without the prompt modules. The next Step runs at
+ * position+count. */
+int mos_strata_model_prompt(void *model,const int *tokens,mos_u32 count,mos_u32 position);
 /* Draft head (Strata MtpDrafter). drafts: chain length per round, 0 when the
  * Image has no draft-head Programs. kind 0 runs the prompt pass over cells
  * [position, position+rows) with tokens[t] the token at position+t+1; kind 1

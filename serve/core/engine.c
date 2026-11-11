@@ -24,6 +24,7 @@ extern int mos_strata_model_reset_poll(void *) __attribute__((weak));
 extern u32 mos_strata_model_capacity(void *) __attribute__((weak));
 extern int mos_strata_model_post(void *,u32,const int *,u32,u32,struct mos_speculation *) __attribute__((weak));
 extern int mos_strata_model_poll(void *,const int **,u32 *) __attribute__((weak));
+extern int mos_strata_model_prompt(void *,const int *,u32,u32) __attribute__((weak));
 extern u32 mos_strata_model_drafts(void *) __attribute__((weak));
 extern int mos_strata_model_draft_post(void *,u32,const int *,u32,u32) __attribute__((weak));
 extern int mos_strata_model_draft_poll(void *,const int **,u32 *) __attribute__((weak));
@@ -51,7 +52,7 @@ struct engine_instance {
     u64 flash_placement;u32 flash_placement_mode,flash_placement_phase;
     struct mos_object_id flash_prompt_owner;u32 *flash_prompt;
     struct mos_work flash_work,flash_request;
-    bool flash_owned,flash_new;
+    bool flash_owned,flash_new,flash_batched;
     /* Strata's speculative loop (generate.cpp): each window verifies the
      * last emitted token plus the draft head's proposals; the committed
      * outputs are handed out one per decode Step before the next window. */
@@ -152,6 +153,9 @@ int mos_engine_instance_bounds(struct engine_instance *c,u64 out[12]) {
 struct mos_text_model *mos_engine_instance_text(struct engine_instance *c) {
  return c&&c->image_key==2&&c->load_phase==4?mos_strata_model_text(c->flash):NULL;
 }
+/* Strata's short_read: a prompt of at most this many tokens is read in verify
+ * windows; a longer one by the batched prompt path, up to its last token. */
+enum {FLASH_SHORT_READ=64};
 static bool flash_request_matches(struct engine_instance *c,const struct mos_work *w) {
  return c->flash_owned && w->handle.slot==c->flash_request.handle.slot &&
   w->handle.generation==c->flash_request.handle.generation && w->request==c->flash_request.request;
@@ -166,7 +170,7 @@ static int flash_reserve(struct engine_instance *c,const struct mos_work *w,cons
  if(!copy){int drop=mos_role_object_free(owner);return drop?drop:-EINVAL;}
  memcpy(copy,prompt,(u64)w->count*4);
  c->flash_prompt_owner=owner;c->flash_prompt=copy;c->flash_window=(int *)copy+w->count;c->flash_prompt_count=w->count;
- c->flash_request=*w;c->flash_owned=c->flash_new=true;c->flash_position=0;c->flash_quantum=1;
+ c->flash_request=*w;c->flash_owned=c->flash_new=true;c->flash_batched=false;c->flash_position=0;c->flash_quantum=1;
  c->flash_budget=budget;c->flash_produced=c->flash_draft_count=c->flash_emit_cursor=c->flash_emit_count=0;
  c->flash_windows=c->flash_rounds=0;c->flash_draft_ns=0;c->flash_drafts=c->flash_emitted=NULL;return 0;
 }
@@ -201,6 +205,12 @@ static int flash_poll(struct engine_instance *c,u32 *out) {
  case 2: {
   u32 position=c->flash_work.position,rows=c->flash_step_rows;
   const int *tokens=(const int *)c->flash_prompt+position;struct mos_speculation *verify=NULL;
+  if(!c->flash_step_kind&&c->flash_batched&&mos_strata_model_prompt) {
+   rc=mos_strata_model_prompt(c->flash,tokens,rows,position);
+   if(rc==-EBUSY||rc==-EAGAIN)return 0;
+   if(rc)return rc;
+   *out=0;c->flash_position+=rows;c->flash_phase=0;return 1;
+  }
   if(c->flash_step_kind) {
    rc=mos_speculation_pack(c->flash_window,mos_strata_model_capacity(c->flash),(int)c->flash_work.token,
     c->flash_drafts,c->flash_draft_count,position,c->description.context,c->flash_budget-c->flash_produced,&rows);
@@ -486,6 +496,13 @@ int mos_engine_instance_prefill_quantum(struct engine_instance *c,u32 requested,
             min(requested,capacity),w->position,&span);
         if(rc<0)return rc;
         c->flash_quantum=rc?span.rows:1;
+        c->flash_batched=false;
+        /* A prompt above the short read: the batched path reads up to its
+         * last token, in as many tokens a Step as the scheduler allows. */
+        if(mos_strata_model_prompt&&c->flash_prompt_count>FLASH_SHORT_READ&&w->position+1<c->flash_prompt_count) {
+            c->flash_quantum=min(requested,c->flash_prompt_count-1-w->position);
+            c->flash_batched=true;
+        }
         return c->flash_quantum;
     }
     if(role_has_gpu) {

@@ -1438,6 +1438,25 @@ FLASH_API int mos_strata_model_post(void *model,mos_u32 phase,const int *tokens,
  o->times[MOS_PROFILE_COMPOSE_NS]+=o->phase_at-begin;
  o->step_source_bytes=o->instance.experts.source_bytes;o->phase_kind=MOS_PROFILE_METADATA_NS;return 0;
 }
+/* Strata's batched prompt path (prefill.c): `count` prompt tokens at
+ * positions from `position`, read in chunks, the Instance's Programs not
+ * posted. Blocks the owner until the last chunk's run completed. */
+FLASH_API int mos_strata_model_prompt(void *model,const int *tokens,mos_u32 count,mos_u32 position) {
+#if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
+ if(!model||!tokens||!count)return -EINVAL;struct joint_owner *o=model;
+ if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ u64 begin=role_now_ns();
+ int rc=joint_channel_get(o);if(rc)return rc;
+ rc=prefill_prompt(o,tokens,count,position);
+ if(!rc)o->context_current=true;
+ int put=joint_channel_put(o);
+ u64 elapsed=role_now_ns()-begin;
+ o->times[MOS_PROFILE_PREFILL_STEP_NS]+=elapsed;o->times[MOS_PROFILE_PREFILL_STEPS]++;
+ return rc?rc:put;
+#else
+ return -ENOSYS;
+#endif
+}
 FLASH_API int mos_strata_model_poll(void *model,const int **output,mos_u32 *rows) {
  if(!model||!output||!rows)return -EINVAL;struct joint_owner *o=model;
  u64 begin=role_now_ns();

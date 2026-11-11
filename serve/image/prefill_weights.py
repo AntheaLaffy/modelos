@@ -218,6 +218,10 @@ def prepare(pack_disk, catalog, manifest):
     n = int(meta[arch + '.embedding_length'])
     scale = struct.unpack('<I', struct.pack('<f', f32(1.0 / f32(n ** 0.5))))[0]
     lines += [f'#define MOS_PREFILL_PLE_SCALE_BITS {scale}U']
+    # The prompt attention's log2 softmax scale, 1.4426950408889634f / sqrtf(head_dim), as its bits.
+    head = int(meta[arch + '.attention.key_length'])
+    attn = struct.unpack('<I', struct.pack('<f', f32(f32(1.4426950408889634) / f32(head ** 0.5))))[0]
+    lines += [f'#define MOS_PREFILL_ATTN_SCALE_BITS {attn}U']
     # GGUF block geometry (elements, bytes) of each format.
     lines += ['static const struct {mos_u32 type,elements,bytes;} mos_prefill_blocks[]={']
     lines += ['{%dU,%dU,%dU},' % (t, e, n) for t, (e, n) in sorted(BLOCKS.items())]
