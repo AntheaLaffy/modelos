@@ -180,6 +180,12 @@ def assemble(m, recs, exp):
         orig = r.orig
         for j, c in enumerate(chain):
             c.words = list(orig)
+            if j > 0:
+                # a clone after the first has ONE parent (the previous clone): the parent count of a join QMD
+                # (words 4 low bits and 6, = its in-degree) and the single-parent flag (word 0 bit 31) must not be inherited
+                c.words[0] |= 0x80000000
+                c.words[4] &= ~3
+                c.words[6] = 0
             if c is not chain[-1]:
                 nxt = chain[j+1]
                 flags = bits_get(orig, 351, 336)
