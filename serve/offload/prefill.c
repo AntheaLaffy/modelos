@@ -906,19 +906,15 @@ static int prefill_copy_bench_experts(struct joint_owner *o) {
  cold=prefill_time_copies(o,f,n);warm=prefill_time_copies(o,f,n);
  pr_info("ROLE_FLASH_FRESH_COPY_BENCH pieces=%u bytes=%llu cold_ns=%llu cold_mb_s=%llu warm_ns=%llu warm_mb_s=%llu\n",n,sum,cold,cold?(sum>>20)*1000000000ULL/cold:0,warm,warm?(sum>>20)*1000000000ULL/warm:0);
 
- /* Which variable makes it slow: the piece size/alignment, the footprint or the mapping? */
+ /* Is the rate a link or clock state that ramps with sustained traffic? The same 32 x 2 MiB copy, 24 times in a row. */
  {
-  struct mos_native_dma v[32];u64 ns;u32 sizes[3]={2U<<20,1572864,1510400};
-  for(u32 k=0;k<3;k++) {
-   u32 sz=sizes[k],cnt=min_t(u32,32,(u32)((64ULL<<20)/ALIGN(sz,2ULL<<20)));u64 total=0;
-   for(u32 i=0;i<cnt;i++){v[i]=(struct mos_native_dma){fresh.va+(u64)i*ALIGN(sz,2ULL<<20),p->work.va+(u64)i*ALIGN(sz,2ULL<<20),p->push.va+PF_SEM_C,sz,1};total+=sz;}
-   ns=prefill_time_copies(o,v,cnt);ns=prefill_time_copies(o,v,cnt);
-   pr_info("ROLE_FLASH_SIZE_COPY_BENCH fresh piece=%u count=%u stride_2mib bytes=%llu ns=%llu mb_s=%llu\n",sz,cnt,total,ns,ns?(total>>20)*1000000000ULL/ns:0);
-   for(u32 i=0;i<cnt;i++){v[i].source=p->stage.va+(u64)(i%4)*(2ULL<<20)*0;v[i].destination=p->work.va+(u64)i*ALIGN(sz,2ULL<<20);}
-   cnt=min_t(u32,cnt,4);
-   ns=prefill_time_copies(o,v,cnt);ns=prefill_time_copies(o,v,cnt);
-   pr_info("ROLE_FLASH_SIZE_COPY_BENCH stage piece=%u count=%u same_source ns=%llu mb_s=%llu\n",sz,cnt,ns,ns?((u64)sz*cnt>>20)*1000000000ULL/ns:0);
-  }
+  struct mos_native_dma v[32];u64 total=0,ns[24];
+  for(u32 i=0;i<32;i++){v[i]=(struct mos_native_dma){fresh.va+(u64)i*(2ULL<<20),p->work.va+(u64)i*(2ULL<<20),p->push.va+PF_SEM_C,2U<<20,1};total+=2U<<20;}
+  for(u32 r=0;r<24;r++)ns[r]=prefill_time_copies(o,v,32);
+  for(u32 r=0;r<24;r+=8)
+   pr_info("ROLE_FLASH_RAMP_COPY_BENCH from=%u mb_s %llu %llu %llu %llu %llu %llu %llu %llu\n",r,
+    ns[r]?(total>>20)*1000000000ULL/ns[r]:0,ns[r+1]?(total>>20)*1000000000ULL/ns[r+1]:0,ns[r+2]?(total>>20)*1000000000ULL/ns[r+2]:0,ns[r+3]?(total>>20)*1000000000ULL/ns[r+3]:0,
+    ns[r+4]?(total>>20)*1000000000ULL/ns[r+4]:0,ns[r+5]?(total>>20)*1000000000ULL/ns[r+5]:0,ns[r+6]?(total>>20)*1000000000ULL/ns[r+6]:0,ns[r+7]?(total>>20)*1000000000ULL/ns[r+7]:0);
  }
  joint_object_retire(&fresh);
  return 0;
