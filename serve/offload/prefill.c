@@ -12,7 +12,6 @@ enum {
  PF_GCH=32,PF_GSB=2048,PF_GDV=16, /* gdn_chunk_*: tokens per chunk and per super-block, value columns per scan block */
  PF_CB=32,PF_RG=4,              /* gdn_rec_kh3: value columns per block, row groups */
  PF_UPMIX_ROWS=128,PF_UPMIX_COLS=32,PF_UPMIX_MIN=33, /* gr_upmix_cuda tile; hc_upmix_min_t */
- PF_GEMM_ROWS=64,PF_GEMM_COLS=128, /* serve/offload/prefill-gemm.cu tile */
  PF_PLE_BATCH=128,                  /* tokens a PLE sub-batch holds (Strata uses the idle scratch region) */
  PF_RMS_REP=1024,PF_GATE=512,        /* native_ple_postops: block sizes of its row norm and gate */
  PF_ROPE_BLOCK=32,                  /* rope_kernel: one thread a rotated pair */
@@ -26,6 +25,7 @@ enum {
 /* Semaphores and the run pushbuffer, in the push object (RAM): D counts
  * finished chain segments, C finished Expert copies, the list copy has its
  * own word; pushbuffer words follow. */
+enum {PF_INJ_LD=8};   /* the hyper-connection inject's row stride: its 4 columns in a 16-byte-aligned row of 8 */
 enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_LIST_PUSH=64,PF_PUSH=4096};
 #define PF_WAIT_NS 20000000000ULL   /* a run's wait */
 #define PF_WEIGHT(l,role) (&mos_prefill_weights[l][MOS_PREFILL_W_##role])
@@ -183,14 +183,11 @@ static int prefill_cutlass(struct joint_owner *o,bool bf16,u64 x,u32 ldx,u64 w,u
  u32 swizzle=1U<<log,kernel=bf16?(t?MOS_PREFILL_CUTLASS_BF16_64X64:MOS_PREFILL_CUTLASS_BF16_128X64):(t?MOS_PREFILL_CUTLASS_F16_64X64:MOS_PREFILL_CUTLASS_F16_128X64);
  return prefill_launch(o,kernel,tiled_m*swizzle,DIV_ROUND_UP(tiled_n,swizzle),1,tile->threads,1,1,tile->shared,&a);
 }
-/* Y = X . W^T (FP16 or BF16 operands, FP32 sums); accumulate adds into Y (beta 1). */
-static int prefill_gemm(struct joint_owner *o,u32 kernel,u64 x,u32 ldx,u64 w,u64 y,u32 ldy,u32 rows,u32 cols,u32 depth,u32 accumulate) {
- struct prefill_args a={0};
- if(cols%8==0&&cols>=8&&depth%8==0&&ldx%8==0&&ldy%4==0&&!(x&15)&&!(w&15)&&!(y&15))
-  return prefill_cutlass(o,kernel==MOS_PREFILL_GEMM_BF16,x,ldx,w,y,ldy,rows,cols,depth,accumulate);
- /* Small column counts (the hyper-connection inject, the shared gate, alpha/beta) await their cuBLAS kernels. */
- PA64(&a,x);PA32(&a,ldx);PA64(&a,w);PA64(&a,y);PA32(&a,ldy);PA32(&a,rows);PA32(&a,cols);PA32(&a,depth);PA32(&a,accumulate);
- return prefill_launch(o,kernel,DIV_ROUND_UP(cols,PF_GEMM_COLS),DIV_ROUND_UP(rows,PF_GEMM_ROWS),1,PF_BLOCK,1,1,0,&a);
+/* Y = X . W^T (FP16 or BF16 operands, FP32 sums); accumulate adds into Y (beta 1). The
+ * kernels' own alignment (align8 on the depth and rows, 16 bytes on the output) applies. */
+static int prefill_gemm(struct joint_owner *o,bool bf16,u64 x,u32 ldx,u64 w,u64 y,u32 ldy,u32 rows,u32 cols,u32 depth,u32 accumulate) {
+ if(!cols||depth%8||ldx%8||ldy%4||cols>ldy||(x&15)||(w&15)||(y&15))return -EOPNOTSUPP;
+ return prefill_cutlass(o,bf16,x,ldx,w,y,ldy,rows,cols,depth,accumulate);
 }
 /* native_proj: the GGUF blocks dequantized to FP16 in the scratch, then the FP16 product. */
 static int prefill_native(struct joint_owner *o,const struct mos_prefill_weight *w,u64 x,u32 ldx,u64 y,u32 ldy,u32 rows) {
@@ -200,15 +197,15 @@ static int prefill_native(struct joint_owner *o,const struct mos_prefill_weight 
  u64 groups=w->ne0/32;
  PA64(&a,w->native);PA64(&a,(u64)w->ne0/elements*bytes);PA64(&a,0);PA64(&a,w->ne1);PA64(&a,groups);PA64(&a,w->ne0);PA64(&a,p->buf.scratch);
  rc=prefill_launch(o,kernel,DIV_ROUND_UP((u64)w->ne1*groups,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
- return prefill_gemm(o,MOS_PREFILL_GEMM_F16,x,ldx,p->buf.scratch,y,ldy,rows,w->ne1,w->ne0,0);
+ return prefill_gemm(o,false,x,ldx,p->buf.scratch,y,ldy,rows,w->ne1,w->ne0,0);
 }
 /* bf16_proj: the BF16 weight on the BF16 activations, then on their low
  * halves when the stage keeps them (STRATA_PREFILL_BF16X2). */
 static int prefill_bf16(struct joint_owner *o,const struct mos_prefill_weight *w,u64 x,u64 x_lo,u32 ldx,u64 y,u32 ldy,u32 rows) {
  u32 cols=w->ne1?w->ne1:1;
  if(!w->data)return -EINVAL;
- int rc=prefill_gemm(o,MOS_PREFILL_GEMM_BF16,x,ldx,w->data,y,ldy,rows,cols,w->ne0,0);
- return rc||!x_lo?rc:prefill_gemm(o,MOS_PREFILL_GEMM_BF16,x_lo,ldx,w->data,y,ldy,rows,cols,w->ne0,1);
+ int rc=prefill_gemm(o,true,x,ldx,w->data,y,ldy,rows,cols,w->ne0,0);
+ return rc||!x_lo?rc:prefill_gemm(o,true,x_lo,ldx,w->data,y,ldy,rows,cols,w->ne0,1);
 }
 
 /* The hyper-connection read of a half (run_impl "hc read"): the row scales
@@ -243,7 +240,7 @@ static int prefill_hc_read(struct joint_owner *o,u32 l,u32 half,u32 rows,bool no
   rc=prefill_launch(o,MOS_PREFILL_MIX_R,DIV_ROUND_UP((u64)rows*g->n,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);
  }
  if(rc)return rc;
- return prefill_bf16(o,wi,b->xn16,0,d,b->inj,g->hc,rows);
+ return prefill_bf16(o,wi,b->xn16,0,d,b->inj,PF_INJ_LD,rows);
 }
 /* The hyper-connection write of a half, fused with the next half's row
  * scales and BF16 image (gr_write_norm_rs) when a next half follows. */
@@ -251,11 +248,11 @@ static int prefill_hc_write(struct joint_owner *o,const struct mos_prefill_weigh
  const struct mos_prefill_geometry *g=&mos_prefill_geometry;const struct prefill_buffers *b=&o->prefill.buf;
  struct prefill_args a={0};u32 d=g->n*g->hc;
  if(next) {
-  PA64(&a,b->R);PA64(&a,b->emb);PA64(&a,b->inj);PA64(&a,g->hc);PA64(&a,next->data);PAF(&a,g->eps);PA64(&a,b->grs);
+  PA64(&a,b->R);PA64(&a,b->emb);PA64(&a,b->inj);PA64(&a,PF_INJ_LD);PA64(&a,next->data);PAF(&a,g->eps);PA64(&a,b->grs);
   PA64(&a,b->xn16);PA64(&a,0);PA64(&a,d);PA32(&a,0);
   return prefill_launch(o,MOS_PREFILL_WRITE_NORM_RS,rows*g->hc,1,1,PF_BLOCK,1,1,0,&a);
  }
- PA64(&a,b->R);PA64(&a,b->emb);PA64(&a,b->inj);PA64(&a,g->hc);PA64(&a,rows);
+ PA64(&a,b->R);PA64(&a,b->emb);PA64(&a,b->inj);PA64(&a,PF_INJ_LD);PA64(&a,rows);
  return prefill_launch(o,MOS_PREFILL_WRITE,DIV_ROUND_UP((u64)rows*d,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);
 }
 /* The GDN half of layer l (its gdn-th GDN layer): projections in, gates,
@@ -373,6 +370,22 @@ static int prefill_quantize(struct joint_owner *o,u32 type,u64 x,u64 slot,u64 xq
  return prefill_launch(o,kernel,rows,DIV_ROUND_UP(width,4*PF_QUANT_BLOCK),1,PF_QUANT_BLOCK,1,1,0,&a);
 }
 
+/* The shared Expert's scalar gate per token: Strata's bf16_f32_mmvf_multi_kernel (a BF16 row
+ * against FP32 activations, eight tokens a launch), its block size chosen by the depth as
+ * mmvf_block_size does. */
+static int prefill_gate(struct joint_owner *o,const struct mos_prefill_weight *w,u64 x,u64 y,u32 rows) {
+ static const u32 kernels[]={MOS_PREFILL_MMVF_32,MOS_PREFILL_MMVF_64,MOS_PREFILL_MMVF_96,MOS_PREFILL_MMVF_128,
+  MOS_PREFILL_MMVF_160,MOS_PREFILL_MMVF_192,MOS_PREFILL_MMVF_224,MOS_PREFILL_MMVF_256};
+ u32 depth=w->ne0,best=32,iterations=(depth+63)/64;
+ if(!w->data||depth&1)return -EINVAL;
+ for(u32 c=64;c<=256;c+=32){u32 it=(depth+2*c-1)/(2*c);if(it<iterations){iterations=it;best=c;}}
+ for(u32 t0=0;t0<rows;t0+=8) {
+  struct prefill_args a={0};u32 n=min_t(u32,8,rows-t0);
+  PA64(&a,x+(u64)t0*depth*sizeof(float));PA64(&a,depth);PA64(&a,w->data);PA64(&a,y+(u64)t0*sizeof(float));PA64(&a,1);PA32(&a,depth);PA32(&a,n);
+  int rc=prefill_launch(o,kernels[(best-32)/32],1,1,1,best,1,1,0,&a);if(rc)return rc;
+ }
+ return 0;
+}
 /* The MoE half up to its readback (run_impl): the hyper-connection read,
  * the router on the BF16 input and its low half, and the top-k route. */
 static int prefill_moe_route(struct joint_owner *o,u32 l,u32 rows,bool normed) {
@@ -418,7 +431,7 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
  a=(struct prefill_args){0};PA64(&a,b->sgate);PA64(&a,b->sup);PA64(&a,b->sh_h);PA64(&a,rows);
  rc=prefill_launch(o,MOS_PREFILL_SWIGLU_PAIR,DIV_ROUND_UP((u64)rows*ff,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
  rc=prefill_native(o,PF_WEIGHT(l,FFN_DOWN_SHEXP),b->sh_h,ff,b->shared,g->n,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
- rc=prefill_bf16(o,PF_WEIGHT(l,FFN_GATE_INP_SHEXP),b->mixed_bf,b->mixed_bf_lo,g->n,b->sg,1,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
+ rc=prefill_gate(o,PF_WEIGHT(l,FFN_GATE_INP_SHEXP),b->mixed,b->sg,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
  /* Each token's activations once to all its grouped rows. */
  rc=prefill_quantize(o,f->gu_type,b->mixed,p->host.va+p->slot,b->xq,g->n,rows,entries,k);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
  for(u32 q=0;q<groups;q++) {
@@ -459,7 +472,7 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
  if(next) {
   u32 d=g->n*g->hc;
   PA64(&a,b->dm);PA64(&a,p->host.va+p->slot);PA64(&a,b->w);PA64(&a,b->shared);PA64(&a,b->sg);PA64(&a,0);PA64(&a,b->R);
-  PA64(&a,b->inj);PA64(&a,g->hc);PA64(&a,next->data);PAF(&a,g->eps);PA64(&a,b->grs);PA64(&a,b->xn16);PA64(&a,0);
+  PA64(&a,b->inj);PA64(&a,PF_INJ_LD);PA64(&a,next->data);PAF(&a,g->eps);PA64(&a,b->grs);PA64(&a,b->xn16);PA64(&a,0);
   PA64(&a,d);PA32(&a,0);
   return prefill_launch(o,MOS_PREFILL_MOE_COMBINE_WRITE_NORM_RS,rows,1,1,PF_BLOCK,1,1,0,&a);
  }
@@ -680,7 +693,7 @@ static int prefill_workspace(struct joint_owner *o) {
  p->ring_stride=ALIGN(blob,256);p->fixup_bytes=(u64)p->units*max_i*max_j*sizeof(float);
  struct {u64 *at,bytes;} carve[]={
   {&b->emb,t*g->n*4},{&b->R,t*d*4},{&b->grs,t*g->hc*4},{&b->xn16,t*d*2},{&b->lo,t*g->lr*4},{&b->lo16,t*g->lr*2},
-  {&b->gated,t*d*4},{&b->inj,t*g->hc*4},{&b->mixed,t*g->n*4},{&b->mixed_bf,t*g->n*2},{&b->mixed_bf_lo,t*g->n*2},
+  {&b->gated,t*d*4},{&b->inj,t*PF_INJ_LD*4},{&b->mixed,t*g->n*4},{&b->mixed_bf,t*g->n*2},{&b->mixed_bf_lo,t*g->n*2},
   {&b->mixed_h,t*g->n*2},{&b->qkv,t*c*4},{&b->z,t*g->zv*4},{&b->ab,t*2*g->hv*4},{&b->gate,t*g->hv*4},
   {&b->beta,t*g->hv*4},{&b->hbuf,t*c*4},{&b->y,t*g->zv*4},{&b->y_h,t*g->zv*2},
   {&b->chunk,nb*g->hv*(2ULL*PF_GCH*PF_GCH+PF_GCH)*4},{&b->scratch,p->scratch_elements*2},

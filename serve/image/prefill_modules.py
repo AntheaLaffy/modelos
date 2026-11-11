@@ -7,9 +7,9 @@ kernel is named by its namespace and by the identifier and template arguments
 in its mangled name; the anonymous-namespace part that differs per build is
 not part of the key. The runtime refers to a kernel by its row in KERNELS.
 
-The dense products Strata hands to cuBLAS have no kernel in the executable;
-serve/offload/prefill-gemm.cu provides them, compiled here for the same device
-as Strata's modules (an empty namespace names such an unmangled kernel).
+The dense products Strata hands to cuBLAS come from cuBLASLt's own device
+modules (the CUPTI capture of Strata's prefill saved them); an empty namespace
+names such an unmangled kernel by its whole mangled name.
 """
 import re
 import struct
@@ -19,7 +19,7 @@ from pathlib import Path
 from serve.image.nvidia_device import extract as nvidia_device
 from tools.paths import paths
 
-SOURCES = [Path(__file__).resolve().parents[1] / 'offload/prefill-gemm.cu']
+SOURCES = []   # nothing of ours: every prompt kernel is Strata's or NVIDIA's own
 # The expert products are ggml's MMQ kernels as Strata's build instantiated
 # them; tools/offload/mmq_table.cu prints ggml's launch table for them, built
 # against the same overlay headers Strata's MMQ target used.
@@ -92,8 +92,14 @@ KERNELS = [
     ('cutlass_f16_64x64', '', '_ZN7cutlass7Kernel2I55cutlass_80_tensorop_s16816gemm_f16_64x64_64x6_tn_align8EEvNT_6ParamsE', ''),
     ('group_gather', '6strata7prefill3mmq', 'copy16_group_kernel', ''),
     ('mmq_swiglu', '6strata7prefill3mmq', 'swiglu_kernel', ''),
-    ('gemm_f16', '', 'prefill_gemm_f16', ''),
-    ('gemm_bf16', '', 'prefill_gemm_bf16', ''),
+    ('mmvf_32', '6strata7kernels', 'bf16_f32_mmvf_multi_kernel', 'ILi32ELi8ELb0E'),
+    ('mmvf_64', '6strata7kernels', 'bf16_f32_mmvf_multi_kernel', 'ILi64ELi8ELb0E'),
+    ('mmvf_96', '6strata7kernels', 'bf16_f32_mmvf_multi_kernel', 'ILi96ELi8ELb0E'),
+    ('mmvf_128', '6strata7kernels', 'bf16_f32_mmvf_multi_kernel', 'ILi128ELi8ELb0E'),
+    ('mmvf_160', '6strata7kernels', 'bf16_f32_mmvf_multi_kernel', 'ILi160ELi8ELb0E'),
+    ('mmvf_192', '6strata7kernels', 'bf16_f32_mmvf_multi_kernel', 'ILi192ELi8ELb0E'),
+    ('mmvf_224', '6strata7kernels', 'bf16_f32_mmvf_multi_kernel', 'ILi224ELi8ELb0E'),
+    ('mmvf_256', '6strata7kernels', 'bf16_f32_mmvf_multi_kernel', 'ILi256ELi8ELb0E'),
     ('dequant_q4_k', '6strata7kernels', 'dequant_kernel', 'ILi12ENS1_3H16ELb0EE'),
     ('dequant_q5_k', '6strata7kernels', 'dequant_kernel', 'ILi13ENS1_3H16ELb0EE'),
     ('dequant_q8_0', '6strata7kernels', 'dequant_kernel', 'ILi8ENS1_3H16ELb0EE'),
