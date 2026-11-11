@@ -66,6 +66,13 @@ KERNELS = [
     ('moe_combine', '6strata7prefill', 'moe_combine_kernel', ''),
     ('moe_combine_write_norm_rs', '6strata7prefill', 'moe_combine_write_norm_rs_kernel', ''),
     ('moe_combine4', '6strata7prefill', 'moe_combine4_kernel', ''),
+    ('dequant_q2_0', '6strata7kernels', 'dequant_kernel', 'ILi42ENS1_3H16ELb0EE'),
+    ('dequant_iq4_xs_f32', '6strata7kernels', 'dequant_kernel', 'ILi23EfLb0EE'),
+    ('ple_rms', '6strata7kernels', 'rms_rep_kernel', '', 'native_ple_postops_cu'),
+    ('ple_gate', '6strata7kernels', 'gate_kernel', '', 'native_ple_postops_cu'),
+    ('ple_broadcast', '6strata7kernels', 'broadcast_batch_kernel', '', 'native_ple_postops_cu'),
+    ('ple_conv', '6strata7kernels', 'conv_residual_batch_kernel', '', 'native_ple_postops_cu'),
+    ('ple_history', '6strata7kernels', 'history_batch_kernel', '', 'native_ple_postops_cu'),
     ('group_gather', '6strata7prefill3mmq', 'copy16_group_kernel', ''),
     ('mmq_swiglu', '6strata7prefill3mmq', 'swiglu_kernel', ''),
     ('gemm_f16', '', 'prefill_gemm_f16', ''),
@@ -138,12 +145,14 @@ def prepare(executable, directory, expert_types):
         found.append(cubin.read_bytes())
     names = [functions(m) for m in found]
     chosen, entries = [], []
-    for kernel, space, ident, targs in kernels:
-        # A namespaced kernel by its identifier; a global template by its
-        # mangled prefix; an unmangled one exactly.
+    for kernel, space, ident, targs, *source in kernels:
+        # A namespaced kernel by its identifier (and its source file where
+        # two files define one); a global template by its mangled prefix; an
+        # unmangled one exactly.
         pattern = re.compile(('^_ZN' + re.escape(space) + '.*?' + re.escape(f'{len(ident)}{ident}{targs}') + 'E')
                              if space else '^' + re.escape(ident) + ('' if ident.startswith('_Z') else '$'))
-        hits = sorted({(m, f) for m, fs in enumerate(names) for f in fs if pattern.search(f)})
+        hits = sorted({(m, f) for m, fs in enumerate(names) for f in fs
+                       if pattern.search(f) and (not source or source[0] in f)})
         # A global template instantiated in several modules is one kernel:
         # take it from a module already loaded, else the first.
         if len({f for _, f in hits}) == 1 and len(hits) > 1:

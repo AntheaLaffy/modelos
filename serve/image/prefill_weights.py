@@ -30,6 +30,7 @@ ROLES = [
     'indexer.q_norm.weight',
     'ffn_gate_inp.weight', 'ffn_gate_inp_shexp.weight', 'ffn_gate_shexp.weight', 'ffn_up_shexp.weight',
     'ffn_down_shexp.weight',
+    'ple_key.weight', 'ple_value.weight', 'ple_norm_key.weight', 'ple_norm_query.weight', 'ple_norm_conv.weight',
 ]
 # Whole-model tensors the prompt path reads.
 GLOBALS = ['token_embd.weight', 'output_hc_norm.weight', 'output_hc_down.weight', 'output_hc_up.weight']

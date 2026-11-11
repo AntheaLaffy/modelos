@@ -17,6 +17,7 @@ def prepare(path):
              f"#define MOS_PREFILL_GDN_LAYER_FLOATS {s['gdn_layer_floats']}ULL",
              f"#define MOS_PREFILL_GDN_CONV_OFFSET {s['gdn_conv'] - s['gdn_state']}ULL",
              f"#define MOS_PREFILL_PLE_HISTORY {s['ple_history']}ULL",
+             f"#define MOS_PREFILL_PLE_CONV {s['ple_conv']}ULL",
              'struct mos_prefill_kv {mos_u64 k,v,k_scale,v_scale,page_table;};',
              f"#define MOS_PREFILL_QSA_LAYERS {len(s['qsa'])}U",
              'static const struct mos_prefill_kv mos_prefill_kv[MOS_PREFILL_QSA_LAYERS]={']

@@ -2,7 +2,8 @@
 
 The prompt path must leave each layer's state where the decode Programs read
 it: the GDN recurrent state and convolution history, every QSA layer's INT8
-K/V pools and page table, and the PLE history. The window Program's own
+K/V pools and page table, the PLE history and the FP16 copy of the PLE
+convolution weights the engine made. The window Program's own
 launches name these buffers: each launch's kernel is found by its code in the
 executable's modules, and its parameters are read from its constant bank in
 the captured driver controls. Writes a small JSON input for the Image.
@@ -18,11 +19,20 @@ from serve.image.prefill_modules import modules, sections
 
 
 def kernels(executable):
-    """Code head -> (name, code, parameter layout) of every kernel in the executable's modules."""
+    """Code head -> (name, code, parameter layout, relocated bytes) of every kernel in the executable's modules.
+
+    The loader patches 64-bit addresses into code at its relocations; those
+    bytes are compared masked, the rest exactly."""
     out = {}
     for blob in modules(executable):
         rows = sections(blob)
         info = {n[9:]: blob[r[4]:r[4] + r[5]] for n, r in rows if n.startswith('.nv.info.')}
+        patched = {}
+        for n, r in rows:
+            if n.startswith('.rela.text.') or n.startswith('.rel.text.'):
+                width = 24 if n.startswith('.rela') else 16
+                fn = n.split('.text.', 1)[1]
+                patched[fn] = [struct.unpack_from('<Q', blob, r[4] + i * width)[0] for i in range(r[5] // width)]
         for n, r in rows:
             if not n.startswith('.text.'):
                 continue
@@ -38,7 +48,8 @@ def kernels(executable):
                     at += 4 + size
                 else:
                     at += {3: 4, 2: 3}.get(fmt, 2)
-            out.setdefault(code[:256], []).append((name, code, sorted(params)))
+            near = [at for at in patched.get(name, []) if at < 256]
+            out.setdefault(None if near else code[:256], []).append((name, code, sorted(params), near))
     return out
 
 
@@ -56,6 +67,7 @@ def main():
     p.add_argument('--controls', type=Path, required=True, help='the family\'s driver controls')
     p.add_argument('--program', default='window-8')
     p.add_argument('--output', type=Path, required=True)
+    p.add_argument('--list', action='store_true', help='print every named launch and its parameters')
     a = p.parse_args()
     found = kernels(a.executable)
     banks, code = regions(a.banks)
@@ -87,24 +99,36 @@ def main():
         head = read(chunks, code, va, 256)
         # Code past the head may differ where the loader relocated it; the
         # head names one kernel or the launch stays unnamed.
-        names = {k[0]: k for k in found.get(head, [])}
-        names = list(names.values())
+        def same(k):
+            if head is None:
+                return False
+            a, b = bytearray(head), bytearray(k[1][:256])
+            for at in k[3]:
+                a[at:at + 8] = b[at:at + 8] = bytes(8)
+            return a == b
+        names = list({k[0]: k for k in found.get(head, []) + [k for k in found.get(None, []) if same(k)]}.values())
         if len(names) != 1:
             continue
-        name, _, layout = names[0]
+        name, _, layout, _ = names[0]
         values = [int.from_bytes(read(windows, params, bank + 0x380 + off, size) or b'', 'little') for _, off, size in layout]
         launches.append((name, values))
 
+    if a.list:
+        for i, (name, values) in enumerate(launches):
+            print(i, name, ' '.join(hex(v) for v in values))
+        return
+
     def named(ident):
         return [v for n, v in launches if f'{len(ident)}{ident}' in n]
-    step, conv, append, history = (named(k) for k in ('gdn_step_commit_layers_kernel', 'gdn_conv_commit_layers_kernel',
-                                                    'kv_append_q8_kernel', 'history_advance_kernel'))
-    if len(step) != 1 or len(conv) != 1 or not append or not history:
+    step, conv, append, history, residual = (named(k) for k in (
+        'gdn_step_commit_layers_kernel', 'gdn_conv_commit_layers_kernel', 'kv_append_q8_kernel',
+        'history_advance_kernel', 'conv_residual_kernel'))
+    if len(step) != 1 or len(conv) != 1 or not append or not history or not residual:
         raise SystemExit('The window Program does not name every prompt-path state buffer')
     state = dict(
         gdn_state=step[0][0], gdn_layer_floats=step[0][1], gdn_conv=conv[0][0],
         qsa=[dict(k=v[0], v=v[1], k_scale=v[2], v_scale=v[3], page_table=v[4]) for v in append],
-        ple_history=history[0][0],
+        ple_history=history[0][0], ple_conv=residual[0][2],
         source=dict(executable=str(a.executable), qmds=str(a.qmds), banks=str(a.banks), controls=str(a.controls),
                     program=a.program),
         boundary='Buffer addresses read from the captured decode window launches; no values of the buffers')
