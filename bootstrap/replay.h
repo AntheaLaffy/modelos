@@ -43,6 +43,8 @@ static u64 second_physical(void *cpu)
 {
     return is_vmalloc_addr(cpu)?((u64)vmalloc_to_pfn(cpu)<<PAGE_SHIFT)|offset_in_page(cpu):virt_to_phys(cpu);
 }
+static int capture_copy_objects(struct modelos_nv *c);
+static int capture_copy_token(struct modelos_nv *c);
 static int capture_second_objects(struct modelos_nv *c)
 {
     NV_CHANNEL_GROUP_ALLOCATION_PARAMETERS group={0};
@@ -62,6 +64,7 @@ static int capture_second_objects(struct modelos_nv *c)
     RM_TRY("second-gpfifo",alloc(c,second.group,&second.channel,MODELOS_BLACKWELL_GPFIFO,&fifo,sizeof(fifo)));
     RM_TRY("second-compute",alloc(c,second.channel,&second.compute,c->compute_class,NULL,0));
     RM_TRY("second-copy",alloc(c,second.channel,&second.copy,c->copy_class,NULL,0));
+    ret=capture_copy_objects(c);if(ret)goto fail;
     return 0;
 fail:
     return ret;
@@ -76,6 +79,51 @@ static int capture_second_token(struct modelos_nv *c)
     RM_TRY("second-work-token",modelos_rm_control(c->stack,c->client,second.channel,
         NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN,&token,sizeof(token)));
     second.token=token.workSubmitToken;
+    ret=capture_copy_token(c);if(ret)goto fail;
+    return 0;
+fail:
+    return ret;
+}
+
+/* A copy-engine channel in its own TSG on the same VAS (engine type COPY(COPY_ENGINE)): the runlist of that copy engine is not
+ * the compute runlist, so its copies run while the compute channels run kernels. Idle here; recorded as a third native context
+ * when COPY_RECORD is set. */
+#define COPY_ENGINE 2
+#define COPY_ARENA_VA (ARENA_VA+4*ARENA_SIZE)
+static struct {
+    NvHandle group,channel,copy;NvU32 token;
+    struct modelos_mem arena,error;
+} copych;
+static int capture_copy_objects(struct modelos_nv *c)
+{
+    NV_CHANNEL_GROUP_ALLOCATION_PARAMETERS group={0};
+    NV_CHANNELGPFIFO_ALLOCATION_PARAMETERS fifo={0};
+    int ret;
+    group.hVASpace=c->vaspace;group.engineType=NV2080_ENGINE_TYPE_COPY(COPY_ENGINE);
+    RM_TRY("copy-channel-group",alloc(c,c->device,&copych.group,KEPLER_CHANNEL_GROUP_A,&group,sizeof(group)));
+    ret=memory_create(c,&copych.arena,COPY_ARENA_VA,ARENA_SIZE);if(ret)goto fail;
+    ret=memory_create(c,&copych.error,COPY_ARENA_VA+ARENA_SIZE,4096);if(ret)goto fail;
+    fifo.hObjectError=copych.error.handle;fifo.hObjectBuffer=copych.arena.handle;
+    fifo.gpFifoOffset=copych.arena.va;fifo.gpFifoEntries=FIFO_ENTRIES;
+    fifo.hUserdMemory[c->subindex]=copych.arena.handle;fifo.userdOffset[c->subindex]=USERD_OFF;
+    fifo.engineType=NV2080_ENGINE_TYPE_COPY(COPY_ENGINE);
+    RM_TRY("copy-gpfifo",alloc(c,copych.group,&copych.channel,MODELOS_BLACKWELL_GPFIFO,&fifo,sizeof(fifo)));
+    RM_TRY("copy-object",alloc(c,copych.channel,&copych.copy,c->copy_class,NULL,0));
+    return 0;
+fail:
+    return ret;
+}
+static int capture_copy_token(struct modelos_nv *c)
+{
+    NVA06C_CTRL_GPFIFO_SCHEDULE_PARAMS schedule={.bEnable=NV_TRUE};
+    NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN_PARAMS token={.workSubmitToken=U32_MAX};
+    int ret;
+    RM_TRY("copy-schedule",modelos_rm_control(c->stack,c->client,copych.group,
+        NVA06C_CTRL_CMD_GPFIFO_SCHEDULE,&schedule,sizeof(schedule)));
+    RM_TRY("copy-work-token",modelos_rm_control(c->stack,c->client,copych.channel,
+        NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN,&token,sizeof(token)));
+    copych.token=token.workSubmitToken;
+    pr_info("MODELOS_COPY_CHANNEL engine=%u channel=%x token=%x\n",COPY_ENGINE,copych.channel,copych.token);
     return 0;
 fail:
     return ret;
