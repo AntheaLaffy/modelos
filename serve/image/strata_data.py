@@ -7,6 +7,55 @@ from serve.image.prefill_weights import prepare as prefill_weights
 from serve.image.prefill_state import prepare as prefill_state
 
 
+SLOTS = 4  # concurrent slots: the solo session and the first three slot sessions; the fifth member is shared
+
+
+def slot_map(m, config):
+    """Per-slot state banks. The capture ran Strata with --batch 4, so every per-session buffer exists
+    five times: banks of identical size and span layout (family), the lowest allocation id being the solo
+    session the captured Programs name, the next ones the slot sessions. A family counts when the
+    captured driver controls name its first member. Slot s (0..SLOTS-1) uses member s; the parameter
+    blocks of slot 0 relocate to slot s by moving every word inside a first member to the same offset
+    in member s. Returns rows (source va, bytes, [destination va for slots 1..SLOTS-1])."""
+    directory = config.get('control_directory')
+    if directory is None:
+        return []
+    import struct
+    controls_bin = (Path(directory)/'controls.bin').read_bytes()
+    spans, raw_source = {}, {}
+    for x in m['spans']:
+        spans.setdefault(x['allocation'], []).append((x['offset'], x['bytes'], x['kind']))
+        raw_source.setdefault(x['allocation'], []).append(x['source'] if x['kind'] == 'raw' else 0)
+    families = {}
+    for b in m['banks']:
+        if b['host_bank'] is None and len(b['aliases']) == 1:
+            families.setdefault((b['backing_bytes'], tuple(spans.get(b['allocation'], ()))), []).append(b)
+    words = set(struct.unpack_from('<Q', controls_bin, o)[0] for o in range(0, len(controls_bin)-7, 8))
+    rows = []
+    for members in families.values():
+        members.sort(key=lambda b: b['allocation'])
+        if len(members) < SLOTS + 1:
+            continue
+        if any(k == 'pack' for _, _, k in spans[members[0]['allocation']]):
+            continue
+        first = members[0]['aliases'][0]
+        # Members start identical: every raw span holds the same bytes (the weights' tables).
+        raw = Path(m['raw'])
+        with raw.open('rb') as f:
+            def content(b):
+                out = []
+                for (offset, n, kind), source in zip(spans[b['allocation']], raw_source[b['allocation']]):
+                    if kind == 'raw':
+                        f.seek(source); out.append(f.read(n))
+                return out
+            if any(content(b) != content(members[0]) for b in members[1:]):
+                continue
+        if not any(first['va'] <= w < first['va']+first['bytes'] for w in words):
+            continue
+        rows.append((first['va'], first['bytes'], [members[i]['aliases'][0]['va'] for i in range(1, SLOTS)]))
+    return sorted(rows)
+
+
 def prepare(config, header):
     header = Path(header)
     if config is None:
@@ -134,6 +183,13 @@ def prepare(config, header):
     lines += ['};', 'static const struct mos_data_source strata_data_source={strata_data_banks,strata_data_spans,strata_data_aliases,%dULL,%dULL,%dULL,%dU,%dU,%dU};' %
               (payload.stat().st_size, m['source_logical_bytes'], initialized, len(banks), len(spans), len(aliases))]
     lines += control_lines
+    rows = slot_map(m, config)
+    lines += [f'#define MOS_STRATA_SLOTS {SLOTS}U', f'#define MOS_STRATA_SLOT_RANGES {len(rows)}U',
+              'static const struct {mos_u64 source,bytes,destination[MOS_STRATA_SLOTS-1];} strata_slot_ranges[]={']
+    lines += ['{%dULL,%dULL,{%s}},' % (src, size, ','.join('%dULL' % d for d in dst)) for src, size, dst in rows]
+    if not rows:
+        lines += ['{0,0,{0}}']
+    lines += ['};']
     lines += prefill_lines
     lines += [f'#define MOS_STRATA_TEXT_BYTES {text_bytes}ULL',
               f'#define MOS_STRATA_TEXT_OFFSET {text_offset}ULL']

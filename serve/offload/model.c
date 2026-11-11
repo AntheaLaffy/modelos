@@ -90,6 +90,7 @@ struct joint_owner {
  struct mos_data_view draft_views[6];struct mos_mtp_inputs draft_inputs;
  int draft_tokens[MOS_STRATA_DRAFT_ROWS],draft_out[MOS_STRATA_DRAFT_ROWS];
  /* draft_sure: the leading drafts at or above min_p, the ones a window takes. */
+ u32 slot_current,slot_bank[MOS_STRATA_SLOT_RANGES][MOS_STRATA_SLOTS];int slot_history[MOS_STRATA_SLOTS][2];bool slot_ready;
  u64 task_calls,task_ns,task_rows,task_max_ns,task_hist[6];  /* measurement: CPU row phases (joint_tasks) */
  u32 draft_phase,draft_kind,draft_rows,draft_kept,draft_position,draft_steps,draft_posts,draft_cursor,draft_sure;
  int draft_error;u64 draft_ticket;
@@ -1347,8 +1348,10 @@ failed:
  pr_err("ROLE_STRATA_JOINT_ERROR stage=retire phase=%u status=%d model_objects_retained=1\n",o->close_phase,o->close_error);
  return o->close_error;
 }
+static int joint_slot_switch(struct joint_owner *o,u32 to);
 static int joint_close(struct joint_owner *o) {
  int rc=joint_workers_park(o);if(rc)return rc;
+ if(o->slot_ready&&o->slot_current){rc=joint_slot_switch(o,0);if(rc)return rc;}
  do{rc=joint_close_poll(o);if(!rc)role_pause();}while(!rc);
  return rc==1?0:rc;
 }
@@ -1394,6 +1397,54 @@ FLASH_API int mos_strata_model_bind(void *model,struct mos_data_image *data,cons
 }
 FLASH_API int mos_strata_model_bind_poll(void *model) {return model?joint_bind_poll(model):-EINVAL;}
 
+/* Slots (Strata's slot sessions): the Image holds MOS_STRATA_SLOTS identical sets of per-session state
+ * banks (strata_slot_ranges: the first member is the one every captured Program names). A slot is
+ * selected by mapping that slot's member banks at the first member's addresses, so Programs, the
+ * prompt path and the reset all keep using one set of addresses. GPU idle: nothing posted. */
+static int joint_slot_bank(const struct mos_data_source *source,mos_u64 va) {
+ for(u32 n=0;n<source->maps;n++)if(source->aliases[n].va==va)return source->aliases[n].bank;
+ return -1;
+}
+static int joint_slot_prepare(struct joint_owner *o) {
+ const struct mos_data_source *source=o->load_data->source;
+ for(u32 r=0;r<MOS_STRATA_SLOT_RANGES;r++)for(u32 k=0;k<MOS_STRATA_SLOTS;k++) {
+  int b=joint_slot_bank(source,k?strata_slot_ranges[r].destination[k-1]:strata_slot_ranges[r].source);
+  if(b<0)return -ENODEV;o->slot_bank[r][k]=b;
+ }
+ for(u32 k=0;k<MOS_STRATA_SLOTS;k++)o->slot_history[k][0]=o->slot_history[k][1]=-1;
+ o->slot_current=0;o->slot_ready=true;return 0;
+}
+static int joint_slot_switch(struct joint_owner *o,u32 to) {
+ struct mos_data_image *data=o->load_data;const struct mos_data_source *source=data->source;
+ if(to>=MOS_STRATA_SLOTS||!o->slot_ready)return -EINVAL;
+ if(to==o->slot_current)return 0;
+ if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ u64 begin=role_now_ns();
+ for(u32 r=0;r<MOS_STRATA_SLOT_RANGES;r++) {
+  u32 bank0=o->slot_bank[r][0],m=source->banks[bank0].alias;
+  u64 va=strata_slot_ranges[r].source;int rc;
+  struct mos_program_mapping *map=&data->maps[m];
+  if(!map->ticket||!map->lease)return -EIO;
+  do{rc=mos_role_gpu_unmap(map->ticket);if(rc==-11||rc==-16)role_pause();}while(rc==-11||rc==-16);
+  if(rc)return rc;
+  do{rc=mos_role_gpu_poll(map->ticket);if(!rc)role_pause();}while(!rc);
+  if(rc<0)return rc;
+  map->ticket=0;
+  rc=mos_role_gpu_map(data->banks[o->slot_bank[r][to]].object,va,&map->ticket);if(rc)return rc;
+  do{rc=mos_role_gpu_poll(map->ticket);if(!rc)role_pause();}while(!rc);
+  if(rc<0)return rc;
+ }
+ memcpy(o->slot_history[o->slot_current],o->instance.history,sizeof(o->instance.history));
+ memcpy(o->instance.history,o->slot_history[to],sizeof(o->instance.history));
+ o->slot_current=to;o->context_current=false;
+ pr_info("ROLE_FLASH_SLOT_SWITCH slot=%u ranges=%u ns=%llu\n",to,(unsigned)MOS_STRATA_SLOT_RANGES,role_now_ns()-begin);
+ return 0;
+}
+FLASH_API int mos_strata_model_slot(void *model,mos_u32 slot) {
+ struct joint_owner *o=model;if(!o||o->load_phase!=10)return -EINVAL;
+ if(!o->slot_ready){int rc=joint_slot_prepare(o);if(rc)return rc;}
+ return joint_slot_switch(o,slot);
+}
 FLASH_API int mos_strata_model_reset_post(void *model) {
  struct joint_owner *o=model;
  if(!o||o->load_phase!=10)return -EINVAL;

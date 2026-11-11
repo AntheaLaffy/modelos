@@ -23,6 +23,9 @@ int mos_offload_image_describe(struct mos_model_description *description);
 int mos_strata_model_prepare_poll(void *model);
 int mos_strata_model_bind(void *model,struct mos_data_image *,const void *,mos_u64);
 int mos_strata_model_bind_poll(void *model);
+/* Select the slot (0..3) whose session state the next reset, prompt and windows use; between requests,
+ * with nothing in flight. Slot 0 is the Image's own session. */
+int mos_strata_model_slot(void *model,mos_u32 slot);
 int mos_strata_model_reset_post(void *model);
 int mos_strata_model_reset_poll(void *model);
 struct mos_speculation;
