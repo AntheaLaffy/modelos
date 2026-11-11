@@ -78,7 +78,7 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
  if(bank>=p->stage.bytes)return -ENOSPC;
  int rc=mos_native_bind(cubin,m->bytes,(const u8 *)e->name,strlen(e->name),p->module_va[e->module],p->list.va+bank,
   (u8 *)p->stage.cpu+bank,p->stage.bytes-bank,args->a,args->n,&windows,&d);
- if(rc)return rc;
+ if(rc){pr_err("ROLE_FLASH_PREFILL_LAUNCH_ERROR bind status=%d kernel=%s args=%u\n",rc,e->name,args->n);return rc;}
  qmd=ALIGN(bank+d.constant0_bytes,256);
  if(qmd+96*sizeof(u32)>p->stage.bytes)return -ENOSPC;
  struct mos_native_launch launch={.program=d.program,.code_bytes=d.code_bytes,.registers=d.registers,
@@ -86,7 +86,8 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
   .release_address=p->push.va+PF_SEM_D,.release_value=p->d_value+1};
  memcpy(launch.constants,d.constants,sizeof(launch.constants));
  u32 *words=(u32 *)((u8 *)p->stage.cpu+qmd);
- rc=mos_native_qmd(&launch,words,(u8 *)p->stage.cpu+bank,d.constant0_bytes);if(rc)return rc;
+ rc=mos_native_qmd(&launch,words,(u8 *)p->stage.cpu+bank,d.constant0_bytes);
+ if(rc){pr_err("ROLE_FLASH_PREFILL_LAUNCH_ERROR qmd status=%d kernel=%s grid=%u,%u,%u block=%u,%u,%u shared=%u local=%u regs=%u\n",rc,e->name,gx,gy,gz,bx,by,bz,launch.shared_bytes,launch.local_bytes,launch.registers);return rc;}
  if(l->count){rc=mos_native_chain_qmd(l->last,p->list.va+qmd,words,0);if(rc)return rc;}
  else l->root=p->list.va+qmd;
  l->last=words;l->used=qmd+96*sizeof(u32);l->count++;
