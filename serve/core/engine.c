@@ -67,7 +67,7 @@ struct engine_instance {
     struct mos_work flash_work,flash_request;
     bool flash_owned,flash_new,flash_batched,flash_nodraft;
     struct flash_req reqs[FLASH_REQS];int cur;
-    struct mos_work fb_work[FLASH_REQS];u32 fb_kind,fb_n,fb_i;u64 fs_t,fs_ns,fs_windows,fs_rows;bool fs_base,fb_multi;u32 mb_bank[FLASH_REQS],mb_i;u64 fs_prof0[MOS_PROFILE_WORDS],fs_routes0[12];
+    struct mos_work fb_work[FLASH_REQS];u32 fb_kind,fb_n,fb_i;u64 fs_t,fs_ns,fs_windows,fs_rows;bool fs_base,fb_multi;u64 fs_prev_cpu;u32 mb_bank[FLASH_REQS],mb_i;u64 fs_prof0[MOS_PROFILE_WORDS],fs_routes0[12];
     /* Strata's speculative loop (generate.cpp): each window verifies the
      * last emitted token plus the draft head's proposals; the committed
      * outputs are handed out one per decode Step before the next window. */
@@ -478,6 +478,7 @@ static int flash_poll(struct engine_instance *c,u32 *out) {
   const int *t;u32 rows;rc=mos_strata_model_poll(c->flash,&t,&rows);if(rc!=1)return rc;
   if(rows<4)return -EIO;
   c->fs_windows++;c->fs_ns+=role_now_ns()-c->fs_t;
+  if(!(c->fs_windows%8)&&mos_strata_model_windows){u64 q[12];if(!mos_strata_model_windows(c->flash,q)){pr_info("ROLE_FLASH_SLOT_TREND window=%llu cpu_experts_in_last_8=%llu\n",c->fs_windows,q[2]-c->fs_prev_cpu);c->fs_prev_cpu=q[2];}}
   if(c->fs_windows<6)pr_info("ROLE_FLASH_SLOT_WINDOW n=%llu ns=%llu tokens=%d %d %d %d\n",c->fs_windows,role_now_ns()-c->fs_t,t[0],t[1],t[2],t[3]);
   for(u32 i=0;i<FLASH_REQS;i++){struct flash_req *r=&c->reqs[i];
    if(!(r->used&&r->live&&r->slot_mode&&!r->frozen))continue;

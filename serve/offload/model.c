@@ -86,7 +86,7 @@ struct joint_owner {
  /* The chosen Program's rows: the Step's rows, then the last one repeated at
   * the following positions. Commit and acceptance read only the Step's rows. */
  int step_window[MOS_STRATA_LIVE_MAX_T];
- bool step_slots;mos_u64 step_row_positions[MOS_STRATA_LIVE_MAX_T];int slot_hist[2*MOS_STRATA_LIVE_MAX_T];struct mos_data_view slot_ports;
+ bool step_slots,slot_policy;mos_u64 step_row_positions[MOS_STRATA_LIVE_MAX_T];int slot_hist[2*MOS_STRATA_LIVE_MAX_T];struct mos_data_view slot_ports;
 #if MOS_STRATA_DRAFT_HEAD
  struct mos_data_view draft_views[6];struct mos_mtp_inputs draft_inputs;
  int draft_tokens[MOS_STRATA_DRAFT_ROWS],draft_out[MOS_STRATA_DRAFT_ROWS];
@@ -342,6 +342,8 @@ FLASH_API int mos_strata_model_policy(void *model,mos_u32 kind) {
  * stays >= 1.5; the 96 largest gains across layers run, then usage decays
  * by 0.7. Usage is Q32 like the frequency scores; counts are never reset. */
 #define STRATA_ADAPT_EVERY 4U
+#define STRATA_ADAPT_EVERY_SLOTS 2U   /* slot windows (several requests): the Expert set moves faster, every 4 rows route more Experts */
+#define STRATA_ADAPT_FLOOR_SLOTS (1ULL<<32)
 #define STRATA_ADAPT_SWAPS 96U
 #define STRATA_ADAPT_FLOOR (2ULL<<32)
 #define STRATA_ADAPT_MIN_GAIN (3ULL<<31)
@@ -372,7 +374,7 @@ static int adapt_plan(struct joint_owner *o) {
  for(u32 n=0;n<o->instance.experts.capacity&&n<ARRAY_SIZE(o->entries);n++) {
   if(o->entries[n].state!=MOS_EXPERT_ENTRY_READY)continue;
   u64 key=adapt_entry_key(o,n);
-  if((o->residency[key].flags&MOS_STRATA_GPU)||o->priorities[key]<STRATA_ADAPT_FLOOR)continue;
+  if((o->residency[key].flags&MOS_STRATA_GPU)||o->priorities[key]<(o->slot_policy?STRATA_ADAPT_FLOOR_SLOTS:STRATA_ADAPT_FLOOR))continue;
   o->adapt_items[candidates++]=n;
  }
  for(u32 s=0;s<o->expert_slots;s++)o->adapt_victims[victims++]=s;
@@ -413,7 +415,7 @@ static int joint_policy_observe(struct joint_owner *o) {
    u64 add=(u64)r->observed<<32;o->priorities[key]=add>~0ULL-o->priorities[key]?~0ULL:o->priorities[key]+add;
    r->observed=0;
   }
-  if(o->policy_windows%STRATA_ADAPT_EVERY)return 0;
+  if(o->policy_windows%(o->slot_policy?STRATA_ADAPT_EVERY_SLOTS:STRATA_ADAPT_EVERY))return 0;
   o->policy_moves=0;return adapt_plan(o);
  }
  if(o->policy_windows%(o->policy_kind==MOS_POLICY_LRU?1:config->interval))return 0;
@@ -829,7 +831,7 @@ static int joint_step_start_slots(struct joint_owner *o,const int *tokens,u32 ro
  if(!tokens||!rows||!positions||!t||!o->slot_ports.cpu||t->rows>o->instance.binding.io.max_tokens){
   pr_err("ROLE_FLASH_SLOT_START_FAIL tokens=%d rows=%u positions=%d template=%d ports_cpu=%d template_rows=%u max_tokens=%u\n",!!tokens,rows,!!positions,!!t,!!o->slot_ports.cpu,t?t->rows:0,o->instance.binding.io.max_tokens);return -EINVAL;}
  for(u32 n=0;n<t->rows;n++){o->step_window[n]=tokens[n<rows?n:rows-1];o->step_row_positions[n]=positions[n<rows?n:rows-1];}
- o->step_tokens=o->step_window;o->step_rows=t->rows;o->step_commit=rows;o->step_verify=NULL;o->step_template=t;o->step_slots=true;
+ o->step_tokens=o->step_window;o->step_rows=t->rows;o->step_commit=rows;o->step_verify=NULL;o->step_template=t;o->step_slots=true;o->slot_policy=true;
  int rc=joint_program_bind(o,t);if(rc){o->step_slots=false;return rc;}
  o->step_position=positions[0];
  for(u32 n=0;n<t->rows;n++)o->instance.binding.io.output[n]=-1;
@@ -1478,7 +1480,7 @@ FLASH_API int mos_strata_model_reset_post(void *model) {
  struct joint_owner *o=model;
  if(!o||o->load_phase!=10)return -EINVAL;
  if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
- o->reset_error=0;o->reset_ticket=0;o->reset_phase=1;return 0;
+ o->slot_policy=false;o->reset_error=0;o->reset_ticket=0;o->reset_phase=1;return 0;
 }
 FLASH_API int mos_strata_model_reset_poll(void *model) {
  struct joint_owner *o=model;if(!o)return -EINVAL;int rc;
