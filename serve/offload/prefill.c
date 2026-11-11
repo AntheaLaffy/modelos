@@ -477,7 +477,7 @@ static int prefill_qsa(struct joint_owner *o,u32 l,u32 qsa,u64 p0,u32 rows) {
  rc=prefill_rope(o,b->kc,rows,g->kv_heads,g->head_dim,kvw,p0);if(rc)return rc;
  /* The keys and values into the INT8 pools (no host copy: empty host pools). */
  {
-  u8 none[72]={0};
+  u8 none[64]={0};
   a=(struct prefill_args){0};
   PA64(&a,b->kc);PA64(&a,b->vc);PA64(&a,p0);PA64(&a,kv->page_table);PA64(&a,PF_IDX_BLOCK);PA64(&a,0);PA64(&a,0);
   PA64(&a,kv->k);PA64(&a,kv->v);PA64(&a,kv->k_scale);PA64(&a,kv->v_scale);prefill_arg(&a,none,sizeof(none));prefill_arg(&a,none,sizeof(none));
