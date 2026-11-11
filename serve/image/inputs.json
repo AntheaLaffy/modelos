@@ -38,5 +38,6 @@
     "directory": "/workspaces/core/mtp-family/family/graphs",
     "live_bindings": "/workspaces/core/mtp-family/family/live.json"
   },
-  "gpu_path": "native"
+  "gpu_path": "native",
+  "catalog": "models/catalog/qwen3-0.6b.toml"
 }
