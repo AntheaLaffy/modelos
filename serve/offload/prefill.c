@@ -68,6 +68,8 @@ static void prefill_arg(struct prefill_args *p,const void *v,size_t bytes) {
 /* Append one launch to the current chain: bank 0 and QMD written into the
  * stage at the offsets they keep in the VRAM list, chained after the
  * previous QMD. Only a chain's tail keeps its release (the next D value). */
+static int prefill_submit(struct joint_owner *o);
+static int prefill_run_start(struct joint_owner *o);
 static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 bx,u32 by,u32 bz,u32 dynamic,
  const struct prefill_args *args) {
  struct prefill_path *p=&o->prefill;struct prefill_list *l=&p->run;
@@ -99,6 +101,13 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
  if(l->count){rc=mos_native_chain_qmd(l->last,p->list.va+qmd,words,0);if(rc)return rc;}
  else l->root=p->list.va+qmd;
  l->last=words;l->used=qmd+96*sizeof(u32);l->count++;
+ if(p->serial) {
+  /* Measurement: each launch alone, its wait charged to its kernel. */
+  u64 begin=role_now_ns();
+  rc=prefill_submit(o);if(rc)return rc;
+  p->kernel_ns[k]+=role_now_ns()-begin;p->kernel_count[k]++;
+  rc=prefill_run_start(o);if(rc)return rc;
+ }
  return 0;
 }
 /* A run: chains of launches (segments) and the pushbuffer that orders them
@@ -732,6 +741,34 @@ static int prefill_workspace(struct joint_owner *o) {
  return joint_object_new(&p->list,1,8ULL<<20,4096);
 }
 
+/* Measurement: this Model's copy engine, RAM to VRAM in 2 MiB copies, each posted and waited alone,
+ * then 32 in one pushbuffer (what the Expert walk issues). Logged in GB/s. */
+static int prefill_copy_bench(struct joint_owner *o) {
+ struct prefill_path *p=&o->prefill;enum {chunk=2<<20,batch=32};
+ u64 begin,single_ns,batch_ns;int rc;size_t words;
+ if(p->stage.bytes<4ULL*chunk||p->work.bytes<(u64)batch*chunk)return 0;
+ begin=role_now_ns();
+ for(u32 i=0;i<16;i++) {
+  struct mos_native_dma c={p->stage.va+(u64)(i%4)*chunk,p->work.va+(u64)i*chunk,p->push.va+PF_SEM_C,chunk,1};u64 ticket=0;
+  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
+  rc=mos_native_dma_batch_pushbuffer(&c,1,(u32 *)((u8 *)p->push.cpu+PF_PUSH),1024,&words);if(rc)return rc;
+  rc=mos_native_post(&o->channel,p->push.va+PF_PUSH,words,(u32 *)((u8 *)p->push.cpu+PF_SEM_C),1,&ticket);if(rc)return rc;
+  rc=joint_native_wait(o,ticket,PF_WAIT_NS);if(rc)return rc;
+ }
+ single_ns=role_now_ns()-begin;begin=role_now_ns();
+ {
+  struct mos_native_dma c[batch];u64 ticket=0;
+  for(u32 i=0;i<batch;i++)c[i]=(struct mos_native_dma){p->stage.va+(u64)(i%4)*chunk,p->work.va+(u64)i*chunk,p->push.va+PF_SEM_C,chunk,1};
+  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
+  rc=mos_native_dma_batch_pushbuffer(c,batch,(u32 *)((u8 *)p->push.cpu+PF_PUSH),(p->push.bytes-PF_PUSH)/sizeof(u32),&words);if(rc)return rc;
+  rc=mos_native_post(&o->channel,p->push.va+PF_PUSH,words,(u32 *)((u8 *)p->push.cpu+PF_SEM_C),1,&ticket);if(rc)return rc;
+  rc=joint_native_wait(o,ticket,PF_WAIT_NS);if(rc)return rc;
+ }
+ batch_ns=role_now_ns()-begin;
+ pr_info("ROLE_FLASH_COPY_BENCH single_chunk=%u single_copies=16 single_ns=%llu single_mb_s=%llu batch_copies=%u batch_ns=%llu batch_mb_s=%llu\n",
+  chunk,single_ns,(16ULL*chunk>>20)*1000000000ULL/single_ns,batch,batch_ns,((u64)batch*chunk>>20)*1000000000ULL/batch_ns);
+ return 0;
+}
 /* Load every prompt module once, at bind, with the Model's channel held and
  * the device banks in place: relocate each image into a RAM stage at its
  * VRAM address, copy the stage to VRAM on the channel, then describe every
@@ -815,6 +852,7 @@ static int prefill_load(struct joint_owner *o) {
  }
  rc=prefill_workspace(o);if(rc){line=__LINE__;goto out;}
  p->ready=true;
+ rc=prefill_copy_bench(o);if(rc)pr_err("ROLE_FLASH_COPY_BENCH_ERROR status=%d\n",rc);rc=0;
  pr_info("ROLE_FLASH_PREFILL_MODULES modules=%u kernels=%u code_bytes=%llu copies=%u local_bytes_max=%u shared_bytes_max=%u layers=%u weights=%u from_disk=%u gdn_state=%llx qsa_layers=%u chunk=%u work_bytes=%llu elapsed_ns=%llu\n",
   (u32)MOS_PREFILL_MODULES,(u32)MOS_PREFILL_KERNELS,p->code.bytes,value,p->local_bytes,p->shared_bytes,
   (u32)MOS_PREFILL_LAYERS,p->weights,(u32)MOS_PREFILL_SOURCES,(u64)MOS_PREFILL_GDN_STATE,(u32)MOS_PREFILL_QSA_LAYERS,
@@ -828,11 +866,12 @@ out:
  * run, each waited for. */
 static int prefill_submit(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;int rc;u64 begin=role_now_ns();
+ if(!p->run.count&&!p->copies)return 0;   /* nothing queued (each launch already ran alone) */
  rc=prefill_run_copy(o);if(rc)return rc;
  rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);if(rc)return rc;
  rc=prefill_run_post(o);if(rc)return rc;
  rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);
- {u64 w=role_now_ns()-begin;p->wait_ns+=w;if(p->runs<64)p->run_us[p->runs]=w/1000;p->runs++;}
+ {u64 w=role_now_ns()-begin;p->wait_ns+=w;if(p->runs<64){p->run_us[p->runs]=w/1000;p->run_mb[p->runs]=(p->copy_bytes-p->last_bytes)>>20;}p->last_bytes=p->copy_bytes;p->runs++;}
  return rc;
 }
 /* One chunk of the prompt (Prefill::run_impl for one chunk, the CPU share
@@ -868,15 +907,27 @@ static int prefill_chunk(struct joint_owner *o,const int *tokens,u32 rows,u64 p0
 static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 position) {
  struct prefill_path *p=&o->prefill;int history[2],rc=0;
  if(!p->ready)return -ENODEV;
- u64 begin=role_now_ns();p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=0;
+ u64 begin=role_now_ns();p->serial=!p->profiled;p->profiled=true;p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->last_bytes=0;
  memcpy(history,o->instance.history,sizeof(history));
  for(u32 c0=0;c0<n&&!rc;c0+=MOS_PREFILL_CHUNK) {
   u32 rows=min_t(u32,MOS_PREFILL_CHUNK,n-c0);
   rc=prefill_chunk(o,tokens+c0,rows,(u64)position+c0,history);
  }
  if(!rc)memcpy(o->instance.history,history,sizeof(history));
- for(u64 i=0;i<p->runs&&i<64;i+=8){const u64 *r=p->run_us+i;
-  pr_info("ROLE_FLASH_PREFILL_RUN_US from=%llu %llu %llu %llu %llu %llu %llu %llu %llu\n",i,r[0],r[1],r[2],r[3],r[4],r[5],r[6],r[7]);}
+
+ if(p->serial) {
+  /* The costliest kernels of this prompt, each launched and waited alone. */
+  for(u32 r=0;r<12;r++) {
+   u32 best=0;u64 top=0;
+   for(u32 k=0;k<MOS_PREFILL_KERNELS;k++)if(p->kernel_ns[k]>top){top=p->kernel_ns[k];best=k;}
+   if(!top)break;
+   pr_info("ROLE_FLASH_PREFILL_KERNEL rank=%u us=%llu launches=%llu kernel=%.90s\n",r,top/1000,p->kernel_count[best],mos_prefill_entries[best].name);
+   p->kernel_ns[best]=0;
+  }
+  p->serial=false;
+ }
+ for(u64 i=0;i<p->runs&&i<64;i+=8){const u64 *r=p->run_us+i,*m=p->run_mb+i;
+  pr_info("ROLE_FLASH_PREFILL_RUN_US from=%llu us %llu %llu %llu %llu %llu %llu %llu %llu copy_mb %llu %llu %llu %llu %llu %llu %llu %llu\n",i,r[0],r[1],r[2],r[3],r[4],r[5],r[6],r[7],m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7]);}
  pr_info("ROLE_FLASH_PREFILL_TIME status=%d tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu launches=%llu bind_ns=%llu copies=%llu copy_bytes=%llu resident_experts=%llu\n",rc,n,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs,p->launches,p->bind_ns,p->copy_count,p->copy_bytes,p->resident);
  return rc;
 }
