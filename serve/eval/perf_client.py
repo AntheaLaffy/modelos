@@ -131,7 +131,7 @@ try:
         if engine == "modelos":
             expected = []
             for c in group:
-                ref = c["references"][engine]
+                ref = c["references"][cfg.get("reference_engine") or engine]
                 expected.append(
                     dict(c, output_ids=ref["output_ids"], output_text=ref["output_text"])
                 )
@@ -391,7 +391,7 @@ try:
                 if repeat:
                     tag += f"-r{repeat}"
                 group = [c for c in pools[shape] if c.get("batch", batch) == batch][:batch]
-                expected = [dict(c, **c["references"][engine]) for c in group]
+                expected = [dict(c, **c["references"][cfg.get("reference_engine") or engine]) for c in group]
                 # Qualify and warm this provider/shape before resetting clocks.
                 # This request is excluded from every latency population.
                 warm, warm_outputs = measure(
