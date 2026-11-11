@@ -127,9 +127,17 @@ if native_boot_selected:
     prepare_headers(captured, GPU)
     import re as _re
     _state = (GPU / "state-data.h").read_text()
-    _count = lambda name: _re.search(
-        r"static const struct \w+ " + name + r"\[\]=\{(.*?)\n\};", _state, _re.S
-    ).group(1).count("{")
+    def _count(name):
+        # top-level elements of the initializer: nested braces (two per element) must not count
+        body = _re.search(r"static const struct \w+ " + name + r"\[\]=\{(.*?)\n\};", _state, _re.S).group(1)
+        depth = elements = 0
+        for ch in body:
+            if ch == "{":
+                elements += depth == 0
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+        return elements
     (GPU / "bringup-aliases.h").write_text(
         native_headers.bringup_aliases(_count("state_allocations"), _count("state_resources")))
     boot_plan, captured_payload, boot_report=prepare_program(image_inputs["native_boot"], GPU)
