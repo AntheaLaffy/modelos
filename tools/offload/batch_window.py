@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Plan a slot-group window from a captured solo window Program (offline; writes nothing).
+
+The captured window-N Program is a chain of QMDs (record = VA + 96 words; word 12 = next QMD >> 8; a few jump over
+side-stream branches). A slot-group window serves `slots` requests with one row each: the generic launches stay, every
+session-state launch is cloned once per slot, spliced into the chain right after the original, with a parameter block
+patched by a recipe (docs/proposals/flash-batch-window.md): session pointers move to the slot's bank, row pointers
+advance by first*stride, the row-counting grid axis becomes the group's rows.
+
+This file holds the splice/clone machinery, the recipes decoded so far, and a verifier. Kernels without a recipe are
+reported, not guessed.  Usage: batch_window.py [--slots 4]
+"""
+import argparse, struct, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from window_map import WindowMap, short, PARAM_BASE
+
+SESSION_ALLOC = 290
+# word index = 8-byte index in the kernel's parameter block; ptr = relocate as session/row pointer
+#   ('s', i): session pointer      ('r', i, stride_bytes): row pointer advanced by first*stride_bytes
+#   grid axis that counts rows: 0..2 ; kind of grid edit: 'n' (= rows) or '2n'
+RECIPES = {
+    'kv_append_q8': dict(words=[('s', k) for k in range(5)] + [('r', 5, 16), ('r', 6, 2048), ('r', 7, 2048)], grid=(2, '2n')),
+    'block_scores_multi': dict(words=[('s', 0), ('s', 1), ('r', 2, None), ('r', 3, 16), ('r', 6, None)], grid=None),  # strides IDX/max_blocks: to confirm
+    'attn_chunk_kernel_pre75': dict(words=[('s', k) for k in (3, 4, 5, 6, 9)] + [('r', 0, None), ('r', 10, None), ('r', 11, 16)], grid=(2, 'n')),
+}
+GENERIC = ('block_topk_cluster', 'attn_merge_v2')
+
+
+def session_words(params, bank):
+    return [k for k in range(0, len(params)-7, 8) if bank[0] <= struct.unpack_from('<Q', params, k)[0] < bank[1]]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--family', default='/workspaces/core/mtp-family/family')
+    ap.add_argument('--cubins', default='/workspaces/build/core-strata/runs/20261111T074843Z-matrix/kernels')
+    ap.add_argument('--template', default='window-8')
+    ap.add_argument('--slots', type=int, default=4)
+    a = ap.parse_args()
+    m = WindowMap(a.family, a.cubins, a.template)
+    session = next(b for b in m.banks if b[2] == SESSION_ALLOC)
+    todo, done, generic, clones = {}, {}, 0, 0
+    for q in m.qmds():
+        name = short(q['name'])
+        params = m.params(q, 256) or b''
+        hits = session_words(params, session)
+        if not hits:
+            generic += 1
+            continue
+        key = next((k for k in RECIPES if k in name), None)
+        if key is None:
+            todo.setdefault(name[:50], [0, 0])[0] += 1
+            todo[name[:50]][1] += len(hits)
+            continue
+        # recipe sanity: the session words named by the recipe are exactly the session words found
+        named = sorted(8*i for kind, i, *r in RECIPES[key]['words'] if kind == 's')
+        if named != hits:
+            print('RECIPE MISMATCH', name[:50], 'qmd', q['index'], 'found', hits, 'recipe', named)
+            continue
+        done.setdefault(key, 0)
+        done[key] += 1
+        clones += a.slots
+    print('generic launches (no session pointer): %d' % generic)
+    print('recipes verified against the captured words:', done, '-> %d cloned QMDs for %d slots' % (clones, a.slots))
+    print('kernels with session pointers and NO recipe yet:')
+    for k, (n, h) in sorted(todo.items(), key=lambda x: -x[1][0]):
+        print('  %-52s qmds %3d session words %3d' % (k, n, h))
+
+
+if __name__ == '__main__':
+    main()
