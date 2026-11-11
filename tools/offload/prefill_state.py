@@ -53,6 +53,26 @@ def kernels(executable):
     return out
 
 
+def similar(found, head, need=10):
+    """The kernels whose first instructions best match a loaded head.
+
+    The loader also patches bytes the relocation tables do not list (constant
+    bank offsets), so a head can differ from its module's code in a few of
+    its 16-byte instructions. The kernels sharing the most instructions, at
+    least `need` of 16, are the candidates."""
+    words = [head[i:i + 16] for i in range(0, 256, 16)]
+    best, names = need - 1, []
+    for k, rows in found.items():
+        for row in rows:
+            code = row[1][:256]
+            score = sum(code[i:i + 16] == w for i, w in zip(range(0, 256, 16), words))
+            if score > best:
+                best, names = score, [row]
+            elif score == best:
+                names.append(row)
+    return {r[0]: r for r in names}.values()
+
+
 def regions(directory, payload_key='payload'):
     m = json.loads((directory / 'image.json').read_text())
     blob = (directory / m[payload_key]).read_bytes()
@@ -107,6 +127,8 @@ def main():
                 a[at:at + 8] = b[at:at + 8] = bytes(8)
             return a == b
         names = list({k[0]: k for k in found.get(head, []) + [k for k in found.get(None, []) if same(k)]}.values())
+        if not names and head is not None:
+            names = list(similar(found, head))
         if len(names) != 1:
             continue
         name, _, layout, _ = names[0]
@@ -120,20 +142,28 @@ def main():
 
     def named(ident):
         return [v for n, v in launches if f'{len(ident)}{ident}' in n]
-    step, conv, append, history, residual = (named(k) for k in (
+    step, conv, append, history, residual, indexer = (named(k) for k in (
         'gdn_step_commit_layers_kernel', 'gdn_conv_commit_layers_kernel', 'kv_append_q8_kernel',
-        'history_advance_kernel', 'conv_residual_kernel'))
-    if len(step) != 1 or len(conv) != 1 or not append or not history or not residual:
+        'history_advance_kernel', 'conv_residual_kernel', 'append'))
+    if len(step) != 1 or len(conv) != 1 or not append or not history or not residual or len(indexer) != len(append):
         raise SystemExit('The window Program does not name every prompt-path state buffer')
+    # The indexer's per-layer state and the rotary constants it was launched with
+    # (the angle table is the engine's, the same for every layer).
+    table = indexer[0][19].to_bytes(24, 'little')
     state = dict(
         gdn_state=step[0][0], gdn_layer_floats=step[0][1], gdn_conv=conv[0][0],
-        qsa=[dict(k=v[0], v=v[1], k_scale=v[2], v_scale=v[3], page_table=v[4]) for v in append],
+        qsa=[dict(k=v[0], v=v[1], k_scale=v[2], v_scale=v[3], page_table=v[4], idx_tail=i[7], idx_dead=i[8],
+                  idx_pooled=i[9], idx_block_pos=i[10], max_cells=i[11]) for v, i in zip(append, indexer)],
+        rope=dict(theta_scale=indexer[0][12], freq_scale=indexer[0][13], corr_low=indexer[0][14],
+                  corr_high=indexer[0][15], ext_factor=indexer[0][16], attn_factor=indexer[0][17],
+                  mrope=indexer[0][18], cos=int.from_bytes(table[:8], 'little'),
+                  sin=int.from_bytes(table[8:16], 'little'), max_pos=int.from_bytes(table[16:20], 'little')),
         ple_history=history[0][0], ple_conv=residual[0][2],
         source=dict(executable=str(a.executable), qmds=str(a.qmds), banks=str(a.banks), controls=str(a.controls),
                     program=a.program),
         boundary='Buffer addresses read from the captured decode window launches; no values of the buffers')
     a.output.write_text(json.dumps(state, indent=1) + '\n')
-    print(json.dumps({k: v for k, v in state.items() if k not in ('qsa', 'source')}), len(state['qsa']), 'QSA layers')
+    print(json.dumps({k: v for k, v in state.items() if k not in ('qsa', 'source', 'rope')}), len(state['qsa']), 'QSA layers')
 
 
 if __name__ == '__main__':
