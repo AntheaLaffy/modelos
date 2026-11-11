@@ -25,7 +25,7 @@ RECIPES = {
     'kv_append_q8': dict(mode='clone', words=[('s', k) for k in range(5)] + [('r', 5, 16), ('r', 6, 2048), ('r', 7, 2048)], grid=(2, '2n')),
     'block_scores_multi': dict(mode='clone', words=[('s', 0), ('s', 1), ('r', 2, 2048), ('r', 3, 16), ('r', 6, 8200)], counts=[('c', 4, 0, 'n')], grid=None),
     'attn_chunk_kernel_pre75': dict(mode='clone', words=[('s', k) for k in (3, 4, 5, 6, 9)] + [('r', 0, 24576), ('r', 10, 8204), ('r', 11, 16),
-                                    ('r', 14, 8458240), ('r', 15, 8458240), ('r', 16, 8458240)], grid=(2, 'n')),
+                                    ('r', 14, 817600), ('r', 15, 817600), ('r', 16, 817600)], grid=(2, 'n')),
     'append': dict(mode='clone', words=[('s', 6), ('s', 7), ('s', 8), ('s', 9), ('r', 0, 512), ('r', 1, 16)], counts=[('c', 2, 32, 'n')], grid=None),
     'gdn_conv_l2_multi': dict(mode='clone', words=[('s', 0), ('r', 1, 40960), ('r', 3, 40960)], grid=(1, 'n')),
     # one launch: grp = {state[8], keep[8], first[8], ntok[8], n} after the 14th word; the state word 0 is then unused
