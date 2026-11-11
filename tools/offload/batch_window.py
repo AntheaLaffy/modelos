@@ -42,7 +42,7 @@ RECIPES = {
     # commit kernels (one launch each for all layers; the keep/index/position scalars come from a per-slot commit port: 'k')
     'gdn_conv_commit_layers': dict(mode='clone', words=[('s', 0), ('r', 2, 40960), ('k', 5, 0)], grid=None),
     'gdn_step_commit_layers': dict(mode='clone', words=[('s', 0), ('r', 2, 40960), ('r', 5, 192), ('r', 6, 192), ('k', 9, 0)], grid=None),
-    'copy_indexed': dict(mode='clone', words=[('s', 0), ('r', 1, 92160), ('k', 3, 4)], grid=None),
+    'copy_indexed': dict(mode='clone', words=[('s', 0), ('r', 1, 368640), ('k', 3, 4)], grid=None),
     # indexer append_layers: tail/dead/pooled/block_pos of 12 layers (words 37-48, 53-64, 69-80, 85-96), tail_src (21-32, snapshot, +slot*384),
     # raw0 (word 0) += first*512, positions (word 2) and n_steps (word 3 high) from the commit port
     'append_layers': dict(mode='clone', words=[('s', k) for k in list(range(37, 49))+list(range(53, 65))+list(range(69, 81))+list(range(85, 97))]
