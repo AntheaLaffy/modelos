@@ -179,7 +179,7 @@ def assemble(m, recs, exp):
         chain = exp[r.index]
         orig = r.orig
         for j, c in enumerate(chain):
-            c.words = list(orig)
+            c.words = list(c.words)   # keeps the plan's grid edits (resetting to orig dropped them: every clone kept 8 rows)
             if j > 0:
                 # a clone after the first has ONE parent (the previous clone): the parent count of a join QMD
                 # (words 4 low bits and 6, = its in-degree) and the single-parent flag (word 0 bit 31) must not be inherited
