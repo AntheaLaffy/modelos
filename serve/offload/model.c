@@ -1459,18 +1459,6 @@ FLASH_API int mos_strata_model_prompt(void *model,const int *tokens,mos_u32 coun
  return -ENOSYS;
 #endif
 }
-/* Debug: the session state the next window reads, printed (tag 1 after the prompt path, 2 after windows). */
-FLASH_API int mos_strata_model_dump(void *model,mos_u32 tag) {
-#if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
- if(!model)return -EINVAL;struct joint_owner *o=model;
- if(o->step_phase||joint_drafting(o)||o->instance.state!=MOS_STRATA_INSTANCE_READY||!o->prefill.ready)return -EBUSY;
- int rc=joint_channel_get(o);if(rc)return rc;
- rc=prefill_dump(o,tag);
- int put=joint_channel_put(o);return rc?rc:put;
-#else
- return -ENOSYS;
-#endif
-}
 FLASH_API int mos_strata_model_poll(void *model,const int **output,mos_u32 *rows) {
  if(!model||!output||!rows)return -EINVAL;struct joint_owner *o=model;
  u64 begin=role_now_ns();

@@ -824,37 +824,6 @@ out:
  retired=stage.bytes?joint_object_retire(&stage):0;
  return rc?rc:retired;
 }
-/* Debug: a few words of the session state the next window reads, from VRAM through the copy
- * engine, so the prompt path's state can be compared with the window path's by eye. */
-static int prefill_peek(struct joint_owner *o,u64 va,u32 *out,u32 words) {
- struct prefill_path *p=&o->prefill;u64 ticket;
- struct mos_native_dma copy={va,p->host.va+p->ple,p->push.va+PF_SEM_LIST,words*sizeof(u32),1};
- WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),0);
- int rc=mos_native_dma_pushbuffer(&copy,(u32 *)((u8 *)p->push.cpu+PF_LIST_PUSH));if(rc)return rc;
- rc=mos_native_post(&o->channel,p->push.va+PF_LIST_PUSH,17,(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),1,&ticket);if(rc)return rc;
- rc=joint_native_wait(o,ticket,PF_WAIT_NS);if(rc)return rc;
- memcpy(out,(u8 *)p->host.cpu+p->ple,words*sizeof(u32));return 0;
-}
-static int prefill_dump(struct joint_owner *o,u32 tag) {
- static const u32 gdn[]={0,1,2,4,8,20,34},qsa[]={0,5,11};u32 w[8];int rc;
- for(u32 i=0;i<ARRAY_SIZE(gdn);i++) {
-  u64 state=MOS_PREFILL_GDN_STATE+(u64)gdn[i]*MOS_PREFILL_GDN_LAYER_FLOATS*sizeof(float);
-  rc=prefill_peek(o,state+MOS_PREFILL_GDN_CONV_OFFSET/2,w,8);if(rc)return rc;
-  pr_info("ROLE_FLASH_DUMP tag=%u gdn=%u state %08x %08x %08x %08x %08x %08x %08x %08x\n",tag,gdn[i],w[0],w[1],w[2],w[3],w[4],w[5],w[6],w[7]);
-  rc=prefill_peek(o,state+MOS_PREFILL_GDN_CONV_OFFSET+4096,w,8);if(rc)return rc;
-  pr_info("ROLE_FLASH_DUMP tag=%u gdn=%u conv %08x %08x %08x %08x %08x %08x %08x %08x\n",tag,gdn[i],w[0],w[1],w[2],w[3],w[4],w[5],w[6],w[7]);
- }
- for(u32 i=0;i<ARRAY_SIZE(qsa)&&qsa[i]<MOS_PREFILL_QSA_LAYERS;i++) {
-  const struct mos_prefill_kv *kv=mos_prefill_kv+qsa[i];
-  rc=prefill_peek(o,kv->k+2048,w,8);if(rc)return rc;
-  pr_info("ROLE_FLASH_DUMP tag=%u qsa=%u k %08x %08x %08x %08x %08x %08x %08x %08x\n",tag,qsa[i],w[0],w[1],w[2],w[3],w[4],w[5],w[6],w[7]);
-  rc=prefill_peek(o,kv->v+2048,w,8);if(rc)return rc;
-  pr_info("ROLE_FLASH_DUMP tag=%u qsa=%u v %08x %08x %08x %08x %08x %08x %08x %08x\n",tag,qsa[i],w[0],w[1],w[2],w[3],w[4],w[5],w[6],w[7]);
-  rc=prefill_peek(o,kv->idx_pooled+4*PF_IDX_DIM*4,w,8);if(rc)return rc;
-  pr_info("ROLE_FLASH_DUMP tag=%u qsa=%u pooled %08x %08x %08x %08x %08x %08x %08x %08x\n",tag,qsa[i],w[0],w[1],w[2],w[3],w[4],w[5],w[6],w[7]);
- }
- return 0;
-}
 /* Run what the chain holds: the descriptors up to the VRAM list, then the
  * run, each waited for. */
 static int prefill_submit(struct joint_owner *o) {
