@@ -356,7 +356,7 @@ def main():
                 record = request(engine, ids, a.output_tokens)
                 save(a.out/'matrix.json', [{'prompt_tokens': len(ids), 'output_tokens_each': a.output_tokens,
                     'boundary': 'native token-ID pipe, no TCP; capture run', 'requests': [record]}])
-                a.length = []
+                a.length = a.length or []
             for length in (a.length if a.length is not None else (64, 2048)):
                 for clients in (a.clients or (1, 4)):
                     caches = ('guest-cache-drop', 'warm-fresh-prefix') if a.cache_mode == 'both' else ('warm-fresh-prefix',)
