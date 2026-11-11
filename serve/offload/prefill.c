@@ -909,21 +909,18 @@ static int prefill_copy_bench_experts(struct joint_owner *o) {
  /* The rate is a state: it ramps after ~100 ms of sustained traffic. How fast does it decay when idle, and
   * does a light heartbeat of copies hold it? The same 32 x 2 MiB copy after a gap, plain and with a heartbeat. */
  {
-  struct mos_native_dma v[32],h[1];u64 total=0,ns;static const u32 gaps[]={1000,2000,4000};
+  struct mos_native_dma v[32],h[1];u64 total=0,ns;
+  /* heartbeat levels: bytes per copy and the pause after each (us): ~0, 1 GB/s, 4 GB/s, 16 GB/s */
+  static const u32 bytes[]={1U<<20,1U<<20,4U<<20,16U<<20},pause_us[]={5000,1000,1000,1000};
   for(u32 i=0;i<32;i++){v[i]=(struct mos_native_dma){fresh.va+(u64)i*(2ULL<<20),p->work.va+(u64)i*(2ULL<<20),p->push.va+PF_SEM_C,2U<<20,1};total+=2U<<20;}
-  h[0]=(struct mos_native_dma){fresh.va,p->work.va,p->push.va+PF_SEM_C,1U<<20,1};
-  for(u32 r=0;r<24;r++)prefill_time_copies(o,v,32);   /* warm */
-  for(u32 g=0;g<ARRAY_SIZE(gaps);g++) {
-   u64 end=role_now_ns()+(u64)gaps[g]*1000000ULL;
-   while(role_now_ns()<end)role_pause();
+  for(u32 lvl=0;lvl<ARRAY_SIZE(bytes);lvl++) {
+   u64 end;
+   for(u32 r=0;r<24;r++)prefill_time_copies(o,v,32);   /* warm */
+   h[0]=(struct mos_native_dma){fresh.va,p->work.va,p->push.va+PF_SEM_C,bytes[lvl],1};
+   end=role_now_ns()+4000000000ULL;
+   while(role_now_ns()<end){prefill_time_copies(o,h,1);{u64 e2=role_now_ns()+(u64)pause_us[lvl]*1000ULL;while(role_now_ns()<e2)role_pause();}}
    ns=prefill_time_copies(o,v,32);
-   pr_info("ROLE_FLASH_IDLE_COPY_BENCH gap_ms=%u heartbeat=0 mb_s=%llu\n",gaps[g],ns?(total>>20)*1000000000ULL/ns:0);
-   for(u32 r=0;r<24;r++)prefill_time_copies(o,v,32);   /* warm again */
-   end=role_now_ns()+(u64)gaps[g]*1000000ULL;
-   while(role_now_ns()<end){prefill_time_copies(o,h,1);{u64 e2=role_now_ns()+5000000ULL;while(role_now_ns()<e2)role_pause();}}  /* a 1 MiB copy every 5 ms (~200 MB/s) */
-   ns=prefill_time_copies(o,v,32);
-   pr_info("ROLE_FLASH_IDLE_COPY_BENCH gap_ms=%u heartbeat=1 mb_s=%llu\n",gaps[g],ns?(total>>20)*1000000000ULL/ns:0);
-   for(u32 r=0;r<24;r++)prefill_time_copies(o,v,32);
+   pr_info("ROLE_FLASH_IDLE_COPY_BENCH gap_ms=4000 heartbeat_bytes=%u pause_us=%u mb_s=%llu\n",bytes[lvl],pause_us[lvl],ns?(total>>20)*1000000000ULL/ns:0);
   }
  }
  joint_object_retire(&fresh);
