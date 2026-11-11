@@ -229,16 +229,102 @@ def check(m, recs, exp, order, first, last):
     return problems
 
 
+def align(n, a): return (n + a - 1) // a * a
+
+
+def free_va(m, size):
+    """A 2 MiB aligned VA above every bank/control alias."""
+    top = max(b[1] for b in m.banks)
+    top = max(top, max(o[1] for o in m.control_objects))
+    return align(top, 2 << 20) + (2 << 20)
+
+
+def write_family(m, a, recs, exp, order, first):
+    import json, shutil
+    fam, out = Path(a.family), Path(a.out)
+    if out.exists():
+        raise SystemExit('%s exists' % out)
+    shutil.copytree(fam, out)
+    cf = json.loads((out/'controls/image.json').read_text())
+    gj = json.loads((out/'graphs/image.json').read_text())
+    # 1. the new driver-control object: ports (4 KiB) then every patched parameter block
+    cursor = 4096
+    for c in order:
+        if c.params is not None:
+            cursor = align(cursor, 256)
+            c.cb_off = cursor
+            cursor += len(c.params)
+    obj_bytes = align(cursor, 2 << 20)
+    obj_va = a.control_va
+    obj_alloc = max(o['allocation'] for o in cf['objects']) + 1
+    blob = bytearray(obj_bytes)
+    new_regions = []
+    for c in order:
+        if c.params is not None:
+            blob[c.cb_off:c.cb_off+len(c.params)] = c.params
+            addr = obj_va + c.cb_off
+            bits_set(c.words, 1375, 1344, (addr >> 6) & 0xffffffff)
+            bits_set(c.words, 1394, 1376, addr >> 38)
+            new_regions.append(dict(cb=0, allocation=obj_alloc, offset=c.cb_off, bytes=len(c.params), va=addr))
+    old_payload = cf['payload_bytes']
+    with (out/'controls/controls.bin').open('ab') as f:
+        f.write(blob)
+    cf['objects'].append(dict(allocation=obj_alloc, bytes=obj_bytes, kind='driver-control', tier=0,
+                              aliases=[dict(va=obj_va, offset=0, bytes=obj_bytes)]))
+    t0 = cf['templates'][0]
+    t0['versions'].append(dict(allocation=obj_alloc, source_offset=old_payload, bytes=obj_bytes))
+    t0['constant_buffers'].extend(new_regions)
+    cf['payload_bytes'] = old_payload + obj_bytes
+    (out/'controls/image.json').write_text(json.dumps(cf, indent=1) + '\n')
+    # 2. the graph payload: QMD records, then the patched pushes
+    gb = bytearray((out/'graphs/programs.bin').read_bytes())
+    t = next(x for x in gj['templates'] if x['name'] == a.template)
+    base = align(len(gb), 8)
+    gb.extend(b'\0' * (base - len(gb)))
+    for c in order:
+        gb.extend(struct.pack('<Q96I', c.new_va, *c.words))
+    byold = {r.va: first[r.va] for r in recs}
+    pubs = []
+    for pub in t['publications']:
+        push = []
+        for e in pub['push']:
+            raw = bytearray(m.graph_bin[e['source_offset']:e['source_offset']+e['bytes']])
+            words = list(struct.unpack('<%dI' % (len(raw)//4), raw))
+            roots = 0
+            for k in range(len(words)-1):
+                if words[k] == 0x200120ad:
+                    words[k+1] = byold[words[k+1] << 8].new_va >> 8
+                    roots += 1
+            at = align(len(gb), 4)
+            gb.extend(b'\0' * (at - len(gb)))
+            gb.extend(struct.pack('<%dI' % len(words), *words))
+            push.append(dict(source_offset=at, bytes=e['bytes']))
+        np = dict(pub); np['push'] = push
+        pubs.append(np)
+    nt = dict(t)
+    nt.update(name=a.name, kind='window-slots', source=a.name, qmd_offset=base, qmd_stride=392, qmds=len(order), publications=pubs)
+    gj['templates'].append(nt)
+    gj['payload_bytes'] = len(gb)
+    (out/'graphs/programs.bin').write_bytes(bytes(gb))
+    (out/'graphs/image.json').write_text(json.dumps(gj, indent=1) + '\n')
+    print('wrote', out, 'template', a.name, 'qmds', len(order), 'control object %d KiB at %x' % (obj_bytes >> 10, obj_va))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--family', default='/workspaces/core/mtp-family/family')
     ap.add_argument('--cubins', default='/workspaces/build/core-strata/runs/20261111T074843Z-matrix/kernels')
     ap.add_argument('--template', default='window-8')
+    ap.add_argument('--out', help='new family directory to write (must not exist)')
+    ap.add_argument('--name', default='window-8-g4x1')
+    ap.add_argument('--control-va', type=lambda x: int(x, 0), default=0)
     a = ap.parse_args()
     m = WindowMap(a.family, a.cubins, a.template)
     import json
     m.cf = json.loads((Path(a.family)/'controls/image.json').read_text())
-    recs, exp = plan(m, ports_va=0x7f0000000000)
+    if not a.control_va:
+        a.control_va = free_va(m, 0)
+    recs, exp = plan(m, ports_va=a.control_va)
     total = sum(len(v) for v in exp.values())
     kinds = collections.Counter(getattr(c, 'key', 'generic') for v in exp.values() for c in v)
     print('window-8 QMDs: %d  ->  %s QMDs for %d slots' % (len(recs), total, SLOTS))
@@ -247,6 +333,8 @@ def main():
     order, first, last = assemble(m, recs, exp)
     problems = check(m, recs, exp, order, first, last)
     print('links: %d QMDs, problems: %s' % (len(order), problems or 'none'))
+    if a.out and not problems:
+        write_family(m, a, recs, exp, order, first)
 
 
 if __name__ == '__main__':
