@@ -60,10 +60,14 @@ async def cohort(inputs, model, url, out):
     account = observe(url, 'end', requests=len(inputs))
     account['begin_clock_bracket'] = bracket
     assert all(r.success for r in results), [asdict(r) for r in results]
-    native = {tuple(x['input_ids']): x for row in account['records'] for x in row['engine']}
+    # Identical prompts are distinct requests: one engine record each, in order.
+    native = {}
+    for row in account['records']:
+        for x in row['engine']:
+            native.setdefault(tuple(x['input_ids']), []).append(x)
     records = []
     for item, result in zip(inputs, results):
-        engine = native[tuple(item['input_ids'])]
+        engine = native[tuple(item['input_ids'])].pop(0)
         assert len(engine['output_ids']) == item.get('output_tokens', 16), {
             'requested':item.get('output_tokens',16), 'actual':len(engine['output_ids']),
             'output_ids':engine['output_ids'], 'native':engine['native']}

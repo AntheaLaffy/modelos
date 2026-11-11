@@ -229,7 +229,9 @@ def main():
             for cell, (length, output, clients) in enumerate(shapes, 1):
                 if a.prompt_text:
                     text = a.prompt_text.read_text()
-                    cells.append([{'text': text, 'input_ids': chat_ids(text, preparer), 'output_tokens': output}])
+                    ids = chat_ids(text, preparer)
+                    cells.append([{'text': text, 'input_ids': ids, 'output_tokens': output}
+                                  for _ in range(clients)])
                     continue
                 for sample in range(a.samples if a.fresh_prompts else 1):
                     items = text_prompts(tok, length, clients, cell*a.samples+sample, preparer)
