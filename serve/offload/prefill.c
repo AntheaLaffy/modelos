@@ -130,6 +130,7 @@ static int prefill_push(struct prefill_path *p,const u32 *w,u32 n) {
 static int prefill_copy(struct prefill_path *p,u64 source,u64 destination,u32 bytes) {
  if(p->copies>=ARRAY_SIZE(p->copy))return -ENOSPC;
  p->copy_bytes+=bytes;p->copy_count++;
+ if(p->skip_copies)return 0;   /* measurement: the third prompt skips every Expert copy (its output is void) */
  p->copy[p->copies++]=(struct mos_native_dma){source,destination,p->push.va+PF_SEM_C,bytes,0};return 0;
 }
 /* Close the current chain as a segment: its queued copies (running while
@@ -907,7 +908,7 @@ static int prefill_chunk(struct joint_owner *o,const int *tokens,u32 rows,u64 p0
 static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 position) {
  struct prefill_path *p=&o->prefill;int history[2],rc=0;
  if(!p->ready)return -ENODEV;
- u64 begin=role_now_ns();p->serial=!p->profiled;p->profiled=true;p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->last_bytes=0;
+ u64 begin=role_now_ns();p->serial=!p->profiled;p->profiled=true;p->skip_copies=++p->prompts==3;p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->last_bytes=0;
  memcpy(history,o->instance.history,sizeof(history));
  for(u32 c0=0;c0<n&&!rc;c0+=MOS_PREFILL_CHUNK) {
   u32 rows=min_t(u32,MOS_PREFILL_CHUNK,n-c0);
@@ -928,7 +929,7 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
  }
  for(u64 i=0;i<p->runs&&i<64;i+=8){const u64 *r=p->run_us+i,*m=p->run_mb+i;
   pr_info("ROLE_FLASH_PREFILL_RUN_US from=%llu us %llu %llu %llu %llu %llu %llu %llu %llu copy_mb %llu %llu %llu %llu %llu %llu %llu %llu\n",i,r[0],r[1],r[2],r[3],r[4],r[5],r[6],r[7],m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7]);}
- pr_info("ROLE_FLASH_PREFILL_TIME status=%d tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu launches=%llu bind_ns=%llu copies=%llu copy_bytes=%llu resident_experts=%llu\n",rc,n,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs,p->launches,p->bind_ns,p->copy_count,p->copy_bytes,p->resident);
+ pr_info("ROLE_FLASH_PREFILL_TIME skip_copies=%d status=%d tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu launches=%llu bind_ns=%llu copies=%llu copy_bytes=%llu resident_experts=%llu\n",(int)p->skip_copies,rc,n,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs,p->launches,p->bind_ns,p->copy_count,p->copy_bytes,p->resident);
  return rc;
 }
 /* Retire after every prompt launch fenced (close runs with no Step). */

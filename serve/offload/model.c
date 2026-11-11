@@ -960,7 +960,7 @@ static bool joint_moved_bank(const struct joint_owner *o,u32 n) {
 static int joint_reset_prepare(struct joint_owner *o) {
  const struct mos_data_source *source=o->load_data->source;
  struct mos_native_dma *copies=(void *)((u8 *)o->frame.cpu+o->reset_copies_offset);
- u64 count=0,signal=o->frame.va+o->release_offset+o->copy_release_offset;
+ u64 count=0,reset_bytes=0,signal=o->frame.va+o->release_offset+o->copy_release_offset;
  for(u32 n=0;n<source->count;n++) {
   const struct mos_data_bank *bank=source->banks+n;
   if(!o->load_data->banks[n].tier)continue;
@@ -970,10 +970,11 @@ static int joint_reset_prepare(struct joint_owner *o) {
    if(span->kind!=MOS_DATA_ZERO)continue;
    for(u64 at=0;at<span->bytes;) {
     u32 bytes=min_t(u64,joint_device.zero_dev.bytes,span->bytes-at);
-    copies[count++]=(struct mos_native_dma){joint_device.zero_dev.va,va+span->offset+at,signal,bytes,1};at+=bytes;
+    copies[count++]=(struct mos_native_dma){joint_device.zero_dev.va,va+span->offset+at,signal,bytes,1};reset_bytes+=bytes;at+=bytes;
    }
   }
  }
+ pr_info("ROLE_FLASH_RESET_COPIES copies=%llu bytes=%llu\n",count,reset_bytes);
  if(!count)return 0;
  return mos_native_dma_batch_pushbuffer(copies,count,(void *)((u8 *)o->frame.cpu+o->reset_command_offset),
   o->reset_copies*17,&o->reset_words);

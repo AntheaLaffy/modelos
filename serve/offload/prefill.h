@@ -39,7 +39,7 @@ struct prefill_path {
  u32 units,copies,push_words,d_value,c_value;
  struct mos_native_local local;  /* the context's local memory, for the QMDs' frames */
  u64 run_us[64],run_mb[64],last_bytes;
- bool serial,profiled;       /* the first prompt launches each kernel alone to time it */
+ bool serial,profiled,skip_copies;u32 prompts;       /* the first prompt launches each kernel alone to time it */
  u64 kernel_ns[MOS_PREFILL_KERNELS],kernel_count[MOS_PREFILL_KERNELS];
  u64 wait_ns,ple_ns,runs,bind_ns,launches,copy_bytes,copy_count,resident;       /* the last prompt's time in PLE rows and in run waits; runs posted */
  bool ready;
