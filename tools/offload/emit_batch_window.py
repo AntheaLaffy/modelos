@@ -275,6 +275,7 @@ def write_family(m, a, recs, exp, order, first):
     t0['versions'].append(dict(allocation=obj_alloc, source_offset=old_payload, bytes=obj_bytes))
     t0['constant_buffers'].extend(new_regions)
     cf['payload_bytes'] = old_payload + obj_bytes
+    cf['slot_ports'] = dict(va=obj_va, bytes=4096, slots=SLOTS, stride=PORT_STRIDE)
     (out/'controls/image.json').write_text(json.dumps(cf, indent=1) + '\n')
     # 2. the graph payload: QMD records, then the patched pushes
     gb = bytearray((out/'graphs/programs.bin').read_bytes())
@@ -291,10 +292,20 @@ def write_family(m, a, recs, exp, order, first):
             raw = bytearray(m.graph_bin[e['source_offset']:e['source_offset']+e['bytes']])
             words = list(struct.unpack('<%dI' % (len(raw)//4), raw))
             roots = 0
-            for k in range(len(words)-1):
+            k = 0
+            while k < len(words)-1:
                 if words[k] == 0x200120ad:
                     words[k+1] = byold[words[k+1] << 8].new_va >> 8
                     roots += 1
+                if words[k] == 0x206220c6:
+                    # an inline copy of a QMD (address pair, then its 96 words): the same record, renumbered
+                    old = (((words[k+1] & 0x1ff) << 32) | words[k+2]) << 8
+                    c = byold[old]
+                    words[k+1] = (words[k+1] & ~0x1ff) | (c.new_va >> 40)
+                    words[k+2] = (c.new_va >> 8) & 0xffffffff
+                    words[k+3:k+99] = c.words
+                    k += 98
+                k += 1
             at = align(len(gb), 4)
             gb.extend(b'\0' * (at - len(gb)))
             gb.extend(struct.pack('<%dI' % len(words), *words))
