@@ -67,7 +67,7 @@ struct engine_instance {
     struct mos_work flash_work,flash_request;
     bool flash_owned,flash_new,flash_batched,flash_nodraft;
     struct flash_req reqs[FLASH_REQS];int cur;
-    struct mos_work fb_work[FLASH_REQS];u32 fb_kind,fb_n,fb_i;u64 fs_t,fs_ns,fs_windows,fs_rows;bool fs_base,fb_multi;u64 fs_prev_cpu;u32 mb_bank[FLASH_REQS],mb_i;u64 fs_prof0[MOS_PROFILE_WORDS],fs_routes0[12];
+    struct mos_work fb_work[FLASH_REQS];u32 fb_kind,fb_n,fb_i;u64 fs_t,fs_ns,fs_windows,fs_rows;bool fs_base,fb_multi;u64 fs_prev_cpu,fs_mv0[3];u32 mb_bank[FLASH_REQS],mb_i;u64 fs_prof0[MOS_PROFILE_WORDS],fs_routes0[12];
     /* Strata's speculative loop (generate.cpp): each window verifies the
      * last emitted token plus the draft head's proposals; the committed
      * outputs are handed out one per decode Step before the next window. */
@@ -468,7 +468,7 @@ static int flash_poll(struct engine_instance *c,u32 *out) {
  if(c->flash_phase==9) {   /* one slot window: every live request advances one token */
   int tokens[4]={0,0,0,0};u64 pos[4]={0,0,0,0};u32 rows=0;
   for(u32 i=0;i<FLASH_REQS;i++){struct flash_req *r=&c->reqs[i];if(r->used&&r->live&&r->slot_mode&&!r->frozen){tokens[r->bank]=r->next_token;pos[r->bank]=r->next_pos;rows++;}}
-  if(!c->fs_base&&mos_strata_model_profile&&mos_strata_model_windows&&!mos_strata_model_profile(c->flash,0,c->fs_prof0)&&!mos_strata_model_windows(c->flash,c->fs_routes0))c->fs_base=true;
+  if(!c->fs_base&&mos_strata_model_profile&&mos_strata_model_windows&&!mos_strata_model_profile(c->flash,0,c->fs_prof0)&&!mos_strata_model_windows(c->flash,c->fs_routes0)){u64 rr[48],cc[48];if(mos_strata_model_layer_routes)mos_strata_model_layer_routes(c->flash,rr,cc,48,c->fs_mv0);c->fs_base=true;}
   c->fs_t=role_now_ns();c->fs_rows+=rows;
   rc=mos_strata_model_post_slots(c->flash,tokens,4,pos);if(rc==-EBUSY||rc==-EAGAIN)return 0;
   if(rc)return rc;
@@ -673,6 +673,8 @@ int mos_engine_instance_release(struct engine_instance *c,const struct mos_work 
                         p[MOS_PROFILE_PLE_NS]-b[MOS_PROFILE_PLE_NS],p[MOS_PROFILE_COMMIT_NS]-b[MOS_PROFILE_COMMIT_NS],
                         p[MOS_PROFILE_POLICY_NS]-b[MOS_PROFILE_POLICY_NS],p[MOS_PROFILE_METADATA_NS]-b[MOS_PROFILE_METADATA_NS],
                         p[MOS_PROFILE_POLL_NS]-b[MOS_PROFILE_POLL_NS],q[3]-g[3],q[4]-g[4],q[5]-g[5],q[6]-g[6],q[7]-g[7],q[8]-g[8],q[9]-g[9],q[10]-g[10],q[11]);
+                {u64 rr[48],cc[48],mv[3]={0,0,0};if(mos_strata_model_layer_routes&&!mos_strata_model_layer_routes(c->flash,rr,cc,48,mv))
+                    pr_info("ROLE_FLASH_SLOT_TIER swaps=%llu bytes_in=%llu bytes_out=%llu windows=%llu\n",mv[0]-c->fs_mv0[0],mv[1]-c->fs_mv0[1],mv[2]-c->fs_mv0[2],c->fs_windows);}
                 c->fs_base=false;c->fs_windows=c->fs_ns=c->fs_rows=0;
             }
             return 0;
