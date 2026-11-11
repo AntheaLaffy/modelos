@@ -48,14 +48,10 @@ static int instance_commit_cpu(void *opaque,mos_u32 child)
  struct mos_strata_instance *m=opaque;if(child)return -22;
  mos_u32 keep=m->step.rows;
  if(m->slot_ports) {
-  /* every slot keeps its one token: keep 1, index 0, positions[0] = the row's position (the rest -1) */
-  for(mos_u32 s=0;s<m->rows;s++) {
-   int *port=m->slot_ports+(mos_u64)s*16;
-   port[0]=1;port[1]=0;port[2]=(int)m->row_positions[s];for(int k=3;k<10;k++)port[k]=-1;
-  }
-  /* the window's own commit port too (slot 0 = row 0): a template whose commit launches are the captured ones
-   * (not every recipe applied) still commits row 0 exactly like a one-row window */
+  /* every slot keeps its one token: io.commit = {1, 0, positions[0..7]} (the H2D-fed port the slot clones read: keep and index are
+   * shared words, slot s reads positions[s]); rows beyond the live ones carry -1 */
   {int rc=mos_strata_commit_stage(m->binding.io.commit,m->binding.io.max_tokens,1,m->row_positions[0]);if(rc)return m->cpu_error=rc;}
+  for(mos_u32 s=0;s<m->binding.io.max_tokens;s++)m->binding.io.commit[2+s]=s<m->rows?(int)m->row_positions[s]:-1;
   __atomic_thread_fence(__ATOMIC_RELEASE);m->kept=m->rows;return m->cpu_error=0;
  }
  if(m->step.verify) {

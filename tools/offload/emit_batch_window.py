@@ -20,6 +20,8 @@ DELTA = {0: 0, 1: -0x10000000, 2: -0x20000000, 3: -0x30000000, 'pad': -0x4000000
 SNAP0 = 0x7ef6ddfb7a00   # layer 0's indexer tail snapshot (1536 B = the whole tail, 3 rows of 512 B; layers 1536 B apart)
 SNAP_OFF = 0x1000
 SNAP_LAYERS = 16
+PORTS_BASE = None         # GPU address of io.commit (H2D-fed each window from the CPU role)
+PORTS_ROLE_OFFSET = 64
 PORT_STRIDE = 64          # per slot: keep (+0), index (+4), positions (+8..+40)
 CHAIN_FLAGS = 19          # bits 336..340 of a chained QMD whose dependency is the previous kernel's completion
 
@@ -90,7 +92,9 @@ def patch(rec, key, recipe, slot, m, ports_va, row=None):
                 assert (o - SNAP0) % 1536 == 0 and 0 <= (o - SNAP0)//1536 < SNAP_LAYERS, hex(o)
                 put_q(p, off, ports_va + SNAP_OFF + ((slot-1)*SNAP_LAYERS + (o - SNAP0)//1536)*1536)
         elif kind == 'k':
-            put_q(p, off, ports_va + slot*PORT_STRIDE + item[2])
+            # the window's own H2D-fed commit port io.commit = {n_keep, n_keep-1, positions[8]}: every slot keeps one token (keep and
+            # index are shared words), slot s's position is positions[s] (the CPU fills positions[0..3] with the rows' positions)
+            put_q(p, off, PORTS_BASE + (item[2] if item[2] < 8 else 8 + 4*slot))
     for item in recipe.get('counts', []):
         _, i, shift, _ = item
         off = PARAM_BASE + 8*i
@@ -290,7 +294,7 @@ def write_family(m, a, recs, exp, order, first):
     t0['versions'].append(dict(allocation=obj_alloc, source_offset=old_payload, bytes=obj_bytes))
     t0['constant_buffers'].extend(new_regions)
     cf['payload_bytes'] = old_payload + obj_bytes
-    cf['slot_ports'] = dict(va=obj_va, bytes=4096, slots=SLOTS, stride=PORT_STRIDE)
+    cf['slot_ports'] = dict(role='commit', offset=PORTS_ROLE_OFFSET, bytes=SLOTS*PORT_STRIDE, slots=SLOTS, stride=PORT_STRIDE)
     (out/'controls/image.json').write_text(json.dumps(cf, indent=1) + '\n')
     # 2. the graph payload: QMD records, then the patched pushes
     gb = bytearray((out/'graphs/programs.bin').read_bytes())
@@ -353,6 +357,12 @@ def main():
     if not a.control_va:
         a.control_va = free_va(m, 0)
     only = None if a.only is None else set(x for x in a.only.split(',') if x)
+    global PORTS_BASE
+    for q in m.qmds():     # the commit role's GPU address: the index pointer of copy_indexed is io.commit + 4
+        if 'copy_indexed' in q['name']:
+            PORTS_BASE = struct.unpack_from('<Q', m.params(q, 64), 3*8)[0] - 4
+            break
+    assert PORTS_BASE, 'no copy_indexed'
     recs, exp = plan(m, ports_va=a.control_va, only=only, noparams=a.noparams)
     total = sum(len(v) for v in exp.values())
     kinds = collections.Counter(getattr(c, 'key', 'generic') for v in exp.values() for c in v)

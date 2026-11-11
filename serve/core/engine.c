@@ -50,6 +50,8 @@ extern int mos_strata_image_retire(void *) __attribute__((weak));
 /* Mutable state belongs to the Rust Gpu's owned RAM object. The compatibility
  * pointer identifies the current public service; it owns no model storage. */
 enum {FLASH_REQS=4,FLASH_QUEUE=160};
+/* TEST switches: no draft rounds for any request / a lone request decodes in the slot windows too (compare their streams) */
+enum {FLASH_NO_DRAFT=0,FLASH_FORCE_SLOT=0};
 struct flash_req {
     bool used,live,slot_mode,frozen;u32 bank,prompt_count,budget,position,produced,next_pos,qhead,qtail;int next_token;
     struct mos_work request;struct mos_object_id prompt_owner;u32 *prompt;int *window;int queue[FLASH_QUEUE];
@@ -259,8 +261,9 @@ static int flash_begin_item(struct engine_instance *c) {
   }
  }
  if(c->cur<0)flash_load(c,(u32)idx);
- c->flash_nodraft=flash_others_live(c);
+ c->flash_nodraft=FLASH_NO_DRAFT||flash_others_live(c);
  c->flash_work=*w;flash_segment(c);
+ pr_info("ROLE_FLASH_PROMPT idx=%d request=%llu count=%u tokens=%u %u %u %u last=%u\n",idx,(u64)w->request,c->flash_prompt_count,c->flash_prompt[0],c->flash_prompt[1],c->flash_prompt[2],c->flash_prompt[3],c->flash_prompt[c->flash_prompt_count-1]);
  c->flash_t_submit=role_now_ns();c->flash_t_reset=c->flash_t_prompt=0;
  rc=mos_strata_model_reset_post(c->flash);if(rc)return rc;
  c->flash_phase=1;return 0;
@@ -389,9 +392,9 @@ static int flash_poll(struct engine_instance *c,u32 *out) {
   if(c->flash_phase==10) {rc=flash_begin_item(c);if(rc==-EBUSY||rc==-EAGAIN)return 0;return rc;}
   u32 tok=0;rc=flash_poll_core(c,&tok);if(rc!=1)return rc;
   if(c->flash_position<c->flash_prompt_count) {flash_segment(c);if(!c->flash_new)c->flash_phase=2;return 0;}
-  out[c->fb_i]=tok;
+  out[c->fb_i]=tok;pr_info("ROLE_FLASH_FIRST idx=%u first_token=%u position=%u\n",c->fb_i,tok,c->flash_position);
   struct flash_req *r=&c->reqs[c->cur];r->live=true;r->position=c->flash_position;
-  if(flash_others_live(c)) {   /* the new request joins the slot windows in bank 0 */
+  if(FLASH_FORCE_SLOT||flash_others_live(c)) {   /* the new request joins the slot windows in bank 0 */
    rc=mos_strata_model_slot_park(c->flash,0);if(rc)return rc;
    flash_slotify(c,0);
   }

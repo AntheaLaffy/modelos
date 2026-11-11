@@ -246,7 +246,7 @@ def controls(directory, model, raw, header, model_aliases, extra_raw_bytes=0):
     if not banks or any(a[1]+a[2] > b[1] for a,b in zip(ordered, ordered[1:])):
         raise ValueError('Overlapping model/control aliases')
     ports = m.get('slot_ports')
-    lines = [f'#define MOS_STRATA_SLOT_PORTS {ports["va"]}ULL' if ports else '#define MOS_STRATA_SLOT_PORTS 0ULL',
+    lines = [f'#define MOS_STRATA_SLOT_PORTS {ports["offset"]}ULL' if ports else '#define MOS_STRATA_SLOT_PORTS 0ULL',
              f'#define MOS_STRATA_SLOT_PORTS_BYTES {ports["bytes"]}ULL' if ports else '#define MOS_STRATA_SLOT_PORTS_BYTES 0ULL',
              f'#define MOS_STRATA_CONTROL_BANKS {len(banks)}U',
              f'#define MOS_STRATA_CONTROL_MAPS {len(aliases)}U',
