@@ -775,7 +775,7 @@ static int prefill_submit(struct joint_owner *o) {
  rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);if(rc)return rc;
  rc=prefill_run_post(o);if(rc)return rc;
  rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);
- p->wait_ns+=role_now_ns()-begin;p->runs++;
+ {u64 w=role_now_ns()-begin;p->wait_ns+=w;if(p->runs<64)p->run_us[p->runs]=w/1000;p->runs++;}
  return rc;
 }
 /* One chunk of the prompt (Prefill::run_impl for one chunk, the CPU share
@@ -818,6 +818,8 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
   rc=prefill_chunk(o,tokens+c0,rows,(u64)position+c0,history);
  }
  if(!rc)memcpy(o->instance.history,history,sizeof(history));
+ for(u64 i=0;i<p->runs&&i<64;i+=8){const u64 *r=p->run_us+i;
+  pr_info("ROLE_FLASH_PREFILL_RUN_US from=%llu %llu %llu %llu %llu %llu %llu %llu %llu\n",i,r[0],r[1],r[2],r[3],r[4],r[5],r[6],r[7]);}
  pr_info("ROLE_FLASH_PREFILL_TIME status=%d tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu launches=%llu bind_ns=%llu copies=%llu copy_bytes=%llu resident_experts=%llu\n",rc,n,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs,p->launches,p->bind_ns,p->copy_count,p->copy_bytes,p->resident);
  return rc;
 }
