@@ -10,6 +10,11 @@ pub const QK_NORM: u32 = 2;
 pub const ROPE: u32 = 3;
 pub const KV_STORE: u32 = 4;
 pub const SILU_MUL: u32 = 5;
+/// `Helper.reserved` selects the norm argument layout. 0 is the FlashInfer
+/// CuTe norm kernels a retained Image carries; 1 is the vendored upstream
+/// SGLang rmsnorm/fused_add_rmsnorm sources.
+pub const NORM_ABI_FLASHINFER: u32 = 0;
+pub const NORM_ABI_UPSTREAM: u32 = 1;
 
 /// Binding order:
 /// RMS: input, weight, output; ADD_RMS: hidden, residual, weight;
@@ -66,6 +71,11 @@ fn pointer(address: u64, alignment: u64) -> Result<()> {
     Ok(())
 }
 impl Helper {
+    /// Retained Images carry FlashInfer's CuTe norm kernels; a source-compiled
+    /// Image carries the vendored upstream SGLang ones.
+    pub fn upstream_norm(&self) -> bool {
+        self.reserved == NORM_ABI_UPSTREAM
+    }
     pub fn build(&self) -> Result<HelperLaunch> {
         let r = self.rows;
         let query=self.query_heads.checked_mul(self.head_dim).ok_or(Error::Bounds)?;
@@ -73,7 +83,7 @@ impl Helper {
         let qkv=query.checked_add(kv.checked_mul(2).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?;
         // QK/RoPE source uses u32 num_heads*num_tokens, activation uses
         // u32 row*192 vector indexing; constrain arithmetic, not batch buckets.
-        if r == 0 || self.head_dim==0 || self.kv_heads==0 || self.hidden_size==0 || self.intermediate_size==0 || r as u64*qkv as u64*2>i32::MAX as u64 || self.reserved != 0 {
+        if r == 0 || self.head_dim==0 || self.kv_heads==0 || self.hidden_size==0 || self.intermediate_size==0 || r as u64*qkv as u64*2>i32::MAX as u64 || self.reserved > NORM_ABI_UPSTREAM {
             return Err(Error::Invalid);
         }
         if self.kind > SILU_MUL {
@@ -104,7 +114,8 @@ impl Helper {
         }
         // sglang::RMSNormKernel kDim support and the fused add's 16-value
         // vector width both stop at 8192 for a 256-multiple hidden size.
-        if self.kind <= ADD_RMS_NORM && (self.hidden_size % 256 != 0 || self.hidden_size > 8192) {
+        if self.kind <= ADD_RMS_NORM && self.upstream_norm()
+            && (self.hidden_size % 256 != 0 || self.hidden_size > 8192) {
             return Err(Error::Unsupported);
         }
         let [a, b, c, d, _] = self.bindings;
@@ -117,9 +128,9 @@ impl Helper {
             dynamic_shared: 0,
         };
         match self.kind {
-            // sglang::RMSNormParams{input,weight,output,input_stride,
+            // upstream RMSNormParams{input,weight,output,input_stride,
             // output_stride,num_tokens,eps}; both strides are in elements.
-            RMS_NORM => {
+            RMS_NORM if self.upstream_norm() => {
                 let h = self.hidden_size as u64;
                 l.ranges[0] = [0, 48];
                 l.block = [self.hidden_size / 8, 1, 1];
@@ -131,9 +142,9 @@ impl Helper {
                 l.word(40, r);
                 l.word(44, self.epsilon_bits);
             }
-            // fused_add_rmsnorm_reg_kernel(input,residual,weight,
+            // upstream fused_add_rmsnorm_reg_kernel(input,residual,weight,
             // vec_hidden_size,eps): three pointers, then two scalars.
-            ADD_RMS_NORM => {
+            ADD_RMS_NORM if self.upstream_norm() => {
                 l.count = 5;
                 l.ranges = [[0, 8], [8, 8], [16, 8], [24, 4], [28, 4]];
                 let vectors = self.hidden_size / 16;
@@ -143,6 +154,33 @@ impl Helper {
                 l.wide(16, c);
                 l.word(24, vectors);
                 l.word(28, self.epsilon_bits);
+            }
+            // FlashInfer CuTe norm: (input rows, input, weight, output,
+            // rows) with dynamic shared for the staged hidden rows.
+            RMS_NORM => {
+                l.count = 5;
+                l.ranges = [[0, 16], [16, 8], [24, 16], [40, 8], [48, 4]];
+                l.wide(0, a);
+                l.wide(8, r as u64);
+                l.wide(16, b);
+                l.wide(24, c);
+                l.wide(32, r as u64);
+                l.wide(40, r as u64);
+                l.word(48, self.epsilon_bits);
+                l.dynamic_shared = self.hidden_size * 8 + 16;
+            }
+            // FlashInfer CuTe fused add: (rows, hidden, residual, weight).
+            ADD_RMS_NORM => {
+                l.count = 5;
+                l.ranges = [[0, 16], [16, 16], [32, 8], [40, 8], [48, 4]];
+                l.wide(0, a);
+                l.wide(8, r as u64);
+                l.wide(16, b);
+                l.wide(24, r as u64);
+                l.wide(32, c);
+                l.wide(40, r as u64);
+                l.word(48, self.epsilon_bits);
+                l.dynamic_shared = self.hidden_size * 16 + 16;
             }
             QK_NORM => {
                 l.ranges[0] = [0, 72];

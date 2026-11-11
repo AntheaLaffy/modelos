@@ -7,7 +7,7 @@ use crate::{
     extend::ExtendAttention,
     gemm::{WmmaGemm, WmmaVariant},
     gemv::Gemv,
-    helpers::{Helper, ADD_RMS_NORM, RMS_NORM, SILU_MUL},
+    helpers::{Helper, ADD_RMS_NORM, KV_STORE, QK_NORM, RMS_NORM, ROPE, SILU_MUL},
     tensor::{TensorKernel, ARGMAX, CAST_LOGITS, EMBEDDING},
     tensor_gemm::{TensorMatrix, Variant},
     Error, Result,
@@ -54,7 +54,6 @@ pub enum Role {
     LossGradient,
     UnsplitQkv,
     UnsplitGateUp,
-    QkvFusion,
     HeadGradient,
     FinalNormGradient,
     MlpDownGradient,
@@ -102,7 +101,6 @@ impl Role {
             Self::LossGradient => "loss_gradient",
             Self::UnsplitQkv => "gemm_unsplit_qkv",
             Self::UnsplitGateUp => "gemm_unsplit_gate_up",
-            Self::QkvFusion => "qkv_norm_rope_store",
             Self::HeadGradient => "head_gradient",
             Self::FinalNormGradient => "final_norm_gradient",
             Self::MlpDownGradient => "mlp_down_gradient",
@@ -360,6 +358,10 @@ pub struct ForwardConfig {
     /// take decode attention; the rest are extend rows. Indptr then holds the
     /// decode rows' entries followed by the extend Requests' entries.
     pub decode_rows: u32,
+    /// Which argument layout this Image's norm programs take: 0 is the
+    /// FlashInfer CuTe norm kernels a retained Image carries, 1 is the
+    /// vendored upstream SGLang rmsnorm/fused_add_rmsnorm sources.
+    pub norm_abi: u32,
 }
 /// The C owner holds the layer table through synchronous composition.
 #[repr(C)]
@@ -451,7 +453,7 @@ fn helper(
         bindings,
         kv_slots: f.kv_slots,
         epsilon_bits: f.epsilon_bits,
-        reserved: 0,
+        reserved: f.norm_abi,
         hidden_size:f.hidden_size, intermediate_size:f.intermediate_size,
         query_heads:f.query_heads,kv_heads:f.kv_heads,head_dim:f.head_dim,
     }
@@ -761,18 +763,32 @@ impl Forward<'_> {
                     destination: tape.address + LoraTape::BYTES + i as u64 * tape.qkv_layer_bytes,
                     bytes })?;
             }
-            // One source launch retains norm BF16 rounding and the original
-            // rotary table, and writes this round's owned K/V slots directly.
-            let mut fused = [0u8; 84];
-            for (i, pointer) in [f.qkv, l.q_norm, l.k_norm, f.rope,
-                f.positions, f.slots, l.k, l.v].iter().enumerate() {
-                fused[i * 8..i * 8 + 8].copy_from_slice(&pointer.to_le_bytes());
-            }
-            fused[64..68].copy_from_slice(&f.rows.to_le_bytes());
-            fused[72..80].copy_from_slice(&f.kv_slots.to_le_bytes());
-            fused[80..84].copy_from_slice(&f.epsilon_bits.to_le_bytes());
-            emit(Role::QkvFusion, &fused, [((f.query_heads+f.kv_heads)*f.rows).div_ceil(8), 1, 1],
-                [128, 1, 1], 0, &mut sink)?;
+            // The three upstream SGLang launches the fused kernel replaced:
+            // QK norm, rotary (original table) and the KV-slot store.
+            helper(
+                QK_NORM,
+                Role::Qk,
+                f.rows,
+                [f.qkv, l.q_norm, l.k_norm, 0, 0],
+                f,
+                &mut sink,
+            )?;
+            helper(
+                ROPE,
+                Role::Rope,
+                f.rows,
+                [f.qkv, f.rope, f.positions, 0, 0],
+                f,
+                &mut sink,
+            )?;
+            helper(
+                KV_STORE,
+                Role::Kv,
+                f.rows,
+                [f.qkv, l.k, l.v, f.slots, 0],
+                f,
+                &mut sink,
+            )?;
             if let Some(t)=tape {t.save(i,f.layers.len(),t.saved.rotated_qkv,f.qkv,&mut sink)?;}
             if f.phase == 0 {
                 // Extend rows follow the decode rows: offset their Q, new K/V

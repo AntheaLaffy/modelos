@@ -57,7 +57,6 @@ ROLES = (
     "loss_gradient",
     "gemm_unsplit_qkv",
     "gemm_unsplit_gate_up",
-    "qkv_norm_rope_store",
     "fi_ragged16",
     "fi_ragged64",
     "fi_ragged128",
@@ -90,7 +89,6 @@ def sources():
         base / "Cargo.lock",
         base / "examples/forward-fixture.rs",
         base / "linear_check.py",
-        base / "qkv_fusion.cu",
         base / "model_check.py",
         base / "flashinfer_check.py",
         ROOT / "serve/image/native_numerics.py",
@@ -306,7 +304,7 @@ class Forward(c.Structure):
         ]
         + [(name,c.c_uint32) for name in ("layer_count","hidden_size",
             "intermediate_size","query_heads","kv_heads","head_dim",
-            "vocab_size","decode_rows")]
+            "vocab_size","decode_rows","norm_abi")]
         + [("layers",c.POINTER(Layer))]
     )
 

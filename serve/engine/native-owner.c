@@ -14,7 +14,7 @@
 #include "native-image-data.h"
 #include "training-state-data.h"
 #define SOURCE_KERNELS 28U
-#define SOURCE_BASE_PROGRAM_ROLES (SOURCE_KERNELS+18U)
+#define SOURCE_BASE_PROGRAM_ROLES (SOURCE_KERNELS+17U)
 #if MOS_TRAINING_EXTRA_ROLES
 #define SOURCE_PROGRAM_ROLES (SOURCE_BASE_PROGRAM_ROLES+MOS_TRAINING_EXTRA_ROLES)
 #else
@@ -303,7 +303,7 @@ static const char *const source_roles[]={"embedding","rms_norm","gemm","qk_norm"
     "prefill_qkv_gemm","prefill_output_gemm","prefill_gate_up_gemm","prefill_down_gemm",
     "gemv","gemm_w32_k128","gemm_w32_k64","gemm_w16_stage1","gemm_t64_k32_s6",
     "gemm_t128x64_k64","gemm_t128x64_k32","gemm_t64x128_k64","gemm_t128x256_k32",
-    "lora_add_q","lora_add_v","gemm_t64x256_k32","gemm_unsplit_output","gemm_unsplit_down","loss_partial","loss_reduce","loss_gradient","gemm_unsplit_qkv","gemm_unsplit_gate_up","qkv_norm_rope_store","head_gradient","final_norm_gradient","mlp_down_gradient","silu_gradient","gate_up_gradient","post_norm_gradient","attention_output_gradient"
+    "lora_add_q","lora_add_v","gemm_t64x256_k32","gemm_unsplit_output","gemm_unsplit_down","loss_partial","loss_reduce","loss_gradient","gemm_unsplit_qkv","gemm_unsplit_gate_up","head_gradient","final_norm_gradient","mlp_down_gradient","silu_gradient","gate_up_gradient","post_norm_gradient","attention_output_gradient"
 #if MOS_TRAINING_EXTRA_ROLES
     ,MOS_TRAINING_EXTRA_ROLE_NAMES
 #endif
@@ -623,36 +623,9 @@ static int source_emit_inner(struct source_instance *model,const struct mos_nati
     model->words=cursor;model->ops++;model->release=release;return 0;
 }
 static int source_emit(void *,const struct mos_native_model_op *);
-/* Retained Images already own the three original helpers. Newer Images
- * keep their fused launch; absence of the optional ELF selects these. */
-static int __attribute__((__noinline__)) source_emit_legacy_qkv(struct source_instance *model,
-        const struct mos_native_model_op *fused) {
-    u64 b[8],slots;u32 rows,epsilon;
-    memcpy(b,fused->parameters,sizeof(b));memcpy(&rows,fused->parameters+64,4);
-    memcpy(&slots,fused->parameters+72,8);memcpy(&epsilon,fused->parameters+80,4);
-    const u32 kinds[]={MOS_NATIVE_QK,MOS_NATIVE_ROPE,MOS_NATIVE_KV};
-    const u32 roles[]={MOS_NATIVE_QK_ROLE,MOS_NATIVE_ROPE_ROLE,MOS_NATIVE_KV_ROLE};
-    const u64 bindings[3][5]={{b[0],b[1],b[2],0,0},{b[0],b[3],b[4],0,0},{b[0],b[6],b[7],b[5],0}};
-    for(unsigned i=0;i<3;i++) {
-        struct mos_native_helper helper={.kind=kinds[i],.rows=rows,.kv_slots=slots,.epsilon_bits=epsilon,
-            .hidden_size=model->input->hidden_size,.intermediate_size=model->input->intermediate_size,
-            .query_heads=model->input->query_heads,.kv_heads=model->input->kv_heads,.head_dim=model->input->head_dim};
-        memcpy(helper.bindings,bindings[i],sizeof(helper.bindings));
-        struct mos_native_helper_launch launch;
-        int rc=mos_native_helper_parameters(&helper,&launch);if(rc)return rc;
-        struct mos_native_model_op op={.kind=0,.role=roles[i],.shared=launch.dynamic_shared};
-        for(unsigned j=0;j<launch.count;j++)op.parameter_bytes=max_t(u32,op.parameter_bytes,launch.ranges[j][0]+launch.ranges[j][1]);
-        memcpy(op.parameters,launch.data,op.parameter_bytes);
-        memcpy(op.grid,launch.grid,sizeof(op.grid));memcpy(op.block,launch.block,sizeof(op.block));
-        rc=source_emit(model,&op);if(rc)return rc;
-    }
-    return 0;
-}
 static int source_emit(void *context,const struct mos_native_model_op *op) {
     struct source_instance *model=context;
     if(!model)return -EINVAL;
-    if(op->kind==0 && op->role==MOS_NATIVE_QKV_FUSION_ROLE && !model->program[op->role].ready)
-        return source_emit_legacy_qkv(model,op);
     u64 begin=model->profile_step?role_now_ns():0;
     unsigned before=model->ops,before_words=model->words;
     int rc=source_emit_inner(model,op);
@@ -1278,6 +1251,11 @@ static int source_load(struct source_instance *model,const struct source_image *
     f->layer_count=input->layer_count;f->hidden_size=input->hidden_size;
     f->intermediate_size=input->intermediate_size;f->query_heads=input->query_heads;
     f->kv_heads=input->kv_heads;f->head_dim=input->head_dim;f->vocab_size=input->vocab_size;
+    /* A source-compiled Image carries the upstream SGLang norm kernels;
+     * the retained one carries FlashInfer's CuTe norms. */
+    for(unsigned i=0;i<input->program_count;i++)
+        if(!strcmp(input->programs[i].role,"rms_norm"))
+            f->norm_abi=!strncmp(input->programs[i].entry,"_ZN6sglang",10);
     rc=mos_role_ram_alloc(4,(u64)f->layer_count*sizeof(*f->layers),64,&model->layer_storage.id);
     if(rc)return rc;model->layer_storage.allocated=true;
     rc=mos_role_object_location(model->layer_storage.id,&model->layer_storage.physical,&model->layer_storage.bytes,&model->layer_storage.tier);

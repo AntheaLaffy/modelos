@@ -96,8 +96,11 @@ def layout(weights, programs):
     expected_programs = {role: entry for role, _, entry in PRODUCTION}
     expected_programs.update(
         metadata="get_num_kv_splits_triton", assertfail="__assertfail",
-        assertfail_asm="__cuda_syscall_asmFuncs",
     )
+    # NVIDIA's own __assertfail links its syscall table; Images built before
+    # that function arrived carry the older single module.
+    if "assertfail_asm" in names:
+        expected_programs["assertfail_asm"] = "__cuda_syscall_asmFuncs"
     precision = {"gemm_unsplit_output":"unsplit", "gemm_unsplit_down":"unsplit"}
     if set(precision).intersection(names):
         if not set(precision).issubset(names):
@@ -108,8 +111,15 @@ def layout(weights, programs):
         if not set(unsplit_more).issubset(names):
             raise ValueError("Unsplit Image requires qkv and gate/up programs")
         expected_programs.update(unsplit_more)
+    # A source-compiled Image carries the upstream SGLang norm/QK/rope/KV
+    # kernels built at its own dimensions, so their entries are model-shaped
+    # rather than the shared catalogue's.
     if "qkv_norm_rope_store" in names:
         expected_programs["qkv_norm_rope_store"] = "qkv_norm_rope_store"
+    if any(row["role"] == "qk_norm" and row["entry"].startswith("_ZN6sglang22fused_qknorm")
+            for row in programs["programs"]):
+        from serve.image.native_compile import upstream_entries
+        expected_programs.update(upstream_entries(config))
     lora = {"lora_add_q", "lora_add_v"}
     if lora.intersection(names):
         if not lora.issubset(names):

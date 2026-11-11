@@ -204,10 +204,7 @@ static bool compute_mock;
 static unsigned chained;
 int mos_native_rebind(const struct mos_native_prepared *p,uint64_t a,uint8_t *b,size_t c,const uint8_t *v,size_t n,const struct mos_native_windows *w,struct mos_native_prepared *out){if(!compute_mock)return -EINVAL;*out=*p;return 0;}
 int mos_native_qmd(const struct mos_native_launch *l,uint32_t *q,uint8_t *b,size_t n){if(!compute_mock)return -EINVAL;memset(q,0,96*4);q[9]=9;q[14]=(5U<<20)|(1U<<28)|(1U<<29);q[17]=l->release_value;q[19]=1U<<16;return 0;}
-static struct mos_native_helper legacy_qkv_helpers[3];
-static unsigned legacy_qkv_calls;
 int mos_native_helper_parameters(const struct mos_native_helper *input,struct mos_native_helper_launch *out) {
-    assert(legacy_qkv_calls<3);legacy_qkv_helpers[legacy_qkv_calls++]=*input;
     memset(out,0,sizeof(*out));out->count=1;out->ranges[0][1]=8;
     memcpy(out->data,&input->bindings[0],8);out->grid[0]=input->rows*(input->kind==MOS_NATIVE_KV?1:3);
     out->grid[1]=out->grid[2]=1;out->block[0]=input->kind==MOS_NATIVE_KV?32:128;
@@ -594,26 +591,14 @@ static void adjacent_compute_dependencies(void) {
     model->kernel_times=false;
     model->profile_step=false;
     assert(!source_reset_stream(model));
-    const u32 roles[]={MOS_NATIVE_QK_ROLE,MOS_NATIVE_ROPE_ROLE,MOS_NATIVE_KV_ROLE};
+    /* The three upstream helper launches are separate, chainable kernels. */
+    const u32 chained_roles[]={MOS_NATIVE_QK_ROLE,MOS_NATIVE_ROPE_ROLE,MOS_NATIVE_KV_ROLE};
+    for(unsigned i=0;i<3;i++) model->program[chained_roles[i]]=model->program[0];
+    assert(!source_reset_stream(model));
     for(unsigned i=0;i<3;i++) {
-        model->program[roles[i]]=model->program[0];model->program[roles[i]].entry.parameter_bytes=8;
+        kernel.role=chained_roles[i];assert(!source_emit(model,&kernel));
     }
-    struct mos_native_model_op fused={.kind=0,.role=MOS_NATIVE_QKV_FUSION_ROLE,.parameter_bytes=84,
-        .grid={96,1,1},.block={128,1,1}};
-    u64 bindings[8]={0x6500000000,0x6500010000,0x6500020000,0x6500030000,
-        0x6500040000,0x6500050000,0x6500060000,0x6500070000};
-    u32 rows=32,epsilon=0x3727c5ac;u64 slots=129;
-    memcpy(fused.parameters,bindings,sizeof(bindings));memcpy(fused.parameters+64,&rows,4);
-    memcpy(fused.parameters+72,&slots,8);memcpy(fused.parameters+80,&epsilon,4);
-    legacy_qkv_calls=0;assert(!source_emit(model,&fused));
-    assert(model->frames_used==3 && model->ops==3 && legacy_qkv_calls==3);
-    assert(legacy_qkv_helpers[0].kind==MOS_NATIVE_QK && legacy_qkv_helpers[0].bindings[1]==bindings[1]);
-    assert(legacy_qkv_helpers[1].kind==MOS_NATIVE_ROPE && legacy_qkv_helpers[1].bindings[2]==bindings[4]);
-    assert(legacy_qkv_helpers[2].kind==MOS_NATIVE_KV && legacy_qkv_helpers[2].bindings[3]==bindings[5]);
-    model->program[MOS_NATIVE_QKV_FUSION_ROLE]=model->program[0];
-    model->program[MOS_NATIVE_QKV_FUSION_ROLE].entry.parameter_bytes=84;
-    assert(!source_reset_stream(model) && !source_emit(model,&fused));
-    assert(model->frames_used==1 && legacy_qkv_calls==3);
+    assert(model->frames_used==3 && model->ops==3);
     compute_mock=false;copy_count=0;
     free(role_va(model->scratch.physical));free(role_va(model->metadata.physical));free(role_va(model->frames.physical));
     free(role_va(model->frame_input.physical));free(model->forward.layers);free(model);

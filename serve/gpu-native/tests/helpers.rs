@@ -8,7 +8,7 @@ fn config(kind: u32, rows: u32) -> Helper {
         bindings: [0x4000000, 0x5000000, 0x6000000, 0x7000000, 0],
         kv_slots: 2048 * 5 + 1,
         epsilon_bits: 1e-6f32.to_bits(),
-        reserved: 0,
+        reserved: NORM_ABI_UPSTREAM,
     }
 }
 fn wide(p: &[u8], at: usize) -> u64 {
@@ -134,7 +134,7 @@ for n in json.load(open(sys.argv[1]))['nodes']:
             bindings: v[2..7].try_into().unwrap(),
             kv_slots: v[7],
             epsilon_bits: v[8] as u32,
-            reserved: 0,
+            reserved: NORM_ABI_UPSTREAM,
         };
         let l = c.build().unwrap();
         // The norms are the vendored upstream kernels now, not the captured FlashInfer/CuTe ones:
