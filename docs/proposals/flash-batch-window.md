@@ -52,3 +52,18 @@ It is an eager sequence; the group tables are kernel parameters by value, so a c
 Risk: the captured param blocks carry position/row counters in places the generic parameter map does not name; each
 session-state kernel needs its own patch recipe (the kernel list above). The alternative is a batch-mode RM capture of
 Strata (4 clients, STRATA_BATCH_GDN_GROUPS=1): heavy and fragile (the earlier row captures aborted).
+
+## Parameter blocks of the session-state kernels (decoded from controls.bin, window-8, one GDN layer)
+
+Kernel parameters start at constant bank 0 offset 0x380; the QMD's bank-0 address is `(w[42]<<6)|((w[43]&0x7ffff)<<38)`
+(a QMD record in the payload is an 8-byte header + 96 words). Layer 0 (GDN), pointer words as `A<allocation>+offset`:
+
+- `gdn_ab_multi`: `x, wa, wb, dt, ssm_a, gate(A540+17a7a00), beta, n=0x3000000a00 (h_v=0x30? N), T=8`: row-generic; window buffers A540.
+- `gdn_conv_l2_multi`: `hist = A290+0x654200` (session 0 conv history), `qkv = A540+..`, `w`, `h`, `C=10240, qk_heads=32`, `eps`, `t_begin=0`,
+  `commit=0`; the row count is the launch's grid.y: Strata's batch path launches it once per slot group on
+  `qkv + first*C`, `h + first*C` with that slot's `hist` (core/verify.cpp, batch_rec_).
+- `gdn_step_norm_multi`: `state = A290+0x354200`, `hbuf, C, gate, beta, z, gamma(A58), eps, y, h_k, h_v, T=8, n_keep=0, t_out_begin=0, xq=0`
+  and a trailing `GdnGroups` (zero = one slot). With `n>0` one launch (grid.y = group) covers several slots:
+  `state[i], first[i], ntok[i]`, per group the same arithmetic as separate calls.
+So the GDN conv needs one cloned QMD per slot (hist/qkv/h pointers, grid.y), the step needs the group table filled and grid.y = n.
+The QSA kernels carry their pools by value (`QsaAttnPools`, `KvHostPools`, `QsaScoreRows`): to be decoded the same way.
