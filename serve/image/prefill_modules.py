@@ -158,7 +158,7 @@ def prepare(executable, directory, expert_types):
                         str(source)], check=True)
         found.append(cubin.read_bytes())
     trap = Path(directory) / (TRAP.stem + '.cubin')
-    subprocess.run([str(paths['cuda'] / 'bin/ptxas'), f'-arch=sm_{device}', '-o', str(trap), str(TRAP)], check=True)
+    subprocess.run([str(paths['cuda'] / 'bin/ptxas'), '--gpu-name', f'sm_{device}', '--compile-only', str(TRAP), '-o', str(trap)], check=True)
     found.append(trap.read_bytes())
     names = [functions(m) for m in found]
     chosen, entries = [], []
