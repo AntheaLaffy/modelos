@@ -8,6 +8,10 @@
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
 /* One chunk's device buffers (Prefill::carve), as GPU addresses. */
 #define PF_USE_COPY_CHANNEL 1
+#define PF_CPU_TASKS_MAX 1024U
+#define PF_CPU_SHARE_PERMILLE 0U   /* CPU share of the prompt: of the non-resident Experts a layer routes to (fewest tokens first) this many per mille go to the CPU pool. 0 = off: at 450 (g167) copies fell 7.1 -> 3.5-4.3 GB and layers 16+ ran 1.7 ms faster, but the CPU (about 0.2 ms an Expert, Strata's pool 75 us) held layers 4-15 up for ~13 ms each: prefill 505-555 ms, no gain */
+#define PF_CPU_ROWS_MAX 1536U
+#define PF_CPU_TASK_WAVE 64U
 struct prefill_buffers {
  u64 emb,R,grs,xn16,lo,lo16,gated,inj,mixed,mixed_bf,mixed_bf_lo,mixed_h;
  u64 qkv,z,ab,gate,beta,hbuf,y,y_h,chunk,scratch;
@@ -32,7 +36,7 @@ struct prefill_path {
  struct joint_object stage,list; /* launch descriptors: RAM as written, VRAM as run */
  struct joint_object push;       /* the run pushbuffer and its semaphores, RAM */
  struct joint_object host;       /* routing and grouping tables, RAM */
- u64 ids,slot,src,identity,bounds,cnt,off,order,ple,steps;   /* offsets in host */
+ u64 ids,slot,src,identity,bounds,cnt,off,order,ple,steps,fill;   /* offsets in host */
  struct prefill_buffers buf;
  struct prefill_list run;
  struct mos_native_dma copy[32];  /* Expert copies the next segment reads */
@@ -45,6 +49,9 @@ struct prefill_path {
  u64 wait_ns,ple_ns,runs,bind_ns,launches,copy_bytes,copy_count,resident;       /* the last prompt's time in PLE rows and in run waits; runs posted */
  struct joint_object stamp;    /* measurement (PF_MEASURE 2): a completion timestamp slot per launch, RAM */
  u32 stamp_n,stamp_armed;u16 stamp_k[16384];u32 *stamp_q[16384];
+ struct joint_object hmix,hout,cpuws;   /* CPU share: the MoE input rows on the host, the CPU Experts' output rows, per-task scratch */
+ struct prefill_cpu_task {const void *blob;u32 layer,expert,row0,nt;} cpu_task[PF_CPU_TASKS_MAX];
+ u32 d2h_rows,cpu_wait,cpu_n_tasks,cpu_rows_gpu,cpu_ws_stride,cpu_wave0;bool d2h,d2h_wait;u64 cpu_ns,cpu_experts,cpu_rows_total;
  struct joint_object cpush;     /* the copy channel's pushbuffer for one run (RAM) */
  u32 cwords;u64 cticket;bool use_cc;   /* Expert copies on the copy-engine channel (m3 context 2) while compute runs on its own */
  s64 delta;   /* session addresses of the sequence being launched (bank s: -s*0x10000000); 0 = the session bank */

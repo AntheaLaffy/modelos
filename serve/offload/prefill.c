@@ -31,7 +31,7 @@ enum {PF_INJ_LD=8};   /* the hyper-connection inject's row stride: its 4 columns
  * voided every third prompt of a session. */
 enum {PF_SKIP_ALL_COPIES=0,PF_COPY_CHANNEL=1,PF_BULK_COPY=1,PF_CC_STRICT=0};   /* PF_CC_STRICT: the copy channel waits for every chain pushed before (no overlap) - isolates the copy path from the ring hazard logic */   /* PF_BULK_COPY: one copy batch per layer when the ring holds the layer's misses */   /* the Expert copies on the second channel */
 enum {PF_MEASURE=0};   /* 1: serial kernel profiling, copy benchmarks, third prompt without copies; 2: completion timestamps of every launch (+ the third prompt's timeline); 3: the Expert copy benchmark at the warm third prompt; 4: does a copy overlap a compute chain on this channel; 5: copy rate of Expert pieces spread over all layers */
-enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_LIST_PUSH=64,PF_PUSH=4096};
+enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_LIST_PUSH=64,PF_PUSH=4096};
 #define PF_WAIT_NS 20000000000ULL   /* a run's wait */
 #define PF_WEIGHT(l,role) (&mos_prefill_weights[l][MOS_PREFILL_W_##role])
 
@@ -123,7 +123,7 @@ static int prefill_run_start(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
  p->run=(struct prefill_list){0};p->d_value=p->c_value=0;p->copies=0;p->cwords=0;p->cticket=0;
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D),0);WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
- WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),0);
+ WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),0);WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_X),0);
  int words=joint_context_registers(o,(u32 *)((u8 *)p->push.cpu+PF_PUSH),(p->push.bytes-PF_PUSH)/sizeof(u32));
  if(words<0)return words;
  p->push_words=words;return 0;
@@ -154,6 +154,7 @@ static int prefill_segment(struct joint_owner *o) {
   if(p->use_cc) {
    /* the copy channel: wait until the chain that last read this half of the ring (two chains back) is done, then copy */
    u32 *at=(u32 *)p->cpush.cpu+p->cwords;u32 cap=p->cpush.bytes/sizeof(u32)-p->cwords;
+   if(p->cpu_wait){if(cap<6)return -ENOSPC;prefill_acquire_geq(p->push.va+PF_SEM_X,p->cpu_wait,at);at+=6;cap-=6;p->cwords+=6;p->cpu_wait=0;}
    if(p->d_value>=(PF_CC_STRICT?1:2)){if(cap<6)return -ENOSPC;prefill_acquire_geq(p->push.va+PF_SEM_D,p->d_value-(PF_CC_STRICT?0:1),at);at+=6;cap-=6;p->cwords+=6;}
    rc=mos_native_dma_batch_pushbuffer(p->copy,p->copies,at,cap,&n);if(rc)return rc;   /* ordered transfers: g154 480-505 ms per prompt against 520-543 ms with pipelined ones (g155) */
    p->cwords+=n;p->copies=0;
@@ -186,6 +187,15 @@ static int prefill_run_copy(struct joint_owner *o) {
 static int prefill_run_post(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
  int rc=prefill_segment(o);if(rc)return rc;
+ if(p->d2h) {   /* after the run's last chain: the MoE input rows -> host (the CPU Experts of the layer that follows read them) */
+  const struct mos_prefill_geometry *g=&mos_prefill_geometry;u32 w[6];size_t n;
+  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_H),0);
+  if(p->d_value){rc=mos_native_acquire_pushbuffer(p->push.va+PF_SEM_D,p->d_value,w);if(rc||(rc=prefill_push(p,w,6)))return rc;}
+  struct mos_native_dma c={p->buf.mixed,p->hmix.va,p->push.va+PF_SEM_H,p->d2h_rows*g->n*4,1};
+  u32 *at=(u32 *)((u8 *)p->push.cpu+PF_PUSH)+p->push_words;
+  rc=mos_native_dma_batch_pushbuffer(&c,1,at,(p->push.bytes-PF_PUSH)/sizeof(u32)-p->push_words,&n);if(rc)return rc;
+  p->push_words+=n;p->d2h=false;p->d2h_wait=true;
+ }
  if(p->use_cc&&p->cwords) {   /* the copies start at once on their own engine; the chains wait for them on the semaphore */
   p->cticket=0;
   rc=mos_native_post(&o->copy_channel,p->cpush.va,p->cwords,(u32 *)((u8 *)p->push.cpu+PF_SEM_C),p->c_value,&p->cticket);if(rc)return rc;
@@ -433,7 +443,9 @@ static int prefill_moe_route(struct joint_owner *o,u32 l,u32 rows,bool normed) {
  /* route_kernel<16> holds 16 x 32 experts a lane group, as Strata picks it. */
  if(g->experts!=16*32||g->top_k!=10)return -EOPNOTSUPP;
  PA64(&a,b->logits);PA64(&a,p->host.va+p->ids);PA64(&a,b->w);PA64(&a,rows);
- return prefill_launch(o,MOS_PREFILL_ROUTE16,DIV_ROUND_UP(rows,8),1,1,PF_BLOCK,1,1,0,&a);
+ rc=prefill_launch(o,MOS_PREFILL_ROUTE16,DIV_ROUND_UP(rows,8),1,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
+ if(PF_CPU_SHARE_PERMILLE&&p->use_cc){p->d2h=true;p->d2h_rows=rows;}   /* the run that ends here copies the MoE input rows to the host for the CPU share */
+ return 0;
 }
 /* After the readback: Strata's host grouping and its staged walk (chunks
  * below stream_all_min, CPU share off). Experts in VRAM are read in place;
@@ -455,13 +467,35 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
  u64 gub=(u64)two*(g->n/gu_elements)*gu_bytes,db=(u64)g->n*(ff/d_elements)*d_bytes;
  memset(cnt,0,e_count*sizeof(*cnt));
  for(u32 i=0;i<entries;i++){s32 e=READ_ONCE(ids[i]);if(e<0||(u32)e>=e_count)return -ERANGE;cnt[e]++;}
- for(u32 e=0,r=0;e<=e_count;e++){off[e]=r;if(e<e_count){r+=cnt[e];if(cnt[e])order[n++]=e;}}
- for(u32 i=0;i<entries;i++){u32 e=ids[i],q=off[e]++;slot[i]=q;src[q]=i/k;}
- for(u32 e=e_count;e>0;e--)off[e]=off[e-1];off[0]=0;
- u32 groups=DIV_ROUND_UP(n,PF_MMQ_GROUP);
+ for(u32 e=0;e<e_count;e++)if(cnt[e])order[n++]=e;
+ /* The CPU share (Strata's STRATA_PREFILL_CPU_SHARE): of the Experts that are not in VRAM, the ones fewest tokens route to are
+  * computed by the CPU pool from the RAM copy instead of streaming 2 MiB each over PCIe. Their rows go LAST in the row space,
+  * so the GPU groups' rows stay contiguous. */
+ u32 ng=n,rows_gpu=entries;u32 *fill=(u32 *)(host+p->fill);
+ if(PF_CPU_SHARE_PERMILLE&&p->use_cc&&p->hmix.cpu&&!p->cpu_n_tasks&&!p->serial&&!p->skip_copies) {
+  u32 cand=0,hist[MOS_PREFILL_CHUNK+1]={0},take,thr=0,quota,rows_cpu=0;
+  memset(fill,0,e_count*sizeof(*fill));
+  for(u32 j=0;j<n;j++) {
+   u32 e=order[j];const struct mos_strata_residency *r=o->instance.tier.residency+(u64)l*e_count+e;
+   if((r->flags&MOS_STRATA_GPU)&&r->gpu_va&&r->slot>=0)continue;
+   if(!(r->flags&MOS_STRATA_RAM))continue;
+   off[cand++]=e;hist[min_t(u32,cnt[e],MOS_PREFILL_CHUNK)]++;
+  }
+  take=cand*PF_CPU_SHARE_PERMILLE/1000;
+  {u32 acc=0;for(thr=1;thr<=MOS_PREFILL_CHUNK;thr++){acc+=hist[thr];if(acc>=take)break;}}
+  quota=take;
+  for(u32 c=0;c<cand&&quota;c++){u32 e=off[c];if(cnt[e]>thr||rows_cpu+cnt[e]>PF_CPU_ROWS_MAX)continue;fill[e]=1;rows_cpu+=cnt[e];quota--;}
+  {u32 m=0;for(u32 j=0;j<n;j++)if(!fill[order[j]])((u32 *)slot)[m++]=order[j];ng=m;
+   for(u32 j=0;j<n;j++)if(fill[order[j]])((u32 *)slot)[m++]=order[j];
+   for(u32 j=0;j<n;j++)order[j]=((u32 *)slot)[j];}
+ }
+ for(u32 j=0,r=0;j<n;j++){u32 e=order[j];off[e]=r;fill[e]=r;r+=cnt[e];}
+ for(u32 i=0;i<entries;i++){u32 e=ids[i],q=fill[e]++;slot[i]=q;src[q]=i/k;}
  for(u32 j=0;j<n;j++)bounds[j]=off[order[j]];bounds[n]=entries;
+ rows_gpu=ng<n?bounds[ng]:entries;
+ u32 groups=DIV_ROUND_UP(ng,PF_MMQ_GROUP);
  for(u32 q=0;q<groups;q++)for(u32 i=0;i<=PF_MMQ_GROUP;i++)
-  bounds[n+1+q*(PF_MMQ_GROUP+1)+i]=bounds[min_t(u32,n,q*PF_MMQ_GROUP+i)]-bounds[q*PF_MMQ_GROUP];
+  bounds[n+1+q*(PF_MMQ_GROUP+1)+i]=bounds[min_t(u32,ng,q*PF_MMQ_GROUP+i)]-bounds[q*PF_MMQ_GROUP];
  /* The shared Expert, on the half's input. */
  rc=prefill_native(o,PF_WEIGHT(l,FFN_GATE_SHEXP),b->mixed_h,g->n,b->sgate,ff,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
  rc=prefill_native(o,PF_WEIGHT(l,FFN_UP_SHEXP),b->mixed_h,g->n,b->sup,ff,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
@@ -472,7 +506,7 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
  /* Each token's activations once to all its grouped rows. */
  rc=prefill_quantize(o,f->gu_type,b->mixed,p->host.va+p->slot,b->xq,g->n,rows,entries,k);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
  for(u32 q=0;q<groups;q++) {
-  u32 j0=q*PF_MMQ_GROUP,count=min_t(u32,PF_MMQ_GROUP,n-j0),most=0;
+  u32 j0=q*PF_MMQ_GROUP,count=min_t(u32,PF_MMQ_GROUP,ng-j0),most=0;
   struct {u64 blob[PF_MMQ_GROUP];s64 up,down,gu_stride,d_stride,tail;} ga={0};
   /* The previous group's chain ends; this group's copies precede its own. */
   rc=prefill_segment(o);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
@@ -505,6 +539,19 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
   rc=prefill_mmq(o,&dn);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
  }
  rc=prefill_segment(o);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);return rc;}
+ if(ng<n) {   /* the CPU Experts: tasks of <= 8 tokens, run after this layer's run is posted; their rows go to dm once the CPU flag is set */
+  u32 nt=0;
+  for(u32 j=ng;j<n;j++) {
+   u32 e=order[j],row0=bounds[j];
+   for(u32 t0=0;t0<cnt[e];t0+=8) {
+    if(nt>=PF_CPU_TASKS_MAX)return -ENOSPC;
+    p->cpu_task[nt++]=(struct prefill_cpu_task){NULL,l,e,row0+t0,min_t(u32,8,cnt[e]-t0)};
+   }
+  }
+  p->cpu_n_tasks=nt;p->cpu_rows_gpu=rows_gpu;p->cpu_experts+=n-ng;p->cpu_rows_total+=entries-rows_gpu;
+  rc=prefill_copy(p,p->hout.va,b->dm+(u64)rows_gpu*g->n*sizeof(float),(entries-rows_gpu)*g->n*sizeof(float));if(rc)return rc;
+  p->cpu_wait=1;
+ }
  a=(struct prefill_args){0};
  if(next) {
   u32 d=g->n*g->hc;
@@ -762,12 +809,22 @@ static int prefill_workspace(struct joint_owner *o) {
  /* Routing and grouping tables the CPU reads or writes, in RAM. */
  u64 e=g->experts,groups=DIV_ROUND_UP(e,PF_MMQ_GROUP);
  struct {u64 *at,bytes;} host[]={{&p->ids,tk*4},{&p->slot,tk*4},{&p->src,tk*4},{&p->identity,tk*4},
-  {&p->bounds,(e+1+groups*(PF_MMQ_GROUP+1))*4},{&p->cnt,e*4},{&p->off,(e+1)*4},{&p->order,e*4},{&p->ple,t*g->n*4},{&p->steps,t*4*4}};
+  {&p->bounds,(e+1+groups*(PF_MMQ_GROUP+1))*4},{&p->cnt,e*4},{&p->off,(e+1)*4},{&p->order,e*4},{&p->ple,t*g->n*4},{&p->steps,t*4*4},{&p->fill,e*4}};
  end=0;for(u32 i=0;i<ARRAY_SIZE(host);i++){*host[i].at=end;end=ALIGN(end+host[i].bytes,256);}
  rc=joint_object_new(&p->host,0,ALIGN(end,4096),4096);if(rc)return rc;
  for(u64 i=0;i<tk;i++)((s32 *)((u8 *)p->host.cpu+p->identity))[i]=i;
  rc=joint_object_new(&p->push,0,512ULL<<10,4096);if(rc)return rc;
  rc=joint_object_new(&p->cpush,0,256ULL<<10,4096);if(rc)return rc;
+ /* CPU share: the MoE input rows (<= one chunk), the CPU Experts' outputs, scratch for PF_CPU_TASK_WAVE concurrent tasks */
+ rc=joint_object_new(&p->hmix,0,ALIGN(t*g->n*4,4096),4096);if(rc)return rc;
+ rc=joint_object_new(&p->hout,0,ALIGN((u64)PF_CPU_ROWS_MAX*g->n*4,4096),4096);if(rc)return rc;
+ {
+  u64 act=0,hid=0,ffb=0;
+  for(u32 l=0;l<image->layers;l++){const struct mos_strata_expert_format *f=&image->formats[l];
+   act=max_t(u64,act,ALIGN(f->act_bytes,64));hid=max_t(u64,hid,ALIGN(f->hidden_bytes,64));ffb=max_t(u64,ffb,(u64)f->n_ff*4);}
+  p->cpu_ws_stride=(u32)ALIGN(8*(act+hid+ffb+(u64)g->n*4)+256,4096);
+  rc=joint_object_new(&p->cpuws,0,(u64)PF_CPU_TASK_WAVE*p->cpu_ws_stride,4096);if(rc)return rc;
+ }
  rc=joint_object_new(&p->stage,0,8ULL<<20,4096);if(rc)return rc;
  if(PF_MEASURE==2||PF_MEASURE==4){rc=joint_object_new(&p->stamp,0,16384*16,4096);if(rc)return rc;}
  return joint_object_new(&p->list,1,8ULL<<20,4096);
@@ -896,6 +953,45 @@ out:
 }
 /* Run what the chain holds: the descriptors up to the VRAM list, then the
  * run, each waited for. */
+/* One CPU-share task: <= 8 tokens of one Expert (the production IQ gate/up + down on the host rows). */
+static int prefill_cpu_task(void *opaque,u32 idx) {
+ struct joint_owner *o=opaque;struct prefill_path *p=&o->prefill;const struct mos_prefill_geometry *g=&mos_prefill_geometry;
+ const struct prefill_cpu_task *t=&p->cpu_task[p->cpu_wave0+idx];
+ const struct mos_strata_expert_format *f=&o->instance.binding.image->formats[t->layer];
+ u8 *ws=(u8 *)p->cpuws.cpu+(u64)idx*p->cpu_ws_stride;
+ u64 astride=ALIGN(f->act_bytes,64),hstride=ALIGN(f->hidden_bytes,64);
+ struct mos_strata_expert_workspace w={ws,ws+8*astride,(float *)(ws+8*(astride+hstride)),astride,hstride,(u64)f->n_ff*sizeof(float)};
+ float *gather=(float *)(ws+8*(astride+hstride+(u64)f->n_ff*sizeof(float)));
+ const s32 *src=(const s32 *)((u8 *)p->host.cpu+p->src);const float *hm=p->hmix.cpu;
+ for(u32 i=0;i<t->nt;i++)memcpy(gather+(u64)i*g->n,hm+(u64)src[t->row0+i]*g->n,g->n*sizeof(float));
+ return mos_strata_expert_iq(f,t->blob,gather,t->nt,(float *)p->hout.cpu+(u64)(t->row0-p->cpu_rows_gpu)*g->n,&w);
+}
+/* Run the layer's CPU tasks on the worker pool and release the flag the copy channel's H2D push waits for. */
+static int prefill_cpu_run(struct joint_owner *o) {
+ struct prefill_path *p=&o->prefill;int rc=0;u64 t0=role_now_ns();
+ /* borrow the layer's RAM Experts for the CPU: post their ids, wait ready, acquire; the views are read-only until put */
+ {
+  int ids[PF_CPU_TASKS_MAX];u32 ni=0;u32 layer=p->cpu_task[0].layer;
+  for(u32 i=0;i<p->cpu_n_tasks;i++){u32 j=0;for(;j<ni;j++)if(ids[j]==(int)p->cpu_task[i].expert)break;if(j==ni)ids[ni++]=(int)p->cpu_task[i].expert;}
+  rc=mos_expert_set_post(&o->instance.experts,layer,ids,ni);
+  if(!rc){u64 end=role_now_ns()+2000000000ULL;int pr;do{pr=mos_expert_set_poll(&o->instance.experts);if(!pr){if(role_now_ns()>=end){pr=-ETIMEDOUT;break;}role_pause();}}while(!pr);rc=pr==1?0:pr;}
+  if(!rc)rc=mos_expert_set_acquire(&o->instance.experts);
+  if(!rc) {
+   for(u32 i=0;i<p->cpu_n_tasks&&!rc;i++){struct mos_strata_expert_view v;
+    rc=mos_strata_tier_expert(&o->instance.tier,p->cpu_task[i].layer,p->cpu_task[i].expert,&v);
+    if(!rc&&!v.ram)rc=-ENODATA;
+    if(!rc)p->cpu_task[i].blob=v.ram;}
+   for(u32 at=0;at<p->cpu_n_tasks&&!rc;at+=PF_CPU_TASK_WAVE) {
+    p->cpu_wave0=at;rc=joint_tasks(o,o,min_t(u32,PF_CPU_TASK_WAVE,p->cpu_n_tasks-at),prefill_cpu_task);
+   }
+   {int put=mos_expert_set_put(&o->instance.experts);if(!rc)rc=put;}
+  }
+  if(rc)pr_err("ROLE_FLASH_PREFILL_CPU_SHARE_ERROR status=%d layer=%u experts=%u tasks=%u\n",rc,layer,ni,p->cpu_n_tasks);
+ }
+ p->cpu_ns+=role_now_ns()-t0;p->cpu_n_tasks=0;
+ wmb();WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_X),1);
+ return rc;
+}
 static int prefill_submit(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;int rc;u64 begin=role_now_ns();
  if(!p->run.count&&!p->copies)return 0;   /* nothing queued (each launch already ran alone) */
@@ -913,7 +1009,13 @@ static int prefill_submit(struct joint_owner *o) {
  rc=prefill_run_copy(o);if(rc)return rc;
  rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);if(rc)return rc;
  rc=prefill_run_post(o);if(rc)return rc;
+ if(p->cpu_n_tasks){int cr=prefill_cpu_run(o);if(cr)return cr;}   /* the CPU share runs while the GPU works on the same run */
  rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);
+ if(!rc&&p->d2h_wait) {   /* the MoE input rows reached the host */
+  u64 end=role_now_ns()+PF_WAIT_NS;
+  while(READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_H))!=1){if(role_now_ns()>=end){rc=-ETIMEDOUT;break;}role_pause();}
+  p->d2h_wait=false;
+ }
  if(!rc&&p->use_cc&&p->cwords) {   /* the copy channel's ticket: its last release is long done, this retires it */
   u64 end=role_now_ns()+PF_WAIT_NS;int cr;
   do{cr=mos_native_poll(&o->copy_channel,p->cticket);if(!cr){if(role_now_ns()>=end){cr=-ETIMEDOUT;break;}role_pause();}}while(!cr);
@@ -1164,7 +1266,7 @@ static int prefill_prompt_multi(struct joint_owner *o,const int *tokens,const u3
   memcpy(seq[i].history,o->instance.history,sizeof(seq[i].history));total+=counts[i];}
  if(total>MOS_PREFILL_CHUNK)return -EINVAL;
  u64 begin=role_now_ns();p->serial=false;p->skip_copies=false;p->prompts++;
- p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->last_bytes=0;
+ p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->last_bytes=p->cpu_ns=p->cpu_experts=p->cpu_rows_total=0;
  rc=prefill_chunk_multi(o,tokens,seq,n,total);
  if(!rc)for(u32 i=0;i<n;i++)memcpy(history_out[i],seq[i].history,sizeof(seq[i].history));
  p->delta=0;
@@ -1244,7 +1346,7 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
  if(PF_MEASURE==2){memset(p->stamp.cpu,0,(u64)16384*16);p->stamp_n=p->stamp_armed=0;}
  if(PF_MEASURE==5&&p->prompts==3){int sp=prefill_spread_probe(o);if(sp)pr_err("ROLE_FLASH_SPREAD_COPY_BENCH_ERROR status=%d\n",sp);}
  if(PF_MEASURE==4&&p->prompts==3){int pr=prefill_overlap_probe(o);if(pr)pr_err("ROLE_FLASH_OVERLAP_PROBE_ERROR status=%d\n",pr);}
- if(((PF_MEASURE==1&&p->prompts==1)||(PF_MEASURE==3&&p->prompts==3))){int br=prefill_copy_bench_experts(o);if(br)pr_err("ROLE_FLASH_EXPERT_COPY_BENCH_ERROR status=%d\n",br);}p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->last_bytes=0;
+ if(((PF_MEASURE==1&&p->prompts==1)||(PF_MEASURE==3&&p->prompts==3))){int br=prefill_copy_bench_experts(o);if(br)pr_err("ROLE_FLASH_EXPERT_COPY_BENCH_ERROR status=%d\n",br);}p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->last_bytes=p->cpu_ns=p->cpu_experts=p->cpu_rows_total=0;
  memcpy(history,o->instance.history,sizeof(history));
  for(u32 c0=0;c0<n&&!rc;c0+=MOS_PREFILL_CHUNK) {
   u32 rows=min_t(u32,MOS_PREFILL_CHUNK,n-c0);
@@ -1270,6 +1372,7 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
  for(u64 i=0;i<p->runs&&i<64;i+=8){const u64 *r=p->run_us+i,*m=p->run_mb+i;
   pr_info("ROLE_FLASH_PREFILL_RUN_US from=%llu us %llu %llu %llu %llu %llu %llu %llu %llu copy_mb %llu %llu %llu %llu %llu %llu %llu %llu\n",i,r[0],r[1],r[2],r[3],r[4],r[5],r[6],r[7],m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7]);}
  pr_info("ROLE_FLASH_PREFILL_TIME skip_copies=%d status=%d tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu launches=%llu bind_ns=%llu copies=%llu copy_bytes=%llu resident_experts=%llu\n",(int)p->skip_copies,rc,n,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs,p->launches,p->bind_ns,p->copy_count,p->copy_bytes,p->resident);
+ pr_info("ROLE_FLASH_PREFILL_CPU_SHARE experts=%llu rows=%llu cpu_ns=%llu permille=%u\n",p->cpu_experts,p->cpu_rows_total,p->cpu_ns,PF_CPU_SHARE_PERMILLE);
  return rc;
 }
 /* Retire after every prompt launch fenced (close runs with no Step). */

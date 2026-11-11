@@ -402,6 +402,8 @@ run(
         "mos_strata_ple_rows",
         "-u",
         "mos_strata_ple_decode_iq4",
+        "-u",
+        "mos_strata_expert_iq",   # the prompt path's CPU share calls the production Expert kernel directly
         "-o",
         DATA / "core-runtime.o",
     ]
