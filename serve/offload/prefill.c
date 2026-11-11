@@ -501,6 +501,13 @@ static int prefill_rope(struct joint_owner *o,u64 x,u32 rows,u32 heads,u32 dim,u
  PA64(&a,x);PA64(&a,heads);PA64(&a,dim);PA64(&a,ld);PA64(&a,p0);prefill_rope_args(&a);
  return prefill_launch(o,MOS_PREFILL_ROPE,rows*heads,1,1,PF_ROPE_BLOCK,1,1,0,&a);
 }
+/* fwht256_inplace_cuda: the orthonormal Walsh-Hadamard transform of rows of 256 (kv_rot: the
+ * keys, values, queries and the attention output are rotated, as the window Programs do). */
+static int prefill_fwht(struct joint_owner *o,u64 x,u32 rows) {
+ struct prefill_args a={0};
+ PA64(&a,x);PA64(&a,x);PA64(&a,rows);PA32(&a,0x3d800000);
+ return prefill_launch(o,MOS_PREFILL_FWHT256,DIV_ROUND_UP(rows,4),1,1,32,4,1,0,&a);
+}
 /* The QSA half of layer l (its qsa-th QSA layer): the projections, the keys
  * and values appended to the INT8 pools, the indexer's appends of the chunk's
  * keys, the block scores and top-k selection per query, the attention on the
@@ -524,6 +531,8 @@ static int prefill_qsa(struct joint_owner *o,u32 l,u32 qsa,u64 p0,u32 rows) {
  rc=prefill_bf16(o,PF_WEIGHT(l,INDEXER_Q_PROJ),b->mixed_bf,b->mixed_bf_lo,g->n,b->q_idx,iq,rows);if(rc)return rc;
  rc=prefill_rms_rows(o,b->kc,PF_WEIGHT(l,ATTN_K_NORM),rows*g->kv_heads,g->head_dim,g->head_dim);if(rc)return rc;
  rc=prefill_rope(o,b->kc,rows,g->kv_heads,g->head_dim,kvw,p0);if(rc)return rc;
+ rc=prefill_fwht(o,b->kc,rows*g->kv_heads);if(rc)return rc;
+ rc=prefill_fwht(o,b->vc,rows*g->kv_heads);if(rc)return rc;
  /* The keys and values into the INT8 pools (no host copy: empty host pools). */
  {
   u8 none[64]={0};
@@ -537,6 +546,7 @@ static int prefill_qsa(struct joint_owner *o,u32 l,u32 qsa,u64 p0,u32 rows) {
  rc=prefill_launch(o,MOS_PREFILL_SPLIT_Q,DIV_ROUND_UP((u64)rows*qz,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;
  rc=prefill_rms_rows(o,b->q,PF_WEIGHT(l,ATTN_Q_NORM),rows*g->heads,g->head_dim,g->head_dim);if(rc)return rc;
  rc=prefill_rope(o,b->q,rows,g->heads,g->head_dim,qz,p0);if(rc)return rc;
+ rc=prefill_fwht(o,b->q,rows*g->heads);if(rc)return rc;
  rc=prefill_rms_rows(o,b->q_idx,PF_WEIGHT(l,INDEXER_Q_NORM),rows*g->idx_heads,g->idx_dim,g->idx_dim);if(rc)return rc;
  rc=prefill_rope(o,b->q_idx,rows,g->idx_heads,g->idx_dim,iq,p0);if(rc)return rc;
  /* The indexer's appends: the first key pair when the chunk starts the
@@ -578,7 +588,7 @@ static int prefill_qsa(struct joint_owner *o,u32 l,u32 qsa,u64 p0,u32 rows) {
   rc=prefill_launch(o,MOS_PREFILL_TOPK_REG,nq,1,1,PF_TOPK_THREADS,1,1,0,&a);if(rc)return rc;
  }
  /* The attention on the selected cells (prompt_attn_i8v3_kernel), the
-  * output gate and projection. */
+  * output rotation, gate and projection. */
  {
   u64 pools[9]={0,0,kv->k,kv->v,kv->k_scale,kv->v_scale,0,0,kv->page_table};
   a=(struct prefill_args){0};
@@ -586,6 +596,7 @@ static int prefill_qsa(struct joint_owner *o,u32 l,u32 qsa,u64 p0,u32 rows) {
   PA32(&a,g->kv_heads);PA32(&a,PF_IDX_BLOCK);PA32(&a,MOS_PREFILL_ATTN_SCALE_BITS);PA64(&a,b->attn);PA32(&a,cap);
   rc=prefill_launch(o,MOS_PREFILL_PROMPT_ATTN,rows,g->kv_heads,1,PF_ATTN_THREADS,1,1,PF_ATTN_SHARED,&a);if(rc)return rc;
  }
+ rc=prefill_fwht(o,b->attn,rows*g->heads);if(rc)return rc;
  a=(struct prefill_args){0};
  PA64(&a,b->attn);PA64(&a,b->qf);PA64(&a,b->attn_h);PA64(&a,rows);PA64(&a,qz);
  rc=prefill_launch(o,MOS_PREFILL_GATE_ATTN,DIV_ROUND_UP((u64)rows*qz,PF_BLOCK),1,1,PF_BLOCK,1,1,0,&a);if(rc)return rc;

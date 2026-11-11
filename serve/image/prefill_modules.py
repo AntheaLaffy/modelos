@@ -74,6 +74,7 @@ KERNELS = [
     ('ple_broadcast', '6strata7kernels', 'broadcast_batch_kernel', '', 'native_ple_postops_cu'),
     ('ple_conv_residual', '6strata7kernels', 'conv_residual_batch_kernel', '', 'native_ple_postops_cu'),
     ('ple_history_rows', '6strata7kernels', 'history_batch_kernel', '', 'native_ple_postops_cu'),
+    ('fwht256', '6strata7kernels', 'fwht256_kernel', ''),
     ('rope', '6strata7prefill', 'rope_kernel', 'ILb1E'),
     ('rms_rows', '6strata7prefill', 'rms_rows_kernel', ''),
     ('split_q', '6strata7prefill', 'split_q_kernel', ''),

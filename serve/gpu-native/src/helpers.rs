@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! Source-defined BF16 Qwen helper ABIs. No captured parameter images.
-//! Model dimensions and object bindings are live Image inputs.
+//! Upstream SGLang BF16 Qwen helper launches. No captured parameter images.
+//! Each argument layout is the vendored upstream struct or signature under
+//! serve/kernels/upstream/sglang/kernels/jit/csrc/elementwise/, unchanged.
 use crate::{Error, Result};
 
 pub const RMS_NORM: u32 = 0;
@@ -101,6 +102,11 @@ impl Helper {
                 return Err(Error::Invalid);
             }
         }
+        // sglang::RMSNormKernel kDim support and the fused add's 16-value
+        // vector width both stop at 8192 for a 256-multiple hidden size.
+        if self.kind <= ADD_RMS_NORM && (self.hidden_size % 256 != 0 || self.hidden_size > 8192) {
+            return Err(Error::Unsupported);
+        }
         let [a, b, c, d, _] = self.bindings;
         let mut l = HelperLaunch {
             data: [0; 104],
@@ -111,27 +117,32 @@ impl Helper {
             dynamic_shared: 0,
         };
         match self.kind {
-            RMS_NORM | ADD_RMS_NORM => {
-                l.count = 5;
-                l.ranges = if self.kind == RMS_NORM {
-                    [[0, 16], [16, 8], [24, 16], [40, 8], [48, 4]]
-                } else {
-                    [[0, 16], [16, 16], [32, 8], [40, 8], [48, 4]]
-                };
+            // sglang::RMSNormParams{input,weight,output,input_stride,
+            // output_stride,num_tokens,eps}; both strides are in elements.
+            RMS_NORM => {
+                let h = self.hidden_size as u64;
+                l.ranges[0] = [0, 48];
+                l.block = [self.hidden_size / 8, 1, 1];
                 l.wide(0, a);
-                l.wide(8, r as u64);
-                l.wide(16, b);
-                if self.kind == RMS_NORM {
-                    l.wide(24, c);
-                    l.wide(32, r as u64);
-                    l.dynamic_shared = self.hidden_size*8+16;
-                } else {
-                    l.wide(24, r as u64);
-                    l.wide(32, c);
-                    l.dynamic_shared = self.hidden_size*16+16;
-                }
-                l.wide(40, r as u64);
-                l.word(48, self.epsilon_bits);
+                l.wide(8, b);
+                l.wide(16, c);
+                l.wide(24, h);
+                l.wide(32, h);
+                l.word(40, r);
+                l.word(44, self.epsilon_bits);
+            }
+            // fused_add_rmsnorm_reg_kernel(input,residual,weight,
+            // vec_hidden_size,eps): three pointers, then two scalars.
+            ADD_RMS_NORM => {
+                l.count = 5;
+                l.ranges = [[0, 8], [8, 8], [16, 8], [24, 4], [28, 4]];
+                let vectors = self.hidden_size / 16;
+                l.block = [(vectors + 31) / 32 * 32, 1, 1];
+                l.wide(0, a);
+                l.wide(8, b);
+                l.wide(16, c);
+                l.word(24, vectors);
+                l.word(28, self.epsilon_bits);
             }
             QK_NORM => {
                 l.ranges[0] = [0, 72];
