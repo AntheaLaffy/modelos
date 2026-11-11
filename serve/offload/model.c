@@ -101,7 +101,7 @@ struct joint_owner {
  struct mos_text_model *text;const void *text_json;
  u32 text_phase;int text_result;
 #endif
- struct mos_native_channel channel;
+ struct mos_native_channel channel,copy_channel;u64 copy_lease;
  /* Standing measurement: GPU completion timestamps of decode window kernels;
  * totals go to the unified counters, the per-program split to the log. */
  struct joint_object kprof;u32 kprof_qmds,kstat_count;u64 kprof_windows,kprof_kernels,kprof_span;
@@ -753,6 +753,28 @@ static int joint_channel_get(struct joint_owner *o) {
  u64 epoch=m3_gpu_context_epoch_on(0);
  o->context_current=o->context_bound&&epoch!=~0ULL&&o->context_epoch==epoch;
  return mos_native_channel_init(&o->channel,&native_aliases);
+}
+/* The copy-engine channel (the boot's third recorded context), leased for the prompt path only: its Expert copies run on their
+ * own copy engine while the compute channel works. Best effort: without the context, or when it is busy, the copies stay on
+ * the compute channel. */
+static int joint_copy_get(struct joint_owner *o) {
+ o->prefill.use_cc=false;
+ u32 index=m3_native_copy_channel();
+ if(!PF_USE_COPY_CHANNEL||index==~0U)return 0;
+ if(!o->copy_lease) {
+  struct mos_native_aliases aliases;
+  if(m3_native_channel_acquire_on(index,&aliases,&o->copy_lease)){o->copy_lease=0;return 0;}
+  struct mos_native_channel_aliases native_aliases;memcpy(&native_aliases,&aliases,sizeof(aliases));
+  if(mos_native_channel_init(&o->copy_channel,&native_aliases)){m3_native_channel_release(o->copy_lease,0);o->copy_lease=0;return 0;}
+ }
+ o->prefill.use_cc=true;return 0;
+}
+static int joint_copy_put(struct joint_owner *o) {
+ o->prefill.use_cc=false;
+ if(!o->copy_lease)return 0;
+ int rc=m3_native_channel_release(o->copy_lease,mos_native_put(&o->copy_channel));
+ if(!rc)o->copy_lease=0;
+ return rc;
 }
 static int joint_channel_put(struct joint_owner *o) {
  if(!o->channel_lease)return 0;
@@ -1595,9 +1617,11 @@ FLASH_API int mos_strata_model_prompt(void *model,const int *tokens,mos_u32 coun
  if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
  u64 begin=role_now_ns();
  int rc=joint_channel_get(o);if(rc)return rc;
+ joint_copy_get(o);
  rc=prefill_prompt(o,tokens,count,position);
  if(!rc)o->context_current=true;
- int put=joint_channel_put(o);
+ int cput=joint_copy_put(o);
+ int put=joint_channel_put(o);if(!put)put=cput;
  u64 elapsed=role_now_ns()-begin;
  o->times[MOS_PROFILE_PREFILL_STEP_NS]+=elapsed;o->times[MOS_PROFILE_PREFILL_STEPS]++;
  return rc?rc:put;
@@ -1614,9 +1638,11 @@ FLASH_API int mos_strata_model_prompt_multi(void *model,const int *tokens,const 
  if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
  u64 begin=role_now_ns();
  int rc=joint_channel_get(o);if(rc)return rc;
+ joint_copy_get(o);
  rc=prefill_prompt_multi(o,tokens,counts,banks,n,hist);
  if(!rc){o->context_current=true;for(u32 i=0;i<n;i++)memcpy(o->slot_hist+2*banks[i],hist[i],sizeof(hist[i]));}
- int put=joint_channel_put(o);
+ int cput=joint_copy_put(o);
+ int put=joint_channel_put(o);if(!put)put=cput;
  o->times[MOS_PROFILE_PREFILL_STEP_NS]+=role_now_ns()-begin;o->times[MOS_PROFILE_PREFILL_STEPS]++;
  return rc?rc:put;
 #else

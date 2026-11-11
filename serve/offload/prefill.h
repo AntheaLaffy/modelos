@@ -7,6 +7,8 @@
  * Model binds. Each launch then binds fresh arguments to a kernel's entry. */
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
 /* One chunk's device buffers (Prefill::carve), as GPU addresses. */
+#define PF_USE_COPY_CHANNEL 1
+#define PF_CC_RUN 1   /* 1: the run's Expert copies go through the copy channel; 0: leased for the self-test only */   /* 1: the prompt path leases the copy-engine channel (see joint_copy_get) */
 struct prefill_buffers {
  u64 emb,R,grs,xn16,lo,lo16,gated,inj,mixed,mixed_bf,mixed_bf_lo,mixed_h;
  u64 qkv,z,ab,gate,beta,hbuf,y,y_h,chunk,scratch;
@@ -44,6 +46,8 @@ struct prefill_path {
  u64 wait_ns,ple_ns,runs,bind_ns,launches,copy_bytes,copy_count,resident;       /* the last prompt's time in PLE rows and in run waits; runs posted */
  struct joint_object stamp;    /* measurement (PF_MEASURE 2): a completion timestamp slot per launch, RAM */
  u32 stamp_n,stamp_armed;u16 stamp_k[16384];u32 *stamp_q[16384];
+ struct joint_object cpush;     /* the copy channel's pushbuffer for one run (RAM) */
+ u32 cwords;u64 cticket;bool use_cc;   /* Expert copies on the copy-engine channel (m3 context 2) while compute runs on its own */
  s64 delta;   /* session addresses of the sequence being launched (bank s: -s*0x10000000); 0 = the session bank */
  bool ready;
 };
