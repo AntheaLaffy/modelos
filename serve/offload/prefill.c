@@ -909,7 +909,7 @@ static int prefill_copy_bench_experts(struct joint_owner *o) {
  /* The rate is a state: it ramps after ~100 ms of sustained traffic. How fast does it decay when idle, and
   * does a light heartbeat of copies hold it? The same 32 x 2 MiB copy after a gap, plain and with a heartbeat. */
  {
-  struct mos_native_dma v[32],h[1];u64 total=0,ns;static const u32 gaps[]={10,30,100,300};
+  struct mos_native_dma v[32],h[1];u64 total=0,ns;static const u32 gaps[]={1000,2000,4000};
   for(u32 i=0;i<32;i++){v[i]=(struct mos_native_dma){fresh.va+(u64)i*(2ULL<<20),p->work.va+(u64)i*(2ULL<<20),p->push.va+PF_SEM_C,2U<<20,1};total+=2U<<20;}
   h[0]=(struct mos_native_dma){fresh.va,p->work.va,p->push.va+PF_SEM_C,1U<<20,1};
   for(u32 r=0;r<24;r++)prefill_time_copies(o,v,32);   /* warm */
@@ -920,7 +920,7 @@ static int prefill_copy_bench_experts(struct joint_owner *o) {
    pr_info("ROLE_FLASH_IDLE_COPY_BENCH gap_ms=%u heartbeat=0 mb_s=%llu\n",gaps[g],ns?(total>>20)*1000000000ULL/ns:0);
    for(u32 r=0;r<24;r++)prefill_time_copies(o,v,32);   /* warm again */
    end=role_now_ns()+(u64)gaps[g]*1000000ULL;
-   while(role_now_ns()<end)prefill_time_copies(o,h,1);  /* a 1 MiB copy back to back (about 20 us each) */
+   while(role_now_ns()<end){prefill_time_copies(o,h,1);{u64 e2=role_now_ns()+5000000ULL;while(role_now_ns()<e2)role_pause();}}  /* a 1 MiB copy every 5 ms (~200 MB/s) */
    ns=prefill_time_copies(o,v,32);
    pr_info("ROLE_FLASH_IDLE_COPY_BENCH gap_ms=%u heartbeat=1 mb_s=%llu\n",gaps[g],ns?(total>>20)*1000000000ULL/ns:0);
    for(u32 r=0;r<24;r++)prefill_time_copies(o,v,32);
