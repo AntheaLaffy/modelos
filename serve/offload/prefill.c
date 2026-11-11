@@ -146,7 +146,7 @@ static int prefill_segment(struct joint_owner *o) {
  if(p->copies) {
   p->c_value++;for(u32 i=0;i<p->copies;i++)p->copy[i].value=p->c_value;
   u32 *at=(u32 *)((u8 *)p->push.cpu+PF_PUSH)+p->push_words;
-  rc=mos_native_dma_batch_pushbuffer(p->copy,p->copies,at,(p->push.bytes-PF_PUSH)/sizeof(u32)-p->push_words,&n);if(rc)return rc;
+  rc=mos_native_dma_batch_pipelined_pushbuffer(p->copy,p->copies,at,(p->push.bytes-PF_PUSH)/sizeof(u32)-p->push_words,&n);if(rc)return rc;
   p->push_words+=n;p->copies=0;
  }
  if(p->d_value){rc=mos_native_acquire_pushbuffer(p->push.va+PF_SEM_D,p->d_value,w);if(rc||(rc=prefill_push(p,w,6)))return rc;}

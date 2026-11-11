@@ -17,6 +17,8 @@ int mos_native_dma_pushbuffer(const struct mos_native_dma *, u32 *words17);
  * in words. No intermediate descriptor completion is published. */
 int mos_native_dma_batch_pushbuffer(const struct mos_native_dma *,size_t count,
  u32 *,size_t capacity,size_t *written);
+int mos_native_dma_batch_pipelined_pushbuffer(const struct mos_native_dma *,size_t count,
+ u32 *,size_t capacity,size_t *written);
 struct mos_native_symbol { const u8 *name; size_t name_bytes; u64 address; };
 struct mos_native_windows { u64 shared, local; };
 struct mos_native_bank { u64 address; u32 bytes; };

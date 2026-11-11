@@ -96,3 +96,16 @@ pub fn batch(copies: &[DmaCopy], out: &mut [u32]) -> Result<usize> {
     out[copies.len()*TRANSFER..words].copy_from_slice(&tail.build()?[TRANSFER..]);
     Ok(words)
 }
+
+/// Like `batch`, for transfers that do not depend on each other (distinct destinations, no source
+/// overwritten by a later transfer): each is a PIPELINED CE transfer, so consecutive copies overlap,
+/// and the one final SYS-flushing release still follows all of them.
+pub fn batch_pipelined(copies: &[DmaCopy], out: &mut [u32]) -> Result<usize> {
+    let words = batch(copies, out)?;
+    for i in 0..copies.len() {
+        // The LAUNCH_DMA word of transfer i: DATA_TRANSFER_TYPE 2 (non-pipelined) becomes 1 (pipelined).
+        let at = i * 11 + 10;
+        out[at] = (out[at] & !3) | 1;
+    }
+    Ok(words)
+}

@@ -132,3 +132,20 @@ fn batch_validates_every_transfer_against_the_tail_before_writing() {
     assert!(batch(&copies,&mut words).is_err());
     assert_eq!(words,[0xa5a5a5a5;64]);
 }
+
+#[test]
+fn pipelined_batch_differs_from_the_ordered_batch_only_in_the_transfer_type() {
+    use modelos_gpu_native::dma::{batch, batch_pipelined};
+    let copies = [
+        DmaCopy { source: 0x80000, destination: 0x40000, release: 0x60000, bytes: 4096, value: 2 },
+        DmaCopy { source: 0x20000, destination: 0x90000, release: 0x60000, bytes: 4096, value: 1 },
+    ];
+    let (mut ordered, mut pipelined) = ([0u32; 64], [0u32; 64]);
+    let n = batch(&copies, &mut ordered).unwrap();
+    assert_eq!(batch_pipelined(&copies, &mut pipelined).unwrap(), n);
+    for i in 0..n {
+        let launch = i == 10 || i == 21;
+        if launch { assert_eq!(pipelined[i] & 3, 1); assert_eq!(ordered[i] & 3, 2); assert_eq!(pipelined[i] & !3, ordered[i] & !3); }
+        else { assert_eq!(pipelined[i], ordered[i]); }
+    }
+}
