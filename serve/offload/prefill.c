@@ -750,11 +750,13 @@ out:
 /* Run what the chain holds: the descriptors up to the VRAM list, then the
  * run, each waited for. */
 static int prefill_submit(struct joint_owner *o) {
- struct prefill_path *p=&o->prefill;int rc;
+ struct prefill_path *p=&o->prefill;int rc;u64 begin=role_now_ns();
  rc=prefill_run_copy(o);if(rc)return rc;
  rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);if(rc)return rc;
  rc=prefill_run_post(o);if(rc)return rc;
- return joint_native_wait(o,p->ticket,PF_WAIT_NS);
+ rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);
+ p->wait_ns+=role_now_ns()-begin;p->runs++;
+ return rc;
 }
 /* One chunk of the prompt (Prefill::run_impl for one chunk, the CPU share
  * off): tokens [0,rows) of `tokens` at positions from p0. The GPU runs
@@ -764,7 +766,8 @@ static int prefill_chunk(struct joint_owner *o,const int *tokens,u32 rows,u64 p0
  const struct mos_prefill_geometry *g=&mos_prefill_geometry;
  u32 qsa=0,gdn=0;bool normed=false;int rc;
  /* The PLE rows come from the disk before the first launch; layer 1 reads them. */
- rc=prefill_ple_rows(o,tokens,rows,history);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
+ u64 t0=role_now_ns();
+ rc=prefill_ple_rows(o,tokens,rows,history);o->prefill.ple_ns+=role_now_ns()-t0;if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
  rc=prefill_run_start(o);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
  rc=prefill_embed(o,tokens,rows);if(rc){pr_err("ROLE_FLASH_PREFILL_RUN_ERROR status=%d line=%d chunk_rows=%u\n",rc,__LINE__,rows);return rc;}
  for(u32 l=0;l<g->layers;l++) {
@@ -788,12 +791,14 @@ static int prefill_chunk(struct joint_owner *o,const int *tokens,u32 rows,u64 p0
 static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 position) {
  struct prefill_path *p=&o->prefill;int history[2],rc=0;
  if(!p->ready)return -ENODEV;
+ u64 begin=role_now_ns();p->wait_ns=p->ple_ns=p->runs=0;
  memcpy(history,o->instance.history,sizeof(history));
  for(u32 c0=0;c0<n&&!rc;c0+=MOS_PREFILL_CHUNK) {
   u32 rows=min_t(u32,MOS_PREFILL_CHUNK,n-c0);
   rc=prefill_chunk(o,tokens+c0,rows,(u64)position+c0,history);
  }
  if(!rc)memcpy(o->instance.history,history,sizeof(history));
+ pr_info("ROLE_FLASH_PREFILL_TIME status=%d tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu\n",rc,n,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs);
  return rc;
 }
 /* Retire after every prompt launch fenced (close runs with no Step). */
