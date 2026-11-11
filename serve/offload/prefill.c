@@ -29,7 +29,7 @@ enum {PF_INJ_LD=8};   /* the hyper-connection inject's row stride: its 4 columns
 /* Measurement modes (the first prompt launches every kernel alone, the Expert copy benchmarks, the third
  * prompt without its Expert copies: its output is void). Off: they cost the first request ~150 ms and
  * voided every third prompt of a session. */
-enum {PF_COPY_CHANNEL=1,PF_BULK_COPY=1,PF_CC_STRICT=0};   /* PF_CC_STRICT: the copy channel waits for every chain pushed before (no overlap) - isolates the copy path from the ring hazard logic */   /* PF_BULK_COPY: one copy batch per layer when the ring holds the layer's misses */   /* the Expert copies on the second channel */
+enum {PF_SKIP_ALL_COPIES=0,PF_COPY_CHANNEL=1,PF_BULK_COPY=1,PF_CC_STRICT=0};   /* PF_CC_STRICT: the copy channel waits for every chain pushed before (no overlap) - isolates the copy path from the ring hazard logic */   /* PF_BULK_COPY: one copy batch per layer when the ring holds the layer's misses */   /* the Expert copies on the second channel */
 enum {PF_MEASURE=0};   /* 1: serial kernel profiling, copy benchmarks, third prompt without copies; 2: completion timestamps of every launch (+ the third prompt's timeline); 3: the Expert copy benchmark at the warm third prompt; 4: does a copy overlap a compute chain on this channel; 5: copy rate of Expert pieces spread over all layers */
 enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_LIST_PUSH=64,PF_PUSH=4096};
 #define PF_WAIT_NS 20000000000ULL   /* a run's wait */
@@ -1240,7 +1240,7 @@ static void prefill_stamp_report(struct joint_owner *o) {
 static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 position) {
  struct prefill_path *p=&o->prefill;int history[2],rc=0;
  if(!p->ready)return -ENODEV;
- u64 begin=role_now_ns();p->serial=PF_MEASURE==1&&!p->profiled;p->profiled=true;p->skip_copies=PF_MEASURE==1&&++p->prompts==3;if(PF_MEASURE!=1)p->prompts++;
+ u64 begin=role_now_ns();p->serial=PF_MEASURE==1&&!p->profiled;p->profiled=true;p->skip_copies=(PF_MEASURE==1&&++p->prompts==3)||PF_SKIP_ALL_COPIES;if(PF_MEASURE!=1)p->prompts++;
  if(PF_MEASURE==2){memset(p->stamp.cpu,0,(u64)16384*16);p->stamp_n=p->stamp_armed=0;}
  if(PF_MEASURE==5&&p->prompts==3){int sp=prefill_spread_probe(o);if(sp)pr_err("ROLE_FLASH_SPREAD_COPY_BENCH_ERROR status=%d\n",sp);}
  if(PF_MEASURE==4&&p->prompts==3){int pr=prefill_overlap_probe(o);if(pr)pr_err("ROLE_FLASH_OVERLAP_PROBE_ERROR status=%d\n",pr);}
