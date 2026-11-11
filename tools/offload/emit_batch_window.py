@@ -104,7 +104,7 @@ def gdn_group_table(p, rec, base_state, nslots):
     put_i(p, off + 192, nslots)
 
 
-def plan(m, ports_va, only=None):
+def plan(m, ports_va, only=None, noparams=False):
     recs = load(m)
     session = next(b for b in m.banks if b[2] == bw.SESSION_ALLOC)
     out, expansions = [], {}
@@ -136,9 +136,9 @@ def plan(m, ports_va, only=None):
         if mode == 'clone':
             for s in range(SLOTS):
                 c = Rec(0, r.words, r.region, name); c.full_name = r.full_name; c.index = r.index
-                c.params = patch(r, key, recipe, s, m, ports_va)
+                c.params = None if noparams else patch(r, key, recipe, s, m, ports_va)
                 c.next_old = r.next_old; c.slot = s; c.key = key
-                if recipe.get('grid'):
+                if recipe.get('grid') and not noparams:
                     axis, kind = recipe['grid']
                     gw = [(1279, 1248), (1295, 1280), (1327, 1312)][axis]
                     bits_set(c.words, gw[0], gw[1], 2 if kind == '2n' else 1)
@@ -330,6 +330,7 @@ def main():
     ap.add_argument('--template', default='window-8')
     ap.add_argument('--out', help='new family directory to write (must not exist)')
     ap.add_argument('--name', default='window-8-g4x1')
+    ap.add_argument('--noparams', action='store_true', help='clones keep the original parameter block (splice test, no new control object use)')
     ap.add_argument('--only', default=None, help='comma list of recipe keys to apply (others stay as captured); empty = none (bisecting)')
     ap.add_argument('--control-va', type=lambda x: int(x, 0), default=0)
     a = ap.parse_args()
@@ -339,7 +340,7 @@ def main():
     if not a.control_va:
         a.control_va = free_va(m, 0)
     only = None if a.only is None else set(x for x in a.only.split(',') if x)
-    recs, exp = plan(m, ports_va=a.control_va, only=only)
+    recs, exp = plan(m, ports_va=a.control_va, only=only, noparams=a.noparams)
     total = sum(len(v) for v in exp.values())
     kinds = collections.Counter(getattr(c, 'key', 'generic') for v in exp.values() for c in v)
     print('window-8 QMDs: %d  ->  %s QMDs for %d slots' % (len(recs), total, SLOTS))
