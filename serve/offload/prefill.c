@@ -51,11 +51,14 @@ static int prefill_dequant(u32 type,u32 *kernel,u32 *elements,u32 *bytes) {
 }
 
 /* A launch's arguments in ordinal order, each at its C width. */
-struct prefill_args {struct mos_native_argument a[32];u8 data[1024];u32 n,used;};
+/* A launch's arguments as the flat parameter block the cubin declares: each
+ * at the offset its alignment gives (checked against every kernel's layout in
+ * the Strata executable), padding zero. */
+struct prefill_args {u8 data[1024];u32 n,used;};
 static void prefill_arg(struct prefill_args *p,const void *v,size_t bytes) {
- u32 at=ALIGN(p->used,8);
- if(p->n>=ARRAY_SIZE(p->a)||at+bytes>sizeof(p->data)){p->n=ARRAY_SIZE(p->a)+1;return;}
- memcpy(p->data+at,v,bytes);p->a[p->n++]=(struct mos_native_argument){p->data+at,bytes};p->used=at+bytes;
+ u32 align=bytes%8==0?8:bytes%4==0?4:bytes%2==0?2:1,at=ALIGN(p->used,align);
+ if(p->n>=32||at+bytes>sizeof(p->data)){p->n=33;return;}
+ memcpy(p->data+at,v,bytes);p->n++;p->used=at+bytes;
 }
 #define PA64(p,x) do{u64 _x=(u64)(x);prefill_arg(p,&_x,8);}while(0)
 #define PA32(p,x) do{u32 _x=(u32)(x);prefill_arg(p,&_x,4);}while(0)
@@ -69,17 +72,19 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
  const struct prefill_args *args) {
  struct prefill_path *p=&o->prefill;struct prefill_list *l=&p->run;
  const struct mos_prefill_entry *e=mos_prefill_entries+k;
- const struct mos_prefill_module *m=mos_prefill_modules+e->module;
- const u8 *cubin=(const u8 *)o->load_raw+MOS_PREFILL_OFFSET+m->offset;
  struct mos_native_windows windows={strata_graph_context.shared_window,strata_graph_context.local_window};
  struct mos_native_prepared d;
  u64 bank=ALIGN(l->used,256),qmd;
- if(args->n>ARRAY_SIZE(args->a))return -E2BIG;
- if(bank>=p->stage.bytes)return -ENOSPC;
+ const struct mos_native_prepared *proto=p->kernels+k;
  u64 t_bind=role_now_ns();
- int rc=mos_native_bind(cubin,m->bytes,(const u8 *)e->name,strlen(e->name),p->module_va[e->module],p->list.va+bank,
-  (u8 *)p->stage.cpu+bank,p->stage.bytes-bank,args->a,args->n,&windows,&d);
- if(rc){pr_err("ROLE_FLASH_PREFILL_LAUNCH_ERROR bind status=%d kernel=%s args=%u\n",rc,e->name,args->n);return rc;}
+ if(args->n>32||args->used>proto->parameter_bytes||proto->parameter_bytes>sizeof(args->data)){
+  pr_err("ROLE_FLASH_PREFILL_LAUNCH_ERROR arguments kernel=%s args=%u used=%u declared=%u\n",e->name,args->n,args->used,proto->parameter_bytes);return -EINVAL;
+ }
+ if(bank>=p->stage.bytes||proto->constant0_bytes>p->stage.bytes-bank)return -ENOSPC;
+ /* The kernel's constant bank template, then this launch's parameters and the driver's words. */
+ memcpy((u8 *)p->stage.cpu+bank,(u8 *)p->tpl.cpu+p->tpl_off[k],proto->constant0_bytes);
+ int rc=mos_native_rebind(proto,p->list.va+bank,(u8 *)p->stage.cpu+bank,p->stage.bytes-bank,args->data,proto->parameter_bytes,&windows,&d);
+ if(rc){pr_err("ROLE_FLASH_PREFILL_LAUNCH_ERROR rebind status=%d kernel=%s args=%u\n",rc,e->name,args->n);return rc;}
  p->bind_ns+=role_now_ns()-t_bind;p->launches++;
  qmd=ALIGN(bank+d.constant0_bytes,256);
  if(qmd+96*sizeof(u32)>p->stage.bytes)return -ENOSPC;
@@ -717,16 +722,28 @@ static int prefill_load(struct joint_owner *o) {
  rc=mos_native_post(&o->channel,o->frame.va+o->qb+o->command_bytes,words,(u32 *)((u8 *)o->frame.cpu+o->release_offset),value,&ticket);
  if(rc){line=__LINE__;goto out;}
  rc=joint_native_wait(o,ticket,10000000000ULL);if(rc){line=__LINE__;goto out;}
- for(u32 k=0;k<MOS_PREFILL_KERNELS;k++) {
-  const struct mos_prefill_entry *e=mos_prefill_entries+k;
-  const struct mos_prefill_module *m=mos_prefill_modules+e->module;
-  struct mos_native_prepared *d=p->kernels+k;
-  rc=mos_native_requirements(modules+m->offset,m->bytes,(const u8 *)e->name,strlen(e->name),d);if(rc){line=__LINE__;goto out;}
-  /* Requirements are module-relative; place them at the loaded module. */
-  d->program+=p->module_va[e->module];
-  for(u32 b=1;b<ARRAY_SIZE(d->constants);b++)if(d->constants[b].bytes)d->constants[b].address+=p->module_va[e->module];
-  p->local_bytes=max_t(u32,p->local_bytes,d->local_bytes);
-  p->shared_bytes=max_t(u32,p->shared_bytes,d->shared_section_bytes);
+ /* Each kernel's entry once: its descriptor at the loaded module and its
+  * constant bank template, which every launch copies before its parameters
+  * (mos_native_entry_template, then mos_native_rebind). */
+ {
+  u64 total=0;
+  for(u32 k=0;k<MOS_PREFILL_KERNELS;k++) {
+   const struct mos_prefill_entry *e=mos_prefill_entries+k;
+   const struct mos_prefill_module *m=mos_prefill_modules+e->module;
+   rc=mos_native_requirements(modules+m->offset,m->bytes,(const u8 *)e->name,strlen(e->name),p->kernels+k);if(rc){line=__LINE__;goto out;}
+   p->tpl_off[k]=total;total=ALIGN(total+p->kernels[k].constant0_bytes,64);
+  }
+  rc=joint_object_new(&p->tpl,0,ALIGN(total,4096),4096);if(rc){line=__LINE__;goto out;}
+  struct mos_native_windows windows={strata_graph_context.shared_window,strata_graph_context.local_window};
+  for(u32 k=0;k<MOS_PREFILL_KERNELS;k++) {
+   const struct mos_prefill_entry *e=mos_prefill_entries+k;
+   const struct mos_prefill_module *m=mos_prefill_modules+e->module;
+   struct mos_native_prepared *d=p->kernels+k;u64 bytes=d->constant0_bytes;
+   rc=mos_native_entry_template(modules+m->offset,m->bytes,(const u8 *)e->name,strlen(e->name),p->module_va[e->module],64,
+    (u8 *)p->tpl.cpu+p->tpl_off[k],bytes,&windows,d);if(rc){line=__LINE__;goto out;}
+   p->local_bytes=max_t(u32,p->local_bytes,d->local_bytes);
+   p->shared_bytes=max_t(u32,p->shared_bytes,d->shared_section_bytes);
+  }
  }
  /* The weights the prompt path reads: placed in the Image, or read from the
   * model disk (mos_prefill_sources) once a layer that needs them is ported. */
@@ -807,7 +824,7 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
 static int prefill_retire(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;int rc;
  p->ready=false;
- struct joint_object *objects[]={&p->list,&p->stage,&p->push,&p->host,&p->work,&p->code};
+ struct joint_object *objects[]={&p->tpl,&p->list,&p->stage,&p->push,&p->host,&p->work,&p->code};
  for(u32 i=0;i<ARRAY_SIZE(objects);i++)if(objects[i]->bytes&&(rc=joint_object_retire(objects[i])))return rc;
  return 0;
 }

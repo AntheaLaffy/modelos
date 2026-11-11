@@ -23,6 +23,8 @@ struct prefill_path {
  /* Each kernel's entry: program and module constant banks at their VRAM
   * addresses; bank 0 is the launch's own. */
  struct mos_native_prepared kernels[MOS_PREFILL_KERNELS];
+ struct joint_object tpl;       /* each kernel's constant bank template, RAM */
+ u64 tpl_off[MOS_PREFILL_KERNELS];
  u32 local_bytes,shared_bytes;   /* the largest per-thread local and static shared need */
  u32 weights;                    /* per-layer tensors the Image places */
  struct joint_object work;       /* one chunk's buffers, VRAM */
