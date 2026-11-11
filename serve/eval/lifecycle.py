@@ -69,11 +69,20 @@ class Backend:
             # A model sharing the GPU with another engine gets its own static share.
             if self.model.get('gpu_memory_utilization') is not None:
                 argv[argv.index('--gpu-memory-utilization')+1]=str(self.model['gpu_memory_utilization'])
+            # A scene's argv is the deployment; these are per-run options.
+            argv += [str(v) for v in self.model.get('extra_argv', [])]
             if self.model['engine']=='vllm':
                 if not self.model.get('together'):argv+=['--enable-sleep-mode']
                 # AF_UNIX addresses cannot inherit long job/cache roots.
                 self.ipc=tempfile.TemporaryDirectory(prefix='vllm-',dir='/run')
                 env['VLLM_RPC_BASE_PATH']=self.ipc.name
+        if self.model['engine']=='strata' and self.model.get('drop_page_cache'):
+            # The guest's page cache may hold earlier runs' model files, which
+            # is host state, not a property of this deployment. Release it
+            # immediately before Strata starts so its own residency decision
+            # sees the RAM a fresh boot would give it.
+            os.sync()
+            Path('/proc/sys/vm/drop_caches').write_text('3\n')
         if self.model['engine']=='strata':
             hooks=self.root/'hooks';hooks.mkdir(exist_ok=True)
             shutil.copyfile(ROOT/'eval/strata/observe.py',hooks/'sitecustomize.py')
