@@ -78,6 +78,16 @@ extern "C" int mos_strata_tokens_stage(int *h_tok_,int *h_step_,int *h_pos_,mos_
 '''+token_loop+'''
  return 0;
 }
+extern "C" int mos_strata_rows_stage(int *h_tok_,int *h_step_,int *h_pos_,mos_u32 max_t_,const int *tokens,mos_u32 T,const mos_u64 *rpos,const mos_u64 *shape){
+ using namespace strata::kernels;
+ if(!h_tok_ || !h_step_ || !h_pos_ || !tokens || !rpos || !shape || !T || T>max_t_)return -22;
+ for(mos_u32 t=0;t<T;t++)if(rpos[t]>2147483646ULL)return -22;
+ QsaShapes s;s.n_head=shape[0];s.n_head_kv=shape[1];s.head_dim=shape[2];s.n_rot=shape[3];s.idx_n_head=shape[4];s.idx_dim=shape[5];s.idx_block=shape[6];s.idx_top_k=shape[7];s.page_size=shape[8];
+ struct {int64_t n_head,n_head_kv,idx_q_heads;} g{s.n_head,s.n_head_kv,s.idx_n_head};
+ int *pk=h_pos_+(size_t)max_t_*g.n_head;int *pi=pk+(size_t)max_t_*g.n_head_kv;
+'''+token_loop.replace('pos0 + t','rpos[t]')+'''
+ return 0;
+}
 extern "C" int mos_strata_commit_stage(int *h_commit_,mos_u32 max_t_,mos_u32 n_keep,mos_u64 last_pos0_){
  if(!h_commit_ || !n_keep || n_keep>max_t_ || last_pos0_+n_keep>2147483646ULL)return -22;
 '''+commit_stage+'''
@@ -122,7 +132,7 @@ extern "C" int mos_mtp_prompt_stage(const mos_mtp_inputs *b,const int *next_toke
  # Removing its initializer reference lets section GC discard it and all
  # process-only file/thread/table methods. IQ4_NL has no runtime initializer.
  subprocess.run(['objcopy','--remove-section=.init_array','--remove-section=.init_array.*',str(obj)],check=True)
- subprocess.run([str(paths['toolchain']/'usr/lib/llvm-19/bin/ld.lld'),'-r','--gc-sections','-u','mos_strata_ple_rows','-u','mos_strata_ple_decode_iq4','-u','mos_strata_token_stage','-u','mos_strata_tokens_stage','-u','mos_strata_commit_stage','-u','mos_mtp_stage','-u','mos_mtp_prompt_stage',str(obj),'-o',str(linked)],check=True)
+ subprocess.run([str(paths['toolchain']/'usr/lib/llvm-19/bin/ld.lld'),'-r','--gc-sections','-u','mos_strata_ple_rows','-u','mos_strata_ple_decode_iq4','-u','mos_strata_token_stage','-u','mos_strata_tokens_stage','-u','mos_strata_rows_stage','-u','mos_strata_commit_stage','-u','mos_mtp_stage','-u','mos_mtp_prompt_stage',str(obj),'-o',str(linked)],check=True)
  undefined=subprocess.check_output(['nm','-u',str(linked)],text=True)
  print('ROW_LINK_OBSERVATION',undefined,flush=True)
  sections=subprocess.check_output(['readelf','-SW',str(linked)],text=True)

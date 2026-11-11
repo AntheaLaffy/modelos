@@ -31,7 +31,8 @@ static int instance_input_cpu(void *opaque,mos_u32 child)
 {
  struct mos_strata_instance *m=opaque;struct mos_strata_live_io *io=&m->binding.io;
  if(child)return -22;
- int rc=mos_strata_tokens_stage(io->tokens,io->steps,io->positions,io->max_tokens,m->tokens,m->rows,m->position,io->shape);
+ int rc=m->row_positions?mos_strata_rows_stage(io->tokens,io->steps,io->positions,io->max_tokens,m->tokens,m->rows,m->row_positions,io->shape)
+  :mos_strata_tokens_stage(io->tokens,io->steps,io->positions,io->max_tokens,m->tokens,m->rows,m->position,io->shape);
  if(rc)return m->cpu_error=rc;
  __atomic_store_n(io->seq,0,__ATOMIC_RELEASE);__atomic_store_n(io->flag,0,__ATOMIC_RELEASE);
  __atomic_store_n(io->a,0,__ATOMIC_RELEASE);__atomic_store_n(io->b,0,__ATOMIC_RELEASE);
@@ -46,6 +47,14 @@ static int instance_commit_cpu(void *opaque,mos_u32 child)
 {
  struct mos_strata_instance *m=opaque;if(child)return -22;
  mos_u32 keep=m->step.rows;
+ if(m->slot_ports) {
+  /* every slot keeps its one token: keep 1, index 0, positions[0] = the row's position (the rest -1) */
+  for(mos_u32 s=0;s<m->rows;s++) {
+   int *port=m->slot_ports+(mos_u64)s*16;
+   port[0]=1;port[1]=0;port[2]=(int)m->row_positions[s];for(int k=3;k<10;k++)port[k]=-1;
+  }
+  __atomic_thread_fence(__ATOMIC_RELEASE);m->kept=m->rows;return m->cpu_error=0;
+ }
  if(m->step.verify) {
   int rc=mos_speculation_accept(m->step.verify,m->tokens,m->binding.io.output,m->step.rows,&keep);
   if(rc)return m->cpu_error=rc;
@@ -127,6 +136,7 @@ static int instance_ple_chunk(struct mos_strata_instance *m)
 {
  mos_u32 left=m->rows-m->ple_cursor;
  mos_u32 cap=sizeof(m->ple.tokens)/sizeof(*m->ple.tokens),rows=left<cap?left:cap;
+ if(m->slot_history){rows=1;memcpy(m->ple_history,m->slot_history+2*m->ple_cursor,sizeof(m->ple_history));}   /* a slot row: its own token history */
  mos_u64 stride=m->binding.io.ple_bytes/m->binding.io.max_tokens;
  return mos_ple_input_start(&m->ple,m->binding.ple_source,m->tokens+m->ple_cursor,rows,
   m->ple_history,m->binding.ple_buffer,m->binding.ple_buffer_physical,
@@ -135,13 +145,14 @@ static int instance_ple_chunk(struct mos_strata_instance *m)
 static int instance_ple_post(void *opaque)
 {
  struct mos_strata_instance *m=opaque;m->ple_cursor=0;
- memcpy(m->ple_history,m->history,sizeof(m->history));return instance_ple_chunk(m);
+ if(!m->slot_history)memcpy(m->ple_history,m->history,sizeof(m->history));return instance_ple_chunk(m);
 }
 static int instance_ple_poll(void *opaque)
 {
  struct mos_strata_instance *m=opaque;
  if(m->ple_cursor==m->rows)return 1;
  int rc=mos_ple_input_poll(&m->ple);if(rc!=1)return rc;
+ if(m->slot_history)memcpy(m->slot_history+2*m->ple_cursor,m->ple_history,sizeof(m->ple_history));   /* the decoded row advanced its slot's history */
  m->ple_cursor+=m->ple.count;
  if(m->ple_cursor==m->rows)return 1;
  rc=mos_ple_input_retire(&m->ple);if(rc)return rc;
@@ -197,7 +208,15 @@ INSTANCE_API int mos_strata_instance_start(struct mos_strata_instance *m,const s
  for(mos_u32 n=0;n<s->fence_count;n++)if(!s->fences[n].cpu||(s->fences[n].width!=4&&s->fences[n].width!=8)||
     ((unsigned long)s->fences[n].cpu&(s->fences[n].width-1)))return -22;
  m->step=*s;m->tokens=tokens;m->rows=rows;m->kept=s->rows;m->position=position;
+ m->row_positions=NULL;m->slot_history=NULL;m->slot_ports=NULL;
  m->commit_phase=0;m->commit_ticket=0;m->state=MOS_STRATA_INSTANCE_INPUT_POST;return 0;
+}
+INSTANCE_API int mos_strata_instance_start_slots(struct mos_strata_instance *m,const struct mos_strata_instance_step *s,
+ const int *tokens,mos_u32 rows,const mos_u64 *positions,int *slot_history,int *ports)
+{
+ if(!positions||!slot_history||!ports||!rows)return -22;
+ int rc=mos_strata_instance_start(m,s,tokens,rows,positions[0]);if(rc)return rc;
+ m->row_positions=positions;m->slot_history=slot_history;m->slot_ports=ports;return 0;
 }
 INSTANCE_API int mos_strata_instance_poll(struct mos_strata_instance *m)
 {
@@ -236,7 +255,7 @@ INSTANCE_API int mos_strata_instance_poll(struct mos_strata_instance *m)
    const struct mos_strata_window *w=&m->graph.window;
    m->hop_in_ns+=w->hop_in_ns;m->plan_ns+=w->plan_ns;m->expert_ns+=w->expert_ns;m->hop_out_ns+=w->hop_out_ns;m->device_ns+=w->device_ns;
    m->waits+=w->waits;if(w->gap_max>m->gap_max)m->gap_max=w->gap_max;
-   for(mos_u32 n=0;n<m->kept;n++){m->history[0]=m->history[1];m->history[1]=m->tokens[n];}
+   if(!m->slot_history)for(mos_u32 n=0;n<m->kept;n++){m->history[0]=m->history[1];m->history[1]=m->tokens[n];}
    m->state=MOS_STRATA_INSTANCE_DONE;return 1;
   }return 0;
  case MOS_STRATA_INSTANCE_READY:case MOS_STRATA_INSTANCE_DONE:case MOS_STRATA_INSTANCE_CLOSED:return 1;

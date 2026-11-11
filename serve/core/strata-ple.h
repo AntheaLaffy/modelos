@@ -13,6 +13,8 @@ void mos_strata_ple_decode_iq4(const unsigned char *,float *);
 int mos_strata_token_stage(int *,int *,int *,mos_u32,int,mos_u64,const mos_u64 *);
 int mos_strata_tokens_stage(int *,int *,int *,mos_u32,const int *,mos_u32,mos_u64,const mos_u64 *);
 int mos_strata_commit_stage(int *,mos_u32,mos_u32,mos_u64);
+/* One position per row (a window whose rows belong to different slots): tokens, steps, token-major positions. */
+int mos_strata_rows_stage(int *,int *,int *,mos_u32,const int *,mos_u32,const mos_u64 *,const mos_u64 *);
 #ifdef __cplusplus
 }
 #endif

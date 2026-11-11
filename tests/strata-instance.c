@@ -63,6 +63,8 @@ int mos_ple_input_poll(struct mos_ple_input *p){for(unsigned i=0;i<p->count;i++)
 int mos_ple_input_retire(struct mos_ple_input *p){assert(p->state==MOS_PLE_READY);memset(p,0,sizeof(*p));return 0;}
 int mos_strata_tokens_stage(int *tok,int *step,int *pos,mos_u32 max,const int *input,mos_u32 n,mos_u64 p,const mos_u64 shape[9])
 {assert(n&&n<=max&&shape[6]);memcpy(tok,input,n*sizeof(*input));for(unsigned i=0;i<n;i++)pos[i]=p+i;*step=n;return 0;}
+int mos_strata_rows_stage(int *tok,int *step,int *pos,mos_u32 max,const int *input,mos_u32 n,const mos_u64 *rp,const mos_u64 shape[9])
+{assert(n&&n<=max&&shape[6]);memcpy(tok,input,n*sizeof(*input));for(unsigned i=0;i<n;i++)pos[i]=rp[i];*step=n;return 0;}
 int mos_strata_commit_stage(int *c,mos_u32 max,mos_u32 n,mos_u64 p)
 {assert(n&&n<=max&&active->graph.cpu_complete&&computes==active->binding.image->layers);*c=n;commits++;return 0;}
 static void *allocate(void *p,mos_u64 n,mos_u64 a){return p;}

@@ -69,6 +69,9 @@ struct mos_strata_instance {
  const int *tokens; /* Request-held immutable span through retirement. */
  int history[2],ple_history[2],cpu_error,result;
  mos_u32 rows,kept,ple_cursor,commit_phase,leased;
+ /* Slot window (rows of different slots, one token each): per-row positions, per-slot token history for the PLE
+  * hashes, and the per-slot commit ports (16 ints each: keep, index, positions[8]) the cloned commit launches read. */
+ const mos_u64 *row_positions;int *slot_history;int *slot_ports;
  enum mos_strata_instance_state state;
 };
 /* Only owner progress posts; C++ production setup/staging runs on the existing
@@ -77,6 +80,10 @@ struct mos_strata_instance {
 int mos_strata_instance_open(struct mos_strata_instance *,const struct mos_strata_instance_binding *);
 int mos_strata_instance_start(struct mos_strata_instance *,const struct mos_strata_instance_step *,
  const int *,mos_u32 rows,mos_u64 position);
+/* A window whose row s is slot s's next token at positions[s] (no drafts, no verification: every row is kept).
+ * slot_history: 2 ints per slot (the slot's last two tokens, advanced here); ports: 16 ints per slot. */
+int mos_strata_instance_start_slots(struct mos_strata_instance *,const struct mos_strata_instance_step *,
+ const int *tokens,mos_u32 rows,const mos_u64 *positions,int *slot_history,int *ports);
 /*0 pending,1 READY/DONE/CLOSED,negative failure. Unknown CPU/GPU ownership
  * quarantines the entire caller-owned context. No synthetic GPU flags. */
 int mos_strata_instance_poll(struct mos_strata_instance *);
