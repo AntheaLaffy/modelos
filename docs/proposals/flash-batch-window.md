@@ -67,3 +67,21 @@ Kernel parameters start at constant bank 0 offset 0x380; the QMD's bank-0 addres
   `state[i], first[i], ntok[i]`, per group the same arithmetic as separate calls.
 So the GDN conv needs one cloned QMD per slot (hist/qkv/h pointers, grid.y), the step needs the group table filled and grid.y = n.
 The QSA kernels carry their pools by value (`QsaAttnPools`, `KvHostPools`, `QsaScoreRows`): to be decoded the same way.
+
+## QSA and PLE parameter blocks (same decode), and a simplification
+
+All session pointers sit in the parameter blocks as plain u64 words into the session bank (A290+off): `kv_append_q8`
+(k, v, k_scale, v_scale, page table = 5 pointers), `attn_chunk_pre75` (the same 5 inside `QsaAttnPools`), `block_scores_multi`
+(pooled, dead), indexer `append` (idx_tail, idx_dead, idx_pooled, idx_block_pos), `history_advance` / `copy_indexed` (PLE
+history). `norm_rope`'s `RopeTab` points into the LAST session bank (A294+...): a constant table, identical in all five
+sessions (the raw spans are byte-equal), so it is shared, not slot state. Per-row inputs are already data: positions
+(`A540+0x100`), steps and the window buffers are arrays indexed by row; only the session pointers (and the row base of the
+buffers) change per slot group.
+
+Simplification: fixed row groups per slot instead of arbitrary splits: a 2-slot window = rows 0-3 slot A + rows 4-7
+slot B, a 4-slot window = 2 rows per slot (token + one draft). That is two extra templates (`window-8-g2x4`,
+`window-8-g4x2`) generated at Image build from `window-8`: every session-state QMD cloned per group with (a) session
+pointers moved by `-s*0x10000000` (and the drafter/8 MiB families by their per-family deltas), (b) row-indexed window
+buffer pointers advanced by `first*row_stride` (stride per buffer from the kernel's own wrapper in core/verify.cpp),
+(c) grid.y = the group's rows where the kernel runs a row per grid.y (conv, attention), (d) `GdnGroups` filled for
+`gdn_step_norm_multi` (one launch). Generic QMDs stay as they are.
