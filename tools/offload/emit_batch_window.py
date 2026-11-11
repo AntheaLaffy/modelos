@@ -104,7 +104,7 @@ def gdn_group_table(p, rec, base_state, nslots):
     put_i(p, off + 192, nslots)
 
 
-def plan(m, ports_va):
+def plan(m, ports_va, only=None):
     recs = load(m)
     session = next(b for b in m.banks if b[2] == bw.SESSION_ALLOC)
     out, expansions = [], {}
@@ -125,6 +125,8 @@ def plan(m, ports_va):
                 key = 'k_gate_mul/ple_snap' if n == 23040 else ('k_gate_mul/idx_snap' if n == 96 else None)
             if key is None:
                 raise ValueError('no recipe for qmd %d %s' % (r.index, name))
+            if only is not None and key not in only:
+                key = None          # bisecting: this kernel keeps its original launch
         if key is None:
             expansions[r.index] = [r]
             continue
@@ -328,6 +330,7 @@ def main():
     ap.add_argument('--template', default='window-8')
     ap.add_argument('--out', help='new family directory to write (must not exist)')
     ap.add_argument('--name', default='window-8-g4x1')
+    ap.add_argument('--only', default=None, help='comma list of recipe keys to apply (others stay as captured); empty = none (bisecting)')
     ap.add_argument('--control-va', type=lambda x: int(x, 0), default=0)
     a = ap.parse_args()
     m = WindowMap(a.family, a.cubins, a.template)
@@ -335,7 +338,8 @@ def main():
     m.cf = json.loads((Path(a.family)/'controls/image.json').read_text())
     if not a.control_va:
         a.control_va = free_va(m, 0)
-    recs, exp = plan(m, ports_va=a.control_va)
+    only = None if a.only is None else set(x for x in a.only.split(',') if x)
+    recs, exp = plan(m, ports_va=a.control_va, only=only)
     total = sum(len(v) for v in exp.values())
     kinds = collections.Counter(getattr(c, 'key', 'generic') for v in exp.values() for c in v)
     print('window-8 QMDs: %d  ->  %s QMDs for %d slots' % (len(recs), total, SLOTS))
