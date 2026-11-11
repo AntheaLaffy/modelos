@@ -151,6 +151,7 @@ def main():
     p.add_argument('--context', type=int, default=262144)
     p.add_argument('--slots', type=int, default=4)
     p.add_argument('--activity', action='store_true', help='separate instrumented CUPTI account, not baseline latency')
+    p.add_argument('--kernel-capture', action='store_true', help='CUPTI launch capture of the engine, not a performance run')
     p.add_argument('--engine-path', type=Path, help='separate source-built control/capture; never the packaged baseline')
     p.add_argument('--capture', action='store_true', help='segmented recorder, not a performance run')
     p.add_argument('--capture-window', action='store_true', help='pre/post image of one solo verify graph')
@@ -322,6 +323,11 @@ def main():
     if a.activity:
         env.update(LD_PRELOAD=str(a.state/'strata-activity.so'), STRATA_ACTIVITY_FILE=str(a.out/'activity.csv'),
                    STRATA_TIER_FILE=str(a.out/'tiers.csv'))
+    if a.kernel_capture:
+        kernels = a.out/'kernels'
+        kernels.mkdir()
+        (kernels/'phase').write_text('prefill')
+        env.update(LD_PRELOAD=str(a.state/'kernel-capture.so'), MODELOS_KERNEL_CAPTURE=str(kernels))
     if a.capture:
         capture = a.out/'capture'
         capture.mkdir()

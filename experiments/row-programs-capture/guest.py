@@ -95,6 +95,7 @@ def main():
     p.add_argument('--context', type=int, default=262144)
     p.add_argument('--slots', type=int, default=4)
     p.add_argument('--activity', action='store_true')
+    p.add_argument('--kernel-capture', action='store_true', help='CUPTI launch capture (kernels, grids, parameters, modules) of the engine')
     p.add_argument('--engine-path', type=Path)
     p.add_argument('--capture', action='store_true')
     p.add_argument('--capture-window', action='store_true')
@@ -174,6 +175,8 @@ def main():
             cmd += ['--ram-budget', str(a.ram_budget)]
         if a.activity:
             cmd += ['--activity']
+        if a.kernel_capture:
+            cmd += ['--kernel-capture']
         if a.engine_path:
             assert a.engine_path.resolve().is_relative_to('/workspaces')
             cmd += ['--engine-path', str(a.engine_path)]
