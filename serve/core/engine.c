@@ -25,6 +25,7 @@ extern u32 mos_strata_model_capacity(void *) __attribute__((weak));
 extern int mos_strata_model_post(void *,u32,const int *,u32,u32,struct mos_speculation *) __attribute__((weak));
 extern int mos_strata_model_poll(void *,const int **,u32 *) __attribute__((weak));
 extern int mos_strata_model_prompt(void *,const int *,u32,u32) __attribute__((weak));
+extern int mos_strata_model_dump(void *,u32) __attribute__((weak));
 extern u32 mos_strata_model_drafts(void *) __attribute__((weak));
 extern int mos_strata_model_draft_post(void *,u32,const int *,u32,u32) __attribute__((weak));
 extern int mos_strata_model_draft_poll(void *,const int **,u32 *) __attribute__((weak));
@@ -52,7 +53,7 @@ struct engine_instance {
     u64 flash_placement;u32 flash_placement_mode,flash_placement_phase;
     struct mos_object_id flash_prompt_owner;u32 *flash_prompt;
     struct mos_work flash_work,flash_request;
-    bool flash_owned,flash_new,flash_batched;
+    bool flash_owned,flash_new,flash_batched;u32 flash_requests;
     /* Strata's speculative loop (generate.cpp): each window verifies the
      * last emitted token plus the draft head's proposals; the committed
      * outputs are handed out one per decode Step before the next window. */
@@ -170,7 +171,7 @@ static int flash_reserve(struct engine_instance *c,const struct mos_work *w,cons
  if(!copy){int drop=mos_role_object_free(owner);return drop?drop:-EINVAL;}
  memcpy(copy,prompt,(u64)w->count*4);
  c->flash_prompt_owner=owner;c->flash_prompt=copy;c->flash_window=(int *)copy+w->count;c->flash_prompt_count=w->count;
- c->flash_request=*w;c->flash_owned=c->flash_new=true;c->flash_batched=false;c->flash_position=0;c->flash_quantum=1;
+ c->flash_request=*w;c->flash_owned=c->flash_new=true;c->flash_batched=false;c->flash_requests++;c->flash_position=0;c->flash_quantum=1;
  c->flash_budget=budget;c->flash_produced=c->flash_draft_count=c->flash_emit_cursor=c->flash_emit_count=0;
  c->flash_windows=c->flash_rounds=0;c->flash_draft_ns=0;c->flash_drafts=c->flash_emitted=NULL;return 0;
 }
@@ -211,6 +212,7 @@ static int flash_poll(struct engine_instance *c,u32 *out) {
    if(rc==-EBUSY||rc==-EAGAIN)return 0;
    if(rc)return rc;
    c->flash_t_prompt=role_now_ns();
+   if(mos_strata_model_dump)mos_strata_model_dump(c->flash,1);
    *out=0;c->flash_position+=rows;c->flash_phase=0;return 1;
   }
   if(c->flash_step_kind) {
@@ -226,6 +228,7 @@ static int flash_poll(struct engine_instance *c,u32 *out) {
    rc=mos_strata_model_windows(c->flash,c->flash_decode_routes);if(rc)return rc;
    c->flash_decoding=true;c->flash_decode_rows=0;
   }
+  if(mos_strata_model_dump&&!c->flash_step_kind&&position+1==c->flash_prompt_count&&c->flash_prompt_count>FLASH_SHORT_READ&&position>0&&(c->flash_requests&1))mos_strata_model_dump(c->flash,2);
   c->flash_t_post=role_now_ns();
   rc=mos_strata_model_post(c->flash,c->flash_step_kind,tokens,rows,position,verify);
   if(rc==-EBUSY||rc==-EAGAIN)return 0;
@@ -505,7 +508,7 @@ int mos_engine_instance_prefill_quantum(struct engine_instance *c,u32 requested,
         c->flash_batched=false;
         /* A prompt above the short read: the batched path reads up to its
          * last token, in as many tokens a Step as the scheduler allows. */
-        if(mos_strata_model_prompt&&c->flash_prompt_count>FLASH_SHORT_READ&&w->position+1<c->flash_prompt_count) {
+        if(mos_strata_model_prompt&&c->flash_prompt_count>FLASH_SHORT_READ&&w->position+1<c->flash_prompt_count&&!(c->flash_requests&1)) {
             c->flash_quantum=min(requested,c->flash_prompt_count-1-w->position);
             c->flash_batched=true;
         }
