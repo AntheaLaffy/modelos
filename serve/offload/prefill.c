@@ -739,7 +739,7 @@ static int prefill_workspace(struct joint_owner *o) {
 static int prefill_load(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
  const u8 *modules=(const u8 *)o->load_raw+MOS_PREFILL_OFFSET;
- struct joint_object stage={0};
+ struct joint_object stage={0};u64 began=role_now_ns();
  /* The CE copies use the initialization command region, idle once the
   * device banks fenced; one release word carries the last copy's value. */
  u32 *commands=(void *)((u8 *)o->frame.cpu+o->qb+o->command_bytes),words=0,value=0;
@@ -815,10 +815,10 @@ static int prefill_load(struct joint_owner *o) {
  }
  rc=prefill_workspace(o);if(rc){line=__LINE__;goto out;}
  p->ready=true;
- pr_info("ROLE_FLASH_PREFILL_MODULES modules=%u kernels=%u code_bytes=%llu copies=%u local_bytes_max=%u shared_bytes_max=%u layers=%u weights=%u from_disk=%u gdn_state=%llx qsa_layers=%u chunk=%u work_bytes=%llu\n",
+ pr_info("ROLE_FLASH_PREFILL_MODULES modules=%u kernels=%u code_bytes=%llu copies=%u local_bytes_max=%u shared_bytes_max=%u layers=%u weights=%u from_disk=%u gdn_state=%llx qsa_layers=%u chunk=%u work_bytes=%llu elapsed_ns=%llu\n",
   (u32)MOS_PREFILL_MODULES,(u32)MOS_PREFILL_KERNELS,p->code.bytes,value,p->local_bytes,p->shared_bytes,
   (u32)MOS_PREFILL_LAYERS,p->weights,(u32)MOS_PREFILL_SOURCES,(u64)MOS_PREFILL_GDN_STATE,(u32)MOS_PREFILL_QSA_LAYERS,
-  (u32)MOS_PREFILL_CHUNK,p->work.bytes);
+  (u32)MOS_PREFILL_CHUNK,p->work.bytes,role_now_ns()-began);
 out:
  if(rc)pr_err("ROLE_FLASH_PREFILL_ERROR status=%d line=%d\n",rc,line);
  retired=stage.bytes?joint_object_retire(&stage):0;
