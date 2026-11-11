@@ -85,3 +85,15 @@ pointers moved by `-s*0x10000000` (and the drafter/8 MiB families by their per-f
 buffer pointers advanced by `first*row_stride` (stride per buffer from the kernel's own wrapper in core/verify.cpp),
 (c) grid.y = the group's rows where the kernel runs a row per grid.y (conv, attention), (d) `GdnGroups` filled for
 `gdn_step_norm_multi` (one launch). Generic QMDs stay as they are.
+
+## Recipes (kernel by kernel; verified against the Strata wrapper and the captured parameter words)
+
+Rows of a slot group = `[first, first+n)`. "row ptr" words advance by `first * stride`; "grid" is the launch's grid dimension
+that counts rows. Window buffers are in A540 (the window activations); session words move by the slot delta.
+
+- `kv_append_q8` (kv_q8.cu `kv_append_q8_steps`): words `k,v,k_scale,v_scale,page_table` = session; `step` (A540+0x100) row ptr,
+  stride `step_stride` = 4 ints (kStepCount); `kcur`,`vcur` row ptr, stride `cur_stride` = 512 floats (NKV*HD = 2*256);
+  grid = (n_head_kv, head_dim/32, **2*n_tok**): captured (2,4,16) = 8 rows -> a one-row group is (2,4,2).
+- (to do, same method: `attn_chunk_pre75`, `attn_merge_v2`, `block_scores_multi`, `block_topk_cluster`, indexer `append`,
+  `norm_rope`, `gdn_conv_l2_multi` (grid.y rows, buffers `+first*C` floats), `gdn_step_norm_multi` (GdnGroups),
+  `k_gate_mul`/`k_add`, `conv_residual`, `history_advance`, the commit kernels, `copy_indexed`.)
