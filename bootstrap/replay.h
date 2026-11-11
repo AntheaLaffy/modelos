@@ -89,6 +89,7 @@ fail:
  * the compute runlist, so its copies run while the compute channels run kernels. Idle here; recorded as a third native context
  * when COPY_RECORD is set. */
 #define COPY_ENGINE 2
+#define COPY_ENGINE_CLASS 0xc9b5   /* BLACKWELL_DMA_COPY_A: the async copy engines reject CAB5 (RM: bad class 0xcab5 on COPY(2)) */
 #define COPY_ARENA_VA (ARENA_VA+4*ARENA_SIZE)
 static struct {
     NvHandle group,channel,copy;NvU32 token;
@@ -108,7 +109,7 @@ static int capture_copy_objects(struct modelos_nv *c)
     fifo.hUserdMemory[c->subindex]=copych.arena.handle;fifo.userdOffset[c->subindex]=USERD_OFF;
     fifo.engineType=NV2080_ENGINE_TYPE_COPY(COPY_ENGINE);
     RM_TRY("copy-gpfifo",alloc(c,copych.group,&copych.channel,MODELOS_BLACKWELL_GPFIFO,&fifo,sizeof(fifo)));
-    RM_TRY("copy-object",alloc(c,copych.channel,&copych.copy,c->copy_class,NULL,0));
+    RM_TRY("copy-object",alloc(c,copych.channel,&copych.copy,COPY_ENGINE_CLASS,NULL,0));
     return 0;
 fail:
     return ret;
