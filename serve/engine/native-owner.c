@@ -1196,14 +1196,19 @@ static int source_load(struct source_instance *model,const struct source_image *
         if(!strcmp(model->input->programs[i].role,"assertfail"))fault=&model->input->programs[i];
         if(!strcmp(model->input->programs[i].role,"assertfail_asm"))asmfuncs=&model->input->programs[i];
     }
-    if(!fault || !fault->function_only || !asmfuncs || !asmfuncs->function_only)return -EINVAL;
+    if(!fault || !fault->function_only || (asmfuncs && !asmfuncs->function_only))return -EINVAL;
     /* NVIDIA's __assertfail (libcuda's own module) calls its syscall table, a second module:
      * load the table, bind the first to it, then bind every program to __assertfail. */
-    size_t offset;const u8 *elf=role_va(model->image.physical+asmfuncs->offset);
-    rc=source_program_load(model,SOURCE_FAULT_ROLE+1,asmfuncs,NULL,0);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    rc=mos_native_function_offset(elf,asmfuncs->bytes,(const u8 *)"__cuda_syscall_asmFuncs",23,&offset);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    const struct mos_native_symbol table={(const u8 *)"__cuda_syscall_asmFuncs",23,model->program[SOURCE_FAULT_ROLE+1].object.va+offset};
-    rc=source_program_load(model,SOURCE_FAULT_ROLE,fault,&table,1);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    size_t offset;const u8 *elf;
+    struct mos_native_symbol table={0};
+    /* An Image built before NVIDIA's function replaced the compiled one has no table: its function needs none. */
+    if(asmfuncs) {
+        elf=role_va(model->image.physical+asmfuncs->offset);
+        rc=source_program_load(model,SOURCE_FAULT_ROLE+1,asmfuncs,NULL,0);if(rc)return source_activation_error("source_load",__LINE__,rc);
+        rc=mos_native_function_offset(elf,asmfuncs->bytes,(const u8 *)"__cuda_syscall_asmFuncs",23,&offset);if(rc)return source_activation_error("source_load",__LINE__,rc);
+        table=(struct mos_native_symbol){(const u8 *)"__cuda_syscall_asmFuncs",23,model->program[SOURCE_FAULT_ROLE+1].object.va+offset};
+    }
+    rc=source_program_load(model,SOURCE_FAULT_ROLE,fault,asmfuncs?&table:NULL,asmfuncs?1:0);if(rc)return source_activation_error("source_load",__LINE__,rc);
     elf=role_va(model->image.physical+fault->offset);
     rc=mos_native_function_offset(elf,fault->bytes,(const u8 *)"__assertfail",12,&offset);if(rc)return source_activation_error("source_load",__LINE__,rc);
     const struct mos_native_symbol assertion={(const u8 *)"__assertfail",12,model->program[SOURCE_FAULT_ROLE].object.va+offset};
