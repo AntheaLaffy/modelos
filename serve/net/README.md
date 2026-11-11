@@ -54,8 +54,8 @@ and the Linux tree's BSD-licensed split-ring layout definitions.
 Current CPU reproduction uses the one ModelOS image and UEFI/NVMe launcher:
 
 ```sh
-./modelos build --out /workspaces/modelos/build
-./modelos test cpu --build /workspaces/modelos/build --wait
+./modelos build --out /workspaces/core/mtp-build
+./modelos test cpu --build /workspaces/core/mtp-build --wait
 ```
 
 The old private Linux/polled fixture builders and runners are retired. Their
