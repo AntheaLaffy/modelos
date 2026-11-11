@@ -233,7 +233,8 @@ static bool state_setup_register_only(const u8 *source) {
 /* The producer records up to two idle compute channels in one TSG. Each has
  * its own exclusive lease, completion ledger and register-binding epoch; the
  * captured path's single borrowed channel uses slot 0. */
-#define NATIVE_CHANNELS 2U
+#define NATIVE_CHANNELS 3U
+#define NATIVE_COMPUTE_CHANNELS 2U   /* the third recorded context is the copy-engine channel: leased only by its index */
 static bool native_channel_held[NATIVE_CHANNELS];
 static u32 native_channel_index;
 static u64 native_channel_lease[NATIVE_CHANNELS], next_native_lease;
@@ -266,7 +267,9 @@ bool m3_native_channel_in_use(void) {
             return true;
     return false;
 }
-u32 m3_native_channel_count(void) { return native_context_ready ? native_context_count : 1; }
+u32 m3_native_channel_count(void) { return native_context_ready ? (native_context_count < NATIVE_COMPUTE_CHANNELS ? native_context_count : NATIVE_COMPUTE_CHANNELS) : 1; }
+/* The copy-engine channel's context index, or ~0U when the boot recorded none. */
+u32 m3_native_copy_channel(void) { return native_context_ready && native_context_count > NATIVE_COMPUTE_CHANNELS ? NATIVE_COMPUTE_CHANNELS : ~0U; }
 static void state_prepare_counters(void *source) {
     for (unsigned i = 0; i < ARRAY_SIZE(state_counter_resets); i++) {
         const struct state_chunk *p = &state_counter_resets[i];
@@ -450,7 +453,7 @@ int m3_native_channel_acquire(struct mos_native_aliases *aliases, u64 *lease) {
 int m3_native_channel_acquire_on(u32 index, struct mos_native_aliases *aliases, u64 *lease) {
     static bool reported;
     struct m3_owner_placement placement;
-    if (!aliases || !lease || index >= m3_native_channel_count())
+    if (!aliases || !lease || (index >= m3_native_channel_count() && index != m3_native_copy_channel()))
         return -EINVAL;
     if (native_context_ready) {
         if (native_channel_held[index] || next_native_lease == ~0ULL ||
@@ -605,7 +608,7 @@ static int start_object_owner(void) {
  * The same object allocator/PTE writer and native post/poll are used below. */
 static int native_channel_aliases(struct pci_dev *gpu, const struct m3_native_context *n,
                                   struct mos_native_aliases *out) {
-    if (n->version != M3_NATIVE_CONTEXT_VERSION || n->compute_class != 0xcec0 ||
+    if (n->version != M3_NATIVE_CONTEXT_VERSION || (n->compute_class != 0xcec0 && n->compute_class != 0) ||
         n->copy_class != 0xcab5 || !n->copy_handle || n->copy_handle == n->channel ||
         !n->token || n->token > 0xffffffffULL || n->arena_bytes != 65536 ||
         n->fifo_offset || n->fifo_entries != 1024 || n->userd_offset != 8192 ||

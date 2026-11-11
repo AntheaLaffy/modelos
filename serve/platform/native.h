@@ -23,7 +23,8 @@ int m3_native_channel_acquire(struct mos_native_aliases *aliases, u64 *lease);
  * captured path lends one). An Instance keeps one channel, so another
  * Instance's work on its own channel is time-sliced with it. */
 int m3_native_channel_acquire_on(u32 channel, struct mos_native_aliases *aliases, u64 *lease);
-u32 m3_native_channel_count(void);
+u32 m3_native_channel_count(void);   /* compute channels */
+u32 m3_native_copy_channel(void);    /* the copy-engine channel's index for m3_native_channel_acquire_on, ~0U if none */
 /* Return only after every native Op/release is complete. Adopt the native
  * producer's ring index before allowing captured work to resume. Busy/error
  * retains exclusive ownership; neither a timeout nor a stale lease frees it. */
