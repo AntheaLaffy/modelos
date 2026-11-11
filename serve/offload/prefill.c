@@ -76,9 +76,11 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
  u64 bank=ALIGN(l->used,256),qmd;
  if(args->n>ARRAY_SIZE(args->a))return -E2BIG;
  if(bank>=p->stage.bytes)return -ENOSPC;
+ u64 t_bind=role_now_ns();
  int rc=mos_native_bind(cubin,m->bytes,(const u8 *)e->name,strlen(e->name),p->module_va[e->module],p->list.va+bank,
   (u8 *)p->stage.cpu+bank,p->stage.bytes-bank,args->a,args->n,&windows,&d);
  if(rc){pr_err("ROLE_FLASH_PREFILL_LAUNCH_ERROR bind status=%d kernel=%s args=%u\n",rc,e->name,args->n);return rc;}
+ p->bind_ns+=role_now_ns()-t_bind;p->launches++;
  qmd=ALIGN(bank+d.constant0_bytes,256);
  if(qmd+96*sizeof(u32)>p->stage.bytes)return -ENOSPC;
  struct mos_native_launch launch={.program=d.program,.code_bytes=d.code_bytes,.registers=d.registers,
@@ -791,14 +793,14 @@ static int prefill_chunk(struct joint_owner *o,const int *tokens,u32 rows,u64 p0
 static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 position) {
  struct prefill_path *p=&o->prefill;int history[2],rc=0;
  if(!p->ready)return -ENODEV;
- u64 begin=role_now_ns();p->wait_ns=p->ple_ns=p->runs=0;
+ u64 begin=role_now_ns();p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=0;
  memcpy(history,o->instance.history,sizeof(history));
  for(u32 c0=0;c0<n&&!rc;c0+=MOS_PREFILL_CHUNK) {
   u32 rows=min_t(u32,MOS_PREFILL_CHUNK,n-c0);
   rc=prefill_chunk(o,tokens+c0,rows,(u64)position+c0,history);
  }
  if(!rc)memcpy(o->instance.history,history,sizeof(history));
- pr_info("ROLE_FLASH_PREFILL_TIME status=%d tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu\n",rc,n,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs);
+ pr_info("ROLE_FLASH_PREFILL_TIME status=%d tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu launches=%llu bind_ns=%llu\n",rc,n,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs,p->launches,p->bind_ns);
  return rc;
 }
 /* Retire after every prompt launch fenced (close runs with no Step). */

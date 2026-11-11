@@ -36,7 +36,7 @@ struct prefill_path {
  u64 scratch_elements,ticket,ring_stride,fixup_bytes;
  u32 units,copies,push_words,d_value,c_value;
  struct mos_native_local local;  /* the context's local memory, for the QMDs' frames */
- u64 wait_ns,ple_ns,runs;       /* the last prompt's time in PLE rows and in run waits; runs posted */
+ u64 wait_ns,ple_ns,runs,bind_ns,launches;       /* the last prompt's time in PLE rows and in run waits; runs posted */
  bool ready;
 };
 #endif
