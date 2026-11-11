@@ -223,7 +223,7 @@ INSTANCE_API int mos_strata_instance_poll(struct mos_strata_instance *m)
    struct mos_strata_graph_binding b={.submissions=m->step.submissions,.count=m->step.count,
     .fences=m->step.fences,.fence_count=m->step.fence_count,
     .cpu={.dispatch=m->dispatch,.seq=io->seq,.flag=io->flag,.a=io->a,.b=io->b,.input=io->input,.ids=io->ids,.output=io->cpu_output,
-     .layers=m->binding.image->layers,.rows=m->step.rows,.top_k=io->top_k,.owner=m,.bind=instance_plan,.inputs_post=instance_inputs_post,.inputs_poll=instance_inputs_poll,.inputs_put=instance_inputs_put,
+     .layers=m->binding.image->layers,.rows=m->step.rows,.top_k=io->top_k,.owner=m,.bind=instance_plan,.inputs_post=instance_inputs_post,.inputs_poll=instance_inputs_poll,.inputs_put=instance_inputs_put,.greedy=1,
      .ple_post=instance_ple_post,.ple_poll=instance_ple_poll,.now=instance_now},
     .publication_prepare=instance_publication_prepare,.publication_owner=m};
    rc=mos_strata_graph_start(&m->graph,&b);if(rc)return instance_fail(m,rc,0);

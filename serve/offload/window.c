@@ -50,7 +50,7 @@ int mos_strata_window_start(struct mos_strata_window *w,const struct mos_strata_
  *w=(struct mos_strata_window){.binding=*b};
  w->state=MOS_WINDOW_READY;return 0;
 }
-int mos_strata_window_poll(struct mos_strata_window *w)
+static int window_step(struct mos_strata_window *w)
 {
  if(!w)return -22;
  struct mos_strata_window_binding *b=&w->binding;int rc;
@@ -121,6 +121,20 @@ int mos_strata_window_poll(struct mos_strata_window *w)
  case MOS_WINDOW_FAILED:case MOS_WINDOW_QUARANTINED:return w->result;
  default:return -16;
  }
+}
+/* One owner pass runs the state machine on while a state completed: each state change used to
+ * wait for the next owner loop pass, which on a layer with CPU Experts added up to ~0.4 ms of
+ * handoff (hop_in and hop_out). A state that waits (the same state again) ends the pass. */
+int mos_strata_window_poll(struct mos_strata_window *w)
+{
+ if(!w)return -22;
+ if(!w->binding.greedy)return window_step(w);
+ for(unsigned pass=0;pass<16;pass++){
+  enum mos_strata_window_state before=w->state;
+  int rc=window_step(w);
+  if(rc||w->state==before||w->state==MOS_WINDOW_COMPLETE||w->state==MOS_WINDOW_FAILED||w->state==MOS_WINDOW_QUARANTINED)return rc;
+ }
+ return 0;
 }
 int mos_strata_window_retire(struct mos_strata_window *w)
 {

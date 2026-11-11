@@ -29,6 +29,8 @@ struct mos_strata_window_binding {
  int (*ple_poll)(void *);
  /* Monotonic nanoseconds, callable from the owner and the coordinator. */
  mos_u64 (*now)(void *);
+ /* Nonzero: one poll runs on through every state that completes, until one waits. */
+ mos_u32 greedy;
 };
 enum mos_strata_window_state {
  MOS_WINDOW_IDLE,MOS_WINDOW_READY,MOS_WINDOW_INPUT_POST,MOS_WINDOW_INPUT_POLL,
