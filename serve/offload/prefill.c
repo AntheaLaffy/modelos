@@ -30,7 +30,7 @@ enum {PF_INJ_LD=8};   /* the hyper-connection inject's row stride: its 4 columns
  * prompt without its Expert copies: its output is void). Off: they cost the first request ~150 ms and
  * voided every third prompt of a session. */
 enum {PF_COPY_CHANNEL=0,PF_BULK_COPY=1};   /* PF_BULK_COPY: one copy batch per layer when the ring holds the layer's misses */   /* the Expert copies on the second channel */
-enum {PF_MEASURE=0};   /* 1: serial kernel profiling, copy benchmarks, third prompt without copies; 2: completion timestamps of every launch */
+enum {PF_MEASURE=0};   /* 1: serial kernel profiling, copy benchmarks, third prompt without copies; 2: completion timestamps of every launch (+ the third prompt's timeline); 3: the Expert copy benchmark at the warm third prompt; 4: does a copy overlap a compute chain on this channel; 5: copy rate of Expert pieces spread over all layers */
 enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_LIST_PUSH=64,PF_PUSH=4096};
 #define PF_WAIT_NS 20000000000ULL   /* a run's wait */
 #define PF_WEIGHT(l,role) (&mos_prefill_weights[l][MOS_PREFILL_W_##role])
@@ -106,7 +106,7 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
  if(l->count){rc=mos_native_chain_qmd(l->last,p->list.va+qmd,words,0);if(rc)return rc;}
  else l->root=p->list.va+qmd;
  l->last=words;l->used=qmd+96*sizeof(u32);l->count++;
- if(PF_MEASURE==2&&p->stamp_n<16384){p->stamp_k[p->stamp_n]=k;p->stamp_q[p->stamp_n++]=words;}
+ if((PF_MEASURE==2||PF_MEASURE==4)&&p->stamp_n<16384){p->stamp_k[p->stamp_n]=k;p->stamp_q[p->stamp_n++]=words;}
  if(p->serial) {
   /* Measurement: each launch alone, its wait charged to its kernel. */
   u64 begin=role_now_ns();
@@ -154,7 +154,7 @@ static int prefill_segment(struct joint_owner *o) {
  if(p->d_value){rc=mos_native_acquire_pushbuffer(p->push.va+PF_SEM_D,p->d_value,w);if(rc||(rc=prefill_push(p,w,6)))return rc;}
  if(p->c_value){rc=mos_native_acquire_pushbuffer(p->push.va+PF_SEM_C,p->c_value,w);if(rc||(rc=prefill_push(p,w,6)))return rc;}
  rc=mos_native_pushbuffer(l->root,w);if(rc||(rc=prefill_push(p,w,8)))return rc;
- if(PF_MEASURE==2)for(u32 i=p->stamp_armed;i<p->stamp_n;i++)if(p->stamp_q[i]==l->last)p->stamp_q[i]=NULL;
+ if(PF_MEASURE==2||PF_MEASURE==4)for(u32 i=p->stamp_armed;i<p->stamp_n;i++)if(p->stamp_q[i]==l->last)p->stamp_q[i]=NULL;
  p->d_value++;l->count=0;l->root=0;l->last=NULL;
  return 0;
 }
@@ -746,7 +746,7 @@ static int prefill_workspace(struct joint_owner *o) {
  for(u64 i=0;i<tk;i++)((s32 *)((u8 *)p->host.cpu+p->identity))[i]=i;
  rc=joint_object_new(&p->push,0,512ULL<<10,4096);if(rc)return rc;
  rc=joint_object_new(&p->stage,0,8ULL<<20,4096);if(rc)return rc;
- if(PF_MEASURE==2){rc=joint_object_new(&p->stamp,0,16384*16,4096);if(rc)return rc;}
+ if(PF_MEASURE==2||PF_MEASURE==4){rc=joint_object_new(&p->stamp,0,16384*16,4096);if(rc)return rc;}
  return joint_object_new(&p->list,1,8ULL<<20,4096);
 }
 
@@ -907,6 +907,78 @@ static u64 prefill_time_copies(struct joint_owner *o,struct mos_native_dma *c,u3
 }
 /* Measurement: 32 real RAM-resident Experts (their own mappings and sizes), then 32 pieces of the
  * same size of a fresh 64 MiB RAM object mapped like the Expert pool, each set twice (cold, warm). */
+/* Measurement (PF_MEASURE 4): do a copy batch and a compute chain overlap on this channel? One pushbuffer:
+ * the chain (8 products of layer 0's QKV on 512 scratch rows), then 32 x 2 MiB copies stage -> work. The CPU
+ * timestamps when the chain's semaphore (D) and the copy's (C) are released; compared with each alone. */
+static int prefill_overlap_probe(struct joint_owner *o) {
+ struct prefill_path *p=&o->prefill;const struct mos_prefill_geometry *g=&mos_prefill_geometry;const struct prefill_buffers *b=&p->buf;
+ enum {chunk=2<<20,pieces=32};struct mos_native_dma c[pieces];size_t words;int rc;
+ u32 cols=g->zv+2*g->hk*g->s;u64 t_d[3]={0},t_c[3]={0},t0,post_ns[3],d_before[3]={0},wait_ns[3]={0};
+ if(p->stage.bytes<4ULL*chunk||p->work.bytes<(u64)pieces*chunk)return 0;
+ for(u32 i=0;i<pieces;i++)c[i]=(struct mos_native_dma){p->stage.va+(u64)(i%4)*chunk,p->work.va+(u64)i*chunk,p->push.va+PF_SEM_C,chunk,1};
+ u64 copy_alone=prefill_time_copies(o,c,pieces);
+ for(u32 mode=0;mode<3;mode++) {   /* 0: chain only, 1: chain then copies, 2: copies then chain */
+  p->stamp_n=p->stamp_armed=0;
+  rc=prefill_run_start(o);if(rc)return rc;
+  for(u32 i=0;i<8;i++){rc=prefill_native(o,PF_WEIGHT(0,ATTN_QKV),b->mixed_h,g->n,b->qkv,cols,MOS_PREFILL_CHUNK);if(rc)return rc;}
+  if(mode==2) {   /* the copies first in the pushbuffer, the chain after */
+   u32 *at=(u32 *)((u8 *)p->push.cpu+PF_PUSH)+p->push_words;
+   rc=mos_native_dma_batch_pipelined_pushbuffer(c,pieces,at,(p->push.bytes-PF_PUSH)/sizeof(u32)-p->push_words,&words);if(rc)return rc;
+   p->push_words+=words;
+  }
+  rc=prefill_segment(o);if(rc)return rc;
+  for(u32 i=0;i<p->stamp_n;i++) {   /* every QMD but the chain's last writes a timestamp slot: D then marks the chain's END */
+   u32 *w=p->stamp_q[i];u64 sa=p->stamp.va+(u64)i*16;
+   if(!w)continue;
+   w[9]=1;w[15]=(u32)sa;w[16]=(u32)(sa>>32);w[17]=1;
+  }
+  p->stamp_n=p->stamp_armed=0;
+  if(mode==1) {
+   u32 *at=(u32 *)((u8 *)p->push.cpu+PF_PUSH)+p->push_words;
+   rc=mos_native_dma_batch_pipelined_pushbuffer(c,pieces,at,(p->push.bytes-PF_PUSH)/sizeof(u32)-p->push_words,&words);if(rc)return rc;
+   p->push_words+=words;
+  }
+  rc=prefill_run_copy(o);if(rc)return rc;rc=joint_native_wait(o,p->ticket,PF_WAIT_NS);if(rc)return rc;
+  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D),0);WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
+  p->ticket=0;d_before[mode]=READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D));t0=role_now_ns();
+  rc=mos_native_post(&o->channel,p->push.va+PF_PUSH,p->push_words,(u32 *)((u8 *)p->push.cpu+PF_SEM_D),1,&p->ticket);if(rc)return rc;
+  post_ns[mode]=role_now_ns()-t0;
+  for(u64 end=t0+PF_WAIT_NS;role_now_ns()<end;) {
+   u64 now=role_now_ns();
+   if(!t_d[mode]&&READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D))>=1)t_d[mode]=now-t0;
+   if(mode&&!t_c[mode]&&READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C))>=1)t_c[mode]=now-t0;
+   if(t_d[mode]&&(!mode||t_c[mode]))break;
+  }
+  {u64 w0=role_now_ns();joint_native_wait(o,p->ticket,PF_WAIT_NS);wait_ns[mode]=role_now_ns()-w0;}
+ }
+ pr_info("ROLE_FLASH_OVERLAP_PROBE_DEBUG d_before=%llu/%llu ticket_wait_ns=%llu/%llu words=%u\n",d_before[0],d_before[1],wait_ns[0],wait_ns[1],p->push_words);
+ pr_info("ROLE_FLASH_OVERLAP_PROBE copy_alone_ns=%llu chain_alone_wait_ns=%llu | chain_then_copy copy_done_ns=%llu | copy_then_chain copy_done_ns=%llu chain_done_ns=%llu ticket_wait_ns=%llu\n",
+  copy_alone,wait_ns[0]+t_d[0],t_c[1],t_c[2],t_d[2],wait_ns[2]);
+ return 0;
+}
+
+/* Measurement (PF_MEASURE 5): the copy rate of real RAM Expert pieces spread over ALL layers (the walk's
+ * source mix), in batches of 8, 16 and 64 pieces, each timed alone on an idle channel. */
+static int prefill_spread_probe(struct joint_owner *o) {
+ struct prefill_path *p=&o->prefill;const struct mos_strata_tier_image *image=o->instance.tier.image;
+ struct mos_native_dma c[64];u32 n=0;u64 bytes=0,sum=0;
+ for(u32 pass=0;pass<2&&n<ARRAY_SIZE(c);pass++)for(u32 l=0;l<image->layers&&n<ARRAY_SIZE(c);l++) {
+  u32 seen=0;
+  for(u32 e=0;e<image->experts;e++) {
+   const struct mos_strata_residency *r=o->instance.tier.residency+(u64)l*image->experts+e;
+   if((r->flags&MOS_STRATA_GPU)||!(r->flags&MOS_STRATA_RAM)||!r->ram_gpu_va)continue;
+   if(seen++!=pass*7)continue;
+   u32 b=image->formats[l].blob_bytes;if((u64)(n+1)*ALIGN(b,4096)>p->work.bytes)break;
+   c[n]=(struct mos_native_dma){r->ram_gpu_va,p->work.va+bytes,p->push.va+PF_SEM_C,b,1};bytes+=ALIGN(b,4096);sum+=b;n++;break;
+  }
+ }
+ if(n<8)return 0;
+ u64 t8=prefill_time_copies(o,c,8),t16=n>=16?prefill_time_copies(o,c,16):0,tn=prefill_time_copies(o,c,n);
+ u64 sum8=0,sum16=0;for(u32 i=0;i<8;i++)sum8+=c[i].bytes;for(u32 i=0;i<16&&i<n;i++)sum16+=c[i].bytes;
+ pr_info("ROLE_FLASH_SPREAD_COPY_BENCH pieces=%u bytes=%llu all_ns=%llu all_mb_s=%llu b16_mb_s=%llu b8_mb_s=%llu first_va=%llx last_va=%llx\n",n,sum,tn,tn?(sum>>20)*1000000000ULL/tn:0,
+  t16?(sum16>>20)*1000000000ULL/t16:0,t8?(sum8>>20)*1000000000ULL/t8:0,c[0].source,c[n-1].source);
+ return 0;
+}
 static int prefill_copy_bench_experts(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;const struct mos_strata_tier_image *image=o->instance.tier.image;
  struct mos_native_dma c[32],f[32];u32 n=0;u64 bytes=0,sum=0,cold,warm;struct joint_object fresh={0};
@@ -1006,6 +1078,11 @@ static void prefill_stamp_report(struct joint_owner *o) {
   cnt[k]++;if(d>150000){gap[k]+=d;gaps++;big+=d;}else ns[k]+=d;
  }
  last=*(const u64 *)((u8 *)p->stamp.cpu+(u64)order[m-1]*16+8);
+ if(p->prompts==3)for(u32 j=3000;j<3190&&j<m;j++) {
+  u64 t=*(const u64 *)((u8 *)p->stamp.cpu+(u64)order[j]*16+8),d=t-*(const u64 *)((u8 *)p->stamp.cpu+(u64)order[j-1]*16+8);
+  u32 k=p->stamp_k[order[j]];
+  pr_info("ROLE_FLASH_PREFILL_TIMELINE j=%u delta_us=%llu k=%u %s\n",j,d/1000,k,mos_prefill_entries[k].name);
+ }
  pr_info("ROLE_FLASH_PREFILL_STAMPS launches=%u stamped=%u span_ns=%llu gaps_over_150us=%llu gap_ns=%llu\n",n,m,last-first,gaps,big);
  for(u32 r=0;r<14;r++) {
   u32 best=0;u64 top=0;
@@ -1023,7 +1100,9 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
  if(!p->ready)return -ENODEV;
  u64 begin=role_now_ns();p->serial=PF_MEASURE==1&&!p->profiled;p->profiled=true;p->skip_copies=PF_MEASURE==1&&++p->prompts==3;if(PF_MEASURE!=1)p->prompts++;
  if(PF_MEASURE==2){memset(p->stamp.cpu,0,(u64)16384*16);p->stamp_n=p->stamp_armed=0;}
- if(PF_MEASURE==1&&p->prompts==1){int br=prefill_copy_bench_experts(o);if(br)pr_err("ROLE_FLASH_EXPERT_COPY_BENCH_ERROR status=%d\n",br);}p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->last_bytes=0;
+ if(PF_MEASURE==5&&p->prompts==3){int sp=prefill_spread_probe(o);if(sp)pr_err("ROLE_FLASH_SPREAD_COPY_BENCH_ERROR status=%d\n",sp);}
+ if(PF_MEASURE==4&&p->prompts==3){int pr=prefill_overlap_probe(o);if(pr)pr_err("ROLE_FLASH_OVERLAP_PROBE_ERROR status=%d\n",pr);}
+ if(((PF_MEASURE==1&&p->prompts==1)||(PF_MEASURE==3&&p->prompts==3))){int br=prefill_copy_bench_experts(o);if(br)pr_err("ROLE_FLASH_EXPERT_COPY_BENCH_ERROR status=%d\n",br);}p->wait_ns=p->ple_ns=p->runs=p->bind_ns=p->launches=p->copy_bytes=p->copy_count=p->resident=p->last_bytes=0;
  memcpy(history,o->instance.history,sizeof(history));
  for(u32 c0=0;c0<n&&!rc;c0+=MOS_PREFILL_CHUNK) {
   u32 rows=min_t(u32,MOS_PREFILL_CHUNK,n-c0);
