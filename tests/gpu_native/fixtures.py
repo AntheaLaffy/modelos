@@ -694,20 +694,24 @@ def compile_metadata(directory, source, max_sequences):
     return result
 
 
-def compile_fault(directory, ptxas):
-    """Build ModelOS's real device trap function without a GPU or capture."""
-    import subprocess
+def extract_fault(directory, device=120):
+    """ModelOS's __assertfail: NVIDIA's own, out of the stock root's libcuda.
 
-    source = (Path(__file__).resolve().parents[2] / "serve/gpu-native/fault.ptx").resolve()
-    ptxas = ptxas.resolve(strict=True)
+    fault.cubin is the driver's device module that defines __assertfail (and
+    vprintf); fault-asm.cubin the small one that defines the syscall table it
+    calls. Extraction only, no compiler and no device code of ours."""
+    from serve.image.nvidia_device import LIBCUDA, extract
+    from tools.paths import paths
+
     directory.mkdir(parents=True, exist_ok=True)
     receipt = directory / "fault.json"
     receipt.unlink(missing_ok=True)
-    binary = directory / "fault.cubin"
-    binary.unlink(missing_ok=True)
-    command = [str(ptxas), "--gpu-name", "sm_120", "--compile-only", str(source), "-o", str(binary)]
-    subprocess.run(command, check=True)
-    result = dict(pass_=True, boundary='offline trap-function compilation; no GPU execution or recovery gate', source=str(source), compiler=str(ptxas), symbol='__assertfail', command=command)
+    main, asm = extract(device)
+    (directory / "fault.cubin").write_bytes(main)
+    (directory / "fault-asm.cubin").write_bytes(asm)
+    result = dict(pass_=True, boundary='offline extraction from libcuda; no GPU execution or recovery gate',
+                  source=str(paths['stock_root'] / LIBCUDA), symbol='__assertfail',
+                  asm_symbol='__cuda_syscall_asmFuncs', device=device)
     receipt.write_text(json.dumps(result, indent=2) + "\n")
     return result
 
@@ -750,7 +754,7 @@ def main():
             "cuda-oracle",
             "header",
             "compile-metadata",
-            "compile-fault",
+            "extract-fault",
             "compile-argmax",
         ],
     )
@@ -769,10 +773,8 @@ def main():
         if not args.ptxas:
             parser.error("compile-argmax requires an explicit --ptxas")
         print(json.dumps(compile_argmax(args.directory, args.ptxas)))
-    elif args.action == "compile-fault":
-        if not args.ptxas:
-            parser.error("compile-fault requires an explicit --ptxas")
-        print(json.dumps(compile_fault(args.directory, args.ptxas)))
+    elif args.action == "extract-fault":
+        print(json.dumps(extract_fault(args.directory)))
     elif args.action == "compile-metadata":
         if not args.source:
             parser.error("compile-metadata requires the engine metadata.py --source")

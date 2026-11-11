@@ -249,11 +249,25 @@ fn source_compiled_fault_library_resolves_actual_production_imports() {
     let Ok(root) = std::env::var("MODELOS_NATIVE_FAULT") else {
         return;
     };
+    let table_elf = std::fs::read(std::path::Path::new(&root).join("fault-asm.cubin")).unwrap();
+    let table = Cubin::parse(&table_elf).unwrap();
+    let table_offset = table.function_offset("__cuda_syscall_asmFuncs").unwrap();
+    let mut table_image = vec![0; table.image_bytes().unwrap()];
+    table.load(&mut table_image, 0x4000000).unwrap();
+    let table_symbol = Symbol {
+        name: b"__cuda_syscall_asmFuncs".as_ptr(),
+        name_bytes: 23,
+        address: 0x4000000 + table_offset as u64,
+    };
     let fault = std::fs::read(std::path::Path::new(&root).join("fault.cubin")).unwrap();
     let c = Cubin::parse(&fault).unwrap();
     let offset = c.function_offset("__assertfail").unwrap();
     let mut image = vec![0; c.image_bytes().unwrap()];
-    c.load(&mut image, 0x5000000).unwrap();
+    c.load_with(&mut image, 0x5000000, |name| {
+        assert_eq!(name, "__cuda_syscall_asmFuncs");
+        Some(table_symbol.address)
+    })
+    .unwrap();
     assert!(offset < image.len());
     let symbol = Symbol {
         name: b"__assertfail".as_ptr(),

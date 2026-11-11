@@ -203,7 +203,7 @@ struct source_instance {
     u32 move_stage,move_index,move_tier,wanted_tier;
     struct mos_move_op move_op;struct mos_move_item move_item;
     struct mos_native_local local_storage;
-    struct source_program program[SOURCE_PROGRAM_ROLES+1];
+    struct source_program program[SOURCE_PROGRAM_ROLES+2];
     struct mos_native_forward forward;
     unsigned frames_used,words,ops,quantum,count,chain_frame;
     bool chainable,chain_system,round_cpu_write,local_bound;
@@ -891,7 +891,8 @@ static int source_image_present(void) {
     int present=!rc && !tier && bytes>=8 && capacity>=bytes && !memcmp(role_va(physical),"MOSNAT01",8);
     int put=input->put(input->reader);return rc?rc:put?put:present;
 }
-static int source_program_load(struct source_instance *model,unsigned index,const struct mos_native_program_source *input,u64 fault) {
+static int source_program_load(struct source_instance *model,unsigned index,const struct mos_native_program_source *input,
+    const struct mos_native_symbol *symbols,size_t symbol_count) {
     model->compiled.valid=false;model->frame_constants_ready=false;
     if(input->offset>model->input->bytes || input->bytes>model->input->bytes-input->offset)return -EINVAL;
     const u8 *elf=role_va(model->image.physical+input->offset);size_t bytes;
@@ -903,13 +904,12 @@ static int source_program_load(struct source_instance *model,unsigned index,cons
     rc=source_alloc(model,&p->object,1,4,bytes);if(rc)return rc;
     if(!model->staging.mapped || p->object.bytes>model->staging.bytes ||
        p->object.bytes>~0U)return -EINVAL;
-    const struct mos_native_symbol symbol={(const u8 *)"__assertfail",12,fault};
     /* The ELF loader clears its complete image extent before relocation.
      * Clear only allocator padding that the GPU copy also publishes, rather
      * than the maximum staging allocation once again for every Program. */
     memset((u8 *)role_va(model->staging.physical)+bytes,0,p->object.bytes-bytes);
     rc=mos_native_load(elf,input->bytes,p->object.va,role_va(model->staging.physical),p->object.bytes,
-        fault?&symbol:NULL,fault?1:0);if(rc)return rc;
+        symbols,symbol_count);if(rc)return rc;
     rc=source_copy_sync(model,model->staging.va,p->object.va,p->object.bytes);if(rc)return rc;
     if(input->function_only) {p->ready=true;return 0;}
     rc=mos_native_entry_template(elf,input->bytes,(const u8 *)input->entry,strlen(input->entry),p->object.va,
@@ -1191,13 +1191,22 @@ static int source_load(struct source_instance *model,const struct source_image *
         ALIGN((u64)source_stream_frames(model)*16,4096));if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_alloc(model,&model->frames,1,4,(u64)source_stream_frames(model)*SOURCE_FRAME_BYTES);if(rc)return source_activation_error("source_load",__LINE__,rc);
     rc=source_alloc(model,&model->staging,0,4,staging_bytes);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    const struct mos_native_program_source *fault=NULL;
-    for(unsigned i=0;i<model->input->program_count;i++)if(!strcmp(model->input->programs[i].role,"assertfail"))fault=&model->input->programs[i];
-    if(!fault || !fault->function_only)return -EINVAL;
-    rc=source_program_load(model,SOURCE_FAULT_ROLE,fault,0);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    size_t offset;const u8 *elf=role_va(model->image.physical+fault->offset);
+    const struct mos_native_program_source *fault=NULL,*asmfuncs=NULL;
+    for(unsigned i=0;i<model->input->program_count;i++) {
+        if(!strcmp(model->input->programs[i].role,"assertfail"))fault=&model->input->programs[i];
+        if(!strcmp(model->input->programs[i].role,"assertfail_asm"))asmfuncs=&model->input->programs[i];
+    }
+    if(!fault || !fault->function_only || !asmfuncs || !asmfuncs->function_only)return -EINVAL;
+    /* NVIDIA's __assertfail (libcuda's own module) calls its syscall table, a second module:
+     * load the table, bind the first to it, then bind every program to __assertfail. */
+    size_t offset;const u8 *elf=role_va(model->image.physical+asmfuncs->offset);
+    rc=source_program_load(model,SOURCE_FAULT_ROLE+1,asmfuncs,NULL,0);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    rc=mos_native_function_offset(elf,asmfuncs->bytes,(const u8 *)"__cuda_syscall_asmFuncs",23,&offset);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    const struct mos_native_symbol table={(const u8 *)"__cuda_syscall_asmFuncs",23,model->program[SOURCE_FAULT_ROLE+1].object.va+offset};
+    rc=source_program_load(model,SOURCE_FAULT_ROLE,fault,&table,1);if(rc)return source_activation_error("source_load",__LINE__,rc);
+    elf=role_va(model->image.physical+fault->offset);
     rc=mos_native_function_offset(elf,fault->bytes,(const u8 *)"__assertfail",12,&offset);if(rc)return source_activation_error("source_load",__LINE__,rc);
-    u64 fault_va=model->program[SOURCE_FAULT_ROLE].object.va+offset;
+    const struct mos_native_symbol assertion={(const u8 *)"__assertfail",12,model->program[SOURCE_FAULT_ROLE].object.va+offset};
     unsigned role_count=0;
     for(unsigned i=0;i<SOURCE_PROGRAM_ROLES;i++) {
         bool lora=i==MOS_NATIVE_LORA_ADD_Q_ROLE || i==MOS_NATIVE_LORA_ADD_V_ROLE;
@@ -1209,7 +1218,7 @@ static int source_load(struct source_instance *model,const struct source_image *
          * shapes; using the absent role fails before channel publication. */
         if(!input && i>=MOS_NATIVE_T64X256_K32_ROLE)continue;
         if(!input || input->function_only)return -EINVAL;
-        rc=source_program_load(model,i,input,fault_va);
+        rc=source_program_load(model,i,input,&assertion,1);
         if(rc){pr_err("M6_NATIVE_MODEL_INPUT_FAIL role=%s status=%d\n",input->role,rc);return rc;}
         pr_info("M6_NATIVE_MODEL_PROGRAM role=%s bytes=%llu parameter_bytes=%u tier=%u\n",input->role,model->program[i].object.bytes,model->program[i].entry.parameter_bytes,model->program[i].object.tier);
         if(lora && model->program[i].entry.parameter_bytes!=48)return -EINVAL;
@@ -1792,7 +1801,7 @@ static int source_unload(struct source_instance *model) {
         rc=source_hold_object(&model->training_derivatives[i]);if(rc)return rc;
         rc=source_hold_object(&model->training_workspaces[i]);if(rc)return rc;
     }
-    for(unsigned i=SOURCE_PROGRAM_ROLES+1;i;i--){rc=source_hold_object(&model->program[i-1].object);if(rc)return rc;}
+    for(unsigned i=SOURCE_PROGRAM_ROLES+2;i;i--){rc=source_hold_object(&model->program[i-1].object);if(rc)return rc;}
     rc=source_hold_object(&model->frames);if(rc)return rc;
     rc=source_hold_object(&model->frame_input);if(rc)return rc;
     rc=source_image_drop(model);if(rc)return rc;

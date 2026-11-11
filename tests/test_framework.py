@@ -2011,7 +2011,7 @@ except BlockingIOError:sys.exit(7)
             objects=objects,
         )
         names = [(role, entry) for role, _, entry in PRODUCTION]
-        names += [("metadata", "get_num_kv_splits_triton"), ("assertfail", "__assertfail")]
+        names += [("metadata", "get_num_kv_splits_triton"), ("assertfail", "__assertfail"), ("assertfail_asm", "__cuda_syscall_asmFuncs")]
         program_meta = dict(
             format="modelos-native-programs-v1",
             payload=dict(bytes=(len(names) - 1) * 4096 + 64),

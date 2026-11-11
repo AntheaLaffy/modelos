@@ -276,12 +276,14 @@ only an executable function defined in the module; it does not allocate a VA
 or establish ownership. Keep program, constant banks and every imported device
 function leased through the last dependent GPU release.
 
-`fault.ptx` supplies a source-built `__assertfail` implementation with the CUDA
-call ABI and a real trap. It does not return success. Compile it without opening
-a CUDA context using the existing fixture helper:
+`__assertfail` is NVIDIA's own: the device module of the stock root's libcuda
+that defines it (and `vprintf`), with the small module that defines the syscall
+table it calls (`__cuda_syscall_asmFuncs`). The loader handles their call
+relocations; the table's address is bound when the first is loaded, and every
+program binds `__assertfail`. Extract both without a CUDA context or compiler:
 
 ```sh
-python3 tests/gpu_native/fixtures.py compile-fault OUTPUT --ptxas /absolute/path/to/ptxas
+python3 tests/gpu_native/fixtures.py extract-fault OUTPUT
 MODELOS_NATIVE_FAULT=OUTPUT ./modelos test unit
 ```
 

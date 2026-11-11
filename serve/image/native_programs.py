@@ -238,6 +238,19 @@ def collect(production, metadata, fault, gemv=None):
                 **extra,
             )
         )
+        if role == "assertfail":
+            # NVIDIA's __assertfail calls its syscall table, a second driver
+            # module that the first is bound to at load.
+            if receipt.get("asm_symbol") != "__cuda_syscall_asmFuncs":
+                raise ValueError("Missing syscall table of the assertion function")
+            entries.append(
+                dict(
+                    role="assertfail_asm",
+                    path=directory / (name + "-asm.cubin"),
+                    entry=receipt["asm_symbol"],
+                    provenance=dict(receipt=str(directory / (name + ".json"))),
+                )
+            )
     return entries
 
 

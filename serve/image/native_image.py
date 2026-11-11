@@ -95,7 +95,8 @@ def layout(weights, programs):
     names = [r["role"] for r in programs["programs"]]
     expected_programs = {role: entry for role, _, entry in PRODUCTION}
     expected_programs.update(
-        metadata="get_num_kv_splits_triton", assertfail="__assertfail"
+        metadata="get_num_kv_splits_triton", assertfail="__assertfail",
+        assertfail_asm="__cuda_syscall_asmFuncs",
     )
     precision = {"gemm_unsplit_output":"unsplit", "gemm_unsplit_down":"unsplit"}
     if set(precision).intersection(names):
@@ -393,7 +394,7 @@ def emit_header(manifest, output):
             + json.dumps(row["role"])
             + ","
             + json.dumps(row["entry"])
-            + f",{row['offset']}ULL,{row['bytes']}ULL,{row.get('max_sequences', 0)},{row.get('dynamic_shared', 0)},{int(row['role'] == 'assertfail')}"
+            + f",{row['offset']}ULL,{row['bytes']}ULL,{row.get('max_sequences', 0)},{row.get('dynamic_shared', 0)},{int(row['role'] in ('assertfail', 'assertfail_asm'))}"
             + "},"
         )
     lines.append("};")
