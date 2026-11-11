@@ -2,6 +2,9 @@
   "offload_source": {
     "directory": "/workspaces/modelos/assets/qwen38-iq3s-source-catalog-r2"
   },
+  "native_kernel": {
+    "bundle": "/workspaces/modelos/assets/native-kernels-r1"
+  },
   "native_model": {
     "directory": "/workspaces/perfaudit/native-2026-11-07/cosine-image-r1"
   },
@@ -23,11 +26,17 @@
   "offload_data": {
     "manifest": "/workspaces/core/mtp-family/family/data.json",
     "control_directory": "/workspaces/core/mtp-family/family/controls",
-    "tokenizer_directory": "/workspaces/core/flash-tokenizer-r1"
+    "tokenizer_directory": "/workspaces/core/flash-tokenizer-r1",
+    "prefill_executable": "/workspaces/build/core-strata/annotated-build/strata",
+    "prefill_state": "/workspaces/core/mtp-family/family/prefill-state.json",
+    "prefill_gemm_modules": [
+      "/workspaces/core/prefill-gemm-modules-r1/bf16.cubin",
+      "/workspaces/core/prefill-gemm-modules-r1/f16.cubin"
+    ]
   },
   "offload_graphs": {
     "directory": "/workspaces/core/mtp-family/family/graphs",
     "live_bindings": "/workspaces/core/mtp-family/family/live.json"
   },
-  "catalog": "models/catalog/qwen3-0.6b.toml"
+  "gpu_path": "native"
 }
