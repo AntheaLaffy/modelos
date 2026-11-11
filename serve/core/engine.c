@@ -38,7 +38,6 @@ extern int mos_strata_model_policy(void *,u32) __attribute__((weak));
 extern int mos_strata_model_layer_routes(void *,u64 *,u64 *,u32,u64 *) __attribute__((weak));
 extern int mos_strata_model_memory(void *,u64 *) __attribute__((weak));
 extern int mos_strata_image_memory(void *,u64 *) __attribute__((weak));
-extern int mos_strata_model_slot(void *,u32) __attribute__((weak));
 extern int mos_strata_image_post(void **) __attribute__((weak));
 extern int mos_strata_image_poll(void *) __attribute__((weak));
 extern int mos_strata_image_view(void *,struct mos_data_image **,const void **,u64 *) __attribute__((weak));
@@ -53,7 +52,7 @@ struct engine_instance {
     u64 flash_placement;u32 flash_placement_mode,flash_placement_phase;
     struct mos_object_id flash_prompt_owner;u32 *flash_prompt;
     struct mos_work flash_work,flash_request;
-    bool flash_owned,flash_new,flash_batched;u32 flash_next_slot;
+    bool flash_owned,flash_new,flash_batched;
     /* Strata's speculative loop (generate.cpp): each window verifies the
      * last emitted token plus the draft head's proposals; the committed
      * outputs are handed out one per decode Step before the next window. */
@@ -186,8 +185,6 @@ static int flash_submit(struct engine_instance *c,u32 phase,u32 count,const stru
  c->flash_step_rows=phase?1:min(c->flash_quantum,c->flash_prompt_count-w->position);
  if(c->flash_new) {
   c->flash_t_submit=role_now_ns();c->flash_t_reset=c->flash_t_prompt=0;
-  /* TEST (g67): requests alternate between slot 0 and 1; their output must not change. */
-  if(mos_strata_model_slot){int sw=mos_strata_model_slot(c->flash,c->flash_next_slot);if(sw)return sw;c->flash_next_slot^=1;}
   int rc=mos_strata_model_reset_post(c->flash);if(rc)return rc;c->flash_phase=1;
  } else c->flash_phase=2;
  return 0;

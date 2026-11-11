@@ -1420,17 +1420,22 @@ static int joint_slot_switch(struct joint_owner *o,u32 to) {
  if(to==o->slot_current)return 0;
  if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
  u64 begin=role_now_ns();
+ /* All unmaps are issued, then polled; then all maps: the ranges' RM work overlaps. */
  for(u32 r=0;r<MOS_STRATA_SLOT_RANGES;r++) {
-  u32 bank0=o->slot_bank[r][0],m=source->banks[bank0].alias;
-  u64 va=strata_slot_ranges[r].source;int rc;
-  struct mos_program_mapping *map=&data->maps[m];
+  struct mos_program_mapping *map=&data->maps[source->banks[o->slot_bank[r][0]].alias];int rc;
   if(!map->ticket||!map->lease)return -EIO;
   do{rc=mos_role_gpu_unmap(map->ticket);if(rc==-11||rc==-16)role_pause();}while(rc==-11||rc==-16);
   if(rc)return rc;
+ }
+ for(u32 r=0;r<MOS_STRATA_SLOT_RANGES;r++) {
+  struct mos_program_mapping *map=&data->maps[source->banks[o->slot_bank[r][0]].alias];int rc;
   do{rc=mos_role_gpu_poll(map->ticket);if(!rc)role_pause();}while(!rc);
   if(rc<0)return rc;
   map->ticket=0;
-  rc=mos_role_gpu_map(data->banks[o->slot_bank[r][to]].object,va,&map->ticket);if(rc)return rc;
+  rc=mos_role_gpu_map(data->banks[o->slot_bank[r][to]].object,strata_slot_ranges[r].source,&map->ticket);if(rc)return rc;
+ }
+ for(u32 r=0;r<MOS_STRATA_SLOT_RANGES;r++) {
+  struct mos_program_mapping *map=&data->maps[source->banks[o->slot_bank[r][0]].alias];int rc;
   do{rc=mos_role_gpu_poll(map->ticket);if(!rc)role_pause();}while(!rc);
   if(rc<0)return rc;
  }
