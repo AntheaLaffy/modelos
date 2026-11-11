@@ -16,7 +16,7 @@
 void get_random_bytes(void *,size_t);
 struct joint_object {struct mos_object_id id;u64 bytes,va,lease,map,physical;u32 tier;void *cpu;};
 #include "prefill.h"
-static struct {struct joint_object local,valid,headers,samplers,zero;bool ready;} joint_device;
+static struct {struct joint_object local,valid,headers,samplers,zero,zero_dev;bool ready;} joint_device;
 enum expert_placement_state {EXPERT_PLACE_SELECT,EXPERT_PLACE_POST,EXPERT_PLACE_POLL,
  EXPERT_PLACE_COMMIT,EXPERT_PLACE_REFRESH,EXPERT_PLACE_REFRESH_POLL};
 struct joint_owner {
@@ -622,12 +622,14 @@ static int joint_device_initialize(struct joint_owner *o) {
  rc=joint_object_new(&joint_device.samplers,0,strata_graph_context.pool_bytes,2ULL<<20);if(rc)return rc;
  struct joint_object *zero=&joint_device.zero;
  rc=joint_object_new(zero,0,joint_zero_chunk_bytes(),2ULL<<20);if(rc)return rc;
+ /* The reset's zero source in VRAM: a session reset then copies device to device, not over PCIe. */
+ rc=joint_object_new(&joint_device.zero_dev,1,joint_zero_chunk_bytes(),2ULL<<20);if(rc)return rc;
  /* Keep the already fetched CE pushbuffer away from the later CPU-written
   * model/context commands. A completed CE release does not invalidate GPU
   * command/L2 fetch state for an overlapping RAM address. No extra object. */
  u32 *commands=(void *)((u8 *)o->frame.cpu+o->qb+o->command_bytes);u32 words=0,value=0;u64 signal=o->frame.va+o->release_offset;
- struct joint_object *objects[]={&joint_device.local,&joint_device.valid};
- for(unsigned k=0;k<2;k++)for(u64 at=0;at<objects[k]->bytes;) {
+ struct joint_object *objects[]={&joint_device.local,&joint_device.valid,&joint_device.zero_dev};
+ for(unsigned k=0;k<3;k++)for(u64 at=0;at<objects[k]->bytes;) {
   u32 n=min_t(u64,zero->bytes,objects[k]->bytes-at);if(words+17>o->init_command_bytes/sizeof(*commands))return -ENOSPC;
   struct mos_native_dma copy={zero->va,objects[k]->va+at,signal,n,++value};
   rc=mos_native_dma_pushbuffer(&copy,commands+words);if(rc)return rc;words+=17;at+=n;
@@ -967,8 +969,8 @@ static int joint_reset_prepare(struct joint_owner *o) {
    const struct mos_data_span *span=source->spans+k;
    if(span->kind!=MOS_DATA_ZERO)continue;
    for(u64 at=0;at<span->bytes;) {
-    u32 bytes=min_t(u64,joint_device.zero.bytes,span->bytes-at);
-    copies[count++]=(struct mos_native_dma){joint_device.zero.va,va+span->offset+at,signal,bytes,1};at+=bytes;
+    u32 bytes=min_t(u64,joint_device.zero_dev.bytes,span->bytes-at);
+    copies[count++]=(struct mos_native_dma){joint_device.zero_dev.va,va+span->offset+at,signal,bytes,1};at+=bytes;
    }
   }
  }
@@ -1550,7 +1552,7 @@ FLASH_API int mos_strata_model_memory(void *model,mos_u64 out[3]) {
 #if defined(MOS_STRATA_TEXT_BYTES) && MOS_STRATA_TEXT_BYTES
  out[0]+=o->text_meta.bytes+o->text_linear.bytes+o->text_table.bytes;
 #endif
- out[0]+=joint_device.headers.bytes+joint_device.samplers.bytes+joint_device.zero.bytes;
+ out[0]+=joint_device.headers.bytes+joint_device.samplers.bytes+joint_device.zero.bytes+joint_device.zero_dev.bytes;
  out[0]+=o->expert_stage.bytes;
  for(u32 l=0;l<o->ram_banks;l++)out[0]+=o->expert_ram[l].bytes;
  out[1]=joint_device.local.bytes+joint_device.valid.bytes+o->expert_pool.bytes+strata_program_source.bytes;out[2]=0;
