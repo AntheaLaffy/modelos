@@ -3,7 +3,8 @@
 #define MODELOS_DATA_IMAGE_H
 #include "data-input.h"
 #include "program-image.h"
-struct mos_data_bank {mos_u64 bytes;mos_u32 first,count,alias,aliases,tier;};
+/* no_reset: a ZERO bank of 128 MiB or more that holds none of the engine's sequence state; the session reset skips it. */
+struct mos_data_bank {mos_u64 bytes;mos_u32 first,count,alias,aliases,tier,no_reset;};
 struct mos_data_source {
  const struct mos_data_bank *banks;const struct mos_data_span *spans;
  const struct mos_program_alias *aliases;

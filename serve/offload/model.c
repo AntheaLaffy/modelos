@@ -978,6 +978,7 @@ static int joint_reset_prepare(struct joint_owner *o) {
   const struct mos_data_bank *bank=source->banks+n;
   if(!o->load_data->banks[n].tier)continue;
   u64 va=source->aliases[bank->alias].va;
+  if(bank->no_reset)continue;   /* another session or scratch: not sequence state */
   for(u32 k=bank->first;k<bank->first+bank->count;k++) {
    const struct mos_data_span *span=source->spans+k;
    if(span->kind!=MOS_DATA_ZERO)continue;
@@ -1359,7 +1360,7 @@ static int joint_reset_cpu(void *opaque,mos_u32 child) {
  struct mos_data_image *data=o->load_data;const struct mos_data_source *source=data->source;
  for(u32 n=0;n<source->count;n++) {
   const struct mos_data_bank *bank=source->banks+n;
-  if(data->banks[n].tier)continue; /* Device state is cleared by its CE Program. */
+  if(data->banks[n].tier||bank->no_reset)continue; /* Device state is cleared by its CE Program */
   u8 *target=mos_owner_ram_address(data->banks[n].object,bank->bytes);
   if(!target)return o->reset_error=-EINVAL;
   for(u32 k=bank->first;k<bank->first+bank->count;k++) {
