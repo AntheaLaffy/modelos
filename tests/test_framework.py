@@ -2027,7 +2027,7 @@ except BlockingIOError:sys.exit(7)
         self.assertEqual(specialized_image["programs"][1]["entry"],
                          specialized["programs"][1]["entry"])
         self.assertEqual(
-            (HEADER.size, len(image["tensors"]), len(image["programs"])), (216, 228, 30)
+            (HEADER.size, len(image["tensors"]), len(image["programs"])), (216, 228, 31)
         )
         # Distinct entry symbols can share exactly one identical ELF module.
         alias = copy.deepcopy(program_meta)
@@ -2055,7 +2055,7 @@ except BlockingIOError:sys.exit(7)
                 '_Static_assert(sizeof(struct mos_native_model_header)==216,"header");\n'
                 "int main(void){return native_tensor_sources[0].offset!=4096 || "
                 "sizeof(native_tensor_sources)/sizeof(native_tensor_sources[0])!=228 || "
-                "sizeof(native_program_sources)/sizeof(native_program_sources[0])!=30;}\n"
+                "sizeof(native_program_sources)/sizeof(native_program_sources[0])!=31;}\n"
             )
             subprocess.run(
                 [

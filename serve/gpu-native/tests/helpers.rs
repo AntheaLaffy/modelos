@@ -24,15 +24,24 @@ fn uncaptured_rows_keep_argument_boundaries_and_real_work_geometry() {
             let c = config(kind, rows);
             let l = c.build().unwrap();
             match kind {
-                RMS_NORM | ADD_RMS_NORM => {
+                // sglang::RMSNormParams{input,weight,output,input_stride,output_stride,num_tokens,eps}
+                RMS_NORM => {
+                    assert_eq!(l.count, 1);
+                    assert_eq!(l.ranges[0], [0, 48]);
+                    assert_eq!(l.block, [c.hidden_size / 8, 1, 1]);
+                    assert_eq!(wide(&l.data, 24), c.hidden_size as u64);
+                    assert_eq!(wide(&l.data, 32), c.hidden_size as u64);
+                    assert_eq!(word(&l.data, 40), rows);
+                    assert_eq!(word(&l.data, 44), 1e-6f32.to_bits());
+                    assert_eq!(l.dynamic_shared, 0);
+                }
+                // fused_add_rmsnorm_reg_kernel(input, residual, weight, vec_hidden_size, eps)
+                ADD_RMS_NORM => {
                     assert_eq!(l.count, 5);
-                    assert_eq!(wide(l.argument(0).unwrap(), 8), rows as u64);
-                    assert_eq!(wide(l.argument(3).unwrap(), 0), rows as u64);
+                    assert_eq!(l.ranges, [[0, 8], [8, 8], [16, 8], [24, 4], [28, 4]]);
+                    assert_eq!(l.argument(3).unwrap(), (c.hidden_size / 16).to_le_bytes());
                     assert_eq!(l.argument(4).unwrap(), 1e-6f32.to_le_bytes());
-                    assert_eq!(
-                        l.dynamic_shared,
-                        if kind == RMS_NORM { 8208 } else { 16400 }
-                    );
+                    assert_eq!(l.dynamic_shared, 0);
                 }
                 QK_NORM | ROPE => {
                     assert_eq!(l.grid, [3 * rows, 1, 1]);
@@ -128,6 +137,12 @@ for n in json.load(open(sys.argv[1]))['nodes']:
             reserved: 0,
         };
         let l = c.build().unwrap();
+        // The norms are the vendored upstream kernels now, not the captured FlashInfer/CuTe ones:
+        // their argument contract is stated in the test above, not by the capture.
+        if c.kind <= ADD_RMS_NORM {
+            counts[c.kind as usize] += 1;
+            continue;
+        }
         assert_eq!(l.count, v[9] as u32);
         let raw = f.last().unwrap().as_bytes();
         let bytes: Vec<u8> = raw
