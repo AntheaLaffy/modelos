@@ -524,7 +524,7 @@ Written with the operator's consent (quotes 83, 84, 101, 188 to 195). Changing i
 |---|---|---|
 | Pages, LRU, faults | Object groups, placement driven by what the graph reveals | Models together well beyond VRAM still served near full hit rate, against LRU and static profiles |
 | Processes | Image and Instance | Model switching and cold start well ahead of sleep, checkpoint and fresh-process baselines |
-| Scheduler, captured graph shapes | Steps with rows as data | Concurrent throughput equal to the strongest engine at every SLO rate it sustains and ahead of it above saturation, with about half its first-token latency and less host CPU (quote 203) |
+| Scheduler, captured graph shapes | Steps with rows as data | Concurrent throughput beyond the strongest engine on the same hardware: SLO goodput at a rate it fails, ahead above saturation, about half its first-token latency and less host CPU (quotes 203, 206) |
 | Sockets, kernel network path | TCP and HTTP in the owner loop | Short-request latency, with the source of the gain broken down |
 | Files, page cache, driver allocation | Model objects placed directly | Activation and loading time, memory available to the model |
 
