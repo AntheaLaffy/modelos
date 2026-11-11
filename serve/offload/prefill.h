@@ -8,7 +8,6 @@
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
 /* One chunk's device buffers (Prefill::carve), as GPU addresses. */
 #define PF_USE_COPY_CHANNEL 1
-#define PF_CC_RUN 1   /* 1: the run's Expert copies go through the copy channel; 0: leased for the self-test only */   /* 1: the prompt path leases the copy-engine channel (see joint_copy_get) */
 struct prefill_buffers {
  u64 emb,R,grs,xn16,lo,lo16,gated,inj,mixed,mixed_bf,mixed_bf_lo,mixed_h;
  u64 qkv,z,ab,gate,beta,hbuf,y,y_h,chunk,scratch;
