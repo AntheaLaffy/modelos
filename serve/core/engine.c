@@ -38,6 +38,9 @@ extern int mos_strata_model_policy(void *,u32) __attribute__((weak));
 extern int mos_strata_model_layer_routes(void *,u64 *,u64 *,u32,u64 *) __attribute__((weak));
 extern int mos_strata_model_memory(void *,u64 *) __attribute__((weak));
 extern int mos_strata_image_memory(void *,u64 *) __attribute__((weak));
+extern int mos_strata_model_post_slots(void *,const int *,u32,const u64 *) __attribute__((weak));
+extern int mos_strata_model_slot_clone(void *) __attribute__((weak));
+extern int mos_strata_model_slot_diff(void *,u32,u32) __attribute__((weak));
 extern int mos_strata_image_post(void **) __attribute__((weak));
 extern int mos_strata_image_poll(void *) __attribute__((weak));
 extern int mos_strata_image_view(void *,struct mos_data_image **,const void **,u64 *) __attribute__((weak));
@@ -52,7 +55,7 @@ struct engine_instance {
     u64 flash_placement;u32 flash_placement_mode,flash_placement_phase;
     struct mos_object_id flash_prompt_owner;u32 *flash_prompt;
     struct mos_work flash_work,flash_request;
-    bool flash_owned,flash_new,flash_batched;
+    bool flash_owned,flash_new,flash_batched,flash_slot_cloned;u32 flash_slot_windows,flash_slot_mismatch;
     /* Strata's speculative loop (generate.cpp): each window verifies the
      * last emitted token plus the draft head's proposals; the committed
      * outputs are handed out one per decode Step before the next window. */
@@ -156,6 +159,8 @@ struct mos_text_model *mos_engine_instance_text(struct engine_instance *c) {
 /* Strata's short_read: a prompt of at most this many tokens is read in verify
  * windows; a longer one by the batched prompt path, up to its last token. */
 enum {FLASH_SHORT_READ=64};
+/* TEST (g91): decode windows run on the 4-slot Program, this request in slot 0, slots 1-3 junk (token 0, position 0). */
+enum {FLASH_SLOT_DECODE=0};   // 1 = the cross-slot test (4 rows = one request, compared each window; ROLE_FLASH_SLOT_CHECK): 0 mismatching rows in g118
 static bool flash_request_matches(struct engine_instance *c,const struct mos_work *w) {
  return c->flash_owned && w->handle.slot==c->flash_request.handle.slot &&
   w->handle.generation==c->flash_request.handle.generation && w->request==c->flash_request.request;
@@ -170,7 +175,7 @@ static int flash_reserve(struct engine_instance *c,const struct mos_work *w,cons
  if(!copy){int drop=mos_role_object_free(owner);return drop?drop:-EINVAL;}
  memcpy(copy,prompt,(u64)w->count*4);
  c->flash_prompt_owner=owner;c->flash_prompt=copy;c->flash_window=(int *)copy+w->count;c->flash_prompt_count=w->count;
- c->flash_request=*w;c->flash_owned=c->flash_new=true;c->flash_batched=false;c->flash_position=0;c->flash_quantum=1;
+ c->flash_request=*w;c->flash_owned=c->flash_new=true;c->flash_batched=false;c->flash_slot_cloned=false;c->flash_slot_windows=c->flash_slot_mismatch=0;c->flash_position=0;c->flash_quantum=1;
  c->flash_budget=budget;c->flash_produced=c->flash_draft_count=c->flash_emit_cursor=c->flash_emit_count=0;
  c->flash_windows=c->flash_rounds=0;c->flash_draft_ns=0;c->flash_drafts=c->flash_emitted=NULL;return 0;
 }
@@ -198,7 +203,7 @@ static bool flash_conditioning(const struct engine_instance *c) {
 }
 static int flash_poll(struct engine_instance *c,u32 *out) {
  int rc;if(!out)return -EINVAL;
- bool drafting=mos_strata_model_drafts&&mos_strata_model_drafts(c->flash);
+ bool drafting=!FLASH_SLOT_DECODE&&mos_strata_model_drafts&&mos_strata_model_drafts(c->flash);
  switch(c->flash_phase) {
  case 1:
   rc=mos_strata_model_reset_poll(c->flash);if(rc!=1)return rc;
@@ -212,6 +217,16 @@ static int flash_poll(struct engine_instance *c,u32 *out) {
    if(rc)return rc;
    c->flash_t_prompt=role_now_ns();
    *out=0;c->flash_position+=rows;c->flash_phase=0;return 1;
+  }
+  if(FLASH_SLOT_DECODE&&c->flash_step_kind&&mos_strata_model_post_slots) {
+   if(!c->flash_slot_cloned&&mos_strata_model_slot_clone){rc=mos_strata_model_slot_clone(c->flash);if(rc==-EBUSY||rc==-EAGAIN)return 0;if(rc)return rc;c->flash_slot_cloned=true;if(mos_strata_model_slot_diff&&c->flash_request.request<3)mos_strata_model_slot_diff(c->flash,1,0);}
+   /* every slot carries this sequence (slots 1-3 are copies of slot 0): their outputs must all be equal */
+   int stoken[4]={(int)c->flash_work.token,(int)c->flash_work.token,(int)c->flash_work.token,(int)c->flash_work.token};u64 spos[4]={position,position,position,position};
+   c->flash_t_post=role_now_ns();
+   rc=mos_strata_model_post_slots(c->flash,stoken,4,spos);
+   if(rc==-EBUSY||rc==-EAGAIN)return 0;
+   if(rc)return rc;c->flash_step_rows=1;c->flash_phase=3;c->flash_decode_rows++;
+   return 0;
   }
   if(c->flash_step_kind) {
    rc=mos_speculation_pack(c->flash_window,mos_strata_model_capacity(c->flash),(int)c->flash_work.token,
@@ -236,6 +251,12 @@ static int flash_poll(struct engine_instance *c,u32 *out) {
  case 3: {
   const int *tokens;u32 rows;
   rc=mos_strata_model_poll(c->flash,&tokens,&rows);if(rc!=1)return rc;
+  if(FLASH_SLOT_DECODE&&c->flash_step_kind){   /* slot window: slot 0's row is this request's; rows 1-3 are its copies */
+   c->flash_slot_windows++;
+   if(c->flash_slot_windows==1&&mos_strata_model_slot_diff&&c->flash_request.request<3)mos_strata_model_slot_diff(c->flash,1,1);
+   if(c->flash_slot_windows==4&&mos_strata_model_slot_diff&&c->flash_request.request<3)mos_strata_model_slot_diff(c->flash,1,4);
+   for(u32 k=1;k<4&&rows>=4;k++)if(tokens[k]!=tokens[0]){c->flash_slot_mismatch++;if(c->flash_slot_mismatch<=4)pr_info("ROLE_FLASH_SLOT_MISMATCH window=%u slot=%u token=%d slot0=%d position=%u\n",c->flash_slot_windows,k,tokens[k],tokens[0],c->flash_work.position);}
+   rows=1;}
   c->flash_emitted=tokens;c->flash_emit_count=rows;c->flash_emit_cursor=0;
   if(c->flash_t_submit&&!c->flash_step_kind&&c->flash_work.position+rows>=c->flash_prompt_count){
    u64 now=role_now_ns();
@@ -426,6 +447,7 @@ int mos_engine_instance_release(struct engine_instance *c,const struct mos_work 
     if(!c)return -ENODEV;
     if(c->image_key==2) {
         if(c->flash_phase||!w||!flash_request_matches(c,w))return -EBUSY;
+        if(FLASH_SLOT_DECODE)pr_info("ROLE_FLASH_SLOT_CHECK windows=%u mismatching_rows=%u\n",c->flash_slot_windows,c->flash_slot_mismatch);
         pr_info("ROLE_FLASH_SPECULATION windows=%u emitted=%u draft_rounds=%u draft_ns=%llu\n",
             c->flash_windows,c->flash_produced,c->flash_rounds,c->flash_draft_ns);
         {   /* The GPU's clocks over this request, as RM's PMU sampled them. */

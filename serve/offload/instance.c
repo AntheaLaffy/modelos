@@ -53,6 +53,9 @@ static int instance_commit_cpu(void *opaque,mos_u32 child)
    int *port=m->slot_ports+(mos_u64)s*16;
    port[0]=1;port[1]=0;port[2]=(int)m->row_positions[s];for(int k=3;k<10;k++)port[k]=-1;
   }
+  /* the window's own commit port too (slot 0 = row 0): a template whose commit launches are the captured ones
+   * (not every recipe applied) still commits row 0 exactly like a one-row window */
+  {int rc=mos_strata_commit_stage(m->binding.io.commit,m->binding.io.max_tokens,1,m->row_positions[0]);if(rc)return m->cpu_error=rc;}
   __atomic_thread_fence(__ATOMIC_RELEASE);m->kept=m->rows;return m->cpu_error=0;
  }
  if(m->step.verify) {

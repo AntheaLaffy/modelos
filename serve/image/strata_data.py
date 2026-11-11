@@ -245,7 +245,10 @@ def controls(directory, model, raw, header, model_aliases, extra_raw_bytes=0):
     ordered = sorted(aliases+model_aliases, key=lambda a: a[1])
     if not banks or any(a[1]+a[2] > b[1] for a,b in zip(ordered, ordered[1:])):
         raise ValueError('Overlapping model/control aliases')
-    lines = [f'#define MOS_STRATA_CONTROL_BANKS {len(banks)}U',
+    ports = m.get('slot_ports')
+    lines = [f'#define MOS_STRATA_SLOT_PORTS {ports["va"]}ULL' if ports else '#define MOS_STRATA_SLOT_PORTS 0ULL',
+             f'#define MOS_STRATA_SLOT_PORTS_BYTES {ports["bytes"]}ULL' if ports else '#define MOS_STRATA_SLOT_PORTS_BYTES 0ULL',
+             f'#define MOS_STRATA_CONTROL_BANKS {len(banks)}U',
              f'#define MOS_STRATA_CONTROL_MAPS {len(aliases)}U',
              'static const struct mos_data_bank strata_control_banks[]={']
     lines += ['{%dULL,%dU,%dU,%dU,%dU,%dU},' % b for b in banks]

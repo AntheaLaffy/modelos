@@ -38,6 +38,14 @@ mos_u32 mos_strata_model_capacity(void *model);
 int mos_strata_model_post(void *model,mos_u32 phase,const int *tokens,mos_u32 rows,mos_u32 position,
  struct mos_speculation *verify);
 int mos_strata_model_poll(void *model,const int **output,mos_u32 *rows);
+/* A window of `rows` slots, row s = slot s's next token at positions[s]: the g4x1 Program (-ENOSYS in an Image
+ * without it). No drafts, no verification: every row is kept and its output is that slot's next token. The slot
+ * sessions live at their own addresses (all mapped); poll as for a normal window. */
+int mos_strata_model_post_slots(void *model,const int *tokens,mos_u32 rows,const mos_u64 *positions);
+/* Test: slots 1..3 become copies of slot 0's session (state banks, PLE token history). Between Steps. */
+int mos_strata_model_slot_clone(void *model);
+/* Test: log where slot `slot`'s session bank differs from slot 0's (tag labels the call). */
+int mos_strata_model_slot_diff(void *model,mos_u32 slot,mos_u32 tag);
 /* Strata's batched prompt path: `count` prompt tokens at positions from
  * `position`, read in chunks (serve/offload/prefill.c), blocking until done.
  * tokens[count] must be readable too (the draft head's last prompt cell takes it).

@@ -25,7 +25,7 @@
   },
   "offload_data": {
     "manifest": "/workspaces/core/mtp-family/family/data.json",
-    "control_directory": "/workspaces/core/mtp-family/family/controls",
+    "control_directory": "/workspaces/core/mtp-family/family2/controls",
     "tokenizer_directory": "/workspaces/core/flash-tokenizer-r1",
     "prefill_executable": "/workspaces/build/core-strata/annotated-build/strata",
     "prefill_state": "/workspaces/core/mtp-family/family/prefill-state.json",
@@ -35,8 +35,8 @@
     ]
   },
   "offload_graphs": {
-    "directory": "/workspaces/core/mtp-family/family/graphs",
-    "live_bindings": "/workspaces/core/mtp-family/family/live.json"
+    "directory": "/workspaces/core/mtp-family/family2/graphs",
+    "live_bindings": "/workspaces/core/mtp-family/family2/live.json"
   },
   "gpu_path": "native",
   "catalog": "models/catalog/qwen3-0.6b.toml"

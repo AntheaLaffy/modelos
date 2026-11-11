@@ -905,6 +905,47 @@ static u64 prefill_time_copies(struct joint_owner *o,struct mos_native_dma *c,u3
  if(joint_native_wait(o,ticket,PF_WAIT_NS))return 0;
  return role_now_ns()-begin;
 }
+/* Slot test: copy slot 0's session state (every per-session bank family) over slots 1..SLOTS-1, so those rows
+ * carry the same sequence and must produce the same tokens as slot 0 if the slot clones are right. */
+static int prefill_slot_clone(struct joint_owner *o) {
+#if defined(MOS_STRATA_SLOT_PORTS)&&MOS_STRATA_SLOT_PORTS
+ struct prefill_path *p=&o->prefill;struct mos_native_dma c[MOS_STRATA_SLOT_RANGES*(MOS_STRATA_SLOTS-1)];u32 n=0;
+ for(u32 r=0;r<MOS_STRATA_SLOT_RANGES;r++)for(u32 k=0;k<MOS_STRATA_SLOTS-1;k++)
+  c[n++]=(struct mos_native_dma){strata_slot_ranges[r].source,strata_slot_ranges[r].destination[k],p->push.va+PF_SEM_C,(u32)strata_slot_ranges[r].bytes,1};
+ u64 ns=prefill_time_copies(o,c,n);
+ pr_info("ROLE_FLASH_SLOT_CLONE copies=%u ns=%llu\n",n,ns);
+ return ns?0:-EIO;
+#else
+ return -ENOSYS;
+#endif
+}
+/* Slot test: compare slot 0's session bank with slot s's, 2 MiB at a time through the RAM stage; logs the offsets of
+ * the first differing pieces. Between Steps (the channel held). */
+static int prefill_slot_diff(struct joint_owner *o,u32 slot,u32 tag) {
+#if defined(MOS_STRATA_SLOT_PORTS)&&MOS_STRATA_SLOT_PORTS
+ struct prefill_path *p=&o->prefill;enum {piece=2<<20};
+ if(slot==0||slot>=MOS_STRATA_SLOTS||p->stage.bytes<4ULL*piece)return -EINVAL;
+ u64 bytes=strata_slot_ranges[MOS_STRATA_SLOT_RANGES-1].bytes,a=strata_slot_ranges[MOS_STRATA_SLOT_RANGES-1].source,b=strata_slot_ranges[MOS_STRATA_SLOT_RANGES-1].destination[slot-1];
+ u32 diff=0,shown=0;
+ for(u64 at=0;at<bytes;at+=piece) {
+  u32 n=min_t(u64,piece,bytes-at);
+  struct mos_native_dma c[2]={{a+at,p->stage.va,p->push.va+PF_SEM_C,n,1},{b+at,p->stage.va+piece,p->push.va+PF_SEM_C,n,1}};
+  if(!prefill_time_copies(o,c,2))return -EIO;
+  if(memcmp(p->stage.cpu,(u8 *)p->stage.cpu+piece,n)) {
+   diff++;
+   if(shown<40){
+    u32 first=0;const u8 *x=p->stage.cpu,*y=(u8 *)p->stage.cpu+piece;while(first<n&&x[first]==y[first])first++;
+    u32 cnt=0,last=first;for(u32 i=first;i<n;i++)if(x[i]!=y[i]){cnt++;last=i;}
+    pr_info("ROLE_FLASH_SLOT_DIFF tag=%u slot=%u offset=0x%llx first_byte=0x%llx last_byte=0x%llx bytes=%u a=%02x%02x%02x%02x b=%02x%02x%02x%02x\n",tag,slot,at,at+first,at+last,cnt,x[first],x[first+1<n?first+1:first],x[first+2<n?first+2:first],x[first+3<n?first+3:first],y[first],y[first+1<n?first+1:first],y[first+2<n?first+2:first],y[first+3<n?first+3:first]);shown++;
+   }
+  }
+ }
+ pr_info("ROLE_FLASH_SLOT_DIFF_TOTAL tag=%u slot=%u differing_pieces=%u of %llu\n",tag,slot,diff,bytes/piece+1);
+ return 0;
+#else
+ return -ENOSYS;
+#endif
+}
 /* Measurement: 32 real RAM-resident Experts (their own mappings and sizes), then 32 pieces of the
  * same size of a fresh 64 MiB RAM object mapped like the Expert pool, each set twice (cold, warm). */
 /* Measurement (PF_MEASURE 4): do a copy batch and a compute chain overlap on this channel? One pushbuffer:
