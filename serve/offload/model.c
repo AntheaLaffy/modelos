@@ -957,10 +957,15 @@ static bool joint_moved_bank(const struct joint_owner *o,u32 n) {
 }
 /* One immutable reset Program clears the Image's device ZERO spans in a
  * single CE submission. CPU ports and constants are not destinations. */
+enum {JOINT_WARM_COPIES=96};   /* 96 x 4 MiB: ~100 ms at the cold 3.2 GB/s, ~8 ms when warm */
 static int joint_reset_prepare(struct joint_owner *o) {
  const struct mos_data_source *source=o->load_data->source;
  struct mos_native_dma *copies=(void *)((u8 *)o->frame.cpu+o->reset_copies_offset);
  u64 count=0,reset_bytes=0,signal=o->frame.va+o->release_offset+o->copy_release_offset;
+ /* After an idle second the GPU's PCIe link and memory clock are down (3.2 GB/s for the first ~100 ms of
+  * traffic, measured by ROLE_FLASH_RAMP_COPY_BENCH); a burst of RAM-to-VRAM copies of the zero chunk
+  * (onto the VRAM zero chunk, which holds zeros) ahead of the reset raises them before the prompt needs them. */
+ for(u32 i=0;i<JOINT_WARM_COPIES;i++)copies[count++]=(struct mos_native_dma){joint_device.zero.va,joint_device.zero_dev.va,signal,joint_device.zero.bytes,1};
  for(u32 n=0;n<source->count;n++) {
   const struct mos_data_bank *bank=source->banks+n;
   if(!o->load_data->banks[n].tier)continue;
@@ -1105,6 +1110,7 @@ static int joint_bind_poll(struct joint_owner *o) {
   for(u32 k=bank->first;k<bank->first+bank->count;k++)if(data->source->spans[k].kind==MOS_DATA_ZERO)
    o->reset_copies+=DIV_ROUND_UP_ULL(data->source->spans[k].bytes,joint_zero_chunk_bytes());
  }
+ o->reset_copies+=JOINT_WARM_COPIES;   /* the reset's warm-up burst, ahead of its zero copies */
  o->reset_command_offset=o->reset_copies_offset+ALIGN(o->reset_copies*sizeof(struct mos_native_dma),4096);
  o->release_offset=o->reset_command_offset+ALIGN(o->reset_copies*17*sizeof(u32),4096);
  o->copy_release_offset=16+ARRAY_SIZE(o->submissions)*16;
