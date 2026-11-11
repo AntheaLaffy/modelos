@@ -159,8 +159,36 @@ static int prefill_run_post(struct joint_owner *o) {
 
 /* Y = X . W^T on the prompt GEMM module (FP16 or BF16 operands, FP32 sums);
  * accumulate adds into Y (Strata's beta 1). */
+/* cuBLAS's prompt GEMMs (cublasGemmEx, FP32 out): its CUTLASS kernels with the 360-byte parameter
+ * block built from the shape (tools/offload/cutlass_params.py checks the same rebuild against the
+ * capture of Strata's prefill). Rows are the tokens; cuBLAS computes C^T = W . X^T. */
+struct prefill_tile {u32 tile_m,tile_n,tile_k,a_steps,b_steps,threads,shared;};
+static const struct prefill_tile prefill_tiles[2]={{64,128,64,24,56,128,73728},{64,64,64,24,24,128,98304}};
+static void prefill_put32(u8 *p,u32 at,u32 v){memcpy(p+at,&v,4);}
+static void prefill_put64(u8 *p,u32 at,u64 v){memcpy(p+at,&v,8);}
+static int prefill_cutlass(struct joint_owner *o,bool bf16,u64 x,u32 ldx,u64 w,u64 y,u32 ldy,u32 rows,u32 cols,u32 depth,u32 accumulate) {
+ static const s64 epilogue[8]={4,8,-4,-4,32,128,256,64};
+ u32 t=cols%128==0?0:1;const struct prefill_tile *tile=prefill_tiles+t;struct prefill_args a={0};u8 p[360]={0};
+ u32 tiled_m=DIV_ROUND_UP(rows,tile->tile_m),tiled_n=DIV_ROUND_UP(cols,tile->tile_n);
+ u32 log=tiled_n>=6?3:tiled_n>=3?2:tiled_n>=2?1:0,k_size=(depth+63)&~63U;
+ prefill_put32(p,0,rows);prefill_put32(p,4,cols);prefill_put32(p,8,depth);prefill_put32(p,12,tiled_m);prefill_put32(p,16,tiled_n);
+ prefill_put32(p,20,1);prefill_put32(p,24,log);prefill_put32(p,32,1);prefill_put32(p,36,k_size);
+ /* A and B advance along K: A's rows are ldx apart, B's (the weight) depth apart. */
+ prefill_put64(p,56,ldx);prefill_put64(p,64,8*(s64)ldx);prefill_put64(p,72,2*tile->tile_k-(s64)tile->a_steps*ldx);prefill_put64(p,80,2*tile->tile_k);
+ prefill_put64(p,88,depth);prefill_put64(p,96,8*(s64)depth);prefill_put64(p,104,2*tile->tile_k-(s64)tile->b_steps*depth);prefill_put64(p,112,2*tile->tile_k);
+ for(u32 i=0;i<8;i++){prefill_put64(p,120+8*i,epilogue[i]*(s64)ldy);prefill_put64(p,184+8*i,epilogue[i]*(s64)ldy);}
+ prefill_put32(p,248,0x3f800000);prefill_put32(p,252,accumulate?0x3f800000:0);prefill_put32(p,256,0xffffffff);
+ prefill_put64(p,280,x);prefill_put64(p,288,w);prefill_put64(p,296,y);prefill_put64(p,304,y);
+ prefill_arg(&a,p,sizeof(p));
+ u32 swizzle=1U<<log,kernel=bf16?(t?MOS_PREFILL_CUTLASS_BF16_64X64:MOS_PREFILL_CUTLASS_BF16_128X64):(t?MOS_PREFILL_CUTLASS_F16_64X64:MOS_PREFILL_CUTLASS_F16_128X64);
+ return prefill_launch(o,kernel,tiled_m*swizzle,DIV_ROUND_UP(tiled_n,swizzle),1,tile->threads,1,1,tile->shared,&a);
+}
+/* Y = X . W^T (FP16 or BF16 operands, FP32 sums); accumulate adds into Y (beta 1). */
 static int prefill_gemm(struct joint_owner *o,u32 kernel,u64 x,u32 ldx,u64 w,u64 y,u32 ldy,u32 rows,u32 cols,u32 depth,u32 accumulate) {
  struct prefill_args a={0};
+ if(cols%64==0&&depth%8==0&&ldx%8==0&&ldy%4==0&&!(x&15)&&!(w&15)&&!(y&15))
+  return prefill_cutlass(o,kernel==MOS_PREFILL_GEMM_BF16,x,ldx,w,y,ldy,rows,cols,depth,accumulate);
+ /* Small column counts (the hyper-connection inject, the shared gate, alpha/beta) await their cuBLAS kernels. */
  PA64(&a,x);PA32(&a,ldx);PA64(&a,w);PA64(&a,y);PA32(&a,ldy);PA32(&a,rows);PA32(&a,cols);PA32(&a,depth);PA32(&a,accumulate);
  return prefill_launch(o,kernel,DIV_ROUND_UP(cols,PF_GEMM_COLS),DIV_ROUND_UP(rows,PF_GEMM_ROWS),1,PF_BLOCK,1,1,0,&a);
 }

@@ -86,6 +86,10 @@ KERNELS = [
     ('scores_tail', '6strata7kernels', 'block_scores_tail_kernel', ''),
     ('topk_reg', '6strata7kernels', 'block_topk_reg_kernel', 'ILi33E'),
     ('prompt_attn', '6strata7kernels', 'prompt_attn_i8v3_kernel', ''),
+    ('cutlass_bf16_128x64', '', '_ZN7cutlass7Kernel2I57cutlass_80_tensorop_s16816gemm_bf16_128x64_64x3_tn_align8EEvNT_6ParamsE', ''),
+    ('cutlass_f16_128x64', '', '_ZN7cutlass7Kernel2I56cutlass_80_tensorop_s16816gemm_f16_128x64_64x3_tn_align8EEvNT_6ParamsE', ''),
+    ('cutlass_bf16_64x64', '', '_ZN7cutlass7Kernel2I56cutlass_80_tensorop_s16816gemm_bf16_64x64_64x6_tn_align8EEvNT_6ParamsE', ''),
+    ('cutlass_f16_64x64', '', '_ZN7cutlass7Kernel2I55cutlass_80_tensorop_s16816gemm_f16_64x64_64x6_tn_align8EEvNT_6ParamsE', ''),
     ('group_gather', '6strata7prefill3mmq', 'copy16_group_kernel', ''),
     ('mmq_swiglu', '6strata7prefill3mmq', 'swiglu_kernel', ''),
     ('gemm_f16', '', 'prefill_gemm_f16', ''),
@@ -138,9 +142,13 @@ def modules(executable):
     return out
 
 
-def prepare(executable, directory, expert_types):
-    """Write the modules the prompt path launches; return them and C lines."""
+def prepare(executable, directory, expert_types, gemm_modules=()):
+    """Write the modules the prompt path launches; return them and C lines.
+
+    gemm_modules are cuBLASLt's own device modules (the CUPTI capture of Strata's
+    prefill saved them), carrying the CUTLASS GEMM kernels its dense products launch."""
     found = modules(executable)
+    found.extend(Path(m).read_bytes() for m in gemm_modules)
     # The device: Strata's modules carry its SM version in the ELF flags.
     device = (struct.unpack_from('<I', found[0], 0x30)[0] >> 8) & 0xff
     table = mmq_table(directory, device, sorted(expert_types))

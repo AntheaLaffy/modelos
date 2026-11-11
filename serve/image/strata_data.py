@@ -84,7 +84,7 @@ def prepare(config, header):
         catalog = json.loads(Path(m['source_catalog']).with_name('catalog.json').read_text())['objects']
         expert_types = {o['dtype'] for name, o in catalog.items() if name.endswith('_exps.weight')}
         prefill_source, prefill_lines, prefill_report = prefill_modules(config['prefill_executable'], header.parent,
-                                                                        expert_types)
+                                                                        expert_types, config.get('prefill_gemm_modules', ()))
         weight_lines, prefill_report['weights'] = prefill_weights(
             m['source_pack'], Path(m['source_catalog']).with_name('catalog.json'), m)
         prefill_lines += weight_lines
