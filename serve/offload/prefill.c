@@ -471,14 +471,19 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
  /* Experts with no RAM or VRAM home (another model holds the memory they would use) come up from the data disk through the
   * layer's Expert set, which publishes their RAM view; the walk then streams them from there like any RAM Expert. */
  {
-  int dids[16*32];u32 nd=0;
+  int dids[16*32];u8 pinned[16*32]={0};u32 nd=0;
   for(u32 j=0;j<n&&nd<ARRAY_SIZE(dids);j++){
    const struct mos_strata_residency *r=o->instance.tier.residency+(u64)l*e_count+order[j];
    if(!(r->flags&(MOS_STRATA_GPU|MOS_STRATA_RAM)))dids[nd++]=(int)order[j];
   }
   if(nd) {
+   /* Pin the Experts this chunk still needs, so the set takes its victims from the layer's unused entries only. */
+   for(u32 j=0;j<n;j++){struct mos_strata_residency *r=o->instance.tier.residency+(u64)l*e_count+order[j];
+    if(!(r->flags&MOS_STRATA_GPU)&&(r->flags&MOS_STRATA_RAM)){pinned[order[j]]=1;__atomic_fetch_add(&r->readers,1,__ATOMIC_RELAXED);}}
    rc=mos_expert_set_post(&o->instance.experts,l,dids,nd);
    if(!rc){u64 end=role_now_ns()+4000000000ULL;int pr;do{pr=mos_expert_set_poll(&o->instance.experts);if(!pr){if(role_now_ns()>=end){pr=-ETIMEDOUT;break;}role_pause();}}while(!pr);rc=pr==1?0:pr;}
+   for(u32 j=0;j<n;j++){struct mos_strata_residency *r=o->instance.tier.residency+(u64)l*e_count+order[j];
+    if(pinned[order[j]])__atomic_fetch_sub(&r->readers,1,__ATOMIC_RELAXED);}
    if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u disk_experts=%u\n",rc,__LINE__,l,nd);return rc;}
    p->disk_experts+=nd;
   }
