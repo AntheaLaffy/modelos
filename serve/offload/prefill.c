@@ -468,6 +468,21 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
  memset(cnt,0,e_count*sizeof(*cnt));
  for(u32 i=0;i<entries;i++){s32 e=READ_ONCE(ids[i]);if(e<0||(u32)e>=e_count)return -ERANGE;cnt[e]++;}
  for(u32 e=0;e<e_count;e++)if(cnt[e])order[n++]=e;
+ /* Experts with no RAM or VRAM home (another model holds the memory they would use) come up from the data disk through the
+  * layer's Expert set, which publishes their RAM view; the walk then streams them from there like any RAM Expert. */
+ {
+  int dids[16*32];u32 nd=0;
+  for(u32 j=0;j<n&&nd<ARRAY_SIZE(dids);j++){
+   const struct mos_strata_residency *r=o->instance.tier.residency+(u64)l*e_count+order[j];
+   if(!(r->flags&(MOS_STRATA_GPU|MOS_STRATA_RAM)))dids[nd++]=(int)order[j];
+  }
+  if(nd) {
+   rc=mos_expert_set_post(&o->instance.experts,l,dids,nd);
+   if(!rc){u64 end=role_now_ns()+4000000000ULL;int pr;do{pr=mos_expert_set_poll(&o->instance.experts);if(!pr){if(role_now_ns()>=end){pr=-ETIMEDOUT;break;}role_pause();}}while(!pr);rc=pr==1?0:pr;}
+   if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u disk_experts=%u\n",rc,__LINE__,l,nd);return rc;}
+   p->disk_experts+=nd;
+  }
+ }
  /* The CPU share (Strata's STRATA_PREFILL_CPU_SHARE): of the Experts that are not in VRAM, the ones fewest tokens route to are
   * computed by the CPU pool from the RAM copy instead of streaming 2 MiB each over PCIe. Their rows go LAST in the row space,
   * so the GPU groups' rows stay contiguous. */
@@ -1372,7 +1387,7 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
  for(u64 i=0;i<p->runs&&i<64;i+=8){const u64 *r=p->run_us+i,*m=p->run_mb+i;
   pr_info("ROLE_FLASH_PREFILL_RUN_US from=%llu us %llu %llu %llu %llu %llu %llu %llu %llu copy_mb %llu %llu %llu %llu %llu %llu %llu %llu\n",i,r[0],r[1],r[2],r[3],r[4],r[5],r[6],r[7],m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7]);}
  pr_info("ROLE_FLASH_PREFILL_TIME skip_copies=%d status=%d tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu launches=%llu bind_ns=%llu copies=%llu copy_bytes=%llu resident_experts=%llu\n",(int)p->skip_copies,rc,n,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs,p->launches,p->bind_ns,p->copy_count,p->copy_bytes,p->resident);
- pr_info("ROLE_FLASH_PREFILL_CPU_SHARE experts=%llu rows=%llu cpu_ns=%llu permille=%u\n",p->cpu_experts,p->cpu_rows_total,p->cpu_ns,PF_CPU_SHARE_PERMILLE);
+ pr_info("ROLE_FLASH_PREFILL_CPU_SHARE experts=%llu rows=%llu cpu_ns=%llu permille=%u disk_experts=%llu\n",p->cpu_experts,p->cpu_rows_total,p->cpu_ns,PF_CPU_SHARE_PERMILLE,p->disk_experts);
  return rc;
 }
 /* Retire after every prompt launch fenced (close runs with no Step). */
