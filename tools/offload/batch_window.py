@@ -30,6 +30,12 @@ RECIPES = {
     'gdn_conv_l2_multi': dict(mode='clone', words=[('s', 0), ('r', 1, 40960), ('r', 3, 40960)], grid=(1, 'n')),
     # one launch: grp = {state[8], keep[8], first[8], ntok[8], n} after the 14th word; the state word 0 is then unused
     'gdn_step_norm_multi': dict(mode='group', words=[('s', 0)], grid=(1, 'groups')),
+    # PLE at layer 1 runs ROW BY ROW in the captured window (8 launches of each, one per row, each reading and
+    # advancing the history): the row's launch takes its slot's history pointer in place; the padding rows 4..7 point at a
+    # spare session bank's history. 'snap' = the same-SASS copy kernel (k_add alias) that snapshots the history after the row.
+    'conv_residual_kernel': dict(mode='perrow', words=[('s', 0)]),
+    'history_advance_kernel': dict(mode='perrow', words=[('s', 0)]),
+    'k_gate_mul/ple_snap': dict(mode='perrow', words=[('s', 1)]),
 }
 GENERIC = ('block_topk_cluster', 'attn_merge_v2')
 
@@ -56,6 +62,9 @@ def main():
             generic += 1
             continue
         key = next((k for k in RECIPES if k in name), None)
+        if key is None and 'q36_engine' in q['name'] and len(params) >= 24:
+            n = struct.unpack_from('<q', params, 16)[0]
+            key = 'k_gate_mul/ple_snap' if n == 23040 else None   # n == 96: the indexer tail snapshot (to do)
         if key is None:
             todo.setdefault(name[:50], [0, 0])[0] += 1
             todo[name[:50]][1] += len(hits)
