@@ -27,8 +27,15 @@ def strata_steps(job):
             except ValueError:
                 continue
             if record.get("event") == "callback_api" and record.get("start_ns"):
-                rows.append(dict(kind="api", callback=record.get("callback"),
+                # cuLaunchKernel is 307 in CUPTI's driver CBID table; record it
+                # as a kernel as well as an API call, so a window can be cut on
+                # the launches alone.
+                kind = "kernel" if record.get("callback") == 307 else "api"
+                rows.append(dict(kind=kind, callback=record.get("callback"),
                                  start=record["start_ns"], end=record.get("end_ns") or record["start_ns"]))
+                if kind == "kernel":
+                    rows.append(dict(kind="api", callback=307, start=record["start_ns"],
+                                     end=record.get("end_ns") or record["start_ns"]))
             elif record.get("event") == "memory_op" and record.get("direction") == "host_to_device":
                 rows.append(dict(kind="copy", start=record.get("start_ns") or 0,
                                  end=record.get("start_ns") or 0, bytes=record.get("bytes") or 0))
@@ -46,22 +53,45 @@ def modelos_steps(job):
     return rows
 
 
+def busiest_prompt(steps, gap_ms=120.0):
+    """One prompt's window: the longest burst of kernel launches with no gap."""
+    kernels = [r for r in steps if r["kind"] == "kernel" and r.get("start")]
+    if not kernels:
+        return steps
+    kernels.sort(key=lambda r: r["start"])
+    best, current = [kernels[0]], [kernels[0]]
+    for row in kernels[1:]:
+        if (row["start"] - current[-1]["start"]) / 1e6 > gap_ms:
+            best, current = (current, [row]) if len(current) > len(best) else (best, [row])
+        else:
+            current.append(row)
+    if len(current) > len(best):
+        best = current
+    first, last = best[0]["start"], best[-1]["start"]
+    return [r for r in steps if first <= (r.get("start") or 0) <= last]
+
+
 def summarise(steps, label):
     copies = [r for r in steps if r["kind"] == "copy"]
     kernels = [r for r in steps if r["kind"] == "kernel" or (r["kind"] == "api" and r.get("callback") == 307)]
-    total = 0
-    for row in steps:
-        if row["kind"] == "kernel":
-            total += row["delta_us"]
-    # State the window: Strata's capture spans its whole run, ModelOS's timeline
-    # is the sample it prints for one prompt, so the columns are rates not totals.
+    # ModelOS prints a delta per launch; Strata's capture has absolute times.
+    total = sum(row["delta_us"] for row in steps
+                if row["kind"] == "kernel" and row.get("delta_us") is not None)
+    absolute = [row["start"] for row in steps
+                if row["kind"] == "kernel" and row.get("start")]
     columns = dict(system=label, copies=len(copies), kernels=len(kernels))
     if copies:
         columns["copy_bytes_mb"] = round(sum(r.get("bytes", 0) for r in copies) / 1e6, 1)
         # grouping: kernels per copy burst, i.e. how much compute one copy batch feeds
         columns["kernels_per_copy"] = round(len(kernels) / len(copies), 2)
+    else:
+        # A window cut on kernel launches may hold no copies: the prompt's copies
+        # happened before its first launch. Say so rather than print a bare 0.
+        columns["copies"] = "0 (before the first launch)"
     if total:
         columns["kernel_span_ms"] = round(total / 1000.0, 1)
+    elif len(absolute) > 1:
+        columns["kernel_span_ms"] = round((max(absolute) - min(absolute)) / 1e6, 1)
     return columns
 
 
@@ -71,7 +101,12 @@ def main():
     rows = []
     for label, job, reader in (("strata", sys.argv[1], strata_steps),
                                ("modelos", sys.argv[2], modelos_steps)):
-        rows.append(summarise(reader(job), label))
+        steps = reader(job)
+        # Strata's capture mixes staging with five prompts; take its busiest
+        # prompt so the row is one prompt, like ModelOS's timeline.
+        if label == "strata":
+            steps = busiest_prompt(steps)
+        rows.append(summarise(steps, label))
     keys = []
     for row in rows:
         for key in row:
