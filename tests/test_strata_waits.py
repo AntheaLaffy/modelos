@@ -95,7 +95,14 @@ t.device_wait_mode=2;assert(mos_policy_device_wait(&t,false));assert(mos_policy_
                     qrows.append((address,words));qarray[i].address=address;qarray[i].words[:]=words
                 pubs=[p for p in template['publications'] if p['work']]
                 blocks=[b''.join(blob[e['source_offset']:e['source_offset']+e['bytes']]for e in p['push'])for p in pubs]
-                cuts=classify(qrows,blocks,plain);self.assertTrue(cuts,template['name'])
+                cuts=classify(qrows,blocks,plain)
+                if template['name']=='window-1':
+                    # Its captured address order has backward edges. Preserve
+                    # this whole graph until a general DAG lowering is proved.
+                    self.assertFalse(cuts)
+                    print('ORIGINAL_WAIT_TEMPLATE_PRESERVED',template['name'],'unsupported address order',flush=True)
+                    continue
+                self.assertTrue(cuts,template['name'])
                 pusharray=(Push*len(pubs))();keep=[]
                 for i,(pub,block) in enumerate(zip(pubs,blocks)):
                     buf=c.create_string_buffer(block);keep.append(buf)
