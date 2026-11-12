@@ -569,7 +569,7 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
    * at 1.30 ms against the 0.31 ms link rate predicts, a 4.2x loss that
    * per-transfer latency explains; the earlier four-quarter attempt also
    * widened residency, which confounded it. */
-  if(!p->resident_prefix||mos_prefill_group_streamed(resident_prefix,j0,count)) {
+  if((!p->resident_prefix||mos_prefill_group_streamed(resident_prefix,j0,count))&&(q%2)==0) {
    rc=prefill_segment(o);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
   }
   for(u32 i=0;i<count;i++) {

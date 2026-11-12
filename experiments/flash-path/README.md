@@ -72,8 +72,8 @@ each change is three runs per arm.
 
 | change | TTFT median | verdict |
 |---|---|---|
-| baseline (as found) | **625.7 ms** | — |
-| one segment per pair of groups | 546 / 522 (internals) | kept |
+| baseline (as found, 3 runs) | 698.1 / 625.7 / 598.1, median **625.7 ms** | — |
+| one segment per pair of groups | **625.7 vs 853.6** for one segment per group | **kept, 26% better** |
 | ring 32 → 64 slots (four quarters) | 650 / 630 | reverted, +19% |
 | `resident_prefix` 0 → 1 | **694.4 vs 625.7** | reverted, +11% |
 | `device_wait_mode` 0 → 1 | 655 / 622 | reverted, +26% |
