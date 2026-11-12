@@ -767,19 +767,17 @@ int mos_engine_instance_prefill_quantum(struct engine_instance *c,u32 requested,
     if(!c)return -ENODEV;
     if(c->image_key==2) {
         /* Every prompt of the Step runs to its first token inside it, so the
-         * quantum is the longest remaining conditioning span: the tokens
-         * before the last prompt token, bounded by the window's row capacity
-         * (the last token is row 0 of the first window). */
+         * quantum is the whole remaining prompt (the driver reads its own
+         * chunk sizes; the owner only has to see the Step end at the first
+         * generated token). */
         if(!requested||!count||count>FLASH_REQS||!w)return -EINVAL;
-        u32 rows=mos_strata_model_capacity(c->flash),q=0;
+        u32 q=0;
         for(u32 i=0;i<count;i++) {
             int idx=flash_find(c,w+i);
             if(idx<0||w[i].position>=c->reqs[idx].prompt_count)return -EINVAL;
-            u32 left=c->reqs[idx].prompt_count-1-w[i].position;
-            if(left>rows)left=rows;
+            u32 left=c->reqs[idx].prompt_count-w[i].position;
             if(left>q)q=left;
         }
-        if(!q)q=1;
         return (int)q;
     }
     if(role_has_gpu) {

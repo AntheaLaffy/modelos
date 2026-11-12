@@ -867,9 +867,9 @@ int mos_strata_model_poll(void *p,const int **out,u32 *rows) {
 static void flash_prompt_spans(void) {
  /* cur=-1: the prompt Step loads the reserved request and drives the whole
   * prompt to its first token inside one Step. A prompt of at most
-  * FLASH_SHORT_READ tokens takes the window path, so the quantum is its
-  * conditioning span (the tokens before the last one), capped by the window's
-  * row capacity; the driver then posts that span and the last token's row. */
+  * FLASH_SHORT_READ tokens takes the window path: the driver posts its own
+  * chunks (here the 8-row capacity, then the last token's row), and the
+  * owner's quantum is the whole prompt so the Step ends at its first token. */
  struct engine_instance c={.image_key=2,.load_phase=4,.flash=&flash_span,.cur=-1,
   .description={.context=1024,.vocab=2048}};
  u32 prompt[10];for(u32 i=0;i<10;i++)prompt[i]=20+i;
@@ -877,7 +877,7 @@ static void flash_prompt_spans(void) {
  assert(!mos_engine_instance_reserve_budget(&c,&w,prompt,3));
  assert(c.flash_prompt_count==10);
  w.position=0;
- assert(mos_engine_instance_prefill_quantum(&c,512,1,&w)==8);   /* capacity-capped span */
+ assert(mos_engine_instance_prefill_quantum(&c,512,1,&w)==10);  /* the whole prompt: the Step ends at its first token */
  assert(!mos_engine_instance_submit(&c,0,1,&w));
  /* Release is refused while the Step owns the request. */
  assert(mos_engine_instance_release(&c,&w)==-EBUSY);
