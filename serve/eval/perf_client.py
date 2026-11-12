@@ -43,7 +43,13 @@ try:
     # The frozen pre-UEFI control keeps its pinned payload and production
     # ModelOS protocol/oracle. Canonical ModelOS still boots its one NVMe ESP.
     engine = "modelos" if cfg["engine"] == "modelos-control" else cfg["engine"]
-    backend = "sglang" if engine.startswith("sglang") or engine == "modelos" else "vllm"
+    # An engine may say which HTTP dialect it speaks: Strata serves the SGLang
+    # protocol (/generate, /flush_cache) without being named sglang-*, so a
+    # scene names the cache-flush endpoint rather than relying on the prefix.
+    if cfg.get("cache_flush") == "/flush_cache":
+        backend = "sglang"
+    else:
+        backend = "sglang" if engine.startswith("sglang") or engine == "modelos" else "vllm"
     token_ids = engine != "trtllm"
     from serve.eval.boundary import measure
 
