@@ -60,6 +60,16 @@ A dedicated **Python 3.10** venv (the only version with a store wheel), then
 `pip install -e /workspaces/sllm-src` with `--no-build-isolation`. Ray 2.48 has
 cp310 wheels, so the pinned requirements resolve there.
 
+## It must run INSIDE a guest, not on the host
+
+`serverless-llm-store start` creates a CUDA stream at startup and dies on the
+host with `cudaStreamCreate error: CUDA driver version is insufficient for CUDA
+runtime version` — the host has no visible CUDA device (`nvidia-smi` absent, only
+`/dev/nvidiactl`), because the RTX 5090 is passed through to the guest. So the
+measurement runs the store and the loader **in the guest**, which is also where
+every baseline is measured. The store's `save` did work on the host (1.2 GB
+written for Qwen3-0.6B) because saving is a CPU copy.
+
 ## What to measure when it runs
 
 1. **Load time per model**: Qwen3-0.6B (1.21 GB) and Qwen3-8B (16 GB), cold,
