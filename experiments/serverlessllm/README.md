@@ -23,6 +23,19 @@ from its paper.
   `sllm` in the venv's path, so the Python side imports once its dependencies
   are present; the store is the blocker.
 
+## Two hard limits found in its own CMakeLists (serverless_llm_store-0.8.0)
+
+- `PYTHON_SUPPORTED_VERSIONS "3.9" "3.10" "3.11" "3.12"` — **Python 3.13 is not
+  supported**, and `/workspaces/venvs/sllm` is 3.13. A 3.12 venv is required
+  (the box has 3.12 via `/workspaces/venvs/perf-sglang`).
+- `CUDA_SUPPORTED_ARCHS "7.0;7.5;8.0;8.6;8.9;9.0"` — **SM 12.0 (this RTX 5090)
+  is not in its list**, so the build must be given
+  `CMAKE_CUDA_ARCHITECTURES=12.0` explicitly or the kernels will be compiled for
+  an arch the card cannot run. Its cp310 wheel is built for 9.0 and below too.
+
+So a working build is: Python 3.12 venv, torch for 3.12, `serverless-llm-store`
+from this sdist with `CMAKE_CUDA_ARCHITECTURES=12.0`, then `sllm` from source.
+
 ## The path that will work
 
 A dedicated **Python 3.10** venv (the only version with a store wheel), then
