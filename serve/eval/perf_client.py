@@ -328,8 +328,15 @@ try:
         # Closed-only interleaved turns already obtained their independent
         # original-worker outputs above; do not generate an unused open pool.
         with (job / "reference-corpus.jsonl").open("w") as dest:
-            for shape in ["128/128", "64/1", "512/1", "1024/1"]:
-                cases = pools[shape][:reference_cases]
+            # A scene that measures one shape needs a reference only for that
+            # shape; building the rest costs a full Strata pass each and an
+            # unused pool can hand the harness an empty batch, which divides by
+            # a zero TTFT.
+            wanted = {shape for shape, _batch in (cfg.get("closed_shapes") or [])}
+            for shape in [s for s in ["128/128", "64/1", "512/1", "1024/1"] if not wanted or s in wanted]:
+                cases = pools.get(shape, [])[:reference_cases]
+                if not cases:
+                    continue
                 input_len, output_len = map(int, shape.split("/"))
                 for start in range(0, len(cases), 64):
                     group = cases[start : start + 64]
