@@ -645,6 +645,7 @@ pub mod vllm_copy;
 pub mod vllm_stage;
 pub mod vllm;
 pub mod vllm_embedding;
+pub mod vllm_residual;
 pub mod helpers;
 pub mod model;
 pub mod tensor;
