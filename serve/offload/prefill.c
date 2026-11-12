@@ -1421,6 +1421,10 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
 #endif
  }
  if(!rc)memcpy(o->instance.history,history,sizeof(history));
+ /* This prompt's routing is counted on the residency entries; observe it now
+  * so the next prompt starts on an adapted table instead of streaming every
+  * Expert the first time (7.65 GB, 91% of the prompt in gpu_wait). */
+ if(!rc&&!p->skip_copies){int orc=joint_policy_observe_now(o);if(orc<0)rc=orc;}
  if(PF_MEASURE==2)prefill_stamp_report(o);
 
  if(p->serial) {

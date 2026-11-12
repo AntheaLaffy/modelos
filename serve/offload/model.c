@@ -437,6 +437,15 @@ static void joint_policy_view(struct joint_owner *o,struct mos_policy_view *v) {
  * folds fresh counts into its scores; the others are handed the accumulated
  * counts only when their interval comes up. Each handoff drains the pending
  * residency counters, while the policy keeps its own decaying history. */
+static int joint_policy_observe(struct joint_owner *o);
+
+/* Prefill runs before decode's step machine, so its routing has been counted
+ * (r->observed) but never observed by any policy. One round here lets the next
+ * prompt start on the table this prompt's traffic would have produced. */
+int joint_policy_observe_now(struct joint_owner *o) {
+ return joint_policy_observe(o);
+}
+
 static int joint_policy_observe(struct joint_owner *o) {
  struct mos_policy_table *t=&o->policy;
  const struct mos_frequency_config *config=o->frequency.config;
