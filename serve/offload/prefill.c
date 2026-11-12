@@ -30,7 +30,7 @@ enum {PF_INJ_LD=8};   /* the hyper-connection inject's row stride: its 4 columns
  * prompt without its Expert copies: its output is void). Off: they cost the first request ~150 ms and
  * voided every third prompt of a session. */
 enum {PF_SKIP_ALL_COPIES=0,PF_COPY_CHANNEL=1,PF_BULK_COPY=1,PF_CC_STRICT=0};   /* PF_CC_STRICT: the copy channel waits for every chain pushed before (no overlap) - isolates the copy path from the ring hazard logic */   /* PF_BULK_COPY: one copy batch per layer when the ring holds the layer's misses */   /* the Expert copies on the second channel */
-enum {PF_MEASURE=2};   /* 1: serial kernel profiling, copy benchmarks, third prompt without copies; 2: completion timestamps of every launch (+ the third prompt's timeline); 3: the Expert copy benchmark at the warm third prompt; 4: does a copy overlap a compute chain on this channel; 5: copy rate of Expert pieces spread over all layers */
+enum {PF_MEASURE=0};   /* 1: serial kernel profiling, copy benchmarks, third prompt without copies; 2: completion timestamps of every launch (+ the third prompt's timeline); 3: the Expert copy benchmark at the warm third prompt; 4: does a copy overlap a compute chain on this channel; 5: copy rate of Expert pieces spread over all layers */
 enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_LIST_PUSH=64,PF_PUSH=4096};
 #define PF_WAIT_NS 20000000000ULL   /* a run's wait */
 #define PF_WEIGHT(l,role) (&mos_prefill_weights[l][MOS_PREFILL_W_##role])
