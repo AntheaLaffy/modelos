@@ -76,7 +76,12 @@ try:
     # An engine may say which HTTP dialect it speaks: Strata serves the SGLang
     # protocol (/generate, /flush_cache) without being named sglang-*, so a
     # scene names the cache-flush endpoint rather than relying on the prefix.
-    if cfg.get("cache_flush") == "/flush_cache":
+    # A scene names the HTTP dialect its engine speaks: Strata's wrapper
+    # answers /v1/chat/completions and a SGLang-style /generate, not the
+    # /v1/completions form the vLLM backend posts.
+    if cfg.get("http_backend"):
+        backend = cfg["http_backend"]
+    elif cfg.get("cache_flush") == "/flush_cache":
         backend = "sglang"
     else:
         backend = "sglang" if engine.startswith("sglang") or engine == "modelos" else "vllm"
@@ -89,6 +94,9 @@ try:
         token_ids=token_ids,
         strict_gate=False,
         cache_policy="flush" if token_ids else "block-reuse-disabled",
+        # A scene may name the path its engine answers, when it is neither
+        # /generate nor /v1/completions.
+        endpoint_override=cfg.get("http_endpoint"),
     )
     if cfg.get("cold_sample"):
         from serve.eval.cold import run_client

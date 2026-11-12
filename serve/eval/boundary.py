@@ -130,6 +130,7 @@ def measure(
     accounting=None,
     *,
     backend="sglang",
+    endpoint_override=None,
     model_name="perf",
     token_ids=True,
     strict_gate=False,
@@ -228,7 +229,7 @@ def measure(
             result_filename=str(result_filename),
             tokenizer=None,
             dataset_name="random-ids",
-            backend=backend,
+            backend=backend, endpoint_override=endpoint_override,
             model_name=model_name,
         )
     finally:
@@ -280,7 +281,8 @@ def measure(
     return row, outputs if available else [None] * len(cases)
 
 
-def original_worker(url, case, *, backend, model_name, token_ids=True, timeout=120):
+def original_worker(url, case, *, backend, model_name, token_ids=True, timeout=120,
+                    endpoint_override=None):
     """Untimed B1 final-output oracle; SSE cadence belongs to the timed replay.
 
     Use the engine's own normal non-streaming API. Never reconstruct response
@@ -304,7 +306,13 @@ def original_worker(url, case, *, backend, model_name, token_ids=True, timeout=1
             body["return_token_ids"] = True
         else:
             body["detokenize"] = True
-        endpoint = "/v1/completions"
+        # A scene may name a different path for the same OpenAI-shaped reply:
+        # Strata's wrapper serves /v1/chat/completions, not /v1/completions,
+        # and a chat path takes `messages` rather than `prompt`.
+        endpoint = endpoint_override or "/v1/completions"
+        if endpoint.endswith("/chat/completions"):
+            body.pop("prompt", None)
+            body["messages"] = [{"role": "user", "content": case["text"]}]
     request = urllib.request.Request(
         url + endpoint, json.dumps(body).encode(), {"Content-Type": "application/json"}
     )

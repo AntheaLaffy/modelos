@@ -74,5 +74,6 @@
  "headers": {
   "Authorization": "Bearer modelos-local-benchmark"
  },
- "no_cache_flush": true
+ "no_cache_flush": true,
+ "http_endpoint": "/v1/chat/completions"
 }
