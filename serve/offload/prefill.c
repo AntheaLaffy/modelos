@@ -563,7 +563,11 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
   struct {u64 blob[PF_MMQ_GROUP];s64 up,down,gu_stride,d_stride,tail;} ga={0};
   /* Resident groups share a chain; a streamed group needs its own copy
    * dependency and the original two-half ring lifetime. */
-  if(!p->resident_prefix||mos_prefill_group_streamed(resident_prefix,j0,count)) {
+  /* The ring holds PF_STAGE_GROUP slots as two halves, and a group fills one
+   * half: a segment every second group keeps both halves in flight, so the
+   * submit/wait round trip halves without shortening a copy's lifetime. A
+   * segment every group costs 771 segments for one prompt (g188 measurement). */
+  if((!p->resident_prefix||mos_prefill_group_streamed(resident_prefix,j0,count))&&(q%2)==0) {
    rc=prefill_segment(o);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
   }
   for(u32 i=0;i<count;i++) {
