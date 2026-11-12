@@ -14,6 +14,7 @@ static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static __thread int nested;
 static const char *root;
 static FILE *logfile;
+static int timeline;
 static unsigned long total;
 static char seen[8192][768];
 static unsigned nseen;
@@ -31,6 +32,40 @@ static void quoted(const char *s) {
  fputc('"',logfile);
  for(;*s;s++) { if(*s=='"'||*s=='\\') fputc('\\',logfile); if((unsigned char)*s>=32) fputc(*s,logfile); }
  fputc('"',logfile);
+}
+/* Optional production timeline, including the kernels executed by graphs.
+ * No CUDA API or device code runs here; Activity supplies device timestamps. */
+static void activity_record(const CUpti_Activity *record) {
+ if(record->kind==CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL||record->kind==CUPTI_ACTIVITY_KIND_KERNEL) {
+  const CUpti_ActivityKernel10 *k=(const void *)record;
+  fprintf(logfile,"{\"event\":\"gpu_kernel\",\"pid\":%d,\"start_ns\":%llu,\"end_ns\":%llu,\"context\":%u,\"stream\":%u,\"correlation\":%u,\"graph\":%u,\"graph_node\":%llu,\"grid\":[%d,%d,%d],\"block\":[%d,%d,%d],\"static_shared\":%d,\"dynamic_shared\":%d,\"name\":",
+   getpid(),(unsigned long long)k->start,(unsigned long long)k->end,k->contextId,k->streamId,k->correlationId,k->graphId,(unsigned long long)k->graphNodeId,k->gridX,k->gridY,k->gridZ,k->blockX,k->blockY,k->blockZ,k->staticSharedMemory,k->dynamicSharedMemory);
+  quoted(k->name?k->name:"");fprintf(logfile,"}\n");
+ } else if(record->kind==CUPTI_ACTIVITY_KIND_MEMCPY) {
+  const CUpti_ActivityMemcpy6 *m=(const void *)record;
+  fprintf(logfile,"{\"event\":\"gpu_copy\",\"pid\":%d,\"start_ns\":%llu,\"end_ns\":%llu,\"context\":%u,\"stream\":%u,\"correlation\":%u,\"graph\":%u,\"graph_node\":%llu,\"bytes\":%llu,\"copy_kind\":%u,\"src_kind\":%u,\"dst_kind\":%u}\n",
+   getpid(),(unsigned long long)m->start,(unsigned long long)m->end,m->contextId,m->streamId,m->correlationId,m->graphId,(unsigned long long)m->graphNodeId,(unsigned long long)m->bytes,m->copyKind,m->srcKind,m->dstKind);
+ } else if(record->kind==CUPTI_ACTIVITY_KIND_SYNCHRONIZATION) {
+  const CUpti_ActivitySynchronization2 *s=(const void *)record;
+  fprintf(logfile,"{\"event\":\"synchronization\",\"pid\":%d,\"start_ns\":%llu,\"end_ns\":%llu,\"context\":%u,\"stream\":%u,\"correlation\":%u,\"type\":%u,\"cuda_event\":%u}\n",
+   getpid(),(unsigned long long)s->start,(unsigned long long)s->end,s->contextId,s->streamId,s->correlationId,(unsigned)s->type,s->cudaEventId);
+ } else if(record->kind==CUPTI_ACTIVITY_KIND_DRIVER) {
+  const CUpti_ActivityAPI *a=(const void *)record;
+  fprintf(logfile,"{\"event\":\"driver_api\",\"pid\":%u,\"thread\":%u,\"start_ns\":%llu,\"end_ns\":%llu,\"callback\":%u,\"correlation\":%u,\"return\":%u}\n",
+   a->processId,a->threadId,(unsigned long long)a->start,(unsigned long long)a->end,a->cbid,a->correlationId,a->returnValue);
+ }
+}
+static void CUPTIAPI activity_buffer(uint8_t **buffer,size_t *bytes,size_t *records) {
+ *bytes=1<<20;*records=0;*buffer=malloc(*bytes);
+ if(!*buffer)*bytes=0;
+}
+static void CUPTIAPI activity_complete(CUcontext context,uint32_t stream,uint8_t *buffer,size_t bytes,size_t valid) {
+ (void)bytes;CUpti_Activity *record;CUptiResult rc;
+ pthread_mutex_lock(&lock);
+ while((rc=cuptiActivityGetNextRecord(buffer,valid,&record))==CUPTI_SUCCESS)activity_record(record);
+ size_t dropped=0;CUptiResult status=cuptiActivityGetNumDroppedRecords(context,stream,&dropped);
+ fprintf(logfile,"{\"event\":\"activity_buffer\",\"pid\":%d,\"valid_bytes\":%zu,\"dropped\":%zu,\"status\":%d,\"record_status\":%d}\n",getpid(),valid,dropped,status,rc);
+ fflush(logfile);pthread_mutex_unlock(&lock);free(buffer);
 }
 static void CUPTIAPI callback(void *unused, CUpti_CallbackDomain domain, CUpti_CallbackId id, const void *data) {
  (void)unused;
@@ -59,29 +94,32 @@ static void CUPTIAPI callback(void *unused, CUpti_CallbackDomain domain, CUpti_C
   if(d->callbackSite!=CUPTI_API_ENTER) goto done;
   if(id==CUPTI_DRIVER_TRACE_CBID_cuGraphLaunch || id==CUPTI_DRIVER_TRACE_CBID_cuGraphLaunch_ptsz) {
    const cuGraphLaunch_params *p=d->functionParams;char phase[80];phase_name(phase);
-   fprintf(logfile,"{\"event\":\"graph_launch\",\"pid\":%d,\"executable\":\"%p\",\"phase\":",getpid(),(void*)p->hGraph);quoted(phase);fprintf(logfile,"}\n");goto done;
+   fprintf(logfile,"{\"event\":\"graph_launch\",\"pid\":%d,\"executable\":\"%p\",\"stream\":\"%p\",\"correlation\":%u,\"phase\":",getpid(),(void*)p->hGraph,(void*)p->hStream,d->correlationId);quoted(phase);fprintf(logfile,"}\n");goto done;
   }
   CUfunction fn=NULL; void **params=NULL; void **extra=NULL;
   const CUlaunchConfig *config=NULL;
-  unsigned gx,gy,gz,bx,by,bz,sm;
+  unsigned gx,gy,gz,bx,by,bz,sm;CUstream stream;
   if(id==CUPTI_DRIVER_TRACE_CBID_cuLaunchKernel || id==CUPTI_DRIVER_TRACE_CBID_cuLaunchKernel_ptsz) {
    const cuLaunchKernel_params *p=d->functionParams;
-   fn=p->f;params=p->kernelParams;extra=p->extra;
+   fn=p->f;params=p->kernelParams;extra=p->extra;stream=p->hStream;
    gx=p->gridDimX;gy=p->gridDimY;gz=p->gridDimZ;bx=p->blockDimX;by=p->blockDimY;bz=p->blockDimZ;sm=p->sharedMemBytes;
   } else if(id==CUPTI_DRIVER_TRACE_CBID_cuLaunchKernelEx || id==CUPTI_DRIVER_TRACE_CBID_cuLaunchKernelEx_ptsz) {
    const cuLaunchKernelEx_params *p=d->functionParams; const CUlaunchConfig *c=p->config;config=c;
-   fn=p->f;params=p->kernelParams;extra=p->extra;
+   fn=p->f;params=p->kernelParams;extra=p->extra;stream=c->hStream;
    gx=c->gridDimX;gy=c->gridDimY;gz=c->gridDimZ;bx=c->blockDimX;by=c->blockDimY;bz=c->blockDimZ;sm=c->sharedMemBytes;
   } else goto done;
   char phase[80];phase_name(phase);
   const char *name=d->symbolName?d->symbolName:"unknown";
   struct kernel_info *info=find_kernel((void*)fn,name);
   char key[768];snprintf(key,sizeof(key),"%s:%p:%u,%u,%u:%u,%u,%u:%u:%d",phase,(void*)fn,gx,gy,gz,bx,by,bz,sm,info!=NULL);
-  for(unsigned i=0;i<nseen;i++)if(!strcmp(seen[i],key))goto done;
-  if(nseen>=8192) {fprintf(logfile,"{\"event\":\"gap\",\"reason\":\"launch table full\"}\n");goto done;}
-  strcpy(seen[nseen++],key);
+  if(!timeline) {
+   for(unsigned i=0;i<nseen;i++)if(!strcmp(seen[i],key))goto done;
+   if(nseen>=8192) {fprintf(logfile,"{\"event\":\"gap\",\"reason\":\"launch table full\"}\n");goto done;}
+   strcpy(seen[nseen++],key);
+  }
   int regs=info?info->registers:-1,shared=info?info->shared:-1;
   fprintf(logfile,"{\"event\":\"launch\",\"pid\":%d,\"phase\":",getpid());quoted(phase);
+  fprintf(logfile,",\"stream\":\"%p\",\"correlation\":%u",(void*)stream,d->correlationId);
   fprintf(logfile,",\"function\":%llu,\"name\":",(unsigned long long)(uintptr_t)fn);quoted(name);
   fprintf(logfile,",\"grid\":[%u,%u,%u],\"block\":[%u,%u,%u],\"dynamic_shared\":%u,\"static_shared\":%d,\"registers\":%d,\"extra\":%s,\"attributes\":[",gx,gy,gz,bx,by,bz,sm,shared,regs,extra?"true":"false");
   if(config)for(unsigned i=0;i<config->numAttrs;i++) {
@@ -122,6 +160,19 @@ __attribute__((constructor)) static void initialize(void) {
  CUptiResult status=cuptiSubscribe(&subscriber,callback,NULL);
  fprintf(logfile,"{\"event\":\"subscribe\",\"status\":%d}\n",status);fflush(logfile);
  if(status!=CUPTI_SUCCESS)return;
+ timeline=getenv("MODELOS_CAPTURE_TIMELINE")&&strcmp(getenv("MODELOS_CAPTURE_TIMELINE"),"0");
+ if(timeline) {
+  status=cuptiActivityRegisterCallbacks(activity_buffer,activity_complete);
+  fprintf(logfile,"{\"event\":\"activity_setup\",\"operation\":\"callbacks\",\"status\":%d}\n",status);
+  const CUpti_ActivityKind kinds[]={CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL,CUPTI_ACTIVITY_KIND_MEMCPY,CUPTI_ACTIVITY_KIND_SYNCHRONIZATION,CUPTI_ACTIVITY_KIND_DRIVER};
+  for(unsigned i=0;i<sizeof(kinds)/sizeof(*kinds);i++) {
+   status=cuptiActivityEnable(kinds[i]);
+   fprintf(logfile,"{\"event\":\"activity_setup\",\"kind\":%u,\"status\":%d}\n",(unsigned)kinds[i],status);
+  }
+  status=cuptiActivityFlushPeriod(100);
+  fprintf(logfile,"{\"event\":\"activity_setup\",\"operation\":\"flush_100ms\",\"status\":%d}\n",status);
+  fflush(logfile);
+ }
  cuptiEnableCallback(1,subscriber,CUPTI_CB_DOMAIN_RESOURCE,CUPTI_CBID_RESOURCE_MODULE_LOADED);
  cuptiEnableCallback(1,subscriber,CUPTI_CB_DOMAIN_DRIVER_API,CUPTI_DRIVER_TRACE_CBID_cuLaunchKernel);
  cuptiEnableCallback(1,subscriber,CUPTI_CB_DOMAIN_DRIVER_API,CUPTI_DRIVER_TRACE_CBID_cuLaunchKernel_ptsz);
@@ -135,3 +186,15 @@ __attribute__((constructor)) static void initialize(void) {
  cuptiEnableCallback(1,subscriber,CUPTI_CB_DOMAIN_DRIVER_API,CUPTI_DRIVER_TRACE_CBID_cuGraphLaunch);
  cuptiEnableCallback(1,subscriber,CUPTI_CB_DOMAIN_DRIVER_API,CUPTI_DRIVER_TRACE_CBID_cuGraphLaunch_ptsz);
 }
+__attribute__((destructor)) static void finish_capture(void) {
+ if(timeline&&logfile)cuptiActivityFlushAll(CUPTI_ACTIVITY_FLAG_FLUSH_FORCED);
+}
+#ifdef CAPTURE_TIMELINE_TEST
+int main(void) {
+ logfile=stdout;
+ CUpti_ActivityKernel10 kernel={.kind=CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL,.start=10,.end=20,.streamId=3,.correlationId=7,.graphId=4,.graphNodeId=99,.gridX=2,.gridY=3,.gridZ=1,.blockX=32,.blockY=4,.blockZ=1,.name="fixture\\\"kernel"};
+ CUpti_ActivityMemcpy6 copy={.kind=CUPTI_ACTIVITY_KIND_MEMCPY,.start=21,.end=24,.streamId=5,.correlationId=8,.bytes=4096,.copyKind=1};
+ CUpti_ActivitySynchronization2 sync={.kind=CUPTI_ACTIVITY_KIND_SYNCHRONIZATION,.start=24,.end=30,.streamId=5,.correlationId=9};
+ activity_record((const void *)&kernel);activity_record((const void *)&copy);activity_record((const void *)&sync);return 0;
+}
+#endif

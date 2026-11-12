@@ -2468,6 +2468,23 @@ except BlockingIOError:sys.exit(7)
         self.assertEqual(len(labels),len(args))
         self.assertEqual(labels[14:19],["hop_in_ns","plan_ns","cpu_expert_ns","hop_out_ns","device_ns"])
 
+    def test_capture_timeline_uses_activity_gpu_timestamps_and_graph_identity(self):
+        root=Path(__file__).resolve().parents[1]
+        cuda=Path('/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13')
+        if not (cuda/'include/cupti_activity.h').exists():
+            self.skipTest('CUDA 13 SDK needed for the host-only Activity record serializer')
+        with tempfile.TemporaryDirectory() as directory:
+            executable=Path(directory)/'timeline-schema'
+            subprocess.run(['cc','-O2','-Wall','-Wextra','-Werror','-DCAPTURE_TIMELINE_TEST',
+                '-I'+str(cuda/'include'),str(root/'serve/kernels/capture.c'),'-L'+str(cuda/'lib'),
+                '-Wl,-rpath,'+str(cuda/'lib'),'-l:libcupti.so.13','-lpthread','-o',str(executable)],check=True)
+            rows=[json.loads(line) for line in subprocess.check_output([str(executable)],text=True).splitlines()]
+        self.assertEqual([r['event'] for r in rows],['gpu_kernel','gpu_copy','synchronization'])
+        self.assertEqual((rows[0]['start_ns'],rows[0]['end_ns'],rows[0]['graph_node']), (10,20,99))
+        self.assertEqual(rows[0]['grid'],[2,3,1])
+        self.assertEqual((rows[1]['bytes'],rows[1]['stream'],rows[1]['correlation']),(4096,5,8))
+        self.assertEqual((rows[2]['start_ns'],rows[2]['end_ns']),(24,30))
+
     def test_instance_http_selector_never_wraps_into_another_instance(self):
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:

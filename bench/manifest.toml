@@ -243,3 +243,12 @@ runtime = "~15 min"
 tolerance = "first token and complete latency within 15%"
 backs = "docs/design.md 'Why an OS, measured: short requests against a C++ server (TensorRT-LLM)'"
 baseline = "none: this is the baseline; ModelOS rows are index:28-30 and conformance.md:96"
+
+[experiment.qwen3-8b-vllm-capture]
+claim = "Production schedule capture"
+kind = "perf"
+case = "bench-qwen3-8b-vllm-capture"
+runtime = "~10 min plus GPU queue"
+tolerance = "standard cases complete; Activity setup and dropped-record counts must be inspected"
+backs = "operator quote235: strict production parity before single-model optimization"
+baseline = "unchanged qwen3-8b-vllm server and standard shapes; instrumented timings are not performance results"

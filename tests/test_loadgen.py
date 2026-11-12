@@ -260,6 +260,20 @@ async def main():
     code, errors = await replay_process(config_row)
     assert code != 0 and "file order" in errors
     print("recorded replay arbitrary lengths/ties/order/model routing PASS")
+    # Preflight the committed multi-Instance smoke corpus with the real
+    # compiled parser/transport before spending a GPU boot on its schema.
+    smoke = Path(__file__).resolve().parents[1] / "bench/corpora/multi-image-smoke.jsonl"
+    smoke_cfg = dict(config_row, engine="modelos", protocol="sglang", replay=str(smoke),
+                     replay_time_scale=.000001, allow_missing_reference=True,
+                     output=str(a.output / "multi-image-schema.json"),
+                     raw_output=str(a.output / "multi-image-schema.jsonl"),
+                     model_map={f"qwen-copy-{i}": dict(model="Qwen3-0.6B", url=f"http://127.0.0.1:{port}/generate/{i+1}") for i in range(3)})
+    code, errors = await replay_process(smoke_cfg)
+    assert code == 0, errors
+    measured = json.loads(Path(smoke_cfg["output"]).read_text())
+    assert measured["requests"] == measured["complete"] == 6
+    assert measured["complete_output_tokens"] == 48
+    print("committed multi-Instance corpus compiled schema/transport PASS (CPU fixture only)")
     server.close()
     await server.wait_closed()
 
