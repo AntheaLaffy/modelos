@@ -5,7 +5,10 @@
   "unload_models": [
    "Qwen3-0.6B"
   ],
-  "policy": "strata"
+  "policy": "strata",
+  "policy_knobs": {
+   "resident_prefix": 1
+  }
  },
  "profile": "offload",
  "corpus": "bench/corpora/flash-sharegpt-c4.jsonl",
