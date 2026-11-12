@@ -220,11 +220,13 @@ def cmd_fetch(a):
 def cmd_report(a):
     tables = load("tables/%s.toml" % a.table)
     rows = [json.loads(line) for line in (ROOT / "results/index.jsonl").read_text().splitlines() if line.strip()]
+    # The newest line wins: a case can be run more than once, and every result
+    # is appended, so the table must read the latest measurement.
     by_case = {}
     for row in rows:
         key = row.get("case") or row.get("id")
         if key:
-            by_case.setdefault(key, row)
+            by_case[key] = row
     if tables.get("mode") == "static":
         # A table whose rows are already paired (two systems' rows often come
         # from different results lines): print them as written, with sources.
@@ -251,10 +253,23 @@ def cmd_report(a):
             # first and an explicit dotted path is followed as written.
             current = row
             parts = field.split(".")
-            if not parts[0] in row and "values" in row:
-                current = row["values"]
-            for part in parts:
-                current = (current or {}).get(part) if isinstance(current, dict) else None
+            # A dotted path is followed from the line; a plain name is looked
+            # up on the line first, then inside its `values` (where a
+            # `bench run` line nests its numbers).
+            if len(parts) > 1:
+                current = row
+                for part in parts:
+                    current = (current or {}).get(part) if isinstance(current, dict) else None
+                values.append("-" if current is None else str(current))
+                continue
+            # Plain name: the line itself, then its `values`, then the
+            # `summary` a replay-style receipt keeps there.
+            current = row.get(parts[0])
+            if current is None:
+                values_block = row.get("values") or {}
+                current = values_block.get(parts[0])
+                if current is None:
+                    current = (values_block.get("summary") or {}).get(parts[0])
             if isinstance(current, float):
                 current = round(current, 2)
             values.append("-" if current is None else str(current))
