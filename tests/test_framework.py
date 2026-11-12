@@ -2551,6 +2551,39 @@ except BlockingIOError:sys.exit(7)
             self.assertEqual(linked['api_sources'],dict(activity=3,callback=1))
             self.assertEqual(observed[1]['callback_api'][0]['correlation'],99)
 
+    def test_capture_provenance_never_crosses_pid_or_guesses_a_module(self):
+        from tools.capture_provenance import Provenance
+        index=Provenance();lines={}
+        def add(pid,event,**fields):
+            lines[pid]=lines.get(pid,0)+1
+            index.observe(dict(event=event,pid=pid,source=dict(file=str(pid),line=lines[pid]),**fields))
+        for pid,module in [(11,42),(22,77)]:
+            add(pid,'module',module_id=module,api_correlation=0,saved=1)
+            add(pid,'module_bind',module='same-handle',module_id=module,loaded_modules=1)
+            add(pid,'function_bind',module='same-handle',function=99)
+            add(pid,'launch',correlation=7,function=99,name='original',parameters=[])
+            add(pid,'graph_node',operation=13,node=100,node_status=0,api_correlation=7)
+            add(pid,'graph_node',operation=20,node=200,original_node=100,node_status=0,original_status=0)
+        self.assertEqual(index.resolve(11,200)['observed_module_ids'],[42])
+        self.assertEqual(index.resolve(22,200)['observed_module_ids'],[77])
+        self.assertEqual(index.resolve(11,200)['chain'],[200,100])
+        # Kernel/function conversion shares the exact module-load API scope.
+        add(11,'module',module_id=88,api_correlation=8,saved=1)
+        add(11,'callback_api',correlation=8,start_ns=1,end_ns=2)
+        add(11,'kernel_function',kernel=555,function=333)
+        add(11,'launch',correlation=9,function=555,name='other',parameters=[])
+        add(11,'graph_node',operation=13,node=300,node_status=0,api_correlation=9)
+        self.assertEqual(index.resolve(11,300)['observed_module_ids'],[88])
+        # Conflicting observations remain ambiguous, with no first-match rule.
+        add(11,'module_bind',module='same-handle',module_id=43,loaded_modules=1)
+        add(11,'module_bind',module='same-handle',module_id=0,loaded_modules=2)
+        self.assertEqual(index.resolve(11,200)['observed_module_ids'],[42,43])
+        self.assertEqual(index.resolve(11,300)['launch']['parameters'],[])
+        add(11,'graph_node',operation=20,node=400,original_node=500,node_status=0,original_status=0)
+        add(11,'graph_node',operation=20,node=500,original_node=400,node_status=0,original_status=0)
+        self.assertEqual(index.resolve(11,400)['status'],'clone_cycle')
+        self.assertEqual(index.resolve(11,999)['status'],'missing_launch')
+
     def test_capture_graph_links_follow_nested_api_provenance(self):
         root=Path(__file__).resolve().parents[1]
         cuda=Path('/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13')
