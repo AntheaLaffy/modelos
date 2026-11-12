@@ -40,19 +40,32 @@ request follows each activation.
 
 ## Result 3 — `bench report result3`
 
-| Experiment | Trace | Fraction inside the SLO (min over repeats) | Traces |
+| System | Trace | Fraction inside the SLO (min over repeats) | Traces |
 |---|---|---|---|
-| q1-rates-modelos | 32-160 req/s, both shapes | 1.000 | 3 each |
-| q1-rates-modelos | 192 req/s, 128/128 | 1.000 | 3 |
-| q1-rates-modelos | 192 req/s, mixed | 1.000 | 3 |
-| q1-rates-modelos | 224 req/s, 128/128 | 0.149 | 3 |
-| q1-rates-modelos | 224 req/s, mixed | 0.385 | 3 |
-| q1-rates-vllm | pending | - | - |
-| q1-rates-sglang | pending | - | - |
+| q1-rates-modelos | 32 x 128/128 | 1.000 | n=3 |
+| q1-rates-modelos | 64 x 128/128 | 1.000 | n=3 |
+| q1-rates-modelos | 96 x 128/128 | 1.000 | n=3 |
+| q1-rates-modelos | 128 x 128/128 | 1.000 | n=3 |
+| q1-rates-modelos | 160 x 128/128 | 1.000 | n=3 |
+| q1-rates-modelos | 192 x 128/128 | 1.000 | n=3 |
+| q1-rates-modelos | 224 x 128/128 | 0.146 | n=3 |
+| q1-rates-modelos | 32 x mixed | 1.000 | n=3 |
+| q1-rates-modelos | 64 x mixed | 1.000 | n=3 |
+| q1-rates-modelos | 96 x mixed | 1.000 | n=3 |
+| q1-rates-modelos | 128 x mixed | 1.000 | n=3 |
+| q1-rates-modelos | 160 x mixed | 1.000 | n=3 |
+| q1-rates-modelos | 192 x mixed | 1.000 | n=3 |
+| q1-rates-modelos | 224 x mixed | 0.438 | n=3 |
+| q1-rates-vllm | not measured | not measured | not measured |
+| q1-rates-sglang | not measured | not measured | not measured |
+
+q1 protocol: three 20 s open-loop traces per rate, 99% of requests within TTFT <= 500 ms and TPOT <= 30 ms (operator quotes 157/158 for completion counts). A trace's fraction is interactive_slo.fraction_slo_without_exact; the table reports the minimum over its three repeats and how many traces produced it. Rates 32..224 req/s, shapes 128/128 and mixed.
 
 q1 protocol: three 20 s open-loop traces per rate, 99% of requests within
-TTFT <= 500 ms and TPOT <= 30 ms. ModelOS holds the SLO at 192 req/s and
-breaks at 224 in two independent runs.
+TTFT <= 500 ms and TPOT <= 30 ms. ModelOS holds the SLO at 192 req/s on
+both shapes and breaks at 224 (0.146 on 128/128, 0.438 on mixed). A trace
+past capacity may leave requests incomplete; that is the observation the
+fraction measures.
 
 ## The remaining five tables
 
