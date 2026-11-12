@@ -48,13 +48,7 @@
  "gpu_paths": [
   "native"
  ],
- "component_profiles": true,
- "component_shapes": [
-  [
-   "128/128",
-   128
-  ]
- ],
+ "component_profiles": false,
  "open_repeats": 3,
  "loadgen_provenance": {
   "source": "serve/eval/loadgen/main.cc",
