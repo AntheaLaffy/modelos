@@ -74,3 +74,6 @@ Thumbs.db
 *~
 *.swp
 *.swo
+
+# Resolved submission scenes are retained locally as run evidence.
+/bench/scenes/
