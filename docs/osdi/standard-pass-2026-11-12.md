@@ -12,6 +12,15 @@ Reproduce with:
 ./modelos bench report <table>            # this document's tables
 ```
 
+## How a scene reaches its engine
+
+A `perf` job boots a 32 GiB guest with the GPU passed through for every engine,
+ModelOS and stock alike (`serve/eval/perf.py` launches QEMU on both paths); a
+stock engine's guest differs only in having no ModelOS ESP. A *lifecycle*
+scene is the exception: it is a gpu-suite capabilities file,
+`{"lifecycle": {<perf keys>, "lifecycle": {engine, level, models, samples}}}`,
+because `job.py` pops the `lifecycle` block only on the gpu path.
+
 ## Cold start — `bench report cold-start`
 
 | Experiment | QEMU start to first token | Guest resume to first | Token mismatches |
