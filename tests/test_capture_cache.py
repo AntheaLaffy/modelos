@@ -19,6 +19,10 @@ class CacheObservation(unittest.TestCase):
         wrapper=(root/'bench/scripts/vllm-8b-capture.sh').read_text()
         with tempfile.TemporaryDirectory(prefix='capture-cache-wrapper-',dir=base/'tmp') as folder:
             host=Path(folder);guest=Path('/')/host.relative_to(base)
+            # An unbooted chroot has no devtmpfs /dev/null. Supply an empty
+            # regular stdin fixture; the real booted guest uses /dev/null.
+            (host/'empty-stdin').write_bytes(b'')
+            test_wrapper=wrapper.replace('< /dev/null &','< "$capture_job_dir/empty-stdin" &')
             # Pure CPU metadata fixture. Parent waits for its child without
             # sleeping or polling; no server/GPU/second boot base involved.
             (host/'collector.py').write_text('import json,os,sys\nfrom pathlib import Path\nPath(sys.argv[1]).mkdir()\nPath(sys.argv[1],"args.json").write_text(json.dumps([sys.argv[2],str(os.getppid())]))\n')
@@ -26,9 +30,10 @@ class CacheObservation(unittest.TestCase):
             cfg=dict(library='',baseline_script=str(guest/'baseline.sh'),cache_collector=str(guest/'collector.py'))
             (host/'inputs.json').write_text(json.dumps(dict(perf=dict(timeline_capture=cfg))))
             env={**os.environ,'PATH':'/usr/bin:/bin'};env.pop('LD_PRELOAD',None)
-            p=subprocess.run([shutil.which('chroot'),str(base),'/bin/bash','-c',wrapper,str(guest/'guest.sh')],env=env,capture_output=True,text=True,timeout=10)
+            p=subprocess.run([shutil.which('chroot'),str(base),'/bin/bash','-c',test_wrapper,str(guest/'guest.sh')],env=env,capture_output=True,text=True,timeout=10)
             self.assertEqual(p.returncode,0,p.stderr)
             self.assertEqual(p.stdout.strip(),'baseline-started')
+            self.assertTrue((host/'compiler-cache/args.json').is_file(),(host/'compiler-cache-monitor.log').read_text())
             args=json.loads((host/'compiler-cache/args.json').read_text())
             self.assertEqual(args[0],args[1])
 
