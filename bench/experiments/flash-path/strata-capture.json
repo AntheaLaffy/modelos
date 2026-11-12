@@ -54,6 +54,10 @@
   {
    "path": "bench/corpora/eval-corpus/cases.jsonl",
    "immutable": true
+  },
+  {
+   "path": "bench/corpora/reference-corpus.jsonl",
+   "immutable": true
   }
  ],
  "server_script": "bench/scripts/strata-flash-capture.sh",
@@ -76,5 +80,7 @@
  },
  "no_cache_flush": true,
  "http_endpoint": "/v1/chat/completions",
- "http_backend": "vllm"
+ "http_backend": "vllm",
+ "reference_corpus": "bench/corpora/reference-corpus.jsonl",
+ "reference_engine": "sglang-stock"
 }
