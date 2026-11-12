@@ -170,7 +170,9 @@ static int prefill_segment(struct joint_owner *o) {
   else{rc=mos_native_acquire_pushbuffer(p->push.va+PF_SEM_C,p->c_value,w);if(rc||(rc=prefill_push(p,w,6)))return rc;}
   if(rc)return rc;
  }
- rc=mos_native_pushbuffer(l->root,w);if(rc||(rc=prefill_push(p,w,8)))return rc;
+ rc=mos_native_pushbuffer(l->root,w);if(rc)return rc;
+ mos_prefill_cached_root(w,(u32 *)((u8 *)p->stage.cpu+l->root-p->list.va),p->d_value);
+ if((rc=prefill_push(p,w,8)))return rc;
  if(PF_MEASURE==2||PF_MEASURE==4)for(u32 i=p->stamp_armed;i<p->stamp_n;i++)if(p->stamp_q[i]==l->last)p->stamp_q[i]=NULL;
  p->d_value++;l->count=0;l->root=0;l->last=NULL;
  return 0;
@@ -1041,6 +1043,8 @@ static int prefill_cpu_run(struct joint_owner *o) {
 static int prefill_submit(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;int rc;u64 begin=role_now_ns();
  if(!p->run.count&&!p->copies)return 0;   /* nothing queued (each launch already ran alone) */
+ /* Root cache flags must be finalized in RAM before uploading the list. */
+ rc=prefill_segment(o);if(rc)return rc;
  if(PF_MEASURE==2) {
   /* The QMD's own four-word release with the GPU timestamp = its completion time (chained already, so nothing
    * rewrites these words); the last QMD of a chain keeps its real release. */
@@ -1418,7 +1422,7 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
  for(u64 i=0;i<p->runs&&i<64;i+=8){const u64 *r=p->run_us+i,*m=p->run_mb+i;
   pr_info("ROLE_FLASH_PREFILL_RUN_US from=%llu us %llu %llu %llu %llu %llu %llu %llu %llu copy_mb %llu %llu %llu %llu %llu %llu %llu %llu\n",i,r[0],r[1],r[2],r[3],r[4],r[5],r[6],r[7],m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7]);}
  pr_info("ROLE_FLASH_PREFILL_TIME skip_copies=%d status=%d tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu launches=%llu bind_ns=%llu copies=%llu copy_bytes=%llu resident_experts=%llu\n",(int)p->skip_copies,rc,n,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs,p->launches,p->bind_ns,p->copy_count,p->copy_bytes,p->resident);
- pr_info("ROLE_FLASH_PREFILL_CPU_SHARE experts=%llu rows=%llu cpu_ns=%llu permille=%u wave=%u disk_experts=%llu\n",p->cpu_experts,p->cpu_rows_total,p->cpu_ns,o->policy.cpu_share_permille,p->cpu_wave,p->disk_experts);
+ pr_info("ROLE_FLASH_PREFILL_CPU_SHARE experts=%llu rows=%llu cpu_ns=%llu permille=%u wave=%u disk_experts=%llu cached_roots=1\n",p->cpu_experts,p->cpu_rows_total,p->cpu_ns,o->policy.cpu_share_permille,p->cpu_wave,p->disk_experts);
  return rc;
 }
 /* Retire after every prompt launch fenced (close runs with no Step). */
