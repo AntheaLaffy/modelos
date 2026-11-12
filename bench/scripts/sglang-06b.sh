@@ -3,10 +3,17 @@ set -eu
 # flags from the frozen setup (docs/osdi/plan.md section 1); only the model
 # path and the port are ours.
 ulimit -c 0
-# The guest root is a read-only image, and every cache keys on HOME.
-export HOME=/tmp/baseline-home TMPDIR=/tmp
-mkdir -p "$HOME"
-export TRITON_CACHE_DIR="$HOME/.cache/triton" TORCHINDUCTOR_CACHE_DIR="$HOME/.cache/inductor"
+# The guest root is a read-only image, and every cache keys on HOME. The
+# JIT caches are PRE-MATERIALIZED: a warm-from-scratch boot captures its CUDA
+# graphs in 38.92 s against the reference run's 19.28 s, which is 30 s of the
+# cold start and has nothing to do with SGLang's loading. The directory is the
+# reference run's own (uefi-cold-sglang-memfd-prealloc-gpu-r1, 641 MB).
+COLD_CACHE=/workspaces/uefi/cold-sglang-cache-r1
+export HOME="$COLD_CACHE/home" TMPDIR="$COLD_CACHE/tmp"
+export TRITON_CACHE_DIR="$COLD_CACHE/triton" TORCHINDUCTOR_CACHE_DIR="$COLD_CACHE/inductor"
+export XDG_CACHE_HOME="$COLD_CACHE/xdg" FLASHINFER_WORKSPACE_BASE="$COLD_CACHE"
+export SGLANG_CACHE_DIR="$COLD_CACHE/sglang" SGLANG_JIT_CACHE_DIR="$COLD_CACHE/sglang/jit"
+export TORCH_EXTENSIONS_DIR="$COLD_CACHE/torch-extensions"
 # deep_gemm (which SGLang 0.5.23 loads for SM120) asserts on a missing CUDA
 # home; this is the matched install the flashinfer build itself recorded.
 export CUDA_HOME=/workspaces/build/perf/cuda/nvidia/cu13

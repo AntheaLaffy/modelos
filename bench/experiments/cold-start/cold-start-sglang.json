@@ -60,6 +60,10 @@
   {
    "path": "bench/scripts/sglang-06b.sh",
    "immutable": true
+  },
+  {
+   "path": "/workspaces/uefi/cold-sglang-cache-r1",
+   "immutable": true
   }
  ]
 }
