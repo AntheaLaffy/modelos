@@ -6,6 +6,7 @@ from pathlib import Path
 import struct
 import subprocess
 import tempfile
+import time
 import unittest
 
 from serve.image.strata_waits import classify, heads, PLAIN_SHA, PARAMETER_BASE
@@ -121,8 +122,11 @@ t.device_wait_mode=2;assert(mos_policy_device_wait(&t,false));assert(mos_policy_
                     push=(c.c_uint32*(used+20*len(selected)))();push[:used]=original_words
                     signals=(c.c_uint64*(2*len(selected)))();out=c.c_size_t(999)
                     before=bytes(q)
+                    started=time.perf_counter_ns()
                     status=native.mos_native_wait_chain(q,count,target.qmd_va,push,used,len(push),signals,c.sizeof(signals),0x400000000+pub*0x100000,operands,len(selected),c.byref(out))
+                    elapsed=time.perf_counter_ns()-started
                     self.assertEqual(status,0,(template['name'],pub,len(selected)))
+                    print('ORIGINAL_WAIT_HOST_PREPARE_NS',template['name'],pub,elapsed,flush=True)
                     self.assertEqual(out.value,len(push));self.assertEqual(list(push[:used-5]),list(original_words[:-5]));self.assertEqual(list(push[-5:]),list(original_words[-5:]))
                     after=bytes(q)
                     for _,consumer,_,_ in selected:self.assertEqual(before[consumer*512:(consumer+1)*512],after[consumer*512:(consumer+1)*512])
