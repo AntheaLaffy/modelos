@@ -44,6 +44,16 @@ def save(path, row):
 try:
     os.sched_setaffinity(0, {20, 21, 22, 23})
     from sglang.benchmark import one_batch_server as harness
+
+    # The harness flushes the cache itself, with requests.post and no headers.
+    # An engine that authenticates every endpoint (Strata) answers 401 there,
+    # so the scene's auth headers become the process-wide default for this
+    # client; nothing else in the job posts without them.
+    if cfg.get("headers"):
+        import requests
+        _session = requests.Session()
+        _session.headers.update(cfg["headers"])
+        requests.post = _session.post
     import torch
 
     save(
