@@ -442,18 +442,22 @@ static void control(unsigned index) {
             if(*digit<'0'||*digit>'9'||instance>(~0ULL-(*digit-'0'))/10)rc=-EINVAL;
             else instance=instance*10+(*digit-'0');
         }
-        char *namep=slash+6,*valp=namep?strchr(namep,'/'):NULL;
-        if(!rc&&!valp)rc=-EINVAL;
+        /* /policy/INSTANCE/knob/NAME/VALUE: the name runs to the next '/'. */
+        static const struct {const char *name;u32 knob;} names[]={
+            {"cpu_share",MOS_POLICY_KNOB_CPU_SHARE},{"cpu_wave",MOS_POLICY_KNOB_CPU_WAVE},
+            {"copy_channel",MOS_POLICY_KNOB_COPY_CHANNEL},{"interval",MOS_POLICY_KNOB_INTERVAL},
+            {"interval_slots",MOS_POLICY_KNOB_INTERVAL_SLOTS},{"swap_budget",MOS_POLICY_KNOB_SWAP_BUDGET},
+            {"move_limit",MOS_POLICY_KNOB_MOVE_LIMIT},{"tier_floor",MOS_POLICY_KNOB_TIER_FLOOR}};
+        char *namep=strncmp(slash+1,"knob/",5)?NULL:slash+6;
+        char *valp=namep?strchr(namep,'/'):NULL;
+        if(!rc&&(!valp||valp==namep))rc=-EINVAL;
         if(!rc) {
-            if(!strncmp(namep,"cpu_share ",10))knob=MOS_POLICY_KNOB_CPU_SHARE;
-            else if(!strncmp(namep,"cpu_wave ",9))knob=MOS_POLICY_KNOB_CPU_WAVE;
-            else if(!strncmp(namep,"copy_channel ",13))knob=MOS_POLICY_KNOB_COPY_CHANNEL;
-            else if(!strncmp(namep,"interval ",9))knob=MOS_POLICY_KNOB_INTERVAL;
-            else if(!strncmp(namep,"interval_slots ",15))knob=MOS_POLICY_KNOB_INTERVAL_SLOTS;
-            else if(!strncmp(namep,"swap_budget ",12))knob=MOS_POLICY_KNOB_SWAP_BUDGET;
-            else if(!strncmp(namep,"move_limit ",11))knob=MOS_POLICY_KNOB_MOVE_LIMIT;
-            else if(!strncmp(namep,"tier_floor ",11))knob=MOS_POLICY_KNOB_TIER_FLOOR;
-            else rc=-EINVAL;
+            unsigned n=0;size_t len=(size_t)(valp-namep);
+            for(;n<ARRAY_SIZE(names);n++) {
+                size_t have=0;while(names[n].name[have]&&have<32)have++;
+                if(have==len&&!strncmp(namep,names[n].name,len)){knob=names[n].knob;break;}
+            }
+            if(n==ARRAY_SIZE(names))rc=-EINVAL;
         }
         if(!rc) {
             char *p=valp+1;
