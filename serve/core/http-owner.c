@@ -523,7 +523,8 @@ static void control(unsigned index) {
             {"copy_channel",MOS_POLICY_KNOB_COPY_CHANNEL},{"interval",MOS_POLICY_KNOB_INTERVAL},
             {"interval_slots",MOS_POLICY_KNOB_INTERVAL_SLOTS},{"swap_budget",MOS_POLICY_KNOB_SWAP_BUDGET},
             {"move_limit",MOS_POLICY_KNOB_MOVE_LIMIT},{"tier_floor",MOS_POLICY_KNOB_TIER_FLOOR},
-            {"resident_prefix",MOS_POLICY_KNOB_RESIDENT_PREFIX}};
+            {"resident_prefix",MOS_POLICY_KNOB_RESIDENT_PREFIX},
+            {"device_wait_mode",MOS_POLICY_KNOB_DEVICE_WAIT_MODE}};
         char *namep=strncmp(slash+1,"knob/",5)?NULL:slash+6;
         char *valp=namep?strchr(namep,'/'):NULL;
         if(!rc&&(!valp||valp==namep))rc=-EINVAL;
@@ -573,13 +574,13 @@ static void control(unsigned index) {
         char *json=clients[index].body;
         if(rc)scnprintf(json,BODY_BYTES,"{\"error\":\"placement policy change failed\",\"status\":%d}",rc);
         else {
-            u64 knobs[9]={0};
-            if(!mos_instance_policy_get(instance,knobs,9))
+            u64 knobs[10]={0};
+            if(!mos_instance_policy_get(instance,knobs,10))
                 scnprintf(json,BODY_BYTES,"{\"instance\":%llu,\"policy\":\"%s\","
                  "\"knobs\":{\"cpu_share_permille\":%llu,\"cpu_task_wave\":%llu,\"use_copy_channel\":%llu,"
                  "\"tier_interval\":%llu,\"tier_interval_slots\":%llu,\"swap_budget\":%llu,"
-                 "\"move_limit\":%llu,\"tier_floor\":%llu,\"resident_prefix\":%llu}}",
-                 instance,name,knobs[0],knobs[1],knobs[2],knobs[3],knobs[4],knobs[5],knobs[6],knobs[7],knobs[8]);
+                 "\"move_limit\":%llu,\"tier_floor\":%llu,\"resident_prefix\":%llu,\"device_wait_mode\":%llu}}",
+                 instance,name,knobs[0],knobs[1],knobs[2],knobs[3],knobs[4],knobs[5],knobs[6],knobs[7],knobs[8],knobs[9]);
             else scnprintf(json,BODY_BYTES,"{\"instance\":%llu,\"policy\":\"%s\"}",instance,name);
         }
         control_response(index,rc?409:200,json);return;
