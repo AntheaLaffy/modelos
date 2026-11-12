@@ -37,7 +37,7 @@ fn split_count(batch_heads: u32, sms: u32, n_blocks: u32) -> u32 {
     }
     let limit = 128.min(sms).min(n_blocks);
     let eligible = |s| s == 1 || n_blocks.div_ceil(s) != n_blocks.div_ceil(s - 1);
-    let efficiency = |s| {
+    let efficiency = |s: u32| {
         let ctas = batch_heads * s;
         (ctas as f32 / sms as f32) / ctas.div_ceil(sms) as f32
     };
