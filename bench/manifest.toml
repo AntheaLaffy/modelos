@@ -90,3 +90,30 @@ runtime = "~5 min"
 tolerance = "every request completes; timings diagnostic until independently qualified"
 backs = "g175 starvation and adaptive-placement identity regressions"
 baseline = "same scene and Image, before each serving change"
+
+[experiment.vllm-sleep1]
+claim = "Faster lifecycle"
+kind = "perf"
+case = "uefi-lifecycle-vllm-level1-gpu-r3"
+runtime = "~25 min"
+tolerance = "wake within 15%"
+backs = "docs/osdi/plan.md line 64 (wake after park: ModelOS 36.7 ms, vLLM sleep 1 44.5 ms); the headline simulation's parking baseline"
+baseline = "none: this is the baseline"
+
+[experiment.vllm-sleep2]
+claim = "Faster lifecycle"
+kind = "perf"
+case = "uefi-lifecycle-vllm-level2-gpu-r1"
+runtime = "~25 min"
+tolerance = "wake within 15%"
+backs = "docs/osdi/plan.md line 64; the headline simulation's 1702 ms row"
+baseline = "none: this is the baseline"
+
+[experiment.sglang-level1]
+claim = "Single-model floor"
+kind = "perf"
+case = "uefi-lifecycle-sglang-stock-level1"
+runtime = "~25 min"
+tolerance = "wake within 15%"
+backs = "docs/osdi/plan.md line 79 (activation baselines)"
+baseline = "none: this is the baseline"

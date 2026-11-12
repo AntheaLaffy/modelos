@@ -106,7 +106,7 @@
     "port": 8000,
     "health": "/health",
     "served_model": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
-    "corpus": "/workspaces/uefi/lifecycle-flash-five-prompts-r1.jsonl",
+    "corpus": "bench/corpora/lifecycle-flash-five-prompts-r1.jsonl",
     "headers": {
      "Authorization": "Bearer modelos-local-benchmark"
     },
