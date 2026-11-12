@@ -96,3 +96,33 @@ for file in pathlib.Path(sys.argv[1]).glob('cupti-*.jsonl'):
     }
     assert_eq!(count, 5);
 }
+
+#[test]
+fn production_vllm_128_thread_entry_matches_the_captured_full_descriptor() {
+    // Original vLLM 0.32 Qwen3-8B call, not a generated expected descriptor:
+    // core-qwen8b-codex-vllm-capture-r3/kernel-capture/cupti-325.jsonl,
+    // correlation 895361; unchanged cuBLAS gemvx Li7 entry.
+    let captured = concat!(
+        "0000006ae47f000000000000000000000020a0e9df7f00000000000000000000",
+        "0040a0e9df7f000000000000000000000040a0e9df7f00000000000000000000",
+        "0010000000180000001000000100000001000000010000000100000000000000",
+        "0000000000000000000000000000000000000000000000000000803f00000000",
+        "000000000000000000000000400000002000000000000000",
+    );
+    let witness: Vec<u8> = captured.as_bytes().chunks_exact(2)
+        .map(|s| u8::from_str_radix(std::str::from_utf8(s).unwrap(),16).unwrap()).collect();
+    let mut c = Gemv {columns:6144, inner:4096, lanes:32, reserved:0,
+        input:0x7fdfe9a02000,weight:0x7fe46a000000,output:0x7fdfe9a04000};
+    let launch = c.build_128().unwrap();
+    assert_eq!(launch.parameters.as_slice(),witness);
+    assert_eq!(launch.grid,[1536,1,1]);
+    assert_eq!(launch.block,[32,4,1]);
+    assert_eq!(launch.dynamic_shared,528);
+    // The scalar at 140 is not the CTA thread count.
+    assert_eq!(&launch.parameters[140..144],&64u32.to_le_bytes());
+    assert!(c.build().is_err());
+    for lanes in [0,8,16,64] {c.lanes=lanes;assert!(c.build_128().is_err());}
+    c.lanes=32;c.reserved=1;assert!(c.build_128().is_err());
+    c.reserved=0;c.inner+=1;assert!(c.build_128().is_err());
+    c.inner-=1;c.input+=1;assert!(c.build_128().is_err());
+}
