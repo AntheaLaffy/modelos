@@ -371,7 +371,9 @@ try:
                         dest.write(json.dumps(recorded, separators=(",", ":")) + "\n")
 
     def flush():
-        if token_ids:
+        # A scene whose engine has no cache-flush route declares it, the same
+        # way the harness's entry flush is skipped.
+        if token_ids and not cfg.get("no_cache_flush"):
             flush_cache(base, "/flush_cache" if backend == "sglang" else "/reset_prefix_cache",
                         cfg.get("headers"))
 
