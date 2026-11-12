@@ -1,0 +1,32 @@
+{
+ "engine": "modelos",
+ "scene": {
+  "model": "Qwen3.8-Flash-Next",
+  "unload_models": [
+   "Qwen3-0.6B"
+  ],
+  "policy": "strata",
+  "policy_knobs": {
+   "resident_prefix": 0,
+   "interval_slots": 8,
+   "swap_budget": 96
+  }
+ },
+ "profile": "offload",
+ "corpus": "bench/corpora/flash-sharegpt-c4.jsonl",
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}"
+  }
+ ],
+ "request_timeout_ms": 45000,
+ "artifacts": [
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/flash-sharegpt-c4.jsonl"
+  }
+ ]
+}

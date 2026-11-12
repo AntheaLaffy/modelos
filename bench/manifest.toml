@@ -189,3 +189,39 @@ runtime = "~3 min plus GPU queue"
 tolerance = "all requests complete; timing diagnostic until paired repeat"
 backs = "resident-prefix and exact-once placement qualification; no independent quality oracle"
 baseline = "flash-prefix-c4-off, same Image and policy knobs except resident_prefix"
+
+[experiment.flash-place-c4-i2-s48]
+claim = "Flash placement controls"
+kind = "perf"
+case = "bench-flash-place-c4-i2-s48"
+runtime = "~1 min plus GPU queue"
+tolerance = "4/4 requests complete; timing and counters diagnostic until bracketed comparison"
+backs = "multi-row Expert placement: copy cost versus CPU misses; prefix disabled"
+baseline = "flash-prefix-c4-off, same Image, default interval2/swap96"
+
+[experiment.flash-place-c4-i4-s96]
+claim = "Flash placement controls"
+kind = "perf"
+case = "bench-flash-place-c4-i4-s96"
+runtime = "~1 min plus GPU queue"
+tolerance = "4/4 requests complete; timing and counters diagnostic until bracketed comparison"
+backs = "multi-row Expert placement: copy cost versus CPU misses; prefix disabled"
+baseline = "flash-prefix-c4-off, same Image, default interval2/swap96"
+
+[experiment.flash-place-c4-i4-s48]
+claim = "Flash placement controls"
+kind = "perf"
+case = "bench-flash-place-c4-i4-s48"
+runtime = "~1 min plus GPU queue"
+tolerance = "4/4 requests complete; timing and counters diagnostic until bracketed comparison"
+backs = "multi-row Expert placement: copy cost versus CPU misses; prefix disabled"
+baseline = "flash-prefix-c4-off, same Image, default interval2/swap96"
+
+[experiment.flash-place-c4-i8-s96]
+claim = "Flash placement controls"
+kind = "perf"
+case = "bench-flash-place-c4-i8-s96"
+runtime = "~1 min plus GPU queue"
+tolerance = "4/4 requests complete; timing and counters diagnostic until bracketed comparison"
+backs = "multi-row Expert placement: copy cost versus CPU misses; prefix disabled"
+baseline = "flash-prefix-c4-off, same Image, default interval2/swap96"
