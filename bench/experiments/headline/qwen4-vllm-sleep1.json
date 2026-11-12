@@ -105,5 +105,7 @@
     }
    }
   ]
- }
+ },
+ "corpus": "bench/corpora/qwen4-trace-hour.jsonl",
+ "long_corpus": "bench/corpora/qwen4-trace-hour.jsonl"
 }

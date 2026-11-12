@@ -120,6 +120,16 @@ def cmd_run(a):
     resolved.parent.mkdir(parents=True, exist_ok=True)
     resolved.write_text(json.dumps(scene, indent=1) + "\n")
 
+    # Fail before a guest boots: a scene without its corpus would otherwise
+    # spend a full boot to raise "Missing perf corpus" inside the job.
+    if e["kind"] == "perf" and not scene.get("corpus"):
+        raise SystemExit(f"{a.experiment}: a perf scene needs a corpus")
+    # A repository corpus must exist; a path under /data is supplied by the
+    # guest mount and is checked there.
+    corpus = scene.get("corpus", "")
+    if corpus.startswith(str(ROOT)) and not Path(corpus).exists():
+        raise SystemExit(f"{a.experiment}: corpus does not exist: {corpus}")
+
     argv = [str(ROOT / "modelos"), "test", e["kind"], "--build", str(a.build),
             "--config", str(resolved), "--output", str(output)]
     if a.wait:
