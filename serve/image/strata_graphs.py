@@ -10,7 +10,7 @@ import struct
 KINDS = ('window', 'window-slots', 'draft-prompt', 'draft')
 
 
-def prepare(config, header):
+def prepare(config, header, programs=None):
     header = Path(header)
     if config is None:
         header.write_text('#define MOS_STRATA_GRAPH_TEMPLATES 0U\n')
@@ -24,11 +24,15 @@ def prepare(config, header):
         raise ValueError('Changed Program template size')
     live = json.loads(Path(config['live_bindings']).read_text()) if config.get('live_bindings') else None
     temporary = header.with_suffix('.next')
+    from serve.image.strata_waits import heads, classify
+    plain_heads = heads(programs)
     rows, table = [], []
+    maximum_waits = 0
     templates = sorted(m['templates'], key=lambda t: (KINDS.index(t['kind']), t['rows']))
     try:
         with payload.open('rb') as source, temporary.open('w') as out:
             out.write('#include "graph.h"\n')
+            out.write('struct strata_wait_source {mos_u32 producer,consumer,publication,reserved;mos_u64 parameters;};\n')
 
             def read(at, n):
                 if at < 0 or n <= 0 or n > m['payload_bytes'] - at:
@@ -41,6 +45,7 @@ def prepare(config, header):
                 if count <= 0 or t['qmd_stride'] != 392 or t['qmd_offset'] & 7 or t['rows'] <= 0:
                     raise ValueError('Invalid Program template')
                 previous, counter_sizes = 0, {}
+                qmd_rows = []
                 out.write(f'static const struct mos_strata_qmd_source strata_graph_{name}_qmds[]={{\n')
                 for i in range(count):
                     va, *words = struct.unpack('<Q96I', read(t['qmd_offset']+i*392, 392))
@@ -55,6 +60,7 @@ def prepare(config, header):
                                 raise ValueError('Invalid MODEL release extent')
                             counter_sizes[address] = max(counter_sizes.get(address, 0), span)
                     previous = va
+                    qmd_rows.append((va, words))
                     out.write('{%dULL,{' % va+','.join('0x%xU' % w for w in words)+'}},\n')
                 out.write('};\n')
                 fences = {f['va']: f for f in t['model_fences']}
@@ -75,6 +81,7 @@ def prepare(config, header):
                 if not publications or len({p['channel'] for p in publications}) != 1:
                     raise ValueError('Program template needs a single explicitly bound context')
                 descriptors, command_bytes = [], 0
+                publication_bytes = []
                 for i, p in enumerate(publications):
                     size = sum(e['bytes'] for e in p['push'])
                     if size < 20 or size & 3 or size//4 >= 1 << 21:
@@ -86,6 +93,7 @@ def prepare(config, header):
                         raise ValueError('Invalid four-word work completion')
                     out.write(f'static const unsigned char strata_graph_{name}_push_{i}[]={{'+','.join(str(b) for b in block)+'};\n')
                     descriptors.append((i, tail['va'], size, value))
+                    publication_bytes.append(block)
                     command_bytes += size
                 out.write(f'static const struct mos_strata_push_source strata_graph_{name}_publications[]={{\n')
                 for i, va, size, value in descriptors:
@@ -97,13 +105,20 @@ def prepare(config, header):
                 order = sorted(counter_sizes)
                 out.write(f'static const mos_u32 strata_graph_{name}_fence_of[]={{' +
                           ','.join('%dU' % order.index(f['va']) for f in t['model_fences']) + '};\n')
-                table.append('{STRATA_PROGRAM_%s,%dU,%dU,&strata_graph_%s_source,strata_graph_%s_counters,strata_graph_%s_fences,strata_graph_%s_fence_of},' %
-                             (t['kind'].replace('-', '_').upper(), t['rows'], len(counter_sizes), name, name, name, name))
+                waits = classify(qmd_rows, publication_bytes, plain_heads) if t['kind'] in ('window', 'window-slots') else []
+                out.write(f'static const struct strata_wait_source strata_graph_{name}_waits[]={{\n')
+                for producer, consumer, publication, parameters in waits:
+                    out.write('{%dU,%dU,%dU,0,%dULL},\n' % (producer, consumer, publication, parameters))
+                out.write('};\n')
+                maximum_waits = max(maximum_waits, len(waits))
+                table.append('{STRATA_PROGRAM_%s,%dU,%dU,&strata_graph_%s_source,strata_graph_%s_counters,strata_graph_%s_fences,strata_graph_%s_fence_of,strata_graph_%s_waits,%dU},' %
+                             (t['kind'].replace('-', '_').upper(), t['rows'], len(counter_sizes), name, name, name, name, name, len(waits)))
                 rows.append(dict(name=t['name'], kind=t['kind'], rows=t['rows'], qmds=count, publications=len(descriptors),
-                                 command_bytes=command_bytes, model_fences=len(t['model_fences'])))
+                                 command_bytes=command_bytes, model_fences=len(t['model_fences']), direct_waits=len(waits)))
             out.write('enum strata_program_kind {'+','.join('STRATA_PROGRAM_'+k.replace('-', '_').upper() for k in KINDS)+'};\n')
             out.write('struct strata_graph_template {mos_u32 kind,rows,counters;const struct mos_strata_frame_source *source;'
-                      'const struct mos_strata_counter_binding *counter;const struct mos_strata_graph_fence *fence;const mos_u32 *fence_of;};\n')
+                      'const struct mos_strata_counter_binding *counter;const struct mos_strata_graph_fence *fence;const mos_u32 *fence_of;'
+                      'const struct strata_wait_source *waits;mos_u32 wait_count;};\n')
             out.write('static const struct strata_graph_template strata_graph_templates[]={\n'+'\n'.join(table)+'\n};\n')
             ctx = m['context']
             out.write('struct strata_graph_context_binding {mos_u64 local_window,shared_window,local_bytes,valid_bytes,pool_bytes;mos_u32 local_size_hi,local_size_lo,local_count,qmd_version,spa_version,texture_version,header_limit,sampler_limit;};\n')
@@ -135,6 +150,7 @@ def prepare(config, header):
             out.write('#define MOS_STRATA_GRAPH_TEMPLATES %dU\n' % len(rows))
             out.write('#define MOS_STRATA_GRAPH_PUBLICATIONS_MAX %dU\n' % max(r['publications'] for r in rows))
             out.write('#define MOS_STRATA_GRAPH_COUNTERS_MAX %dU\n' % max(r['model_fences'] for r in rows))
+            out.write('#define MOS_STRATA_WAIT_MAX %dU\n' % maximum_waits)
         temporary.replace(header)
     finally:
         temporary.unlink(missing_ok=True)

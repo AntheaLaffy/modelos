@@ -33,7 +33,7 @@ fn predecessor_then_external_flag_then_unchanged_consumer() {
 
 #[test]
 fn unsupported_edges_waits_and_overlaps_leave_staging_unchanged() {
-    for mode in 0..7 {
+    for mode in 0..8 {
         let(mut q,mut p,mut s,mut cut)=setup();
         match mode {
             0=>put(&mut q,0,10,1<<16|4<<17),
@@ -42,7 +42,8 @@ fn unsupported_edges_waits_and_overlaps_leave_staging_unchanged() {
             3=>cut.value=1<<31,
             4=>p[0]=0x20012044, // WAIT_FOR_IDLE is not an admitted prefix.
             5=>cut.flag=0,
-            _=>cut.reserved=1,
+            6=>cut.reserved=1,
+            _=>p[1]=0x102, // An original root cannot bypass its new gate.
         }
         let before=(q.clone(),p.clone(),s.clone());
         assert!(apply(&mut q,3,0x10000,&mut p,9,&mut s,0x80000,&[cut]).is_err());

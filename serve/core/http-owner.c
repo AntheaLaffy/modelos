@@ -34,6 +34,16 @@ struct owner_request {
     struct raw_event events[RAW_EVENTS];
 };
 static struct owner_request requests[OWNER_REQUESTS];
+/* Owner-thread policy input: two Instances currently retain HTTP Requests.
+ * No model name, readiness-only resident, or captured address is inferred. */
+int mos_owner_peer_requests(void) {
+    u64 first=0;
+    for(unsigned i=0;i<OWNER_REQUESTS;i++)if(requests[i].active) {
+        if(first && first!=requests[i].instance)return 1;
+        first=requests[i].instance;
+    }
+    return 0;
+}
 enum connection_phase { HEAD, BODY, PARSE, TOKENIZE, ADOPT, ADMIT, STREAM, RESPONSE, LOST };
 struct owner_connection {
     bool used, admitted, served; /* served: finished a Request, kept alive */

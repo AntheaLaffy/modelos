@@ -84,7 +84,8 @@ strata_program_payload, strata_program_report = prepare_strata_programs(image_in
 from serve.image.strata_data import prepare as prepare_strata_data
 strata_data_payload, strata_data_report = prepare_strata_data(image_inputs.get("offload_data"), GPU / "strata-data.h")
 from serve.image.strata_graphs import prepare as prepare_strata_graphs
-strata_graph_report = prepare_strata_graphs(image_inputs.get("offload_graphs"), GPU / "strata-graph-data.h")
+strata_graph_report = prepare_strata_graphs(image_inputs.get("offload_graphs"), GPU / "strata-graph-data.h",
+                                          programs=image_inputs.get("offload_programs"))
 if strata_graph_report and (not strata_data_report or not strata_program_report):
     raise ValueError("Graph frames require their actual data and program inputs")
 if strata_graph_report:

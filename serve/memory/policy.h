@@ -73,10 +73,13 @@ struct mos_policy_table {
  mos_mem_u32 cpu_task_wave;          /* CPU Expert tasks in flight (the worker cores used) */
  mos_mem_u32 use_copy_channel;       /* prompt Expert copies on the copy engine */
  mos_mem_u32 prefill_resident_prefix; /* prompt: chain resident groups before streamed groups */
+ mos_mem_u32 device_wait_mode;       /* 0 peer-aware,1 spin,2 device acquire */
  bool observe_each_step;              /* the mechanism hands over every Step's counts */
  mos_mem_u32 windows;                /* Steps this policy has observed */
  bool slot_windows;                  /* the current Steps are slot windows */
 };
+static inline bool mos_policy_device_wait(const struct mos_policy_table *t,bool peer_requests)
+{return t->device_wait_mode==2 || (t->device_wait_mode==0 && peer_requests);}
 /* Owner-side handoff on a drained Step. Scores belong to the policy; these
  * residency counters contain only routing not handed to it yet. Interval
  * policies keep accumulating until their hook is due. */
@@ -108,7 +111,8 @@ enum mos_placement_policy { MOS_POLICY_FREQUENCY, MOS_POLICY_LRU, MOS_POLICY_STA
 /* The Instance policy table's fields the control path sets (item 3b). */
 enum mos_policy_knob { MOS_POLICY_KNOB_INTERVAL=1,MOS_POLICY_KNOB_INTERVAL_SLOTS,MOS_POLICY_KNOB_SWAP_BUDGET,
  MOS_POLICY_KNOB_MOVE_LIMIT,MOS_POLICY_KNOB_TIER_FLOOR,MOS_POLICY_KNOB_CPU_SHARE,
- MOS_POLICY_KNOB_CPU_WAVE,MOS_POLICY_KNOB_COPY_CHANNEL,MOS_POLICY_KNOB_RESIDENT_PREFIX };
+ MOS_POLICY_KNOB_CPU_WAVE,MOS_POLICY_KNOB_COPY_CHANNEL,MOS_POLICY_KNOB_RESIDENT_PREFIX,
+ MOS_POLICY_KNOB_DEVICE_WAIT_MODE };
 const struct mos_policy_hooks *mos_policy_find(mos_mem_u32);
 struct mos_frequency_config {
  mos_mem_u32 numerator,denominator,interval,move_limit;

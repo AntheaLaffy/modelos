@@ -14,6 +14,7 @@
 #include "../cpu-text/bridge.h"
 #define FLASH_API __attribute__((used,retain,visibility("default")))
 void get_random_bytes(void *,size_t);
+extern int mos_owner_peer_requests(void) __attribute__((weak));
 struct joint_object {struct mos_object_id id;u64 bytes,va,lease,map,physical;u32 tier;void *cpu;};
 #include "prefill.h"
 static struct {struct joint_object local,valid,headers,samplers,zero,zero_dev;bool ready;} joint_device;
@@ -81,6 +82,11 @@ struct joint_owner {
  u64 placement_dma_begin,placement_refresh_begin,placement_rounds,placement_posts;
  u64 times[MOS_PROFILE_WORDS],step_begin,phase_at,step_source_bytes;u32 phase_kind,step_kind;
  u64 arena_used,qb,command_bytes,init_command_bytes,release_offset,copy_release_offset,counter_offset;
+#if defined(MOS_STRATA_WAIT_MAX) && MOS_STRATA_WAIT_MAX
+ u64 wait_offset,wait_windows,wait_gates,wait_declined;
+ struct mos_native_wait_cut wait_cuts[MOS_STRATA_WAIT_MAX];
+ struct mos_native_wait_cut wait_selected[MOS_STRATA_WAIT_MAX];
+#endif
  u64 channel_lease,window_lease,context_epoch;
  struct joint_object qmds,ple_rows;u64 qmd_copy_offset,qmd_copy_ticket;
  u64 tensor_command_offset,tensor_alias,tensor_alias_span,tensor_alias_lease,tensor_ticket,tensor_dma_ticket;
@@ -373,6 +379,7 @@ FLASH_API int mos_strata_model_policy_get(void *model,mos_u64 *out,u32 count) {
  out[3]=o->policy.tier_interval;out[4]=o->policy.tier_interval_slots;out[5]=o->policy.swap_budget;
  out[6]=o->policy.move_limit;out[7]=o->policy.tier_floor;
  if(count>8)out[8]=o->policy.prefill_resident_prefix;
+ if(count>9)out[9]=o->policy.device_wait_mode;
  return 0;
 }
 FLASH_API int mos_strata_model_policy(void *model,mos_u32 kind) {
@@ -398,6 +405,9 @@ FLASH_API int mos_strata_model_policy_knob(void *model,mos_u32 knob,mos_u64 valu
  case MOS_POLICY_KNOB_RESIDENT_PREFIX:
   if(value>1)return -EINVAL;
   o->policy.prefill_resident_prefix=(mos_mem_u32)value;break;
+ case MOS_POLICY_KNOB_DEVICE_WAIT_MODE:
+  if(value>2)return -EINVAL;
+  o->policy.device_wait_mode=(mos_mem_u32)value;break;
  default:return -EINVAL;
  }
  return 0;
@@ -743,6 +753,63 @@ static const struct strata_graph_template *joint_template(u32 kind,u32 rows) {
  }
  return best;
 }
+#if defined(MOS_STRATA_WAIT_MAX) && MOS_STRATA_WAIT_MAX
+static int joint_wait_prepare(struct joint_owner *o,const struct strata_graph_template *t) {
+ if(!t->wait_count || !mos_policy_device_wait(&o->policy,
+    mos_owner_peer_requests && mos_owner_peer_requests()))return 0;
+ if(t->wait_count>ARRAY_SIZE(o->wait_cuts))return -ENOSPC;
+ /* Only the bounded 0..layers handshake owned by window.c is admitted.
+  * Live CB values follow slot switching; no captured flag address is copied
+  * into a runtime wait. These Images and mappings outlive the MODEL fence. */
+ const struct mos_strata_live_io *io=&o->instance.binding.io;
+ for(u32 n=0;n<t->wait_count;n++) {
+  const struct strata_wait_source *w=t->waits+n;
+  struct mos_data_view args,flag;
+  if(mos_data_image_view(&o->controls,w->parameters,12,&args))goto declined;
+  u64 address;u32 value;memcpy(&address,args.cpu,8);memcpy(&value,(u8 *)args.cpu+8,4);
+  if(mos_data_image_view(o->load_data,address,4,&flag) ||
+     (flag.cpu!=(const void *)io->flag && flag.cpu!=(const void *)io->a && flag.cpu!=(const void *)io->b) ||
+     !value || value>o->instance.binding.image->layers ||
+     o->instance.binding.image->layers>=1U<<31 ||
+     READ_ONCE(*(volatile u32 *)flag.cpu)>o->instance.binding.image->layers)goto declined;
+  o->wait_cuts[n]=(struct mos_native_wait_cut){w->producer,w->consumer,address,value,0};
+ }
+ /* Make room backwards, preserving all original publications and tails.
+  * Every cut's complete ancestry was assigned to this publication at build. */
+ u64 bytes=0;
+ for(u32 p=0;p<t->source->count;p++) {
+  u32 count=0;for(u32 n=0;n<t->wait_count;n++)count+=t->waits[n].publication==p;
+  bytes+=ALIGN((u64)o->submissions[p].words*4+(u64)count*80,8);
+ }
+ if(bytes>o->command_bytes-4096)return -ENOSPC;
+ u8 *commands=(u8 *)o->frame.cpu+o->qb+4096;
+ for(u32 p=t->source->count;p--;) {
+  struct mos_strata_graph_submission *s=o->submissions+p;
+  u32 count=0;for(u32 n=0;n<t->wait_count;n++)count+=t->waits[n].publication==p;
+  bytes-=ALIGN((u64)s->words*4+(u64)count*80,8);
+  memmove(commands+bytes,(u8 *)o->frame.cpu+(s->push-o->frame.va),(u64)s->words*4);
+  s->push=o->frame.va+o->qb+4096+bytes;
+ }
+ u32 signal_index=0;
+ for(u32 p=0;p<t->source->count;p++) {
+  u32 count=0;
+  /* Metadata is topological; compact this publication's live operands. */
+  struct mos_native_wait_cut *selected=o->wait_selected;
+  for(u32 n=0;n<t->wait_count;n++)if(t->waits[n].publication==p)selected[count++]=o->wait_cuts[n];
+  if(!count)continue;
+  struct mos_strata_graph_submission *s=o->submissions+p;size_t words;
+  u64 signal=o->frame.va+o->release_offset+o->wait_offset+(u64)signal_index*16;
+  int rc=mos_native_wait_chain(o->frame.cpu,t->source->qmd_count,o->qmds.va,
+   (void *)((u8 *)o->frame.cpu+(s->push-o->frame.va)),s->words,s->words+(size_t)count*20,
+   (u8 *)o->frame.cpu+(signal-o->frame.va),(size_t)count*16,signal,selected,count,&words);
+  if(rc)return rc;s->words=words;signal_index+=count;
+ }
+ o->wait_windows++;o->wait_gates+=signal_index;
+ return 0;
+declined:
+ o->wait_declined++;return 0;
+}
+#endif
 static int joint_frame_prepare(struct joint_owner *o,const struct strata_graph_template *t) {
  const struct mos_strata_frame_source *source=t->source;
  const struct mos_strata_counter_binding *input=t->counter;
@@ -757,6 +824,9 @@ static int joint_frame_prepare(struct joint_owner *o,const struct strata_graph_t
   o->fences[n]=fences[n];o->fences[n].cpu=release+o->counter_offset+n*16;
  }
  int rc=mos_strata_frame_prepare_counters(source,&target,counters,count);if(rc)return rc;
+#if defined(MOS_STRATA_WAIT_MAX) && MOS_STRATA_WAIT_MAX
+ rc=joint_wait_prepare(o,t);if(rc)return rc;
+#endif
  o->step_publications=source->count;o->step_fences=count;return 0;
 }
 /* Owner-facing post/poll. Context binding, descriptor invalidation and the
@@ -1167,6 +1237,9 @@ static int joint_bind_poll(struct joint_owner *o) {
   const struct mos_strata_frame_source *source=strata_graph_templates[n].source;
   u64 bytes=4096; /* Context prefix occupies its own aligned page. */
   for(u32 k=0;k<source->count;k++)bytes+=ALIGN((u64)source->publications[k].bytes,8);
+#if defined(MOS_STRATA_WAIT_MAX) && MOS_STRATA_WAIT_MAX
+  bytes+=(u64)strata_graph_templates[n].wait_count*80+8*source->count;
+#endif
   o->command_bytes=max_t(u64,o->command_bytes,ALIGN(bytes,4096));
   qmds=max_t(u32,qmds,source->qmd_count);
  }
@@ -1191,6 +1264,10 @@ static int joint_bind_poll(struct joint_owner *o) {
  o->copy_release_offset=16+ARRAY_SIZE(o->submissions)*16;
  o->counter_offset=o->copy_release_offset+16;
  u64 releases=ALIGN(o->counter_offset+ARRAY_SIZE(o->fences)*16,4096);
+#if defined(MOS_STRATA_WAIT_MAX) && MOS_STRATA_WAIT_MAX
+ o->wait_offset=o->counter_offset+ARRAY_SIZE(o->fences)*16;
+ releases=ALIGN(o->wait_offset+(u64)MOS_STRATA_WAIT_MAX*16,4096);
+#endif
  JOINT_CHECK(joint_object_new(&o->frame,0,o->release_offset+releases,4096));
  /* SKED chases every QMD pointer, so QMDs live in VRAM as in the source
   * engine; commands and fences stay in RAM. One CE copy per Step publishes
@@ -1762,6 +1839,11 @@ FLASH_API int mos_strata_model_close_poll(void *model) {return model?joint_close
 FLASH_API int mos_strata_model_close(void *model) {return model?joint_close(model):-EINVAL;}
 FLASH_API int mos_strata_model_profile(void *model,mos_u32 op,mos_u64 *out) {
  struct joint_owner *o=model;if(!o)return -EINVAL;
+#if defined(MOS_STRATA_WAIT_MAX) && MOS_STRATA_WAIT_MAX
+ if(!op && (o->wait_windows||o->wait_declined))
+  pr_info("ROLE_FLASH_DEVICE_WAITS windows=%llu gates=%llu declined=%llu mode=%u scope=since_open\n",
+   o->wait_windows,o->wait_gates,o->wait_declined,o->policy.device_wait_mode);
+#endif
  if(op==1)memset(o->times,0,sizeof(o->times));
  if(out) {
   memcpy(out,o->times,sizeof(o->times));out[MOS_PROFILE_FORMAT]=MOS_PROFILE_VERSION;

@@ -41,7 +41,7 @@ fn commands(q: &[u8], count: usize, va: u64, p: &[u32], cuts: &[Cut]) -> Result<
                 let address=((u64::from(p[at+1])<<32)|u64::from(p[at+2]))<<8;
                 if address<va || (address-va)%512!=0 {return Err(Error::Invalid);}
                 let index=((address-va)/512) as usize;
-                if index>=count || cuts.iter().any(|c|c.producer as usize==index) {
+                if index>=count || cuts.iter().any(|c|c.producer as usize==index || c.consumer as usize==index) {
                     return Err(Error::Invalid);
                 }
                 for k in 0..96 {
@@ -51,7 +51,8 @@ fn commands(q: &[u8], count: usize, va: u64, p: &[u32], cuts: &[Cut]) -> Result<
             },
             (1,0x2b4,1)=>{
                 let address=u64::from(p[at+1])<<8;
-                address>=va && (address-va)%512==0 && (address-va)/512<count as u64
+                address>=va && (address-va)%512==0 && (address-va)/512<count as u64 &&
+                    !cuts.iter().any(|c|u64::from(c.consumer)==(address-va)/512)
             },
             (1,0x2c0,1)=>p[at+1]==7,
             (1,0x188,2)|(1,0x180,2)|(1,0x1b0,1)|
