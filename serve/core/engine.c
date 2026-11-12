@@ -298,7 +298,10 @@ static int flash_submit(struct engine_instance *c,u32 phase,u32 count,const stru
   int idx=flash_find(c,w+i);if(idx<0)return -EINVAL;
   const struct flash_req *r=&c->reqs[idx];
   if(phase&&(!r->live||!r->slot_mode||w[i].position!=r->position))return -EINVAL;
-  if(!phase&&(r->live||r->position||w[i].position))return -EINVAL;
+  if(!phase&&(r->live||r->position||w[i].position)) {
+   pr_err("ROLE_FLASH_SUBMIT_REJECT idx=%d live=%d rpos=%u wpos=%u count=%u\n",idx,(int)r->live,r->position,w[i].position,count);
+   return -EINVAL;
+  }
  }
  memcpy(c->fb_work,w,count*sizeof(*w));c->fb_n=count;c->fb_i=0;
  if(!phase) {
@@ -777,7 +780,7 @@ int mos_engine_instance_prefill_quantum(struct engine_instance *c,u32 requested,
             if(left>q)q=left;
         }
         if(!q)q=1;
-        c->flash_quantum=q;return (int)q;
+        return (int)q;
     }
     if(role_has_gpu) {
         int q=source_prefill_quantum(&c->model,requested,count,w);if(q<0)return q;
