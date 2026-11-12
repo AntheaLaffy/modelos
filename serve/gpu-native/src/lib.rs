@@ -642,6 +642,7 @@ pub mod gemv;
 pub mod vllm_linear;
 pub mod vllm_attention;
 pub mod vllm_copy;
+pub mod vllm_stage;
 pub mod vllm;
 pub mod helpers;
 pub mod model;
