@@ -370,7 +370,7 @@ case = "bench-floor-qwen3-06b-b128-modelos"
 runtime = "~10 min plus GPU queue"
 tolerance = "five-repeat completion-rate spread reported before optimization"
 backs = "Qwen3-0.6B large-batch current-build floor"
-baseline = "qwen3-06b-b128-vllm"
+baseline = "qwen3-06b-b128-vllm and qwen3-06b-b128-sglang"
 
 [experiment.qwen3-06b-b128-vllm]
 claim = "Single-model floor"
@@ -380,6 +380,15 @@ runtime = "~10 min plus GPU queue"
 tolerance = "five-repeat completion-rate spread reported before optimization"
 backs = "Qwen3-0.6B large-batch current-build floor"
 baseline = "qwen3-06b-b128-vllm"
+
+[experiment.qwen3-06b-b128-sglang]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen3-06b-b128-sglang"
+runtime = "~10 min plus GPU queue"
+tolerance = "five-repeat completion-rate spread reported before optimization"
+backs = "Qwen3-0.6B large-batch current-build strongest-engine floor"
+baseline = "qwen3-06b-b128-vllm, same B128 shape and five repeats"
 
 [experiment.strata-capture]
 claim = "Diagnostic: Flash prompt path"
