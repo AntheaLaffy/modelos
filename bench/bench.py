@@ -96,6 +96,7 @@ def run_one(a, name, e):
     """Run one experiment; the caller has already resolved the manifest entry."""
     class One: pass
     one = One(); one.__dict__.update(a.__dict__); one.experiment = name
+    one.claim = None            # already dispatched; a copied claim would re-run the whole claim
     return cmd_run(one, e)
 
 
