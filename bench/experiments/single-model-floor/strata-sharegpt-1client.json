@@ -6,7 +6,16 @@
   "client": {
    "engine": "strata",
    "python": "{data:venv_sglang}/bin/python",
-   "client_environment": "{data:venv_sglang}"
+   "client_environment": "{data:venv_sglang}",
+   "artifacts": [
+    {
+     "path": "{data:venv_sglang}",
+     "immutable": true
+    },
+    {
+     "path": "{data:venv_sglang}/bin/python"
+    }
+   ]
   },
   "shapes": [
    [
