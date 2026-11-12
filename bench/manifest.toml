@@ -335,3 +335,21 @@ runtime = "~60 min (7 rates x 2 shapes x 3 traces)"
 tolerance = "each rate's fraction within 3 points"
 backs = "docs/osdi/plan.md result 3 (q1 protocol at 32..224 req/s)"
 baseline = "the vLLM and SGLang q1 rows"
+
+[experiment.q1-rates-vllm]
+claim = "Result 3: concurrency at SLO rates"
+kind = "perf"
+case = "bench-result3-q1-rates-vllm"
+runtime = "~60 min (7 rates x 2 shapes x 3 traces)"
+tolerance = "each rate's fraction within 3 points"
+backs = "docs/osdi/plan.md result 3 (q1 protocol at 32..224 req/s), vLLM side"
+baseline = "none: this is the baseline"
+
+[experiment.q1-rates-sglang]
+claim = "Result 3: concurrency at SLO rates"
+kind = "perf"
+case = "bench-result3-q1-rates-sglang"
+runtime = "~60 min (7 rates x 2 shapes x 3 traces)"
+tolerance = "each rate's fraction within 3 points"
+backs = "docs/osdi/plan.md result 3 (q1 protocol at 32..224 req/s), SGLang side"
+baseline = "none: this is the baseline"
