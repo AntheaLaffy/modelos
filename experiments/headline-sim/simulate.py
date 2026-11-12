@@ -52,6 +52,7 @@ SLO_PER_TOKEN_MS = 30.0
 
 GUEST_RAM_GIB = 32.0
 GUEST_VRAM_GIB = 32.0
+MODEL_GIB = {"qwen3-0.6b": dict(serving_ram=1.21, serving_vram=1.96)}
 
 SYSTEMS = {
     # park_* is what an idle model costs; wake_ms is parked -> serving.
@@ -64,6 +65,14 @@ SYSTEMS = {
     # footprint is the serving one and nothing is ever parked or woken.
     "resident": dict(park_ram=1.21, park_vram=1.96, wake_ms=6830.0, cold_ms=6830.0,
                      always_active=True),
+    # ServerlessLLM-style fast loading: a loaded model stays loaded (there is
+    # no park/wake state), and eviction means reloading from disk. Its published
+    # loading rate is 3.5 GB/s per model on NVMe with parallel I/O
+    # (ServerlessLLM, OSDI'24, section 6); the measured disk activation of this
+    # repository (282.6 ms, result5-activation-qwen-alone) is the same order and
+    # is the number used here.
+    "serverlessllm": dict(park_ram=1.21, park_vram=1.96, wake_ms=282.6, cold_ms=282.6,
+                          always_active=True),
 }
 
 # Qwen3-0.6B 128/128 complete latency by batch (docs/capabilities.md, native rows):
@@ -90,7 +99,8 @@ def serving_ms(generated_tokens, batch):
     return prefill, decode, prefill + decode * generated_tokens
 
 
-def arrivals(hours=None):
+def arrivals(hours=None, scale=1.0):
+    """`scale` compresses the timeline: 16 means 16x the arrival rate."""
     rows = list(csv.DictReader((TRACES / "functions2021-pool32.csv").open()))
     by_model = {}
     for row in rows:
@@ -101,6 +111,8 @@ def arrivals(hours=None):
         times = sorted(t - start for t in times)
         if hours is not None:
             times = [t for t in times if t < hours * 3600.0]
+        if scale != 1.0:
+            times = [t / scale for t in times]
         if times:
             trace[f"model-{n:02d}"] = times
     return trace
@@ -126,7 +138,7 @@ def simulate(system, model_count, trace, generated, *, park_when_idle):
     # (an operator brings the host up with N models), so the first boot of each
     # model is outside the latency statistics. A model evicted for capacity
     # later pays its system's cold cost on the next arrival, inside them.
-    state = {n: dict(state="parked", last=-1e9) for n in names}
+    state = {n: dict(state="packed", last=-1e9) for n in names}
     booted = set(names)
     events = sorted((t, n) for n in names for t in trace[n])
     first_tokens, per_tokens = [], []
@@ -146,7 +158,7 @@ def simulate(system, model_count, trace, generated, *, park_when_idle):
         for s in state.values():
             if s["state"] == "disk":
                 continue
-            if spec.get("always_active") or s["state"] == "active":
+            if spec.get("always_active") or spec.get("memoryless") or s["state"] == "active":
                 ram += ACTIVE_RAM_GIB
                 vram += ACTIVE_VRAM_GIB
             else:
@@ -158,11 +170,11 @@ def simulate(system, model_count, trace, generated, *, park_when_idle):
         st = state[name]
         latency = 0.0
         if st["state"] == "disk":
-            latency += spec["cold_ms"] if name in booted else spec["cold_ms"]
+            # Loaded from disk and ready to serve: one cost, not load plus wake.
+            latency += spec["cold_ms"]
             booted.add(name)
             cold += 1
-            st["state"] = "parked"
-        if st["state"] == "parked" and not spec.get("always_active"):
+        elif st["state"] == "packed" and not spec.get("always_active"):
             latency += spec["wake_ms"]
             activations += 1
         st["state"] = "active"
@@ -172,7 +184,7 @@ def simulate(system, model_count, trace, generated, *, park_when_idle):
             ram, vram = footprint()
             if ram <= capacity_ram and vram <= capacity_vram:
                 break
-            victims = [n for n in names if state[n]["state"] in ("parked", "active") and n != name]
+            victims = [n for n in names if state[n]["state"] in ("packed", "active") and n != name]
             if not victims:
                 break
             victim = min(victims, key=lambda n: state[n]["last"])
@@ -185,7 +197,7 @@ def simulate(system, model_count, trace, generated, *, park_when_idle):
                 if state[n]["state"] == "disk" and n != name:
                     pass
         st["last"] = t
-        st["state"] = "parked" if park_when_idle else "active"
+        st["state"] = "disk" if spec.get("memoryless") else ("packed" if park_when_idle else "active")
         _prefill, decode, _complete = serving_ms(generated[served[name] % len(generated)],
                                                  max(1, min(4, len(names))))
         served[name] += 1
@@ -218,11 +230,13 @@ def main():
     p.add_argument("--json", action="store_true")
     p.add_argument("--max-models", type=int, default=32)
     p.add_argument("--hours", type=float, default=24.0, help="trace slice, in hours")
+    p.add_argument("--scale", type=float, default=1.0,
+                   help="arrival-rate multiplier: compresses the trace timeline")
     p.add_argument("--no-park", action="store_true",
                    help="each activated model stays active (no parking)")
     a = p.parse_args()
 
-    trace = arrivals(a.hours)
+    trace = arrivals(a.hours, a.scale)
     generated = lengths()
     def largest_for(system, park):
         largest, detail = 0, None
@@ -252,13 +266,15 @@ def main():
                                      peak_ram_gb=round(d["peak_ram"], 2),
                                      peak_vram_gb=round(d["peak_vram"], 2)) if d else {})))
     out = dict(rows=rows, slo=dict(first_token_ms=SLO_FIRST_TOKEN_MS, per_token_ms=SLO_PER_TOKEN_MS),
-               trace_models=len(trace), hours=a.hours, park_when_idle=not a.no_park,
+               trace_models=len(trace), hours=a.hours, scale=a.scale, park_when_idle=not a.no_park,
                capacity=dict(ram_gib=GUEST_RAM_GIB, vram_gib=GUEST_VRAM_GIB))
     if a.json:
         print(json.dumps(out, indent=1))
         return
     print(f"SLO: first token <= {SLO_FIRST_TOKEN_MS:.0f} ms and <= {SLO_PER_TOKEN_MS:.0f} ms per token, every model")
-    print(f"trace: {len(trace)} models, {sum(len(v) for v in trace.values())} arrivals over {a.hours:.0f} h; "
+    rate = sum(len(v) for v in trace.values()) / (a.hours * 3600.0) * a.scale
+    print(f"trace: {len(trace)} models, {sum(len(v) for v in trace.values())} arrivals over {a.hours:.0f} h "
+          f"({rate*60:.1f} requests/min at this scale); "
           f"capacity {GUEST_RAM_GIB:.0f} GiB RAM and {GUEST_VRAM_GIB:.0f} GiB VRAM\n")
     print(f"{'system':13s} {'policy':5s} {'models':>6s} {'p99 ttft':>9s} {'p99/tok':>8s} {'wakes':>7s} {'cold':>5s} {'peak RAM':>9s} {'peak VRAM':>10s}")
     for r in rows:
@@ -270,9 +286,16 @@ def main():
         if r["largest_models"] > best_of.get(r["system"], {}).get("largest_models", -1):
             best_of[r["system"]] = r
     mine = best_of["modelos"]
-    others = [r for k, r in best_of.items() if k not in ("modelos", "resident")]
-    best = max(others, key=lambda r: r["largest_models"])
-    print(f"\nModelOS {mine['largest_models']} against the strongest parked baseline "
+    # The parking baselines are the ones a wake cost decides; ServerlessLLM-style
+    # loading and always-resident are reported separately because they trade a
+    # parked footprint for a reload instead.
+    parked = [r for k, r in best_of.items() if k not in ("modelos", "resident", "serverlessllm")]
+    best = max(parked, key=lambda r: r["largest_models"])
+    srv = best_of.get("serverlessllm")
+    if srv:
+        print(f"ServerlessLLM-style loading reaches {srv['largest_models']} "
+              f"(p99 {srv.get('p99_first_token_ms',0):.1f} ms): the strongest baseline for this trace")
+    print(f"\nModelOS {mine['largest_models']} against the strongest parking baseline "
           f"({best['system']} {best['largest_models']}): "
           f"{mine['largest_models'] / max(1, best['largest_models']):.2f}x")
     resident = best_of["resident"]

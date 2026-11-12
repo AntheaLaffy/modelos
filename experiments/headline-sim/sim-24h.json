@@ -74,6 +74,17 @@
    "cold": 0,
    "peak_ram_gb": 19.36,
    "peak_vram_gb": 31.36
+  },
+  {
+   "system": "serverlessllm",
+   "policy": "stay",
+   "largest_models": 32,
+   "p99_first_token_ms": 339.5,
+   "p99_per_token_ms": 1.09,
+   "activations": 0,
+   "cold": 61,
+   "peak_ram_gb": 19.36,
+   "peak_vram_gb": 31.36
   }
  ],
  "slo": {
@@ -82,6 +93,7 @@
  },
  "trace_models": 32,
  "hours": 24.0,
+ "scale": 1.0,
  "park_when_idle": true,
  "capacity": {
   "ram_gib": 32.0,

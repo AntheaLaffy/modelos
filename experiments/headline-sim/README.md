@@ -64,12 +64,26 @@ about 50 GB of Experts, so at most one fits and it sets no model count.)
 | vLLM sleep 2 | park | 0 | - | - | - | - | - |
 | CRIU | park | 0 | - | - | - | - | - |
 | always resident | stay | 16 | 56.9 ms | 0 | 0 | 19.36 GB | 31.36 GB |
+| ServerlessLLM-style | stay (load on eviction) | 32 | 339.5 ms | 0 | 61 | 19.36 GB | 31.36 GB |
 
 Busiest-hour slice (`sim-1h.json`): ModelOS 11 with 13.31 GB and 3.16 GB;
 vLLM sleep 1 still 5; always resident 11.
 
-**Ratio to the strongest baseline: 5.2x over vLLM sleep level 1 (26 against 5)
-and 1.6x over always-resident (26 against 16).** vLLM sleep levels 1 and 2 and
+**vLLM sleep level 1 is the strongest baseline that parks: 5 models, so
+ModelOS leads it 5.2x.** Always-resident reaches 16 (1.6x). **ServerlessLLM-style
+loading reaches 32 and is ahead of ModelOS at this trace**: it keeps loaded
+models loaded and, when the pool is full, reloads a model from disk in 282.6 ms,
+which still fits the 500 ms first-token SLO. The honest reading is that
+ServerlessLLM-style loading is the strongest baseline for this trace and ModelOS
+does not beat it at 32 models; it leads only where a *wake* must be cheap and the
+parked footprint is what decides the count (vLLM sleep mode, CRIU, always
+resident).
+
+The trace is light: 1330 arrivals over 24 h is 0.9 requests/min, so at 32
+models no system is ever load-bound and every row is decided by capacity, not by
+wake cost. `--scale N` compresses the timeline N times to raise the rate; the
+model count does not fall even at 236 requests/min (256x) because 32 models still
+fit the pools once the first arrivals are done. vLLM sleep levels 1 and 2 and
 CRIU reach 0 because one wake already exceeds the 500 ms first-token SLO: sleep
 2 at 1702 ms, CRIU at 22.36 s. They are wake-time-bound, not capacity-bound;
 sleep 1 is capacity-bound at 5 (6.52 GB parked per model in a 32 GiB guest).
