@@ -3,24 +3,24 @@
   {
    "system": "modelos",
    "policy": "park",
-   "largest_models": 26,
-   "p99_first_token_ms": 93.6,
+   "largest_models": 64,
+   "p99_first_token_ms": 339.5,
    "p99_per_token_ms": 1.09,
-   "activations": 1211,
-   "cold": 0,
+   "activations": 2507,
+   "cold": 153,
    "peak_ram_gb": 31.46,
    "peak_vram_gb": 4.96
   },
   {
    "system": "modelos",
    "policy": "stay",
-   "largest_models": 16,
-   "p99_first_token_ms": 93.6,
+   "largest_models": 64,
+   "p99_first_token_ms": 339.5,
    "p99_per_token_ms": 1.09,
-   "activations": 16,
-   "cold": 0,
-   "peak_ram_gb": 19.36,
-   "peak_vram_gb": 31.36
+   "activations": 1,
+   "cold": 363,
+   "peak_ram_gb": 31.46,
+   "peak_vram_gb": 31.96
   },
   {
    "system": "vllm-sleep1",
@@ -28,7 +28,7 @@
    "largest_models": 5,
    "p99_first_token_ms": 111.4,
    "p99_per_token_ms": 1.09,
-   "activations": 250,
+   "activations": 150,
    "cold": 0,
    "peak_ram_gb": 27.29,
    "peak_vram_gb": 5.96
@@ -65,7 +65,18 @@
    "largest_models": 0
   },
   {
-   "system": "resident",
+   "system": "modelos-no-park",
+   "policy": "stay",
+   "largest_models": 64,
+   "p99_first_token_ms": 339.5,
+   "p99_per_token_ms": 1.09,
+   "activations": 0,
+   "cold": 363,
+   "peak_ram_gb": 19.36,
+   "peak_vram_gb": 31.36
+  },
+  {
+   "system": "linux-resident",
    "policy": "stay",
    "largest_models": 16,
    "p99_first_token_ms": 56.9,
@@ -78,11 +89,22 @@
   {
    "system": "serverlessllm",
    "policy": "stay",
-   "largest_models": 32,
+   "largest_models": 64,
    "p99_first_token_ms": 339.5,
    "p99_per_token_ms": 1.09,
    "activations": 0,
-   "cold": 61,
+   "cold": 363,
+   "peak_ram_gb": 19.36,
+   "peak_vram_gb": 31.36
+  },
+  {
+   "system": "one-process",
+   "policy": "stay",
+   "largest_models": 64,
+   "p99_first_token_ms": 339.5,
+   "p99_per_token_ms": 1.09,
+   "activations": 0,
+   "cold": 363,
    "peak_ram_gb": 19.36,
    "peak_vram_gb": 31.36
   }
@@ -91,9 +113,10 @@
   "first_token_ms": 500.0,
   "per_token_ms": 30.0
  },
- "trace_models": 32,
+ "trace_models": 64,
  "hours": 24.0,
  "scale": 1.0,
+ "copies": 2,
  "park_when_idle": true,
  "capacity": {
   "ram_gib": 32.0,

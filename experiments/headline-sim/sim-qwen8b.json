@@ -1,0 +1,125 @@
+{
+ "rows": [
+  {
+   "system": "modelos",
+   "policy": "park",
+   "largest_models": 2,
+   "p99_first_token_ms": 90.4,
+   "p99_per_token_ms": 1.03,
+   "activations": 54,
+   "cold": 0,
+   "peak_ram_gb": 32.0,
+   "peak_vram_gb": 18.39
+  },
+  {
+   "system": "modelos",
+   "policy": "stay",
+   "largest_models": 1,
+   "p99_first_token_ms": 88.7,
+   "p99_per_token_ms": 1.0,
+   "activations": 1,
+   "cold": 0,
+   "peak_ram_gb": 16.0,
+   "peak_vram_gb": 16.8
+  },
+  {
+   "system": "vllm-sleep1",
+   "policy": "park",
+   "largest_models": 1,
+   "p99_first_token_ms": 106.5,
+   "p99_per_token_ms": 1.0,
+   "activations": 27,
+   "cold": 0,
+   "peak_ram_gb": 16.0,
+   "peak_vram_gb": 16.8
+  },
+  {
+   "system": "vllm-sleep1",
+   "policy": "stay",
+   "largest_models": 1,
+   "p99_first_token_ms": 106.5,
+   "p99_per_token_ms": 1.0,
+   "activations": 1,
+   "cold": 0,
+   "peak_ram_gb": 16.0,
+   "peak_vram_gb": 16.8
+  },
+  {
+   "system": "vllm-sleep2",
+   "policy": "park",
+   "largest_models": 0
+  },
+  {
+   "system": "vllm-sleep2",
+   "policy": "stay",
+   "largest_models": 0
+  },
+  {
+   "system": "criu",
+   "policy": "park",
+   "largest_models": 0
+  },
+  {
+   "system": "criu",
+   "policy": "stay",
+   "largest_models": 0
+  },
+  {
+   "system": "modelos-no-park",
+   "policy": "stay",
+   "largest_models": 1,
+   "p99_first_token_ms": 52.0,
+   "p99_per_token_ms": 1.0,
+   "activations": 0,
+   "cold": 0,
+   "peak_ram_gb": 16.0,
+   "peak_vram_gb": 16.8
+  },
+  {
+   "system": "linux-resident",
+   "policy": "stay",
+   "largest_models": 1,
+   "p99_first_token_ms": 52.0,
+   "p99_per_token_ms": 1.0,
+   "activations": 0,
+   "cold": 0,
+   "peak_ram_gb": 16.0,
+   "peak_vram_gb": 16.8
+  },
+  {
+   "system": "serverlessllm",
+   "policy": "stay",
+   "largest_models": 1,
+   "p99_first_token_ms": 52.0,
+   "p99_per_token_ms": 1.0,
+   "activations": 0,
+   "cold": 0,
+   "peak_ram_gb": 16.0,
+   "peak_vram_gb": 16.8
+  },
+  {
+   "system": "one-process",
+   "policy": "stay",
+   "largest_models": 1,
+   "p99_first_token_ms": 52.0,
+   "p99_per_token_ms": 1.0,
+   "activations": 0,
+   "cold": 0,
+   "peak_ram_gb": 16.0,
+   "peak_vram_gb": 16.8
+  }
+ ],
+ "slo": {
+  "first_token_ms": 500.0,
+  "per_token_ms": 30.0
+ },
+ "trace_models": 64,
+ "hours": 24.0,
+ "scale": 1.0,
+ "copies": 2,
+ "park_when_idle": true,
+ "capacity": {
+  "ram_gib": 32.0,
+  "vram_gib": 32.0
+ }
+}

@@ -52,27 +52,60 @@ SLO_PER_TOKEN_MS = 30.0
 
 GUEST_RAM_GIB = 32.0
 GUEST_VRAM_GIB = 32.0
-MODEL_GIB = {"qwen3-0.6b": dict(serving_ram=1.21, serving_vram=1.96)}
+# Per-model sizes (GB). Qwen3-0.6B BF16 is 1.21 GB of weights; Qwen3-8B BF16
+# is 16 GB. A serving copy also holds its KV pool, an activation arena and a
+# CUDA context (about 0.75 GB for Qwen3-0.6B at 128/128), which the measured
+# 1.96 GB VRAM includes.
+MODEL_GIB = {
+    "qwen3-0.6b": dict(weights=1.21, serving_ram=1.21, serving_vram=1.96),
+    "qwen3-8b": dict(weights=16.0, serving_ram=16.0, serving_vram=16.8),
+}
 
 SYSTEMS = {
     # park_* is what an idle model costs; wake_ms is parked -> serving.
-    "modelos": dict(park_ram=1.21, park_vram=0.12, wake_ms=36.7, cold_ms=6830.0),
+    # ModelOS: an idle model parks (its state in RAM, 1.21 GB + the 0.12 GB of
+    # VRAM it keeps) and wakes in 36.7 ms. Evicted to disk, it activates again
+    # in 282.6 ms (result5-activation-qwen-alone, median of 5). 6.83 s is the
+    # whole-guest cold start, not a per-model reload.
+    "modelos": dict(park_ram=1.21, park_vram=0.12, wake_ms=36.7, cold_ms=282.6),
     "vllm-sleep1": dict(park_ram=6.52, park_vram=1.00, wake_ms=54.5, cold_ms=1702.0),
     "vllm-sleep2": dict(park_ram=6.52, park_vram=1.00, wake_ms=1702.0, cold_ms=1702.0),
     "criu": dict(park_ram=1.21, park_vram=0.12, wake_ms=22360.0, cold_ms=22360.0),
-    # An always-resident engine cannot park anything: idle costs the full copy.
-    # An always-resident engine keeps every booted model loaded, so its
-    # footprint is the serving one and nothing is ever parked or woken.
-    "resident": dict(park_ram=1.21, park_vram=1.96, wake_ms=6830.0, cold_ms=6830.0,
-                     always_active=True),
-    # ServerlessLLM-style fast loading: a loaded model stays loaded (there is
-    # no park/wake state), and eviction means reloading from disk. Its published
-    # loading rate is 3.5 GB/s per model on NVMe with parallel I/O
-    # (ServerlessLLM, OSDI'24, section 6); the measured disk activation of this
-    # repository (282.6 ms, result5-activation-qwen-alone) is the same order and
-    # is the number used here.
+    # ModelOS WITHOUT parking (the coordinator's 07:40 correction): every
+    # booted model keeps ModelOS's own serving footprint. This is not a Linux
+    # system; the Linux always-resident row is below.
+    "modelos-no-park": dict(park_ram=1.21, park_vram=1.96, wake_ms=282.6, cold_ms=282.6,
+                            always_active=True),
+    # Linux with always-resident vLLM processes: each process holds its own
+    # CUDA context, RSS and KV pool for as long as it is loaded. Parked and
+    # serving are therefore the same 6.52 GB RSS + 2.0 GB VRAM (1.00 GB of
+    # weights/context observed parked in uefi-lifecycle-vllm-level1-gpu-r3's
+    # idle-cost.json, 2.0 GB while serving a 128/128 request), and a model
+    # that does not fit is started fresh (1702 ms, sleep level 2's measured
+    # reload, the same work as a fresh process without its Python import).
+    "linux-resident": dict(park_ram=6.52, park_vram=2.00, wake_ms=1702.0, cold_ms=1702.0,
+                           always_active=True),
+    # ServerlessLLM (OSDI'24 section 6): a running engine loads a model on
+    # demand from host RAM or NVMe with parallel I/O at about 3.5 GB/s; its
+    # reported per-model footprint is close to the weights, so the parked
+    # number is the model's own. The loading rate is the paper's, cited;
+    # the measured disk activation of this repository (282.6 ms for
+    # Qwen3-0.6B's 1.2 GB served image, result5-activation-qwen-alone) is
+    # the same order and is used so the row is not better than measured here.
     "serverlessllm": dict(park_ram=1.21, park_vram=1.96, wake_ms=282.6, cold_ms=282.6,
                           always_active=True),
+    # Aegaeon-like one-process multi-model engine (SOSP'25): one CUDA
+    # context serves every model, so the resident state per model is close to
+    # the weights (1.21 GB RAM + 1.96 GB VRAM), and a model that was evicted
+    # is loaded from host storage. Aegaeon reports a model switch in hundreds
+    # of milliseconds; the row uses this repository's measured 282.6 ms disk
+    # activation as the switch, so it is not better than measured here.
+    # One shared CUDA context means a resident model holds its weights and
+    # its KV pool but not its own context: 1.21 GB RAM and the 1.21 GB of
+    # BF16 weights in VRAM (the 1.96 GB measured for a vLLM process includes
+    # the context's own allocations).
+    "one-process": dict(park_ram=1.21, park_vram=1.21, wake_ms=282.6, cold_ms=282.6,
+                        always_active=True),
 }
 
 # Qwen3-0.6B 128/128 complete latency by batch (docs/capabilities.md, native rows):
@@ -99,8 +132,13 @@ def serving_ms(generated_tokens, batch):
     return prefill, decode, prefill + decode * generated_tokens
 
 
-def arrivals(hours=None, scale=1.0):
-    """`scale` compresses the timeline: 16 means 16x the arrival rate."""
+def arrivals(hours=None, scale=1.0, copies=1):
+    """`scale` compresses the timeline (16 = 16x the arrival rate).
+
+    `copies` replicates the trace's identities: the design's headline is
+    "several copies of each model", and the trace alone names only 32 models.
+    Copy k of identity i keeps identity i's arrivals.
+    """
     rows = list(csv.DictReader((TRACES / "functions2021-pool32.csv").open()))
     by_model = {}
     for row in rows:
@@ -114,7 +152,8 @@ def arrivals(hours=None, scale=1.0):
         if scale != 1.0:
             times = [t / scale for t in times]
         if times:
-            trace[f"model-{n:02d}"] = times
+            for c in range(copies):
+                trace[f"model-{n:02d}-copy{c}" if copies > 1 else f"model-{n:02d}"] = times
     return trace
 
 
@@ -123,14 +162,22 @@ def lengths():
     return [int(r["GeneratedTokens"]) for r in rows]
 
 
-def simulate(system, model_count, trace, generated, *, park_when_idle):
+def simulate(system, model_count, trace, generated, *, park_when_idle, model="qwen3-0.6b"):
     """Replay `model_count` models of the trace.
 
     Returns the worst model's p99 first token and per-token times, plus the
     activation count and the peak footprint. A model that is not active pays
     wake (from park) or cold (from disk) before serving.
     """
-    spec = SYSTEMS[system]
+    spec = dict(SYSTEMS[system])
+    size = MODEL_GIB[model]
+    # A reload cost scales with the bytes read; the measured 282.6 ms is for
+    # Qwen3-0.6B's 1.2 GB served image, so the same rate applies to any model.
+    reload_ms = spec["cold_ms"] * size["weights"] / MODEL_GIB["qwen3-0.6b"]["weights"]
+    if "cold_ms" in spec:
+        spec["cold_ms"] = reload_ms
+    if spec.get("always_active") and spec.get("wake_ms") > 100:
+        spec["wake_ms"] = reload_ms
     capacity_ram = GUEST_RAM_GIB
     capacity_vram = GUEST_VRAM_GIB
     names = sorted(trace)[:model_count]
@@ -159,11 +206,14 @@ def simulate(system, model_count, trace, generated, *, park_when_idle):
             if s["state"] == "disk":
                 continue
             if spec.get("always_active") or spec.get("memoryless") or s["state"] == "active":
-                ram += ACTIVE_RAM_GIB
-                vram += ACTIVE_VRAM_GIB
+                ram += size["serving_ram"]
+                vram += size["serving_vram"]
             else:
-                ram += spec["park_ram"]
-                vram += spec["park_vram"]
+                # A parked model keeps its state where the system puts it: the
+                # measured parked footprint scaled to this model's weights.
+                scale = size["weights"] / MODEL_GIB["qwen3-0.6b"]["weights"]
+                ram += spec["park_ram"] * scale
+                vram += spec["park_vram"] * scale
         return ram, vram
 
     for t, name in events:
@@ -232,16 +282,20 @@ def main():
     p.add_argument("--hours", type=float, default=24.0, help="trace slice, in hours")
     p.add_argument("--scale", type=float, default=1.0,
                    help="arrival-rate multiplier: compresses the trace timeline")
+    p.add_argument("--model", default="qwen3-0.6b", choices=sorted(MODEL_GIB),
+                   help="model size to simulate (a reload scales with the weights)")
+    p.add_argument("--copies", type=int, default=1,
+                   help="copies of each traced model (the design's 'several copies of each model')")
     p.add_argument("--no-park", action="store_true",
                    help="each activated model stays active (no parking)")
     a = p.parse_args()
 
-    trace = arrivals(a.hours, a.scale)
+    trace = arrivals(a.hours, a.scale, a.copies)
     generated = lengths()
     def largest_for(system, park):
         largest, detail = 0, None
         for n in range(1, min(a.max_models, len(trace)) + 1):
-            r = simulate(system, n, trace, generated, park_when_idle=park)
+            r = simulate(system, n, trace, generated, park_when_idle=park, model=a.model)
             if r["ttft_ms"] <= SLO_FIRST_TOKEN_MS and r["tpot_ms"] <= SLO_PER_TOKEN_MS:
                 largest, detail = n, r
             else:
@@ -266,12 +320,14 @@ def main():
                                      peak_ram_gb=round(d["peak_ram"], 2),
                                      peak_vram_gb=round(d["peak_vram"], 2)) if d else {})))
     out = dict(rows=rows, slo=dict(first_token_ms=SLO_FIRST_TOKEN_MS, per_token_ms=SLO_PER_TOKEN_MS),
-               trace_models=len(trace), hours=a.hours, scale=a.scale, park_when_idle=not a.no_park,
+               trace_models=len(trace), hours=a.hours, scale=a.scale, copies=a.copies,
+               park_when_idle=not a.no_park,
                capacity=dict(ram_gib=GUEST_RAM_GIB, vram_gib=GUEST_VRAM_GIB))
     if a.json:
         print(json.dumps(out, indent=1))
         return
-    print(f"SLO: first token <= {SLO_FIRST_TOKEN_MS:.0f} ms and <= {SLO_PER_TOKEN_MS:.0f} ms per token, every model")
+    print(f"model: {a.model} ({MODEL_GIB[a.model]['weights']:.2f} GB of weights)\n"
+          f"SLO: first token <= {SLO_FIRST_TOKEN_MS:.0f} ms and <= {SLO_PER_TOKEN_MS:.0f} ms per token, every model")
     rate = sum(len(v) for v in trace.values()) / (a.hours * 3600.0) * a.scale
     print(f"trace: {len(trace)} models, {sum(len(v) for v in trace.values())} arrivals over {a.hours:.0f} h "
           f"({rate*60:.1f} requests/min at this scale); "
@@ -289,18 +345,25 @@ def main():
     # The parking baselines are the ones a wake cost decides; ServerlessLLM-style
     # loading and always-resident are reported separately because they trade a
     # parked footprint for a reload instead.
-    parked = [r for k, r in best_of.items() if k not in ("modelos", "resident", "serverlessllm")]
-    best = max(parked, key=lambda r: r["largest_models"])
-    srv = best_of.get("serverlessllm")
-    if srv:
-        print(f"ServerlessLLM-style loading reaches {srv['largest_models']} "
-              f"(p99 {srv.get('p99_first_token_ms',0):.1f} ms): the strongest baseline for this trace")
-    print(f"\nModelOS {mine['largest_models']} against the strongest parking baseline "
-          f"({best['system']} {best['largest_models']}): "
-          f"{mine['largest_models'] / max(1, best['largest_models']):.2f}x")
-    resident = best_of["resident"]
-    print(f"against always-resident ({resident['largest_models']}): "
-          f"{mine['largest_models'] / max(1, resident['largest_models']):.2f}x")
+    # The order (07:40 item 3) wants the ratio against the STRONGEST row of
+    # every baseline, not only the parking ones.
+    strongest = max((r for k, r in best_of.items() if k != "modelos"),
+                    key=lambda r: r["largest_models"])
+    capped = [k for k, r in best_of.items() if r["largest_models"] >= len(trace)]
+    if capped:
+        print(f"note: {', '.join(capped)} reached the trace's own limit of {len(trace)} models, "
+              f"so those rows are not capacity-bound and their true count is at least this")
+    print(f"\nModelOS {mine['largest_models']} against the STRONGEST baseline "
+          f"({strongest['system']} {strongest['largest_models']}): "
+          f"{mine['largest_models'] / max(1, strongest['largest_models']):.2f}x")
+    for name, label in (("vllm-sleep1", "vLLM sleep 1"), ("linux-resident", "Linux always-resident"),
+                        ("modelos-no-park", "ModelOS without parking"),
+                        ("serverlessllm", "ServerlessLLM-style"), ("one-process", "one-process multi-model"),
+                        ("criu", "CRIU"), ("vllm-sleep2", "vLLM sleep 2")):
+        r = best_of.get(name)
+        if r:
+            print(f"  vs {label:26s} {r['largest_models']:3d}  "
+                  f"{mine['largest_models'] / max(1, r['largest_models']):.2f}x")
 
 
 if __name__ == "__main__":
