@@ -203,7 +203,7 @@ for e in json.load(open(sys.argv[1]))['executions']:
 }
 
 #[test]
-fn all_verified_original_vllm_entries_load_without_binary_changes() {
+fn all_selected_original_vllm_entries_load_without_binary_changes() {
     let path = std::env::var("MODELOS_VLLM_ENTRY_PROVENANCE").unwrap_or_else(|_| {
         "/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r7/provenance-r2.json".into()
     });
@@ -237,17 +237,27 @@ fn all_verified_original_vllm_entries_load_without_binary_changes() {
         .unwrap();
     let assertion_address = 0x4200000000 + fault.function_offset("__assertfail").unwrap() as u64;
     let script = r#"import json,sys
-seen=set()
-for e in json.load(open(sys.argv[1]))['executions']:
- for k in e['kernels']:
-  if not k['arguments_match_observed_entry']:continue
-  c=k['loaded_module_candidates'][0];key=c['sha256'],k['name']
+from pathlib import Path
+from serve.image.native_vllm import collect
+seen=set();base=Path(sys.argv[1])
+for report in [base,base.with_name('prefill-provenance-r1.json')]:
+ entries,evidence=collect(report.parent/'kernel-capture',report,infer_entries=True)
+ assert evidence['excluded_launches']==0
+ launches={}
+ for e in json.load(open(report))['executions']:
+  for k in e['kernels']:
+   for candidate in k['loaded_module_candidates']:
+    launches.setdefault((k['name'],candidate['sha256']),k['provenance']['launch'])
+ for entry in entries:
+  key=entry['entry'],entry['provenance']['sha256']
   if key in seen:continue
-  seen.add(key)
-  print(k['name'],c['file'],*[f"{p['offset']}:{p['size']}:{p['hex']}" for p in k['provenance']['launch']['parameters']])
+  seen.add(key);launch=launches[key]
+  print(entry['entry'],entry['path'],*[f"{p['offset']}:{p['size']}:{p['hex']}" for p in launch['parameters']])
 "#;
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let out = std::process::Command::new("python3")
         .args(["-c", script, &path])
+        .current_dir(repo)
         .output()
         .unwrap();
     assert!(
@@ -286,7 +296,7 @@ for e in json.load(open(sys.argv[1]))['executions']:
         }
         count += 1;
     }
-    assert_eq!(count, 10);
+    assert_eq!(count, 34);
 }
 
 // Original r7 launch-argument witnesses. Padding outside argument ranges is zero.
