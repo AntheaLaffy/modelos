@@ -155,9 +155,12 @@ def cmd_run(a, entry=None):
 
     # The scene is frozen into the job with its repository path recorded, so a
     # results line always names the file that produced it.
-    scene["bench"] = dict(experiment=a.experiment, scene=str(path.relative_to(ROOT)),
-                          manifest=str((BENCH / "manifest.toml").relative_to(ROOT)),
-                          claim=e["claim"])
+    bench_block = dict(experiment=a.experiment, scene=str(path.relative_to(ROOT)),
+                       manifest=str((BENCH / "manifest.toml").relative_to(ROOT)),
+                       claim=e["claim"])
+    # A gpu-suite scene is the capabilities file `{"lifecycle": {...}}` and
+    # keeps its record beside that block, so the frozen scene stays one shape.
+    scene["bench"] = bench_block
     from tools.paths import paths
     output = a.output or paths["jobs"] / ("bench-" + a.experiment + "-" + str(time.time_ns()))
     # A distinct submission keeps its resolved scene even when another run of
@@ -192,8 +195,18 @@ def cmd_run(a, entry=None):
         row = index_row(output / "done.json", e["claim"])
         # `case` is the key a table reports by, so it names the experiment
         # (stable across runs) rather than the job's per-submission name.
-        row.update(case=a.experiment, run=e["case"], bench=scene["bench"])
-        row["values"]["measurements"] = receipt.get("measurements")
+        row.update(case=a.experiment, run=e["case"], bench=bench_block)
+        # A perf job records its numbers inside done.json; a gpu job leaves
+        # them in its own receipts, which are the ones its table reads.
+        if receipt.get("measurements") is not None:
+            row["values"]["measurements"] = receipt["measurements"]
+        for name, path in (("measurements", "perf-done.json"),
+                           ("activation", "lifecycle/activation.json"),
+                           ("parking", "lifecycle/idle-cost.json")):
+            candidate = output / path
+            if candidate.is_file():
+                row["values"].setdefault(name, json.loads(candidate.read_text()))
+        row["values"]["pass"] = bool(receipt.get("pass_"))
         capability = receipt.get("capabilities", {})
         if "distinct_instances" in capability:
             row["values"]["multi_image"] = {key: capability.get(key) for key in

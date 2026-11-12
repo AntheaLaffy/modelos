@@ -1,54 +1,206 @@
 {
- "schema": "modelos-bench-scene-v1",
- "kind": "perf",
- "served_model": "perf",
- "port": 8000,
- "corpus": "bench/corpora/eval-corpus/cases.jsonl",
- "long_corpus": "bench/corpora/eval-corpus/long-cases.jsonl",
- "closed_shapes": [
-  [
-   "128/1",
-   1
-  ]
- ],
- "closed_repeats": 1,
- "open_rates": [],
- "open_repeats": 1,
- "open_duration": 20,
- "warmup_duration": 5,
- "component_profiles": false,
- "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
- "loadgen_provenance": {
-  "commit": "ebb75b3b",
-  "source": "serve/eval/loadgen/main.cc",
-  "boundary": "host client only; carrier Image retains the build's commit"
- },
- "engine": "strata",
- "python": "{data:venv_sglang}/bin/python",
- "client_environment": "{data:venv_sglang}",
- "oracle_provenance": {
-  "engine": "Strata 0.1.45.3 fresh process",
-  "diagnostic": true,
-  "boundary": "Activation of a fresh Strata process, Qwen3-0.6B, five samples: process start to first token (plan line 64 records Strata's own activation; the headline simulation's 282.6 ms row is ModelOS's)."
- },
- "activation_samples": 5,
- "activation_storage": "disk",
- "artifacts": [
-  {
-   "path": "{data:qwen3-0_6b_hf}",
-   "immutable": true
+ "lifecycle": {
+  "engine": "strata",
+  "python": "/workspaces/venvs/perf-sglang/bin/python",
+  "client_environment": "/workspaces/venvs/perf-sglang",
+  "served_model": "perf",
+  "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+  "long_corpus": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+  "open_rates": [
+   32,
+   64,
+   96,
+   128,
+   160,
+   192,
+   224
+  ],
+  "open_duration": 20,
+  "warmup_duration": 5,
+  "open_shapes": [],
+  "oracle_provenance": {
+   "engine": "Strata 0.1.45.3 fresh process",
+   "diagnostic": true,
+   "boundary": "Lifecycle activation of a fresh Strata process serving Qwen3.8-Flash-Next with Qwen3-0.6B active beside it, five samples; activate_to_ready and activate_to_first_token per sample in lifecycle/activation.json. The same shape as uefi-lifecycle-reverse-strata-gpu-r2."
   },
-  {
-   "path": "{data:venv_sglang}",
-   "immutable": true
+  "artifacts": [
+   {
+    "source": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+    "path": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+    "directory": false,
+    "immutable": true
+   },
+   {
+    "source": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+    "path": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+    "directory": false,
+    "immutable": true
+   },
+   {
+    "source": "/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+    "path": "/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+    "directory": false,
+    "immutable": true
+   },
+   {
+    "source": "/workspaces/models/qwen3-0.6b/hf",
+    "path": "/workspaces/models/qwen3-0.6b/hf",
+    "directory": true,
+    "immutable": true
+   },
+   {
+    "source": "/workspaces/modelos/assets/offload-original-worker-r2",
+    "path": "/workspaces/modelos/assets/offload-original-worker-r2",
+    "directory": true,
+    "immutable": true
+   },
+   {
+    "source": "/workspaces/uefi/lifecycle-flash-five-prompts-r1.jsonl",
+    "path": "/workspaces/uefi/lifecycle-flash-five-prompts-r1.jsonl",
+    "directory": false,
+    "immutable": true
+   },
+   {
+    "source": "/workspaces/venvs/perf-sglang",
+    "path": "/workspaces/venvs/perf-sglang",
+    "directory": true,
+    "immutable": true
+   },
+   {
+    "source": "/workspaces/venvs/perf-sglang/bin/python",
+    "path": "/workspaces/venvs/perf-sglang/bin/python",
+    "directory": false
+   }
+  ],
+  "closed_shapes": [],
+  "component_profiles": false,
+  "closed_repeats": 5,
+  "disk": "{data:strata_pack}",
+  "measurement_policy": "operator quotes157/158 completion counts; IDs/text differences report-only",
+  "open_repeats": 3,
+  "loadgen_provenance": {
+   "commit": "ebb75b3b",
+   "source": "serve/eval/loadgen/main.cc",
+   "boundary": "Updated host client only; carrier Image retains build repo commit"
   },
-  {
-   "path": "{data:venv_sglang}/bin/python",
-   "immutable": false
+  "port": 8000,
+  "headers": {
+   "Authorization": "Bearer modelos-local-benchmark"
   },
-  {
-   "path": "{data:strata_pack}",
-   "immutable": true
+  "bench": null,
+  "lifecycle": {
+   "engine": "strata",
+   "level": 1,
+   "samples": 5,
+   "disk_mount": true,
+   "models": [
+    {
+     "name": "Qwen3-0.6B",
+     "engine": "vllm",
+     "path": "{data:qwen3-0_6b_hf}",
+     "port": 8001,
+     "served_model": "perf",
+     "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+     "cold_files": [
+      "/workspaces/models/qwen3-0.6b/hf/model.safetensors"
+     ]
+    },
+    {
+     "name": "Qwen3.8-Flash-Next",
+     "engine": "strata",
+     "path": "/workspaces/modelos/assets/offload-original-worker-r2",
+     "port": 8000,
+     "health": "/health",
+     "served_model": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+     "corpus": "/workspaces/uefi/lifecycle-flash-five-prompts-r1.jsonl",
+     "headers": {
+      "Authorization": "Bearer modelos-local-benchmark"
+     },
+     "argv": [
+      "/workspaces/venvs/perf-sglang/bin/python",
+      "-m",
+      "serve.server",
+      "--engine",
+      "strata",
+      "--config",
+      "{backend}/server.json",
+      "--host",
+      "0.0.0.0",
+      "--port",
+      "8000"
+     ],
+     "env": {
+      "PYTHONPATH": "/workspaces/modelos/assets/offload-original-worker-r2/state/source:/workspaces/modelos/assets/offload-original-worker-r2/state/source/tools",
+      "STRATA_OFFLINE": "1",
+      "PYTHONDONTWRITEBYTECODE": "1"
+     },
+     "server_config": {
+      "exe": "/workspaces/modelos/assets/offload-original-worker-r2/state/image/opt/strata/components/engine/0.1.45.3-linux-x86_64-cuda-cuda13/strata",
+      "args": [
+       "--pack",
+       "{model_disk}/pack",
+       "--native",
+       "{model_disk}/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
+       "--expert-profile",
+       "/workspaces/modelos/assets/offload-original-worker-r2/state/source/data/expert-profile.bin",
+       "--expert-cache",
+       "auto",
+       "--prefill",
+       "512",
+       "--spec",
+       "6",
+       "--spec-min-p",
+       "0.7",
+       "--mtp",
+       "{model_disk}/mtp/rt",
+       "--max-context",
+       "8192",
+       "--kv",
+       "int8",
+       "--ple-gguf",
+       "{model_disk}/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf",
+       "--batch",
+       "4",
+       "--batch-max-context",
+       "8192",
+       "--batch-mtp",
+       "--no-low-ram",
+       "--resident-experts",
+       "--eos-ids",
+       "2147483647",
+       "--prompt-cache",
+       "0"
+      ],
+      "cwd": "{backend}",
+      "log": "{backend}/engine.log",
+      "tokenizer": "{model_disk}/pack/tokenizer",
+      "model_name": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+      "arch": null,
+      "api_key": "modelos-local-benchmark",
+      "sampling": {
+       "temperature": 0,
+       "presence_penalty": 0,
+       "frequency_penalty": 0,
+       "repetition_penalty": 1
+      },
+      "env": {
+       "LD_LIBRARY_PATH": "/workspaces/modelos/assets/offload-original-worker-r2/state/image/opt/strata/components/engine/0.1.45.3-linux-x86_64-cuda-cuda13:/usr/lib",
+       "STRATA_OFFLINE": "1",
+       "STRATA_SLOT_COPY_DIRECT": "1",
+       "STRATA_SLOT_COPY_BATCHSYNC": "1",
+       "STRATA_SLOT_CKPT_MOVE": "1",
+       "STRATA_QSA_SLOTS": "1",
+       "STRATA_ROUTE_TAIL_SKIP": "0",
+       "STRATA_RESIDENT_HEADROOM_GIB": "3"
+      }
+     },
+     "guest_cold_files": [
+      "{model_disk}/pack",
+      "{model_disk}/gguf",
+      "{model_disk}/mtp"
+     ]
+    }
+   ]
   }
- ]
+ }
 }

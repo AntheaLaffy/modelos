@@ -3,7 +3,7 @@
  "kind": "perf",
  "served_model": "perf",
  "port": 8000,
- "corpus": "bench/corpora/eval-corpus/cases.jsonl",
+ "corpus": "/workspaces/uefi/parked-cost-input-r2.jsonl",
  "long_corpus": "bench/corpora/eval-corpus/long-cases.jsonl",
  "closed_shapes": [
   [
@@ -31,8 +31,6 @@
   "diagnostic": true,
   "boundary": "Activation from disk (unload, then load) of Qwen3-0.6B beside a resident Flash, five samples, one 128/1 request after each: activate-to-ready 730.8-750.0 ms, first token 940.5-959.0 ms (index:qwen-disk-activation-beside-flash, core-qwen-activation-nvme-r10)."
  },
- "activation_samples": 5,
- "activation_storage": "disk",
  "artifacts": [
   {
    "path": "{data:qwen3-0_6b_hf}",
@@ -49,6 +47,23 @@
   {
    "path": "{data:strata_pack}",
    "immutable": true
+  },
+  {
+   "path": "/workspaces/uefi/parked-cost-input-r2.jsonl",
+   "immutable": true
+  }
+ ],
+ "scene": {
+  "model": "Qwen3-0.6B",
+  "activation_samples": 5,
+  "activation_storage": "disk"
+ },
+ "profile": "offload",
+ "ready_timeout_s": 600,
+ "request_timeout_ms": 120000,
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}"
   }
  ]
 }

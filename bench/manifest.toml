@@ -4,7 +4,7 @@
 
 [experiment.qwen4-vllm-sleep1]
 claim = "Many-model host"
-kind = "perf"
+kind = "gpu"
 case = "bench-headline-qwen4-vllm-sleep1"
 runtime = "~25 min (4 vLLM copies, serial load)"
 tolerance = "absolute tok/s within 15%; the count of models that fit is exact"
@@ -66,7 +66,7 @@ baseline = "flash-qwen-strata (strata policy, same build)"
 
 [experiment.result1-linux]
 claim = "Result 1: two models on one GPU"
-kind = "perf"
+kind = "gpu"
 case = "result1-linux-sharegpt-distinct-r4"
 runtime = "~15 min"
 tolerance = "per-request tok/s within 15%"
@@ -93,7 +93,7 @@ baseline = "same scene and Image, before each serving change"
 
 [experiment.vllm-sleep1]
 claim = "Faster lifecycle"
-kind = "perf"
+kind = "gpu"
 case = "uefi-lifecycle-vllm-level1-gpu-r3"
 runtime = "~25 min"
 tolerance = "wake within 15%"
@@ -102,7 +102,7 @@ baseline = "none: this is the baseline"
 
 [experiment.vllm-sleep2]
 claim = "Faster lifecycle"
-kind = "perf"
+kind = "gpu"
 case = "uefi-lifecycle-vllm-level2-gpu-r1"
 runtime = "~25 min"
 tolerance = "wake within 15%"
@@ -111,7 +111,7 @@ baseline = "none: this is the baseline"
 
 [experiment.sglang-level1]
 claim = "Single-model floor"
-kind = "perf"
+kind = "gpu"
 case = "uefi-lifecycle-sglang-stock-level1"
 runtime = "~25 min"
 tolerance = "wake within 15%"
@@ -266,7 +266,7 @@ baseline = "cold-start-criu, cold-start-sglang"
 
 [experiment.cold-start-criu]
 claim = "Cold start"
-kind = "perf"
+kind = "gpu"
 case = "bench-cold-start-criu"
 runtime = "~15 min (five fresh guests)"
 tolerance = "within 10%"
@@ -311,7 +311,7 @@ baseline = "activation-vllm-sleep1, activation-strata-fresh"
 
 [experiment.activation-vllm-sleep1]
 claim = "Activation and idle cost"
-kind = "perf"
+kind = "gpu"
 case = "bench-activation-vllm-sleep1"
 runtime = "~15 min"
 tolerance = "within 15%"
@@ -320,7 +320,7 @@ baseline = "none: this is a baseline"
 
 [experiment.activation-strata-fresh]
 claim = "Activation and idle cost"
-kind = "perf"
+kind = "gpu"
 case = "bench-activation-strata-fresh"
 runtime = "~15 min"
 tolerance = "within 15%"

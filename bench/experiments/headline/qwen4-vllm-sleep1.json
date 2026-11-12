@@ -1,49 +1,4 @@
 {
- "schema": "modelos-bench-scene-v1",
- "kind": "perf",
- "engine": "vllm",
- "python": "{data:venv_sglang}/bin/python",
- "client_environment": "{data:venv_sglang}",
- "served_model": "perf",
- "port": 8001,
- "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
- "open_rates": [
-  32
- ],
- "open_duration": 20,
- "warmup_duration": 5,
- "closed_shapes": [],
- "closed_repeats": 5,
- "open_repeats": 3,
- "component_profiles": false,
- "loadgen_provenance": {
-  "commit": "ebb75b3b",
-  "source": "serve/eval/loadgen/main.cc",
-  "boundary": "host client only; carrier Image retains the build's commit"
- },
- "oracle_provenance": {
-  "engine": "vLLM 0.32.0",
-  "diagnostic": true,
-  "boundary": "Four Qwen3-0.6B copies as four separate vLLM 0.32.0 processes, each its own port, GPU share 0.20 and CUDA context, serving together in one 32 GiB UEFI guest with a shared JIT cache. Traffic: the busiest hour of the Azure Functions 2021 trace with four identities mapped to the copies, lengths from azure-conv.csv. The scene's ready_timeout_s is 2400 s because the copies load in turn; the harness default of 600 s is too short for four."
- },
- "artifacts": [
-  {
-   "path": "bench/corpora/qwen4-trace-hour.jsonl",
-   "immutable": true
-  },
-  {
-   "path": "{data:qwen3-0_6b_hf}",
-   "immutable": true
-  },
-  {
-   "path": "{data:venv_sglang}",
-   "immutable": true
-  },
-  {
-   "path": "{data:venv_sglang}/bin/python",
-   "immutable": false
-  }
- ],
  "lifecycle": {
   "engine": "vllm",
   "together": true,
@@ -142,9 +97,50 @@
      "FLASHINFER_DISABLE_VERSION_CHECK": "1"
     }
    }
-  ]
- },
- "corpus": "bench/corpora/qwen4-trace-hour.jsonl",
- "long_corpus": "bench/corpora/qwen4-trace-hour.jsonl",
- "ready_timeout_s": 2400
+  ],
+  "python": "{data:venv_sglang}/bin/python",
+  "client_environment": "{data:venv_sglang}",
+  "served_model": "perf",
+  "port": 8001,
+  "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
+  "open_rates": [
+   32
+  ],
+  "open_duration": 20,
+  "warmup_duration": 5,
+  "closed_shapes": [],
+  "closed_repeats": 5,
+  "open_repeats": 3,
+  "component_profiles": false,
+  "loadgen_provenance": {
+   "commit": "ebb75b3b",
+   "source": "serve/eval/loadgen/main.cc",
+   "boundary": "host client only; carrier Image retains the build's commit"
+  },
+  "oracle_provenance": {
+   "engine": "vLLM 0.32.0",
+   "diagnostic": true,
+   "boundary": "Four Qwen3-0.6B copies as four separate vLLM 0.32.0 processes, each its own port, GPU share 0.20 and CUDA context, serving together in one 32 GiB UEFI guest with a shared JIT cache. Traffic: the busiest hour of the Azure Functions 2021 trace with four identities mapped to the copies, lengths from azure-conv.csv. The scene's ready_timeout_s is 2400 s because the copies load in turn; the harness default of 600 s is too short for four."
+  },
+  "artifacts": [
+   {
+    "path": "bench/corpora/qwen4-trace-hour.jsonl",
+    "immutable": true
+   },
+   {
+    "path": "{data:qwen3-0_6b_hf}",
+    "immutable": true
+   },
+   {
+    "path": "{data:venv_sglang}",
+    "immutable": true
+   },
+   {
+    "path": "{data:venv_sglang}/bin/python",
+    "immutable": false
+   }
+  ],
+  "long_corpus": "bench/corpora/qwen4-trace-hour.jsonl",
+  "ready_timeout_s": 2400
+ }
 }
