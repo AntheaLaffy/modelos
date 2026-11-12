@@ -647,6 +647,7 @@ pub mod vllm;
 pub mod vllm_embedding;
 pub mod vllm_residual;
 pub mod vllm_qk_rope;
+pub mod vllm_forward;
 pub mod helpers;
 pub mod model;
 pub mod tensor;
