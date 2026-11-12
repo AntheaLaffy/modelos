@@ -6,7 +6,12 @@
 static mos_mem_u64 min_u64(mos_mem_u64 a,mos_mem_u64 b) {return a<b?a:b;}
 /* Heap sort over a comparator, in place: the memory layer links without the
  * platform sort, and a plan ranks a few hundred items on the owner core. */
-static void policy_sift(mos_mem_u32 *items,mos_mem_u64 root,mos_mem_u64 count,
+static void policy_swap(mos_mem_u32 *items,mos_mem_u32 *indices,mos_mem_u64 a,mos_mem_u64 b)
+{
+ mos_mem_u32 swap=items[a];items[a]=items[b];items[b]=swap;
+ if(indices){swap=indices[a];indices[a]=indices[b];indices[b]=swap;}
+}
+static void policy_sift(mos_mem_u32 *items,mos_mem_u32 *indices,mos_mem_u64 root,mos_mem_u64 count,
  int (*compare)(mos_mem_u32,mos_mem_u32,const void *),const void *context)
 {
  for(;;){
@@ -14,17 +19,17 @@ static void policy_sift(mos_mem_u32 *items,mos_mem_u64 root,mos_mem_u64 count,
   if(child>=count)return;
   if(child+1<count&&compare(items[child],items[child+1],context)<0)child++;
   if(compare(items[root],items[child],context)>=0)return;
-  mos_mem_u32 swap=items[root];items[root]=items[child];items[child]=swap;root=child;
+  policy_swap(items,indices,root,child);root=child;
  }
 }
-static void policy_sort(mos_mem_u32 *items,mos_mem_u64 count,
+static void policy_sort(mos_mem_u32 *items,mos_mem_u32 *indices,mos_mem_u64 count,
  int (*compare)(mos_mem_u32,mos_mem_u32,const void *),const void *context)
 {
  if(!items||count<2)return;
- for(mos_mem_u64 start=count/2;start>0;start--)policy_sift(items,start-1,count,compare,context);
+ for(mos_mem_u64 start=count/2;start>0;start--)policy_sift(items,indices,start-1,count,compare,context);
  for(mos_mem_u64 end=count;end>1;end--) {
-  mos_mem_u32 swap=items[0];items[0]=items[end-1];items[end-1]=swap;
-  policy_sift(items,0,end-1,compare,context);
+  policy_swap(items,indices,0,end-1);
+  policy_sift(items,indices,0,end-1,compare,context);
  }
 }
 /* The score-based mechanism shared by the frequency and LRU policies: for each
@@ -152,8 +157,9 @@ int mos_policy_strata_observe(struct mos_policy_table *t,const struct mos_policy
  mos_mem_u64 victims=0;
  for(mos_mem_u32 slot=0;slot<v->slot_count&&victims<s->victim_capacity;slot++)s->victims[victims++]=slot;
  struct strata_rank rank={s,v};
- policy_sort(s->candidates,candidates,strata_candidate_order,&rank);
- policy_sort(s->victims,victims,strata_victim_order,&rank);
+ /* A key and its physical entry remain one candidate through ranking. */
+ policy_sort(s->candidates,s->candidate_indices,candidates,strata_candidate_order,&rank);
+ policy_sort(s->victims,0,victims,strata_victim_order,&rank);
  mos_mem_u64 min_gain=t->min_gain?t->min_gain:c->min_gain,keep=0;
  for(mos_mem_u64 ci=0,vi=0;ci<candidates;) {
   mos_mem_u32 layer=strata_layer(&rank,s->candidates[ci]);
@@ -169,7 +175,7 @@ int mos_policy_strata_observe(struct mos_policy_table *t,const struct mos_policy
  }
  /* Keep the largest gains, in gain order. */
  for(mos_mem_u64 n=0;n<keep;n++)s->order[n]=(mos_mem_u32)n;
- policy_sort(s->order,keep,strata_pair_order,s);
+ policy_sort(s->order,0,keep,strata_pair_order,s);
  mos_mem_u64 budget=t->swap_budget?t->swap_budget:c->swaps,total=min_u64(keep,budget);
  for(mos_mem_u64 n=0;n<total;n++)s->chosen[n]=s->pairs[s->order[n]];
  for(mos_mem_u64 n=0;n<total;n++)s->pairs[n]=s->chosen[n];

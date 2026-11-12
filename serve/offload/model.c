@@ -453,8 +453,9 @@ static int expert_placement_poll(struct joint_owner *o) {
   if(rc<0)return rc;
   if(!rc){o->placement_phase=EXPERT_PLACE_REFRESH;return 0;}
   /* A planned pair whose state moved since the plan is skipped, not forced. */
-  if(move.candidate>=o->instance.experts.capacity||move.key>=ARRAY_SIZE(o->residency)||
+  if(move.candidate>=o->instance.experts.capacity||move.key>=ARRAY_SIZE(o->residency)||move.slot>=o->expert_slots||
      o->entries[move.candidate].state!=MOS_EXPERT_ENTRY_READY||
+     (u64)o->entries[move.candidate].layer*o->instance.binding.image->experts+o->entries[move.candidate].expert!=move.key||
      (o->residency[move.key].flags&MOS_STRATA_GPU)||o->residency[move.key].readers||
      o->residency[move.key].moving)return 0;
   u32 candidate=move.candidate,chosen=move.slot;o->placement_key=move.key;

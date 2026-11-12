@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <assert.h>
+#include <string.h>
 #include "serve/memory/placement.h"
 #include "serve/memory/move.h"
 #include "serve/memory/policy.h"
@@ -120,6 +121,22 @@ int main(void)
   /* and the queue is what plan() reports, so a moved residency can be skipped
      by the mechanism without the policy knowing */
   assert(strata.hooks->plan(&capped,&sv,~0ULL,rows,2,&move)==1&&move.key==1&&move.candidate==0);
+  /* Rank order differs from the mechanism's entry walk: keys and backing
+   * entry indices must move together when candidates are sorted. */
+  a[2]=(struct mos_residency){.flags=MOS_MEMORY_RAM,.bytes=4096};
+  const mos_mem_u32 shuffled[]={4,1,2};
+  const mos_mem_u32 two_slots[]={1,0},two_layers[]={0,0};
+  sv.context=(void *)shuffled;sv.candidate_count=3;
+  sv.slot_keys=two_slots;sv.slot_rows=two_layers;sv.slot_count=2;
+  memset(usage,0,sizeof(usage));
+  usage[4]=8ULL<<32;usage[1]=3ULL<<32;usage[2]=6ULL<<32;
+  strata.tier_interval=1;strata.windows=1;
+  assert(strata.hooks->observe(&strata,&sv,0,0)==1&&st.pair_count==2);
+  assert(strata.hooks->plan(&strata,&sv,~0ULL,rows,2,&move)==1);
+  assert(move.key==2&&move.candidate==2&&shuffled[move.candidate]==move.key);
+  assert(strata.hooks->plan(&strata,&sv,~0ULL,rows,2,&move)==1);
+  assert(move.key==1&&move.candidate==1&&shuffled[move.candidate]==move.key);
+  assert(strata.hooks->plan(&strata,&sv,~0ULL,rows,2,&move)==0);
  }
  return 0;
 }
