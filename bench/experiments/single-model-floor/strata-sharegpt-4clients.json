@@ -1,0 +1,33 @@
+{
+ "strata_baseline": {
+  "bundle": "/workspaces/modelos/assets/offload-original-worker-r2",
+  "disk": "{data:strata_pack}",
+  "producer_commit": "20453130396430e139e062fbf5e9087a69b88b5c",
+  "client": {
+   "engine": "strata",
+   "python": "{data:venv_sglang}/bin/python",
+   "client_environment": "{data:venv_sglang}",
+   "artifacts": [
+    {
+     "path": "{data:venv_sglang}",
+     "immutable": true
+    },
+    {
+     "path": "{data:venv_sglang}/bin/python",
+     "immutable": true
+    }
+   ]
+  },
+  "shapes": [
+   [
+    128,
+    128,
+    4
+   ]
+  ],
+  "repeats": 1,
+  "fresh_prompts": false,
+  "prompt_corpus": "bench/corpora/flash-sharegpt-c4.jsonl",
+  "warmup_text": "bench/corpora/flash-sharegpt-warmup.json"
+ }
+}

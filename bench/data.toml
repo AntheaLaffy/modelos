@@ -55,3 +55,24 @@ kind = "environment"
 source = "vLLM 0.32.0 with Torch 2.13.0"
 revision = "frozen venv"
 size_gib = 7.4
+# Derived corpora, in Git under bench/corpora/ (small enough to version).
+[data.corpus_flash_sharegpt_5]
+path = "bench/corpora/flash-sharegpt-5.jsonl"
+kind = "corpus"
+source = "derived from {sharegpt} by flash-scenes/make-sharegpt.py"
+revision = "5 distinct prompts, 142..158 tokens, 128 output each"
+size_gib = 0.00005
+
+[data.corpus_flash_sharegpt_c4]
+path = "bench/corpora/flash-sharegpt-c4.jsonl"
+kind = "corpus"
+source = "derived from {sharegpt}"
+revision = "4 distinct prompts, 131..159 tokens"
+size_gib = 0.00005
+
+[data.corpus_qwen4_trace_hour]
+path = "bench/corpora/qwen4-trace-hour.jsonl"
+kind = "corpus"
+source = "derived from {functions2021} and {azure_conv}"
+revision = "busiest hour, 4 identities, 178 requests, Azure lengths"
+size_gib = 0.00007

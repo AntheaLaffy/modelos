@@ -10,3 +10,65 @@ runtime = "~20 min (4 vLLM copies, serial load)"
 tolerance = "absolute tok/s within 15%; the count of models that fit is exact"
 backs = "docs/design.md 'Headline: a many-model GPU host (quote 225)'; docs/osdi/plan.md line 57"
 baseline = "vLLM 0.32.0 sleep level 1, four separate processes, one 32 GiB UEFI guest"
+[experiment.flash-sharegpt-1client]
+claim = "Single-model floor"
+kind = "perf"
+case = "flash-sharegpt-5-1client"
+runtime = "~30 min"
+tolerance = "first token and tpot within 15%"
+backs = "docs/osdi/single-model-floor.md (Flash row); docs/osdi/plan.md line 58"
+baseline = "Strata 0.1.45.3 on the same corpus: strata-sharegpt-1client"
+
+[experiment.flash-sharegpt-4clients]
+claim = "Single-model floor"
+kind = "perf"
+case = "flash-sharegpt-c4-run-g164"
+runtime = "~30 min"
+tolerance = "total tok/s within the 10% run-to-run spread"
+backs = "docs/osdi/single-model-floor.md (Flash row)"
+baseline = "Strata 0.1.45.3: strata-sharegpt-4clients"
+
+[experiment.strata-sharegpt-1client]
+claim = "Single-model floor"
+kind = "perf"
+case = "fair-strata-sharegpt-5-1client"
+runtime = "~20 min"
+tolerance = "first token within 15%"
+backs = "docs/osdi/single-model-floor.md (Strata column)"
+baseline = "none: this is the baseline"
+
+[experiment.strata-sharegpt-4clients]
+claim = "Single-model floor"
+kind = "perf"
+case = "fair-strata-sharegpt-c4-run-r1"
+runtime = "~20 min"
+tolerance = "total tok/s within 10%"
+backs = "docs/osdi/single-model-floor.md (Strata column)"
+baseline = "none: this is the baseline"
+
+[experiment.flash-qwen-strata]
+claim = "Result 1: two models on one GPU"
+kind = "perf"
+case = "flash-qwen-coexist-sharegpt-strata-g176"
+runtime = "~40 min"
+tolerance = "per-request tok/s within 15%"
+backs = "docs/osdi/plan.md result 1 row"
+baseline = "result1-linux (Strata + vLLM in one 32 GiB guest)"
+
+[experiment.flash-qwen-lru]
+claim = "Result 1: two models on one GPU"
+kind = "perf"
+case = "flash-qwen-coexist-sharegpt-lru-g177"
+runtime = "~40 min"
+tolerance = "per-request tok/s within 15%"
+backs = "docs/osdi/plan.md result 1 row, policy comparison"
+baseline = "flash-qwen-strata (strata policy, same build)"
+
+[experiment.result1-linux]
+claim = "Result 1: two models on one GPU"
+kind = "perf"
+case = "result1-linux-sharegpt-distinct-r4"
+runtime = "~15 min"
+tolerance = "per-request tok/s within 15%"
+backs = "docs/osdi/plan.md result 1 row, Linux side"
+baseline = "flash-qwen-strata (ModelOS side)"
