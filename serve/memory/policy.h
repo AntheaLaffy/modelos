@@ -76,6 +76,28 @@ struct mos_policy_table {
  mos_mem_u32 windows;                /* Steps this policy has observed */
  bool slot_windows;                  /* the current Steps are slot windows */
 };
+/* Owner-side handoff on a drained Step. Scores belong to the policy; these
+ * residency counters contain only routing not handed to it yet. Interval
+ * policies keep accumulating until their hook is due. */
+static inline int mos_policy_observe_group(struct mos_policy_table *t,
+ const struct mos_policy_view *view,struct mos_policy_observation *observations,
+ mos_mem_u64 capacity,mos_mem_u32 interval)
+{
+ if(!t||!view||!view->group||!view->group->table||!observations)return -22;
+ const struct mos_group *g=view->group;
+ if(capacity<g->count)return -28;
+ t->windows++;
+ if(!t->hooks||!t->hooks->observe)return 0;
+ if(!t->observe_each_step&&(!interval||t->windows%interval))return 0;
+ mos_mem_u64 count=0;
+ for(mos_mem_u64 key=0;key<g->count;key++) {
+  struct mos_residency *r=g->table+key;
+  if(!r->observed)continue;
+  observations[count++]=(struct mos_policy_observation){.key=key,.count=r->observed};
+  r->observed=0;
+ }
+ return t->hooks->observe(t,view,observations,count);
+}
 #ifdef __cplusplus
 extern "C" {
 #endif

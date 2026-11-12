@@ -416,24 +416,16 @@ static void joint_policy_view(struct joint_owner *o,struct mos_policy_view *v) {
 }
 /* The mechanism: hand this Step's routed counts to the policy table and report
  * whether a plan is due. A table that observes every Step (the adaptive tier)
- * reads them itself; the others are handed the accumulated counts only when
- * their interval comes up, which is what the residency counters hold. */
+ * folds fresh counts into its scores; the others are handed the accumulated
+ * counts only when their interval comes up. Each handoff drains the pending
+ * residency counters, while the policy keeps its own decaying history. */
 static int joint_policy_observe(struct joint_owner *o) {
  struct mos_policy_table *t=&o->policy;
  const struct mos_frequency_config *config=o->frequency.config;
  mos_mem_u32 interval=t->tier_interval?t->tier_interval:config->interval;
- struct mos_policy_view view;mos_mem_u64 count=0;
- t->windows++;o->policy_moves=0;
- if(!t->hooks||!t->hooks->observe)return 0;
- if(!t->observe_each_step&&t->windows%interval)return 0;
- for(mos_mem_u64 key=0;key<ARRAY_SIZE(o->residency);key++) {
-  struct mos_residency *r=o->residency+key;
-  if(!r->observed)continue;
-  o->observations[count++]=(struct mos_policy_observation){.key=key,.count=r->observed};
-  if(!t->observe_each_step)r->observed=0;
- }
+ struct mos_policy_view view;o->policy_moves=0;
  joint_policy_view(o,&view);
- return t->hooks->observe(t,&view,o->observations,count);
+ return mos_policy_observe_group(t,&view,o->observations,ARRAY_SIZE(o->observations),interval);
 }
 /* A layer's spare RAM view rotates with its cache entry after the CE fence.
  * Download the victim into the spare, then upload directly from the pinned

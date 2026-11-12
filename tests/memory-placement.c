@@ -6,8 +6,54 @@
 #include "serve/memory/policy.h"
 static int candidate(const void *p,mos_mem_u32 n,mos_mem_u64 *key)
 {const mos_mem_u32 *keys=p;*key=keys[n];return 1;}
+static void observe_each_route_once(void)
+{
+ const struct mos_group_image image={.name="changing-demand",.rows=1,.members=2,.stride=4096,.variants=~0U};
+ struct mos_residency table[2]={
+  {.flags=MOS_MEMORY_GPU,.gpu_va=0x10000,.slot=0},
+  {.flags=MOS_MEMORY_GPU,.gpu_va=0x20000,.slot=1}};
+ struct mos_group group;assert(!mos_group_bind(&group,&image,table,sizeof(table),0));
+ struct mos_policy_view view={.group=&group};
+ mos_mem_u64 scores[2]={0};
+ const struct mos_strata_policy_config cfg={.interval=2,.interval_slots=2,.swaps=1,
+  .decay_numerator=1,.decay_denominator=2};
+ struct mos_strata_policy_state state={.config=&cfg,.scores=scores,.score_count=2};
+ struct mos_policy_table policy={.hooks=mos_policy_find(MOS_POLICY_STRATA),.state=&state,.observe_each_step=true,.slot_windows=true};
+ struct mos_policy_observation observations[2];struct mos_selection selection;
+ /* Four rows first route to key0, then all following Steps route to key1.
+  * Key0 must cool even though the policy is called on every Step. */
+ for(unsigned step=0;step<4;step++) {
+  unsigned key=step?1:0;
+  for(unsigned row=0;row<4;row++) {
+   assert(!mos_group_acquire(&group,key,&selection));
+   assert(!mos_group_release(&group,key,selection.epoch));
+  }
+  assert(!mos_policy_observe_group(&policy,&view,observations,2,2));
+  assert(!table[0].observed&&!table[1].observed);
+ }
+ assert(scores[0]==1ULL<<32&&scores[1]==5ULL<<32);
+ /* Capacity rejection leaves the pending routes and Step number intact. */
+ table[0].observed=3;
+ assert(mos_policy_observe_group(&policy,&view,observations,1,2)==-28);
+ assert(table[0].observed==3&&policy.windows==4);
+ /* An interval policy consumes its whole interval once, not each Step. */
+ memset(scores,0,sizeof(scores));table[0].observed=0;
+ const struct mos_frequency_config fcfg={.numerator=1,.denominator=2,.interval=2};
+ struct mos_frequency_state frequency={&fcfg,scores,2};
+ policy=(struct mos_policy_table){.hooks=mos_policy_find(MOS_POLICY_FREQUENCY),.state=&frequency,.tier_interval=2};
+ for(unsigned step=0;step<2;step++) {
+  for(unsigned row=0;row<4;row++) {
+   assert(!mos_group_acquire(&group,0,&selection));
+   assert(!mos_group_release(&group,0,selection.epoch));
+  }
+  assert(mos_policy_observe_group(&policy,&view,observations,2,2)==(int)step);
+  assert(table[0].observed==(step?0:4));
+ }
+ assert(scores[0]==8ULL<<32&&scores[1]==0);
+}
 int main(void)
 {
+ observe_each_route_once();
  const struct mos_group_image routed={.name="routed",.rows=2,.members=3,.stride=4096,.variants=~0U};
  const struct mos_group_image blocks={.name="blocks",.rows=1,.members=2,.stride=8192,.variants=~0U};
  struct mos_residency a[6]={0},b[2]={0};struct mos_group ga,gb;
