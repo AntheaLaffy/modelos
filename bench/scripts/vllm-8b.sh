@@ -15,7 +15,8 @@ mkdir -p "$TRITON_CACHE_DIR" "$TORCHINDUCTOR_CACHE_DIR" "$FLASHINFER_WORKSPACE_B
 # nvcc ships inside the vLLM venv's own CUDA toolkit; flashinfer JIT needs it
 # for the ops a 8B model triggers that 0.6B does not.
 export CUDA_HOME=/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13
-export PATH="$CUDA_HOME/bin:$PATH"
+# ninja builds flashinfer's JIT module and lives in the venv's bin too.
+export PATH="/workspaces/venvs/perf-vllm/bin:$CUDA_HOME/bin:$PATH"
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 export PYTHONDONTWRITEBYTECODE=1 VLLM_NO_USAGE_STATS=1
 exec /workspaces/venvs/perf-vllm/bin/python -m vllm.entrypoints.openai.api_server \
