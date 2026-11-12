@@ -62,6 +62,10 @@ class StrataWaits(unittest.TestCase):
         self.assertEqual(classify(q,[joined],{0x100000}),[(0,1,0,0x10000+PARAMETER_BASE,1)])
         duplicate=joined[:32]+joined[16:32]+joined[32:]
         self.assertEqual(classify(q,[duplicate],{0x100000}),[])
+        q[2][1][10]=1<<16|1<<17;q[2][1][12]=0x1000>>8
+        with self.assertRaisesRegex(ValueError,'Cyclic'):
+            topology(q)
+        self.assertEqual(classify(q,[joined],{0x100000}),[])
 
     def test_policy_is_peer_aware_and_has_an_explicit_spin_control(self):
         code='''#include <stdbool.h>

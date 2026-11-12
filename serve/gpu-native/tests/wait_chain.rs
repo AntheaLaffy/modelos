@@ -49,6 +49,22 @@ fn backward_addresses_require_a_valid_causal_order_certificate() {
 }
 
 #[test]
+fn gates_follow_causal_rank_even_when_consumer_addresses_decrease() {
+    let (_,_,_,base)=setup();let mut q=vec![0u8;4*512];
+    for i in 0..4 {put(&mut q,i,14,5<<20);}
+    for i in [1,3] {put(&mut q,i,10,1<<16|1<<17);put(&mut q,i,12,(0x10000+(i as u32-1)*512)>>8);}
+    let cuts=[Cut{producer:3,consumer:2,value:1,..base},Cut{producer:1,consumer:0,value:2,..base}];
+    let mut p=vec![0u32;64];let mut signals=vec![0u8;32];
+    p[..13].copy_from_slice(&[0x200120ad,0x106,0x200120b0,7,0x200120ad,0x102,0x200120b0,7,0x200426c0,0,0x90000,17,4]);
+    let before=(q.clone(),p.clone(),signals.clone());
+    assert!(apply(&mut q,4,0x10000,&mut p,13,&mut signals,0x80000,&[3,2,1,0],&[cuts[1],cuts[0]]).is_err());
+    assert_eq!((&q,&p,&signals),(&before.0,&before.1,&before.2));
+    assert_eq!(apply(&mut q,4,0x10000,&mut p,13,&mut signals,0x80000,&[3,2,1,0],&cuts),Ok(53));
+    assert_eq!(p[25],0x104);assert_eq!(p[45],0x100);
+    assert_eq!(&q[..512],&before.0[..512]);assert_eq!(&q[1024..1536],&before.0[1024..1536]);
+}
+
+#[test]
 fn original_inline_384_control_is_preserved_and_bad_size_rejected() {
     let (mut q,_,mut signals,cut)=setup();
     let mut p=vec![0u32;128];
