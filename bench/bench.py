@@ -143,8 +143,9 @@ def cmd_run(a, entry=None):
             return {k: absolute(v) for k, v in value.items()}
         return value
     scene = absolute(scene)
-    from tools.bench_identity import validate_expected_model
+    from tools.bench_identity import validate_expected_model, validate_closed_references
     validate_expected_model(scene, a.build)
+    validate_closed_references(scene)
     if scene.get("timeline_capture"):
         # The observer is a host build dependency, not another guest/kernel.
         # A fresh artifact checkout can reproduce capture with this command.

@@ -3,9 +3,9 @@
  "python": "{data:venv_sglang}/bin/python",
  "client_environment": "{data:venv_sglang}",
  "served_model": "perf",
- "corpus": "bench/corpora/eval-corpus/cases.jsonl",
+ "corpus": "bench/corpora/reference-corpus.jsonl",
  "reference_corpus": "bench/corpora/reference-corpus.jsonl",
- "long_corpus": "bench/corpora/eval-corpus/long-cases.jsonl",
+ "long_corpus": null,
  "open_rates": [
   192
  ],
@@ -19,7 +19,7 @@
   "version": "0.5.23",
   "model": "Qwen3-0.6B BF16",
   "source": "bench/corpora/reference-corpus.jsonl",
-  "boundary": "Qwen3-0.6B BF16 standard large-batch remeasurement: 128/128 B128, five isolated closed-loop repeats with the same client/corpus/cache flush as the floor scenes. Existing q1 three 20-second open traces at192req/s follow. Timed floor requests have kernel_times disabled. Completion counts gate; IDs/text report-only.",
+  "boundary": "Qwen3-0.6B BF16 standard large-batch remeasurement: 128/128 B128, five isolated closed-loop repeats with the same client/corpus/cache flush as the floor scenes. Existing q1 three 20-second open traces at192req/s follow. Timed floor requests have kernel_times disabled. Completion counts gate; IDs/text report-only. Closed-loop corpus is the retained original-worker reference pool itself (identical ordered texts to the baseline corpus); reference_corpus alone is used only for open-loop traffic.",
   "diagnostic": true
  },
  "artifacts": [

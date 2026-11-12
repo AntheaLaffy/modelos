@@ -3,6 +3,37 @@ import json
 from pathlib import Path
 
 
+def validate_closed_references(scene):
+    """Closed ModelOS cases consume their own references, not the open pool."""
+    if scene.get('engine') not in ('modelos', 'modelos-control'):
+        return
+    if any(scene.get(key) for key in ('scene', 'cold_start', 'cold_sample', 'lifecycle', 'replay', 'replays')):
+        return  # These clients obtain references at their own boundary.
+    shapes = scene.get('closed_shapes', [])
+    if not shapes:
+        return
+    pools = {}
+    for name in ('corpus', 'long_corpus'):
+        path = scene.get(name)
+        if not path:
+            continue
+        with Path(path).open() as stream:
+            for line in stream:
+                case = json.loads(line)
+                pools.setdefault(case['shape'], []).append(case)
+    engine = scene.get('reference_engine') or 'modelos'
+    for shape, batch in shapes:
+        # Match the production client's selected prefix and batch filter.
+        group = [c for c in pools.get(shape, [])
+                 if c.get('batch', batch) == batch][:batch]
+        if len(group) != batch:
+            raise ValueError(f'Missing closed-loop cases: {shape} B{batch}')
+        for case in group:
+            reference = case.get('references', {}).get(engine)
+            if not isinstance(reference, dict) or not isinstance(reference.get('output_ids'), list) or not isinstance(reference.get('output_text'), str):
+                raise ValueError(f'Missing closed-loop {engine} reference: {shape} B{batch}; corpus/long_corpus must contain original-worker outputs. reference_corpus alone supplies only the open-loop pool')
+
+
 def validate_expected_model(scene, build_dir):
     expected=scene.get('expected_model')
     if expected is None:return
