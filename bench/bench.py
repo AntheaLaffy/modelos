@@ -363,6 +363,11 @@ def cmd_report(a):
             rhs = None if right is None else right * right_scale
             if lhs is None or rhs is None:
                 ratio = "-"
+            elif row.get("invert_left"):
+                # A left value recorded as a per-stream latency against a
+                # right value recorded as aggregate throughput: state the left
+                # as throughput of its own streams before comparing.
+                ratio = "%.2fx" % ((row["invert_left"] / lhs * 1000) / rhs)
             elif row.get("ratio", "right/left") == "left/right":
                 ratio = "%.2fx" % (lhs / rhs)
             else:

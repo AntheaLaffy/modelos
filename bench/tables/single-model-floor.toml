@@ -39,5 +39,7 @@ right = "strata-sharegpt-4clients"
 field = ["measurements.measurements.tpot_p50_ms",
          "measurements.measurements.closed_loops.output_tokens_per_second"]
 right_field = ["strata_baseline.rows.decode_cohort_output_tok_s"]
-ratio = "right/left"
+# 32.79 ms/token per stream with 4 streams is 1000/32.79*4 = 122 tok/s.
+invert_left = 4
+ratio = "left/right"
 note = "Every row is the same scene on both sides: one results line per side, measured by this repository's own client. A ratio below 1 on a latency means ModelOS is slower; docs/osdi/single-model-floor.md holds the full argument."
