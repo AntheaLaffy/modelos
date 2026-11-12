@@ -7,7 +7,7 @@
   ],
   "policy": "strata",
   "policy_knobs": {
-   "resident_prefix": 1
+   "resident_prefix": 0
   }
  },
  "profile": "offload",
