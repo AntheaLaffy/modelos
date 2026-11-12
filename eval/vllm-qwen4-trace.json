@@ -10,7 +10,6 @@
  ],
  "open_duration": 20,
  "warmup_duration": 5,
- "disk": "/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
  "measurement_policy": "operator quotes157/158 completion counts; IDs/text differences report-only",
  "closed_shapes": [],
  "closed_repeats": 5,
@@ -43,10 +42,6 @@
   {
    "path": "/workspaces/venvs/perf-sglang/bin/python",
    "immutable": false
-  },
-  {
-   "path": "/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
-   "immutable": true
   }
  ],
  "lifecycle": {
