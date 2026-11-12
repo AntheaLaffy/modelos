@@ -24,7 +24,7 @@
  "oracle_provenance": {
   "engine": "vLLM 0.32.0",
   "diagnostic": true,
-  "boundary": "Four Qwen3-0.6B copies as four separate vLLM processes, each its own port, GPU share 0.20 and CUDA context, serving together in one 32 GiB UEFI guest. Traffic: the busiest hour of the Azure Functions 2021 trace with four identities mapped to the copies, request lengths from azure-conv.csv."
+  "boundary": "Three Qwen3-0.6B copies as three separate vLLM 0.32.0 processes, each its own port, GPU share 0.20 and CUDA context, serving together in one 32 GiB UEFI guest. Traffic: the busiest hour of the Azure Functions 2021 trace with three identities mapped to the copies, lengths from azure-conv.csv. Three copies and not four: the harness's readiness deadline is a fixed 600 s (serve/eval/perf.py) and the fourth copy's CUDA graph capture does not finish inside it."
  },
  "artifacts": [
   {
@@ -102,24 +102,6 @@
     "env": {
      "VLLM_PORT": "9201",
      "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8201"
-    }
-   },
-   {
-    "name": "Qwen3-0.6B-copy3",
-    "engine": "vllm",
-    "path": "{data:qwen3-0_6b_hf}",
-    "port": 8301,
-    "served_model": "perf",
-    "corpus": "bench/corpora/qwen4-trace-hour.jsonl",
-    "model_id": "qwen3-0.6b-copy3",
-    "api": "completions",
-    "gpu_memory_utilization": 0.2,
-    "cold_files": [
-     "{data:qwen3-0_6b_hf}/model.safetensors"
-    ],
-    "env": {
-     "VLLM_PORT": "9301",
-     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8301"
     }
    }
   ]

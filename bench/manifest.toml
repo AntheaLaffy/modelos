@@ -72,3 +72,21 @@ runtime = "~15 min"
 tolerance = "per-request tok/s within 15%"
 backs = "docs/osdi/plan.md result 1 row, Linux side"
 baseline = "flash-qwen-strata (ModelOS side)"
+
+[experiment.flash-qwen-idle]
+claim = "Serving correctness"
+kind = "perf"
+case = "g175-idle-regression"
+runtime = "~5 min"
+tolerance = "every request completes; timings diagnostic until independently qualified"
+backs = "g175 starvation and adaptive-placement identity regressions"
+baseline = "same scene and Image, before each serving change"
+
+[experiment.flash-qwen-policy48]
+claim = "Serving correctness"
+kind = "perf"
+case = "g175-policy48-regression"
+runtime = "~5 min"
+tolerance = "every request completes; timings diagnostic until independently qualified"
+backs = "g175 starvation and adaptive-placement identity regressions"
+baseline = "same scene and Image, before each serving change"

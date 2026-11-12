@@ -2,7 +2,7 @@
 """One benchmark framework: list, run and report every experiment behind a number.
 
     ./modelos bench list                       every experiment and the claim it backs
-    ./modelos bench run <experiment> [--wait]  build if needed, run, write a results line
+    ./modelos bench run <experiment> --wait  run and write a results line at completion
     ./modelos bench report <table>             regenerate a paper table from results/index.jsonl
 
 Layout (operator quote 232: one framework, reproducible by an artifact reviewer):
@@ -21,11 +21,13 @@ produced it.
 """
 
 import argparse
+import fcntl
 import json
 import os
 import subprocess
 import sys
 import tomllib
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]   # bench/bench.py -> the repository root
@@ -96,19 +98,35 @@ def cmd_run(a):
 
     # The scene is frozen into the job with its repository path recorded, so a
     # results line always names the file that produced it.
-    resolved = BENCH / "scenes" / (a.experiment + ".json")
-    resolved.parent.mkdir(parents=True, exist_ok=True)
-    resolved.write_text(json.dumps(scene, indent=1) + "\n")
     scene["bench"] = dict(experiment=a.experiment, scene=str(path.relative_to(ROOT)),
                           manifest=str((BENCH / "manifest.toml").relative_to(ROOT)),
                           claim=e["claim"])
+    from tools.paths import paths
+    output = a.output or paths["jobs"] / ("bench-" + a.experiment + "-" + str(time.time_ns()))
+    # A distinct submission keeps its resolved scene even when another run of
+    # this experiment starts before the first worker has frozen its inputs.
+    resolved = BENCH / "scenes" / (output.name + ".json")
+    resolved.parent.mkdir(parents=True, exist_ok=True)
+    resolved.write_text(json.dumps(scene, indent=1) + "\n")
 
-    argv = [str(ROOT / "modelos"), e["kind"], "--build", a.build,
-            "--config", str(resolved), "--output", a.output or "auto"]
+    argv = [str(ROOT / "modelos"), "test", e["kind"], "--build", str(a.build),
+            "--config", str(resolved), "--output", str(output)]
     if a.wait:
         argv.append("--wait")
     print(" ".join(argv), flush=True)
-    return subprocess.call(argv, cwd=ROOT)
+    code = subprocess.call(argv, cwd=ROOT)
+    if a.wait and (output / "done.json").is_file():
+        from serve.eval.result import index_row
+        receipt = json.loads((output / "done.json").read_text())
+        row = index_row(output / "done.json", e["claim"])
+        row.update(case=e["case"], bench=scene["bench"])
+        row["values"]["measurements"] = receipt.get("measurements")
+        # The compiled Image can predate the checkout that submits the job.
+        row["image_source_identity"] = receipt.get("configuration", {}).get("build", {}).get("source_identity")
+        with (ROOT / "results/index.jsonl").open("a") as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX)
+            stream.write(json.dumps(row, separators=(",", ":")) + "\n")
+    return code
 
 
 def cmd_report(a):
