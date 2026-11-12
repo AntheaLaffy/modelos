@@ -83,9 +83,14 @@ static void CUPTIAPI callback(void *unused, CUpti_CallbackDomain domain, CUpti_C
   if(m->cubinSize && total+m->cubinSize<2UL*1024*1024*1024) {
    FILE *f=fopen(path,"wb");
    if(f) {saved=fwrite(m->pCubin,1,m->cubinSize,f)==m->cubinSize;fclose(f);total+=m->cubinSize;}
+   struct kernel_info *before=kernel_infos;
    read_module((const unsigned char*)m->pCubin,m->cubinSize);
+   for(struct kernel_info *k=kernel_infos;k!=before;k=k->next)k->module_id=m->moduleId;
   }
   fprintf(logfile,"{\"event\":\"module\",\"pid\":%d,\"module_id\":%u,\"bytes\":%zu,\"saved\":%d,\"api_correlation\":%u}\n",getpid(),m->moduleId,m->cubinSize,saved,link_correlation());
+ } else if(domain==CUPTI_CB_DOMAIN_RESOURCE&&id==CUPTI_CBID_RESOURCE_MODULE_UNLOAD_STARTING) {
+  const CUpti_ResourceData *r=data;const CUpti_ModuleResourceData *m=r->resourceDescriptor;
+  if(m){forget_module_abi(m->moduleId);fprintf(logfile,"{\"event\":\"module_unload\",\"pid\":%d,\"module_id\":%u}\n",getpid(),m->moduleId);}
  } else if(timeline&&domain==CUPTI_CB_DOMAIN_RESOURCE) {
   const CUpti_ResourceData *r=data;
   if(r->resourceDescriptor)link_graph(r->resourceDescriptor,id);
@@ -193,10 +198,10 @@ __attribute__((constructor)) static void initialize(void) {
  cuptiEnableCallback(1,subscriber,CUPTI_CB_DOMAIN_DRIVER_API,CUPTI_DRIVER_TRACE_CBID_cuGraphLaunch);
  cuptiEnableCallback(1,subscriber,CUPTI_CB_DOMAIN_DRIVER_API,CUPTI_DRIVER_TRACE_CBID_cuGraphLaunch_ptsz);
  if(timeline) {
-  const CUpti_CallbackId resources[]={CUPTI_CBID_RESOURCE_GRAPHNODE_CREATED,CUPTI_CBID_RESOURCE_GRAPHNODE_CLONED,
+  const CUpti_CallbackId resources[]={CUPTI_CBID_RESOURCE_MODULE_UNLOAD_STARTING,CUPTI_CBID_RESOURCE_GRAPHNODE_CREATED,CUPTI_CBID_RESOURCE_GRAPHNODE_CLONED,
    CUPTI_CBID_RESOURCE_GRAPHNODE_DEPENDENCY_CREATED,CUPTI_CBID_RESOURCE_GRAPHNODE_DEPENDENCY_DESTROY_STARTING,
    CUPTI_CBID_RESOURCE_GRAPH_NODE_UPDATED,CUPTI_CBID_RESOURCE_GRAPH_NODE_SET_PARAMS};
-  const CUpti_CallbackId apis[]={CUPTI_DRIVER_TRACE_CBID_cuModuleLoadData,CUPTI_DRIVER_TRACE_CBID_cuModuleLoadDataEx,
+  const CUpti_CallbackId apis[]={CUPTI_DRIVER_TRACE_CBID_cuModuleLoad,CUPTI_DRIVER_TRACE_CBID_cuModuleLoadData,CUPTI_DRIVER_TRACE_CBID_cuModuleLoadDataEx,
    CUPTI_DRIVER_TRACE_CBID_cuModuleLoadFatBinary,CUPTI_DRIVER_TRACE_CBID_cuModuleGetFunction,
    CUPTI_DRIVER_TRACE_CBID_cuLibraryGetModule,CUPTI_DRIVER_TRACE_CBID_cuLibraryGetKernel,CUPTI_DRIVER_TRACE_CBID_cuKernelGetFunction,
    CUPTI_DRIVER_TRACE_CBID_cuGraphKernelNodeSetParams,CUPTI_DRIVER_TRACE_CBID_cuGraphExecKernelNodeSetParams,

@@ -46,16 +46,19 @@ static void link_api(const CUpti_CallbackData *d,CUpti_CallbackId id) {
  }
  unsigned loads=load_events-link_frames[link_depth-1].module_before;
  if(d->functionReturnValue&&*(const CUresult *)d->functionReturnValue==CUDA_SUCCESS) {
-  CUmodule module=NULL;
-  if(id==CUPTI_DRIVER_TRACE_CBID_cuModuleLoadData||id==CUPTI_DRIVER_TRACE_CBID_cuModuleLoadDataEx||id==CUPTI_DRIVER_TRACE_CBID_cuModuleLoadFatBinary) {
-   /* All three SDK parameter structures begin with CUmodule *module. */
-   const cuModuleLoadData_params *p=d->functionParams;module=*p->module;
+  CUmodule module=NULL;const char *file="";int loading=0;
+  if(id==CUPTI_DRIVER_TRACE_CBID_cuModuleLoad) {
+   const cuModuleLoad_params *p=d->functionParams;module=*p->module;file=p->fname;loading=1;
+  } else if(id==CUPTI_DRIVER_TRACE_CBID_cuModuleLoadData||id==CUPTI_DRIVER_TRACE_CBID_cuModuleLoadDataEx||id==CUPTI_DRIVER_TRACE_CBID_cuModuleLoadFatBinary) {
+   /* The data loaders' first field is CUmodule *module. */
+   CUmodule *output;memcpy(&output,d->functionParams,sizeof(output));module=*output;loading=1;
   } else if(id==CUPTI_DRIVER_TRACE_CBID_cuLibraryGetModule) {
    const cuLibraryGetModule_params *p=d->functionParams;module=*p->pMod;
    fprintf(logfile,"{\"event\":\"library_module\",\"pid\":%d,\"library\":\"%p\",\"module\":\"%p\"}\n",getpid(),(void *)p->library,(void *)module);
   } else if(id==CUPTI_DRIVER_TRACE_CBID_cuModuleGetFunction) {
    const cuModuleGetFunction_params *p=d->functionParams;
-   fprintf(logfile,"{\"event\":\"function_bind\",\"pid\":%d,\"function\":%llu,\"module\":\"%p\",\"name\":",getpid(),(unsigned long long)(uintptr_t)*p->hfunc,(void *)p->hmod);
+   int bound=bind_function_abi(*p->hfunc,p->hmod,p->name);
+   fprintf(logfile,"{\"event\":\"function_bind\",\"pid\":%d,\"function\":%llu,\"module\":\"%p\",\"module_id\":%u,\"abi_bound\":%d,\"name\":",getpid(),(unsigned long long)(uintptr_t)*p->hfunc,(void *)p->hmod,module_abi(p->hmod),bound);
    quoted(p->name);fprintf(logfile,"}\n");
   } else if(id==CUPTI_DRIVER_TRACE_CBID_cuLibraryGetKernel) {
    const cuLibraryGetKernel_params *p=d->functionParams;
@@ -65,7 +68,11 @@ static void link_api(const CUpti_CallbackData *d,CUpti_CallbackId id) {
    const cuKernelGetFunction_params *p=d->functionParams;
    fprintf(logfile,"{\"event\":\"kernel_function\",\"pid\":%d,\"kernel\":%llu,\"function\":%llu}\n",getpid(),(unsigned long long)(uintptr_t)p->kernel,(unsigned long long)(uintptr_t)*p->pFunc);
   }
-  if(module)fprintf(logfile,"{\"event\":\"module_bind\",\"pid\":%d,\"module\":\"%p\",\"loaded_modules\":%u,\"module_id\":%u,\"correlation\":%u}\n",getpid(),(void *)module,loads,loads==1?last_loaded_module:0,d->correlationId);
+  if(module) {
+   if(loads==1||loading)bind_module_abi(module,loads==1?last_loaded_module:0);
+   fprintf(logfile,"{\"event\":\"module_bind\",\"pid\":%d,\"module\":\"%p\",\"loaded_modules\":%u,\"module_id\":%u,\"correlation\":%u,\"source_file\":",getpid(),(void *)module,loads,loads==1?last_loaded_module:0,d->correlationId);
+   quoted(file);fprintf(logfile,"}\n");
+  }
  }
  link_depth--;
 }

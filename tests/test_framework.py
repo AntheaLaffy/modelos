@@ -2602,11 +2602,13 @@ except BlockingIOError:sys.exit(7)
         self.assertEqual((graph[2]['node'],graph[2]['original_node']), (1003,0))
         timing=[r for r in rows if r['event']=='callback_api']
         self.assertEqual([(r['correlation'],r['start_ns'],r['end_ns']) for r in timing],
-                         [(8,101,102),(7,100,103),(9,104,105),(10,106,107)])
+                         [(8,101,102),(7,100,103),(9,104,105),(10,106,107),(11,108,109),(12,110,111)])
         modules=[r for r in rows if r['event']=='module_bind']
-        self.assertEqual([(r['loaded_modules'],r['module_id']) for r in modules],[(1,42),(2,0)])
+        self.assertEqual([(r['loaded_modules'],r['module_id']) for r in modules],[(1,42),(2,0),(1,43)])
+        self.assertEqual(modules[0]['source_file'],'original-production.cubin')
         function=next(r for r in rows if r['event']=='function_bind')
         self.assertEqual((function['function'],function['module'],function['name']),(99,modules[0]['module'],'original-entry'))
+        self.assertEqual((function['module_id'],function['abi_bound']),(42,1))
         self.assertEqual([r['reason'] for r in rows if r['event']=='gap'],
                          ['missing graph resource descriptor'])
 

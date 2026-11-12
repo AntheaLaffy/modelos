@@ -2,10 +2,46 @@
 /* CPU-only CUDA ELF decoding; checked against the toolkit's cuobjdump. */
 #include <elf.h>
 struct parameter {unsigned offset,size;};
-struct kernel_info {char *name;int registers,shared;unsigned count;struct parameter params[256];struct kernel_info *next;};
+struct kernel_info {char *name;int registers,shared;unsigned count,module_id;struct parameter params[256];struct kernel_info *next;};
 struct function_info {void *function;struct kernel_info *info;struct function_info *next;};
+struct module_info {void *module;unsigned id;struct module_info *next;};
 static struct kernel_info *kernel_infos;
 static struct function_info *function_infos;
+static struct module_info *module_infos;
+static void forget_module_abi(unsigned id) {
+ for(struct module_info *m=module_infos;m;m=m->next)if(m->id==id)m->id=0;
+ for(struct function_info **p=&function_infos;*p;) {
+  struct function_info *f=*p;
+  if(id&&f->info->module_id==id){*p=f->next;free(f);}else p=&f->next;
+ }
+}
+static unsigned module_abi(void *module) {
+ for(struct module_info *m=module_infos;m;m=m->next)if(m->module==module)return m->id;
+ return 0;
+}
+static void bind_module_abi(void *module,unsigned id) {
+ struct module_info *m=module_infos;
+ while(m&&m->module!=module)m=m->next;
+ if(m) {
+  if(m->id!=id&&m->id)forget_module_abi(m->id);
+ } else {m=calloc(1,sizeof(*m));if(!m)return;m->module=module;m->next=module_infos;module_infos=m;}
+ m->id=id;
+}
+static int bind_function_abi(void *function,void *module,const char *name) {
+ for(struct function_info **p=&function_infos;*p;) {
+  struct function_info *f=*p;
+  if(f->function==function){*p=f->next;free(f);}else p=&f->next;
+ }
+ unsigned id=module_abi(module);struct kernel_info *found=NULL;
+ if(!id)return 0;
+ for(struct kernel_info *k=kernel_infos;k;k=k->next)if(k->module_id==id&&!strcmp(k->name,name)) {
+  if(found)return 0;
+  found=k;
+ }
+ if(!found)return 0;
+ struct function_info *f=calloc(1,sizeof(*f));if(!f)return 0;
+ f->function=function;f->info=found;f->next=function_infos;function_infos=f;return 1;
+}
 static unsigned elf_u16(const void *p){unsigned short v;memcpy(&v,p,2);return v;}
 static unsigned elf_u32(const void *p){unsigned v;memcpy(&v,p,4);return v;}
 static void read_module(const unsigned char *b,size_t bytes) {
