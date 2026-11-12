@@ -14,6 +14,91 @@ import requests
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(REPO))
+def multi_image_smoke(job, cfg):
+    """Functional copies of one checkpoint, using the existing compiled client."""
+    deadline = time.monotonic() + cfg.get("timeout_s", 180)
+    while not (job / "start.json").exists():
+        if time.monotonic() >= deadline:
+            raise RuntimeError("missing canonical guest start receipt")
+        time.sleep(.01)
+    activation = json.loads((job / "start.json").read_text())
+    base = activation["base"]
+    def control(path, method="POST"):
+        response = requests.request(method, base + path, timeout=30, data=b"")
+        response.raise_for_status()
+        return response.json()
+    def snapshot():
+        return control("/modelos/control/stats", "GET")
+    def state(instance, wanted):
+        until = time.monotonic() + 30
+        while True:
+            current = snapshot()
+            row = next((r for r in current['instance_profiles'] if r['instance'] == instance), None)
+            if row is not None and row['state'] == wanted:
+                return current
+            if time.monotonic() >= until:
+                raise RuntimeError(("Instance transition timed out", instance, wanted, current))
+            time.sleep(.01)
+    before = snapshot()
+    native = next(r for r in before['instance_profiles'] if r['image'] == cfg['multi_image_smoke']['image'])
+    default = native['instance']
+    copies = [default]
+    result = dict(pass_=False, diagnostic=True, copies=copies, traffic=[], transitions=[],
+                  boundary="Functional private native copies of one checkpoint in one guest; no density, independent quality or SLO claim",
+                  before=before)
+    def transition(instance, wake):
+        path = "/modelos/control/" + ("load" if wake else "park") if instance == default else "/modelos/control/copies/%d/%s" % (instance, "wake" if wake else "park")
+        begin = time.monotonic_ns()
+        control(path)
+        snap = state(instance, 1 if wake else 5)
+        result['transitions'].append(dict(instance=instance, operation="wake" if wake else "park",
+                                          elapsed_ns=time.monotonic_ns()-begin, snapshot=snap))
+        (job / "multi-image-progress.json").write_text(json.dumps(result, indent=2)+"\n")
+    for _ in range(cfg['multi_image_smoke']['copies']-1):
+        created = control("/modelos/control/copies/new")
+        assert created['private_kv'] is True
+        copies.append(created['instance'])
+    assert len(set(copies)) == len(copies) == cfg['multi_image_smoke']['copies']
+    result['loaded'] = snapshot()
+    for instance in copies:
+        transition(instance, False)
+    cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().splitlines() if line.strip()]
+    trace_start = time.monotonic_ns()
+    for index, case in enumerate(cases):
+        due = trace_start + case['arrival_ns']
+        time.sleep(max(0, (due-time.monotonic_ns())/1e9))
+        instance = copies[case['copy']]
+        transition(instance, True)
+        replay = job / ("multi-image-%d.jsonl" % index)
+        replay.write_text(json.dumps(dict(case, arrival_ns=0))+"\n")
+        output = job / ("multi-image-%d-requests.json" % index)
+        settings = dict(engine="modelos", protocol="sglang", model=cfg['multi_image_smoke']['model'],
+                        url=base+"/generate/%d" % instance, replay=str(replay), replay_time_scale=1,
+                        model_map={case['model_id']:dict(url=base+"/generate/%d" % instance, model=cfg['multi_image_smoke']['model'])},
+                        timeout_ms=15000, allow_missing_reference=True, capture_reference=True, diagnostic=True,
+                        output=str(output), raw_output=str(job/("multi-image-%d-observed.jsonl" % index)),
+                        qemu_pids=activation['qemu_pids'], launcher_manifest=activation['launcher'])
+        config = job / ("multi-image-%d-config.json" % index)
+        config.write_text(json.dumps(settings)+"\n")
+        with (job / ("multi-image-%d-client.log" % index)).open('w') as log:
+            subprocess.run([cfg['loadgen'], str(config)], stdout=log, stderr=subprocess.STDOUT, check=True)
+        measured = json.loads(output.read_text())
+        assert measured['requests'] == measured['complete'] == 1
+        assert measured['complete_output_tokens'] == case['output_tokens']
+        result['traffic'].append(dict(instance=instance, case=case['case_id'], measurements=measured))
+        transition(instance, False)
+    for instance in copies[1:]:
+        control('/modelos/control/copies/%d/unload' % instance)
+    transition(default, True)
+    result['after'] = snapshot()
+    remaining = {r['instance'] for r in result['after']['instance_profiles']}
+    assert all(instance not in remaining for instance in copies[1:])
+    assert all(next(r for r in result['loaded']['instance_profiles'] if r['instance']==instance)['state']==1 for instance in copies)
+    result.update(pass_=True, requests=len(cases), complete=len(result['traffic']),
+                  distinct_instances=len(copies), checkpoint_types=1)
+    return result
+
+
 job = Path(sys.argv[1])
 cfg = json.loads((job / "config.json").read_text())
 
@@ -22,6 +107,15 @@ def save(path, row):
     temp = path.with_suffix(".next")
     temp.write_text(json.dumps(row, indent=2) + "\n")
     temp.replace(path)
+
+
+if cfg.get("multi_image_smoke"):
+    try:
+        result = multi_image_smoke(job, cfg)
+    except BaseException as error:
+        result = dict(pass_=False, diagnostic=True, error=repr(error), traceback=traceback.format_exc())
+    save(job / "done.json", result)
+    raise SystemExit(0 if result['pass_'] else 1)
 
 
 result = dict(

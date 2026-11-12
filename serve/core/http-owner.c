@@ -9,6 +9,7 @@ void get_random_bytes(void *, size_t);
 #include "../platform/objects.h"
 #include "../platform/profile.h"
 #include "../memory/policy.h"
+#include "instance-path.h"
 #define OWNER_REQUESTS 128
 #define OWNER_BATCH MOS_REQUEST_CAPACITY
 #define HEAD_BYTES (16U << 10)
@@ -70,6 +71,9 @@ static u64 admitted_total, done_total, tokens_in, tokens_out, refused_total;
 static u64 step_started, step_histogram[8];
 static bool drain_requested, unload_requested, model_loading, control_failed;
 static bool park_requested, model_placing;
+/* A failed activation keeps its context reachable until guest recovery. */
+static struct engine_instance *copy_failed_context;
+static bool copy_control_failed;
 extern int role_model_image_release(void), role_model_image_post(void), role_model_image_poll(void);
 extern int mos_owner_text_core(void);
 static u64 max_busy_poll_ns, max_encode_ns, max_busy_encode_ns, max_event_ns,
@@ -173,6 +177,33 @@ static unsigned request_slot(u64 instance,u64 session,unsigned text_id) {
         if (requests[i].active && requests[i].instance==instance &&
             requests[i].session==session && requests[i].text_id==text_id) return i+1;
     return 0;
+}
+static bool native_copy_info(u64 id,struct mos_instance_info *out) {
+ struct mos_instance_info info;u64 after=0;
+ while(mos_instance_next(after,&info)>0) {
+  after=info.id;
+  if(info.id==id&&id!=mos_instance_default()&&info.image==mos_engine_native_model_key()) {
+   *out=info;return true;
+  }
+ }
+ return false;
+}
+static void poll_native_copies(void) {
+ if(copy_control_failed)return;
+ struct mos_instance_info info;u64 after=0;
+ while(mos_instance_next(after,&info)>0) {
+  after=info.id;
+  if(info.id==mos_instance_default()||info.image!=mos_engine_native_model_key())continue;
+  int rc=0;
+  if(info.state==2&&text_connection<0) {
+   struct mos_accounting a;
+   rc=mos_stats_for(info.id,&a);
+   if(!rc&&!a.live)rc=mos_park_for(info.id);
+  } else if(info.state==6||info.state==7) {
+   rc=mos_placement_poll_for(info.id);if(rc>0)rc=0;
+  }
+  if(rc){copy_control_failed=true;pr_err("MODEL_COPY_CONTROL_FAIL instance=%llu status=%d\n",info.id,rc);return;}
+ }
 }
 static u64 flash_state(void) {
     struct mos_instance_info info;u64 after=0;
@@ -390,6 +421,7 @@ static void control_stats(unsigned index, unsigned status) {
 }
 static void poll_control(void) {
     poll_flash_control();
+    poll_native_copies();
     if (control_failed) return;
     if (unload_requested && default_drained()) {
         int rc = mos_stop();
@@ -429,6 +461,45 @@ static void control(unsigned index) {
     u64 m[3]; mos_management(m);
     if (!strncmp(head, "GET /modelos/control/stats ", 27)) {
         control_stats(index, 200); return;
+    }
+    if(!strncmp(head,"POST /modelos/control/copies/new ",sizeof("POST /modelos/control/copies/new ")-1)) {
+        if(copy_control_failed||copy_failed_context||text_connection>=0||any_flight()) {
+            control_response(index,409,"{\"error\":\"copy activation needs drained Instances\"}");return;
+        }
+        struct mos_instance_info info;u64 after=0;bool busy=false;
+        while(mos_instance_next(after,&info)>0){after=info.id;if(info.live)busy=true;}
+        if(busy){control_response(index,409,"{\"error\":\"copy activation needs drained Instances\"}");return;}
+        struct engine_instance *context=NULL;u64 id=0;
+        int rc=mos_engine_native_copy(&context);
+        if(!rc)rc=mos_instance_adopt(mos_engine_native_model_key(),context,0,&id);
+        if(rc) {
+            if(context&&mos_engine_instance_unload(context))copy_failed_context=context;
+            char *json=clients[index].body;
+            scnprintf(json,BODY_BYTES,"{\"error\":\"native copy activation failed\",\"status\":%d,\"retained_context\":%s}",rc,copy_failed_context?"true":"false");
+            control_response(index,503,json);return;
+        }
+        char *json=clients[index].body;
+        scnprintf(json,BODY_BYTES,"{\"instance\":%llu,\"image\":%llu,\"state\":\"ready\",\"private_kv\":true}",id,mos_engine_native_model_key());
+        control_response(index,200,json);return;
+    }
+    static const char copy_path[]="POST /modelos/control/copies/";
+    if(!strncmp(head,copy_path,sizeof(copy_path)-1)) {
+        const char *tail;u64 id;struct mos_instance_info info;
+        if(mos_http_instance_id(head+sizeof(copy_path)-1,&tail,&id)||*tail!='/'||!native_copy_info(id,&info)) {
+            control_response(index,404,"{\"error\":\"unknown native copy\"}");return;
+        }
+        int rc=-EINVAL;
+        if(!strncmp(tail,"/park ",6)) {
+            if(info.state==5||info.state==2||info.state==7)rc=0;
+            else if(info.state==1)rc=mos_quiesce_for(id);
+        } else if(!strncmp(tail,"/wake ",6)) {
+            if(info.state==1||info.state==6)rc=0;
+            else if(info.state==5)rc=mos_activate_for(id);
+        } else if(!strncmp(tail,"/unload ",8)) {
+            if(info.state==5||info.state==3){rc=mos_stop_for(id);if(!rc)rc=mos_instance_destroy(id);}
+        }
+        if(rc){control_response(index,409,"{\"error\":\"native copy transition rejected\"}");return;}
+        poll_native_copies();control_stats(index,202);return;
     }
     /* POST /modelos/control/policy/INSTANCE/knob/NAME/VALUE sets one field of
      * the Instance's policy table: the mechanism reads the field, never a kind. */
@@ -623,7 +694,17 @@ static int parse_header(unsigned index) {
         if (pending) memmove(c->header, head + header, pending);
         return 1;
     }
-    if (strncmp(head, "POST /generate ", 15)) {
+    bool generate=!strncmp(head,"POST /generate ",15);
+    c->instance=0;
+    if(!strncmp(head,"POST /generate/",15)) {
+        const char *tail;u64 id;struct mos_instance_info info;bool found=false;
+        if(mos_http_instance_id(head+15,&tail,&id)||*tail!=' ')return -EINVAL;
+        u64 after=0;
+        while(mos_instance_next(after,&info)>0){after=info.id;if(info.id==id&&info.image==mos_engine_native_model_key()&&info.state==1){found=true;break;}}
+        if(!found)return -EINVAL;
+        c->instance=id;generate=true;
+    }
+    if (!generate) {
         if (!strncmp(head, "POST /modelos_gpu_path/", sizeof("POST /modelos_gpu_path/")-1)) {
             const char *path=head+sizeof("POST /modelos_gpu_path/")-1;u32 mode;
             if(!strncmp(path,"auto ",5))mode=0;
@@ -810,7 +891,8 @@ static void poll_text(void) {
         unsigned index = text_connection;
         struct owner_connection *c = &clients[index];
         text_connection = -1;
-        c->instance=mos_owner_text_image()==2?flash_instance:mos_instance_default();
+        if(c->instance) {if(mos_owner_text_image()!=1)bytes=-EINVAL;}
+        else c->instance=mos_owner_text_image()==2?flash_instance:mos_instance_default();
         c->text=mos_instance_text(c->instance);
         u64 elapsed = text_started ? ktime_get_ns() - text_started : 0;
         if (text_started)

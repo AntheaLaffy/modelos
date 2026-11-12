@@ -89,6 +89,8 @@ int mos_engine_instance_create(struct engine_instance **context);
 /* Image2 is the real Flash provider. The owner polls its activation while
  * existing Instances keep serving; a READY context can enter the registry. */
 int mos_engine_image_post(u64 image,struct engine_instance **context);
+int mos_engine_native_copy(struct engine_instance **context);
+u64 mos_engine_native_model_key(void);
 int mos_engine_image_poll(struct engine_instance *context);
 u64 mos_engine_instance_image(struct engine_instance *context);
 int mos_engine_instance_bounds(struct engine_instance *context,u64 output[12]);

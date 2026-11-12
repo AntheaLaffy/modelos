@@ -2468,6 +2468,14 @@ except BlockingIOError:sys.exit(7)
         self.assertEqual(len(labels),len(args))
         self.assertEqual(labels[14:19],["hop_in_ns","plan_ns","cpu_expert_ns","hop_out_ns","device_ns"])
 
+    def test_instance_http_selector_never_wraps_into_another_instance(self):
+        root=Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            executable=Path(directory)/"instance-path"
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined",
+                "-I",str(root),str(root/"tests/instance-path.c"),"-o",str(executable)],check=True)
+            subprocess.run([str(executable)],check=True)
+
     def test_prefill_resident_prefix_preserves_routing_rows_and_copy_boundaries(self):
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:

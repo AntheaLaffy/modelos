@@ -65,6 +65,7 @@ struct flash_req {
 struct engine_instance {
     struct mos_object_id owner;
     struct source_instance model;
+    struct source_image copy_image; /* immutable checkpoint descriptor, private KV/backend */
     u64 image_key;struct mos_model_description description;void *flash,*flash_image;
     u32 load_phase,flash_phase,flash_position,flash_prompt_count,flash_quantum,flash_step_rows,flash_step_kind;int load_error;
     u64 flash_placement;u32 flash_placement_mode,flash_placement_phase;
@@ -114,6 +115,18 @@ int mos_engine_image_post(u64 image,struct engine_instance **out) {
  rc=mos_strata_model_create(&c->flash);
  if(!rc)rc=mos_offload_image_describe(&c->description);
  if(rc){c->load_error=rc;return rc;}c->load_phase=1;return 0;
+}
+/* A native copy owns its weights, KV and execution metadata. The captured
+ * provider has one qualified KV arena, so copies always use native Ops with
+ * private KV instead of borrowing that arena or its global owner. */
+int mos_engine_native_copy(struct engine_instance **out) {
+ if(!role_has_gpu)return -ENODEV;
+ int rc=mos_engine_instance_create(out);if(rc)return rc;
+ struct engine_instance *c=*out;
+ c->copy_image=source_default_image;c->copy_image.captured_kv=false;c->gpu_path=2;
+ rc=source_load(&c->model,&c->copy_image);
+ if(rc)c->load_error=rc;
+ return rc;
 }
 int mos_engine_image_poll(struct engine_instance *c) {
  if(!c)return -EINVAL;if(c->load_error)return c->load_error;

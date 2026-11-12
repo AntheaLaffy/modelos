@@ -23,7 +23,10 @@ class BenchSubmission(unittest.TestCase):
                            commit='submit-commit', command=[], status='current', setup='test',
                            suite='perf', pass_=True, diagnostic=True,
                            configuration={'build': {'source_identity': {'commit': 'image-commit'}}},
-                           measurements={'complete': 5})
+                           measurements={'complete': 5},
+                           capabilities=dict(distinct_instances=3, checkpoint_types=1,
+                                             requests=6, complete=6, pass_=True, diagnostic=True,
+                                             boundary='private native copies; no density claim'))
             (output / 'done.json').write_text(json.dumps(receipt))
             args = argparse.Namespace(experiment='flash', build=root / 'build',
                                       output=output, wait=True)
@@ -46,6 +49,9 @@ class BenchSubmission(unittest.TestCase):
             self.assertEqual(row['values']['measurements']['complete'], 5)
             self.assertTrue(row['values']['diagnostic'])
             self.assertEqual(row['image_source_identity']['commit'], 'image-commit')
+            self.assertEqual(row['values']['multi_image']['distinct_instances'], 3)
+            self.assertEqual(row['values']['multi_image']['complete'], 6)
+            self.assertIn('no density claim', row['boundary'])
 
     def test_unknown_data_never_launches(self):
         with self.assertRaises(KeyError):

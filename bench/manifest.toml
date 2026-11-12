@@ -225,3 +225,12 @@ runtime = "~1 min plus GPU queue"
 tolerance = "4/4 requests complete; timing and counters diagnostic until bracketed comparison"
 backs = "multi-row Expert placement: copy cost versus CPU misses; prefix disabled"
 baseline = "flash-prefix-c4-off, same Image, default interval2/swap96"
+
+[experiment.qwen-multi-image-smoke]
+claim = "Serving correctness"
+kind = "gpu"
+case = "bench-qwen-multi-image-smoke"
+runtime = "~3 min plus GPU queue"
+tolerance = "3 distinct Instances, 6/6 requests, park/wake transitions complete; no timing SLO"
+backs = "coordinator 2026-11-12 10:45: multi-Image prerequisite for density"
+baseline = "functional native copies of one checkpoint; one boot Image/guest; no density or quality claim"

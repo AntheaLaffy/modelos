@@ -142,6 +142,11 @@ def cmd_run(a):
         row = index_row(output / "done.json", e["claim"])
         row.update(case=e["case"], bench=scene["bench"])
         row["values"]["measurements"] = receipt.get("measurements")
+        capability = receipt.get("capabilities", {})
+        if "distinct_instances" in capability:
+            row["values"]["multi_image"] = {key: capability.get(key) for key in
+                ("distinct_instances", "checkpoint_types", "requests", "complete", "pass_", "diagnostic")}
+            row["boundary"] += "; " + capability["boundary"]
         # The compiled Image can predate the checkout that submits the job.
         row["image_source_identity"] = receipt.get("configuration", {}).get("build", {}).get("source_identity")
         with (ROOT / "results/index.jsonl").open("a") as stream:
