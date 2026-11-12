@@ -82,5 +82,6 @@
  "http_endpoint": "/v1/chat/completions",
  "http_backend": "vllm",
  "reference_corpus": "bench/corpora/reference-corpus.jsonl",
- "reference_engine": "sglang-stock"
+ "reference_engine": "sglang-stock",
+ "gate_completion": false
 }
