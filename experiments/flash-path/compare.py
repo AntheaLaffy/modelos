@@ -53,6 +53,8 @@ def summarise(steps, label):
     for row in steps:
         if row["kind"] == "kernel":
             total += row["delta_us"]
+    # State the window: Strata's capture spans its whole run, ModelOS's timeline
+    # is the sample it prints for one prompt, so the columns are rates not totals.
     columns = dict(system=label, copies=len(copies), kernels=len(kernels))
     if copies:
         columns["copy_bytes_mb"] = round(sum(r.get("bytes", 0) for r in copies) / 1e6, 1)
@@ -64,6 +66,8 @@ def summarise(steps, label):
 
 
 def main():
+    if len(sys.argv) < 3:
+        raise SystemExit("usage: compare.py <strata-job> <modelos-job>")
     rows = []
     for label, job, reader in (("strata", sys.argv[1], strata_steps),
                                ("modelos", sys.argv[2], modelos_steps)):
@@ -73,6 +77,9 @@ def main():
         for key in row:
             if key not in keys:
                 keys.append(key)
+    print("# Strata: the whole capture (staging + all prompts). ModelOS: the"
+          " launches it logs for one prompt. Compare the per-copy and per-kernel"
+          " ratios, not the totals.\n")
     print("| " + " | ".join(keys) + " |")
     print("|" + "---|" * len(keys))
     for row in rows:
