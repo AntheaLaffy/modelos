@@ -158,11 +158,15 @@ def cmd_run(a, entry=None):
     bench_block = dict(experiment=a.experiment, scene=str(path.relative_to(ROOT)),
                        manifest=str((BENCH / "manifest.toml").relative_to(ROOT)),
                        claim=e["claim"])
-    # A gpu-suite scene is the capabilities file `{"lifecycle": {...}}`: every
-    # other top-level key would be read as another capability, so the record
-    # goes inside the block that runs.
+    # A gpu-suite scene is a capabilities file whose keys ARE the capabilities:
+    # every top-level key is popped as one, and anything left is frozen as the
+    # capability client, which demands a client_environment. A record there must
+    # therefore go inside the block that runs -- or, for a producer config that
+    # is a lone block (`strata_baseline`), inside that block.
     if list(scene) == ["lifecycle"]:
         scene["lifecycle"]["bench"] = bench_block
+    elif "strata_baseline" in scene:
+        scene["strata_baseline"]["bench"] = bench_block
     else:
         scene["bench"] = bench_block
     from tools.paths import paths
