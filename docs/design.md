@@ -518,6 +518,15 @@ Written with the operator's consent (quotes 83, 84, 101, 188 to 195). Changing i
 
 **Scope, stated plainly.** Engines on Linux can use the same model knowledge, so the evaluation measures what removal adds beyond the strongest of them. Operators and the structure of the Image are trusted at install. Weights and requests are untrusted data, and every index derived from model output is bounds-checked before use. Isolation between models covers per-model memory budgets (quote 186); stronger tenant isolation is future work. Routing-driven placement applies to routed models, and every other model benefits through the rest of the design.
 
+**Headline: a many-model GPU host (quote 225).** One GPU host serves many models whose combined size far exceeds VRAM, each with bursty traffic from real traces. The paper reports how many models one GPU hosts at the same SLO, against vLLM sleep mode, CRIU restore and ServerlessLLM-style fast loading. It combines results 1, 2 and 5: wake in tens of milliseconds, activation in hundreds, boot to first token in seconds, one memory budget across all models, and placement driven by the graph. A user-level engine finds it hard to have all of these at once, because each needs the system to own the whole machine from boot. The other results stand behind it.
+
+**Why an OS, measured (quote 225).** Each result gets the control that a reviewer would name:
+- short requests against a C++ server (TensorRT-LLM);
+- cold start against pre-materialization plus a snapshot;
+- result 1 against Linux given 36 and 40 GiB, to find how much memory Linux needs to match ModelOS at 32 GiB.
+
+**Single-model floor (quote 225).** Every Qwen model under test (Qwen3-0.6B, Qwen3-8B, Qwen3.8-Flash-Next) runs near or above the strongest of Strata, vLLM and SGLang on its own scenes, so no gain of the many-model host comes from a weaker single model.
+
 **What the evaluation must show, one result per abstraction removed.**
 
 | Removed | Replaced by | Result to show |
