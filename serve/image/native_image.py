@@ -360,6 +360,8 @@ def apply_catalog(manifest, path):
 
 def emit_header(manifest, output):
     """Emit checked input descriptors, without ELF offsets or device layout."""
+    from serve.image.native_admission import reject_retired_programs
+    reject_retired_programs(manifest)
     image = manifest["layout"]
     numerical = validate_numerics(manifest.get("numerical"))
     capacity = serving_capacity(manifest)

@@ -21,8 +21,5 @@ def validate_expected_model(scene, build_dir):
     for key,value in expected['configuration'].items():
         if model.get('configuration',{}).get(key)!=value:
             raise ValueError('Carrier checkpoint dimension differs: '+key)
-    # These retained pre-policy entries came from the removed custom helpers
-    # and stand-ins. Never reactivate them to obtain a fresh floor number.
-    retired={'image_rms_norm','image_add_rms_norm','image_silu_mul','qkv_norm_rope_store','unsplit'}
-    found={p['entry'] for p in model['layout']['programs']} & retired
-    if found:raise ValueError('Carrier still contains retired custom GPU entries: '+', '.join(sorted(found)))
+    from serve.image.native_admission import reject_retired_programs
+    reject_retired_programs(model)
