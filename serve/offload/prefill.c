@@ -161,7 +161,9 @@ static int prefill_segment(struct joint_owner *o) {
    /* the copy channel: wait until the chain that last read this half of the ring (two chains back) is done, then copy */
    u32 *at=(u32 *)p->cpush.cpu+p->cwords;u32 cap=p->cpush.bytes/sizeof(u32)-p->cwords;
    if(p->cpu_wait){if(cap<6)return -ENOSPC;prefill_acquire_geq(p->push.va+PF_SEM_X,p->cpu_wait,at);at+=6;cap-=6;p->cwords+=6;p->cpu_wait=0;}
-   if(p->d_value>=(PF_CC_STRICT?1:2)){if(cap<6)return -ENOSPC;prefill_acquire_geq(p->push.va+PF_SEM_D,p->d_value-(PF_CC_STRICT?0:1),at);at+=6;cap-=6;p->cwords+=6;}
+   /* Eight groups share the ring, so a group's slots are reused eight
+    * segments later: the copy waits for the chain eight back. */
+   if(p->d_value>=(PF_CC_STRICT?1:9)){if(cap<6)return -ENOSPC;prefill_acquire_geq(p->push.va+PF_SEM_D,p->d_value-(PF_CC_STRICT?0:8),at);at+=6;cap-=6;p->cwords+=6;}
    rc=mos_native_dma_batch_pushbuffer(p->copy,p->copies,at,cap,&n);if(rc)return rc;   /* ordered transfers: g154 480-505 ms per prompt against 520-543 ms with pipelined ones (g155) */
    p->cwords+=n;p->copies=0;
   } else {
@@ -369,7 +371,7 @@ static int prefill_gdn(struct joint_owner *o,u32 l,u32 gdn,u32 rows) {
  * mul_mat_q_switch_J -> launch_mul_mat_q): the J with the fewest column
  * tiles whose shared memory fits, stream-k blocks, and the fixup when the
  * tiles do not divide among them. The rows come from ggml's own table. */
-enum {PF_MMQ_GROUP=16,PF_MMQ_TAIL=4096,PF_STAGE_GROUP=32,PF_QUANT_BLOCK=128,PF_Q8_BLOCK=144,PF_Q8_VALUES=128,
+enum {PF_MMQ_GROUP=16,PF_MMQ_TAIL=4096,PF_STAGE_GROUP=128,PF_QUANT_BLOCK=128,PF_Q8_BLOCK=144,PF_Q8_VALUES=128,
  PF_SHARED_LIMIT=100*1024};
 struct prefill_fastdiv {u32 mp,l,d;};
 static struct prefill_fastdiv prefill_fastdiv(u32 d) {
@@ -569,7 +571,7 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
    * at 1.30 ms against the 0.31 ms link rate predicts, a 4.2x loss that
    * per-transfer latency explains; the earlier four-quarter attempt also
    * widened residency, which confounded it. */
-  if((!p->resident_prefix||mos_prefill_group_streamed(resident_prefix,j0,count))&&(q%2)==0) {
+  if(!p->resident_prefix||mos_prefill_group_streamed(resident_prefix,j0,count)) {
    rc=prefill_segment(o);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
   }
   for(u32 i=0;i<count;i++) {
@@ -579,10 +581,13 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
    most=max_t(u32,most,cnt[order[j0+i]]);
    if((r->flags&MOS_STRATA_GPU)&&r->gpu_va&&r->slot>=0){ga.blob[i]=r->gpu_va;p->resident++;continue;}
    if(!(r->flags&MOS_STRATA_RAM)||!r->ram_gpu_va){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u expert=%u flags=%x\n",-ENODATA,__LINE__,l,order[j0+i],r->flags);{prefill_walk_unpin(o,l,e_count,order,n);return -ENODATA;}}
-   /* Two halves of the ring, one group per half. Two groups per half (34 MB
-    * segments against 17 MB) measured 637.5 ms against 625.7, so batch size is
-    * not what keeps the copies at 13.1 GB/s of the 54.6 GB/s link. */
-   u64 ring=b->ring+(u64)((q%2)*(PF_STAGE_GROUP/2)+i)*p->ring_stride;
+   /* Eight groups share the ring, one group per eighth: 128 slots / 16 = 8
+    * slots' worth of groups in flight, so a group's copies are issued seven
+    * groups before its gather needs them and the PCIe traffic runs ahead of the
+    * compute instead of inside it. Strata stages a whole layer before its first
+    * kernel (4138 kernels, 1016 ms, zero copies inside the window); ModelOS
+    * interleaves 3742 copies with 6602 launches. */
+   u64 ring=b->ring+(u64)((q%8)*PF_MMQ_GROUP+i)*p->ring_stride;
    rc=prefill_copy(p,r->ram_gpu_va,ring,f->blob_bytes);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
    ga.blob[i]=ring;
   }
