@@ -65,7 +65,9 @@
     ],
     "env": {
      "VLLM_PORT": "9001",
-     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8001"
+     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8001",
+     "XDG_CACHE_HOME": "/run/vllm-shared-cache",
+     "TRITON_CACHE_DIR": "/run/vllm-shared-cache/triton"
     }
    },
    {
@@ -83,7 +85,9 @@
     ],
     "env": {
      "VLLM_PORT": "9101",
-     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8101"
+     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8101",
+     "XDG_CACHE_HOME": "/run/vllm-shared-cache",
+     "TRITON_CACHE_DIR": "/run/vllm-shared-cache/triton"
     }
    },
    {
@@ -101,7 +105,9 @@
     ],
     "env": {
      "VLLM_PORT": "9201",
-     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8201"
+     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8201",
+     "XDG_CACHE_HOME": "/run/vllm-shared-cache",
+     "TRITON_CACHE_DIR": "/run/vllm-shared-cache/triton"
     }
    }
   ]
