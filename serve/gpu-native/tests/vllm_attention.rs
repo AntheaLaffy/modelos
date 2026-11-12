@@ -156,13 +156,18 @@ fn fresh_object_extents_and_metadata_contract_fail_closed() {
                     }
                 }
             };
-            *at = (1 << 57) - 4;
+            // One i32 used-length at the final aligned address is valid;
+            // test its first out-of-range address instead.
+            *at = if field == 5 { 1 << 57 } else { (1 << 57) - 4 };
             assert!(a.build().is_err());
         }
         let mut a = fresh(shape);
         a.buffers.cache_blocks = 0;
         assert!(matches!(a.build(), Err(Error::Invalid)));
     }
+    let mut edge = fresh(Shape::Decode { sequences: 1 });
+    edge.buffers.used_key_lengths = (1 << 57) - 4;
+    assert!(edge.build().is_ok());
     let mut a = fresh(Shape::Decode { sequences: 1 });
     a.buffers.query_cu_lengths = 0x700000000;
     assert!(matches!(a.build(), Err(Error::Invalid)));
