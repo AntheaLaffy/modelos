@@ -241,6 +241,29 @@ def cmd_fetch(a):
     return 1 if missing and a.strict else 0
 
 
+def at(block, path):
+    """Follow a dotted path; a list in the path maps over its elements."""
+    node = block
+    for part in path.split("."):
+        if isinstance(node, list):
+            node = [at(item, part) if isinstance(item, dict) else None for item in node]
+        else:
+            node = node.get(part) if isinstance(node, dict) else None
+    return node
+
+
+def find_summary(row, name):
+    """A sweep's traces: the line, then its values, under `name`."""
+    for block in (row, row.get("values") or {}):
+        found = at(block, name)
+        if isinstance(found, list) and found:
+            return found
+        nested = at(block, "measurements." + name)
+        if isinstance(nested, list) and nested:
+            return nested
+    return None
+
+
 def cmd_report(a):
     tables = load("tables/%s.toml" % a.table)
     rows = [json.loads(line) for line in (ROOT / "results/index.jsonl").read_text().splitlines() if line.strip()]
@@ -256,6 +279,33 @@ def cmd_report(a):
         experiment = (row.get("bench") or {}).get("experiment")
         if experiment:
             by_case[experiment] = row
+    if tables.get("summary"):
+        # A rate sweep is one results line holding many traces. Group the
+        # traces by the quantity the table compares (rate and shape), and
+        # report the trace metric's minimum over its repeats: a trace either
+        # holds the SLO or it does not, so the worst repeat is the answer.
+        print(f"# {tables['title']}\n")
+        print("| " + " | ".join(tables["columns"]) + " |")
+        print("|" + "---|" * len(tables["columns"]))
+        for line_case in tables["line"]:
+            row = by_case.get(line_case)
+            traces = find_summary(row, tables["summary"]) if row else None
+            if not traces:
+                print(f"| {line_case} |" + " not measured |" * (len(tables["columns"]) - 1))
+                continue
+            groups = {}
+            for trace in traces:
+                key = " x ".join(str(at(trace, part)) for part in tables["group"].split(" x "))
+                groups.setdefault(key, []).append(at(trace, tables["metric"]))
+            for key, metric_values in groups.items():
+                present = [v for v in metric_values if v is not None]
+                if not present:
+                    print(f"| {line_case} | {key} | - | - |")
+                    continue
+                print("| %s | %s | %.3f | n=%d |" % (line_case, key, min(present), len(present)))
+        if tables.get("note"):
+            print("\n" + tables["note"])
+        return
     if tables.get("mode") == "static":
         # A table whose rows are already paired (two systems' rows often come
         # from different results lines): print them as written, with sources.

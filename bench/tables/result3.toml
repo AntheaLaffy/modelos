@@ -1,10 +1,8 @@
 # Result 3: concurrency at SLO rates, q1 protocol. `./modelos bench report result3`.
-title = "Result 3: the highest concurrency inside the interactive SLO (q1 protocol)"
-columns = ["System", "128/128", "mixed", "Source"]
-mode = "static"
-rows = [
- ["ModelOS, native path with upstream kernels", "160 req/s (99% within SLO); at 192: 1.0/1.0/0.972", "160 req/s", "claude-b-q1-192-r6; perfaudit-20261108-modelos-captured-slo-mixed"],
- ["vLLM 0.32.0", "160 req/s; at 192 measured here: 1.0/1.0/0.9393", "192 req/s", "bench-floor-q1-192-vllm; perfaudit-20261108-vllm-slo-mixed"],
- ["SGLang 0.5.23 (best flags)", "64 req/s", "96 req/s", "perfaudit-20261108-sglang-best-slo-128-128, -mixed"],
-]
-note = "q1 protocol: three 20 s open-loop traces, 99% of requests within TTFT <= 500 ms and TPOT <= 30 ms (operator quotes 157/158 for completion counts). The 11-08 rows used a different client and a single trace; the q1 rows supersede them."
+title = "Result 3: the 99th-percentile fraction inside the interactive SLO (q1 protocol)"
+columns = ["System", "Trace", "Fraction inside the SLO (min over repeats)", "Traces"]
+summary = "open_loops"
+group = "config.rate x config.shape"
+metric = "interactive_slo.fraction_slo_without_exact"
+line = ["q1-rates-modelos", "q1-rates-vllm", "q1-rates-sglang"]
+note = "q1 protocol: three 20 s open-loop traces per rate, 99% of requests within TTFT <= 500 ms and TPOT <= 30 ms (operator quotes 157/158 for completion counts). A trace's fraction is interactive_slo.fraction_slo_without_exact; the table reports the minimum over its three repeats and how many traces produced it. Rates 32..224 req/s, shapes 128/128 and mixed."
