@@ -9,12 +9,13 @@ mode = "pairs"
 # throughput or a fraction (above 1 means ModelOS ahead).
 
 [[rows]]
-label = "Qwen3-0.6B, 128/128 B1 complete (ms)"
+# The q1 row is the fraction of requests inside the SLO at 192 req/s, the same
+# quantity Result 3's table reports; the ratio is ModelOS over vLLM.
+label = "Qwen3-0.6B, 128/128 at 192 req/s, fraction inside the SLO"
 left = "q1-192-modelos"
 right = "q1-192-vllm"
-field = ["measurements.measurements.closed_loops.complete_latency_ms",
-         "measurements.measurements.open_loops.complete_latency_p99_ms"]
-ratio = "right/left"
+field = ["measurements.open_loops.interactive_slo.fraction_slo_without_exact"]
+ratio = "left/right"
 
 [[rows]]
 label = "Flash, distinct prompts, 1 client first token (ms)"

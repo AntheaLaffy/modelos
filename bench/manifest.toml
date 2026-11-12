@@ -353,3 +353,12 @@ runtime = "~60 min (7 rates x 2 shapes x 3 traces)"
 tolerance = "each rate's fraction within 3 points"
 backs = "docs/osdi/plan.md result 3 (q1 protocol at 32..224 req/s), SGLang side"
 baseline = "none: this is the baseline"
+
+[experiment.qwen3-8b-modelos]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen3-8b-modelos"
+runtime = "~15 min"
+tolerance = "first token and tpot within run-to-run spread"
+backs = "docs/osdi/single-model-floor.md: isolated current-build Qwen3-8B baseline"
+baseline = "qwen3-8b-vllm and qwen3-8b-sglang, same three shapes and five repeats"

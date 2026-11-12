@@ -1,0 +1,88 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "corpus": "bench/corpora/eval-corpus/cases.jsonl",
+ "long_corpus": "bench/corpora/eval-corpus/long-cases.jsonl",
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
+ "closed_repeats": 5,
+ "open_repeats": 1,
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "ebb75b3b",
+  "source": "serve/eval/loadgen/main.cc",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "modelos",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "port": 8000,
+ "closed_shapes": [
+  [
+   "128/128",
+   1
+  ],
+  [
+   "2048/128",
+   1
+  ],
+  [
+   "128/128",
+   16
+  ]
+ ],
+ "oracle_provenance": {
+  "engine": "sglang-stock",
+  "version": "0.5.23",
+  "model": "Qwen3-8B BF16",
+  "source": "{data:qwen3-8b-reference}",
+  "diagnostic": true,
+  "boundary": "Original stock SGLang Qwen3-8B reference pool. Three standard closed-loop shapes, five repeats each; one case runs at a time, with sixteen concurrent streams only inside B16. Native ModelOS carrier identity/dimensions checked before submission. IDs/text differences report-only; complete output counts remain the gate."
+ },
+ "artifacts": [
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "{data:qwen3-8b-reference}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/eval-corpus/cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/eval-corpus/long-cases.jsonl",
+   "immutable": true
+  }
+ ],
+ "reference_engine": "sglang-stock",
+ "reference_corpus": "{data:qwen3-8b-reference}",
+ "gpu_paths": [
+  "native"
+ ],
+ "expected_model": {
+  "catalog": {
+   "name": "Qwen3-8B",
+   "key": 3,
+   "source": "Qwen/Qwen3-8B"
+  },
+  "configuration": {
+   "hidden_size": 4096,
+   "intermediate_size": 12288,
+   "num_hidden_layers": 36,
+   "num_attention_heads": 32,
+   "num_key_value_heads": 8,
+   "head_dim": 128,
+   "vocab_size": 151936
+  }
+ }
+}

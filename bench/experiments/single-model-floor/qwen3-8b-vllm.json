@@ -37,7 +37,7 @@
  "oracle_provenance": {
   "engine": "vllm",
   "diagnostic": true,
-  "boundary": "Qwen3-8B BF16, one process in a 8 P-core/32 GiB UEFI guest with the GPU passed through. The same three shapes ModelOS was measured on in index:qwen3-8b-full-http-generality, so the floor table's Qwen3-8B row gets its baseline."
+  "boundary": "Qwen3-8B BF16, one original-worker process in an 8 P-core/32 GiB UEFI guest with GPU passthrough. Three standard floor shapes, five closed-loop repeats each, one case at a time. The historical ModelOS r12 mixed two shapes concurrently and is not a matched baseline; qwen3-8b-modelos supplies the isolated ModelOS side."
  },
  "artifacts": [
   {

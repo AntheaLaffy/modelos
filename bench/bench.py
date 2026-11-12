@@ -143,6 +143,8 @@ def cmd_run(a, entry=None):
             return {k: absolute(v) for k, v in value.items()}
         return value
     scene = absolute(scene)
+    from tools.bench_identity import validate_expected_model
+    validate_expected_model(scene, a.build)
     if scene.get("timeline_capture"):
         # The observer is a host build dependency, not another guest/kernel.
         # A fresh artifact checkout can reproduce capture with this command.
@@ -302,7 +304,10 @@ def value_any(row, paths, select=None):
     """
     for path in paths:
         found = None
-        for prefix in ("", "values.", "values.measurements.", "measurements."):
+        # A `bench run` line wraps a receipt: values holds the job's own
+        # measurements, and a perf job's numbers sit in another `measurements`.
+        for prefix in ("", "values.", "values.measurements.", "values.measurements.measurements.",
+                       "measurements.", "measurements.measurements."):
             found = at(row, prefix + path if prefix else path)
             if found is not None:
                 break
@@ -352,12 +357,16 @@ def cmd_report(a):
             left_scale = row.get("scale", 1)
             right_scale = row.get("right_scale", left_scale)
             show = lambda v, scale: "-" if v is None else "%.2f" % (v * scale)
-            if left is None or right is None:
+            # Compare the two sides in one unit: each is multiplied by its
+            # own scale first, so a seconds/milliseconds pair still divides.
+            lhs = None if left is None else left * left_scale
+            rhs = None if right is None else right * right_scale
+            if lhs is None or rhs is None:
                 ratio = "-"
             elif row.get("ratio", "right/left") == "left/right":
-                ratio = "%.2fx" % (left / right)
+                ratio = "%.2fx" % (lhs / rhs)
             else:
-                ratio = "%.2fx" % (right / left)
+                ratio = "%.2fx" % (rhs / lhs)
             print("| %s | %s | %s | %s | %s |" % (row["label"], show(left, left_scale),
                                                   show(right, right_scale), ratio,
                                                   row.get("source", "%s; %s" % (row["left"], row["right"]))))
