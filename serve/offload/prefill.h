@@ -7,9 +7,6 @@
  * Model binds. Each launch then binds fresh arguments to a kernel's entry. */
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
 #include "prefill-resident.h"
-/* model.c: one policy observation round over the routing counted so far. */
-struct joint_owner;
-int joint_policy_observe_now(struct joint_owner *o);
 /* One chunk's device buffers (Prefill::carve), as GPU addresses. */
 #define PF_USE_COPY_CHANNEL 1
 #define PF_CPU_TASKS_MAX 1024U
