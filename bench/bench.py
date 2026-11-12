@@ -168,11 +168,15 @@ def cmd_run(a, entry=None):
 
     # Fail before a guest boots: a scene without its corpus would otherwise
     # spend a full boot to raise "Missing perf corpus" inside the job.
-    if e["kind"] == "perf" and not scene.get("corpus"):
+    #
+    # A lifecycle scene keeps everything one level down; these checks must see
+    # the config that actually runs.
+    effective = scene.get("lifecycle") or scene
+    if e["kind"] == "perf" and not effective.get("corpus"):
         raise SystemExit(f"{a.experiment}: a perf scene needs a corpus")
     # A repository corpus must exist; a path under /data is supplied by the
     # guest mount and is checked there.
-    corpus = scene.get("corpus", "")
+    corpus = effective.get("corpus", "")
     if corpus.startswith(str(ROOT)) and not Path(corpus).exists():
         raise SystemExit(f"{a.experiment}: corpus does not exist: {corpus}")
 
