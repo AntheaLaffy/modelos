@@ -106,6 +106,15 @@ def cmd_run(a):
             return {k: absolute(v) for k, v in value.items()}
         return value
     scene = absolute(scene)
+    if scene.get("timeline_capture"):
+        # The observer is a host build dependency, not another guest/kernel.
+        # A fresh artifact checkout can reproduce capture with this command.
+        observer = scene["timeline_capture"]
+        library = Path(observer["library"])
+        if not library.is_file():
+            import importlib
+            builder = importlib.import_module("serve.gpu-native.matmul_inventory")
+            builder.prepare(library.parent, Path(observer["cuda"]))
 
     # The scene is frozen into the job with its repository path recorded, so a
     # results line always names the file that produced it.

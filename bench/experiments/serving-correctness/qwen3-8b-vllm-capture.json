@@ -74,6 +74,7 @@
  "disk": "{data:strata_pack}",
  "timeline_capture": {
   "library": "{data:vllm8b_capture_hook}/capture.so",
+  "cuda": "{data:cuda13_vllm}",
   "baseline_script": "bench/scripts/vllm-8b.sh"
  }
 }

@@ -98,3 +98,10 @@ kind = "host observer"
 source = "serve/kernels/capture.c + capture-elf.h, compiled against installed CUDA 13 CUPTI"
 revision = "capture.json records the source commit; never a GPU kernel"
 size_gib = 0.001
+
+[data.cuda13_vllm]
+path = "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13"
+kind = "host toolchain"
+source = "installed NVIDIA CUDA 13 headers and CUPTI library in the vLLM environment"
+revision = "CUDA_VERSION 13000; used only to compile the host observer"
+size_gib = 1.0
