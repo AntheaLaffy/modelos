@@ -62,7 +62,11 @@
     "gpu_memory_utilization": 0.2,
     "cold_files": [
      "/workspaces/models/qwen3-0.6b/hf/model.safetensors"
-    ]
+    ],
+    "env": {
+     "VLLM_PORT": "9001",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8001"
+    }
    },
    {
     "name": "Qwen3-0.6B-copy1",
@@ -76,7 +80,11 @@
     "gpu_memory_utilization": 0.2,
     "cold_files": [
      "/workspaces/models/qwen3-0.6b/hf/model.safetensors"
-    ]
+    ],
+    "env": {
+     "VLLM_PORT": "9002",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8002"
+    }
    },
    {
     "name": "Qwen3-0.6B-copy2",
@@ -90,7 +98,11 @@
     "gpu_memory_utilization": 0.2,
     "cold_files": [
      "/workspaces/models/qwen3-0.6b/hf/model.safetensors"
-    ]
+    ],
+    "env": {
+     "VLLM_PORT": "9003",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8003"
+    }
    },
    {
     "name": "Qwen3-0.6B-copy3",
@@ -104,7 +116,11 @@
     "gpu_memory_utilization": 0.2,
     "cold_files": [
      "/workspaces/models/qwen3-0.6b/hf/model.safetensors"
-    ]
+    ],
+    "env": {
+     "VLLM_PORT": "9004",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8004"
+    }
    }
   ]
  }
