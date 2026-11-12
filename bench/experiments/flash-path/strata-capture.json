@@ -75,5 +75,6 @@
   "Authorization": "Bearer modelos-local-benchmark"
  },
  "no_cache_flush": true,
- "http_endpoint": "/v1/chat/completions"
+ "http_endpoint": "/v1/chat/completions",
+ "http_backend": "vllm"
 }
