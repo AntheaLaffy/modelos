@@ -161,7 +161,10 @@ static int prefill_segment(struct joint_owner *o) {
    /* the copy channel: wait until the chain that last read this half of the ring (two chains back) is done, then copy */
    u32 *at=(u32 *)p->cpush.cpu+p->cwords;u32 cap=p->cpush.bytes/sizeof(u32)-p->cwords;
    if(p->cpu_wait){if(cap<6)return -ENOSPC;prefill_acquire_geq(p->push.va+PF_SEM_X,p->cpu_wait,at);at+=6;cap-=6;p->cwords+=6;p->cpu_wait=0;}
-   if(p->d_value>=(PF_CC_STRICT?1:2)){if(cap<6)return -ENOSPC;prefill_acquire_geq(p->push.va+PF_SEM_D,p->d_value-(PF_CC_STRICT?0:1),at);at+=6;cap-=6;p->cwords+=6;}
+   /* Two groups share each half, so a half is reused two segments later and
+    * the copy must wait for the chain two back (it waited for the one back
+    * when a half held one group). */
+   if(p->d_value>=(PF_CC_STRICT?1:3)){if(cap<6)return -ENOSPC;prefill_acquire_geq(p->push.va+PF_SEM_D,p->d_value-(PF_CC_STRICT?0:2),at);at+=6;cap-=6;p->cwords+=6;}
    rc=mos_native_dma_batch_pushbuffer(p->copy,p->copies,at,cap,&n);if(rc)return rc;   /* ordered transfers: g154 480-505 ms per prompt against 520-543 ms with pipelined ones (g155) */
    p->cwords+=n;p->copies=0;
   } else {
@@ -369,7 +372,7 @@ static int prefill_gdn(struct joint_owner *o,u32 l,u32 gdn,u32 rows) {
  * mul_mat_q_switch_J -> launch_mul_mat_q): the J with the fewest column
  * tiles whose shared memory fits, stream-k blocks, and the fixup when the
  * tiles do not divide among them. The rows come from ggml's own table. */
-enum {PF_MMQ_GROUP=16,PF_MMQ_TAIL=4096,PF_STAGE_GROUP=32,PF_QUANT_BLOCK=128,PF_Q8_BLOCK=144,PF_Q8_VALUES=128,
+enum {PF_MMQ_GROUP=16,PF_MMQ_TAIL=4096,PF_STAGE_GROUP=64,PF_QUANT_BLOCK=128,PF_Q8_BLOCK=144,PF_Q8_VALUES=128,
  PF_SHARED_LIMIT=100*1024};
 struct prefill_fastdiv {u32 mp,l,d;};
 static struct prefill_fastdiv prefill_fastdiv(u32 d) {
@@ -563,11 +566,12 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
   struct {u64 blob[PF_MMQ_GROUP];s64 up,down,gu_stride,d_stride,tail;} ga={0};
   /* Resident groups share a chain; a streamed group needs its own copy
    * dependency and the original two-half ring lifetime. */
-  /* One segment per pair of groups. A layer holds up to 16 groups against two
-   * ring halves, so a segment is required for correctness; placing it before
-   * the copies instead (so the previous gather and this group's copies share a
-   * pushbuffer) measured 691.4 ms against 625.7 on TTFT medians, so it stays
-   * here. */
+  /* One segment per pair of groups, still into two halves -- but each half now
+   * holds PF_STAGE_GROUP/2 = 32 slots (two groups), so a segment carries two
+   * groups' copies: 34 MB instead of 17 MB. Measured: 17 MB per segment runs
+   * at 1.30 ms against the 0.31 ms link rate predicts, a 4.2x loss that
+   * per-transfer latency explains; the earlier four-quarter attempt also
+   * widened residency, which confounded it. */
   if((!p->resident_prefix||mos_prefill_group_streamed(resident_prefix,j0,count))&&(q%2)==0) {
    rc=prefill_segment(o);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
   }
@@ -578,10 +582,12 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
    most=max_t(u32,most,cnt[order[j0+i]]);
    if((r->flags&MOS_STRATA_GPU)&&r->gpu_va&&r->slot>=0){ga.blob[i]=r->gpu_va;p->resident++;continue;}
    if(!(r->flags&MOS_STRATA_RAM)||!r->ram_gpu_va){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u expert=%u flags=%x\n",-ENODATA,__LINE__,l,order[j0+i],r->flags);{prefill_walk_unpin(o,l,e_count,order,n);return -ENODATA;}}
-   /* Two halves of the ring. Four quarters were measured and were 19% slower
-    * (650/630 ms against 546/522 for one prompt): the wider ring allocates
-    * more resident space and the extra groups compete for the copy engine. */
-   u64 ring=b->ring+(u64)((q%2)*(PF_STAGE_GROUP/2)+i)*p->ring_stride;
+   /* Two halves of PF_STAGE_GROUP/2 slots each, and two groups share a half:
+    * group q and q+1 land side by side, group q+2 and q+3 in the other half.
+    * One segment then carries two groups' copies (34 MB), against 17 MB when a
+    * half held one group -- and 17 MB ran at 1.30 ms where the link rate
+    * predicts 0.31, a 4.2x loss per-transfer latency explains. */
+   u64 ring=b->ring+(u64)(((q/2)%2)*(PF_STAGE_GROUP/2)+(q%2)*PF_MMQ_GROUP+i)*p->ring_stride;
    rc=prefill_copy(p,r->ram_gpu_va,ring,f->blob_bytes);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
    ga.blob[i]=ring;
   }
