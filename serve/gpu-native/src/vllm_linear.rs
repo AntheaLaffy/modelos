@@ -81,7 +81,7 @@ impl Linear {
         let entry = match (self.rows, self.stage) {
             (1, Stage::Output | Stage::Head) => Gemv64,
             (1, _) => Gemv128,
-            (16, Stage::Qkv | Stage::Output | Stage::GateUp | Stage::Down) => Wmma16,
+            (16, _) => Wmma16, // includes actual r8 B16 LM-head3112408
             // Actual128-row QKV uses this generic entry. Other widths retain
             // its qualified2048 N/K contracts with fresh M128 and unsplit1.
             // This is not a claim to reproduce vLLM's split-K policy at B128.

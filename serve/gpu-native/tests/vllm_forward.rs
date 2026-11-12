@@ -102,3 +102,23 @@ fn unsupported_shape_and_private_sink_failure_do_not_continue() {
     let mut n=0;assert_eq!(g.build(|_|{n+=1;if n==100{Err(Error::Busy)}else{Ok(())}}),Err(Error::Busy));
     assert_eq!(n,100); // owner must discard its partial, still-private Program
 }
+
+#[test]
+fn complete_greedy_step_checks_the_tail_before_exposing_any_forward_call() {
+    use modelos_gpu_native::vllm_output::{Greedy,Selection,Step};
+    for rows in [1,16,128,2048] {
+        let layers=(0..36).map(|i|layer(rows,i)).collect::<Vec<_>>();let forward=graph(rows,&layers);
+        let mut output=Greedy{selection:Selection{hidden:layers[35].workspace.down,hidden_rows:rows,
+            first_row:if rows>16{rows-1}else{0},outputs:if rows>16{1}else{rows}},
+            head_weight:0x200000000000,logits_bf16:0x300000000000,logits_f32:0x400000000000,
+            tokens_i64:0x500000000000,reduction_workspace:0x600000000000,counters:0x700000000000,counter_zero:0x800000000000};
+        let mut n=0;let start=std::time::Instant::now();
+        assert_eq!(Step{forward:&forward,output:&output}.build(|_|{n+=1;Ok(())}).unwrap(),output.tokens_i64);
+        assert_eq!(n,if rows==1{401}else if rows==16{473}else{365});
+        eprintln!("ONE CPU forward+head+greedy plan rows={} calls={} ns={} (no GPU/owner publication)",rows,n,start.elapsed().as_nanos());
+        output.counter_zero=output.counters;let mut n=0;
+        assert!(Step{forward:&forward,output:&output}.build(|_|{n+=1;Ok(())}).is_err());assert_eq!(n,0);
+        output.counter_zero=0x800000000000;output.selection.hidden+=16;
+        assert!(Step{forward:&forward,output:&output}.build(|_|panic!("foreign hidden state exposed")).is_err());
+    }
+}

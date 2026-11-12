@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: MIT
+//! CPU composition of original LM-head, PyTorch cast/reduction and counter copy.
+//! No GPU implementation or launch, no authored BF16 argmax replacement.
+use crate::{copy::CounterCopy,tensor::{TensorKernel,CAST_LOGITS,ARGMAX},
+    vllm_forward::Forward,vllm_linear::{Linear,Stage},vllm_stage::Call,Error,Result};
+pub const CAST_SHA256:&str="56fb0d2b99f11b8fcdcd8e636897419a7cc1fec33a9ef3177e2d136333e2b668";
+pub const CAST_ENTRY:&str="_ZN2at6native27unrolled_elementwise_kernelIZZZNS0_23direct_copy_kernel_cudaERNS_18TensorIteratorBaseEENKUlvE1_clEvENKUlvE5_clEvEUlfE_St5arrayIPcLm2EELi4E23TrivialOffsetCalculatorILi1EjESB_NS0_6memory12LoadWithCastILi1EEENSC_13StoreWithCastILi1EEEEEviT_T0_T2_T3_T4_T5_";
+pub const ARGMAX_SHA256:&str="14cfcf9a79e7a415c138850f7e309d17b5c5e4944280366105236e788a7bec1f";
+pub const ARGMAX_ENTRY:&str="_ZN2at6native13reduce_kernelILi512ELi1ENS0_8ReduceOpIfNS0_9ArgMaxOpsIfEEjlLi4ELi4EEEEEvT1_";
+pub const RESET_SHA256:&str="e51b6b5828220e7a7bf8bda6211b92d9e985f909a4dab17076127bad71a4c65b";
+pub const RESET_ENTRY:&str="_small_copy_kernel";
+
+/// Contiguous selection in owner row order: one last prefill row, or the
+/// packed decode rows. No guessed GPU gather or captured row addresses.
+#[derive(Clone,Copy)]
+pub struct Selection {pub hidden:u64,pub hidden_rows:u32,pub first_row:u32,pub outputs:u32}
+impl Selection {
+    pub fn view(&self)->Result<u64> {
+        if !matches!(self.outputs,1|16) || self.hidden_rows==0
+            || self.first_row.checked_add(self.outputs).ok_or(Error::Bounds)?>self.hidden_rows {
+            return Err(Error::Invalid);
+        }
+        span(self.hidden,u64::from(self.hidden_rows)*8192,16)?;
+        self.hidden.checked_add(u64::from(self.first_row)*8192).ok_or(Error::Bounds)
+    }
+}
+pub struct Greedy {
+    pub selection:Selection,pub head_weight:u64,pub logits_bf16:u64,pub logits_f32:u64,
+    pub tokens_i64:u64,pub reduction_workspace:u64,pub counters:u64,pub counter_zero:u64,
+}
+fn span(pointer:u64,bytes:u64,alignment:u64)->Result<(u64,u64)> {
+    if pointer==0 || pointer&(alignment-1)!=0{return Err(Error::Invalid);}
+    let end=pointer.checked_add(bytes).ok_or(Error::Bounds)?;
+    if end>1<<57{return Err(Error::Bounds);}
+    Ok((pointer,end))
+}
+fn overlaps(a:(u64,u64),b:(u64,u64))->bool{a.0<b.1 && b.0<a.1}
+impl Greedy {
+    /// All complete object leases and immutable zero contents are owner-bound.
+    /// Original ArgMax has16B static shared (plus8192B dynamic), no local stack.
+    /// The loader retains its real reserved shared prefix and required original
+    /// assertion/syscall imports; no stub or synthesized import is permitted.
+    /// Cross-CTA scratch/counters cannot be shared with an in-flight Step.
+    pub fn build(&self,mut sink:impl FnMut(Call<'_>)->Result<()>)->Result<u64> {
+        let rows=self.selection.outputs;let selected=self.selection.view()?;
+        let head=Linear{stage:Stage::Head,rows,input:selected,weight:self.head_weight,output:self.logits_bf16}.build()?;
+        let tensor=|kind,input,output|TensorKernel{kind,rows,device_cores:170,max_threads_per_sm:1536,
+            input,output,weight:0,workspace:self.reduction_workspace,semaphores:self.counters,
+            hidden_size:4096,vocab_size:151936}.build();
+        let cast=tensor(CAST_LOGITS,self.logits_bf16,self.logits_f32)?;
+        let reduce=tensor(ARGMAX,self.logits_f32,self.tokens_i64)?;
+        // CounterCopy is an ORIGINAL int64 tensor copy; its extent is8*rows,
+        // larger than the4*rows reduction counter extent. Own every byte.
+        let reset=if reduce.semaphore_bytes!=0 {
+            Some(CounterCopy{source:self.counter_zero,destination:self.counters,rows,reserved:0}.build()?)
+        }else{None};
+        let count_bytes=reset.as_ref().map_or(0,|r|r.bytes);
+        let reads=[span(selected,u64::from(rows)*8192,16)?,
+            span(self.head_weight,151936*4096*2,16)?,span(self.counter_zero,count_bytes,16)?];
+        let writes=[span(self.logits_bf16,u64::from(rows)*151936*2,16)?,
+            span(self.logits_f32,u64::from(rows)*151936*4,16)?,span(self.tokens_i64,u64::from(rows)*8,8)?,
+            span(self.reduction_workspace,reduce.workspace_bytes,16)?,span(self.counters,count_bytes,16)?];
+        for(i,&out)in writes.iter().enumerate(){
+            if reads.iter().any(|&r|overlaps(out,r)) || writes[..i].iter().any(|&r|overlaps(out,r)) {
+                return Err(Error::Invalid);
+            }
+        }
+        // Constructors, lifetime-separated spans and every late error have
+        // been checked before exposing the first call to a private Program.
+        let(module_sha256,entry)=head.entry.identity();
+        sink(Call{module_sha256,entry,parameters:head.parameters(),grid:head.grid,block:head.block,dynamic_shared:head.dynamic_shared})?;
+        if let Some(r)=&reset {
+            sink(Call{module_sha256:RESET_SHA256,entry:RESET_ENTRY,parameters:&r.data,
+                grid:r.grid,block:r.block,dynamic_shared:r.dynamic_shared})?;
+        }
+        sink(Call{module_sha256:CAST_SHA256,entry:CAST_ENTRY,parameters:&cast.data[..44],
+            grid:cast.grid,block:cast.block,dynamic_shared:cast.dynamic_shared})?;
+        sink(Call{module_sha256:ARGMAX_SHA256,entry:ARGMAX_ENTRY,parameters:&reduce.data,
+            grid:reduce.grid,block:reduce.block,dynamic_shared:reduce.dynamic_shared})?;
+        Ok(self.tokens_i64)
+    }
+}
+/// Complete CPU hidden-state+greedy plan. This still does not install a model,
+/// publish GPU work, read sampled tokens, advance KV or commit Request state.
+pub struct Step<'a,'b> {pub forward:&'b Forward<'a>,pub output:&'b Greedy}
+impl Step<'_,'_> {
+    pub fn build(&self,mut sink:impl FnMut(Call<'_>)->Result<()>)->Result<u64> {
+        let normalized=self.forward.build(|_|Ok(()))?;
+        if self.output.selection.hidden!=normalized || self.output.selection.hidden_rows!=self.forward.embedding.rows {
+            return Err(Error::Invalid);
+        }
+        self.output.build(|_|Ok(()))?;
+        self.forward.build(&mut sink)?;
+        self.output.build(sink)
+    }
+}
