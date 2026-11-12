@@ -168,9 +168,17 @@ def cmd_report(a):
             continue
         values = []
         for field in tables["fields"]:
+            # A field names its path into the results line. A `bench run` line
+            # holds its numbers under `values`, so a plain name resolves there
+            # first and an explicit dotted path is followed as written.
             current = row
-            for part in field.split("."):
+            parts = field.split(".")
+            if not parts[0] in row and "values" in row:
+                current = row["values"]
+            for part in parts:
                 current = (current or {}).get(part) if isinstance(current, dict) else None
+            if isinstance(current, float):
+                current = round(current, 2)
             values.append("-" if current is None else str(current))
         print(f"| {line_case} | " + " | ".join(values) + " |")
 
