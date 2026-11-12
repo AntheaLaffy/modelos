@@ -23,6 +23,9 @@ mkdir -p "$TRITON_CACHE_DIR" "$TORCHINDUCTOR_CACHE_DIR" "$FLASHINFER_WORKSPACE_B
 export CUDA_HOME=/workspaces/build/perf/cuda/nvidia/cu13
 # ninja builds flashinfer's JIT module and lives in the venv's bin too.
 export PATH="/workspaces/venvs/perf-vllm/bin:$CUDA_HOME/bin:$PATH"
+# The SGLang bench client flushes the prefix cache before each case through
+# vLLM's /reset_prefix_cache, which exists only in dev mode.
+export VLLM_SERVER_DEV_MODE=1
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 export PYTHONDONTWRITEBYTECODE=1 VLLM_NO_USAGE_STATS=1
 exec /workspaces/venvs/perf-vllm/bin/python -m vllm.entrypoints.openai.api_server \
