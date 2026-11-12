@@ -2563,8 +2563,10 @@ except BlockingIOError:sys.exit(7)
                 '-Wl,-rpath,'+str(cuda/'lib'),'-l:libcupti.so.13','-lpthread','-o',str(executable)],check=True)
             rows=[json.loads(line) for line in subprocess.check_output([str(executable)],text=True).splitlines()]
         graph=[r for r in rows if r['event']=='graph_node']
-        self.assertEqual([r['api_correlation'] for r in graph],[8,7])
-        self.assertEqual((graph[0]['node'],graph[0]['original_node'],graph[0]['dependency']), (1003,1004,1005))
+        self.assertEqual([r['api_correlation'] for r in graph],[8,7,7])
+        self.assertEqual((graph[0]['node'],graph[0]['original_node']), (1003,1004))
+        self.assertEqual((graph[1]['node_handle'],graph[1]['dependency_handle']),('0x3','0x5'))
+        self.assertEqual((graph[2]['node'],graph[2]['original_node']), (1003,0))
         timing=[r for r in rows if r['event']=='callback_api']
         self.assertEqual([(r['correlation'],r['start_ns'],r['end_ns']) for r in timing],
                          [(8,101,102),(7,100,103),(9,104,105),(10,106,107)])
@@ -2572,7 +2574,8 @@ except BlockingIOError:sys.exit(7)
         self.assertEqual([(r['loaded_modules'],r['module_id']) for r in modules],[(1,42),(2,0)])
         function=next(r for r in rows if r['event']=='function_bind')
         self.assertEqual((function['function'],function['module'],function['name']),(99,modules[0]['module'],'original-entry'))
-        self.assertFalse(any(r['event']=='gap' for r in rows))
+        self.assertEqual([r['reason'] for r in rows if r['event']=='gap'],
+                         ['missing graph resource descriptor'])
 
     def test_capture_activity_callback_initializes_each_buffer_iterator(self):
         root=Path(__file__).resolve().parents[1]

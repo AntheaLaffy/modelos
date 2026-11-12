@@ -87,7 +87,9 @@ static void CUPTIAPI callback(void *unused, CUpti_CallbackDomain domain, CUpti_C
   }
   fprintf(logfile,"{\"event\":\"module\",\"pid\":%d,\"module_id\":%u,\"bytes\":%zu,\"saved\":%d,\"api_correlation\":%u}\n",getpid(),m->moduleId,m->cubinSize,saved,link_correlation());
  } else if(timeline&&domain==CUPTI_CB_DOMAIN_RESOURCE) {
-  link_graph(data,id);
+  const CUpti_ResourceData *r=data;
+  if(r->resourceDescriptor)link_graph(r->resourceDescriptor,id);
+  else fprintf(logfile,"{\"event\":\"gap\",\"reason\":\"missing graph resource descriptor\"}\n");
  } else if(domain==CUPTI_CB_DOMAIN_DRIVER_API) {
   const CUpti_CallbackData *d=data;
   if(timeline)link_api(d,id);

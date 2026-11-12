@@ -7,10 +7,12 @@
 #include <assert.h>
 
 CUptiResult CUPTIAPI test_node_id(CUgraphNode node,uint64_t *id) {
+ assert((uintptr_t)node==3||(uintptr_t)node==4);
  *id=(uintptr_t)node+1000;return CUPTI_SUCCESS;
 }
 CUptiResult CUPTIAPI test_graph_id(CUgraph graph,uint32_t *id) {
- *id=(uintptr_t)graph+2000;return CUPTI_SUCCESS;
+ (void)graph;(void)id;assert(0 && "unrelated graph handle must not be queried");
+ return CUPTI_ERROR_INVALID_PARAMETER;
 }
 CUptiResult CUPTIAPI test_timestamp(uint64_t *value) {
  static uint64_t now=100;*value=now++;return CUPTI_SUCCESS;
@@ -31,13 +33,17 @@ int main(void) {
  assert(link_correlation()==7);
  /* A nested API/resource pair must restore the outer producer correlation. */
  api(8,999,NULL,&inner,CUPTI_API_ENTER);
- CUpti_GraphData graph={.graph=(CUgraph)(uintptr_t)2,.node=(CUgraphNode)(uintptr_t)3,
-  .originalNode=(CUgraphNode)(uintptr_t)4,.dependency=(CUgraphNode)(uintptr_t)5,
+ CUpti_GraphData graph={.graph=(CUgraph)(uintptr_t)-1,.node=(CUgraphNode)(uintptr_t)3,
+  .originalNode=(CUgraphNode)(uintptr_t)4,.dependency=(CUgraphNode)(uintptr_t)-1,
   .nodeType=CU_GRAPH_NODE_TYPE_KERNEL};
- callback(NULL,CUPTI_CB_DOMAIN_RESOURCE,CUPTI_CBID_RESOURCE_GRAPHNODE_CLONED,&graph);
+ CUpti_ResourceData resource={.resourceDescriptor=&graph};
+ callback(NULL,CUPTI_CB_DOMAIN_RESOURCE,CUPTI_CBID_RESOURCE_GRAPHNODE_CLONED,&resource);
  api(8,999,NULL,&inner,CUPTI_API_EXIT);
  assert(link_correlation()==7);
- callback(NULL,CUPTI_CB_DOMAIN_RESOURCE,CUPTI_CBID_RESOURCE_GRAPHNODE_DEPENDENCY_CREATED,&graph);
+ graph.dependency=(CUgraphNode)(uintptr_t)5;
+ graph.originalNode=(CUgraphNode)(uintptr_t)-1;
+ callback(NULL,CUPTI_CB_DOMAIN_RESOURCE,CUPTI_CBID_RESOURCE_GRAPHNODE_DEPENDENCY_CREATED,&resource);
+ callback(NULL,CUPTI_CB_DOMAIN_RESOURCE,CUPTI_CBID_RESOURCE_GRAPHNODE_CREATED,&resource);
  load_events++;last_loaded_module=42;
  api(7,CUPTI_DRIVER_TRACE_CBID_cuModuleLoadData,&load,&outer,CUPTI_API_EXIT);
  assert(link_correlation()==0 && outer==100 && inner==101);
@@ -49,6 +55,8 @@ int main(void) {
  api(10,CUPTI_DRIVER_TRACE_CBID_cuModuleLoadData,&load,&outer,CUPTI_API_ENTER);
  load_events+=2;last_loaded_module=44;
  api(10,CUPTI_DRIVER_TRACE_CBID_cuModuleLoadData,&load,&outer,CUPTI_API_EXIT);
+ resource.resourceDescriptor=NULL;
+ callback(NULL,CUPTI_CB_DOMAIN_RESOURCE,CUPTI_CBID_RESOURCE_GRAPHNODE_CREATED,&resource);
  assert(!link_depth && !link_overflow);
  return 0;
 }

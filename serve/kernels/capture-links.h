@@ -9,14 +9,25 @@ static unsigned link_correlation(void) {
  return !link_overflow&&link_depth?link_frames[link_depth-1].correlation:0;
 }
 static void link_graph(const CUpti_GraphData *g,unsigned operation) {
- uint64_t node=0,original=0,dependency=0;uint32_t graph=0;
- CUptiResult ns=g->node?cuptiGetGraphNodeId(g->node,&node):CUPTI_ERROR_INVALID_PARAMETER;
- CUptiResult os=g->originalNode?cuptiGetGraphNodeId(g->originalNode,&original):CUPTI_ERROR_INVALID_PARAMETER;
- CUptiResult ds=g->dependency?cuptiGetGraphNodeId(g->dependency,&dependency):CUPTI_ERROR_INVALID_PARAMETER;
- CUptiResult gs=g->graph?cuptiGetGraphId(g->graph,&graph):CUPTI_ERROR_INVALID_PARAMETER;
- fprintf(logfile,"{\"event\":\"graph_node\",\"pid\":%d,\"operation\":%u,\"api_correlation\":%u,\"graph\":%u,\"node\":%llu,\"original_node\":%llu,\"dependency\":%llu,\"type\":%d,\"graph_status\":%d,\"node_status\":%d,\"original_status\":%d,\"dependency_status\":%d}\n",
-  getpid(),operation,link_correlation(),graph,(unsigned long long)node,
-  (unsigned long long)original,(unsigned long long)dependency,(int)g->nodeType,gs,ns,os,ds);
+ uint64_t node=0,original=0;CUgraphNode handle=NULL,parent=NULL,dependency=NULL;
+ int type=-1,query=0;
+ /* Only these handles are defined for the corresponding callback. In
+  * particular, unrelated graph/original/dependency fields need not be zero.
+  * NVIDIA's cuda_graphs_trace sample queries node for create, and node plus
+  * originalNode for clone. Edges retain raw handles for an offline join. */
+ if(operation==CUPTI_CBID_RESOURCE_GRAPHNODE_CREATED) {
+  handle=g->node;type=(int)g->nodeType;query=1;
+ } else if(operation==CUPTI_CBID_RESOURCE_GRAPHNODE_CLONED) {
+  handle=g->node;parent=g->originalNode;query=1;
+ } else if(operation==CUPTI_CBID_RESOURCE_GRAPHNODE_DEPENDENCY_CREATED||
+           operation==CUPTI_CBID_RESOURCE_GRAPHNODE_DEPENDENCY_DESTROY_STARTING) {
+  handle=g->node;dependency=g->dependency;
+ }
+ CUptiResult ns=query&&handle?cuptiGetGraphNodeId(handle,&node):CUPTI_ERROR_NOT_SUPPORTED;
+ CUptiResult os=parent?cuptiGetGraphNodeId(parent,&original):CUPTI_ERROR_NOT_SUPPORTED;
+ fprintf(logfile,"{\"event\":\"graph_node\",\"pid\":%d,\"operation\":%u,\"api_correlation\":%u,\"node\":%llu,\"original_node\":%llu,\"node_handle\":\"%p\",\"dependency_handle\":\"%p\",\"type\":%d,\"node_status\":%d,\"original_status\":%d}\n",
+  getpid(),operation,link_correlation(),(unsigned long long)node,
+  (unsigned long long)original,(void *)handle,(void *)dependency,type,ns,os);
 }
 static void link_api(const CUpti_CallbackData *d,CUpti_CallbackId id) {
  uint64_t timestamp=0;CUptiResult ts=cuptiGetTimestamp(&timestamp);

@@ -93,7 +93,7 @@ revision = "frozen venv"
 size_gib = 16.0
 
 [data.vllm8b_capture_hook]
-path = "/workspaces/core/vllm-8b-capture-tool-r3"
+path = "/workspaces/core/vllm-8b-capture-tool-r4"
 kind = "host observer"
 source = "serve/kernels/capture.c + capture-elf.h + capture-links.h, compiled against installed CUDA 13 CUPTI"
 revision = "capture.json records the source commit; never a GPU kernel"
