@@ -16,9 +16,13 @@ mkdir -p "$TRITON_CACHE_DIR" "$TORCHINDUCTOR_CACHE_DIR" "$FLASHINFER_WORKSPACE_B
 # PATH and ninja. The working 0.6B run set neither: it found nvcc through the
 # venv's own bin (nvidia/cu13) and built against the same headers. Do exactly
 # that, with no CUDA_HOME, which is what made the headers mismatch.
-unset CUDA_HOME CUDA_PATH
+# The working 0.6B flashinfer build used this CUDA install (its build.ninja
+# records cuda_home=/workspaces/build/perf/cuda/nvidia/cu13), whose nvcc and
+# headers match. The venv's own nvidia/cu13 has nvcc too but mismatched
+# headers ("CUDA compiler and CUDA toolkit headers are incompatible").
+export CUDA_HOME=/workspaces/build/perf/cuda/nvidia/cu13
 # ninja builds flashinfer's JIT module and lives in the venv's bin too.
-export PATH="/workspaces/venvs/perf-vllm/bin:/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13/bin:$PATH"
+export PATH="/workspaces/venvs/perf-vllm/bin:$CUDA_HOME/bin:$PATH"
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 export PYTHONDONTWRITEBYTECODE=1 VLLM_NO_USAGE_STATS=1
 exec /workspaces/venvs/perf-vllm/bin/python -m vllm.entrypoints.openai.api_server \
