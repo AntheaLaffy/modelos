@@ -1,0 +1,59 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+ "long_corpus": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
+ "closed_repeats": 5,
+ "open_repeats": 1,
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "ebb75b3b",
+  "source": "serve/eval/loadgen/main.cc",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "sglang-stock",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "port": 8000,
+ "closed_shapes": [
+  [
+   "128",
+   "128",
+   "1"
+  ],
+  [
+   "2048",
+   "128",
+   "1"
+  ],
+  [
+   "128",
+   "128",
+   "16"
+  ]
+ ],
+ "oracle_provenance": {
+  "engine": "sglang-stock",
+  "diagnostic": true,
+  "boundary": "Qwen3-8B BF16, one process in a 8 P-core/32 GiB UEFI guest with the GPU passed through. The same three shapes ModelOS was measured on in index:qwen3-8b-full-http-generality, so the floor table's Qwen3-8B row gets its baseline."
+ },
+ "artifacts": [
+  {
+   "path": "{data:qwen3-8b-hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  }
+ ]
+}

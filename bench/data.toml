@@ -76,3 +76,11 @@ kind = "corpus"
 source = "derived from {functions2021} and {azure_conv}"
 revision = "busiest hour, 4 identities, 178 requests, Azure lengths"
 size_gib = 0.00007
+
+[data.qwen3-8b-hf]
+path = "/workspaces/models/qwen3-8b-hf"
+kind = "model"
+source = "huggingface:Qwen/Qwen3-8B"
+revision = "b968826d9c46"
+size_gib = 16.0
+note = "The Qwen3-8B BF16 checkpoint: 5 shards, downloaded for the floor table's baseline row."

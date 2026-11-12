@@ -117,3 +117,21 @@ runtime = "~25 min"
 tolerance = "wake within 15%"
 backs = "docs/osdi/plan.md line 79 (activation baselines)"
 baseline = "none: this is the baseline"
+
+[experiment.qwen3-8b-vllm]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen3-8b-vllm"
+runtime = "~20 min"
+tolerance = "first token and tpot within 15%"
+backs = "docs/osdi/single-model-floor.md (Qwen3-8B row: 128/128, 2048/128, 16 concurrent)"
+baseline = "none: this is the baseline"
+
+[experiment.qwen3-8b-sglang]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen3-8b-sglang"
+runtime = "~20 min"
+tolerance = "first token and tpot within 15%"
+backs = "docs/osdi/single-model-floor.md (Qwen3-8B row)"
+baseline = "none: this is the baseline"
