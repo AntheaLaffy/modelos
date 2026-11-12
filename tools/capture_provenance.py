@@ -42,6 +42,10 @@ class Provenance:
             # GPU Activity may arrive much later, after handle reuse/unload.
             self.launch_modules[key] = set(self.module_ids(pid, row['function']))
         elif event == 'callback_api':
+            # CUPTI Driver=1, Runtime=2. Only a Driver launch's own exit can
+            # complete its module evidence. Legacy records were Driver-only.
+            if row.get('domain',1)!=1:
+                return
             self.last_api[source.get('file')] = row
             launch = self.launches.get((pid, row['correlation']))
             if launch is not None:
@@ -52,7 +56,7 @@ class Provenance:
                     self.launch_modules[pid, row['correlation']].update(loaded)
         elif event == 'module':
             self.modules[pid, row['module_id']] = row
-            if row.get('api_correlation'):
+            if row.get('api_correlation') and row.get('api_domain',1)==1:
                 self.module_loads[pid, row['api_correlation']].add(row['module_id'])
         elif event == 'module_unload':
             module_id = row['module_id']
@@ -95,7 +99,7 @@ class Provenance:
                     self.function_modules[pid, function].update(loaded)
         elif event == 'graph_node':
             node = row.get('node', 0)
-            if row['operation'] == 13 and node and row.get('node_status') == 0:
+            if row['operation'] == 13 and node and row.get('node_status') == 0 and row.get('api_domain',1)==1:
                 self.origins[pid, node].add(row['api_correlation'])
             elif (row['operation'] == 20 and node and row.get('original_node') and
                   row.get('node_status') == row.get('original_status') == 0):

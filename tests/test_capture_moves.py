@@ -7,6 +7,20 @@ import unittest
 
 
 class MemoryObservation(unittest.TestCase):
+    def test_runtime_intervals_and_module_loads_cannot_bind_a_driver_launch(self):
+        from tools.capture_provenance import Provenance
+        index=Provenance()
+        index.observe(dict(event='launch',pid=1,correlation=7,function=99,name='original',parameters=[]))
+        index.observe(dict(event='graph_node',pid=1,operation=13,node=10,node_status=0,api_correlation=7,api_domain=1))
+        index.observe(dict(event='module',pid=1,module_id=40,api_correlation=7,api_domain=2))
+        index.observe(dict(event='callback_api',pid=1,correlation=7,domain=2))
+        self.assertNotIn('api_interval',index.launches[1,7])
+        self.assertEqual(index.resolve(1,10)['observed_module_ids'],[])
+        index.observe(dict(event='module',pid=1,module_id=41,api_correlation=7,api_domain=1))
+        index.observe(dict(event='callback_api',pid=1,correlation=7,domain=1))
+        self.assertEqual(index.resolve(1,10)['observed_module_ids'],[41])
+        self.assertEqual(index.counts['callback_api'],2)
+
     def test_runtime_driver_graph_operands_and_nested_domains(self):
         root=Path(__file__).resolve().parents[1]
         sdk=Path('/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13')

@@ -91,7 +91,7 @@ static void CUPTIAPI callback(void *unused, CUpti_CallbackDomain domain, CUpti_C
    read_module((const unsigned char*)m->pCubin,m->cubinSize);
    for(struct kernel_info *k=kernel_infos;k!=before;k=k->next)k->module_id=m->moduleId;
   }
-  fprintf(logfile,"{\"event\":\"module\",\"pid\":%d,\"module_id\":%u,\"bytes\":%zu,\"saved\":%d,\"api_correlation\":%u}\n",getpid(),m->moduleId,m->cubinSize,saved,link_correlation());
+  fprintf(logfile,"{\"event\":\"module\",\"pid\":%d,\"module_id\":%u,\"bytes\":%zu,\"saved\":%d,\"api_correlation\":%u,\"api_domain\":%u}\n",getpid(),m->moduleId,m->cubinSize,saved,link_correlation(),link_domain());
  } else if(domain==CUPTI_CB_DOMAIN_RESOURCE&&id==CUPTI_CBID_RESOURCE_MODULE_UNLOAD_STARTING) {
   const CUpti_ResourceData *r=data;const CUpti_ModuleResourceData *m=r->resourceDescriptor;
   if(m){forget_module_abi(m->moduleId);fprintf(logfile,"{\"event\":\"module_unload\",\"pid\":%d,\"module_id\":%u}\n",getpid(),m->moduleId);}
