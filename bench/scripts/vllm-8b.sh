@@ -3,10 +3,15 @@ set -eu
 # release build; only the port and the model path are ours.
 ulimit -c 0
 # The guest root is a read-only image: every cache lives under /tmp.
-export HOME=/tmp/baseline-home TMPDIR=/tmp XDG_CACHE_HOME=/tmp/cache
-export TRITON_CACHE_DIR=/tmp/cache/triton TORCHINDUCTOR_CACHE_DIR=/tmp/cache/inductor
-export FLASHINFER_WORKSPACE_BASE=/tmp/cache/flashinfer
-mkdir -p "$HOME" "$XDG_CACHE_HOME" "$TRITON_CACHE_DIR" "$TORCHINDUCTOR_CACHE_DIR" "$FLASHINFER_WORKSPACE_BASE"
+# One HOME and one cache tree, exactly as the working two-copy run had: flashinfer
+# and vLLM both key their caches on HOME, and splitting them forces a JIT rebuild
+# (which needs nvcc, absent from the guest).
+export HOME=/tmp/baseline-home TMPDIR=/tmp
+mkdir -p "$HOME"
+unset XDG_CACHE_HOME TRITON_CACHE_DIR TORCHINDUCTOR_CACHE_DIR FLASHINFER_WORKSPACE_BASE FLASHINFER_CUBIN_DIR
+export TRITON_CACHE_DIR="$HOME/.cache/triton" TORCHINDUCTOR_CACHE_DIR="$HOME/.cache/inductor"
+export FLASHINFER_WORKSPACE_BASE="$HOME/.cache/flashinfer"
+mkdir -p "$TRITON_CACHE_DIR" "$TORCHINDUCTOR_CACHE_DIR" "$FLASHINFER_WORKSPACE_BASE"
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 export PYTHONDONTWRITEBYTECODE=1 VLLM_NO_USAGE_STATS=1
 exec /workspaces/venvs/perf-vllm/bin/python -m vllm.entrypoints.openai.api_server \
