@@ -802,7 +802,7 @@ static int joint_wait_prepare(struct joint_owner *o,const struct strata_graph_te
   if(!count)continue;
   struct mos_strata_graph_submission *s=o->submissions+p;size_t words;
   u64 signal=o->frame.va+o->release_offset+o->wait_offset+(u64)signal_index*16;
-  int rc=mos_native_wait_chain(o->frame.cpu,t->source->qmd_count,o->qmds.va,
+  int rc=mos_native_wait_chain_ranked(o->frame.cpu,t->source->qmd_count,o->qmds.va,
    (void *)((u8 *)o->frame.cpu+(s->push-o->frame.va)),s->words,s->words+(size_t)count*20,
    (u8 *)o->frame.cpu+(signal-o->frame.va),(size_t)count*16,signal,t->ranks,selected,count,&words);
   if(rc)return rc;s->words=words;signal_index+=count;

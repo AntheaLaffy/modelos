@@ -1013,7 +1013,7 @@ pub unsafe extern "C" fn mos_native_acquire_external_pushbuffer(
 /// All extents are live caller-owned CPU staging, valid for their full
 /// declared sizes. They must be disjoint. Nothing is submitted by this API.
 #[no_mangle]
-pub unsafe extern "C" fn mos_native_wait_chain(
+pub unsafe extern "C" fn mos_native_wait_chain_ranked(
     qmds: *mut u8, count: u32, qmd_va: u64,
     commands: *mut u32, used: usize, capacity: usize,
     signals: *mut u8, signal_bytes: usize, signal_va: u64,

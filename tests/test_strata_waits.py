@@ -119,11 +119,14 @@ t.device_wait_mode=2;assert(mos_policy_device_wait(&t,false));assert(mos_policy_
             subprocess.run(['cc','-shared','-fPIC','-O1','-I',str(repo),str(repo/'serve/offload/graph-relocate.c'),'-o',str(folder/'relocate.so')],check=True)
             subprocess.run(['rustc','--edition=2021','--crate-name','modelos_gpu_native','--crate-type','rlib',str(repo/'serve/gpu-native/src/lib.rs'),'-O','-o',str(folder/'libnative.rlib')],check=True)
             # A tiny host-only linkage shim, not another runtime/source tree.
-            shim=folder/'shim.rs';shim.write_text('extern crate modelos_gpu_native;\n#[no_mangle] pub extern "C" fn retain_wait_api()->usize {modelos_gpu_native::ffi::mos_native_wait_chain as *const () as usize}\n')
+            shim=folder/'shim.rs';shim.write_text('extern crate modelos_gpu_native;\n#[no_mangle] pub extern "C" fn retain_wait_api()->usize {modelos_gpu_native::ffi::mos_native_wait_chain_ranked as *const () as usize}\n')
             subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(shim),'--extern','modelos_gpu_native='+str(folder/'libnative.rlib'),'-o',str(folder/'native.so')],check=True)
             relocate=c.CDLL(str(folder/'relocate.so'));native=c.CDLL(str(folder/'native.so'))
+            # A distinct symbol prevents stale C objects from silently using
+            # the former ABI which did not take a rank certificate.
+            self.assertFalse(hasattr(native,'mos_native_wait_chain'))
             relocate.mos_strata_frame_prepare.argtypes=[c.POINTER(Source),c.POINTER(Target)]
-            native.mos_native_wait_chain.argtypes=[c.c_void_p,c.c_uint32,c.c_uint64,c.c_void_p,c.c_size_t,c.c_size_t,c.c_void_p,c.c_size_t,c.c_uint64,c.POINTER(c.c_uint32),c.POINTER(Cut),c.c_size_t,c.POINTER(c.c_size_t)]
+            native.mos_native_wait_chain_ranked.argtypes=[c.c_void_p,c.c_uint32,c.c_uint64,c.c_void_p,c.c_size_t,c.c_size_t,c.c_void_p,c.c_size_t,c.c_uint64,c.POINTER(c.c_uint32),c.POINTER(Cut),c.c_size_t,c.POINTER(c.c_size_t)]
             total=0
             for template in manifest['templates']:
                 if template['kind'] not in ('window','window-slots'):continue
@@ -158,7 +161,7 @@ t.device_wait_mode=2;assert(mos_policy_device_wait(&t,false));assert(mos_policy_
                     signals=(c.c_uint64*(2*len(selected)))();out=c.c_size_t(999)
                     before=bytes(q)
                     started=time.perf_counter_ns()
-                    status=native.mos_native_wait_chain(q,count,target.qmd_va,push,used,len(push),signals,c.sizeof(signals),0x400000000+pub*0x100000,rank_array,operands,len(selected),c.byref(out))
+                    status=native.mos_native_wait_chain_ranked(q,count,target.qmd_va,push,used,len(push),signals,c.sizeof(signals),0x400000000+pub*0x100000,rank_array,operands,len(selected),c.byref(out))
                     elapsed=time.perf_counter_ns()-started
                     self.assertEqual(status,0,(template['name'],pub,len(selected)))
                     print('ORIGINAL_WAIT_HOST_PREPARE_NS',template['name'],pub,elapsed,flush=True)

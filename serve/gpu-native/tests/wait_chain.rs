@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Metadata-only fixtures; no GPU instructions or mocked GPU kernel.
-use modelos_gpu_native::{wait_chain::{apply,Cut},ffi::mos_native_wait_chain};
+use modelos_gpu_native::{wait_chain::{apply,Cut},ffi::mos_native_wait_chain_ranked};
 
 fn setup() -> (Vec<u8>,Vec<u32>,Vec<u8>,Cut) {
     let mut q=vec![0u8;3*512];
@@ -142,12 +142,12 @@ fn unsupported_edges_waits_and_overlaps_leave_staging_unchanged() {
     let(mut q,mut p,mut s,cut)=setup();let mut words=999usize;let ranks=[0u32,1,2];
     let before=q.clone();
     unsafe {
-        assert_ne!(mos_native_wait_chain(q.as_mut_ptr(),3,0x10000,p.as_mut_ptr(),9,p.len(),
+        assert_ne!(mos_native_wait_chain_ranked(q.as_mut_ptr(),3,0x10000,p.as_mut_ptr(),9,p.len(),
             s.as_mut_ptr(),s.len(),0x80000,q.as_ptr() as *const u32,&cut,1,&mut words),0);
         assert_eq!(words,999);
-        assert_ne!(mos_native_wait_chain(q.as_mut_ptr(),3,0x10000,p.as_mut_ptr(),9,p.len(),
+        assert_ne!(mos_native_wait_chain_ranked(q.as_mut_ptr(),3,0x10000,p.as_mut_ptr(),9,p.len(),
             s.as_mut_ptr(),s.len(),0x80000,ranks.as_ptr(),&cut,1,q.as_mut_ptr() as *mut usize),0);
-        assert_eq!(mos_native_wait_chain(q.as_mut_ptr(),3,0x10000,p.as_mut_ptr(),9,p.len(),
+        assert_eq!(mos_native_wait_chain_ranked(q.as_mut_ptr(),3,0x10000,p.as_mut_ptr(),9,p.len(),
             s.as_mut_ptr(),s.len(),0x80000,ranks.as_ptr(),&cut,1,&mut words),0);
     }
     assert_ne!(q,before);assert_eq!(words,29);

@@ -142,7 +142,7 @@ struct mos_native_wait_cut {u32 producer,consumer;u64 flag;u32 value,mode;};
 /* ranks has count bounded CPU rank values. Every enabled edge must increase
  * rank, as must consumer order in cuts. Checked before writes, no QMD moves.
  * The rank mapping is immutable, disjoint from all other extents. */
-int mos_native_wait_chain(u8 *qmds,u32 count,u64 qmd_va,u32 *commands,
+int mos_native_wait_chain_ranked(u8 *qmds,u32 count,u64 qmd_va,u32 *commands,
  size_t used,size_t capacity,u8 *signals,size_t signal_bytes,u64 signal_va,
  const u32 *ranks,const struct mos_native_wait_cut *cuts,size_t cut_count,size_t *words);
 /* Witnessed cuBLAS CUTLASS WMMA 16x16x128 TN/align8, alpha=1/beta=0.
