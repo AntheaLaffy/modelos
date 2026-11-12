@@ -85,6 +85,42 @@
      "VLLM_PORT": "9101",
      "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8101"
     }
+   },
+   {
+    "name": "Qwen3-0.6B-copy2",
+    "engine": "vllm",
+    "path": "/workspaces/models/qwen3-0.6b/hf",
+    "port": 8201,
+    "served_model": "perf",
+    "corpus": "/workspaces/repository/eval/qwen4-trace-hour.jsonl",
+    "model_id": "qwen3-0.6b-copy2",
+    "api": "completions",
+    "gpu_memory_utilization": 0.2,
+    "cold_files": [
+     "/workspaces/models/qwen3-0.6b/hf/model.safetensors"
+    ],
+    "env": {
+     "VLLM_PORT": "9201",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8201"
+    }
+   },
+   {
+    "name": "Qwen3-0.6B-copy3",
+    "engine": "vllm",
+    "path": "/workspaces/models/qwen3-0.6b/hf",
+    "port": 8301,
+    "served_model": "perf",
+    "corpus": "/workspaces/repository/eval/qwen4-trace-hour.jsonl",
+    "model_id": "qwen3-0.6b-copy3",
+    "api": "completions",
+    "gpu_memory_utilization": 0.2,
+    "cold_files": [
+     "/workspaces/models/qwen3-0.6b/hf/model.safetensors"
+    ],
+    "env": {
+     "VLLM_PORT": "9301",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8301"
+    }
    }
   ]
  }
