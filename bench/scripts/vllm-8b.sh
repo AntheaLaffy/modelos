@@ -12,6 +12,10 @@ unset XDG_CACHE_HOME TRITON_CACHE_DIR TORCHINDUCTOR_CACHE_DIR FLASHINFER_WORKSPA
 export TRITON_CACHE_DIR="$HOME/.cache/triton" TORCHINDUCTOR_CACHE_DIR="$HOME/.cache/inductor"
 export FLASHINFER_WORKSPACE_BASE="$HOME/.cache/flashinfer"
 mkdir -p "$TRITON_CACHE_DIR" "$TORCHINDUCTOR_CACHE_DIR" "$FLASHINFER_WORKSPACE_BASE"
+# nvcc ships inside the vLLM venv's own CUDA toolkit; flashinfer JIT needs it
+# for the ops a 8B model triggers that 0.6B does not.
+export CUDA_HOME=/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13
+export PATH="$CUDA_HOME/bin:$PATH"
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 export PYTHONDONTWRITEBYTECODE=1 VLLM_NO_USAGE_STATS=1
 exec /workspaces/venvs/perf-vllm/bin/python -m vllm.entrypoints.openai.api_server \
