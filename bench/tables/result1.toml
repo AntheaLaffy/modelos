@@ -23,6 +23,7 @@ line = "result1-linux"
 fields = [["together.requests.itl_ms", "measurements.together.requests.itl_ms"],
           ["together.requests.tpot_ms", "measurements.together.requests.tpot_ms"]]
 select = {where = "engine", equals = "strata"}
+first_of_list = true
 aggregate = "median"
 
 note = "Both sides on the five different ShareGPT prompts of bench/corpora/flash-qwen-sharegpt-r1.jsonl, one Flash request per 10 s with a Qwen request 500 ms after each. ModelOS's receipt reports whole-job percentiles; the Linux side's reports one row per request and this table takes the median over its five Flash requests."

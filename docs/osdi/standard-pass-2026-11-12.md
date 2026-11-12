@@ -105,6 +105,24 @@ At 192 the gap between ModelOS and vLLM is 0.002 on 128/128 (1.000 against
 the trace gate; a trace past capacity may leave requests incomplete, which is
 the observation the fraction measures.
 
+## Result 1 — `bench report result1`
+
+| Setting | Flash first token p50 (ms) | Flash per token p50 (ms) | Qwen per token (ms) | Source |
+|---|---|---|---|---|
+| ModelOS, distinct corpus, strata policy | 336.93 | 3.34 | flash-qwen-strata |
+| ModelOS, distinct corpus, LRU | 357.07 | 8.89 | flash-qwen-lru |
+| Linux (Strata + vLLM, 32 GiB guest) | 5.76 | 15.51 | result1-linux |
+
+Both sides serve the five different ShareGPT prompts of
+`bench/corpora/flash-qwen-sharegpt-r1.jsonl`, one Flash request per 10 s with
+a Qwen request 500 ms after each. **The strata policy is 2.7x faster per
+token than LRU** (3.34 against 8.89 ms), and **Qwen on Linux is 1.94 ms per
+token**, reproducing the earlier table. Flash on Linux differs from it:
+5.8 ms first token and 15.5 ms per token here, where the earlier table
+recorded 1.19-1.27 s first token and 26-36 ms per token from a different
+boundary. The Linux side's receipt keeps one row per request and this table
+takes the median over its five Flash requests.
+
 ## The remaining five tables
 
 `single-model-floor`, `result1`, `why-an-os`, `headline`, and `headline-real`

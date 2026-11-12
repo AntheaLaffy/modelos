@@ -393,6 +393,19 @@ def cmd_report(a):
                 # median (or the minimum) over the requests it selects.
                 got = value_any(line, paths if isinstance(paths, list) else [paths],
                                 row.get("select"))
+                if row.get("first_of_list"):
+                    # A per-request row keeps its token intervals as a list;
+                    # the first interval is that request's first token.
+                    found = None
+                    for prefix in ("", "values.", "values.measurements.", "measurements."):
+                        found = at(line, prefix + (paths[0] if isinstance(paths, list) else paths))
+                        if isinstance(found, list):
+                            break
+                    leaves = [v[0] for v in found if isinstance(v, list) and v and isinstance(v[0], (int, float))] \
+                        if isinstance(found, list) else []
+                    if leaves:
+                        leaves.sort()
+                        got = leaves[len(leaves) // 2]
                 if row.get("aggregate") == "median":
                     found = None
                     for prefix in ("", "values.", "values.measurements.", "measurements."):
