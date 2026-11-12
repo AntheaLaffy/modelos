@@ -30,6 +30,7 @@ fn checked(status: i32) -> Result<()> {
 mod gpu_step;
 use gpu_step::Gpu;
 impl Engine for Gpu {
+    fn prefix_uses_request_slot(&self) -> bool { false }
     fn load(&mut self, image: &Image) -> Result<()> {
         // An adopted context already owns its Image binding. Only the
         // compiled default factory creates a context without such a binding.

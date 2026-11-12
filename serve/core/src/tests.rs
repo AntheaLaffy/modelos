@@ -299,6 +299,54 @@ fn disabled_prefix_control_reserves_identical_capacity() {
 }
 
 #[test]
+fn dedicated_prefix_owner_admits_all_128_requests_and_still_charges_bytes() {
+    struct Dedicated(Cpu);
+    impl Engine for Dedicated {
+        fn prefix_uses_request_slot(&self) -> bool { false }
+        fn load(&mut self, i: &Image) -> Result<()> { self.0.load(i) }
+        fn reserve(&mut self, w: Work, p: &[u32], n: u32) -> Result<()> {
+            assert!((w.handle.slot as usize) < SLOTS);
+            self.0.reserve(w,p,n)
+        }
+        fn run_batch(&mut self, p: Phase, w: &[Work], o: &mut [u32]) -> Result<()> {
+            self.0.run_batch(p,w,o)
+        }
+        fn release(&mut self, w: Work) -> Result<()> { self.0.release(w) }
+        fn unload(&mut self) -> Result<()> { self.0.unload() }
+        fn prefix(&mut self, op: PrefixOp, w: Work) -> Result<()> {
+            if matches!(op,PrefixOp::Reserve|PrefixOp::Release) {
+                assert_eq!(w.handle.slot as usize,SLOTS);
+            } else {
+                assert!((w.handle.slot as usize) < SLOTS);
+            }
+            self.0.prefix(op,w)
+        }
+    }
+    let template=instance(Policy::Deadline,SLOTS);
+    let mut bounds=template.image.bounds();
+    // Physically admit 128 requests PLUS charged cache backing.
+    bounds.host+=10;bounds.device+=10;
+    let mut image=Image::candidate(template.image.identity(),bounds);
+    image.validate(template.image.identity()).unwrap();
+    let mut c=load_instance(image,Dedicated(Cpu {fail:false,copies:[0;4],defer_publish:false}),Policy::Deadline).unwrap();
+    c.configure_prefix_layout(true,3,16,10,10).unwrap();
+    assert_eq!(c.admission_capacity(),SLOTS);
+    assert_eq!(c.accounting().host,30);
+    let mut handles=[Handle {slot:0,generation:0};SLOTS];
+    for (i,h) in handles.iter_mut().enumerate() {
+        *h=c.admit(admission(i as u32+1,1),&[1;4]).unwrap();
+        assert_eq!(h.slot as usize,i);
+    }
+    assert_eq!(c.accounting().live,SLOTS as u64);
+    assert_eq!(c.available_admissions(),0);
+    assert_eq!(c.admit(admission(129,1),&[1]),Err(Error::Capacity));
+    for h in handles { c.withdraw_admission(1,h).unwrap(); }
+    assert_eq!(c.accounting().host,30);
+    c.quiesce().unwrap();c.retire().unwrap();
+    assert_eq!(c.engine.0.copies[PrefixOp::Release as usize],1);
+}
+
+#[test]
 fn continuous_batch_refills_while_an_older_request_decodes() {
     let mut c = instance(Policy::Deadline, 16);
     c.image.bounds.host = 180;

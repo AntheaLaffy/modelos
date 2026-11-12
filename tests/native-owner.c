@@ -1015,7 +1015,7 @@ static void request_index_metadata_extent(void) {
 static void prefix_block_lifetimes(void) {
     struct source_instance *model=calloc(1,sizeof(*model));assert(model);
     initialize_test_instance(model,0x6500000000);
-    struct mos_work cache={.handle={.slot=SOURCE_REQUESTS-1},.request=~0U,.count=17};
+    struct mos_work cache={.handle={.slot=SOURCE_REQUESTS},.request=~0U,.count=17};
     assert(!source_prefix(model,0,&cache));
     assert(!model->credits[cache.handle.slot] && !model->reserved_slots);
     u32 prompt[33]={0};
@@ -1067,8 +1067,16 @@ static void prefix_aligned_blocks(void) {
     struct engine_instance *engine=calloc(1,sizeof(*engine));assert(engine);
     struct source_instance *model=&engine->model;
     model->live=true;source_kv_pool_init(model);
-    struct mos_work cache={.handle={.slot=SOURCE_REQUESTS-1},.request=~0U,.count=1024};
+    struct mos_work cache={.handle={.slot=SOURCE_REQUESTS},.request=~0U,.count=1024};
     assert(!engine_prefix(engine,0,&cache));
+    /* The real last Request and dedicated cache owner coexist. */
+    u32 one=1;
+    struct mos_work last={.handle={.slot=SOURCE_REQUESTS-1},.request=33,.count=1};
+    assert(!source_reserve_budget(model,&last,&one,1));
+    assert(model->owners[SOURCE_REQUESTS]==~0U && model->owners[SOURCE_REQUESTS-1]==33);
+    assert(source_reserve_budget(model,&cache,&one,1)==-EINVAL);
+    assert(engine_prefix(engine,1,&cache)==-EINVAL);
+    assert(!source_release(model,&last));
     u32 prompt[1152]={0};
     struct mos_work a={.handle={.slot=0},.request=11,.count=1152};
     struct mos_work b={.handle={.slot=1},.request=12,.count=1152,.position=1024};
@@ -1085,7 +1093,7 @@ static void prefix_aligned_blocks(void) {
     assert(!source_release(model,&b) && model->reserved_slots==1024);
     model->retained=true;
     assert(!engine_prefix(engine,3,&cache) && !model->reserved_slots);
-    for(u32 p=0;p<SOURCE_REQUESTS;p++)assert(!model->request_data[p].allocated);
+    for(u32 p=0;p<SOURCE_OWNERS;p++)assert(!model->request_data[p].allocated);
     printf("PREFIX1024_HOST_PASS shared_tokens=1024 private_suffix=128 copies=0 no_gpu_math=1\n");
     free(engine);
 }

@@ -210,6 +210,12 @@ pub struct Event {
 /// Failed reserve/load must roll back or quarantine inside the engine; uncertain
 /// execution/release causes core to retain the reservation and stop admission.
 pub trait Engine {
+    /// Legacy providers keep cache metadata in the last Request backing.
+    /// A provider returning false owns a dedicated cache slot at SLOTS;
+    /// that slot is never dispatched as a Request. Byte charges still apply.
+    fn prefix_uses_request_slot(&self) -> bool {
+        true
+    }
     fn load(&mut self, image: &Image) -> Result<()>;
     fn reserve(&mut self, work: Work, prompt: &[u32], output: u32) -> Result<()>;
     fn run_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<()>;
@@ -503,7 +509,11 @@ impl<E: Engine> Instance<E> {
     fn cache_work(&self, tokens: u32) -> Work {
         Work {
             handle: Handle {
-                slot: (self.request_slots - 1) as u32,
+                slot: if self.engine.prefix_uses_request_slot() {
+                    (self.request_slots - 1) as u32
+                } else {
+                    SLOTS as u32
+                },
                 generation: 1,
             },
             request: u32::MAX,
@@ -708,7 +718,7 @@ impl<E: Engine> Instance<E> {
     fn usable_request_slots(&self) -> usize {
         self.request_slots
             - usize::from(
-                self.prefix
+                self.engine.prefix_uses_request_slot() && self.prefix
                     .as_ref()
                     .is_some_and(|c| c.host != 0 || c.device != 0),
             )

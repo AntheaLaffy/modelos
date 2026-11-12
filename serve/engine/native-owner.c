@@ -41,6 +41,8 @@ static_assert(SOURCE_QMD_BYTES==512,"frame staging extents");
  * object can still use4KiB leaves when producer directories already exist. */
 #define SOURCE_COPY_ALIAS_BYTES (2*source_copy_alias_span(model))
 #define SOURCE_REQUESTS MOS_REQUEST_CAPACITY
+/* Prefix index metadata has its own owner, outside the dispatch row table. */
+#define SOURCE_OWNERS (SOURCE_REQUESTS+1U)
 #define SOURCE_ROWS MOS_NATIVE_ROWS
 #define SOURCE_SEQUENCE MOS_NATIVE_MAX_SEQUENCE
 #define SOURCE_KV_SLOTS MOS_NATIVE_KV_SLOTS
@@ -210,10 +212,10 @@ struct source_instance {
     bool frame_constants_ready,frame_upload_pending;
     struct source_compute_cache compiled;
     u32 release;
-    u32 last[SOURCE_REQUESTS],owners[SOURCE_REQUESTS],positions[SOURCE_REQUESTS];
-    struct source_object request_data[SOURCE_REQUESTS];
-    u32 *prompt[SOURCE_REQUESTS],*slot[SOURCE_REQUESTS];
-    u32 credits[SOURCE_REQUESTS],reserved_slots;
+    u32 last[SOURCE_REQUESTS],owners[SOURCE_OWNERS],positions[SOURCE_OWNERS];
+    struct source_object request_data[SOURCE_OWNERS];
+    u32 *prompt[SOURCE_OWNERS],*slot[SOURCE_OWNERS];
+    u32 credits[SOURCE_OWNERS],reserved_slots;
     struct mos_work work[SOURCE_REQUESTS];u32 ends[SOURCE_REQUESTS];
     struct source_kv_block kv_blocks[SOURCE_KV_BLOCKS+1];
     u32 free_block,free_blocks;
@@ -1399,6 +1401,7 @@ static int source_request_drop(struct source_instance *model,u32 owner) {
     model->prompt[owner]=model->slot[owner]=NULL;return 0;
 }
 static int source_request_allocate(struct source_instance *model,u32 owner,u32 tokens,u32 slots) {
+    if(owner>=SOURCE_OWNERS)return -EINVAL;
     struct source_object *o=&model->request_data[owner];
     if(o->allocated)return -EBUSY;
     u64 bytes=((u64)tokens+slots)*sizeof(u32);
@@ -1464,7 +1467,7 @@ static void source_kv_put(struct source_instance *model,const u32 *slots,u32 nee
 }
 static int source_release(struct source_instance *model,const struct mos_work *w) {
     unsigned owner=w->handle.slot;
-    if(owner>=SOURCE_REQUESTS || model->owners[owner]!=w->request)return -EINVAL;
+    if(owner>=SOURCE_OWNERS || model->owners[owner]!=w->request)return -EINVAL;
     if(model->step_queued)
         for(unsigned i=0;i<model->count;i++)
             if(model->work[i].handle.slot==owner)return -EBUSY;
@@ -1477,17 +1480,17 @@ static int source_release(struct source_instance *model,const struct mos_work *w
      * double-release the already fenced physical KV cells. */
     int rc=source_request_drop(model,owner);if(rc)return rc;
     model->owners[owner]=model->positions[owner]=0;
-    for(unsigned i=0;i<SOURCE_REQUESTS;i++)if(model->owners[i])return 0;
+    for(unsigned i=0;i<SOURCE_OWNERS;i++)if(model->owners[i])return 0;
     /* Idle: give chunks back down to the idle reserve (prefix blocks stay). */
     return source_kv_resize(model,SOURCE_KV_IDLE_CHUNKS);
 }
 /* The framework owns prefix keys and sharing scopes. This provider owns
  * immutable physical block references behind its Reserve/Publish/Restore/
- * Release contract. The framework's reserved Request slot holds only the
+ * Release contract. The framework's reserved metadata owner holds only the
  * cache's actual index metadata, never another model or a copied KV arena. */
 static int source_prefix(struct source_instance *model,u32 op,const struct mos_work *w) {
     if(!model->live || (model->retained && op!=3) || model->pending || model->step_queued || model->placement_queued)return -EBUSY;
-    if(!w || w->handle.slot>=SOURCE_REQUESTS)return -EINVAL;
+    if(!w || w->handle.slot>=SOURCE_OWNERS)return -EINVAL;
     u32 owner=w->handle.slot;
     if(op==0) {
         if(model->prefix_owner || model->owners[owner] || !w->request || !w->count || w->count>=SOURCE_SEQUENCE)return -EINVAL;
@@ -1501,7 +1504,7 @@ static int source_prefix(struct source_instance *model,u32 op,const struct mos_w
         int rc=source_release(model,w);if(rc)return rc;
         model->prefix_owner=model->prefix_tokens=0;return 0;
     }
-    if(owner==cache || model->owners[owner]!=w->request || model->credits[owner]<tokens)return -EINVAL;
+    if(owner>=SOURCE_REQUESTS || owner==cache || model->owners[owner]!=w->request || model->credits[owner]<tokens)return -EINVAL;
     int rc=source_kv_validate(model,model->slot[owner],tokens);if(rc)return rc;
     rc=source_kv_validate(model,model->slot[cache],model->credits[cache]);if(rc)return rc;
     if(op==1) {

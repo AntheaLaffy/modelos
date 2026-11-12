@@ -754,9 +754,10 @@ int mos_engine_instance_release(struct engine_instance *c,const struct mos_work 
     return 0;
 }
 static int engine_prefix(struct engine_instance *c,u32 op,const struct mos_work *w) {
-    if(!w || w->handle.slot>=MOS_REQUEST_CAPACITY)return -EINVAL;
+    if(!w || w->handle.slot>MOS_REQUEST_CAPACITY ||
+       (w->handle.slot==MOS_REQUEST_CAPACITY && op!=0 && op!=3))return -EINVAL;
     if(c->captured_pending || c->model.step_queued)return -EBUSY;
-    u32 owner=w->handle.slot,row=c->captured_rows[owner];
+    u32 owner=w->handle.slot,row=owner<MOS_REQUEST_CAPACITY?c->captured_rows[owner]:0;
     if(op==2 && row) {
         /* The native block cache shares immutable cells. A captured input
          * row must not later write the restored prefix as a whole prefill. */
