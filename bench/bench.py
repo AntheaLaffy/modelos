@@ -190,7 +190,9 @@ def cmd_run(a, entry=None):
         from serve.eval.result import index_row
         receipt = json.loads((output / "done.json").read_text())
         row = index_row(output / "done.json", e["claim"])
-        row.update(case=e["case"], bench=scene["bench"])
+        # `case` is the key a table reports by, so it names the experiment
+        # (stable across runs) rather than the job's per-submission name.
+        row.update(case=a.experiment, run=e["case"], bench=scene["bench"])
         row["values"]["measurements"] = receipt.get("measurements")
         capability = receipt.get("capabilities", {})
         if "distinct_instances" in capability:
@@ -232,6 +234,11 @@ def cmd_report(a):
         key = row.get("case") or row.get("id")
         if key:
             by_case[key] = row
+        # A table names an experiment, which is stable; lines written before
+        # `case` carried it record it in `bench.experiment`.
+        experiment = (row.get("bench") or {}).get("experiment")
+        if experiment:
+            by_case[experiment] = row
     if tables.get("mode") == "static":
         # A table whose rows are already paired (two systems' rows often come
         # from different results lines): print them as written, with sources.
@@ -258,14 +265,28 @@ def cmd_report(a):
             # first and an explicit dotted path is followed as written.
             current = row
             parts = field.split(".")
-            # A dotted path is followed from the line; a plain name is looked
-            # up on the line first, then inside its `values` (where a
-            # `bench run` line nests its numbers).
-            if len(parts) > 1:
-                current = row
+            # A dotted path is followed from the line first, then from inside
+            # its `values` (where a `bench run` line nests its numbers); a
+            # plain name is looked up the same way, plus the `summary`.
+            def follow(block):
+                # A path can cross a list (a cold start's samples): apply the
+                # remaining steps to every element and keep the list.
+                node = block
                 for part in parts:
-                    current = (current or {}).get(part) if isinstance(current, dict) else None
-                values.append("-" if current is None else str(current))
+                    if isinstance(node, list):
+                        node = [row.get(part) if isinstance(row, dict) else None for row in node]
+                    else:
+                        node = node.get(part) if isinstance(node, dict) else None
+                return node
+            if len(parts) > 1:
+                current = follow(row)
+                if current is None:
+                    current = follow(row.get("values") or {})
+                if isinstance(current, list) and current:
+                    # A cold start's five guests read as a range and count.
+                    values.append(summarise(current, parts[-1]))
+                else:
+                    values.append("-" if current is None else str(current))
                 continue
             # Plain name: the line itself, then its `values`, then the
             # `summary` a replay-style receipt keeps there.
@@ -275,10 +296,36 @@ def cmd_report(a):
                 current = values_block.get(parts[0])
                 if current is None:
                     current = (values_block.get("summary") or {}).get(parts[0])
+            if isinstance(current, list) and current and isinstance(current[0], dict):
+                # A cold-start field is a list of per-guest samples; the
+                # question is its range and how many guests produced it.
+                values.append(summarise(current, parts[0]))
+                continue
             if isinstance(current, float):
                 current = round(current, 2)
             values.append("-" if current is None else str(current))
         print(f"| {line_case} | " + " | ".join(values) + " |")
+
+
+def summarise(values, field):
+    """Range and count for per-guest samples; `_ns` values report in seconds."""
+    numbers = []
+    for row in values:
+        value = row.get(field) if isinstance(row, dict) else row
+        if value is not None:
+            numbers.append(value)
+    if not numbers:
+        return "-"
+    scale = 1e9 if field.endswith("_ns") else 1
+    numbers.sort()
+    if len(numbers) == 1:
+        return "%.2f s" % (numbers[0] / scale) if scale > 1 else str(numbers[0])
+    if scale > 1:
+        return "%.2f-%.2f s (median %.2f, n=%d)" % (numbers[0] / scale, numbers[-1] / scale,
+                                                     numbers[len(numbers) // 2] / scale, len(numbers))
+    # A flat list of counts: one value when they agree, else the range.
+    spread = str(numbers[0]) if len(set(numbers)) == 1 else "%d-%d" % (numbers[0], numbers[-1])
+    return "%s (n=%d)" % (spread, len(numbers))
 
 
 def main():
