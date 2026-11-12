@@ -288,3 +288,194 @@ for e in json.load(open(sys.argv[1]))['executions']:
     }
     assert_eq!(count, 10);
 }
+
+// Original r7 launch-argument witnesses. Padding outside argument ranges is zero.
+const TRITON_WITNESSES: [(u32, &str, &str); 3] = [
+    (1,"00982019e27f000000582119e27f0000003000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","00202019e27f000000002019e27f000000e4a1f7e67f000000402019e27f00000100000000100000000000000000000000000000000000000000000000000000"),
+    (16,"00802919e27f000000803519e27f0000000003000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","00002219e27f000000002019e27f000000e4a1f7e67f000000002419e27f00001000000000100000000000000000000000000000000000000000000000000000"),
+    (2048,"0000c06ee27f00000000c074e27f0000000080010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","0000406be27f00000000406ae27f000000e4a1f7e67f00000000406ce27f00000008000000100000000000000000000000000000000000000000000000000000"),
+];
+fn triton_config(name: &str, rows: u32, p: &[u8]) -> TritonLaunch {
+    if name == SILU_ENTRY {
+        SiluMul {
+            rows,
+            gate_up: wide(p, 0),
+            output: wide(p, 8),
+        }
+        .build()
+        .unwrap()
+    } else {
+        assert_eq!(name, RMS0_ENTRY);
+        RmsNorm0 {
+            rows,
+            operands: [wide(p, 0), wide(p, 8), wide(p, 16), wide(p, 24)],
+        }
+        .build()
+        .unwrap()
+    }
+}
+#[test]
+fn three_observed_shapes_match_original_silu_and_norm_arguments() {
+    for (rows, silu, rms) in TRITON_WITNESSES {
+        for (name, hex, count, grid, shared) in [
+            (SILU_ENTRY, silu, 5, [rows * 24, 1, 1], 0),
+            (RMS0_ENTRY, rms, 8, [rows, 1, 1], 32),
+        ] {
+            let expected = raw(hex);
+            let l = triton_config(name, rows, &expected);
+            assert_eq!(l.parameters.as_slice(), expected);
+            assert_eq!(l.grid, grid);
+            assert_eq!(l.block, [256, 1, 1]);
+            assert_eq!(l.count, count);
+            assert_eq!(l.dynamic_shared, shared);
+            assert_eq!(l.argument(count as usize), Err(Error::Arguments));
+            let fresh = triton_config(name, 3, &expected);
+            assert_eq!(
+                fresh.grid,
+                if name == SILU_ENTRY {
+                    [72, 1, 1]
+                } else {
+                    [3, 1, 1]
+                }
+            );
+            let scalar = if name == SILU_ENTRY { 16 } else { 32 };
+            assert_eq!(
+                word(&fresh.parameters, scalar),
+                if name == SILU_ENTRY { 3 * 12288 } else { 3 }
+            );
+        }
+    }
+}
+#[test]
+fn triton_descriptors_reject_invalid_extents_and_argument_ranges() {
+    let silu = SiluMul {
+        rows: 1,
+        gate_up: 0x4200000000,
+        output: 0x4300000000,
+    };
+    for bad in [
+        SiluMul { rows: 0, ..silu },
+        SiluMul {
+            rows: 174763,
+            ..silu
+        },
+        SiluMul { gate_up: 0, ..silu },
+        SiluMul {
+            output: silu.output + 2,
+            ..silu
+        },
+        SiluMul {
+            gate_up: (1 << 57) - 16,
+            ..silu
+        },
+    ] {
+        assert!(bad.build().is_err());
+    }
+    let norm = RmsNorm0 {
+        rows: 1,
+        operands: [0x4200000000, 0x4300000000, 0x4400000000, 0x4500000000],
+    };
+    for rows in [0, 524288, u32::MAX] {
+        assert!(RmsNorm0 { rows, ..norm }.build().is_err());
+    }
+    for index in 0..4 {
+        let mut bad = norm;
+        bad.operands[index] = 0;
+        assert!(bad.build().is_err());
+        bad = norm;
+        bad.operands[index] += 2;
+        assert!(bad.build().is_err());
+        bad = norm;
+        bad.operands[index] = (1 << 57) - 16;
+        assert!(bad.build().is_err());
+    }
+    let mut l = norm.build().unwrap();
+    l.ranges[0] = [u32::MAX, 8];
+    assert_eq!(l.argument(0), Err(Error::Bounds));
+}
+#[test]
+fn all_actual_silu_and_norm_calls_across_decode_and_prefill_match() {
+    let job = std::path::Path::new("/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r7");
+    if !["provenance-r2.json", "prefill-provenance-r1.json"]
+        .iter()
+        .all(|p| job.join(p).is_file())
+    {
+        eprintln!("SKIP external r7 reports absent; portable shape witnesses still run");
+        return;
+    }
+    let script = r#"import hashlib,json,sys
+from pathlib import Path
+for file in ['provenance-r2.json','prefill-provenance-r1.json']:
+ for e in json.load(open(Path(sys.argv[1])/file))['executions']:
+  for k in e['kernels']:
+   if k['name'] not in ['triton_poi_fused_mul_silu_slice_1','triton_red_fused_fused_add_rms_norm_0']:continue
+   assert k['arguments_match_observed_entry']
+   c=k['loaded_module_candidates'][0];p=bytearray(64)
+   for a in k['provenance']['launch']['parameters']:p[a['offset']:a['offset']+a['size']]=bytes.fromhex(a['hex'])
+   if 'silu' in k['name']:
+    elements=int.from_bytes(p[16:20],'little');assert elements%12288==0;rows=elements//12288
+   else:
+    rows=int.from_bytes(p[32:36],'little');assert int.from_bytes(p[36:40],'little')==4096
+   digest=hashlib.sha256(Path(c['file']).read_bytes()).hexdigest();assert digest==c['sha256']
+   print(k['name'],rows,*k['grid'],*k['block'],k['dynamic_shared'],c['file'],digest,p.hex())
+"#;
+    let out = std::process::Command::new("python3")
+        .args(["-c", script, job.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let mut counts = [0, 0];
+    for line in std::str::from_utf8(&out.stdout).unwrap().lines() {
+        let x: Vec<_> = line.split_whitespace().collect();
+        let v: Vec<u32> = x[1..9].iter().map(|s| s.parse().unwrap()).collect();
+        let expected = raw(x[11]);
+        let l = triton_config(x[0], v[0], &expected);
+        assert_eq!(l.parameters.as_slice(), expected);
+        assert_eq!(l.grid, v[1..4]);
+        assert_eq!(l.block, v[4..7]);
+        assert_eq!(l.dynamic_shared, v[7]);
+        let index = if x[0] == SILU_ENTRY { 0 } else { 1 };
+        counts[index] += 1;
+        assert_eq!(
+            x[10],
+            if index == 0 {
+                SILU_CUBIN_SHA256
+            } else {
+                RMS0_CUBIN_SHA256
+            }
+        );
+        let blob = std::fs::read(x[9]).unwrap();
+        let c = Cubin::parse(&blob).unwrap();
+        let k = c.kernel(x[0]).unwrap();
+        let mut layout: Vec<_> = k
+            .parameters()
+            .map(|p| {
+                let p = p.unwrap();
+                (p.ordinal, [u32::from(p.offset), u32::from(p.bytes)])
+            })
+            .collect();
+        layout.sort_by_key(|p| p.0);
+        assert_eq!(layout.len(), l.count as usize);
+        assert_eq!(
+            layout.iter().map(|p| p.1).collect::<Vec<_>>(),
+            l.ranges[..l.count as usize]
+        );
+        let args: Vec<_> = (0..l.count as usize)
+            .map(|i| l.argument(i).unwrap())
+            .collect();
+        let mut cb = vec![0; 4096];
+        k.arguments(&mut cb, &args).unwrap();
+        for [offset, bytes] in &l.ranges[..l.count as usize] {
+            let at = k.parameter_base as usize + *offset as usize;
+            assert_eq!(
+                &cb[at..at + *bytes as usize],
+                &expected[*offset as usize..(*offset + *bytes) as usize]
+            );
+        }
+    }
+    assert_eq!(counts, [108, 108]);
+}

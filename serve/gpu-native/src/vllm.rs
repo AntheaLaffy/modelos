@@ -4,6 +4,12 @@
 use crate::{Error, Result};
 
 pub const FLASH_KV_ENTRY: &str = "_ZN4vllm30reshape_and_cache_flash_kernelI13__nv_bfloat16S1_LNS_18Fp8KVCacheDataTypeE0EEEvPKT_S5_PT0_S7_PKlllllliiiPKfSB_i";
+pub const SILU_ENTRY: &str = "triton_poi_fused_mul_silu_slice_1";
+pub const SILU_CUBIN_SHA256: &str =
+    "f209bc95fb30952ca0be17cb4834d98f722e7d83231bd3c1a882498d3156c532";
+pub const RMS0_ENTRY: &str = "triton_red_fused_fused_add_rms_norm_0";
+pub const RMS0_CUBIN_SHA256: &str =
+    "0d0d2a7cefa464ee613011c812907deea506f4e053d2d567a4f2ab9cfe21ac25";
 pub const FLASH_KV_RANGES: [[u32; 2]; 16] = [
     [0, 8],
     [8, 8],
@@ -140,6 +146,116 @@ impl FlashKvCache {
             grid: [self.rows, 1, 1],
             block: [width.min(512) as u32, 1, 1],
             dynamic_shared: 0,
+        })
+    }
+}
+
+/// Arguments for the pinned original Qwen3-8B Inductor entries above.
+/// Scratch/profile pointers are unused and NULL in these admitted entries.
+/// The owner must match both symbol and cubin SHA before dispatch.
+pub struct TritonLaunch {
+    pub parameters: [u8; 64],
+    pub ranges: [[u32; 2]; 8],
+    pub count: u32,
+    pub grid: [u32; 3],
+    pub block: [u32; 3],
+    pub dynamic_shared: u32,
+}
+impl TritonLaunch {
+    pub fn argument(&self, index: usize) -> Result<&[u8]> {
+        if index >= self.count as usize {
+            return Err(Error::Arguments);
+        }
+        let &[at, size] = self.ranges.get(index).ok_or(Error::Arguments)?;
+        let end = at.checked_add(size).ok_or(Error::Bounds)?;
+        self.parameters
+            .get(at as usize..end as usize)
+            .ok_or(Error::Bounds)
+    }
+}
+
+/// Packed BF16 gate/up rows, each with the original entry's 12288 channels.
+/// Input/output require complete distinct leases; this only builds arguments.
+#[derive(Clone, Copy)]
+pub struct SiluMul {
+    pub rows: u32,
+    pub gate_up: u64,
+    pub output: u64,
+}
+impl SiluMul {
+    pub fn build(&self) -> Result<TritonLaunch> {
+        let elements = u64::from(self.rows) * 12288;
+        if elements == 0 || elements > i32::MAX as u64 {
+            return Err(Error::Invalid);
+        }
+        extent(self.gate_up, elements * 4, 16)?;
+        extent(self.output, elements * 2, 16)?;
+        let mut p = [0u8; 64];
+        p[..8].copy_from_slice(&self.gate_up.to_le_bytes());
+        p[8..16].copy_from_slice(&self.output.to_le_bytes());
+        p[16..20].copy_from_slice(&(elements as u32).to_le_bytes());
+        Ok(TritonLaunch {
+            parameters: p,
+            ranges: [
+                [0, 8],
+                [8, 8],
+                [16, 4],
+                [24, 8],
+                [32, 8],
+                [0, 0],
+                [0, 0],
+                [0, 0],
+            ],
+            count: 5,
+            grid: [elements.div_ceil(512) as u32, 1, 1],
+            block: [256, 1, 1],
+            dynamic_shared: 0,
+        })
+    }
+}
+
+/// Four original BF16 buffer operands for RMS0_ENTRY, in its exact ABI order.
+/// Operand2 is its 4096-element weight. Operands0/1/3 span rows*4096 elements.
+/// The owner retains the producer's aliases, mutations and state versions;
+/// this descriptor neither allocates buffers nor changes those side effects.
+#[derive(Clone, Copy)]
+pub struct RmsNorm0 {
+    pub rows: u32,
+    pub operands: [u64; 4],
+}
+impl RmsNorm0 {
+    pub fn build(&self) -> Result<TritonLaunch> {
+        let elements = u64::from(self.rows) * 4096;
+        if elements == 0 || elements > i32::MAX as u64 {
+            return Err(Error::Invalid);
+        }
+        let mut p = [0u8; 64];
+        for (index, &pointer) in self.operands.iter().enumerate() {
+            extent(
+                pointer,
+                if index == 2 { 4096 * 2 } else { elements * 2 },
+                16,
+            )?;
+            p[index * 8..index * 8 + 8].copy_from_slice(&pointer.to_le_bytes());
+        }
+        p[32..36].copy_from_slice(&self.rows.to_le_bytes());
+        p[36..40].copy_from_slice(&4096u32.to_le_bytes());
+        Ok(TritonLaunch {
+            parameters: p,
+            ranges: [
+                [0, 8],
+                [8, 8],
+                [16, 8],
+                [24, 8],
+                [32, 4],
+                [36, 4],
+                [40, 8],
+                [48, 8],
+            ],
+            count: 8,
+            grid: [self.rows, 1, 1],
+            block: [256, 1, 1],
+            dynamic_shared: 32,
         })
     }
 }
