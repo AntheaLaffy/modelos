@@ -118,5 +118,6 @@
     ]
    }
   ]
- }
+ },
+ "engine": "sglang-criu"
 }
