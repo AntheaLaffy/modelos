@@ -278,6 +278,30 @@ pub fn acquire_pushbuffer(address: u64, value: u32) -> Result<[u32; 6]> {
     ])
 }
 
+/// External CPU/CE flag wait with a TSG scheduling-switch request.
+/// NVIDIA UVM's Blackwell host class inherits Hopper's semaphore_acquire:
+/// C86F SEM_ADDR_HI has 25 bits, ACQ_CIRC_GEQ is 3, SWITCH_TSG is bit 12.
+/// Unlike a channel completion signal, this flag must remain in 0..2^31
+/// throughout the fenced window. Then circular GEQ equals unsigned GEQ;
+/// values may advance past the target before the GPU observes the wait.
+/// Retain the flag's mapping and producer borrow until the real final fence.
+/// This packet does not supply a consumer QMD's SYS memory/cache barrier.
+pub fn acquire_external_pushbuffer(address: u64, value: u32) -> Result<[u32; 6]> {
+    if address == 0 || address & 3 != 0 || address >= 1 << 57
+        || value == 0 || value >= 1 << 31
+    {
+        return Err(Error::Invalid);
+    }
+    Ok([
+        0x20050017,
+        address as u32,
+        (address >> 32) as u32,
+        value,
+        0,
+        3 | (1 << 12), // ACQ_CIRC_GEQ, ACQUIRE_SWITCH_TSG, 32-bit payload
+    ])
+}
+
 /// CUDA-13 builtins load blockDim at 0x360 and gridDim at 0x370, independently
 /// of QMD geometry. Keep both descriptions consistent for native .cu kernels.
 pub fn constant_geometry(bank: &mut [u8], config: &Launch) -> Result<()> {

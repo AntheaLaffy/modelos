@@ -116,6 +116,41 @@ fn host_acquire_is_an_equal_wait_on_the_real_32bit_signal() {
 }
 
 #[test]
+fn external_host_acquire_preserves_high_flag_addresses_and_skipped_values() {
+    use modelos_gpu_native::{ffi::mos_native_acquire_external_pushbuffer,
+                             launch::acquire_external_pushbuffer};
+    // Actual captured Flash mapped flag is above the old 40-bit address limit.
+    let address = 0x7ef18bc6de00;
+    let p = acquire_external_pushbuffer(address, 17).unwrap();
+    assert_eq!((p[0] >> 29, (p[0] >> 16) & 0x1fff, (p[0] >> 13) & 7), (1, 5, 0));
+    assert_eq!((p[0] & 0x1fff) * 4, 0x5c);
+    assert_eq!(u64::from(p[1]) | (u64::from(p[2]) << 32), address);
+    assert_eq!((p[3], p[4], p[5]), (17, 0, 0x1003));
+    // Independent bounded-counter predicate: the external CPU may publish
+    // several phases before this GPU wait is scheduled. Equal would deadlock.
+    for target in [1u32, 17, 48, 0x7fff_ffff] {
+        let words = acquire_external_pushbuffer(address, target).unwrap();
+        assert_eq!(words[5] & 7, 3);
+        for observed in [0u32, 1, 16, 17, 48, 0x7fff_ffff] {
+            let circular_geq = (observed.wrapping_sub(words[3]) as i32) >= 0;
+            assert_eq!(circular_geq, observed >= target);
+        }
+    }
+    assert!(acquire_external_pushbuffer((1u64 << 57) - 4, 1).is_ok());
+    for (address, value) in [(0, 1), (3, 1), (1 << 57, 1),
+                             (address, 0), (address, 1 << 31), (address, u32::MAX)] {
+        let mut output = [0xa5; 6];
+        unsafe {
+            assert_ne!(mos_native_acquire_external_pushbuffer(address, value, output.as_mut_ptr()), 0);
+        }
+        assert_eq!(output, [0xa5; 6]);
+    }
+    unsafe {
+        assert_ne!(mos_native_acquire_external_pushbuffer(address, 1, core::ptr::null_mut()), 0);
+    }
+}
+
+#[test]
 fn local_storage_requires_real_capacity_before_any_qmd_publication() {
     use modelos_gpu_native::{
         ffi::*,

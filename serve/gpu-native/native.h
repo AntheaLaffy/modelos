@@ -127,6 +127,11 @@ int mos_native_pushbuffer_with_windows(u64 qmd_address,
 /* Host acquire-equal for a preceding QMD/CE SYS release. No CPU polling or
  * submission; retain the mapped signal and every dependent object's lease. */
 int mos_native_acquire_pushbuffer(u64 signal_va,u32 value,u32 push[6]);
+/* External producer flag: CIRC_GEQ with SWITCH_TSG; full57-bit mapped VA.
+ * Flag AND target stay in0..2^31 for the fenced window; target is nonzero.
+ * Consumer root must retain its SYS barrier. No submission/fence completion,
+ * flag/producer/consumer leases remain owned through the real final fence. */
+int mos_native_acquire_external_pushbuffer(u64 signal_va,u32 value,u32 push[6]);
 /* Witnessed cuBLAS CUTLASS WMMA 16x16x128 TN/align8, alpha=1/beta=0.
  * Splits>1 writes BF16 partial matrices; reduction is a separate launch. */
 struct mos_native_wmma {

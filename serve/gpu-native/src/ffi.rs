@@ -986,6 +986,29 @@ pub unsafe extern "C" fn mos_native_acquire_pushbuffer(
     })())
 }
 
+/// # Safety
+/// push points to six writable words. The flag is a live mapped external
+/// producer signal, bounded to 0..2^31 until all consumer work is fenced.
+/// Caller supplies the consumer QMD's SYS barrier and retains every operand.
+/// Words only: no work is posted, no mapping is acquired, no fence is ended.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_acquire_external_pushbuffer(
+    address: u64,
+    value: u32,
+    push: *mut u32,
+) -> i32 {
+    status((|| {
+        if push.is_null() {
+            return Err(Error::Invalid);
+        }
+        let words = launch::acquire_external_pushbuffer(address, value)?;
+        unsafe {
+            ptr::copy_nonoverlapping(words.as_ptr(), push, words.len());
+        }
+        Ok(())
+    })())
+}
+
 /// One private staging record emitted by the source model forward builder.
 /// kind0=kernel, kind1=CAB5 copy, kind2=bounded owner metadata write. No post occurs.
 #[repr(C)]
