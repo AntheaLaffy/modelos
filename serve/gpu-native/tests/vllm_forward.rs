@@ -25,10 +25,10 @@ fn graph<'a>(rows:u32,layers:&'a[Layer])->Forward<'a> {
 }
 fn wide(p:&[u8],at:usize)->u64 {u64::from_le_bytes(p[at..at+8].try_into().unwrap())}
 struct Saved {sha:&'static str,name:&'static str,p:Vec<u8>}
-fn linear_fields(rows:u32)->(usize,usize,usize){match rows{1=>(16,0,32),16=>(280,288,304),2048=>(344,352,368),_=>panic!()}}
+fn linear_fields(rows:u32)->(usize,usize,usize){match rows{1=>(16,0,32),16=>(280,288,304),128|2048=>(344,352,368),_=>panic!()}}
 #[test]
 fn whole_forward_preserves_producer_state_and_layout_contracts() {
-    for(rows,total,substage)in[(1,397,3),(16,469,5),(2048,361,2)] {
+    for(rows,total,substage)in[(1,397,3),(16,469,5),(128,361,2),(2048,361,2)] {
         let layers=(0..36).map(|i|layer(rows,i)).collect::<Vec<_>>();let g=graph(rows,&layers);
         let mut calls=Vec::new();let out=g.build(|c|{calls.push(Saved{sha:c.module_sha256,name:c.entry,p:c.parameters.to_vec()});Ok(())}).unwrap();
         assert_eq!(calls.len(),total);assert_eq!(out,layers[35].workspace.down);
@@ -69,7 +69,9 @@ fn whole_forward_preserves_producer_state_and_layout_contracts() {
             }else{assert_eq!(res.p.len(),56);assert_eq!(res.sha,Variant::Final256.sha256());}
         }
         // Same immutable bindings produce identical complete Program inputs.
-        let mut n=0;g.build(|c|{assert_eq!(c.parameters,calls[n].p);assert_eq!(c.entry,calls[n].name);n+=1;Ok(())}).unwrap();
+        let mut n=0;let start=std::time::Instant::now();
+        g.build(|c|{assert_eq!(c.parameters,calls[n].p);assert_eq!(c.entry,calls[n].name);n+=1;Ok(())}).unwrap();
+        eprintln!("ONE CPU immutable36-block plan rows={} calls={} ns={} (includes validation and test comparisons, not GPU/request timing)",rows,total,start.elapsed().as_nanos());
         assert_eq!(n,total);
     }
 }
@@ -94,7 +96,7 @@ fn invalid_final_block_wrong_state_and_incomplete_graph_expose_no_calls() {
 }
 #[test]
 fn unsupported_shape_and_private_sink_failure_do_not_continue() {
-    let layers=(0..36).map(|i|layer(128,i)).collect::<Vec<_>>();let g=graph(128,&layers);
+    let layers=(0..36).map(|i|layer(64,i)).collect::<Vec<_>>();let g=graph(64,&layers);
     let mut n=0;assert_eq!(g.build(|_|{n+=1;Ok(())}),Err(Error::Unsupported));assert_eq!(n,0);
     let layers=(0..36).map(|i|layer(16,i)).collect::<Vec<_>>();let g=graph(16,&layers);
     let mut n=0;assert_eq!(g.build(|_|{n+=1;if n==100{Err(Error::Busy)}else{Ok(())}}),Err(Error::Busy));

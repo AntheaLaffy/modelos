@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Owner-bound Qwen3-8B linear lowering to unchanged vLLM 0.32 entries.
-//! Only the observed row shapes are qualified. No cost search or device code.
+//! Only the original source-qualified row shapes are admitted. No device code.
 use crate::{
     gemm::WmmaGemm,
     gemv::Gemv,
@@ -82,6 +82,10 @@ impl Linear {
             (1, Stage::Output | Stage::Head) => Gemv64,
             (1, _) => Gemv128,
             (16, Stage::Qkv | Stage::Output | Stage::GateUp | Stage::Down) => Wmma16,
+            // Actual128-row QKV uses this generic entry. Other widths retain
+            // its qualified2048 N/K contracts with fresh M128 and unsplit1.
+            // This is not a claim to reproduce vLLM's split-K policy at B128.
+            (128, Stage::Qkv | Stage::Output | Stage::GateUp | Stage::Down) => TensorOther,
             (2048, Stage::Qkv) => TensorQkv,
             (2048, Stage::Output | Stage::GateUp | Stage::Down) => TensorOther,
             _ => return Err(Error::Unsupported),

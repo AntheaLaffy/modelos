@@ -55,7 +55,7 @@ fn split_count(batch_heads: u32, sms: u32, n_blocks: u32) -> u32 {
     1
 }
 impl Shape {
-    /// Only the three observed shape classes on the captured 170-SM device
+    /// Only the observed shape classes on the captured 170-SM device
     /// are admitted. Extending this is a source/ABI qualification task.
     pub fn plan(self, device_sms: u32) -> Result<Plan> {
         if device_sms != 170 {
@@ -76,7 +76,10 @@ impl Shape {
                     },
                 )
             }
-            Self::Prefill { tokens: 2048 } => (2048, 0, StorageLayout::HeadMajor),
+            Self::Prefill { tokens: 128 | 2048 } => {
+                let Self::Prefill{tokens}=self else {unreachable!()};
+                (tokens, 0, StorageLayout::HeadMajor)
+            },
             _ => return Err(Error::Unsupported),
         };
         let elements = u64::from(tokens) * 32;
