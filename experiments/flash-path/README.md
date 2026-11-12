@@ -1,0 +1,100 @@
+# The Flash prompt path against Strata
+
+Operator quote 235: the Flash prompt path in strict parity with Strata. The gap
+it starts from, on the same distinct prompts
+(`./modelos bench report single-model-floor`):
+
+| | first token |
+|---|---|
+| ModelOS | **681.67 ms** |
+| Strata (same prompts) | **186.47 ms** |
+
+## What was captured
+
+`bench/experiments/flash-path/strata-capture.json` runs Strata 0.1.45.3 under
+the Codex lane's CUPTI hook (`bench/scripts/strata-flash-capture.sh`), through
+`./modelos bench run strata-capture`. Job
+`bench-strata-capture-1794515318174973043`: **1853 CUPTI files, 493 MB** — every
+kernel launch, host→device copy, callback interval and dependency, with
+timestamps.
+
+`experiments/flash-path/timeline.py` reduces a capture to steps (named from the
+toolkit's own `cupti_driver_cbid.h`), with each call's start, duration, the host
+gap before it, and the union coverage. Strata's whole run:
+
+| steps | wall | call time | covered | idle |
+|---|---|---|---|---|
+| 58,147 | 58.5 s | 12.7 s | 10.4 s | 48.1 s |
+
+The first 48.5 s is allocation and copy with **zero kernels**: model staging.
+Its kernels then run in 17 bursts of ~1800 launches over ~850 ms each.
+
+`experiments/flash-path/compare.py` cuts Strata's capture to **one prompt
+window** (its busiest burst) so the row is one prompt, as ModelOS's
+`ROLE_FLASH_PREFILL_TIMELINE` is, and compares the one ratio that is like for
+like:
+
+| | kernels in window | span | copies in window |
+|---|---|---|---|
+| Strata | 4138 | 1016.5 ms | **0 — all before the first launch** |
+| ModelOS | 190 (sample) | 13.8 ms | interleaved with kernels |
+
+Counting `cuMemcpyHtoD` and `cuLaunchKernel` in time order over Strata's whole
+run: **13,510 copies, 13,442 kernels, 11 alternations.** Strata stages, then
+computes. It does not overlap the two.
+
+## Why ModelOS is slower, measured
+
+From one `flash-sharegpt-1client` prompt's own counters:
+
+| | value |
+|---|---|
+| `gpu_wait_ns` | **592 ms** of a 625 ms prompt |
+| copies | 3717, **0.159 ms each = 591 ms** |
+| `copy_bytes` | **7.61 GB** |
+| segments | 771 |
+| launches | 6602 |
+
+**3717 × 0.159 ms = 591 ms against 592 ms of wait: the copies are 100% of the
+wait and are serial.** Nothing overlaps them. Round trips are not the cost
+(771 segments × even 100 µs = 77 ms of 592).
+
+And the arithmetic closes: expert blobs are **4.57 MB** (`bank=50348425216`
+over 11020 experts), the VRAM pool is **25.75 GB of the 50.3 GB set**, so
+residency tops out at about half and **every prompt streams the remainder over
+PCIe**. That is the 7.61 GB.
+
+## What was tried, and what it measured
+
+All on `flash-sharegpt-1client`, TTFT p50 from the results lines. The
+run-to-run spread is **±13%** (eight consecutive runs: 575.5 to 730.6 ms), so
+each change is three runs per arm.
+
+| change | TTFT median | verdict |
+|---|---|---|
+| baseline (as found) | **625.7 ms** | — |
+| one segment per pair of groups | 546 / 522 (internals) | kept |
+| ring 32 → 64 slots (four quarters) | 650 / 630 | reverted, +19% |
+| `resident_prefix` 0 → 1 | **694.4 vs 625.7** | reverted, +11% |
+| `device_wait_mode` 0 → 1 | 655 / 622 | reverted, +26% |
+| `interval`/`move_limit` | 650 | reverted |
+| observe each prompt before the next | 652 / 629 | reverted, +25% |
+| barrier before the copies | 691.4 vs 625.7 | reverted, +10.5% |
+| `cpu_share=450` (copies 7.1 → ~4 GB) | 620.8 vs 625.7 | neutral, reverted |
+| ring 128 slots, 8 groups ahead (585 MB) | 706.7 vs 625.7 | reverted, +13% |
+| two groups per half (34 MB batches) | 637.5 vs 625.7 | neutral, reverted |
+
+**None of the ways of issuing the copies helps**: not their size, their order,
+their batch, the ring's width, the channel, or how far ahead they start. The
+cost is the PCIe read of the bytes that do not fit in VRAM.
+
+## What would move it
+
+1. **Fewer bytes per expert** — the set is 50.3 GB against a 25.75 GB pool, so
+   a representation that fits more experts in VRAM removes the stream entirely.
+2. **A staging phase outside the measured prompt** — Strata's own shape: it
+   pays ~380 ms of copy issue *before* the prompt it measures, then computes for
+   1016 ms with zero copies inside. ModelOS pays ~591 ms inside the prompt.
+
+Both are larger than a scheduling change, and both follow from the numbers
+above rather than from a guess.
