@@ -38,8 +38,10 @@ struct mos_policy_hooks {
  int (*route)(void *,const struct mos_policy_costs *,enum mos_select_variant *);
  int (*batch)(void *,const struct mos_policy_request *,mos_mem_u64,mos_mem_u32 *,mos_mem_u64,mos_mem_u64 *);
 };
-/* One candidate/victim pair of Strata's adaptive tier (generate.cpp adapt()). */
-struct mos_strata_pair {mos_mem_u64 gain;mos_mem_u32 candidate,slot;};
+/* One candidate/victim pair of Strata's adaptive tier (generate.cpp adapt()):
+ * `candidate` is the mechanism's entry index, `key` the residency key the
+ * scores are held under, `slot` the victim. */
+struct mos_strata_pair {mos_mem_u64 gain;mos_mem_u32 candidate,slot,key;};
 struct mos_strata_policy_config {
  mos_mem_u32 interval,interval_slots,swaps,decay_numerator,decay_denominator;
  mos_mem_u64 floor,floor_slots,min_gain;
@@ -49,7 +51,7 @@ struct mos_strata_policy_config {
 struct mos_strata_policy_state {
  const struct mos_strata_policy_config *config;
  mos_mem_u64 *scores,score_count;
- mos_mem_u32 *candidates,*victims,*order;
+ mos_mem_u32 *candidates,*candidate_indices,*victims,*order;
  mos_mem_u64 candidate_capacity,victim_capacity;
  struct mos_strata_pair *pairs,*chosen;mos_mem_u64 pair_capacity;
  mos_mem_u64 pair_count,pair_cursor;

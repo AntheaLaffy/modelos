@@ -88,7 +88,7 @@ int main(void)
   * routed counts, ranks one plan at its own interval, and hands the mechanism
   * one move at a time. The table's knobs change its behaviour with no kind. */
  {
-  mos_mem_u64 usage[6]={0};mos_mem_u32 cand[6],vict[6],order[6];
+  mos_mem_u64 usage[6]={0};mos_mem_u32 cand[6],cand_idx[6],vict[6],order[6];
   struct mos_strata_pair pairs[6],chosen[6];
   const struct mos_strata_policy_config cfg={.interval=2,.interval_slots=1,.swaps=96,
    .decay_numerator=7,.decay_denominator=10,.floor=1ULL<<32,.floor_slots=1ULL<<32,.min_gain=0};
@@ -97,18 +97,20 @@ int main(void)
   a[1]=(struct mos_residency){.flags=MOS_MEMORY_RAM,.bytes=4096};
   a[4]=(struct mos_residency){.flags=MOS_MEMORY_RAM,.bytes=4096};
   struct mos_strata_policy_state st={.config=&cfg,.scores=usage,.score_count=6,
-   .candidates=cand,.victims=vict,.order=order,.candidate_capacity=6,.victim_capacity=6,
+   .candidates=cand,.candidate_indices=cand_idx,.victims=vict,.order=order,
+   .candidate_capacity=6,.victim_capacity=6,
    .pairs=pairs,.chosen=chosen,.pair_capacity=6};
   struct mos_policy_table strata={.hooks=mos_policy_find(MOS_POLICY_STRATA),.state=&st,
    .min_gain=0,.tier_interval=2};
-  const mos_mem_u32 cand_keys[]={1,4};
+  const mos_mem_u32 cand_keys[]={1,4};  /* entry 0 = key 1, entry 1 = key 4 */
   struct mos_policy_view sv={.group=&ga,.slot_keys=slot_keys,.slot_rows=slot_rows,.slot_count=1,
    .candidate_count=2,.context=(void *)cand_keys,.candidate=candidate};
   const struct mos_policy_observation obs[]={{.key=1,.count=4}};
   strata.windows=1;assert(!strata.hooks->observe(&strata,&sv,obs,1));   /* interval 2: not due */
   assert(usage[1]==4ULL<<32);
   strata.windows=2;assert(strata.hooks->observe(&strata,&sv,obs,1)==1); /* due: one pair queued */
-  assert(strata.hooks->plan(&strata,&sv,~0ULL,rows,2,&move)==1&&move.candidate==1&&move.slot==0);
+  /* the move names the mechanism's entry index, not the key */
+  assert(strata.hooks->plan(&strata,&sv,~0ULL,rows,2,&move)==1&&move.candidate==0&&move.key==1&&move.slot==0);
   assert(strata.hooks->plan(&strata,&sv,~0ULL,rows,2,&move)==0);        /* the plan is consumed */
   /* usage decays by the config's ratio after the plan */
   assert(usage[0]==0);
@@ -117,7 +119,7 @@ int main(void)
   capped.windows=1;assert(capped.hooks->observe(&capped,&sv,obs,1)==1&&st.pair_count==1);
   /* and the queue is what plan() reports, so a moved residency can be skipped
      by the mechanism without the policy knowing */
-  assert(strata.hooks->plan(&capped,&sv,~0ULL,rows,2,&move)==1&&move.key==1);
+  assert(strata.hooks->plan(&capped,&sv,~0ULL,rows,2,&move)==1&&move.key==1&&move.candidate==0);
  }
  return 0;
 }

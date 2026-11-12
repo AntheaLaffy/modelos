@@ -146,6 +146,7 @@ int mos_policy_strata_observe(struct mos_policy_table *t,const struct mos_policy
   if(key>=s->score_count)return -22;
   const struct mos_residency *r=v->group->table+key;
   if((r->flags&MOS_MEMORY_GPU)||r->readers||r->moving||s->scores[key]<floor)continue;
+  s->candidate_indices[candidates]=n;
   s->candidates[candidates++]=key;
  }
  mos_mem_u64 victims=0;
@@ -162,7 +163,7 @@ int mos_policy_strata_observe(struct mos_policy_table *t,const struct mos_policy
    mos_mem_u64 in=s->scores[s->candidates[ci]],out=s->victims[vi]<v->slot_count&&v->slot_keys[s->victims[vi]]
     ?s->scores[v->slot_keys[s->victims[vi]]-1]:0;
    if(in<out+min_gain)break;
-   if(keep<s->pair_capacity)s->pairs[keep++]=(struct mos_strata_pair){in-out,s->candidates[ci],s->victims[vi]};
+   if(keep<s->pair_capacity)s->pairs[keep++]=(struct mos_strata_pair){in-out,s->candidate_indices[ci],s->victims[vi],s->candidates[ci]};
   }
   while(ci<candidates&&strata_layer(&rank,s->candidates[ci])==layer)ci++;
  }
@@ -190,8 +191,8 @@ int mos_policy_strata_plan(struct mos_policy_table *t,const struct mos_policy_vi
     when it moved since the plan; the policy reports the planned pair. */
  while(s->pair_cursor<s->pair_count) {
   const struct mos_strata_pair *p=s->pairs+s->pair_cursor++;
-  if(p->candidate>=s->score_count)return -22;
-  *out=(struct mos_policy_move){p->candidate,p->candidate,p->slot};
+  if(p->key>=s->score_count)return -22;
+  *out=(struct mos_policy_move){p->key,p->candidate,p->slot};
   return 1;
  }
  return 0;

@@ -66,7 +66,8 @@ struct joint_owner {
  struct mos_frequency_state frequency;
  struct mos_strata_policy_state strata_policy;
  mos_mem_u64 priorities[ARRAY_SIZE(strata_image_initial)];
- mos_mem_u32 strata_candidates[ARRAY_SIZE(strata_image_initial)],strata_victims[ARRAY_SIZE(strata_image_initial)];
+ mos_mem_u32 strata_candidates[ARRAY_SIZE(strata_image_initial)],strata_candidate_indices[ARRAY_SIZE(strata_image_initial)],
+ strata_victims[ARRAY_SIZE(strata_image_initial)];
  mos_mem_u32 strata_order[ARRAY_SIZE(strata_image_initial)];
  struct mos_strata_pair strata_pairs[ARRAY_SIZE(strata_image_initial)],strata_chosen[ARRAY_SIZE(strata_image_initial)];
  struct mos_policy_observation observations[ARRAY_SIZE(strata_image_initial)];
@@ -341,16 +342,19 @@ static void joint_policy_adopt(struct joint_owner *o,mos_u32 kind) {
  t->state=0;t->score_context=0;t->score=0;t->min_gain=0;t->move_limit=0;t->observe_each_step=false;
  if(kind==MOS_POLICY_STRATA) {
   o->strata_policy=(struct mos_strata_policy_state){&mos_image_strata_policy,o->priorities,ARRAY_SIZE(o->priorities),
-   o->strata_candidates,o->strata_victims,o->strata_order,ARRAY_SIZE(o->strata_candidates),ARRAY_SIZE(o->strata_victims),
+   o->strata_candidates,o->strata_candidate_indices,o->strata_victims,o->strata_order,
+   ARRAY_SIZE(o->strata_candidates),ARRAY_SIZE(o->strata_victims),
    o->strata_pairs,o->strata_chosen,ARRAY_SIZE(o->strata_pairs),0,0,0,false};
   o->strata_policy.config=&mos_image_strata_policy;
+  /* The tier's own defaults apply where the caller left a knob unset (0); a
+   * knob already set survives a policy change, so the control path can state
+   * the policy and its fields in either order. */
   t->state=&o->strata_policy;t->min_gain=mos_image_strata_policy.min_gain;t->observe_each_step=true;
-  t->tier_interval=0;t->tier_interval_slots=0;t->swap_budget=0;t->move_limit=0;
  } else if(kind!=MOS_POLICY_STATIC) {
   t->state=&o->frequency;t->score=kind==MOS_POLICY_LRU?mos_policy_recency_score:mos_policy_frequency_score;
   t->score_context=kind==MOS_POLICY_LRU?(const void *)&o->instance.tier.group:(const void *)&o->frequency;
   t->min_gain=kind==MOS_POLICY_LRU?0:o->frequency.config->min_gain;
-  t->move_limit=o->frequency.config->move_limit;
+  if(!t->move_limit)t->move_limit=o->frequency.config->move_limit;
  } else {
   /* Static keeps the current profile: no plan, no moves. */
   t->min_gain=0;
