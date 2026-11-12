@@ -23,9 +23,9 @@
  "oracle_provenance": {
   "engine": "vLLM 0.32.0",
   "diagnostic": true,
-  "boundary": "Four Qwen3-0.6B copies as four separate vLLM processes, each its own port, GPU share 0.20 and CUDA context, serving together in one 32 GiB UEFI guest. Traffic: the busiest hour of the Azure Functions 2021 trace with 4 identities mapped to the 4 copies, request lengths from azure-conv.csv (generated tokens capped at 256, context at 1024). This is the SIMULATION's baseline: 5 copies are capacity-bound, so 4 is the count that fits."
+  "boundary": "Two Qwen3-0.6B copies as two separate vLLM 0.32.0 processes, each its own port, GPU share 0.20 and CUDA context, serving together in one 32 GiB UEFI guest. Traffic: the busiest hour of the Azure Functions 2021 trace with the busiest identities mapped to the copies, request lengths from azure-conv.csv (generated tokens capped at 256, context at 1024). Readiness probes the first copy, which is what serve/eval/perf.py's outer port means in together mode."
  },
- "port": 8000,
+ "port": 8001,
  "artifacts": [
   {
    "path": "/workspaces/repository/eval/qwen4-trace-hour.jsonl",
