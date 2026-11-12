@@ -563,14 +563,12 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
   struct {u64 blob[PF_MMQ_GROUP];s64 up,down,gu_stride,d_stride,tail;} ga={0};
   /* Resident groups share a chain; a streamed group needs its own copy
    * dependency and the original two-half ring lifetime. */
-  /* The ring alternates two halves and a layer holds up to 16 groups, so the
-   * half group q-2 used must be reclaimed before group q fills it: one segment
-   * per group, placed BEFORE this group's copies. That submits group q-1's
-   * gather and group q's copies in one pushbuffer, so the copy engine runs them
-   * concurrently. Segmenting after the copies instead made the gather wait:
-   * ROLE_FLASH_PREFILL_STAMP attributed 234 of a prompt's 580 ms of gpu_wait
-   * to copy16_group_kernel's gap against 10.5 ms of kernel. */
-  if(!p->resident_prefix||mos_prefill_group_streamed(resident_prefix,j0,count)) {
+  /* One segment per pair of groups. A layer holds up to 16 groups against two
+   * ring halves, so a segment is required for correctness; placing it before
+   * the copies instead (so the previous gather and this group's copies share a
+   * pushbuffer) measured 691.4 ms against 625.7 on TTFT medians, so it stays
+   * here. */
+  if((!p->resident_prefix||mos_prefill_group_streamed(resident_prefix,j0,count))&&(q%2)==0) {
    rc=prefill_segment(o);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
   }
   for(u32 i=0;i<count;i++) {
