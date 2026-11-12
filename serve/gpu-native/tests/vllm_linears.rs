@@ -5,6 +5,7 @@ use modelos_gpu_native::{
     gemm::WmmaGemm,
     gemv::Gemv,
     tensor_gemm::{TensorMatrix, Variant},
+    vllm_linear::{Linear, Stage},
 };
 fn word(p: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(p[at..at + 4].try_into().unwrap())
@@ -51,7 +52,7 @@ for file in ['provenance-r2.json','prefill-provenance-r1.json']:
   for k in e['kernels']:
    if not ('gemvx' in k['name'] or 'Kernel2' in k['name']):continue
    p=k['provenance']['launch']['parameters'];assert len(p)==1
-   print(k['name'],*k['grid'],*k['block'],k['dynamic_shared'],p[0]['hex'])
+   print(k['name'],*k['grid'],*k['block'],k['dynamic_shared'],p[0]['hex'],k['loaded_module_candidates'][0]['sha256'])
 "#;
     let out = std::process::Command::new("python3")
         .args(["-c", code, job.to_str().unwrap()])
@@ -143,6 +144,52 @@ for file in ['provenance-r2.json','prefill-provenance-r1.json']:
             counts[2] += 1;
             (l.parameters.to_vec(), l.grid, l.block, l.dynamic_shared)
         };
+        // A live stage/row lowering must choose the source entry itself. Its
+        // inputs are semantic dimensions and fresh operands, never entry names.
+        let (rows, n, k, input_at, weight_at, output_at) = if name.contains("gemvx") {
+            (1, word(&expected, 68), word(&expected, 64), 16, 0, 32)
+        } else if name.contains("wmma") {
+            (
+                word(&expected, 0),
+                word(&expected, 4),
+                word(&expected, 8),
+                280,
+                288,
+                304,
+            )
+        } else {
+            (
+                word(&expected, 0),
+                word(&expected, 4),
+                word(&expected, 8),
+                344,
+                352,
+                368,
+            )
+        };
+        let stage = match (n, k) {
+            (6144, 4096) => Stage::Qkv,
+            (4096, 4096) => Stage::Output,
+            (24576, 4096) => Stage::GateUp,
+            (4096, 12288) => Stage::Down,
+            (151936, 4096) => Stage::Head,
+            _ => panic!("unexpected source dimensions"),
+        };
+        let lowered = Linear {
+            stage,
+            rows,
+            input: wide(&expected, input_at),
+            weight: wide(&expected, weight_at),
+            output: wide(&expected, output_at),
+        }
+        .build()
+        .unwrap();
+        assert_eq!(lowered.entry.identity(), (x[9], name));
+        assert_eq!(lowered.parameters(), actual);
+        assert_eq!(
+            (lowered.grid, lowered.block, lowered.dynamic_shared),
+            (grid, block, shared)
+        );
         assert_eq!(grid, v[..3], "grid row{} {}", row, name);
         assert_eq!(block, v[3..6], "block row{} {}", row, name);
         assert_eq!(shared, v[6], "shared row{} {}", row, name);

@@ -639,6 +639,7 @@ pub mod flashinfer;
 pub mod flashinfer_plan;
 pub mod gemm;
 pub mod gemv;
+pub mod vllm_linear;
 pub mod vllm;
 pub mod helpers;
 pub mod model;
