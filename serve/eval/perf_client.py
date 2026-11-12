@@ -16,6 +16,20 @@ sys.path.insert(0, str(REPO))
 from serve.eval.gates import policy  # noqa: E402 (snapshot source root)
 from serve.eval.counters import decode as decode_counters
 
+def flush_cache(base, endpoint, headers):
+    """Post a cache flush, carrying the scene's auth headers.
+
+    The stock sglang helper posts with no headers; an engine that requires a
+    key on every endpoint (Strata) answers 401 without them.
+    """
+    import urllib.request
+    request = urllib.request.Request(base + endpoint, data=b"", method="POST")
+    for name, value in (headers or {}).items():
+        request.add_header(name, value)
+    with urllib.request.urlopen(request, timeout=30) as reply:
+        return reply.status
+
+
 job = Path(sys.argv[1])
 cfg = json.loads((job / "job.json").read_text())
 result = dict(pass_=False, closed_loops=[], open_loops=[])
@@ -161,9 +175,8 @@ try:
         if idle_s:
             # Reset before the quiet interval. The timed call must be the
             # first service traffic after sleep, including no metrics query.
-            harness._flush_cache_with_retry(
-                base, "/flush_cache" if backend == "sglang" else "/reset_prefix_cache"
-            )
+            flush_cache(base, "/flush_cache" if backend == "sglang" else "/reset_prefix_cache",
+                        cfg.get("headers"))
             idle_begin = time.monotonic_ns()
             time.sleep(idle_s)
             observed_idle_s = (time.monotonic_ns() - idle_begin) / 1e9
@@ -301,9 +314,8 @@ try:
 
     def flush():
         if token_ids:
-            harness._flush_cache_with_retry(
-                base, "/flush_cache" if backend == "sglang" else "/reset_prefix_cache"
-            )
+            flush_cache(base, "/flush_cache" if backend == "sglang" else "/reset_prefix_cache",
+                        cfg.get("headers"))
 
     load = dict(
         engine=engine,
