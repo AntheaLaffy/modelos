@@ -34,6 +34,7 @@ static void quoted(const char *s) {
  fputc('"',logfile);
 }
 #include "capture-links.h"
+#include "capture-moves.h"
 /* Optional production timeline, including the kernels executed by graphs.
  * No CUDA API or device code runs here; Activity supplies device timestamps. */
 static void activity_record(const CUpti_Activity *record) {
@@ -50,10 +51,10 @@ static void activity_record(const CUpti_Activity *record) {
   const CUpti_ActivitySynchronization2 *s=(const void *)record;
   fprintf(logfile,"{\"event\":\"synchronization\",\"pid\":%d,\"start_ns\":%llu,\"end_ns\":%llu,\"context\":%u,\"stream\":%u,\"correlation\":%u,\"type\":%u,\"cuda_event\":%u}\n",
    getpid(),(unsigned long long)s->start,(unsigned long long)s->end,s->contextId,s->streamId,s->correlationId,(unsigned)s->type,s->cudaEventId);
- } else if(record->kind==CUPTI_ACTIVITY_KIND_DRIVER) {
+ } else if(record->kind==CUPTI_ACTIVITY_KIND_DRIVER||record->kind==CUPTI_ACTIVITY_KIND_RUNTIME) {
   const CUpti_ActivityAPI *a=(const void *)record;
-  fprintf(logfile,"{\"event\":\"driver_api\",\"pid\":%u,\"thread\":%u,\"start_ns\":%llu,\"end_ns\":%llu,\"callback\":%u,\"correlation\":%u,\"return\":%u}\n",
-   a->processId,a->threadId,(unsigned long long)a->start,(unsigned long long)a->end,a->cbid,a->correlationId,a->returnValue);
+  fprintf(logfile,"{\"event\":\"%s\",\"pid\":%u,\"thread\":%u,\"start_ns\":%llu,\"end_ns\":%llu,\"callback\":%u,\"correlation\":%u,\"return\":%u}\n",
+   record->kind==CUPTI_ACTIVITY_KIND_DRIVER?"driver_api":"runtime_api",a->processId,a->threadId,(unsigned long long)a->start,(unsigned long long)a->end,a->cbid,a->correlationId,a->returnValue);
  }
 }
 static void CUPTIAPI activity_buffer(uint8_t **buffer,size_t *bytes,size_t *records) {
@@ -95,6 +96,10 @@ static void CUPTIAPI callback(void *unused, CUpti_CallbackDomain domain, CUpti_C
   const CUpti_ResourceData *r=data;
   if(r->resourceDescriptor)link_graph(r->resourceDescriptor,id);
   else fprintf(logfile,"{\"event\":\"gap\",\"reason\":\"missing graph resource descriptor\"}\n");
+ } else if(timeline&&domain==CUPTI_CB_DOMAIN_RUNTIME_API) {
+  const CUpti_CallbackData *d=data;
+  link_api_domain(d,id,domain);
+  if(d->callbackSite==CUPTI_API_ENTER)record_runtime_move(d,id);
  } else if(domain==CUPTI_CB_DOMAIN_DRIVER_API) {
   const CUpti_CallbackData *d=data;
   if(timeline)link_api(d,id);
@@ -104,6 +109,7 @@ static void CUPTIAPI callback(void *unused, CUpti_CallbackDomain domain, CUpti_C
    fprintf(logfile,"{\"event\":\"graph\",\"pid\":%d,\"executable\":\"%p\",\"source_graph\":\"%p\",\"nodes\":null}\n",getpid(),(void*)*p->phGraphExec,(void*)p->hGraph);goto done;
   }
   if(d->callbackSite!=CUPTI_API_ENTER) goto done;
+  if(timeline&&record_driver_move(d,id))goto done;
   if(id==CUPTI_DRIVER_TRACE_CBID_cuGraphLaunch || id==CUPTI_DRIVER_TRACE_CBID_cuGraphLaunch_ptsz) {
    const cuGraphLaunch_params *p=d->functionParams;char phase[80];phase_name(phase);
    fprintf(logfile,"{\"event\":\"graph_launch\",\"pid\":%d,\"executable\":\"%p\",\"stream\":\"%p\",\"correlation\":%u,\"phase\":",getpid(),(void*)p->hGraph,(void*)p->hStream,d->correlationId);quoted(phase);fprintf(logfile,"}\n");goto done;
@@ -176,7 +182,7 @@ __attribute__((constructor)) static void initialize(void) {
  if(timeline) {
   status=cuptiActivityRegisterCallbacks(activity_buffer,activity_complete);
   fprintf(logfile,"{\"event\":\"activity_setup\",\"operation\":\"callbacks\",\"status\":%d}\n",status);
-  const CUpti_ActivityKind kinds[]={CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL,CUPTI_ACTIVITY_KIND_MEMCPY,CUPTI_ACTIVITY_KIND_SYNCHRONIZATION,CUPTI_ACTIVITY_KIND_DRIVER};
+  const CUpti_ActivityKind kinds[]={CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL,CUPTI_ACTIVITY_KIND_MEMCPY,CUPTI_ACTIVITY_KIND_SYNCHRONIZATION,CUPTI_ACTIVITY_KIND_DRIVER,CUPTI_ACTIVITY_KIND_RUNTIME};
   for(unsigned i=0;i<sizeof(kinds)/sizeof(*kinds);i++) {
    status=cuptiActivityEnable(kinds[i]);
    fprintf(logfile,"{\"event\":\"activity_setup\",\"kind\":%u,\"status\":%d}\n",(unsigned)kinds[i],status);
@@ -213,6 +219,14 @@ __attribute__((constructor)) static void initialize(void) {
   for(unsigned i=0;i<sizeof(apis)/sizeof(*apis);i++) {
    status=cuptiEnableCallback(1,subscriber,CUPTI_CB_DOMAIN_DRIVER_API,apis[i]);
    fprintf(logfile,"{\"event\":\"activity_setup\",\"api_callback\":%u,\"status\":%d}\n",apis[i],status);
+  }
+  for(unsigned i=0;i<sizeof(move_driver_apis)/sizeof(*move_driver_apis);i++) {
+   status=cuptiEnableCallback(1,subscriber,CUPTI_CB_DOMAIN_DRIVER_API,move_driver_apis[i]);
+   fprintf(logfile,"{\"event\":\"activity_setup\",\"domain\":%u,\"api_callback\":%u,\"status\":%d}\n",CUPTI_CB_DOMAIN_DRIVER_API,move_driver_apis[i],status);
+  }
+  for(unsigned i=0;i<sizeof(move_runtime_apis)/sizeof(*move_runtime_apis);i++) {
+   status=cuptiEnableCallback(1,subscriber,CUPTI_CB_DOMAIN_RUNTIME_API,move_runtime_apis[i]);
+   fprintf(logfile,"{\"event\":\"activity_setup\",\"domain\":%u,\"api_callback\":%u,\"status\":%d}\n",CUPTI_CB_DOMAIN_RUNTIME_API,move_runtime_apis[i],status);
   }
  }
 }

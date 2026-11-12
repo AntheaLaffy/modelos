@@ -2,11 +2,14 @@
 /* Host-only CUPTI provenance. These queries are CUPTI APIs, never CUDA APIs.
  * A resource graph-node callback occurs inside the creating API's enter/exit
  * pair. Keep nested calls distinct rather than matching kernel names. */
-struct link_frame {unsigned correlation,module_before;};
+struct link_frame {unsigned correlation,module_before,domain;};
 static __thread struct link_frame link_frames[32];
 static __thread unsigned link_depth,link_overflow;
 static unsigned link_correlation(void) {
  return !link_overflow&&link_depth?link_frames[link_depth-1].correlation:0;
+}
+static unsigned link_domain(void) {
+ return !link_overflow&&link_depth?link_frames[link_depth-1].domain:0;
 }
 static void link_graph(const CUpti_GraphData *g,unsigned operation) {
  uint64_t node=0,original=0;CUgraphNode handle=NULL,parent=NULL,dependency=NULL;
@@ -25,27 +28,27 @@ static void link_graph(const CUpti_GraphData *g,unsigned operation) {
  }
  CUptiResult ns=query&&handle?cuptiGetGraphNodeId(handle,&node):CUPTI_ERROR_NOT_SUPPORTED;
  CUptiResult os=parent?cuptiGetGraphNodeId(parent,&original):CUPTI_ERROR_NOT_SUPPORTED;
- fprintf(logfile,"{\"event\":\"graph_node\",\"pid\":%d,\"operation\":%u,\"api_correlation\":%u,\"node\":%llu,\"original_node\":%llu,\"node_handle\":\"%p\",\"dependency_handle\":\"%p\",\"type\":%d,\"node_status\":%d,\"original_status\":%d}\n",
-  getpid(),operation,link_correlation(),(unsigned long long)node,
+ fprintf(logfile,"{\"event\":\"graph_node\",\"pid\":%d,\"operation\":%u,\"api_correlation\":%u,\"api_domain\":%u,\"node\":%llu,\"original_node\":%llu,\"node_handle\":\"%p\",\"dependency_handle\":\"%p\",\"type\":%d,\"node_status\":%d,\"original_status\":%d}\n",
+  getpid(),operation,link_correlation(),link_domain(),(unsigned long long)node,
   (unsigned long long)original,(void *)handle,(void *)dependency,type,ns,os);
 }
-static void link_api(const CUpti_CallbackData *d,CUpti_CallbackId id) {
+static void link_api_domain(const CUpti_CallbackData *d,CUpti_CallbackId id,unsigned domain) {
  uint64_t timestamp=0;CUptiResult ts=cuptiGetTimestamp(&timestamp);
  if(d->callbackSite==CUPTI_API_ENTER) {
   if(d->correlationData)*d->correlationData=ts==CUPTI_SUCCESS?timestamp:0;
-  if(link_depth<32&&!link_overflow)link_frames[link_depth++]=(struct link_frame){d->correlationId,load_events};
+  if(link_depth<32&&!link_overflow)link_frames[link_depth++]=(struct link_frame){d->correlationId,load_events,domain};
   else {link_overflow++;fprintf(logfile,"{\"event\":\"gap\",\"reason\":\"API provenance stack overflow\"}\n");}
   return;
  }
- fprintf(logfile,"{\"event\":\"callback_api\",\"pid\":%d,\"thread\":%llu,\"start_ns\":%llu,\"end_ns\":%llu,\"callback\":%u,\"correlation\":%u,\"timestamp_status\":%d,\"return\":%d}\n",
+ fprintf(logfile,"{\"event\":\"callback_api\",\"pid\":%d,\"thread\":%llu,\"start_ns\":%llu,\"end_ns\":%llu,\"callback\":%u,\"domain\":%u,\"correlation\":%u,\"timestamp_status\":%d,\"return\":%d}\n",
   getpid(),(unsigned long long)pthread_self(),(unsigned long long)(d->correlationData?*d->correlationData:0),
-  (unsigned long long)timestamp,id,d->correlationId,ts,d->functionReturnValue?(int)*(const CUresult *)d->functionReturnValue:-1);
+  (unsigned long long)timestamp,id,domain,d->correlationId,ts,d->functionReturnValue?*(const int *)d->functionReturnValue:-1);
  if(link_overflow){link_overflow--;return;}
- if(!link_depth||link_frames[link_depth-1].correlation!=d->correlationId) {
+ if(!link_depth||link_frames[link_depth-1].correlation!=d->correlationId||link_frames[link_depth-1].domain!=domain) {
   fprintf(logfile,"{\"event\":\"gap\",\"reason\":\"API provenance stack mismatch\"}\n");return;
  }
  unsigned loads=load_events-link_frames[link_depth-1].module_before;
- if(d->functionReturnValue&&*(const CUresult *)d->functionReturnValue==CUDA_SUCCESS) {
+ if(domain==CUPTI_CB_DOMAIN_DRIVER_API&&d->functionReturnValue&&*(const CUresult *)d->functionReturnValue==CUDA_SUCCESS) {
   CUmodule module=NULL;const char *file="";int loading=0;
   if(id==CUPTI_DRIVER_TRACE_CBID_cuModuleLoad) {
    const cuModuleLoad_params *p=d->functionParams;module=*p->module;file=p->fname;loading=1;
@@ -75,4 +78,7 @@ static void link_api(const CUpti_CallbackData *d,CUpti_CallbackId id) {
   }
  }
  link_depth--;
+}
+static void link_api(const CUpti_CallbackData *d,CUpti_CallbackId id) {
+ link_api_domain(d,id,CUPTI_CB_DOMAIN_DRIVER_API);
 }
