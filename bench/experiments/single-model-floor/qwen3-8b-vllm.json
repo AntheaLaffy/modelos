@@ -17,8 +17,8 @@
   "boundary": "host client only; carrier Image retains the build's commit"
  },
  "engine": "vllm",
- "python": "{data:venv_vllm}/bin/python",
- "client_environment": "{data:venv_vllm}",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
  "port": 8000,
  "closed_shapes": [
   [
@@ -48,12 +48,22 @@
    "immutable": true
   },
   {
-   "path": "{data:venv_vllm}",
+   "path": "bench/scripts/vllm-8b.sh",
    "immutable": true
   },
   {
-   "path": "{data:venv_vllm}/bin/python",
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
    "immutable": false
   }
- ]
+ ],
+ "server_script": "bench/scripts/vllm-8b.sh",
+ "disk": "{data:strata_pack}"
 }

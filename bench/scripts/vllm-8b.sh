@@ -1,0 +1,15 @@
+set -eu
+# vLLM 0.32.0 serving Qwen3-8B BF16 for the floor baseline. The engine is the
+# release build; only the port and the model path are ours.
+ulimit -c 0
+# The guest root is a read-only image: every cache lives under /tmp.
+export HOME=/tmp/baseline-home TMPDIR=/tmp XDG_CACHE_HOME=/tmp/cache
+export TRITON_CACHE_DIR=/tmp/cache/triton TORCHINDUCTOR_CACHE_DIR=/tmp/cache/inductor
+export FLASHINFER_WORKSPACE_BASE=/tmp/cache/flashinfer
+mkdir -p "$HOME" "$XDG_CACHE_HOME" "$TRITON_CACHE_DIR" "$TORCHINDUCTOR_CACHE_DIR" "$FLASHINFER_WORKSPACE_BASE"
+export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
+export PYTHONDONTWRITEBYTECODE=1 VLLM_NO_USAGE_STATS=1
+exec /workspaces/venvs/perf-vllm/bin/python -m vllm.entrypoints.openai.api_server \
+  --model /workspaces/models/qwen3-8b-hf --served-model-name perf \
+  --host 0.0.0.0 --port 8000 --dtype bfloat16 --max-model-len 8192 \
+  --max-num-seqs 128 --gpu-memory-utilization 0.85 --max-num-batched-tokens 8192
