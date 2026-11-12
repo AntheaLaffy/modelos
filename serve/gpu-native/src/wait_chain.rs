@@ -37,8 +37,9 @@ fn commands(q: &[u8], count: usize, va: u64, p: &[u32], cuts: &[Cut]) -> Result<
         if sub!=1 || n==0 || n>p.len()-at-1 {return Err(Error::Invalid);}
         let valid=match (op,method,n) {
             (1,0x318,98)=>{
-                if p[at+1]&!0x1ff!=0 {return Err(Error::Invalid);}
-                let address=((u64::from(p[at+1])<<32)|u64::from(p[at+2]))<<8;
+                // CEC0 INLINE_SIZE(30)=1 selects the witnessed 384-byte QMD.
+                if p[at+1]&!0x1ff!=1<<30 {return Err(Error::Invalid);}
+                let address=((u64::from(p[at+1]&0x1ff)<<32)|u64::from(p[at+2]))<<8;
                 if address<va || (address-va)%512!=0 {return Err(Error::Invalid);}
                 let index=((address-va)/512) as usize;
                 if index>=count || cuts.iter().any(|c|c.producer as usize==index || c.consumer as usize==index) {

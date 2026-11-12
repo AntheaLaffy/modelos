@@ -32,6 +32,20 @@ fn predecessor_then_external_flag_then_unchanged_consumer() {
 }
 
 #[test]
+fn original_inline_384_control_is_preserved_and_bad_size_rejected() {
+    let (mut q,_,mut signals,cut)=setup();
+    let mut p=vec![0u32;128];
+    p[..3].copy_from_slice(&[0x206220c6,1<<30,0x104]);
+    for k in 0..96 {p[3+k]=get(&q,2,k);}
+    p[99..104].copy_from_slice(&[0x200426c0,0,0x90000,17,4]);
+    let before=p.clone();p[1]=0;
+    assert!(apply(&mut q,3,0x10000,&mut p,104,&mut signals,0x80000,&[cut]).is_err());
+    p=before.clone();
+    assert_eq!(apply(&mut q,3,0x10000,&mut p,104,&mut signals,0x80000,&[cut]),Ok(124));
+    assert_eq!(&p[..99],&before[..99]);
+}
+
+#[test]
 fn unsupported_edges_waits_and_overlaps_leave_staging_unchanged() {
     for mode in 0..8 {
         let(mut q,mut p,mut s,mut cut)=setup();
