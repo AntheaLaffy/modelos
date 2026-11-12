@@ -137,6 +137,9 @@ t.device_wait_mode=2;assert(mos_policy_device_wait(&t,false));assert(mos_policy_
                     print('ORIGINAL_WAIT_TEMPLATE_PRESERVED',template['name'],'unsupported address order',flush=True)
                     continue
                 self.assertTrue(cuts,template['name'])
+                self.assertEqual(len(cuts),144)
+                expected_joins={'window-8':5,'window-6':4,'window-8-g4x1':5}
+                self.assertEqual(sum(cut[4]==1 for cut in cuts),expected_joins[template['name']])
                 pusharray=(Push*len(pubs))();keep=[]
                 for i,(pub,block) in enumerate(zip(pubs,blocks)):
                     buf=c.create_string_buffer(block);keep.append(buf)
