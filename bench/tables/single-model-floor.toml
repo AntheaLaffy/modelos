@@ -30,11 +30,14 @@ right_scale = 1000   # the strata receipt keeps seconds
 ratio = "right/left"
 
 [[rows]]
-label = "Flash, distinct prompts, 4 clients per-token (ms)"
+# ModelOS's row is per-stream ms/token; Strata's receipt reports aggregate
+# decode tok/s. Each column states its own quantity and the ratio compares
+# the throughput each implies at four clients (four streams for ModelOS).
+label = "Flash, distinct prompts, 4 clients (ModelOS ms/token, Strata aggregate tok/s)"
 left = "flash-sharegpt-4clients"
 right = "strata-sharegpt-4clients"
 field = ["measurements.measurements.tpot_p50_ms",
          "measurements.measurements.closed_loops.output_tokens_per_second"]
-right_field = ["strata_baseline.rows.ttft_p50_s"]
+right_field = ["strata_baseline.rows.decode_cohort_output_tok_s"]
 ratio = "right/left"
 note = "Every row is the same scene on both sides: one results line per side, measured by this repository's own client. A ratio below 1 on a latency means ModelOS is slower; docs/osdi/single-model-floor.md holds the full argument."
