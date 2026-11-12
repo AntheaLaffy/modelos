@@ -24,9 +24,11 @@ struct mos_image_policy_knobs {
  mos_mem_u32 cpu_share_permille;  /* prompt CPU share; 0 = off (g167: no gain) */
  mos_mem_u32 cpu_task_wave;       /* CPU Expert tasks in flight */
  mos_mem_u32 use_copy_channel;    /* prompt copies on the copy-engine channel */
+ mos_mem_u32 prefill_resident_prefix; /* experimental grouping; same-Image OFF/ON control */
 };
 static const struct mos_image_policy_knobs mos_image_policy_knobs={
  .kind=MOS_POLICY_STRATA,
  .cpu_share_permille=0,.cpu_task_wave=64,.use_copy_channel=1,
+ .prefill_resident_prefix=0,
 };
 #endif

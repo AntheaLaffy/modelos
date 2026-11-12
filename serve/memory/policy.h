@@ -72,6 +72,7 @@ struct mos_policy_table {
  mos_mem_u32 cpu_share_permille;     /* prompt: of the non-resident Experts a layer routes to, this many go to the CPU pool */
  mos_mem_u32 cpu_task_wave;          /* CPU Expert tasks in flight (the worker cores used) */
  mos_mem_u32 use_copy_channel;       /* prompt Expert copies on the copy engine */
+ mos_mem_u32 prefill_resident_prefix; /* prompt: chain resident groups before streamed groups */
  bool observe_each_step;              /* the mechanism hands over every Step's counts */
  mos_mem_u32 windows;                /* Steps this policy has observed */
  bool slot_windows;                  /* the current Steps are slot windows */
@@ -107,7 +108,7 @@ enum mos_placement_policy { MOS_POLICY_FREQUENCY, MOS_POLICY_LRU, MOS_POLICY_STA
 /* The Instance policy table's fields the control path sets (item 3b). */
 enum mos_policy_knob { MOS_POLICY_KNOB_INTERVAL=1,MOS_POLICY_KNOB_INTERVAL_SLOTS,MOS_POLICY_KNOB_SWAP_BUDGET,
  MOS_POLICY_KNOB_MOVE_LIMIT,MOS_POLICY_KNOB_TIER_FLOOR,MOS_POLICY_KNOB_CPU_SHARE,
- MOS_POLICY_KNOB_CPU_WAVE,MOS_POLICY_KNOB_COPY_CHANNEL };
+ MOS_POLICY_KNOB_CPU_WAVE,MOS_POLICY_KNOB_COPY_CHANNEL,MOS_POLICY_KNOB_RESIDENT_PREFIX };
 const struct mos_policy_hooks *mos_policy_find(mos_mem_u32);
 struct mos_frequency_config {
  mos_mem_u32 numerator,denominator,interval,move_limit;

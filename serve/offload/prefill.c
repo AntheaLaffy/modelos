@@ -32,7 +32,6 @@ enum {PF_INJ_LD=8};   /* the hyper-connection inject's row stride: its 4 columns
 enum {PF_SKIP_ALL_COPIES=0,PF_COPY_CHANNEL=1,PF_BULK_COPY=1,PF_CC_STRICT=0};   /* PF_CC_STRICT: the copy channel waits for every chain pushed before (no overlap) - isolates the copy path from the ring hazard logic */   /* PF_BULK_COPY: one copy batch per layer when the ring holds the layer's misses */   /* the Expert copies on the second channel */
 enum {PF_MEASURE=0};   /* 1: serial kernel profiling, copy benchmarks, third prompt without copies; 2: completion timestamps of every launch (+ the third prompt's timeline); 3: the Expert copy benchmark at the warm third prompt; 4: does a copy overlap a compute chain on this channel; 5: copy rate of Expert pieces spread over all layers */
 enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_LIST_PUSH=64,PF_PUSH=4096};
-enum {PF_RESIDENT_PREFIX=1};   /* chain resident groups; streamed groups retain their ring fences */
 #define PF_WAIT_NS 20000000000ULL   /* a run's wait */
 #define PF_WEIGHT(l,role) (&mos_prefill_weights[l][MOS_PREFILL_W_##role])
 
@@ -109,7 +108,7 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
   rc=mos_native_chain_qmd(l->last,p->list.va+qmd,words,0);if(rc)return rc;
   /* A fused resident group keeps the same gather-root refresh flags it
    * had as a separate segment. Only its root launch/fence disappears. */
-  if(PF_RESIDENT_PREFIX&&k==MOS_PREFILL_GROUP_GATHER)words[14]|=refresh;
+  if(p->resident_prefix&&k==MOS_PREFILL_GROUP_GATHER)words[14]|=refresh;
  }
  else l->root=p->list.va+qmd;
  l->last=words;l->used=qmd+96*sizeof(u32);l->count++;
@@ -516,7 +515,7 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
  }
  /* Resident groups need no ring reuse or copy wait. Keep them together so
   * their launches can stay on one dependency chain before streamed groups. */
- u32 resident_prefix=PF_RESIDENT_PREFIX?mos_prefill_resident_first(o->instance.tier.residency+(u64)l*e_count,order,off,n):0;
+ u32 resident_prefix=p->resident_prefix?mos_prefill_resident_first(o->instance.tier.residency+(u64)l*e_count,order,off,n):0;
  /* The walk now reads the residency table many times per group; a tier plan
   * must not move an Expert out from under it, so every Expert this chunk may
   * stream stays put until the layer's combine is launched. */
@@ -564,7 +563,7 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
   struct {u64 blob[PF_MMQ_GROUP];s64 up,down,gu_stride,d_stride,tail;} ga={0};
   /* Resident groups share a chain; a streamed group needs its own copy
    * dependency and the original two-half ring lifetime. */
-  if(!PF_RESIDENT_PREFIX||mos_prefill_group_streamed(resident_prefix,j0,count)) {
+  if(!p->resident_prefix||mos_prefill_group_streamed(resident_prefix,j0,count)) {
    rc=prefill_segment(o);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
   }
   for(u32 i=0;i<count;i++) {
@@ -1431,7 +1430,7 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
  for(u64 i=0;i<p->runs&&i<64;i+=8){const u64 *r=p->run_us+i,*m=p->run_mb+i;
   pr_info("ROLE_FLASH_PREFILL_RUN_US from=%llu us %llu %llu %llu %llu %llu %llu %llu %llu copy_mb %llu %llu %llu %llu %llu %llu %llu %llu\n",i,r[0],r[1],r[2],r[3],r[4],r[5],r[6],r[7],m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7]);}
  pr_info("ROLE_FLASH_PREFILL_TIME skip_copies=%d status=%d tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu launches=%llu bind_ns=%llu copies=%llu copy_bytes=%llu resident_experts=%llu segments=%llu\n",(int)p->skip_copies,rc,n,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs,p->launches,p->bind_ns,p->copy_count,p->copy_bytes,p->resident,p->segments);
- pr_info("ROLE_FLASH_PREFILL_CPU_SHARE experts=%llu rows=%llu cpu_ns=%llu permille=%u wave=%u disk_experts=%llu resident_prefix=%d\n",p->cpu_experts,p->cpu_rows_total,p->cpu_ns,o->policy.cpu_share_permille,p->cpu_wave,p->disk_experts,(int)PF_RESIDENT_PREFIX);
+ pr_info("ROLE_FLASH_PREFILL_CPU_SHARE experts=%llu rows=%llu cpu_ns=%llu permille=%u wave=%u disk_experts=%llu resident_prefix=%d\n",p->cpu_experts,p->cpu_rows_total,p->cpu_ns,o->policy.cpu_share_permille,p->cpu_wave,p->disk_experts,(int)p->resident_prefix);
  return rc;
 }
 /* Retire after every prompt launch fenced (close runs with no Step). */

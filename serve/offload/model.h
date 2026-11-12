@@ -80,7 +80,7 @@ int mos_strata_model_profile(void *model,mos_u32 op,mos_u64 *output);
 /* memory/policy.h choice; only between fenced model/Move windows. */
 int mos_strata_model_policy(void *model,mos_u32 kind);
 /* The Instance's policy as the results line records it: its name and its
- * knobs (serve/memory/policy.h mos_policy_knob order). */
+ * knobs (legacy eight output fields; optional ninth is resident-prefix). */
 const char *mos_strata_model_policy_name(void *model);
 int mos_strata_model_policy_get(void *model,mos_u64 *out,u32 count);
 int mos_strata_model_policy_knob(void *model,mos_u32 knob,mos_u64 value);

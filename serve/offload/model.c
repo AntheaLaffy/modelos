@@ -372,6 +372,7 @@ FLASH_API int mos_strata_model_policy_get(void *model,mos_u64 *out,u32 count) {
  out[0]=o->policy.cpu_share_permille;out[1]=o->policy.cpu_task_wave;out[2]=o->policy.use_copy_channel;
  out[3]=o->policy.tier_interval;out[4]=o->policy.tier_interval_slots;out[5]=o->policy.swap_budget;
  out[6]=o->policy.move_limit;out[7]=o->policy.tier_floor;
+ if(count>8)out[8]=o->policy.prefill_resident_prefix;
  return 0;
 }
 FLASH_API int mos_strata_model_policy(void *model,mos_u32 kind) {
@@ -394,6 +395,9 @@ FLASH_API int mos_strata_model_policy_knob(void *model,mos_u32 knob,mos_u64 valu
  case MOS_POLICY_KNOB_CPU_SHARE:o->policy.cpu_share_permille=(mos_mem_u32)value;break;
  case MOS_POLICY_KNOB_CPU_WAVE:o->policy.cpu_task_wave=(mos_mem_u32)value;break;
  case MOS_POLICY_KNOB_COPY_CHANNEL:o->policy.use_copy_channel=(mos_mem_u32)value;break;
+ case MOS_POLICY_KNOB_RESIDENT_PREFIX:
+  if(value>1)return -EINVAL;
+  o->policy.prefill_resident_prefix=(mos_mem_u32)value;break;
  default:return -EINVAL;
  }
  return 0;
@@ -559,7 +563,8 @@ static int joint_program_start(struct joint_owner **out) {
  struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,sizeof(*o));o->id=id;
  o->frequency=(struct mos_frequency_state){&mos_image_frequency_policy,o->priorities,ARRAY_SIZE(o->priorities)};
  o->policy=(struct mos_policy_table){.cpu_share_permille=mos_image_policy_knobs.cpu_share_permille,
-  .cpu_task_wave=mos_image_policy_knobs.cpu_task_wave,.use_copy_channel=mos_image_policy_knobs.use_copy_channel};
+  .cpu_task_wave=mos_image_policy_knobs.cpu_task_wave,.use_copy_channel=mos_image_policy_knobs.use_copy_channel,
+  .prefill_resident_prefix=mos_image_policy_knobs.prefill_resident_prefix};
  joint_policy_adopt(o,mos_image_policy_knobs.kind);*out=o;
  u32 slot;rc=role_image_source_find(7,&slot);if(rc)return rc;
  rc=mos_program_image_start(&o->programs,&strata_program_source,slot,o->program_banks,ARRAY_SIZE(o->program_banks),o->program_maps,ARRAY_SIZE(o->program_maps));if(rc)return rc;
@@ -1627,6 +1632,7 @@ FLASH_API int mos_strata_model_post_slots(void *model,const int *tokens,mos_u32 
  * into the path's own fields, which the launch code reads. */
 static void joint_prefill_knobs(struct joint_owner *o) {
  o->prefill.cpu_wave=o->policy.cpu_task_wave;
+ o->prefill.resident_prefix=!!o->policy.prefill_resident_prefix;
 }
 FLASH_API int mos_strata_model_prompt(void *model,const int *tokens,mos_u32 count,mos_u32 position) {
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES

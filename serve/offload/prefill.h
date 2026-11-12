@@ -24,6 +24,7 @@ struct prefill_buffers {
  * each bank 0 and QMD at the offset it keeps in the VRAM list. */
 struct prefill_list {u64 used,root;u32 count,*last;};
 struct prefill_path {
+ bool resident_prefix;   /* copied from the Instance policy before a prompt */
  struct joint_object code;   /* every module's relocated image, in VRAM */
  u64 module_va[MOS_PREFILL_MODULES];
  /* Each kernel's entry: program and module constant banks at their VRAM

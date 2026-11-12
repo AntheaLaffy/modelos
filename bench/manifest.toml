@@ -153,3 +153,39 @@ runtime = "~25 min"
 tolerance = "fraction within the SLO per trace within 3 points"
 backs = "docs/osdi/single-model-floor.md (the 192 req/s row's vLLM side, 1.0/1.0/0.708)"
 baseline = "none: this is the baseline"
+
+[experiment.flash-prefix-c1-off]
+claim = "Flash prefill controls"
+kind = "perf"
+case = "bench-flash-prefix-c1-off"
+runtime = "~3 min plus GPU queue"
+tolerance = "all requests complete; timing diagnostic until paired repeat"
+backs = "resident-prefix and exact-once placement qualification; no independent quality oracle"
+baseline = "flash-prefix-c1-off, same Image and policy knobs except resident_prefix"
+
+[experiment.flash-prefix-c1-on]
+claim = "Flash prefill controls"
+kind = "perf"
+case = "bench-flash-prefix-c1-on"
+runtime = "~3 min plus GPU queue"
+tolerance = "all requests complete; timing diagnostic until paired repeat"
+backs = "resident-prefix and exact-once placement qualification; no independent quality oracle"
+baseline = "flash-prefix-c1-off, same Image and policy knobs except resident_prefix"
+
+[experiment.flash-prefix-c4-off]
+claim = "Flash prefill controls"
+kind = "perf"
+case = "bench-flash-prefix-c4-off"
+runtime = "~3 min plus GPU queue"
+tolerance = "all requests complete; timing diagnostic until paired repeat"
+backs = "resident-prefix and exact-once placement qualification; no independent quality oracle"
+baseline = "flash-prefix-c4-off, same Image and policy knobs except resident_prefix"
+
+[experiment.flash-prefix-c4-on]
+claim = "Flash prefill controls"
+kind = "perf"
+case = "bench-flash-prefix-c4-on"
+runtime = "~3 min plus GPU queue"
+tolerance = "all requests complete; timing diagnostic until paired repeat"
+backs = "resident-prefix and exact-once placement qualification; no independent quality oracle"
+baseline = "flash-prefix-c4-off, same Image and policy knobs except resident_prefix"
