@@ -229,7 +229,7 @@ def measure(
             result_filename=str(result_filename),
             tokenizer=None,
             dataset_name="random-ids",
-            backend=backend, endpoint_override=endpoint_override,
+            backend=backend,
             model_name=model_name,
         )
     finally:
