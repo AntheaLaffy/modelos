@@ -45,7 +45,8 @@ class BenchSubmission(unittest.TestCase):
                  patch.object(bench.subprocess, 'call', side_effect=launched):
                 self.assertEqual(bench.cmd_run(args), 0)
             row = json.loads((root / 'results/index.jsonl').read_text())
-            self.assertEqual(row['case'], 'flash-case')
+            self.assertEqual(row['case'], 'flash')
+            self.assertEqual(row['run'], 'flash-case')
             self.assertEqual(row['values']['measurements']['complete'], 5)
             self.assertTrue(row['values']['diagnostic'])
             self.assertEqual(row['image_source_identity']['commit'], 'image-commit')
