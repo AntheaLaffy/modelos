@@ -3,6 +3,7 @@ import ctypes as c
 import hashlib
 import json
 from pathlib import Path
+import shlex
 import struct
 import subprocess
 import tempfile
@@ -13,6 +14,33 @@ from serve.image.strata_waits import classify, heads, PLAIN_SHA, PARAMETER_BASE
 
 
 class StrataWaits(unittest.TestCase):
+    def test_current_owner_c_integration_with_generated_graph_metadata(self):
+        # Syntax only with the sole canonical kernel's existing compile flags.
+        # The VFS overlay supplies freshly generated configuration, never a
+        # copied source tree, another kernel build or a compiled GPU kernel.
+        repo=Path(__file__).resolve().parents[1]
+        build=Path('/workspaces/core/mtp-build')
+        command=build/'init/modelos_role/.gpu-image.o.cmd'
+        compiler=Path('/workspaces/modelos/toolchain/usr/lib/llvm-19/bin/clang')
+        if not command.exists() or not compiler.exists():
+            self.skipTest('canonical kernel compiler configuration unavailable')
+        inputs=json.loads((repo/'serve/image/inputs.json').read_text())
+        from serve.image.strata_graphs import prepare
+        with tempfile.TemporaryDirectory() as folder:
+            folder=Path(folder);header=folder/'graph-config.h'
+            report=prepare(inputs['offload_graphs'],header,programs=inputs['offload_programs'])
+            self.assertGreater(sum(t['direct_waits'] for t in report['templates']),0)
+            overlay=folder/'overlay.json'
+            overlay.write_text(json.dumps(dict(version=0,roots=[dict(type='file',name=str(build/'init/modelos_role/gpu/strata-graph-data.h'),**{'external-contents':str(header)})])))
+            original=shlex.split(command.read_text().splitlines()[0].split(':=',1)[1])
+            args=[];skip=False
+            for arg in original[1:]:
+                if skip:skip=False;continue
+                if arg=='-o':skip=True;continue
+                if arg=='-c' or arg.startswith('-Wp,-MMD,') or arg in ('-flto=thin','-fsplit-lto-unit'):continue
+                args.append(arg)
+            subprocess.run([str(compiler),*args,'-fsyntax-only','-ivfsoverlay',str(overlay)],cwd=build,check=True)
+
     def test_metadata_rejects_join_and_cross_publication_ancestry(self):
         q=[]
         for i in range(3):
