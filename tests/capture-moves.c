@@ -55,6 +55,14 @@ int main(void) {
  /* Failed calls retain their arguments and failed exit status separately. */
  api(CUPTI_CB_DOMAIN_RUNTIME_API,CUPTI_RUNTIME_TRACE_CBID_cudaMemcpyAsync_ptsz_v7000,110,&r,&outer,CUPTI_API_ENTER,0);
  api(CUPTI_CB_DOMAIN_RUNTIME_API,CUPTI_RUNTIME_TRACE_CBID_cudaMemcpyAsync_ptsz_v7000,110,&r,&outer,CUPTI_API_EXIT,201);
+ cuMemsetD32Async_params fill={.dstDevice=0x900,.ui=0x12345678,.N=123,.hStream=(CUstream)(uintptr_t)6};
+ PAIR(CUPTI_CB_DOMAIN_DRIVER_API,CUPTI_DRIVER_TRACE_CBID_cuMemsetD32Async,111,&fill);
+ cudaMemsetAsync_v3020_params rf={.devPtr=(void*)0xa00,.value=-1,.count=456,.stream=(cudaStream_t)(uintptr_t)5};
+ PAIR(CUPTI_CB_DOMAIN_RUNTIME_API,CUPTI_RUNTIME_TRACE_CBID_cudaMemsetAsync_v3020,112,&rf);
+ cudaMemcpy2DAsync_v3020_params r2={.dst=(void*)0xb00,.dpitch=64,.src=(void*)0xc00,.spitch=128,.width=32,.height=3,.kind=cudaMemcpyDeviceToDevice,.stream=(cudaStream_t)(uintptr_t)5};
+ PAIR(CUPTI_CB_DOMAIN_RUNTIME_API,CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2DAsync_v3020,113,&r2);
+ CUpti_ActivityMemset4 memset_activity={.kind=CUPTI_ACTIVITY_KIND_MEMSET,.bytes=492,.value=0x12345678,.start=7,.end=8,.streamId=6,.correlationId=111,.graphId=11,.graphNodeId=17};
+ activity_record((const void*)&memset_activity);
  CUpti_ActivityAPI activity={.kind=CUPTI_ACTIVITY_KIND_RUNTIME,.cbid=CUPTI_RUNTIME_TRACE_CBID_cudaMemcpyAsync_v3020,.processId=1,.threadId=2,.start=3,.end=4,.correlationId=100};
  activity_record((const void*)&activity);
  assert(!link_depth&&!link_overflow);

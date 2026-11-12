@@ -48,9 +48,59 @@ static void move_sync(const CUpti_CallbackData *d,unsigned id,unsigned domain,vo
  fprintf(logfile,",\"event_handle\":\"%p\",\"stream\":\"%p\",\"flags\":%u}\n",event,stream,flags);
 }
 
-static const CUpti_CallbackId move_driver_apis[]={CUPTI_DRIVER_TRACE_CBID_cuMemcpyHtoD_v2,CUPTI_DRIVER_TRACE_CBID_cuMemcpyHtoD_v2_ptds,CUPTI_DRIVER_TRACE_CBID_cuMemcpyHtoDAsync_v2,CUPTI_DRIVER_TRACE_CBID_cuMemcpyHtoDAsync_v2_ptsz,CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoH_v2,CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoH_v2_ptds,CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoHAsync_v2,CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoHAsync_v2_ptsz,CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoD_v2,CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoD_v2_ptds,CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoDAsync_v2,CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoDAsync_v2_ptsz,CUPTI_DRIVER_TRACE_CBID_cuMemcpy,CUPTI_DRIVER_TRACE_CBID_cuMemcpy_ptds,CUPTI_DRIVER_TRACE_CBID_cuMemcpyAsync,CUPTI_DRIVER_TRACE_CBID_cuMemcpyAsync_ptsz,CUPTI_DRIVER_TRACE_CBID_cuGraphAddMemcpyNode,CUPTI_DRIVER_TRACE_CBID_cuGraphMemcpyNodeSetParams,CUPTI_DRIVER_TRACE_CBID_cuGraphExecMemcpyNodeSetParams,CUPTI_DRIVER_TRACE_CBID_cuEventRecord,CUPTI_DRIVER_TRACE_CBID_cuEventRecord_ptsz,CUPTI_DRIVER_TRACE_CBID_cuEventRecordWithFlags,CUPTI_DRIVER_TRACE_CBID_cuEventRecordWithFlags_ptsz,CUPTI_DRIVER_TRACE_CBID_cuStreamWaitEvent,CUPTI_DRIVER_TRACE_CBID_cuStreamWaitEvent_ptsz,CUPTI_DRIVER_TRACE_CBID_cuStreamSynchronize,CUPTI_DRIVER_TRACE_CBID_cuStreamSynchronize_ptsz,CUPTI_DRIVER_TRACE_CBID_cuEventSynchronize,CUPTI_DRIVER_TRACE_CBID_cuCtxSynchronize};
-static const CUpti_CallbackId move_runtime_apis[]={CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy_v3020,CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy_ptds_v7000,CUPTI_RUNTIME_TRACE_CBID_cudaMemcpyAsync_v3020,CUPTI_RUNTIME_TRACE_CBID_cudaMemcpyAsync_ptsz_v7000,CUPTI_RUNTIME_TRACE_CBID_cudaGraphAddMemcpyNode1D_v11010,CUPTI_RUNTIME_TRACE_CBID_cudaGraphMemcpyNodeSetParams1D_v11010,CUPTI_RUNTIME_TRACE_CBID_cudaGraphExecMemcpyNodeSetParams1D_v11010,CUPTI_RUNTIME_TRACE_CBID_cudaGraphAddMemcpyNode_v10000,CUPTI_RUNTIME_TRACE_CBID_cudaGraphMemcpyNodeSetParams_v10000,CUPTI_RUNTIME_TRACE_CBID_cudaGraphExecMemcpyNodeSetParams_v10020,CUPTI_RUNTIME_TRACE_CBID_cudaEventRecord_v3020,CUPTI_RUNTIME_TRACE_CBID_cudaEventRecord_ptsz_v7000,CUPTI_RUNTIME_TRACE_CBID_cudaEventRecordWithFlags_v11010,CUPTI_RUNTIME_TRACE_CBID_cudaEventRecordWithFlags_ptsz_v11010,CUPTI_RUNTIME_TRACE_CBID_cudaStreamWaitEvent_v3020,CUPTI_RUNTIME_TRACE_CBID_cudaStreamWaitEvent_ptsz_v7000,CUPTI_RUNTIME_TRACE_CBID_cudaStreamSynchronize_v3020,CUPTI_RUNTIME_TRACE_CBID_cudaStreamSynchronize_ptsz_v7000,CUPTI_RUNTIME_TRACE_CBID_cudaEventSynchronize_v3020,CUPTI_RUNTIME_TRACE_CBID_cudaDeviceSynchronize_v3020};
+
+static void move_fill(const CUpti_CallbackData *d,unsigned id,unsigned domain,uint64_t dst,
+ unsigned value,unsigned element_bytes,size_t width,size_t height,size_t pitch,void *stream,void *graph,void *node,void *exec) {
+ move_prefix(d,id,domain,"memory_op");
+ fprintf(logfile,",\"layout\":\"fill\",\"destination_address\":%llu,\"value\":%u,\"element_bytes\":%u,\"width_elements\":%zu,\"height\":%zu,\"pitch\":%zu,\"stream\":\"%p\",\"graph_handle\":\"%p\",\"node_handle\":\"%p\",\"executable\":\"%p\"}\n",
+  (unsigned long long)dst,value,element_bytes,width,height,pitch,stream,graph,node,exec);
+}
+static void move_2d(const CUpti_CallbackData *d,unsigned id,const CUDA_MEMCPY2D *p,void *stream) {
+ if(!p){move_3d(d,id,CUPTI_CB_DOMAIN_DRIVER_API,NULL,stream,NULL,NULL,NULL,"bytes");return;}
+ CUDA_MEMCPY3D q={.srcMemoryType=p->srcMemoryType,.srcXInBytes=p->srcXInBytes,.srcY=p->srcY,
+ .dstMemoryType=p->dstMemoryType,.dstXInBytes=p->dstXInBytes,.dstY=p->dstY,.WidthInBytes=p->WidthInBytes,.Height=p->Height,.Depth=1};
+ if(p->srcMemoryType==CU_MEMORYTYPE_HOST)q.srcHost=p->srcHost;
+ else if(p->srcMemoryType==CU_MEMORYTYPE_ARRAY)q.srcArray=p->srcArray;else q.srcDevice=p->srcDevice;
+ if(p->dstMemoryType==CU_MEMORYTYPE_HOST)q.dstHost=p->dstHost;
+ else if(p->dstMemoryType==CU_MEMORYTYPE_ARRAY)q.dstArray=p->dstArray;else q.dstDevice=p->dstDevice;
+ if(p->srcMemoryType!=CU_MEMORYTYPE_ARRAY)q.srcPitch=p->srcPitch;
+ if(p->dstMemoryType!=CU_MEMORYTYPE_ARRAY)q.dstPitch=p->dstPitch;
+ move_3d(d,id,CUPTI_CB_DOMAIN_DRIVER_API,&q,stream,NULL,NULL,NULL,"bytes");
+}
+
+static const CUpti_CallbackId move_driver_apis[]={CUPTI_DRIVER_TRACE_CBID_cuMemcpyHtoD_v2,CUPTI_DRIVER_TRACE_CBID_cuMemcpyHtoD_v2_ptds,CUPTI_DRIVER_TRACE_CBID_cuMemcpyHtoDAsync_v2,CUPTI_DRIVER_TRACE_CBID_cuMemcpyHtoDAsync_v2_ptsz,CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoH_v2,CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoH_v2_ptds,CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoHAsync_v2,CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoHAsync_v2_ptsz,CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoD_v2,CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoD_v2_ptds,CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoDAsync_v2,CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoDAsync_v2_ptsz,CUPTI_DRIVER_TRACE_CBID_cuMemcpy,CUPTI_DRIVER_TRACE_CBID_cuMemcpy_ptds,CUPTI_DRIVER_TRACE_CBID_cuMemcpyAsync,CUPTI_DRIVER_TRACE_CBID_cuMemcpyAsync_ptsz,CUPTI_DRIVER_TRACE_CBID_cuGraphAddMemcpyNode,CUPTI_DRIVER_TRACE_CBID_cuGraphMemcpyNodeSetParams,CUPTI_DRIVER_TRACE_CBID_cuGraphExecMemcpyNodeSetParams,CUPTI_DRIVER_TRACE_CBID_cuEventRecord,CUPTI_DRIVER_TRACE_CBID_cuEventRecord_ptsz,CUPTI_DRIVER_TRACE_CBID_cuEventRecordWithFlags,CUPTI_DRIVER_TRACE_CBID_cuEventRecordWithFlags_ptsz,CUPTI_DRIVER_TRACE_CBID_cuStreamWaitEvent,CUPTI_DRIVER_TRACE_CBID_cuStreamWaitEvent_ptsz,CUPTI_DRIVER_TRACE_CBID_cuStreamSynchronize,CUPTI_DRIVER_TRACE_CBID_cuStreamSynchronize_ptsz,CUPTI_DRIVER_TRACE_CBID_cuEventSynchronize,CUPTI_DRIVER_TRACE_CBID_cuCtxSynchronize,CUPTI_DRIVER_TRACE_CBID_cuMemcpy3D_v2,CUPTI_DRIVER_TRACE_CBID_cuMemcpy3D_v2_ptds,CUPTI_DRIVER_TRACE_CBID_cuMemcpy2D_v2,CUPTI_DRIVER_TRACE_CBID_cuMemcpy2D_v2_ptds,CUPTI_DRIVER_TRACE_CBID_cuMemcpy3DAsync_v2,CUPTI_DRIVER_TRACE_CBID_cuMemcpy3DAsync_v2_ptsz,CUPTI_DRIVER_TRACE_CBID_cuMemcpy2DAsync_v2,CUPTI_DRIVER_TRACE_CBID_cuMemcpy2DAsync_v2_ptsz,CUPTI_DRIVER_TRACE_CBID_cuMemsetD8_v2,CUPTI_DRIVER_TRACE_CBID_cuMemsetD8_v2_ptds,CUPTI_DRIVER_TRACE_CBID_cuMemsetD8Async,CUPTI_DRIVER_TRACE_CBID_cuMemsetD8Async_ptsz,CUPTI_DRIVER_TRACE_CBID_cuMemsetD16_v2,CUPTI_DRIVER_TRACE_CBID_cuMemsetD16_v2_ptds,CUPTI_DRIVER_TRACE_CBID_cuMemsetD16Async,CUPTI_DRIVER_TRACE_CBID_cuMemsetD16Async_ptsz,CUPTI_DRIVER_TRACE_CBID_cuMemsetD32_v2,CUPTI_DRIVER_TRACE_CBID_cuMemsetD32_v2_ptds,CUPTI_DRIVER_TRACE_CBID_cuMemsetD32Async,CUPTI_DRIVER_TRACE_CBID_cuMemsetD32Async_ptsz};
+static const CUpti_CallbackId move_runtime_apis[]={CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy_v3020,CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy_ptds_v7000,CUPTI_RUNTIME_TRACE_CBID_cudaMemcpyAsync_v3020,CUPTI_RUNTIME_TRACE_CBID_cudaMemcpyAsync_ptsz_v7000,CUPTI_RUNTIME_TRACE_CBID_cudaGraphAddMemcpyNode1D_v11010,CUPTI_RUNTIME_TRACE_CBID_cudaGraphMemcpyNodeSetParams1D_v11010,CUPTI_RUNTIME_TRACE_CBID_cudaGraphExecMemcpyNodeSetParams1D_v11010,CUPTI_RUNTIME_TRACE_CBID_cudaGraphAddMemcpyNode_v10000,CUPTI_RUNTIME_TRACE_CBID_cudaGraphMemcpyNodeSetParams_v10000,CUPTI_RUNTIME_TRACE_CBID_cudaGraphExecMemcpyNodeSetParams_v10020,CUPTI_RUNTIME_TRACE_CBID_cudaEventRecord_v3020,CUPTI_RUNTIME_TRACE_CBID_cudaEventRecord_ptsz_v7000,CUPTI_RUNTIME_TRACE_CBID_cudaEventRecordWithFlags_v11010,CUPTI_RUNTIME_TRACE_CBID_cudaEventRecordWithFlags_ptsz_v11010,CUPTI_RUNTIME_TRACE_CBID_cudaStreamWaitEvent_v3020,CUPTI_RUNTIME_TRACE_CBID_cudaStreamWaitEvent_ptsz_v7000,CUPTI_RUNTIME_TRACE_CBID_cudaStreamSynchronize_v3020,CUPTI_RUNTIME_TRACE_CBID_cudaStreamSynchronize_ptsz_v7000,CUPTI_RUNTIME_TRACE_CBID_cudaEventSynchronize_v3020,CUPTI_RUNTIME_TRACE_CBID_cudaDeviceSynchronize_v3020,CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy3D_v3020,CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy3D_ptds_v7000,CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2D_v3020,CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2D_ptds_v7000,CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy3DAsync_v3020,CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy3DAsync_ptsz_v7000,CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2DAsync_v3020,CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2DAsync_ptsz_v7000,CUPTI_RUNTIME_TRACE_CBID_cudaMemset_v3020,CUPTI_RUNTIME_TRACE_CBID_cudaMemset_ptds_v7000,CUPTI_RUNTIME_TRACE_CBID_cudaMemsetAsync_v3020,CUPTI_RUNTIME_TRACE_CBID_cudaMemsetAsync_ptsz_v7000};
 static int record_driver_move(const CUpti_CallbackData *d,unsigned id) {unsigned domain=CUPTI_CB_DOMAIN_DRIVER_API;switch(id){
+case CUPTI_DRIVER_TRACE_CBID_cuMemcpy3D_v2:
+case CUPTI_DRIVER_TRACE_CBID_cuMemcpy3D_v2_ptds:
+{const cuMemcpy3D_v2_params *p=d->functionParams;move_3d(d,id,domain,p->pCopy,NULL,NULL,NULL,NULL,"bytes");return 1;}
+case CUPTI_DRIVER_TRACE_CBID_cuMemcpy2D_v2:
+case CUPTI_DRIVER_TRACE_CBID_cuMemcpy2D_v2_ptds:
+{const cuMemcpy2D_v2_params *p=d->functionParams;move_2d(d,id,p->pCopy,NULL);return 1;}
+case CUPTI_DRIVER_TRACE_CBID_cuMemcpy3DAsync_v2:
+case CUPTI_DRIVER_TRACE_CBID_cuMemcpy3DAsync_v2_ptsz:
+{const cuMemcpy3DAsync_v2_params *p=d->functionParams;move_3d(d,id,domain,p->pCopy,(void*)p->hStream,NULL,NULL,NULL,"bytes");return 1;}
+case CUPTI_DRIVER_TRACE_CBID_cuMemcpy2DAsync_v2:
+case CUPTI_DRIVER_TRACE_CBID_cuMemcpy2DAsync_v2_ptsz:
+{const cuMemcpy2DAsync_v2_params *p=d->functionParams;move_2d(d,id,p->pCopy,(void*)p->hStream);return 1;}
+case CUPTI_DRIVER_TRACE_CBID_cuMemsetD8_v2:
+case CUPTI_DRIVER_TRACE_CBID_cuMemsetD8_v2_ptds:
+{const cuMemsetD8_v2_params *p=d->functionParams;move_fill(d,id,domain,p->dstDevice,p->uc,1,p->N,1,0,NULL,NULL,NULL,NULL);return 1;}
+case CUPTI_DRIVER_TRACE_CBID_cuMemsetD8Async:
+case CUPTI_DRIVER_TRACE_CBID_cuMemsetD8Async_ptsz:
+{const cuMemsetD8Async_params *p=d->functionParams;move_fill(d,id,domain,p->dstDevice,p->uc,1,p->N,1,0,(void*)p->hStream,NULL,NULL,NULL);return 1;}
+case CUPTI_DRIVER_TRACE_CBID_cuMemsetD16_v2:
+case CUPTI_DRIVER_TRACE_CBID_cuMemsetD16_v2_ptds:
+{const cuMemsetD16_v2_params *p=d->functionParams;move_fill(d,id,domain,p->dstDevice,p->us,2,p->N,1,0,NULL,NULL,NULL,NULL);return 1;}
+case CUPTI_DRIVER_TRACE_CBID_cuMemsetD16Async:
+case CUPTI_DRIVER_TRACE_CBID_cuMemsetD16Async_ptsz:
+{const cuMemsetD16Async_params *p=d->functionParams;move_fill(d,id,domain,p->dstDevice,p->us,2,p->N,1,0,(void*)p->hStream,NULL,NULL,NULL);return 1;}
+case CUPTI_DRIVER_TRACE_CBID_cuMemsetD32_v2:
+case CUPTI_DRIVER_TRACE_CBID_cuMemsetD32_v2_ptds:
+{const cuMemsetD32_v2_params *p=d->functionParams;move_fill(d,id,domain,p->dstDevice,p->ui,4,p->N,1,0,NULL,NULL,NULL,NULL);return 1;}
+case CUPTI_DRIVER_TRACE_CBID_cuMemsetD32Async:
+case CUPTI_DRIVER_TRACE_CBID_cuMemsetD32Async_ptsz:
+{const cuMemsetD32Async_params *p=d->functionParams;move_fill(d,id,domain,p->dstDevice,p->ui,4,p->N,1,0,(void*)p->hStream,NULL,NULL,NULL);return 1;}
 case CUPTI_DRIVER_TRACE_CBID_cuMemcpyHtoD_v2:
 case CUPTI_DRIVER_TRACE_CBID_cuMemcpyHtoD_v2_ptds:
  {const cuMemcpyHtoD_v2_params *p=d->functionParams;move_linear(d,id,domain,(uintptr_t)p->srcHost,p->dstDevice,p->ByteCount,"host_to_device",NULL,NULL,NULL,NULL);return 1;}
@@ -98,6 +148,24 @@ case CUPTI_DRIVER_TRACE_CBID_cuEventSynchronize:
 case CUPTI_DRIVER_TRACE_CBID_cuCtxSynchronize: move_sync(d,id,domain,NULL,NULL,0);return 1;
 default:return 0;}}
 static int record_runtime_move(const CUpti_CallbackData *d,unsigned id) {unsigned domain=CUPTI_CB_DOMAIN_RUNTIME_API;switch(id){
+case CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy3D_v3020:
+case CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy3D_ptds_v7000:
+{const cudaMemcpy3D_v3020_params *p=d->functionParams;move_runtime_3d(d,id,p->p,NULL,NULL,NULL,NULL);return 1;}
+case CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2D_v3020:
+case CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2D_ptds_v7000:
+{const cudaMemcpy2D_v3020_params *p=d->functionParams;struct cudaMemcpy3DParms q={.srcPtr={.ptr=(void*)p->src,.pitch=p->spitch},.dstPtr={.ptr=p->dst,.pitch=p->dpitch},.extent={.width=p->width,.height=p->height,.depth=1},.kind=p->kind};move_runtime_3d(d,id,&q,NULL,NULL,NULL,NULL);return 1;}
+case CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy3DAsync_v3020:
+case CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy3DAsync_ptsz_v7000:
+{const cudaMemcpy3DAsync_v3020_params *p=d->functionParams;move_runtime_3d(d,id,p->p,(void*)p->stream,NULL,NULL,NULL);return 1;}
+case CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2DAsync_v3020:
+case CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy2DAsync_ptsz_v7000:
+{const cudaMemcpy2DAsync_v3020_params *p=d->functionParams;struct cudaMemcpy3DParms q={.srcPtr={.ptr=(void*)p->src,.pitch=p->spitch},.dstPtr={.ptr=p->dst,.pitch=p->dpitch},.extent={.width=p->width,.height=p->height,.depth=1},.kind=p->kind};move_runtime_3d(d,id,&q,(void*)p->stream,NULL,NULL,NULL);return 1;}
+case CUPTI_RUNTIME_TRACE_CBID_cudaMemset_v3020:
+case CUPTI_RUNTIME_TRACE_CBID_cudaMemset_ptds_v7000:
+{const cudaMemset_v3020_params *p=d->functionParams;move_fill(d,id,domain,(uintptr_t)p->devPtr,(unsigned char)p->value,1,p->count,1,0,NULL,NULL,NULL,NULL);return 1;}
+case CUPTI_RUNTIME_TRACE_CBID_cudaMemsetAsync_v3020:
+case CUPTI_RUNTIME_TRACE_CBID_cudaMemsetAsync_ptsz_v7000:
+{const cudaMemsetAsync_v3020_params *p=d->functionParams;move_fill(d,id,domain,(uintptr_t)p->devPtr,(unsigned char)p->value,1,p->count,1,0,(void*)p->stream,NULL,NULL,NULL);return 1;}
 case CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy_v3020:
 case CUPTI_RUNTIME_TRACE_CBID_cudaMemcpy_ptds_v7000:
  {const cudaMemcpy_v3020_params *p=d->functionParams;move_runtime_linear(d,id,p->src,p->dst,p->count,p->kind,NULL,NULL,NULL,NULL);return 1;}

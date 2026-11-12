@@ -17,7 +17,7 @@ class MemoryObservation(unittest.TestCase):
             rows=[json.loads(s) for s in subprocess.check_output([str(executable)],text=True).splitlines()]
         self.assertFalse([r for r in rows if r['event']=='gap'])
         memory={r['correlation']:r for r in rows if r['event']=='memory_op'}
-        self.assertEqual(set(memory),{100,101,103,104,105,106,110})
+        self.assertEqual(set(memory),{100,101,103,104,105,106,110,111,112,113})
         for corr in (100,101,110):
             r=memory[corr];self.assertEqual((r['source_address'],r['destination_address'],r['bytes'],r['stream']),(0x100,0x200,8192,'0x5'))
             self.assertEqual((r['context_uid'],r['context']),(42,'0x9'))
@@ -35,4 +35,9 @@ class MemoryObservation(unittest.TestCase):
         self.assertEqual((graph['api_correlation'],graph['api_domain'],graph['node']),(101,memory[101]['domain'],1003))
         failed=next(r for r in rows if r['event']=='callback_api' and r['correlation']==110)
         self.assertEqual(failed['return'],201)
+        self.assertEqual((memory[111]['destination_address'],memory[111]['value'],memory[111]['element_bytes'],memory[111]['width_elements']),(0x900,0x12345678,4,123))
+        self.assertEqual((memory[112]['destination_address'],memory[112]['value'],memory[112]['width_elements']),(0xa00,255,456))
+        self.assertEqual((memory[113]['source']['device'],memory[113]['destination']['device'],memory[113]['source']['pitch'],memory[113]['destination']['pitch']),(0xc00,0xb00,128,64))
+        fill=next(r for r in rows if r['event']=='gpu_memset')
+        self.assertEqual((fill['bytes'],fill['value'],fill['graph_node']),(492,0x12345678,17))
         self.assertEqual(rows[-1]['event'],'runtime_api')

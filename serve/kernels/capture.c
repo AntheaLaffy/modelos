@@ -47,6 +47,9 @@ static void activity_record(const CUpti_Activity *record) {
   const CUpti_ActivityMemcpy6 *m=(const void *)record;
   fprintf(logfile,"{\"event\":\"gpu_copy\",\"pid\":%d,\"start_ns\":%llu,\"end_ns\":%llu,\"context\":%u,\"stream\":%u,\"correlation\":%u,\"graph\":%u,\"graph_node\":%llu,\"bytes\":%llu,\"copy_kind\":%u,\"src_kind\":%u,\"dst_kind\":%u}\n",
    getpid(),(unsigned long long)m->start,(unsigned long long)m->end,m->contextId,m->streamId,m->correlationId,m->graphId,(unsigned long long)m->graphNodeId,(unsigned long long)m->bytes,m->copyKind,m->srcKind,m->dstKind);
+ } else if(record->kind==CUPTI_ACTIVITY_KIND_MEMSET) {
+  const CUpti_ActivityMemset4 *m=(const void *)record;
+  fprintf(logfile,"{\"event\":\"gpu_memset\",\"pid\":%d,\"start_ns\":%llu,\"end_ns\":%llu,\"context\":%u,\"stream\":%u,\"correlation\":%u,\"graph\":%u,\"graph_node\":%llu,\"bytes\":%llu,\"value\":%u}\n",getpid(),(unsigned long long)m->start,(unsigned long long)m->end,m->contextId,m->streamId,m->correlationId,m->graphId,(unsigned long long)m->graphNodeId,(unsigned long long)m->bytes,m->value);
  } else if(record->kind==CUPTI_ACTIVITY_KIND_SYNCHRONIZATION) {
   const CUpti_ActivitySynchronization2 *s=(const void *)record;
   fprintf(logfile,"{\"event\":\"synchronization\",\"pid\":%d,\"start_ns\":%llu,\"end_ns\":%llu,\"context\":%u,\"stream\":%u,\"correlation\":%u,\"type\":%u,\"cuda_event\":%u}\n",
@@ -182,7 +185,7 @@ __attribute__((constructor)) static void initialize(void) {
  if(timeline) {
   status=cuptiActivityRegisterCallbacks(activity_buffer,activity_complete);
   fprintf(logfile,"{\"event\":\"activity_setup\",\"operation\":\"callbacks\",\"status\":%d}\n",status);
-  const CUpti_ActivityKind kinds[]={CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL,CUPTI_ACTIVITY_KIND_MEMCPY,CUPTI_ACTIVITY_KIND_SYNCHRONIZATION,CUPTI_ACTIVITY_KIND_DRIVER,CUPTI_ACTIVITY_KIND_RUNTIME};
+  const CUpti_ActivityKind kinds[]={CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL,CUPTI_ACTIVITY_KIND_MEMCPY,CUPTI_ACTIVITY_KIND_MEMSET,CUPTI_ACTIVITY_KIND_SYNCHRONIZATION,CUPTI_ACTIVITY_KIND_DRIVER,CUPTI_ACTIVITY_KIND_RUNTIME};
   for(unsigned i=0;i<sizeof(kinds)/sizeof(*kinds);i++) {
    status=cuptiActivityEnable(kinds[i]);
    fprintf(logfile,"{\"event\":\"activity_setup\",\"kind\":%u,\"status\":%d}\n",(unsigned)kinds[i],status);
