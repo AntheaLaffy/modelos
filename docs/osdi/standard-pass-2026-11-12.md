@@ -65,16 +65,45 @@ request follows each activation.
 | q1-rates-modelos | 160 x mixed | 1.000 | n=3 |
 | q1-rates-modelos | 192 x mixed | 1.000 | n=3 |
 | q1-rates-modelos | 224 x mixed | 0.438 | n=3 |
-| q1-rates-vllm | not measured | not measured | not measured |
-| q1-rates-sglang | not measured | not measured | not measured |
+| q1-rates-vllm | 32 x 128/128 | 1.000 | n=3 |
+| q1-rates-vllm | 64 x 128/128 | 1.000 | n=3 |
+| q1-rates-vllm | 96 x 128/128 | 1.000 | n=3 |
+| q1-rates-vllm | 128 x 128/128 | 1.000 | n=3 |
+| q1-rates-vllm | 160 x 128/128 | 1.000 | n=3 |
+| q1-rates-vllm | 192 x 128/128 | 0.998 | n=3 |
+| q1-rates-vllm | 224 x 128/128 | 0.152 | n=3 |
+| q1-rates-vllm | 32 x mixed | 1.000 | n=3 |
+| q1-rates-vllm | 64 x mixed | 1.000 | n=3 |
+| q1-rates-vllm | 96 x mixed | 1.000 | n=3 |
+| q1-rates-vllm | 128 x mixed | 1.000 | n=3 |
+| q1-rates-vllm | 160 x mixed | 1.000 | n=3 |
+| q1-rates-vllm | 192 x mixed | 1.000 | n=3 |
+| q1-rates-vllm | 224 x mixed | 0.415 | n=3 |
+| q1-rates-sglang | 32 x 128/128 | 1.000 | n=3 |
+| q1-rates-sglang | 64 x 128/128 | 1.000 | n=3 |
+| q1-rates-sglang | 96 x 128/128 | 0.225 | n=3 |
+| q1-rates-sglang | 128 x 128/128 | 0.075 | n=3 |
+| q1-rates-sglang | 160 x 128/128 | 0.049 | n=3 |
+| q1-rates-sglang | 192 x 128/128 | 0.034 | n=3 |
+| q1-rates-sglang | 224 x 128/128 | 0.028 | n=3 |
+| q1-rates-sglang | 32 x mixed | 1.000 | n=3 |
+| q1-rates-sglang | 64 x mixed | 1.000 | n=3 |
+| q1-rates-sglang | 96 x mixed | 1.000 | n=3 |
+| q1-rates-sglang | 128 x mixed | 0.185 | n=3 |
+| q1-rates-sglang | 160 x mixed | 0.076 | n=3 |
+| q1-rates-sglang | 192 x mixed | 0.053 | n=3 |
+| q1-rates-sglang | 224 x mixed | 0.043 | n=3 |
 
 q1 protocol: three 20 s open-loop traces per rate, 99% of requests within TTFT <= 500 ms and TPOT <= 30 ms (operator quotes 157/158 for completion counts). A trace's fraction is interactive_slo.fraction_slo_without_exact; the table reports the minimum over its three repeats and how many traces produced it. Rates 32..224 req/s, shapes 128/128 and mixed.
 
 q1 protocol: three 20 s open-loop traces per rate, 99% of requests within
-TTFT <= 500 ms and TPOT <= 30 ms. ModelOS holds the SLO at 192 req/s on
-both shapes and breaks at 224 (0.146 on 128/128, 0.438 on mixed). A trace
-past capacity may leave requests incomplete; that is the observation the
-fraction measures.
+TTFT <= 500 ms and TPOT <= 30 ms. **ModelOS and vLLM are level and both hold
+the SLO to 192 req/s**, breaking at 224; **SGLang saturates between 64 and 96**
+(1.000 at 64 on both shapes, 0.225 at 96 on 128/128 and 0.185 on mixed).
+At 192 the gap between ModelOS and vLLM is 0.002 on 128/128 (1.000 against
+0.998) and 0.000 on mixed; at 224 it is 0.006 and 0.023. All three runs pass
+the trace gate; a trace past capacity may leave requests incomplete, which is
+the observation the fraction measures.
 
 ## The remaining five tables
 
