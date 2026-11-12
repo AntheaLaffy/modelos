@@ -10,7 +10,7 @@ import tempfile
 import time
 import unittest
 
-from serve.image.strata_waits import classify, heads, PLAIN_SHA, PARAMETER_BASE
+from serve.image.strata_waits import classify, heads, topology, PLAIN_SHA, PARAMETER_BASE
 
 
 class StrataWaits(unittest.TestCase):
@@ -119,7 +119,7 @@ t.device_wait_mode=2;assert(mos_policy_device_wait(&t,false));assert(mos_policy_
             subprocess.run(['rustc','--edition=2021','--crate-type','cdylib',str(shim),'--extern','modelos_gpu_native='+str(folder/'libnative.rlib'),'-o',str(folder/'native.so')],check=True)
             relocate=c.CDLL(str(folder/'relocate.so'));native=c.CDLL(str(folder/'native.so'))
             relocate.mos_strata_frame_prepare.argtypes=[c.POINTER(Source),c.POINTER(Target)]
-            native.mos_native_wait_chain.argtypes=[c.c_void_p,c.c_uint32,c.c_uint64,c.c_void_p,c.c_size_t,c.c_size_t,c.c_void_p,c.c_size_t,c.c_uint64,c.POINTER(Cut),c.c_size_t,c.POINTER(c.c_size_t)]
+            native.mos_native_wait_chain.argtypes=[c.c_void_p,c.c_uint32,c.c_uint64,c.c_void_p,c.c_size_t,c.c_size_t,c.c_void_p,c.c_size_t,c.c_uint64,c.POINTER(c.c_uint32),c.POINTER(Cut),c.c_size_t,c.POINTER(c.c_size_t)]
             total=0
             for template in manifest['templates']:
                 if template['kind'] not in ('window','window-slots'):continue
@@ -130,15 +130,10 @@ t.device_wait_mode=2;assert(mos_policy_device_wait(&t,false));assert(mos_policy_
                 pubs=[p for p in template['publications'] if p['work']]
                 blocks=[b''.join(blob[e['source_offset']:e['source_offset']+e['bytes']]for e in p['push'])for p in pubs]
                 cuts=classify(qrows,blocks,plain)
-                if template['name']=='window-1':
-                    # Its captured address order has backward edges. Preserve
-                    # this whole graph until a general DAG lowering is proved.
-                    self.assertFalse(cuts)
-                    print('ORIGINAL_WAIT_TEMPLATE_PRESERVED',template['name'],'unsupported address order',flush=True)
-                    continue
+                _,ranks=topology(qrows);rank_array=(c.c_uint32*count)(*ranks)
                 self.assertTrue(cuts,template['name'])
                 self.assertEqual(len(cuts),144)
-                expected_joins={'window-8':5,'window-6':4,'window-8-g4x1':5}
+                expected_joins={'window-8':5,'window-6':4,'window-8-g4x1':5,'window-1':2}
                 self.assertEqual(sum(cut[4]==1 for cut in cuts),expected_joins[template['name']])
                 pusharray=(Push*len(pubs))();keep=[]
                 for i,(pub,block) in enumerate(zip(pubs,blocks)):
@@ -159,7 +154,7 @@ t.device_wait_mode=2;assert(mos_policy_device_wait(&t,false));assert(mos_policy_
                     signals=(c.c_uint64*(2*len(selected)))();out=c.c_size_t(999)
                     before=bytes(q)
                     started=time.perf_counter_ns()
-                    status=native.mos_native_wait_chain(q,count,target.qmd_va,push,used,len(push),signals,c.sizeof(signals),0x400000000+pub*0x100000,operands,len(selected),c.byref(out))
+                    status=native.mos_native_wait_chain(q,count,target.qmd_va,push,used,len(push),signals,c.sizeof(signals),0x400000000+pub*0x100000,rank_array,operands,len(selected),c.byref(out))
                     elapsed=time.perf_counter_ns()-started
                     self.assertEqual(status,0,(template['name'],pub,len(selected)))
                     print('ORIGINAL_WAIT_HOST_PREPARE_NS',template['name'],pub,elapsed,flush=True)

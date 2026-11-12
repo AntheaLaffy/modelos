@@ -24,7 +24,7 @@ def prepare(config, header, programs=None):
         raise ValueError('Changed Program template size')
     live = json.loads(Path(config['live_bindings']).read_text()) if config.get('live_bindings') else None
     temporary = header.with_suffix('.next')
-    from serve.image.strata_waits import heads, classify
+    from serve.image.strata_waits import heads, classify, topology
     plain_heads = heads(programs)
     rows, table = [], []
     maximum_waits = 0
@@ -106,20 +106,22 @@ def prepare(config, header, programs=None):
                 out.write(f'static const mos_u32 strata_graph_{name}_fence_of[]={{' +
                           ','.join('%dU' % order.index(f['va']) for f in t['model_fences']) + '};\n')
                 waits = classify(qmd_rows, publication_bytes, plain_heads) if t['kind'] in ('window', 'window-slots') else []
+                _, ranks = topology(qmd_rows)
+                out.write(f'static const mos_u32 strata_graph_{name}_ranks[]={{' + ','.join('%dU' % r for r in ranks) + '};\n')
                 out.write(f'static const struct strata_wait_source strata_graph_{name}_waits[]={{\n')
                 for producer, consumer, publication, parameters, mode in waits:
                     out.write('{%dU,%dU,%dU,%dU,%dULL},\n' % (producer, consumer, publication, mode, parameters))
                 out.write('};\n')
                 maximum_waits = max(maximum_waits, len(waits))
-                table.append('{STRATA_PROGRAM_%s,%dU,%dU,&strata_graph_%s_source,strata_graph_%s_counters,strata_graph_%s_fences,strata_graph_%s_fence_of,strata_graph_%s_waits,%dU},' %
-                             (t['kind'].replace('-', '_').upper(), t['rows'], len(counter_sizes), name, name, name, name, name, len(waits)))
+                table.append('{STRATA_PROGRAM_%s,%dU,%dU,&strata_graph_%s_source,strata_graph_%s_counters,strata_graph_%s_fences,strata_graph_%s_fence_of,strata_graph_%s_waits,%dU,strata_graph_%s_ranks},' %
+                             (t['kind'].replace('-', '_').upper(), t['rows'], len(counter_sizes), name, name, name, name, name, len(waits), name))
                 rows.append(dict(name=t['name'], kind=t['kind'], rows=t['rows'], qmds=count, publications=len(descriptors),
                                  command_bytes=command_bytes, model_fences=len(t['model_fences']),
                                  direct_waits=sum(w[4] == 0 for w in waits), counter_waits=sum(w[4] == 1 for w in waits), device_waits=len(waits)))
             out.write('enum strata_program_kind {'+','.join('STRATA_PROGRAM_'+k.replace('-', '_').upper() for k in KINDS)+'};\n')
             out.write('struct strata_graph_template {mos_u32 kind,rows,counters;const struct mos_strata_frame_source *source;'
                       'const struct mos_strata_counter_binding *counter;const struct mos_strata_graph_fence *fence;const mos_u32 *fence_of;'
-                      'const struct strata_wait_source *waits;mos_u32 wait_count;};\n')
+                      'const struct strata_wait_source *waits;mos_u32 wait_count;const mos_u32 *ranks;};\n')
             out.write('static const struct strata_graph_template strata_graph_templates[]={\n'+'\n'.join(table)+'\n};\n')
             ctx = m['context']
             out.write('struct strata_graph_context_binding {mos_u64 local_window,shared_window,local_bytes,valid_bytes,pool_bytes;mos_u32 local_size_hi,local_size_lo,local_count,qmd_version,spa_version,texture_version,header_limit,sampler_limit;};\n')

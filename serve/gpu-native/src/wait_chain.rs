@@ -26,7 +26,7 @@ fn put(q: &mut [u8], index: usize, at: usize, value: u32) {
 /// waits after an earlier WFI/host acquire/model join could deadlock its graph.
 /// Inline QMDs must equal their private relocated descriptors; reject cuts
 /// whose producer is uploaded inline rather than silently restoring its edge.
-fn commands(q: &[u8], count: usize, va: u64, p: &[u32], cuts: &[Cut]) -> Result<()> {
+fn commands(q: &[u8], count: usize, va: u64, p: &[u32], ranks: &[u32], cuts: &[Cut]) -> Result<()> {
     if p.len()<5 || p[p.len()-5]!=0x200426c0 || p[p.len()-1]&!4!=0 {
         return Err(Error::Invalid);
     }
@@ -63,11 +63,13 @@ fn commands(q: &[u8], count: usize, va: u64, p: &[u32], cuts: &[Cut]) -> Result<
             (1,0x2c0,1)=>{
                 if p[at+1]!=7 {return Err(Error::Invalid);}
                 let index=current.ok_or(Error::Invalid)?;
-                if let Ok(cut)=cuts.binary_search_by_key(&index,|c|c.consumer) {
-                    if cuts[cut].mode!=1 || previous_join.is_some_and(|old|old>=index) {
+                if let Ok(cut)=cuts.binary_search_by_key(&ranks[index as usize],|c|ranks[c.consumer as usize]) {
+                  if cuts[cut].consumer==index {
+                    if cuts[cut].mode!=1 || previous_join.is_some_and(|old|old>=ranks[index as usize]) {
                         return Err(Error::Invalid);
                     }
-                    previous_join=Some(index);joins+=1;
+                    previous_join=Some(ranks[index as usize]);joins+=1;
+                  }
                 }
                 true
             },
@@ -89,12 +91,13 @@ fn commands(q: &[u8], count: usize, va: u64, p: &[u32], cuts: &[Cut]) -> Result<
 /// Cuts are strictly topological, owned by this publication, and cannot cross
 /// a future publication's CPU/model preparation dependency.
 pub fn apply(q: &mut [u8], count: usize, va: u64, p: &mut [u32], used: usize,
-             signals: &mut [u8], signal_va: u64, cuts: &[Cut]) -> Result<usize> {
+             signals: &mut [u8], signal_va: u64, ranks: &[u32], cuts: &[Cut]) -> Result<usize> {
     if count==0 || count>q.len()/512 || va==0 || va&255!=0 ||
         va>=1<<40 || count as u64>((1u64<<40)-va)/512 || used>p.len() ||
         cuts.is_empty() || cuts.len()>signals.len()/16 || signal_va==0 ||
         signal_va&15!=0 || signal_va>=1<<57 ||
-        cuts.len() as u64>((1u64<<57)-signal_va)/16 {
+        cuts.len() as u64>((1u64<<57)-signal_va)/16 || ranks.len()!=count ||
+        ranks.iter().any(|&rank|rank as usize>=count) {
         return Err(Error::Invalid);
     }
     let added=cuts.len().checked_mul(20).ok_or(Error::Bounds)?;
@@ -102,8 +105,8 @@ pub fn apply(q: &mut [u8], count: usize, va: u64, p: &mut [u32], used: usize,
     let signal_end=signal_va+cuts.len() as u64*16;
     if signal_va<va+count as u64*512 && va<signal_end {return Err(Error::Invalid);}
     for (i,c) in cuts.iter().enumerate() {
-        if c.producer>=c.consumer || c.consumer as usize>=count ||
-            (i!=0 && cuts[i-1].consumer>=c.consumer) {return Err(Error::Invalid);}
+        if c.producer as usize>=count || c.consumer as usize>=count || c.producer==c.consumer ||
+            (i!=0 && ranks[cuts[i-1].consumer as usize]>=ranks[c.consumer as usize]) {return Err(Error::Invalid);}
     }
     for i in 0..count {
         if (word(q,i,14)>>20)&15!=5 {return Err(Error::Invalid);}
@@ -111,15 +114,16 @@ pub fn apply(q: &mut [u8], count: usize, va: u64, p: &mut [u32], used: usize,
             if word(q,i,10)&(1<<(16+8*k))==0 {continue;}
             let target=u64::from(word(q,i,12+k))<<8;
             if target<va || (target-va)%512!=0 ||
-                (target-va)/512<=i as u64 || (target-va)/512>=count as u64 {
+                (target-va)/512>=count as u64 {
                 return Err(Error::Invalid);
             }
+            let consumer=((target-va)/512) as u32;
+            if ranks[consumer as usize]<=ranks[i] {return Err(Error::Invalid);}
             // Each cut below proves its producer's enabled edge0. Therefore
             // any other edge into that consumer would be a second arrival.
             // Validate once per graph edge, not once per cut per graph.
-            let consumer=((target-va)/512) as u32;
-            if let Ok(index)=cuts.binary_search_by_key(&consumer,|c|c.consumer) {
-                if cuts[index].producer as usize!=i || k!=0 {return Err(Error::Invalid);}
+            if let Ok(index)=cuts.binary_search_by_key(&ranks[consumer as usize],|c|ranks[c.consumer as usize]) {
+                if cuts[index].consumer==consumer && (cuts[index].producer as usize!=i || k!=0) {return Err(Error::Invalid);}
             }
         }
     }
@@ -142,7 +146,7 @@ pub fn apply(q: &mut [u8], count: usize, va: u64, p: &mut [u32], used: usize,
             (c.flag<va+count as u64*512 && va<c.flag+4) {return Err(Error::Invalid);}
         launch::pushbuffer(va+b as u64*512)?;
     }
-    commands(q,count,va,&p[..used],cuts)?;
+    commands(q,count,va,&p[..used],ranks,cuts)?;
     // Retain the original native completion packet after the added waits.
     p.copy_within(used-5..used,used-5+added);
     let mut at=used-5;

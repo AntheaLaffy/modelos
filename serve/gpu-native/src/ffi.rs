@@ -1017,19 +1017,20 @@ pub unsafe extern "C" fn mos_native_wait_chain(
     qmds: *mut u8, count: u32, qmd_va: u64,
     commands: *mut u32, used: usize, capacity: usize,
     signals: *mut u8, signal_bytes: usize, signal_va: u64,
-    cuts: *const crate::wait_chain::Cut, cut_count: usize, words: *mut usize,
+    ranks: *const u32, cuts: *const crate::wait_chain::Cut, cut_count: usize, words: *mut usize,
 ) -> i32 {
     status((|| {
-        if commands as usize%4!=0 || cuts as usize%8!=0 ||
+        if commands as usize%4!=0 || ranks as usize%4!=0 || cuts as usize%8!=0 ||
             words as usize%core::mem::align_of::<usize>()!=0 {
             return Err(Error::Invalid);
         }
         let qbytes=(count as usize).checked_mul(512).ok_or(Error::Bounds)?;
         let pbytes=capacity.checked_mul(4).ok_or(Error::Bounds)?;
         let cbytes=cut_count.checked_mul(core::mem::size_of::<crate::wait_chain::Cut>()).ok_or(Error::Bounds)?;
+        let rbytes=(count as usize).checked_mul(4).ok_or(Error::Bounds)?;
         let ranges=[(qmds as usize,qbytes),(commands as usize,pbytes),
             (signals as usize,signal_bytes),(cuts as usize,cbytes),
-            (words as usize,core::mem::size_of::<usize>())];
+            (words as usize,core::mem::size_of::<usize>()),(ranks as usize,rbytes)];
         for (i,&(a,n)) in ranges.iter().enumerate() {
             if a==0 || n==0 || n>isize::MAX as usize || a.checked_add(n).is_none() {
                 return Err(Error::Invalid);
@@ -1042,6 +1043,7 @@ pub unsafe extern "C" fn mos_native_wait_chain(
             unsafe {slice::from_raw_parts_mut(qmds,qbytes)},count as usize,qmd_va,
             unsafe {slice::from_raw_parts_mut(commands,capacity)},used,
             unsafe {slice::from_raw_parts_mut(signals,signal_bytes)},signal_va,
+            unsafe {slice::from_raw_parts(ranks,count as usize)},
             unsafe {slice::from_raw_parts(cuts,cut_count)})?;
         unsafe {words.write(result)};
         Ok(())

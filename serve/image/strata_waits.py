@@ -5,6 +5,7 @@ wait_flag_ge_kernel, module-352-88.cubin. Its original ELF declares (ptr,u32)
 at CB0+0x380. No GPU code is generated, modified or embedded here.
 """
 import hashlib
+import heapq
 import json
 from pathlib import Path
 import struct
@@ -36,15 +37,53 @@ def heads(config):
     return result
 
 
+def topology(qmds):
+    """Bounded rank certificate; captured addresses need not be causal order."""
+    indices = {address: i for i, (address, _) in enumerate(qmds)}
+    if len(indices) != len(qmds):
+        raise ValueError('Duplicate Program QMD address')
+    edges = [[] for _ in qmds]
+    degree = [0 for _ in qmds]
+    for i, (_, words) in enumerate(qmds):
+        for k in range(2):
+            if not words[10] & (1 << (16+8*k)):
+                continue
+            child = indices.get(words[12+k] << 8)
+            if child is None:
+                raise ValueError('Unbound Program dependency')
+            edges[i].append(child)
+            degree[child] += 1
+    ready = [i for i, n in enumerate(degree) if not n]
+    heapq.heapify(ready)
+    order = []
+    while ready:
+        i = heapq.heappop(ready)
+        order.append(i)
+        for child in edges[i]:
+            degree[child] -= 1
+            if not degree[child]:
+                heapq.heappush(ready, child)
+    if len(order) != len(qmds):
+        raise ValueError('Cyclic Program dependencies')
+    ranks = [0 for _ in qmds]
+    for rank, i in enumerate(order):
+        ranks[i] = rank
+    return order, ranks
+
+
 def classify(qmds, publications, plain_heads):
     """Return producer/consumer/publication/live-parameter descriptors.
 
-    Original QMD addresses are sorted in their capture's forward DAG order.
+    Original QMD addresses retain capture order; ranks prove causal order.
     All incoming root publications are propagated, including decrement edges.
     A cut is admitted only if its whole ancestry belongs to one publication.
     Unsupported topology remains on the unchanged spin path.
     """
     if not plain_heads:
+        return []
+    try:
+        order, ranks = topology(qmds)
+    except ValueError:
         return []
     indices = {address: i for i, (address, _) in enumerate(qmds)}
     edges = [[] for _ in qmds]
@@ -87,11 +126,12 @@ def classify(qmds, publications, plain_heads):
             if not words[10] & (1 << (16+8*k)):
                 continue
             target = indices.get(words[12+k] << 8)
-            if target is None or target <= i:
+            if target is None:
                 return []
             action = (words[10] >> (17+8*k)) & 7
             edges[i].append(target)
             parents[target].append((i, k, action))
+    for i in order:
         for target in edges[i]:
             owners[target] |= owners[i]
     result = []
@@ -121,4 +161,4 @@ def classify(qmds, publications, plain_heads):
         result.append((producer, i, pub, cb0+PARAMETER_BASE, mode))
     # Do not modify a consumer descriptor as another cut's producer.
     consumers = {r[1] for r in result}
-    return [r for r in result if r[0] not in consumers]
+    return sorted((r for r in result if r[0] not in consumers), key=lambda r: ranks[r[1]])

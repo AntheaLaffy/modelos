@@ -772,6 +772,9 @@ static int joint_wait_prepare(struct joint_owner *o,const struct strata_graph_te
      !value || value>o->instance.binding.image->layers ||
      o->instance.binding.image->layers>=1U<<31 ||
      READ_ONCE(*(volatile u32 *)flag.cpu)>o->instance.binding.image->layers)goto declined;
+  /* The owner advances these three handshake flags one layer at a time.
+   * A later layer's host wait must not block publication of an earlier one. */
+  if(n && o->wait_cuts[n-1].value>value)goto declined;
   o->wait_cuts[n]=(struct mos_native_wait_cut){w->producer,w->consumer,address,value,w->mode};
  }
  /* Make room backwards, preserving all original publications and tails.
@@ -801,7 +804,7 @@ static int joint_wait_prepare(struct joint_owner *o,const struct strata_graph_te
   u64 signal=o->frame.va+o->release_offset+o->wait_offset+(u64)signal_index*16;
   int rc=mos_native_wait_chain(o->frame.cpu,t->source->qmd_count,o->qmds.va,
    (void *)((u8 *)o->frame.cpu+(s->push-o->frame.va)),s->words,s->words+(size_t)count*20,
-   (u8 *)o->frame.cpu+(signal-o->frame.va),(size_t)count*16,signal,selected,count,&words);
+   (u8 *)o->frame.cpu+(signal-o->frame.va),(size_t)count*16,signal,t->ranks,selected,count,&words);
   if(rc)return rc;s->words=words;signal_index+=count;
  }
  o->wait_windows++;o->wait_gates+=signal_index;

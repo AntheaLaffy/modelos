@@ -20,7 +20,7 @@ fn get(q:&[u8],i:usize,k:usize)->u32 {u32::from_le_bytes(q[i*512+k*4..i*512+k*4+
 fn predecessor_then_external_flag_then_unchanged_consumer() {
     let (mut q,mut p,mut signals,cut)=setup();
     let before=q.clone();let prefix=p[..4].to_vec();let tail=p[4..9].to_vec();
-    assert_eq!(apply(&mut q,3,0x10000,&mut p,9,&mut signals,0x80000,&[cut]),Ok(29));
+    assert_eq!(apply(&mut q,3,0x10000,&mut p,9,&mut signals,0x80000,&[0,1,2],&[cut]),Ok(29));
     assert_eq!(q[512..],before[512..]);
     assert_eq!(&p[..4],prefix);assert_eq!(&p[24..29],tail);
     assert_eq!(&p[4..10],&[0x20050017,0x80000,0,1,0,0]);
@@ -32,6 +32,23 @@ fn predecessor_then_external_flag_then_unchanged_consumer() {
 }
 
 #[test]
+fn backward_addresses_require_a_valid_causal_order_certificate() {
+    for bad in 0..4 {
+        let (_,mut p,mut signals,mut cut)=setup();
+        let mut q=vec![0u8;3*512];
+        for i in 0..3 {put(&mut q,i,14,5<<20);}
+        for i in [1,2] {put(&mut q,i,10,1<<16|1<<17);put(&mut q,i,12,(0x10000+(i as u32-1)*512)>>8);}
+        cut.producer=2;cut.consumer=1;p[1]=0x104;
+        let ranks=match bad {1=>vec![0,1,2],2=>vec![2,1],3=>vec![3,1,0],_=>vec![2,1,0]};
+        let before=(q.clone(),p.clone(),signals.clone());
+        let result=apply(&mut q,3,0x10000,&mut p,9,&mut signals,0x80000,&ranks,&[cut]);
+        if bad!=0 {assert!(result.is_err());assert_eq!((q,p,signals),before);continue;}
+        assert_eq!(result,Ok(29));assert_eq!(&q[..1024],&before.0[..1024]);
+        assert_eq!(p[21],0x102);assert_eq!(get(&q,2,10)&0x10000,0);
+    }
+}
+
+#[test]
 fn original_inline_384_control_is_preserved_and_bad_size_rejected() {
     let (mut q,_,mut signals,cut)=setup();
     let mut p=vec![0u32;128];
@@ -39,9 +56,9 @@ fn original_inline_384_control_is_preserved_and_bad_size_rejected() {
     for k in 0..96 {p[3+k]=get(&q,2,k);}
     p[99..104].copy_from_slice(&[0x200426c0,0,0x90000,17,4]);
     let before=p.clone();p[1]=0;
-    assert!(apply(&mut q,3,0x10000,&mut p,104,&mut signals,0x80000,&[cut]).is_err());
+    assert!(apply(&mut q,3,0x10000,&mut p,104,&mut signals,0x80000,&[0,1,2],&[cut]).is_err());
     p=before.clone();
-    assert_eq!(apply(&mut q,3,0x10000,&mut p,104,&mut signals,0x80000,&[cut]),Ok(124));
+    assert_eq!(apply(&mut q,3,0x10000,&mut p,104,&mut signals,0x80000,&[0,1,2],&[cut]),Ok(124));
     assert_eq!(&p[..99],&before[..99]);
 }
 
@@ -56,7 +73,7 @@ fn an_extra_forward_arrival_is_rejected_before_any_write() {
     }
     cut.consumer=3;
     let before=(q.clone(),p.clone(),signals.clone());
-    assert!(apply(&mut q,5,0x10000,&mut p,9,&mut signals,0x80000,&[cut]).is_err());
+    assert!(apply(&mut q,5,0x10000,&mut p,9,&mut signals,0x80000,&[0,1,2,3,4],&[cut]).is_err());
     assert_eq!((q,p,signals),before);
 }
 
@@ -77,7 +94,7 @@ fn counter_join_keeps_original_arrival_and_replaces_only_parent_decrement() {
             _=>{},
         }
         let before=(q.clone(),p.clone(),signals.clone());
-        let result=apply(&mut q,3,0x10000,&mut p,used,&mut signals,0x80000,&[cut]);
+        let result=apply(&mut q,3,0x10000,&mut p,used,&mut signals,0x80000,&[0,1,2],&[cut]);
         if bad!=0 {
             assert!(result.is_err());assert_eq!((q,p,signals),before);continue;
         }
@@ -103,16 +120,19 @@ fn unsupported_edges_waits_and_overlaps_leave_staging_unchanged() {
             _=>p[1]=0x102, // An original root cannot bypass its new gate.
         }
         let before=(q.clone(),p.clone(),s.clone());
-        assert!(apply(&mut q,3,0x10000,&mut p,9,&mut s,0x80000,&[cut]).is_err());
+        assert!(apply(&mut q,3,0x10000,&mut p,9,&mut s,0x80000,&[0,1,2],&[cut]).is_err());
         assert_eq!((q,p,s),before);
     }
-    let(mut q,mut p,mut s,cut)=setup();let mut words=999usize;
+    let(mut q,mut p,mut s,cut)=setup();let mut words=999usize;let ranks=[0u32,1,2];
     let before=q.clone();
     unsafe {
         assert_ne!(mos_native_wait_chain(q.as_mut_ptr(),3,0x10000,p.as_mut_ptr(),9,p.len(),
-            s.as_mut_ptr(),s.len(),0x80000,&cut,1,q.as_mut_ptr() as *mut usize),0);
+            s.as_mut_ptr(),s.len(),0x80000,q.as_ptr() as *const u32,&cut,1,&mut words),0);
+        assert_eq!(words,999);
+        assert_ne!(mos_native_wait_chain(q.as_mut_ptr(),3,0x10000,p.as_mut_ptr(),9,p.len(),
+            s.as_mut_ptr(),s.len(),0x80000,ranks.as_ptr(),&cut,1,q.as_mut_ptr() as *mut usize),0);
         assert_eq!(mos_native_wait_chain(q.as_mut_ptr(),3,0x10000,p.as_mut_ptr(),9,p.len(),
-            s.as_mut_ptr(),s.len(),0x80000,&cut,1,&mut words),0);
+            s.as_mut_ptr(),s.len(),0x80000,ranks.as_ptr(),&cut,1,&mut words),0);
     }
     assert_ne!(q,before);assert_eq!(words,29);
 }
