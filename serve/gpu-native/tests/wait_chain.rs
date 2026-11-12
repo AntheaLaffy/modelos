@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: MIT
+// Metadata-only fixtures; no GPU instructions or mocked GPU kernel.
+use modelos_gpu_native::{wait_chain::{apply,Cut},ffi::mos_native_wait_chain};
+
+fn setup() -> (Vec<u8>,Vec<u32>,Vec<u8>,Cut) {
+    let mut q=vec![0u8;3*512];
+    for i in 0..3 {put(&mut q,i,14,5<<20);}
+    put(&mut q,0,10,1<<16|1<<17);
+    put(&mut q,0,12,(0x10000+512)>>8);
+    put(&mut q,1,10,1<<16|1<<17);
+    put(&mut q,1,12,(0x10000+1024)>>8);
+    let mut p=vec![0xcccccccc;32];
+    p[..9].copy_from_slice(&[0x200120ad,0x100,0x200120b0,7,0x200426c0,0,0x90000,17,4]);
+    (q,p,vec![0xaa;16],Cut{producer:0,consumer:1,flag:0x400000000040,value:48,reserved:0})
+}
+fn put(q:&mut[u8],i:usize,k:usize,v:u32) {q[i*512+k*4..i*512+k*4+4].copy_from_slice(&v.to_le_bytes());}
+fn get(q:&[u8],i:usize,k:usize)->u32 {u32::from_le_bytes(q[i*512+k*4..i*512+k*4+4].try_into().unwrap())}
+
+#[test]
+fn predecessor_then_external_flag_then_unchanged_consumer() {
+    let (mut q,mut p,mut signals,cut)=setup();
+    let before=q.clone();let prefix=p[..4].to_vec();let tail=p[4..9].to_vec();
+    assert_eq!(apply(&mut q,3,0x10000,&mut p,9,&mut signals,0x80000,&[cut]),Ok(29));
+    assert_eq!(q[512..],before[512..]);
+    assert_eq!(&p[..4],prefix);assert_eq!(&p[24..29],tail);
+    assert_eq!(&p[4..10],&[0x20050017,0x80000,0,1,0,0]);
+    assert_eq!(&p[10..16],&[0x20050017,0x40,0x4000,48,0,3|1<<12]);
+    assert_eq!(&p[16..24],&[0x20012000,0xcec0,0x20012087,0x1011,0x200120ad,0x102,0x200120b0,9]);
+    assert_eq!(get(&q,0,9),0xb0000);assert_eq!(get(&q,0,24),0x80000);
+    assert_eq!(get(&q,0,26),1);assert_eq!(get(&q,0,10)&0x10000,0);
+    assert_eq!(signals,vec![0u8;16]);
+}
+
+#[test]
+fn unsupported_edges_waits_and_overlaps_leave_staging_unchanged() {
+    for mode in 0..7 {
+        let(mut q,mut p,mut s,mut cut)=setup();
+        match mode {
+            0=>put(&mut q,0,10,1<<16|4<<17),
+            1=>put(&mut q,1,4,2),
+            2=>put(&mut q,0,9,1<<16),
+            3=>cut.value=1<<31,
+            4=>p[0]=0x20012044, // WAIT_FOR_IDLE is not an admitted prefix.
+            5=>cut.flag=0,
+            _=>cut.reserved=1,
+        }
+        let before=(q.clone(),p.clone(),s.clone());
+        assert!(apply(&mut q,3,0x10000,&mut p,9,&mut s,0x80000,&[cut]).is_err());
+        assert_eq!((q,p,s),before);
+    }
+    let(mut q,mut p,mut s,cut)=setup();let mut words=999usize;
+    let before=q.clone();
+    unsafe {
+        assert_ne!(mos_native_wait_chain(q.as_mut_ptr(),3,0x10000,p.as_mut_ptr(),9,p.len(),
+            s.as_mut_ptr(),s.len(),0x80000,&cut,1,q.as_mut_ptr() as *mut usize),0);
+        assert_eq!(mos_native_wait_chain(q.as_mut_ptr(),3,0x10000,p.as_mut_ptr(),9,p.len(),
+            s.as_mut_ptr(),s.len(),0x80000,&cut,1,&mut words),0);
+    }
+    assert_ne!(q,before);assert_eq!(words,29);
+}

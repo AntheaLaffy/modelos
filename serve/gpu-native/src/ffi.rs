@@ -1009,6 +1009,45 @@ pub unsafe extern "C" fn mos_native_acquire_external_pushbuffer(
     })())
 }
 
+/// # Safety
+/// All extents are live caller-owned CPU staging, valid for their full
+/// declared sizes. They must be disjoint. Nothing is submitted by this API.
+#[no_mangle]
+pub unsafe extern "C" fn mos_native_wait_chain(
+    qmds: *mut u8, count: u32, qmd_va: u64,
+    commands: *mut u32, used: usize, capacity: usize,
+    signals: *mut u8, signal_bytes: usize, signal_va: u64,
+    cuts: *const crate::wait_chain::Cut, cut_count: usize, words: *mut usize,
+) -> i32 {
+    status((|| {
+        if commands as usize%4!=0 || cuts as usize%8!=0 ||
+            words as usize%core::mem::align_of::<usize>()!=0 {
+            return Err(Error::Invalid);
+        }
+        let qbytes=(count as usize).checked_mul(512).ok_or(Error::Bounds)?;
+        let pbytes=capacity.checked_mul(4).ok_or(Error::Bounds)?;
+        let cbytes=cut_count.checked_mul(core::mem::size_of::<crate::wait_chain::Cut>()).ok_or(Error::Bounds)?;
+        let ranges=[(qmds as usize,qbytes),(commands as usize,pbytes),
+            (signals as usize,signal_bytes),(cuts as usize,cbytes),
+            (words as usize,core::mem::size_of::<usize>())];
+        for (i,&(a,n)) in ranges.iter().enumerate() {
+            if a==0 || n==0 || n>isize::MAX as usize || a.checked_add(n).is_none() {
+                return Err(Error::Invalid);
+            }
+            for &(b,m) in &ranges[..i] {
+                if a<b+m && b<a+n {return Err(Error::Invalid);}
+            }
+        }
+        let result=crate::wait_chain::apply(
+            unsafe {slice::from_raw_parts_mut(qmds,qbytes)},count as usize,qmd_va,
+            unsafe {slice::from_raw_parts_mut(commands,capacity)},used,
+            unsafe {slice::from_raw_parts_mut(signals,signal_bytes)},signal_va,
+            unsafe {slice::from_raw_parts(cuts,cut_count)})?;
+        unsafe {words.write(result)};
+        Ok(())
+    })())
+}
+
 /// One private staging record emitted by the source model forward builder.
 /// kind0=kernel, kind1=CAB5 copy, kind2=bounded owner metadata write. No post occurs.
 #[repr(C)]

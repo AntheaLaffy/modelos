@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: MIT
+//! CPU lowering of qualified direct graph waits. Original consumer kernels
+//! and their SYS fences remain unchanged. Owners admit the production entry,
+//! live CB operands, publication partition and bounded flag domain separately.
+use crate::{launch, Error, Result};
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Cut {
+    pub producer: u32,
+    pub consumer: u32,
+    pub flag: u64,
+    pub value: u32,
+    pub reserved: u32,
+}
+
+fn word(q: &[u8], index: usize, at: usize) -> u32 {
+    u32::from_le_bytes(q[index*512+at*4..index*512+at*4+4].try_into().unwrap())
+}
+fn put(q: &mut [u8], index: usize, at: usize, value: u32) {
+    q[index*512+at*4..index*512+at*4+4].copy_from_slice(&value.to_le_bytes());
+}
+
+/// Only the witnessed nonblocking compute packets are admitted. Inserting
+/// waits after an earlier WFI/host acquire/model join could deadlock its graph.
+/// Inline QMDs must equal their private relocated descriptors; reject cuts
+/// whose producer is uploaded inline rather than silently restoring its edge.
+fn commands(q: &[u8], count: usize, va: u64, p: &[u32], cuts: &[Cut]) -> Result<()> {
+    if p.len()<5 || p[p.len()-5]!=0x200426c0 || p[p.len()-1]&!4!=0 {
+        return Err(Error::Invalid);
+    }
+    let mut at=0;
+    while at<p.len() {
+        let h=p[at];let op=h>>29;let sub=(h>>13)&7;
+        let method=(h&8191)*4;let n=((h>>16)&8191) as usize;
+        if h==0 {at+=1;continue;}
+        if sub!=1 || n==0 || n>p.len()-at-1 {return Err(Error::Invalid);}
+        let valid=match (op,method,n) {
+            (1,0x318,98)=>{
+                if p[at+1]&!0x1ff!=0 {return Err(Error::Invalid);}
+                let address=((u64::from(p[at+1])<<32)|u64::from(p[at+2]))<<8;
+                if address<va || (address-va)%512!=0 {return Err(Error::Invalid);}
+                let index=((address-va)/512) as usize;
+                if index>=count || cuts.iter().any(|c|c.producer as usize==index) {
+                    return Err(Error::Invalid);
+                }
+                for k in 0..96 {
+                    if p[at+3+k]!=word(q,index,k) {return Err(Error::Invalid);}
+                }
+                true
+            },
+            (1,0x2b4,1)=>{
+                let address=u64::from(p[at+1])<<8;
+                address>=va && (address-va)%512==0 && (address-va)/512<count as u64
+            },
+            (1,0x2c0,1)=>p[at+1]==7,
+            (1,0x188,2)|(1,0x180,2)|(1,0x1b0,1)|
+            (3,0x1b4,_)|(1,0x1698,1)=>true,
+            (1,0x1b00,4)=>at+5==p.len(),
+            _=>false,
+        };
+        if !valid {return Err(Error::Invalid);}
+        at+=n+1;
+    }
+    Ok(())
+}
+
+/// Fresh, private CPU staging only. Validation precedes every write. Signals
+/// are disjoint 16-byte coherent mappings held with all operands until the
+/// original MODEL+CPU final fence, not merely a FIFO publication tail.
+/// Cuts are strictly topological, owned by this publication, and cannot cross
+/// a future publication's CPU/model preparation dependency.
+pub fn apply(q: &mut [u8], count: usize, va: u64, p: &mut [u32], used: usize,
+             signals: &mut [u8], signal_va: u64, cuts: &[Cut]) -> Result<usize> {
+    if count==0 || count>q.len()/512 || va==0 || va&255!=0 ||
+        va>=1<<40 || count as u64>((1u64<<40)-va)/512 || used>p.len() ||
+        cuts.is_empty() || cuts.len()>signals.len()/16 || signal_va==0 ||
+        signal_va&15!=0 || signal_va>=1<<57 ||
+        cuts.len() as u64>((1u64<<57)-signal_va)/16 {
+        return Err(Error::Invalid);
+    }
+    let added=cuts.len().checked_mul(20).ok_or(Error::Bounds)?;
+    if added>p.len()-used {return Err(Error::Bounds);}
+    let signal_end=signal_va+cuts.len() as u64*16;
+    if signal_va<va+count as u64*512 && va<signal_end {return Err(Error::Invalid);}
+    for i in 0..count {
+        if (word(q,i,14)>>20)&15!=5 {return Err(Error::Invalid);}
+        for k in 0..2 {
+            if word(q,i,10)&(1<<(16+8*k))==0 {continue;}
+            let target=u64::from(word(q,i,12+k))<<8;
+            if target<va || (target-va)%512!=0 ||
+                (target-va)/512<=i as u64 || (target-va)/512>=count as u64 {
+                return Err(Error::Invalid);
+            }
+        }
+    }
+    for (i,c) in cuts.iter().enumerate() {
+        let a=c.producer as usize;let b=c.consumer as usize;
+        if c.reserved!=0 || a>=b || b>=count ||
+            (i!=0 && cuts[i-1].consumer>=c.consumer) ||
+            cuts[..i].iter().any(|old|old.producer==c.producer) ||
+            cuts.iter().any(|other|other.consumer==c.producer) ||
+            word(q,b,4)&65535!=0 || word(q,b,6)&65535!=0 ||
+            (word(q,b,19)|word(q,a,19))&0xc000!=0 || word(q,a,9)&0x10000!=0 ||
+            word(q,a,10)&0x10000==0 || (word(q,a,10)>>17)&7!=1 ||
+            u64::from(word(q,a,12))<<8!=va+b as u64*512 {
+            return Err(Error::Invalid);
+        }
+        let mut incoming=0;
+        for j in 0..count {
+            for k in 0..2 {
+                if word(q,j,10)&(1<<(16+8*k))!=0 &&
+                    u64::from(word(q,j,12+k))<<8==va+b as u64*512 {incoming+=1;}
+            }
+        }
+        if incoming!=1 {return Err(Error::Invalid);}
+        launch::acquire_pushbuffer(signal_va+i as u64*16,1)?;
+        launch::acquire_external_pushbuffer(c.flag,c.value)?;
+        if (c.flag<signal_end && signal_va<c.flag+4) ||
+            (c.flag<va+count as u64*512 && va<c.flag+4) {return Err(Error::Invalid);}
+        launch::pushbuffer(va+b as u64*512)?;
+    }
+    commands(q,count,va,&p[..used],cuts)?;
+    // Retain the original native completion packet after the added waits.
+    p.copy_within(used-5..used,used-5+added);
+    let mut at=used-5;
+    signals[..cuts.len()*16].fill(0);
+    for (i,c) in cuts.iter().enumerate() {
+        let a=c.producer as usize;let signal=signal_va+i as u64*16;
+        // QMDv5 RELEASE_ENABLE(1), ONE_WORD, FE_SYSMEMBAR. No original
+        // release, counter or consumer descriptor is replaced.
+        let control=(word(q,a,9)&0x0000ffff)|0x000b0000;
+        let high=(word(q,a,25)&!0x1ffffff)|(signal>>32) as u32;
+        let edge=word(q,a,10)&!0x10000;
+        put(q,a,9,control);
+        put(q,a,24,signal as u32);
+        put(q,a,25,high);
+        put(q,a,26,1);
+        put(q,a,10,edge);
+        let predecessor=launch::acquire_pushbuffer(signal,1)?;
+        let flag=launch::acquire_external_pushbuffer(c.flag,c.value)?;
+        let root=launch::pushbuffer(va+u64::from(c.consumer)*512)?;
+        for packet in [predecessor.as_slice(),flag.as_slice(),root.as_slice()] {
+            p[at..at+packet.len()].copy_from_slice(packet);at+=packet.len();
+        }
+    }
+    Ok(used+added)
+}
