@@ -70,5 +70,8 @@
    "mount": "/model",
    "device": "vdb"
   }
- ]
+ ],
+ "headers": {
+  "Authorization": "Bearer modelos-local-benchmark"
+ }
 }
