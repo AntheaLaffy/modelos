@@ -380,3 +380,12 @@ runtime = "~10 min plus GPU queue"
 tolerance = "five-repeat completion-rate spread reported before optimization"
 backs = "Qwen3-0.6B large-batch current-build floor"
 baseline = "qwen3-06b-b128-vllm"
+
+[experiment.strata-capture]
+claim = "Diagnostic: Flash prompt path"
+kind = "perf"
+case = "strata-capture-flash"
+runtime = "~15 min"
+tolerance = "n/a: a capture, not a measurement"
+backs = "operator quote 235: the Flash prompt path in strict parity with Strata"
+baseline = "none: this is the trace to match"
