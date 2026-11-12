@@ -2543,6 +2543,36 @@ except BlockingIOError:sys.exit(7)
             self.assertTrue(all(r['phase'] is None for r in schedule))
             empty,_=audit(root/'missing')
             self.assertEqual(empty['issues'],dict(no_observer_files=1,no_gpu_kernels=1))
+            with (root/'cupti-11.jsonl').open('a') as f:
+                f.write(json.dumps(dict(event='callback_api',pid=11,correlation=99,
+                    start_ns=2,end_ns=3,timestamp_status=0))+'\n')
+            linked,observed=audit(root)
+            self.assertEqual(linked['correlation'],dict(matched=4))
+            self.assertEqual(linked['api_sources'],dict(activity=3,callback=1))
+            self.assertEqual(observed[1]['callback_api'][0]['correlation'],99)
+
+    def test_capture_graph_links_follow_nested_api_provenance(self):
+        root=Path(__file__).resolve().parents[1]
+        cuda=Path('/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13')
+        if not (cuda/'include/cupti_activity.h').exists():
+            self.skipTest('CUDA 13 SDK needed for CPU-only callback metadata spies')
+        with tempfile.TemporaryDirectory() as directory:
+            executable=Path(directory)/'capture-links'
+            subprocess.run(['cc','-O2','-Wall','-Wextra','-Werror',
+                '-I'+str(cuda/'include'),str(root/'tests/capture-links.c'),'-L'+str(cuda/'lib'),
+                '-Wl,-rpath,'+str(cuda/'lib'),'-l:libcupti.so.13','-lpthread','-o',str(executable)],check=True)
+            rows=[json.loads(line) for line in subprocess.check_output([str(executable)],text=True).splitlines()]
+        graph=[r for r in rows if r['event']=='graph_node']
+        self.assertEqual([r['api_correlation'] for r in graph],[8,7])
+        self.assertEqual((graph[0]['node'],graph[0]['original_node'],graph[0]['dependency']), (1003,1004,1005))
+        timing=[r for r in rows if r['event']=='callback_api']
+        self.assertEqual([(r['correlation'],r['start_ns'],r['end_ns']) for r in timing],
+                         [(8,101,102),(7,100,103),(9,104,105),(10,106,107)])
+        modules=[r for r in rows if r['event']=='module_bind']
+        self.assertEqual([(r['loaded_modules'],r['module_id']) for r in modules],[(1,42),(2,0)])
+        function=next(r for r in rows if r['event']=='function_bind')
+        self.assertEqual((function['function'],function['module'],function['name']),(99,modules[0]['module'],'original-entry'))
+        self.assertFalse(any(r['event']=='gap' for r in rows))
 
     def test_capture_activity_callback_initializes_each_buffer_iterator(self):
         root=Path(__file__).resolve().parents[1]
@@ -2576,6 +2606,7 @@ except BlockingIOError:sys.exit(7)
         self.assertEqual([r['event'] for r in rows],['gpu_kernel','gpu_copy','synchronization'])
         self.assertEqual((rows[0]['start_ns'],rows[0]['end_ns'],rows[0]['graph_node']), (10,20,99))
         self.assertEqual(rows[0]['grid'],[2,3,1])
+        self.assertEqual(rows[0]['registers'],24)
         self.assertEqual((rows[1]['bytes'],rows[1]['stream'],rows[1]['correlation']),(4096,5,8))
         self.assertEqual((rows[2]['start_ns'],rows[2]['end_ns']),(24,30))
 

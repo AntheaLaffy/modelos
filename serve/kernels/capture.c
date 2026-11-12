@@ -33,13 +33,14 @@ static void quoted(const char *s) {
  for(;*s;s++) { if(*s=='"'||*s=='\\') fputc('\\',logfile); if((unsigned char)*s>=32) fputc(*s,logfile); }
  fputc('"',logfile);
 }
+#include "capture-links.h"
 /* Optional production timeline, including the kernels executed by graphs.
  * No CUDA API or device code runs here; Activity supplies device timestamps. */
 static void activity_record(const CUpti_Activity *record) {
  if(record->kind==CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL||record->kind==CUPTI_ACTIVITY_KIND_KERNEL) {
   const CUpti_ActivityKernel10 *k=(const void *)record;
-  fprintf(logfile,"{\"event\":\"gpu_kernel\",\"pid\":%d,\"start_ns\":%llu,\"end_ns\":%llu,\"context\":%u,\"stream\":%u,\"correlation\":%u,\"graph\":%u,\"graph_node\":%llu,\"grid\":[%d,%d,%d],\"block\":[%d,%d,%d],\"static_shared\":%d,\"dynamic_shared\":%d,\"name\":",
-   getpid(),(unsigned long long)k->start,(unsigned long long)k->end,k->contextId,k->streamId,k->correlationId,k->graphId,(unsigned long long)k->graphNodeId,k->gridX,k->gridY,k->gridZ,k->blockX,k->blockY,k->blockZ,k->staticSharedMemory,k->dynamicSharedMemory);
+  fprintf(logfile,"{\"event\":\"gpu_kernel\",\"pid\":%d,\"start_ns\":%llu,\"end_ns\":%llu,\"context\":%u,\"stream\":%u,\"correlation\":%u,\"graph\":%u,\"graph_node\":%llu,\"grid\":[%d,%d,%d],\"block\":[%d,%d,%d],\"registers\":%u,\"static_shared\":%d,\"dynamic_shared\":%d,\"name\":",
+   getpid(),(unsigned long long)k->start,(unsigned long long)k->end,k->contextId,k->streamId,k->correlationId,k->graphId,(unsigned long long)k->graphNodeId,k->gridX,k->gridY,k->gridZ,k->blockX,k->blockY,k->blockZ,(unsigned)k->registersPerThread,k->staticSharedMemory,k->dynamicSharedMemory);
   quoted(k->name?k->name:"");fprintf(logfile,"}\n");
  } else if(record->kind==CUPTI_ACTIVITY_KIND_MEMCPY) {
   const CUpti_ActivityMemcpy6 *m=(const void *)record;
@@ -84,9 +85,12 @@ static void CUPTIAPI callback(void *unused, CUpti_CallbackDomain domain, CUpti_C
    if(f) {saved=fwrite(m->pCubin,1,m->cubinSize,f)==m->cubinSize;fclose(f);total+=m->cubinSize;}
    read_module((const unsigned char*)m->pCubin,m->cubinSize);
   }
-  fprintf(logfile,"{\"event\":\"module\",\"pid\":%d,\"module_id\":%u,\"bytes\":%zu,\"saved\":%d}\n",getpid(),m->moduleId,m->cubinSize,saved);
+  fprintf(logfile,"{\"event\":\"module\",\"pid\":%d,\"module_id\":%u,\"bytes\":%zu,\"saved\":%d,\"api_correlation\":%u}\n",getpid(),m->moduleId,m->cubinSize,saved,link_correlation());
+ } else if(timeline&&domain==CUPTI_CB_DOMAIN_RESOURCE) {
+  link_graph(data,id);
  } else if(domain==CUPTI_CB_DOMAIN_DRIVER_API) {
   const CUpti_CallbackData *d=data;
+  if(timeline)link_api(d,id);
   if((id==CUPTI_DRIVER_TRACE_CBID_cuGraphInstantiate || id==CUPTI_DRIVER_TRACE_CBID_cuGraphInstantiate_v2 || id==CUPTI_DRIVER_TRACE_CBID_cuGraphInstantiateWithFlags || id==CUPTI_DRIVER_TRACE_CBID_cuGraphInstantiateWithParams || id==CUPTI_DRIVER_TRACE_CBID_cuGraphInstantiateWithParams_ptsz) && d->callbackSite==CUPTI_API_EXIT && *(CUresult*)d->functionReturnValue==CUDA_SUCCESS) {
    /* These three parameter structs share their first two fields. */
    const cuGraphInstantiateWithFlags_params *p=d->functionParams;
@@ -186,6 +190,24 @@ __attribute__((constructor)) static void initialize(void) {
  cuptiEnableCallback(1,subscriber,CUPTI_CB_DOMAIN_DRIVER_API,CUPTI_DRIVER_TRACE_CBID_cuGraphInstantiateWithParams_ptsz);
  cuptiEnableCallback(1,subscriber,CUPTI_CB_DOMAIN_DRIVER_API,CUPTI_DRIVER_TRACE_CBID_cuGraphLaunch);
  cuptiEnableCallback(1,subscriber,CUPTI_CB_DOMAIN_DRIVER_API,CUPTI_DRIVER_TRACE_CBID_cuGraphLaunch_ptsz);
+ if(timeline) {
+  const CUpti_CallbackId resources[]={CUPTI_CBID_RESOURCE_GRAPHNODE_CREATED,CUPTI_CBID_RESOURCE_GRAPHNODE_CLONED,
+   CUPTI_CBID_RESOURCE_GRAPHNODE_DEPENDENCY_CREATED,CUPTI_CBID_RESOURCE_GRAPHNODE_DEPENDENCY_DESTROY_STARTING,
+   CUPTI_CBID_RESOURCE_GRAPH_NODE_UPDATED,CUPTI_CBID_RESOURCE_GRAPH_NODE_SET_PARAMS};
+  const CUpti_CallbackId apis[]={CUPTI_DRIVER_TRACE_CBID_cuModuleLoadData,CUPTI_DRIVER_TRACE_CBID_cuModuleLoadDataEx,
+   CUPTI_DRIVER_TRACE_CBID_cuModuleLoadFatBinary,CUPTI_DRIVER_TRACE_CBID_cuModuleGetFunction,
+   CUPTI_DRIVER_TRACE_CBID_cuLibraryGetModule,CUPTI_DRIVER_TRACE_CBID_cuLibraryGetKernel,CUPTI_DRIVER_TRACE_CBID_cuKernelGetFunction,
+   CUPTI_DRIVER_TRACE_CBID_cuGraphKernelNodeSetParams,CUPTI_DRIVER_TRACE_CBID_cuGraphExecKernelNodeSetParams,
+   CUPTI_DRIVER_TRACE_CBID_cuGraphKernelNodeSetParams_v2,CUPTI_DRIVER_TRACE_CBID_cuGraphExecKernelNodeSetParams_v2};
+  for(unsigned i=0;i<sizeof(resources)/sizeof(*resources);i++) {
+   status=cuptiEnableCallback(1,subscriber,CUPTI_CB_DOMAIN_RESOURCE,resources[i]);
+   fprintf(logfile,"{\"event\":\"activity_setup\",\"resource_callback\":%u,\"status\":%d}\n",resources[i],status);
+  }
+  for(unsigned i=0;i<sizeof(apis)/sizeof(*apis);i++) {
+   status=cuptiEnableCallback(1,subscriber,CUPTI_CB_DOMAIN_DRIVER_API,apis[i]);
+   fprintf(logfile,"{\"event\":\"activity_setup\",\"api_callback\":%u,\"status\":%d}\n",apis[i],status);
+  }
+ }
 }
 __attribute__((destructor)) static void finish_capture(void) {
  if(timeline&&logfile)cuptiActivityFlushAll(CUPTI_ACTIVITY_FLAG_FLUSH_FORCED);
@@ -193,7 +215,7 @@ __attribute__((destructor)) static void finish_capture(void) {
 #ifdef CAPTURE_TIMELINE_TEST
 int main(void) {
  logfile=stdout;
- CUpti_ActivityKernel10 kernel={.kind=CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL,.start=10,.end=20,.streamId=3,.correlationId=7,.graphId=4,.graphNodeId=99,.gridX=2,.gridY=3,.gridZ=1,.blockX=32,.blockY=4,.blockZ=1,.name="fixture\\\"kernel"};
+ CUpti_ActivityKernel10 kernel={.kind=CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL,.start=10,.end=20,.streamId=3,.correlationId=7,.graphId=4,.graphNodeId=99,.gridX=2,.gridY=3,.gridZ=1,.blockX=32,.blockY=4,.blockZ=1,.registersPerThread=24,.name="fixture\\\"kernel"};
  CUpti_ActivityMemcpy6 copy={.kind=CUPTI_ACTIVITY_KIND_MEMCPY,.start=21,.end=24,.streamId=5,.correlationId=8,.bytes=4096,.copyKind=1};
  CUpti_ActivitySynchronization2 sync={.kind=CUPTI_ACTIVITY_KIND_SYNCHRONIZATION,.start=24,.end=30,.streamId=5,.correlationId=9};
  activity_record((const void *)&kernel);activity_record((const void *)&copy);activity_record((const void *)&sync);return 0;

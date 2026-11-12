@@ -25,7 +25,7 @@ def prepare(output, cuda, cc="cc"):
     output, cuda = Path(output), Path(cuda)
     output.mkdir(parents=True, exist_ok=False)
     source = ROOT / "serve/kernels/capture.c"
-    sources = {str(p.relative_to(ROOT)): str(p) for p in (source, source.with_name('capture-elf.h'))}
+    sources = {str(p.relative_to(ROOT)): str(p) for p in (source, source.with_name('capture-elf.h'), source.with_name('capture-links.h'))}
     command = [cc, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-Werror",
                "-I" + str(cuda / "include"), str(source), "-L" + str(cuda / "lib"),
                "-Wl,-rpath," + str(cuda / "lib"), "-l:libcupti.so.13", "-lpthread",

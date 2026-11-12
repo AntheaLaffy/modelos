@@ -24,6 +24,7 @@ def audit(root):
     counts, issues = collections.Counter(), collections.Counter()
     examples, modules, gpu = [], [], []
     apis, launches = collections.defaultdict(list), collections.defaultdict(list)
+    callback_apis = collections.defaultdict(list)
 
     def issue(kind, source):
         issues[kind] += 1
@@ -52,6 +53,10 @@ def audit(root):
                 key = (row["pid"], row.get("correlation"))
                 if event == "driver_api":
                     apis[key].append(dict(row, source=source))
+                elif event == "callback_api":
+                    callback_apis[key].append(dict(row, source=source))
+                    if row.get("timestamp_status") or not 0 < row["start_ns"] <= row["end_ns"]:
+                        issue("callback_api_timestamp_invalid", source)
                 elif event in ("launch", "graph_launch"):
                     launches[key].append(dict(row, source=source))
                     if event == "launch":
@@ -92,7 +97,7 @@ def audit(root):
 
     gpu.sort(key=lambda r: (r["start_ns"], r["end_ns"], r["pid"],
                             r["source"]["file"], r["source"]["line"]))
-    streams, correlations = {}, collections.Counter()
+    streams, correlations, api_sources = {}, collections.Counter(), collections.Counter()
     for row in gpu:
         stream = (row["pid"], row.get("context"), row.get("stream"))
         if stream not in streams:
@@ -101,13 +106,20 @@ def audit(root):
         row["duration_ns"] = row["end_ns"] - row["start_ns"]
         key = (row["pid"], row.get("correlation"))
         row["driver_api"] = apis.get(key, [])
+        row["callback_api"] = callback_apis.get(key, [])
         row["launch_callbacks"] = launches.get(key, [])
         row["phase"] = None  # No request-to-CUPTI-clock mapping was captured.
-        if len(row["driver_api"]) != 1:
+        if not row["driver_api"] and len(row["callback_api"]) == 1:
+            correlations["matched"] += 1
+            api_sources["callback"] += 1
+        elif len(row["driver_api"]) != 1:
             reason = "missing" if not row["driver_api"] else "ambiguous"
+            if len(row["callback_api"]) > 1:
+                reason = "ambiguous"
             correlations[reason] += 1
         else:
             correlations["matched"] += 1
+            api_sources["activity"] += 1
     if not files:
         issue("no_observer_files", dict(file=str(root)))
     if not counts["gpu_kernel"]:
@@ -116,6 +128,7 @@ def audit(root):
                    capture=str(root), files=len(files), events=dict(counts),
                    issues=dict(issues), examples=examples, modules=modules,
                    gpu_records=len(gpu), correlation=dict(correlations),
+                   api_sources=dict(api_sources),
                    graph_kernels=sum(r["event"] == "gpu_kernel" and bool(
                        r.get("graph") or r.get("graph_node")) for r in gpu),
                    streams=[dict(pid=p, context=c, stream=s, view=v)
