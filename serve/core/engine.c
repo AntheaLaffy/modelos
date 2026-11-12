@@ -686,7 +686,7 @@ int mos_engine_instance_release(struct engine_instance *c,const struct mos_work 
             if(!flash_any(c)&&c->fs_base) {   /* the last slot-mode request left: what the slot windows cost */
                 u64 p[MOS_PROFILE_WORDS],q[12];const u64 *b=c->fs_prof0,*g=c->fs_routes0;
                 if(!mos_strata_model_profile(c->flash,0,p)&&!mos_strata_model_windows(c->flash,q))
-                    pr_info("ROLE_FLASH_SLOT_DECODE windows=%llu rows=%llu routed=%llu cpu_rows=%llu cpu_experts=%llu step_ns=%llu router_wait_ns=%llu expert_input_ns=%llu expert_cpu_ns=%llu ple_ns=%llu commit_ns=%llu policy_ns=%llu metadata_ns=%llu poll_ns=%llu plan_ns=%llu cpu_expert_ns=%llu hop_out_ns=%llu device_ns=%llu resident_layers=%llu resident_ns=%llu waits=%llu gap_max_ns=%llu\n",
+                    pr_info("ROLE_FLASH_SLOT_DECODE windows=%llu rows=%llu routed=%llu cpu_rows=%llu cpu_experts=%llu step_ns=%llu router_wait_ns=%llu expert_input_ns=%llu expert_cpu_ns=%llu ple_ns=%llu commit_ns=%llu policy_ns=%llu metadata_ns=%llu poll_ns=%llu hop_in_ns=%llu plan_ns=%llu cpu_expert_ns=%llu hop_out_ns=%llu device_ns=%llu resident_layers=%llu resident_ns=%llu waits=%llu gap_max_ns=%llu\n",
                         c->fs_windows,c->fs_rows,q[0]-g[0],q[1]-g[1],q[2]-g[2],
                         p[MOS_PROFILE_STEP_NS]-b[MOS_PROFILE_STEP_NS],p[MOS_PROFILE_ROUTER_WAIT_NS]-b[MOS_PROFILE_ROUTER_WAIT_NS],
                         p[MOS_PROFILE_EXPERT_INPUT_NS]-b[MOS_PROFILE_EXPERT_INPUT_NS],p[MOS_PROFILE_EXPERT_CPU_NS]-b[MOS_PROFILE_EXPERT_CPU_NS],

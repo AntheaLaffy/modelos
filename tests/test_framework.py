@@ -2458,13 +2458,15 @@ except BlockingIOError:sys.exit(7)
             subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined","-I",str(root),str(root/"serve/memory/placement.c"),str(root/"serve/memory/move.c"),str(root/"serve/memory/policy.c"),str(root/"tests/memory-placement.c"),"-o",str(executable)],check=True)
             subprocess.run([str(executable)],check=True)
 
-    def test_prefill_ring_reuse_waits_for_gather_and_keeps_product_fences(self):
-        root=Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory() as directory:
-            executable=Path(directory)/"prefill-ring"
-            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined",
-                "-I",str(root),str(root/"tests/prefill-ring.c"),"-o",str(executable)],check=True)
-            subprocess.run([str(executable)],check=True)
+    def test_flash_slot_decode_log_labels_every_counter_argument(self):
+        import re
+        source=(Path(__file__).resolve().parents[1]/"serve/core/engine.c").read_text()
+        call=re.search(r'pr_info\("(ROLE_FLASH_SLOT_DECODE [^"\n]+)"\s*,(.*?)\);',source,re.S)
+        self.assertIsNotNone(call)
+        labels=re.findall(r'(\w+)=%llu',call[1])
+        args=call[2].split(',')
+        self.assertEqual(len(labels),len(args))
+        self.assertEqual(labels[14:19],["hop_in_ns","plan_ns","cpu_expert_ns","hop_out_ns","device_ns"])
 
     def test_instance_gpu_slot_table_follows_actual_placement_atomically(self):
         root=Path(__file__).resolve().parents[1]

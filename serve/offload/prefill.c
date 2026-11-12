@@ -31,8 +31,7 @@ enum {PF_INJ_LD=8};   /* the hyper-connection inject's row stride: its 4 columns
  * voided every third prompt of a session. */
 enum {PF_SKIP_ALL_COPIES=0,PF_COPY_CHANNEL=1,PF_BULK_COPY=1,PF_CC_STRICT=0};   /* PF_CC_STRICT: the copy channel waits for every chain pushed before (no overlap) - isolates the copy path from the ring hazard logic */   /* PF_BULK_COPY: one copy batch per layer when the ring holds the layer's misses */   /* the Expert copies on the second channel */
 enum {PF_MEASURE=0};   /* 1: serial kernel profiling, copy benchmarks, third prompt without copies; 2: completion timestamps of every launch (+ the third prompt's timeline); 3: the Expert copy benchmark at the warm third prompt; 4: does a copy overlap a compute chain on this channel; 5: copy rate of Expert pieces spread over all layers */
-enum {PF_RING_EARLY=1};   /* release staged blobs after gathering, as Strata's staged walk does */
-enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_SEM_REUSE=64,PF_LIST_PUSH=128,PF_PUSH=4096};
+enum {PF_SEM_D=0,PF_SEM_C=16,PF_SEM_LIST=32,PF_SEM_X=48,PF_SEM_H=52,PF_LIST_PUSH=64,PF_PUSH=4096};
 #define PF_WAIT_NS 20000000000ULL   /* a run's wait */
 #define PF_WEIGHT(l,role) (&mos_prefill_weights[l][MOS_PREFILL_W_##role])
 
@@ -123,10 +122,8 @@ static int prefill_launch(struct joint_owner *o,u32 k,u32 gx,u32 gy,u32 gz,u32 b
 static int prefill_run_start(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
  p->run=(struct prefill_list){0};p->d_value=p->c_value=0;p->copies=0;p->cwords=0;p->cticket=0;
- p->reuse=(struct mos_prefill_ring){0};
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D),0);WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C),0);
  WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_LIST),0);WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_X),0);
- WRITE_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_REUSE),0);
  int words=joint_context_registers(o,(u32 *)((u8 *)p->push.cpu+PF_PUSH),(p->push.bytes-PF_PUSH)/sizeof(u32));
  if(words<0)return words;
  p->push_words=words;return 0;
@@ -158,9 +155,7 @@ static int prefill_segment(struct joint_owner *o) {
    /* the copy channel: wait until the chain that last read this half of the ring (two chains back) is done, then copy */
    u32 *at=(u32 *)p->cpush.cpu+p->cwords;u32 cap=p->cpush.bytes/sizeof(u32)-p->cwords;
    if(p->cpu_wait){if(cap<6)return -ENOSPC;prefill_acquire_geq(p->push.va+PF_SEM_X,p->cpu_wait,at);at+=6;cap-=6;p->cwords+=6;p->cpu_wait=0;}
-   if(PF_RING_EARLY&&PF_MEASURE==0&&!p->serial&&!PF_CC_STRICT) {
-    if(p->reuse.wait){if(cap<6)return -ENOSPC;prefill_acquire_geq(p->push.va+PF_SEM_REUSE,p->reuse.wait,at);at+=6;cap-=6;p->cwords+=6;}
-   } else if(p->d_value>=(PF_CC_STRICT?1:2)){if(cap<6)return -ENOSPC;prefill_acquire_geq(p->push.va+PF_SEM_D,p->d_value-(PF_CC_STRICT?0:1),at);at+=6;cap-=6;p->cwords+=6;}
+   if(p->d_value>=(PF_CC_STRICT?1:2)){if(cap<6)return -ENOSPC;prefill_acquire_geq(p->push.va+PF_SEM_D,p->d_value-(PF_CC_STRICT?0:1),at);at+=6;cap-=6;p->cwords+=6;}
    rc=mos_native_dma_batch_pushbuffer(p->copy,p->copies,at,cap,&n);if(rc)return rc;   /* ordered transfers: g154 480-505 ms per prompt against 520-543 ms with pipelined ones (g155) */
    p->cwords+=n;p->copies=0;
   } else {
@@ -183,7 +178,6 @@ static int prefill_segment(struct joint_owner *o) {
 /* Copy the written descriptors into the VRAM list. */
 static int prefill_run_copy(struct joint_owner *o) {
  struct prefill_path *p=&o->prefill;
- if(p->reuse.count){int rc=mos_prefill_ring_arm(&p->reuse,p->push.va+PF_SEM_REUSE);if(rc)return rc;}
  struct mos_native_dma copy={p->stage.va,p->list.va,p->push.va+PF_SEM_LIST,p->run.used,1};
  int rc=mos_native_dma_pushbuffer(&copy,(u32 *)((u8 *)p->push.cpu+PF_LIST_PUSH));if(rc)return rc;
  p->ticket=0;
@@ -560,7 +554,6 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
   struct {u64 blob[PF_MMQ_GROUP];s64 up,down,gu_stride,d_stride,tail;} ga={0};
   /* The previous group's chain ends; this group's copies precede its own. */
   rc=prefill_segment(o);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
-  p->reuse.wait=mos_prefill_ring_wait(q);
   for(u32 i=0;i<count;i++) {
    /* The residency table names an Expert's place; the set's CPU view is for
     * the windows' CPU work and is not borrowed here. */
@@ -577,10 +570,6 @@ static int prefill_moe_walk(struct joint_owner *o,u32 l,u32 rows,const struct mo
   a=(struct prefill_args){0};prefill_arg(&a,&ga,sizeof(ga));PA32(&a,0);PA32(&a,count);PA64(&a,half);PA64(&a,down);PA64(&a,zero);
   PA64(&a,b->grp_gu);PA64(&a,b->grp_d);PA64(&a,0);
   rc=prefill_launch(o,MOS_PREFILL_GROUP_GATHER,DIV_ROUND_UP(2*half+down+2*zero,PF_BLOCK),count,1,PF_BLOCK,1,1,0,&a);if(rc){pr_err("ROLE_FLASH_PREFILL_WALK_ERROR status=%d line=%d layer=%u\n",rc,__LINE__,l);{prefill_walk_unpin(o,l,e_count,order,n);return rc;}}
-  if(PF_RING_EARLY&&PF_MEASURE==0&&p->use_cc&&!p->serial&&!PF_CC_STRICT) {
-   rc=mos_prefill_ring_mark(&p->reuse,p->run.last);
-   if(rc){prefill_walk_unpin(o,l,e_count,order,n);return rc;}
-  }
   u32 r0=bounds[j0],rn=bounds[j0+count]-r0;
   struct prefill_product gu={.type=f->gu_type,.w_rows=two,.w_cols=g->n,.n=count,.total_rows=entries,.max_rows=most,.ld_dst=two,
    .w=b->grp_gu,.expert_bytes=gub,.xq=b->xq,.bounds=p->host.va+p->bounds+(u64)j0*4,.ids=p->host.va+p->identity,.dst=b->gu};
@@ -1078,7 +1067,7 @@ static int prefill_submit(struct joint_owner *o) {
   do{cr=mos_native_poll(&o->copy_channel,p->cticket);if(!cr){if(role_now_ns()>=end){cr=-ETIMEDOUT;break;}role_pause();}}while(!cr);
   rc=cr==1?0:cr;
  }
- if(rc==-ETIMEDOUT)pr_err("ROLE_FLASH_PREFILL_HANG sem_d=%u d_value=%u sem_c=%u c_value=%u sem_reuse=%u reuse_groups=%u ring_wait=%u\n",READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D)),p->d_value,READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C)),p->c_value,READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_REUSE)),p->reuse.count,p->reuse.wait);
+ if(rc==-ETIMEDOUT)pr_err("ROLE_FLASH_PREFILL_HANG sem_d=%u d_value=%u sem_c=%u c_value=%u\n",READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_D)),p->d_value,READ_ONCE(*(u32 *)((u8 *)p->push.cpu+PF_SEM_C)),p->c_value);
  {u64 w=role_now_ns()-begin;p->wait_ns+=w;if(p->runs<64){p->run_us[p->runs]=w/1000;p->run_mb[p->runs]=(p->copy_bytes-p->last_bytes)>>20;}p->last_bytes=p->copy_bytes;p->runs++;}
  return rc;
 }
@@ -1429,7 +1418,7 @@ static int prefill_prompt(struct joint_owner *o,const int *tokens,u32 n,u32 posi
  for(u64 i=0;i<p->runs&&i<64;i+=8){const u64 *r=p->run_us+i,*m=p->run_mb+i;
   pr_info("ROLE_FLASH_PREFILL_RUN_US from=%llu us %llu %llu %llu %llu %llu %llu %llu %llu copy_mb %llu %llu %llu %llu %llu %llu %llu %llu\n",i,r[0],r[1],r[2],r[3],r[4],r[5],r[6],r[7],m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7]);}
  pr_info("ROLE_FLASH_PREFILL_TIME skip_copies=%d status=%d tokens=%u total_ns=%llu ple_ns=%llu gpu_wait_ns=%llu runs=%llu launches=%llu bind_ns=%llu copies=%llu copy_bytes=%llu resident_experts=%llu\n",(int)p->skip_copies,rc,n,role_now_ns()-begin,p->ple_ns,p->wait_ns,p->runs,p->launches,p->bind_ns,p->copy_count,p->copy_bytes,p->resident);
- pr_info("ROLE_FLASH_PREFILL_CPU_SHARE experts=%llu rows=%llu cpu_ns=%llu permille=%u wave=%u disk_experts=%llu early_ring=%d\n",p->cpu_experts,p->cpu_rows_total,p->cpu_ns,o->policy.cpu_share_permille,p->cpu_wave,p->disk_experts,(int)(PF_RING_EARLY&&PF_MEASURE==0&&p->use_cc&&!PF_CC_STRICT));
+ pr_info("ROLE_FLASH_PREFILL_CPU_SHARE experts=%llu rows=%llu cpu_ns=%llu permille=%u wave=%u disk_experts=%llu\n",p->cpu_experts,p->cpu_rows_total,p->cpu_ns,o->policy.cpu_share_permille,p->cpu_wave,p->disk_experts);
  return rc;
 }
 /* Retire after every prompt launch fenced (close runs with no Step). */
