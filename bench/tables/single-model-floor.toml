@@ -42,4 +42,4 @@ right_field = ["strata_baseline.rows.decode_cohort_output_tok_s"]
 # 32.79 ms/token per stream with 4 streams is 1000/32.79*4 = 122 tok/s.
 invert_left = 4
 ratio = "left/right"
-note = "Every row is the same scene on both sides: one results line per side, measured by this repository's own client. A ratio below 1 on a latency means ModelOS is slower; docs/osdi/single-model-floor.md holds the full argument."
+note = "Every row is one results line per side, measured by this repository's own client. A ratio below 1 on a latency means ModelOS is slower; docs/osdi/single-model-floor.md holds the full argument. The two Flash rows are NOT matched shapes: flash-sharegpt-1client is a scene-form run over five prompts (640 output tokens, tpot 10.18 ms), while strata-sharegpt-1client is 128-in/128-out B1 x 5 with one output token per request (197.4 decode tok/s, first token 251.4 ms). Compare them as orders of magnitude, not as a like-for-like first token."
