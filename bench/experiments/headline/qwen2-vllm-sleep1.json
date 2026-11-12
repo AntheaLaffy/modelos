@@ -67,7 +67,10 @@
      "VLLM_PORT": "9001",
      "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8001",
      "XDG_CACHE_HOME": "/run/vllm-shared-cache",
-     "TRITON_CACHE_DIR": "/run/vllm-shared-cache/triton"
+     "TRITON_CACHE_DIR": "/run/vllm-shared-cache/triton",
+     "FLASHINFER_WORKSPACE_BASE": "/run/vllm-shared-cache/flashinfer",
+     "FLASHINFER_CUBIN_DIR": "/run/vllm-shared-cache/flashinfer/cubins",
+     "FLASHINFER_DISABLE_VERSION_CHECK": "1"
     }
    },
    {
@@ -87,7 +90,10 @@
      "VLLM_PORT": "9101",
      "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8101",
      "XDG_CACHE_HOME": "/run/vllm-shared-cache",
-     "TRITON_CACHE_DIR": "/run/vllm-shared-cache/triton"
+     "TRITON_CACHE_DIR": "/run/vllm-shared-cache/triton",
+     "FLASHINFER_WORKSPACE_BASE": "/run/vllm-shared-cache/flashinfer",
+     "FLASHINFER_CUBIN_DIR": "/run/vllm-shared-cache/flashinfer/cubins",
+     "FLASHINFER_DISABLE_VERSION_CHECK": "1"
     }
    }
   ]
