@@ -10,14 +10,14 @@ Each row gives ModelOS's best measured number for a model and scene beside the s
 
 | Scene | ModelOS | Strongest baseline | Ratio | Lines |
 |---|---|---|---|---|
-| 128/128 B1, complete latency (closed loop, n=5) | **179.35 ms** (`index:665`, native path, 11-08) | vLLM 0.32.0 **209.55 ms** (median of 5; `index:perfaudit-20261108-vllm-closed-128-128-B1`) | **1.17x** | ModelOS ahead by 30.2 ms |
-| 128/128 B64, complete latency | **377.17 ms** (`index:669`) | vLLM **386.43 ms** (median of 5, `index:perfaudit-20261108-vllm-closed-128-128-B64`) | **1.02x** | parity (9.3 ms) |
-| 128/128 open loop, highest rate inside the interactive SLO (TTFT <= 500 ms, TPOT <= 30 ms) | 128 req/s (`index:perfaudit-20261108-modelos-captured-slo-128-128`) | vLLM **160 req/s** (`index:perfaudit-20261108-vllm-slo-128-128`) | **0.80x** | **behind**: 32 req/s light. The plan's older "124 to 131 against 226 req/s" row is the same gap on a differently tuned vLLM |
-| 128/128 native path, SLO | 96 req/s (`index:perfaudit-20261108-modelos-native-slo-128-128`) | (same vLLM row) | 0.60x | the captured path is the one that competes |
-| mixed shapes, open loop SLO | 160 req/s (`index:perfaudit-20261108-modelos-captured-slo-mixed`) | vLLM **192 req/s** (`index:perfaudit-20261108-vllm-slo-mixed`) | **0.83x** | behind, closer than 128/128 (same ratio as the plan's "160 against 192") |
-| 128/128 B1, time per token | 1.32 ms (`index:qwen3-0.6b-native-http-check`) | vLLM: not measured per token on this scene | - | ModelOS only |
+| 128/128 B1, complete latency (closed loop, n=5) | 179.35 ms (`index:665`, native path, 11-08) | **SGLang 0.5.23 177.58 ms** (`index:perfaudit-20261108-sglang-best-closed-128-128-B1`); vLLM 209.55 ms | **0.99x** vs SGLang, 1.17x vs vLLM | level with the strongest engine, ahead of vLLM by 30.2 ms |
+| 128/128 B64, complete latency | 377.17 ms (`index:669`) | **SGLang 367.23 ms** (`index:perfaudit-20261108-sglang-best-closed-128-128-B64`); vLLM 386.43 ms | **0.97x** vs SGLang, 1.02x vs vLLM | level |
+| 128/128 open loop, highest rate inside the interactive SLO (TTFT <= 500 ms, TPOT <= 30 ms) | 128 req/s (`index:perfaudit-20261108-modelos-captured-slo-128-128`) | **vLLM 160 req/s** (`index:perfaudit-20261108-vllm-slo-128-128`); SGLang 64 req/s | **0.80x** | **behind vLLM by 32 req/s**; ahead of SGLang 2x |
+| mixed shapes, open loop SLO | 160 req/s (`index:perfaudit-20261108-modelos-captured-slo-mixed`) | **vLLM 192 req/s** (`index:perfaudit-20261108-vllm-slo-mixed`); SGLang 96 req/s | **0.83x** | behind vLLM, 1.67x ahead of SGLang |
+| 128/128 native path, SLO | 96 req/s (`index:perfaudit-20261108-modelos-native-slo-128-128`) | vLLM 160 req/s | 0.60x | the captured path is the one that competes |
+| 128/128 B1, time per token | 1.32 ms (`index:qwen3-0.6b-native-http-check`) | not measured per token on this scene for either baseline | - | ModelOS only |
 
-Reading: Qwen3-0.6B is **at or above vLLM at batch 1 and parity at batch 64**, and **behind at high concurrency** (0.80x at 128/128). The plan's longer-standing "124 to 131 against 226" row is the same gap measured with a different server configuration (vLLM 226 req/s there against 160 here), so the ratio to quote is the one measured on the same day and the same flags: 0.80x, not 0.55x.
+Reading: against the strongest engine on each scene, Qwen3-0.6B is **level at batch 1 (0.99x SGLang) and batch 64 (0.97x SGLang)**, **ahead of vLLM on both** (1.17x, 1.02x), **behind vLLM at high concurrency** (0.80x at 128/128, 0.83x mixed) and **ahead of SGLang at high concurrency** (2.0x, 1.67x). So the floor claim holds for this model: near or above the strongest engine on the latency scenes, and one concurrency scene where vLLM leads. The plan's older "124 to 131 against 226 req/s" row is the same gap on a differently tuned vLLM; the same-day, same-flags ratio is 0.80x.
 
 ## Qwen3.8-Flash-Next (IQ3_S/IQ4_NL offload, ~50 GB of Experts)
 
@@ -46,7 +46,7 @@ Reading: on its own, Flash is **behind Strata on every distinct-prompt scene** (
 
 1. **Flash against Strata**: first token 0.36x, 4-client throughput 0.65x on distinct prompts. Causes already measured in this lane: prompt orchestration (49 runs of ~8 ms with a routing readback per layer, against Strata's structure) and MTP drafts in slot windows (ModelOS ~1 token per window per slot at 4 clients, Strata 6.3-6.7 per window).
 2. **Qwen3-8B baselines**: none, so no claim either way.
-3. **Qwen3-0.6B at high concurrency**: 0.80x at 128/128, 0.83x on mixed shapes; parity at batch 1 and 64.
+3. **Qwen3-0.6B at high concurrency**: 0.80x against vLLM at 128/128 and 0.83x on mixed shapes (both ahead of SGLang). Every other Qwen3-0.6B scene is level or ahead.
 
 ## Boundaries
 
