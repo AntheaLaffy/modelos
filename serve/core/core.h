@@ -52,7 +52,13 @@ int mos_instance_create(u64 image,u32 round_robin,u64 *id);
 int mos_instance_adopt(u64 image,struct engine_instance *context,u32 round_robin,u64 *id);
 int mos_instance_profile(u64 instance,u32 op,u64 *out);
 int mos_instance_policy(u64 instance,u32 policy);
+int mos_instance_policy_get(u64 instance,u64 *out,u32 count);
+const char *mos_instance_policy_name(u64 instance);
+int mos_instance_policy_knob(u64 instance,u32 knob,u64 value);
 int mos_engine_instance_policy(struct engine_instance *context,u32 policy);
+int mos_engine_instance_policy_get(struct engine_instance *context,u64 *out,u32 count);
+const char *mos_engine_instance_policy_name(struct engine_instance *context);
+int mos_engine_instance_policy_knob(struct engine_instance *context,u32 knob,u64 value);
 /* Expert-routed Models: routed and CPU-served row-Experts per layer; layers
  * written. moves[3]: Expert tier promotions, bytes RAM->VRAM, bytes VRAM->RAM. */
 int mos_instance_layer_routes(u64 instance,u64 *routed,u64 *cpu,u32 n,u64 *moves);

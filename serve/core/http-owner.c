@@ -430,6 +430,49 @@ static void control(unsigned index) {
     if (!strncmp(head, "GET /modelos/control/stats ", 27)) {
         control_stats(index, 200); return;
     }
+    /* POST /modelos/control/policy/INSTANCE/knob/NAME/VALUE sets one field of
+     * the Instance's policy table: the mechanism reads the field, never a kind. */
+    static const char knob_path[]="POST /modelos/control/policy/";
+    if (!strncmp(head,knob_path,sizeof(knob_path)-1) && strstr(head,"/knob/")) {
+        char *start=head+sizeof(knob_path)-1,*slash=strchr(start,'/');
+        u64 instance=0;u32 knob=0;u64 value=0;int rc=-EINVAL;bool neg=false;
+        if(!slash){control_response(index,400,"{\"error\":\"expected Instance ID\"}");return;}
+        rc=start==slash?-EINVAL:0;
+        for(char *digit=start;digit<slash&&!rc;digit++) {
+            if(*digit<'0'||*digit>'9'||instance>(~0ULL-(*digit-'0'))/10)rc=-EINVAL;
+            else instance=instance*10+(*digit-'0');
+        }
+        char *namep=slash+6,*valp=namep?strchr(namep,'/'):NULL;
+        if(!rc&&!valp)rc=-EINVAL;
+        if(!rc) {
+            if(!strncmp(namep,"cpu_share ",10))knob=MOS_POLICY_KNOB_CPU_SHARE;
+            else if(!strncmp(namep,"cpu_wave ",9))knob=MOS_POLICY_KNOB_CPU_WAVE;
+            else if(!strncmp(namep,"copy_channel ",13))knob=MOS_POLICY_KNOB_COPY_CHANNEL;
+            else if(!strncmp(namep,"interval ",9))knob=MOS_POLICY_KNOB_INTERVAL;
+            else if(!strncmp(namep,"interval_slots ",15))knob=MOS_POLICY_KNOB_INTERVAL_SLOTS;
+            else if(!strncmp(namep,"swap_budget ",12))knob=MOS_POLICY_KNOB_SWAP_BUDGET;
+            else if(!strncmp(namep,"move_limit ",11))knob=MOS_POLICY_KNOB_MOVE_LIMIT;
+            else if(!strncmp(namep,"tier_floor ",11))knob=MOS_POLICY_KNOB_TIER_FLOOR;
+            else rc=-EINVAL;
+        }
+        if(!rc) {
+            char *p=valp+1;
+            if(*p=='-'){neg=true;p++;}
+            if(*p<'0'||*p>'9')rc=-EINVAL;
+            for(;!rc&&*p>='0'&&*p<='9';p++) {
+                u64 digit=(u64)(*p-'0');
+                if(value>(~0ULL-digit)/10)rc=-EINVAL;else value=value*10+digit;
+            }
+            if(!rc&&*p!=' '&&*p!='\r'&&*p!='\n')rc=-EINVAL;
+            if(neg)value=(u64)(-(s64)value);
+        }
+        if(rc){control_response(index,400,"{\"error\":\"expected Instance ID, knob name and value\"}");return;}
+        rc=mos_instance_policy_knob(instance,knob,value);
+        char *json=clients[index].body;
+        if(rc)scnprintf(json,BODY_BYTES,"{\"error\":\"policy knob change failed\",\"status\":%d}",rc);
+        else scnprintf(json,BODY_BYTES,"{\"instance\":%llu,\"knob\":%u,\"value\":%llu}",instance,knob,value);
+        control_response(index,rc?409:200,json);return;
+    }
     static const char policy_path[]="POST /modelos/control/policy/";
     if (!strncmp(head,policy_path,sizeof(policy_path)-1)) {
         char *start=head+sizeof(policy_path)-1,*slash=strchr(start,'/');
@@ -449,7 +492,16 @@ static void control(unsigned index) {
         rc=mos_instance_policy(instance,kind);
         char *json=clients[index].body;
         if(rc)scnprintf(json,BODY_BYTES,"{\"error\":\"placement policy change failed\",\"status\":%d}",rc);
-        else scnprintf(json,BODY_BYTES,"{\"instance\":%llu,\"policy\":\"%s\"}",instance,name);
+        else {
+            u64 knobs[8]={0};
+            if(!mos_instance_policy_get(instance,knobs,8))
+                scnprintf(json,BODY_BYTES,"{\"instance\":%llu,\"policy\":\"%s\","
+                 "\"knobs\":{\"cpu_share_permille\":%llu,\"cpu_task_wave\":%llu,\"use_copy_channel\":%llu,"
+                 "\"tier_interval\":%llu,\"tier_interval_slots\":%llu,\"swap_budget\":%llu,"
+                 "\"move_limit\":%llu,\"tier_floor\":%llu}}",
+                 instance,name,knobs[0],knobs[1],knobs[2],knobs[3],knobs[4],knobs[5],knobs[6],knobs[7]);
+            else scnprintf(json,BODY_BYTES,"{\"instance\":%llu,\"policy\":\"%s\"}",instance,name);
+        }
         control_response(index,rc?409:200,json);return;
     }
     if (!strncmp(head,"POST /modelos/control/load/Qwen3.8-Flash-Next ",sizeof("POST /modelos/control/load/Qwen3.8-Flash-Next ")-1)) {

@@ -35,6 +35,9 @@ extern int mos_strata_model_close_poll(void *) __attribute__((weak));
 extern struct mos_text_model *mos_strata_model_text(void *) __attribute__((weak));
 extern int mos_strata_model_profile(void *,u32,u64 *) __attribute__((weak));
 extern int mos_strata_model_policy(void *,u32) __attribute__((weak));
+extern const char *mos_strata_model_policy_name(void *) __attribute__((weak));
+extern int mos_strata_model_policy_get(void *,u64 *,u32) __attribute__((weak));
+extern int mos_strata_model_policy_knob(void *,u32,u64) __attribute__((weak));
 extern int mos_strata_model_layer_routes(void *,u64 *,u64 *,u32,u64 *) __attribute__((weak));
 extern int mos_strata_model_memory(void *,u64 *) __attribute__((weak));
 extern int mos_strata_image_memory(void *,u64 *) __attribute__((weak));
@@ -578,6 +581,18 @@ int mos_engine_instance_policy(struct engine_instance *c,u32 kind) {
     if(!c)return -ENODEV;
     return c->image_key==2&&mos_strata_model_policy?mos_strata_model_policy(c->flash,kind):-EOPNOTSUPP;
 }
+int mos_engine_instance_policy_get(struct engine_instance *c,u64 *out,u32 count) {
+    if(!c)return -ENODEV;
+    return c->image_key==2&&mos_strata_model_policy_get?mos_strata_model_policy_get(c->flash,out,count):-EOPNOTSUPP;
+}
+const char *mos_engine_instance_policy_name(struct engine_instance *c) {
+    if(!c||c->image_key!=2||!mos_strata_model_policy_name)return 0;
+    return mos_strata_model_policy_name(c->flash);
+}
+int mos_engine_instance_policy_knob(struct engine_instance *c,u32 knob,u64 value) {
+    if(!c)return -ENODEV;
+    return c->image_key==2&&mos_strata_model_policy_knob?mos_strata_model_policy_knob(c->flash,knob,value):-EOPNOTSUPP;
+}
 /* The device channel this Instance's Steps run on: Flash keeps the producer's
  * first idle channel and a native Instance its last; -1 when a Step may take
  * the captured path, which borrows the one channel every path can reach. */
@@ -748,12 +763,21 @@ static bool engine_mixed_batch(u32 count,const struct mos_work *w) {
 int mos_engine_instance_prefill_quantum(struct engine_instance *c,u32 requested, u32 count, const struct mos_work *w) {
     if(!c)return -ENODEV;
     if(c->image_key==2) {
-        /* every prompt of the Step runs to its first token inside it: the quantum is the longest remaining prompt */
+        /* Every prompt of the Step runs to its first token inside it, so the
+         * quantum is the longest remaining conditioning span: the tokens
+         * before the last prompt token, bounded by the window's row capacity
+         * (the last token is row 0 of the first window). */
         if(!requested||!count||count>FLASH_REQS||!w)return -EINVAL;
-        u32 q=0;
-        for(u32 i=0;i<count;i++){int idx=flash_find(c,w+i);if(idx<0||w[i].position>=c->reqs[idx].prompt_count)return -EINVAL;
-            q=max(q,c->reqs[idx].prompt_count-w[i].position);}
-        return (int)q;
+        u32 rows=mos_strata_model_capacity(c->flash),q=0;
+        for(u32 i=0;i<count;i++) {
+            int idx=flash_find(c,w+i);
+            if(idx<0||w[i].position>=c->reqs[idx].prompt_count)return -EINVAL;
+            u32 left=c->reqs[idx].prompt_count-1-w[i].position;
+            if(left>rows)left=rows;
+            if(left>q)q=left;
+        }
+        if(!q)q=1;
+        c->flash_quantum=q;return (int)q;
     }
     if(role_has_gpu) {
         int q=source_prefill_quantum(&c->model,requested,count,w);if(q<0)return q;

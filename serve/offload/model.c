@@ -60,17 +60,20 @@ struct joint_owner {
  size_t expert_batch_words;
  int placement_error;
  struct mos_move_op placement_move;struct mos_move_item placement_items[2];
- const struct mos_policy_hooks *policy;u32 policy_kind;
+ /* One policy table per Instance (serve/memory/policy.h): the hooks, their
+  * state and the knobs the mechanisms below read. Never branched on by kind. */
+ struct mos_policy_table policy;
  struct mos_frequency_state frequency;
+ struct mos_strata_policy_state strata_policy;
  mos_mem_u64 priorities[ARRAY_SIZE(strata_image_initial)];
+ mos_mem_u32 strata_candidates[ARRAY_SIZE(strata_image_initial)],strata_victims[ARRAY_SIZE(strata_image_initial)];
+ mos_mem_u32 strata_order[ARRAY_SIZE(strata_image_initial)];
+ struct mos_strata_pair strata_pairs[ARRAY_SIZE(strata_image_initial)],strata_chosen[ARRAY_SIZE(strata_image_initial)];
  struct mos_policy_observation observations[ARRAY_SIZE(strata_image_initial)];
- u32 policy_windows,policy_moves;
+ u32 policy_moves;
  /* Expert tier moves committed since open: promotions, bytes copied RAM to
   * VRAM, and bytes of displaced Experts copied back VRAM to RAM. */
  u64 tier_moves,tier_bytes_in,tier_bytes_out;
- /* Strata's adaptive tier: this round's swaps and the scratch to rank them. */
- struct {mos_mem_u64 gain;u32 entry,slot;} adapt[ARRAY_SIZE(strata_image_initial)];
- u32 adapt_count,adapt_cursor,adapt_items[ARRAY_SIZE(strata_image_initial)],adapt_victims[ARRAY_SIZE(strata_image_initial)];
  u64 times[MOS_PROFILE_WORDS],step_begin,phase_at,step_source_bytes;u32 phase_kind,step_kind;
  u64 arena_used,qb,command_bytes,init_command_bytes,release_offset,copy_release_offset,counter_offset;
  u64 channel_lease,window_lease,context_epoch;
@@ -86,7 +89,7 @@ struct joint_owner {
  /* The chosen Program's rows: the Step's rows, then the last one repeated at
   * the following positions. Commit and acceptance read only the Step's rows. */
  int step_window[MOS_STRATA_LIVE_MAX_T];
- bool step_slots,slot_policy;mos_u64 step_row_positions[MOS_STRATA_LIVE_MAX_T];int slot_hist[2*MOS_STRATA_LIVE_MAX_T];struct mos_data_view slot_ports;
+ bool step_slots;mos_u64 step_row_positions[MOS_STRATA_LIVE_MAX_T];int slot_hist[2*MOS_STRATA_LIVE_MAX_T];struct mos_data_view slot_ports;
 #if MOS_STRATA_DRAFT_HEAD
  struct mos_data_view draft_views[6];struct mos_mtp_inputs draft_inputs;
  int draft_tokens[MOS_STRATA_DRAFT_ROWS],draft_out[MOS_STRATA_DRAFT_ROWS];
@@ -327,13 +330,65 @@ static int expert_policy_candidate(const void *context,mos_mem_u32 index,mos_mem
  if(entry->state!=MOS_EXPERT_ENTRY_READY)return 0;
  *key=(u64)entry->layer*o->instance.binding.image->experts+entry->expert;return 1;
 }
-/* Owner changes only policy data between device/Move windows. Static keeps
- * the current profile; a fresh activation starts from the Image's profile. */
+/* Owner changes only policy data between device/Move windows. The policy's
+ * knobs come from the Image's table for that kind; every field the caller
+ * then sets through the control path stays set until the next change. */
+static const char *const joint_policy_names[]={"frequency","lru","static","strata"};
+static void joint_policy_adopt(struct joint_owner *o,mos_u32 kind) {
+ const struct mos_policy_hooks *hooks=mos_policy_find(kind);
+ struct mos_policy_table *t=&o->policy;
+ t->hooks=hooks;t->name=hooks?joint_policy_names[kind]:"static";t->windows=0;t->slot_windows=false;
+ t->state=0;t->score_context=0;t->score=0;t->min_gain=0;t->move_limit=0;t->observe_each_step=false;
+ if(kind==MOS_POLICY_STRATA) {
+  o->strata_policy=(struct mos_strata_policy_state){&mos_image_strata_policy,o->priorities,ARRAY_SIZE(o->priorities),
+   o->strata_candidates,o->strata_victims,o->strata_order,ARRAY_SIZE(o->strata_candidates),ARRAY_SIZE(o->strata_victims),
+   o->strata_pairs,o->strata_chosen,ARRAY_SIZE(o->strata_pairs),0,0,0,false};
+  o->strata_policy.config=&mos_image_strata_policy;
+  t->state=&o->strata_policy;t->min_gain=mos_image_strata_policy.min_gain;t->observe_each_step=true;
+  t->tier_interval=0;t->tier_interval_slots=0;t->swap_budget=0;t->move_limit=0;
+ } else if(kind!=MOS_POLICY_STATIC) {
+  t->state=&o->frequency;t->score=kind==MOS_POLICY_LRU?mos_policy_recency_score:mos_policy_frequency_score;
+  t->score_context=kind==MOS_POLICY_LRU?(const void *)&o->instance.tier.group:(const void *)&o->frequency;
+  t->min_gain=kind==MOS_POLICY_LRU?0:o->frequency.config->min_gain;
+  t->move_limit=o->frequency.config->move_limit;
+ } else {
+  /* Static keeps the current profile: no plan, no moves. */
+  t->min_gain=0;
+ }
+}
+FLASH_API const char *mos_strata_model_policy_name(void *model) {
+ const struct joint_owner *o=model;return o&&o->policy.name?o->policy.name:"static";
+}
+FLASH_API int mos_strata_model_policy_get(void *model,mos_u64 *out,u32 count) {
+ const struct joint_owner *o=model;if(!o||!out||count<8)return -EINVAL;
+ out[0]=o->policy.cpu_share_permille;out[1]=o->policy.cpu_task_wave;out[2]=o->policy.use_copy_channel;
+ out[3]=o->policy.tier_interval;out[4]=o->policy.tier_interval_slots;out[5]=o->policy.swap_budget;
+ out[6]=o->policy.move_limit;out[7]=o->policy.tier_floor;
+ return 0;
+}
 FLASH_API int mos_strata_model_policy(void *model,mos_u32 kind) {
  struct joint_owner *o=model;if(!o)return -EINVAL;
- const struct mos_policy_hooks *policy=mos_policy_find(kind);if(!policy)return -EINVAL;
+ if(kind>MOS_POLICY_STRATA||!mos_policy_find(kind))return -EINVAL;
  if(o->step_phase||joint_drafting(o)||o->placement_move.active)return -EBUSY;
- o->policy=policy;o->policy_kind=kind;return 0;
+ joint_policy_adopt(o,kind);return 0;
+}
+/* Set one knob of the Instance's policy table (the control path's form of
+ * item 3b): the mechanism below reads the field, never a kind. */
+FLASH_API int mos_strata_model_policy_knob(void *model,mos_u32 knob,mos_u64 value) {
+ struct joint_owner *o=model;if(!o)return -EINVAL;
+ if(o->step_phase||joint_drafting(o)||o->placement_move.active)return -EBUSY;
+ switch(knob) {
+ case MOS_POLICY_KNOB_INTERVAL:o->policy.tier_interval=(mos_mem_u32)value;break;
+ case MOS_POLICY_KNOB_INTERVAL_SLOTS:o->policy.tier_interval_slots=(mos_mem_u32)value;break;
+ case MOS_POLICY_KNOB_SWAP_BUDGET:o->policy.swap_budget=(mos_mem_u32)value;break;
+ case MOS_POLICY_KNOB_MOVE_LIMIT:o->policy.move_limit=(mos_mem_u32)value;break;
+ case MOS_POLICY_KNOB_TIER_FLOOR:o->policy.tier_floor=value;break;
+ case MOS_POLICY_KNOB_CPU_SHARE:o->policy.cpu_share_permille=(mos_mem_u32)value;break;
+ case MOS_POLICY_KNOB_CPU_WAVE:o->policy.cpu_task_wave=(mos_mem_u32)value;break;
+ case MOS_POLICY_KNOB_COPY_CHANNEL:o->policy.use_copy_channel=(mos_mem_u32)value;break;
+ default:return -EINVAL;
+ }
+ return 0;
 }
 /* Strata's adaptive tier (generate.cpp adapt(), expert_source.cpp usage):
  * every routed entry of every window adds one to its Expert's usage; after
@@ -347,86 +402,34 @@ FLASH_API int mos_strata_model_policy(void *model,mos_u32 kind) {
 #define STRATA_ADAPT_SWAPS 96U
 #define STRATA_ADAPT_FLOOR (2ULL<<32)
 #define STRATA_ADAPT_MIN_GAIN (3ULL<<31)
-static u64 adapt_entry_key(const struct joint_owner *o,u32 n) {
- return (u64)o->entries[n].layer*o->instance.binding.image->experts+o->entries[n].expert;
+/* The policy view of this Instance's tier: the mechanism supplies the
+ * geometry and the candidate walk; the policy owns every decision. */
+static void joint_policy_view(struct joint_owner *o,struct mos_policy_view *v) {
+ *v=(struct mos_policy_view){.group=&o->instance.tier.group,.slot_keys=o->expert_keys,
+  .slot_rows=o->expert_layers,.slot_count=o->expert_slots,.candidate_count=o->instance.experts.capacity,
+  .context=o,.candidate=expert_policy_candidate,
+  .score_context=o->policy.score_context,.score=o->policy.score,.min_gain=o->policy.min_gain};
 }
-static u64 adapt_slot_usage(const struct joint_owner *o,u32 slot) {
- return o->expert_keys[slot]?o->priorities[o->expert_keys[slot]-1]:0;
-}
-static int adapt_candidate_order(u32 x,u32 y,const void *c) {
- const struct joint_owner *o=c;u32 lx=o->entries[x].layer,ly=o->entries[y].layer;
- if(lx!=ly)return lx<ly?-1:1;
- u64 a=o->priorities[adapt_entry_key(o,x)],b=o->priorities[adapt_entry_key(o,y)];
- return a>b?-1:a<b?1:(x>y)-(x<y);
-}
-static int adapt_victim_order(u32 x,u32 y,const void *c) {
- const struct joint_owner *o=c;u32 lx=o->expert_layers[x],ly=o->expert_layers[y];
- if(lx!=ly)return lx<ly?-1:1;
- u64 a=adapt_slot_usage(o,x),b=adapt_slot_usage(o,y);
- return a<b?-1:a>b?1:(x>y)-(x<y);
-}
-static int adapt_gain_order(u32 x,u32 y,const void *c) {
- const struct joint_owner *o=c;
- return o->adapt[x].gain>o->adapt[y].gain?-1:o->adapt[x].gain<o->adapt[y].gain?1:(x>y)-(x<y);
-}
-static int adapt_plan(struct joint_owner *o) {
- u32 candidates=0,victims=0,pairs=0;
- for(u32 n=0;n<o->instance.experts.capacity&&n<ARRAY_SIZE(o->entries);n++) {
-  if(o->entries[n].state!=MOS_EXPERT_ENTRY_READY)continue;
-  u64 key=adapt_entry_key(o,n);
-  if((o->residency[key].flags&MOS_STRATA_GPU)||o->priorities[key]<(o->slot_policy?STRATA_ADAPT_FLOOR_SLOTS:STRATA_ADAPT_FLOOR))continue;
-  o->adapt_items[candidates++]=n;
- }
- for(u32 s=0;s<o->expert_slots;s++)o->adapt_victims[victims++]=s;
- int rc=mos_role_sort_u32(o->adapt_items,candidates,adapt_candidate_order,o);if(rc)return rc;
- rc=mos_role_sort_u32(o->adapt_victims,victims,adapt_victim_order,o);if(rc)return rc;
- /* Pair each layer's best candidates with its least used slots in order. */
- for(u32 c=0,v=0;c<candidates;) {
-  u32 layer=o->entries[o->adapt_items[c]].layer;
-  while(v<victims&&o->expert_layers[o->adapt_victims[v]]<layer)v++;
-  for(;c<candidates&&o->entries[o->adapt_items[c]].layer==layer;c++,v++) {
-   if(v>=victims||o->expert_layers[o->adapt_victims[v]]!=layer)break;
-   u64 in=o->priorities[adapt_entry_key(o,o->adapt_items[c])],out=adapt_slot_usage(o,o->adapt_victims[v]);
-   if(in<out+STRATA_ADAPT_MIN_GAIN)break;
-   if(pairs<ARRAY_SIZE(o->adapt))o->adapt[pairs++]=(typeof(o->adapt[0])){in-out,o->adapt_items[c],o->adapt_victims[v]};
-  }
-  while(c<candidates&&o->entries[o->adapt_items[c]].layer==layer)c++;
- }
- /* Keep the largest gains, in gain order. */
- for(u32 n=0;n<pairs;n++)o->adapt_items[n]=n;
- rc=mos_role_sort_u32(o->adapt_items,pairs,adapt_gain_order,o);if(rc)return rc;
- u32 keep=min_t(u32,pairs,STRATA_ADAPT_SWAPS);
- for(u32 n=0;n<keep;n++)o->adapt_victims[n]=o->adapt_items[n];
- typeof(o->adapt[0]) chosen[STRATA_ADAPT_SWAPS];
- for(u32 n=0;n<keep;n++)chosen[n]=o->adapt[o->adapt_victims[n]];
- for(u32 n=0;n<keep;n++)o->adapt[n]=chosen[n];
- o->adapt_count=keep;o->adapt_cursor=0;
- for(u64 key=0;key<ARRAY_SIZE(o->priorities);key++) {
-  u64 score=o->priorities[key];o->priorities[key]=(score/10)*7+(score%10)*7/10;
- }
- return keep?1:0;
-}
+/* The mechanism: hand this Step's routed counts to the policy table and report
+ * whether a plan is due. A table that observes every Step (the adaptive tier)
+ * reads them itself; the others are handed the accumulated counts only when
+ * their interval comes up, which is what the residency counters hold. */
 static int joint_policy_observe(struct joint_owner *o) {
+ struct mos_policy_table *t=&o->policy;
  const struct mos_frequency_config *config=o->frequency.config;
- o->policy_windows++;
- if(o->policy_kind==MOS_POLICY_STRATA) {
-  for(mos_mem_u64 key=0;key<ARRAY_SIZE(o->residency);key++) {
-   struct mos_residency *r=o->residency+key;if(!r->observed)continue;
-   u64 add=(u64)r->observed<<32;o->priorities[key]=add>~0ULL-o->priorities[key]?~0ULL:o->priorities[key]+add;
-   r->observed=0;
-  }
-  if(o->policy_windows%(o->slot_policy?STRATA_ADAPT_EVERY_SLOTS:STRATA_ADAPT_EVERY))return 0;
-  o->policy_moves=0;return adapt_plan(o);
- }
- if(o->policy_windows%(o->policy_kind==MOS_POLICY_LRU?1:config->interval))return 0;
- mos_mem_u64 count=0;
+ mos_mem_u32 interval=t->tier_interval?t->tier_interval:config->interval;
+ struct mos_policy_view view;mos_mem_u64 count=0;
+ t->windows++;o->policy_moves=0;
+ if(!t->hooks||!t->hooks->observe)return 0;
+ if(!t->observe_each_step&&t->windows%interval)return 0;
  for(mos_mem_u64 key=0;key<ARRAY_SIZE(o->residency);key++) {
   struct mos_residency *r=o->residency+key;
-  if(r->observed)o->observations[count++]=(struct mos_policy_observation){.key=key,.count=r->observed};
+  if(!r->observed)continue;
+  o->observations[count++]=(struct mos_policy_observation){.key=key,.count=r->observed};
+  if(!t->observe_each_step)r->observed=0;
  }
- if(o->policy->observe) {int rc=o->policy->observe(&o->frequency,o->observations,count);if(rc)return rc;}
- for(mos_mem_u64 key=0;key<ARRAY_SIZE(o->residency);key++)o->residency[key].observed=0;
- o->policy_moves=0;return o->policy->plan?1:0;
+ joint_policy_view(o,&view);
+ return t->hooks->observe(t,&view,o->observations,count);
 }
 /* A layer's spare RAM view rotates with its cache entry after the CE fence.
  * Download the victim into the spare, then upload directly from the pinned
@@ -438,25 +441,18 @@ static int expert_placement_poll(struct joint_owner *o) {
  switch(o->placement_phase) {
  case EXPERT_PLACE_SELECT: {
   struct mos_policy_row rows[ARRAY_SIZE(o->layers)];struct mos_policy_move move;
-  if(o->policy_kind==MOS_POLICY_STRATA) {
-   if(o->adapt_cursor==o->adapt_count){o->placement_phase=EXPERT_PLACE_REFRESH;return 0;}
-   u32 n=o->adapt[o->adapt_cursor].entry,s=o->adapt[o->adapt_cursor].slot;o->adapt_cursor++;
-   u64 key=adapt_entry_key(o,n);
-   /* A planned pair whose state moved since the plan is skipped, not forced. */
-   if(o->entries[n].state!=MOS_EXPERT_ENTRY_READY||(o->residency[key].flags&MOS_STRATA_GPU)||
-      o->residency[key].readers||o->residency[key].moving)return 0;
-   move=(struct mos_policy_move){key,n,s};
-  } else {
-  struct mos_policy_view view={.group=&o->instance.tier.group,.slot_keys=o->expert_keys,
-   .slot_rows=o->expert_layers,.slot_count=o->expert_slots,.candidate_count=o->instance.experts.capacity,
-   .context=o,.candidate=expert_policy_candidate,
-   .score_context=o->policy_kind==MOS_POLICY_LRU?(const void *)&o->instance.tier.group:(const void *)&o->frequency,
-   .score=o->policy_kind==MOS_POLICY_LRU?mos_policy_recency_score:mos_policy_frequency_score,
-   .min_gain=o->policy_kind==MOS_POLICY_LRU?0:o->frequency.config->min_gain};
-  if(o->policy_moves==o->frequency.config->move_limit){o->placement_phase=EXPERT_PLACE_REFRESH;return 0;}
-  rc=o->policy->plan(&o->frequency,&view,~0ULL,rows,ARRAY_SIZE(rows),&move);if(rc<0)return rc;
+  struct mos_policy_view view;
+  u32 limit=o->policy.move_limit?o->policy.move_limit:o->frequency.config->move_limit;
+  if(o->policy_moves==limit){o->placement_phase=EXPERT_PLACE_REFRESH;return 0;}
+  joint_policy_view(o,&view);
+  rc=o->policy.hooks->plan(&o->policy,&view,~0ULL,rows,ARRAY_SIZE(o->layers),&move);
+  if(rc<0)return rc;
   if(!rc){o->placement_phase=EXPERT_PLACE_REFRESH;return 0;}
-  }
+  /* A planned pair whose state moved since the plan is skipped, not forced. */
+  if(move.candidate>=o->instance.experts.capacity||move.key>=ARRAY_SIZE(o->residency)||
+     o->entries[move.candidate].state!=MOS_EXPERT_ENTRY_READY||
+     (o->residency[move.key].flags&MOS_STRATA_GPU)||o->residency[move.key].readers||
+     o->residency[move.key].moving)return 0;
   u32 candidate=move.candidate,chosen=move.slot;o->placement_key=move.key;
   o->placement_entry=candidate;o->placement_slot=chosen;
   struct mos_group *group=&o->instance.tier.group;
@@ -547,8 +543,11 @@ static int joint_native_wait(struct joint_owner *o,u64 ticket,u64 timeout) {
 static int joint_program_start(struct joint_owner **out) {
  struct mos_object_id id;u64 bytes=ALIGN(sizeof(struct joint_owner),4096);
  int rc=mos_role_ram_alloc(4,bytes,4096,&id);if(rc)return rc;
- struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,sizeof(*o));o->id=id;o->policy=mos_policy_find(MOS_POLICY_STRATA);o->policy_kind=MOS_POLICY_STRATA;
- o->frequency=(struct mos_frequency_state){&mos_image_frequency_policy,o->priorities,ARRAY_SIZE(o->priorities)};*out=o;
+ struct joint_owner *o=mos_owner_ram_address(id,bytes);if(!o)return -EINVAL;memset(o,0,sizeof(*o));o->id=id;
+ o->frequency=(struct mos_frequency_state){&mos_image_frequency_policy,o->priorities,ARRAY_SIZE(o->priorities)};
+ o->policy=(struct mos_policy_table){.cpu_share_permille=mos_image_policy_knobs.cpu_share_permille,
+  .cpu_task_wave=mos_image_policy_knobs.cpu_task_wave,.use_copy_channel=mos_image_policy_knobs.use_copy_channel};
+ joint_policy_adopt(o,mos_image_policy_knobs.kind);*out=o;
  u32 slot;rc=role_image_source_find(7,&slot);if(rc)return rc;
  rc=mos_program_image_start(&o->programs,&strata_program_source,slot,o->program_banks,ARRAY_SIZE(o->program_banks),o->program_maps,ARRAY_SIZE(o->program_maps));if(rc)return rc;
  return 0;
@@ -760,7 +759,7 @@ static int joint_channel_get(struct joint_owner *o) {
 static int joint_copy_get(struct joint_owner *o) {
  o->prefill.use_cc=false;
  u32 index=m3_native_copy_channel();
- if(!PF_USE_COPY_CHANNEL||index==~0U)return 0;
+ if(!o->policy.use_copy_channel||index==~0U)return 0;
  if(!o->copy_lease) {
   struct mos_native_aliases aliases;
   if(m3_native_channel_acquire_on(index,&aliases,&o->copy_lease)){o->copy_lease=0;return 0;}
@@ -853,7 +852,7 @@ static int joint_step_start_slots(struct joint_owner *o,const int *tokens,u32 ro
  if(!tokens||!rows||!positions||!t||!o->slot_ports.cpu||t->rows>o->instance.binding.io.max_tokens){
   pr_err("ROLE_FLASH_SLOT_START_FAIL tokens=%d rows=%u positions=%d template=%d ports_cpu=%d template_rows=%u max_tokens=%u\n",!!tokens,rows,!!positions,!!t,!!o->slot_ports.cpu,t?t->rows:0,o->instance.binding.io.max_tokens);return -EINVAL;}
  for(u32 n=0;n<t->rows;n++){o->step_window[n]=tokens[n<rows?n:rows-1];o->step_row_positions[n]=positions[n<rows?n:rows-1];}
- o->step_tokens=o->step_window;o->step_rows=t->rows;o->step_commit=rows;o->step_verify=NULL;o->step_template=t;o->step_slots=true;o->slot_policy=true;
+ o->step_tokens=o->step_window;o->step_rows=t->rows;o->step_commit=rows;o->step_verify=NULL;o->step_template=t;o->step_slots=true;o->policy.slot_windows=true;
  int rc=joint_program_bind(o,t);if(rc){o->step_slots=false;return rc;}
  o->step_position=positions[0];
  for(u32 n=0;n<t->rows;n++)o->instance.binding.io.output[n]=-1;
@@ -1502,7 +1501,7 @@ FLASH_API int mos_strata_model_reset_post(void *model) {
  struct joint_owner *o=model;
  if(!o||o->load_phase!=10)return -EINVAL;
  if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
- o->slot_policy=false;o->reset_error=0;o->reset_ticket=0;o->reset_phase=1;return 0;
+ o->policy.slot_windows=false;o->reset_error=0;o->reset_ticket=0;o->reset_phase=1;return 0;
 }
 FLASH_API int mos_strata_model_reset_poll(void *model) {
  struct joint_owner *o=model;if(!o)return -EINVAL;int rc;
@@ -1611,10 +1610,16 @@ FLASH_API int mos_strata_model_post_slots(void *model,const int *tokens,mos_u32 
 /* Strata's batched prompt path (prefill.c): `count` prompt tokens at
  * positions from `position`, read in chunks, the Instance's Programs not
  * posted. Blocks the owner until the last chunk's run completed. */
+/* The prompt path's knobs live in the Instance's policy table: copy them
+ * into the path's own fields, which the launch code reads. */
+static void joint_prefill_knobs(struct joint_owner *o) {
+ o->prefill.cpu_wave=o->policy.cpu_task_wave;
+}
 FLASH_API int mos_strata_model_prompt(void *model,const int *tokens,mos_u32 count,mos_u32 position) {
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
  if(!model||!tokens||!count)return -EINVAL;struct joint_owner *o=model;
  if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ joint_prefill_knobs(o);
  u64 begin=role_now_ns();
  int rc=joint_channel_get(o);if(rc)return rc;
  joint_copy_get(o);
@@ -1636,6 +1641,7 @@ FLASH_API int mos_strata_model_prompt_multi(void *model,const int *tokens,const 
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES && defined(MOS_STRATA_SLOT_PORTS) && MOS_STRATA_SLOT_PORTS
  if(!model||!tokens||!counts||!banks||!n||n>MOS_STRATA_SLOTS)return -EINVAL;struct joint_owner *o=model;int hist[MOS_STRATA_SLOTS][2];
  if(o->step_phase||joint_drafting(o)||o->reset_phase||o->close_phase||o->instance.state!=MOS_STRATA_INSTANCE_READY)return -EBUSY;
+ joint_prefill_knobs(o);
  u64 begin=role_now_ns();
  int rc=joint_channel_get(o);if(rc)return rc;
  joint_copy_get(o);

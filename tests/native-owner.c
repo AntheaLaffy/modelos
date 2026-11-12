@@ -839,7 +839,7 @@ static void captured_context_handback(void) {
 }
 /* Actual Flash owner adapter with controlled model-span fences. No device
  * arithmetic is substituted; this tests Request and span lifetimes only. */
-struct flash_span_fixture {const int *tokens;u32 rows,position,posts;bool pending,complete,reset;int output[8];};
+struct flash_span_fixture {const int *tokens;u32 rows,position,posts;bool pending,complete,reset;u32 seen_rows[8],seen_pos[8];int output[8];};
 static struct flash_span_fixture flash_span;
 u32 mos_strata_model_capacity(void *p){assert(p==&flash_span);return ARRAY_SIZE(flash_span.output);}
 int mos_strata_model_reset_post(void *p){assert(p==&flash_span&&!flash_span.pending);flash_span.reset=true;return 0;}
@@ -848,6 +848,7 @@ int mos_strata_model_post(void *p,u32 phase,const int *tokens,u32 rows,u32 posit
  assert(phase==(position>=10));
  assert(p==&flash_span&&!flash_span.pending&&!verify&&rows&&rows<=ARRAY_SIZE(flash_span.output));
  flash_span.tokens=tokens;flash_span.rows=rows;flash_span.position=position;
+ if(flash_span.posts<ARRAY_SIZE(flash_span.seen_rows)){flash_span.seen_rows[flash_span.posts]=rows;flash_span.seen_pos[flash_span.posts]=position;}
  flash_span.pending=true;flash_span.complete=false;flash_span.posts++;return 0;
 }
 int mos_strata_model_poll(void *p,const int **out,u32 *rows) {
@@ -857,34 +858,50 @@ int mos_strata_model_poll(void *p,const int **out,u32 *rows) {
  *out=flash_span.output;*rows=flash_span.rows;flash_span.pending=false;return 1;
 }
 static void flash_prompt_spans(void) {
- struct engine_instance c={.image_key=2,.load_phase=4,.flash=&flash_span,
+ /* cur=-1: the prompt Step loads the reserved request and drives the whole
+  * prompt to its first token inside one Step. A prompt of at most
+  * FLASH_SHORT_READ tokens takes the window path, so the quantum is its
+  * conditioning span (the tokens before the last one), capped by the window's
+  * row capacity; the driver then posts that span and the last token's row. */
+ struct engine_instance c={.image_key=2,.load_phase=4,.flash=&flash_span,.cur=-1,
   .description={.context=1024,.vocab=2048}};
  u32 prompt[10];for(u32 i=0;i<10;i++)prompt[i]=20+i;
  struct mos_work w={.handle={.slot=0,.generation=1},.request=99,.count=10};
  assert(!mos_engine_instance_reserve_budget(&c,&w,prompt,3));
- for(u32 position=0;position<10;) {
-  w.position=position;
-  int quantum=mos_engine_instance_prefill_quantum(&c,512,1,&w);
-  assert(quantum==(position?1:8));
-  assert(!mos_engine_instance_submit(&c,0,1,&w));
-  u32 out=0;
-  while(!flash_span.pending)assert(!mos_engine_instance_poll(&c,&out));
-  assert(flash_span.rows==(u32)quantum&&flash_span.position==position);
-  for(u32 i=0;i<flash_span.rows;i++)assert(flash_span.tokens[i]==(int)prompt[position+i]);
-  assert(!mos_engine_instance_poll(&c,&out)&&c.flash_position==position);
-  assert(mos_engine_instance_release(&c,&w)==-EBUSY);
-  flash_span.complete=true;int rc;do{rc=mos_engine_instance_poll(&c,&out);assert(rc>=0);}while(!rc);assert(rc==1);
-  position+=quantum;assert(c.flash_position==position&&out==999+position);
+ assert(c.flash_prompt_count==10);
+ w.position=0;
+ assert(mos_engine_instance_prefill_quantum(&c,512,1,&w)==8);   /* capacity-capped span */
+ assert(!mos_engine_instance_submit(&c,0,1,&w));
+ /* Release is refused while the Step owns the request. */
+ assert(mos_engine_instance_release(&c,&w)==-EBUSY);
+ u32 out=0;int rc,polls=0;
+ /* Drive the Step: window 1 (8 rows at 0), then the last token (1 row at 8). */
+ while((rc=mos_engine_instance_poll(&c,&out))==0&&polls++<32) {
+  if(flash_span.pending) {
+   if(flash_span.position==0) {
+    assert(flash_span.rows==8&&flash_span.position==0);
+    for(u32 i=0;i<8;i++)assert(flash_span.tokens[i]==(int)prompt[i]);
+   } else if(flash_span.posts==2) {
+    /* the last prompt token's row: its sample is the first generated token */
+    assert(flash_span.rows==1&&flash_span.position==8);
+    assert(*flash_span.tokens==(int)prompt[8]);
+   } else {
+    /* the first decode window at position 9, after the Step returned */
+   }
+   flash_span.complete=true;
+  }
  }
- assert(flash_span.posts==3); /* conditioning8+1, final prompt token1 */
- w.position=10;w.token=1009;
- assert(!mos_engine_instance_submit(&c,1,1,&w));
- u32 out=0;assert(!mos_engine_instance_poll(&c,&out));
- assert(flash_span.pending&&flash_span.rows==1&&*flash_span.tokens==1009);
- flash_span.complete=true;int rc;do{rc=mos_engine_instance_poll(&c,&out);assert(rc>=0);}while(!rc);assert(rc==1&&out==1010&&c.flash_position==11);
+ assert(rc==1&&polls<32);
+ /* The driver ran the span, the last prompt token, and the decode window
+  * that follows it, all inside the one Step. */
+ assert(flash_span.posts==3);
+ assert(flash_span.seen_rows[0]==8&&flash_span.seen_pos[0]==0);
+ assert(flash_span.seen_rows[1]==1&&flash_span.seen_pos[1]==8);
+ assert(flash_span.seen_rows[2]==1&&flash_span.seen_pos[2]==9);
+ assert(c.flash_position==10);
  assert(!mos_engine_instance_release(&c,&w));
  for(unsigned i=0;i<ARRAY_SIZE(context_objects);i++)assert(!context_objects[i].data);
- puts("FLASH_SPAN_OWNER_HOST_PASS prompt_chunks=8+1 final_token=1 posts=3 borrowed_inputs_and_output_fences=1 next_decode_position=10 no_gpu_math=1");
+ puts("FLASH_SPAN_OWNER_HOST_PASS prompt_span=8+1 posts=3 borrowed_inputs_and_output_fences=1 next_position=10 no_gpu_math=1");
 }
 static void captured_request_rows(void) {
     struct engine_instance *c=calloc(1,sizeof(*c));assert(c);

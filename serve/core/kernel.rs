@@ -187,6 +187,21 @@ pub unsafe extern "C" fn mos_instance_policy(id:u64,kind:u32)->i32 {
     match registry::get(id) {Ok(s)=>mos_engine_instance_policy(s.engine.context,kind),Err(e)=>errno::<()>(Err(e))}
 }
 #[no_mangle]
+pub unsafe extern "C" fn mos_instance_policy_get(id:u64,out:*mut u64,count:u32)->i32 {
+    extern "C" {fn mos_engine_instance_policy_get(context:*mut core::ffi::c_void,out:*mut u64,count:u32)->i32;}
+    match registry::get(id) {Ok(s)=>mos_engine_instance_policy_get(s.engine.context,out,count),Err(e)=>errno::<()>(Err(e))}
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_instance_policy_name(id:u64)->*const core::ffi::c_char {
+    extern "C" {fn mos_engine_instance_policy_name(context:*mut core::ffi::c_void)->*const core::ffi::c_char;}
+    match registry::get(id) {Ok(s)=>mos_engine_instance_policy_name(s.engine.context),Err(_)=>core::ptr::null()}
+}
+#[no_mangle]
+pub unsafe extern "C" fn mos_instance_policy_knob(id:u64,knob:u32,value:u64)->i32 {
+    extern "C" {fn mos_engine_instance_policy_knob(context:*mut core::ffi::c_void,knob:u32,value:u64)->i32;}
+    match registry::get(id) {Ok(s)=>mos_engine_instance_policy_knob(s.engine.context,knob,value),Err(e)=>errno::<()>(Err(e))}
+}
+#[no_mangle]
 pub unsafe extern "C" fn mos_instance_default()->u64 {*core::ptr::addr_of!(DEFAULT_INSTANCE)}
 #[no_mangle]
 pub unsafe extern "C" fn mos_instance_next(after:u64,out:*mut registry::Info)->i32 {

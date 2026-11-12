@@ -53,29 +53,71 @@ int main(void)
   .slot_count=1,.candidate_count=2,.context=keys,.candidate=candidate,
   .score_context=&ga,.score=mos_policy_recency_score};
  struct mos_policy_row rows[2];struct mos_policy_move move;
- assert(mos_policy_score_plan(0,&view,8192,rows,2,&move)==1&&move.key==1&&move.slot==0);
- assert(mos_policy_score_plan(0,&view,4096,rows,2,&move)==0);
- a[1].readers=1;assert(mos_policy_score_plan(0,&view,8192,rows,2,&move)==0);
+ struct mos_policy_table lru={.hooks=mos_policy_find(MOS_POLICY_LRU),.score=mos_policy_recency_score};
+ assert(lru.hooks->plan(&lru,&view,8192,rows,2,&move)==1&&move.key==1&&move.slot==0);
+ assert(lru.hooks->plan(&lru,&view,4096,rows,2,&move)==0);
+ a[1].readers=1;assert(lru.hooks->plan(&lru,&view,8192,rows,2,&move)==0);
  a[1].readers=0;
  mos_mem_u64 scores[6]={0};
  const struct mos_frequency_config config={.numerator=7,.denominator=10,.interval=4,.move_limit=96,.min_gain=3ULL<<31};
  struct mos_frequency_state frequency={&config,scores,6};
  const struct mos_policy_observation initial[]={{.key=0,.count=9},{.key=1,.count=1}};
- assert(!mos_policy_frequency_observe(&frequency,initial,2));
+ struct mos_policy_table freq={.hooks=mos_policy_find(MOS_POLICY_FREQUENCY),.state=&frequency,.tier_interval=4};
+ /* the mechanism counts Steps in the table; the policy reads it */
+ freq.windows=1;
+ assert(!freq.hooks->observe(&freq,&view,initial,2));
  view.score=mos_policy_frequency_score;view.score_context=&frequency;view.min_gain=config.min_gain;
- assert(mos_policy_score_plan(0,&view,8192,rows,2,&move)==0); // frequent GPU member survives a newer single access
+ assert(freq.hooks->plan(&freq,&view,8192,rows,2,&move)==0); // frequent GPU member survives a newer single access
  const struct mos_policy_observation incoming={.key=1,.count=50};
- assert(!mos_policy_frequency_observe(&frequency,&incoming,1));
- assert(scores[0]==((9ULL<<32)/10)*7+((9ULL<<32)%10)*7/10);
- assert(mos_policy_score_plan(0,&view,8192,rows,2,&move)==1&&move.key==1);
+ /* every call decays the whole table, then adds this Step's counts */
+ freq.windows=2;assert(!freq.hooks->observe(&freq,&view,&incoming,1));
+ assert(scores[0]==((9ULL<<32)/10)*7+((9ULL<<32)%10)*7/10&&scores[1]>=50ULL<<32);
+ freq.windows=4;assert(freq.hooks->observe(&freq,&view,&incoming,1)==1); /* interval 4 is due */
+ assert(freq.hooks->plan(&freq,&view,8192,rows,2,&move)==1&&move.key==1);
  mos_mem_u64 other_scores[2]={0};struct mos_frequency_state other={&config,other_scores,2};
- assert(!mos_policy_frequency_observe(&other,&incoming,1)&&other_scores[0]==0&&other_scores[1]==50ULL<<32);
+ struct mos_policy_table ofreq={.hooks=mos_policy_find(MOS_POLICY_FREQUENCY),.state=&other,.tier_interval=4};
+ assert(ofreq.hooks->observe(&ofreq,&view,&incoming,1)==1&&other_scores[0]==0&&other_scores[1]==50ULL<<32); /* windows 0: (0%4)==0 is due */
  assert(scores[0]!=0); // another Instance does not decay or modify this state
  const struct mos_policy_hooks *fp=mos_policy_find(MOS_POLICY_FREQUENCY),*lp=mos_policy_find(MOS_POLICY_LRU),*sp=mos_policy_find(MOS_POLICY_STATIC);
  assert(fp&&fp->observe==mos_policy_frequency_observe&&fp->plan==mos_policy_score_plan);
  assert(lp&&!lp->observe&&lp->plan==mos_policy_score_plan);
  assert(sp&&!sp->observe&&!sp->plan&&!mos_policy_find(99));
  view.score=mos_policy_recency_score;view.score_context=&ga;view.min_gain=0;
- assert(lp->plan(0,&view,8192,rows,2,&move)==1&&move.key==1);
+ assert(lp->plan(&lru,&view,8192,rows,2,&move)==1&&move.key==1);
+ /* Strata's adaptive tier is a policy, not a mechanism: it observes the
+  * routed counts, ranks one plan at its own interval, and hands the mechanism
+  * one move at a time. The table's knobs change its behaviour with no kind. */
+ {
+  mos_mem_u64 usage[6]={0};mos_mem_u32 cand[6],vict[6],order[6];
+  struct mos_strata_pair pairs[6],chosen[6];
+  const struct mos_strata_policy_config cfg={.interval=2,.interval_slots=1,.swaps=96,
+   .decay_numerator=7,.decay_denominator=10,.floor=1ULL<<32,.floor_slots=1ULL<<32,.min_gain=0};
+  /* candidates are keys; layer = key/members, so keys 1 and 4 are layers 0 and 1 */
+  a[0]=(struct mos_residency){.flags=MOS_MEMORY_GPU,.gpu_va=0x80000,.slot=0,.bytes=4096};
+  a[1]=(struct mos_residency){.flags=MOS_MEMORY_RAM,.bytes=4096};
+  a[4]=(struct mos_residency){.flags=MOS_MEMORY_RAM,.bytes=4096};
+  struct mos_strata_policy_state st={.config=&cfg,.scores=usage,.score_count=6,
+   .candidates=cand,.victims=vict,.order=order,.candidate_capacity=6,.victim_capacity=6,
+   .pairs=pairs,.chosen=chosen,.pair_capacity=6};
+  struct mos_policy_table strata={.hooks=mos_policy_find(MOS_POLICY_STRATA),.state=&st,
+   .min_gain=0,.tier_interval=2};
+  const mos_mem_u32 cand_keys[]={1,4};
+  struct mos_policy_view sv={.group=&ga,.slot_keys=slot_keys,.slot_rows=slot_rows,.slot_count=1,
+   .candidate_count=2,.context=(void *)cand_keys,.candidate=candidate};
+  const struct mos_policy_observation obs[]={{.key=1,.count=4}};
+  strata.windows=1;assert(!strata.hooks->observe(&strata,&sv,obs,1));   /* interval 2: not due */
+  assert(usage[1]==4ULL<<32);
+  strata.windows=2;assert(strata.hooks->observe(&strata,&sv,obs,1)==1); /* due: one pair queued */
+  assert(strata.hooks->plan(&strata,&sv,~0ULL,rows,2,&move)==1&&move.candidate==1&&move.slot==0);
+  assert(strata.hooks->plan(&strata,&sv,~0ULL,rows,2,&move)==0);        /* the plan is consumed */
+  /* usage decays by the config's ratio after the plan */
+  assert(usage[0]==0);
+  /* a swap budget of 0 falls back to the policy's own; one move at a time */
+  struct mos_policy_table capped={.hooks=mos_policy_find(MOS_POLICY_STRATA),.state=&st,.swap_budget=1,.tier_interval=1};
+  capped.windows=1;assert(capped.hooks->observe(&capped,&sv,obs,1)==1&&st.pair_count==1);
+  /* and the queue is what plan() reports, so a moved residency can be skipped
+     by the mechanism without the policy knowing */
+  assert(strata.hooks->plan(&capped,&sv,~0ULL,rows,2,&move)==1&&move.key==1);
+ }
  return 0;
 }
