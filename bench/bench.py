@@ -212,7 +212,8 @@ def cmd_run(a, entry=None):
             row["values"]["measurements"] = receipt["measurements"]
         for name, path in (("measurements", "perf-done.json"),
                            ("activation", "lifecycle/activation.json"),
-                           ("parking", "lifecycle/idle-cost.json")):
+                           ("parking", "lifecycle/idle-cost.json"),
+                           ("together", "lifecycle/together.json")):
             candidate = output / path
             if candidate.is_file():
                 row["values"].setdefault(name, json.loads(candidate.read_text()))
@@ -388,8 +389,22 @@ def cmd_report(a):
             line = by_case.get(row["line"])
             cells = [row["label"]]
             for paths in row["fields"]:
+                # A per-request receipt is a list: a row may ask for the
+                # median (or the minimum) over the requests it selects.
                 got = value_any(line, paths if isinstance(paths, list) else [paths],
                                 row.get("select"))
+                if row.get("aggregate") == "median":
+                    found = None
+                    for prefix in ("", "values.", "values.measurements.", "measurements."):
+                        found = at(line, prefix + (paths[0] if isinstance(paths, list) else paths))
+                        if isinstance(found, list):
+                            break
+                    if isinstance(found, list):
+                        sel = row.get("select")
+                        numbers = [v for v in found if isinstance(v, (int, float))]
+                        if numbers:
+                            numbers.sort()
+                            got = numbers[len(numbers) // 2]
                 cells.append("-" if got is None else row.get("format", "%.2f") % got)
             cells.append(row.get("source", row["line"]))
             print("| " + " | ".join(cells) + " |")
