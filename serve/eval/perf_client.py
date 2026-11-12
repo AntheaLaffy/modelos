@@ -320,6 +320,12 @@ try:
         )
         + 32,
     )
+    # A closed-only scene needs no open-loop pool: it measures its declared
+    # shapes and nothing else, so a scene may cap the reference set. Strata
+    # serves one sequence at a time, and each extra pass is a full model run.
+    if cfg.get("closed_shapes") and not cfg.get("open_rates"):
+        reference_cases = min(reference_cases, max(
+            1, sum(batch for _shape, batch in cfg["closed_shapes"])))
     if engine == "modelos":
         import shutil
 
