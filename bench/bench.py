@@ -284,12 +284,30 @@ def value_of(row, path):
     return None
 
 
-def value_any(row, paths):
-    """The first of several alternative paths that resolves to a number."""
+def value_any(row, paths, select=None):
+    """The first of several alternative paths that resolves to a number.
+
+    `select` is {"where": path, "equals": value}: when the path arrives at a
+    list of traces, take the one whose `where` field equals that value instead
+    of the minimum (three shapes in one run are three answers, not one).
+    """
     for path in paths:
-        got = value_of(row, path)
-        if got is not None:
-            return got
+        found = None
+        for prefix in ("", "values.", "values.measurements.", "measurements."):
+            found = at(row, prefix + path if prefix else path)
+            if found is not None:
+                break
+        if isinstance(found, list) and select:
+            picked = [item for item in found
+                      if isinstance(item, dict) and at(item, select["where"]) == select["equals"]]
+            leaf = path.split(".")[-1]
+            found = picked[0].get(leaf) if picked and isinstance(picked[0].get(leaf), (int, float)) else None
+        if isinstance(found, (int, float)):
+            return found
+        if isinstance(found, list) and found:
+            numbers = [v for v in found if isinstance(v, (int, float))]
+            if len(numbers) == len(found) and numbers:
+                return min(numbers)
     return None
 
 
@@ -317,8 +335,9 @@ def cmd_report(a):
         print("| " + " | ".join(tables["columns"]) + " |")
         print("|" + "---|" * len(tables["columns"]))
         for row in tables["rows"]:
-            left = value_any(by_case.get(row["left"]), row["field"])
-            right = value_any(by_case.get(row["right"]), row.get("right_field", row["field"]))
+            left = value_any(by_case.get(row["left"]), row["field"], row.get("field_select"))
+            right = value_any(by_case.get(row["right"]), row.get("right_field", row["field"]),
+                              row.get("right_select"))
             scale = row.get("scale", 1)
             show = lambda v: "-" if v is None else ("%.2f" % (v / scale) if scale != 1 else "%.2f" % v)
             if left is None or right is None:
