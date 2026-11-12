@@ -777,6 +777,13 @@ static void kernel_registry_states(void) {
     struct mos_instance_info info;assert(mos_instance_next(0,&info)==1 && info.id==b && info.image==MOS_NATIVE_CATALOG_KEY);
     assert(mos_instance_next(b,&info)==1 && info.id==a && info.image==MOS_NATIVE_CATALOG_KEY);
     assert(mos_instance_next(a,&info)==0);
+    struct mos_ready_work ready={.prefill=1};
+    assert(mos_instance_gather_ready(a,NULL,0)==-EINVAL);
+    assert(mos_instance_gather_ready(0,&ready,0)==-ESTALE);
+    /* The fixture Image declares no gather delay; both Instances post
+     * immediately through the actual Rust/C scheduling entrypoint. */
+    assert(mos_instance_gather_ready(a,&ready,0)==1);
+    assert(mos_instance_gather_ready(b,&ready,0)==1);
     u64 rejected=0;role_fixture_outputs=0;
     assert(mos_instance_create(MOS_NATIVE_CATALOG_KEY,0,&rejected)<0 && !rejected);role_fixture_outputs=2;
     assert(mos_instance_next(0,&info)==1 && info.id==b);

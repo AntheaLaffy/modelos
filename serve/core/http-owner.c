@@ -994,23 +994,16 @@ static int poll_instance(u64 instance) {
     }
     return n;
 }
-static u64 gather_since;
 static int post_instance(u64 instance) {
     if (mos_in_flight_for(instance))
         return 0;
     struct mos_ready_work ready;
     if (mos_ready_work_for(instance,&ready)) return -EINVAL;
-    if (!ready.prefill&&!ready.decode) { gather_since = 0; return 0; }
     /* Prompts that arrive together are read together (an Image that batches prompts asks for a short wait): hold a ready prompt
-     * until the window passes, then post whatever is ready. */
-    if (ready.prefill && !ready.decode) {
-        u64 window = mos_instance_gather_ns(instance), now = ktime_get_ns();
-        if (window) {
-            if (!gather_since) gather_since = now;
-            if (now - gather_since < window) return 0;
-        }
-    }
-    gather_since = 0;
+     * until its own window passes. An idle Instance resets only its timer. */
+    int gathered=mos_instance_gather_ready(instance,&ready,ktime_get_ns());
+    if (gathered<0) return gathered;
+    if (!gathered || (!ready.prefill&&!ready.decode)) return 0;
     /* The Image/provider chooses a supported prompt span. A fixed128-token
      * slice repeats whole native model Steps and decode queue turns for a
      * long prompt; its actual row/shape capacity bounds this preference. */

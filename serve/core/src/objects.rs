@@ -334,6 +334,7 @@ pub struct Instance<E: Engine> {
     cursor: usize,
     last_phase: Option<Phase>,
     flight: Option<Flight>,
+    gather_since: Option<u64>,
     budget: StepBudget,
     activation: Option<u64>,
     engine_activation: bool,
@@ -408,6 +409,7 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).cursor).write(0);
         core::ptr::addr_of_mut!((*storage).last_phase).write(None);
         core::ptr::addr_of_mut!((*storage).flight).write(None);
+        core::ptr::addr_of_mut!((*storage).gather_since).write(None);
         core::ptr::addr_of_mut!((*storage).budget).write(StepBudget {
             prefill_tokens: b.prefill_quantum,
             prefill_batch: b.max_batch,
@@ -952,6 +954,16 @@ impl<E: Engine> Instance<E> {
     pub fn step_in_flight(&self) -> bool {
         self.flight.is_some()
     }
+    /// A prompt batching deadline belongs to this Instance. Idle or decode
+    /// work clears only its own deadline; other Instances cannot restart it.
+    pub fn gather_ready(&mut self, ready: ReadyWork, window: u64, now: u64) -> bool {
+        if ready.prefill == 0 || ready.decode != 0 || window == 0 {
+            self.gather_since = None;
+            return true;
+        }
+        let since = *self.gather_since.get_or_insert(now);
+        now.saturating_sub(since) >= window
+    }
     pub fn request_memory_headroom(&self) -> [u64; 2] {
         let free = self.available_admissions() as u64;
         [free * self.image.bounds.request_host, free * self.image.bounds.request_device]
@@ -1133,6 +1145,7 @@ impl<E: Engine> Instance<E> {
         } else {
             0
         };
+        self.gather_since = None;
         self.flight = Some(Flight {
             phase,
             first,

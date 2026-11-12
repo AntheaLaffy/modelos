@@ -104,6 +104,42 @@ fn admission(request: u32, deadline: u64) -> Admission {
     }
 }
 #[test]
+fn prompt_gather_deadlines_are_independent_between_instances() {
+    let mut flash = instance(Policy::Deadline, 4);
+    let mut qwen = instance(Policy::Deadline, 4);
+    let prompt = ReadyWork { prefill: 1, decode: 0 };
+    let idle = ReadyWork::default();
+    let decode = ReadyWork { prefill: 0, decode: 1 };
+    // Idle Qwen used to reset the shared timer on every owner-loop pass.
+    for now in 0..2_000 {
+        assert!(qwen.gather_ready(idle, 0, now));
+        assert!(!flash.gather_ready(prompt, 2_000, now));
+    }
+    assert!(flash.gather_ready(prompt, 2_000, 2_000));
+    // Expiry remains eligible until work changes, even if posting is deferred.
+    assert!(flash.gather_ready(prompt, 2_000, 2_001));
+    assert!(flash.gather_ready(idle, 2_000, 2_002));
+    // Two gathering Instances keep different start times and deadlines.
+    assert!(!flash.gather_ready(prompt, 2_000, 3_000));
+    assert!(!qwen.gather_ready(prompt, 1_000, 3_500));
+    assert!(qwen.gather_ready(prompt, 1_000, 4_500));
+    assert!(!flash.gather_ready(prompt, 2_000, 4_500));
+    assert!(flash.gather_ready(prompt, 2_000, 5_000));
+    // Decode bypasses and clears gathering; the next prompt gets a full wait.
+    assert!(flash.gather_ready(decode, 2_000, 5_001));
+    assert!(!flash.gather_ready(prompt, 2_000, 5_002));
+    assert!(!flash.gather_ready(prompt, 2_000, 7_001));
+    assert!(flash.gather_ready(prompt, 2_000, 7_002));
+    assert!(flash.gather_ready(prompt, 0, 7_003));
+    assert!(!flash.gather_ready(prompt, 2_000, 7_004));
+    // Publishing a Step also clears its timer, including chunked prompts
+    // whose ready-work counts can remain unchanged at the next fence.
+    flash.admit(admission(1, 10), &[3, 4]).unwrap();
+    assert!(flash.gather_ready(flash.ready_work(), 2_000, 9_004));
+    assert!(flash.submit_step().unwrap());
+    assert!(!flash.gather_ready(prompt, 2_000, 9_005));
+}
+#[test]
 fn ownership_completion_cancel_and_stale_handles() {
     let mut c = instance(Policy::Deadline, 1);
     let mut events = [None; SLOTS];

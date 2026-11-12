@@ -172,6 +172,18 @@ pub unsafe extern "C" fn mos_instance_gather_ns(id:u64)->u64 {
     match registry::get(id) {Ok(s)=>mos_engine_instance_gather_ns(s.engine.context),Err(_)=>0}
 }
 #[no_mangle]
+pub unsafe extern "C" fn mos_instance_gather_ready(id:u64,ready:*const ReadyWork,now:u64)->i32 {
+    if ready.is_null() {return -22;}
+    extern "C" {fn mos_engine_instance_gather_ns(context:*mut core::ffi::c_void)->u64;}
+    match registry::get(id) {
+        Ok(s)=>{
+            let window=mos_engine_instance_gather_ns(s.engine.context);
+            s.gather_ready(ready.read(),window,now) as i32
+        },
+        Err(e)=>errno::<()>(Err(e)),
+    }
+}
+#[no_mangle]
 pub unsafe extern "C" fn mos_instance_channel(id:u64)->i32 {
     extern "C" {fn mos_engine_instance_channel(context:*mut core::ffi::c_void)->i32;}
     match registry::get(id) {Ok(s)=>mos_engine_instance_channel(s.engine.context),Err(_)=>-1}
