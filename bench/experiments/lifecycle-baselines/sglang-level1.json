@@ -1,22 +1,6 @@
 {
  "lifecycle": {
   "engine": "sglang-stock",
-  "python": "{data:venv_sglang}/bin/python",
-  "client_environment": "{data:venv_sglang}",
-  "served_model": "perf",
-  "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
-  "long_corpus": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
-  "open_rates": [
-   32,
-   64,
-   96,
-   128,
-   160,
-   192,
-   224
-  ],
-  "open_duration": 20,
-  "warmup_duration": 5,
   "open_shapes": [
    "128/128",
    "mixed"
@@ -95,7 +79,6 @@
    "source": "serve/eval/loadgen/main.cc",
    "boundary": "Updated host client only; carrier Image retains build repo commit"
   },
-  "port": 8000,
   "lifecycle": {
    "engine": "sglang-stock",
    "level": 1,
@@ -201,7 +184,25 @@
       "{data:qwen3-0_6b_hf}/model.safetensors"
      ]
     }
-   ]
-  }
+   ],
+   "client_environment": "{data:venv_sglang}",
+   "python": "{data:venv_sglang}/bin/python",
+   "served_model": "perf",
+   "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+   "long_corpus": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+   "open_rates": [
+    32,
+    64,
+    96,
+    128,
+    160,
+    192,
+    224
+   ],
+   "warmup_duration": 5,
+   "open_duration": 20,
+   "port": 8000
+  },
+  "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl"
  }
 }

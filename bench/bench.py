@@ -158,9 +158,13 @@ def cmd_run(a, entry=None):
     bench_block = dict(experiment=a.experiment, scene=str(path.relative_to(ROOT)),
                        manifest=str((BENCH / "manifest.toml").relative_to(ROOT)),
                        claim=e["claim"])
-    # A gpu-suite scene is the capabilities file `{"lifecycle": {...}}` and
-    # keeps its record beside that block, so the frozen scene stays one shape.
-    scene["bench"] = bench_block
+    # A gpu-suite scene is the capabilities file `{"lifecycle": {...}}`: every
+    # other top-level key would be read as another capability, so the record
+    # goes inside the block that runs.
+    if list(scene) == ["lifecycle"]:
+        scene["lifecycle"]["bench"] = bench_block
+    else:
+        scene["bench"] = bench_block
     from tools.paths import paths
     output = a.output or paths["jobs"] / ("bench-" + a.experiment + "-" + str(time.time_ns()))
     # A distinct submission keeps its resolved scene even when another run of

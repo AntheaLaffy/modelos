@@ -1,22 +1,7 @@
 {
  "lifecycle": {
   "engine": "strata",
-  "python": "{data:venv_sglang}/bin/python",
-  "client_environment": "{data:venv_sglang}",
-  "served_model": "perf",
   "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
-  "long_corpus": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
-  "open_rates": [
-   32,
-   64,
-   96,
-   128,
-   160,
-   192,
-   224
-  ],
-  "open_duration": 20,
-  "warmup_duration": 5,
   "open_shapes": [],
   "oracle_provenance": {
    "engine": "Strata 0.1.45.3 + vLLM 0.32.0",
@@ -82,7 +67,6 @@
    "source": "serve/eval/loadgen/main.cc",
    "boundary": "Updated host client only; carrier Image retains build repo commit"
   },
-  "port": 8000,
   "headers": {
    "Authorization": "Bearer modelos-local-benchmark"
   },
@@ -208,7 +192,23 @@
      "drop_page_cache": true
     }
    ],
-   "disk_mount": true
+   "disk_mount": true,
+   "client_environment": "{data:venv_sglang}",
+   "python": "{data:venv_sglang}/bin/python",
+   "served_model": "perf",
+   "long_corpus": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+   "open_rates": [
+    32,
+    64,
+    96,
+    128,
+    160,
+    192,
+    224
+   ],
+   "warmup_duration": 5,
+   "open_duration": 20,
+   "port": 8000
   }
  }
 }

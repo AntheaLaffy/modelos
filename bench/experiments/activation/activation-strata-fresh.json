@@ -19,57 +19,69 @@
   "warmup_duration": 5,
   "open_shapes": [],
   "oracle_provenance": {
-   "engine": "Strata 0.1.45.3 fresh process",
-   "diagnostic": true,
-   "boundary": "Lifecycle activation of a fresh Strata process serving Qwen3.8-Flash-Next with Qwen3-0.6B active beside it, five samples; activate_to_ready and activate_to_first_token per sample in lifecycle/activation.json. The same shape as uefi-lifecycle-reverse-strata-gpu-r2."
+   "engine": "Strata0.1.45.3",
+   "boundary": "Fresh process target after real Qwen request; untimed original worker references acquired before target process stops"
   },
   "artifacts": [
    {
-    "source": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
     "path": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
-    "directory": false,
     "immutable": true
    },
    {
-    "source": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
     "path": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
-    "directory": false,
     "immutable": true
    },
    {
-    "source": "/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
     "path": "/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
-    "directory": false,
     "immutable": true
    },
    {
-    "source": "/workspaces/models/qwen3-0.6b/hf",
-    "path": "/workspaces/models/qwen3-0.6b/hf",
-    "directory": true,
-    "immutable": true
-   },
-   {
-    "source": "/workspaces/modelos/assets/offload-original-worker-r2",
-    "path": "/workspaces/modelos/assets/offload-original-worker-r2",
-    "directory": true,
-    "immutable": true
-   },
-   {
-    "source": "/workspaces/uefi/lifecycle-flash-five-prompts-r1.jsonl",
-    "path": "/workspaces/uefi/lifecycle-flash-five-prompts-r1.jsonl",
-    "directory": false,
-    "immutable": true
-   },
-   {
-    "source": "/workspaces/venvs/perf-sglang",
     "path": "/workspaces/venvs/perf-sglang",
-    "directory": true,
     "immutable": true
    },
    {
-    "source": "/workspaces/venvs/perf-sglang/bin/python",
     "path": "/workspaces/venvs/perf-sglang/bin/python",
-    "directory": false
+    "immutable": true
+   },
+   {
+    "path": "/workspaces/models/qwen3-0.6b/hf/generation_config.json",
+    "immutable": true
+   },
+   {
+    "path": "/workspaces/models/qwen3-0.6b/hf/vocab.json",
+    "immutable": true
+   },
+   {
+    "path": "/workspaces/models/qwen3-0.6b/hf/tokenizer_config.json",
+    "immutable": true
+   },
+   {
+    "path": "/workspaces/models/qwen3-0.6b/hf/tokenizer.json",
+    "immutable": true
+   },
+   {
+    "path": "/workspaces/models/qwen3-0.6b/hf/config.json",
+    "immutable": true
+   },
+   {
+    "path": "/workspaces/models/qwen3-0.6b/hf/model.safetensors",
+    "immutable": true
+   },
+   {
+    "path": "/workspaces/modelos/assets/offload-original-worker-r2",
+    "immutable": true
+   },
+   {
+    "path": "/workspaces/uefi/lifecycle-flash-prompts-r1.jsonl",
+    "immutable": true
+   },
+   {
+    "path": "/workspaces/models/qwen3-0.6b/hf",
+    "immutable": true
+   },
+   {
+    "path": "/workspaces/uefi/lifecycle-flash-five-prompts-r1.jsonl",
+    "immutable": true
    }
   ],
   "closed_shapes": [],
@@ -84,10 +96,6 @@
    "boundary": "Updated host client only; carrier Image retains build repo commit"
   },
   "port": 8000,
-  "headers": {
-   "Authorization": "Bearer modelos-local-benchmark"
-  },
-  "bench": null,
   "lifecycle": {
    "engine": "strata",
    "level": 1,
@@ -201,6 +209,10 @@
      ]
     }
    ]
-  }
+  },
+  "headers": {
+   "Authorization": "Bearer modelos-local-benchmark"
+  },
+  "bench": null
  }
 }

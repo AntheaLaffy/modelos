@@ -1,22 +1,6 @@
 {
  "lifecycle": {
   "engine": "sglang-criu",
-  "python": "{data:venv_sglang}/bin/python",
-  "client_environment": "{data:venv_sglang}",
-  "served_model": "perf",
-  "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
-  "long_corpus": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
-  "open_rates": [
-   32,
-   64,
-   96,
-   128,
-   160,
-   192,
-   224
-  ],
-  "open_duration": 20,
-  "warmup_duration": 5,
   "open_shapes": [
    "128/128",
    "mixed"
@@ -96,24 +80,6 @@
    "source": "serve/eval/loadgen/main.cc",
    "boundary": "Updated host client only; carrier Image retains build repo commit"
   },
-  "port": 8300,
-  "read_roots": [
-   "{data:venv_sglang}",
-   "{data:venv_vllm}",
-   "{data:qwen3-0_6b_hf}",
-   "/workspaces/modelos/assets/offload-original-worker-r2",
-   "/workspaces/modelos/tools/criu",
-   "/workspaces/multi/toolchain",
-   "/workspaces/build/perf/python",
-   "/workspaces/build/perf/cuda/nvidia/cu13",
-   "/workspaces/multi/home",
-   "/workspaces/multi/triton",
-   "/workspaces/multi/tmp",
-   "/workspaces/uefi/criu-stdio-input-r1.log",
-   "/workspaces/multi/criu-activate",
-   "/workspaces/multi/linux-disk-model"
-  ],
-  "storage_boundary": "Local NVMe mirror of stock root, runtimes, model source and the CRIU capture; actual local files evicted before each fresh guest",
   "cold_start": {
    "samples": 5
   },
@@ -256,7 +222,42 @@
       "/workspaces/multi/criu-activate/checkpoint"
      ]
     }
-   ]
-  }
+   ],
+   "client_environment": "{data:venv_sglang}",
+   "python": "{data:venv_sglang}/bin/python",
+   "served_model": "perf",
+   "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+   "long_corpus": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+   "open_rates": [
+    32,
+    64,
+    96,
+    128,
+    160,
+    192,
+    224
+   ],
+   "warmup_duration": 5,
+   "open_duration": 20,
+   "port": 8300,
+   "read_roots": [
+    "{data:venv_sglang}",
+    "{data:venv_vllm}",
+    "{data:qwen3-0_6b_hf}",
+    "/workspaces/modelos/assets/offload-original-worker-r2",
+    "/workspaces/modelos/tools/criu",
+    "/workspaces/multi/toolchain",
+    "/workspaces/build/perf/python",
+    "/workspaces/build/perf/cuda/nvidia/cu13",
+    "/workspaces/multi/home",
+    "/workspaces/multi/triton",
+    "/workspaces/multi/tmp",
+    "/workspaces/uefi/criu-stdio-input-r1.log",
+    "/workspaces/multi/criu-activate",
+    "/workspaces/multi/linux-disk-model"
+   ],
+   "storage_boundary": "Local NVMe mirror of stock root, runtimes, model source and the CRIU capture; actual local files evicted before each fresh guest"
+  },
+  "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl"
  }
 }

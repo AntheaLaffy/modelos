@@ -1,8 +1,8 @@
 {
  "lifecycle": {
   "engine": "vllm",
-  "python": "{data:venv_sglang}/bin/python",
-  "client_environment": "{data:venv_sglang}",
+  "python": "/workspaces/venvs/perf-sglang/bin/python",
+  "client_environment": "/workspaces/venvs/perf-sglang",
   "served_model": "perf",
   "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
   "long_corpus": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
@@ -36,39 +36,39 @@
     "immutable": true
    },
    {
-    "path": "{data:strata_pack}",
+    "path": "/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
     "immutable": true
    },
    {
-    "path": "{data:venv_sglang}",
+    "path": "/workspaces/venvs/perf-sglang",
     "immutable": true
    },
    {
-    "path": "{data:venv_sglang}/bin/python",
+    "path": "/workspaces/venvs/perf-sglang/bin/python",
     "immutable": true
    },
    {
-    "path": "{data:qwen3-0_6b_hf}/generation_config.json",
+    "path": "/workspaces/models/qwen3-0.6b/hf/generation_config.json",
     "immutable": true
    },
    {
-    "path": "{data:qwen3-0_6b_hf}/vocab.json",
+    "path": "/workspaces/models/qwen3-0.6b/hf/vocab.json",
     "immutable": true
    },
    {
-    "path": "{data:qwen3-0_6b_hf}/tokenizer_config.json",
+    "path": "/workspaces/models/qwen3-0.6b/hf/tokenizer_config.json",
     "immutable": true
    },
    {
-    "path": "{data:qwen3-0_6b_hf}/tokenizer.json",
+    "path": "/workspaces/models/qwen3-0.6b/hf/tokenizer.json",
     "immutable": true
    },
    {
-    "path": "{data:qwen3-0_6b_hf}/config.json",
+    "path": "/workspaces/models/qwen3-0.6b/hf/config.json",
     "immutable": true
    },
    {
-    "path": "{data:qwen3-0_6b_hf}/model.safetensors",
+    "path": "/workspaces/models/qwen3-0.6b/hf/model.safetensors",
     "immutable": true
    },
    {
@@ -76,11 +76,11 @@
     "immutable": true
    },
    {
-    "path": "bench/corpora/lifecycle-flash-prompts-r1.jsonl",
+    "path": "/workspaces/uefi/lifecycle-flash-prompts-r1.jsonl",
     "immutable": true
    },
    {
-    "path": "{data:qwen3-0_6b_hf}",
+    "path": "/workspaces/models/qwen3-0.6b/hf",
     "immutable": true
    }
   ],
@@ -96,22 +96,6 @@
    "boundary": "Updated host client only; carrier Image retains build repo commit"
   },
   "port": 8000,
-  "read_roots": [
-   "{data:venv_sglang}",
-   "{data:venv_vllm}",
-   "{data:qwen3-0_6b_hf}",
-   "/workspaces/modelos/assets/offload-original-worker-r2",
-   "/workspaces/modelos/tools/criu",
-   "/workspaces/multi/toolchain",
-   "/workspaces/build/perf/python",
-   "/workspaces/build/perf/cuda/nvidia/cu13",
-   "/workspaces/multi/home",
-   "/workspaces/multi/triton",
-   "/workspaces/multi/tmp",
-   "bench/corpora/cold-sglang-cache-r1"
-  ],
-  "storage_boundary": "Local NVMe mirror of stock root, runtimes and both model sources; same server flags and9p cache flags; writable job/control files remain on Workspace; actual local files evicted before cold guests",
-  "bench": null,
   "lifecycle": {
    "engine": "vllm",
    "level": 1,
@@ -125,12 +109,12 @@
      "port": 8001,
      "health": "/health",
      "served_model": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
-     "corpus": "bench/corpora/lifecycle-flash-prompts-r1.jsonl",
+     "corpus": "/workspaces/uefi/lifecycle-flash-prompts-r1.jsonl",
      "headers": {
       "Authorization": "Bearer modelos-local-benchmark"
      },
      "argv": [
-      "{data:venv_sglang}/bin/python",
+      "/workspaces/venvs/perf-sglang/bin/python",
       "-m",
       "serve.server",
       "--engine",
@@ -214,10 +198,11 @@
      "served_model": "perf",
      "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
      "cold_files": [
-      "{data:qwen3-0_6b_hf}/model.safetensors"
+      "/workspaces/models/qwen3-0.6b/hf/model.safetensors"
      ]
     }
    ]
-  }
+  },
+  "bench": null
  }
 }
