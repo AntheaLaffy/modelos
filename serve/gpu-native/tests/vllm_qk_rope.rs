@@ -73,6 +73,7 @@ path=found['bind']['source_file'];assert path.endswith('/KKC5KHXHSPN7IB4YDFHQOWG
 assert found['launch']['grid']==found['gpu']['grid']==[5120,1,1]
 assert found['launch']['block']==found['gpu']['block']==[128,1,1]
 assert found['launch']['dynamic_shared']==found['gpu']['dynamic_shared']==0
+assert found['launch']['static_shared']==found['gpu']['static_shared']==0
 assert found['launch']['name']==found['gpu']['name']==name
 cache=r/'compiler-cache';manifest=[json.loads(l) for l in (cache/'manifest.jsonl').open()]
 def artifact(suffix):
@@ -113,5 +114,5 @@ print(module,sha,p.hex())
     ranges.sort_by_key(|p|p.0);assert_eq!(ranges.iter().map(|p|p.1).collect::<Vec<_>>(),RANGES);
     let l=observed().build().unwrap();let args=(0..11).map(|i|l.argument(i).unwrap()).collect::<Vec<_>>();
     let mut cb=vec![0u8;4096];k.arguments(&mut cb,&args).unwrap();let base=k.parameter_base as usize;
-    assert_eq!(&cb[base..base+80],&l.parameters);assert_eq!(k.shared_section_bytes,1024);
+    assert_eq!(&cb[base..base+80],&l.parameters);assert_eq!(k.shared_section_bytes,0);
 }
