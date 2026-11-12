@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 
+COMPILER_CACHE_NAMES=('vllm','triton','inductor')
 
 def identity(pid):
     try:
@@ -113,7 +114,7 @@ def main():
     output,pid=sys.argv[1:]
     pid=int(pid)
     if pid<=1:raise ValueError('An explicit live baseline PID is required')
-    collector=Collector([Path('/tmp/baseline-home/.cache')/name for name in ('triton','inductor')],output)
+    collector=Collector([Path('/tmp/baseline-home/.cache')/name for name in COMPILER_CACHE_NAMES],output)
     token=identity(pid)
     stopped=False
     def stop(signum,frame):

@@ -7,10 +7,20 @@ import subprocess
 from pathlib import Path
 import tempfile
 import unittest
-from serve.kernels.capture_cache import Collector,identity
+from serve.kernels.capture_cache import Collector,identity,COMPILER_CACHE_NAMES
 
 
 class CacheObservation(unittest.TestCase):
+    def test_default_roots_cover_the_actual_producer_aot_cache(self):
+        import re
+        log=Path('/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r7/guest/eval-boot.log')
+        if not log.is_file():self.skipTest('original vLLM r7 producer log required')
+        matches=re.findall(r'(?:Using cache directory:|saved AOT compiled function to) (/tmp/baseline-home/\.cache/[^\s]+)',log.read_text())
+        self.assertTrue(matches)
+        roots=[Path('/tmp/baseline-home/.cache')/name for name in COMPILER_CACHE_NAMES]
+        for source in matches:
+            self.assertTrue(any(root in Path(source).parents or root==Path(source) for root in roots),source)
+
     def test_prepared_host_observer_carries_exact_collector_and_input_digests(self):
         import importlib
         sdk=Path('/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13')
