@@ -201,3 +201,90 @@ for e in json.load(open(sys.argv[1]))['executions']:
     }
     assert_eq!(count, 72);
 }
+
+#[test]
+fn all_verified_original_vllm_entries_load_without_binary_changes() {
+    let path = std::env::var("MODELOS_VLLM_ENTRY_PROVENANCE").unwrap_or_else(|_| {
+        "/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r7/provenance-r2.json".into()
+    });
+    if !std::path::Path::new(&path).exists() {
+        eprintln!("SKIP external corrected r7 report absent; portable witness tests still run");
+        return;
+    }
+    let fault_root = std::env::var("MODELOS_NATIVE_FAULT")
+        .unwrap_or_else(|_| "/workspaces/modelos/assets/native-fault-r2".into());
+    let fault_root = std::path::Path::new(&fault_root);
+    if !(fault_root.join("fault.cubin").is_file() && fault_root.join("fault-asm.cubin").is_file()) {
+        eprintln!("SKIP original libcuda assertion imports absent; no replacement is synthesized");
+        return;
+    }
+    // Host-only linking at caller-chosen VAs, using actual original NVIDIA
+    // device functions. No assertion code or syscall table is executed here.
+    let table_blob = std::fs::read(fault_root.join("fault-asm.cubin")).unwrap();
+    let table = Cubin::parse(&table_blob).unwrap();
+    let mut table_image = vec![0; table.image_bytes().unwrap()];
+    table.load(&mut table_image, 0x4100000000).unwrap();
+    let table_address =
+        0x4100000000 + table.function_offset("__cuda_syscall_asmFuncs").unwrap() as u64;
+    let fault_blob = std::fs::read(fault_root.join("fault.cubin")).unwrap();
+    let fault = Cubin::parse(&fault_blob).unwrap();
+    let mut fault_image = vec![0; fault.image_bytes().unwrap()];
+    fault
+        .load_with(&mut fault_image, 0x4200000000, |name| {
+            assert_eq!(name, "__cuda_syscall_asmFuncs");
+            Some(table_address)
+        })
+        .unwrap();
+    let assertion_address = 0x4200000000 + fault.function_offset("__assertfail").unwrap() as u64;
+    let script = r#"import json,sys
+seen=set()
+for e in json.load(open(sys.argv[1]))['executions']:
+ for k in e['kernels']:
+  if not k['arguments_match_observed_entry']:continue
+  c=k['loaded_module_candidates'][0];key=c['sha256'],k['name']
+  if key in seen:continue
+  seen.add(key)
+  print(k['name'],c['file'],*[f"{p['offset']}:{p['size']}:{p['hex']}" for p in k['provenance']['launch']['parameters']])
+"#;
+    let out = std::process::Command::new("python3")
+        .args(["-c", script, &path])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let mut count = 0;
+    for line in std::str::from_utf8(&out.stdout).unwrap().lines() {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        let blob = std::fs::read(fields[1]).unwrap();
+        let cubin = Cubin::parse(&blob).unwrap();
+        let mut image = vec![0; cubin.image_bytes().unwrap()];
+        cubin
+            .load_with(&mut image, 0x4000000000, |name| {
+                assert_eq!(name, "__assertfail");
+                Some(assertion_address)
+            })
+            .unwrap_or_else(|error| panic!("{}: {:?}", fields[0], error));
+        let kernel = cubin.kernel(fields[0]).unwrap();
+        let values: Vec<_> = fields[2..]
+            .iter()
+            .map(|field| {
+                let part: Vec<_> = field.split(':').collect();
+                let bytes = raw(part[2]);
+                assert_eq!(bytes.len(), part[1].parse::<usize>().unwrap());
+                (part[0].parse::<usize>().unwrap(), bytes)
+            })
+            .collect();
+        let args: Vec<_> = values.iter().map(|p| p.1.as_slice()).collect();
+        let mut cb = vec![0; 4096];
+        kernel.arguments(&mut cb, &args).unwrap();
+        for (offset, bytes) in values {
+            let at = kernel.parameter_base as usize + offset;
+            assert_eq!(&cb[at..at + bytes.len()], bytes);
+        }
+        count += 1;
+    }
+    assert_eq!(count, 10);
+}

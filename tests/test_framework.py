@@ -2633,6 +2633,77 @@ except BlockingIOError:sys.exit(7)
         self.assertEqual(index.resolve(11,107)['observed_module_ids'],[90])
         self.assertEqual(index.resolve(11,106)['observed_module_ids'],[88])
 
+    def test_vllm_entry_library_checks_evidence_and_packs_no_argument_values(self):
+        import copy,hashlib
+        from unittest.mock import patch
+        from serve.image import native_vllm
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);capture=root/'capture';capture.mkdir()
+            # Host metadata fixture only: no GPU instructions or executable
+            # kernel. ELF decoding is spied here; the next test uses originals.
+            blob=b'\x7fELFhost metadata fixture, no GPU instructions'
+            binary=capture/'module-11-42.cubin';binary.write_bytes(blob)
+            layout=[[0,0,8]]
+            launch=dict(pid=11,name='original-entry',grid=[1,1,1],block=[32,1,1],dynamic_shared=0,
+                        function=99,parameters=[dict(index=0,offset=0,size=8,hex='0000000042000000')])
+            kernel=dict(pid=11,name='original-entry',grid=[1,1,1],block=[32,1,1],dynamic_shared=0,
+                arguments_match_observed_entry=True,
+                provenance=dict(status='launch_observed',observed_module_ids=[42],launch=launch),
+                loaded_module_candidates=[dict(module_id=42,file=str(binary),
+                    sha256=hashlib.sha256(blob).hexdigest(),parameter_layout=layout)])
+            unknown=copy.deepcopy(kernel);unknown['arguments_match_observed_entry']=False
+            data=dict(mutations=0,gaps=0,executions=[dict(pid=11,kernels=[kernel,copy.deepcopy(kernel),unknown])])
+            report=root/'report.json';report.write_text(json.dumps(data))
+            with patch.object(native_vllm.inventory,'elf_sections',return_value=({'.text.original-entry':{}},[])), \
+                 patch.object(native_vllm.inventory,'parameter_layout',return_value=layout):
+                manifest,evidence=native_vllm.prepare(capture,report,root/'bank')
+                self.assertEqual((evidence['entries'],evidence['accepted_launches'],evidence['excluded_launches']),(1,2,1))
+                self.assertFalse(evidence['complete_schedule'])
+                self.assertEqual((root/'bank/programs.bin').read_bytes(),blob)
+                self.assertEqual(len(manifest['programs']),1)
+                serialized=json.dumps(manifest)
+                for forbidden in ('"parameters"','"hex"','"function"','"correlation"','0000000042000000'):
+                    self.assertNotIn(forbidden,serialized)
+                cases=[]
+                def case(edit):
+                    bad=copy.deepcopy(data);edit(bad);cases.append(bad)
+                case(lambda d:d.update(mutations=1))
+                case(lambda d:d.update(gaps=1))
+                def selected(d):return d['executions'][0]['kernels'][0]
+                case(lambda d:selected(d)['loaded_module_candidates'][0].update(sha256='0'*64))
+                case(lambda d:selected(d)['loaded_module_candidates'][0].update(file=str(root/'outside.cubin')))
+                case(lambda d:selected(d)['provenance'].update(observed_module_ids=[43]))
+                case(lambda d:selected(d)['loaded_module_candidates'].append(copy.deepcopy(kernel['loaded_module_candidates'][0])))
+                case(lambda d:selected(d)['provenance']['launch'].update(pid=22))
+                case(lambda d:selected(d)['provenance']['launch'].update(grid=[2,1,1]))
+                case(lambda d:selected(d)['provenance']['launch']['parameters'][0].update(size=4))
+                case(lambda d:selected(d)['provenance']['launch']['parameters'][0].update(hex='x'*16))
+                case(lambda d:selected(d)['provenance']['launch'].update(parameters=[]))
+                for bad in cases:
+                    report.write_text(json.dumps(bad))
+                    with self.assertRaises(ValueError):native_vllm.collect(capture,report)
+                data['executions'][0]['kernels']=[unknown];report.write_text(json.dumps(data))
+                with self.assertRaisesRegex(ValueError,'No verified'):native_vllm.collect(capture,report)
+
+    def test_vllm_entry_library_preserves_all_actual_qualified_r7_cubins(self):
+        import hashlib
+        from serve.image.native_vllm import prepare
+        job=Path('/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r7')
+        if not (job/'provenance-r2.json').is_file():
+            self.skipTest('external corrected r7 capture absent; portable admission checks still run')
+        with tempfile.TemporaryDirectory() as directory:
+            output=Path(directory)/'bank'
+            manifest,evidence=prepare(job/'kernel-capture',job/'provenance-r2.json',output)
+            self.assertEqual((evidence['accepted_launches'],evidence['excluded_launches'],evidence['entries']),(578,288,10))
+            self.assertFalse(evidence['complete_schedule'])
+            self.assertEqual(len(manifest['programs']),10)
+            with (output/'programs.bin').open('rb') as payload:
+                for entry in manifest['programs']:
+                    payload.seek(entry['offset']);packed=payload.read(entry['bytes'])
+                    self.assertEqual(packed,Path(entry['provenance']['source']).read_bytes())
+                    self.assertEqual(hashlib.sha256(packed).hexdigest(),entry['provenance']['sha256'])
+                    self.assertNotIn('parameters',entry)
+
     def test_capture_graph_links_follow_nested_api_provenance(self):
         root=Path(__file__).resolve().parents[1]
         cuda=Path('/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13')
