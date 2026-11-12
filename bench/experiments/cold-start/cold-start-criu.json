@@ -26,7 +26,6 @@
   "source": "serve/eval/loadgen/main.cc",
   "boundary": "host client only; carrier Image retains the build's commit"
  },
- "engine": "criu",
  "python": "{data:venv_sglang}/bin/python",
  "client_environment": "{data:venv_sglang}",
  "oracle_provenance": {
@@ -44,12 +43,80 @@
    "immutable": true
   },
   {
-   "path": "{data:venv_sglang}/bin/python",
-   "immutable": false
-  },
-  {
    "path": "bench/corpora/eval-corpus/cases.jsonl",
    "immutable": true
+  },
+  {
+   "path": "/workspaces/multi/criu-activate/checkpoint",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/modelos/tools/criu/root",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/uefi/criu-stdio-input-r1.log",
+   "immutable": true
   }
- ]
+ ],
+ "lifecycle": {
+  "engine": "sglang-criu",
+  "level": 1,
+  "samples": 1,
+  "disk_mount": true,
+  "models": [
+   {
+    "name": "Qwen3-0.6B",
+    "engine": "sglang",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 8301,
+    "health": "/health",
+    "served_model": "perf"
+   },
+   {
+    "name": "Qwen3-0.6B",
+    "engine": "sglang-criu",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 8300,
+    "served_model": "perf",
+    "cold_files": [],
+    "checkpoint": {
+     "binary": "/workspaces/modelos/tools/criu/root/usr/sbin/criu",
+     "plugins": "/workspaces/modelos/tools/criu/root/usr/libexec/criu",
+     "images": "/workspaces/multi/criu-activate/checkpoint",
+     "mounts": {
+      "workspace": "/workspaces",
+      "disktier": "/workspaces/multi/linux-disk-model"
+     },
+     "stdio": {
+      "input": "/workspaces/uefi/criu-stdio-input-r1.log",
+      "path": "/workspaces/multi/criu-activate/capture/server.log"
+     },
+     "modprobe": "/workspaces/modelos/tools/criu/root/usr/bin/modprobe",
+     "modules": [
+      "unix_diag",
+      "tcp_diag",
+      "udp_diag",
+      "netlink_diag",
+      "af_packet_diag",
+      "ip_tables",
+      "iptable_filter",
+      "iptable_raw",
+      "xt_tcpudp",
+      "xt_mark",
+      "nf_tables",
+      "nft_compat"
+     ],
+     "environment": {
+      "PATH": "/workspaces/multi/toolchain/usr/sbin:/workspaces/multi/toolchain/usr/bin:/workspaces/modelos/tools/criu/root/usr/sbin:/workspaces/modelos/tools/criu/root/usr/bin:/usr/bin:/bin",
+      "LD_LIBRARY_PATH": "/workspaces/multi/toolchain/usr/lib/x86_64-linux-gnu:/workspaces/modelos/tools/criu/root/usr/lib/x86_64-linux-gnu:/usr/lib",
+      "XTABLES_LIBDIR": "/workspaces/multi/toolchain/usr/lib/x86_64-linux-gnu/xtables"
+     }
+    },
+    "guest_cold_files": [
+     "/workspaces/multi/criu-activate/checkpoint"
+    ]
+   }
+  ]
+ }
 }
