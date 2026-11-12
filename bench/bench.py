@@ -80,6 +80,11 @@ def scene_path(name):
 
 def cmd_list(a):
     experiments = manifest()
+    claim = getattr(a, "claim", None)
+    if claim:
+        experiments = {k: v for k, v in experiments.items() if v["claim"] == claim}
+        if not experiments:
+            raise SystemExit("no experiment for claim " + claim)
     print(f"{'experiment':34s} {'claim':22s} {'kind':7s} {'results line':30s} runtime")
     for name, e in sorted(experiments.items()):
         print(f"{name:34s} {e['claim']:22s} {e['kind']:7s} {e['case']:30s} {e['runtime']}")
@@ -87,11 +92,42 @@ def cmd_list(a):
     print(f"\n{len(experiments)} experiments over {len(claims)} claims: " + ", ".join(claims))
 
 
-def cmd_run(a):
+def run_one(a, name, e):
+    """Run one experiment; the caller has already resolved the manifest entry."""
+    class One: pass
+    one = One(); one.__dict__.update(a.__dict__); one.experiment = name
+    return cmd_run(one, e)
+
+
+def cmd_run(a, entry=None):
     experiments = manifest()
-    if a.experiment not in experiments:
-        raise SystemExit(f"unknown experiment {a.experiment}; try `./modelos bench list`")
-    e = experiments[a.experiment]
+    claim = getattr(a, "claim", None)
+    if claim:
+        # One command for a whole paper table's experiments, in manifest order.
+        names = [n for n, v in experiments.items() if v["claim"] == claim]
+        if not names:
+            raise SystemExit("no experiment for claim " + claim)
+        failed = 0
+        for n in names:
+            print(f"\n=== {n} ({claim})", flush=True)
+            if run_one(a, n, experiments[n]):
+                failed += 1
+        print(f"\n{claim}: {len(names) - failed}/{len(names)} experiments completed")
+        return 1 if failed else 0
+    if getattr(a, "all", False):
+        failed = 0
+        names = list(experiments)
+        for n in names:
+            print(f"\n=== {n} ({experiments[n]['claim']})", flush=True)
+            if run_one(a, n, experiments[n]):
+                failed += 1
+        print(f"\nall: {len(names) - failed}/{len(names)} experiments completed")
+        return 1 if failed else 0
+    if entry is None:
+        if a.experiment not in experiments:
+            raise SystemExit(f"unknown experiment {a.experiment}; try `./modelos bench list`")
+        entry = experiments[a.experiment]
+    e = entry
     path = scene_path(a.experiment)
     table = data()
     scene = substitute(json.loads(path.read_text()), table)
@@ -164,6 +200,23 @@ def cmd_run(a):
     return code
 
 
+def cmd_fetch(a):
+    """Check every large input `bench/data.toml` lists, and name its source."""
+    table = data()
+    missing = 0
+    for key, item in sorted(table.items()):
+        path = Path(item["path"])
+        if not path.is_absolute():
+            path = ROOT / path
+        present = path.exists()
+        if not present:
+            missing += 1
+        print(f"{'ok ' if present else 'MISSING'} {key:24s} {item['source']:52s} {item['revision'][:40]:40s} {item['size_gib']:>8.2f} GiB  {path}")
+    print(f"\n{len(table) - missing}/{len(table)} inputs present. A missing one is a `huggingface:` or trace download named above; "
+          f"nothing else in bench/ carries an absolute path.")
+    return 1 if missing and a.strict else 0
+
+
 def cmd_report(a):
     tables = load("tables/%s.toml" % a.table)
     rows = [json.loads(line) for line in (ROOT / "results/index.jsonl").read_text().splitlines() if line.strip()]
@@ -211,13 +264,20 @@ def cmd_report(a):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True)
-    sub.add_parser("list", help="every experiment and its claim").set_defaults(fn=cmd_list)
-    run = sub.add_parser("run", help="run one experiment")
-    run.add_argument("experiment")
+    listing = sub.add_parser("list", help="every experiment and its claim")
+    listing.add_argument("--claim", help="only this claim's experiments")
+    listing.set_defaults(fn=cmd_list)
+    run = sub.add_parser("run", help="run one experiment, a whole claim, or all")
+    run.add_argument("experiment", nargs="?")
+    run.add_argument("--claim", help="run every experiment behind this claim")
+    run.add_argument("--all", action="store_true", help="run every experiment")
     run.add_argument("--build", default=str(ROOT.parent / "core/mtp-build"))
     run.add_argument("--output", type=Path)
     run.add_argument("--wait", action="store_true")
     run.set_defaults(fn=cmd_run)
+    fetch = sub.add_parser("fetch", help="check (and name the source of) every large input")
+    fetch.add_argument("--strict", action="store_true", help="exit non-zero when one is missing")
+    fetch.set_defaults(fn=cmd_fetch)
     report = sub.add_parser("report", help="regenerate a paper table")
     report.add_argument("table")
     report.set_defaults(fn=cmd_report)

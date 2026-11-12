@@ -1,0 +1,54 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "port": 8000,
+ "corpus": "bench/corpora/eval-corpus/cases.jsonl",
+ "long_corpus": "bench/corpora/eval-corpus/long-cases.jsonl",
+ "closed_shapes": [
+  [
+   "128/1",
+   1
+  ]
+ ],
+ "closed_repeats": 1,
+ "open_rates": [],
+ "open_repeats": 1,
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
+ "loadgen_provenance": {
+  "commit": "ebb75b3b",
+  "source": "serve/eval/loadgen/main.cc",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "vllm",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "oracle_provenance": {
+  "engine": "vLLM 0.32.0 sleep level 1",
+  "diagnostic": true,
+  "boundary": "Activation from vLLM sleep, five samples, one 128/1 request after each: control-to-ready 1.36-1.66 s, activation-to-first-token 1.41-1.74 s (uefi-lifecycle-vllm-level1-gpu-r3)."
+ },
+ "activation_samples": 5,
+ "activation_storage": "disk",
+ "artifacts": [
+  {
+   "path": "{data:qwen3-0_6b_hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  }
+ ]
+}

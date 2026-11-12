@@ -8,10 +8,17 @@ one command for each table.
 ## The one entry point
 
 ```
-./modelos bench list                      every experiment and the claim it backs
-./modelos bench run <experiment> [--wait] build if needed, run, write a results line
+./modelos bench list [--claim C]          every experiment and the claim it backs
+./modelos bench fetch [--strict]          check every large input in bench/data.toml, with its source
+./modelos bench run <experiment> [--wait] one experiment: build if needed, run, write a results line
+./modelos bench run --claim <claim>       every experiment behind one paper table, in order
+./modelos bench run --all                 the whole standard pass (each engine in its one configuration)
 ./modelos bench report <table>            regenerate a paper table from results/index.jsonl
 ```
+
+`bench run --claim` is the standard pass: no parameter changes, each engine in
+the one configuration its scene names. Every experiment runs this way; no
+config lives outside `bench/`.
 
 `bench run` freezes the scene into `bench/scenes/<experiment>.json` and records
 that repository path in the results line, so every number traces back to the
@@ -54,11 +61,19 @@ absolute path.
 
 ## Claims and their experiments
 
-| Claim (design line, plan line) | Experiment | System | Runtime | Expected (tolerance) |
-|---|---|---|---|---|
-| Models per GPU at the same SLO (design "Headline: a many-model GPU host", plan line 57) | `qwen4-vllm-sleep1` | vLLM 0.32.0, sleep level 1, four copies | ~20 min | four copies fit in one 32 GiB guest with 0.20 VRAM each; absolute tok/s within 15% of the results line |
-| Models per GPU, ModelOS side | (pending: needs more than one Qwen Image per guest) | ModelOS | - | - |
-| Single-model floor (plan line 58) | see `docs/osdi/single-model-floor.md` | vLLM, SGLang, Strata | - | - |
+| Claim | Experiments (one command: `bench run --claim <claim>`) | Table |
+|---|---|---|
+| Single-model floor (plan line 58) | `qwen3-8b-vllm`, `qwen3-8b-sglang`, `flash-sharegpt-1client`, `flash-sharegpt-4clients`, `strata-sharegpt-1client`, `strata-sharegpt-4clients`, `q1-192-modelos`, `q1-192-vllm` | `docs/osdi/single-model-floor.md` |
+| Result 1: two models on one GPU | `flash-qwen-strata`, `flash-qwen-lru`, `result1-linux` | plan result 1 |
+| Result 3: concurrency at SLO rates | `q1-rates-modelos` (plus the q1 baseline rows) | plan result 3 |
+| Cold start | `cold-start-modelos`, `cold-start-criu`, `cold-start-sglang` | plan line 64 |
+| Activation and idle cost | `activation-modelos-qwen`, `activation-vllm-sleep1`, `activation-strata-fresh` | plan lines 40, 79 |
+| Faster lifecycle | `vllm-sleep1`, `vllm-sleep2`, `sglang-level1` | plan line 64 |
+| Why an OS: short requests | `trtllm-short`, `short-requests-modelos`, `short-requests-sglang` | `bench report why-an-os` |
+| Many-model host | `qwen4-vllm-sleep1` (ModelOS side pending the multi-Image smoke) | `bench report headline` |
+| Diagnostic: Flash placement controls | `flash-place-*` | engineering only |
+| Diagnostic: Flash prefill controls | `flash-prefill-*` | engineering only |
+| Diagnostic: production schedule capture, serving correctness | `qwen3-8b-vllm-capture`, `flash-qwen-idle`, `qwen-multi-image-smoke`, … | engineering only |
 
 The simulation behind the headline's expected counts is
 `experiments/headline-sim/` (no GPU, seconds); it is a costing tool, not a
@@ -66,9 +81,12 @@ replacement for the real runs.
 
 ## Tables and their one command
 
-| Table | Command | Lines it reads |
-|---|---|---|
-| Headline: models per GPU at the same SLO | `./modelos bench report headline` | `sim-headline-*` (simulation), to be joined by `bench-headline-*` real runs |
+| Table | Command |
+|---|---|
+| Many-model host (simulation, corrected) | `./modelos bench report headline` |
+| Many-model host (real run) | `./modelos bench report headline-real` |
+| Why an OS: short requests | `./modelos bench report why-an-os` |
+| Single-model floor | `docs/osdi/single-model-floor.md` (numbers pair rows from two results lines; see the file) |
 
 ## Badges (ACM artifact review)
 
@@ -81,7 +99,7 @@ replacement for the real runs.
 
 ## Rules from now on
 
-1. Every job runs through `./modelos bench run`.
+1. Every job runs through `./modelos bench run` (one experiment, `--claim` for a table, or `--all` for the standard pass).
 2. Every results line names its `bench/` scene.
 3. No new loose script: run logic becomes a `bench` subcommand or moves to
    `experiments/archive/`.

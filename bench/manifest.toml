@@ -3,7 +3,7 @@
 # `tolerance` is what a re-run may differ by and still count as reproduced.
 
 [experiment.qwen4-vllm-sleep1]
-claim = "Headline: models per GPU at the same SLO"
+claim = "Many-model host"
 kind = "perf"
 case = "bench-headline-qwen4-vllm-sleep1"
 runtime = "~25 min (4 vLLM copies, serial load)"
@@ -74,7 +74,7 @@ backs = "docs/osdi/plan.md result 1 row, Linux side"
 baseline = "flash-qwen-strata (ModelOS side)"
 
 [experiment.flash-qwen-idle]
-claim = "Serving correctness"
+claim = "Diagnostic: serving correctness"
 kind = "perf"
 case = "g175-idle-regression"
 runtime = "~5 min"
@@ -83,7 +83,7 @@ backs = "g175 starvation and adaptive-placement identity regressions"
 baseline = "same scene and Image, before each serving change"
 
 [experiment.flash-qwen-policy48]
-claim = "Serving correctness"
+claim = "Diagnostic: serving correctness"
 kind = "perf"
 case = "g175-policy48-regression"
 runtime = "~5 min"
@@ -155,7 +155,7 @@ backs = "docs/osdi/single-model-floor.md (the 192 req/s row's vLLM side, 1.0/1.0
 baseline = "none: this is the baseline"
 
 [experiment.flash-prefix-c1-off]
-claim = "Flash prefill controls"
+claim = "Diagnostic: Flash prefill controls"
 kind = "perf"
 case = "bench-flash-prefix-c1-off"
 runtime = "~3 min plus GPU queue"
@@ -164,7 +164,7 @@ backs = "resident-prefix and exact-once placement qualification; no independent 
 baseline = "flash-prefix-c1-off, same Image and policy knobs except resident_prefix"
 
 [experiment.flash-prefix-c1-on]
-claim = "Flash prefill controls"
+claim = "Diagnostic: Flash prefill controls"
 kind = "perf"
 case = "bench-flash-prefix-c1-on"
 runtime = "~3 min plus GPU queue"
@@ -173,7 +173,7 @@ backs = "resident-prefix and exact-once placement qualification; no independent 
 baseline = "flash-prefix-c1-off, same Image and policy knobs except resident_prefix"
 
 [experiment.flash-prefix-c4-off]
-claim = "Flash prefill controls"
+claim = "Diagnostic: Flash prefill controls"
 kind = "perf"
 case = "bench-flash-prefix-c4-off"
 runtime = "~3 min plus GPU queue"
@@ -182,7 +182,7 @@ backs = "resident-prefix and exact-once placement qualification; no independent 
 baseline = "flash-prefix-c4-off, same Image and policy knobs except resident_prefix"
 
 [experiment.flash-prefix-c4-on]
-claim = "Flash prefill controls"
+claim = "Diagnostic: Flash prefill controls"
 kind = "perf"
 case = "bench-flash-prefix-c4-on"
 runtime = "~3 min plus GPU queue"
@@ -191,7 +191,7 @@ backs = "resident-prefix and exact-once placement qualification; no independent 
 baseline = "flash-prefix-c4-off, same Image and policy knobs except resident_prefix"
 
 [experiment.flash-place-c4-i2-s48]
-claim = "Flash placement controls"
+claim = "Diagnostic: Flash placement controls"
 kind = "perf"
 case = "bench-flash-place-c4-i2-s48"
 runtime = "~1 min plus GPU queue"
@@ -200,7 +200,7 @@ backs = "multi-row Expert placement: copy cost versus CPU misses; prefix disable
 baseline = "flash-prefix-c4-off, same Image, default interval2/swap96"
 
 [experiment.flash-place-c4-i4-s96]
-claim = "Flash placement controls"
+claim = "Diagnostic: Flash placement controls"
 kind = "perf"
 case = "bench-flash-place-c4-i4-s96"
 runtime = "~1 min plus GPU queue"
@@ -209,7 +209,7 @@ backs = "multi-row Expert placement: copy cost versus CPU misses; prefix disable
 baseline = "flash-prefix-c4-off, same Image, default interval2/swap96"
 
 [experiment.flash-place-c4-i4-s48]
-claim = "Flash placement controls"
+claim = "Diagnostic: Flash placement controls"
 kind = "perf"
 case = "bench-flash-place-c4-i4-s48"
 runtime = "~1 min plus GPU queue"
@@ -218,7 +218,7 @@ backs = "multi-row Expert placement: copy cost versus CPU misses; prefix disable
 baseline = "flash-prefix-c4-off, same Image, default interval2/swap96"
 
 [experiment.flash-place-c4-i8-s96]
-claim = "Flash placement controls"
+claim = "Diagnostic: Flash placement controls"
 kind = "perf"
 case = "bench-flash-place-c4-i8-s96"
 runtime = "~1 min plus GPU queue"
@@ -227,7 +227,7 @@ backs = "multi-row Expert placement: copy cost versus CPU misses; prefix disable
 baseline = "flash-prefix-c4-off, same Image, default interval2/swap96"
 
 [experiment.qwen-multi-image-smoke]
-claim = "Serving correctness"
+claim = "Diagnostic: serving correctness"
 kind = "gpu"
 case = "bench-qwen-multi-image-smoke"
 runtime = "~3 min plus GPU queue"
@@ -245,10 +245,93 @@ backs = "docs/design.md 'Why an OS, measured: short requests against a C++ serve
 baseline = "none: this is the baseline; ModelOS rows are index:28-30 and conformance.md:96"
 
 [experiment.qwen3-8b-vllm-capture]
-claim = "Production schedule capture"
+claim = "Diagnostic: production schedule capture"
 kind = "perf"
 case = "bench-qwen3-8b-vllm-capture"
 runtime = "~10 min plus GPU queue"
 tolerance = "standard cases complete; Activity setup and dropped-record counts must be inspected"
 backs = "operator quote235: strict production parity before single-model optimization"
 baseline = "unchanged qwen3-8b-vllm server and standard shapes; instrumented timings are not performance results"
+
+# --- Paper experiments added per the 12:30 order: every table one command ---
+
+[experiment.cold-start-modelos]
+claim = "Cold start"
+kind = "perf"
+case = "bench-cold-start-modelos"
+runtime = "~10 min (five fresh guests)"
+tolerance = "QEMU start to first token within 10%"
+backs = "docs/osdi/plan.md line 64: ModelOS 6.83 s, guest resume to first token 3.38 s"
+baseline = "cold-start-criu, cold-start-sglang"
+
+[experiment.cold-start-criu]
+claim = "Cold start"
+kind = "perf"
+case = "bench-cold-start-criu"
+runtime = "~15 min (five fresh guests)"
+tolerance = "within 10%"
+backs = "docs/osdi/plan.md line 64: CRIU restore 22.36 s and 19.04 s"
+baseline = "none: this is a baseline"
+
+[experiment.cold-start-sglang]
+claim = "Cold start"
+kind = "perf"
+case = "bench-cold-start-sglang"
+runtime = "~20 min (five fresh guests)"
+tolerance = "within 10%"
+backs = "docs/osdi/plan.md line 64: fresh SGLang 61.01 s and 57.54 s"
+baseline = "none: this is a baseline"
+
+[experiment.short-requests-modelos]
+claim = "Why an OS: short requests"
+kind = "perf"
+case = "bench-short-modelos"
+runtime = "~10 min"
+tolerance = "first token within 15%"
+backs = "docs/design.md 'Why an OS, measured: short requests against a C++ server'"
+baseline = "trtllm-short, short-requests-sglang"
+
+[experiment.short-requests-sglang]
+claim = "Why an OS: short requests"
+kind = "perf"
+case = "bench-short-sglang"
+runtime = "~15 min"
+tolerance = "first token within 15%"
+backs = "the same control's second baseline"
+baseline = "none: this is a baseline"
+
+[experiment.activation-modelos-qwen]
+claim = "Activation and idle cost"
+kind = "perf"
+case = "bench-activation-modelos-qwen"
+runtime = "~15 min"
+tolerance = "activate-to-ready within 15%"
+backs = "docs/osdi/plan.md result 5 (activation) and the headline simulation's 282.6 ms row"
+baseline = "activation-vllm-sleep1, activation-strata-fresh"
+
+[experiment.activation-vllm-sleep1]
+claim = "Activation and idle cost"
+kind = "perf"
+case = "bench-activation-vllm-sleep1"
+runtime = "~15 min"
+tolerance = "within 15%"
+backs = "docs/osdi/plan.md line 40 (idle cost) and line 79 (activation baselines)"
+baseline = "none: this is a baseline"
+
+[experiment.activation-strata-fresh]
+claim = "Activation and idle cost"
+kind = "perf"
+case = "bench-activation-strata-fresh"
+runtime = "~15 min"
+tolerance = "within 15%"
+backs = "docs/osdi/plan.md line 79"
+baseline = "none: this is a baseline"
+
+[experiment.q1-rates-modelos]
+claim = "Result 3: concurrency at SLO rates"
+kind = "perf"
+case = "bench-result3-q1-rates"
+runtime = "~60 min (7 rates x 2 shapes x 3 traces)"
+tolerance = "each rate's fraction within 3 points"
+backs = "docs/osdi/plan.md result 3 (q1 protocol at 32..224 req/s)"
+baseline = "the vLLM and SGLang q1 rows"
