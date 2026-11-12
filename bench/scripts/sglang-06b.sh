@@ -1,7 +1,7 @@
 set -eu
 # SGLang 0.5.23 serving Qwen3-0.6B BF16 for the floor baseline. Stock launch
-# flags from the frozen setup (docs/osdi/plan.md section 1); only the model
-# path and the port are ours.
+# bootstrap and caches from the frozen setup (docs/osdi/plan.md section 1).
+# The B128 floor wrapper selects graph coverage for its measured batch.
 ulimit -c 0
 # The guest root is a read-only image, and every cache keys on HOME. The
 # JIT caches are PRE-MATERIALIZED: a warm-from-scratch boot captures its CUDA
