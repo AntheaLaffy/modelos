@@ -85,6 +85,10 @@ pub fn apply(q: &mut [u8], count: usize, va: u64, p: &mut [u32], used: usize,
     if added>p.len()-used {return Err(Error::Bounds);}
     let signal_end=signal_va+cuts.len() as u64*16;
     if signal_va<va+count as u64*512 && va<signal_end {return Err(Error::Invalid);}
+    for (i,c) in cuts.iter().enumerate() {
+        if c.producer>=c.consumer || c.consumer as usize>=count ||
+            (i!=0 && cuts[i-1].consumer>=c.consumer) {return Err(Error::Invalid);}
+    }
     for i in 0..count {
         if (word(q,i,14)>>20)&15!=5 {return Err(Error::Invalid);}
         for k in 0..2 {
@@ -94,12 +98,18 @@ pub fn apply(q: &mut [u8], count: usize, va: u64, p: &mut [u32], used: usize,
                 (target-va)/512<=i as u64 || (target-va)/512>=count as u64 {
                 return Err(Error::Invalid);
             }
+            // Each cut below proves its producer's enabled edge0. Therefore
+            // any other edge into that consumer would be a second arrival.
+            // Validate once per graph edge, not once per cut per graph.
+            let consumer=((target-va)/512) as u32;
+            if let Ok(index)=cuts.binary_search_by_key(&consumer,|c|c.consumer) {
+                if cuts[index].producer as usize!=i || k!=0 {return Err(Error::Invalid);}
+            }
         }
     }
     for (i,c) in cuts.iter().enumerate() {
         let a=c.producer as usize;let b=c.consumer as usize;
-        if c.reserved!=0 || a>=b || b>=count ||
-            (i!=0 && cuts[i-1].consumer>=c.consumer) ||
+        if c.reserved!=0 ||
             cuts[..i].iter().any(|old|old.producer==c.producer) ||
             cuts.iter().any(|other|other.consumer==c.producer) ||
             word(q,b,4)&65535!=0 || word(q,b,6)&65535!=0 ||
@@ -108,14 +118,6 @@ pub fn apply(q: &mut [u8], count: usize, va: u64, p: &mut [u32], used: usize,
             u64::from(word(q,a,12))<<8!=va+b as u64*512 {
             return Err(Error::Invalid);
         }
-        let mut incoming=0;
-        for j in 0..count {
-            for k in 0..2 {
-                if word(q,j,10)&(1<<(16+8*k))!=0 &&
-                    u64::from(word(q,j,12+k))<<8==va+b as u64*512 {incoming+=1;}
-            }
-        }
-        if incoming!=1 {return Err(Error::Invalid);}
         launch::acquire_pushbuffer(signal_va+i as u64*16,1)?;
         launch::acquire_external_pushbuffer(c.flag,c.value)?;
         if (c.flag<signal_end && signal_va<c.flag+4) ||

@@ -46,6 +46,21 @@ fn original_inline_384_control_is_preserved_and_bad_size_rejected() {
 }
 
 #[test]
+fn an_extra_forward_arrival_is_rejected_before_any_write() {
+    let (_,mut p,mut signals,mut cut)=setup();
+    let mut q=vec![0u8;5*512];
+    for i in 0..5 {put(&mut q,i,14,5<<20);}
+    for i in [0,1] {
+        put(&mut q,i,10,1<<16|1<<17);
+        put(&mut q,i,12,(0x10000+3*512)>>8);
+    }
+    cut.consumer=3;
+    let before=(q.clone(),p.clone(),signals.clone());
+    assert!(apply(&mut q,5,0x10000,&mut p,9,&mut signals,0x80000,&[cut]).is_err());
+    assert_eq!((q,p,signals),before);
+}
+
+#[test]
 fn unsupported_edges_waits_and_overlaps_leave_staging_unchanged() {
     for mode in 0..8 {
         let(mut q,mut p,mut s,mut cut)=setup();
