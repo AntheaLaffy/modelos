@@ -51,97 +51,74 @@ about 50 GB of Experts, so at most one fits and it sets no model count.)
 - SLO: first token <= 500 ms and <= 30 ms per generated token, for every model
   (Qwen3-0.6B interactive).
 
-## Results
+## Results (corrected per the 12th audit, 11-12 10:45)
 
-Two model sizes, because the answer depends on it. Both runs use `--copies 2`
-(the design's "several copies of each model"; the trace alone names 32) and the
-same trace slice.
+Three modelling errors the audit found are fixed, and they change the answer:
+1. **Wake scales with size.** The measured wake is a weight copy: 23.96 ms for
+   1.1309 GiB = 50.7 GB/s (`core-wake-pte-batches-r1/parking.json`). Qwen3-8B's
+   16 GB therefore wakes in ~340 ms, not 36.7 ms.
+2. **Capacity is measured, not assumed.** Free RAM/VRAM with the Image loaded:
+   26.89 GiB RAM and 29.50 GiB VRAM for a Qwen-only guest
+   (`claude-b-activation-qwen-alone-r2/activation.json`), 24.07 GiB RAM and
+   22.04 GiB VRAM for the Flash guest (`core-flash-mtp-g187` budget lines).
+3. **Baseline costs are built from their parts.** vLLM's parked cost is the
+   fixed part (5.31 GB RSS of context and Python, 1.00 GB VRAM) plus the
+   model's own weights, not the measured 6.52 GB multiplied by size. The
+   one-process multi-model engine parks weights in host RAM and switches by a
+   PCIe copy at the same 50.7 GB/s plus a 20 ms context switch (Aegaeon,
+   SOSP'25, reports switches in tens of ms), not a 282.6 ms disk read.
 
-### Qwen3-0.6B (1.21 GB of weights) — `sim-qwen06b.json`
+### Qwen3-0.6B (1.21 GB), 500 ms SLO, `--copies 2`
 
-| System | Source of its numbers | Largest model count | p99 first token | Peak RAM | Peak VRAM |
-|---|---|---|---|---|---|
-| **ModelOS** (park) | measured here | **64** (>= trace limit) | 339.5 ms | 31.46 GB | 4.96 GB |
-| ModelOS without parking | measured here | 64 | 339.5 ms | 19.36 GB | 31.36 GB |
-| ServerlessLLM-style | OSDI'24 sec. 6 rate; measured 282.6 ms activation | 64 | 339.5 ms | 19.36 GB | 31.36 GB |
-| One-process multi-model | SOSP'25 switch cost order; measured 282.6 ms | 64 | 339.5 ms | 19.36 GB | 31.36 GB |
-| Linux always-resident | measured (vLLM idle-cost.json, 6.52 GB RSS + 2.0 GB VRAM per process) | 16 | 56.9 ms | 19.36 GB | 31.36 GB |
-| vLLM sleep level 1 | measured (54.5 ms wake, 6.52 GB parked) | 5 | 111.4 ms | 27.29 GB | 5.96 GB |
-| vLLM sleep level 2 | measured (1702 ms wake) | 0 | - | - | - |
-| CRIU | measured (22360 ms restore) | 0 | - | - | - |
-
-For a 1.2 GB model every fast-reloading system fits the whole trace, so the
-count does not separate them; **vLLM sleep level 1's 5 is the only baseline a
-parking design clearly beats, at 12.8x** (and Linux always-resident's 16 at
-4x). Sleep 2 and CRIU reach 0 because a single wake exceeds the 500 ms SLO.
-
-### Qwen3-8B (16 GB of weights) — `sim-qwen8b.json`
-
-| System | Largest model count | p99 first token | Peak RAM | Peak VRAM |
+| System | Models | p99 first token | Peak RAM | Peak VRAM |
 |---|---|---|---|---|
-| **ModelOS** (park) | **2** | 90.4 ms | 32.00 GB | 18.39 GB |
-| vLLM sleep level 1 | 1 | 106.5 ms | 16.00 GB | 16.80 GB |
-| ModelOS without parking | 1 | 52.0 ms | 16.00 GB | 16.80 GB |
-| Linux always-resident | 1 | 52.0 ms | 16.00 GB | 16.80 GB |
-| ServerlessLLM-style | 1 | 52.0 ms | 16.00 GB | 16.80 GB |
-| One-process multi-model | 1 | 52.0 ms | 16.00 GB | 16.80 GB |
+| **ModelOS** (park) | **64** (trace limit) | 339.5 ms | 26.62 GB | 4.48 GB |
+| one-process multi-model | 64 | 339.5 ms | 26.62 GB | 4.48 GB |
+| ServerlessLLM-style | 64 | 475.2 ms | 18.15 GB | 29.40 GB |
+| Linux always-resident | 15 | 56.9 ms | 18.15 GB | 29.40 GB |
+| vLLM sleep level 1 | **4** | 111.4 ms | 20.77 GB | 8.59 GB |
+| vLLM sleep 2, CRIU | 0 | - | - | - |
 
-**Here ModelOS leads every baseline 2x**, and the reason is the design's own
-claim: a 16 GB model parked in RAM keeps its state, while a system that holds
-models in VRAM (always-resident), or drops them to be reloaded (ServerlessLLM,
-one-process), fits one and reloads at 3.7 s for the second — outside the 500 ms
-SLO. The second model only fits because ModelOS parks it in RAM at 16 GB and
-wakes it in 36.7 ms.
+### Qwen3-8B (16 GB), 500 ms SLO
 
-#### Variants (09:35 order item 1)
+| System | Models | p99 first token |
+|---|---|---|
+| **ModelOS** (park) | **1** | 391.1 ms |
+| vLLM sleep level 1 | 1 | 106.5 ms |
+| Linux always-resident | 1 | 52.0 ms |
+| ServerlessLLM-style | 1 | 52.0 ms |
+| one-process multi-model | 1 | 411.1 ms |
 
-**(b) A tighter interactive SLO of 100 ms** (`--slo-first-token-ms 100`). This
-is where a wake cost separates the systems decisively:
+### The ratio, corrected
 
-| System | Qwen3-0.6B, 100 ms SLO | Qwen3-8B, 100 ms SLO | Why |
+| Model | ModelOS | Strongest realistic baseline | Ratio |
 |---|---|---|---|
-| **ModelOS** | **26** | **2** | 36.7 ms wake + 52 ms prefill = 89 ms, inside 100 |
-| vLLM sleep level 1 | **0** | **0** | 54.5 ms wake + 52 ms prefill = 106 ms, outside 100 at *every* cold start |
-| Linux always-resident | 16 | 1 | capacity-bound, no wake |
-| ServerlessLLM-style | 16 | 1 | its own 346 ms load cannot fit 100 ms |
-| One-process multi-model | 16 | 1 | same |
-| CRIU, vLLM sleep 2 | 0 | 0 | wake far outside 100 ms |
+| Qwen3-0.6B, 500 ms SLO | 64 (trace limit) | 64 (one-process multi-model, and ServerlessLLM-style) | **1.00x** |
+| Qwen3-8B, 500 ms SLO | 1 | 1 (vLLM sleep 1, and every other row) | **1.00x** |
+| Qwen3-0.6B, **100 ms** SLO | **22** | 15 (Linux always-resident, ServerlessLLM-style) | **1.47x** |
+| Qwen3-8B, **100 ms** SLO | 0 | 1 (Linux always-resident, ServerlessLLM-style) | **0.00x** |
 
-At 100 ms ModelOS is **1.62x** over the strongest baseline on Qwen3-0.6B and
-**2.00x** on Qwen3-8B, and the only system that serves a parked model at all
-apart from the always-resident ones. The vLLM sleep-1 row going to zero is the
-sharpest single fact in the table: its wake alone misses the SLO.
+**So on the corrected model the lead over the strongest realistic baseline
+collapses to 1.00x at the 500 ms interactive SLO for both models.** The earlier
+2.00x on Qwen3-8B came from giving ModelOS a 36.7 ms wake that does not scale:
+a 16 GB wake is ~340 ms, which plus prefill still fits 500 ms but only just, and
+the baseline rows fit their single model too, so no system's count is
+wake-bound there. The only place a lead survives is the **100 ms SLO on
+Qwen3-0.6B (1.47x)**, where a wake above ~48 ms misses the SLO and only ModelOS
+and the resident systems have a wake that fast; on Qwen3-8B at 100 ms nothing
+with a wake can fit, so the resident systems keep 1 and every waking system
+keeps 0.
 
-**(c) ServerlessLLM at its own loading cost**: its OSDI'24 rate of 3.5 GB/s per
-model on NVMe gives 346 ms for Qwen3-0.6B's 1.21 GB served image and 4.6 s for
-Qwen3-8B's 16 GB, instead of this repository's measured 282.6 ms activation
-(which is for the same 1.21 GB). At the 500 ms SLO the row is unchanged (346 +
-52 = 398 ms fits); at 100 ms it drops to the always-resident count, as above.
+### Variants
 
-**(a) A memory-pressure mix** (`--mix qwen3-8b:3,qwen3-0.6b:2`):
-ModelOS **64** models, vLLM sleep 1 **5** (12.8x), Linux always-resident **16**
-(4x), ServerlessLLM-style and one-process **64** at the 500 ms SLO. ModelOS
-keeps the 0.6B copies parked in RAM at 1.33 GB each while the 8B copies cost it
-16 GB parked, so the pool fills with the small models; the reload systems keep
-every copy resident in VRAM and hit the pool limit on the large ones. With a
-0.6B-dominated mix (`qwen3-8b:1,qwen3-0.6b:24`) ModelOS reaches 100 (its trace
-cap) against always-resident's 16.
-
-## The ratio the operator asked for
-
-Against the strongest realistic baseline (the best of every non-ModelOS row):
-
-| Model | ModelOS | Strongest baseline | Ratio |
-|---|---|---|---|
-| Qwen3-0.6B | 64 (trace limit) | 64 (ServerlessLLM-style, one-process) | **1.00x** |
-| Qwen3-8B | **2** | 1 (vLLM sleep 1, all reload systems) | **2.00x** |
-
-So the lead is **2x on the model where memory pressure bites (Qwen3-8B) and
-none on Qwen3-0.6B**, where every system fits. That is the number to take to
-the operator: the headline's separable gain is on models large enough that the
-VRAM pool cannot hold them all, and the mix should be dominated by Qwen3-8B
-copies, not Qwen3-0.6B ones. It also means the full experiment only shows a
-lead if the model mix is chosen for memory pressure.
+- **100 ms SLO** (`--slo-first-token-ms 100`): the table above.
+- **ServerlessLLM at its own loading cost**: 3.5 GB/s (OSDI'24) gives 346 ms for
+  0.6B and 4.6 s for 8B. At 500 ms it reaches the same count as ModelOS on 0.6B
+  (it fits the trace) and 1 on 8B; at 100 ms it drops to the resident count.
+- **Memory mixes** (`--mix`): with `qwen3-8b:3,qwen3-0.6b:2` ModelOS reaches 64
+  (trace limit) against vLLM sleep 1's 4; the reload systems also reach 64
+  because they keep every copy resident in VRAM and the mix's 0.6B copies are
+  small enough. A mix does not separate the systems at 500 ms.
 
 ## Sensitivity
 

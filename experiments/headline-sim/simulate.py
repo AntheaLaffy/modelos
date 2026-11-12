@@ -50,8 +50,15 @@ TRACES = Path("/workspaces/datasets/traces")
 SLO_FIRST_TOKEN_MS = 500.0
 SLO_PER_TOKEN_MS = 30.0
 
-GUEST_RAM_GIB = 32.0
-GUEST_VRAM_GIB = 32.0
+# Measured capacity, not assumed. The guest is 32 GiB, but the owner's Image
+# and objects already hold part of it, so the pool a model set can use is what
+# the running system reports free:
+#   Qwen-only guest, Image loaded: ram 28,872,003,356 B, vram 31,680,487,424 B
+#     (claude-b-activation-qwen-alone-r2/activation.json free_bytes)
+#   Flash guest: RAM budget 25,843,204,096 B, VRAM pool 23,670,554,624 B
+#     (core-flash-mtp-g187 guest log ROLE_FLASH_RAM_BUDGET / VRAM_POOL)
+GUEST_RAM_GIB = 28872003356 / 2**30     # 26.89 GiB free
+GUEST_VRAM_GIB = 31680487424 / 2**30    # 29.50 GiB free
 # Per-model sizes (GB). Qwen3-0.6B BF16 is 1.21 GB of weights; Qwen3-8B BF16
 # is 16 GB. A serving copy also holds its KV pool, an activation arena and a
 # CUDA context (about 0.75 GB for Qwen3-0.6B at 128/128), which the measured
@@ -67,9 +74,23 @@ SYSTEMS = {
     # VRAM it keeps) and wakes in 36.7 ms. Evicted to disk, it activates again
     # in 282.6 ms (result5-activation-qwen-alone, median of 5). 6.83 s is the
     # whole-guest cold start, not a per-model reload.
-    "modelos": dict(park_ram=1.21, park_vram=0.12, wake_ms=36.7, cold_ms=282.6),
-    "vllm-sleep1": dict(park_ram=6.52, park_vram=1.00, wake_ms=54.5, cold_ms=1702.0),
-    "vllm-sleep2": dict(park_ram=6.52, park_vram=1.00, wake_ms=1702.0, cold_ms=1702.0),
+    # Wake is a weight copy: 23.96 ms for 1.1309 GiB measured
+    # (core-wake-pte-batches-r1/parking.json) = about 50 GB/s. A larger model
+    # therefore wakes proportionally longer: 16 GB of Qwen3-8B is ~340 ms.
+    # wake_per_gb_ms is the rate; wake_ms is the Qwen3-0.6B value it yields.
+    "modelos": dict(park_ram=1.21, park_vram=0.12, wake_ms=36.7, cold_ms=282.6,
+                    wake_per_gb_ms=23.964/1.1309),
+    # vLLM sleep level 1 parks the weights and keeps the process: 6.52 GB RSS
+    # measured for Qwen3-0.6B (uefi-lifecycle-vllm-level1-gpu-r3 idle-cost.json).
+    # Of that, the CUDA context and Python RSS are fixed and the rest is the
+    # model's own bytes, so a bigger model adds to the fixed part rather than
+    # multiplying it: park_ram_fixed + weights, park_vram_fixed + weights.
+    # The measured 6.52 GB less the 1.21 GB of weights leaves 5.31 GB fixed;
+    # the parked 1.00 GB of VRAM is the context, so it stays fixed.
+    "vllm-sleep1": dict(park_ram=6.52, park_vram=1.00, wake_ms=54.5, cold_ms=1702.0,
+                         park_ram_fixed=6.52-1.21, park_vram_fixed=1.00),
+    "vllm-sleep2": dict(park_ram=6.52, park_vram=1.00, wake_ms=1702.0, cold_ms=1702.0,
+                         park_ram_fixed=6.52-1.21, park_vram_fixed=1.00),
     "criu": dict(park_ram=1.21, park_vram=0.12, wake_ms=22360.0, cold_ms=22360.0),
     # ModelOS WITHOUT parking (the coordinator's 07:40 correction): every
     # booted model keeps ModelOS's own serving footprint. This is not a Linux
@@ -104,12 +125,12 @@ SYSTEMS = {
     # is loaded from host storage. Aegaeon reports a model switch in hundreds
     # of milliseconds; the row uses this repository's measured 282.6 ms disk
     # activation as the switch, so it is not better than measured here.
-    # One shared CUDA context means a resident model holds its weights and
-    # its KV pool but not its own context: 1.21 GB RAM and the 1.21 GB of
-    # BF16 weights in VRAM (the 1.96 GB measured for a vLLM process includes
-    # the context's own allocations).
-    "one-process": dict(park_ram=1.21, park_vram=1.21, wake_ms=282.6, cold_ms=282.6,
-                        always_active=True),
+    # One shared CUDA context (Aegaeon, SOSP'25): a parked model's weights sit
+    # in host RAM and a switch copies them over PCIe, exactly as ModelOS's wake
+    # does, plus the paper's context-switch cost (tens of ms; 20 ms used here
+    # as the conservative end). Parked VRAM is the model's KV allocation only.
+    "one-process": dict(park_ram=1.21, park_vram=0.12, wake_ms=20.0, cold_ms=282.6,
+                        wake_per_gb_ms=23.964/1.1309, wake_fixed_ms=20.0),
 }
 
 # Qwen3-0.6B 128/128 complete latency by batch (docs/capabilities.md, native rows):
@@ -188,6 +209,14 @@ def simulate(system, model_count, trace, generated, *, park_when_idle, model="qw
         return per_gb * w if per_gb else base_cold * w / MODEL_GIB["qwen3-0.6b"]["weights"]
     # Wake (parked -> serving) keeps the measured value unless it is itself a
     # load (a system with no parked state), in which case it scales too.
+    wake_per_gb = spec.pop("wake_per_gb_ms", None)
+    wake_fixed = spec.pop("wake_fixed_ms", 0.0)
+    def wake_for(name):
+        """A wake that is a weight copy scales with the bytes, at the measured rate."""
+        if wake_per_gb is None:
+            return spec["wake_ms"]
+        w = (sizes or {}).get(name, MODEL_GIB[model])["weights"]
+        return wake_fixed + wake_per_gb * w
     wake_scales = spec.get("always_active") and base_wake > 100
     capacity_ram = GUEST_RAM_GIB
     capacity_vram = GUEST_VRAM_GIB
@@ -221,11 +250,16 @@ def simulate(system, model_count, trace, generated, *, park_when_idle, model="qw
                 ram += size["serving_ram"]
                 vram += size["serving_vram"]
             else:
-                # A parked model keeps its state where the system puts it: the
-                # measured parked footprint scaled to this model's weights.
-                scale = size["weights"] / MODEL_GIB["qwen3-0.6b"]["weights"]
-                ram += spec["park_ram"] * scale
-                vram += spec["park_vram"] * scale
+                # A parked model keeps its state where the system puts it. A
+                # system with a fixed per-process cost adds the model's own
+                # bytes to it; one without scales the whole footprint.
+                if "park_ram_fixed" in spec:
+                    ram += spec["park_ram_fixed"] + size["weights"]
+                    vram += (spec.get("park_vram_fixed") or 0) + size["weights"]
+                else:
+                    scale = size["weights"] / MODEL_GIB["qwen3-0.6b"]["weights"]
+                    ram += spec["park_ram"] * scale
+                    vram += spec["park_vram"] * scale
         return ram, vram
 
     for t, name in events:
@@ -237,7 +271,7 @@ def simulate(system, model_count, trace, generated, *, park_when_idle, model="qw
             booted.add(name)
             cold += 1
         elif st["state"] == "packed" and not spec.get("always_active"):
-            latency += reload_for(name) if wake_scales else spec["wake_ms"]
+            latency += reload_for(name) if wake_scales else wake_for(name)
             activations += 1
         st["state"] = "active"
         # Keep the pool inside its capacities: evict least recently used
