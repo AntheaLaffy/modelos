@@ -10,6 +10,7 @@ void get_random_bytes(void *, size_t);
 #include "../platform/profile.h"
 #include "../memory/policy.h"
 #include "instance-path.h"
+#include "instance-control.h"
 #define OWNER_REQUESTS 128
 #define OWNER_BATCH MOS_REQUEST_CAPACITY
 #define HEAD_BYTES (16U << 10)
@@ -194,14 +195,7 @@ static void poll_native_copies(void) {
  while(mos_instance_next(after,&info)>0) {
   after=info.id;
   if(info.id==mos_instance_default()||info.image!=mos_engine_native_model_key())continue;
-  int rc=0;
-  if(info.state==2&&text_connection<0) {
-   struct mos_accounting a;
-   rc=mos_stats_for(info.id,&a);
-   if(!rc&&!a.live)rc=mos_park_for(info.id);
-  } else if(info.state==6||info.state==7) {
-   rc=mos_placement_poll_for(info.id);if(rc>0)rc=0;
-  }
+  int rc=mos_copy_park_progress(&info,text_connection<0);
   if(rc){copy_control_failed=true;pr_err("MODEL_COPY_CONTROL_FAIL instance=%llu status=%d\n",info.id,rc);return;}
  }
 }

@@ -60,9 +60,10 @@ def multi_image_smoke(job, cfg):
         copies.append(created['instance'])
     assert len(set(copies)) == len(copies) == cfg['multi_image_smoke']['copies']
     result['loaded'] = snapshot()
+    cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().splitlines() if line.strip()]
+    result.update(distinct_instances=len(copies), checkpoint_types=1, requests=len(cases), complete=0)
     for instance in copies:
         transition(instance, False)
-    cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().splitlines() if line.strip()]
     trace_start = time.monotonic_ns()
     for index, case in enumerate(cases):
         due = trace_start + case['arrival_ns']
@@ -86,6 +87,7 @@ def multi_image_smoke(job, cfg):
         assert measured['requests'] == measured['complete'] == 1
         assert measured['complete_output_tokens'] == case['output_tokens']
         result['traffic'].append(dict(instance=instance, case=case['case_id'], measurements=measured))
+        result['complete'] = len(result['traffic'])
         transition(instance, False)
     for instance in copies[1:]:
         control('/modelos/control/copies/%d/unload' % instance)
@@ -113,7 +115,9 @@ if cfg.get("multi_image_smoke"):
     try:
         result = multi_image_smoke(job, cfg)
     except BaseException as error:
-        result = dict(pass_=False, diagnostic=True, error=repr(error), traceback=traceback.format_exc())
+        progress = job / "multi-image-progress.json"
+        result = json.loads(progress.read_text()) if progress.exists() else {}
+        result.update(pass_=False, diagnostic=True, error=repr(error), traceback=traceback.format_exc())
     save(job / "done.json", result)
     raise SystemExit(0 if result['pass_'] else 1)
 
