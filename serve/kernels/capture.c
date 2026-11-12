@@ -60,7 +60,8 @@ static void CUPTIAPI activity_buffer(uint8_t **buffer,size_t *bytes,size_t *reco
  if(!*buffer)*bytes=0;
 }
 static void CUPTIAPI activity_complete(CUcontext context,uint32_t stream,uint8_t *buffer,size_t bytes,size_t valid) {
- (void)bytes;CUpti_Activity *record;CUptiResult rc;
+ /* CUPTI's in/out iterator takes NULL for the first record of EACH buffer. */
+ (void)bytes;CUpti_Activity *record=NULL;CUptiResult rc;
  pthread_mutex_lock(&lock);
  while((rc=cuptiActivityGetNextRecord(buffer,valid,&record))==CUPTI_SUCCESS)activity_record(record);
  size_t dropped=0;CUptiResult status=cuptiActivityGetNumDroppedRecords(context,stream,&dropped);

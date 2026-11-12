@@ -2544,6 +2544,24 @@ except BlockingIOError:sys.exit(7)
             empty,_=audit(root/'missing')
             self.assertEqual(empty['issues'],dict(no_observer_files=1,no_gpu_kernels=1))
 
+    def test_capture_activity_callback_initializes_each_buffer_iterator(self):
+        root=Path(__file__).resolve().parents[1]
+        cuda=Path('/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13')
+        if not (cuda/'include/cupti_activity.h').exists():
+            self.skipTest('CUDA 13 SDK needed for the CPU-only iterator contract spy')
+        with tempfile.TemporaryDirectory() as directory:
+            executable=Path(directory)/'capture-buffer'
+            subprocess.run(['cc','-O1','-Wall','-Wextra','-Werror','-ftrivial-auto-var-init=pattern',
+                '-I'+str(cuda/'include'),str(root/'tests/capture-buffer.c'),'-L'+str(cuda/'lib'),
+                '-Wl,-rpath,'+str(cuda/'lib'),'-l:libcupti.so.13','-lpthread','-o',str(executable)],check=True)
+            rows=[json.loads(line) for line in subprocess.check_output([str(executable)],text=True).splitlines()]
+        self.assertEqual([r['event'] for r in rows],
+                         ['driver_api','activity_buffer','driver_api','activity_buffer','activity_buffer'])
+        self.assertEqual([r['valid_bytes'] for r in rows if r['event']=='activity_buffer'],[1,1,0])
+        for row in rows:
+            if row['event']=='activity_buffer':
+                self.assertEqual((row['dropped'],row['status'],row['record_status']),(2,0,12))
+
     def test_capture_timeline_uses_activity_gpu_timestamps_and_graph_identity(self):
         root=Path(__file__).resolve().parents[1]
         cuda=Path('/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13')
