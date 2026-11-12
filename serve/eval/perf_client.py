@@ -340,6 +340,7 @@ try:
                         output_len,
                         job / "reference-harness.jsonl",
                         "original-worker-reference",
+                        endpoint_override=endpoint_override,
                         **options,
                     )
                     for c, tokens, text in zip(group, outputs, row["output_texts"]):
