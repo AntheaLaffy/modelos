@@ -1,0 +1,57 @@
+# Every large input the benchmark framework uses, once. Scenes name a key with
+# `{data:key}`; nothing else in bench/ carries an absolute data path.
+# `revision` is the upstream identity (commit, tag or sha256) where one exists.
+
+[data.qwen3-0_6b_hf]
+path = "/workspaces/models/qwen3-0.6b/hf"
+kind = "model"
+source = "huggingface:Qwen/Qwen3-0.6B"
+revision = "local BF16 snapshot; 1.21 GB of weights, 1.51 GB on disk"
+size_gib = 1.5
+note = "The Qwen3-0.6B BF16 checkpoint every Qwen3-0.6B scene loads."
+
+[data.strata_pack]
+path = "/workspaces/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw"
+kind = "pack"
+source = "huggingface:ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF"
+revision = "ed59f92082b1e93c0e96d60a8b11aab089b52f09"
+size_gib = 100.0
+note = "The Strata-resident IQ3_S pack: Flash's Experts, the PLE table and the tokenizer. Mounted as a raw virtio device."
+
+[data.functions2021]
+path = "/workspaces/datasets/traces/functions2021-pool32.csv"
+kind = "trace"
+source = "Azure Functions 2021 invocation trace, day 1"
+revision = "32 app:func identities with 2..128 invocations (functions-selection.json beside it)"
+size_gib = 0.0002
+note = "Per-model arrivals for the many-model headline."
+
+[data.azure_conv]
+path = "/workspaces/datasets/traces/azure-conv.csv"
+kind = "trace"
+source = "Azure LLM inference conversation trace"
+revision = "19,366 requests with context and generated token counts"
+size_gib = 0.0007
+note = "Request lengths for the many-model headline."
+
+[data.sharegpt]
+path = "/workspaces/datasets/traces/sharegpt-first6000.jsonl"
+kind = "corpus"
+source = "ShareGPT (frozen 6000-conversation slice)"
+revision = "first 6000 rows; scenes draw distinct prompts of 120..160 tokens"
+size_gib = 0.005
+note = "Source of the distinct-prompt corpora; the derived corpora live in bench/corpora/."
+
+[data.venv_sglang]
+path = "/workspaces/venvs/perf-sglang"
+kind = "environment"
+source = "SGLang 0.5.23 with Torch 2.14.1+cu130"
+revision = "frozen venv"
+size_gib = 11.0
+
+[data.venv_vllm]
+path = "/workspaces/venvs/perf-vllm"
+kind = "environment"
+source = "vLLM 0.32.0 with Torch 2.13.0"
+revision = "frozen venv"
+size_gib = 7.4

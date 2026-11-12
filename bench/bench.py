@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""One benchmark framework: list, run and report every experiment behind a number.
+
+    ./modelos bench list                       every experiment and the claim it backs
+    ./modelos bench run <experiment> [--wait]  build if needed, run, write a results line
+    ./modelos bench report <table>             regenerate a paper table from results/index.jsonl
+
+Layout (operator quote 232: one framework, reproducible by an artifact reviewer):
+
+    bench/experiments/<claim>/<scene>.json   one scene file per number
+    bench/corpora/                            small corpora, in Git
+    bench/data.toml                           every large input (models, packs, traces): source, revision, size
+    bench/manifest.toml                       experiments -> claim, kind, results line case, runtime, tolerance
+    bench/tables/<table>.toml                 paper table -> the results lines that fill it
+    ARTIFACT.md                               hardware, setup, the claim-to-experiment table, one command per table
+
+Nothing carries an absolute data path: a scene names a `bench/data.toml` key and
+the framework substitutes it. A results line written by `bench run` records the
+repository path of its scene file, so any number can be traced to the scene that
+produced it.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]   # bench/bench.py -> the repository root
+BENCH = ROOT / "bench"
+sys.path.insert(0, str(ROOT))
+
+
+def load(name):
+    with (BENCH / name).open("rb") as stream:
+        return tomllib.load(stream)
+
+
+def manifest():
+    return load("manifest.toml")["experiment"]
+
+
+def data():
+    return load("data.toml")["data"]
+
+
+def substitute(value, table):
+    """Replace `{data:key}` with the path that key names."""
+    if isinstance(value, str):
+        # `{data:key}` alone resolves to the path; inside a longer string it
+        # resolves to the same path, so `{data:venv}/bin/python` works.
+        out = value
+        while "{data:" in out:
+            start = out.index("{data:")
+            end = out.index("}", start)
+            key = out[start + len("{data:"):end]
+            if key not in table:
+                raise KeyError("bench/data.toml has no " + key)
+            out = out[:start] + table[key]["path"] + out[end + 1:]
+        return out
+    if isinstance(value, list):
+        return [substitute(v, table) for v in value]
+    if isinstance(value, dict):
+        return {k: substitute(v, table) for k, v in value.items()}
+    return value
+
+
+def scene_path(name):
+    matches = list((BENCH / "experiments").glob(f"*/{name}.json"))
+    if not matches:
+        raise SystemExit(f"no bench/experiments/*/{name}.json")
+    if len(matches) > 1:
+        raise SystemExit(f"ambiguous experiment {name}: " + ", ".join(str(m) for m in matches))
+    return matches[0]
+
+
+def cmd_list(a):
+    experiments = manifest()
+    print(f"{'experiment':34s} {'claim':22s} {'kind':7s} {'results line':30s} runtime")
+    for name, e in sorted(experiments.items()):
+        print(f"{name:34s} {e['claim']:22s} {e['kind']:7s} {e['case']:30s} {e['runtime']}")
+    claims = sorted({e["claim"] for e in experiments.values()})
+    print(f"\n{len(experiments)} experiments over {len(claims)} claims: " + ", ".join(claims))
+
+
+def cmd_run(a):
+    experiments = manifest()
+    if a.experiment not in experiments:
+        raise SystemExit(f"unknown experiment {a.experiment}; try `./modelos bench list`")
+    e = experiments[a.experiment]
+    path = scene_path(a.experiment)
+    table = data()
+    scene = substitute(json.loads(path.read_text()), table)
+
+    # The scene is frozen into the job with its repository path recorded, so a
+    # results line always names the file that produced it.
+    resolved = BENCH / "scenes" / (a.experiment + ".json")
+    resolved.parent.mkdir(parents=True, exist_ok=True)
+    resolved.write_text(json.dumps(scene, indent=1) + "\n")
+    scene["bench"] = dict(experiment=a.experiment, scene=str(path.relative_to(ROOT)),
+                          manifest=str((BENCH / "manifest.toml").relative_to(ROOT)),
+                          claim=e["claim"])
+
+    argv = [str(ROOT / "modelos"), e["kind"], "--build", a.build,
+            "--config", str(resolved), "--output", a.output or "auto"]
+    if a.wait:
+        argv.append("--wait")
+    print(" ".join(argv), flush=True)
+    return subprocess.call(argv, cwd=ROOT)
+
+
+def cmd_report(a):
+    tables = load("tables/%s.toml" % a.table)
+    rows = [json.loads(line) for line in (ROOT / "results/index.jsonl").read_text().splitlines() if line.strip()]
+    by_case = {}
+    for row in rows:
+        key = row.get("case") or row.get("id")
+        if key:
+            by_case.setdefault(key, row)
+    print(f"# {tables['title']}\n")
+    print("| " + " | ".join(tables["columns"]) + " |")
+    print("|" + "---|" * len(tables["columns"]))
+    for line_case in tables["line"]:
+        row = by_case.get(line_case)
+        if row is None:
+            print(f"| {line_case} |" + " not measured |" * (len(tables["columns"]) - 2))
+            continue
+        values = []
+        for field in tables["fields"]:
+            current = row
+            for part in field.split("."):
+                current = (current or {}).get(part) if isinstance(current, dict) else None
+            values.append("-" if current is None else str(current))
+        print(f"| {line_case} | " + " | ".join(values) + " |")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="command", required=True)
+    sub.add_parser("list", help="every experiment and its claim").set_defaults(fn=cmd_list)
+    run = sub.add_parser("run", help="run one experiment")
+    run.add_argument("experiment")
+    run.add_argument("--build", default=str(ROOT.parent / "core/mtp-build"))
+    run.add_argument("--output", type=Path)
+    run.add_argument("--wait", action="store_true")
+    run.set_defaults(fn=cmd_run)
+    report = sub.add_parser("report", help="regenerate a paper table")
+    report.add_argument("table")
+    report.set_defaults(fn=cmd_report)
+    a = p.parse_args()
+    raise SystemExit(a.fn(a) or 0)
+
+
+if __name__ == "__main__":
+    main()
