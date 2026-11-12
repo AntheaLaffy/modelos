@@ -30,7 +30,7 @@ baseline = "Strata 0.1.45.3: strata-sharegpt-4clients"
 
 [experiment.strata-sharegpt-1client]
 claim = "Single-model floor"
-kind = "perf"
+kind = "gpu"
 case = "fair-strata-sharegpt-5-1client"
 runtime = "~20 min"
 tolerance = "first token within 15%"
@@ -39,7 +39,7 @@ baseline = "none: this is the baseline"
 
 [experiment.strata-sharegpt-4clients]
 claim = "Single-model floor"
-kind = "perf"
+kind = "gpu"
 case = "fair-strata-sharegpt-c4-run-r1"
 runtime = "~20 min"
 tolerance = "total tok/s within 10%"
