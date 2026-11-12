@@ -95,7 +95,7 @@
   "source": "serve/eval/loadgen/main.cc",
   "boundary": "Updated host client only; carrier Image retains build repo commit"
  },
- "port": 8000,
+ "port": 8300,
  "lifecycle": {
   "engine": "vllm",
   "level": 1,
