@@ -2,8 +2,8 @@
  "schema": "modelos-bench-scene-v1",
  "kind": "perf",
  "served_model": "perf",
- "corpus": "bench/corpora/eval-corpus/cases.jsonl",
- "long_corpus": "bench/corpora/eval-corpus/long-cases.jsonl",
+ "corpus": "bench/corpora/qwen3-8b-closed.jsonl",
+ "long_corpus": null,
  "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
  "closed_repeats": 5,
  "open_repeats": 1,
@@ -38,9 +38,9 @@
   "engine": "sglang-stock",
   "version": "0.5.23",
   "model": "Qwen3-8B BF16",
-  "source": "{data:qwen3-8b-reference}",
+  "source": "bench/corpora/qwen3-8b-closed.jsonl",
   "diagnostic": true,
-  "boundary": "Original stock SGLang Qwen3-8B reference pool. Three standard closed-loop shapes, five repeats each; one case runs at a time, with sixteen concurrent streams only inside B16. Native ModelOS carrier identity/dimensions checked before submission. IDs/text differences report-only; complete output counts remain the gate."
+  "boundary": "Original stock SGLang Qwen3-8B completed closed-worker observations: first complete actual output per case, never expected output. Same ordered 16 short inputs and one 2048 input as the standard scenes. Retained producer source paths match case_id/text/input_ids; original timing snapshots no longer exist (see committed provenance receipt). Three standard shapes, five repeats; B1 isolated, sixteen streams only inside B16. Carrier identity/dimensions still mandatory. IDs/text differences report-only; complete counts gate."
  },
  "artifacts": [
   {
@@ -52,20 +52,15 @@
    "immutable": false
   },
   {
-   "path": "{data:qwen3-8b-reference}",
+   "path": "bench/corpora/qwen3-8b-closed.jsonl",
    "immutable": true
   },
   {
-   "path": "bench/corpora/eval-corpus/cases.jsonl",
-   "immutable": true
-  },
-  {
-   "path": "bench/corpora/eval-corpus/long-cases.jsonl",
+   "path": "bench/corpora/qwen3-8b-closed.provenance.json",
    "immutable": true
   }
  ],
  "reference_engine": "sglang-stock",
- "reference_corpus": "{data:qwen3-8b-reference}",
  "gpu_paths": [
   "native"
  ],
