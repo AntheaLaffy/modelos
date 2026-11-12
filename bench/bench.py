@@ -95,6 +95,17 @@ def cmd_run(a):
     path = scene_path(a.experiment)
     table = data()
     scene = substitute(json.loads(path.read_text()), table)
+    # Repository-relative corpora become absolute: the job's launcher, not the
+    # repository root, is the working directory at run time.
+    def absolute(value):
+        if isinstance(value, str):
+            return str(ROOT / value) if value.startswith("bench/") else value
+        if isinstance(value, list):
+            return [absolute(v) for v in value]
+        if isinstance(value, dict):
+            return {k: absolute(v) for k, v in value.items()}
+        return value
+    scene = absolute(scene)
 
     # The scene is frozen into the job with its repository path recorded, so a
     # results line always names the file that produced it.
