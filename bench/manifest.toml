@@ -135,3 +135,21 @@ runtime = "~20 min"
 tolerance = "first token and tpot within 15%"
 backs = "docs/osdi/single-model-floor.md (Qwen3-8B row)"
 baseline = "none: this is the baseline"
+
+[experiment.q1-192-modelos]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-q1-192-modelos"
+runtime = "~25 min"
+tolerance = "fraction within the SLO per trace within 3 points"
+backs = "docs/osdi/single-model-floor.md (Qwen3-0.6B, q1 protocol at 192 req/s: ModelOS 1.0/1.0/0.972)"
+baseline = "q1-192-vllm"
+
+[experiment.q1-192-vllm]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-q1-192-vllm"
+runtime = "~25 min"
+tolerance = "fraction within the SLO per trace within 3 points"
+backs = "docs/osdi/single-model-floor.md (the 192 req/s row's vLLM side, 1.0/1.0/0.708)"
+baseline = "none: this is the baseline"
