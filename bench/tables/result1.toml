@@ -1,0 +1,10 @@
+# Result 1: two models on one GPU. `./modelos bench report result1`.
+title = "Result 1: Qwen3.8-Flash-Next beside Qwen3-0.6B on one GPU"
+columns = ["Setting", "Flash", "Qwen", "Source"]
+mode = "static"
+rows = [
+ ["ModelOS, distinct corpus, strata policy", "46.9-62.8 tok/s per request, first token 661-794 ms", "3.4-4.5 ms per token", "index:flash-policy-default-swap96-g187"],
+ ["ModelOS, distinct corpus, LRU", "36.8-41.0 tok/s per request", "2.8-3.1 ms per token", "index:flash-qwen-coexist-sharegpt-lru-g177"],
+ ["Linux (Strata + vLLM, 32 GiB guest)", "27.8-38.7 tok/s per request, first token 1.19-1.27 s", "1.92-1.95 ms per token", "index:result1-linux-sharegpt-distinct-r4"],
+]
+note = "Both sides on the five different ShareGPT prompts of /workspaces/core/fair/flash-qwen-sharegpt-r1.jsonl, one Flash request per 10 s with a Qwen request 500 ms after each. ModelOS serves Flash 1.2-2.3x faster than Linux in this two-model setting, where Strata loses whole-resident mode."

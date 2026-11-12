@@ -83,10 +83,14 @@ replacement for the real runs.
 
 | Table | Command |
 |---|---|
+| Single-model floor | `./modelos bench report single-model-floor` |
+| Result 1: two models on one GPU | `./modelos bench report result1` |
+| Result 3: concurrency at SLO rates | `./modelos bench report result3` |
+| Cold start | `./modelos bench report cold-start` |
+| Activation and idle cost | `./modelos bench report why-an-os-activation` |
+| Why an OS: short requests | `./modelos bench report why-an-os` |
 | Many-model host (simulation, corrected) | `./modelos bench report headline` |
 | Many-model host (real run) | `./modelos bench report headline-real` |
-| Why an OS: short requests | `./modelos bench report why-an-os` |
-| Single-model floor | `docs/osdi/single-model-floor.md` (numbers pair rows from two results lines; see the file) |
 
 ## Badges (ACM artifact review)
 

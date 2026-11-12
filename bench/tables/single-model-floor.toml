@@ -1,0 +1,19 @@
+# The single-model floor, per model and scene, from results lines where both
+# sides exist there. `./modelos bench report single-model-floor`.
+# Qwen3-8B rows pair the 11-10 ModelOS line with the 11-12 baseline lines;
+# docs/osdi/single-model-floor.md holds the full argument.
+title = "Single-model floor: ModelOS against the strongest engine"
+columns = ["Model", "Scene", "ModelOS", "Strongest baseline", "Ratio", "Lines"]
+mode = "static"
+rows = [
+ ["Qwen3-0.6B", "128/128 B1 complete", "179.35 ms", "SGLang 177.58 ms", "0.99x", "index:665; perfaudit-20261108-sglang-best-closed-128-128-B1"],
+ ["Qwen3-0.6B", "128/128 B64 complete", "377.17 ms", "SGLang 367.23 ms", "0.97x", "index:669; perfaudit-20261108-sglang-best-closed-128-128-B64"],
+ ["Qwen3-0.6B", "128/128 192 req/s, fraction in SLO", "1.0 / 1.0 / 0.972", "vLLM 1.0 / 1.0 / 0.9393", "level", "claude-b-q1-192-r6; bench-floor-q1-192-vllm"],
+ ["Qwen3-8B", "128/128 B1 first token", "19.55 ms", "SGLang 17.3 ms", "0.88x", "index:qwen3-8b-full-http-generality; bench-floor-qwen3-8b-sglang"],
+ ["Qwen3-8B", "128/128 B1 time per token", "13.75 ms", "SGLang 9.84 ms", "0.72x", "same"],
+ ["Qwen3-8B", "2048/128 B1 first token", "265.8 ms", "vLLM 153.8 ms", "0.58x", "same"],
+ ["Qwen3-8B", "128/128 B16 per-token", "13.15 ms", "SGLang 11.06 ms", "0.84x", "same"],
+ ["Flash", "distinct prompts, 1 client first token", "544-701 ms", "Strata 208-251 ms", "0.36x", "index:flash-sharegpt-5-1client; index:fair-strata-sharegpt-5-1client"],
+ ["Flash", "distinct prompts, 4 clients total", "89.9 tok/s", "Strata 139.0-140.4 tok/s", "0.65x", "index:flash-sharegpt-c4-g190; index:fair-strata-sharegpt-c4-run-r1..r3"],
+]
+note = "ModelOS meets the floor for Qwen3-0.6B (level at B1/B64, level at 192 req/s) and is behind for Qwen3-8B (12-42%) and Flash (0.36x-0.65x on distinct prompts)."
