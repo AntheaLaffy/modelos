@@ -147,7 +147,10 @@ for file in ['provenance-r2.json','prefill-provenance-r1.json']:
    rows=k['grid'][0];n={1:3,16:5,2048:2}[rows];stage=ks[i:i+n];assert len(stage)==n
    print('STAGE',rows,n)
    for k in stage:
-    p=k['provenance']['launch']['parameters'];b=bytearray(max(a['offset']+a['size'] for a in p))
+    p=k['provenance']['launch']['parameters'];end=max(a['offset']+a['size'] for a in p)
+    # KV's last defined scalar ends116; its original aggregate ABI is120.
+    # Captured argument ranges do not include that four-byte tail padding.
+    b=bytearray(120 if 'reshape_and_cache_flash_kernel' in k['name'] else end)
     for a in p:b[a['offset']:a['offset']+a['size']]=bytes.fromhex(a['hex'])
     c=k['loaded_module_candidates'][0]
     if c['file'] not in checked:checked[c['file']]=hashlib.sha256(Path(c['file']).read_bytes()).hexdigest()
