@@ -6,6 +6,7 @@
  * Image (serve/image/prefill_modules.py) and loaded into VRAM once when the
  * Model binds. Each launch then binds fresh arguments to a kernel's entry. */
 #if defined(MOS_PREFILL_MODULES) && MOS_PREFILL_MODULES
+#include "prefill-ring.h"
 /* One chunk's device buffers (Prefill::carve), as GPU addresses. */
 #define PF_USE_COPY_CHANNEL 1
 #define PF_CPU_TASKS_MAX 1024U
@@ -42,6 +43,7 @@ struct prefill_path {
  struct mos_native_dma copy[32];  /* Expert copies the next segment reads */
  u64 scratch_elements,ticket,ring_stride,fixup_bytes;
  u32 units,copies,push_words,d_value,c_value;
+ struct mos_prefill_ring reuse;
  struct mos_native_local local;  /* the context's local memory, for the QMDs' frames */
  u64 run_us[64],run_mb[64],last_bytes;
  bool serial,profiled,skip_copies;u32 prompts;       /* the first prompt launches each kernel alone to time it */

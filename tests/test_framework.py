@@ -2458,6 +2458,14 @@ except BlockingIOError:sys.exit(7)
             subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined","-I",str(root),str(root/"serve/memory/placement.c"),str(root/"serve/memory/move.c"),str(root/"serve/memory/policy.c"),str(root/"tests/memory-placement.c"),"-o",str(executable)],check=True)
             subprocess.run([str(executable)],check=True)
 
+    def test_prefill_ring_reuse_waits_for_gather_and_keeps_product_fences(self):
+        root=Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            executable=Path(directory)/"prefill-ring"
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined",
+                "-I",str(root),str(root/"tests/prefill-ring.c"),"-o",str(executable)],check=True)
+            subprocess.run([str(executable)],check=True)
+
     def test_instance_gpu_slot_table_follows_actual_placement_atomically(self):
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
