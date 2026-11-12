@@ -12,6 +12,28 @@ fn word(p: &[u8], at: usize) -> u32 {
 fn wide(p: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(p[at..at + 8].try_into().unwrap())
 }
+// Proven on the original r7 QKV entry by constant-bank read intervals:
+// U16 bound at336, next64-bit pointer at344; bytes338..344 are not read.
+// Preserve canonical zero padding, never copy unrelated producer stack bytes.
+fn normalize_qkv_padding(p: &mut [u8]) {
+    p[338..344].fill(0);
+}
+#[test]
+fn qkv_padding_normalization_preserves_the_bound_and_first_pointer() {
+    let mut expected = [0u8; 440];
+    expected[336..338].copy_from_slice(&0x7fffu16.to_le_bytes());
+    expected[344..352].copy_from_slice(&0x4200000000u64.to_le_bytes());
+    let mut padded = expected;
+    padded[338..344].copy_from_slice(&[1, 2, 3, 4, 5, 6]);
+    normalize_qkv_padding(&mut padded);
+    assert_eq!(padded, expected);
+    for at in [336, 337, 344, 345, 346, 347, 348, 349, 350, 351] {
+        let mut changed = expected;
+        changed[at] ^= 1;
+        normalize_qkv_padding(&mut changed);
+        assert_ne!(changed, expected, "meaningful byte {} was hidden", at);
+    }
+}
 #[test]
 fn standard_vllm_linear_bytes_and_geometry_match_native_constructors() {
     let job = std::path::Path::new("/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r7");
@@ -42,6 +64,7 @@ for file in ['provenance-r2.json','prefill-provenance-r1.json']:
     );
     let mut counts = [0, 0, 0];
     let mut padding = 0;
+    let mut qkv_padding = 0;
     for (row, line) in std::str::from_utf8(&out.stdout)
         .unwrap()
         .lines()
@@ -113,6 +136,10 @@ for file in ['provenance-r2.json','prefill-provenance-r1.json']:
             }
             .build()
             .unwrap();
+            if matches!(variant, Variant::Tile64x256K32FourStage) {
+                qkv_padding += usize::from(expected[338..344] != [0; 6]);
+                normalize_qkv_padding(&mut expected);
+            }
             counts[2] += 1;
             (l.parameters.to_vec(), l.grid, l.block, l.dynamic_shared)
         };
@@ -136,7 +163,7 @@ for file in ['provenance-r2.json','prefill-provenance-r1.json']:
     }
     assert_eq!(counts, [145, 144, 144]);
     eprintln!(
-        "Matched linear calls {:?}; WMMA witnesses with ignored alignment padding: {}",
-        counts, padding
+        "Matched linear calls {:?}; witnesses with ignored alignment padding: WMMA={}, QKV={}",
+        counts, padding, qkv_padding
     );
 }
