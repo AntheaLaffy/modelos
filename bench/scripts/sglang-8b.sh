@@ -7,6 +7,10 @@ ulimit -c 0
 export HOME=/tmp/baseline-home TMPDIR=/tmp
 mkdir -p "$HOME"
 export TRITON_CACHE_DIR="$HOME/.cache/triton" TORCHINDUCTOR_CACHE_DIR="$HOME/.cache/inductor"
+# deep_gemm (which SGLang 0.5.23 loads for SM120) asserts on a missing CUDA
+# home; this is the matched install the flashinfer build itself recorded.
+export CUDA_HOME=/workspaces/build/perf/cuda/nvidia/cu13
+export PATH="$CUDA_HOME/bin:$PATH"
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 export PYTHONDONTWRITEBYTECODE=1
 mkdir -p "$TRITON_CACHE_DIR" "$TORCHINDUCTOR_CACHE_DIR"
