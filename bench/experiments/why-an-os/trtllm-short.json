@@ -69,6 +69,13 @@
   {
    "path": "bench/corpora/eval-corpus/long-cases.jsonl",
    "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python"
   }
  ]
 }
