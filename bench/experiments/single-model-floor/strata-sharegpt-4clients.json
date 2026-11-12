@@ -6,17 +6,7 @@
   "client": {
    "engine": "strata",
    "python": "{data:venv_sglang}/bin/python",
-   "client_environment": "{data:venv_sglang}",
-   "artifacts": [
-    {
-     "path": "{data:venv_sglang}",
-     "immutable": true
-    },
-    {
-     "path": "{data:venv_sglang}/bin/python",
-     "immutable": true
-    }
-   ]
+   "client_environment": "{data:venv_sglang}"
   },
   "shapes": [
    [
@@ -28,6 +18,8 @@
   "repeats": 1,
   "fresh_prompts": false,
   "prompt_corpus": "bench/corpora/flash-sharegpt-c4.jsonl",
-  "warmup_text": "bench/corpora/flash-sharegpt-warmup.json"
+  "warmup_text": "bench/corpora/flash-sharegpt-warmup.json",
+  "model_source": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+  "precision": "IQ3_S mixed experts/dense, IQ4_NL PLE, production Q2_0 MTP; INT8 KV"
  }
 }
