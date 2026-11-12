@@ -31,13 +31,14 @@ def functions(path):
 
 
 class WindowMap:
-    def __init__(self, family, cubins, template):
+    def __init__(self, family, cubins, template, *, programs=None):
         self.family = Path(family)
         g = json.loads((self.family/'graphs/image.json').read_text())
         self.graph_bin = (self.family/'graphs/programs.bin').read_bytes()
         self.template = next(t for t in g['templates'] if t['name'] == template)
-        pi = json.loads((self.family/'programs/image.json').read_text())
-        self.program_bin = (self.family/'programs/programs.bin').read_bytes()
+        programs = Path(programs) if programs else self.family/'programs'
+        pi = json.loads((programs/'image.json').read_text())
+        self.program_bin = (programs/'programs.bin').read_bytes()
         self.program_objects = [(a['va'], a['va']+a['bytes'], o['source_offset']-a.get('offset', 0))
                                 for o in pi['objects'] for a in o['aliases']]
         cf = json.loads((self.family/'controls/image.json').read_text())

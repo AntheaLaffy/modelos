@@ -120,7 +120,7 @@ def main():
             check=True,
         )
         subprocess.run(
-            [sys.executable, "-m", "unittest", "tests.test_framework", "tests.test_bringup"],
+            [sys.executable, "-m", "unittest", "tests.test_framework", "tests.test_bringup", "tests.test_wait_map"],
             cwd=ROOT,
             check=True,
         )
