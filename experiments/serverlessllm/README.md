@@ -4,7 +4,24 @@ Its cheap-load claim is the strongest realistic baseline in the many-model
 experiment's table, so it has to be measured on this machine rather than quoted
 from its paper.
 
-## State: installed but not yet runnable — the store is source-only for this Python
+## State: INSTALLED AND RUNNING (2026-11-12); `install.sh` is the recipe
+
+`/workspaces/venvs/sllm312` has `sllm` and `sllm_store` importing, and
+`/workspaces/venvs/sllm312/bin/sllm` runs (`start`, `deploy`, `status`,
+`delete`). `install.sh` in this directory reproduces it from scratch. Four
+obstacles had to be solved, each in its own way:
+
+1. **Python 3.12** (its CMake lists 3.9-3.12 only) from the box's own 3.12.
+2. **CMake 4 rejects its vendored glog** (`cmake_policy(VERSION 3.3)`):
+   `CMAKE_POLICY_VERSION_MINIMUM=3.10`.
+3. **`<nvml.h>` is included by `csrc/checkpoint/checkpoint.cpp` and calls
+   nothing from it**; the box has no NVML header, so an empty one satisfies the
+   include. Nothing about NVML is invented.
+4. **`cusparse.h`** lives in the venv's own `nvidia` packages: `CPATH`.
+
+And `CMAKE_CUDA_ARCHITECTURES=12.0`, because its list stops at 9.0.
+
+## Earlier state (kept as the record of what failed)
 
 - ServerlessLLM has **no PyPI release** (`pypi.org/pypi/serverlessllm` -> 404).
   It installs from `github.com/ServerlessLLM/ServerlessLLM` (main, 718 stars);
