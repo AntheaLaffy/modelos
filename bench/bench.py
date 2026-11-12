@@ -163,6 +163,17 @@ def cmd_report(a):
         key = row.get("case") or row.get("id")
         if key:
             by_case.setdefault(key, row)
+    if tables.get("mode") == "static":
+        # A table whose rows are already paired (two systems' rows often come
+        # from different results lines): print them as written, with sources.
+        print(f"# {tables['title']}\n")
+        print("| " + " | ".join(tables["columns"]) + " |")
+        print("|" + "---|" * len(tables["columns"]))
+        for row in tables["rows"]:
+            print("| " + " | ".join(row) + " |")
+        if tables.get("note"):
+            print("\n" + tables["note"])
+        return
     print(f"# {tables['title']}\n")
     print("| " + " | ".join(tables["columns"]) + " |")
     print("|" + "---|" * len(tables["columns"]))

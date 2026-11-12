@@ -84,3 +84,10 @@ source = "huggingface:Qwen/Qwen3-8B"
 revision = "b968826d9c46"
 size_gib = 16.0
 note = "The Qwen3-8B BF16 checkpoint: 5 shards, downloaded for the floor table's baseline row."
+
+[data.venv_trtllm]
+path = "/workspaces/venvs/perf-trtllm"
+kind = "environment"
+source = "TensorRT-LLM 1.2.1 with Torch 2.9.1+cu130"
+revision = "frozen venv"
+size_gib = 16.0

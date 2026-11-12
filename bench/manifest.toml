@@ -234,3 +234,12 @@ runtime = "~3 min plus GPU queue"
 tolerance = "3 distinct Instances, 6/6 requests, park/wake transitions complete; no timing SLO"
 backs = "coordinator 2026-11-12 10:45: multi-Image prerequisite for density"
 baseline = "functional native copies of one checkpoint; one boot Image/guest; no density or quality claim"
+
+[experiment.trtllm-short]
+claim = "Why an OS: short requests"
+kind = "perf"
+case = "bench-why-trtllm-short"
+runtime = "~15 min"
+tolerance = "first token and complete latency within 15%"
+backs = "docs/design.md 'Why an OS, measured: short requests against a C++ server (TensorRT-LLM)'"
+baseline = "none: this is the baseline; ModelOS rows are index:28-30 and conformance.md:96"
