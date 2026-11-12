@@ -1,0 +1,6 @@
+# The headline's REAL rows (the simulation rows are in headline.toml).
+# `./modelos bench report headline-real` regenerates this table.
+title = "Headline: the real two-copy vLLM sleep-1 run against the simulation"
+columns = ["Results line", "Requests", "Complete", "TTFT p99 (ms)", "TPOT p99 (ms)", "Complete p99 (ms)"]
+line = ["bench-headline-qwen2-vllm-sleep1"]
+fields = ["summary.requests", "summary.complete", "summary.ttft_p99_ms", "summary.tpot_p99_ms", "summary.complete_p99_ms"]
