@@ -37,26 +37,26 @@ Reading: on its own, Flash is **behind Strata on every distinct-prompt scene** (
 
 ## Qwen3-8B (BF16, 16 GB of weights)
 
-ModelOS rows from `index:qwen3-8b-full-http-generality` (production commit 6e8d73fb, 11-10); the baseline rows were measured for this table through `./modelos bench run qwen3-8b-vllm` (`index:bench-floor-qwen3-8b-vllm`, 11-12, vLLM 0.32.0, one process, 8 P-core/32 GiB guest, five closed-loop repeats per shape).
+ModelOS rows from `index:qwen3-8b-full-http-generality` (production commit 6e8d73fb, 11-10); the baseline rows were measured for this table through `./modelos bench run qwen3-8b-vllm` and `qwen3-8b-sglang` (11-12, vLLM 0.32.0 and SGLang 0.5.23, one process each, 8 P-core/32 GiB guest, five closed-loop repeats per shape).
 
-| Scene | ModelOS | vLLM 0.32.0 | Ratio (ModelOS advantage) |
+| Scene | ModelOS | Strongest baseline | Ratio (ModelOS advantage) |
 |---|---|---|---|
-| 128/128 B1, first token | **19.55 ms** | 17.8 ms (17.6-18.0, n=5) | **0.91x** |
-| 128/128 B1, time per token | 13.75 ms | **10.11 ms** | **0.74x** |
-| 128/128 B1, complete | 1765.8 ms | **1302.3 ms** | **0.74x** |
-| 2048/128 B1, first token | 265.8 ms | **153.8 ms** | **0.58x** |
-| 2048/128 B1, time per token | **13.22 ms** | 10.24 ms | **0.77x** |
-| 2048/128 B1, complete | 1944.2 ms | **1454.5 ms** | **0.75x** |
-| 128/128 B16, per-token median | **13.15 ms** | 11.10 ms (per request at B16: 1564 ms complete) | **0.84x** |
-| 128/128 B16, aggregate | 16 requests in 1799.4 ms of steps (about 1139 tok/s) | **1311 tok/s** (1564 ms complete per request) | **0.87x** (vLLM 15% ahead) |
+| 128/128 B1, first token | 19.55 ms | **17.3 ms** (SGLang 0.5.23, 17.1-18.0); vLLM 17.8 ms | **0.88x** |
+| 128/128 B1, time per token | 13.75 ms | **9.84 ms** (SGLang); vLLM 10.11 ms | **0.72x** |
+| 128/128 B1, complete | 1765.8 ms | **1266.3 ms** (SGLang); vLLM 1302.3 ms | **0.72x** |
+| 2048/128 B1, first token | 265.8 ms | **153.8 ms** (vLLM 153.5-154.9); SGLang 154.2 ms | **0.58x** |
+| 2048/128 B1, time per token | 13.22 ms | **10.11 ms** (SGLang); vLLM 10.24 ms | **0.76x** |
+| 2048/128 B1, complete | 1944.2 ms | **1438.3 ms** (SGLang); vLLM 1454.5 ms | **0.74x** |
+| 128/128 B16, per-token median | 13.15 ms | **11.06 ms** (SGLang); vLLM 11.10 ms | **0.84x** |
+| 128/128 B16, aggregate | about 1139 tok/s | **1317 tok/s** (SGLang); vLLM 1311 tok/s | **0.87x** (SGLang 16% ahead) |
 
-**Reading: Qwen3-8B is behind vLLM on every shape**, by 9% on 128/128 first token, 23-26% on time per token and complete latency at B1, 42% on the 2048-token first token, 16% on the B16 per-token time and 15% on B16 aggregate throughput. This is the floor table's largest gap and the one row where ModelOS is clearly not at parity. It was never measured before this run, which is why the earlier table said "not measured".
+**Reading: Qwen3-8B is behind BOTH baselines on every shape**, and SGLang is marginally the stronger of the two. Against SGLang: 12% on 128/128 first token, 28% on time per token and complete latency, 42% on the 2048-token first token, 24% on 2048 time per token, 16% on B16 per-token time and 16% on B16 aggregate throughput. This is the floor table's largest gap and the one row where ModelOS is clearly not at parity. It was never measured before this run, which is why the earlier table said "not measured".
 
 Boundaries: ModelOS's rows are from 11-10 (production commit 6e8d73fb) in the same frozen setup but a different build from the 11-12 baseline; the comparison is therefore across builds, and a ModelOS re-run on the current build through `bench` is the next step. ModelOS's 128/128 B16 row is 16 concurrent requests in one batch; vLLM's B16 row is the same shape at batch 16.
 
 ### What this changes in the floor claim
 
-The operator's floor rule ("near or above the strongest engine") holds for **Qwen3-0.6B** (level at B1/B64, ahead at 192 req/s) and fails for **Qwen3-8B**, where vLLM leads on every measured shape. Flash is behind Strata on distinct prompts. So one of the three models under test meets the floor today, and Qwen3-8B's gap (9% to 42% depending on the scene) is the largest single item in the remaining work.
+The operator's floor rule ("near or above the strongest engine") holds for **Qwen3-0.6B** (level at B1/B64, ahead at 192 req/s) and fails for **Qwen3-8B**, where vLLM leads on every measured shape. Flash is behind Strata on distinct prompts. So one of the three models under test meets the floor today, and Qwen3-8B's gap (12% to 42% depending on the scene, against SGLang) is the largest single item in the remaining work.
 
 ## Gaps, largest first (for the order's item 5)
 
