@@ -1,0 +1,18 @@
+set -eu
+# SGLang 0.5.23 serving Qwen3-8B BF16 for the floor baseline. Stock launch
+# flags from the frozen setup (docs/osdi/plan.md section 1); only the model
+# path and the port are ours.
+ulimit -c 0
+# The guest root is a read-only image, and every cache keys on HOME.
+export HOME=/tmp/baseline-home TMPDIR=/tmp
+mkdir -p "$HOME"
+export TRITON_CACHE_DIR="$HOME/.cache/triton" TORCHINDUCTOR_CACHE_DIR="$HOME/.cache/inductor"
+export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
+export PYTHONDONTWRITEBYTECODE=1
+mkdir -p "$TRITON_CACHE_DIR" "$TORCHINDUCTOR_CACHE_DIR"
+exec /workspaces/venvs/perf-sglang/bin/python -m sglang.launch_server \
+  --model-path /workspaces/models/qwen3-8b-hf --served-model-name perf \
+  --host 0.0.0.0 --port 8000 --dtype bfloat16 --context-length 8192 \
+  --mem-fraction-static 0.85 --max-running-requests 128 \
+  --chunked-prefill-size 8192 --cuda-graph-max-bs-decode 64 \
+  --enable-tokenizer-batch-encode

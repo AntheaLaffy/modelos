@@ -45,12 +45,30 @@
    "immutable": true
   },
   {
+   "path": "bench/scripts/sglang-8b.sh",
+   "immutable": true
+  },
+  {
    "path": "{data:venv_sglang}",
    "immutable": true
   },
   {
    "path": "{data:venv_sglang}/bin/python",
    "immutable": false
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/eval-corpus/cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/eval-corpus/long-cases.jsonl",
+   "immutable": true
   }
- ]
+ ],
+ "server_script": "bench/scripts/sglang-8b.sh",
+ "disk": "{data:strata_pack}"
 }
