@@ -277,28 +277,54 @@ def cmd_report(a):
             continue
         values = []
         for field in tables["fields"]:
+            alternatives = [option.split(".") for option in field.split("|")]
+            parts = alternatives[0]
             # A field names its path into the results line. A `bench run` line
             # holds its numbers under `values`, so a plain name resolves there
             # first and an explicit dotted path is followed as written.
+            # A field may name alternatives with `|`: one quantity under the
+            # name each measurement path uses (a lifecycle row reports
+            # control_to_ready_ns; a ModelOS scene row activate_to_ready_ns).
             current = row
             parts = field.split(".")
             # A dotted path is followed from the line first, then from inside
             # its `values` (where a `bench run` line nests its numbers); a
             # plain name is looked up the same way, plus the `summary`.
-            def follow(block):
+            def follow(block, path):
                 # A path can cross a list (a cold start's samples): apply the
                 # remaining steps to every element and keep the list.
                 node = block
-                for part in parts:
+                for part in path:
                     if isinstance(node, list):
                         node = [row.get(part) if isinstance(row, dict) else None for row in node]
                     else:
                         node = node.get(part) if isinstance(node, dict) else None
+                # A list of misses is a miss: the path reached the samples but
+                # this alternative's name is not in them.
+                if isinstance(node, list) and not any(v is not None for v in node):
+                    return None
                 return node
             if len(parts) > 1:
-                current = follow(row)
-                if current is None:
-                    current = follow(row.get("values") or {})
+                # A perf job nests its numbers under `values.measurements`; a
+                # gpu job leaves them in its own receipt under `values`. Try
+                # the path as written, then with `measurements` after `values`.
+                candidates = list(alternatives)
+                for option in alternatives:
+                    if option[0] != "measurements":
+                        # A bench line wraps a receipt twice: values holds the
+                        # job's own measurements, and a perf job's numbers sit
+                        # in another `measurements` inside that.
+                        candidates += [["measurements", *option],
+                                       ["measurements", "measurements", *option]]
+                current, found_path = None, parts
+                for candidate in candidates:
+                    current = follow(row, candidate)
+                    if current is None:
+                        current = follow(row.get("values") or {}, candidate)
+                    if current is not None:
+                        found_path = candidate
+                        break
+                parts = found_path
                 if isinstance(current, list) and current:
                     # A cold start's five guests read as a range and count.
                     values.append(summarise(current, parts[-1]))
