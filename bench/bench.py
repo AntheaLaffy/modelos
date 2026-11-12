@@ -214,6 +214,11 @@ def cmd_run(a, entry=None):
             candidate = output / path
             if candidate.is_file():
                 row["values"].setdefault(name, json.loads(candidate.read_text()))
+        # A gpu job's receipt lives in done.json itself, one key per producer
+        # (strata_baseline among them); a table names that key directly.
+        for key in ("strata_baseline", "lifecycle", "offload_oracle"):
+            if receipt.get(key) is not None:
+                row["values"].setdefault(key, receipt[key])
         row["values"]["pass"] = bool(receipt.get("pass_"))
         capability = receipt.get("capabilities", {})
         if "distinct_instances" in capability:
@@ -342,15 +347,19 @@ def cmd_report(a):
             left = value_any(by_case.get(row["left"]), row["field"], row.get("field_select"))
             right = value_any(by_case.get(row["right"]), row.get("right_field", row["field"]),
                               row.get("right_select"))
-            scale = row.get("scale", 1)
-            show = lambda v: "-" if v is None else ("%.2f" % (v / scale) if scale != 1 else "%.2f" % v)
+            # Each side may be recorded in a different unit (a strata receipt
+            # keeps seconds, a ModelOS receipt milliseconds).
+            left_scale = row.get("scale", 1)
+            right_scale = row.get("right_scale", left_scale)
+            show = lambda v, scale: "-" if v is None else "%.2f" % (v * scale)
             if left is None or right is None:
                 ratio = "-"
             elif row.get("ratio", "right/left") == "left/right":
                 ratio = "%.2fx" % (left / right)
             else:
                 ratio = "%.2fx" % (right / left)
-            print("| %s | %s | %s | %s | %s |" % (row["label"], show(left), show(right), ratio,
+            print("| %s | %s | %s | %s | %s |" % (row["label"], show(left, left_scale),
+                                                  show(right, right_scale), ratio,
                                                   row.get("source", "%s; %s" % (row["left"], row["right"]))))
         if tables.get("note"):
             print("\n" + tables["note"])
