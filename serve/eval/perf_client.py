@@ -318,13 +318,14 @@ try:
         rates = list(cfg["open_rates"])
     else:
         rates = [cfg.get("open_rate", 32)]
-    reference_cases = max(
-        256,
-        math.ceil(
-            max(rates) * max(cfg.get("open_duration", 2), cfg.get("warmup_duration", 5)) * 1.2
-        )
-        + 32,
+    # An open loop needs a pool sized for its peak rate; a closed-only scene
+    # has none, and `max` on an empty list is itself an error.
+    open_pool = (
+        math.ceil(max(rates) * max(cfg.get("open_duration", 2), cfg.get("warmup_duration", 5)) * 1.2)
+        + 32
+        if rates else 0
     )
+    reference_cases = max(256, open_pool)
     # A closed-only scene needs no open-loop pool: it measures its declared
     # shapes and nothing else, so a scene may cap the reference set. Strata
     # serves one sequence at a time, and each extra pass is a full model run.
