@@ -218,6 +218,10 @@
    ],
    "storage_boundary": "Local NVMe mirror of stock root, runtimes and both model sources; same server flags and9p cache flags; writable job/control files remain on Workspace; actual local files evicted before cold guests"
   },
-  "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl"
+  "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+  "client_environment": "{data:venv_sglang}",
+  "python": "{data:venv_sglang}/bin/python",
+  "served_model": "perf",
+  "port": 8000
  }
 }

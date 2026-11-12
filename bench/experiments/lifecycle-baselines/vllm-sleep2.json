@@ -203,6 +203,10 @@
    "open_duration": 20,
    "port": 8000
   },
-  "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl"
+  "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+  "client_environment": "{data:venv_sglang}",
+  "python": "{data:venv_sglang}/bin/python",
+  "served_model": "perf",
+  "port": 8000
  }
 }
