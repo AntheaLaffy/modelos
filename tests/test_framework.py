@@ -2468,6 +2468,54 @@ except BlockingIOError:sys.exit(7)
         self.assertEqual(len(labels),len(args))
         self.assertEqual(labels[14:19],["hop_in_ns","plan_ns","cpu_expert_ns","hop_out_ns","device_ns"])
 
+    def test_capture_timeline_audit_keeps_process_context_and_evidence_gaps(self):
+        from tools.capture_timeline import audit
+        import hashlib
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            binary=b'original-observer-module-fixture'
+            (root/'module-11-3.cubin').write_bytes(binary)
+            # Activity buffers arrive out of GPU timestamp order. Correlation
+            # 7 and stream 2 are independently reused in another process.
+            rows=[
+                dict(event='driver_api',pid=11,correlation=7,callback=42,start_ns=1,end_ns=2),
+                dict(event='graph_launch',pid=11,correlation=7,phase='startup'),
+                dict(event='gpu_kernel',pid=11,context=1,stream=2,correlation=7,
+                     start_ns=30,end_ns=40,graph=8,graph_node=9,name='second'),
+                dict(event='gpu_kernel',pid=11,context=1,stream=2,correlation=7,
+                     start_ns=10,end_ns=20,graph=8,graph_node=10,name='first'),
+                dict(event='gpu_copy',pid=11,context=2,stream=2,correlation=99,
+                     start_ns=21,end_ns=22,bytes=4096),
+                dict(event='module',pid=11,module_id=3,bytes=len(binary),saved=1),
+                dict(event='module',pid=11,module_id=4,bytes=99,saved=0),
+                dict(event='activity_buffer',dropped=3,status=0,record_status=12),
+                dict(event='launch',pid=11,correlation=33,parameters=[],extra=True),
+                dict(event='gpu_kernel',pid=11,start_ns=0,end_ns=0),
+            ]
+            (root/'cupti-11.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in rows)+'truncated\n')
+            (root/'cupti-22.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in [
+                dict(event='driver_api',pid=22,correlation=7,callback=99,start_ns=2,end_ns=3),
+                dict(event='gpu_kernel',pid=22,context=1,stream=2,correlation=7,
+                     start_ns=25,end_ns=29,name='other-process'),
+            ]))
+            summary,schedule=audit(root)
+            self.assertEqual([r.get('name','copy') for r in schedule],
+                             ['first','copy','other-process','second'])
+            self.assertEqual([r['driver_api'][0]['callback'] for r in schedule if r['driver_api']],
+                             [42,99,42])
+            self.assertEqual(schedule[0]['stream_view'],schedule[3]['stream_view'])
+            self.assertEqual(len({r['stream_view'] for r in schedule}),3)
+            self.assertEqual(summary['correlation'],dict(matched=3,missing=1))
+            self.assertEqual(summary['graph_kernels'],2)
+            self.assertEqual(summary['modules'][0]['sha256'],hashlib.sha256(binary).hexdigest())
+            self.assertEqual(summary['issues'],dict(module_not_saved=1,activity_records_dropped=3,
+                launch_parameter_abi_unresolved=1,launch_extra_buffer_unrecorded=1,
+                invalid_gpu_timestamp=1,malformed_record=1))
+            self.assertFalse(summary['completeness_established'])
+            self.assertTrue(all(r['phase'] is None for r in schedule))
+            empty,_=audit(root/'missing')
+            self.assertEqual(empty['issues'],dict(no_observer_files=1,no_gpu_kernels=1))
+
     def test_capture_timeline_uses_activity_gpu_timestamps_and_graph_identity(self):
         root=Path(__file__).resolve().parents[1]
         cuda=Path('/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13')
