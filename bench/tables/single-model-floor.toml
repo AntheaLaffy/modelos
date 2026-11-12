@@ -12,20 +12,24 @@ mode = "pairs"
 label = "Qwen3-0.6B, 128/128 B1 complete (ms)"
 left = "q1-192-modelos"
 right = "q1-192-vllm"
-field = ["measurements.measurements.complete_latency_p50_ms"]
+field = ["measurements.measurements.closed_loops.complete_latency_ms",
+         "measurements.measurements.open_loops.complete_latency_p99_ms"]
 ratio = "right/left"
 
 [[rows]]
 label = "Flash, distinct prompts, 1 client first token (ms)"
 left = "flash-sharegpt-1client"
 right = "strata-sharegpt-1client"
-field = ["measurements.measurements.ttft_p50_ms"]
+field = ["measurements.measurements.client_ttft_s",
+         "measurements.measurements.closed_loops.client_ttft_s",
+         "measurements.measurements.ttft_p50_ms"]
 ratio = "right/left"
 
 [[rows]]
 label = "Flash, distinct prompts, 4 clients per-token (ms)"
 left = "flash-sharegpt-4clients"
 right = "strata-sharegpt-4clients"
-field = ["measurements.measurements.tpot_p50_ms"]
+field = ["measurements.measurements.closed_loops.output_tokens_per_second",
+         "measurements.measurements.tpot_p50_ms"]
 ratio = "right/left"
 note = "Every row is the same scene on both sides: one results line per side, measured by this repository's own client. A ratio below 1 on a latency means ModelOS is slower; docs/osdi/single-model-floor.md holds the full argument."
