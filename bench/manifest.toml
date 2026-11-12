@@ -2,11 +2,11 @@
 # Runtime is one run on g485 (RTX 5090, KVM + VFIO), including a no-op build.
 # `tolerance` is what a re-run may differ by and still count as reproduced.
 
-[experiment.qwen2-vllm-sleep1]
+[experiment.qwen4-vllm-sleep1]
 claim = "Headline: models per GPU at the same SLO"
 kind = "perf"
-case = "bench-headline-qwen2-vllm-sleep1"
-runtime = "~15 min (2 vLLM copies, serial load)"
+case = "bench-headline-qwen4-vllm-sleep1"
+runtime = "~25 min (4 vLLM copies, serial load)"
 tolerance = "absolute tok/s within 15%; the count of models that fit is exact"
 backs = "docs/design.md 'Headline: a many-model GPU host (quote 225)'; docs/osdi/plan.md line 57"
 baseline = "vLLM 0.32.0 sleep level 1, two separate processes with one shared JIT cache, one 32 GiB UEFI guest"

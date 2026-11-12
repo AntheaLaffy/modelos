@@ -400,7 +400,10 @@ def guest(job):
                 if cfg.get("cold_sample"):
                     from serve.eval.cold import watch_markers
                     markers = watch_markers(vm.run_dir / "eval-boot.log")
-                deadline = time.monotonic() + 600
+                # A scene may need longer than the default to reach readiness:
+                # several servers loading in turn, or a model whose JIT build is
+                # slow. `ready_timeout_s` is the same key lifecycle scenes use.
+                deadline = time.monotonic() + cfg.get('ready_timeout_s', 600)
                 while True:
                     try:
                         if cfg["engine"].startswith("sglang") and not (cfg.get("cold_sample") or cfg.get("lifecycle")) and (

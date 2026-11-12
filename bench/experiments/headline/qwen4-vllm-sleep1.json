@@ -24,11 +24,11 @@
  "oracle_provenance": {
   "engine": "vLLM 0.32.0",
   "diagnostic": true,
-  "boundary": "Two Qwen3-0.6B copies as two separate vLLM 0.32.0 processes, each its own port, GPU share 0.20 and CUDA context, serving together in one 32 GiB UEFI guest, with one shared JIT cache. Traffic: the busiest hour of the Azure Functions 2021 trace with the two busiest identities mapped to the copies (111 requests), lengths from azure-conv.csv. Two copies: the harness's readiness deadline is a fixed 600 s (serve/eval/perf.py:403) and a third copy's flashinfer JIT build and CUDA graph capture do not finish inside it."
+  "boundary": "Four Qwen3-0.6B copies as four separate vLLM 0.32.0 processes, each its own port, GPU share 0.20 and CUDA context, serving together in one 32 GiB UEFI guest with a shared JIT cache. Traffic: the busiest hour of the Azure Functions 2021 trace with four identities mapped to the copies, lengths from azure-conv.csv. The scene's ready_timeout_s is 2400 s because the copies load in turn; the harness default of 600 s is too short for four."
  },
  "artifacts": [
   {
-   "path": "bench/corpora/qwen2-trace-hour.jsonl",
+   "path": "bench/corpora/qwen4-trace-hour.jsonl",
    "immutable": true
   },
   {
@@ -48,7 +48,7 @@
   "engine": "vllm",
   "together": true,
   "disk_mount": true,
-  "corpus": "bench/corpora/qwen2-trace-hour.jsonl",
+  "corpus": "bench/corpora/qwen4-trace-hour.jsonl",
   "models": [
    {
     "name": "Qwen3-0.6B-copy0",
@@ -95,9 +95,56 @@
      "FLASHINFER_CUBIN_DIR": "/run/vllm-shared-cache/flashinfer/cubins",
      "FLASHINFER_DISABLE_VERSION_CHECK": "1"
     }
+   },
+   {
+    "name": "Qwen3-0.6B-copy2",
+    "engine": "vllm",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 8201,
+    "served_model": "perf",
+    "corpus": "bench/corpora/qwen4-trace-hour.jsonl",
+    "model_id": "qwen3-0.6b-copy2",
+    "api": "completions",
+    "gpu_memory_utilization": 0.2,
+    "cold_files": [
+     "{data:qwen3-0_6b_hf}/model.safetensors"
+    ],
+    "env": {
+     "VLLM_PORT": "9201",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8201",
+     "XDG_CACHE_HOME": "/run/vllm-shared-cache",
+     "TRITON_CACHE_DIR": "/run/vllm-shared-cache/triton",
+     "FLASHINFER_WORKSPACE_BASE": "/run/vllm-shared-cache/flashinfer",
+     "FLASHINFER_CUBIN_DIR": "/run/vllm-shared-cache/flashinfer/cubins",
+     "FLASHINFER_DISABLE_VERSION_CHECK": "1"
+    }
+   },
+   {
+    "name": "Qwen3-0.6B-copy3",
+    "engine": "vllm",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 8301,
+    "served_model": "perf",
+    "corpus": "bench/corpora/qwen4-trace-hour.jsonl",
+    "model_id": "qwen3-0.6b-copy3",
+    "api": "completions",
+    "gpu_memory_utilization": 0.2,
+    "cold_files": [
+     "{data:qwen3-0_6b_hf}/model.safetensors"
+    ],
+    "env": {
+     "VLLM_PORT": "9301",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8301",
+     "XDG_CACHE_HOME": "/run/vllm-shared-cache",
+     "TRITON_CACHE_DIR": "/run/vllm-shared-cache/triton",
+     "FLASHINFER_WORKSPACE_BASE": "/run/vllm-shared-cache/flashinfer",
+     "FLASHINFER_CUBIN_DIR": "/run/vllm-shared-cache/flashinfer/cubins",
+     "FLASHINFER_DISABLE_VERSION_CHECK": "1"
+    }
    }
   ]
  },
- "corpus": "bench/corpora/qwen2-trace-hour.jsonl",
- "long_corpus": "bench/corpora/qwen2-trace-hour.jsonl"
+ "corpus": "bench/corpora/qwen4-trace-hour.jsonl",
+ "long_corpus": "bench/corpora/qwen4-trace-hour.jsonl",
+ "ready_timeout_s": 2400
 }
