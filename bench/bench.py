@@ -264,6 +264,35 @@ def find_summary(row, name):
     return None
 
 
+def value_of(row, path):
+    """A number from a results line: a path, or a sweep metric's minimum.
+
+    A table names one quantity, and the line may hold it as a plain field, a
+    nested receipt, a list of samples (take the minimum), a list of traces
+    (take the minimum of the named metric), or a summary written by `bench run`.
+    """
+    if row is None:
+        return None
+    for prefix in ("", "values."):
+        found = at(row, prefix + path if prefix else path)
+        if isinstance(found, (int, float)):
+            return found
+        if isinstance(found, list) and found:
+            numbers = [v for v in found if isinstance(v, (int, float))]
+            if len(numbers) == len(found) and numbers:
+                return min(numbers)
+    return None
+
+
+def value_any(row, paths):
+    """The first of several alternative paths that resolves to a number."""
+    for path in paths:
+        got = value_of(row, path)
+        if got is not None:
+            return got
+    return None
+
+
 def cmd_report(a):
     tables = load("tables/%s.toml" % a.table)
     rows = [json.loads(line) for line in (ROOT / "results/index.jsonl").read_text().splitlines() if line.strip()]
@@ -279,6 +308,30 @@ def cmd_report(a):
         experiment = (row.get("bench") or {}).get("experiment")
         if experiment:
             by_case[experiment] = row
+    if tables.get("mode") == "pairs":
+        # A row pairs two systems, whose numbers live in two results lines
+        # often measured at different times: `left` and `right` name the
+        # experiments and `field` the quantity, as a path list (first that
+        # resolves wins). `ratio` says which side is divided by which.
+        print(f"# {tables['title']}\n")
+        print("| " + " | ".join(tables["columns"]) + " |")
+        print("|" + "---|" * len(tables["columns"]))
+        for row in tables["rows"]:
+            left = value_any(by_case.get(row["left"]), row["field"])
+            right = value_any(by_case.get(row["right"]), row.get("right_field", row["field"]))
+            scale = row.get("scale", 1)
+            show = lambda v: "-" if v is None else ("%.2f" % (v / scale) if scale != 1 else "%.2f" % v)
+            if left is None or right is None:
+                ratio = "-"
+            elif row.get("ratio", "right/left") == "left/right":
+                ratio = "%.2fx" % (left / right)
+            else:
+                ratio = "%.2fx" % (right / left)
+            print("| %s | %s | %s | %s | %s |" % (row["label"], show(left), show(right), ratio,
+                                                  row.get("source", "%s; %s" % (row["left"], row["right"]))))
+        if tables.get("note"):
+            print("\n" + tables["note"])
+        return
     if tables.get("summary"):
         # A rate sweep is one results line holding many traces. Group the
         # traces by the quantity the table compares (rate and shape), and
