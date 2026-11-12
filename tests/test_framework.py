@@ -2468,6 +2468,34 @@ except BlockingIOError:sys.exit(7)
         self.assertEqual(len(labels),len(args))
         self.assertEqual(labels[14:19],["hop_in_ns","plan_ns","cpu_expert_ns","hop_out_ns","device_ns"])
 
+    def test_capture_wrapper_starts_without_dev_fd_in_existing_stock_root(self):
+        import shutil
+        root=Path(__file__).resolve().parents[1]
+        stock_root=Path('/workspaces/modelos/baselines/stock-root')
+        if os.geteuid()!=0 or not (stock_root/'usr/bin/python3').is_file():
+            self.skipTest('root and the existing stock baseline root are needed')
+        if (stock_root/'dev/fd').exists():
+            self.skipTest('this regression needs the stock root without /dev/fd')
+        wrapper=(root/'bench/scripts/vllm-8b-capture.sh').read_text()
+        # Exercise the exact wrapper in the existing base, without CUDA or a
+        # second base. A shell fixture only inspects the exported environment.
+        with tempfile.TemporaryDirectory(prefix='capture-wrapper-',dir=stock_root/'tmp') as folder:
+            host=Path(folder);guest=Path('/')/host.relative_to(stock_root)
+            (host/'baseline.sh').write_text('set -eu\ntest "$MODELOS_CAPTURE_TIMELINE" = 1\nprintf "%s\\n" "$MODELOS_KERNEL_CAPTURE"\n')
+            config=dict(perf=dict(timeline_capture=dict(library='',baseline_script=str(guest/'baseline.sh'))))
+            (host/'inputs.json').write_text(json.dumps(config))
+            argv=[shutil.which('chroot'),str(stock_root),'/bin/bash','-c',wrapper,str(guest/'guest.sh')]
+            env={**os.environ,'PATH':'/usr/bin:/bin'};env.pop('LD_PRELOAD',None)
+            completed=subprocess.run(argv,env=env,text=True,capture_output=True)
+            self.assertEqual(completed.returncode,0,completed.stderr)
+            self.assertEqual(completed.stdout.strip(),str(guest/'kernel-capture'))
+            self.assertTrue((host/'kernel-capture').is_dir())
+            # A malformed config must stop before the baseline is started.
+            (host/'inputs.json').write_text('{}')
+            failed=subprocess.run(argv,env=env,text=True,capture_output=True)
+            self.assertNotEqual(failed.returncode,0)
+            self.assertEqual(failed.stdout,'')
+
     def test_capture_timeline_audit_keeps_process_context_and_evidence_gaps(self):
         from tools.capture_timeline import audit
         import hashlib
