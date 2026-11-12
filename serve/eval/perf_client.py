@@ -54,6 +54,12 @@ try:
         _session = requests.Session()
         _session.headers.update(cfg["headers"])
         requests.post = _session.post
+    if cfg.get("no_cache_flush"):
+        # The harness always flushes at entry. An engine that serves no
+        # cache-flush route (Strata's wrapper has /v1/models, /health, /props
+        # and /slots only) answers 404; the scene says it has none.
+        import sglang.benchmark.one_batch_server as _obs
+        _obs._flush_cache_with_retry = lambda *a, **k: None
     import torch
 
     save(

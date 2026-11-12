@@ -74,5 +74,5 @@
  "headers": {
   "Authorization": "Bearer modelos-local-benchmark"
  },
- "cache_flush": "/flush_cache"
+ "no_cache_flush": true
 }
