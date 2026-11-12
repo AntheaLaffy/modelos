@@ -1,19 +1,19 @@
 # Result 1: two models on one GPU. `./modelos bench report result1`.
 title = "Result 1: Qwen3.8-Flash-Next beside Qwen3-0.6B on one GPU"
-columns = ["Setting", "Flash per request (tok/s)", "Qwen per token (ms)", "Source"]
+columns = ["Setting", "Flash first token p50 (ms)", "Flash per token p50 (ms)", "Source"]
 mode = "lines"
 
 [[rows]]
 label = "ModelOS, distinct corpus, strata policy"
 line = "flash-qwen-strata"
-fields = [["measurements.together.flash_output_tokens_per_s", "together.flash_output_tokens_per_s"],
-          ["measurements.together.qwen_tpot_ms", "together.qwen_tpot_ms"]]
+fields = [["measurements.measurements.ttft_p50_ms", "measurements.ttft_p50_ms"],
+          ["measurements.measurements.tpot_p50_ms", "measurements.tpot_p50_ms"]]
 
 [[rows]]
 label = "ModelOS, distinct corpus, LRU"
 line = "flash-qwen-lru"
-fields = [["measurements.together.flash_output_tokens_per_s", "together.flash_output_tokens_per_s"],
-          ["measurements.together.qwen_tpot_ms", "together.qwen_tpot_ms"]]
+fields = [["measurements.measurements.ttft_p50_ms", "measurements.ttft_p50_ms"],
+          ["measurements.measurements.tpot_p50_ms", "measurements.tpot_p50_ms"]]
 
 [[rows]]
 label = "Linux (Strata + vLLM, 32 GiB guest)"
