@@ -38,6 +38,8 @@ extern int mos_strata_model_policy(void *,u32) __attribute__((weak));
 extern const char *mos_strata_model_policy_name(void *) __attribute__((weak));
 extern int mos_strata_model_policy_get(void *,u64 *,u32) __attribute__((weak));
 extern int mos_strata_model_policy_knob(void *,u32,u64) __attribute__((weak));
+/* The cores the row workers actually run on, as the role runtime counted them. */
+extern u32 mos_offload_capacity(void) __attribute__((weak));
 extern int mos_strata_model_layer_routes(void *,u64 *,u64 *,u32,u64 *) __attribute__((weak));
 extern int mos_strata_model_memory(void *,u64 *) __attribute__((weak));
 extern int mos_strata_image_memory(void *,u64 *) __attribute__((weak));
@@ -709,9 +711,12 @@ int mos_engine_instance_release(struct engine_instance *c,const struct mos_work 
         if(c->flash_decoding) {
             u64 p[MOS_PROFILE_WORDS],r[12];const u64 *q=c->flash_decode_profile,*s=c->flash_decode_routes;
             if(!mos_strata_model_profile(c->flash,0,p)&&!mos_strata_model_windows(c->flash,r))
-                pr_info("ROLE_FLASH_DECODE windows=%u rows=%llu routed=%llu cpu_rows=%llu cpu_experts=%llu step_ns=%llu "
+                pr_info("ROLE_FLASH_DECODE policy=%s workers=%u windows=%u rows=%llu routed=%llu cpu_rows=%llu cpu_experts=%llu step_ns=%llu "
                     "router_wait_ns=%llu expert_input_ns=%llu expert_cpu_ns=%llu ple_ns=%llu commit_ns=%llu policy_ns=%llu "
-                    "metadata_ns=%llu poll_ns=%llu draft_ns=%llu hop_in_ns=%llu plan_ns=%llu cpu_expert_ns=%llu hop_out_ns=%llu device_ns=%llu resident_layers=%llu resident_ns=%llu waits=%llu gap_max_ns=%llu\n",c->flash_windows,c->flash_decode_rows,r[0]-s[0],r[1]-s[1],r[2]-s[2],
+                    "metadata_ns=%llu poll_ns=%llu draft_ns=%llu hop_in_ns=%llu plan_ns=%llu cpu_expert_ns=%llu hop_out_ns=%llu device_ns=%llu resident_layers=%llu resident_ns=%llu waits=%llu gap_max_ns=%llu\n",
+                    mos_strata_model_policy_name?mos_strata_model_policy_name(c->flash):"static",
+                    mos_offload_capacity?mos_offload_capacity():0,
+                    c->flash_windows,c->flash_decode_rows,r[0]-s[0],r[1]-s[1],r[2]-s[2],
                     p[MOS_PROFILE_STEP_NS]-q[MOS_PROFILE_STEP_NS],p[MOS_PROFILE_ROUTER_WAIT_NS]-q[MOS_PROFILE_ROUTER_WAIT_NS],
                     p[MOS_PROFILE_EXPERT_INPUT_NS]-q[MOS_PROFILE_EXPERT_INPUT_NS],p[MOS_PROFILE_EXPERT_CPU_NS]-q[MOS_PROFILE_EXPERT_CPU_NS],
                     p[MOS_PROFILE_PLE_NS]-q[MOS_PROFILE_PLE_NS],p[MOS_PROFILE_COMMIT_NS]-q[MOS_PROFILE_COMMIT_NS],
