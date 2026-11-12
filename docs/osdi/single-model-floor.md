@@ -37,31 +37,33 @@ Reading: on its own, Flash is **behind Strata on every distinct-prompt scene** (
 
 ## Qwen3-8B (BF16, 16 GB of weights)
 
-ModelOS rows from `index:qwen3-8b-full-http-generality` (production commit 6e8d73fb, 11-10); the baseline rows were measured for this table through `./modelos bench run qwen3-8b-vllm` and `qwen3-8b-sglang` (11-12, vLLM 0.32.0 and SGLang 0.5.23, one process each, 8 P-core/32 GiB guest, five closed-loop repeats per shape).
+**Correction, 2026-11-12:** the historical ModelOS r12 numbers below are not an isolated single-model baseline. A 2048-token request overlapped the other request's decode. Its per-token and complete latencies, and ratios derived from them, are superseded. No current ModelOS/SGLang or ModelOS/vLLM ratio is asserted until `./modelos bench run qwen3-8b-modelos --wait` completes on a matching, production-kernel-only 8B carrier.
 
-| Scene | ModelOS | Strongest baseline | Ratio (ModelOS advantage) |
+The current carrier is Qwen3-0.6B. The retained 8B input still contains retired custom helper entries, so it must be repaired before that scene can run; its identity guard rejects both cases before creating a job. The coordinator's isolated historical controls (about 11.8 ms/token and 220.2 ms 2048 TTFT, across older builds) explain why r12 overstates the gap; they are not substituted as a fresh matched baseline.
+
+The unchanged original-worker baselines use the three standard shapes and five closed-loop repeats, one case at a time. B16 contains sixteen concurrent streams within that one case.
+
+| Scene | Historical ModelOS r12 (superseded) | Strongest baseline | Ratio (ModelOS advantage) |
 |---|---|---|---|
-| 128/128 B1, first token | 19.55 ms | **17.3 ms** (SGLang 0.5.23, 17.1-18.0); vLLM 17.8 ms | **0.88x** |
-| 128/128 B1, time per token | 13.75 ms | **9.84 ms** (SGLang); vLLM 10.11 ms | **0.72x** |
-| 128/128 B1, complete | 1765.8 ms | **1266.3 ms** (SGLang); vLLM 1302.3 ms | **0.72x** |
-| 2048/128 B1, first token | 265.8 ms | **153.8 ms** (vLLM 153.5-154.9); SGLang 154.2 ms | **0.58x** |
-| 2048/128 B1, time per token | 13.22 ms | **10.11 ms** (SGLang); vLLM 10.24 ms | **0.76x** |
-| 2048/128 B1, complete | 1944.2 ms | **1438.3 ms** (SGLang); vLLM 1454.5 ms | **0.74x** |
-| 128/128 B16, per-token median | 13.15 ms | **11.06 ms** (SGLang); vLLM 11.10 ms | **0.84x** |
-| 128/128 B16, aggregate | about 1139 tok/s | **1317 tok/s** (SGLang); vLLM 1311 tok/s | **0.87x** (SGLang 16% ahead) |
+| 128/128 B1, first token | 19.55 ms | **17.3 ms** (SGLang 0.5.23, 17.1-18.0); vLLM 17.8 ms | withdrawn |
+| 128/128 B1, time per token | 13.75 ms | **9.84 ms** (SGLang); vLLM 10.11 ms | withdrawn |
+| 128/128 B1, complete | 1765.8 ms | **1266.3 ms** (SGLang); vLLM 1302.3 ms | withdrawn |
+| 2048/128 B1, first token | 265.8 ms | **153.8 ms** (vLLM 153.5-154.9); SGLang 154.2 ms | withdrawn |
+| 2048/128 B1, time per token | 13.22 ms | **10.11 ms** (SGLang); vLLM 10.24 ms | withdrawn |
+| 2048/128 B1, complete | 1944.2 ms | **1438.3 ms** (SGLang); vLLM 1454.5 ms | withdrawn |
+| 128/128 B16, per-token median | 13.15 ms | **11.06 ms** (SGLang); vLLM 11.10 ms | withdrawn |
+| 128/128 B16, aggregate | about 1139 tok/s | **1317 tok/s** (SGLang); vLLM 1311 tok/s | withdrawn |
 
-**Reading: Qwen3-8B is behind BOTH baselines on every shape**, and SGLang is marginally the stronger of the two. Against SGLang: 12% on 128/128 first token, 28% on time per token and complete latency, 42% on the 2048-token first token, 24% on 2048 time per token, 16% on B16 per-token time and 16% on B16 aggregate throughput. This is the floor table's largest gap and the one row where ModelOS is clearly not at parity. It was never measured before this run, which is why the earlier table said "not measured".
-
-Boundaries: ModelOS's rows are from 11-10 (production commit 6e8d73fb) in the same frozen setup but a different build from the 11-12 baseline; the comparison is therefore across builds, and a ModelOS re-run on the current build through `bench` is the next step. ModelOS's 128/128 B16 row is 16 concurrent requests in one batch; vLLM's B16 row is the same shape at batch 16.
+The listed ModelOS values are retained as historical evidence only. The baseline columns retain their original measurement boundaries. The isolated current-build ModelOS result and corrected ratios are pending.
 
 ### What this changes in the floor claim
 
-The operator's floor rule ("near or above the strongest engine") holds for **Qwen3-0.6B** (level at B1/B64, ahead at 192 req/s) and fails for **Qwen3-8B**, where vLLM leads on every measured shape. Flash is behind Strata on distinct prompts. So one of the three models under test meets the floor today, and Qwen3-8B's gap (12% to 42% depending on the scene, against SGLang) is the largest single item in the remaining work.
+The operator's floor rule ("near or above the strongest engine") holds for **Qwen3-0.6B** (level at B1/B64, ahead at 192 req/s) and remains unqualified for **Qwen3-8B** until the isolated current-build run replaces the contaminated r12 comparison. Flash is behind Strata on distinct prompts. So one of the three models under test meets the floor today, Qwen3-8B optimization continues from a clean baseline rather than the withdrawn r12 ratios.
 
 ## Gaps, largest first (for the order's item 5)
 
 1. **Flash against Strata**: first token 0.36x, 4-client throughput 0.65x on distinct prompts. Causes already measured in this lane: prompt orchestration (49 runs of ~8 ms with a routing readback per layer, against Strata's structure) and MTP drafts in slot windows (ModelOS ~1 token per window per slot at 4 clients, Strata 6.3-6.7 per window).
-2. **Qwen3-8B baselines**: none, so no claim either way.
+2. **Qwen3-8B isolated ModelOS baseline**: vLLM and SGLang controls exist, but the mixed r12 ModelOS comparison is withdrawn. The standard scene is registered; a matching production-kernel-only 8B carrier must replace the current 0.6B carrier before measurement.
 3. **Qwen3-0.6B at high concurrency**, on the 11-08 protocol, read 0.80x at 128/128 and 0.83x on mixed shapes; the **q1 protocol supersedes it** with 1.0/1.0/0.972 at 192 req/s against vLLM's 1.0/1.0/0.708. What remains open is a **vLLM q1 run at 192 req/s in this repository** (its 0.708 comes from the campaign's summary file, not from a job of its own here), so the 192 row's vLLM side should be re-run through `./modelos bench run` before the paper cites it.
 
 ## Boundaries
