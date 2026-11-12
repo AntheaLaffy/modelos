@@ -11,7 +11,7 @@ fn setup() -> (Vec<u8>,Vec<u32>,Vec<u8>,Cut) {
     put(&mut q,1,12,(0x10000+1024)>>8);
     let mut p=vec![0xcccccccc;32];
     p[..9].copy_from_slice(&[0x200120ad,0x100,0x200120b0,7,0x200426c0,0,0x90000,17,4]);
-    (q,p,vec![0xaa;16],Cut{producer:0,consumer:1,flag:0x400000000040,value:48,reserved:0})
+    (q,p,vec![0xaa;16],Cut{producer:0,consumer:1,flag:0x400000000040,value:48,mode:0})
 }
 fn put(q:&mut[u8],i:usize,k:usize,v:u32) {q[i*512+k*4..i*512+k*4+4].copy_from_slice(&v.to_le_bytes());}
 fn get(q:&[u8],i:usize,k:usize)->u32 {u32::from_le_bytes(q[i*512+k*4..i*512+k*4+4].try_into().unwrap())}
@@ -61,6 +61,34 @@ fn an_extra_forward_arrival_is_rejected_before_any_write() {
 }
 
 #[test]
+fn counter_join_keeps_original_arrival_and_replaces_only_parent_decrement() {
+    for bad in 0..5 {
+        let (mut q,_,mut signals,mut cut)=setup();cut.mode=1;
+        put(&mut q,0,10,1<<16|4<<17);put(&mut q,1,4,2);put(&mut q,1,6,2);
+        let mut p=vec![0u32;40];
+        p[..13].copy_from_slice(&[0x200120ad,0x100,0x200120b0,7,
+            0x200120ad,0x102,0x200120b0,7,0x200426c0,0,0x90000,17,4]);
+        let mut used=13;
+        match bad {
+            1=>put(&mut q,1,6,1), // Missing second hardware arrival.
+            2=>p[5]=0x100, // Original publication never decrements the join.
+            3=>{p.copy_within(4..13,8);used=17;}, // A third arrival would run early.
+            4=>p[7]=9, // Scheduling bypasses the original counter.
+            _=>{},
+        }
+        let before=(q.clone(),p.clone(),signals.clone());
+        let result=apply(&mut q,3,0x10000,&mut p,used,&mut signals,0x80000,&[cut]);
+        if bad!=0 {
+            assert!(result.is_err());assert_eq!((q,p,signals),before);continue;
+        }
+        assert_eq!(result,Ok(33));
+        assert_eq!(&q[512..],&before.0[512..]);
+        assert_eq!(&p[..8],&before.1[..8]);assert_eq!(&p[28..33],&before.1[8..13]);
+        assert_eq!(p[27],7);assert_eq!(get(&q,1,4),2);assert_eq!(get(&q,1,6),2);
+    }
+}
+
+#[test]
 fn unsupported_edges_waits_and_overlaps_leave_staging_unchanged() {
     for mode in 0..8 {
         let(mut q,mut p,mut s,mut cut)=setup();
@@ -71,7 +99,7 @@ fn unsupported_edges_waits_and_overlaps_leave_staging_unchanged() {
             3=>cut.value=1<<31,
             4=>p[0]=0x20012044, // WAIT_FOR_IDLE is not an admitted prefix.
             5=>cut.flag=0,
-            6=>cut.reserved=1,
+            6=>cut.mode=2,
             _=>p[1]=0x102, // An original root cannot bypass its new gate.
         }
         let before=(q.clone(),p.clone(),s.clone());

@@ -52,9 +52,11 @@ def classify(qmds, publications, plain_heads):
     owners = [0 for _ in qmds]
     inline = set()
     roots = set()
+    arrivals = [[] for _ in qmds]
     for pub, block in enumerate(publications):
         words = struct.unpack('<%dI' % (len(block)//4), block)
         at = 0
+        current = None
         while at < len(words):
             header = words[at]
             if not header:
@@ -68,8 +70,12 @@ def classify(qmds, publications, plain_heads):
             if sub == 1 and method == 0x318 and count == 98:
                 address = (((words[at+1] & 511) << 32) | words[at+2]) << 8
                 inline.add(indices.get(address))
+                current = None
             elif sub == 1 and method == 0x2b4 and count == 1:
                 address = words[at+1] << 8
+                current = indices.get(address)
+            elif sub == 1 and method == 0x2c0 and count == 1 and current is not None:
+                arrivals[current].append((pub, words[at+1]))
             if address is not None:
                 if address not in indices:
                     return []
@@ -96,16 +102,23 @@ def classify(qmds, publications, plain_heads):
         producer, edge, action = parents[i][0]
         previous = qmds[producer][1]
         mask = owners[i]
-        if (edge != 0 or action != 1 or producer in inline or i in roots or
-                words[4] & 65535 or words[6] & 65535 or
+        if (edge != 0 or producer in inline or i in inline or
                 (words[19] | previous[19]) & 0xc000 or
                 previous[9] & 0x10000 or not words[58] & 1 or
                 not mask or mask & (mask-1)):
             continue
+        pub = mask.bit_length()-1
+        counters = (words[4] & 65535, words[6] & 65535)
+        if action == 1 and counters == (0, 0) and i not in roots:
+            mode = 0
+        elif action == 4 and counters == (2, 2) and arrivals[i] == [(pub, 7)]:
+            mode = 1
+        else:
+            continue
         cb0 = ((words[43] & 0x7ffff) << 32 | words[42]) << 6
         if not cb0 or cb0+PARAMETER_BASE+12 > 1 << 57:
             continue
-        result.append((producer, i, mask.bit_length()-1, cb0+PARAMETER_BASE))
+        result.append((producer, i, pub, cb0+PARAMETER_BASE, mode))
     # Do not modify a consumer descriptor as another cut's producer.
     consumers = {r[1] for r in result}
     return [r for r in result if r[0] not in consumers]

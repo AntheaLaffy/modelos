@@ -49,7 +49,7 @@ class StrataWaits(unittest.TestCase):
             q.append((0x1000+i*512,words))
         q[1][1][32]=0x100000>>4;q[1][1][42]=0x10000>>6;q[1][1][58]=1
         publication=struct.pack('<9I',0x200120ad,0x10,0x200120b0,7,0x200426c0,0,0x9000,1,4)
-        self.assertEqual(classify(q,[publication],{0x100000}),[(0,1,0,0x10000+PARAMETER_BASE)])
+        self.assertEqual(classify(q,[publication],{0x100000}),[(0,1,0,0x10000+PARAMETER_BASE,0)])
         self.assertEqual(classify(q,[publication,publication],{0x100000}),[])
         root_wait=bytearray(publication);struct.pack_into('<I',root_wait,4,0x12)
         self.assertEqual(classify(q,[publication,bytes(root_wait)],{0x100000}),[])
@@ -57,6 +57,11 @@ class StrataWaits(unittest.TestCase):
         self.assertEqual(classify(q,[publication],{0x100000}),[])
         q[1][1][4]=0;q[0][1][10]=1<<16|4<<17
         self.assertEqual(classify(q,[publication],{0x100000}),[])
+        q[1][1][4]=2;q[1][1][6]=2
+        joined=publication[:16]+struct.pack('<4I',0x200120ad,0x12,0x200120b0,7)+publication[16:]
+        self.assertEqual(classify(q,[joined],{0x100000}),[(0,1,0,0x10000+PARAMETER_BASE,1)])
+        duplicate=joined[:32]+joined[16:32]+joined[32:]
+        self.assertEqual(classify(q,[duplicate],{0x100000}),[])
 
     def test_policy_is_peer_aware_and_has_an_explicit_spin_control(self):
         code='''#include <stdbool.h>
@@ -103,7 +108,7 @@ t.device_wait_mode=2;assert(mos_policy_device_wait(&t,false));assert(mos_policy_
         class Source(c.Structure):_fields_=[('qmds',c.POINTER(Qmd)),('publications',c.POINTER(Push)),('qmd_count',c.c_uint32),('count',c.c_uint32)]
         class Submission(c.Structure):_fields_=[('channel',c.c_void_p),('push',c.c_uint64),('words',c.c_uint32),('release',c.c_void_p),('value',c.c_uint32),('work',c.c_uint32)]
         class Target(c.Structure):_fields_=[('qmds',c.c_void_p),('commands',c.c_void_p),('releases',c.c_void_p),('qmd_va',c.c_uint64),('command_va',c.c_uint64),('release_va',c.c_uint64),('qmd_bytes',c.c_uint64),('command_bytes',c.c_uint64),('release_bytes',c.c_uint64),('channel',c.c_void_p),('submissions',c.POINTER(Submission)),('capacity',c.c_uint32)]
-        class Cut(c.Structure):_fields_=[('producer',c.c_uint32),('consumer',c.c_uint32),('flag',c.c_uint64),('value',c.c_uint32),('reserved',c.c_uint32)]
+        class Cut(c.Structure):_fields_=[('producer',c.c_uint32),('consumer',c.c_uint32),('flag',c.c_uint64),('value',c.c_uint32),('mode',c.c_uint32)]
         self.assertEqual(c.sizeof(Cut),24)
         with tempfile.TemporaryDirectory() as folder:
             folder=Path(folder)
@@ -143,9 +148,9 @@ t.device_wait_mode=2;assert(mos_policy_device_wait(&t,false));assert(mos_policy_
                     selected=[r for r in cuts if r[2]==pub]
                     if not selected:continue
                     operands=(Cut*len(selected))()
-                    for i,(producer,consumer,_,parameters) in enumerate(selected):
+                    for i,(producer,consumer,_,parameters,mode) in enumerate(selected):
                         flag,value=read_parameters(parameters);self.assertTrue(0<value<=48)
-                        operands[i]=Cut(producer,consumer,flag,value,0)
+                        operands[i]=Cut(producer,consumer,flag,value,mode)
                     used=sub[pub].words;original_words=struct.unpack('<%dI'%used,c.string_at(c.addressof(cmd)+sub[pub].push-target.command_va,used*4))
                     push=(c.c_uint32*(used+20*len(selected)))();push[:used]=original_words
                     signals=(c.c_uint64*(2*len(selected)))();out=c.c_size_t(999)
@@ -157,7 +162,7 @@ t.device_wait_mode=2;assert(mos_policy_device_wait(&t,false));assert(mos_policy_
                     print('ORIGINAL_WAIT_HOST_PREPARE_NS',template['name'],pub,elapsed,flush=True)
                     self.assertEqual(out.value,len(push));self.assertEqual(list(push[:used-5]),list(original_words[:-5]));self.assertEqual(list(push[-5:]),list(original_words[-5:]))
                     after=bytes(q)
-                    for _,consumer,_,_ in selected:self.assertEqual(before[consumer*512:(consumer+1)*512],after[consumer*512:(consumer+1)*512])
+                    for _,consumer,_,_,_ in selected:self.assertEqual(before[consumer*512:(consumer+1)*512],after[consumer*512:(consumer+1)*512])
                     total+=len(selected)
                 print('ORIGINAL_WAIT_TEMPLATE_HOST_PASS',template['name'],'cuts',len(cuts),'publications',len(pubs),flush=True)
             self.assertGreater(total,0)

@@ -772,7 +772,7 @@ static int joint_wait_prepare(struct joint_owner *o,const struct strata_graph_te
      !value || value>o->instance.binding.image->layers ||
      o->instance.binding.image->layers>=1U<<31 ||
      READ_ONCE(*(volatile u32 *)flag.cpu)>o->instance.binding.image->layers)goto declined;
-  o->wait_cuts[n]=(struct mos_native_wait_cut){w->producer,w->consumer,address,value,0};
+  o->wait_cuts[n]=(struct mos_native_wait_cut){w->producer,w->consumer,address,value,w->mode};
  }
  /* Make room backwards, preserving all original publications and tails.
   * Every cut's complete ancestry was assigned to this publication at build. */

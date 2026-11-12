@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! CPU lowering of qualified direct graph waits. Original consumer kernels
+//! CPU lowering of qualified graph waits. Original consumer kernels
 //! and their SYS fences remain unchanged. Owners admit the production entry,
 //! live CB operands, publication partition and bounded flag domain separately.
 use crate::{launch, Error, Result};
@@ -11,7 +11,8 @@ pub struct Cut {
     pub consumer: u32,
     pub flag: u64,
     pub value: u32,
-    pub reserved: u32,
+    /// 0: replace SCHEDULE edge; 1: replace one counter2 DECREMENT arrival.
+    pub mode: u32,
 }
 
 fn word(q: &[u8], index: usize, at: usize) -> u32 {
@@ -29,7 +30,7 @@ fn commands(q: &[u8], count: usize, va: u64, p: &[u32], cuts: &[Cut]) -> Result<
     if p.len()<5 || p[p.len()-5]!=0x200426c0 || p[p.len()-1]&!4!=0 {
         return Err(Error::Invalid);
     }
-    let mut at=0;
+    let mut at=0;let mut current=None;let mut previous_join=None;let mut joins=0;
     while at<p.len() {
         let h=p[at];let op=h>>29;let sub=(h>>13)&7;
         let method=(h&8191)*4;let n=((h>>16)&8191) as usize;
@@ -48,14 +49,28 @@ fn commands(q: &[u8], count: usize, va: u64, p: &[u32], cuts: &[Cut]) -> Result<
                 for k in 0..96 {
                     if p[at+3+k]!=word(q,index,k) {return Err(Error::Invalid);}
                 }
+                current=None;
                 true
             },
             (1,0x2b4,1)=>{
                 let address=u64::from(p[at+1])<<8;
-                address>=va && (address-va)%512==0 && (address-va)/512<count as u64 &&
-                    !cuts.iter().any(|c|u64::from(c.consumer)==(address-va)/512)
+                if address<va || (address-va)%512!=0 || (address-va)/512>=count as u64 {
+                    return Err(Error::Invalid);
+                }
+                let index=((address-va)/512) as u32;current=Some(index);
+                !cuts.iter().any(|c|c.consumer==index && c.mode==0)
             },
-            (1,0x2c0,1)=>p[at+1]==7,
+            (1,0x2c0,1)=>{
+                if p[at+1]!=7 {return Err(Error::Invalid);}
+                let index=current.ok_or(Error::Invalid)?;
+                if let Ok(cut)=cuts.binary_search_by_key(&index,|c|c.consumer) {
+                    if cuts[cut].mode!=1 || previous_join.is_some_and(|old|old>=index) {
+                        return Err(Error::Invalid);
+                    }
+                    previous_join=Some(index);joins+=1;
+                }
+                true
+            },
             (1,0x188,2)|(1,0x180,2)|(1,0x1b0,1)|
             (3,0x1b4,_)|(1,0x1698,1)=>true,
             (1,0x1b00,4)=>at+5==p.len(),
@@ -64,6 +79,7 @@ fn commands(q: &[u8], count: usize, va: u64, p: &[u32], cuts: &[Cut]) -> Result<
         if !valid {return Err(Error::Invalid);}
         at+=n+1;
     }
+    if joins!=cuts.iter().filter(|c|c.mode==1).count() {return Err(Error::Invalid);}
     Ok(())
 }
 
@@ -109,12 +125,14 @@ pub fn apply(q: &mut [u8], count: usize, va: u64, p: &mut [u32], used: usize,
     }
     for (i,c) in cuts.iter().enumerate() {
         let a=c.producer as usize;let b=c.consumer as usize;
-        if c.reserved!=0 ||
+        let counter=if c.mode==0 {0}else{2};
+        let action=if c.mode==0 {1}else{4};
+        if c.mode>1 ||
             cuts[..i].iter().any(|old|old.producer==c.producer) ||
             cuts.iter().any(|other|other.consumer==c.producer) ||
-            word(q,b,4)&65535!=0 || word(q,b,6)&65535!=0 ||
+            word(q,b,4)&65535!=counter || word(q,b,6)&65535!=counter ||
             (word(q,b,19)|word(q,a,19))&0xc000!=0 || word(q,a,9)&0x10000!=0 ||
-            word(q,a,10)&0x10000==0 || (word(q,a,10)>>17)&7!=1 ||
+            word(q,a,10)&0x10000==0 || (word(q,a,10)>>17)&7!=action ||
             u64::from(word(q,a,12))<<8!=va+b as u64*512 {
             return Err(Error::Invalid);
         }
@@ -143,7 +161,10 @@ pub fn apply(q: &mut [u8], count: usize, va: u64, p: &mut [u32], used: usize,
         put(q,a,10,edge);
         let predecessor=launch::acquire_pushbuffer(signal,1)?;
         let flag=launch::acquire_external_pushbuffer(c.flag,c.value)?;
-        let root=launch::pushbuffer(va+u64::from(c.consumer)*512)?;
+        let mut root=launch::pushbuffer(va+u64::from(c.consumer)*512)?;
+        // Preserve counter2 and the original publication's first arrival.
+        // This exactly replaces the cut parent's second DECREMENT arrival.
+        if c.mode==1 {root[7]=7;}
         for packet in [predecessor.as_slice(),flag.as_slice(),root.as_slice()] {
             p[at..at+packet.len()].copy_from_slice(packet);at+=packet.len();
         }

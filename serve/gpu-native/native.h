@@ -132,11 +132,13 @@ int mos_native_acquire_pushbuffer(u64 signal_va,u32 value,u32 push[6]);
  * Consumer root must retain its SYS barrier. No submission/fence completion,
  * flag/producer/consumer leases remain owned through the real final fence. */
 int mos_native_acquire_external_pushbuffer(u64 signal_va,u32 value,u32 push[6]);
-/* Direct wait-edge lowering in fresh, disjoint CPU staging. The owner admits
+/* Wait-edge lowering in fresh, disjoint CPU staging. The owner admits
  * unchanged plain-wait code/CB operands and topological publication ownership.
  * Every signal/flag/program/consumer lease survives the final MODEL+CPU fence.
  * Existing consumer QMD/kernel and SYS fence remain byte-identical. */
-struct mos_native_wait_cut {u32 producer,consumer;u64 flag;u32 value,reserved;};
+/* mode0 SCHEDULE/counter0; mode1 DECREMENT/counter2 requires exactly one
+ * original PCASC7 arrival in the same publication, retained unchanged. */
+struct mos_native_wait_cut {u32 producer,consumer;u64 flag;u32 value,mode;};
 int mos_native_wait_chain(u8 *qmds,u32 count,u64 qmd_va,u32 *commands,
  size_t used,size_t capacity,u8 *signals,size_t signal_bytes,u64 signal_va,
  const struct mos_native_wait_cut *cuts,size_t cut_count,size_t *words);

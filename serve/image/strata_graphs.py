@@ -32,7 +32,7 @@ def prepare(config, header, programs=None):
     try:
         with payload.open('rb') as source, temporary.open('w') as out:
             out.write('#include "graph.h"\n')
-            out.write('struct strata_wait_source {mos_u32 producer,consumer,publication,reserved;mos_u64 parameters;};\n')
+            out.write('struct strata_wait_source {mos_u32 producer,consumer,publication,mode;mos_u64 parameters;};\n')
 
             def read(at, n):
                 if at < 0 or n <= 0 or n > m['payload_bytes'] - at:
@@ -107,14 +107,15 @@ def prepare(config, header, programs=None):
                           ','.join('%dU' % order.index(f['va']) for f in t['model_fences']) + '};\n')
                 waits = classify(qmd_rows, publication_bytes, plain_heads) if t['kind'] in ('window', 'window-slots') else []
                 out.write(f'static const struct strata_wait_source strata_graph_{name}_waits[]={{\n')
-                for producer, consumer, publication, parameters in waits:
-                    out.write('{%dU,%dU,%dU,0,%dULL},\n' % (producer, consumer, publication, parameters))
+                for producer, consumer, publication, parameters, mode in waits:
+                    out.write('{%dU,%dU,%dU,%dU,%dULL},\n' % (producer, consumer, publication, mode, parameters))
                 out.write('};\n')
                 maximum_waits = max(maximum_waits, len(waits))
                 table.append('{STRATA_PROGRAM_%s,%dU,%dU,&strata_graph_%s_source,strata_graph_%s_counters,strata_graph_%s_fences,strata_graph_%s_fence_of,strata_graph_%s_waits,%dU},' %
                              (t['kind'].replace('-', '_').upper(), t['rows'], len(counter_sizes), name, name, name, name, name, len(waits)))
                 rows.append(dict(name=t['name'], kind=t['kind'], rows=t['rows'], qmds=count, publications=len(descriptors),
-                                 command_bytes=command_bytes, model_fences=len(t['model_fences']), direct_waits=len(waits)))
+                                 command_bytes=command_bytes, model_fences=len(t['model_fences']),
+                                 direct_waits=sum(w[4] == 0 for w in waits), counter_waits=sum(w[4] == 1 for w in waits), device_waits=len(waits)))
             out.write('enum strata_program_kind {'+','.join('STRATA_PROGRAM_'+k.replace('-', '_').upper() for k in KINDS)+'};\n')
             out.write('struct strata_graph_template {mos_u32 kind,rows,counters;const struct mos_strata_frame_source *source;'
                       'const struct mos_strata_counter_binding *counter;const struct mos_strata_graph_fence *fence;const mos_u32 *fence_of;'
