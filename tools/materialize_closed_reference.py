@@ -11,7 +11,10 @@ from pathlib import Path
 
 
 def read_jsonl(path):
-    return [json.loads(line) for line in Path(path).read_text().splitlines() if line]
+    # JSON strings may contain literal U+0085/U+2028/U+2029. Only LF delimits
+    # records; str.splitlines() would split valid prompt text at those points.
+    with Path(path).open() as stream:
+        return [json.loads(line) for line in stream if line.strip()]
 
 
 def digest(path):

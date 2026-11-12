@@ -80,6 +80,12 @@ class ClosedReferenceTests(unittest.TestCase):
         _, receipt = self.run_materializer()
         self.assertFalse(receipt['producer_inputs'][0]['frozen_submission'])
 
+    def test_unicode_text_separators_do_not_split_json_records(self):
+        case = dict(self.case, text='hello\u0085world\u2028again\u2029end')
+        self.corpus.write_text(json.dumps(case, ensure_ascii=False)+'\n')
+        cases, _ = self.run_materializer()
+        self.assertEqual(cases[0]['text'], case['text'])
+
 
 if __name__ == '__main__':
     unittest.main()
