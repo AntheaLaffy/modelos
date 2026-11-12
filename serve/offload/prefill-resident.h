@@ -1,0 +1,26 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef MODELOS_PREFILL_RESIDENT_H
+#define MODELOS_PREFILL_RESIDENT_H
+#include "../core/core.h"
+#include "../memory/placement.h"
+/* Keys were bounds-checked while reading routing. Scratch is a disjoint
+ * count-entry array. The existing row map is rebuilt after this partition. */
+static inline u32 mos_prefill_resident_first(const struct mos_residency *table,
+ u32 *order,u32 *scratch,u32 count)
+{
+ u32 resident=0;
+ for(u32 i=0;i<count;i++) {
+  const struct mos_residency *r=table+order[i];
+  if((r->flags&MOS_MEMORY_GPU)&&r->gpu_va&&r->slot>=0)scratch[resident++]=order[i];
+ }
+ u32 next=resident;
+ for(u32 i=0;i<count;i++) {
+  const struct mos_residency *r=table+order[i];
+  if(!((r->flags&MOS_MEMORY_GPU)&&r->gpu_va&&r->slot>=0))scratch[next++]=order[i];
+ }
+ for(u32 i=0;i<count;i++)order[i]=scratch[i];
+ return resident;
+}
+static inline bool mos_prefill_group_streamed(u32 resident,u32 first,u32 count)
+{return first+count>resident;}
+#endif

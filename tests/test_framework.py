@@ -2468,6 +2468,14 @@ except BlockingIOError:sys.exit(7)
         self.assertEqual(len(labels),len(args))
         self.assertEqual(labels[14:19],["hop_in_ns","plan_ns","cpu_expert_ns","hop_out_ns","device_ns"])
 
+    def test_prefill_resident_prefix_preserves_routing_rows_and_copy_boundaries(self):
+        root=Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            executable=Path(directory)/"prefill-resident"
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=address,undefined",
+                "-I",str(root),str(root/"tests/prefill-resident.c"),"-o",str(executable)],check=True)
+            subprocess.run([str(executable)],check=True)
+
     def test_instance_gpu_slot_table_follows_actual_placement_atomically(self):
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
