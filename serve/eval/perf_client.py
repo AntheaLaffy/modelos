@@ -312,7 +312,12 @@ try:
         save(job / "client-progress.json", result)
     # Independent original production endpoint vectors. The same rule is used
     # for every engine, with no response-based selection of a stable subset.
-    rates = cfg.get("open_rates") or [cfg.get("open_rate", 32)]
+    # An explicit empty list means no open loop; only a missing key takes the
+    # default, so a closed-only scene does not run a rate it never named.
+    if "open_rates" in cfg:
+        rates = list(cfg["open_rates"])
+    else:
+        rates = [cfg.get("open_rate", 32)]
     reference_cases = max(
         256,
         math.ceil(
@@ -426,7 +431,7 @@ try:
         (path, shape)
         for path in paths
         for shape in cfg.get("open_shapes", [cfg.get("open_shape", "128/128")])
-    ]:
+    ] if rates else []:
         select_path(gpu_path)
         for rate in rates:
             load.update(rate=rate, shape=shape)
