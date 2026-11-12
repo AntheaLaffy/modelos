@@ -92,8 +92,12 @@ SYSTEMS = {
     # the measured disk activation of this repository (282.6 ms for
     # Qwen3-0.6B's 1.2 GB served image, result5-activation-qwen-alone) is
     # the same order and is used so the row is not better than measured here.
-    "serverlessllm": dict(park_ram=1.21, park_vram=1.96, wake_ms=282.6, cold_ms=282.6,
-                          always_active=True),
+    # Its own rate: ServerlessLLM (OSDI'24) reports 3.5 GB/s per model on
+    # NVMe with parallel I/O, and a Qwen3-0.6B served image is 1.21 GB, so its
+    # own cost is 1.21/3.5 = 346 ms, not ModelOS's measured 282.6 ms. Larger
+    # models scale with their bytes (a 16 GB Qwen3-8B is 4.6 s).
+    "serverlessllm": dict(park_ram=1.21, park_vram=1.96, wake_ms=345.7, cold_ms=345.7,
+                          reload_per_gb_ms=345.7, always_active=True),
     # Aegaeon-like one-process multi-model engine (SOSP'25): one CUDA
     # context serves every model, so the resident state per model is close to
     # the weights (1.21 GB RAM + 1.96 GB VRAM), and a model that was evicted
@@ -162,7 +166,8 @@ def lengths():
     return [int(r["GeneratedTokens"]) for r in rows]
 
 
-def simulate(system, model_count, trace, generated, *, park_when_idle, model="qwen3-0.6b"):
+def simulate(system, model_count, trace, generated, *, park_when_idle, model="qwen3-0.6b",
+             sizes=None):
     """Replay `model_count` models of the trace.
 
     Returns the worst model's p99 first token and per-token times, plus the
@@ -170,14 +175,20 @@ def simulate(system, model_count, trace, generated, *, park_when_idle, model="qw
     wake (from park) or cold (from disk) before serving.
     """
     spec = dict(SYSTEMS[system])
+    # `sizes` gives a per-model size for a heterogeneous pool; otherwise every
+    # model is `model`'s size.
     size = MODEL_GIB[model]
     # A reload cost scales with the bytes read; the measured 282.6 ms is for
     # Qwen3-0.6B's 1.2 GB served image, so the same rate applies to any model.
-    reload_ms = spec["cold_ms"] * size["weights"] / MODEL_GIB["qwen3-0.6b"]["weights"]
-    if "cold_ms" in spec:
-        spec["cold_ms"] = reload_ms
-    if spec.get("always_active") and spec.get("wake_ms") > 100:
-        spec["wake_ms"] = reload_ms
+    per_gb = spec.pop("reload_per_gb_ms", None)
+    base_cold, base_wake = spec.get("cold_ms", 0.0), spec.get("wake_ms", 0.0)
+    def reload_for(name):
+        """A reload scales with the bytes read; 282.6 ms is Qwen3-0.6B's 1.2 GB."""
+        w = (sizes or {}).get(name, MODEL_GIB[model])["weights"]
+        return per_gb * w if per_gb else base_cold * w / MODEL_GIB["qwen3-0.6b"]["weights"]
+    # Wake (parked -> serving) keeps the measured value unless it is itself a
+    # load (a system with no parked state), in which case it scales too.
+    wake_scales = spec.get("always_active") and base_wake > 100
     capacity_ram = GUEST_RAM_GIB
     capacity_vram = GUEST_VRAM_GIB
     names = sorted(trace)[:model_count]
@@ -202,7 +213,8 @@ def simulate(system, model_count, trace, generated, *, park_when_idle, model="qw
         serving footprint.
         """
         ram = vram = 0.0
-        for s in state.values():
+        for name, s in state.items():
+            size = (sizes or {}).get(name, MODEL_GIB[model])
             if s["state"] == "disk":
                 continue
             if spec.get("always_active") or spec.get("memoryless") or s["state"] == "active":
@@ -221,11 +233,11 @@ def simulate(system, model_count, trace, generated, *, park_when_idle, model="qw
         latency = 0.0
         if st["state"] == "disk":
             # Loaded from disk and ready to serve: one cost, not load plus wake.
-            latency += spec["cold_ms"]
+            latency += reload_for(name)
             booted.add(name)
             cold += 1
         elif st["state"] == "packed" and not spec.get("always_active"):
-            latency += spec["wake_ms"]
+            latency += reload_for(name) if wake_scales else spec["wake_ms"]
             activations += 1
         st["state"] = "active"
         # Keep the pool inside its capacities: evict least recently used
@@ -284,6 +296,12 @@ def main():
                    help="arrival-rate multiplier: compresses the trace timeline")
     p.add_argument("--model", default="qwen3-0.6b", choices=sorted(MODEL_GIB),
                    help="model size to simulate (a reload scales with the weights)")
+    p.add_argument("--mix", default=None,
+                   help="comma-separated model counts, e.g. qwen3-8b:3,qwen3-0.6b:2; "
+                        "overrides --copies and mixes the sizes in one pool")
+    p.add_argument("--slo-first-token-ms", type=float, default=SLO_FIRST_TOKEN_MS,
+                   help="first-token SLO in ms (the 09:35 order asks for 100 ms too)")
+    p.add_argument("--slo-per-token-ms", type=float, default=SLO_PER_TOKEN_MS)
     p.add_argument("--copies", type=int, default=1,
                    help="copies of each traced model (the design's 'several copies of each model')")
     p.add_argument("--no-park", action="store_true",
@@ -291,12 +309,29 @@ def main():
     a = p.parse_args()
 
     trace = arrivals(a.hours, a.scale, a.copies)
+    sizes = None
+    if a.mix:
+        # A heterogeneous pool: "qwen3-8b:3,qwen3-0.6b:2" gives three copies of
+        # the 8B and two of the 0.6B, all sharing the same RAM and VRAM budget.
+        counts = {}
+        for item in a.mix.split(","):
+            name, count = item.split(":")
+            counts[name.strip()] = int(count)
+        base = arrivals(a.hours, a.scale, 1)
+        names = sorted(base)
+        trace, sizes = {}, {}
+        for model, count in counts.items():
+            for k in range(count):
+                for n in names:
+                    key = f"{model}-{n}-copy{k}"
+                    trace[key] = base[n]
+                    sizes[key] = MODEL_GIB[model]
     generated = lengths()
     def largest_for(system, park):
         largest, detail = 0, None
         for n in range(1, min(a.max_models, len(trace)) + 1):
-            r = simulate(system, n, trace, generated, park_when_idle=park, model=a.model)
-            if r["ttft_ms"] <= SLO_FIRST_TOKEN_MS and r["tpot_ms"] <= SLO_PER_TOKEN_MS:
+            r = simulate(system, n, trace, generated, park_when_idle=park, model=a.model, sizes=sizes)
+            if r["ttft_ms"] <= a.slo_first_token_ms and r["tpot_ms"] <= a.slo_per_token_ms:
                 largest, detail = n, r
             else:
                 break
@@ -319,7 +354,7 @@ def main():
                                      activations=d["activations"], cold=d["cold"],
                                      peak_ram_gb=round(d["peak_ram"], 2),
                                      peak_vram_gb=round(d["peak_vram"], 2)) if d else {})))
-    out = dict(rows=rows, slo=dict(first_token_ms=SLO_FIRST_TOKEN_MS, per_token_ms=SLO_PER_TOKEN_MS),
+    out = dict(rows=rows, slo=dict(first_token_ms=a.slo_first_token_ms, per_token_ms=a.slo_per_token_ms),
                trace_models=len(trace), hours=a.hours, scale=a.scale, copies=a.copies,
                park_when_idle=not a.no_park,
                capacity=dict(ram_gib=GUEST_RAM_GIB, vram_gib=GUEST_VRAM_GIB))

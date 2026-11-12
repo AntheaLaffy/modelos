@@ -93,7 +93,41 @@ one-process), fits one and reloads at 3.7 s for the second — outside the 500 m
 SLO. The second model only fits because ModelOS parks it in RAM at 16 GB and
 wakes it in 36.7 ms.
 
-### The ratio the operator asked for
+#### Variants (09:35 order item 1)
+
+**(b) A tighter interactive SLO of 100 ms** (`--slo-first-token-ms 100`). This
+is where a wake cost separates the systems decisively:
+
+| System | Qwen3-0.6B, 100 ms SLO | Qwen3-8B, 100 ms SLO | Why |
+|---|---|---|---|
+| **ModelOS** | **26** | **2** | 36.7 ms wake + 52 ms prefill = 89 ms, inside 100 |
+| vLLM sleep level 1 | **0** | **0** | 54.5 ms wake + 52 ms prefill = 106 ms, outside 100 at *every* cold start |
+| Linux always-resident | 16 | 1 | capacity-bound, no wake |
+| ServerlessLLM-style | 16 | 1 | its own 346 ms load cannot fit 100 ms |
+| One-process multi-model | 16 | 1 | same |
+| CRIU, vLLM sleep 2 | 0 | 0 | wake far outside 100 ms |
+
+At 100 ms ModelOS is **1.62x** over the strongest baseline on Qwen3-0.6B and
+**2.00x** on Qwen3-8B, and the only system that serves a parked model at all
+apart from the always-resident ones. The vLLM sleep-1 row going to zero is the
+sharpest single fact in the table: its wake alone misses the SLO.
+
+**(c) ServerlessLLM at its own loading cost**: its OSDI'24 rate of 3.5 GB/s per
+model on NVMe gives 346 ms for Qwen3-0.6B's 1.21 GB served image and 4.6 s for
+Qwen3-8B's 16 GB, instead of this repository's measured 282.6 ms activation
+(which is for the same 1.21 GB). At the 500 ms SLO the row is unchanged (346 +
+52 = 398 ms fits); at 100 ms it drops to the always-resident count, as above.
+
+**(a) A memory-pressure mix** (`--mix qwen3-8b:3,qwen3-0.6b:2`):
+ModelOS **64** models, vLLM sleep 1 **5** (12.8x), Linux always-resident **16**
+(4x), ServerlessLLM-style and one-process **64** at the 500 ms SLO. ModelOS
+keeps the 0.6B copies parked in RAM at 1.33 GB each while the 8B copies cost it
+16 GB parked, so the pool fills with the small models; the reload systems keep
+every copy resident in VRAM and hit the pool limit on the large ones. With a
+0.6B-dominated mix (`qwen3-8b:1,qwen3-0.6b:24`) ModelOS reaches 100 (its trace
+cap) against always-resident's 16.
+
+## The ratio the operator asked for
 
 Against the strongest realistic baseline (the best of every non-ModelOS row):
 
