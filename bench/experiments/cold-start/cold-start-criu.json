@@ -249,8 +249,8 @@
   "/workspaces/multi/home",
   "/workspaces/multi/triton",
   "/workspaces/multi/tmp",
-  "/workspaces/multi/criu-activate",
-  "/workspaces/uefi"
+  "/workspaces/uefi/criu-stdio-input-r1.log",
+  "/workspaces/multi/criu-activate"
  ],
  "storage_boundary": "Local NVMe mirror of stock root, runtimes, model source and the CRIU capture; actual local files evicted before each fresh guest",
  "cold_start": {
